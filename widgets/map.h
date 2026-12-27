@@ -152,10 +152,14 @@ class map_panel : public ui_panel
 		std::vector<glm::dvec3> stops;
 		std::size_t next{0}; // the stop gone to the next time
 	};
-	std::vector<station> m_stations;
-	std::size_t m_stations_seen{0}; // the count of the memory cells and the events the list was made of
-	bool m_station_list{false};
-	std::array<char, 64> m_station_filter{};
+	struct station_list
+	{
+		std::vector<station> entries;
+		std::size_t seen{0}; // the count of the memory cells and the events the list was made of
+		bool shown{false};
+		std::array<char, 64> filter{};
+	};
+	station_list m_stations;
 	void gather_stations();
 	// the list beside the map, the camera taken to the station clicked
 	void render_station_list();

@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/geometrybank.h"
 #include "rendering/grasskind.h"
+#include "utilities/functionref.h"
 
 // heightmap terrain: the ground of a scenery as a grid of square chunks of heights, kept in the folder
 // terrain/<name>/ of the simulator: a description of the terrain (terrain.yaml) and pack files (.tch, terrain chunks)
@@ -367,7 +368,7 @@ struct SlopeProbe
 // the probe and interpolated as its ground is, where the probe gives them; where it doesn't, the slope at the offset itself, the
 // natural shape anywhere between the gentlest and the steepest it lets be
 double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
-                      std::function<std::optional<SlopeProbe>(double)> const &Probe);
+                      function_ref<std::optional<SlopeProbe>(double)> Probe);
 // false when the file can't be read or a line of it isn't a patch, Error then tells which: Patches has those of the other lines
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches, std::string *Error = nullptr);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);

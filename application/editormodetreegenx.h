@@ -24,13 +24,17 @@
 		float step{0.3f};
 		float range{3000.0f}; // m, how far the trees are drawn
 		// the brush
-		bool brush{false};
-		float brush_radius{10.0f};
-		float brush_density{4.0f}; // trees in 100 square metres
-		float brush_lowest{1.5f};
-		float brush_tallest{6.0f};
-		int brush_mix{4}; // the kind of place whose mix the brush plants (thicket)
-		int brush_species{-1}; // one species of the list of the species, -1: the mix
+		struct brush_settings
+		{
+			bool on{false};
+			float radius{10.0f};
+			float density{4.0f}; // trees in 100 square metres
+			float lowest{1.5f};
+			float tallest{6.0f};
+			int mix{4}; // the kind of place whose mix the brush plants (thicket)
+			int species{-1}; // one species of the list of the species, -1: the mix
+		};
+		brush_settings brush;
 		int mix_shown{0}; // the kind of place whose mix is shown for editing
 	};
 	struct treegenx_candidate

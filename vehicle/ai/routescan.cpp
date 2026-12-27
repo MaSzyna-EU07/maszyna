@@ -328,6 +328,7 @@ struct TController::RouteTraceState {
     double &currentDistance; // aktualna przeskanowana długość
     double &lastDirection;
     double &scanDistance;
+    int startRoute { 0 }; // the way through the crossroads the scan starts on, its sign the direction; 0 on any other track
 };
 
 // the scan starts anew from the track under the vehicle, after a change of the direction
@@ -343,6 +344,14 @@ void TController::traceRouteStart( RouteTraceState &state, TDynamicObject *vehic
     state.track = vehicle->GetTrack(); // odcinek, na którym stoi
     state.trackLength = vehicle->RaTranslationGet(); // pozycja na tym torze (odległość od Point1)
     state.lastDirection = vehicle->DirectionGet() * vehicle->RaDirectionGet(); // ustalenie kierunku skanowania na torze
+    if( state.track->eType == tt_Cross ) {
+        // the way through the crossroads is the one the vehicle is on, not one to pick. the crossroads keeps the way picked last,
+        // which may be of another vehicle: it's set back, as the distances below are measured along it
+        auto const &axle { vehicle->Axle0.GetTrack() == state.track ? vehicle->Axle0 : vehicle->Axle1 }; // both take the same way
+        auto const way { std::max( 1, std::abs( axle.Path() ) ) };
+        state.startRoute = ( state.lastDirection < 0.0 ? -way : way );
+        state.track->SwitchForced( way - 1, nullptr );
+    }
     if( state.lastDirection < 0.0 ) {
         // jeśli w kierunku Point2 toru
         state.trackLength = TableTrackLength( state.track ) - state.trackLength; // przeskanowana zostanie odległość do Point2
@@ -478,12 +487,12 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     // dopiero tutaj jest ustalany kierunek segmentu na skrzyżowaniu
     // NOTE: a human driver no longer picks the route with the arrow keys, as that broke multiplayer;
     // the track draws it from its route weights for everyone
-    auto const routewanted { state.track->RouteDraw() };
-    sSpeedTable[iLast].crossRoute = signedNibble( ( static_cast<unsigned>( sSpeedTable[iLast].crossRoute ) | static_cast<unsigned>( state.track->CrossSegment(state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection,
-                                                       /*
-                                                                                       iRouteWanted )
-                                                       */
-                                                       routewanted) ) ) & 0xf ); // ostatnie 4 bity pola flag
+    // with no track before the crossroads the scan starts on them, and the vehicle has its way already
+    auto const route {
+        tLast != nullptr ?
+            state.track->CrossSegment( state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection, state.track->RouteDraw() ) :
+            state.startRoute };
+    sSpeedTable[iLast].crossRoute = signedNibble( ( static_cast<unsigned>( sSpeedTable[iLast].crossRoute ) | static_cast<unsigned>( route ) ) & 0xf ); // ostatnie 4 bity pola flag
     sSpeedTable[iLast].flags = sSpeedTable[iLast].flags.Without(SpeedPointFlag::reverse); // usunięcie flagi kierunku, bo może być błędna
     if (sSpeedTable[iLast].crossRoute < 0) {
         sSpeedTable[iLast].flags |= SpeedPointFlag::reverse; // ustawienie flagi kierunku na podstawie wybranego segmentu
@@ -550,6 +559,7 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
     auto const curvelimit { curveSpeedLimit( *state.track ) };
     if( state.track->VelocityGet() == 0.0 // zatrzymanie
      || state.track->iAction // jeśli tor ma własności istotne dla skanowania
+     || ( Global.AIPowerlessAhead && state.track->fOverhead >= 0.f ) // the current is shut off before it
      || state.track->VelocityGet() != fLastVel ) // następuje zmiana prędkości
     { // odcinek dodajemy do tabelki, gdy jest istotny dla ruchu
         TableAddNew();
@@ -713,7 +723,8 @@ void TController::tableCheckPassedPoint( int const index ) {
         { // degradacja pozycji
             sSpeedTable[index].flags = sSpeedTable[index].flags.Without(enabled); // nie liczy się
         }
-        else if( sSpeedTable[index].crossRoute == 0 && ( sSpeedTable[index].flags & ( elapsed | switchTrack ) ) == elapsed && sSpeedTable[index].fVelNext < 0 ) {
+        else if( sSpeedTable[index].crossRoute == 0 && ( sSpeedTable[index].flags & ( elapsed | switchTrack ) ) == elapsed && sSpeedTable[index].fVelNext < 0
+              && powerlessAt( point ) == powerless_section::Running::usual ) {
             // jest z tyłu (najechany) i nie jest zwrotnicą ani skrzyżowaniem
             // a nie ma ograniczenia prędkości
             sSpeedTable[index].ResetFlags(); // to nie ma go po co trzymać (odtykacz usunie ze środka)

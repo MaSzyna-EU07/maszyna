@@ -33,14 +33,22 @@ struct traction_tail {
     std::array<std::array<double, 2>, 2> gap {};
     std::array<bool, 2> gapped { false, false };
     std::array<bool, 2> no_y { false, false }; // "noy start|end": słup bez Y na końcu przęsła
+
+    bool operator==( traction_tail const & ) const = default;
 };
 
 namespace traction_tail_detail {
 
+// the end of the second messenger of the point written, in the origin of the scenery: in the axes of the scenery, put onto the body
+inline glm::dvec3
+Rope2Point( glm::dvec3 const &Written, glm::dvec3 const &Origin ) {
+    return world_geometry::scenery_point( Written + Origin );
+}
+
 inline void
 readRope2( cParser &Parser, glm::dvec3 const &Origin, traction_tail &Tail ) {
     auto const which { Parser.getToken<std::string>() };
-    auto const point { world_geometry::scenery_point( LoadPoint( Parser ) + Origin ) };
+    auto const point { Rope2Point( LoadPoint( Parser ), Origin ) };
     auto const end { which == "end" ? 1 : 0 };
     Tail.rope2[ end ] = point;
     Tail.rope2set[ end ] = true;

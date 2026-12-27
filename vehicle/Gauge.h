@@ -102,6 +102,9 @@ public:
         return ( static_cast<int>( type() ) & static_cast<int>( TGaugeType::toggle ) ) != 0; }
     bool is_delayed() const {
         return ( static_cast<int>( type() ) & static_cast<int>( TGaugeType::delayed ) ) != 0; }
+    // whether the submodel is moved by the value, rather than given a scale of 0
+    bool moves() const {
+        return ( m_scale != 0.f ) || has_scaletable() || ( m_interpolatescale && ( m_endscale != 0.f ) ); }
     // true if the gauge was given a non-uniform scale (scaletable:)
     bool has_scaletable() const {
         return false == m_scaletable.empty(); }

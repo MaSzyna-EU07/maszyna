@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/driverhints.h"
 #include "vehicle/uphillstart.h"
 #include "vehicle/signalscope.h"
+#include "vehicle/powerlesssection.h"
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
@@ -71,6 +72,7 @@ struct DrivingFlags
     bool guardOpenDoor{ false }; // time for opening a door before departure
     bool departureWarned{ false }; // driver has already warned about the doors being closed (only for manual warning - i.e. EN57-ish)
     bool shuntHold{ false }; // told to stand while shunting (ShuntVelocity 0): stops and stands until told, or let by a signal, to go
+    bool shuntPastStop{ false }; // told to shunt at the W4 of a stop of the timetable, or to leave vehicles: W4 don't count until it's a train again
     bool signalPc6{ false }; // the map asked to show the Pc6 signal (SetSignal); nothing reads it yet
     bool signalA1{ false }; // the map asked to show the A1 signal (SetSignal); nothing reads it yet
 
@@ -433,6 +435,21 @@ private:
     void scan_obstacles( double const Range );
     void control_wheelslip();
     void control_pantographs();
+    // looks in the speed table for a section run without power ahead
+    void scanPowerlessSection();
+    // what the tracks under the train ask for, from its head to the last vehicle with pantographs driven from here
+    powerless_section::Running powerlessUnderTrain() const;
+    // what a track of the speed table asks for: one ahead, or one the head of the train has got to and its first axle not yet
+    powerless_section::Running powerlessAt( TSpeedPos const &Point ) const;
+    // the train is to take no current, or to run with the pantographs down: told by an event, by the track under a vehicle with
+    // pantographs, or by the section ahead
+    bool runsWithoutCurrent() const {
+        return fOverhead2 >= 0.0 || iOverheadZero != 0 || powerlessAhead != powerless_section::Running::usual; }
+    // the same for the vehicles other than those with series motors, which took power on such a section before: these too are to take
+    // none, unless they go too slowly to run through it
+    bool holdsPowerOff() const;
+    bool runsWithPantographsDown() const {
+        return fOverhead2 > 0.0 || iOverheadDown != 0 || powerlessAhead == powerless_section::Running::lowered; }
     void control_pantographs_setup( int const Setup );
     // the parts of control_pantographs()
     void raisePantographBehind( bool const useRegularPantographLayout );
@@ -562,6 +579,7 @@ public:
     void SetMedAmax( double const Deceleration ) { fMedAmax = Deceleration; }
 private:
     bool aiControlled = false; // rzeczywisty/wirtualny maszynista
+    powerless_section::Running powerlessAhead { powerless_section::Running::usual }; // as a section run without power ahead asks for already
     int iOverheadZero = 0; // suma bitowa jezdy bezprądowej, bity ustawiane przez pojazdy z podniesionymi pantografami
     int iOverheadDown = 0; // suma bitowa opuszczenia pantografów, bity ustawiane przez pojazdy z podniesionymi pantografami
     double BrakeCtrlPosition = 0.0; // intermediate position of main brake controller
@@ -784,6 +802,9 @@ private:
     void CheckSignalPassed( TSpeedPos const &Point, bool Passedbefore ) const;
     TCommandType TableUpdate( double &fVelDes, double &fDist, double &fNext, double &fAcc );
     bool TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, double const Signaldistance );
+    // whether the W4 of the next stop of the timetable is in the table, near enough to the head of the train to stand at it,
+    // whatever the driver does: TableUpdateStopPoint() tells it (IsAtPassengerStop) only to a driver driving
+    bool TableStandsAtStopPoint() const;
     bool TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPos &Point, double &Signaldistance, int const Pointindex );
     // the parts of TableUpdate(), TableUpdateStopPoint() and TableUpdateEvent()
     struct TableUpdateState;

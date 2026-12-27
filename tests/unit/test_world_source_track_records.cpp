@@ -3,6 +3,7 @@
 #include "scratch.h"
 #include "utilities/parser.h"
 #include "world/RailProfileFile.h"
+#include "world/SweepReading.h"
 #include "world/TrackReading.h"
 #include "world/TractionReading.h"
 #include "world/worldsource.h"
@@ -422,4 +423,234 @@ TEST_CASE("a record of a profile of the rails in a stored scenario is refused to
 	REQUIRE(reader.Done());
 	static_cast<void>(folder.write("source/files/main.scn.eu07", world_source_binary::Pack(world_source_binary::scenario_type, {again.Bytes()}, version)));
 	CHECK_FALSE(world_source::ReadStoredFile(stored, text));
+}
+
+namespace {
+
+std::string const sweep_piece{"piece -96711.46 0.3 -24495.8 0 0 0 0 0 0 0 -96729.46 0.3 -24464.6 0 0"};
+std::string const point_model{"model przytorowe/etcs_balisa none offset 0 -0.17 0 rotation 0 0 -0 scale 1 1 1 endmodel"};
+
+} // namespace
+
+TEST_CASE("a sweep becomes a record with every property in its order, which gives back a statement the game reads as the one written") {
+	using world_source_tracks::SweepType;
+	std::vector<std::string> const statements{
+	    "node -1 0 sweep_1 sweep mieszkalne/kamienicapom.t3d mieszkalne/kamienicapom_tex1 mode bend range 30.4663 52.933 offset 11.0909 -0.300244 noface\n" +
+	        sweep_piece + "\n" + sweep_piece + "\nendsweep",
+	    "node -1 0 sweep_8 sweep eng/wiadukt.t3d none mode bend range 31.9355 68.0624 offset 2.76 0.24184 axis x flip noface anchor point edge point 0 0 0 " +
+	        sweep_piece + " endsweep",
+	    "node 500 0 Sweep_3 sweep Eng/Most.t3d none mode Repeat step 12.5 axis z mirror tilt widen platform scale 1.59 1.15 1 anchor near top " + sweep_piece +
+	        " endsweep",
+	    "node -1 0 s4 sweep szablony/plot.inc none parameters 3 A (p1) none " + sweep_piece + " endsweep",
+	    "node -1 0 s5 sweep szablony/plot.inc none parameters 0 endsweep"};
+	for (auto const &statement : statements)
+		static_cast<void>(made(SweepType(), statement));
+	// a word the game passes over is left out, and stays in a comment ahead
+	auto const record{made(SweepType(), "node -1 0 s sweep m.t3d none strange mode bend " + sweep_piece + " endsweep")};
+	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
+}
+
+TEST_CASE("a sweep the game reads otherwise than its record would stays text") {
+	using world_source_tracks::SweepType;
+	// a word of a choice the game reads as another (a mode other than repeat is bend, an anchor it doesn't know the origin)
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none mode wave " + sweep_piece + " endsweep").empty());
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none anchor left top " + sweep_piece + " endsweep").empty());
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none axis y endsweep").empty());
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none parameters two a b endsweep").empty());
+	// a value missing: the game reads endsweep for it, and the words after the statement
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none range 5 endsweep").empty());
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none piece 0 0 0 endsweep").empty());
+}
+
+TEST_CASE("a sweep is read by the loader's own reading, which its check shares") {
+	cParser parser{"Eng/Most.T3D none mode repeat step 12.5 axis x flip noface strange anchor point edge point 1 2 3 scale 2 1 1 parameters 2 A b range 1 -1 offset 2 0.3 " +
+	                   sweep_piece + " endsweep",
+	               cParser::buffer_TEXT};
+	sweep_reading::Statement read;
+	REQUIRE(sweep_reading::Read(parser, read));
+	CHECK(read.model == "eng/most.t3d");
+	CHECK_FALSE(read.bend);
+	CHECK(read.step == 12.5);
+	CHECK(read.alongX);
+	CHECK(read.flip);
+	CHECK_FALSE(read.face);
+	CHECK(read.sideAnchor == 4);
+	CHECK(read.heightAnchor == 3);
+	CHECK(read.point == glm::dvec3{1.0, 2.0, 3.0});
+	CHECK(read.scale == glm::dvec3{2.0, 1.0, 1.0});
+	CHECK(read.parameters == std::vector<std::string>{"A", "b"});
+	CHECK(read.from == 1.0);
+	CHECK(read.to == -1.0);
+	CHECK(read.lateral == 2.0);
+	CHECK(read.height == 0.3);
+	REQUIRE(read.pieces.size() == 1);
+	CHECK(read.pieces.front().end == glm::dvec3{-96729.46, 0.3, -24464.6});
+	CHECK(read.unknown == std::vector<std::string>{"strange"});
+	cParser cut{"m none mode", cParser::buffer_TEXT};
+	CHECK_FALSE(sweep_reading::Read(cut, read));
+}
+
+TEST_CASE("a point of the train protection becomes a record with every property in its order") {
+	using world_source_tracks::TrackPointType;
+	std::vector<std::string> const statements{
+	    "node -1 0 etcs_40 trackpoint -74361.2 0.38 -1799.15 track tor_kz229 facing against system etcs kind signal signal kz_r data release 20 data overlap 100 " +
+	        point_model + " endtrackpoint",
+	    "node -1 0 etcs_44 trackpoint -75968.93801652893 0.38 -1604.293223140496 track 2tor_kz053 facing along system etcs kind signal signal 2807 data condition "
+	    "main_switch_off:622:211 data text W18 " +
+	        point_model + " endtrackpoint",
+	    std::string{"node -1 0 Shp_1 trackpoint 10 0 5 track none facing both system shp memcell Cell_1 event ev_a eventalong ev_b eventagainst none eventif read "
+	                "model pkp/rezonator.t3d none endmodel endtrackpoint"},
+	    std::string{"node -1 0 p trackpoint 0 0 0 eventif any endtrackpoint"}};
+	for (auto const &statement : statements)
+		static_cast<void>(made(TrackPointType(), statement));
+	auto const references{world_source_record::References(made(TrackPointType(), "node -1 0 p trackpoint 0 0 0 track t1 memcell c1 event e1 endtrackpoint"))};
+	for (auto const &[refers, name] : std::vector<std::pair<std::string_view, std::string>>{{"track", "t1"}, {"memory cell", "c1"}, {"event", "e1"}})
+		CHECK(std::ranges::find(references, std::pair{refers, name}) != references.end());
+	// the words the game passes over, of the point and of its model, are left out
+	auto const record{made(TrackPointType(), "node -1 0 p trackpoint 0 0 0 strange model m.t3d none tilt offset 1 2 3 endmodel endtrackpoint")};
+	CHECK(world_source_record::Statement(record).ends_with("\nnode -1 0 p trackpoint 0 0 0 model m.t3d none offset 1 2 3 endmodel endtrackpoint"));
+}
+
+TEST_CASE("a point of the train protection the game reads otherwise than its record would stays text") {
+	using world_source_tracks::TrackPointType;
+	// a model the end of the point closes, without its endmodel
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 model m.t3d none offset 1 2 3 endtrackpoint").empty());
+	// a facing or a condition of the events the game doesn't know, which it reads as the default
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 facing sideways endtrackpoint").empty());
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 eventif never endtrackpoint").empty());
+	// a value missing: the game reads endtrackpoint for it
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 data key endtrackpoint").empty());
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 endtrackpoint").empty());
+	// without its endtrackpoint the point reads on through the statements after it to the end of the next point: they stay text, not
+	// words of a record. event, a property of the point, is no such word
+	auto const track{"node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " endtrack"};
+	CHECK(refused(TrackPointType(), "node -1 0 p1 trackpoint 0 0 0 track t1 " + track + " node -1 0 p2 trackpoint 0 0 0 event e1 endtrackpoint")
+	      == "a word which begins or ends another statement inside it: its end word is missing");
+	world_source_checks::Register();
+	auto const text{"node -1 0 p1 trackpoint 0 0 0 track t1\n" + track + "\nnode -1 0 p2 trackpoint 0 0 0 event e1 endtrackpoint\n"};
+	auto const pieces{world_source_record::RecordPieces(text)};
+	CHECK(std::ranges::none_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }));
+	CHECK(world_source_record::Text(pieces) == text);
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+TEST_CASE("sweeps and points of the train protection among other statements are records, and so is what follows them") {
+	world_source_checks::Register();
+	auto const text{"node -1 0 s sweep m.t3d none mode bend\n" + sweep_piece + "\nendsweep\nnode -1 0 p trackpoint 0 0 0 track t1 " + point_model +
+	                " endtrackpoint\nnode -1 0 m memcell 0 0 0 a 0 0 none endmemcell\n"};
+	auto const pieces{world_source_record::RecordPieces(text)};
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) == 3);
+	CHECK(world_source_record::Text(pieces) == text);
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+TEST_CASE("a stored file written by a build without the types of the sweeps and the points holds them as text, and reads as it did") {
+	// as such a build wrote it: the sweep and the point text pieces, the memory cell after them a record
+	auto const sweep{"node -1 0 s sweep m.t3d none mode bend\n" + sweep_piece + "\nendsweep\n"};
+	auto const point{"node -1 0 p trackpoint 0 0 0 track t1 " + point_model + " endtrackpoint\n"};
+	auto const cell{made(world_source_events::MemoryCellType(), "node -1 0 m memcell 0 0 0 a 0 0 none endmemcell")};
+	world_source_binary::FieldWriter head;
+	head.Text("a.inc");
+	head.U64(4);
+	for (auto const &text : {sweep, point}) {
+		head.U8(0);
+		head.Text(text);
+	}
+	head.U8(world_source_record::record_piece);
+	world_source_record::Write(head, cell);
+	head.U8(0);
+	head.Text("\n");
+	auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes()}, world_source_binary::record_version)};
+	std::string name;
+	std::string bytes;
+	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes).empty());
+	CHECK(name == "a.inc");
+	CHECK(bytes == sweep + point + world_source_record::Statement(cell) + "\n");
+}
+
+namespace {
+
+std::string const conductor{"conductor AsXSn-4x25 diameter 22.5 mass 400 cores 4 section 25 modulus 60000 expansion 0.000023 stress 20 temperature -5 load 1.5"};
+
+} // namespace
+
+TEST_CASE("a power line and a pole become records with every part in its order, a broken one the game reads to its end too") {
+	using world_source_tracks::PowerLineType;
+	using world_source_tracks::PowerPoleType;
+	static_cast<void>(made(PowerLineType(), "node -1 0 Linia_1 powerline " + conductor +
+	                                            " colour 40 40.5 300 point 0 6 0 pole Slup_1 point 30 6.5 2 ANCHOR point 60 6 4 Pole p3 anchor endpowerline"));
+	static_cast<void>(made(PowerLineType(), "node 500 0 l2 powerline Conductor X diameter 10 point 0 0 0 endpowerline"));
+	static_cast<void>(made(PowerPoleType(), "node -1 0 Slup_1 powerpole 100.5 0 -20.25 45 family spun code ZN-10 depth 1.8 fitting clamp ES1500 lamp W-1 LED_50 "
+	                                        "90 tilt 5 roll -2 turn 3 lamp W-1 LED_50 270 material Concrete.dds lean 1.5 -0.5 lights 3 endpowerpole"));
+	static_cast<void>(made(PowerPoleType(), "node -1 0 p2 powerpole 0 0 0 0 Family Steel code S1 model models/old.t3d fitting CrossArm C1 endpowerpole"));
+	static_cast<void>(made(PowerPoleType(), "node -1 0 p3 powerpole 0 0 0 0 family zn endpowerpole"));
+}
+
+TEST_CASE("a power line or a pole whose reading the game gives up at a part stays text") {
+	using world_source_tracks::PowerLineType;
+	using world_source_tracks::PowerPoleType;
+	// a part the game doesn't know, a word of a choice it doesn't take, a word it reads as no number, a value missing
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 0 code a strange endpowerpole").empty());
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 0 family wood code a endpowerpole").empty());
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 0 code a depth deep endpowerpole").empty());
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 endpowerpole").empty());
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 0 code a lamp arm lum endpowerpole").empty());
+	CHECK_FALSE(refused(PowerLineType(), "node -1 0 l powerline point 0 0 x endpowerline").empty());
+	CHECK_FALSE(refused(PowerLineType(), "node -1 0 l powerline point 0 0 0 pole endpowerline").empty());
+	CHECK_FALSE(refused(PowerLineType(), "node -1 0 l powerline conductor c diameter ten endpowerline").empty());
+}
+
+TEST_CASE("a point of the roads of each kind becomes a record with its properties and its vehicles in their order") {
+	using world_source_tracks::RoadPointType;
+	static_cast<void>(made(RoadPointType(), "node -1 0 Przejazd_1 crossing 10.5 0 -3 clearance 7.5 warning 900 stoplines No memcell Cell_1 endcrossing"));
+	static_cast<void>(made(RoadPointType(), "node -1 0 sp1 spawn 0 0 0 interval 15 variation 0.3 velocity 60 count 4 node -1 0 car1 dynamic Cars/Osobowe skin1 "
+	                                        "Fiat126p 0 0 nobody 0 0 enddynamic copies 2 NODE -1 0 car2 dynamic cars/dostawcze none Zuk 0 0 nobody 0 5 Paleta "
+	                                        "enddynamic endspawn"));
+	static_cast<void>(made(RoadPointType(), "node -1 0 dsp despawn 1 2 3 radius 3.5 enddespawn"));
+	static_cast<void>(made(RoadPointType(), "node -1 0 cw crosswalk 1 2 3 length 6 endcrosswalk"));
+	// a word the game passes over with an error in the log is left out
+	auto const record{made(RoadPointType(), "node -1 0 c crossing 0 0 0 strange clearance 7 endcrossing")};
+	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
+}
+
+TEST_CASE("a point of the roads the game reads otherwise than its record would stays text") {
+	using world_source_tracks::RoadPointType;
+	// a node which isn't a vehicle, a vehicle without its enddynamic, a value missing
+	CHECK_FALSE(refused(RoadPointType(), "node -1 0 s spawn 0 0 0 node -1 0 m model a.t3d none enddynamic endspawn").empty());
+	CHECK_FALSE(refused(RoadPointType(), "node -1 0 s spawn 0 0 0 node -1 0 c dynamic a b c 0 0 endspawn").empty());
+	CHECK_FALSE(refused(RoadPointType(), "node -1 0 c crossing 0 0 0 clearance endcrossing").empty());
+	CHECK_FALSE(refused(RoadPointType(), "node -1 0 c crossing 0 0 endcrossing").empty());
+	// without its endcrossing the point reads on through the statements after it to the end of the next one: they stay text
+	CHECK(refused(RoadPointType(), "node -1 0 c1 crossing 0 0 0 clearance 7 event e1 multiple 0 none endevent node -1 0 c2 crossing 0 0 0 endcrossing")
+	      == "a word which begins or ends another statement inside it: its end word is missing");
+}
+
+TEST_CASE("a junction becomes a record with its arms and its properties in their order") {
+	using world_source_tracks::JunctionType;
+	static_cast<void>(made(JunctionType(), "node -1 0 Skrzyzowanie_1 junction 10 0 20 arm 10 0 30 0 1 2 1 3.5 arm 20 0 20 1 0 1 1 3.25 arm 0 0 20 -1 0 2 2 3.5 surface Asfalt/Dark "
+	                                       "texlength 5 texangle 30 markings White side sidewalk 2.5 chodnik kerb 0.12 slope 1 0.4 kerbs 0.15 Kraweznik stopline 1 priority 2 main "
+	                                       "crosswalk 3 4 cornerbank 1 1.5 0.3 2 0.4 bankmaterial trawa median island wysepka armmedian 1 0.5 turns 1 1 ls velocity 40 friction 0.8 "
+	                                       "environment flat endjunction"));
+	static_cast<void>(made(JunctionType(), "node 500 0 j2 junction 0 0 0 endjunction"));
+	// a word the game passes over with an error in the log is left out
+	auto const record{made(JunctionType(), "node -1 0 j junction 0 0 0 strange velocity 30 endjunction")};
+	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
+	// a value missing: the game reads endjunction for it, and the words after the statement
+	CHECK_FALSE(refused(JunctionType(), "node -1 0 j junction 0 0 0 arm 1 2 3 endjunction").empty());
+	CHECK_FALSE(refused(JunctionType(), "node -1 0 j junction 0 0 endjunction").empty());
+}
+
+TEST_CASE("a road becomes a record with its axis and its properties in their order") {
+	using world_source_tracks::RoadType;
+	static_cast<void>(made(RoadType(), "node 600 0 Droga_1 road 0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 lanes 2 1 lanesto 1 1 width 3.25 velocity 50 taper 1 0.8 lane f1 velocity 40 "
+	                                   "change f1 b1 none surface Asfalt/Dark surfacetype paved texlength 5 texangle 15 side both sidewalk 2 chodnik kerb 0.12 slope 1 0.4 "
+	                                   "markings white friction 0.8 environment flat weight 50 median island 1 1.5 wysepka medianround 2 2 kerbs left 0.15 kraweznik "
+	                                   "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad"));
+	static_cast<void>(made(RoadType(), "node -1 0 r2 road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 endroad"));
+	// a word the game passes over with an error in the log is left out
+	auto const record{made(RoadType(), "node -1 0 r road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 strange lanes 1 1 endroad")};
+	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
+	// the axis short of its numbers, a value missing
+	CHECK_FALSE(refused(RoadType(), "node -1 0 r road 0 0 0 0 0 0 0 endroad").empty());
+	CHECK_FALSE(refused(RoadType(), "node -1 0 r road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 lanes 1 endroad").empty());
 }

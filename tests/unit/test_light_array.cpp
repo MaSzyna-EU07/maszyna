@@ -51,6 +51,17 @@ TEST_CASE("light array: the number of the lamps lit") {
 	}
 }
 
+// the light sets shine along the vehicle, on a gradient as well: a vehicle climbing shines up the hill ahead and down it behind
+TEST_CASE("light array: the light sets shine along the vehicle on a gradient") {
+	auto const front{glm::normalize(glm::dvec3{3.0, 0.1, -4.0})};
+	auto const ahead{light_array::Facing(VehicleEnd::front, front)};
+	auto const behind{light_array::Facing(VehicleEnd::rear, front)};
+	CHECK(ahead.y > 0.f);
+	CHECK(behind.y < 0.f);
+	CHECK(glm::dot(ahead, glm::vec3{front}) == doctest::Approx(1.0));
+	CHECK(glm::dot(behind, glm::vec3{front}) == doctest::Approx(-1.0));
+}
+
 // the lights share one number, which the black box keeps in 16 bits
 TEST_CASE("light array: the upper high beam has a bit of its own within 16 bits") {
 	auto const others{light::headlight_left | light::redmarker_left | light::headlight_upper | light::headlight_right | light::redmarker_right | light::rearendsignals | light::auxiliary_left |
