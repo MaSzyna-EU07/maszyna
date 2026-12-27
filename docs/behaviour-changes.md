@@ -16,6 +16,9 @@ existing data.
   `.sbt` one, an unknown colour of the markings or kind of the median of a junction and an unknown anchor of a sweep
   passed in silence. They are read as before: the file is left out, the sweep takes its origin. Notices: scenery
   authors. Needs: nothing.
+- **A camera of a scenery without `endcamera` no longer hangs the loading** (#1366). It ends where the file does, and
+  `errors.txt` tells of it. A camera given by six numbers, without the seventh one for its place, takes the next free
+  place instead of the first one. Notices: authors of a scenery with several such cameras. Needs: nothing.
 - **The date in the names of the log files has its seconds** (#1362), `..._hhmmss` and the milliseconds in place of
   `..._hhmm` and the milliseconds, and on Linux and macOS the right year and month. Notices: programs which read the
   date from the name. Needs: nothing.
@@ -1434,6 +1437,18 @@ existing data.
   of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
   closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
   everyone who uses the editor (the keys moved). Needs: nothing.
+- **The export of the scene and the saves of the editor write what was lost or changed in them** (#1366). In the
+  `_export` files `departuredelay` came out as `nan`, so the event waited for the departure of the train, the rate and
+  the extra move of a `switch` event and the question of a `whois` event were left out, and the places of memory cells,
+  launchers and `putvalues` events were rounded by up to half a metre. In both, a model with a missing file became
+  `none`, the events a track gets by its name were written with it, once more by each save, a value with a semicolon of
+  a point of the train protection was cut there when it was read back, and the ends of the wires were rounded by
+  centimetres (#1365). The conversion of the old catenary finds the power sources whatever the case of their names
+  (#1365). Notices: scenery authors. Needs: export anew the `_export` files; in scenery files saved by the editor look
+  for models `none` and for events `<track>:event1` and the like written at their own track.
+- **A track named `name@section` keeps the last letter of its name** (#1366). Events and switches which name it find it
+  now, and the editor writes it whole. Notices: scenery authors. Needs: nothing, unless the scenery names such a track
+  without that letter, or was saved by the editor so.
 - **Fixed: catenary chains lost their fittings in the editor** (#1365). A chain joined, cut or moved to another file
   keeps its disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
 - **A `terrain.yaml` which couldn't be read whole isn't written over** (#1360), also when only its file of the patches
