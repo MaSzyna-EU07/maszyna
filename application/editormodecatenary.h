@@ -852,7 +852,6 @@ struct catenary_editor
 	void render_new_disconnector();
 	// the pieces of render_new_disconnector
 	void render_disconnector_end(char const *Id, char const *Label, std::string const &file, std::string &Chain, std::string &Point) const;
-	void render_feeder_outlets(catenary::substation const &station);
 	void render_disconnector_feeder(std::string_view file);
 	void catenary_feeder_link(std::string_view file, std::string_view Name);
 	void catenary_disconnector_make(std::string const &file, bool const across);

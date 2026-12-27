@@ -8472,6 +8472,8 @@ void catenary_editor::disconnector_remove(std::size_t const Index)
 	disconnector_cable_release(Index);
 	if (auto const *before{catenary_disconnector_get(Index)}; before != nullptr)
 	{
+		// the feeder which goes through it doesn't keep the name of a disconnector that is gone
+		disconnector_feeder_set(catenary_disconnector_file(Index), before->name, {});
 		catenary_change change;
 		change.disconnector = true;
 		change.index = Index;
@@ -10403,6 +10405,7 @@ void catenary_editor::render_disconnector_cable(std::size_t const Index, catenar
 		else if (Data.to_chain == "cable")
 		{
 			disconnector_cable_release(Index);
+			disconnector_feeder_set(catenary_disconnector_file(Index), Data.name, {});
 			disconnector_back_to_chain(Index, Data, changed);
 		}
 		disconnector_change(Index, changed);
@@ -10438,6 +10441,24 @@ bool disconnector_cable_free(std::size_t const Index, std::size_t const Other)
 	return taken >= catenary_disconnector_size() || taken == Index;
 }
 
+// whether the file File has a disconnector of this name
+bool disconnector_listed(std::string_view const File, std::string_view const Name)
+{
+	for (std::size_t k = 0; k < catenary_disconnector_size(); ++k)
+		if (auto const *item{catenary_disconnector_get(k)}; item != nullptr && item->name == Name && catenary_disconnector_file(k) == File)
+			return true;
+	return false;
+}
+
+// a feeder in the combo; one which goes through a disconnector already can't be picked, that disconnector stands by it in brackets: it
+// would lose its supply without a word (it's let go of on the row of that disconnector). true - picked
+bool feeder_item(std::string_view const File, std::string const &Name, catenary::substation_outlet const &Outlet, bool const Chosen)
+{
+	auto const taken{false == Chosen && disconnector_listed(File, Outlet.disconnector)};
+	auto const label{taken ? Name + " (" + Outlet.disconnector + ")" : Name};
+	return ImGui::Selectable(label.c_str(), Chosen, taken ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None);
+}
+
 // the feeders of the substations of the file File in the combo; true - one picked, into Picked
 bool feeder_items(std::string_view const File, std::string_view const Chosen, std::string &Picked)
 {
@@ -10448,7 +10469,7 @@ bool feeder_items(std::string_view const File, std::string_view const Chosen, st
 		if (station == nullptr || catenary_substation_file(k) != File)
 			continue;
 		for (auto const &outlet : station->outlets)
-			if (auto const name{station->name + "." + outlet.name}; ImGui::Selectable(name.c_str(), name == Chosen))
+			if (auto const name{station->name + "." + outlet.name}; feeder_item(File, name, outlet, name == Chosen))
 			{
 				Picked = name;
 				picked = true;
@@ -10640,18 +10661,6 @@ void catenary_editor::render_disconnector_end(char const *Id, char const *Label,
 	ImGui::PopID();
 }
 
-// the feeders of a substation in the combo
-void catenary_editor::render_feeder_outlets(catenary::substation const &station)
-{
-	auto &item{m_catenary.new_disconnector};
-	for (auto const &outlet : station.outlets)
-	{
-		auto const name{station.name + "." + outlet.name};
-		if (ImGui::Selectable(name.c_str(), name == item.outlet))
-			item.outlet = name;
-	}
-}
-
 // the feeder of a substation of this file whose disconnector it becomes
 void catenary_editor::render_disconnector_feeder(std::string_view const file)
 {
@@ -10662,13 +10671,7 @@ void catenary_editor::render_disconnector_feeder(std::string_view const file)
 		// none: the feeder, or another disconnector, can be picked on its row later
 		if (ImGui::Selectable("-", item.outlet.empty()))
 			m_catenary.new_disconnector.outlet.clear();
-		for (std::size_t k = 0; k < catenary_substation_size(); ++k)
-		{
-			auto const *station{catenary_substation_get(k)};
-			if (station == nullptr || catenary_substation_file(k) != file)
-				continue;
-			render_feeder_outlets(*station);
-		}
+		feeder_items(file, {}, m_catenary.new_disconnector.outlet);
 		ImGui::EndCombo();
 	}
 }
@@ -10711,8 +10714,9 @@ void catenary_editor::catenary_disconnector_make(std::string const &file, bool c
 	tool.status = format(item.feeder ? STR_C("Disconnector %s with the feeder cable, closed") : STR_C("Disconnector %s between the chains, open"), made.name.c_str());
 	if (across)
 		tool.status = format(STR_C("Disconnector %s across the section insulator at %s, closed"), made.name.c_str(), made.from_point.c_str());
-	// the feeder takes it as its way into the catenary
+	// the feeder takes it as its way into the catenary; the next one doesn't take the same feeder
 	catenary_feeder_link(file, made.name);
+	tool.new_disconnector.outlet.clear();
 }
 
 // a new disconnector (the user 2026-12-13: placing them had to be simpler): a feeder one, from a chain to the cable of a feeder of a

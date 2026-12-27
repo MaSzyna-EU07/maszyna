@@ -249,6 +249,22 @@ outlet_map collect_outlets( name_map<bool> &used ) {
     return outletof;
 }
 
+// the feeders whose disconnector isn't in the file of their substation: they give no current, so the log says it
+void report_lost_disconnectors() {
+    std::unordered_set<std::string> listed;
+    for( std::size_t index = 0; index < catenary_disconnector_size(); ++index ) {
+        if( auto const *item { catenary_disconnector_get( index ) }; item != nullptr ) { listed.insert( catenary_disconnector_file( index ) + '\n' + item->name ); }
+    }
+    for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
+        auto const *station { catenary_substation_get( index ) };
+        if( station == nullptr ) { continue; }
+        for( auto const &outlet : station->outlets ) {
+            if( outlet.disconnector.empty() || listed.contains( catenary_substation_file( index ) + '\n' + outlet.disconnector ) ) { continue; }
+            ErrorLog( "Bad catenary: feeder \"" + station->name + "." + outlet.name + "\" goes through disconnector \"" + outlet.disconnector + "\", which isn't there" );
+        }
+    }
+}
+
 // zasilacz wpisany w scenerię
 bool scenery_input( std::string const &name, catenary_power::source_input &item ) {
     // dorobiony przez symulator dla nazwy bez zasilacza: łańcuchy z nią są w trybie uproszczonym, nie zasila obwodu
@@ -428,6 +444,7 @@ void rebuild() {
     name_map<bool> used;
     for( auto const &input : inputs ) { used.try_emplace( input.power, true ); }
     auto const outletof { collect_outlets( used ) };
+    report_lost_disconnectors();
     auto sources { collect_sources( used ) };
     // odłączniki: punkty łańcuchów jako końce przęseł; z kablem zasilacza - przyłącze zasilacza przęsła po stronie "od"
     std::vector<catenary_power::link_input> links;
