@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "application/editormoderails.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
@@ -382,11 +383,11 @@ void editor_mode::catenaryTools(std::vector<tool_button> &Buttons)
 
 void editor_mode::roadTools(std::vector<tool_button> &Buttons)
 {
-	auto &tool{m_roadtool};
-	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"), tool.tool == 0, [this]() { road_choose_tool(0); });
-	Buttons.emplace_back(icon::road, STR_C("Build"), nullptr, STR_C("LMB: start a road, then each next point; on a loose end, the side of a road or a junction it's joined to them"), tool.tool == 1, [this]() { road_choose_tool(1); });
-	Buttons.emplace_back(icon::place, STR_C("Place"), nullptr, STR_C("Level crossings, and the points where vehicles appear on the roads or are taken off them"), tool.tool == 2, [this]() { road_choose_tool(2); });
-	if (tool.tool == 2)
+	auto &tool{*roadTool};
+	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"), tool.Chosen() == 0, [&tool]() { tool.Choose(0); });
+	Buttons.emplace_back(icon::road, STR_C("Build"), nullptr, STR_C("LMB: start a road, then each next point; on a loose end, the side of a road or a junction it's joined to them"), tool.Chosen() == 1, [&tool]() { tool.Choose(1); });
+	Buttons.emplace_back(icon::place, STR_C("Place"), nullptr, STR_C("Level crossings, and the points where vehicles appear on the roads or are taken off them"), tool.Chosen() == 2, [&tool]() { tool.Choose(2); });
+	if (tool.Chosen() == 2)
 	{
 		// what the place tool puts
 		std::array const kinds = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
@@ -396,13 +397,13 @@ void editor_mode::roadTools(std::vector<tool_button> &Buttons)
 		                                    STR_C("LMB on a road puts a pedestrian crossing across it.")};
 		for (int index = 0; index < static_cast<int>(std::size(kinds)); ++index)
 		{
-			Buttons.emplace_back(icon::count, kinds[index], nullptr, nullptr, tool.placekind == index, [&tool, index]() { tool.placekind = index; }, index == 0);
+			Buttons.emplace_back(icon::count, kinds[index], nullptr, nullptr, tool.PlacedKind() == index, [&tool, index]() { tool.ChoosePlaced(index); }, index == 0);
 			Buttons.back().description = descriptions[index];
 		}
 	}
 	Buttons.emplace_back(icon::road_profile, STR_C("Profile"), editor_commands::key_text(editor_commands::command::roads_profile), STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
-	                   m_road_profile.open, [this]() { road_profile_window_toggle(); }, true);
-	Buttons.emplace_back(icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true);
+	                   tool.ProfileShown(), [&tool]() { tool.ToggleProfile(); }, true);
+	Buttons.emplace_back(icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.LanesShown(), [&tool]() { tool.ToggleLanes(); }, true);
 }
 
 void editor_mode::terrainTools(std::vector<tool_button> &Buttons)

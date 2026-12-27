@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "application/editormodetracknames.h"
 #include "application/editormodepower.h"
 #include "application/editoruilayer.h"
@@ -96,7 +97,7 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 	using enum editor_commands::command;
 	auto const models{dynamic_cast<TAnimModel *>(m_node) != nullptr && ui()->mode() != nodebank_panel::TRACK};
 	// not in the middle of a drag, it would go on from the state which was undone
-	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active || m_roadtool.lifting};
+	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active || roadTool->IsLifting()};
 	switch (Id)
 	{
 	case save_version:
@@ -188,7 +189,7 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case track_labels:
 		return m_track_labels;
 	case show_lanes:
-		return m_roadtool.lanes;
+		return roadTool->LanesShown();
 	case cursor_capture:
 		return m_draw_cursor;
 	case structure_gauge:
@@ -382,7 +383,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		m_track_labels = false == m_track_labels;
 		return true;
 	case show_lanes:
-		m_roadtool.lanes = false == m_roadtool.lanes;
+		roadTool->ToggleLanes();
 		return true;
 	case cursor_capture:
 		m_draw_cursor = false == m_draw_cursor;
@@ -494,10 +495,10 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		return true;
 	}
 	case roads_profile:
-		road_profile_window_toggle();
+		roadTool->ToggleProfile();
 		return true;
 	case roads_split:
-		return road_split();
+		return roadTool->Split();
 	case catenary_continue:
 	case catenary_swap:
 	case catenary_span_step:

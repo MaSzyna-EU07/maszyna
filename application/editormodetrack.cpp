@@ -10,6 +10,7 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "editor/editorSettings.hpp"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -667,7 +668,7 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 	auto const Tab{Wanted == track_tab::straights || Wanted == track_tab::route ? plan_tab_for(selected_track()) : Wanted};
 	m_track_window_open = true;
 	m_models_open = false;
-	m_roadtool.window = false;
+	roadTool->Show(false);
 	// the tracks take the place of the power lines as the field of work
 	if (m_power_open)
 	{
@@ -911,9 +912,9 @@ void editor_mode::render_track_inspector()
 		// a closed window takes its mode with it; the roads chosen in its place stay chosen (show_track_tab() lets them go)
 		if (m_track_tab != path)
 		{
-			auto const roads{m_roadtool.window};
+			auto const shown{roadTool->IsOpen()};
 			show_track_tab(path);
-			m_roadtool.window = roads;
+			roadTool->Show(shown);
 		}
 		m_track_window_open = false;
 		return;

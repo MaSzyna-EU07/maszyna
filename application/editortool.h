@@ -29,6 +29,11 @@ namespace ground_follow
 {
 struct grading; // editor/editorGroundFollow.hpp
 }
+namespace heightmap
+{
+struct modifier; // scene/heightmapterrain.h
+}
+class TAnimModel;
 struct TrackPointChanges; // application/editormodeatp.h
 
 enum class editor_selftest_result
@@ -200,6 +205,23 @@ struct TrackIntent
 	int detail{0}; // what the tool of the intent means by it (catenary: what was hit)
 };
 
+// a texture in use, offered first in the picker
+struct TextureUse
+{
+	material_handle material{null_handle}; // null: its image is read by the name
+	std::string name;
+	int count{0}; // shown on its tile, 0: nothing
+	std::string note; // what's said of it above the tiles
+};
+// what the picker of a texture offers besides every texture of the folder
+struct TextureOffer
+{
+	char const *title; // the heading of the ones in use
+	std::function<std::vector<TextureUse>()> used; // gathered when the picker opens
+	char const *none; // the entry for no texture, nullptr: there's none
+	char const *none_name; // the name that entry gives
+};
+
 class editor_selection
 {
   public:
@@ -239,6 +261,11 @@ class editor_history
 	virtual void push_kilometrage_snapshot() = 0;
 	// the points of the train protection changed: one step of the history
 	virtual void push_trackpoint_snapshot(TrackPointChanges Changes) = 0;
+	// the change of the terrain begun before, if there's any, becomes a step of the history and the next one begins
+	virtual void terrain_history_step() = 0;
+	// room made in the history for so many steps, and its length then; the steps added since that length made one for Ctrl+Z
+	virtual std::size_t history_room(std::size_t Steps) = 0;
+	virtual void history_join_since(std::size_t Before) = 0;
 
   protected:
 	~editor_history() = default;
@@ -296,6 +323,13 @@ class editor_ground
 	virtual editor_nmt &terrain_model() = 0;
 	virtual double terrain_model_offset() const = 0;
 	virtual bool terrain_model_fitted() const = 0;
+	// height of the ground under each of the points, with the roads not taken for the ground. a point with nothing under it keeps its height
+	// Found: set for the points which have the ground under them
+	virtual std::vector<double> ground_heights(std::vector<glm::dvec3> const &Points, bool const Fresh, std::vector<char> *Found = nullptr) const = 0;
+	// the heights of the ground looked up before are dropped, the terrain has changed
+	virtual void forget_ground() = 0;
+	// the natural look set for the slopes of the terrain given to the modifier
+	virtual void shape_naturally(heightmap::modifier &Modifier) const = 0;
 
   protected:
 	~editor_ground() = default;
@@ -363,6 +397,31 @@ class editor_workspace
 	~editor_workspace() = default;
 };
 
+// the models a tool makes and takes away
+class editor_models
+{
+  public:
+	// a model just made, known by its id from now on
+	virtual void add_model(TAnimModel &Model) = 0;
+	virtual void push_models_snapshot(std::vector<TAnimModel *> const &Made) = 0; // one step of the history, none for no models
+	// one step of the history, after the one of the terrain changed before
+	virtual void remove_models(std::vector<TAnimModel *> const &Models) = 0;
+
+  protected:
+	~editor_models() = default;
+};
+
+class editor_textures
+{
+  public:
+	// a field of a texture: its image and its name, a click opens the picker, a material of the texture browser can be dropped on it.
+	// returns: true when another one was chosen, in Value
+	virtual bool texture_field(char const *Label, float const Width, std::string &Value, TextureOffer const &Offer) = 0;
+
+  protected:
+	~editor_textures() = default;
+};
+
 class editor_guide
 {
   public:
@@ -374,7 +433,7 @@ class editor_guide
 	~editor_guide() = default;
 };
 
-class editor_services : public editor_selection, public editor_view, public editor_history, public editor_templates, public editor_signals, public editor_ground, public editor_track_design, public editor_laying, public editor_cursor, public editor_workspace, public editor_guide
+class editor_services : public editor_selection, public editor_view, public editor_history, public editor_templates, public editor_signals, public editor_ground, public editor_track_design, public editor_laying, public editor_cursor, public editor_workspace, public editor_models, public editor_textures, public editor_guide
 {
   protected:
 	~editor_services() = default;

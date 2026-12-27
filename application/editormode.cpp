@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodegoto.h"
 #include "application/editormodemodelview.h"
 #include "application/editormoderails.h"
+#include "application/editormoderoad.h"
 #include "application/editormodeterrainchunks.h"
 #include "application/editormodetracknames.h"
 
@@ -663,6 +664,7 @@ editor_mode::editor_mode() {
 	terrainChunks = std::make_unique<TerrainChunkList>(view);
 	trackNames = std::make_unique<TrackNameList>(workspace);
 	modelViewer = std::make_unique<ModelViewer>(workspace);
+	roadTool = std::make_unique<RoadTool>(static_cast<editor_services &>(*this), static_cast<editor_road_history &>(*this));
 	m_userinterface = std::make_shared<editor_ui>();
 	// the area fill settings live in the node bank window, in the tab of the fill mode
 	m_minimap.underlay(&m_map_underlay_link);
@@ -673,7 +675,7 @@ editor_mode::editor_mode() {
 	ui()->set_capsule([this]() { render_capsule(); });
 	ui()->set_accent_source([this]() { return work_area_colour(current_work_area(), EditorSettings.palette() == 3); });
 	ui()->set_track_options([this]() { render_track_tool_options(); }, [this]() { render_track_selection(); });
-	ui()->set_workspace_options(editor_ui::workspace::roads, [this]() { render_road_tool_options(); }, [this]() { render_road_selection(); });
+	ui()->set_workspace_options(editor_ui::workspace::roads, [this]() { roadTool->render_options(); }, [this]() { roadTool->RenderSelection(); });
 	ui()->set_workspace_options(editor_ui::workspace::terrain, [this]() { render_terrain_tool_options(); });
 	ui()->set_workspace_options(editor_ui::workspace::power, [this]() { render_power_tool_options(); }, [this]() { render_power_selection(); });
 	ui()->set_workspace_bank(editor_ui::workspace::terrain, [this]() { render_texture_browser(); }, STR("Textures"));
@@ -746,8 +748,6 @@ editor_mode::editor_mode() {
 		render_treegenx_menu();
 		render_help_menu();
 	});
-	m_roadtool.settings.normalize();
-	road_select(nullptr);
 	ground_sources(m_orthophoto);
 	ui()->set_base_layers([this]() { render_base_layers(); });
 	editor_track::observe(this);
@@ -1811,7 +1811,7 @@ void editor_mode::tell_workspace()
     else if (m_power_open)
         ui()->set_workspace(power);
     else
-        ui()->set_workspace(m_roadtool.window ? roads : none);
+        ui()->set_workspace(roadTool->IsOpen() ? roads : none);
 }
 
 void editor_mode::prepare_scene()
@@ -1929,7 +1929,7 @@ bool editor_mode::update()
     steps.step("imagery");
 
     // the profile of a road, in a window of its own whichever part of the editor is open
-    render_road_profile_window();
+    roadTool->render_windows();
 
     // --- ImGuizmo: in-viewport transform gizmo for the selected node ---
     render_gizmo();
@@ -2000,8 +2000,8 @@ bool editor_mode::update()
     render_orthophoto_window();
 
     // roads: trajectories of the lanes, and the tools of the road window
-    update_road_tool();
-    draw_road_overlay();
+    roadTool->update();
+    roadTool->draw_overlay();
     // the roads and the terrain are fields of work, their tools are drawn in the tool options window in place of the edit mode ones
     // the cab of the vehicle driven is drawn while it's edited in the field of work of the models, as from the seat of the driver
     update_cab_view();
@@ -6976,7 +6976,7 @@ void editor_mode::choose_edit_mode(nodebank_panel::edit_mode const Mode)
 	// an edit mode is the field of work instead of the tracks, roads, terrain or models
 	m_track_window_open = false;
 	m_models_open = false;
-	m_roadtool.window = false;
+	roadTool->Show(false);
 	m_power_open = false;
 	power_leave();
 	terrain_workspace(false);
@@ -7270,7 +7270,7 @@ editor_mode::work_area editor_mode::current_work_area() const
 		return work_area::power;
 	if (m_track_window_open)
 		return m_track_tab == track_tab::catenary ? work_area::catenary : work_area::tracks;
-	if (m_roadtool.window)
+	if (roadTool->IsOpen())
 		return work_area::roads;
 	return work_area::surroundings;
 }
@@ -7327,11 +7327,11 @@ void editor_mode::choose_work_area(work_area const Area)
 		m_track_window_open = false;
 		m_models_open = false;
 		terrain_workspace(false);
-		m_roadtool.window = true;
+		roadTool->Show(true);
 		break;
 	case work_area::terrain:
 		m_track_window_open = false;
-		m_roadtool.window = false;
+		roadTool->Show(false);
 		terrain_workspace(true);
 		break;
 	case work_area::models:
@@ -7341,7 +7341,7 @@ void editor_mode::choose_work_area(work_area const Area)
 		break;
 	case work_area::power:
 		m_track_window_open = false;
-		m_roadtool.window = false;
+		roadTool->Show(false);
 		m_models_open = false;
 		terrain_workspace(false);
 		m_power_open = true;
@@ -9306,7 +9306,7 @@ void editor_mode::delete_selected()
     // what's selected: a road piece or point, a signal, an include of a scenery template, a model, tracks
     if (m_power_open && power_delete_selected())
         return;
-    if (road_delete())
+    if (roadTool->Delete())
         return;
     if (m_track_tab == track_tab::catenary && ui()->mode() == nodebank_panel::TRACK && catenary_delete_selected())
         return;
@@ -9517,11 +9517,7 @@ void editor_mode::escape_key(int const Action)
     if (false == is_press(Action) || escape_outline())
         return;
     // in the road window the first Esc gives up the road being drawn, the next one goes back to the selection
-    auto const &road{m_roadtool};
-    auto const next{editor_road::tool_after_escape(road.tool, road.chain || road.branchroad != nullptr || road.branchjunction != nullptr, road.lifting)};
-    road_cancel();
-    if (road.window && ui()->mode() != nodebank_panel::TRACK)
-        road_choose_tool(next);
+    roadTool->Escape(ui()->mode() != nodebank_panel::TRACK);
     // the first Esc drops what is going on in the track mode, the next one goes back to the selection
     if (ui()->mode() == nodebank_panel::TRACK)
         escape_track_mode();
@@ -9787,7 +9783,7 @@ bool editor_mode::workspace_takes_left(int const Action, int const Mods)
     }
 
     // with the road window open the left button works its tools, whichever edit mode is on but the track one
-    if (m_roadtool.window)
+    if (roadTool->IsOpen())
     {
         road_left(Action);
         return true;
@@ -9808,11 +9804,11 @@ bool editor_mode::workspace_takes_left(int const Action, int const Mods)
 void editor_mode::road_left(int const Action)
 {
     // Alt+LMB on a point: its height (and the other selected ones') dragged up or down
-    if (is_press(Action) && Global.altState && false == ImGui::GetIO().WantCaptureMouse && road_lift_start())
+    if (is_press(Action) && Global.altState && false == ImGui::GetIO().WantCaptureMouse && roadTool->LiftStart())
         return;
-    if (false == is_press(Action) && m_roadtool.lifting)
+    if (false == is_press(Action) && roadTool->IsLifting())
     {
-        road_lift_finish();
+        roadTool->LiftFinish();
         return;
     }
     if (is_press(Action))
@@ -9820,14 +9816,13 @@ void editor_mode::road_left(int const Action)
         // NOTE: the pick is resolved a few frames later, by then it's known whether the press was meant for the UI
         GfxRenderer->Pick_Node_Callback([this](scene::basic_node * /*node*/) {
             if (viewport_click())
-                road_click();
+                roadTool->Click();
         });
-        m_roadtool.held = true;
+        roadTool->Press();
     }
     else if (is_release(Action))
     {
-        m_roadtool.held = false;
-        road_drag_end();
+        roadTool->Release();
     }
 }
 

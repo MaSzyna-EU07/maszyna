@@ -14,10 +14,17 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "application/editormodecatenary.h"
 #include "application/editormodepower.h"
+#include "application/editormoderoad.h"
+#include "application/editoruilayer.h"
+#include "model/AnimModel.h"
+#include "scene/heightmapterrain.h"
 #include "utilities/translation.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // the catenary (application/editormodecatenary.h)
@@ -155,4 +162,132 @@ void editor_mode::power_leave() const
 {
 	if (m_power_editor)
 		m_power_editor->leave();
+}
+
+// the roads (application/editormoderoad.h): the history and the models they reach the editor for
+
+void editor_mode::push_road_snapshot(editor_road::record Record)
+{
+	if (Record.empty())
+		return;
+
+	if (m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
+	{
+		m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
+		++m_history_changes;
+	}
+
+	// the entry is listed under the name of the first thing it's about
+	scene::basic_node const *node{nullptr};
+	if (false == Record.roads.empty())
+		node = Record.roads.front().first;
+	else if (false == Record.roads_created.empty())
+		node = Record.roads_created.front();
+	else if (false == Record.roads_removed.empty())
+		node = Record.roads_removed.front();
+	else if (false == Record.junctions.empty())
+		node = Record.junctions.front().first;
+	else if (false == Record.junctions_created.empty())
+		node = Record.junctions_created.front();
+	else if (false == Record.junctions_removed.empty())
+		node = Record.junctions_removed.front();
+	else if (false == Record.points.empty())
+		node = Record.points.front().first;
+	else if (false == Record.points_created.empty())
+		node = Record.points_created.front();
+	else
+		node = Record.points_removed.front();
+	EditorSnapshot snap;
+	snap.action = EditorSnapshot::Action::RoadEdit;
+	snap.node_name = node->name();
+	snap.position = node->location();
+	snap.roads = std::move(Record);
+	m_history.push_back(std::move(snap));
+	g_redo.clear();
+}
+
+void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo)
+{
+	if (Snapshot.roads.empty())
+		return;
+	EditorSnapshot opposite{Snapshot};
+	opposite.roads = roadTool->Restore(Snapshot.roads, Undo);
+	Opposite.push_back(std::move(opposite));
+}
+
+std::size_t editor_mode::history_room(std::size_t const Steps)
+{
+	// so many more steps fit without the oldest being dropped while they're made: the count kept stays a place in the history
+	if (m_max_history_size >= 0 && m_history.size() + Steps > static_cast<std::size_t>(m_max_history_size))
+	{
+		auto const over{std::min(m_history.size(), m_history.size() + Steps - static_cast<std::size_t>(m_max_history_size))};
+		m_history.erase(m_history.begin(), m_history.begin() + static_cast<std::ptrdiff_t>(over));
+		++m_history_changes;
+	}
+	return m_history.size();
+}
+
+void editor_mode::history_join_since(std::size_t const Before)
+{
+	for (auto i = Before + 1; i < m_history.size(); ++i)
+		m_history[i].joined = true;
+}
+
+void editor_mode::add_model(TAnimModel &Model)
+{
+	add_to_hierarchy(&Model);
+}
+
+void editor_mode::push_models_snapshot(std::vector<TAnimModel *> const &Made)
+{
+	if (Made.empty())
+		return;
+	EditorSnapshot step;
+	step.action = EditorSnapshot::Action::Array;
+	for (auto *model : Made)
+	{
+		EditorSnapshot::array_copy copy;
+		copy.model = model;
+		copy.uuid = model->uuid;
+		step.layer = model->layer();
+		step.copies.push_back(std::move(copy));
+	}
+	trim_history();
+	m_history.push_back(std::move(step));
+	g_redo.clear();
+}
+
+void editor_mode::remove_models(std::vector<TAnimModel *> const &Models)
+{
+	// the models go in a step of the history which keeps what puts each back
+	EditorSnapshot step;
+	step.action = EditorSnapshot::Action::Array;
+	step.copies_removed = true;
+	for (auto *model : Models)
+	{
+		if (m_node == model)
+		{
+			m_node = nullptr;
+			ui()->set_node(nullptr);
+		}
+		EditorSnapshot::array_copy copy;
+		copy.uuid = model->uuid;
+		model->export_as_text(copy.serialized);
+		copy.name = model->name();
+		copy.position = model->location();
+		copy.rotation = model->Angles();
+		copy.scale = model->Scale();
+		step.layer = model->layer();
+		step.copies.push_back(std::move(copy));
+		erase_model(model);
+	}
+	terrain_history_step();
+	trim_history();
+	m_history.push_back(std::move(step));
+	g_redo.clear();
+}
+
+void editor_mode::shape_naturally(heightmap::modifier &Modifier) const
+{
+	Modifier.natural = m_natural;
 }
