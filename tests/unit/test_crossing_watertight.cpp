@@ -13,6 +13,7 @@
 #include "editor/norms/norms.hpp"
 #include "world/CrossingPanels.h"
 #include "track_text.h"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <cmath>
@@ -326,7 +327,7 @@ void no_hump(crossing_built const &Crossing, level_crossing::rail_track const &A
 		auto const grade{(hb - ha) / (to - from)};
 		double previous{0.0};
 		auto first{true};
-		for (double s = from + 0.01; s <= to - 0.01; s += 0.05) {
+		for (auto const s : stepped(from + 0.01, to - 0.01, 0.05)) {
 			CAPTURE(offset);
 			CAPTURE(s);
 			double y{0.0};
@@ -420,7 +421,7 @@ double joints_meet(crossing_built const &Crossing) {
 		auto const joint{plan(axis.points[segment_data::point::end])};
 		auto const along{glm::normalize(plan(axis.points[segment_data::point::end] - axis.points[segment_data::point::start]))};
 		glm::dvec2 const left{along.y, -along.x};
-		for (double s = -3.45; s <= 3.45; s += 0.01) {
+		for (auto const s : stepped(-3.45, 3.45, 0.01)) {
 			auto const point{joint + left * s};
 			double a{0.0}, b{0.0};
 			if (false == top(Crossing.surfaces[i], point - along * 0.000001, point, a) || false == top(Crossing.surfaces[i + 1], point + along * 0.000001, point, b))
@@ -674,7 +675,7 @@ TEST_CASE("crossing watertight: the surface between two tracks on curves goes on
 		double along{0.0}, across{0.0};
 		road_crossing::track_frame(track, plan(other.point), along, across);
 		auto const side{across >= 0.0 ? 1.0 : -1.0};
-		for (double s = -5.0; s <= 5.0; s += 0.25) {
+		for (auto const s : stepped(-5.0, 5.0, 0.25)) {
 			glm::dvec2 right;
 			auto const centre{track.axis_at(s, right)};
 			auto const band{road_crossing::band(track)};

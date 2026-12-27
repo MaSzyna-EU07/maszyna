@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <sstream>
 
 namespace editor_records
@@ -880,15 +881,12 @@ std::string orthophoto_line(bool const Enabled, bool const Origin, double const 
 {
 	// how the imagery is shown is the user's, kept with the editor (EditorSettings); the scenery keeps whether it's on and where the
 	// scenery lies
-	char text[256];
-	std::snprintf(text, sizeof(text), "on %d", Enabled ? 1 : 0);
-	std::string result{text};
+	std::string result{Enabled ? "on 1" : "on 0"};
 	if (false == Layer.empty())
 		result.append(" layer ").append(Layer);
 	if (Origin)
 	{
-		std::snprintf(text, sizeof(text), " origin %.2f %.2f", North, East);
-		result += text;
+		result += std::format(" origin {:.2f} {:.2f}", North, East);
 		if (Aligned)
 			result += " aligned";
 	}

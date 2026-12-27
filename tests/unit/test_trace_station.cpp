@@ -6,6 +6,7 @@
 #include "doctest.h"
 #include "editor/editorTraceStation.hpp"
 #include "noise.h"
+#include "utilities/stepped.h"
 #include "editor/editorSwitchDesign.hpp"
 
 #include <algorithm>
@@ -73,7 +74,7 @@ struct clicks {
 };
 clicks clicked(trace_station::straight const &Main, trace_station::turnout_shape const &Shape, double const Start, int const Direction, int const Side, double const Before, double const Spacing, double const Beyond,
                double const Sigma, unsigned const Seed) {
-	std::mt19937 random{Seed};
+	std::mt19937 random{Seed}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	portable_normal noise{0.0, Sigma};
 	auto const x{Main.direction * static_cast<double>(Direction)};
 	auto const y{left(x) * static_cast<double>(Side)};
@@ -84,7 +85,7 @@ clicks clicked(trace_station::straight const &Main, trace_station::turnout_shape
 		result.sigmas.push_back(Sigma);
 	};
 	add(origin - x * Before);
-	for (double along = 6.0; along <= Shape.length + Beyond + 1e-9; along += Spacing) {
+	for (auto const along : stepped(6.0, Shape.length + Beyond + 1e-9, Spacing)) {
 		auto const local{diverging_at(Shape, along)};
 		add(origin + x * local.x + y * local.y);
 	}
@@ -209,7 +210,7 @@ TEST_CASE("trace_station: the spacing rounded to the usual ones, else to 5 cm") 
 
 TEST_CASE("trace_station: a run of the clicks keeping one spacing from a straight track beside it, the clicks before and after it left out") {
 	std::vector<glm::dvec2> const track{{0.0, 0.0}, {1000.0, 0.0}};
-	std::mt19937 random{7};
+	std::mt19937 random{7}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	portable_normal noise{0.0, 0.08};
 	std::vector<glm::dvec2> points;
 	std::vector<double> sigmas;
@@ -218,7 +219,7 @@ TEST_CASE("trace_station: a run of the clicks keeping one spacing from a straigh
 		points.push_back({x, y});
 		sigmas.push_back(0.08);
 	}
-	for (double x = 200.0; x <= 600.0; x += 80.0) {
+	for (auto const x : stepped(200.0, 600.0, 80.0)) {
 		points.push_back({x + noise(random), 4.73 + noise(random)});
 		sigmas.push_back(0.08);
 	}
@@ -253,12 +254,12 @@ TEST_CASE("trace_station: a run alongside a curved track, its arcs concentric") 
 		auto const angle{i / radius};
 		track.push_back({radius * std::sin(angle), radius * (1.0 - std::cos(angle))});
 	}
-	std::mt19937 random{3};
+	std::mt19937 random{3}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	portable_normal noise{0.0, 0.05};
 	std::vector<glm::dvec2> points;
 	std::vector<double> sigmas;
 	// on its outside, 5.02 m off
-	for (double s = 50.0; s <= 550.0; s += 100.0) {
+	for (auto const s : stepped(50.0, 550.0, 100.0)) {
 		auto const angle{s / radius};
 		auto const at{(radius + 5.02 + noise(random))};
 		points.push_back({at * std::sin(angle), radius - at * std::cos(angle)});
@@ -358,7 +359,7 @@ TEST_CASE("trace_station: the turnout a line ends with told by the few clicks of
 		for (unsigned seed = 1; seed <= 6; ++seed) {
 			CAPTURE(name);
 			CAPTURE(seed);
-			std::mt19937 random{seed * 977u};
+			std::mt19937 random{seed * 977u}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 			portable_normal noise{0.0, 0.1};
 			auto const direction{seed % 2 == 0 ? 1 : -1};
 			auto const side{seed % 3 == 0 ? 1 : -1};
@@ -370,7 +371,7 @@ TEST_CASE("trace_station: the turnout a line ends with told by the few clicks of
 			auto first{0.0};
 			while (station_offset(shape, 4.75, first) < 1.5)
 				first += 0.5;
-			for (auto along{first + 0.5}; along <= first + 70.0; along += 10.0) {
+			for (auto const along : stepped(first + 0.5, first + 70.0, 10.0)) {
 				points.push_back(main.point(start) + x * along + y * station_offset(shape, 4.75, along) + glm::dvec2{noise(random), noise(random)});
 				sigmas.push_back(0.1);
 			}
@@ -391,11 +392,11 @@ TEST_CASE("trace_station: the arc joining the diverging track of a turnout onto 
 	auto const &end{shape.diverging.back()};
 	auto const heading{glm::normalize(end - shape.diverging[shape.diverging.size() - 2])};
 	trace_station::straight const alongside{{0.0, 4.75}, {1.0, 0.0}};
-	std::mt19937 random{21};
+	std::mt19937 random{21}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	portable_normal noise{0.0, 0.05};
 	std::vector<glm::dvec2> points;
 	std::vector<double> sigmas;
-	for (double along = end.x + 4.0; along <= 90.0; along += 5.0) {
+	for (auto const along : stepped(end.x + 4.0, 90.0, 5.0)) {
 		points.push_back({along + noise(random), station_offset(shape, 4.75, along) + noise(random)});
 		sigmas.push_back(0.05);
 	}

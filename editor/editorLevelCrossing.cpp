@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorLevelCrossing.hpp"
 
 #include "world/Segment.h"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <cmath>
@@ -351,7 +352,7 @@ std::vector<double> crossing_stations(design_input const &Input)
 		auto const step{0.25};
 		auto const lateral = [&](double const Station) { return glm::dot(plan(line.point(Station)) - plan(track.point), track.right()); };
 		auto previous{lateral(0.0)};
-		for (double station = step; station <= line.length() + 1e-9; station += step)
+		for (auto const station : stepped(step, line.length() + 1e-9, step))
 		{
 			auto const here{std::min(station, line.length())};
 			auto const current{lateral(here)};
@@ -661,7 +662,7 @@ design_result design(design_input const &Input)
 			if (panel.top > plane + 0.3 || panel.top < plane - 0.02)
 				continue;
 			double from{std::numeric_limits<double>::max()}, to{-1.0};
-			for (double station = std::max(0.0, entry.from - 5.0); station <= std::min(total, entry.to + 5.0); station += 0.02)
+			for (auto const station : stepped(std::max(0.0, entry.from - 5.0), std::min(total, entry.to + 5.0), 0.02))
 			{
 				auto const centre{plan(line.point(station))};
 				auto const left{left_of(line.along(station)) * line.halfwidth(station)};
@@ -834,7 +835,7 @@ design_result design(design_input const &Input)
 			double from, to;
 		} under{std::numeric_limits<double>::max(), -1.0};
 		for (auto const &[from, to] : extents)
-			for (double station = from; station <= to; station += 0.02)
+			for (auto const station : stepped(from, to, 0.02))
 			{
 				auto const centre{plan(line.point(station))};
 				auto const left{left_of(line.along(station)) * line.halfwidth(station)};
@@ -1050,7 +1051,7 @@ design_result design(design_input const &Input)
 		auto const &first{decks[part.decks.front()]};
 		auto const &last{decks[part.decks.back()]};
 		for (auto const &[from, to] : {std::pair{std::max(part.from, first.from - approach_length), first.from - ease}, std::pair{last.to + ease, std::min(part.to, last.to + approach_length)}})
-			for (double station = from; station <= to; station += 0.1)
+			for (auto const station : stepped(from, to, 0.1))
 				result.steepest = std::max(result.steepest, std::abs(slope_at(station)));
 		for (auto const index : part.decks)
 			result.cross_slope = std::max(result.cross_slope, std::abs(slope_on(decks[index], 0.5 * (decks[index].from + decks[index].to))));

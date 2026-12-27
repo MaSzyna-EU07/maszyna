@@ -11,7 +11,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/CrossingPanels.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -206,7 +208,7 @@ bool parse(std::string const &Name, spec &Spec)
 		piece kind;
 	};
 	// the longer names first: pws before pw
-	static kind_name const kinds[]{{"pws", piece::pws}, {"pw", piece::pw}, {"pz", piece::pz}, {"in", piece::inner_row}, {"out", piece::outer_row}};
+	static std::array const kinds{kind_name{"pws", piece::pws}, kind_name{"pw", piece::pw}, kind_name{"pz", piece::pz}, kind_name{"in", piece::inner_row}, kind_name{"out", piece::outer_row}};
 	bool found{false};
 	for (auto const &entry : kinds)
 	{
@@ -232,7 +234,7 @@ bool parse(std::string const &Name, spec &Spec)
 		{
 			result.slope = std::stoi(rest.substr(bent + 1)) / 10000.0;
 		}
-		catch (...)
+		catch (std::logic_error const &) // not a number, or out of range
 		{
 			return false;
 		}
@@ -246,7 +248,7 @@ bool parse(std::string const &Name, spec &Spec)
 		if (times != std::string::npos)
 			result.count = std::stoi(rest.substr(times + 1));
 	}
-	catch (...)
+	catch (std::logic_error const &) // not a number, or out of range
 	{
 		return false;
 	}

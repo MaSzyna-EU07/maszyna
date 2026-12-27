@@ -8,6 +8,7 @@
 #include "editor/editorLevelCrossing.hpp"
 #include "world/CrossingPanels.h"
 #include "track_text.h"
+#include "utilities/stepped.h"
 
 #include <cmath>
 #include <string>
@@ -103,7 +104,7 @@ TEST_CASE("level crossing: the surface lies in the plane of the heads within 1 m
 			// the tops of both heads, at their middle and across their whole tread, along the rails where the road lies over them
 			auto checked{0};
 			for (auto const side : {-1, 1})
-				for (double along = -6.0; along <= 6.0; along += 0.25)
+				for (auto const along : stepped(-6.0, 6.0, 0.25))
 					for (auto const out : {0.016, 0.036, 0.057}) {
 						auto const head{rail_head(*track, side, s + along, out)};
 						double height{0.0};
@@ -194,7 +195,7 @@ TEST_CASE("level crossing: the approaches no steeper than 3% within 20 m of the 
 		CHECK(result.from > 60.0 - 1.3 - level_crossing::reach - 0.5);
 		CHECK(result.to < 60.0 + 1.3 + level_crossing::reach + 0.5);
 		double steepest{0.0};
-		for (double x = -1.3 - 20.0; x <= 1.3 + 20.0; x += 0.1) {
+		for (auto const x : stepped(-1.3 - 20.0, 1.3 + 20.0, 0.1)) {
 			if (std::abs(x) < 1.3 + level_crossing::ease + 0.1)
 				continue;
 			auto const station{x + 60.0 - result.from};
@@ -232,7 +233,7 @@ TEST_CASE("level crossing: two tracks of different cant side by side, each in it
 	CHECK(result.cant_low == doctest::Approx(0.0).epsilon(0.001));
 	for (auto const *track : {flat.get(), canted.get()})
 		for (auto const side : {-1, 1})
-			for (double along = -3.0; along <= 3.0; along += 0.5) {
+			for (auto const along : stepped(-3.0, 3.0, 0.5)) {
 				auto const head{rail_head(*track, side, 50.0 + along, 0.036)};
 				double height{0.0};
 				REQUIRE(level_crossing::surface_height(result.pieces, 3.5, {head.x, head.z}, height));
@@ -247,7 +248,7 @@ TEST_CASE("level crossing: two tracks of different cant side by side, each in it
 	auto const a{from.x}, b{to.x};
 	auto const ha{from.y}, hb{to.y};
 	CHECK(b - a > 2.5);
-	for (double x = a + 0.01; x <= b - 0.01; x += 0.05) {
+	for (auto const x : stepped(a + 0.01, b - 0.01, 0.05)) {
 		CAPTURE(x);
 		double height{0.0};
 		REQUIRE(level_crossing::surface_height(result.pieces, 3.5, {x, 50.0}, height));
@@ -472,8 +473,8 @@ TEST_CASE("level crossing: the panels CBP lying on a canted track: the road at t
 	};
 	double worst{0.0};
 	int samples{0};
-	for (double x = -1.6; x <= 1.6; x += 0.02)
-		for (double z = 47.0; z <= 53.0; z += 0.02) {
+	for (auto const x : stepped(-1.6, 1.6, 0.02))
+		for (auto const z : stepped(47.0, 53.0, 0.02)) {
 			glm::dvec2 const point{x, z};
 			auto const under{std::any_of(panels.begin(), panels.end(), [&](auto const &Panel) { return inside(Panel.outline, point); })};
 			double height{0.0};
@@ -497,8 +498,8 @@ TEST_CASE("level crossing: the panels CBP lying on a canted track: the road at t
 		level_crossing::surface_height(result.pieces, 3.5, {X, Z}, height);
 		return world_vertex{{X, height, Z}, {0.f, 1.f, 0.f}, {0.f, 0.f}};
 	};
-	for (double x = -3.0; x < 3.0 - 1e-9; x += 0.1)
-		for (double z = 46.6; z < 53.4 - 1e-9; z += 0.1) {
+	for (auto const x : stepped(-3.0, 3.0 - 1e-9, 0.1))
+		for (auto const z : stepped(46.6, 53.4 - 1e-9, 0.1)) {
 			auto const a{at(x, z)}, b{at(x, z + 0.1)}, c{at(x + 0.1, z + 0.1)}, d{at(x + 0.1, z)};
 			mesh.insert(mesh.end(), {a, b, c, a, c, d});
 		}

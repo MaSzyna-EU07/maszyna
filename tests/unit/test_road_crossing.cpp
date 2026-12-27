@@ -6,6 +6,7 @@
 #include "world/RoadCrossing.h"
 #include "model/vertex.h"
 #include "track_text.h"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <cmath>
@@ -224,7 +225,7 @@ TEST_CASE("road crossing: the gaps along the rails of a curve follow the rails, 
 	REQUIRE(gaps.size() > 2);
 	// the middle of each head, along the rails as far as the road reaches, lies in a gap
 	auto const &segment{*arc->CurrentSegment()};
-	for (double along = -3.9; along <= 3.9; along += 0.3)
+	for (auto const along : stepped(-3.9, 3.9, 0.3))
 		for (auto const side : {-1.0, 1.0}) {
 			glm::dvec3 point, right;
 			segment.plan_frame(0.5 * length + along, point, right);
@@ -348,7 +349,7 @@ TEST_CASE("road crossing: the height a wheel or a foot gets across the rails has
 	// across each rail: from inside the flangeway to past the field side of the head, every 5 mm
 	std::vector<double> across;
 	for (int side : {-1, 1})
-		for (double offset = 0.55; offset <= 0.95 + 1e-9; offset += 0.005)
+		for (auto const offset : stepped(0.55, 0.95 + 1e-9, 0.005))
 			across.push_back(10.0 + side * offset);
 	// the vehicles of the road go along its lanes: invisible road tracks the road makes of its axis as it loads (road_node::create_lanes,
 	// offset_path), their ends where the surface is, the left of the road and its right. The grooves aren't a part of them

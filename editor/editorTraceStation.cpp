@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 
 #include "editor/editorGeometry.hpp"
+#include "utilities/stepped.h"
 
 namespace trace_station
 {
@@ -207,11 +208,11 @@ turnout_fit fit_turnout(straight const &Main, std::vector<turnout_shape> const &
 			{
 				// coarse along the track either way of the first point, then fine about the best of it
 				trial found;
-				for (double u = -length; u <= length + 1e-9; u += kCoarse)
+				for (auto const u : stepped(-length, length + 1e-9, kCoarse))
 					if (auto const each{judge(shape, direction, side, clicked + u * direction)}; each.score < found.score)
 						found = each;
 				auto const around{found.start};
-				for (double u = -kCoarse; u <= kCoarse + 1e-9; u += kFine)
+				for (auto const u : stepped(-kCoarse, kCoarse + 1e-9, kFine))
 					if (auto const each{judge(shape, direction, side, around + u)}; each.score < found.score)
 						found = each;
 				if (found.score < best.score)

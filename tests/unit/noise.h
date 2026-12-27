@@ -11,7 +11,7 @@ class portable_normal {
 public:
 	portable_normal(double const Mean, double const Sigma) : m_mean{Mean}, m_sigma{Sigma} {}
 
-	double operator()(std::mt19937 &Random) {
+	double operator()(std::mt19937 &Random) { // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 		if (m_has_spare) {
 			m_has_spare = false;
 			return m_mean + m_sigma * m_spare;

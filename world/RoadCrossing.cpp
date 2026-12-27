@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/RoadCrossing.h"
 
 #include "model/vertex.h"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <cmath>
@@ -539,7 +540,7 @@ void conform(std::vector<world_vertex> &Vertices, segment_data const &Axis, doub
 		for (auto const range : {reach, reach + 30.0})
 		{
 			auto previous{beyond(-range)};
-			for (double at = -range + 0.25; at <= range + 1e-9; at += 0.25)
+			for (auto const at : stepped(-range + 0.25, range + 1e-9, 0.25))
 			{
 				auto const current{beyond(at)};
 				if ((previous <= 0.0) != (current <= 0.0))
@@ -816,8 +817,10 @@ road_cut cut(segment_data const &Axis, double const Halfwidth, std::vector<rail_
 		auto lies{true};
 		auto samples{0};
 		for (auto const side : {-1, 1})
-			for (double along = -reach; along <= reach && lies; along += often)
+			for (auto const along : stepped(-reach, reach, often))
 			{
+				if (false == lies)
+					break;
 				auto const head{head_top(track, side, along, 0.5 * track.head)};
 				double height{0.0};
 				if (false == height_on(Axis, Halfwidth, Surface, plan(head), height))
@@ -868,7 +871,7 @@ road_cut cut(segment_data const &Axis, double const Halfwidth, std::vector<rail_
 				return false;
 			};
 			auto low{reach}, high{-reach};
-			for (double along = -reach; along <= reach; along += 0.01)
+			for (auto const along : stepped(-reach, reach, 0.01))
 				if (on_road(along))
 				{
 					low = std::min(low, along);
@@ -1208,8 +1211,8 @@ std::vector<defect> check(built_crossing const &Built, glm::dvec2 const &Low, gl
 	};
 
 	// straight down over the footprint of the road: something under each ray, and no road over a panel within its footprint
-	for (double x = Low.x; x <= High.x + 1e-9; x += Step)
-		for (double z = Low.y; z <= High.y + 1e-9; z += Step)
+	for (auto const x : stepped(Low.x, High.x + 1e-9, Step))
+		for (auto const z : stepped(Low.y, High.y + 1e-9, Step))
 		{
 			glm::dvec2 const point{x, z};
 			// within the road by 2 mm: a point on its outer edge, or past its end within the rounding, has nothing under it rightly
@@ -1259,7 +1262,7 @@ std::vector<defect> check(built_crossing const &Built, glm::dvec2 const &Low, gl
 					continue;
 				auto const along{(to - from) / length};
 				glm::dvec2 const normal{-along.y, along.x};
-				for (double s = 0.005; s < length; s += 0.01)
+				for (auto const s : stepped(0.005, length, 0.01))
 					for (auto const sign : {-1.0, 1.0})
 					{
 						auto const probe{from + along * s + normal * (0.003 * sign)};
@@ -1314,8 +1317,8 @@ std::vector<defect> check(built_crossing const &Built, glm::dvec2 const &Low, gl
 		low = glm::max(low - glm::dvec2{0.5}, Low);
 		high = glm::min(high + glm::dvec2{0.5}, High);
 		auto const step{std::max(Step, 0.05)};
-		for (double x = low.x; x <= high.x + 1e-9; x += step)
-			for (double z = low.y; z <= high.y + 1e-9; z += step)
+		for (auto const x : stepped(low.x, high.x + 1e-9, step))
+			for (auto const z : stepped(low.y, high.y + 1e-9, step))
 			{
 				glm::dvec2 const point{x, z};
 				double height{0.0};
@@ -1338,7 +1341,7 @@ std::vector<defect> check(built_crossing const &Built, glm::dvec2 const &Low, gl
 							std::vector<std::uint32_t> seen;
 							// the cells around each point along it, so a ray cutting the corner of a cell meets what's in it too
 							std::vector<std::size_t> visited;
-							for (double s = 0.0; s <= back + beyond + 0.1; s += 0.1)
+							for (auto const s : stepped(0.0, back + beyond + 0.1, 0.1))
 							{
 								auto const p{origin + direction * s};
 								for (int dr = -1; dr <= 1; ++dr)
@@ -1393,7 +1396,7 @@ std::vector<defect> check(built_crossing const &Built, glm::dvec2 const &Low, gl
 		auto const top{groove_top_width(flangeway)};
 		auto const middle{0.5 * (-(top - groove_run) + groove_tuck)};
 		for (auto const side : {-1, 1})
-			for (double along = -20.0; along <= 20.0; along += 0.01)
+			for (auto const along : stepped(-20.0, 20.0, 0.01))
 			{
 				auto const centre{head_top(track, side, along, middle)};
 				double height{0.0};
