@@ -45,6 +45,7 @@ struct skin_set {
 	std::shared_ptr<skin_meta> meta;
 	std::string skin;
 	deferred_image mini;
+	std::string mini_name; // of the file of the image in textures/mini, without the extension
 	std::string group;
 };
 

@@ -440,9 +440,10 @@ void editor_mode::sweep_create()
 	{
 		data.name = std::format("sweep_{}", ++counter);
 	} while (simulation::Sweeps.find(data.name) != nullptr);
-	auto *sweep{new sweep_node(data)};
-	sweep->define(sweep_definition());
-	sweep->mark_dirty();
+	auto made{std::make_unique<sweep_node>(data)};
+	made->define(sweep_definition());
+	made->mark_dirty();
+	auto *sweep{made.release()};
 	simulation::Sweeps.insert(sweep);
 	scene::Layers.count(sweep->layer(), scene::layer_item::model);
 	sweep->show();
@@ -1317,12 +1318,14 @@ void span_over(sweep_node::state &State, double const First, double const Last, 
 		auto const [at, out]{edge_of(State, Atend)};
 		auto const target{Target != nullptr ? *Target : at + out * Need};
 		double added{0.0};
-		for (int i = 0; i < 200 && added < Need + 0.01; ++i)
+		int lengthened{0};
+		while (lengthened < 200 && added < Need + 0.01)
 		{
 			auto const length{lengthen(State, Atend, target)};
 			if (length <= 0.0)
 				break;
 			added += length;
+			++lengthened;
 		}
 		return added > 0.0;
 	};
@@ -1771,9 +1774,10 @@ void editor_mode::bend_selection()
 	{
 		data.name = std::format("sweep_{}", ++counter);
 	} while (simulation::Sweeps.find(data.name) != nullptr);
-	auto *sweep{new sweep_node(data)};
-	sweep->define(state);
-	sweep->mark_dirty();
+	auto made{std::make_unique<sweep_node>(data)};
+	made->define(state);
+	made->mark_dirty();
+	auto *sweep{made.release()};
 	simulation::Sweeps.insert(sweep);
 	scene::Layers.count(sweep->layer(), scene::layer_item::model);
 	sweep->show();

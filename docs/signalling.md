@@ -426,6 +426,12 @@ the 124 scenarios which a track or anything else launches (`signal_templates.py 
   track of 70, and the board shows no number, so nobody sees it. So the speed of the track goes into the record, and the sign goes
   into the report. A launched W27 on a track with no speed (25, Drawinowo and Zwierzyniec) is the one whose speed has to come
   from the sign, as it is the only one there.
+- **The We indicators** tell nothing by themselves; the AI goes by the attribute `overhead` of the tracks: 0 for no current, above 0
+  with the pantographs down. It shuts off before the section, from the head of the train on (`vehicle/powerlesssection.h`), and takes the
+  current again once its pantographs are past it, which is where We9a, We9b and We9c stand for the trains they're for. In the game data
+  of December 2026 58 of the 66 We8 have a We9 ahead of them, 59 to 490 m on, but only a few tracks of Bałtyk and Drawinowo have the
+  attribute. `tools/signalling/powerless_sections.py <data root> [<folder>]` finds the tracks between them and writes it into copies of
+  their files. There are no templates yet for We1b/c, We2b/c, We3c, We9c nor We10.
 - **The other signs with nothing launching them** stay decorations: the record keeps them with no command, as today.
 
 ## Steps

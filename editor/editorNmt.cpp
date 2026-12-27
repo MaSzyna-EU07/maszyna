@@ -243,7 +243,7 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 		}
 	editor_http::client client;
 	std::string error;
-	if (false == editor_foreign::terrain(client, filled->east, filled->north, filled->pixel, filled->width, filled->height, filled->heights, no_data, error, Stop))
+	if (false == editor_foreign::terrain(client, {filled->east, filled->north, filled->pixel, filled->width, filled->height}, filled->heights, no_data, error, Stop))
 		WriteLog(std::format("Editor: NMT square at {:f},{:f}, the other sources: {}", East, North, error), logtype::generic);
 	auto const filledCount{filled->heights.size()};
 	for (std::size_t i = 0; i < filledCount; ++i)

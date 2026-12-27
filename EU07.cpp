@@ -75,6 +75,7 @@ namespace eu07m {
 int run_command_line(int Argc, char *Argv[]);
 }
 int generate_nodebank_previews(int Argc, char *Argv[]);
+int generate_vehicle_minis(int Argc, char *Argv[]);
 
 namespace
 {
@@ -319,6 +320,14 @@ std::optional<int> runTool(int argc, char **argv)
 		fflush(stderr);
 		std::_Exit(result);
 	}
+	// standalone generation of the miniatures of the vehicles: -generate-vehicle-minis [options]
+	if (argc >= 2 && std::string_view{argv[1]} == "-generate-vehicle-minis")
+	{
+		auto const result{generate_vehicle_minis(argc, argv)};
+		fflush(stdout);
+		fflush(stderr);
+		std::_Exit(result);
+	}
 	// standalone conversion of text terrain file to binary format: -btf -s <text file> [-o <binary file>]
 	if (argc >= 4 && std::string(argv[1]) == "-btf")
 	{
@@ -350,6 +359,20 @@ std::optional<int> runTool(int argc, char **argv)
 	return std::nullopt;
 }
 
+#ifdef _WIN32
+// a box with the error the simulator ends with. started by the starter (EU07_LAUNCHER), the starter tells of it, as of a crash; a test run
+// has nobody to close it, as the crash report knows (utilities/crashdump.cpp): no box waits for a click
+void tellOfError(char const *Error)
+{
+	if (std::getenv("EU07_LAUNCHER") == nullptr && false == Global.test.enabled)
+	{
+		std::string msg = "Simulator crash occurred :(\n";
+		msg += Error;
+		MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+	}
+}
+#endif
+
 // the simulator, from its start to its end. returns: the exit code
 int runSimulator(int argc, char **argv)
 {
@@ -371,6 +394,9 @@ int runSimulator(int argc, char **argv)
 	{
 		ErrorLog("Critical error, memory allocation failure: " + std::string(Error.what()));
 		crashdump::ReportFatal("out_of_memory", Error.what());
+#ifdef _WIN32
+		tellOfError("The simulator ran out of memory.");
+#endif
 		exitcode = 1;
 	}
 #ifdef _WIN32
@@ -379,14 +405,7 @@ int runSimulator(int argc, char **argv)
 		ErrorLog("Critical error: " + std::string(Error.what()));
 		// the report says what and when; where it was thrown is gone with the stack, the log tells more
 		crashdump::ReportFatal("exception", Error.what());
-		// started by the starter (EU07_LAUNCHER), the starter tells of it, as of a crash; a test run has nobody to close it, as the
-		// crash report knows (utilities/crashdump.cpp): no box waits for a click
-		if (std::getenv("EU07_LAUNCHER") == nullptr && false == Global.test.enabled)
-		{
-			std::string msg = "Simulator crash occurred :(\n";
-			msg += Error.what();
-			MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
-		}
+		tellOfError(Error.what());
 		exitcode = 1;
 	}
 #else

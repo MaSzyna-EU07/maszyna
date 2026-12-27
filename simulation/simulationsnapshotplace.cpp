@@ -40,9 +40,9 @@ std::optional<std::vector<double>> finite_numbers(record const &Entry, std::stri
 
 void set_place(record &Entry, thing_place const &Place)
 {
-	Entry.set("kind", Place.kind).set("points", numbers_text(Place.points));
+	Entry.set("kind", Place.kind).set_numbers("points", Place.points);
 	if (false == Place.sizes.empty())
-		Entry.set("sizes", numbers_text(Place.sizes));
+		Entry.set_numbers("sizes", Place.sizes);
 }
 
 std::optional<thing_place> read_place(record const &Entry)
@@ -87,8 +87,12 @@ place_index::match place_index::find(thing_place const &Place) const
 	auto const last{m_things.upper_bound(Place.points.front() + place_tolerance)};
 	for (auto thing{m_things.lower_bound(Place.points.front() - place_tolerance)}; thing != last; ++thing)
 	{
-		if (auto const &[place, index]{thing->second}; same_place(place, Place) && result.count++ == 0)
+		auto const &[place, index]{thing->second};
+		if (false == same_place(place, Place))
+			continue;
+		if (result.count == 0)
 			result.thing = index;
+		++result.count;
 	}
 	return result;
 }
