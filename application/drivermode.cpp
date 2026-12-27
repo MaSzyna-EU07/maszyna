@@ -658,7 +658,9 @@ void driver_mode::change_vehicle()
 			Global.local_start_vehicle = change_train;
 			simulation::Train = train;
 			InOutKey();
-			m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
+			// the player takes the train over, unless the AI drove it in the saved game just loaded
+			if (false == simulation::snapshot::take_ai_driver(train->name()))
+				m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
 			change_train.clear();
 		}
 	}

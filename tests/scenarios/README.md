@@ -477,6 +477,10 @@ Python 3.10+, no extra packages. Options:
   numbers (`randomseed`) than the fixed one of the test mode, for a bug that shows up only
   sometimes: run the case with a few seeds. A seed repeats a run only in the test mode, see
   below.
+- `--startup-timeout SECONDS` is the real time a simulator gets for the loading, until the first
+  row of its physicslog (300 by default). A case that takes longer fails with `the simulation
+  didn't start`. Raise it on a computer busy with something else. The case's own `timeout`
+  counts the loading in and still ends the run.
 
 ### A seed alone doesn't make a run repeatable
 
@@ -523,9 +527,10 @@ For each case the runner:
    and writes the logs to `logs/log (autotest_<case>) <date>.txt` rather than the
    shared `log.txt` (`multiplelogs`),
 3. waits until the simulator quits by itself. It gives up early when the log reports
-   `Bad vehicle` / `Bad trainset`, or when the scenario has loaded and no physicslog appeared.
+   `Bad vehicle` / `Bad trainset`, or when no physicslog appeared in `--startup-timeout`.
    After the case's `timeout` of wall-clock time the simulator ends itself with the timeout code;
-   one that doesn't is killed 30 s later,
+   one that doesn't is killed 30 s later. A run that breaks off with an exception, for instance on
+   a file held by another program for over 30 s, is a `FAIL` of its case, and the others go on,
 4. compares the result from the exit code with the case's `expect`, then runs the checks on
    the physicslog, the log and the black box.
 
@@ -795,6 +800,9 @@ a defect of the data, as `physics.trackcheck` finds on some tracks of the bundle
 on the open line, no signal in sight. The cab signal has to come on as the locomotive gets to the magnet, after 283 m; before,
 it did as the first coach got there, after 206 m.
 
+`td_terrain_file_kind`: a `terrain` directive which names a file that is none of `.txtf`, `.btf` and `.sbt`. The log has to tell that it's
+left out. It needs the assets: a run without them reads no terrain file.
+
 `eu07_td_cold_connect` (fragment `td_cold_connect.scn`) has an EU07 with a hand brake
 (`4E-ZEZ_GREY`; the plain `4e` has none) standing cold on track 1 of Stacja1 (trainset velocity 0,
 so it starts with the hand brake on) and two coaches standing 45 m ahead of it. Its driver sleeps
@@ -817,6 +825,12 @@ the buckle at 46 km/h, 1036 m from the start (`Bad driving: ... derailed on buck
 line of its own beside td.scn, at x = -3000, with no signal. The script tells it to go, 60 s later, at 40 km/h, to stand
 (`ShuntVelocity 0 0`) and 80 s after that to go on: it has to stop within some 100 m and to stand until then. Before the fix it
 drove on.
+
+`sm42_td_couple_past_shunt_signal` (fragment `td_couple_past_shunt_signal.scn`) has an SM42 on a line of its own beside td.scn,
+at x = -3000, told to couple to two coaches past a shunting signal which lets it go, with a signal at stop past them and one
+behind it which lets trains go the other way. Before the fix it turned there and back every 4 s where it stood.
+In `sm42_td_shunt_vehicles_past_signal` it is told to shunt, and the coaches stand a few metres past the shunting signal: it has
+to stop before the signal, turn round and go the other way, and not to stand there for good.
 
 `sm42_td_shunt_past_w4`, `sm42_td_shunt_at_w4`, `sm42_td_shunt_to_w4` and `sm42_td_shunt_next_w4` (fragment
 `td_shunt_w4.scn`) have an SM42 with two coaches on a line of its own beside td.scn, at x = -3000, with a timetable from the
@@ -883,6 +897,9 @@ set off by event launchers, at an hour or with a delay; `vars.trainsets` are the
 A vehicle with a user in it is left alone by the command, which the test mode can't show: nobody
 sits in a vehicle there.
 
+`td_junction_unknown_words`: a junction of roads with a word for the colour of its markings and one for its median there aren't.
+The log has to tell of both.
+
 `golf_td_signal_beyond_crossroads` (fragment `td_road_signal_beyond_crossroads.scn`, eu07/maszyna#588): a Golf runs to a signal
 at stop 38 m past crossroads, read by an event of the road before them. It has to stop at the signal; it used to stop before
 the crossroads, 50 m short. In `golf_td_signal_before_crossroads` the signal stands at the corner before them, 9 m to the side
@@ -892,7 +909,13 @@ the car: it has to keep its speed.
 
 `golf_td_turn_to_signal` (fragment `td_road_turn_signal.scn`): a Golf turns out of a road from the side at crossroads whose main
 road is 40 m long, on a way of about 23 m, and has to stop at the signal at stop past them. The AI used to measure the crossroads
-by the way the last vehicle over them took, so the car stopped 11 m past the signal.
+by the way the last vehicle over them took, so the car stopped 11 m past the signal. `golf_td_start_on_crossroads` starts
+the car on those crossroads, on its way out of the road from the side: the AI looks at the road ahead from there. The game used to
+close when it did.
+
+`golf_td_junction_way` and `golf_td_junction_way_planet` (fragment `td_road_junction_way.scn`): a Golf runs straight on over a
+junction of roads made of lanes (`node ... road`, `node ... junction`), on the plane and with `world.planet yes`. On the planet the
+ways through the junction were once laid far from the roads.
 
 `eu07_td_hauls_dead_vectron` is the timetable run with a dead locomotive in the train: behind the EU07 a
 Vectron with nobody in it, coupled with the hook and the brake hose alone (the EU07's coupling `3`) and
@@ -1108,6 +1131,14 @@ first touch, with the whole slide.
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
 cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
 
+`snapshot_td_timetable_given` (fragment `td_timetable_given.scn`) has a train which an event gave the timetable
+`td/rozklad`, moved by two minutes. The snapshot is taken before the departure; loaded, the driver has to read the
+same file again, by its folder and not by the name of the train in it, and to leave at the same time.
+
+`ini` and `load_ini` in the section are settings of the first run and of the one from the snapshot only, over the `ini` of
+the case. `snapshot_td_time_offset` saves a game moved two hours ahead, on a day in January, and loads it with neither in the
+settings: the clock, the timetable and a launcher which hasn't fired yet have to stay those of the saved game.
+
 `snapshot_td_switch_dead_end` (fragment `td_off_track.scn`) takes its snapshot after a locomotive ran off the end of a switch thrown
 to a way nothing is joined to, while the way the switch is loaded at goes on: the end is the one of the way it was thrown to.
 
@@ -1245,6 +1276,9 @@ the row instead, logged by builds from this branch on.
   cut out stops slower.
 - `moves` `vehicle`, `min_speed`, optional `direction` (`front`, or `rear`): the black box has the
   vehicle reach `min_speed` with that end leading (the physicslog speed has no direction).
+- `no_jumps` `vehicle`, optional `max_jump` (5 m): from each state of the vehicle in the black box to the next it goes no
+  farther than its speed takes it, give or take `max_jump`. `on_track` can't tell a track which lies in a wrong place: the
+  vehicle is on it all the same.
 - `traction` `from_distance`, `to_distance`, and one or more of `reaches`, `at_most`, `at_least`: the
   traction force in kN (the physicslog has it in N, whatever its header says) while the vehicle runs between
   the two distances (metres travelled, as in `distance`): its highest there reaches `reaches`, e.g. the power
