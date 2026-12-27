@@ -118,6 +118,7 @@ if (WITH_FSR AND NOT WITH_VULKAN)
 endif()
 option(WITH_PYTHON "Python 3.14 embedded scripting" ON)
 option(WITH_UART "Compile with libserialport" ON)
+option(WITH_HARDWARE_PROTOCOL_V2 "Compile with MaSzyna Hardware Protocol v2 (UART v2)" ON)
 option(WITH_LUA "Compile with lua scripting support" ON)
 option(WITH_WASM "WebAssembly script screens (wasmscreen:, wasmdestinationsign:), run by the WAMR interpreter in ref/wamr" ON)
 # no openxr runtime of a headset runs on macOS
@@ -197,6 +198,7 @@ set(SOURCES
 "world/RailLayer.cpp"
 "world/TrackUneven.cpp"
 "world/TrackBuckle.cpp"
+"world/TrackJoints.cpp"
 "world/Road.cpp"
 "world/RoadBarrier.cpp"
 "world/RoadRough.cpp"
@@ -260,6 +262,7 @@ set(SOURCES
 "vehicle/Button.cpp"
 "vehicle/Camera.cpp"
 "vehicle/ai/banking.cpp"
+"vehicle/ai/changevehicle.cpp"
 "vehicle/ai/consist.cpp"
 "vehicle/ai/controls.cpp"
 "vehicle/ai/doors.cpp"
@@ -304,6 +307,8 @@ set(SOURCES
 "model/eu07m/eu07m_load.cpp"
 "application/export_btf_standalone.cpp"
 "application/nodebank_previews_standalone.cpp"
+"application/offscreen_standalone.cpp"
+"application/vehicle_minis_standalone.cpp"
 "world/Event.cpp"
 "world/EvLaunch.cpp"
 "utilities/Float3d.cpp"
@@ -382,11 +387,13 @@ set(SOURCES
 "simulation/simulationtime.cpp"
 "simulation/memoryreport.cpp"
 "simulation/scenerychunks.cpp"
+"simulation/tileinstances.cpp"
 "simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
 "simulation/signals.cpp"
 "simulation/regionrelease.cpp"
+"simulation/regiontrack.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
 "simulation/simulationsnapshotdriver.cpp"
 "scene/sceneeditor.cpp"
@@ -567,6 +574,8 @@ set(SOURCES
 "scene/scenerychunks.cpp"
 "simulation/simulationenvironment.cpp"
 "simulation/simulationstateserializer.cpp"
+"world/worldloadreaders.cpp"
+"world/worldloadscenario.cpp"
 "rendering/precipitation.cpp"
 "scripting/pythonscreenviewer.cpp"
 "utilities/dictionary.cpp"
@@ -632,6 +641,7 @@ set(SOURCES
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
 "rendering/common/vrview.cpp"
+"rendering/common/vehiclemini.cpp"
 "rendering/common/fieldinsects.cpp"
 "scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
@@ -662,6 +672,7 @@ set(SOURCES
 
 "launcher/launchermode.cpp"
 "launcher/saved_games.cpp"
+"launcher/scenery_link.cpp"
 "launcher/scenery_list.cpp"
 "launcher/launcheruilayer.cpp"
 "launcher/vehicle_picker.cpp"
@@ -698,6 +709,28 @@ endif()
 if (WITH_UART)
 	set(DEFINITIONS ${DEFINITIONS} "WITH_UART")
 	set(SOURCES ${SOURCES} "utilities/uart.cpp")
+endif()
+
+if (WITH_HARDWARE_PROTOCOL_V2 OR WITH_ZMQ)
+	# shared TrainState registry, used both by the hardware protocol and by the zmq interface
+	set(SOURCES ${SOURCES} "hardware/registry/state_registry.cpp")
+endif()
+
+if (WITH_HARDWARE_PROTOCOL_V2)
+	set(DEFINITIONS ${DEFINITIONS} "WITH_HARDWARE_PROTOCOL_V2")
+	set(SOURCES ${SOURCES}
+		"hardware/hardware_manager.cpp"
+		"hardware/diagnostics/hardware_diagnostics.cpp"
+		"hardware/protocol/protocol_codec.cpp"
+		"hardware/protocol/protocol_defs.cpp"
+		"hardware/protocol/protocol_session.cpp"
+		"hardware/registry/command_registry.cpp"
+		"hardware/registry/hardware_symbol_registry.cpp"
+		"hardware/subscriptions/subscription_manager.cpp")
+	if (WITH_UART)
+		# the serial transport is the only one which needs libserialport
+		set(SOURCES ${SOURCES} "hardware/transport/serial_transport.cpp")
+	endif()
 endif()
 
 if (WITH_ZMQ)
@@ -1087,6 +1120,7 @@ set(CORE_SOURCES
 "utilities/inifile.cpp"
 "world/TrackBlendWeigh.cpp"
 "world/TrackBedJoint.cpp"
+"world/RailJoints.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
@@ -1195,8 +1229,10 @@ set(CORE_SOURCES
 "simulation/simulationsnapshotlist.cpp"
 "simulation/simulationsnapshotmodel.cpp"
 "simulation/simulationsnapshotmover.cpp"
+"simulation/simulationsnapshotplace.cpp"
 "simulation/simulationsnapshotscenario.cpp"
 "simulation/simulationsnapshotweather.cpp"
+"simulation/simulationsnapshotwriter.cpp"
 "vehicle/aipower.cpp"
 "vehicle/carfollowing.cpp"
 "vehicle/crossingyield.cpp"
@@ -1213,6 +1249,7 @@ set(CORE_SOURCES
 "vehicle/brakingcurve.cpp"
 "vehicle/signalpassing.cpp"
 "vehicle/signalscope.cpp"
+"vehicle/powerlesssection.cpp"
 "vehicle/brakereleaser.cpp"
 "vehicle/handover.cpp"
 "vehicle/uphillstart.cpp"
@@ -1246,6 +1283,8 @@ set(CORE_SOURCES
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
+"world/RoadPointReading.cpp"
+"world/NodeEntries.cpp"
 "world/EtcsBalise.cpp"
 # the movement authority the track side of the ETCS makes of the route ahead, which the unit tests check
 "vehicle/etcsroute.cpp"
@@ -1256,6 +1295,7 @@ set(CORE_SOURCES
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
+"simulation/scenariovalues.cpp"
 # and its cache files: the header, the name table, the directory of tiles and the tile blocks
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
@@ -1280,6 +1320,8 @@ set(CORE_SOURCES
 # and the records of the tracks, the spans of the catenary and its power sources, with the reading of a track the loader shares
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
+# and the reading of a sweep, which the loader and the check of its records share
+"world/SweepReading.cpp"
 "world/RailProfileFile.cpp"
 # and the records of the entries of the catenary, compared by its reader of the suspensions, which the game shares
 "world/worldsourcecatenary.cpp"
@@ -1288,6 +1330,18 @@ set(CORE_SOURCES
 "world/worldsourcescenery.cpp"
 # and the signals, whose loader reads them with the same fields
 "world/worldsourcesignal.cpp"
+# and their values read by the loader, apart so that eu07-package, which uses the types alone, doesn't link the loader
+"world/worldsourcescenerysources.cpp"
+# the load of a scenario of version 8 straight from its records into the objects, the text way shared by type
+"world/worldload.cpp"
+# the fields of the records of the tracks, the catenary and the isolated circuits read into what the game's readers read of their text
+"world/worldloadtracks.cpp"
+# and the events, memory cells, event launchers and sounds read from their records, made as their text is
+"world/worldloadlogic.cpp"
+# the names of the model instances nothing refers to, which the packages put into the surroundings
+"world/unreferrednames.cpp"
+# the state of the models of the logic the streaming makes later or lets go of, kept for them by their names
+"simulation/keptmodels.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
@@ -1296,6 +1350,8 @@ set(CORE_SOURCES
 "world/worldsourceeditor.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
+# and the reach of the cells of its catenary, written beside the index, for a load which streams the surroundings
+"world/tractionreach.cpp"
 "utilities/wholefile.cpp"
 # the files the last load of a scenario opened, opened ahead of its next load (file.openahead)
 "utilities/filesopenedahead.cpp"
@@ -1978,6 +2034,11 @@ add_library(eu07_package_tool STATIC
 	"application/uistyle.cpp"
 	"tools/package/packagelook.cpp"
 	"tools/package/packagetexts.cpp"
+	"tools/package/packagenames.cpp"
+	"tools/package/packagescript.cpp"
+	"tools/package/packagescripthelp.cpp"
+	"tools/package/packagescriptshown.cpp"
+	"tools/package/packagescriptview.cpp"
 	"tools/package/packagestructureview.cpp"
 	"tools/package/packageui.cpp"
 	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run

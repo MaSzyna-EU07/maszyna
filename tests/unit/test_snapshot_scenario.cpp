@@ -90,7 +90,7 @@ TEST_CASE("snapshot: a file written before the scenario was kept has none")
 
 TEST_CASE("snapshot: a scenario outside of the folder of the sceneries, or another file, is refused")
 {
-	for (auto const *file : {"../eu07.scn", "C:/td.scn", "/td.scn", "\\\\host\\td.scn", "td.exe", "eu07.ini", ""})
+	for (auto const *file : {"../eu07.scn", "C:/td.scn", "/td.scn", R"(\\host\td.scn)", "td.exe", "eu07.ini", ""})
 	{
 		CAPTURE(file);
 		snapshot::document document;

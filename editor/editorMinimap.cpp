@@ -91,7 +91,7 @@ void editor_minimap::worker()
 		done.where = job.first;
 		done.generation = generation;
 		std::string error;
-		done.ok = editor_foreign::layer(client, job.second, area, pixels, done.rgba, cache, error, [this]() { return m_stop.load(); }, true);
+		done.ok = editor_foreign::layer(client, job.second, {area, pixels, done.rgba}, cache, error, [this]() { return m_stop.load(); }, true);
 		std::scoped_lock lock{m_mutex};
 		if (m_stop)
 			return;

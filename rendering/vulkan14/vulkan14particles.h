@@ -49,8 +49,7 @@ class gpu_particles : public gfx::gpu_particles
 	~gpu_particles() override;
 
 	// called once, before anything is made. Frames: the frames in flight
-	void init(VkDevice Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout, allocator &Memory, uploader &Uploads, deletion_queue &Deletions, frame_ring &Ring,
-	          VkDeviceSize Alignment, std::uint32_t Frames, host Host);
+	void init(compute_resources const &Resources, std::uint32_t Frames, host Host);
 	// everything goes (the device is idle)
 	void destroy();
 

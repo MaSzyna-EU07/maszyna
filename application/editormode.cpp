@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "physics/vehicle.h"
 #include "application/editordirectcache.h"
+#include "application/editorhistorynodes.h"
 #include "application/editorprojection.h"
 
 #include "application/application.h"
@@ -55,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/glmHelpers.h"
 #include "simulation/simulation.h"
+#include "simulation/scenerychunks.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "widgets/weatherpanel.h"
@@ -1067,25 +1069,8 @@ void editor_mode::nullify_history_pointers(scene::basic_node *node)
     for (auto *tool : m_tools)
         tool->forget(node);
 
-    auto const followed = [node](infra::object_state const &State) { return State.saved.node == node; };
-    for (auto &s : m_history)
-    {
-        if (s.node_ptr == node)
-            s.node_ptr = nullptr;
-        for (auto &copy : s.copies)
-        {
-            if (copy.model == node)
-                copy.model = nullptr;
-        }
-        std::erase_if(s.infra, followed);
-    }
-
-    for (auto &s : g_redo)
-    {
-        if (s.node_ptr == node)
-            s.node_ptr = nullptr;
-        std::erase_if(s.infra, followed);
-    }
+    history_steps::forget_node(m_history, node);
+    history_steps::forget_node(g_redo, node);
 
     // deleted nodes drop out of the selection and their group
     std::erase(m_selection, node);
@@ -1819,7 +1804,10 @@ void editor_mode::prepare_scene()
 {
     // the catenary follows a change of the air temperature a piece at a time, the nearest to the camera first
     if (simulation::is_ready)
+    {
         catenary_scene_frame(Global.pCamera.Pos);
+        TTrack::update_rail_joints(Global.pCamera.Pos);
+    }
     // bindings are matched with the objects by their locations, before anything gets moved
     if (false == m_bindings_loaded && simulation::is_ready)
         infra_load();
@@ -4614,6 +4602,13 @@ bool editor_mode::drive_nearest_vehicle()
 
 void editor_mode::export_scenery()
 {
+    // the models of the tiles of the surroundings streamed around the camera are made only near it and go into no table: the export would
+    // leave them out
+    if (simulation::StreamedTiles() != 0)
+    {
+        ui()->set_status(STR("The scenery isn't exported: the models of its surroundings are streamed around the camera (world.load.tiles). Load it in the editor to export it"), true);
+        return;
+    }
     // hiding a layer clears the visibility flag of its nodes, and the flag is a part of exported node data.
     // show the hidden layers for the duration of the export, so the files get the visibility defined in the scenery
     auto const hiddenlayers = scene::Layers.hidden();
@@ -9201,6 +9196,7 @@ void editor_mode::exit()
 
     // drop selection so a stale/dangling node pointer isn't used on the next editor session
     m_node = nullptr;
+    m_selection.clear();
     select_include(0);
     m_gizmo_using = false;
     ui()->set_node(nullptr);

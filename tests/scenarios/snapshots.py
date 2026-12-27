@@ -187,6 +187,11 @@ def _greater(result: Comparison, what: str, value: float, vehicle: str) -> None:
         setattr(result, what + "_vehicle", vehicle)
 
 
+def _named_by_place(entries: list[Entry]) -> dict[str, str]:
+    """The tracks named by their places in the scenery ("#12"), by where they stand: another scenery has them elsewhere."""
+    return {e.name: f"{e.text('kind')} at {e.text('points')}" for e in entries if e.type == "trackplace" and e.name.startswith("#")}
+
+
 COUPLER_KEYS = ("coupler0", "coupler0end", "coupler0flags", "coupler1", "coupler1end", "coupler1flags")
 # of a driver: where it is in its orders and its timetable. the timers and what it saw ahead aren't compared
 DRIVER_KEYS = ("order", "orders", "orderpos", "train", "station", "nextstop", "ai", "direction")
@@ -201,6 +206,7 @@ def compare(first: list[Entry], second: list[Entry], cell_tolerance: float = 1e-
                 + (t.number("milliseconds") % 1000.0) / 1000.0
         result.time = abs(seconds(ta) - seconds(tb))
 
+    pa, pb = _named_by_place(first), _named_by_place(second)
     va, vb = by_type(first, "vehicle"), by_type(second, "vehicle")
     result.missing = sorted(va.keys() ^ vb.keys())
     for name in sorted(va.keys() & vb.keys()):
@@ -214,7 +220,7 @@ def compare(first: list[Entry], second: list[Entry], cell_tolerance: float = 1e-
         _greater(result, "velocity", abs(a.number("v") - b.number("v")), name)
         _greater(result, "pipe", abs(a.number("pipe") - b.number("pipe")), name)
         _greater(result, "cylinder", abs(a.number("brakepress") - b.number("brakepress")), name)
-        if (a.text("track0"), a.text("track1")) != (b.text("track0"), b.text("track1")):
+        if any(pa.get(a.text(k), a.text(k)) != pb.get(b.text(k), b.text(k)) for k in ("track0", "track1")):
             result.tracks.append(name)
         if any(a.text(k) != b.text(k) for k in COUPLER_KEYS):
             result.couplings.append(name)
@@ -227,7 +233,8 @@ def compare(first: list[Entry], second: list[Entry], cell_tolerance: float = 1e-
                 or abs(a.number("value2") - b.number("value2")) > cell_tolerance:
             result.memcells.append(name)
 
-    sa, sb = by_type(first, "switch"), by_type(second, "switch")
+    sa, sb = ({places.get(name, name): entry for name, entry in by_type(entries, "switch").items()}
+              for entries, places in ((first, pa), (second, pb)))
     result.switches = sorted(n for n in sa.keys() | sb.keys()
                              if n not in sa or n not in sb or sa[n].text("state") != sb[n].text("state"))
 
