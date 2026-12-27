@@ -1414,15 +1414,23 @@ void crossings_command(std::istringstream &words)
 void editor_mode::selftest_frogkey(std::istringstream &words)
 {
 	std::string name;
-	words >> name;
+	std::string value;
+	words >> name >> value;
 	auto *track{simulation::Paths.find(name)};
 	if (track == nullptr || track->eType != tt_Switch || track->SwitchExtension == nullptr)
 		WriteLog(format("SELFTEST frogkey %s: no such switch", name.c_str()));
 	else
 	{
+		if (value == "on" || value == "off")
+		{
+			auto const before{editor_track::capture(*track)};
+			track->SwitchExtension->m_frogs = (value == "on");
+			push_track_snapshot({{track, before}});
+			editor_track::commit_parameters(*track);
+		}
 		std::ostringstream text;
 		track->export_as_text(text);
-		WriteLog(format("SELFTEST frogkey %s: written %d, frog %d, crossings %zu, profile '%s'", name.c_str(), text.str().find(" frogs ") != std::string::npos ? 1 : 0,
+		WriteLog(format("SELFTEST frogkey %s: key %d, written %d, frog %d, crossings %zu, profile '%s'", name.c_str(), track->SwitchExtension->m_frogs ? 1 : 0, text.str().find(" frogs ") != std::string::npos ? 1 : 0,
 		    track->frog().valid ? 1 : 0, track->rail_crossings().size(), track->m_profile1.first.c_str()));
 	}
 }

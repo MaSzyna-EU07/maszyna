@@ -330,6 +330,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.material2 = Track.m_material2;
 	result.materialNames = Track.materialNames;
 	result.material3 = Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
+	result.frogs = Track.SwitchExtension && Track.SwitchExtension->m_frogs;
 	result.movablenose = Track.SwitchExtension && Track.SwitchExtension->m_movablenose;
 	result.bladeheel = Track.SwitchExtension ? Track.SwitchExtension->m_bladeheel : 0.0;
 	result.bladethrow = Track.SwitchExtension ? Track.SwitchExtension->m_bladethrow : 0.0;
@@ -430,6 +431,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 		Track.SwitchExtension->fVelocity = State.switchvelocity;
 		Track.SwitchExtension->straightVelocity = State.switchstraight;
 		Track.SwitchExtension->m_material3 = State.material3;
+		Track.SwitchExtension->m_frogs = State.frogs;
 		Track.SwitchExtension->m_movablenose = State.movablenose;
 		Track.SwitchExtension->m_bladeheel = State.bladeheel;
 		Track.SwitchExtension->m_bladethrow = State.bladethrow;
@@ -4062,6 +4064,7 @@ TTrack *editor_track::create_switch(switch_template const &Template, std::vector
 		write_ending(text, Style, true);
 		track = load_path(text.str(), Style, Name);
 	}
+	track->SwitchExtension->m_frogs = true;
 	track->SwitchExtension->m_movablenose = Template.movable;
 	track->SwitchExtension->m_bladeheel = Template.heel;
 	track->SwitchExtension->m_bladethrow = Template.bladethrow;
@@ -4088,6 +4091,7 @@ TTrack *editor_track::create_switch(switch_template const &Template, std::vector
 		text << "railprofile " << Style.rail_profile << ' ';
 	text << "endtrack\n";
 	auto *track{load_text(text.str(), nullptr, Name)};
+	track->SwitchExtension->m_frogs = true;
 	track->SwitchExtension->m_movablenose = Template.movable;
 	track->SwitchExtension->m_bladeheel = Template.heel;
 	track->SwitchExtension->m_bladethrow = Template.bladethrow;

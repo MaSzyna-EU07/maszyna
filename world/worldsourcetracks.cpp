@@ -199,8 +199,7 @@ constexpr std::array visual_members{
 constexpr auto visual{Optional(Grouping("visible", visual_members, "the look of a visible track (vis); none for an invisible one (unvis)"))};
 
 // the attributes after the paths, in their order, and the members of the group of an attribute each takes, by their indices (as
-// hexadecimal digits) in attribute_members. frogs is obsolete, but stays: the packages made so far have it, and the records keep an
-// attribute as its place in this list
+// hexadecimal digits) in attribute_members
 constexpr std::array<std::string_view, 33> attribute_words{
     "event0",      "event1",      "event2",    "eventall0", "eventall1",    "eventall2",    "velocity",    "velocitystraight", "isolated",
     "angle1",      "angle2",      "fouling1",  "fouling2",  "overhead",     "vradius",      "trackbed",    "railprofile",      "frogs",

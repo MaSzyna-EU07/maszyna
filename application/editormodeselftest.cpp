@@ -77,7 +77,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   crossings [name]                     logs where rails of tracks cross rails of other tracks and of what kind (acute, obtuse, middle acute or obtuse, wide), checks that each acute crossing has one partner and one nose
 //   fastentour [cell] [frames]           the camera over each cell of the grid with switches laying timbers in turn, for a fastencheck after of the whole scenery
 //   switchtimbers <model|none>           the model of the timbers set on all the switches and crossings, as the buttons of the switch tool do it
-//   frogkey name                         logs whether the obsolete frogs key of a switch is written, the frog and the crossings
+//   frogkey name [on|off]                sets or clears the frogs key of a switch (one undo step); logs the key, whether it is written, the frog and the crossings
 //   geomhash [name]                      logs the number of vertices and a hash of the drawn geometry of each rail track (rails, trackbed, cut faces), to compare builds; exact: the bits of every value, userdata and tread materials too
 //   catconvert <file> [scenery|-] [prefix] the old catenary of the scenario file (- or none: the loaded one) turned into the entries of the new one (world/catenary_conversion.h): the entries and the problems written into the file, the counts logged
 //   catreview                            the Conversion page of the catenary: the scenery analysed, waited for

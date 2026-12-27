@@ -676,7 +676,10 @@ bool TTrack::loadSwitchAttribute( track_reading::Attribute const &attribute ) {
         }
     }
     else if( str == "frogs" ) {
-        // obsolete: the frog and the check rails of every switch are made from its rails. read past, and not written any more
+        // frog and check rails made from the rails of the switch
+        if( eType == tt_Switch ) {
+            SwitchExtension->m_frogs = true;
+        }
     }
     else if( str == "movablenose" ) {
         // the frog of the switch with a movable nose
@@ -2972,7 +2975,7 @@ void export_pieces( std::ostream &output, std::vector<segment_data> const &track
     }
 }
 
-// what only a switch has: its trackbed, the nose of its frog and its blades
+// what only a switch has: its trackbed, frogs and blades
 void export_switch_attributes( std::ostream &output, TTrack const &track ) {
 
     if( track.eType != tt_Switch ) {
@@ -2981,6 +2984,9 @@ void export_switch_attributes( std::ostream &output, TTrack const &track ) {
     auto const &extension { *track.SwitchExtension };
     if( auto const trackbed { exportedMaterial( extension.m_material3, track.materialNames[ 2 ] ) }; trackbed != "none" ) {
         output << "trackbed " << trackbed << ' ';
+    }
+    if( extension.m_frogs ) {
+        output << "frogs ";
     }
     if( extension.m_movablenose ) {
         output << "movablenose ";
