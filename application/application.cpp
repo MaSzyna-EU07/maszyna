@@ -846,7 +846,8 @@ void eu07_application::queue_quit(bool direct)
 {
 	if (hold_quit())
 		return;
-	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
+	// a player who joined a network game ends only their own: the game of the others is the host's (input/commandrights.h)
+	if (direct || is_client() || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
 		return;

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "network/network.h"
 #include "network/message.h"
+#include "input/commandrights.h"
 #include "utilities/Logs.h"
 #include "scene/sn_utils.h"
 #include "utilities/Timer.h"
@@ -32,11 +33,11 @@ bool finite(command_data const &Command) {
 	       && std::isfinite(Command.location.x) && std::isfinite(Command.location.y) && std::isfinite(Command.location.z);
 }
 
-// takes out the commands with a parameter which isn't a finite number, and the recipients left with none. returns their number
-std::size_t remove_not_finite(command_queue::commands_map &Commands) {
+// takes out the commands which are Wrong, and the recipients left with none. returns their number
+template <typename Wrong_> std::size_t remove_commands(command_queue::commands_map &Commands, Wrong_ const &Wrong) {
 	std::size_t removed{0};
 	for (auto &[recipient, sequence] : Commands)
-		removed += std::erase_if(sequence, [](command_data const &Command) { return false == finite(Command); });
+		removed += std::erase_if(sequence, Wrong);
 	std::erase_if(Commands, [](auto const &Entry) { return Entry.second.empty(); });
 	return removed;
 }
@@ -230,8 +231,16 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 
 		auto commands{dynamic_cast<const request_command&>(msg).commands};
 		// refused here, before the frame goes out to the clients: no machine runs them
-		if (remove_not_finite(commands) > 0)
+		if (remove_commands(commands, [](command_data const &Command) { return false == finite(Command); }) > 0)
 			WriteLog("net: commands of a client passed over, with a parameter which isn't a finite number", logtype::net);
+		// so are those which are the host's alone (input/commandrights.h), each told of once for a client: a key held sends many
+		remove_commands(commands, [&conn](command_data const &Command) {
+			if (command_rights::taken_from_joined(Command.command))
+				return false;
+			if (conn->refused.insert(Command.command).second)
+				WriteLog(std::format("net: command {} of a client passed over, only the host may give it", simulation::Commands_descriptions[static_cast<std::size_t>(Command.command)].name), logtype::net);
+			return true;
+		});
 
 		add_commands(std::move(commands));
 	}

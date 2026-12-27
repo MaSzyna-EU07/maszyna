@@ -441,6 +441,15 @@ existing data.
   frame can take wait for the next frames. An address of `network.server` or
   `network.client` which isn't a number of an address and a port stops the start with a text which says so. Notices: players of
   networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
+- **In a network game the players who join drive, and the host looks after the game.** A player who joined gets into the vehicles,
+  drives them and works on the train as before, and may pause. The weather, the date and time, the events of the scenery (also
+  by the keys of the scenery and from the map: signals, switches, obstacles, orders to the drivers of the AI), the debug mode and
+  saving the state of the simulation are the host's: the server passes such commands of the others over and names each of them
+  once in its log. In the windows of a player who joined they are greyed out, with the reason. Quitting ends only the game of the
+  player who quits; the host quitting ends it for everyone, as before. Programs which send commands to a game which joined
+  (messages of Windows, `zmq.address`) have the rights of its player, so one which sets signals belongs on the host's machine.
+  `input/commandrights.h` lists who may give each command. The version of the protocol stays. Notices: players of networked
+  sessions. Needs: nothing.
 - **A WebAssembly screen has the limits of a Lua one.** Its memory goes up to 128 MB, and the image functions and the files read in
   one call have a limit as well (docs/script_screens_doc.md). A module over them is switched off, with the reason in the log.
   Notices: authors of WebAssembly screens. Needs: nothing.

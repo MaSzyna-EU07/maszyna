@@ -79,7 +79,7 @@ network::client_hello hello(std::int32_t const Version = 3) {
 network::request_command commands() {
 	network::request_command message;
 	command_data command{};
-	command.command = user_command::quitsimulation;
+	command.command = user_command::hornlowactivate;
 	message.commands[0].push_back(command);
 	return message;
 }
@@ -160,11 +160,45 @@ TEST_CASE("network server: a command with a parameter which isn't a finite numbe
 	CHECK(taken.at(0).size() == 2);
 }
 
+TEST_CASE("network server: a command which is the host's isn't taken from a client, the others of the message are") {
+	ready_to_load const ready;
+	test_server server;
+	auto const peer{std::make_shared<test_connection>()};
+	server.receive(peer, hello());
+
+	auto message{commands()};
+	auto const good{message.commands.at(0).front()};
+	for (auto const given : {user_command::setweather, user_command::setdatetime, user_command::timejump, user_command::queueevent, user_command::debugtoggle, user_command::quitsimulation, user_command::viewturn}) {
+		auto wrong{good};
+		wrong.command = given;
+		message.commands[0].push_back(wrong);
+		// alone for its recipient
+		message.commands[7].push_back(wrong);
+	}
+	for (auto const given : {user_command::pausetoggle, user_command::entervehicle, user_command::trainbrakefullservice}) {
+		auto taken{good};
+		taken.command = given;
+		message.commands[0].push_back(taken);
+	}
+
+	server.receive(peer, message);
+	// the client stays, also when it asks again
+	server.receive(peer, message);
+	CHECK(peer->accepted());
+	auto const taken{server.pop_commands()};
+	REQUIRE(taken.size() == 1);
+	REQUIRE(taken.at(0).size() == 8);
+	CHECK(taken.at(0)[0].command == user_command::hornlowactivate);
+	CHECK(taken.at(0)[1].command == user_command::pausetoggle);
+	CHECK(taken.at(0)[2].command == user_command::entervehicle);
+	CHECK(taken.at(0)[3].command == user_command::trainbrakefullservice);
+}
+
 // commands with a text of the length given, for a recipient of their own
 network::request_command long_commands(std::uint32_t const Recipient, std::size_t const Length) {
 	network::request_command message;
 	command_data command{};
-	command.command = user_command::queueevent;
+	command.command = user_command::entervehicle;
 	command.payload = std::string(Length, 'x');
 	message.commands[Recipient].push_back(command);
 	return message;
