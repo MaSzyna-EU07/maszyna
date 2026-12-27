@@ -137,7 +137,7 @@ void python_screen_viewer::setupWindow(window_state &Window) const
 // draws a window, unless it shows the last image already
 void python_screen_viewer::renderWindow(window_state &Window)
 {
-	unsigned char *image = nullptr;
+	std::vector<unsigned char> image;
 	int format;
 	int components;
 	int width;
@@ -161,8 +161,8 @@ void python_screen_viewer::renderWindow(window_state &Window)
 
 		size_t size = width * height * (components == GL_RGB ? 3 : 4);
 
-		image = new unsigned char[size];
-		memcpy(image, m_rt->image.data(), size);
+		image.resize(size);
+		memcpy(image.data(), m_rt->image.data(), size);
 	}
 
 	glfwMakeContextCurrent(Window.window);
@@ -177,14 +177,12 @@ void python_screen_viewer::renderWindow(window_state &Window)
 	m_ubs.projection = glm::mat4(glm::mat3(glm::translate(glm::scale(glm::mat3(), 1.0f / Window.scale), Window.offset)));
 	Window.ubo->update(m_ubs);
 
-	if (image) {
+	if (false == image.empty()) {
 		glTexImage2D(
 		    GL_TEXTURE_2D, 0,
 		    format,
 		    width, height, 0,
-		    components, GL_UNSIGNED_BYTE, image);
-
-		delete[] image;
+		    components, GL_UNSIGNED_BYTE, image.data());
 
 		if (Global.python_mipmaps) {
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);

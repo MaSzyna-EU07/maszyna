@@ -53,11 +53,14 @@ struct Trains
 		return leader;
 	}
 
-	struct Emptied
+	// the track of a scenery emptied before anything is made
+	static TTrack &lay_track()
 	{
-		Emptied() { test::reset_scenery(); }
-	} emptied; // before anything is made
-	TTrack &track{test::lay_path("line", test::straight_path({0.0, 0.0, 0.0}, {0.0, 0.0, 200.0}), 1)};
+		test::reset_scenery();
+		return test::lay_path("line", test::straight_path({0.0, 0.0, 0.0}, {0.0, 0.0, 200.0}), 1);
+	}
+
+	TTrack &track{lay_track()};
 	TDynamicObject *front{vehicle("front", 60.0)};
 	TDynamicObject *middle{vehicle("middle", 40.0)};
 	TDynamicObject *rear{vehicle("rear", 20.0)};

@@ -78,6 +78,12 @@ scenario_time::init(std::time_t timestamp) {
             ( Global.ClockLocked ? ", the time can't go faster (weather.live.locktime)" : "" ) ) );
     }
 
+    compute_zone_bias();
+}
+
+void
+scenario_time::compute_zone_bias() {
+
     // calculate time zone bias
     // retrieve relevant time zone info from system registry (or fall back on supplied default)
     // GE#660: select timezone matching defined geographic location and/or country
@@ -187,6 +193,8 @@ void scenario_time::restore( SYSTEMTIME const &Time, double const Milliseconds )
 	m_milliseconds = Milliseconds;
 	m_time.wMilliseconds = static_cast<uint16_t>( std::floor( m_milliseconds ) );
 	m_yearday = year_day( m_time.wDay, m_time.wMonth, m_time.wYear );
+	// the date may be on the other side of the change to the time of the summer or back
+	compute_zone_bias();
 }
 
 // calculates day of week for provided date

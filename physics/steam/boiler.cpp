@@ -465,15 +465,15 @@ boiler_output boiler::step(double const Deltatime, boiler_input const &Input)
 	{
 		safety_valves_open = true;
 	}
-	else if (gauge < data.working_pressure - data.safety_valve_blowdown)
+	else if (gauge < data.working_pressure - data.safety_valves.blowdown)
 	{
 		safety_valves_open = false;
 	}
 	if (safety_valves_open)
 	{
-		auto const seat{quarter_pi * data.safety_valve_seat * data.safety_valve_seat};
-		auto const lift{std::min(std::max(gauge - (data.working_pressure - data.safety_valve_blowdown), 0.0) * seat * 3.0 / data.safety_valve_spring, data.safety_valve_seat / 4.0)};
-		output.safety_valve_flow = data.safety_valves * orifice_flow({std::numbers::pi * data.safety_valve_seat * lift, safety_valve_discharge}, {pressure, line.vapour_volume}, ambient.pressure);
+		auto const seat{quarter_pi * data.safety_valves.seat * data.safety_valves.seat};
+		auto const lift{std::min(std::max(gauge - (data.working_pressure - data.safety_valves.blowdown), 0.0) * seat * 3.0 / data.safety_valves.spring, data.safety_valves.seat / 4.0)};
+		output.safety_valve_flow = data.safety_valves.count * orifice_flow({std::numbers::pi * data.safety_valves.seat * lift, safety_valve_discharge}, {pressure, line.vapour_volume}, ambient.pressure);
 	}
 	// the water carried over with the steam, the more of it the faster the steam leaves the surface and the higher the level
 	auto const taken{Input.regulator_flow + Input.auxiliary_flow + output.blower_flow + output.safety_valve_flow};
