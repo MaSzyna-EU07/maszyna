@@ -12,8 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageevents.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <format>
+#include <optional>
 #include <system_error>
 #include <utility>
 #include <variant>
@@ -27,6 +29,22 @@ using world_source_record::FieldKind;
 using world_source_record::Record;
 using world_source_record::Scalar;
 using world_source_record::Value;
+
+// the placements in force until their end
+constexpr std::array<std::pair<std::string_view, std::string_view>, 2> placementPairs{{{"origin", "endorigin"}, {"scale", "endscale"}}};
+
+// which of them the record begins (true) or ends; none for any other
+std::optional<std::pair<std::size_t, bool>> pairedPlacement(Record const &record) {
+	auto const *const form{world_source_record::FormOf(record)};
+	if (form == nullptr)
+		return std::nullopt;
+	for (std::size_t place = 0; place < placementPairs.size(); ++place) {
+		auto const &[begin, end]{placementPairs[place]};
+		if (form->name == begin || form->name == end)
+			return std::pair{place, form->name == begin};
+	}
+	return std::nullopt;
+}
 
 // whether the field holds one word of a text or a name
 bool namesField(Field const &field) {
@@ -149,6 +167,10 @@ std::string MendComments(std::string &comments) {
 			++at;
 	}
 	return {};
+}
+
+bool IsPairedPlacement(Record const &record) {
+	return pairedPlacement(record).has_value();
 }
 
 bool NamesNothing(std::string_view const word) {
@@ -309,6 +331,20 @@ std::vector<std::size_t> RecordIndex::Filter(std::uint32_t const type, std::stri
 			shown.push_back(index);
 	}
 	return shown;
+}
+
+bool RecordIndex::PlacementsPaired(std::size_t const source) const {
+	std::array<int, placementPairs.size()> open{};
+	for (auto const &entry : m_records) {
+		if (entry.source != source)
+			continue;
+		if (auto const place{pairedPlacement(entry.record)}; place.has_value()) {
+			open[place->first] += place->second ? 1 : -1;
+			if (open[place->first] < 0)
+				return false;
+		}
+	}
+	return std::ranges::all_of(open, [](int const count) { return count == 0; });
 }
 
 std::vector<std::size_t> RecordIndex::Referrers(std::size_t const record) const {

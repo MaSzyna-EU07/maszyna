@@ -118,6 +118,9 @@ existing data.
   (`remotetimetable.port` in eu07.ini), which goes on until the simulator closes; with the window never opened nothing
   listens. See `docs/phone-timetable.md`. Notices: whoever opens the window; the firewall may ask. Needs:
   `lang/phone_pl.po` in the `lang` folder of the game for the Polish texts, English without it.
+- **The window of the transcripts opens on the right side of the screen.** Before, it opened in the same place as the scenario and
+  the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
+  windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
 - **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
   default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
   cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the
@@ -247,6 +250,13 @@ existing data.
   train has left the switches between the signal and the next one, and to Sz of an entry signal up to the next signal. Where
   a W5 board stands past the switches, the reduced speed ended there before too. Notices: only sceneries with
   `node ... signal`; the other signals are read as before. `ai.signalscope no` in eu07.ini turns it off (default yes).
+- **The AI shuts off the current before a section run without power**, not once its pantograph is on it: a track with
+  `overhead 0` (between We8 and We9) or above 0 (between We2 and We3, the pantographs down). From 20 km/h up it winds the
+  controller back 5 s ahead of the section and lowers the pantographs 12 s ahead, and keeps so from the head of the train on
+  (Ie-1 § 17 ust. 20) until the last pantographs driven from there are past it, also with the engine at the back. Slower, it
+  shuts off as before. The vehicles with induction motors take no power there either, from 20 km/h up: a Traxx ran over such a
+  section on its cruise control. Notices: the sceneries with `overhead` tracks (Bałtyk, Drawinowo). `ai.powerlessahead no` in
+  eu07.ini has the AI go only by the track under its pantographs (default yes).
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
@@ -1005,6 +1015,13 @@ existing data.
   short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
   authors of the new catenary (#703).
   Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
+- **A cable between two disconnectors of the catenary** (this branch, `siec-kabel-odlacznikow`). The cable of a disconnector can go to
+  another one instead of a feeder of a substation: `to cable <disconnector>` in the entry of either of the two, "Cable to" in the
+  editor. The catenary at one of them then feeds that at the other while both are closed, through the resistance of the cable (its length in the plan, two aluminium
+  cables of 500 mm²) and with no breaker of its own, as with a bypass cable to a side line that has no feeder; one earthed is a break and shorts its
+  own side. The two can be in different files of the catenary. An entry with a name of no such disconnector is logged and gives no current;
+  `to cable -` is the cable of a feeder as before. Notices: scenery authors of the new catenary. Older builds take the cable for that of the power source of
+  the chain. Needs: nothing.
 - **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
   the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
   shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,

@@ -559,6 +559,7 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
     auto const curvelimit { curveSpeedLimit( *state.track ) };
     if( state.track->VelocityGet() == 0.0 // zatrzymanie
      || state.track->iAction // jeśli tor ma własności istotne dla skanowania
+     || ( Global.AIPowerlessAhead && state.track->fOverhead >= 0.f ) // the current is shut off before it
      || state.track->VelocityGet() != fLastVel ) // następuje zmiana prędkości
     { // odcinek dodajemy do tabelki, gdy jest istotny dla ruchu
         TableAddNew();
@@ -722,7 +723,8 @@ void TController::tableCheckPassedPoint( int const index ) {
         { // degradacja pozycji
             sSpeedTable[index].flags = sSpeedTable[index].flags.Without(enabled); // nie liczy się
         }
-        else if( sSpeedTable[index].crossRoute == 0 && ( sSpeedTable[index].flags & ( elapsed | switchTrack ) ) == elapsed && sSpeedTable[index].fVelNext < 0 ) {
+        else if( sSpeedTable[index].crossRoute == 0 && ( sSpeedTable[index].flags & ( elapsed | switchTrack ) ) == elapsed && sSpeedTable[index].fVelNext < 0
+              && powerlessAt( point ) == powerless_section::Running::usual ) {
             // jest z tyłu (najechany) i nie jest zwrotnicą ani skrzyżowaniem
             // a nie ma ograniczenia prędkości
             sSpeedTable[index].ResetFlags(); // to nie ma go po co trzymać (odtykacz usunie ze środka)
