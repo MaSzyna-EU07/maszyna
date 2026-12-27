@@ -678,6 +678,32 @@ drivermouse_input::bindings( std::string const &Control ) {
     }
 }
 
+bool
+drivermouse_input::Click( std::string const &Control ) {
+
+    using enum user_command;
+
+    auto const command { bindings( Control ).first };
+    switch( command ) {
+        case none:
+        case jointcontrollerset:
+        case mastercontrollerset:
+        case secondcontrollerset:
+        case dynamicbrakecontrollerset:
+        case trainbrakeset:
+        case independentbrakeset: {
+            return false;
+        }
+        default: {
+            break;
+        }
+    }
+    command_relay const relay;
+    relay.post( command, 0, 0, GLFW_PRESS, 0 );
+    relay.post( command, 0, 0, GLFW_RELEASE, 0 );
+    return true;
+}
+
 drivermouse_input::buttonbindings_map const &
 drivermouse_input::default_bindings() {
     using enum user_command;

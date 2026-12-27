@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 // the displays on the texture of a screen: one script may draw several monitors of a cab side by side, and the meshes
@@ -60,5 +61,21 @@ Image Crop(Image const &image, Part const &part);
 
 // the texture coordinates (v from the bottom up) of a place on the part, 0 to 1 from its top left corner
 glm::vec2 Place(Part const &part, float x, float y);
+
+// the corners of a triangle of a mesh
+using Corners = std::array<glm::vec3, 3>;
+
+// a place on the glass of a display, with the way out of it, towards who looks at it
+struct Spot
+{
+	glm::vec3 place{0.f};
+	glm::vec3 outwards{0.f};
+};
+
+// where the triangle, with its texture coordinates in uvs, shows the place of the texture, 0 to 1. nothing when it doesn't
+std::optional<Spot> SpotOf(Corners const &corners, Triangle const &uvs, glm::vec2 const &texture);
+
+// how far over the spot the triangle is, when it's within reach and faces the way the display does
+std::optional<float> Over(Spot const &spot, Corners const &corners, float reach);
 
 } // namespace screen_islands
