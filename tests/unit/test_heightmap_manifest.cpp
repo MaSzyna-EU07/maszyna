@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "stdafx.h"
 #include "doctest.h"
@@ -72,6 +73,88 @@ TEST_CASE("terrain description: a damaged one changes nothing") {
 	CHECK_FALSE(heightmap::load_manifest(folder.root() / "terrain.yaml", read, &error));
 	CHECK_FALSE(error.empty());
 	CHECK(read.layers.size() == 1);
+}
+
+TEST_CASE("terrain description: an entry which isn't whole is told of, the others are there") {
+	test::scratch_folder const folder{"manifest_entries"};
+	struct Case {
+		std::string text;
+		std::string told;
+	};
+	std::vector<Case> const cases{
+	    {"layers: [grass, {size: 4}]", "entry 2 of \"layers\""},
+	    {"water: [{name: pond, outline: [[0, 0], [1, 0]]}]", "entry 1 of \"water\""},
+	    {"water: [{name: pond, outline: [[0, 0], [1, 0], [1, 1], 7]}]", "entry 1 of \"water\""},
+	    {"water: {name: pond}", "\"water\" isn't a list"},
+	    {"modifiers: [{name: bank, points: [[0, 0, 1, 2]]}]", "entry 1 of \"modifiers\""},
+	    {"modifiers: [{name: bank, points: [[0, 0, 1, 2], [9, 0, 1, 2], [9, 9]]}]", "entry 1 of \"modifiers\""},
+	    {"patches: [{name: a, follow: true, outline: [[0, 0], [1, 0], [1, 1]]}, {name: b, outline: [[0, 0], [1, 0], [1, 1]], grid: [0, 0, 1, 2, 2], heights: [1, 2, 3]}]", "entry 2 of \"patches\""},
+	};
+	for (auto const &item : cases) {
+		CAPTURE(item.text);
+		std::ofstream{folder.root() / "terrain.yaml"} << "version: 1\nspacing: 1\n" << item.text << '\n';
+		heightmap::manifest read;
+		std::string error;
+		CHECK_FALSE(heightmap::load_manifest(folder.root() / "terrain.yaml", read, &error));
+		CHECK(error.find(item.told) != std::string::npos);
+		CHECK(read.spacing == 1.f);
+	}
+	// a list with nothing in it isn't damaged
+	std::ofstream{folder.root() / "terrain.yaml"} << "version: 1\nwater:\npatches: []\n";
+	heightmap::manifest read;
+	CHECK(heightmap::load_manifest(folder.root() / "terrain.yaml", read));
+}
+
+TEST_CASE("terrain description: an empty file isn't one") {
+	test::scratch_folder const folder{"manifest_empty"};
+	std::ofstream{folder.root() / "terrain.yaml"} << "";
+	heightmap::manifest read;
+	std::string error;
+	CHECK_FALSE(heightmap::load_manifest(folder.root() / "terrain.yaml", read, &error));
+	CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("terrain description: a line of the file of patches which isn't a patch is told of") {
+	test::scratch_folder const folder{"manifest_lines"};
+	auto const path{(folder.root() / "patches.txt").string()};
+	std::string const patch{"field\twheat\t0\t0\t0\t2\tsurface\t0\t0\t8\t0 0 20 0 20 20"};
+	auto const read = [&](std::string const &Text, std::string &Told) {
+		std::ofstream{path, std::ios::binary} << Text;
+		std::vector<heightmap::surface_patch> patches;
+		Told.clear();
+		auto const whole{heightmap::load_patches(path, patches, &Told)};
+		CHECK(whole == Told.empty());
+		return patches.size();
+	};
+	std::string told;
+	CHECK(read("# a comment\r\n" + patch + "\r\n\r\n" + patch + " \n\n", told) == 2);
+	CHECK(told.empty());
+	// both sides of a conflict
+	CHECK(read("<<<<<<< HEAD\n" + patch + "\n=======\n" + patch + "\n>>>>>>> other\n", told) == 2);
+	CHECK(told.find("line 1 of patches.txt") != std::string::npos);
+	CHECK(read(patch + "\n" + patch + " 30\n", told) == 1);
+	CHECK(told.find("line 2 of patches.txt") != std::string::npos);
+	CHECK(read(patch + "\n" + patch + " x 30\n", told) == 1);
+	CHECK(told.find("line 2 of patches.txt") != std::string::npos);
+	CHECK(read("field\twheat\t0\t0\t0\t2\t0 0 20 0\n" + patch + "\n", told) == 1);
+	CHECK(told.find("line 1 of patches.txt") != std::string::npos);
+}
+
+TEST_CASE("terrain description: what couldn't be read back isn't written") {
+	test::scratch_folder const folder{"manifest_degenerate"};
+	auto manifest{makeManifest()};
+	manifest.water.push_back({});
+	manifest.modifiers.push_back({});
+	manifest.patches.push_back({});
+	manifest.patches.push_back(manifest.patches.front());
+	manifest.patches.back().outline.resize(2);
+	REQUIRE(heightmap::save_manifest(folder.root() / "terrain.yaml", manifest));
+
+	heightmap::manifest read;
+	CHECK(heightmap::load_manifest(folder.root() / "terrain.yaml", read));
+	CHECK(read.water.size() == 1);
+	CHECK(read.modifiers.empty());
+	CHECK(read.patches.size() == 1);
 }
 
 TEST_CASE("terrain description: a new file of patches doesn't take the name of one there") {
