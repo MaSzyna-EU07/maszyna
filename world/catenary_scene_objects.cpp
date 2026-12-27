@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_span.h"
 #include "world/catenary_power_scene.h"
 #include "world/worldimport.h"
+#include "vehicle/DynObj.h"
 
 // część należy do pliku sieci, nie do pliku scenerii, w którym akurat jest dyrektywa: bez warstwy zapis scenerii
 // w edytorze jej nie przepisuje (inaczej każda część wysięgnika trafiłaby do scenerii jako zwykły model)
@@ -221,10 +222,25 @@ catenary_span_reload( TTraction *Span, std::string const &Name, std::string cons
     return true;
 }
 
+// the pantographs which touch the span lose it: each looks for the wire over it anew (vehicle_table::update_traction())
+static void
+leave_pantographs( TTraction const *Span ) {
+
+    for( auto const *vehicle : simulation::Vehicles.sequence() ) {
+        if( vehicle == nullptr || vehicle->pants == nullptr ) { continue; }
+        for( int index = 0; index < vehicle->iAnimType[ ANIM_PANTS ]; ++index ) {
+            if( auto *pantograph { vehicle->pants[ index ].fParamPants }; pantograph != nullptr && pantograph->hvPowerWire == Span ) {
+                pantograph->hvPowerWire = nullptr;
+            }
+        }
+    }
+}
+
 void
 catenary_span_delete( TTraction *Span ) {
 
     if( Span == nullptr ) { return; }
+    leave_pantographs( Span );
     catenary_power_changed();
     // sąsiednie przęsła tracą połączenie z tym, a z nim np. wspólną linkę Y: ich linie i bryły od nowa
     std::vector<TTraction *> neighbours;

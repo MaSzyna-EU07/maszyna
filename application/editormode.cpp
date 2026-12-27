@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "physics/vehicle.h"
 #include "application/editordirectcache.h"
+#include "application/editorhistorynodes.h"
 #include "application/editorprojection.h"
 
 #include "application/application.h"
@@ -1068,25 +1069,8 @@ void editor_mode::nullify_history_pointers(scene::basic_node *node)
     for (auto *tool : m_tools)
         tool->forget(node);
 
-    auto const followed = [node](infra::object_state const &State) { return State.saved.node == node; };
-    for (auto &s : m_history)
-    {
-        if (s.node_ptr == node)
-            s.node_ptr = nullptr;
-        for (auto &copy : s.copies)
-        {
-            if (copy.model == node)
-                copy.model = nullptr;
-        }
-        std::erase_if(s.infra, followed);
-    }
-
-    for (auto &s : g_redo)
-    {
-        if (s.node_ptr == node)
-            s.node_ptr = nullptr;
-        std::erase_if(s.infra, followed);
-    }
+    history_steps::forget_node(m_history, node);
+    history_steps::forget_node(g_redo, node);
 
     // deleted nodes drop out of the selection and their group
     std::erase(m_selection, node);
@@ -9212,6 +9196,7 @@ void editor_mode::exit()
 
     // drop selection so a stale/dangling node pointer isn't used on the next editor session
     m_node = nullptr;
+    m_selection.clear();
     select_include(0);
     m_gizmo_using = false;
     ui()->set_node(nullptr);

@@ -174,6 +174,7 @@ void TTrack::QueueEvents(event_sequence const &Events, TDynamicObject const *Own
 }
 
 bool TTrack::has_events() const { return m_events; }
+bool TTrack::InMovement() const { return SwitchExtension != nullptr && SwitchExtension->bMovement; }
 double TTrack::joint_phase(double const) { return 0.0; } // NOSONAR(cpp:S5817) signature from world/Track.h
 double TTrack::buckle_curvature(double const, double const) const { return 0.0; }
 
