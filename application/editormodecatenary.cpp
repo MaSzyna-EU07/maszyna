@@ -7167,7 +7167,7 @@ int catenary_editor::catenary_connect_join(connect_ends const &Ends)
 	else if (chainb != nullptr)
 	{
 		// From before To on To's chain
-		auto const second{*chainb};
+		auto const second{*chainb}; // a copy, as above
 		auto changed{second};
 		if (pb == 0)
 			changed.suspensions.insert(changed.suspensions.begin(), Ends.namea);
@@ -10598,8 +10598,7 @@ std::string feeder_of_disconnector(std::string_view const File, std::string_view
 // whether the cable of the disconnector Index can go to the disconnector Other: one with a cable, not of a feeder nor of a third one
 bool disconnector_cable_free(std::size_t const Index, std::size_t const Other)
 {
-	auto const *item{catenary_disconnector_get(Other)};
-	if (item == nullptr || Other == Index || item->to_chain != "cable" || false == feeder_of_disconnector(catenary_disconnector_file(Other), item->name).empty())
+	if (auto const *item{catenary_disconnector_get(Other)}; item == nullptr || Other == Index || item->to_chain != "cable" || false == feeder_of_disconnector(catenary_disconnector_file(Other), item->name).empty())
 		return false;
 	auto const taken{catenary_disconnector_cable_end(Other)};
 	return taken >= catenary_disconnector_size() || taken == Index;
