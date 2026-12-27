@@ -70,7 +70,12 @@ void TController::control_genset( ai_power::stall const Stall ) {
 
     if( false == aiControlled || false == mvControlling->AIHintGensetTakeover() ) {
         // a player at the controls, or a vehicle whose genset isn't for the AI to take
+        auto const heatingwasoff { m_gensettakeover.HeatingOff() };
         m_gensettakeover.Leave( mvControlling->GensetSelected() );
+        if( heatingwasoff && false == m_gensettakeover.HeatingOff() ) {
+            // off the genset: the coaches the AI has left cold are heated again, no switch of the player's reaches them
+            control_train_heating();
+        }
         return;
     }
 
@@ -84,6 +89,11 @@ void TController::control_genset( ai_power::stall const Stall ) {
     switch( m_gensettakeover.Look( state, ElapsedTime ) ) {
         using enum genset_takeover::Step;
         case to_genset: { switch_traction_source( true, "no voltage from the wire" ); break; }
+        case start: {
+            WriteLog( std::format( "AI [{}]: the genset selected isn't running, it's started", pVehicle->asName ) );
+            mvControlling->GensetSwitch( true );
+            break;
+        }
         case to_catenary: { switch_traction_source( false, state.voltage ? "the wire has voltage" : "the genset can't run" ); break; }
         case none: { break; }
     }
@@ -94,33 +104,42 @@ void TController::control_genset( ai_power::stall const Stall ) {
 // the vehicle is back on the catenary
 void TController::control_heating_on_genset() {
 
-    if( false == m_gensettakeover.HeatingOff() && genset_takeover::heating_takes_too_much( *mvControlling ) ) {
-        WriteLog( std::format( "AI [{}]: the heating takes {:.0f} kW of the {:.0f} kW of the genset, it's switched off", pVehicle->asName, mvControlling->Genset.auxiliary_load, mvControlling->Genset.power ) );
+    auto const heating { train_heating_power() };
+    if( false == m_gensettakeover.HeatingOff() && genset_takeover::heating_takes_too_much( *mvControlling, heating ) ) {
+        WriteLog( std::format( "AI [{}]: the heating takes {:.0f} kW of the {:.0f} kW of the genset, it's switched off", pVehicle->asName, genset_takeover::heating_on_genset( *mvControlling, heating ), mvControlling->Genset.power ) );
         m_gensettakeover.SetHeatingOff( true );
-        switch_train_heating( false );
+        control_train_heating();
     }
     else if( m_gensettakeover.HeatingOff() && false == mvControlling->GensetSelected() ) {
         WriteLog( std::format( "AI [{}]: off the genset, the heating is switched on again", pVehicle->asName ) );
         m_gensettakeover.SetHeatingOff( false );
-        switch_train_heating( true );
+        control_train_heating();
     }
 }
 
-// the heating of the coaches, and of the engine where it feeds them or is heated itself, as CheckVehicles() switches it on
-void TController::switch_train_heating( bool const State ) {
+// the heating switched on in the train [kW]
+double TController::train_heating_power() const {
 
-    auto isengineheating { is_emu() || is_dmu() };
+    auto power { 0.0 };
+    for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+        auto const &heating { vehicle->physics->trainHeating };
+        power += heating.IsOn() ? heating.config.power : 0.0;
+    }
+    return power;
+}
+
+// the heating of the coaches and of the engine by what CheckVehicles() goes by, without waiting for it to look at the train
+void TController::control_train_heating() {
+
+    auto hasheaters { false };
+    auto isheatingcoupled { false };
     for( auto *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         if( vehicle == pVehicle || vehicle->is_connected( pVehicle, Coupling::control ) || vehicle->physics->trainHeating.config.power <= 0 ) { continue; }
-        vehicle->physics->trainHeating.Allow( State );
-        isengineheating = isengineheating || vehicle->is_connected( pVehicle, Coupling::heating );
+        vehicle->physics->trainHeating.Allow( false == m_gensettakeover.HeatingOff() );
+        hasheaters = true;
+        isheatingcoupled = isheatingcoupled || vehicle->is_connected( pVehicle, Coupling::heating );
     }
-    if( false == State ) {
-        cue_action( driver_hint::consistheatingoff );
-    }
-    else if( isengineheating ) {
-        cue_action( driver_hint::consistheatingon );
-    }
+    switch_engine_heating( hasheaters, isheatingcoupled );
 }
 
 // opens the line breaker, moves the traction selector, and starts or stops the genset. a selector which doesn't move, as the

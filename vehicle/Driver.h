@@ -943,7 +943,9 @@ private:
     void control_genset( ai_power::stall const Stall );
     void switch_traction_source( bool const Genset, std::string_view const Reason );
     void control_heating_on_genset();
-    void switch_train_heating( bool const State );
+    void control_train_heating();
+    double train_heating_power() const;
+    void switch_engine_heating( bool const Heaters, bool const Coupled );
     void control_pantographs_on_genset();
     bool is_wire_overhead() const;
     double traction_voltage() const;

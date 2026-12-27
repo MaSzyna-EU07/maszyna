@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "simulation/simulationsnapshot.h"
 
+#include <algorithm>
+
 namespace genset_takeover {
 
 void Driver::Took() {
@@ -45,14 +47,20 @@ Step Driver::Look(State const &State, double const Now) {
 	if (taken) {
 		return lookOnGenset(State, Now);
 	}
-	if (State.selected || false == State.stalled || false == State.runnable) {
+	if (State.selected && State.standing && State.voltage && false == State.runnable) {
+		return Step::to_catenary;
+	}
+	if ((State.selected && State.asked) || false == State.stalled || false == State.runnable) {
 		stallStart.reset();
 		return Step::none;
 	}
 	if (false == stallStart.has_value()) {
 		stallStart = Now;
 	}
-	return Now - *stallStart >= takeDelay ? Step::to_genset : Step::none;
+	if (Now - *stallStart < takeDelay) {
+		return Step::none;
+	}
+	return State.selected ? Step::start : Step::to_genset;
 }
 
 Step Driver::lookOnGenset(State const &State, double const Now) {
@@ -60,13 +68,16 @@ Step Driver::lookOnGenset(State const &State, double const Now) {
 		// a new stop, a new try
 		probeStart.reset();
 		probeFailed = false;
-		return Step::none;
 	}
-	if (State.voltage || false == State.runnable) {
+	else if (State.voltage || false == State.runnable) {
 		// out of fuel it waits for the voltage as any other
 		return Step::to_catenary;
 	}
-	if (false == State.wire) {
+	if (State.runnable && false == State.asked) {
+		// a player has stopped it
+		return Step::start;
+	}
+	if (false == State.standing || false == State.wire) {
 		probeStart.reset();
 		return Step::none;
 	}
@@ -82,12 +93,17 @@ State vehicle_state(physics::Vehicle const &Controlled, physics::Vehicle const &
 	state.fitted = Controlled.AIHintGensetTakeover();
 	state.selected = Controlled.GensetSelected();
 	state.runnable = Controlled.Genset.has_fuel() && Controlled.Genset.fault == physics::genset_device::fault_t::none;
+	state.asked = Controlled.Genset.start_type == start_t::automatic ? state.selected : Controlled.Genset.is_enabled;
 	state.voltage = Pantographs.pantographCircuit.SupplyVoltage() > Pantographs.EnginePowerSource.CollectorParameters.MinV;
 	return state;
 }
 
-bool heating_takes_too_much(physics::Vehicle const &Controlled) {
-	return Controlled.GensetSelected() && Controlled.Genset.auxiliary_load > heatingShare * Controlled.Genset.power;
+double heating_on_genset(physics::Vehicle const &Controlled, double const Heating) {
+	return Controlled.GensetSelected() ? std::min(Controlled.Genset.auxiliary_load, Heating) : 0.0;
+}
+
+bool heating_takes_too_much(physics::Vehicle const &Controlled, double const Heating) {
+	return heating_on_genset(Controlled, Heating) > heatingShare * Controlled.Genset.power;
 }
 
 void save(simulation::snapshot::record &Entry, Driver const &Driver) {

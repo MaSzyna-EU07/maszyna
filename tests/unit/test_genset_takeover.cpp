@@ -16,7 +16,7 @@ namespace {
 
 genset_takeover::State const under_wire{.fitted = true, .standing = true, .runnable = true, .wire = true, .voltage = true};
 genset_takeover::State const stalled{.fitted = true, .standing = true, .stalled = true, .runnable = true};
-genset_takeover::State const on_genset{.fitted = true, .selected = true, .standing = true, .runnable = true};
+genset_takeover::State const on_genset{.fitted = true, .selected = true, .standing = true, .runnable = true, .asked = true};
 
 Driver taken() {
 	Driver driver;
@@ -70,6 +70,49 @@ TEST_CASE("genset takeover: a genset selected by the scenery stays selected") {
 		REQUIRE(driver.Look(state, now) == Step::none);
 	}
 	CHECK_FALSE(driver.KeepsPantographsDown());
+}
+
+TEST_CASE("genset takeover: a genset selected but not started is started after the same while") {
+	Driver driver;
+	auto state{on_genset};
+	state.asked = false;
+	SUBCASE("the vehicle has another power, from the line of the train") {
+		CHECK(driver.Look(state, 0.0) == Step::none);
+		CHECK(driver.Look(state, 100.0) == Step::none);
+	}
+	SUBCASE("it waits for the voltage") {
+		state.stalled = true;
+		CHECK(driver.Look(state, 0.0) == Step::none);
+		CHECK(driver.Look(state, takeDelay - 0.1) == Step::none);
+		CHECK(driver.Look(state, takeDelay) == Step::start);
+		// it stays the one of who selected it
+		CHECK_FALSE(driver.HasTaken());
+		state.asked = true;
+		CHECK(driver.Look(state, takeDelay + 1.0) == Step::none);
+	}
+	SUBCASE("with no fuel it's of no use, the wire is") {
+		state.runnable = false;
+		state.stalled = true;
+		CHECK(driver.Look(state, 100.0) == Step::none);
+		state.voltage = true;
+		CHECK(driver.Look(state, 101.0) == Step::to_catenary);
+		state.standing = false;
+		state.stalled = false;
+		CHECK(driver.Look(state, 102.0) == Step::none);
+	}
+}
+
+TEST_CASE("genset takeover: the genset it has taken is started again after a player has stopped it") {
+	auto driver{taken()};
+	auto state{on_genset};
+	state.asked = false;
+	CHECK(driver.Look(state, 0.0) == Step::start);
+	state.standing = false;
+	CHECK(driver.Look(state, 1.0) == Step::start);
+	// but standing under a live wire there's no need of it
+	state.standing = true;
+	state.voltage = true;
+	CHECK(driver.Look(state, 2.0) == Step::to_catenary);
 }
 
 TEST_CASE("genset takeover: it goes back at a stop under a live wire") {
@@ -171,6 +214,19 @@ TEST_CASE("genset takeover: the voltage is looked for at the pantographs of the 
 	CHECK_FALSE(genset_takeover::vehicle_state(pantographs, motorcar.physics()).fitted);
 }
 
+TEST_CASE("genset takeover: a genset is asked to start by its switch, or by the selector where it starts on its own") {
+	for (auto const *start : {"Manual", "Automatic"}) {
+		CAPTURE(start);
+		test::vehicle locomotive{test::definition::fiz("e6act_v2/e6acta").set("Power", "GensetPower", 370).set("Cntrl", "GensetStart", start), 0.0, "test", 1};
+		auto &cab{locomotive.physics()};
+		CHECK_FALSE(genset_takeover::vehicle_state(cab, cab).asked);
+		REQUIRE(cab.TractionModeSwitch(physics::Vehicle::traction_mode::genset));
+		CHECK(genset_takeover::vehicle_state(cab, cab).asked == (cab.Genset.start_type == start_t::automatic));
+		cab.GensetSwitch(true);
+		CHECK(genset_takeover::vehicle_state(cab, cab).asked);
+	}
+}
+
 TEST_CASE("genset takeover: the AI takes only the genset of a vehicle which says so") {
 	auto const locomotive{test::definition::fiz("e6act_v2/e6acta")};
 	test::vehicle genset_alone{test::definition{locomotive}.set("Power", "GensetPower", 370), 0.0, "alone", 1};
@@ -188,11 +244,15 @@ TEST_CASE("genset takeover: the heating takes too much over half of the genset")
 	test::vehicle locomotive{test::definition::fiz("e6act_v2/e6acta").set("Power", "GensetPower", 370), 0.0, "test", 1};
 	auto &cab{locomotive.physics()};
 	cab.Genset.auxiliary_load = 190.0;
-	CHECK_FALSE(genset_takeover::heating_takes_too_much(cab));
+	CHECK_FALSE(genset_takeover::heating_takes_too_much(cab, 400.0));
 	REQUIRE(cab.TractionModeSwitch(physics::Vehicle::traction_mode::genset));
-	CHECK(genset_takeover::heating_takes_too_much(cab));
+	CHECK(genset_takeover::heating_takes_too_much(cab, 400.0));
+	// the rest is the traction of another motor car on the line: with less heating, or none, there's nothing to switch off
+	CHECK_FALSE(genset_takeover::heating_takes_too_much(cab, 80.0));
+	CHECK_FALSE(genset_takeover::heating_takes_too_much(cab, 0.0));
+	CHECK(genset_takeover::heating_on_genset(cab, 80.0) == 80.0);
 	cab.Genset.auxiliary_load = 180.0;
-	CHECK_FALSE(genset_takeover::heating_takes_too_much(cab));
+	CHECK_FALSE(genset_takeover::heating_takes_too_much(cab, 400.0));
 }
 
 TEST_CASE("genset takeover: a train of heated coaches takes too much of the genset") {
@@ -213,7 +273,7 @@ TEST_CASE("genset takeover: a train of heated coaches takes too much of the gens
 		CAPTURE(cab.Genset.auxiliary_load);
 		// the line leaves its last car out
 		CHECK(cab.Genset.auxiliary_load == doctest::Approx(40.0 * (Coaches - 1)).epsilon(0.02));
-		return genset_takeover::heating_takes_too_much(cab);
+		return genset_takeover::heating_takes_too_much(cab, 40.0 * Coaches);
 	};
 	CHECK_FALSE(takes_too_much(5));
 	CHECK(takes_too_much(6));

@@ -477,25 +477,7 @@ bool TController::CheckVehicles(DriverOrders user)
             // enable door locks
             cue_action( driver_hint::consistdoorlockson );
             // potentially enable train heating
-            {
-                auto const ispassengertrain { IsPassengerTrain && iVehicles - ControlledEnginesCount > 0 };
-                // a coach without the line, at the end or further on, leaves those before it heated (eu07/maszyna#590)
-                auto const isheatingcouplingactive { ControlledEnginesCount == 1 ? isheatingcoupled : true };
-                // nor where the driver has switched it off for the genset to have something left for the traction
-                auto const isheatingneeded {
-                    false == m_gensettakeover.HeatingOff()
-                 && ( is_emu() || is_dmu()
-                   || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
-                     && isheatingcouplingactive
-                     && ispassengertrain
-                     && hasheaters ) ) };
-                if( mvControlling->trainHeating.IsAllowed() != isheatingneeded ) {
-                    cue_action(
-                        isheatingneeded ?
-                            driver_hint::consistheatingon :
-                            driver_hint::consistheatingoff );
-                }
-            }
+            switch_engine_heating( hasheaters, isheatingcoupled );
         }
 
         if( user == DriverOrder::connect
@@ -507,6 +489,29 @@ bool TController::CheckVehicles(DriverOrders user)
     // the limits the AI keeps to on the curves without one are the ones its vehicles take, a changed consist takes others
     limitCurves();
     return true;
+}
+
+// the heating the engine feeds the train with, or its own in a multiple unit, on where the train needs it. Heaters: there's a
+// coach with heaters in the train, Coupled: the heating line of the engine gets to one
+void TController::switch_engine_heating( bool const Heaters, bool const Coupled ) {
+
+    auto const ispassengertrain { IsPassengerTrain && iVehicles - ControlledEnginesCount > 0 };
+    // a coach without the line, at the end or further on, leaves those before it heated (eu07/maszyna#590)
+    auto const isheatingcouplingactive { ControlledEnginesCount == 1 ? Coupled : true };
+    // nor where the driver has switched it off for the genset to have something left for the traction
+    auto const isheatingneeded {
+        false == m_gensettakeover.HeatingOff()
+     && ( is_emu() || is_dmu()
+       || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
+         && isheatingcouplingactive
+         && ispassengertrain
+         && Heaters ) ) };
+    if( mvControlling->trainHeating.IsAllowed() != isheatingneeded ) {
+        cue_action(
+            isheatingneeded ?
+                driver_hint::consistheatingon :
+                driver_hint::consistheatingoff );
+    }
 }
 
 void TController::Lights(int head, int rear)

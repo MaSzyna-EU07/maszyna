@@ -21,7 +21,8 @@ class record;
 // the AI driver of a dual-mode vehicle (GensetPower, eu07/maszyna#536) with GensetTakeover in its .fiz changing between the overhead wire and the genset by
 // itself. standing with the pantographs up and no voltage, where the driver of another electric vehicle can only wait
 // (vehicle/aipower.h), it turns the traction selector to the genset and starts it; standing under a live wire again, it goes
-// back. it goes back only from a genset it has taken itself: one selected by the scenery or a player stays selected
+// back. it goes back only from a genset it has taken itself: one selected by the scenery or a player stays selected, unless it
+// can't run and the wire has voltage. one selected but not started it starts, as it would wait for its voltage for good
 namespace genset_takeover {
 
 // what the driver knows when it looks
@@ -31,6 +32,7 @@ struct State {
 	bool standing{false}; // the vehicle stands
 	bool stalled{false}; // it waits for the voltage with its pantographs up, or they have to stay down here
 	bool runnable{false}; // the genset has fuel and no fault
+	bool asked{false}; // it has been asked to start, by its switch or by the selector where it starts on its own
 	bool wire{false}; // there's a wire over the pantographs, up or down
 	bool voltage{false}; // the raised pantographs collect the voltage the vehicle needs
 };
@@ -38,6 +40,7 @@ struct State {
 enum class Step {
 	none,
 	to_genset, // open the line breaker, the selector to the genset, start it
+	start, // the selector is on the genset, only start it
 	to_catenary // open the line breaker, the selector to the catenary, stop it
 };
 
@@ -86,8 +89,11 @@ private:
 // what the vehicles say of the state: the one which has the genset and the traction, and the one which has the pantographs,
 // another car in some multiple units. the rest depends on the place and the waiting
 State vehicle_state(physics::Vehicle const &Controlled, physics::Vehicle const &Pantographs);
-// whether the train takes more than heatingShare of the genset beside the traction
-bool heating_takes_too_much(physics::Vehicle const &Controlled);
+// the power the heating of the train takes of the genset [kW], of the Heating [kW] switched on in the train. the genset may feed
+// the traction of another motor car beside it, which is none of the heating's
+double heating_on_genset(physics::Vehicle const &Controlled, double Heating);
+// whether it's more than heatingShare of the power of the genset
+bool heating_takes_too_much(physics::Vehicle const &Controlled, double Heating);
 
 // the driver in a snapshot of the simulation; one which has done nothing of its own leaves no trace there
 void save(simulation::snapshot::record &Entry, Driver const &Driver);

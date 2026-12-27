@@ -299,10 +299,13 @@ ai_power::stall
 TController::power_stall( bool const Poweravailable, double const Pantographpressure ) const {
 
     ai_power::state state;
-    // on a genset the AI may take the vehicle doesn't wait for the wire
+    // on a genset the AI may take, running or starting, the vehicle doesn't wait for the wire
     state.collector =
         mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
-     && false == ( mvControlling->AIHintGensetTakeover() && mvControlling->GensetSelected() );
+     && false == (
+            mvControlling->AIHintGensetTakeover()
+         && mvControlling->GensetSelected()
+         && ( mvControlling->Genset.is_active || mvControlling->Genset.is_cranking ) );
     state.power = Poweravailable;
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
     if( pantographUnit->pantographAir.Pressure() >= Pantographpressure ) {

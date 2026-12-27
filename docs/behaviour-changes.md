@@ -339,9 +339,11 @@ existing data.
   times are assumptions. It takes the genset only standing: a train losing the wire on the move coasts to a stop first. A
   genset selected by the scenery or a player stays selected, but the AI counts it as power now: it prepares and starts such
   a vehicle away from the wire, takes half of `GensetVoltage` for the least voltage in place of `MinV`, and doesn't report
-  that it waits for the wire. With `GensetHeating=Yes`, where the heating takes more than half of the power of the genset
+  that it waits for the wire while the genset runs or starts. One selected but not started it starts after the same 10 s, and
+  from one which can't run it goes back to a wire with voltage. With `GensetHeating=Yes`, where the heating takes more than half of the power of the genset
   (six coaches of 40 kW on one of 370 kW, the last one not counted), what is left hardly moves the train, so the AI switches
-  the heating off, the coaches' too, says so in the log, and switches it on again back on the catenary. The half is an
+  the heating off, the coaches' too, says so in the log, and switches it on again back on the catenary, also
+  where a player goes back there. The traction of another motor car on the line isn't counted as heating. The half is an
   assumption too. The AI doesn't lower its speed to `GensetVmax`, the train just gets no traction over it. The log says of
   each change. Notices: trains of vehicles with the key, none in the game yet. All the others, those with `GensetPower` alone
   too, are driven as before. Needs: the key.

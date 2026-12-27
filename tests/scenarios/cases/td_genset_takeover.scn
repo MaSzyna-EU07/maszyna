@@ -17,7 +17,7 @@ node -1 0 gt_01 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
 0.0 0.0 0.0
 -3000.0 60.00 0.0 0.0
 0
-event2 gora#1_stopinfo
+event2 gora#1_stopinfo {{start_event}}
 endtrack
 node -1 0 gt_02 track normal 500.0 1.435 0.15 25.0 20 0 flat vis
  rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
@@ -157,6 +157,11 @@ include ip/pkp/w4n.inc gora#1 -2997.3 60.00 -90.0 180 0 0 -10 202 end
 // a signal at stop: what the AI reads of one, a memory cell with SetVelocity 0 0 and the event that reads it
 node -1 0 gt_sem_mem memcell -2997.3 68.00 1500.0 SetVelocity 0.0 0.0 none endmemcell
 event gt_sem_info getvalues 5.0 gt_sem_mem endevent
+// with event0 gt_select in {{start_event}} the traction selector is put on the genset, once, and nobody starts it
+node -1 0 gt_select_done memcell -2997.3 68.00 -90.0 done 0 0 none endmemcell
+event gt_select multiple 0 gt_select_done gt_select_mode gt_select_mark condition memcompare * 0 * endevent
+event gt_select_mode PutValues 0 none 0 0 0 TractionMode 1 0 endevent
+event gt_select_mark UpdateValues 0 gt_select_done * 1 * endevent
 
 trainset {{timetable}} gt_01 0.0 0.1
 {{consist}}

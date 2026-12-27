@@ -269,9 +269,13 @@ TController::control_pantographs() {
 
     if( pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) { return; }
 
-    if( m_gensettakeover.HasTaken() || m_gensettakeover.HeatingOff() || ( mvControlling->AIHintGensetTakeover() && mvControlling->GensetSelected() ) ) {
+    if( m_gensettakeover.HasTaken() || ( m_gensettakeover.HeatingOff() && false == mvControlling->GensetSelected() ) ) {
         // looks for the wire to go back to, and to the heating
         control_genset( ai_power::stall::not_stalled );
+    }
+    else if( aiControlled && mvControlling->AIHintGensetTakeover() && mvControlling->GensetSelected() ) {
+        // whether to start one selected by somebody else is up to PrepareEngine(), which knows how long the vehicle waits
+        control_heating_on_genset();
     }
 
     if( false == pantographUnit->pantographAir.config.autoValve
