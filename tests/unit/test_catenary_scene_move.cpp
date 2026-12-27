@@ -231,6 +231,32 @@ TEST_CASE("catenary scene: an outlet doesn't mean a disconnector between two cha
 	CHECK(catenary_substation_get(0)->outlets.front().disconnector == "swa");
 }
 
+TEST_CASE("catenary scene: the two disconnectors of a cable go to another file together") {
+	catalogue const read;
+	test::catenary_world::session const session{test::catenary_world::fittings::none};
+	load("node 1000 0 t0 suspension scheme 1115 1 at 0 5.5 0 rope 0 7.2 0 pole 1665 3.1 0 0 endsuspension\n"
+	     "node 1000 0 t1 suspension scheme 1115 1 at 0 5.5 50 rope 0 7.2 50 pole 1665 3.1 0 50 endsuspension\n"
+	     "node 1000 0 u0 suspension scheme 1115 1 at -4 5.5 0 rope -4 7.2 0 pole 1665 -7.1 0 0 endsuspension\n"
+	     "node 1000 0 u1 suspension scheme 1115 1 at -4 5.5 50 rope -4 7.2 50 pole 1665 -7.1 0 50 endsuspension\n"
+	     "node 1000 0 c chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions t0 t1 endchain\n"
+	     "node 1000 0 d chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions u0 u1 endchain\n"
+	     "node 1000 0 sw disconnector number 1 state closed from c t0 to cable - enddisconnector\n"
+	     "node 1000 0 sy disconnector number 2 state closed from d u0 to cable sw enddisconnector\n",
+	     "net.txt");
+	load(feeder, "third.txt");
+	catenary_scene_resolve();
+	REQUIRE(catenary_disconnector_cable_end(0) == 1);
+
+	auto const moved{catenary_scene_move(0, "third.txt", true)};
+	CHECK(moved.chains == 2);
+	CHECK(moved.disconnectors == 2);
+	CHECK(catenary_disconnector_file(1) == "third.txt");
+	CHECK(catenary_disconnector_get(0)->name == "sw_2");
+	CHECK(catenary_disconnector_get(1)->to_point == "sw_2");
+	CHECK(catenary_disconnector_cable_end(0) == 1);
+	CHECK(catenary_disconnector_cable_end(1) == 0);
+}
+
 TEST_CASE("catenary scene: a substation is the first entry of a new file") {
 	catalogue const read;
 	test::catenary_world::session const session{test::catenary_world::fittings::none};

@@ -13741,8 +13741,14 @@ take_earthings( linked_entries &Entries ) {
     return grown;
 }
 
+// the disconnector the cable of the one at Index is written to go to; Disconnectors.size() - none written, or no such one
+std::size_t cable_named( std::size_t Index );
+
 bool
-disconnector_linked( linked_entries const &Entries, catenary::disconnector const &Data ) {
+disconnector_linked( linked_entries const &Entries, std::size_t const Item ) {
+    auto const &Data { Disconnectors[ Item ].data };
+    // the other end of its cable: the one in the same file is looked for first, so the two stay in one file
+    if( std::ranges::any_of( Entries.disconnectors, [ Item ]( std::size_t const Index ) { return cable_named( Index ) == Item || cable_named( Item ) == Index; } ) ) { return true; }
     return std::ranges::any_of( Entries.chains, [ &Data ]( std::size_t const Index ) { return disconnector_on( Data, Chains[ Index ].data.name ); } )
         || std::ranges::any_of( Entries.earthings, [ &Data ]( std::size_t const Index ) { return disconnector_on( Data, Earthings[ Index ].data.name ); } )
         || ( false == Data.on.empty() && Entries.suspensions.contains( suspension_named( Entries.source, Data.on ) ) );
@@ -13754,7 +13760,7 @@ take_disconnectors( linked_entries &Entries ) {
     auto grown { false };
     for( std::size_t k = 0; k < Disconnectors.size(); ++k ) {
         auto const &item { Disconnectors[ k ] };
-        if( item.removed || item.file != Entries.source || Entries.disconnectors.contains( k ) || false == disconnector_linked( Entries, item.data ) ) { continue; }
+        if( item.removed || item.file != Entries.source || Entries.disconnectors.contains( k ) || false == disconnector_linked( Entries, k ) ) { continue; }
         Entries.disconnectors.insert( k );
         take_suspension( Entries, item.data.on );
         grown = true;
@@ -13922,7 +13928,8 @@ move_disconnector( scene_disconnector &Item, linked_renames const &Renames, std:
     auto &data { Item.data };
     apply_rename( data.name, Renames.disconnectors );
     for( auto *chain : { &data.from_chain, &data.to_chain } ) { apply_rename( *chain, Renames.chains.contains( *chain ) ? Renames.chains : Renames.earthings ); }
-    for( auto *point : { &data.from_point, &data.to_point, &data.on } ) { apply_rename( *point, Renames.suspensions ); }
+    for( auto *point : { &data.from_point, &data.on } ) { apply_rename( *point, Renames.suspensions ); }
+    if( data.to_chain != "cable" ) { apply_rename( data.to_point, Renames.suspensions ); }     // of a cable: a disconnector (repoint_cables)
     Item.file = File;
 }
 
@@ -13977,6 +13984,17 @@ repoint_outlets( std::size_t const Index, std::string const &Name ) {
     }
 }
 
+// the disconnectors whose cable is written to go to this one, in whichever file they are, follow its new name
+void
+repoint_cables( std::size_t const Index, std::string const &Name ) {
+    for( std::size_t other = 0; other < Disconnectors.size(); ++other ) {
+        if( cable_named( other ) != Index ) { continue; }
+        auto data { Disconnectors[ other ].data };
+        data.to_point = Name;
+        catenary_disconnector_update( other, data );
+    }
+}
+
 // the shared contact wire set by hand: the name of a span of a chain, "<chain>_<number>" in lower case (rename_chain_in_other_chains)
 bool
 repoint_parallel( std::string &Parallel, linked_renames const &Renames ) {
@@ -14005,7 +14023,10 @@ void
 move_entries( linked_entries const &Entries, linked_renames const &Renames, std::string const &File ) {
     // before anything goes: the outlets are matched by the files and the chains as they are
     for( auto const d : Entries.disconnectors ) {
-        if( auto const renamed { Renames.disconnectors.find( Disconnectors[ d ].data.name ) }; renamed != Renames.disconnectors.end() ) { repoint_outlets( d, renamed->second ); }
+        if( auto const renamed { Renames.disconnectors.find( Disconnectors[ d ].data.name ) }; renamed != Renames.disconnectors.end() ) {
+            repoint_outlets( d, renamed->second );
+            repoint_cables( d, renamed->second );
+        }
     }
     move_suspensions( Entries, Renames, File );
     for( auto const c : Entries.chains ) { move_chain( Chains[ c ], Renames, File ); }
@@ -15129,7 +15150,7 @@ rename_in_earthings_and_disconnectors( std::string_view const File, Rename_ cons
     for( auto &item : Disconnectors ) {
         if( item.removed || item.file != File ) { continue; }
         Rename( item.data.from_point );
-        Rename( item.data.to_point );
+        if( item.data.to_chain != "cable" ) { Rename( item.data.to_point ); }     // of a cable: a disconnector, not a suspension
         Rename( item.data.on );
     }
 }
@@ -15252,6 +15273,37 @@ catenary_chain_name_poles( std::size_t const Index ) {
     return renames.size();
 }
 
+namespace {
+
+bool
+cable_disconnector( scene_disconnector const &Item ) {
+    return false == Item.removed && Item.data.to_chain == "cable";
+}
+
+std::size_t
+cable_named( std::size_t const Index ) {
+    auto const &item { Disconnectors[ Index ] };
+    auto found { Disconnectors.size() };
+    if( false == cable_disconnector( item ) || item.data.to_point == "-" ) { return found; }
+    for( std::size_t other = 0; other < Disconnectors.size(); ++other ) {
+        if( other == Index || false == cable_disconnector( Disconnectors[ other ] ) || Disconnectors[ other ].data.name != item.data.to_point ) { continue; }
+        if( Disconnectors[ other ].file == item.file ) { return other; }
+        if( found == Disconnectors.size() ) { found = other; }
+    }
+    return found;
+}
+
+// the first disconnector whose cable is written to go to the one at Index
+std::size_t
+cable_claimant( std::size_t const Index ) {
+    for( std::size_t other = 0; other < Disconnectors.size(); ++other ) {
+        if( cable_named( other ) == Index ) { return other; }
+    }
+    return Disconnectors.size();
+}
+
+} // namespace
+
 bool
 catenary_disconnector_rename( std::size_t const Index, std::string const &Name ) {
     if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed || Name.empty() || Name == "none" || Name.find_first_of( " \t;\"" ) != std::string::npos ) { return false; }
@@ -15262,6 +15314,7 @@ catenary_disconnector_rename( std::size_t const Index, std::string const &Name )
         return false;
     }
     repoint_outlets( Index, Name );
+    repoint_cables( Index, Name );
     auto data { Disconnectors[ Index ].data };
     data.name = Name;
     return catenary_disconnector_update( Index, data );
@@ -15429,6 +15482,18 @@ catenary_disconnector_feed( std::size_t const Index, TTraction *&From, int &From
     if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed || Disconnectors[ Index ].data.to_chain != "cable" ) { return false; }
     auto const &item { Disconnectors[ Index ] };
     return disconnector_end( item.file, item.data.from_chain, item.data.from_point, From, FromEnd );
+}
+
+std::size_t
+catenary_disconnector_cable_end( std::size_t const Index ) {
+    auto const none { Disconnectors.size() };
+    if( Index >= none || false == cable_disconnector( Disconnectors[ Index ] ) ) { return none; }
+    if( Disconnectors[ Index ].data.to_point == "-" ) { return cable_claimant( Index ); }
+    auto const other { cable_named( Index ) };
+    if( other == none ) { return none; }
+    // the other one has its cable with this one, or none of its own and no earlier claim on it: a cable has two ends
+    auto const back { Disconnectors[ other ].data.to_point == "-" ? cable_claimant( other ) : cable_named( other ) };
+    return back == Index ? other : none;
 }
 
 void
