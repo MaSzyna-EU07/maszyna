@@ -155,8 +155,8 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	m_device = &Device;
 	m_memory = &Memory;
 	m_deletions = &Deletions;
-	m_scratchalignment = Device.caps().scratch_alignment;
-	m_texturecount = std::min<std::uint32_t>(Device.caps().max_indexed_textures, 16384);
+	m_scratchalignment = Device.caps().rays.scratch_alignment;
+	m_texturecount = std::min<std::uint32_t>(Device.caps().rays.max_indexed_textures, 16384);
 	auto const handle{Device.handle()};
 
 	// the structure, the records, the layers of the terrain (written once a chunk of it is met) and the textures, the last binding as
@@ -645,7 +645,7 @@ void ray_tracing::retire(bottom const &Structure, std::uint64_t const Value)
 }
 
 // the triangles of a strip or a fan as indices; none: no memory for them
-std::shared_ptr<buffer> ray_tracing::make_indices(std::uint32_t const Primitives, bool const Strip)
+std::shared_ptr<buffer> ray_tracing::make_indices(std::uint32_t const Primitives, bool const Strip) const
 {
 	auto const bytes{sizeof(std::uint32_t) * 3 * static_cast<VkDeviceSize>(Primitives)};
 	auto generated{std::make_shared<buffer>()};

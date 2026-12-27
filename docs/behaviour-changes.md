@@ -536,6 +536,10 @@ existing data.
 - **The first image after a snapshot is loaded without a vehicle of the player is lit right**: it was drawn before the light
   of the day was worked out, black and white, for a moment. Notices: players who load snapshots to watch the scenery.
   Needs: nothing.
+- **A saved game goes on with the AI driving the player's train when the AI drove it** ([Shift]+[Q]). Before, the player always
+  took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
+  driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
+  its timetable. Older saved games tell who drove too, and load the same way. Notices: players who load saved games. Needs: nothing.
 - **A snapshot of the simulation keeps the setting of the motor overload relay**: the switch of the high or the low threshold,
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots

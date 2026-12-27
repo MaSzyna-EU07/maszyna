@@ -351,7 +351,7 @@ void vulkan14_renderer::render_cab_probe()
 	auto &scene{ctx.scene};
 	auto &probe{scene.cabprobe};
 	auto const commands{m_commands};
-	auto *vehicle{gfx::CabProbeVehicle()};
+	TDynamicObject const *vehicle{gfx::CabProbeVehicle()};
 	glm::vec3 center{0.f};
 	glm::vec3 extent{0.f};
 	if ((vehicle != nullptr) && (false == m_locallights.cab_bounds(vehicle->mdKabina, m_geometry, center, extent)))

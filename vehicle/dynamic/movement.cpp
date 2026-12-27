@@ -459,7 +459,7 @@ bool TDynamicObject::FastUpdate(double dt)
         return false;
 
     // NOTE: coordinate system swap
-    // TODO: replace with regular glm vectors
+    // GE#694: replace with regular glm vectors
     TLocation const l {
         -vPosition.x,
          vPosition.z,

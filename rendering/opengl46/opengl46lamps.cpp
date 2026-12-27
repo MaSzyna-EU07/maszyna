@@ -104,7 +104,7 @@ void opengl46_renderer::Render_local_shadows()
 
 void opengl46_renderer::Render_cab_probe()
 {
-	auto *vehicle{gfx::CabProbeVehicle()};
+	TDynamicObject const *vehicle{gfx::CabProbeVehicle()};
 	glm::vec3 center{0.f};
 	glm::vec3 extent{0.f};
 	if ((vehicle != nullptr) && (false == m_locallights.cab_bounds(vehicle->mdKabina, m_geometry, center, extent)))

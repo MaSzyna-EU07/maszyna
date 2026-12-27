@@ -163,7 +163,7 @@ class ray_tracing
 	bottom const *findStructure(ray_draw const &Draw, build_pass &Pass);
 	bottom const *make_structure(ray_draw const &Draw, build_pass &Pass);
 	void updateMoved(build_pass &Pass) const;
-	std::shared_ptr<buffer> make_indices(std::uint32_t Primitives, bool Strip);
+	std::shared_ptr<buffer> make_indices(std::uint32_t Primitives, bool Strip) const;
 	void retire(bottom const &Structure, std::uint64_t Value);
 	void record_builds(command_stream *Commands, frame_data &Frame, build_pass &Pass);
 	void give_up_builds(build_pass &Pass);
