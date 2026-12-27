@@ -68,11 +68,27 @@ void control_mapper::insert(TGauge const &Gauge, std::string const &Label)
 	}
 }
 
-std::optional<glm::vec3> control_mapper::place(std::string_view const Label) const
+std::optional<glm::vec3> control_mapper::place(std::string_view const Label, std::string const &Part, std::uintptr_t const Instance) const
 {
 
 	auto const lookup = m_places.find(Label);
-	return lookup != m_places.end() ? std::optional<glm::vec3>{lookup->second->middle()} : std::nullopt;
+	if (lookup == m_places.end())
+	{
+		return std::nullopt;
+	}
+	auto *submodel{lookup->second};
+	if (auto *child{submodel->ChildGet()}; (child != nullptr) && (false == Part.empty()))
+	{
+		if (auto *part{child->GetFromName(Part)}; part != nullptr)
+		{
+			submodel = part;
+		}
+	}
+	// the submodels are turned and moved only for the vehicle which has set them so
+	auto const instance{std::exchange(TSubModel::iInstance, Instance)};
+	auto const middle{submodel->middle()};
+	TSubModel::iInstance = instance;
+	return middle;
 }
 
 void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)

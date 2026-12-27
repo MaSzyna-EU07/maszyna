@@ -294,7 +294,7 @@ void driving_lesson_overlay::render_pointer(TTrain const &Train) const
 	// the element under a flap can't be seen nor clicked: the flap comes first
 	auto const cover{std::ranges::find(Train.Controls(), step.cover, &std::pair<std::string, TGauge const *>::first)};
 	auto const covered{cover != Train.Controls().end() && cover->second->GetDesiredValue() < 0.5f};
-	auto const offset{Train.ElementOffset(covered ? step.cover : step.control)};
+	auto const offset{covered ? Train.ElementOffset(step.cover) : Train.ElementOffset(step.control, step.part)};
 	if (false == offset.has_value())
 		return;
 	auto const *viewport{ImGui::GetMainViewport()};

@@ -44,7 +44,7 @@ public:
     // the submodel shown when the lamp is lit; none when it has none
     TSubModel const *ModelOn() const { return pModelOn; }
     // the submodel of the lamp to look for: the one of the lit lamp if it has it
-    TSubModel const *Model() const { return pModelOn != nullptr ? pModelOn : pModelOff; }
+    TSubModel *Model() const { return pModelOn != nullptr ? pModelOn : pModelOff; }
     // whether the lamp follows the state (AssignBool())
     bool Follows( bool const *State ) const { return ( State != nullptr ) && ( bData == State ); }
 	void gain(float new_volume);

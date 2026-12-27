@@ -261,9 +261,9 @@ public:
     inline float4x4 const * GetMatrix() const { return fMatrix; };
     // returns offset vector from root
     glm::vec3 offset( float const Geometrytestoffsetthreshold = 0.f ) const;
-    // returns the middle of the geometry of the submodel, or of its children if it has none of its own, from root: where it is seen.
-    // offset() gives its pivot, which may be far from it
-    glm::vec3 middle() const;
+    // returns the middle of the geometry of the submodel, or of its children if it has none of its own, from root: where it is seen,
+    // turned and moved by the animations of the instance (iInstance). offset() gives its pivot, which may be far from it
+    glm::vec3 middle();
     inline void Hide() { iVisible = 0; };
 
     void create_geometry( std::size_t &Indexoffset, std::size_t &Vertexoffset, gfx::geometrybank_handle const &Bank );

@@ -67,7 +67,7 @@ class control_mapper {
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
     std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
-    std::unordered_map<std::string, TSubModel const *, transparent_string_hash, std::equal_to<>> m_places; // the submodels of the controls, the gauges and the lamps
+    std::unordered_map<std::string, TSubModel *, transparent_string_hash, std::equal_to<>> m_places; // the submodels of the controls, the gauges and the lamps
     // the submodels of the control and of its duplicates
     void
         insertNames( TGauge const &Gauge, std::string const &Label );
@@ -85,11 +85,12 @@ public:
             return m_gauges; }
     // remembers the submodel of an element of the cab, the first one of its name
     void
-        place( std::string const &Label, TSubModel const *Submodel ) {
+        place( std::string const &Label, TSubModel *Submodel ) {
             if( Submodel != nullptr ) { m_places.try_emplace( Label, Submodel ); } }
-    // where the element is seen in the space of the cab model: the middle of its geometry, found when asked for
+    // where the element is seen in the space of the cab model: the middle of its geometry, or of the submodel Part in it, e.g. the
+    // handle of a valve, as it is now for the vehicle Instance
     std::optional<glm::vec3>
-        place( std::string_view Label ) const;
+        place( std::string_view Label, std::string const &Part, std::uintptr_t Instance ) const;
 };
 
 class TTrain {
@@ -207,9 +208,10 @@ class TTrain {
     // the controls of the cab with their labels, each once: its copies are its mirrors()
     std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
         return m_controlmapper.gauges(); }
-    // where an element of the present cab is in the space of its model, by its name in the .mmd: a control, a gauge or a lamp
-    std::optional<glm::vec3> ElementOffset( std::string_view const Label ) const {
-        return m_controlmapper.place( Label ); }
+    // where an element of the present cab is in the space of its model, by its name in the .mmd: a control, a gauge or a lamp,
+    // or where the submodel Part of it is
+    std::optional<glm::vec3> ElementOffset( std::string_view const Label, std::string const &Part = {} ) const {
+        return m_controlmapper.place( Label, Part, reinterpret_cast<std::uintptr_t>( DynamicObject ) ); }
     // the levers of the cab a hand can take (vr)
     std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1

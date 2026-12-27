@@ -39,6 +39,7 @@ struct step
 	std::map<std::string, std::string, std::less<>> texts; // the command, by the language
 	std::string command; // the command of the game the key is shown of, may be empty
 	std::string control; // the element of the cab, by its name in the .mmd file ("battery_sw:"), may be empty
+	std::string part; // the submodel of the element to point at, e.g. the handle of a valve; may be empty
 	std::string cover; // a flap over it ("universal0:"), pointed at until it is open
 	float size{0.02f}; // radius of the halo around the element [m]
 	condition done;

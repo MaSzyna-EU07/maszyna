@@ -1717,14 +1717,12 @@ gfx::position_array TSubModel::geometry_positions() const
 	return positions;
 }
 
-glm::vec3 TSubModel::middle() const
+glm::vec3 TSubModel::middle()
 {
 
 	model_box box;
-	auto const add{[&box](TSubModel const &Submodel) {
-		float4x4 parentmatrix;
-		Submodel.ParentMatrix(&parentmatrix);
-		auto const transform{glm::make_mat4(parentmatrix.readArray())};
+	auto const add{[&box](TSubModel &Submodel) {
+		auto const transform{Submodel.posed_transform()};
 		auto const positions{Submodel.geometry_positions()};
 		if ((positions.empty()) && (Submodel.m_nodebounds != nullptr))
 		{
@@ -1739,7 +1737,7 @@ glm::vec3 TSubModel::middle() const
 	add(*this);
 	if (box.empty())
 	{
-		for (auto const *child = Child; child != nullptr; child = child->Next)
+		for (auto *child = Child; child != nullptr; child = child->Next)
 		{
 			add(*child);
 		}
