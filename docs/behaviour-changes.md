@@ -921,6 +921,12 @@ existing data.
   simulation started at the full minute, up to 59 s behind the clock of the system; now it starts at its second, still
   behind by the time the scenery takes to load. Notices: the start against the timetable, up to 59 s later than before.
   With the time of the scenery or `scenario.time.override` nothing changes. Needs: nothing.
+- **A part of the new catenary cut off from its substation has no voltage** (this branch, `siec-odcieta-bez-pradu`). Behind an open
+  disconnector, or with the substation named in its chains and no feeder going into it, the vehicles got the nominal voltage of
+  the chain; the editor showed it grey, with no supply, all along. Now they get 0 V. A net with no substation, section cabin or
+  power source at all, nor a connection to one, keeps the nominal voltage as before. The log counts the spans cut off. Notices: drivers and the AI
+  under such a part; scenery authors with the supply of the new catenary half done: a chain takes its current through a
+  disconnector of a feeder, a connection or a tension overlap that isn't insulated. Needs: nothing.
 - **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
   `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
   the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter

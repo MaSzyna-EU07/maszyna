@@ -50,6 +50,9 @@ struct power_state {
     // tryb uproszczony (użytkownik 2026-11-30): przęsła łańcuchów bez prawdziwego zasilacza (żadna podstacja / kabina nowej sieci ani
     // zasilacz wpisany w scenerię), niepołączone z takimi; mają napięcie nominalne łańcucha (0 - tor bez prądu), odłączniki nic nie robią
     std::unordered_set<TTraction const *> basic;
+    // spans of the chains which do have a substation, a section cabin or a power source of the scenery, or a connection to such ones, but
+    // are cut off from it (an open disconnector, a feeder with none): no voltage, rather than the nominal one of the chain
+    std::unordered_set<TTraction const *> cut;
     name_map<int> sources;              // nazwa zasilacza -> źródło obwodu
     std::vector<double> pending;                               // pobór zgłoszony od ostatniego kroku, wg gałęzi
     std::vector<double> pending_b;                             // jego część przypadająca na koniec b gałęzi
@@ -345,7 +348,10 @@ void add_connections( span_numbers const &index, std::vector<catenary_power::lin
 std::size_t keep_numbers( std::vector<TTraction *> const &spans ) {
     std::size_t kept { 0 };
     for( std::size_t item = 0; item < spans.size(); ++item ) {
-        if( State().map.branch[ item ] < 0 && State().map.branch_after[ item ] < 0 ) { continue; }
+        if( State().map.branch[ item ] < 0 && State().map.branch_after[ item ] < 0 ) {
+            if( false == State().basic.contains( spans[ item ] ) ) { State().cut.insert( spans[ item ] ); }
+            continue;
+        }
         State().spans.emplace( spans[ item ], item );
         ++kept;
     }
@@ -357,6 +363,7 @@ std::size_t keep_numbers( std::vector<TTraction *> const &spans ) {
 
 void rebuild() {
     State().spans.clear();
+    State().cut.clear();
     State().sources.clear();
     State().dirty = false;
     auto const spans { collect_spans() };
@@ -393,8 +400,8 @@ void rebuild() {
     catenary_power::build( inputs, sources, State().map, previous, links, breakers );
     auto const kept { keep_numbers( spans ) };
     if( false == spans.empty() ) {
-        WriteLog( std::format( "Catenary power: {} of {} spans in the circuit, {} nodes, {} feeders, {} spans without a substation (nominal voltage of the chain)",
-            kept, spans.size(), State().map.network.nodes(), State().map.network.sources().size(), State().basic.size() ) );
+        WriteLog( std::format( "Catenary power: {} of {} spans in the circuit, {} nodes, {} feeders, {} spans without a substation (nominal voltage of the chain), {} cut off from theirs (no voltage)",
+            kept, spans.size(), State().map.network.nodes(), State().map.network.sources().size(), State().basic.size(), State().cut.size() ) );
     }
 }
 
@@ -422,6 +429,7 @@ void catenary_power_changed() {
     State().dirty = true;
     // przęsła mogły zniknąć: żadnych wskaźników do nich do przebudowy
     State().spans.clear();
+    State().cut.clear();
     State().basic.clear();
 }
 
@@ -470,6 +478,10 @@ bool catenary_power_voltage( TTraction const &Span, double const Current, double
     if( State().dirty ) { return false; }
     if( State().basic.contains( &Span ) ) {
         Voltage = Span.NominalVoltage;
+        return true;
+    }
+    if( State().cut.contains( &Span ) ) {
+        Voltage = 0.0;
         return true;
     }
     auto const found { State().spans.find( &Span ) };
