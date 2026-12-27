@@ -29,12 +29,12 @@ bool physics::Vehicle::DirectionForward()
 		return true;
 	}
 	else if (DirActive == 1 && IsMainCtrlNoPowerPos() && trainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor)
-		return MinCurrentSwitch(true); //"wysoki rozruch" EN57
+		return MinCurrentSwitch(true); // "high start-up current" of EN57
 	return false;
 };
 
 bool physics::Vehicle::ChangeCab(int direction)
-{ // zmiana kabiny i resetowanie ustawien
+{ // changes the cab and resets the settings
 	if (std::abs(cabOccupied + direction) < 2)
 	{
 		cabOccupied = cabOccupied + direction;
@@ -83,13 +83,13 @@ int physics::Vehicle::SoundingHorns(int const Signal) const
 
 // *************************************************************************************************
 // Q: 20160710
-// załączenie rozrządu
+// activation of the control circuit
 // *************************************************************************************************
 bool physics::Vehicle::CabActivisation(bool const Enforce)
 {
 	bool OK = false;
 
-	OK = Enforce || CabActive == 0; // numer kabiny, z której jest sterowanie
+	OK = Enforce || CabActive == 0; // number of the cab which controls the vehicle
 	if (pulleeMode)
 	{
 		// nobody drives from a vehicle prepared for hauling
@@ -97,7 +97,7 @@ bool physics::Vehicle::CabActivisation(bool const Enforce)
 	}
 	if (OK)
 	{
-		CabActive = cabOccupied; // sterowanie jest z kabiny z obsadą
+		CabActive = cabOccupied; // the control is in the cab with the crew
 		DirAbsolute = DirActive * CabActive;
 		cabMaster = true;
 		SecuritySystem.set_enabled(true); // activate the alerter GE#672: make it part of control based cab selection
@@ -119,13 +119,13 @@ bool physics::Vehicle::CabActivisationAuto(bool const Enforce)
 
 // *************************************************************************************************
 // Q: 20160710
-// wyłączenie rozrządu
+// deactivation of the control circuit
 // *************************************************************************************************
 bool physics::Vehicle::CabDeactivisation(bool const Enforce)
 {
 	bool OK = false;
 
-	OK = Enforce || IsCabMaster(); // o ile obsada jest w kabinie ze sterowaniem
+	OK = Enforce || IsCabMaster(); // as long as the crew is in the controlling cab
 	if (OK)
 	{
 		if (InactiveCabFlag & activation::springbrakeon)
@@ -150,7 +150,7 @@ bool physics::Vehicle::CabDeactivisation(bool const Enforce)
 		CabActive = 0;
 		DirAbsolute = DirActive * CabActive;
 		cabMaster = false;
-		departureSignalOn = false; // nie buczeć z nieaktywnej kabiny
+		departureSignalOn = false; // no buzzer from an inactive cab
 		SecuritySystem.set_enabled(false); // deactivate alerter GE#672: make it part of control based cab selection
 
 		SendCtrlToNext(VehicleCommand::cabActivation, 0, cabOccupied); // CabActive==0!
@@ -200,7 +200,7 @@ bool physics::Vehicle::PulleeModeSwitch(bool const State)
 
 // *************************************************************************************************
 // Q: 20160710
-// kierunek do tyłu
+// direction backward
 // *************************************************************************************************
 bool physics::Vehicle::DirectionBackward(void)
 {

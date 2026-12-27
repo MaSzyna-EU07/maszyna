@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/TractionPower.h"
+#include "scene/exactplaces.h"
 
 #include "utilities/parser.h"
 #include "world/TractionReading.h"
@@ -183,10 +184,10 @@ TTractionPowerSource::export_as_text_( std::ostream &Output ) const {
     // header
     Output << "tractionpowersource ";
     // placement
-    Output
-        << location().x << ' '
-        << location().y << ' '
-        << location().z << ' ';
+    {
+        scene::exact_places const exact { Output };
+        Output << location().x << ' ' << location().y << ' ' << location().z << ' ';
+    }
     // basic attributes
     Output
         << NominalVoltage << ' '

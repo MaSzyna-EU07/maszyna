@@ -62,6 +62,13 @@ existing data.
 - **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over** (#1176), and `errors.txt` tells of it. The first
   number is the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake
   in the entry. Needs: nothing.
+- **`inactivepause yes` works again, and without the entry it is off** (#1460). The game pauses when the player
+  goes to another program and goes on when they return; a pause the player made stays. It had not worked outside of a network
+  game since September 2025. Going to another window of the game (an extra view, a screen of the cab, a panel taken out) isn't
+  leaving it, and a game left while the scenery loads starts paused. A network game is paused for everyone when the host
+  leaves it, as before, and not when a player who joined does. Without the entry in eu07.ini the setting was on, and is off now.
+  Notices: whoever has `inactivepause yes`; hosts of a network game without the entry, whose game no longer pauses. Needs:
+  `inactivepause yes` in eu07.ini for the pause; the eu07.ini of the package has `no`.
 - **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new). A side view from the model with a
   transparent background, a 32-bit `.bmp` 120 pixels high (`-height`) in the scale of the ones drawn by hand, saved in
   `textures/mini` (`-output`). Without options every miniature the `textures.txt` files name and which isn't there yet;
@@ -766,6 +773,13 @@ existing data.
   the trains. One too near to stop (it would need more than 6 m/s²) goes on over it. Before, the traffic drove on under
   the trains, which the road collisions make wrecks of. Notices: cars queue at the crossings before the trains; with
   `monitor` they drive on as before. Needs: nothing; `physics.collisions.road.yield no` brings back the earlier behaviour.
+- **Cars of the AI see the road they turn into at a crossroads** (#1458). They looked for the
+  vehicles ahead and for a closed level crossing along the first path of the crossroads, whichever way they went: a car
+  which turned off drove into the side of a train at a level crossing just behind the turn, or into the vehicles standing
+  there, and one which went straight on slowed down for those it was never to meet. On the crossroads itself a vehicle on
+  another way counts by the end the two ways have in common. Notices: cars queue behind a turn, and no longer slow down for
+  the road they pass by; the traffic of a scenery with crossroads (`track cross`) runs otherwise than before. Trains: no
+  change. Needs: nothing.
 - **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
   <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
   and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`

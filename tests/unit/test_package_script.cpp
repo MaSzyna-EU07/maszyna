@@ -610,6 +610,8 @@ struct TypedWindow {
 		io.IniFilename = nullptr;
 		io.DisplaySize = ImVec2{1600.f, 1000.f};
 		io.DeltaTime = 1.f / 60.f;
+		// the keys as written here on macOS too, where ImGui swaps Ctrl and Cmd
+		io.ConfigMacOSXBehaviors = false;
 		unsigned char *pixels{nullptr};
 		auto width{0};
 		auto height{0};

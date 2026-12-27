@@ -83,7 +83,7 @@ void ui::vehiclepicker_panel::typeRows()
 		if (auto it = bank.category_icons.find(type); it != bank.category_icons.end())
 			image = &it->second;
 
-		if (selectable_image(Translations.lookup_s(name).c_str(), type == selected_type, image))
+		if (selectable_image(Translations().lookup_s(name).c_str(), type == selected_type, image))
 			selected_type = type;
 	}
 }
