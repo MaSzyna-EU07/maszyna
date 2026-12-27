@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "model/AnimModel.h"
+#include "scene/exactplaces.h"
 #include "model/modelwords.h"
 #include <cmath>
 #include <limits>
@@ -368,6 +369,8 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     sm_autumn_variant = nullptr;
     iNumLights = 0;
     m_skinschanged = {};
+    m_missingmodel.clear();
+    m_missinglights.clear();
     if( true == Global.test.skip_assets() && false == ter ) {
         // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
         // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
@@ -379,6 +382,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     }
     if (!Init( name, texture ))
     {
+        m_missingmodel = name;
         report_unread_model( name, ter );
     }
     else
@@ -417,6 +421,17 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, Where
 
 } // namespace
 
+// keeps a value of the Block (lights or lightcolors) of a model which couldn't be read. which lights it has isn't known, so
+// the words go out as they came in
+void TAnimModel::keepMissingLight( std::string_view const Block, int const Index, std::string const &Word )
+{
+    if( m_missingmodel.empty() ) { return; }
+    if( Index == 0 ) {
+        m_missinglights.append( Block ).append( " " );
+    }
+    m_missinglights.append( Word ).append( " " );
+}
+
 bool TAnimModel::Load(cParser *parser, bool ter)
 { // rozpoznanie wpisu modelu i ustawienie świateł
     // what Load() does with each of the words of the definition, as they are read
@@ -431,6 +446,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
             model.assign_model( name, texture, terrain );
         }
         void Light( int const Index, std::string const &Word ) const {
+            model.keepMissingLight( "lights", Index, Word );
             if( Index < model.iNumLights ) {
                 // stan światła jest liczbą z ułamkiem
                 // not LightSet(), which takes it for a light switched on just now
@@ -438,6 +454,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
             }
         }
         void LightColour( int const Index, std::string const &Word ) const {
+            model.keepMissingLight( "lightcolors", Index, Word );
             if( Index < model.iNumLights
              && Word != "-1" ) { // -1 leaves the default color intact
                 model.m_lightcolors[ Index ] = light_colour( Word, model.m_lightcolors[ Index ], [ this ]() { return data_number::where( parser ); } );
@@ -475,6 +492,12 @@ void TAnimModel::Load( model_words::record_values const &Values, std::function<s
     replace_slashes( name );
     replace_slashes( skin );
     assign_model( name, skin, false );
+    for( int index = 0; index < static_cast<int>( Values.lights.size() ); ++index ) {
+        keepMissingLight( "lights", index, Values.lights[ index ] );
+    }
+    for( int index = 0; index < static_cast<int>( Values.colours.size() ); ++index ) {
+        keepMissingLight( "lightcolors", index, Values.colours[ index ] );
+    }
     for( int index = 0; index < static_cast<int>( Values.lights.size() ) && index < iNumLights; ++index ) {
         // stan światła jest liczbą z ułamkiem
         LightSet( index, data_number::read_or<float>( Values.lights[ index ], lsLights[ index ], "the state of a light", Place(), logtype::model ) );
@@ -1312,7 +1335,10 @@ TAnimModel::surroundings() const {
 std::string
 TAnimModel::exportedModel() const {
 
-    if( pModel == nullptr ) { return "none"; }
+    if( pModel == nullptr ) {
+        // a model which couldn't be read goes out as it came in, so the scenery finds it once its file is there
+        return m_missingmodel.empty() ? "none" : m_missingmodel;
+    }
     // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
     if( auto const variant { treegenx::variant_of( ToLower( pModel->NameGet() ) ) }; false == variant.empty() ) {
         return variant + ".t3d";
@@ -1345,6 +1371,8 @@ TAnimModel::exportedSkin() const {
 void
 TAnimModel::exportLights( std::ostream &Output ) const {
 
+    // those of a model which couldn't be read, the way they came in
+    Output << m_missinglights;
     // light submodels activation configuration
     if( iNumLights > 0 ) {
         Output << "lights ";
@@ -1371,6 +1399,8 @@ TAnimModel::exportLights( std::ostream &Output ) const {
 void
 TAnimModel::export_as_text_( std::ostream &Output ) const {
 
+    // the three decimals are for the model alone, what is written after it has its own
+    scene::exact_places const format { Output };
     // header
     Output << "model ";
 
