@@ -5,6 +5,7 @@
 #include "model/AnimModel.h"
 #include "scene/scenenode.h"
 
+#include <cstdint>
 #include <vector>
 
 // a node deleted in the editor leaves the steps of the history, those to be done again too (editor_mode::nullify_history_pointers())
@@ -21,6 +22,7 @@ struct step {
 			scene::basic_node *node { nullptr };
 		} saved;
 	};
+	std::uint64_t serial { 0 };
 	scene::basic_node *node_ptr { nullptr };
 	std::vector<copy> copies;
 	std::vector<followed> infra;
@@ -48,4 +50,42 @@ TEST_CASE("editor history: a deleted model leaves the steps, the copies of an ar
 	CHECK(steps[2].copies[1].model == &kept);
 	REQUIRE(steps[2].infra.size() == 1);
 	CHECK(steps[2].infra[0].saved.node == &kept);
+}
+
+TEST_CASE("editor history: one step made is told in a full history too") {
+	std::vector<step> steps;
+	auto const make = [&steps](std::uint64_t const serial, std::size_t const most) {
+		if (steps.size() >= most)
+			steps.erase(steps.begin());
+		steps.emplace_back();
+		steps.back().serial = serial;
+	};
+
+	// nothing made yet, then the first step
+	CHECK_FALSE(history_steps::one_since(steps, 0));
+	make(1, 3);
+	CHECK(history_steps::one_since(steps, 0));
+	CHECK_FALSE(history_steps::one_since(steps, 1));
+	// one and two more
+	make(2, 3);
+	CHECK(history_steps::one_since(steps, 1));
+	CHECK_FALSE(history_steps::one_since(steps, 0));
+	CHECK_FALSE(history_steps::one_since(steps, 2));
+	make(3, 3);
+	CHECK_FALSE(history_steps::one_since(steps, 1));
+	// the history full: the number of the steps stays the same
+	make(4, 3);
+	REQUIRE(steps.size() == 3);
+	CHECK(history_steps::one_since(steps, 3));
+	CHECK_FALSE(history_steps::one_since(steps, 4));
+	CHECK_FALSE(history_steps::one_since(steps, 2));
+}
+
+TEST_CASE("editor history: one step made is told in a history of a single step") {
+	std::vector<step> steps(1);
+	steps.back().serial = 7;
+	CHECK_FALSE(history_steps::one_since(steps, 7));
+	// the step before was dropped for this one
+	steps.back().serial = 8;
+	CHECK(history_steps::one_since(steps, 7));
 }

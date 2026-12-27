@@ -227,7 +227,11 @@ bool wiresAhead(animals::TrainFront const &Front, double const Speed, WirePlace 
 
 } // namespace
 
-simulation::SparrowFlocks simulation::Sparrows;
+simulation::SparrowFlocks &simulation::Sparrows()
+{
+	static simulation::SparrowFlocks instance;
+	return instance;
+}
 
 std::size_t simulation::SparrowFlocks::Count() const
 {

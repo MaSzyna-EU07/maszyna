@@ -690,9 +690,9 @@ bool apply_memcell(record const &Entry)
 // what is asked of each signal of the scenery (simulation/signals.h); what it shows follows from it
 void capture_signals(document &Document)
 {
-	for (auto const name : Signals.Names())
+	for (auto const name : Signals().Names())
 	{
-		auto const &state{*Signals.Find(name)};
+		auto const &state{*Signals().Find(name)};
 		auto const &asked{state.asked};
 		auto &entry{Document.add("signal", name)};
 		entry.set("intent", static_cast<int>(asked.intent.kind));
@@ -742,7 +742,7 @@ bool apply_signal(record const &Entry)
 	std::optional<double> until;
 	if (auto left{0.0}; Entry.get("substitute", left, -longest_wait, longest_wait))
 		until = Timer::GetTime() + left;
-	return Signals.Restore(Entry.name, asked, until);
+	return Signals().Restore(Entry.name, asked, until);
 }
 
 void capture_tracks(document &Document)
@@ -2590,7 +2590,7 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
-	simulation::Particles.snow_wake_moved();
+	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
 	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
 	apply_each(Document, "signal", summary, apply_signal);

@@ -161,8 +161,6 @@ extern instance_table Instances;
 extern vehicle_table Vehicles;
 extern train_table Trains;
 extern light_array Lights;
-extern sound_table Sounds;
-extern particle_manager Particles;
 #ifdef WITH_LUA
 extern lua Lua;
 #endif
@@ -170,8 +168,10 @@ extern lua Lua;
 extern scene::basic_region *Region;
 extern TTrain *Train;
 
-extern uint16_t prev_train_id;
 extern bool is_ready;
+
+// the smoke and the snow in the air
+particle_manager &particles();
 
 struct deserializer_state;
 
