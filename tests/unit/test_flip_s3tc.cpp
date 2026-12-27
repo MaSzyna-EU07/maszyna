@@ -5,6 +5,7 @@
 #include "doctest.h"
 
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -22,7 +23,7 @@ Bytes joined(std::vector<Bytes> const &Blocks) {
 	return result;
 }
 
-Bytes flipped(Bytes Image, int const Width, int const Height, void (*Flip)(char *, int, int)) {
+Bytes flipped(Bytes Image, int const Width, int const Height, std::invocable<char *, int, int> auto const &Flip) {
 	// a guard after the image, which has to stay
 	Image.insert(Image.end(), 16, 0xee);
 	Flip(reinterpret_cast<char *>(Image.data()), Width, Height);
