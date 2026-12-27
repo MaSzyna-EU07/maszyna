@@ -241,6 +241,15 @@ struct mapping {
     std::vector<int> branch_after;      // a span with an insulator: the branch of the part behind the gap; -1: no gap
     std::vector<std::string> sources;   // source of the circuit -> name of the feeder
     std::vector<span_input> spans;      // spans it was built of (the gaps)
+    // the sections: parts of the line joined by the spans, the jumpers and the closed disconnectors, not through the busbar of a substation or
+    // a cabin; each has the feeder the current comes in by (of several the one of a substation, then of the first name and outlet)
+    struct section_feed {
+        std::string source;             // name of the substation / cabin
+        int outlet { -1 };              // number of its outlet; -1: straight from the busbar
+        bool cabin { false };
+    };
+    std::vector<section_feed> feeds;
+    std::vector<int> section;           // node of the circuit -> its section_feed in feeds; -1: a busbar, a part with no feeder
     // branch and the point on it for a pantograph at the point Along of a span (0: the end 0, 1: the end 1); false: the span is out of the
     // circuit (or that part of it is). A collector strip in the gap of an insulator: on the nearer side (bridging the gap: later, stage G)
     bool locate( std::size_t Span, double Along, int &Branch, double &Position ) const;

@@ -522,16 +522,17 @@ int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, 
      || branch >= static_cast<int>( circuit.branches().size() ) ) { return -1; }
     auto const node { circuit.branches()[ branch ].a };
     Earthed = circuit.island_earthed( node );
-    // numer od zasilacza wyspy, nie od kolejności wysp (użytkownik 2026-12-13: odpięty odłącznikiem tor przestawiał kolory połowy
-    // scenerii): FNV-1a jego nazwy
-    auto const feed { circuit.island_feed( node ) };
-    if( feed.empty() ) { return -1; }
+    // numer od odpływu sekcji, nie od kolejności wysp (użytkownik 2026-12-13: odpięty odłącznikiem tor przestawiał kolory połowy
+    // scenerii): FNV-1a nazwy podstacji i numer odpływu
+    if( circuit.island_feed( node ).empty() || State().map.section[ node ] < 0 ) { return -1; }
+    auto const &feed { State().map.feeds[ State().map.section[ node ] ] };
     std::uint32_t hash { 2166136261u };
-    for( auto const letter : feed ) {
+    for( auto const letter : feed.source ) {
         hash ^= static_cast<unsigned char>( letter );
         hash *= 16777619u;
     }
-    return static_cast<int>( hash & 0x7fffffffu );
+    // the outlets of a substation: consecutive numbers, which the editor paints in hues far from each other
+    return static_cast<int>( ( hash & 0x3fffffffu ) + static_cast<std::uint32_t>( feed.outlet + 1 ) );
 }
 
 bool catenary_power_outlet_state( std::string_view const Name, catenary_power_outlet &Outlet ) {
