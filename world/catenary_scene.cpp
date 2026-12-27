@@ -14875,7 +14875,7 @@ rename_in_earthings_and_disconnectors( std::string_view const File, Rename_ cons
     for( auto &item : Disconnectors ) {
         if( item.removed || item.file != File ) { continue; }
         Rename( item.data.from_point );
-        Rename( item.data.to_point );
+        if( item.data.to_chain != "cable" ) { Rename( item.data.to_point ); }     // of a cable: a disconnector, not a suspension
         Rename( item.data.on );
     }
 }
@@ -14998,6 +14998,38 @@ catenary_chain_name_poles( std::size_t const Index ) {
     return renames.size();
 }
 
+namespace {
+
+bool
+cable_disconnector( scene_disconnector const &Item ) {
+    return false == Item.removed && Item.data.to_chain == "cable";
+}
+
+// the disconnector the cable of the one at Index is written to go to; Disconnectors.size() - none written, or no such one
+std::size_t
+cable_named( std::size_t const Index ) {
+    auto const &item { Disconnectors[ Index ] };
+    auto found { Disconnectors.size() };
+    if( false == cable_disconnector( item ) || item.data.to_point == "-" ) { return found; }
+    for( std::size_t other = 0; other < Disconnectors.size(); ++other ) {
+        if( other == Index || false == cable_disconnector( Disconnectors[ other ] ) || Disconnectors[ other ].data.name != item.data.to_point ) { continue; }
+        if( Disconnectors[ other ].file == item.file ) { return other; }
+        if( found == Disconnectors.size() ) { found = other; }
+    }
+    return found;
+}
+
+// the first disconnector whose cable is written to go to the one at Index
+std::size_t
+cable_claimant( std::size_t const Index ) {
+    for( std::size_t other = 0; other < Disconnectors.size(); ++other ) {
+        if( cable_named( other ) == Index ) { return other; }
+    }
+    return Disconnectors.size();
+}
+
+} // namespace
+
 bool
 catenary_disconnector_rename( std::size_t const Index, std::string const &Name ) {
     if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed || Name.empty() || Name == "none" || Name.find_first_of( " \t;\"" ) != std::string::npos ) { return false; }
@@ -15018,6 +15050,13 @@ catenary_disconnector_rename( std::size_t const Index, std::string const &Name )
             }
         }
         if( touched ) { catenary_substation_update( station, data ); }
+    }
+    // the disconnectors whose cable goes to it
+    for( std::size_t other = 0; other < Disconnectors.size(); ++other ) {
+        if( cable_named( other ) != Index ) { continue; }
+        auto data { Disconnectors[ other ].data };
+        data.to_point = Name;
+        catenary_disconnector_update( other, data );
     }
     auto data { Disconnectors[ Index ].data };
     data.name = Name;
@@ -15186,6 +15225,18 @@ catenary_disconnector_feed( std::size_t const Index, TTraction *&From, int &From
     if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed || Disconnectors[ Index ].data.to_chain != "cable" ) { return false; }
     auto const &item { Disconnectors[ Index ] };
     return disconnector_end( item.file, item.data.from_chain, item.data.from_point, From, FromEnd );
+}
+
+std::size_t
+catenary_disconnector_cable_end( std::size_t const Index ) {
+    auto const none { Disconnectors.size() };
+    if( Index >= none || false == cable_disconnector( Disconnectors[ Index ] ) ) { return none; }
+    if( Disconnectors[ Index ].data.to_point == "-" ) { return cable_claimant( Index ); }
+    auto const other { cable_named( Index ) };
+    if( other == none ) { return none; }
+    // the other one has its cable with this one, or none of its own and no earlier claim on it: a cable has two ends
+    auto const back { Disconnectors[ other ].data.to_point == "-" ? cable_claimant( other ) : cable_named( other ) };
+    return back == Index ? other : none;
 }
 
 void
