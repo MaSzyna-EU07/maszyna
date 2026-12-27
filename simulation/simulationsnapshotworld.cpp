@@ -1805,7 +1805,8 @@ TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicOb
 
 // the drivers of the snapshot, in the vehicles it has them in. the vehicles Left keep the drivers the scenery gave them
 // the drivers of the snapshot, one by one, in the vehicles Taken; returns the number of those which had no vehicle or no driver to become
-int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken)
+int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken,
+                        TDynamicObject const *Player)
 {
 	auto missing{0};
 	for (auto const *entry : Entries)
@@ -1826,6 +1827,10 @@ int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set 
 		{
 			if (auto *spare{spare_driver(vehicle, Taken)}; spare != nullptr)
 				spare->MoveTo(vehicle);
+			// the player may be in a cab the scenery has nobody in, with the AI driving from another one. made only as they get in, their
+			// driver would take the train over from it
+			else if (vehicle == Player)
+				vehicle->create_controller("p", true);
 		}
 		if (vehicle->Mechanik == nullptr)
 		{
@@ -1868,7 +1873,9 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 	std::unordered_set<TDynamicObject const *> taken;
 	for (auto const *entry : entries)
 		taken.emplace(find_vehicle(entry->name));
-	if (auto const missing{load_driver_entries(entries, Left, Summary, taken)}; missing != 0)
+	auto const players{Document.of("player")};
+	auto const *player{players.empty() ? nullptr : find_vehicle(players.front()->name)};
+	if (auto const missing{load_driver_entries(entries, Left, Summary, taken, player)}; missing != 0)
 		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
 	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew
