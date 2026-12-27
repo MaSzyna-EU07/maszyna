@@ -396,10 +396,10 @@ sound_source::deserialize_main( cParser &Input ) {
     for( auto const &file : deserialize_shuffled_set( Input, "\n\r\t ,;" ) ) {
         m_recordings.emplace_back( audio::renderer.fetch_buffer( file ) );
     }
-    // the first is the one drawn for the load
-    sound( sound_id::main ).buffer = m_recordings.empty() ? null_handle : m_recordings.front();
     // a file which isn't there would silence the playing it's drawn for
     std::erase( m_recordings, null_handle );
+    // the first is the one drawn for the load, or the next one there is
+    sound( sound_id::main ).buffer = m_recordings.empty() ? null_handle : m_recordings.front();
     if( m_recordings.size() < 2 ) {
         // nothing to draw from
         m_recordings.clear();
