@@ -564,11 +564,24 @@ TEST_CASE("model instance: a model which couldn't be read is written by the name
 	cParser missing{"houses/missing.t3d none endmodel"};
 	node.Load(&missing);
 	CHECK(exported(node).find(" houses/missing.t3d none ") != std::string::npos);
+	CHECK(exported(node).find("light") == std::string::npos);
+	// with the states and the colours of its lights
+	cParser signal{"signals/missing.t3d none lights 1 0 2.5 lightcolors ff0000 -1 notransition endmodel"};
+	node.Load(&signal);
+	CHECK(exported(node).find(" signals/missing.t3d none lights 1 0 2.5 lightcolors ff0000 -1 notransition ") != std::string::npos);
+	model_words::record_values record;
+	record.model = "signals/missing.t3d";
+	record.skin = "none";
+	record.lights = {"1", "0"};
+	record.colours = {"-1", "00ff00"};
+	node.Load(record, [] { return std::string{"the test"}; });
+	CHECK(exported(node).find(" signals/missing.t3d none lights 1 0 lightcolors -1 00ff00 ") != std::string::npos);
 	// and not once the instance is given a model there is
 	test::Model const lamp{"lamp", lamps};
 	cParser found{"lamp none endmodel"};
 	node.Load(&found);
 	CHECK(exported(node).find(" lamp.t3d none ") != std::string::npos);
+	CHECK(exported(node).find("00ff00") == std::string::npos);
 	test::takeJournal();
 }
 

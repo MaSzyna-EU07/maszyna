@@ -3,7 +3,7 @@
 
 #include "scene/exactplaces.h"
 
-#include <iomanip>
+#include <ios>
 #include <sstream>
 
 // the format of a stream while the places of a node are written to it (scene/exactplaces.h)
@@ -22,7 +22,9 @@ TEST_CASE("exact places: the decimals of a model stay with the model") {
 	std::ostringstream output;
 	{
 		scene::exact_places const exact{output};
-		output << std::fixed << std::setprecision(3) << 1.5 << ' ';
+		output.setf(std::ios::fixed, std::ios::floatfield);
+		output.precision(3);
+		output << 1.5 << ' ';
 	}
 	output << 1.5;
 	CHECK(output.str() == "1.500 1.5");

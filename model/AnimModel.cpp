@@ -367,6 +367,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     iNumLights = 0;
     m_skinschanged = {};
     m_missingmodel.clear();
+    m_missinglights.clear();
     if( true == Global.test.skip_assets() && false == ter ) {
         // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
         // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
@@ -417,6 +418,17 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, Where
 
 } // namespace
 
+// keeps a value of the Block (lights or lightcolors) of a model which couldn't be read. which lights it has isn't known, so
+// the words go out as they came in
+void TAnimModel::keepMissingLight( std::string_view const Block, int const Index, std::string const &Word )
+{
+    if( m_missingmodel.empty() ) { return; }
+    if( Index == 0 ) {
+        m_missinglights.append( Block ).append( " " );
+    }
+    m_missinglights.append( Word ).append( " " );
+}
+
 bool TAnimModel::Load(cParser *parser, bool ter)
 { // rozpoznanie wpisu modelu i ustawienie świateł
     // what Load() does with each of the words of the definition, as they are read
@@ -431,6 +443,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
             model.assign_model( name, texture, terrain );
         }
         void Light( int const Index, std::string const &Word ) const {
+            model.keepMissingLight( "lights", Index, Word );
             if( Index < model.iNumLights ) {
                 // stan światła jest liczbą z ułamkiem
                 // not LightSet(), which takes it for a light switched on just now
@@ -438,6 +451,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
             }
         }
         void LightColour( int const Index, std::string const &Word ) const {
+            model.keepMissingLight( "lightcolors", Index, Word );
             if( Index < model.iNumLights
              && Word != "-1" ) { // -1 leaves the default color intact
                 model.m_lightcolors[ Index ] = light_colour( Word, model.m_lightcolors[ Index ], [ this ]() { return data_number::where( parser ); } );
@@ -475,6 +489,12 @@ void TAnimModel::Load( model_words::record_values const &Values, std::function<s
     replace_slashes( name );
     replace_slashes( skin );
     assign_model( name, skin, false );
+    for( int index = 0; index < static_cast<int>( Values.lights.size() ); ++index ) {
+        keepMissingLight( "lights", index, Values.lights[ index ] );
+    }
+    for( int index = 0; index < static_cast<int>( Values.colours.size() ); ++index ) {
+        keepMissingLight( "lightcolors", index, Values.colours[ index ] );
+    }
     for( int index = 0; index < static_cast<int>( Values.lights.size() ) && index < iNumLights; ++index ) {
         // stan światła jest liczbą z ułamkiem
         LightSet( index, data_number::read_or<float>( Values.lights[ index ], lsLights[ index ], "the state of a light", Place(), logtype::model ) );
@@ -1311,6 +1331,8 @@ TAnimModel::exportedSkin() const {
 void
 TAnimModel::exportLights( std::ostream &Output ) const {
 
+    // those of a model which couldn't be read, the way they came in
+    Output << m_missinglights;
     // light submodels activation configuration
     if( iNumLights > 0 ) {
         Output << "lights ";

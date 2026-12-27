@@ -196,7 +196,7 @@ Camera ReadCamera(cParser &input) {
 		}
 	}
 	if (token.empty())
-		ErrorLog("Bad scenario: the definition of a camera isn't closed with \"endcamera\", in file \"" + input.Name() + "\"");
+		ErrorLog(std::format(R"(Bad scenario: the definition of a camera isn't closed with "endcamera", in file "{}")", input.Name()));
 	return values;
 }
 
