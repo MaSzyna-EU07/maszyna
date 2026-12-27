@@ -28,7 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "simulation/yearday.h"
-#include "utilities/globalsimulation.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/translation.h"

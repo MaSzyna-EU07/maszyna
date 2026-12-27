@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Timer.h"
 #include "world/Event.h"
+#include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "world/catenary_power_scene.h"
 #include "world/catenary_span.h"
