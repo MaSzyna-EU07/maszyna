@@ -1397,6 +1397,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::array<char, 64> m_openscenery_search{};
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
+	void ask_open_scenery();
 	void render_open_scenery_popup();
 	// File / Open scenery shows of the scenery chosen its description and the changelog of its versions, read only, with going back
 	// to a version and the deletion asked about. File / Save version saves and makes a version: a time stamp and a text of what
