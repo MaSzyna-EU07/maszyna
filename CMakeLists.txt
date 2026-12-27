@@ -146,7 +146,7 @@ option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
 option(EU07_TESTS_IN_BUILD "Build and run the tests (WITH_TESTS) with every build of the game; off, only the target eu07_check does" ON)
 option(EU07_WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
-option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
+option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" ON)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
 # MSVC: the debug information in each object file (/Z7) instead of a PDB file the compilations share (/Zi). A compiler
 # cache (ccache) keeps only the former: the CI builds so, with Ninja. The linker writes the same PDB of the executable.
