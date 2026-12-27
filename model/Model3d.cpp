@@ -14,6 +14,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "stdafx.h"
 #include "model/Model3d.h"
+#include "model/modelbox.h"
 #include "model/TreeGenXModels.h"
 #include "model/TextModelsAhead.h"
 #include "world/trees/treepool.h"
@@ -1700,6 +1701,52 @@ nameoffset_sequence const &TModel3d::find_smoke_sources()
 	return smoke_sources();
 }
 
+gfx::position_array TSubModel::geometry_positions() const
+{
+
+	if (m_geometry.handle != null_handle)
+	{
+		return GfxRenderer->Positions(m_geometry.handle);
+	}
+	gfx::position_array positions;
+	positions.reserve(Vertices.size());
+	for (auto const &vertex : Vertices)
+	{
+		positions.push_back(vertex.position);
+	}
+	return positions;
+}
+
+glm::vec3 TSubModel::middle() const
+{
+
+	model_box box;
+	auto const add{[&box](TSubModel const &Submodel) {
+		float4x4 parentmatrix;
+		Submodel.ParentMatrix(&parentmatrix);
+		auto const transform{glm::make_mat4(parentmatrix.readArray())};
+		auto const positions{Submodel.geometry_positions()};
+		if ((positions.empty()) && (Submodel.m_nodebounds != nullptr))
+		{
+			// the vertices of a streamed model may not be there: the bounds of its node will do
+			box.add(*Submodel.m_nodebounds, transform);
+		}
+		else
+		{
+			box.add(positions, transform);
+		}
+	}};
+	add(*this);
+	if (box.empty())
+	{
+		for (auto const *child = Child; child != nullptr; child = child->Next)
+		{
+			add(*child);
+		}
+	}
+	return box.middle().value_or(offset(std::numeric_limits<float>::max()));
+}
+
 // returns offset vector from root
 glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 {
@@ -1715,19 +1762,7 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 		// for such cases we resort to an estimate from submodel geometry
 		// TODO: do proper bounding area calculation for submodel when loading mesh and grab the centre point from it here
 		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for them
-		gfx::position_array positions;
-		if (m_geometry.handle != null_handle)
-		{
-			positions = GfxRenderer->Positions(m_geometry.handle);
-		}
-		else
-		{
-			positions.reserve(Vertices.size());
-			for (auto const &vertex : Vertices)
-			{
-				positions.push_back(vertex.position);
-			}
-		}
+		auto const positions{geometry_positions()};
 		if (false == positions.empty())
 		{
 			// transformation matrix for the submodel can still contain rotation and/or scaling,

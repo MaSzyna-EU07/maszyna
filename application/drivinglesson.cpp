@@ -35,6 +35,8 @@ std::optional<step> parse_step(nlohmann::json const &Entry, std::string &Error)
 		result.texts.try_emplace(language, text.get<std::string>());
 	result.command = Entry.value("command", std::string{});
 	result.control = Entry.value("control", std::string{});
+	result.cover = Entry.value("cover", std::string{});
+	result.size = Entry.value("size", result.size);
 	result.once = Entry.value("once", false);
 
 	auto const done{Entry.value("done", nlohmann::json::object())};

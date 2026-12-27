@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/drivinglessonoverlay.h"
 
+#include "application/uilayer.h"
 #include "physics/vehicle.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
@@ -80,7 +81,17 @@ std::string unknown_name(driving_lesson::step const &Step)
 }
 
 double constexpr endTime{6.0}; // how long the end of the lesson is told [s]
-float constexpr haloSize{0.03f}; // radius of the halo in the cab [m]
+
+// the name of a key as it is written on it
+std::string key_name(std::string Key)
+{
+	std::ranges::transform(Key, Key.begin(), [](char const Character) {
+		if (Character == '_')
+			return ' ';
+		return (Character >= 'a' && Character <= 'z') ? static_cast<char>(Character - 'a' + 'A') : Character;
+	});
+	return STR(Key);
+}
 
 ImU32 yellow(float const Alpha)
 {
@@ -137,7 +148,7 @@ void draw_key(std::string const &Key)
 	auto const corner{ImGui::GetCursorScreenPos()};
 	auto *drawlist{ImGui::GetWindowDrawList()};
 	drawlist->AddRectFilled(corner, ImVec2(corner.x + size.x + 2.f * gap, corner.y + size.y), yellow(1.f), gap * 0.6f);
-	drawlist->AddText(ImVec2(corner.x + gap, corner.y), IM_COL32(20, 20, 20, 255), Key.c_str());
+	drawlist->AddText(ImVec2(corner.x + gap, corner.y), IM_COL32(0, 0, 0, 255), Key.c_str());
 	ImGui::Dummy(ImVec2(size.x + 2.f * gap, size.y));
 }
 
@@ -221,13 +232,16 @@ void driving_lesson_overlay::render_command()
 	auto const *viewport{ImGui::GetMainViewport()};
 	ImGui::SetNextWindowPos(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + viewport->WorkSize.y * 0.06f), ImGuiCond_Always, ImVec2(0.5f, 0.f));
 	ImGui::SetNextWindowViewport(viewport->ID);
-	ImGui::SetNextWindowBgAlpha(0.85f);
+	ImGui::SetNextWindowBgAlpha(0.95f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetFontSize() * 1.2f, ImGui::GetFontSize() * 0.7f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, ImGui::GetFontSize() * 0.4f);
 	auto stop{false};
 	if (ImGui::Begin("driving lesson", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
 	{
-		ImGui::SetWindowFontScale(1.6f);
+		auto *const font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
+		auto const scale{ImGui::GetFont()->FontSize / font->FontSize * 2.f}; // twice the text of the other windows
+		ImGui::PushFont(font);
+		ImGui::SetWindowFontScale(scale);
 		auto const size{ImGui::GetFontSize()};
 		if (finished)
 		{
@@ -241,7 +255,7 @@ void driving_lesson_overlay::render_command()
 			ImGui::TextUnformatted(driving_lesson::text(step, Global.asLang).c_str());
 			std::string key;
 			if (false == step.command.empty() && m_keyhint)
-				key = m_keyhint(simulation::commandMap.at(step.command));
+				key = key_name(m_keyhint(simulation::commandMap.at(step.command)));
 			if (m_progress.ticked())
 			{
 				ImGui::SameLine();
@@ -253,13 +267,14 @@ void driving_lesson_overlay::render_command()
 				draw_key(key);
 			}
 		}
+		ImGui::PopFont();
 		ImGui::SetWindowFontScale(1.f);
 		if (false == finished)
 		{
 			auto const number{m_progress.current() + 1};
 			auto const count{m_lesson.steps.size()};
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextDisabled("%s", std::vformat(STR("Step {} of {}"), std::make_format_args(number, count)).c_str());
+			ImGui::TextUnformatted(std::vformat(STR("Step {} of {}"), std::make_format_args(number, count)).c_str());
 			ImGui::SameLine(0.f, ImGui::GetFontSize() * 2.f);
 			stop = ImGui::SmallButton(STR_C("Stop the lesson"));
 		}
@@ -275,7 +290,11 @@ void driving_lesson_overlay::render_command()
 
 void driving_lesson_overlay::render_pointer(TTrain const &Train) const
 {
-	auto const offset{Train.ElementOffset(m_lesson.steps[m_progress.current()].control)};
+	auto const &step{m_lesson.steps[m_progress.current()]};
+	// the element under a flap can't be seen nor clicked: the flap comes first
+	auto const cover{std::ranges::find(Train.Controls(), step.cover, &std::pair<std::string, TGauge const *>::first)};
+	auto const covered{cover != Train.Controls().end() && cover->second->GetDesiredValue() < 0.5f};
+	auto const offset{Train.ElementOffset(covered ? step.cover : step.control)};
 	if (false == offset.has_value())
 		return;
 	auto const *viewport{ImGui::GetMainViewport()};
@@ -286,7 +305,7 @@ void driving_lesson_overlay::render_pointer(TTrain const &Train) const
 	auto const pointer{driving_lesson::place(point, fov, {viewport->Size.x, viewport->Size.y}, unit * 2.f)};
 	ImVec2 const position{viewport->Pos.x + pointer.position.x, viewport->Pos.y + pointer.position.y};
 	if (pointer.visible)
-		draw_halo(position, std::clamp(pointer.scale * haloSize, unit * 1.2f, unit * 6.f));
+		draw_halo(position, std::clamp(pointer.scale * step.size, unit * 0.9f, unit * 6.f));
 	else
-		draw_arrow(position, {pointer.direction.x, pointer.direction.y}, unit * 1.8f);
+		draw_arrow(position, {pointer.direction.x, pointer.direction.y}, unit * 2.4f);
 }

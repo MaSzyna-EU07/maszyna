@@ -12,6 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "doctest.h"
 
 #include "application/drivinglesson.h"
+#include "model/modelbox.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <numbers>
 #include <string>
@@ -48,7 +51,7 @@ TEST_CASE("driving lesson: a step with all it can have") {
 	auto const lesson{parse(R"({
 	// a comment of the author
 	"steps": [
-		{ "text": { "pl": "Załącz baterię", "en": "Switch the battery on" }, "command": "batterytoggle", "control": "battery_sw:", "done": { "hint": "batteryon" } },
+		{ "text": { "pl": "Załącz baterię", "en": "Switch the battery on" }, "command": "batterytoggle", "control": "battery_sw:", "cover": "universal0:", "size": 0.05, "done": { "hint": "batteryon" } },
 		{ "text": { "en": "Wait for 5 bar" }, "control": "pipepress:", "done": { "measure": "brakepipe", "min": 4.8, "max": 5.5 }, "once": true }
 	] })", error)};
 	REQUIRE(lesson.has_value());
@@ -59,10 +62,14 @@ TEST_CASE("driving lesson: a step with all it can have") {
 	CHECK(text(battery, "de") == "Switch the battery on");
 	CHECK(battery.command == "batterytoggle");
 	CHECK(battery.control == "battery_sw:");
+	CHECK(battery.cover == "universal0:");
+	CHECK(battery.size == doctest::Approx(0.05f));
 	CHECK(battery.done.hint == "batteryon");
 	CHECK_FALSE(battery.once);
 	auto const &pipe{lesson->steps[1]};
 	CHECK(pipe.command.empty());
+	CHECK(pipe.cover.empty());
+	CHECK(pipe.size > 0.f);
 	CHECK(pipe.once);
 	CHECK_FALSE(in_range(pipe.done, 4.7f));
 	CHECK(in_range(pipe.done, 5.f));
@@ -167,4 +174,29 @@ TEST_CASE("driving lesson: the halo at the element, the arrow at the edge") {
 	CHECK(behindleft.position.y > 450.f);
 	// at the camera itself
 	CHECK_FALSE(place({0.f, 0.f, 0.f}, fov, screen, 40.f).visible);
+}
+
+TEST_CASE("the halo goes to the middle of what is seen of the element, not to its pivot")
+{
+	// the needle of the voltmeter of the EP07: its pivot is 31 cm to the left, under another gauge
+	glm::mat4 needle{1.f};
+	needle[3] = glm::vec4{0.293f, 6.896f, 2.491f, 1.f};
+	std::vector<glm::vec3> const tip{{0.2955f, -0.1385f, 0.032f}, {0.3285f, -0.1375f, 0.032f}, {0.3285f, -0.1385f, 0.036f}};
+	model_box box;
+	CHECK(box.empty());
+	CHECK_FALSE(box.middle().has_value());
+	box.add(tip, needle);
+	REQUIRE(box.middle().has_value());
+	CHECK(box.middle()->x == doctest::Approx(0.605f));
+	CHECK(box.middle()->y == doctest::Approx(6.758f));
+	CHECK(box.middle()->z == doctest::Approx(2.525f));
+	// a vertex more on one side doesn't pull the middle towards it
+	box.add(std::vector<glm::vec3>{tip[0], tip[0], tip[0]}, needle);
+	CHECK(box.middle()->x == doctest::Approx(0.605f));
+	// the transform turns the part as well: a flap hinged at its edge
+	auto const turned{glm::rotate(glm::mat4{1.f}, glm::radians(90.f), glm::vec3{0.f, 0.f, 1.f})};
+	model_box flap;
+	flap.add(std::vector<glm::vec3>{{0.f, 0.f, 0.f}, {0.5f, 0.2f, 0.f}}, turned);
+	CHECK(flap.middle()->x == doctest::Approx(-0.1f));
+	CHECK(flap.middle()->y == doctest::Approx(0.25f));
 }

@@ -8,3 +8,6 @@ msgstr "Przerwij lekcję"
 
 msgid "Lesson completed"
 msgstr "Lekcja ukończona"
+
+msgid "SPACE"
+msgstr "SPACJA"
