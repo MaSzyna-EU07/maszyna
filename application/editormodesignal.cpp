@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <ranges>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <span>
 #include <unordered_map>
@@ -394,8 +395,9 @@ std::vector<std::string> const &plate_textures()
 		{
 			stem = ToLower(file->path().stem().string());
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
+			// the name can't be put in the characters of the system
 			continue;
 		}
 		if (std::ranges::find(plates, stem) == plates.end())

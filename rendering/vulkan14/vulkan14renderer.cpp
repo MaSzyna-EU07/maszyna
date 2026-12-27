@@ -1126,6 +1126,59 @@ void vulkan14_renderer::startFsr()
 	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 }
 
+namespace
+{
+
+// the upscaler asked for in the settings: what it needs of the instance, or taa where this build is without it
+void settleUpscaler(vk14::instance_config &Config)
+{
+	// dlss (gfx.antialiasing dlss): the extensions ngx needs go into the instance and the device; where it can't be had, taa
+	if (Global.gfx_dlss() && (false == vk14::dlss::compiled()))
+	{
+		vk14::log_info("gfx.antialiasing dlss: this build is without the dlss sdk (WITH_DLSS), using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
+	if (Global.gfx_dlss())
+	{
+		vk14::dlss::instance_extensions(Config.wanted_extensions);
+	}
+	else if ((Global.gfx_framegeneration > 1) && (false == Global.GfxMetalfx()))
+	{
+#ifdef __APPLE__
+		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing metalfx on macOS, the frames aren't generated");
+#else
+		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
+#endif
+	}
+	Config.metalDevice = Global.GfxMetalfx();
+	// fsr (gfx.antialiasing fsr): without the sdk taa, before the device is made with the features fsr needs
+	if (Global.GfxFsr() && (false == vk14::Fsr::Compiled()))
+	{
+		vk14::log_info("gfx.antialiasing fsr: this build is without the fsr sdk (WITH_FSR), using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
+}
+
+} // namespace
+
+// the swapchain of the main window. returns: whether it is there, with the reason if it isn't
+bool vulkan14_renderer::startMainWindow(GLFWwindow *Window, std::uint32_t const Framesinflight, std::string &Reason)
+{
+	auto &ctx{*m_context};
+	auto mainwindow{std::make_unique<vk14::swapchain>()};
+	// the frame generation needs an image of the swapchain for each frame it makes, and reflex with it (the guide of the frame
+	// generation; the latency the frames shown later add is taken back by it)
+	mainwindow->set_generated(m_generated);
+	mainwindow->set_low_latency(std::max(Global.gfx_reflex, m_generated > 0 ? 1 : 0));
+	auto const ok{mainwindow->create(ctx.instance, ctx.device, Window, "main window", Framesinflight, Reason)};
+	if (ok && (Global.gfx_reflex > 0) && ctx.device.low_latency_enabled() && (false == mainwindow->low_latency()) && (mainwindow->handle() != VK_NULL_HANDLE))
+	{
+		vk14::log_info("gfx.reflex: the driver didn't turn it on for the main window");
+	}
+	ctx.windows.emplace_back(std::move(mainwindow));
+	return ok;
+}
+
 bool vulkan14_renderer::Init(GLFWwindow *Window)
 {
 	m_contextstore = std::make_unique<context>();
@@ -1143,31 +1196,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		std::ranges::copy(vrBackend->VulkanInstanceExtensions(), std::back_inserter(config.wanted_extensions));
 	}
 
-	// dlss (gfx.antialiasing dlss): the extensions ngx needs go into the instance and the device; where it can't be had, taa
-	if (Global.gfx_dlss() && (false == vk14::dlss::compiled()))
-	{
-		vk14::log_info("gfx.antialiasing dlss: this build is without the dlss sdk (WITH_DLSS), using taa");
-		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
-	}
-	if (Global.gfx_dlss())
-	{
-		vk14::dlss::instance_extensions(config.wanted_extensions);
-	}
-	else if ((Global.gfx_framegeneration > 1) && (false == Global.GfxMetalfx()))
-	{
-#ifdef __APPLE__
-		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing metalfx on macOS, the frames aren't generated");
-#else
-		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
-#endif
-	}
-	config.metalDevice = Global.GfxMetalfx();
-	// fsr (gfx.antialiasing fsr): without the sdk taa, before the device is made with the features fsr needs
-	if (Global.GfxFsr() && (false == vk14::Fsr::Compiled()))
-	{
-		vk14::log_info("gfx.antialiasing fsr: this build is without the fsr sdk (WITH_FSR), using taa");
-		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
-	}
+	settleUpscaler(config);
 
 	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
 	auto ok{ctx.instance.create(config, reason)};
@@ -1221,20 +1250,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		startFsr();
 	}
 	ok = ok && ctx.create_frames(framesinflight, reason) && ctx.create_core(framesinflight, reason);
-	if (ok)
-	{
-		auto mainwindow{std::make_unique<vk14::swapchain>()};
-		// the frame generation needs an image of the swapchain for each frame it makes, and reflex with it (the guide of the frame
-		// generation; the latency the frames shown later add is taken back by it)
-		mainwindow->set_generated(m_generated);
-		mainwindow->set_low_latency(std::max(Global.gfx_reflex, m_generated > 0 ? 1 : 0));
-		ok = mainwindow->create(ctx.instance, ctx.device, Window, "main window", framesinflight, reason);
-		if (ok && (Global.gfx_reflex > 0) && ctx.device.low_latency_enabled() && (false == mainwindow->low_latency()) && (mainwindow->handle() != VK_NULL_HANDLE))
-		{
-			vk14::log_info("gfx.reflex: the driver didn't turn it on for the main window");
-		}
-		ctx.windows.emplace_back(std::move(mainwindow));
-	}
+	ok = ok && startMainWindow(Window, framesinflight, reason);
 	if (false == ok)
 	{
 		vk14::log_error("the renderer can't start: " + reason);
