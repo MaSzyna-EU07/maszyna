@@ -1376,8 +1376,6 @@ void AtpTool::draw_overlay() const
 
 void AtpTool::render_options()
 {
-	ImGui::TextWrapped("%s", STR_C("The points of the train protection (ATP) on the tracks. LMB on a rail track puts an SHP point there, the track resonator which sets off the cab signal; LMB on a point selects it, dragged it goes to another place on the tracks. "
-	                               "A scenery saved with them can't be opened by a simulator older than this one"));
 	if (selected != nullptr)
 		refreshSignals(false);
 	renderNew();
@@ -1546,12 +1544,7 @@ void AtpTool::renderSignals()
 		item_tooltip("How far before a signal its balise group goes, along the tracks: a few metres, so the train reads the signal it passes");
 	}
 	std::array<char const *, 4> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs"), STR_C("Crossing discs")};
-	for (std::size_t i = 0; i < labels.size(); ++i)
-	{
-		if (i > 0)
-			ImGui::SameLine();
-		ImGui::Checkbox(labels[i], &kinds[i]);
-	}
+	toggle_chips("atpkinds", {{labels[0], &kinds[0]}, {labels[1], &kinds[1]}, {labels[2], &kinds[2]}, {labels[3], &kinds[3]}});
 	if (newSystem == physics::AtpSystem::shp)
 	{
 		if (ImGui::Button(STR_C("Place SHP points at the signals")))

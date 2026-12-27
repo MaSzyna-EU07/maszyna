@@ -257,56 +257,29 @@ void norms_tool::render_class()
 {
 	auto &options{m_state.options};
 	auto &line{options.line};
-	if (begin_fields_fitted("##normsprofile", 0.55f, {"Profile"}))
-	{
-		field_row("Profile");
-		auto const current{std::string{norms::profile_of(static_cast<norms::profile_id>(m_state.profile)).name}};
-		if (ImGui::BeginCombo("##normsprofile", current.c_str()))
-		{
-			for (int i = 0; i < static_cast<int>(norms::profile_id::count); ++i)
-				if (ImGui::Selectable(std::string{norms::profile_of(static_cast<norms::profile_id>(i)).name}.c_str(), i == m_state.profile))
-					m_state.profile = i;
-			ImGui::EndCombo();
-		}
-		item_tooltip("PLK: P0 recommended, beyond P1 a warning, beyond P2 the hard limit. The limits of the TSI hold in every profile");
-		ImGui::EndTable();
-	}
-	// the class of the line folded to a line of what it is
+	// the norms and the speed are those of the button of the top bar; what the check alone takes is folded under them
 	std::array<char const *, 3> const kinds{norms_report::traffic_name(norms::traffic::passenger), norms_report::traffic_name(norms::traffic::mixed), norms_report::traffic_name(norms::traffic::freight)};
 	std::array<char const *, 2> const tracks{STR_C("main track"), STR_C("siding")};
 	auto const vmin{line.vmin > 0.0 ? line.vmin : norms::slow_speed(line.kind, line.vmax)};
-	auto const summary{format(STR_C("Line class: %.0f km/h, slow trains %.0f km/h, %s, %s"), line.vmax, vmin, kinds[static_cast<std::size_t>(line.kind)], tracks[static_cast<std::size_t>(line.track)])};
+	auto const summary{format("%s · %.0f km/h, %s %.0f km/h, %s, %s", std::string{norms::profile_of(static_cast<norms::profile_id>(m_state.profile)).name}.c_str(), line.vmax, STR_C("slow trains"), vmin, kinds[static_cast<std::size_t>(line.kind)], tracks[static_cast<std::size_t>(line.track)])};
 	if (false == ImGui::TreeNode("##normsclass", "%s", summary.c_str()))
 		return;
-	if (begin_fields_fitted("##normsclassfields", 0.55f, {"Line speed (km/h)", "Slow trains (km/h)", "Traffic", "Track", "Load (Tg a year)"}))
+	if (begin_fields_fitted("##normsclassfields", 0.55f, {"Slow trains (km/h)", "Load (Tg a year)"}))
 	{
-		field_row("Line speed (km/h)");
-		ImGui::InputDouble("##normsvmax", &line.vmax, 0.0, 0.0, "%.0f");
-		item_tooltip("For the tracks with no speed of their own, or for all of them");
 		field_row("Slow trains (km/h)");
 		ImGui::InputDouble("##normsvmin", &line.vmin, 0.0, 0.0, "%.0f");
 		item_tooltip("The cant excess is checked at this speed. 0: by the type of the line, ST-T1-A6 tab. 8.1");
-		field_row("Traffic");
-		auto kind{static_cast<int>(line.kind)};
-		if (ImGui::Combo("##normstraffic", &kind, kinds.data(), static_cast<int>(kinds.size())))
-			line.kind = static_cast<norms::traffic>(kind);
-		field_row("Track");
-		auto track{static_cast<int>(line.track)};
-		if (ImGui::Combo("##normstrack", &track, tracks.data(), static_cast<int>(tracks.size())))
-			line.track = static_cast<norms::track_kind>(track);
 		field_row("Load (Tg a year)");
 		ImGui::InputDouble("##normsload", &line.load, 0.0, 0.0, "%.0f");
 		item_tooltip("The tonnage over the track a year, for the cant excess of ST-T1-A6 tab. 9.8");
 		ImGui::EndTable();
 	}
-	line.vmax = std::clamp(line.vmax, 10.0, 350.0);
 	line.vmin = std::clamp(line.vmin, 0.0, line.vmax);
 	line.load = std::clamp(line.load, 0.0, 100.0);
 	ImGui::Checkbox(STR_C("The speed of the tracks where they have one"), &options.track_speeds);
 	bool platform{(line.features & norms::feature::platform) != 0};
 	if (ImGui::Checkbox(STR_C("Tracks at a platform"), &platform))
 		line.features = platform ? line.features | norms::feature::platform : line.features & ~norms::feature::platform;
-	ImGui::TextDisabled("%s", STR_C("Change the class, then Check again"));
 	ImGui::TreePop();
 }
 
@@ -373,10 +346,15 @@ void norms_tool::render_results()
 void norms_tool::render_options()
 {
 	auto &state{m_state};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("Checks the geometry of the tracks against the norms of a profile: what is beyond them is listed, nothing is changed"));
-	ImGui::PopTextWrapPos();
-	segmented("normsscope", state.scope, {{0, STR_C("Line through the selected path")}, {1, STR_C("Whole scenery")}});
+	auto const *track{m_selection.selected_track()};
+	if (track != nullptr && rail(*track))
+		segmented("normsscope", state.scope, {{0, STR_C("Line through the selected path")}, {1, STR_C("Whole scenery")}});
+	else
+	{
+		// nothing to run the line through: the whole scenery is what there is to check
+		state.scope = 1;
+		ImGui::TextDisabled("%s", STR_C("The whole scenery; for its line alone, select a track"));
+	}
 	render_class();
 	if (false == state.queue.empty())
 	{

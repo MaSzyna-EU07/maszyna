@@ -128,12 +128,6 @@ inline ImU32 family_colour(int const Family, float const Alpha = 1.0f)
 	return ImGui::ColorConvertFloat4ToU32(colour);
 }
 
-inline char const *family_name(int const Family)
-{
-	static std::array const names{"Building", "Equipment", "Checks"};
-	return STR_C(names[std::clamp(Family, 0, 2)]);
-}
-
 // a numbered step of the work in a panel: the number in a circle, its name, a line to the edge of the panel
 inline void step_heading(int const Number, char const *Text)
 {
@@ -182,6 +176,12 @@ inline bool pill_toggle(char const *Label, ImU32 const Swatch, bool &Value)
 	draw->AddLine(ImVec2(at.x + pad, middle), ImVec2(at.x + pad + swatch, middle), colour, std::max(2.0f, height * 0.16f));
 	draw->AddText(ImVec2(at.x + pad + swatch + pad * 0.6f, std::round(middle - text.y * 0.5f)), ImGui::GetColorU32(Value ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
 	return clicked;
+}
+
+// the text of an option which can be picked but isn't: quieter than the one chosen, not as pale as what can't be used
+inline ImU32 option_colour(bool const Chosen)
+{
+	return ImGui::GetColorU32(ImGuiCol_Text, Chosen ? 1.0f : 0.78f);
 }
 
 // a choice of a few as one bar of segments across the panel, the chosen one lit; true when the choice changed
@@ -266,7 +266,7 @@ inline bool segmented(char const *Id, int &Value, std::initializer_list<segment_
 			draw->AddRectFilled(ImVec2(left + 2.0f, top + 2.0f), ImVec2(right - 2.0f, top + height - 2.0f), chosen ? family_colour(0, 0.8f) : ImGui::GetColorU32(ImGuiCol_FrameBgHovered), rounding - 2.0f);
 		auto const text{ImGui::CalcTextSize(option.label)};
 		draw->PushClipRect(ImVec2(left + 4.0f, top), ImVec2(right - 4.0f, top + height), true);
-		draw->AddText(ImVec2(std::round(std::max(left + 6.0f, (left + right - text.x) * 0.5f)), std::round(top + (height - text.y) * 0.5f)), ImGui::GetColorU32(chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled), option.label);
+		draw->AddText(ImVec2(std::round(std::max(left + 6.0f, (left + right - text.x) * 0.5f)), std::round(top + (height - text.y) * 0.5f)), option_colour(chosen), option.label);
 		draw->PopClipRect();
 		++index;
 	}
@@ -298,7 +298,7 @@ inline bool value_chips(char const *Id, double &Value, std::initializer_list<dou
 		first = false;
 		auto const chosen{std::abs(Value - value) < 1e-6};
 		ImGui::PushStyleColor(ImGuiCol_Button, chosen ? family_colour(0, 0.8f) : ImGui::GetColorU32(ImGuiCol_FrameBg));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+		ImGui::PushStyleColor(ImGuiCol_Text, option_colour(chosen));
 		if (ImGui::Button(text.c_str()))
 		{
 			Value = value;
@@ -381,7 +381,7 @@ inline void metric_tiles(std::initializer_list<metric_tile> Tiles)
 		ImGui::Dummy(ImVec2(width, height));
 		list->AddRectFilled(at, ImVec2(at.x + width, at.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.3f));
 		list->AddRectFilled(at, ImVec2(at.x + 3.0f, at.y + height), entry.colour, 2.0f, ImDrawFlags_RoundCornersLeft);
-		list->AddText(ImVec2(at.x + font * 0.5f, at.y + height * 0.12f), entry.colour, entry.value.c_str());
+		list->AddText(ImVec2(at.x + font * 0.5f, at.y + height * 0.12f), ImGui::GetColorU32(ImGuiCol_Text), entry.value.c_str());
 		list->AddText(ImVec2(at.x + font * 0.5f, at.y + height * 0.12f + value.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), entry.label);
 	}
 }
@@ -410,7 +410,7 @@ inline bool sketch_tile(char const *Id, char const *Label, bool const Chosen, fl
 	auto const text_left{high.x + pad};
 	auto const wrap{bottom.x - pad - text_left};
 	auto const size{ImGui::CalcTextSize(Label, nullptr, false, wrap)};
-	list->AddText(nullptr, 0.0f, ImVec2(text_left, std::round(top.y + (height - size.y) * 0.5f)), ImGui::GetColorU32(Chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label, nullptr, wrap);
+	list->AddText(nullptr, 0.0f, ImVec2(text_left, std::round(top.y + (height - size.y) * 0.5f)), option_colour(Chosen), Label, nullptr, wrap);
 	return clicked;
 }
 
@@ -499,7 +499,7 @@ inline int toggle_chips(char const *Id, std::initializer_list<toggle_option> Opt
 		auto const at{ImGui::GetCursorScreenPos()};
 		ImGui::PushID(index);
 		ImGui::PushStyleColor(ImGuiCol_Button, on ? family_colour(0, 0.8f) : ImGui::GetColorU32(ImGuiCol_FrameBg));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(on ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+		ImGui::PushStyleColor(ImGuiCol_Text, option_colour(on));
 		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 0.5f));
 		if (ImGui::Button(option.label, ImVec2(width, 0.0f)))
 		{

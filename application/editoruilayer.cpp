@@ -1510,7 +1510,7 @@ void editor_ui::render_tool_options()
 			ImGui::SeparatorText(name);
 		renderActiveTools(current, active);
 		// the models have a gizmo of their own, over the part picked
-		if (active != workspace::models)
+		if (active != workspace::models && (current != nodebank_panel::TRACK || active != workspace::none || m_gizmooffered))
 			renderGizmoOptions();
 		// the island is as high as its content, in the next frame
 		if (island)
@@ -1576,9 +1576,11 @@ void editor_ui::render_inspector()
 		{
 			island_shadow();
 			std::string name;
-			if (m_node != nullptr)
+			if (false == m_selectiontitle.empty())
+				name = m_selectiontitle;
+			else if (m_node != nullptr)
 				name = m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name();
-			island_heading(STR_C("Selection"), name.c_str());
+			island_heading(STR_C("Inspector"), name.c_str());
 		}
 		renderSelection();
 	}

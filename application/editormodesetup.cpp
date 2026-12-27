@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// The assumptions of the project ("Co rysujesz?", editor-project-setup.md): what the user draws, asked for by a card of the inspector of
+// The norms of the scenery and what goes with them (editor-project-setup.md): set by the button of the top bar of
 // the tracks in a scenery with none, or by the last step of the wizard of a new scenery, and changed later in a window of their own. Kept
 // with the model of the tracks, in the file of the world source they are in, or in a scenery of text as //$j setup ...; the defaults of the tools from then on. A
 // change of them checks the lines laid before against them, the report in the window of the norms; nothing laid is changed by it
@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <map>
 #include <sstream>
 
@@ -164,81 +165,60 @@ void editor_mode::setup_keep_in_scenery()
 	m_setup_marked = true;
 }
 
-bool editor_mode::render_setup_card()
+void editor_mode::render_setup_button(float const Height)
 {
-	// the window of the same fields asks for them already
-	if (m_setup.has_value() || false == m_setup_read || m_setup_window)
-		return false;
-	auto const font{ImGui::GetFontSize()};
-	ImGui::Spacing();
-	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(font * 0.6f), std::round(font * 0.5f)));
-	if (ImGui::BeginChild("##setupcard", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding))
-	{
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::SetWindowFontScale(1.12f);
-		ImGui::TextUnformatted(STR_C("What do you draw?"));
-		ImGui::SetWindowFontScale(1.0f);
-		ImGui::TextDisabled("%s", STR_C("The tracks are laid to these norms and this speed: a curve they don't allow can't be laid"));
-		ImGui::PopTextWrapPos();
-		ImGui::Spacing();
-		setup_ui::fields("card", m_setup_edit);
-		ImGui::Spacing();
-		if (main_button(STR_C("Start drawing"), ImVec2(-FLT_MIN, tall_button_height())))
-			setup_apply(m_setup_edit, true);
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", STR_C("Changed later in Assumptions of the project: Editor settings, or the line of them in Tracks"));
-		ImGui::PopTextWrapPos();
-	}
-	ImGui::EndChild();
-	ImGui::PopStyleVar();
-	ImGui::PopStyleColor();
-	return true;
+	auto const unit{Height / 42.0f};
+	auto const setup{setup_now()};
+	auto const text{std::format("{} · {:.0f} km/h", setup_ui::profile_label(setup.profile), setup.speed)};
+	auto const icon_side{std::min(editor_icons::size(), Height)};
+	auto const pad{std::round(9.0f * unit)};
+	auto const gap{std::round(7.0f * unit)};
+	auto const arrow{std::round(8.0f * unit)};
+	auto const width{setup_button_width(Height)};
+	auto const at{ImGui::GetCursorScreenPos()};
+	auto const clicked{ImGui::InvisibleButton("##norms", ImVec2(width, Height))};
+	auto const hovered{ImGui::IsItemHovered()};
+	auto *list{ImGui::GetWindowDrawList()};
+	ImVec2 const end{at.x + width, at.y + Height};
+	auto const middle{at.y + Height * 0.5f};
+	auto field{ImGuiCol_FrameBg};
+	if (m_setup_window)
+		field = ImGuiCol_Header;
+	else if (hovered)
+		field = ImGuiCol_HeaderHovered;
+	list->AddRectFilled(at, end, ImGui::GetColorU32(field), std::round(8.0f * unit));
+	auto const colour{ImGui::GetColorU32(ImGuiCol_Text)};
+	editor_icons::draw(list, editor_icons::icon::norms, ImVec2(at.x + pad + icon_side * 0.5f, middle), colour);
+	list->AddText(ImVec2(at.x + pad + icon_side + gap, std::round(middle - ImGui::GetFontSize() * 0.5f)), colour, text.c_str());
+	auto const tip{end.x - pad - arrow * 0.5f};
+	list->AddTriangleFilled(ImVec2(tip - 4.0f * unit, middle - 2.0f * unit), ImVec2(tip + 4.0f * unit, middle - 2.0f * unit), ImVec2(tip, middle + 3.0f * unit), colour);
+	ui::command_tooltip(editor_commands::command::project_setup);
+	// the window opens under the button
+	m_setup_corner = ImVec2(at.x, end.y + std::round(8.0f * unit));
+	if (clicked)
+		run_command(editor_commands::command::project_setup);
 }
 
-void editor_mode::render_setup_line()
+float editor_mode::setup_button_width(float const Height) const
 {
-	if (false == m_setup.has_value())
-		return;
-	ImGui::Spacing();
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", (STR("Assumptions: ") + setup_ui::summary(*m_setup)).c_str());
-	ImGui::PopTextWrapPos();
-	same_line_if_fits(STR_C("change"));
-	ImGui::PushID("setupline");
-	if (ImGui::TextLink(STR_C("change")))
-	{
-		m_setup_edit = *m_setup;
-		m_setup_window = true;
-	}
-	ImGui::PopID();
-	item_tooltip("The assumptions of the project: the norms, the speed of the line, the traffic, the track, the gauge, the rail");
+	auto const unit{Height / 42.0f};
+	auto const setup{setup_now()};
+	auto const text{std::format("{} · {:.0f} km/h", setup_ui::profile_label(setup.profile), setup.speed)};
+	return std::round(9.0f * unit) * 2.0f + std::min(editor_icons::size(), Height) + std::round(7.0f * unit) * 2.0f + std::round(8.0f * unit) + ImGui::CalcTextSize(text.c_str()).x;
 }
 
 void editor_mode::render_setup_window()
 {
 	if (false == m_setup_window)
 		return;
-	// over the view, beside the window of the settings it's opened from, not over the panels
-	auto const pad{std::round(8.0f * Global.ui_scale)};
-	ImGui::SetNextWindowPos(ImVec2(editor_ui::view_min().x + pad * 4.0f, ImGui::GetMainViewport()->WorkPos.y + pad * 4.0f), ImGuiCond_Appearing);
-	ImGui::SetNextWindowSize(ImVec2(std::round(ImGui::GetFontSize() * 30.0f), 0.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin((std::string{STR_C("Assumptions of the project")} + "###setupwindow").c_str(), &m_setup_window, ImGuiWindowFlags_NoCollapse))
+	ImGui::SetNextWindowPos(m_setup_corner, ImGuiCond_Appearing);
+	ImGui::SetNextWindowSize(ImVec2(std::round(ImGui::GetFontSize() * 31.0f), 0.0f), ImGuiCond_Always);
+	if (ImGui::Begin((std::string{STR_C("Norms")} + "###setupwindow").c_str(), &m_setup_window, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize))
 	{
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", STR_C("The defaults of the laying, the plan, the switches and the profile; a field of a tool changes them for one line"));
-		ImGui::PopTextWrapPos();
-		ImGui::Spacing();
 		setup_ui::fields("window", m_setup_edit);
-		ImGui::Spacing();
-		auto const same{m_setup.has_value() && *m_setup == m_setup_edit};
-		ImGui::BeginDisabled(same);
-		if (main_button(STR_C("Apply"), ImVec2(0.0f, 0.0f)))
+		// taken as it's set; a value being dragged or typed once it's let go
+		if (false == ImGui::IsAnyItemActive() && m_setup_edit != setup_now())
 			setup_apply(m_setup_edit, true);
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Close")))
-			m_setup_window = false;
 		ImGui::PushTextWrapPos(0.0f);
 		if (m_setup_checking)
 			ImGui::TextDisabled("%s", STR_C("Checking the lines laid before against them..."));
@@ -248,7 +228,7 @@ void editor_mode::render_setup_window()
 			if (m_norms.lines_beyond(norms::tier::warn) > 0 && ImGui::Button(STR_C("Show the report")))
 				m_norms.set_open(true);
 		}
-		ImGui::TextDisabled("%s", STR_C("A change doesn't alter what's laid: the tracks laid before stay as they are"));
+		ImGui::TextDisabled("%s", STR_C("The tracks laid before stay as they are"));
 		ImGui::PopTextWrapPos();
 	}
 	ImGui::End();
@@ -279,7 +259,7 @@ std::string rest_of(std::istringstream &Words)
 
 } // namespace
 
-// setup [<key> <value>]...                the assumptions of the project set as the card's Start sets them, the keys of their record over the
+// setup [<key> <value>]...                the assumptions of the project set as the window of the norms sets them, the keys of their record over the
 //                                         ones there are (norms, speed, traffic, track, gauge, rail)
 // setupwindow [close]                     the window of the assumptions of the project opened, as from the settings, or closed
 // expect setup none | expect setup <key> <value>   the assumptions of the scenery, none said yet, or the value of a key

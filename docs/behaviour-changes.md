@@ -1264,6 +1264,9 @@ existing data.
 - **New optional words in the comments the editor keeps its data in** (#678): `aligned` at the end of `//$o` (the photo was set
   onto the scenery by hand) and the line `//$j setup ...` (the norms, speed and rail of the project) in a scenery of the wizard.
   Older builds pass over them.
+- **The editor shows the frogs made from the rails always** (#678), also with `frogs no` in the `eu07.ini` of the user, and their
+  settings of a switch can be changed. The game goes by `frogs` as before. Notices: those who edit with `frogs no`: switches with
+  the frogs set and tracks crossing on the level are drawn with their rails cut. Needs: nothing.
 - **A new scenery of the wizard is in the binary format** (#678): `scenery/source/files/<name>.scn.eu07` with its index, no `.scn`.
   Notices: whoever looked for the text file, which File / "Export to .scn" gives. Needs: nothing; older builds don't open it.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own

@@ -477,7 +477,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_orthophoto(std::strin
 	{
 		// the button of the toolbar of the key or the name given clicked
 		std::string name;
-		words >> name;
+		std::getline(words >> std::ws, name);
 		auto const pressed{press_toolbar(name)};
 		WriteLog(format("SELFTEST toolbar %s: %s, orthophoto %d", name.c_str(), pressed ? "pressed" : "no such button", m_orthophoto.enabled() ? 1 : 0));
 		return selftest_result::handled;

@@ -1446,14 +1446,8 @@ void srk_tool::render_options()
 	m_head_hover = -1;
 	if (false == m_layout.has_value())
 	{
-		static std::array const intro{
-		    "The station: LMB on a switch lays it out as a schematic. Its name and code, the numbers of its switches and tracks, its track circuits",
-		    "The signals of a whole station placed at once, named after its code, and what its signalling lacks: the lights of its signals, the SHP resonators, the lengths of its tracks. LMB on a switch opens the station",
-		    "The block of the lines out of a station, its block signals and warning discs: LMB on a switch opens the station"};
-		ImGui::TextDisabled("%s", STR_C(intro[static_cast<int>(m_part)]));
 		if (false == m_status.empty())
 			ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", m_status.c_str());
-		ImGui::Spacing();
 		render_found();
 		return;
 	}
@@ -1486,37 +1480,17 @@ void srk_tool::render_options()
 	item_tooltip("Leaves this station; LMB on a switch opens another one");
 }
 
-void srk_tool::render_summary(bool const Line)
+void srk_tool::render_summary()
 {
-	// what the Station tool set for it, which this one goes by
+	// what the signals and the block go by, the very fields of the Station tool
+	if (false == begin_fields("##srkstation"))
+		return;
 	auto const *entry{m_record >= 0 ? &m_records[m_record] : nullptr};
-	auto const code{entry != nullptr ? entry->code : std::string{}};
-	auto const line{line_of_open()};
-	double km{0.0};
-	auto const known{km_of_open((m_layout->from + m_layout->to) * 0.5, km)};
-	auto const value = [](bool const Set, std::string const &Text, bool const Needed) {
-		if (Set)
-			ImGui::TextUnformatted(Text.c_str());
-		else if (Needed)
-			ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("not set"));
-		else
-			ImGui::TextDisabled("%s", STR_C("not set"));
-	};
-	if (begin_fields("##srksummary"))
-	{
-		field_row("Code");
-		value(false == code.empty(), code, true);
-		field_row("Line");
-		value(false == line.empty(), line, Line);
-		field_row("Km");
-		value(known, format("%.3f", km), Line);
-		field_row("Braking distance");
-		ImGui::Text("%.0f m", braking_of_open());
-		ImGui::EndTable();
-	}
-	if (ImGui::SmallButton((std::string{ui::with_key(STR_C("Change in the Station tool"), editor_commands::command::tracks_station)} + "##Change in the Station tool").c_str()))
-		m_view.show_track_tab(editor_track_tab::station);
-	item_tooltip("The name, the code, the line, the km and the braking distance of the station are set in the Station tool");
+	render_station_names(entry);
+	render_station_km(entry);
+	field_row("Braking distance");
+	ImGui::Text("%.0f m", braking_of_open());
+	ImGui::EndTable();
 }
 
 // a field of the table of the station, Set given what was typed
@@ -1751,12 +1725,21 @@ void srk_tool::render_switches()
 
 void srk_tool::render_station_signals()
 {
-	render_summary(false);
+	render_summary();
 	auto const coded{false == stem_of_open().empty()};
-	if (auto const ready{coded && circuits_set()}; false == ready)
-		ImGui::TextColored(ui_style::Ink(kWrong), "%s", coded ? STR_C("Set the track circuits of the station first, in the Station tool: the signals stand at their joints") : STR_C("Type the code of the station first, in the Station tool: the signals are named after it"));
+	if (false == coded)
+		ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("Type the code of the station first: its switches, track circuits and signals are named after it"));
+	else if (false == circuits_set())
+	{
+		// the step before, done right here
+		ImGui::TextDisabled("%s", STR_C("The signals stand at the joints of the track circuits"));
+		if (main_button(STR_C("Set the track circuits"), ImVec2(-1.0f, tall_button_height())))
+			set_circuits();
+	}
+	ImGui::BeginDisabled(false == coded || false == circuits_set());
 	if (main_button(STR_C("Set the signals"), ImVec2(-1.0f, tall_button_height())))
 		set_signals();
+	ImGui::EndDisabled();
 	item_tooltip("Places the signals of the station, as on the lines of PKP PLK, and names them after its code: an entry signal 300 m out on "
 	             "each line, A, B... from the start of the km, Z, Y... from the end, the circuit from 15 m beyond it to the station bpd_ita; "
 	             "an exit signal 15 m before the joint at the end of each station track a train is sent out of, F1, G2 towards the start, R1, "
@@ -1773,10 +1756,12 @@ void srk_tool::render_station_signals()
 
 void srk_tool::render_line_block()
 {
-	render_summary(true);
+	render_summary();
 	render_lines();
+	ImGui::BeginDisabled(m_lines.empty());
 	if (main_button(STR_C("Set the line signals"), ImVec2(-1.0f, tall_button_height())))
 		set_lines();
+	ImGui::EndDisabled();
 	item_tooltip("Places the signals of the lines out of the station, from its entry signals on, by the block chosen for each line above. "
 	             "The automatic block: block signals evenly to the entry signals of the next station, a section no shorter than the braking "
 	             "distance, numbered after the hectometre ahead of them, odd on track 1, even on track 2, and the block sections from 15 m "
@@ -3547,8 +3532,6 @@ void srk_tool::signal_setting::name_circuit(cut const &entry)
 void srk_tool::signal_setting::order_signals()
 {
 	for (std::size_t i = 0; i < plan.size(); ++i)
-		if (planned.kind != station::signal::role::shunting)
-			order.place = planned.kind == station::signal::role::entry ? "entry" : "exit";
 	{
 		auto const &planned{plan[i]};
 		auto const plate{signal_shown(planned.name, {})}; // the text of its drawn plate
@@ -3564,6 +3547,8 @@ void srk_tool::signal_setting::order_signals()
 		order.facing = planned.facing;
 		order.side = planned.side;
 		order.kind = planned.kind == station::signal::role::shunting ? "shunt" : "main";
+		if (planned.kind != station::signal::role::shunting)
+			order.place = planned.kind == station::signal::role::entry ? "entry" : "exit";
 		order.name = full(planned);
 		order.plate = plate;
 		placed.emplace_back(std::move(order));

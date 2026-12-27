@@ -2158,7 +2158,8 @@ void editor_mode::render_profile_body()
 {
 	auto &state{m_profile};
 	profile_follow_selection();
-	step_heading(1, STR_C("Route"));
+	if (false == state.route.spans.empty())
+		step_heading(1, STR_C("Route"));
 	render_profile_source();
 	if (state.route.spans.empty())
 	{
@@ -2406,7 +2407,6 @@ void editor_mode::render_profile_empty()
 
 void editor_mode::render_profile_source()
 {
-	gesture_rows({{"LMB on a track", "its whole line"}, {"Shift+LMB on more tracks", "the route between the outermost ones"}, {"Shift+drag a box", "the route over the tracks in it"}});
 	profile_library_load();
 	if (m_profiles.empty())
 		return;

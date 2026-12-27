@@ -104,10 +104,10 @@ double check_length( double const Slope ) {
 }
 
 // the rails of the track are cut where they cross other rails: plain tracks, and switches whose frog is made from the rails;
-// frogs in eu07.ini turns it on
+// frogs in eu07.ini turns it on, and the editor shows them always, as they're set there
 bool cut_rails( TTrack const &Track ) {
 
-    return Global.Frogs
+    return ( Global.Frogs || Global.editor_session )
         && ( Track.iCategoryFlag & 15 ) == 1
         && Track.m_material1 != null_handle
         && false == Track.m_editorremoved

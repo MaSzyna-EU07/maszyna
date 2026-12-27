@@ -2261,9 +2261,6 @@ msgstr "Napęd: eventy %s+ i %s- przestawiają zwrotnicę, także z mapy"
 msgid "No drive: the switch can't be switched during the game"
 msgstr "Brak napędu: zwrotnicy nie da się przestawić podczas gry"
 
-msgid "Put the drive by the switch"
-msgstr "Postaw napęd przy zwrotnicy"
-
 msgid "no drive"
 msgstr "bez napędu"
 
@@ -3839,9 +3836,6 @@ msgstr "Infrastruktura"
 
 msgid "Speed check"
 msgstr "Kontrola prędkości"
-
-msgid "What the check finds is listed in its window"
-msgstr "Wyniki kontroli są w jej oknie"
 
 msgid "Unpin: the dock hides at the edge of the window, its tabs show it over the view (%s: all docks)"
 msgstr "Odepnij: panel chowa się przy krawędzi okna, a jego zakładka wysuwa go nad widok (%s: wszystkie panele)"
@@ -6131,17 +6125,17 @@ msgstr "O ile przesuwają się ostrza iglic między torami.\n0: zwykłe 0.160 m"
 msgid "Sleeper model from the pack"
 msgstr "Model podkładów z paczki"
 
-msgid "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the one set with sleepers3dplain in eu07.ini. (as in eu07.ini): the one set there"
-msgstr "Model podkładów zwykłego toru (nie rozjazdu), spośród modeli podkładów w danych scenerii, układanych jako podkłady 3D\nzamiast modelu ustawionego wpisem sleepers3dplain w eu07.ini. (jak w eu07.ini): model ustawiony tam"
+msgid "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the default ones"
+msgstr "Model podkładów zwykłego toru (nie rozjazdu), spośród modeli podkładów w danych scenerii, układanych jako podkłady 3D\nzamiast domyślnych"
 
-msgid "(as in eu07.ini)"
-msgstr "(jak w eu07.ini)"
+msgid "(default)"
+msgstr "(domyślne)"
 
 msgid "Timber model"
 msgstr "Model podrozjazdnic"
 
-msgid "Model of the timbers under the switch or the crossing the track is part of, of the models of timbers in the scenery data,\nin place of the one set with sleepers3d in eu07.ini. It's put together from its submodels begin, main and end to the length of each timber"
-msgstr "Model podrozjazdnic pod rozjazdem lub skrzyżowaniem, którego częścią jest tor, spośród modeli podrozjazdnic w danych scenerii,\nzamiast modelu ustawionego wpisem sleepers3d w eu07.ini. Każda podrozjazdnica jest składana z submodeli begin, main i end na swoją długość"
+msgid "Model of the timbers under the switch or the crossing the track is part of, of the models of timbers in the scenery data,\nin place of the default ones. It's put together from its submodels begin, main and end to the length of each timber"
+msgstr "Model podrozjazdnic pod rozjazdem lub skrzyżowaniem, którego częścią jest tor, spośród modeli podrozjazdnic w danych scenerii,\nzamiast domyślnych. Każda podrozjazdnica jest składana z submodeli begin, main i end na swoją długość"
 
 msgid "Timber skin"
 msgstr "Skóra podrozjazdnic"
@@ -7195,9 +7189,6 @@ msgstr "Ctrl+F"
 
 msgid "finds a track by its name"
 msgstr "szuka toru po nazwie"
-
-msgid "Or start with:"
-msgstr "Albo zacznij od:"
 
 msgid "Lay a track  (L)"
 msgstr "Ułóż tor  (L)"
@@ -8777,8 +8768,8 @@ msgstr "Shift+przeciągnij ramkę"
 msgid "the route over the tracks in it"
 msgstr "trasa przez tory w ramce"
 
-msgid "Cuts the rails of the switch at its frog and lays wing rails and check rails.\nOff for a switch whose include has its own model of them"
-msgstr "Tnie szyny rozjazdu na krzyżownicy i układa szyny skrzydłowe oraz kierownice.\nWyłącz dla rozjazdu, którego include (plik dołączany) ma własny model krzyżownicy"
+msgid "Cuts the rails of the switch at its frog and lays wing rails and check rails.\nOff for a switch whose include has its own model of them.\nThe game draws them for the players who have the frogs turned on"
+msgstr "Tnie szyny rozjazdu na krzyżownicy i układa szyny skrzydłowe oraz kierownice.\nWyłącz dla rozjazdu, którego include (plik dołączany) ma własny model krzyżownicy.\nGra rysuje je graczom, którzy mają włączone krzyżownice"
 
 msgid "The events listed below work until the scenery is loaded again; then they need the new name in their files"
 msgstr "Eventy wymienione poniżej działają do ponownego wczytania scenerii; potem trzeba im wpisać nową nazwę w plikach"
@@ -8881,9 +8872,6 @@ msgstr "Przy %.0f km/h przyspieszenie niezrównoważone zmienia się z %.2f na %
 
 msgid "The curve lacks a transition, or it is too short"
 msgstr "Łuk nie ma krzywej przejściowej albo jest ona za krótka"
-
-msgid "Checks that the speed on the tracks isn't above what their geometry allows"
-msgstr "Sprawdza, czy prędkość na torach nie jest większa, niż pozwala ich geometria"
 
 msgid "Looks at the radius and the cant, the cant ramps, the curves without the transitions and the switch branches"
 msgstr "Bierze pod uwagę promień i przechyłkę, rampy przechyłkowe, łuki bez krzywych przejściowych i tory zwrotne"
@@ -10339,9 +10327,6 @@ msgstr "różnica wysokości %+.2f m   pochylenie od %+.1f do %+.1f‰"
 
 msgid "grade %+.1f per mille"
 msgstr "pochylenie %+.1f‰"
-
-msgid "Turned on with frogs yes in eu07.ini"
-msgstr "Włączane wpisem frogs yes w eu07.ini"
 
 msgid "Track colours"
 msgstr "Kolory torów"
@@ -11934,8 +11919,8 @@ msgstr "Podrozjazdnice wszystkich rozjazdów"
 msgid "Timbers %s set on %d tracks"
 msgstr "Podrozjazdnice %s ustawione na %d torach"
 
-msgid "As in eu07.ini"
-msgstr "Jak w eu07.ini"
+msgid "Default##timbers"
+msgstr "Domyślne##timbers"
 
 msgid "Sets the model of the timbers, with the fastenings where it has them, on all the switches and crossings of the scenery, in one step of the undo"
 msgstr "Ustawia model podrozjazdnic, razem z przytwierdzeniami tam, gdzie je ma, na wszystkich rozjazdach i skrzyżowaniach scenerii, jednym krokiem cofania"
@@ -11956,9 +11941,6 @@ msgstr "Proste: każdy kliknięty punkt to załamanie prostych, wyokrąglone du�
 
 msgid "Straights   Tab"
 msgstr "Proste   Tab"
-
-msgid "Curve   Tab"
-msgstr "Łuk   Tab"
 
 msgid "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"
 msgstr "Każdy kliknięty punkt to załamanie prostych: wyokrąglone dwiema stycznymi krzywymi przejściowymi bez przechyłki, o dużym promieniu; gdzie się nie mieszczą, łukiem z krzywymi przejściowymi i przechyłką według norm, tak dużym, jak się mieści"
@@ -13885,17 +13867,8 @@ msgstr "Stacja scenerii: LPM na rozjeździe rozkłada ją w schemat. Jej nazwa i
 msgid "The block of the lines out of a station: its block signals, warning discs and block sections"
 msgstr "Blokada linii wychodzących ze stacji: semafory SBL, tarcze ostrzegawcze i odstępy blokowe"
 
-msgid "The station: LMB on a switch lays it out as a schematic. Its name and code, the numbers of its switches and tracks, its track circuits"
-msgstr "Stacja: LPM na rozjeździe rozkłada ją w schemat. Jej nazwa i skrót, numery rozjazdów i torów, obwody torowe"
-
-msgid "The block of the lines out of a station, its block signals and warning discs: LMB on a switch opens the station"
-msgstr "Blokada linii wychodzących ze stacji, jej semafory SBL i tarcze ostrzegawcze: LPM na rozjeździe otwiera stację"
-
 msgid "not set"
 msgstr "nie ustawiono"
-
-msgid "Change in the Station tool"
-msgstr "Zmień w narzędziu Stacja"
 
 msgid "The name, the code, the line, the km and the braking distance of the station are set in the Station tool"
 msgstr "Nazwę, skrót, linię, kilometr i drogę hamowania stacji ustawia się w narzędziu Stacja"
@@ -13920,9 +13893,6 @@ msgstr "LPM na torze linii"
 
 msgid "a block boundary there, or on one: away"
 msgstr "stawia tam granicę odstępu, na istniejącej: usuwa ją"
-
-msgid "The signals of a whole station placed at once, named after its code, and what its signalling lacks: the lights of its signals, the SHP resonators, the lengths of its tracks. LMB on a switch opens the station"
-msgstr "Sygnalizatory całej stacji stawiane naraz i nazywane od jej skrótu oraz czego brakuje jej SRK: komory sygnalizatorów, rezonatory SHP, długości torów. LPM na rozjeździe otwiera stację"
 
 msgid "The signals of a whole station placed at once, named after its code, and what its signalling lacks: LMB on a switch opens the station"
 msgstr "Sygnalizatory całej stacji stawiane naraz i nazywane od jej skrótu oraz czego brakuje jej SRK: LPM na rozjeździe otwiera stację"
@@ -13971,12 +13941,6 @@ msgstr "np. %s"
 
 msgid "Type the code of the station first: its switches, track circuits and signals are named after it"
 msgstr "Najpierw wpisz skrót stacji: od niego biorą się nazwy rozjazdów, izolacji i semaforów"
-
-msgid "Set the track circuits of the station first, in the Station tool: the signals stand at their joints"
-msgstr "Najpierw ustaw izolacje stacji w narzędziu Stacja: semafory stają przy stykach"
-
-msgid "Type the code of the station first, in the Station tool: the signals are named after it"
-msgstr "Najpierw wpisz skrót stacji w narzędziu Stacja: od niego biorą się nazwy semaforów"
 
 msgid "A joint stands on a plain track, not in a switch: its circuit is the switch's own"
 msgstr "Styk stoi na zwykłym torze, nie w rozjeździe: rozjazd ma swój własny odcinek"
@@ -22551,7 +22515,7 @@ msgid "Ends of the tracks which almost meet, steps, kinks, jumps of the cant and
 msgstr "Końce torów, które prawie się stykają, uskoki, załamania, skoki przechyłki i pochylenia na stykach."
 
 msgid "Tape measure"
-msgstr "Taśma miernicza"
+msgstr "Miarka"
 
 msgid "Measures in the view: LMB at the start and at the end, the distance in m and the difference of the heights."
 msgstr "Mierzy w widoku: LPM na początku i na końcu, odległość w m i różnica wysokości."
@@ -35594,17 +35558,8 @@ msgstr "  przechyłka (m: mm):"
 msgid "  grade (m: per mille):"
 msgstr "  pochylenie (m: ‰):"
 
-msgid "Line class: %.0f km/h, slow trains %.0f km/h, %s, %s"
-msgstr "Klasa linii: %.0f km/h, pociągi wolne %.0f km/h, %s, %s"
-
 msgid "Tracks at a platform"
 msgstr "Tory przy peronach"
-
-msgid "Change the class, then Check again"
-msgstr "Zmień klasę, potem sprawdź ponownie"
-
-msgid "Checks the geometry of the tracks against the norms of a profile: what is beyond them is listed, nothing is changed"
-msgstr "Sprawdza geometrię torów według norm profilu: wypisuje, co je przekracza, niczego nie zmienia"
 
 msgid "Above the recommended values too"
 msgstr "Także ponad wartościami zalecanymi"
@@ -36080,38 +36035,20 @@ msgstr "łuk na granicy profili"
 msgid "element between turnouts"
 msgstr "wstawka między rozjazdami"
 
-msgid "What do you draw?"
-msgstr "Co rysujesz?"
-
-msgid "%d. What do you draw?"
-msgstr "%d. Co rysujesz?"
+msgid "%d. Norms"
+msgstr "%d. Normy"
 
 msgid "The tracks are laid to these norms and this speed: a curve they don't allow can't be laid"
 msgstr "Tory układają się według tych norm i tej prędkości: łuku, na który normy nie pozwalają, nie da się ułożyć"
 
-msgid "The tracks are laid to these norms and this speed, a fictional scenery's too: a curve they don't allow can't be laid. Changed later in the editor: Assumptions of the project"
-msgstr "Tory układają się według tych norm i tej prędkości, także w scenerii fikcyjnej: łuku, na który normy nie pozwalają, nie da się ułożyć. Zmienisz to później w edytorze: Założenia projektu"
-
-msgid "Start drawing"
-msgstr "Zaczynam"
-
-msgid "Changed later in Assumptions of the project: Editor settings, or the line of them in Tracks"
-msgstr "Zmienisz to później w Założeniach projektu: Ustawienia edytora albo linijka założeń w dziale Tory"
-
-msgid "Assumptions: "
-msgstr "Założenia: "
+msgid "A curve these norms don't allow at this speed can't be laid. They can be changed in the editor, in Norms on the top bar"
+msgstr "Łuku, na który te normy nie pozwalają przy tej prędkości, nie da się ułożyć. W edytorze zmienisz je na górnej belce, w Normach"
 
 msgid "change"
 msgstr "zmień"
 
-msgid "The assumptions of the project: the norms, the speed of the line, the traffic, the track, the gauge, the rail"
-msgstr "Założenia projektu: normy, prędkość linii, rodzaj ruchu, tor, rozstaw, szyna"
-
-msgid "Assumptions of the project"
-msgstr "Założenia projektu"
-
-msgid "Assumptions of the project..."
-msgstr "Założenia projektu..."
+msgid "Norms..."
+msgstr "Normy..."
 
 msgid "The defaults of the laying, the plan, the switches and the profile; a field of a tool changes them for one line"
 msgstr "Wartości domyślne układania, Planu, rozjazdów i profilu; pole w panelu narzędzia zmienia je dla jednej linii"
@@ -36143,9 +36080,6 @@ msgstr "EN 13803: granice normalne ostrzegają, wyjątkowych nie da się przekro
 msgid "Swiss AB-EBV: the normal limits warn, the greatest ones can't be passed"
 msgstr "Szwajcarskie AB-EBV: granice normalne ostrzegają, maksymalnych nie da się przekroczyć"
 
-msgid "A map across two countries: the areas of the norms later, in the settings"
-msgstr "Dla mapy na dwa kraje obszary norm później w ustawieniach"
-
 msgid "passenger##traffic"
 msgstr "pasażerski##traffic"
 
@@ -36173,11 +36107,8 @@ msgstr "Rozstaw"
 msgid "Rail"
 msgstr "Szyna"
 
-msgid "the switches of this rail first"
-msgstr "z tego domyślne rozjazdy"
-
-msgid "Look of the tracks laid: empty, rails and trackbed as now"
-msgstr "Wygląd układanych torów: puste pole to szyny i podsypka jak dziś"
+msgid "Look of the new tracks"
+msgstr "Wygląd nowych torów"
 
 msgid "Rails##setuplook"
 msgstr "Szyny##setuplook"
@@ -36281,12 +36212,6 @@ msgstr "Po zdjęciu"
 msgid "Bends"
 msgstr "Załamania"
 
-msgid "From the photo   Tab"
-msgstr "Po zdjęciu   Tab"
-
-msgid "Bends   Tab"
-msgstr "Załamania   Tab"
-
 msgid "doesn't fit - Backspace takes it back"
 msgstr "nie pasuje — Backspace cofa"
 
@@ -36329,8 +36254,8 @@ msgstr "Łuk R %s ułożony na %.0f km/h: ciaśniejszy, niż normy pozwalają pr
 msgid "It's a side track"
 msgstr "To tor boczny"
 
-msgid "The assumptions of the project: a side track (a station track), whose least radius is smaller"
-msgstr "Założenia projektu: tor boczny (stacyjny), którego najmniejszy promień jest mniejszy"
+msgid "Set in Norms on the top bar: a side track (a station track), whose least radius is smaller"
+msgstr "Ustawione w Normach na górnej belce: tor boczny (stacyjny), którego najmniejszy promień jest mniejszy"
 
 msgid "goes on with the line laid"
 msgstr "ciągnie ułożoną linię"
@@ -36581,8 +36506,8 @@ msgstr "Tory leżą na płaskiej powierzchni na wysokości 0; teren można wczyt
 msgid "Turntable, stations and their signals, line block, trainset, profile, speed, joints, norms, gauge"
 msgstr "Obrotnica, stacje i ich sygnalizatory, blokada liniowa, skład, profil, prędkość, styki, normy, skrajnia"
 
-msgid "What the scenery is drawn to: the norms, the speed of the line, the traffic, the track, the gauge and the rail. They are the defaults of the track tools and are kept with the scenery."
-msgstr "Do czego rysowana jest sceneria: normy, prędkość linii, ruch, rodzaj toru, szerokość toru i szyna. To domyślne ustawienia narzędzi torowych, zapisywane razem ze scenerią."
+msgid "The norms, the speed of the line, the traffic, the kind of the track, the gauge and the rail the track tools go by. Kept with the scenery."
+msgstr "Normy, prędkość linii, ruch, rodzaj toru, rozstaw i szyna, według których działają narzędzia torowe. Zapisują się ze scenerią."
 
 msgid "%zu line checked against %s: %d beyond the hard limits, %d warnings, %d above the recommended values"
 msgid_plural "%zu lines checked against %s: %d beyond the hard limits, %d warnings, %d above the recommended values"
@@ -36743,20 +36668,68 @@ msgstr "Podrozjazdnice##switchequipmentfield"
 msgid "The model of the timbers under the whole switch, slip or crossing. The tracks behind it with sleeper models of their own go on with its timbers where their sleepers would meet"
 msgstr "Model podrozjazdnic pod całym rozjazdem lub skrzyżowaniem. Tory za nim, które mają własny model podkładów, leżą na tych samych podrozjazdnicach tam, gdzie ich podkłady by się nałożyły"
 
-msgid "No timber models in the scenery data"
-msgstr "W danych scenerii nie ma modeli podrozjazdnic"
-
-msgid "eu07.ini sets no timbers: choose a model to lay them"
-msgstr "eu07.ini nie ustawia podrozjazdnic: wybierz model, żeby je ułożyć"
-
 msgid "different"
 msgstr "różne"
-
-msgid "choose..."
-msgstr "wybierz..."
 
 msgid "Drive set at %d switch"
 msgid_plural "Drive set at %d switches"
 msgstr[0] "Napęd ustawiony przy %d zwrotnicy"
 msgstr[1] "Napęd ustawiony przy %d zwrotnicach"
 msgstr[2] "Napęd ustawiony przy %d zwrotnicach"
+
+msgid "none, only the ballast"
+msgstr "brak, tylko podsypka"
+
+msgid "none, choose..."
+msgstr "brak, wybierz..."
+
+msgid "Puts the drive picked by the switch"
+msgstr "Stawia wybrany napęd przy zwrotnicy"
+
+msgid "No timber models in the game data"
+msgstr "W danych gry nie ma modeli podrozjazdnic"
+
+msgid "the end of the measure"
+msgstr "koniec pomiaru"
+
+msgid "the start of the measure"
+msgstr "początek pomiaru"
+
+msgid "stop measuring"
+msgstr "kończy pomiar"
+
+msgid "The bridge of a turntable: its tool changes it and leads the tracks out of it"
+msgstr "Pomost obrotnicy: zmienisz go i wyprowadzisz z niego tory narzędziem Obrotnica"
+
+msgid "Edit the turntable"
+msgstr "Edytuj obrotnicę"
+
+msgid "Norms check"
+msgstr "Kontrola norm"
+
+msgid "The tracks laid before stay as they are"
+msgstr "Tory ułożone wcześniej zostają bez zmian"
+
+msgid "slow trains"
+msgstr "pociągi wolne"
+
+msgid "The whole scenery; for its line alone, select a track"
+msgstr "Cała sceneria; żeby sprawdzić samą linię, zaznacz jej tor"
+
+msgid "The signals stand at the joints of the track circuits"
+msgstr "Semafory stają przy złączach izolowanych obwodów torowych"
+
+msgid "Place##signal"
+msgstr "Rodzaj semafora##signal"
+
+msgid "not given"
+msgstr "nie podano"
+
+msgid "An entry signal or an exit one: the substitute signal Sz holds to the next signal from an entry one, to the end of the switches from an exit one"
+msgstr "Semafor wjazdowy albo wyjazdowy: od wjazdowego sygnał zastępczy Sz obowiązuje do następnego semafora, od wyjazdowego do końca rozjazdów"
+
+msgid "entry signal"
+msgstr "wjazdowy"
+
+msgid "exit signal"
+msgstr "wyjazdowy"

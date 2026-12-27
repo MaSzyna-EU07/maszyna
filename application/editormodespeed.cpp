@@ -446,12 +446,17 @@ void speed_tool::render_chosen()
 void speed_tool::render_options()
 {
 	auto &state{m_speed};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("Checks that the speed on the tracks isn't above what their geometry allows"));
-	ImGui::PopTextWrapPos();
-	segmented("speedscope", state.scope,
-	          {{0, STR_C("Line through the selected path"), "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"},
-	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	auto const *track{m_selection.selected_track()};
+	if (track != nullptr && rail(*track))
+		segmented("speedscope", state.scope,
+		          {{0, STR_C("Line through the selected path"), "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"},
+		           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	else
+	{
+		// nothing to run the line through: the whole scenery is what there is to check
+		state.scope = 1;
+		ImGui::TextDisabled("%s", STR_C("The whole scenery; for its line alone, select a track"));
+	}
 	render_check();
 	render_thresholds();
 	if (false == state.status.empty())

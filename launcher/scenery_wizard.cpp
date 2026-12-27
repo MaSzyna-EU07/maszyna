@@ -508,8 +508,8 @@ void ui::scenerywizard_panel::render_range()
 
 void ui::scenerywizard_panel::render_setup(int const Step)
 {
-	ImGui::SeparatorText(format(STR_C("%d. What do you draw?"), Step).c_str());
-	wrapped_disabled(STR("The tracks are laid to these norms and this speed, a fictional scenery's too: a curve they don't allow can't be laid. Changed later in the editor: Assumptions of the project"));
+	ImGui::SeparatorText(format(STR_C("%d. Norms"), Step).c_str());
+	wrapped_disabled(STR("A curve these norms don't allow at this speed can't be laid. They can be changed in the editor, in Norms on the top bar"));
 	setup_ui::fields("wizard", m_setup);
 }
 

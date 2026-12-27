@@ -1149,7 +1149,6 @@ void editor_mode::render_turntable_selected(TTrack &Table)
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
-	gesture_rows({{"LMB around the turntable", "a track out of it, as long as the cursor is far"}, {"LMB on a free end near it", "that track is led to the rim, straight or with a curve"}});
 	if (ImGui::Button(STR_C("Find the free ends around"), ImVec2(-FLT_MIN, 0.f)))
 		turntable_find_fits();
 	item_tooltip("Lists the free ends of the tracks within the reach of the rim, with how each would be led to the turntable");
@@ -1201,7 +1200,6 @@ void editor_mode::render_turntable_new(TTrack const *Selected)
 			tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
 		ImGui::EndTable();
 	}
-	gesture_rows({{"Drag", "from where the centre goes, turning the bridge"}, {"LMB on a free end", "the turntable lines up with it, at its end"}, {"Shift+LMB", "no lining up"}});
 }
 
 void editor_mode::render_turntable_ui()

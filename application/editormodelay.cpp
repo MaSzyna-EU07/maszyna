@@ -3925,9 +3925,9 @@ void editor_mode::render_lay_settings()
 		constexpr std::array shapes{lay_mode::traced, lay_mode::straights, lay_mode::curve};
 		if (int mode{static_cast<int>(std::ranges::find(shapes, tool.mode) - shapes.begin())};
 		    segmented("laymode", mode,
-		              {{0, STR_C("From the photo   Tab"), "Click points along the middle of the track seen on the photo, on its straights and its curves: the straights and the curves, gentle, compound or the other way too, are recognised from them, with the transitions and the cant of the norms. A curve sharper than the norms allow at the speed is laid slower"},
-		               {1, STR_C("Bends   Tab"), "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"},
-		               {2, STR_C("Curve   Tab"), "Click points along the middle of a curve seen on the photo: the curve, compound or with a straight in it, is fitted to them and ends at the last one, heading as they do there. It comes from the straight before it, of the points clicked before or of the free end, and goes on with the curve of a free end, a switch too, where the points turn its way"}}) &&
+		              {{0, STR_C("From the photo"), "Click points along the middle of the track seen on the photo, on its straights and its curves: the straights and the curves, gentle, compound or the other way too, are recognised from them, with the transitions and the cant of the norms. A curve sharper than the norms allow at the speed is laid slower"},
+		               {1, STR_C("Bends"), "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"},
+		               {2, STR_C("Curve"), "Click points along the middle of a curve seen on the photo: the curve, compound or with a straight in it, is fitted to them and ends at the last one, heading as they do there. It comes from the straight before it, of the points clicked before or of the free end, and goes on with the curve of a free end, a switch too, where the points turn its way"}}) &&
 		    shapes[static_cast<std::size_t>(mode)] != tool.mode)
 			lay_choose_mode(shapes[static_cast<std::size_t>(mode)]);
 		ImGui::TableNextColumn();
@@ -4152,7 +4152,7 @@ void editor_mode::render_lay_side_track()
 	if (side >= least_radius(norms::track_kind::main) || sharpest < side)
 		return;
 	auto const chosen{ImGui::Button(STR_C("It's a side track"))};
-	item_tooltip("The assumptions of the project: a side track (a station track), whose least radius is smaller");
+	item_tooltip("Set in Norms on the top bar: a side track (a station track), whose least radius is smaller");
 	if (false == chosen)
 		return;
 	auto setup{setup_now()};

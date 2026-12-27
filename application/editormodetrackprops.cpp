@@ -293,7 +293,6 @@ struct track_property
 	char const *empty{nullptr}; // hint of an empty field
 	std::vector<char const *> choices;
 	std::function<bool(TTrack const &)> applies;
-	bool off{false}; // the feature is turned off in eu07.ini: the field is shown greyed and nothing changes it
 	std::function<std::string(TTrack const &)> get;
 	// false: the text doesn't fit the track or changes nothing, the track stays as it was
 	std::function<bool(TTrack &, std::string const &)> set;
@@ -577,10 +576,9 @@ void add_trackbed(std::vector<track_property> &list)
 void add_frogs(std::vector<track_property> &list)
 {
 	{
-		auto &property{add(list, "frogs", field::check, section::look, group::frogs, "Frog and check rails made from the rails", "Cuts the rails of the switch at its frog and lays wing rails and check rails.\nOff for a switch whose include has its own model of them")};
+		auto &property{add(list, "frogs", field::check, section::look, group::frogs, "Frog and check rails made from the rails", "Cuts the rails of the switch at its frog and lays wing rails and check rails.\nOff for a switch whose include has its own model of them.\nThe game draws them for the players who have the frogs turned on")};
 		property.rebuild = true;
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
-		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_frogs ? "1" : "0"}; };
 		property.set = [](TTrack const &Track, std::string_view const Text) {
 			auto const withFrogs{Text == "1"};
@@ -594,7 +592,6 @@ void add_frogs(std::vector<track_property> &list)
 		auto &property{add(list, "movablenose", field::check, section::look, group::frogs, "Movable nose", "The nose of the frog moves with the blades over to the wing rail of the track set, leaving no gap; the frog has no check rails")};
 		property.rebuild = true;
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
-		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_movablenose ? "1" : "0"}; };
 		property.set = [](TTrack const &Track, std::string_view const Text) {
 			auto const movable{Text == "1"};
@@ -746,7 +743,7 @@ void add_sleeper_skin(std::vector<track_property> &list)
 	};
 }
 
-// the models of sleepers and timbers of the scenery data, chosen by the name; the first choice leaves the one of eu07.ini
+// the models of sleepers and timbers of the scenery data, chosen by the name; the first choice leaves the default one
 struct model_pack
 {
 	std::vector<std::string> sleeperNames;
@@ -769,7 +766,7 @@ model_pack const &sleeper_models()
 
 std::vector<char const *> model_choices(std::vector<std::string> const &Models)
 {
-	std::vector<char const *> result{"(as in eu07.ini)"};
+	std::vector<char const *> result{"(default)"};
 	for (auto const &model : Models)
 		result.push_back(model.c_str());
 	return result;
@@ -783,7 +780,7 @@ int model_index(std::vector<std::string> const &Models, std::string const &Name)
 
 void add_sleeper_pack(std::vector<track_property> &list)
 {
-	auto &property{add(list, "sleeperpack", field::choice, section::look_sleepers, group::sleepers, "Sleeper model from the pack", "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the one set with sleepers3dplain in eu07.ini. (as in eu07.ini): the one set there")};
+	auto &property{add(list, "sleeperpack", field::choice, section::look_sleepers, group::sleepers, "Sleeper model from the pack", "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the default ones")};
 	property.rebuild = true;
 	property.choices = model_choices(sleeper_models().sleeperNames);
 	property.get = [](TTrack const &Track) { return std::to_string(Track.m_sleeper_enabled ? model_index(sleeper_models().sleeperNames, Track.m_sleeper_model_name) : 0); };
@@ -803,7 +800,7 @@ void add_sleeper_pack(std::vector<track_property> &list)
 void add_timber_pack(std::vector<track_property> &list)
 {
 	{
-		auto &property{add(list, "timbermodel", field::choice, section::look_sleepers, group::sleepers, "Timber model", "Model of the timbers under the switch or the crossing the track is part of, of the models of timbers in the scenery data,\nin place of the one set with sleepers3d in eu07.ini. It's put together from its submodels begin, main and end to the length of each timber")};
+		auto &property{add(list, "timbermodel", field::choice, section::look_sleepers, group::sleepers, "Timber model", "Model of the timbers under the switch or the crossing the track is part of, of the models of timbers in the scenery data,\nin place of the default ones. It's put together from its submodels begin, main and end to the length of each timber")};
 		property.rebuild = true;
 		property.choices = model_choices(sleeper_models().timbers);
 		property.get = [](TTrack const &Track) { return std::to_string(model_index(sleeper_models().timbers, Track.m_timber_model_name)); };
@@ -1062,7 +1059,7 @@ std::vector<std::pair<std::string, std::string>> values_of_track(TTrack const &T
 {
 	std::vector<std::pair<std::string, std::string>> values;
 	for (auto const &property : properties())
-		if (false == property.off && property.applies(Track))
+		if (property.applies(Track))
 			values.emplace_back(property.key, property.get(Track));
 	return values;
 }
@@ -1226,7 +1223,7 @@ int editor_mode::track_property_index(std::string_view const Key) const
 
 namespace
 {
-// the tracks the property can be set on, none while it is turned off; the others counted
+// the tracks the property can be set on; the others counted
 std::vector<TTrack *> tracks_having(track_property const &property, std::vector<TTrack *> const &Tracks, std::size_t &without)
 {
 	std::vector<TTrack *> targets;
@@ -1234,7 +1231,7 @@ std::vector<TTrack *> tracks_having(track_property const &property, std::vector<
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
-		if (false == property.off && property.applies(*track))
+		if (property.applies(*track))
 			targets.push_back(track);
 		else
 			++without;
@@ -1949,7 +1946,6 @@ void editor_mode::render_property_row(std::vector<TTrack *> const &Tracks, std::
 {
 	auto const &property{properties()[i]};
 	ImGui::PushID(property.key);
-	ImGui::BeginDisabled(property.off);
 	render_property_label(Tracks, i);
 	using enum field;
 	switch (property.kind)
@@ -1960,9 +1956,6 @@ void editor_mode::render_property_row(std::vector<TTrack *> const &Tracks, std::
 	case slider: render_property_slider(Tracks, i); break;
 	default: render_property_text(Tracks, i); break;
 	}
-	ImGui::EndDisabled();
-	if (property.off && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("%s", STR_C("Turned on with frogs yes in eu07.ini"));
 	ImGui::PopID();
 	render_property_notes(i);
 }
@@ -2105,7 +2098,7 @@ std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::v
 	for (auto const &[key, value] : m_track_style.values)
 	{
 		auto const index{track_property_index(key)};
-		if (index < 0 || list[index].off)
+		if (index < 0)
 			continue;
 		auto const &property{list[index]};
 		auto const values{known ? cache.values[index] : values_of(property, Tracks)};
@@ -2155,7 +2148,7 @@ std::optional<std::size_t> editor_mode::apply_track_values(std::vector<std::pair
 			if (index < 0)
 				continue;
 			auto const &property{list[index]};
-			if (property.off || property.late != late || false == Groups[property.group])
+			if (property.late != late || false == Groups[property.group])
 				continue;
 			pasted.emplace_back(&property, value);
 			rebuild |= property.rebuild;
@@ -2704,7 +2697,7 @@ void editor_mode::render_track_geometry(std::vector<TTrack *> const &Tracks)
 		if (auto const reading{arc_reading::Read(lines)}; reading.Straight())
 			ImGui::Text(STR_C("A straight, %.0f m"), reading.length);
 		else
-			ImGui::Text(STR_C("Curve R %.0f m at the sharpest, turning %.1f° over %.0f m"), reading.sharpest, glm::degrees(reading.turn), reading.length);
+			ImGui::TextWrapped(STR_C("Curve R %.0f m at the sharpest, turning %.1f° over %.0f m"), reading.sharpest, glm::degrees(reading.turn), reading.length);
 		item_tooltip("Read roughly from the shape of the plain tracks selected: the smallest radius along them, how far they turn and their length");
 	}
 	if (switches.empty())

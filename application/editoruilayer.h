@@ -75,6 +75,10 @@ class editor_ui : public ui_layer
 	}
 	// the open track window takes the mouse over, whichever toolset tab is chosen
 	// the title of the tool options of the tracks; empty: "Tracks"
+	// whether the tool in use has anything for the gizmo to move
+	void set_gizmo_offered(bool const Offered) { m_gizmooffered = Offered; }
+	// the name over the selection where it isn't the one node picked; empty: the name of that node
+	void set_selection_title(std::string Title) { m_selectiontitle = std::move(Title); }
 	void set_track_title(std::string Title) { m_tracktitle = std::move(Title); }
 	void set_track(bool const Track)
 	{
@@ -446,6 +450,8 @@ class editor_ui : public ui_layer
 	std::function<void(scene::basic_node *, bool)> m_sceneselect;
 	std::function<void()> m_tracktools;
 	std::string m_tracktitle;
+	std::string m_selectiontitle;
+	bool m_gizmooffered{true};
 	std::function<void()> m_trackselection;
 	int m_toolmode{-1}; // edit mode or field of work the tool options were drawn for the last time
 	workspace m_workspace{workspace::none};

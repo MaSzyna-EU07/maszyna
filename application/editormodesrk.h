@@ -389,7 +389,7 @@ class srk_tool final : public editor_tool
 	struct overlay_drawing;
 	void render_found();
 	// the station as the Station tool set it, for the other tools; Line: the line and the km needed
-	void render_summary(bool const Line);
+	void render_summary();
 	void render_station();
 	// parts of render_station(): a field of its table, Set given what was typed, and the rows of the table; the joints edited by hand,
 	// the number of the track selected

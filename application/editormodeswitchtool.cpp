@@ -216,32 +216,6 @@ void editor_mode::render_switch_kinds(switch_kind const kind)
 	}
 }
 
-// how to place it with the mouse
-void editor_mode::render_switch_gestures(switch_kind const kind) const
-{
-	auto const &tool{m_switch};
-	std::vector<std::pair<char const *, char const *>> how;
-	switch (kind)
-	{
-		using enum switch_kind;
-	case slip:
-		how = {{"Drag on a straight", "the slip with its crossing track, through the quarter of the cursor"}, {"Drag at a crossing", "of two straights at the skos of the slip: it goes there"}, {"Drag on a curve", "bent into it, in a side track only (11.4 pkt 4b)"}};
-		break;
-	case crossing: how = {{"Drag at a crossing", "of two straights: it goes there"}}; break;
-	case connection:
-		how = {{"Drag", "from a straight onto the other track"}, {"Shift+wheel", "the kind"}, {"Ctrl+wheel", "R of the aligning curve"}};
-		if (tool.connection == static_cast<int>(connection::kind::double_crossover))
-			how.push_back({"Alt+wheel", "where they meet"});
-		break;
-	default:
-		how = {{"Drag on a track", "along: the direction, sideways: the side"},
-		       {"Drag onto the other track", "a crossover; over a crossover the other way a double or a scissors one, across tracks a ladder"},
-		       {"Drag from a free end", "a switch going on from the end of a track"}};
-		break;
-	}
-	gesture_rows(how);
-}
-
 // the connections of tracks, the name and the drive of the next switch, the templates from the scenery and the timbers
 void editor_mode::render_switch_settings(switch_kind const kind)
 {
@@ -302,7 +276,6 @@ void editor_mode::render_switch_ui()
 	}
 
 	render_switch_kinds(kind);
-	render_switch_gestures(kind);
 
 	// the templates of the kind: by the speed, by the skos for the rail of the selected track, all of them under; the lengths and the
 	// rest of the label in the tooltip
@@ -443,7 +416,7 @@ void editor_mode::render_switch_timbers()
 	for (auto const &model : track_sleepers::pack_models())
 		if (model.timber)
 			button(model.name, model.name.substr(model.name.find_last_of('/') + 1));
-	button({}, STR_C("As in eu07.ini"));
+	button({}, STR_C("Default##timbers"));
 }
 
 std::size_t editor_mode::set_switch_timbers(std::string const &Model)

@@ -2696,8 +2696,6 @@ void editor_mode::render_lineside_ui()
 	    {"Fouling points", &m_fouling.tab().open, &m_fouling.tab().expand, [this]() { m_fouling.render_options(); }},
 	    {"Trainset", &m_vehicle.tab().open, &m_vehicle.tab().expand, [this]() { m_vehicle.render_options(); }},
 	}};
-	if (selected_track() == nullptr)
-		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("LMB on a track: the line the posts go along"));
 	if (false == ImGui::BeginTabBar("##lineside"))
 		return;
 	for (int i = 0; i < static_cast<int>(tabs.size()); ++i)

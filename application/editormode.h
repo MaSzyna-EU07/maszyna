@@ -416,14 +416,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void first_step_done(first_step const Step) override;
 	void open_kilometrage() override;
 	bool m_first_steps_open{false};
-	// the assumptions of the project ("Co rysujesz?"): none until they're said, the card of the inspector of the tracks asking for them;
+	// the norms, the speed and the rest the tracks are drawn to, set on the top bar: none until they're changed there;
 	// the defaults meanwhile. Kept with the map: in its project file where it has one, else in the scenery (//$j)
 	std::optional<project_setup::setup> m_setup;
-	project_setup::setup m_setup_edit; // the fields of the card and of the window
+	project_setup::setup m_setup_edit; // the fields of the window
 	bool m_setup_read{false}; // read for the scenery open
 	bool m_setup_changed{false}; // to be written with the scenery
 	bool m_setup_marked{false}; // the scenery holds //$j lines
 	bool m_setup_window{false};
+	ImVec2 m_setup_corner{60.0f, 100.0f}; // where the window opens
 	std::string m_setup_told; // what the change of them found among the lines laid before
 	bool m_setup_checking{false}; // the lines of the scenery being checked against the assumptions changed
 	project_setup::setup setup_now() const { return m_setup.value_or(project_setup::setup{}); }
@@ -437,9 +438,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void setup_defaults(project_setup::setup const &Setup);
 	void setup_store();
 	void setup_keep_in_scenery();
-	bool render_setup_card();
+	// the norms and the speed on the top bar, its window under it; the width it takes
+	void render_setup_button(float const Height);
+	float setup_button_width(float const Height) const;
 	void render_setup_window();
-	void render_setup_line();
 	// the assumptions into the project of the map where it's open, the profile of its scenery with them; false where it isn't
 	bool model_setup();
 	editor_selftest_result selftest_setup(std::string const &command, std::istringstream &words);
@@ -3346,7 +3348,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int pick_template_combo(std::function<bool(editor_track::switch_template const &)> const &fits, std::string const &rail, int const current, std::optional<switch_store::record> const &known, std::string const &blocked);
 	bool tell_switch_template(int const current, std::optional<switch_store::record> const &known, std::string const &blocked) const;
 	void render_switch_kinds(switch_kind const kind);
-	void render_switch_gestures(switch_kind const kind) const;
 	void render_switch_settings(switch_kind const kind);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
@@ -3490,7 +3491,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the track tools in the tool options window, and the selected path in the inspector
 	void render_track_tool_options();
 	void render_track_selection();
-	// the inspector with no track selected: the assumptions of the project to say, in an empty scenery the one thing to do first
+	// the inspector with no track selected: in an empty scenery the one thing to do first
 	void render_track_nothing_selected();
 	void show_track_tab(track_tab const Wanted) override;
 	bool track_analysis_tab() const { return m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::norms || m_track_tab == track_tab::infra; }
@@ -4080,8 +4081,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int parameters{0};
 		bool plate{false};
 		bool linked{false};
-		std::vector<int> speeds;
 		bool placed{false}; // takes whether it is an entry or an exit signal, the parameter kPlaceParameter
+		std::vector<int> speeds;
 		int aspects{0}; // of a block signal, 3 or 4
 		int arms{0}; // of a semaphore, 1 or 2, from its description
 		// m, of the zero of its model over the rail heads, from its description: where it stands by default
@@ -4149,8 +4150,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::array<char, 3> plate_index{}; // the speed index of the drawn plate, "4" or "12" for 1/2
 		bool plate_m{false}; // the drawn plate gets the "m" of a signal giving shunting signals too
 		std::array<char, 64> linked{"none"};
-		float height{0.0f};
 		int place{0}; // of the main signal placed next: 0 not told, 1 an entry one, 2 an exit one
+		float height{0.0f};
 		bool placing{false};
 		signal_spot press;
 		signal_spot press_raw; // where the press was, before it went to a round distance to the switch ahead
@@ -4683,7 +4684,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_turnout_drive(TTrack &Switch);
 	// the drives and the timbers of the switch, the double switch, the slip or the crossing the track is part of, all in one place
 	void render_switch_equipment(TTrack &Track);
-	void render_equipment_plan(std::vector<TTrack *> const &Parts, std::vector<TTrack *> const &Switches) const;
+	void render_equipment_plan(std::vector<TTrack *> const &Parts, std::vector<TTrack *> const &Switches);
+	void point_at_switch(TTrack const &Switch);
 	void render_equipment_drives(std::vector<TTrack *> const &Switches);
 	void render_equipment_timbers(std::vector<TTrack *> const &Tracks);
 	// a drive of the family put by each of the switches, in place of the one it has, in one step of the undo

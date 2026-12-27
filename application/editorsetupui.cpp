@@ -84,9 +84,6 @@ bool fields(char const *Id, project_setup::setup &Setup)
 			Setup.profile = static_cast<norms::profile_id>(profile);
 			changed = true;
 		}
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", STR_C("A map across two countries: the areas of the norms later, in the settings"));
-		ImGui::PopTextWrapPos();
 
 		field_row("Line speed");
 		changed |= value_chips("setupspeeds", Setup.speed, {40.0, 60.0, 80.0, 100.0, 120.0, 140.0, 160.0, 200.0}, "%.0f");
@@ -144,15 +141,11 @@ bool fields(char const *Id, project_setup::setup &Setup)
 				Setup.rail = std::string{project_setup::rail_kinds[static_cast<std::size_t>(rail)]};
 				changed = true;
 			}
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextDisabled("%s", STR_C("the switches of this rail first"));
-			ImGui::PopTextWrapPos();
 		}
 		ImGui::EndTable();
 	}
-	if (ImGui::TreeNode(STR_C("More")))
+	if (ImGui::TreeNode(STR_C("Look of the new tracks")))
 	{
-		ImGui::TextDisabled("%s", STR_C("Look of the tracks laid: empty, rails and trackbed as now"));
 		if (begin_fields("##setuplook", 0.3f))
 		{
 			changed |= texture_field("Rails##setuplook", "##setuprails", Setup.rails, "rail_screw_used1");

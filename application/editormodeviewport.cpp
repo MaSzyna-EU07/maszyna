@@ -683,7 +683,8 @@ void editor_mode::render_toolbar_tools()
 	// undo and redo at the right end of the row, the tools before them
 	auto const history_width{2.0f * row.buttonheight + row.gap};
 	auto const history_left{ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 4.0f * s - history_width};
-	auto const right{history_left - row.groupgap};
+	auto const norms_width{current_work_area() == work_area::tracks ? setup_button_width(row.buttonheight) + row.groupgap : 0.0f};
+	auto const right{history_left - row.groupgap - norms_width};
 	auto shown{ToolNames::none};
 	for (auto const option : {ToolNames::all, ToolNames::chosen})
 		if (left + row.total(buttons, option) <= right)
@@ -704,6 +705,11 @@ void editor_mode::render_toolbar_tools()
 		auto const width{row.width(button, shown)};
 		renderToolButton(row, button, static_cast<int>(index), ImVec2(x, top), shown);
 		x += width;
+	}
+	if (norms_width > 0.0f)
+	{
+		ImGui::SetCursorScreenPos(ImVec2(history_left - norms_width, top));
+		render_setup_button(row.buttonheight);
 	}
 	renderToolbarHistory(ImVec2(history_left, top), row.buttonheight, row.gap, row.rounding);
 }
@@ -764,6 +770,11 @@ void editor_mode::render_capsule()
 	render_history_button(false, side);
 	ImGui::SameLine(0.0f, 2.0f * s);
 	render_history_button(true, side);
+	if (current_work_area() != work_area::tracks)
+		return;
+	// what the tracks are drawn to, apart from the tools
+	ImGui::SameLine(0.0f, 14.0f * s);
+	render_setup_button(side);
 }
 
 void editor_mode::render_mode_plate()

@@ -2158,7 +2158,7 @@ void editor_mode::render_model_settings()
 {
     ImGui::Separator();
     ImGui::TextUnformatted(STR_C("Tracks"));
-    if (ImGui::Button(STR_C("Assumptions of the project...")) && false == m_setup_window)
+    if (ImGui::Button(STR_C("Norms...")) && false == m_setup_window)
         run_command(editor_commands::command::project_setup);
     ui::command_tooltip(editor_commands::command::project_setup);
     // no question asked: the terrain of a new scenery comes as its first track is laid, unless this is off

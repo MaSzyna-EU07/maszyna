@@ -647,7 +647,7 @@ std::array<editor_mode::track_mode, 18> const &editor_mode::track_modes()
 	    {"Profile", editor_commands::key_text(editor_commands::command::tracks_profile), track_tab::profile, "Vertical profile (grade line) along the line", editor_icons::icon::profile, 2, editor_commands::command::tracks_profile},
 	    {"Speed", editor_commands::key_text(editor_commands::command::tracks_speed), track_tab::speed, "Speed limits of the paths against the speed their geometry allows", editor_icons::icon::speed, 2, editor_commands::command::tracks_speed},
 	    {"Joints", editor_commands::key_text(editor_commands::command::tracks_joints), track_tab::joints, "Ends of the paths which almost meet, steps, kinks, jumps of the cant and of the grade at the joints", editor_icons::icon::joints, 2, editor_commands::command::tracks_joints},
-	    {"Norms", nullptr, track_tab::norms, "The geometry of the tracks against the norms of a profile (PLK, TSI, EN 13803, AB-EBV): what is beyond them, read only", editor_icons::icon::norms, 2, editor_commands::command::tracks_norms},
+	    {"Norms check", nullptr, track_tab::norms, "The geometry of the tracks against the norms of a profile (PLK, TSI, EN 13803, AB-EBV): what is beyond them, read only", editor_icons::icon::norms, 2, editor_commands::command::tracks_norms},
 	    // the infrastructure tool (track_tab::infra) is left out: no button nor key
 	}};
 	return modes;
@@ -828,7 +828,7 @@ std::string editor_mode::track_mode_name() const
 	case profile: return STR_C("Vertical profile");
 	case speed: return STR_C("Speed check");
 	case joints: return STR_C("Joints");
-	case norms: return STR_C("Norms");
+	case norms: return STR_C("Norms check");
 	case lineside: return STR_C("Posts along the track");
 	case infra: return STR_C("Infrastructure");
 	case parallel: return STR_C("Parallel track");
@@ -880,7 +880,7 @@ char const *track_analysis_title(editor_track_tab const Tab)
 	{
 	case editor_track_tab::speed: return STR_C("Speed check");
 	case editor_track_tab::joints: return STR_C("Joints");
-	case editor_track_tab::norms: return STR_C("Norms");
+	case editor_track_tab::norms: return STR_C("Norms check");
 	default: return STR_C("Infrastructure");
 	}
 }
@@ -934,6 +934,10 @@ void editor_mode::render_track_inspector()
 	using enum editor_track_tab;
 	open_track_tools();
 	ui()->set_track(m_track_window_open);
+	// what the panels tell of: the tracks selected together under their number, the gizmo where it has something to move
+	auto const together{m_track_set.size() >= 2 && in_track_set(selected_track())};
+	ui()->set_selection_title(together ? format(STR_P("%d track", "%d tracks", static_cast<long long>(m_track_set.size())), static_cast<int>(m_track_set.size())) : std::string{});
+	ui()->set_gizmo_offered(selected_track() != nullptr && (m_track_tab == path || m_track_tab == turnout));
 	ui()->set_track_title(m_track_tab == catenary ? STR("Catenary") : std::string{});
 	if (false == m_track_window_open)
 	{
@@ -1007,7 +1011,7 @@ void editor_mode::render_track_tool_options()
 	case joints:
 	case norms:
 	case infra:
-		ImGui::TextDisabled("%s", STR_C("What the check finds is listed in its window"));
+		// the check and what it finds are in the window under the view
 		break;
 	case lineside: render_lineside_ui(); break;
 	case signals:
@@ -1048,20 +1052,10 @@ void editor_mode::render_track_tool_options()
 void editor_mode::render_track_nothing_selected()
 {
 	ImGui::TextDisabled("%s", STR_C("Nothing selected"));
-	// a scenery with no assumptions of the project: what's drawn asked for first
-	if (render_setup_card())
-		return;
 	if (m_track_tab != track_tab::path)
-	{
-		render_setup_line();
 		return;
-	}
 	ImGui::Spacing();
-	gesture_rows({{"LMB on a track", "its properties show here"}, {"Ctrl+F", "finds a track by its name"}});
 	ImGui::Spacing();
-	ImGui::Separator();
-	ImGui::Spacing();
-	ImGui::TextDisabled("%s", STR_C("Or start with:"));
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f)};
 	auto const lay{ImGui::Button(ui::with_key(STR_C("Lay a track"), editor_commands::command::tracks_lay), ImVec2(width, ImGui::GetFrameHeight() * 1.4f))};
 	ui::command_tooltip(editor_commands::command::tracks_lay);
@@ -1070,7 +1064,6 @@ void editor_mode::render_track_nothing_selected()
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Tutorial"), ImVec2(width, ImGui::GetFrameHeight() * 1.4f)))
 		m_first_steps_open = true;
-	render_setup_line();
 }
 
 void editor_mode::render_track_selection()
@@ -1112,7 +1105,8 @@ void editor_mode::render_track_selection()
 	auto const *track{tracks.front()};
 	if (false == sheet)
 	{
-		ImGui::TextUnformatted(name_of(*track).c_str());
+		if (false == editor_ui::islands())
+			ImGui::TextUnformatted(name_of(*track).c_str());
 		ImGui::TextDisabled("%s, %.2f m", STR_C(track_type_name(*track)), track->Length());
 		if (auto const label{model_label(track)}; false == label.empty())
 			ImGui::TextColored(ui_style::Ink(ImVec4(0.45f, 0.85f, 0.55f, 1.0f)), "%s", label.c_str());
@@ -1130,8 +1124,13 @@ void editor_mode::render_track_guide()
 		tab = track_tab::path;
 	else if (tab == track_tab::route)
 		tab = track_tab::straights;
-	auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == tab; })};
-	auto const family{found != modes.end() ? found->family : 0};
+	// the tape measure goes over whichever tool is on, and is told of in its place
+	auto const &tape_command{editor_commands::of(editor_commands::command::tracks_tape)};
+	track_mode const tape{tape_command.label, editor_commands::key_text(editor_commands::command::tracks_tape), track_tab::path, tape_command.description, editor_icons::icon::tape_measure, 2, editor_commands::command::tracks_tape};
+	track_mode const *found{m_tape.active ? &tape : nullptr};
+	if (auto const listed{std::ranges::find_if(modes, [&tab](track_mode const &Mode) { return Mode.tab == tab; })}; found == nullptr && listed != modes.end())
+		found = &*listed;
+	auto const family{found != nullptr ? found->family : 0};
 	auto const accent{family_colour(family)};
 	auto const font{ImGui::GetFontSize()};
 	auto const pad{std::round(font * 0.6f)};
@@ -1146,7 +1145,7 @@ void editor_mode::render_track_guide()
 	ImGui::Indent(pad + 3.0f);
 	auto const row{ImGui::GetCursorScreenPos()};
 	auto const iconside{std::round(font * 1.7f)};
-	if (found != modes.end())
+	if (found != nullptr)
 		editor_icons::draw(list, found->picture, ImVec2(row.x + iconside * 0.5f, row.y + iconside * 0.5f), accent);
 	ImGui::Dummy(ImVec2(iconside, iconside));
 	ImGui::SameLine(0.0f, pad);
@@ -1154,25 +1153,23 @@ void editor_mode::render_track_guide()
 	ImGui::SetWindowFontScale(1.15f);
 	ImGui::TextUnformatted(track_mode_name().c_str());
 	ImGui::SetWindowFontScale(1.0f);
-	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(accent)));
-	ImGui::TextUnformatted(family_name(family));
-	ImGui::PopStyleColor();
 	ImGui::EndGroup();
-	if (found != modes.end() && found->key != nullptr)
+	if (found != nullptr && found->key != nullptr)
 	{
 		auto const height{std::round(font * 1.35f)};
 		auto const cap{std::max(std::round(ImGui::CalcTextSize(found->key).x + height * 0.6f), height)};
 		gesture_key(*list, ImVec2(right - pad - cap, row.y + std::round((iconside - height) * 0.5f)), height, found->key);
 	}
 	ImGui::PushTextWrapPos(right - pad - ImGui::GetWindowPos().x);
-	if (found != modes.end())
+	// what the tool is for where the gestures alone don't tell it; the button of the tool tells it always
+	auto const hints{track_key_hints(false)};
+	if (found != nullptr && hints.size() < 2)
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(ImGuiCol_Text, 0.78f));
 		ImGui::TextWrapped("%s", STR_C(found->tooltip));
 		ImGui::PopStyleColor();
 	}
 	// the gestures, each drawn: the mouse with the button lit, the keys as caps
-	auto const hints{track_key_hints(false)};
 	auto const gesture{std::round(font * 1.25f)};
 	std::vector<std::vector<gesture_word>> drawn;
 	float column{0.0f};
@@ -1477,10 +1474,14 @@ void draw_switch_number(ImDrawList *list, ImVec2 const &centre, std::size_t cons
 	list->AddText(ImVec2(std::round(centre.x - size.x * 0.5f), std::round(centre.y - size.y * 0.5f)), lit ? IM_COL32(20, 20, 20, 255) : IM_COL32(255, 255, 255, 255), text.c_str());
 }
 
-// the timbers of a scenery object by the name of its file alone, the way to it is in the tooltip
+// a model of timbers by the name of its file alone, the way to it is in the tooltip; none chosen: what's laid then
 std::string timber_label(std::string const &Model)
 {
-	return Model.empty() ? std::string{STR_C("As in eu07.ini")} : Model.substr(Model.find_last_of('/') + 1);
+	if (false == Model.empty())
+		return Model.substr(Model.find_last_of('/') + 1);
+	if (Global.Sleepers3D.empty())
+		return STR_C("none, only the ballast");
+	return format(STR_C("default (%s)"), Global.Sleepers3D.substr(Global.Sleepers3D.find_last_of('/') + 1).c_str());
 }
 } // namespace
 
@@ -1593,9 +1594,23 @@ void editor_mode::render_turnout_drive(TTrack &Switch)
 	else
 	{
 		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", STR_C("No drive: the switch can't be switched during the game"));
-		render_switch_drive_choice();
-		if (m_switch.drive >= 0 && ImGui::Button(STR_C("Put the drive by the switch")))
-			place_switch_drive(Switch);
+		// the same list as of a drive standing: what's picked is put by the switch at once
+		scan_switch_drives(false);
+		if (m_switch.drives.empty())
+			ImGui::TextDisabled("%s", STR_C("No switch drive models"));
+		else if (begin_fields("##missingdrive", 0.3f))
+		{
+			field_row("Drive##standing");
+			if (ImGui::BeginCombo("##missing", STR_C("none, choose...")))
+			{
+				for (int i = 0; i < static_cast<int>(m_switch.drives.size()); ++i)
+					if (ImGui::Selectable(m_switch.drives[i].name.c_str()))
+						set_switch_drives({&Switch}, i);
+				ImGui::EndCombo();
+			}
+			item_tooltip("Puts the drive picked by the switch");
+			ImGui::EndTable();
+		}
 	}
 	ImGui::PopID();
 }
@@ -1645,7 +1660,7 @@ void editor_mode::render_switch_equipment(TTrack &Track)
 }
 
 // the slip or the double switch in plan, drawn wider across than it is, with the numbers of its switches at their blades
-void editor_mode::render_equipment_plan(std::vector<TTrack *> const &Parts, std::vector<TTrack *> const &Switches) const
+void editor_mode::render_equipment_plan(std::vector<TTrack *> const &Parts, std::vector<TTrack *> const &Switches)
 {
 	auto const &first{Switches.front()->m_paths.front()};
 	auto const origin{first.points[segment_data::point::start]};
@@ -1667,7 +1682,8 @@ void editor_mode::render_equipment_plan(std::vector<TTrack *> const &Parts, std:
 	auto const width{ImGui::GetContentRegionAvail().x};
 	auto const height{std::round(font * 6.0f)};
 	auto const top{ImGui::GetCursorScreenPos()};
-	ImGui::Dummy(ImVec2(width, height));
+	auto const clicked{ImGui::InvisibleButton("##plan", ImVec2(width, height))};
+	auto const over{ImGui::IsItemHovered()};
 	auto *list{ImGui::GetWindowDrawList()};
 	list->AddRectFilled(top, ImVec2(top.x + width, top.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.35f));
 	// the numbers beside the tracks have room at the edges
@@ -1680,6 +1696,7 @@ void editor_mode::render_equipment_plan(std::vector<TTrack *> const &Parts, std:
 			point.y = (point.y - middle) * stretch;
 	turnout_scale const place{top.x + pad - static_cast<float>(low.x * scale), top.y + 0.5f * height, static_cast<float>(scale)};
 	draw_turnout_lines(list, shape.lines, place);
+	TTrack *picked{nullptr};
 	for (std::size_t i = 0; i < Switches.size(); ++i)
 	{
 		auto const relative{plan_of(Switches[i]->m_paths.front().points[segment_data::point::start] - origin)};
@@ -1687,8 +1704,28 @@ void editor_mode::render_equipment_plan(std::vector<TTrack *> const &Parts, std:
 		auto const at{place.screen(blades)};
 		list->AddCircleFilled(at, 3.0f, IM_COL32(230, 80, 230, 255));
 		auto const beside{std::round(font * (blades.y < 0.0 ? -0.95f : 0.95f))};
-		draw_switch_number(list, ImVec2(at.x, at.y + beside), i + 1, Switches[i] == selected_track());
+		ImVec2 const centre{at.x, at.y + beside};
+		// a number is a button, as its row under the plan
+		auto const mouse{ImGui::GetMousePos()};
+		auto const pointed{over && std::hypot(mouse.x - centre.x, mouse.y - centre.y) < font * 0.9f};
+		draw_switch_number(list, centre, i + 1, pointed || Switches[i] == selected_track());
+		if (false == pointed)
+			continue;
+		point_at_switch(*Switches[i]);
+		if (clicked)
+			picked = Switches[i];
 	}
+	if (picked != nullptr && picked != selected_track())
+		select_track(picked);
+}
+
+// the switch the mouse is over on the panel, lit up in the view
+void editor_mode::point_at_switch(TTrack const &Switch)
+{
+	m_equipment_hovered = &Switch;
+	m_equipment_frame = ImGui::GetFrameCount();
+	ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+	ImGui::SetTooltip("%s\n%s", Switch.name().c_str(), STR_C("Lights the switch up in the view, a click selects it"));
 }
 
 // the drive of each switch of the set under its number and name; one for all of them first
@@ -1710,7 +1747,7 @@ void editor_mode::render_equipment_drives(std::vector<TTrack *> const &Switches)
 		if (known)
 			label = families[standing.front()].name;
 		else if (same)
-			label = STR_C("choose...");
+			label = STR_C("none, choose...");
 		field_row("Drives of all##switchequipment");
 		if (ImGui::BeginCombo("##alldrives", label.c_str()))
 		{
@@ -1733,11 +1770,7 @@ void editor_mode::render_equipment_drives(std::vector<TTrack *> const &Switches)
 		if (ImGui::Selectable("##switch", selected, 0, ImVec2(0.0f, ImGui::GetFrameHeight())) && false == selected)
 			select_track(&track);
 		if (ImGui::IsItemHovered())
-		{
-			m_equipment_hovered = &track;
-			m_equipment_frame = ImGui::GetFrameCount();
-			ImGui::SetTooltip("%s", STR_C("Lights the switch up in the view, a click selects it"));
-		}
+			point_at_switch(track);
 		auto *list{ImGui::GetWindowDrawList()};
 		draw_switch_number(list, ImVec2(at.x + room * 0.5f, at.y + ImGui::GetFrameHeight() * 0.5f), i + 1, selected);
 		list->AddText(ImVec2(at.x + room, at.y + ImGui::GetStyle().FramePadding.y), ImGui::GetColorU32(ImGuiCol_Text), track.name().c_str());
@@ -1784,6 +1817,9 @@ void editor_mode::render_equipment_timbers(std::vector<TTrack *> const &Tracks)
 	auto const same{std::ranges::all_of(tracks, [&model](TTrack const *Track) { return Track->m_timber_model_name == model; })};
 	std::optional<std::string> picked;
 	field_row("Timbers##switchequipmentfield");
+	// nothing to choose from and nothing to take off: the list stays shut, the reason under it
+	auto const models{std::ranges::any_of(track_sleepers::pack_models(), [](track_sleepers::pack_model const &Model) { return Model.timber; })};
+	ImGui::BeginDisabled(false == models && same && model.empty());
 	if (ImGui::BeginCombo("##timbers", same ? timber_label(model).c_str() : STR_C("different")))
 	{
 		if (ImGui::Selectable(timber_label({}).c_str(), same && model.empty()))
@@ -1793,13 +1829,12 @@ void editor_mode::render_equipment_timbers(std::vector<TTrack *> const &Tracks)
 				picked = choice.name;
 		ImGui::EndCombo();
 	}
-	if (ImGui::IsItemHovered())
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("%s\n%s", STR_C("The model of the timbers under the whole switch, slip or crossing. The tracks behind it with sleeper models of their own go on with its timbers where their sleepers would meet"), model.c_str());
 	ImGui::EndTable();
-	if (std::ranges::none_of(track_sleepers::pack_models(), [](track_sleepers::pack_model const &Model) { return Model.timber; }))
-		ImGui::TextDisabled("%s", STR_C("No timber models in the scenery data"));
-	else if (same && model.empty() && Global.Sleepers3D.empty())
-		ImGui::TextDisabled("%s", STR_C("eu07.ini sets no timbers: choose a model to lay them"));
+	if (false == models)
+		ImGui::TextDisabled("%s", STR_C("No timber models in the game data"));
 	if (picked.has_value() && (false == same || *picked != model))
 		tracks_apply(tracks, [&picked](TTrack &Track) {
 			if (Track.m_timber_model_name == *picked)
@@ -1816,17 +1851,13 @@ void editor_mode::render_turnout_frogs(TTrack *track)
 	bool frogs{track->SwitchExtension->m_frogs};
 	bool movable{track->SwitchExtension->m_movablenose};
 	char const *const frogtip{"Cuts the rails of the switch at its frog and lays wing rails and check rails.\n"
-	                          "Off for a switch whose include has its own model of them"};
+	                          "Off for a switch whose include has its own model of them.\nThe game draws them for the players who have the frogs turned on"};
 	char const *const nosetip{"The nose of the frog moves with the blades over to the wing rail of the track set, leaving no gap; the frog has no check rails"};
-	ImGui::BeginDisabled(false == Global.Frogs);
 	if (frogs)
 		toggle_chips("switchfrogs", {{STR_C("Frog and check rails made from the rails"), &frogs, frogtip}, {STR_C("Movable nose"), &movable, nosetip}});
 	else
 		toggle_chips("switchfrogs", {{STR_C("Frog and check rails made from the rails"), &frogs, frogtip}});
-	ImGui::EndDisabled();
-	if (false == Global.Frogs && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("%s", STR_C("Turned on with frogs yes in eu07.ini"));
-	if (Global.Frogs && (frogs != track->SwitchExtension->m_frogs || movable != track->SwitchExtension->m_movablenose))
+	if (frogs != track->SwitchExtension->m_frogs || movable != track->SwitchExtension->m_movablenose)
 	{
 		auto const before{editor_track::capture(*track)};
 		track->SwitchExtension->m_frogs = frogs;
@@ -2163,10 +2194,10 @@ void editor_mode::render_path_tiles(TTrack const *track) const
 	auto const rise{path.points[segment_data::point::end].y - path.points[segment_data::point::start].y};
 	auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};
 	metric_tiles({{format("%.2f m", track->Length()), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
-	              {straight ? std::string{STR_C("straight")} : format("R %.0f m", 1.0 / bend), STR_C("plan"), straight ? IM_COL32(255, 255, 255, 230) : overlay_color::grip},
+	              {straight ? std::string{STR_C("straight")} : format("R %.0f m", 1.0 / bend), STR_C("plan"), straight ? ImGui::GetColorU32(ImGuiCol_Text) : overlay_color::grip},
 	              {format("%+.1f mm/m", length > 1e-6 ? rise / length * 1000.0 : 0.0), STR_C("grade"), ImGui::GetColorU32(ImGuiCol_Text)},
 	              {format("%.0f mm", 1500.0 * std::sin(glm::radians(static_cast<double>(roll)))), STR_C("cant"), IM_COL32(240, 170, 60, 255)},
-	              {editor_track::velocity(*track) > 0.0 ? format("%.0f km/h", editor_track::velocity(*track)) : std::string{"-"}, STR_C("speed"), ImGui::GetColorU32(ImGuiCol_Text)}});
+	              {editor_track::velocity(*track) > 0.0 ? format("%.0f km/h", editor_track::velocity(*track)) : std::string{STR_C("no limit")}, STR_C("speed"), ImGui::GetColorU32(ImGuiCol_Text)}});
 }
 
 // the buttons of a switch by its name: to its tool, and thrown over
@@ -2383,7 +2414,15 @@ void editor_mode::render_path_ui()
 
 	if (false == editor_track::is_supported(*track))
 	{
-		ImGui::TextDisabled("%s", STR_C("Editing of this path type isn't supported"));
+		if (track->eType == tt_Table)
+		{
+			// the bridge of a turntable: its settings are those of its tool
+			ImGui::TextWrapped("%s", STR_C("The bridge of a turntable: its tool changes it and leads the tracks out of it"));
+			if (m_track_tab != track_tab::turntable && ImGui::Button(ui::with_key(STR_C("Edit the turntable"), editor_commands::command::tracks_turntable), ImVec2(-FLT_MIN, 0.0f)))
+				show_track_tab(track_tab::turntable);
+		}
+		else
+			ImGui::TextWrapped("%s", STR_C("Editing of this path type isn't supported"));
 		return;
 	}
 	render_track_name(*track);
@@ -2723,7 +2762,7 @@ bool editor_mode::turnout_key_hints(std::vector<key_hint> &hints) const
 				hints.emplace_back("Press+drag on a curve", "the slip bent into it, in a side track only (11.4 pkt 4b)");
 			break;
 		default:
-			hints = {{"Press+drag on a track", "a switch on it: along its direction, sideways its side"}, {"Press+drag from a free end", "a switch going on from the end of a track"}, {"LMB on a track", "selects it"}};
+			hints = {{"Press+drag on a track", "a switch on it: along its direction, sideways its side"}, {"Drag onto the other track", "a crossover; over a crossover the other way a double or a scissors one, across tracks a ladder"}, {"Press+drag from a free end", "a switch going on from the end of a track"}, {"LMB on a track", "selects it"}};
 			break;
 		}
 		if (selected != nullptr)
@@ -2774,9 +2813,9 @@ void editor_mode::turntable_key_hints(std::vector<key_hint> &hints) const
 	if (m_turntable.placing)
 		hints = {{"Drag", "turns the bridge"}, {"Release", "places the turntable"}, {"Esc", "cancel"}};
 	else if (m_turntable.table != nullptr)
-		hints = {{"LMB around it", "leads a track out"}, {"LMB on a free end", "fits that track to the turntable"}};
+		hints = {{"LMB around the turntable", "a track out of it, as long as the cursor is far"}, {"LMB on a free end near it", "that track is led to the rim, straight or with a curve"}};
 	else
-		hints = {{"LMB", "places a new turntable"}};
+		hints = {{"LMB", "places a new turntable"}, {"Drag", "from where the centre goes, turning the bridge"}, {"LMB on a free end", "the turntable lines up with it, at its end"}, {"Shift+LMB", "no lining up"}};
 }
 
 // the modes told of only while the window of the tracks is open; false: the mode has no hints of its own
@@ -2931,8 +2970,10 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	std::vector<key_hint> hints;
 	bool gizmo{false};
 	// a shape dragged out of a free end tells its own
-	bool const laying{m_lay.active && false == m_extend.active};
-	if (laying)
+	bool const laying{m_lay.active && false == m_extend.active && false == m_tape.active};
+	if (m_tape.active)
+		hints = {{"LMB", m_tape.points.size() == 1 ? "the end of the measure" : "the start of the measure"}, {"Esc", "stop measuring"}};
+	else if (laying)
 		lay_key_hints(hints);
 	else if (false == m_straights.detour.empty())
 	{
