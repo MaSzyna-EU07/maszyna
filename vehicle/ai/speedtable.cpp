@@ -995,6 +995,17 @@ is_order_of_lights( TSpeedPos const &point ) {
 
 } // namespace
 
+// lets a car too close to stop as the light turned yellow go on: the order is for the ones behind it. done as the order is read, before the
+// scan of the route, which ends at a stop. returns true for such a car
+bool
+TController::exempt_from_order( TSpeedPos &Point ) const {
+    if( false == Point.flags.HasAll( SpeedPointFlag::enabled | SpeedPointFlag::event ) ) { return false; }
+    auto const *order { road_order_of( Point ) };
+    if( order == nullptr || false == order->exempts( pVehicle ) ) { return false; }
+    Point.fVelNext = -1.0;
+    return true;
+}
+
 // how far ahead the car has to stop at the signs or the lights of a junction [m]
 std::optional<double>
 TController::closed_junction_ahead() const {
@@ -1402,12 +1413,6 @@ void TController::tableUpdateEventCommand( double &velocity, TCommandType &comma
 
 bool
 TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPos &Point, double &Signaldistance, int const Pointindex ) {
-
-    if( auto const *order { road_order_of( Point ) }; order != nullptr && order->exempts( pVehicle ) ) {
-        // too close to stop as the light turned yellow, it goes on; the order is for the ones behind it
-        Point.fVelNext = -1.0;
-        Velocity = -1.0;
-    }
 
     if( Point.flags.HasAll(SpeedPointFlag::signalAreaEnd) ) {
         // not a signal: it neither sends a command nor counts as the end of a speed limit in the scan

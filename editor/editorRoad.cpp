@@ -2349,11 +2349,6 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 	return true;
 }
 
-namespace
-{
-
-} // namespace
-
 void editor_road::regulate(junction_node::state &Junction, junction_node::traffic_control const Control)
 {
 	using enum junction_node::right_of_way;

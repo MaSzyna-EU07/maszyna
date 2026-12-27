@@ -2650,7 +2650,7 @@ double const light_reach{250.0}; // the same with traffic lights: a vehicle at 9
 double const gate_gap{6.0}; // a vehicle this many seconds from a junction starts to matter to the others, and is told about them
 double const gate_zone{15.0}; // and so does one this close, however slow it goes
 double const gate_commit{8.0}; // a vehicle let through this close to the junction is on its way, the others wait for it
-double const light_line{4.0}; // [m] a vehicle this close to the end of the lane stands on the line of the traffic lights
+double const line_reach{6.0}; // [m] a vehicle standing this close to the end of the lane stands at the line, first to go
 double const sign_stop{1.0}; // seconds a vehicle stands at the stop sign before it drives on
 double const gate_patience{6.0}; // seconds a vehicle let through can stand still before the others stop waiting for it
 double const way_clearance{2.2}; // ways through a junction which pass this close to each other can't be taken at the same time
@@ -3046,8 +3046,8 @@ double junction_node::state::arm_width(std::size_t const Arm) const
 	return Arm < arms.size() ? static_cast<double>(arms[Arm].incoming + arms[Arm].outgoing) * arms[Arm].width + arms[Arm].median : 0.0;
 }
 
-// whether the junction can be left to the left from the arm, and not only to the left. goes by the lanes the arms are to have, attached to a
-// road or not
+// whether there are at least two ways out of the junction from the arm and one of them is to the left. goes by the lanes
+// the arms are to have, attached to a road or not
 bool junction_node::state::has_left_exit(std::size_t const Arm) const
 {
 	std::vector<double> turns;
@@ -4304,7 +4304,7 @@ bool heldBySign(junction_node::gate_data &gate, junction_node::right_of_way cons
 		return false;
 	}
 	// the stop has to be made, whatever the traffic
-	if (gate.speed < 0.3 && gate.distance < gate.halflength + 6.0 && gate.waited >= standing)
+	if (gate.speed < 0.3 && gate.distance < gate.halflength + line_reach && gate.waited >= standing)
 	{
 		gate.stopped = true;
 		return false;
@@ -4330,7 +4330,7 @@ void watchLight(junction_node::gate_data &gate, junction_signals::Aspect const a
 	}
 	auto const distance{std::max(0.0, gate.distance - gate.halflength)};
 	// on the line, held by the traffic of the other lanes and not by the lights: to turn left it had to let the others go
-	auto const waited{gate.waited > 0.0 && gate.blocked && false == gate.light.Closed() && distance < light_line};
+	auto const waited{gate.waited > 0.0 && gate.blocked && false == gate.light.Closed() && distance < line_reach};
 	gate.light.Look(aspect, elapsed, distance, gate.speed, waited);
 	if (gate.light.Closed())
 	{
