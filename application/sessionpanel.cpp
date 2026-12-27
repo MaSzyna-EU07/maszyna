@@ -36,7 +36,9 @@ void renderMessage(network::chat_message const &message)
 {
 	if (message.is_system)
 	{
-		ImGui::TextColored(noticeColour, "[%s] %s", message.login.c_str(), message.text.c_str());
+		ImGui::PushStyleColor(ImGuiCol_Text, noticeColour);
+		ImGui::TextWrapped("[%s] %s", message.login.c_str(), message.text.c_str());
+		ImGui::PopStyleColor();
 		return;
 	}
 	std::string text;
@@ -202,7 +204,7 @@ void ui::SessionPanel::renderChatInput()
 	auto &client{network::mp_client::instance()};
 	if (false == client.is_authenticated())
 	{
-		ImGui::TextDisabled("%s", STR_C("Connecting to the server..."));
+		ImGui::TextDisabled("%s", client.is_rejected() ? client.status_text().c_str() : STR_C("Connecting to the server..."));
 		return;
 	}
 	if (client.is_muted())
