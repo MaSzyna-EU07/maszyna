@@ -88,6 +88,7 @@ struct genset_device : public basic_device
 	double traction_share{1.0}; // GensetPmaxRatio, part of the power the traction may take
 	double fuel_rate{250.0}; // GensetNomFuelConsRate, fuel burnt for its electric output [g/kWh]
 	double fuel_capacity{0.0}; // GensetFuelCapacity, its tank [l]; 0 = no tank, it never runs dry
+	bool feeds_heating{false}; // GensetHeating, what the heating and the high voltage line take of it leaves the traction less
 	// state
 	double timer{0.0}; // of the start [s]
 	bool is_cranking{false};

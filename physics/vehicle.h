@@ -1286,6 +1286,9 @@ class Vehicle
 	// suggested pantograph setup in shunting (AI: ShuntPantstate=, eu07/maszyna#461), the bits as in Pantstate: 1 front,
 	// 2 rear, 3 both; 0 (the default) shunts with the pantographs handled as in train mode
 	int const &AIHintShuntPantstate() const { return aiHintShuntPantstate; }
+	// the AI may change between the wire and the genset by itself, and counts the genset as power (AI: GensetTakeover=).
+	// without it the genset is nothing to the AI
+	bool AIHintGensetTakeover() const { return aiHintGensetTakeover && Genset.fitted(); }
 	bool AIHintPantUpIfIdle{true}; // whether raise both pantographs if idling for a while
 	double const &AIHintLocalBrakeAccFactor() const { return aiHintLocalBrakeAccFactor; } // suggested acceleration weight for local brake operation
 
@@ -2261,6 +2264,7 @@ class Vehicle
 	bool eimCtrlMainEmergency = false;
 	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
+	bool aiHintGensetTakeover{false};
 	double aiHintLocalBrakeAccFactor{1.05};
 	int derailSide{0};
 	horn_supply hornSupply{horn_supply::air};

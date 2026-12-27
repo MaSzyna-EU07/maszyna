@@ -1185,6 +1185,7 @@ void physics::Vehicle::LoadFIZ_Genset(std::string const &Line)
 	Genset.spinup_time = std::max(Genset.spinup_time, 0.01);
 	Genset.traction_share = std::clamp(Genset.traction_share, 0.0, 1.0);
 	extract_value(tractionCut.config.gensetSpeed, "GensetVmax", Line, "");
+	extract_value(Genset.feeds_heating, "GensetHeating", Line, "");
 	extract_value(Genset.fuel_rate, "GensetNomFuelConsRate", Line, "250");
 	extract_value(Genset.fuel_capacity, "GensetFuelCapacity", Line, "0");
 	Genset.fuel_rate = std::max(Genset.fuel_rate, 0.0);
@@ -1751,6 +1752,7 @@ void physics::Vehicle::LoadFIZ_AI(std::string const &Input)
 
 	extract_value(aiHintPantstate, "Pantstate", Input, "");
 	extract_value(aiHintShuntPantstate, "ShuntPantstate", Input, "");
+	extract_value(aiHintGensetTakeover, "GensetTakeover", Input, "");
 	extract_value(AIHintPantUpIfIdle, "IdlePantUp", Input, "");
 	extract_value(aiHintLocalBrakeAccFactor, "LocalBrakeAccFactor", Input, "");
 }

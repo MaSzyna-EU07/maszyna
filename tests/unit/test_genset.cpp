@@ -785,9 +785,14 @@ TEST_CASE("genset: it burns fuel by its output") {
 	CHECK(cab.Genset.is_active);
 }
 
+// one whose heating takes of the genset
+definition heating_genset() {
+	return dragon_genset().set("Power", "GensetHeating", "Yes");
+}
+
 TEST_CASE("genset: the heating takes its power before the traction") {
 	double const heating{100.0};
-	vehicle dragon6{dragon_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
+	vehicle dragon6{heating_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
 	auto &cab{dragon6.physics()};
 	REQUIRE(start_on_genset(dragon6));
 	run(dragon6, 10.0);
@@ -820,7 +825,7 @@ TEST_CASE("genset: the heating takes its power before the traction") {
 
 TEST_CASE("genset: it speeds up for more than it gives idling") {
 	double const heating{350.0};
-	vehicle dragon6{dragon_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
+	vehicle dragon6{heating_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
 	auto &cab{dragon6.physics()};
 	REQUIRE(start_on_genset(dragon6));
 	cab.HeatingSwitch(true);
@@ -833,7 +838,7 @@ TEST_CASE("genset: it speeds up for more than it gives idling") {
 TEST_CASE("genset: the heating of the coaches on the high voltage line loads it, on the catenary it doesn't") {
 	double const heating{50.0};
 	consist train;
-	auto &locomotive{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
+	auto &locomotive{train.add(heating_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
 	// two of them: the high voltage line leaves the current of its last car out, on the catenary as well
 	auto const hotcoach{definition::fiz("bdhpumn_v3/bdhpumn").set("Param", "HeatingP", heating)};
 	auto const couplings{Coupling::coupler | Coupling::brakeHose | Coupling::highVoltage};
@@ -866,7 +871,7 @@ TEST_CASE("genset: the heating of the coaches on the high voltage line loads it,
 
 TEST_CASE("genset: a heating with its own generator takes nothing of it") {
 	double const heating{100.0};
-	vehicle dragon6{dragon_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
+	vehicle dragon6{heating_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
 	auto &cab{dragon6.physics()};
 	REQUIRE(start_on_genset(dragon6));
 	cab.HeatingSwitch(true);
@@ -874,6 +879,34 @@ TEST_CASE("genset: a heating with its own generator takes nothing of it") {
 	REQUIRE(cab.GensetAuxiliaryPower() == doctest::Approx(heating).epsilon(0.001));
 	cab.HeatingPowerSource.SourceType = TPowerSource::Generator;
 	CHECK(cab.GensetAuxiliaryPower() == 0.0);
+	// one fed straight from the pantographs takes from the wire; without the wire what is counted are the coaches
+	cab.HeatingPowerSource.SourceType = TPowerSource::CurrentCollector;
+	CHECK(cab.GensetAuxiliaryPower() == doctest::Approx(heating).epsilon(0.001));
+	cab.pantographCircuit.SetSupplyVoltage(3000.0);
+	CHECK(cab.GensetAuxiliaryPower() == 0.0);
+}
+
+TEST_CASE("genset: without GensetHeating a train is heated for free, as before") {
+	double const heating{200.0};
+	consist train;
+	auto &locomotive{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47).set("Param", "HeatingP", heating), 1).physics()};
+	auto const hotcoach{definition::fiz("bdhpumn_v3/bdhpumn").set("Param", "HeatingP", 50.0)};
+	auto const couplings{Coupling::coupler | Coupling::brakeHose | Coupling::highVoltage};
+	auto &coach{train.add(hotcoach, 0, couplings).physics()};
+	train.add(hotcoach, 0, couplings);
+	wake(locomotive);
+	REQUIRE(locomotive.TractionModeSwitch(traction_mode::genset));
+	locomotive.GensetSwitch(true);
+	coach.HeatingSwitch(true);
+	locomotive.HeatingSwitch(true);
+	train.run(20.0, no_wire);
+	REQUIRE(locomotive.Genset.is_active);
+	REQUIRE(coach.trainHeating.IsOn());
+	CHECK(locomotive.TotalCurrent > 0.0);
+	CHECK(locomotive.Genset.auxiliary_load == 0.0);
+	CHECK(locomotive.Genset.output == 0.0);
+	CHECK(locomotive.Genset.revolutions == doctest::Approx(locomotive.Genset.revolutions_idle).epsilon(0.001));
+	CHECK(locomotive.GensetTractionPowerLimit() == locomotive.Genset.available_power() * locomotive.Genset.traction_share);
 }
 
 TEST_CASE("genset: out of fuel it stops and the line breaker opens") {

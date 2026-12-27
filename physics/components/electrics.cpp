@@ -712,6 +712,10 @@ void gensetStartStop(physics::genset_device &genset, bool const requested, doubl
 // as long as its idle revolutions give that much
 double gensetAuxiliaryDemand(physics::genset_device const &genset)
 {
+	if (genset.auxiliary_load <= 0.0)
+	{
+		return 0.0;
+	}
 	auto const idleshare{genset.revolutions_idle / genset.revolutions_max};
 	return idleshare < 1.0 ? std::clamp((genset.auxiliary_load / genset.power - idleshare) / (1.0 - idleshare), 0.0, 1.0) : 0.0;
 }
@@ -1126,14 +1130,18 @@ double physics::Vehicle::GensetTractionPowerLimit() const
 
 // what is taken of the voltage of the genset beside the traction of its vehicle [kW]: the heating, and what the cars fed
 // through the high voltage line take. by the current of the step before, so it's asked for before that is counted anew.
-// nothing for a heating with a source of its own, or with the line fed by another vehicle at a higher voltage
+// nothing without GensetHeating, for a heating with a source of its own, or with the line fed by another vehicle at a higher
+// voltage
 double physics::Vehicle::GensetAuxiliaryPower() const
 {
-	if (false == Genset.fitted() || false == GensetSelected() || HeatingPowerSource.SourceType == TPowerSource::Generator || GetTrainsetHighVoltage() > Genset.voltage)
+	if (false == Genset.feeds_heating || false == GensetSelected() || HeatingPowerSource.SourceType == TPowerSource::Generator || GetTrainsetHighVoltage() > Genset.voltage)
 	{
 		return 0.0;
 	}
-	return std::max(0.0, 0.001 * Genset.voltage * (TotalCurrent - CatenaryCurrent()));
+	// a heating fed straight from the pantographs takes from the wire, as the line does then. without the wire it takes
+	// nothing, and what is counted is the line's
+	auto const fromwire{HeatingPowerSource.SourceType == TPowerSource::CurrentCollector && pantographCircuit.SupplyVoltage() > 0.0};
+	return fromwire ? 0.0 : 0.001 * Genset.voltage * std::max(0.0, TotalCurrent);
 }
 
 // the current the vehicle draws through its pantographs [A], if they touch the wire: the traction's (none while
