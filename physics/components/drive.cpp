@@ -321,7 +321,8 @@ public:
 		switch (ammeter)
 		{ // do asynchronicznych
 		case 1:
-			return vehicle.WindingRes() * vehicle.Mm() / vehicle.Vadd;
+			// Vadd, the share of the braking resistors, gets to none in a vehicle with the keys of it (PhRes, RecupOff, RecupVMax)
+			return vehicle.Vadd != 0.0 ? vehicle.WindingRes() * vehicle.Mm() / vehicle.Vadd : 0.0;
 		case 2:
 			return vehicle.inductionMotor.forceShare * vehicle.WindingRes();
 		default:

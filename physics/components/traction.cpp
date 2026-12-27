@@ -1429,7 +1429,8 @@ void physics::Vehicle::followResistorShare(double const dt)
 	constexpr auto band{0.04}; // of the highest voltage, where the share grows
 	constexpr auto lag{1.0}; // [s]
 	auto const maxVoltage{braking.recuperationMaxVoltage > 0.0 ? braking.recuperationMaxVoltage : EnginePowerSource.CollectorParameters.MaxV};
-	auto const share{std::clamp(1.0 - (1.0 - std::abs(EngineVoltage) / maxVoltage) / band, 0.0, 1.0)};
+	// a vehicle which gives no highest voltage has nowhere to send the energy
+	auto const share{maxVoltage > 0.0 ? std::clamp(1.0 - (1.0 - std::abs(EngineVoltage) / maxVoltage) / band, 0.0, 1.0) : 1.0};
 	Vadd += (share - Vadd) * std::min(dt / lag, 1.0);
 	if ((share == 0.0 || share == 1.0) && std::abs(share - Vadd) < 0.001)
 	{
