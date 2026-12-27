@@ -2109,6 +2109,76 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
     }
 #endif
 
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    // hardware protocol v2 (uart v2). the legacy uart entries above keep working unchanged, both
+    // protocols may be used at the same time as long as they don't share a port
+    if (token == "uart2")
+    {
+        Parser.getTokens(2, false);
+        hardware::serial_link_config link;
+        Parser >> link.port
+               >> link.baud;
+        if (false == link.port.empty())
+        {
+            hardware_conf.serial_links.emplace_back(link);
+        }
+        return true;
+    }
+
+    if (token == "uart2framesize")
+    {
+        int framesize = static_cast<int>(hardware_conf.frame_size);
+        ParseOneClamped(Parser, framesize, static_cast<int>(hardware::protocol_frame_size_min), static_cast<int>(hardware::protocol_frame_size_max));
+        hardware_conf.frame_size = static_cast<std::size_t>(framesize);
+        return true;
+    }
+
+    if (token == "uart2heartbeat")
+    {
+        ParseOneClamped(Parser, hardware_conf.heartbeat_interval_ms, 50, 10000);
+        return true;
+    }
+
+    if (token == "uart2timeout")
+    {
+        ParseOneClamped(Parser, hardware_conf.heartbeat_timeout_count, 2, 100);
+        return true;
+    }
+
+    if (token == "uart2ratelimit")
+    {
+        // a limit below 1 would refuse every frame, the greeting of the device included
+        ParseOneClamped(Parser, hardware_conf.max_frames_per_second, 1, 1000000);
+        ParseOneClamped(Parser, hardware_conf.max_payload_bytes_per_second, 1024, 1000000000);
+        ParseOneClamped(Parser, hardware_conf.max_commands_per_second, 1, 1000000);
+        return true;
+    }
+
+    if (token == "uart2pollinterval")
+    {
+        ParseOneClamped(Parser, hardware_conf.poll_interval_ms, 1, 100);
+        return true;
+    }
+
+    if (token == "uart2reconnect")
+    {
+        ParseOneClamped(Parser, hardware_conf.reconnect_interval, 0.1f, 60.0f);
+        return true;
+    }
+
+    if (token == "uart2debug")
+    {
+        ParseOne(Parser, hardware_conf.debug, 1);
+        return true;
+    }
+
+    if (token == "uart2debugframes")
+    {
+        ParseOne(Parser, hardware_conf.debug_frames, 1);
+        return true;
+    }
+#endif
+
 #ifdef WITH_ZMQ
     if (token == "zmq.address")
     {
@@ -2786,6 +2856,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_particles_soft;
         gfx_particles_soft = std::clamp(gfx_particles_soft, 0.f, 4.f);
+    }
+    else if (Token == "gfx.railjoints")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_rail_joints;
     }
     else if (Token == "gfx.catenary.snow")
     {
@@ -3796,6 +3871,25 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "uartdebug", uart_conf.debug );
     export_as_text( Output, "uartmainpercentage", uart_conf.mainpercentage );
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    if( false == hardware_conf.serial_links.empty() ) {
+        for( auto const &link : hardware_conf.serial_links ) {
+            Output << "uart2 " << link.port << " " << link.baud << "\n";
+        }
+        export_as_text( Output, "uart2framesize", hardware_conf.frame_size );
+        export_as_text( Output, "uart2heartbeat", hardware_conf.heartbeat_interval_ms );
+        export_as_text( Output, "uart2timeout", hardware_conf.heartbeat_timeout_count );
+        Output
+            << "uart2ratelimit "
+            << hardware_conf.max_frames_per_second << " "
+            << hardware_conf.max_payload_bytes_per_second << " "
+            << hardware_conf.max_commands_per_second << "\n";
+        export_as_text( Output, "uart2pollinterval", hardware_conf.poll_interval_ms );
+        export_as_text( Output, "uart2reconnect", hardware_conf.reconnect_interval );
+        export_as_text( Output, "uart2debug", hardware_conf.debug );
+        export_as_text( Output, "uart2debugframes", hardware_conf.debug_frames );
+    }
+#endif
 #ifdef WITH_ZMQ
     export_as_text( Output, "zmq.address", zmq_address );
 #endif
@@ -3878,6 +3972,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
     export_as_text( Output, "gfx.catenary.snow", gfx_catenary_snow );
+    export_as_text( Output, "gfx.railjoints", gfx_rail_joints );
     export_as_text( Output, "gfx.catenary.far_supports", gfx_catenary_far_supports );
     export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
     export_as_text( Output, "gfx.catenary.pole_numbers", CatenarySettings.pole_numbers );

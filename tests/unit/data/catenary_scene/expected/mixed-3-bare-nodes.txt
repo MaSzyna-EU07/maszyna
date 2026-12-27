@@ -190,11 +190,11 @@ node # # none model # # # # components/6301-01.t3d druty_osprzet_new angles # # 
 node # # none model # # # # components/6301-01.t3d druty_osprzet_new angles # # # endmodel rail # :: 4 480 5 0 0 0 0 0 349.578 -364.579 306.856
 node # # none model # # # # components/6301-01.t3d druty_osprzet_used angles # # # endmodel :: 3 360 5 0 0 0 0 0 -14.116 -283.456
 node # # none model # # # # components/6301-01.t3d druty_osprzet_used angles # # # endmodel rail # :: 5 600 5 0 0 0 0 0 -740.056 -436.544 383.57
-node # # none model # # # # components/6301-02.t3d druty_osprzet_new angles # # # endmodel rail # :: 2 240 0 0 0 0 0 0 174.073 -180 153.428
+node # # none model # # # # components/6301-02.t3d druty_osprzet_new angles # # # endmodel rail # :: 2 240 0 0 0 0 0 -177.389 -185.927 180 153.428
 node # # none model # # # # components/6311-01.t3d druty_osprzet_new angles # # # endmodel :: 2 240 5 0 0 0 0 0 174.089 -175.422
 node # # none model # # # # components/6311-01.t3d druty_osprzet_new angles # # # endmodel rail # :: 4 480 5 0 0 0 0 0 349.578 -364.579 306.856
 node # # none model # # # # components/6311-01.t3d druty_osprzet_new angles # # # scale # # # endmodel :: 8 960 0 0 0 0 0 0.002 -14.122 0.414 10 10 10
-node # # none model # # # # components/6311-01.t3d druty_osprzet_new angles # # # scale # # # endmodel rail # :: 2 240 0 0 0 0 0 0 174.073 -180 3.75 3.75 3.75 153.428
+node # # none model # # # # components/6311-01.t3d druty_osprzet_new angles # # # scale # # # endmodel rail # :: 2 240 0 0 0 0 0 -177.389 -185.927 180 3.75 3.75 3.75 153.428
 node # # none model # # # # components/6311-01.t3d druty_osprzet_used angles # # # endmodel :: 3 360 5 0 0 0 0 0 -14.116 -283.456
 node # # none model # # # # components/6311-01.t3d druty_osprzet_used angles # # # endmodel rail # :: 5 600 5 0 0 0 0 0 -740.056 -436.544 383.57
 node # # none model # # # # components/6601-01.t3d druty_osprzet_new angles # # # endmodel :: 4 480 0 0 0 0 0 0 345.74 0
