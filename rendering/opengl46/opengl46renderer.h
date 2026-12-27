@@ -197,7 +197,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     glm::dvec3
         Camera_Position() const override { return m_colorpass.pass_camera.position(); }
     void
-        Highlight( gfx::highlight &&Highlight ) override { m_marked = std::move( Highlight ); }
+        Highlight( gfx::highlight const &Highlight ) override { m_marked = Highlight; }
     // maintenance methods
     void
         Update( double const Deltatime ) override;

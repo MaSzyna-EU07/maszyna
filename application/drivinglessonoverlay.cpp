@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <ranges>
 
 namespace
 {
@@ -53,7 +54,7 @@ std::optional<driver_hint> hint_named(std::string_view const Name)
 	return static_cast<driver_hint>(std::distance(hintNames.begin(), found));
 }
 
-// the values a step can wait for, in the units of the gauges: kV and bar
+// the values a step can wait for, in the units of the gauges: kV, bar and km/h; the master controller by its positions
 struct measured_value
 {
 	std::string_view name;
@@ -65,6 +66,8 @@ auto constexpr measures{std::to_array<measured_value>({
     {"brakecylinder", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.brakes.cylinderPressure); }},
     {"mainreservoir", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.air.MainReservoirPressure()); }},
     {"pantographs", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.pantographAir.Pressure()); }},
+    {"speed", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.Vel); }},
+    {"mastercontroller", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.MainCtrlPos()); }},
 })};
 
 measured_value const *measure_named(std::string_view const Name)
@@ -85,7 +88,23 @@ std::string unknown_name(driving_lesson::step const &Step)
 	return {};
 }
 
+// a command in the text of the end which the game doesn't know; empty if it knows them all
+std::string unknown_name(driving_lesson::texts const &Ending)
+{
+	std::string result;
+	for (auto const &text : Ending | std::views::values)
+	{
+		driving_lesson::with_keys(text, [&result](std::string_view const Name) {
+			if (std::string const command{Name}; false == simulation::commandMap.contains(command))
+				result = std::format("unknown command \"{}\"", command);
+			return std::string{};
+		});
+	}
+	return result;
+}
+
 double constexpr endTime{6.0}; // how long the end of the lesson is told [s]
+double constexpr endingTime{20.0}; // the same with a text to read
 
 // the name of a key as it is written on it
 std::string key_name(std::string Key)
@@ -172,6 +191,8 @@ void driving_lesson_overlay::load()
 			if (auto const unknown{unknown_name(lesson->steps[index])}; false == unknown.empty())
 				error = std::format("step {}: {}", index + 1, unknown);
 		}
+		if (error.empty())
+			error = unknown_name(lesson->ending);
 	}
 	if (false == error.empty())
 	{
@@ -209,7 +230,7 @@ void driving_lesson_overlay::render()
 	if (m_progress.finished())
 	{
 		m_finishedtime += deltatime;
-		if (m_finishedtime > endTime)
+		if (m_finishedtime > (m_lesson.ending.empty() ? endTime : endingTime))
 		{
 			m_lesson = {};
 			return;
@@ -220,29 +241,48 @@ void driving_lesson_overlay::render()
 		render_pointer(*train);
 	}
 	render_command();
+	if (m_progress.finished())
+		render_ending();
+}
+
+std::string driving_lesson_overlay::key_of(std::string const &Command) const
+{
+	return m_keyhint ? key_name(m_keyhint(simulation::commandMap.at(Command))) : std::string{};
+}
+
+void driving_lesson_overlay::render_ending() const
+{
+	if (m_lesson.ending.empty())
+		return;
+	auto const *viewport{ImGui::GetMainViewport()};
+	auto const text{driving_lesson::with_keys(driving_lesson::text(m_lesson.ending, Global.asLang), [this](std::string_view const Name) { return key_of(std::string{Name}); })};
+	draw_note(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + viewport->Size.y * (0.012f + barHeight + 0.035f)), text, ui_layer::font_loading, viewport->Size.y * 0.032f);
+}
+
+driving_lesson_overlay::bar_texts driving_lesson_overlay::texts_of_bar() const
+{
+	if (m_progress.finished())
+		return {.command = STR("Lesson completed"), .done = true};
+	auto const &step{m_lesson.steps[m_progress.current()]};
+	return {.number = std::format("{}/{}", m_progress.current() + 1, m_lesson.steps.size()),
+	        .command = driving_lesson::text(step.texts, Global.asLang),
+	        .key = step.command.empty() ? std::string{} : key_of(step.command),
+	        .stop = STR("Stop the lesson"),
+	        .done = m_progress.ticked()};
 }
 
 void driving_lesson_overlay::render_command()
 {
-	auto const finished{m_progress.finished()};
+	auto const texts{texts_of_bar()};
+	auto const &number{texts.number};
+	auto const &command{texts.command};
+	auto const &key{texts.key};
+	auto const &stop{texts.stop};
+	auto const done{texts.done};
 	auto const *viewport{ImGui::GetMainViewport()};
 	auto *const font{ui_layer::font_loading};
 	auto *const smallfont{ImGui::GetFont()};
 	auto const smallsize{ImGui::GetFontSize()};
-
-	std::string number;
-	std::string command{STR("Lesson completed")};
-	std::string key;
-	if (false == finished)
-	{
-		auto const &step{m_lesson.steps[m_progress.current()]};
-		number = std::format("{}/{}", m_progress.current() + 1, m_lesson.steps.size());
-		command = driving_lesson::text(step, Global.asLang);
-		if (false == step.command.empty() && m_keyhint)
-			key = key_name(m_keyhint(simulation::commandMap.at(step.command)));
-	}
-	auto const done{finished || m_progress.ticked()};
-	std::string const stop{finished ? std::string{} : STR("Stop the lesson")};
 
 	// all of it in a row, as large as the window lets it be
 	auto const height{viewport->Size.y * barHeight};
@@ -312,8 +352,7 @@ void driving_lesson_overlay::render_pointer(TTrain const &Train) const
 	std::vector<TSubModel *> parts;
 	// the element under a flap can't be seen nor clicked: the flap comes first
 	auto const cover{std::ranges::find(Train.Controls(), step.cover, &std::pair<std::string, TGauge const *>::first)};
-	auto const covered{cover != Train.Controls().end() && cover->second->GetDesiredValue() < 0.5f};
-	if (covered)
+	if (auto const covered{cover != Train.Controls().end() && cover->second->GetDesiredValue() < 0.5f}; covered)
 	{
 		parts.emplace_back(cover->second->SubModel);
 	}
@@ -353,8 +392,7 @@ void driving_lesson_overlay::update_view(TTrain &Train, double const Deltatime)
 	if (FreeFlyModeFlag || Global.CabWindowOpen || Train.Dynamic()->physics->CabOccupied() == 0)
 		return;
 	auto const cab{Train.Dynamic()->physics->CabOccupied()};
-	auto const current{m_progress.current()};
-	if (current >= m_viewedsteps)
+	if (auto const current{m_progress.current()}; current >= m_viewedsteps)
 	{
 		m_viewedsteps = current + 1;
 		if (m_viewmoved)

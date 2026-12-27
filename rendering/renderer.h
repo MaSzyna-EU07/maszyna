@@ -280,7 +280,7 @@ public:
     virtual auto Camera_Projection_Matrix() const -> glm::mat4 { return glm::mat4( 1.f ); }
     virtual auto Camera_Position() const -> glm::dvec3 { return glm::dvec3( 0.0 ); }
     // makes a part of the cab glow in the next frame (rendering/common/highlight.h); by default it doesn't
-    virtual void Highlight( gfx::highlight &&Highlight ) { /* nothing to do by default */ }
+    virtual void Highlight( gfx::highlight const &Highlight ) { /* nothing to do by default */ }
     // maintenance methods
     virtual void Update( double const Deltatime ) = 0;
     // the main loop begins a frame, before it reads the input: a renderer keeping the latency low waits here (reflex of vulkan)

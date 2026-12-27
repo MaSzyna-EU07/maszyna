@@ -62,8 +62,8 @@ TEST_CASE("driving lesson: a step with all it can have") {
 	CHECK(error.empty());
 	REQUIRE(lesson->steps.size() == 2);
 	auto const &battery{lesson->steps[0]};
-	CHECK(text(battery, "pl") == "Załącz baterię");
-	CHECK(text(battery, "de") == "Switch the battery on");
+	CHECK(text(battery.texts, "pl") == "Załącz baterię");
+	CHECK(text(battery.texts, "de") == "Switch the battery on");
 	CHECK(battery.command == "batterytoggle");
 	CHECK(battery.control == "battery_sw:");
 	CHECK(battery.cover == "universal0:");
@@ -81,6 +81,18 @@ TEST_CASE("driving lesson: a step with all it can have") {
 	CHECK_FALSE(in_range(pipe.done, 4.7f));
 	CHECK(in_range(pipe.done, 5.f));
 	CHECK_FALSE(in_range(pipe.done, 5.6f));
+	CHECK(lesson->ending.empty());
+}
+
+TEST_CASE("driving lesson: the text of the end has the keys of the player") {
+	std::string error;
+	auto const lesson{parse(R"({ "steps": [ { "text": { "en": "A" }, "done": { "hint": "batteryon" } } ], "end": { "en": "Stop: {brake} and {power}." } })", error)};
+	REQUIRE(lesson.has_value());
+	auto const key = [](std::string_view const Name) { return Name == "brake" ? std::string{"B"} : "<" + std::string{Name} + ">"; };
+	CHECK(with_keys(text(lesson->ending, "pl"), key) == "Stop: B and <power>.");
+	CHECK(with_keys("no key", key) == "no key");
+	CHECK(with_keys("{brake}", key) == "B");
+	CHECK(with_keys("a } b { c", key) == "a } b { c");
 }
 
 TEST_CASE("driving lesson: the author is told what is wrong") {
@@ -260,7 +272,8 @@ TEST_CASE("the glow of an element: the part of the screen it may reach") {
 	auto const params{gfx::highlight_params({3840, 2160}, *area, 0.5f)};
 	CHECK(params[0].z == doctest::Approx(72.f));
 	CHECK(params[0].w == doctest::Approx(0.5f));
-	for (double time{0.0}; time < 4.0; time += 0.1) {
+	for (int tenth{0}; tenth < 40; ++tenth) {
+		auto const time{tenth * 0.1};
 		CHECK(gfx::highlight_pulse(time) >= 0.59f);
 		CHECK(gfx::highlight_pulse(time) <= 1.f);
 	}

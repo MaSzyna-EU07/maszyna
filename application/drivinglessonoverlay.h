@@ -28,10 +28,22 @@ public:
 	void render();
 
 private:
+	struct bar_texts
+	{
+		std::string number; // of the step; the empty ones aren't shown
+		std::string command;
+		std::string key;
+		std::string stop;
+		bool done{false}; // a tick in place of the key
+	};
+
 	// takes the lesson of the scenario which runs, once for a scenario
 	void load();
 	bool is_met(driving_lesson::condition const &Condition, TTrain const &Train) const;
+	bar_texts texts_of_bar() const;
 	void render_command();
+	void render_ending() const;
+	std::string key_of(std::string const &Command) const;
 	void render_pointer(TTrain const &Train) const;
 	// shows the element of the step from where it is seen best, and goes back at the next step
 	void update_view(TTrain &Train, double Deltatime);

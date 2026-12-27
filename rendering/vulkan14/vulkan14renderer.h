@@ -175,7 +175,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	glm::mat4 Camera_View_Matrix() const override;
 	glm::mat4 Camera_Projection_Matrix() const override;
 	glm::dvec3 Camera_Position() const override;
-	void Highlight(gfx::highlight &&Highlight) override { m_marked = std::move(Highlight); }
+	void Highlight(gfx::highlight const &Highlight) override { m_marked = Highlight; }
 	// maintenance
 	void Update(double const Deltatime) override;
 	// reflex (gfx.reflex): the sleep of the driver before the simulation of the frame

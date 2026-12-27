@@ -75,7 +75,7 @@ inline std::optional<glm::vec4> highlight_area(glm::mat4 const &Clip, glm::vec3 
 	return glm::vec4{least, most};
 }
 
-// what the shaders of the glow take (shaders/*/highlight.glsl), for a mask of the given size in texels
+// what the shaders of the glow take (highlight.glsl of each renderer), for a mask of the given size in texels
 inline std::array<glm::vec4, 2> highlight_params(glm::ivec2 const &Size, glm::vec4 const &Area, float const Strength)
 {
 	auto const size{glm::vec2{glm::max(Size, glm::ivec2{1})}};

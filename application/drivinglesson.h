@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -34,9 +35,11 @@ struct condition
 	std::optional<float> most;
 };
 
+using texts = std::map<std::string, std::string, std::less<>>; // by the language
+
 struct step
 {
-	std::map<std::string, std::string, std::less<>> texts; // the command, by the language
+	driving_lesson::texts texts; // the command
 	std::string command; // the command of the game the key is shown of, may be empty
 	std::string control; // the element of the cab, by its name in the .mmd file ("battery_sw:"), may be empty
 	std::vector<std::string> parts; // the submodels of the cab to make glow instead of the one of the element, e.g. the handle of a valve
@@ -49,14 +52,17 @@ struct step
 struct lesson
 {
 	std::vector<step> steps;
+	texts ending; // told at the end, below the end itself; may be empty. "{command}" in it: the key of the command
 };
 
 // the lesson of a file; on a mistake there is none, and Error tells what is wrong
 std::optional<lesson> parse(std::string_view Text, std::string &Error);
 // the file of the lesson of a scenario
 std::string file_name(std::string_view Scenario);
-// the command in the given language, in English if there is none in it
-std::string text(step const &Step, std::string_view Language);
+// the text in the given language, in English if there is none in it
+std::string text(texts const &Texts, std::string_view Language);
+// the text with the names in braces replaced by what Key tells for them
+std::string with_keys(std::string_view Text, std::function<std::string(std::string_view)> const &Key);
 // whether a measured value is in the range of the condition
 bool in_range(condition const &Condition, float Value);
 

@@ -96,6 +96,11 @@ std::optional<lesson> parse(std::string_view const Text, std::string &Error)
 			}
 			result.steps.emplace_back(std::move(*parsed));
 		}
+		if (file.contains("end"))
+		{
+			for (auto const &[language, text] : file["end"].items())
+				result.ending.try_emplace(language, text.get<std::string>());
+		}
 		return result;
 	}
 	catch (nlohmann::json::exception const &e)
@@ -113,14 +118,28 @@ std::string file_name(std::string_view const Scenario)
 	return std::string{cut ? Scenario.substr(0, dot) : Scenario} + ".lesson.json";
 }
 
-std::string text(step const &Step, std::string_view const Language)
+std::string text(texts const &Texts, std::string_view const Language)
 {
 	for (auto const language : {Language, std::string_view{"en"}})
 	{
-		if (auto const found{Step.texts.find(language)}; found != Step.texts.end())
+		if (auto const found{Texts.find(language)}; found != Texts.end())
 			return found->second;
 	}
-	return Step.texts.empty() ? std::string{} : Step.texts.begin()->second;
+	return Texts.empty() ? std::string{} : Texts.begin()->second;
+}
+
+std::string with_keys(std::string_view Text, std::function<std::string(std::string_view)> const &Key)
+{
+	std::string result;
+	while (true)
+	{
+		auto const open{Text.find('{')};
+		auto const close{Text.find('}', open == std::string_view::npos ? 0 : open)};
+		if (open == std::string_view::npos || close == std::string_view::npos)
+			return result.append(Text);
+		result.append(Text.substr(0, open)).append(Key(Text.substr(open + 1, close - open - 1)));
+		Text.remove_prefix(close + 1);
+	}
 }
 
 bool in_range(condition const &Condition, float const Value)
