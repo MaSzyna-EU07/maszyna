@@ -416,7 +416,7 @@ void editor_ui::place_new_windows()
 void editor_ui::island_shadow()
 {
 	// behind every window: the islands lift off the 3d view
-	ui_style::DrawShadow(*ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport()), ImGui::GetWindowPos(), ImGui::GetWindowSize(), ImGui::GetStyle().WindowRounding, island_scale(), ui_layer::m_palette == ui_style::dark);
+	ui_style::DrawShadow(*ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport()), ImGui::GetWindowPos(), ImGui::GetWindowSize(), ImGui::GetStyle().WindowRounding, island_scale(), ui_layer::palette_set() == ui_style::dark);
 }
 
 void editor_ui::before_frame()
