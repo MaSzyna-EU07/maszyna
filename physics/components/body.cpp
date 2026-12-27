@@ -860,7 +860,7 @@ void physics::Vehicle::ComputeConstans(void)
 	double HideModifier;
 	double Curvature; // Ra 2014-07: odwrotność promienia
 
-	TotalMassxg = WeighedMass() * g; // TotalMass*g
+	TotalMassxg = WeighedMass() * g; // [N], the rotating masses in it or not by MredWeight
 	BearingF = DamageFlag.HasAny(VehicleDamage::bearing) ? 2.0 : 0;
 
 	HideModifier = 0;

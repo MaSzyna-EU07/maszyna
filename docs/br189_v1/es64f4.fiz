@@ -5,8 +5,8 @@
 // Z es64f4.fiz.inc wzieto tylko ustawienia (K).
 // M 87 t (A, S1 s.26-30), Mred (W, Z-01), piasek 500 kg (A); MredWeight=No: nacisk kol i pochylenie licza 87 t, masa wirujaca tylko bezwladnosc
 Param. Category=train M=87000 Mred=8600 MredWeight=No Vmax=140 PWR=6000 SandCap=500
-// L, W, H (A, S1 s.26-30); Cx dobrane do oporu kwadratowego Z-09 (L)
-Dimensions: L=19.580 H=4.245 W=3.000 Cx=0.0964
+// L, W, H (A, S1 s.26-30); Cx dobrane do oporu kwadratowego Z-09 przy ciezarze 87 t (L)
+Dimensions: L=19.580 H=4.245 W=3.000 Cx=0.1229
 // D 1,210 m: kola w polowie zuzyte (W; 1250/1170 A) - podstawa wykresow S1 s.38; rozstawy i Rmin (A); AIM = 4(Jz + Jw i^2) (Z-01)
 Wheels: D=1.210 AIM=3147 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.9 Bd=9.9 Rmin=80
 // p_C P/G 2,7 bar (A, S1 s.74); R 3,8 bar (A, S2 s.103) = MaxBP/RM, RV=0: od kazdej predkosci; bezposredni 3,3 bar (A, S1 s.61-64)

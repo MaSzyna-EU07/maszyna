@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <span>
 
 // the BR 189 (ES64F4) as docs/br189_v1/es64f4.fiz has it, read by the parser of the game, against the curves of its
@@ -102,6 +103,12 @@ TEST_CASE("br189: the traction with 600 A set (S1 p. 281)") {
 	check_traction(3000.0, limited, 0.03, 600.0);
 }
 
+TEST_CASE("br189: the traction with 600 A set at 15.4 km/h, where the file is off the diagram as documented") {
+	// 294.3 kN as the main diagram (S1 p. 38) has it, where the one with 600 A has 273.3 kN, 7.8 % less
+	std::array const main_diagram{point{15.4, 294.3}};
+	check_traction(3000.0, main_diagram, 0.005, 600.0);
+}
+
 TEST_CASE("br189: the electrodynamic brake back to the line and on the resistors (S1 p. 38-39)") {
 	std::array const whole{point{10, 150.0}, point{60, 150.0}, point{100, 150.0}, point{139, 150.0}};
 	std::array const dc3{point{10, 150.0}, point{60, 150.0}, point{80, 117.3}, point{100, 93.9}, point{120, 78.2}, point{139, 67.7}};
@@ -182,6 +189,71 @@ TEST_CASE("br189: the electrodynamic brake holds its force into a line which ans
 		CHECK(most > 20.0);
 		CHECK(most - least < 0.1); // [kN]
 		CHECK(most_pressure - least_pressure < 0.02); // [bar]
+	}
+}
+
+namespace {
+
+// whether what the drive works out, and the ammeters of the cab show, are numbers
+bool finite(physics::Vehicle const &Cab) {
+	auto const &state{Cab.inductionMotor.state};
+	auto const all{[](std::initializer_list<double> const Values) { return std::ranges::all_of(Values, [](double const Value) { return std::isfinite(Value); }); }};
+	return all({Cab.ShowCurrent(0), Cab.ShowCurrent(1), Cab.ShowCurrent(2), Cab.ShowCurrent(3), Cab.Ft(), Cab.Itot, Cab.Im, Cab.Vadd, Cab.V(), state.slipShare, state.force, state.maxForce, state.lineCurrent, state.voltage, state.fieldCurrent,
+	            state.electricalPower, state.mechanicalPower});
+}
+
+} // namespace
+
+TEST_CASE("br189: the drive and its ammeters stay numbers, with none of the energy to the resistors and with no voltage") {
+	for (auto const voltage : {3000.0, 15000.0, 25000.0, 1500.0}) {
+		CAPTURE(voltage);
+		vehicle locomotive{br189(), 0.0, "test", 1};
+		prepare(locomotive, voltage);
+		auto &cab{locomotive.physics()};
+		auto wrong{0};
+		auto const run{[&](double const Speed, double const Wire, int const Steps) {
+			for (auto step = 0; step < Steps; ++step) {
+				cab.SetSpeedForTest(Speed);
+				locomotive.step(wire(Wire));
+				wrong += finite(cab) ? 0 : 1;
+			}
+		}};
+		run(0.0, voltage, 1500);
+		CHECK(cab.Vadd == 0.0);
+		CHECK(cab.ShowCurrent(1) == 0.0);
+		full_power(cab);
+		run(60.0, voltage, 1000);
+		for (auto notch = 0; notch < 60 && cab.DecMainCtrl(1); ++notch) {
+		}
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+		run(60.0, voltage, 1500);
+		CHECK(cab.Ft() < -100000.0);
+		run(60.0, 0.0, 500);
+		run(60.0, voltage, 500);
+		CHECK(wrong == 0);
+	}
+}
+
+TEST_CASE("br189: the running resistance by the square of the speed is that of the BR 285 (Z-09 of the file)") {
+	vehicle locomotive{br189(), 0.0, "test", 1};
+	auto const resistance{[&locomotive](double const Speed) {
+		locomotive->SetSpeedForTest(Speed);
+		locomotive.step(wire(0.0));
+		locomotive->SetSpeedForTest(Speed);
+		return locomotive->FrictionForce() / 1000.0; // [kN]
+	}};
+	CHECK((resistance(140.0) - resistance(40.0)) / (140.0 * 140.0 - 40.0 * 40.0) == doctest::Approx(3.842e-4).epsilon(0.005));
+}
+
+TEST_CASE("electrodynamic brake levels: the most force with the logarithmic setting too") {
+	for (auto const *curve : {"No", "Yes"}) {
+		CAPTURE(curve);
+		vehicle locomotive{definition::fiz("e6act_v2/e6acta").set("Engine", "eimclf", curve).set("EimEDLevel", "P", 120), 0.0, "test", 1};
+		prepare(locomotive, 3000.0);
+		auto &cab{locomotive.physics()};
+		cab.BrakeDelaySwitch(bdelay_P);
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+		CHECK(-hold(locomotive, 60.0, 3000.0, 30.0) == doctest::Approx(120.0).epsilon(0.02));
 	}
 }
 
