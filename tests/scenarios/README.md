@@ -680,6 +680,11 @@ three coaches, stands past the end of the overhead wire with nobody switching it
 the genset, drives 1600 m to a signal at stop under a wire and goes back to the catenary there. Its vehicle has the keys of it,
 `GensetHeating=Yes` (`Power:`) and `GensetTakeover=Yes` (`AI:`). `e6actad_genset_takeover_heating` is the same with a genset
 of 100 kW, of which the heating of the coaches takes 80: the AI switches the heating off to get the train away.
+In `e6actad_genset_selected` the scenery puts the traction selector on the genset (`start_event` of the fragment) and nobody
+starts it: the AI does.
+`e6actad_shunt_drive_left_on` (fragment `td_timetable_shuntdrive.scn`) and `e6actad_traction_cut_zero` are the E6ACTad on the
+timetable of td.scn with the cut-offs of the traction over a speed: with the shunting mode (`ShuntVmax`) left on, which the AI
+switches off, and with a traction which comes back only after a controller at zero (`TractionCutZero`), which the AI sees to.
 
 ### Heavy trains
 

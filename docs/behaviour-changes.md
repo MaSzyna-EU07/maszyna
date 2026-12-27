@@ -348,6 +348,9 @@ existing data.
 - **The AI switches the shunting mode of an induction motor drive off** (feat/gama-physics). Left on by a player
   (`ShuntVmax`, the switch `maxcurrent_sw:`), it would hold a train of the AI at the speed of shunting. Notices: vehicles
   with `ShuntVmax`, none in the game yet. Needs: nothing.
+- **The AI takes the controller to zero for the traction to come back** (feat/gama-physics), once a vehicle with
+  `TractionCutZero=Yes` has slowed down to `TractionCutReset`; kept on power, it would run without traction for good. It
+  doesn't keep its speed under `TractionCutSpeed`. Notices: vehicles with the key, none in the game yet. Needs: nothing.
 
 ## Cab controls
 

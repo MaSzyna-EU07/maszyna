@@ -707,6 +707,11 @@ bool TController::IncSpeed()
             // left on by a player: in the shunting mode of the drive (ShuntVmax) a train gets nowhere
             mvControlling->CurrentSwitch( false );
         }
+        if( mvControlling->tractionCut.WaitsForZero( mvControlling->Vel ) ) {
+            // the traction cut off over a speed comes back only for a controller at zero (TractionCutZero)
+            ZeroSpeed();
+            break;
+        }
         if( !IsAnyMotorOverloadRelayOpen && (Ready || drivingFlags.press || occupied->ShuntMode) ) {
 			OK = IncSpeedEIM();
 			if (mvControlling->SpeedCtrl() && mvControlling->lineBreaker.IsClosed())

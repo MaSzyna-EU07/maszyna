@@ -54,6 +54,8 @@ class TractionCut
 	bool HasShuntMode() const { return config.shuntSpeed > 0.0; }
 	// over TractionCutSpeed, or not back from there yet
 	bool IsTripped() const { return tripped; }
+	// slow enough at the speed [km/h] for the traction to come back, once the driver asks for no power
+	bool WaitsForZero(double const Speed) const { return tripped && config.resetAtZero && Speed <= config.resetSpeed; }
 	void Restore(bool const Tripped) { tripped = Tripped; }
 
 	// puts the values of the .fiz in the ranges they work in

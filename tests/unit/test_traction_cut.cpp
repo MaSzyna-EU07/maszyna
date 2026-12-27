@@ -127,6 +127,8 @@ TEST_CASE("traction cut: how the traction comes back is the vehicle's own") {
 		cut.Limit();
 		CHECK(step(cut, {.speed = 143.1, .demand = 1.0}) == 0.0);
 		CHECK(step(cut, {.speed = 141.0, .demand = 1.0}) == 0.0);
+		// a controller at zero isn't asked for
+		CHECK_FALSE(cut.WaitsForZero(139.0));
 		CHECK(step(cut, {.speed = 139.9, .demand = 1.0}) == 1.0);
 		// and on the way up it holds up to the threshold
 		CHECK(step(cut, {.speed = 142.0, .demand = 1.0}) == 1.0);
@@ -139,9 +141,12 @@ TEST_CASE("traction cut: how the traction comes back is the vehicle's own") {
 		CHECK(step(cut, {.speed = 120.0, .demand = 1.0}) == 0.0);
 		// the zero counts only under the speed of the return
 		CHECK(step(cut, {.speed = 142.0, .demand = 0.0}) == 0.0);
+		CHECK_FALSE(cut.WaitsForZero(142.0));
 		CHECK(step(cut, {.speed = 139.0, .demand = 1.0}) == 0.0);
+		CHECK(cut.WaitsForZero(139.0));
 		CHECK(step(cut, {.speed = 139.0, .demand = 0.0}) == 0.0);
 		CHECK_FALSE(cut.IsTripped());
+		CHECK_FALSE(cut.WaitsForZero(139.0));
 		CHECK(step(cut, {.speed = 139.0, .demand = 1.0}) == 1.0);
 	}
 	SUBCASE("a speed of the return over the threshold is the threshold") {
