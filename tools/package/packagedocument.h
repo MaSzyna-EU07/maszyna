@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "tools/package/packageevents.h"
 #include "tools/package/packageprefabs.h"
+#include "tools/package/packagescriptshown.h"
 #include "tools/package/packagerecords.h"
 #include "world/RailProfileFile.h"
 #include "world/worldsource.h"
@@ -62,6 +63,11 @@ struct BinaryHeader {
 // the header of the bytes, none if they aren't of the binary form
 std::optional<BinaryHeader> ReadBinaryHeader(std::string_view bytes);
 
+// whether the file is one of statements, by its name
+bool HoldsStatements(std::string_view name);
+// the text with line ends of "\n", given those of the original: a line which was there gets the end it had, another one the end most lines
+// have
+std::string WithLineEndsOf(std::string_view original, std::string_view text);
 // whether the text has a word the game reads, comments and white space aside
 bool GameReads(std::string_view text);
 
@@ -114,6 +120,20 @@ std::filesystem::path KeyFileOf(std::filesystem::path const &folder);
 // the path for a person to read, in UTF-8 with / between its parts whatever the system
 std::string PathText(std::filesystem::path const &path);
 
+// why a text file can't be made a stored one by itself, empty where it can: a scenario and a template are converted by the game with the
+// scenery they are of
+std::string ConversionRefusal(std::filesystem::path const &file);
+// where the game looks for the stored file of a text file of a scenery: source/files/<its name in the folder of the sceneries>.eu07; empty
+// for a file outside a folder of sceneries
+std::filesystem::path StoredFileOf(std::filesystem::path const &file);
+// the text file stored there as the game's converter stores it, its statements as records; a stored file which is there is kept as <file>.bak
+// (.bak2 and on where there is one already). the text file isn't touched, and the game goes on reading it while it is there. the reason why not otherwise
+std::string ConvertTextFile(std::filesystem::path const &file, std::filesystem::path &stored);
+
+// the statements which are text among the pieces now and weren't before, of a map or a definition of a prefab: with one space between
+// their words
+std::vector<std::string> NewTextsOf(std::vector<world_source_record::Piece> const &before, std::vector<world_source_record::Piece> const &now);
+
 class Document {
 public:
 	// opens the file (or the folder of a package). returns the empty string on success, the reason why it can't be opened otherwise
@@ -154,8 +174,58 @@ public:
 		std::vector<std::string> texts;
 
 		bool Empty() const { return passed.empty() && readOtherwise.empty() && texts.empty(); }
+		void Add(SaveNotes const &other) {
+			passed.insert(passed.end(), other.passed.begin(), other.passed.end());
+			readOtherwise.insert(readOtherwise.end(), other.readOtherwise.begin(), other.readOtherwise.end());
+			texts.insert(texts.end(), other.texts.begin(), other.texts.end());
+		}
 	};
 	SaveNotes const &Notes() const { return m_notes; }
+	// whether the file is one of statements to write as a script: a .scn, .scm, .ctr or .inc, as text or stored (packagescript.h)
+	bool HoldsScript() const;
+	// whether what is written as a script is kept as records in the file, rather than as the text
+	bool ScriptIsStored() const { return m_kind == FileKind::stored; }
+	// its text in UTF-8 with line ends of "\n"; and the text edited, the lines which were there with the line ends they had
+	std::string ScriptText() const;
+	std::string EditScript(std::string_view text);
+	// the statements a save would write as text though they weren't text in the file: typed or changed, and no record can be made of them.
+	// each with one space between its words. a save waits for them; those which were text before stay as they are
+	std::vector<std::string> NewTexts() const;
+	// whether the statement of the script was text in the file as it was opened, and so doesn't hold a save up
+	bool WasText(std::string_view statement) const;
+	// the runs of the region (its place in Regions()) with a heading of each, as the script of a map shows them; and their texts edited
+	std::vector<ScriptRun> RegionScript(std::size_t region) const;
+	// the runs of the region, by their places (Node::index)
+	std::vector<std::size_t> RegionRuns(std::size_t region) const;
+	std::string EditRegionScript(std::size_t region, std::vector<std::string> const &texts);
+	// why one of the runs of the region can't be edited, which its script can't be then either; empty where all can
+	std::string RegionReadOnly(std::size_t region) const;
+	// where the last word of the record is in the text of its run as the script has it, and the record which is at such a place
+	std::size_t ScriptPlace(std::size_t record) const;
+	std::optional<std::size_t> RecordAt(std::size_t run, std::size_t place) const;
+	// the file as the scenarios include it, relative to the folder of the sceneries, and that folder; empty where it isn't in one
+	std::string SceneryFile() const;
+	std::filesystem::path SceneryFolderOfScript() const;
+	// of the file of a definition of a prefab: the name of its template, as the packages of its folder of sceneries have it
+	std::string TemplateName() const;
+	// the parameters of the definition as they are declared
+	std::vector<world_source_prefab::Declaration> const &DeclaredParameters() const { return m_declared; }
+	// after a save of a definition edited: the template as its uses name it, and the definition made of the edit, which nothing uses yet
+	struct StoredTemplate {
+		std::string file;
+		std::uint64_t definition{0};
+		// the definition its uses have: the one before the first edit which nothing uses yet
+		std::uint64_t before{0};
+	};
+	std::optional<StoredTemplate> const &Stored() const { return m_stored; }
+	// the definition stored is used by the name from now on: the next edit is one of it
+	void NameTemplate(std::string name) {
+		m_templateName = std::move(name);
+		if (m_stored.has_value())
+			m_stored->before = m_stored->definition;
+	}
+	// the names of the templates of the folder of the sceneries (ReadTemplateNames()), with those given here and not saved yet
+	TemplateNames TakenTemplateNames() const;
 	// a region file of the package as it is on the disk (world_source::ReadStoredRegion()); the reason why it can't be read otherwise
 	std::string StoredRegion(std::size_t region, world_source::StoredRegion &result) const;
 	// the header of the file, of the binary form
@@ -246,12 +316,12 @@ public:
 	// one space between its words. returns the empty string on success, the reason why nothing changed otherwise
 	std::string EditInstance(std::size_t instance, std::vector<std::string> const &parameters);
 	// the instance pointed to another definition of its template: its directive names the template by the name of that definition
-	// (VariantFile()), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
+	// (or the one of its author; VariantFile() where none is given), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
 	// string on success, the reason why nothing changed otherwise
-	std::string RepointInstance(std::size_t instance, std::uint64_t definition);
+	std::string RepointInstance(std::size_t instance, std::uint64_t definition, std::string_view name = {});
 	// the instances pointed to it all at once: the index of the prefabs, which every edit of a run drops, is made anew once. nothing
 	// changes where one of them can't be
-	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition);
+	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition, std::string_view name = {});
 	// a template edited stored as a definition of its own (package_tool::StoreDefinition()), the templates it includes by the definitions
 	// this package names, not by those of another one read since
 	std::string StoreDefinition(world_source_prefab_records::Body const &body, std::uint64_t &name) const;
@@ -270,10 +340,13 @@ public:
 	std::string Cat() const;
 
 private:
+	// how long the bytes ahead of the place of the run are in the text of the script
+	std::size_t shownLength(std::size_t run, std::size_t place) const;
 	std::string open(std::filesystem::path const &path);
 	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
 	std::string openBinary(std::string const &bytes);
 	void openPrefab(std::string const &bytes);
+	std::vector<std::string> const &originalTexts() const;
 	void openRailProfile(std::string const &bytes);
 	void openStoredScenario(std::string const &bytes);
 	void addRunNodes(std::size_t region);
@@ -288,8 +361,13 @@ private:
 	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
 	std::string changedOnDisk() const;
 	void noteRepointed() const;
-	// the definitions the package names noted again, whatever was read since it was opened
-	void noteOwn() const;
+	// the templates the definition open includes, whatever was opened and forgotten meanwhile: before one is made of its edit
+	void noteNested() const;
+	// the definitions the package names, those its instances were pointed to among them, whatever was read since it was opened
+	std::map<std::string, std::uint64_t, std::less<>> ownDefinitions() const;
+	void keepDefinition(world_source_record::Piece const &piece);
+	// those of a package of version 6, which has instance records and no other ones: its runs are kept as texts
+	std::string readDefinitions();
 	std::filesystem::path fileBackup() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
@@ -304,6 +382,7 @@ private:
 	// the definitions the instance records of the stored file name noted again, whatever was read since it was opened
 	void noteStored() const;
 	std::string saveStored();
+	std::string saveDefinition();
 	std::string saveIndex();
 	std::string saveRailProfile();
 	std::string describePackage() const;
@@ -350,6 +429,13 @@ private:
 	// the texts of the runs as edited, for the indexes of the events and of the records
 	std::vector<EventSource> runSources() const;
 
+	std::vector<world_source_prefab::Declaration> m_declared;
+	std::vector<world_source_record::Piece> m_definitionPieces;
+	// the name of the template of a definition stored, which no package has yet
+	std::string m_templateName;
+	std::optional<StoredTemplate> m_stored;
+	// the definitions the one open includes, noted again before one made of its edit
+	std::vector<world_source_prefab::Nested> m_nested;
 	FileKind m_kind{FileKind::text};
 	std::filesystem::path m_path;
 	std::filesystem::path m_folder;
@@ -383,6 +469,8 @@ private:
 	std::string m_bytes;
 	// of a stored file: whether it holds records (version 7: the files of the catenary, the terrain files), which a save makes again of
 	// the edited text
+	// the statements which are text in the file as it was opened, sorted; read when they are asked for
+	mutable std::optional<std::vector<std::string>> m_originalTexts;
 	world_source::StoredRecords m_storedRecords{world_source::StoredRecords::none};
 	// of a stored file: the version it was written in. one of version 8 is written again with the instance records of the templates
 	// its records named (world_source_prefab::Noted()), as the compile wrote it
@@ -402,10 +490,22 @@ private:
 	mutable std::optional<RecordIndex> m_records; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the instances of the templates of the runs as edited, made when asked after an edit
 	mutable std::optional<PrefabIndex> m_prefabs; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
-	// the definitions the instance records of the package named as it was opened, by their templates
+	// the definitions the instance records of the package named as it was opened, by the NotedName() of their templates
 	std::map<std::string, std::uint64_t, std::less<>> m_definitions;
 	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
 	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;
 };
+
+// what RepointUses() did: how many uses in how many packages; which packages couldn't be, and why; what the saves told of the others
+struct RepointedUses {
+	std::size_t instances{0};
+	std::size_t packages{0};
+	std::vector<std::filesystem::path> failed;
+	std::vector<std::string> failures;
+	Document::SaveNotes notes;
+};
+// the uses of the template (as they name it) in the packages of the folders pointed to the definition by its name, each package saved with its
+// backup as any save
+RepointedUses RepointUses(std::string_view file, std::string_view name, std::uint64_t definition, std::vector<std::filesystem::path> const &packages);
 
 } // namespace package_tool

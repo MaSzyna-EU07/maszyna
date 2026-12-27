@@ -207,8 +207,23 @@ std::vector<Piece> Pieces(std::string_view text);
 // (ReadNoted()). Note: a record read; Forget: all of them, as a new load starts
 void Note(std::string const &file, std::uint64_t definition);
 void Forget();
+// takes back a definition noted for the file (an edit undone)
+void Unnote(std::string const &file, std::uint64_t definition);
 // the definition the records read name for the template (as a directive names it): the first one read. none if no record named it
 std::optional<std::uint64_t> Noted(std::string const &file);
+// while it stands, Noted() gives these definitions alone on this thread (by the NotedName() of their templates), whatever is noted by the
+// others: a tool with a package open reads others meanwhile
+class OnlyDefinitions {
+public:
+	explicit OnlyDefinitions(std::map<std::string, std::uint64_t, std::less<>> definitions);
+	OnlyDefinitions(OnlyDefinitions const &) = delete;
+	OnlyDefinitions &operator=(OnlyDefinitions const &) = delete;
+	~OnlyDefinitions();
+
+private:
+	std::map<std::string, std::uint64_t, std::less<>> m_definitions;
+	std::map<std::string, std::uint64_t, std::less<>> const *m_before;
+};
 // whether the word (in lower case) is the end word of a statement the scan of the statements knows (endmodel, endevent, endcatenary,
 // ...), "end" left out
 bool IsEndWord(std::string_view word);
