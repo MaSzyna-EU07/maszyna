@@ -67,7 +67,7 @@ class control_mapper {
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
     std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
-    std::unordered_map<std::string, glm::vec3, transparent_string_hash, std::equal_to<>> m_places; // the controls, the gauges and the lamps, in the space of the cab model
+    std::unordered_map<std::string, TSubModel const *, transparent_string_hash, std::equal_to<>> m_places; // the submodels of the controls, the gauges and the lamps
     // the submodels of the control and of its duplicates
     void
         insertNames( TGauge const &Gauge, std::string const &Label );
@@ -83,10 +83,11 @@ public:
     std::vector<std::pair<std::string, TGauge const *>> const &
         gauges() const {
             return m_gauges; }
-    // remembers where an element of the cab is, the first one of its name
+    // remembers the submodel of an element of the cab, the first one of its name
     void
-        place( std::string const &Label, glm::vec3 const &Offset ) {
-            m_places.try_emplace( Label, Offset ); }
+        place( std::string const &Label, TSubModel const *Submodel ) {
+            if( Submodel != nullptr ) { m_places.try_emplace( Label, Submodel ); } }
+    // where the element is seen in the space of the cab model: the middle of its geometry, found when asked for
     std::optional<glm::vec3>
         place( std::string_view Label ) const;
 };
