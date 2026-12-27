@@ -7,7 +7,7 @@ Param. Category=train M=80000 Mred=7284 Vmax=160 PWR=5600
 Dimensions: L=19.80 H=4.28 W=3.00 Cx=0.14
 // D: the middle of 1250 new and 1170 worn (A s.18; which one the charts are for: Z); AIM, BearingType: Z; Tw, Bo'Bo', Rmin 80 m (A s.18); Ad, Bd: Z
 Wheels: D=1.210 AIM=2666 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 Rmin=80
-// discs on every wheel, electrodynamic and electropneumatic (A s.18). EVERY number of the air brake: Z, by analogy
+// discs on every wheel, electrodynamic and electropneumatic (A s.18). EVERY number of the air brake: Z; the cylinder pressures (2.55 bar P, 3.60 R) as the BR 285's, the rest with no source
 Brake: BrakeValve=EStED NBpA=4 MaxBP=2.55 RM=0.708 MaxLBP=2.55 BCN=8 BCR=0.100 BCD=0.03 BCS=1.061 BCM=4.263 BRE=0.95 BVV=150 Vv=0.800 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0372 CompressorPower=Converter BM=Disk2
 // spring brake on one wheel of each axle (A s.18); ALL its numbers Z, those of docs/br285_v1/br285.fiz (feat/br285-physics); MBF in kN a bar
 SpringBrake: Volume=10 MBF=3.484 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.000013 ValveOffArea=0.0002

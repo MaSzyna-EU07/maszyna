@@ -8,8 +8,10 @@ file is a proposal for the day it gets one; `tests/unit/test_gama111ed.cpp` read
 The presentation of the maker (PESA, 22 slides, 14 December 2015). Used of it: slides 5, 10, 12 to 16 and 18 (the layout, the
 technical data), 19 (the tractive force from the catenary and the resistance of the train; the curves are vectors, read as such)
 and 20 (the same from the genset, a raster of 0.34 kN and 0.026 km/h a pixel). **No physics file of the game was a source.**
-The one exception to the presentation is the brake: what it doesn't give of the air brake and the spring brake is taken over
-from the BR 285 (`docs/br285_v1/br285.fiz` of the branch feat/br285-physics), an assumption.
+The one exception is the spring brake, whose numbers are those of the BR 285 (`docs/br285_v1/br285.fiz` of the branch
+feat/br285-physics), an assumption. The numbers of the air brake (`Brake:`) are assumed and have no source: of the BR 285, a
+vehicle of a like mass and like discs, only the cylinder pressures come, 2.55 bar in P and 3.60 bar in R (`MaxBP`, `RM`); its
+valve and the rest of its line are different.
 The comment over each line of the `.fiz` says where its numbers come from; what is marked Z is assumed.
 
 The slides disagree with themselves here and there. The 5600 kW of slide 18 are the four motors of 1400 kW; the chart of slide
@@ -41,5 +43,5 @@ On the genset the heating is served before the traction, so the 170 kW hold with
   gives the 170 kW of slide 20, so a wrong efficiency changes the fuel, not the force.
 - The voltage and the revolutions of the genset, its start (8 s) and speeding up (3 s): the force in the first seconds.
 - The gear 22:98, the inverter and the motor: the currents shown, not the force.
-- The electrodynamic brake but for its 150 kN, the whole air brake and the spring brake (those of the BR 285), the couplings, the masses of the rotating parts.
+- The electrodynamic brake but for its 150 kN, the whole air brake and the spring brake (see The source), the couplings, the masses of the rotating parts.
 - Not in the simulator: the supercapacitor of slide 15 and the HEPOS brake, for want of data.
