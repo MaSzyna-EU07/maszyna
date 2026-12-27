@@ -252,6 +252,33 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	return ui()->window_command_on(Id);
 }
 
+void editor_mode::undo_command()
+{
+	// in the power lines and the catenary tool their own changes are taken back first
+	if (m_power_open && power_undo())
+		return;
+	if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_undo())
+		return;
+	undo_last();
+}
+
+void editor_mode::redo_command()
+{
+	// in the catenary tool its own changes taken back are done again first
+	if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_redo())
+		return;
+	redo_last();
+}
+
+void editor_mode::delete_command()
+{
+	// the chunks of the terrain selected, where the terrain is the field of work; else what's selected in the scenery
+	if (m_terrain_open && false == m_terrain_selection.empty())
+		remove_selected_chunks();
+	else
+		delete_selected();
+}
+
 bool editor_mode::run_command(editor_commands::command const Id)
 {
 	using enum editor_commands::command;
@@ -309,25 +336,13 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		export_scenery();
 		return true;
 	case undo:
-		// in the power lines and the catenary tool their own changes are taken back first
-		if (m_power_open && power_undo())
-			return true;
-		if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_undo())
-			return true;
-		undo_last();
+		undo_command();
 		return true;
 	case redo:
-		// in the catenary tool its own changes taken back are done again first
-		if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_redo())
-			return true;
-		redo_last();
+		redo_command();
 		return true;
 	case delete_selection:
-		// the chunks of the terrain selected, where the terrain is the field of work; else what's selected in the scenery
-		if (m_terrain_open && false == m_terrain_selection.empty())
-			remove_selected_chunks();
-		else
-			delete_selected();
+		delete_command();
 		return true;
 	case copy:
 		copy_selection();

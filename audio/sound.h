@@ -77,6 +77,10 @@ public:
         deserialize( cParser &Input, sound_type const Legacytype, int const Legacyparameters = 0, int const Chunkrange = 100 );
     sound_source &
         deserialize( std::string const &Input, sound_type const Legacytype, int const Legacyparameters = 0 );
+    // a single sample of the file named, as deserialize() makes a legacy single sound of one file: for the record of a sound node of
+    // version 8 (world/worldloadlogic.cpp)
+    sound_source &
+        LoadSingle( std::string const &File );
     // sends content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
@@ -144,6 +148,9 @@ public:
     // returns true if the source has optional bookends
     bool
         has_bookends() const;
+    // returns true if the source has a sound of its own for the end
+    bool
+        has_end() const;
     // returns location of the sound source in simulation region space
     glm::dvec3
         location() const;
@@ -217,9 +224,18 @@ private:
         explicit_startoffset = 0x20,
     };
 
+    // the sample of the main part as the only one, where the same sample was given to the start or the end too
+    void
+        dropRepeatedParts();
     // imports member data pair from the provided data stream
     bool
         deserialize_mapping( cParser &Input, int const Chunkrange );
+    // puts the loaded sound chunks in order of their thresholds, with the ranges they're heard in
+    void
+        arrange_chunks( int const Chunkrange );
+    // reads the samples of a sound written without a block, and the parameters which follow them
+    void
+        deserialize_legacy( cParser &Input, sound_type const Legacytype, int const Legacyparameters );
     // reads the block of the inside variant and adds the variant, if it's usable
     void
         deserialize_variant( cParser &Input, int const Chunkrange );

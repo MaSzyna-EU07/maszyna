@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/regionrelease.h"
+#include "simulation/keptmodels.h"
 
 #include "simulation/simulation.h"
 #include "simulation/logicregions.h"
@@ -30,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <memory>
 #include <ranges>
 #include <string_view>
 #include <unordered_set>
@@ -167,7 +169,7 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 	for (auto const *vehicle : Vehicles.sequence())
 	{
 		// one gone for good is let go of the tracks as the region goes (detach_gone()). a car of a road spawn point
-		// taken off the road isn't: it's put on the road again, and its axles count themselves out of the tracks they were on
+		// taken off the road isn't: it's put on the road again, and its axles still know the tracks they were on
 		if (vehicle == nullptr || left_for_good(*vehicle))
 			continue;
 		// either axle, and the track it's listed on, which may be another one than that of its leading axle
@@ -181,7 +183,7 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 
 // the vehicles gone for good refusal_of_vehicles() lets be: kept on the list of the vehicles, their axles are on the tracks they were
 // last on and their drivers know the route they scanned last. they don't drive again, but one put on a track by hand (consistteleport)
-// has its axles count themselves out of the tracks they're on (TTrackFollower::SetCurrentTrack()), and the multiplayer list of the
+// has its axles look at the tracks they're on (TTrackFollower::Place()), and the multiplayer list of the
 // trains reads the section of the track of each driver (multiplayer::WyslijObsadzone()), so they're taken off the tracks which go,
 // both axles
 void detach_gone(object_sets const &Sets)
@@ -313,20 +315,20 @@ void release_events(region_objects const &Objects, std::uint64_t const LogicRegi
 {
 	std::unordered_set<basic_event const *> const taken{Objects.events.begin(), Objects.events.end()};
 	std::vector<std::string> names;
-	for (auto *takenEvent : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
+	for (auto *found : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
 	{
+		std::unique_ptr<basic_event> const takenEvent{found};
 		names.push_back(takenEvent->m_name);
-		scene::Groups.remove(takenEvent);
-		delete takenEvent;
+		scene::Groups.remove(takenEvent.get());
 	}
 	Events.defer_region(names, LogicRegion);
 	std::unordered_set<TEventLauncher const *> const launchers{Objects.launchers.begin(), Objects.launchers.end()};
-	for (auto *launcher : Events.take_out_launchers([&launchers](TEventLauncher const *Launcher) { return launchers.contains(Launcher); }))
+	for (auto *found : Events.take_out_launchers([&launchers](TEventLauncher const *Launcher) { return launchers.contains(Launcher); }))
 	{
+		std::unique_ptr<TEventLauncher> const launcher{found};
 		if (false == launcher->IsGlobal() && false == launcher->IsRadioActivated())
-			Region->erase(launcher);
-		forget_node(launcher, scene::layer_item::launcher);
-		delete launcher;
+			Region->erase(launcher.get());
+		forget_node(launcher.get(), scene::layer_item::launcher);
 	}
 }
 
@@ -340,7 +342,7 @@ void release_paths(region_objects const &Objects)
 		forget_node(track, scene::layer_item::track);
 	}
 	for (auto *track : Paths.release({Objects.tracks.begin(), Objects.tracks.end()}))
-		delete track;
+		std::unique_ptr<TTrack>{track}.reset();
 	track_sleepers::outdate_layouts();
 	// the fouling zones of the flank contacts are made again for the switches left
 	Vehicles.tracks_changed();
@@ -352,7 +354,7 @@ void release_paths(region_objects const &Objects)
 		forget_node(traction, scene::layer_item::traction);
 	}
 	for (auto *traction : Traction.release({Objects.traction.begin(), Objects.traction.end()}))
-		delete traction;
+		std::unique_ptr<TTraction>{traction}.reset();
 }
 
 void release_nodes(region_objects const &Objects)
@@ -364,7 +366,7 @@ void release_nodes(region_objects const &Objects)
 		forget_node(cell, scene::layer_item::memcell);
 	}
 	for (auto *cell : Memory.take_out([&cells](TMemCell const *Cell) { return cells.contains(Cell); }))
-		delete cell;
+		std::unique_ptr<TMemCell>{cell}.reset();
 	std::unordered_set<TAnimModel const *> const models{Objects.models.begin(), Objects.models.end()};
 	for (auto *model : Objects.models)
 	{
@@ -372,12 +374,12 @@ void release_nodes(region_objects const &Objects)
 		forget_node(model, scene::layer_item::model);
 	}
 	for (auto *model : Instances.take_out([&models](TAnimModel const *Model) { return models.contains(Model); }))
-		delete model;
+		std::unique_ptr<TAnimModel>{model}.reset();
 	std::unordered_set<sound_source const *> const sounds{Objects.sounds.begin(), Objects.sounds.end()};
 	for (auto *sound : Objects.sounds)
 		Region->erase(sound);
 	for (auto *sound : Sounds.take_out([&sounds](sound_source const *Sound) { return sounds.contains(Sound); }))
-		delete sound;
+		std::unique_ptr<sound_source>{sound}.reset();
 }
 
 std::string refusal_of_models(region_objects const &Objects)
@@ -590,3 +592,53 @@ bool restore(region_state const &savedState, region_objects const &Objects)
 }
 
 } // namespace simulation::region_release
+
+// the streaming of the models of version 8 (simulation/keptmodels.h): a model let go of keeps all of its state, as a region does, and a
+// model made gets what was kept of it, only what was set
+namespace simulation::kept_models {
+
+void KeepModel(TAnimModel &Model)
+{
+	region_release::region_state::model kept;
+	region_release::keep_model(&Model, kept);
+	auto &state{For(Model.name())};
+	state = {};
+	state.lights = std::move(kept.lights);
+	for (auto &pose : kept.poses)
+		state.poses.emplace_back(std::move(pose.part), pose.kinds, pose.angles, pose.shift);
+	for (std::size_t skin = 0; skin < kept.skins.size(); ++skin)
+		state.skins[skin] = kept.skins[skin];
+	state.visible = kept.visible;
+}
+
+void ApplyKeptModel(TAnimModel &Model)
+{
+	auto const kept{Take(Model.name())};
+	if (false == kept.has_value())
+		return;
+	for (std::size_t light = 0; light < kept->lights.size(); ++light)
+	{
+		if (kept->lights[light].has_value())
+			Model.LightSet(static_cast<int>(light), *kept->lights[light]);
+	}
+	for (auto const &pose : kept->poses)
+	{
+		// marked as animated, as the event's init marks the part of a model made at the start: a part with no transform of its own is
+		// drawn without its pose otherwise
+		if (auto const part{Model.GetContainer(pose.part)}; part != nullptr)
+		{
+			part->WillBeAnimated();
+			part->SetPose(pose.angles, pose.shift, pose.kinds);
+		}
+	}
+	for (std::size_t skin = 0; skin < kept->skins.size(); ++skin)
+	{
+		// only a changed one: a skin set takes the model out of the instanced draws
+		if (kept->skins[skin].has_value() && Model.Material()->replacable_skins[skin + 1] != *kept->skins[skin])
+			Model.SkinSet(static_cast<int>(skin + 1), *kept->skins[skin]);
+	}
+	if (kept->visible.has_value())
+		Model.visible(*kept->visible);
+}
+
+} // namespace simulation::kept_models

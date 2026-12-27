@@ -47,12 +47,7 @@ bool to_number( std::string const &Text, double &Value ) {
 }
 
 std::string to_text( double const Value, int const Precision = 3 ) {
-    std::ostringstream stream;
-    stream.imbue( std::locale::classic() );
-    stream.setf( std::ios::fixed );
-    stream.precision( Precision );
-    stream << Value;
-    return stream.str();
+    return std::format( "{:.{}f}", Value, Precision );
 }
 
 // przedział Min..Max do komunikatu; granica nieskończona - przedział otwarty z tej strony
@@ -1984,6 +1979,8 @@ private:
         if( w[ 1 ] != "-" && false == has_role( w[ 1 ] ) ) { return; }
         auto *target { placed( w[ 0 ] ) };
         if( target == nullptr ) { fail( R"("roll" of ")" + w[ 0 ] + "\", which isn't placed yet" ); }
+        // linka rozciągnięta wzdłuż swojej osi Z (armropes): obrót wokół Y stawiał ją w poprzek, wzdłuż toru (1250, Jan 2026-12-26)
+        if( target->scale[ 2 ] != target->scale[ 0 ] && target->scale[ 1 ] == target->scale[ 0 ] ) { return; }
         roll_quarter( *target );
     }
 

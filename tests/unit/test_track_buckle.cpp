@@ -286,8 +286,11 @@ TEST_CASE("the entries buckle and cwr are read and written back")
 	auto const bounded{track_buckle::read_cwr("99;7")};
 	CHECK(bounded.neutral == 60.f);
 	CHECK(bounded.grade == 2);
-	// the default isn't written
-	CHECK(track_buckle::write_cwr(track_buckle::read_cwr("26;1;0")).empty());
+	// a track declared welded stays so with the default values, one without the entry gets none
+	auto const usual{track_buckle::write_cwr(track_buckle::read_cwr("26;1;0"))};
+	CHECK(usual == "cwr 26;1 ");
+	CHECK(track_buckle::read_cwr("26;1").declared);
+	CHECK(track_buckle::write_cwr(track_buckle::cwr{}).empty());
 }
 
 TEST_CASE("a buckle is laid into its track away from the ends, out of a curve")

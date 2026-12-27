@@ -685,7 +685,7 @@ bool editor_mode::lay_planned_connection(connection::request const &Request, con
 	m_node = switches.front();
 	ui()->set_node(m_node);
 	std::string names;
-	for (auto *track : switches)
+	for (auto const *track : switches)
 	{
 		if (place_switch_drive(*track))
 			join_last_steps();

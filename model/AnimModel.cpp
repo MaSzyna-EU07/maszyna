@@ -208,31 +208,37 @@ void TAnimContainer::PrepareModel()
             pSubModel->SetTranslate(vTranslation);
         if (iAnim & 4) // zmieniona pozycja względem początkowej
         {
-            if (fAngleSpeed > 0.0f)
-            {
-                if (fAngleCurrent >= 1.0f)
-                { // interpolacja zakończona, ustawienie na pozycję końcową
-                    qCurrent = qDesired;
-                    fAngleSpeed = 0.0; // wyłączenie przeliczania wektora
-                    if( evDone ) {
-                        // wykonanie eventu informującego o zakończeniu
-                        simulation::Events.AddToQuery( evDone, nullptr );
-                    }
-                }
-                else
-                { // obliczanie pozycji pośredniej
-                    // normalizacja jest wymagana do interpolacji w następnej animacji
-                    qCurrent = Normalize(
-                        Slerp(qStart, qDesired, fAngleCurrent)); // interpolacja sferyczna kąta
-                    // qCurrent=Slerp(qStart,qDesired,fAngleCurrent); //interpolacja sferyczna kąta
-                    if (qCurrent.w ==
-                        1.0) // rozpoznać brak obrotu i wyłączyć w iAnim w takim przypadku
-                        iAnim &= ~4; // kąty są zerowe
-                }
-            }
+            quaternionStep();
             mAnim->Quaternion(&qCurrent); // wypełnienie macierzy (wymaga normalizacji?)
             pSubModel->mAnimMatrix = mAnim; // użyczenie do submodelu (na czas renderowania!)
         }
+    }
+}
+
+// kolejny krok obrotu do kwaternionu docelowego
+void TAnimContainer::quaternionStep()
+{
+    if (false == (fAngleSpeed > 0.0f))
+        return;
+
+    if (fAngleCurrent >= 1.0f)
+    { // interpolacja zakończona, ustawienie na pozycję końcową
+        qCurrent = qDesired;
+        fAngleSpeed = 0.0; // wyłączenie przeliczania wektora
+        if( evDone ) {
+            // wykonanie eventu informującego o zakończeniu
+            simulation::Events.AddToQuery( evDone, nullptr );
+        }
+    }
+    else
+    { // obliczanie pozycji pośredniej
+        // normalizacja jest wymagana do interpolacji w następnej animacji
+        qCurrent = Normalize(
+            Slerp(qStart, qDesired, fAngleCurrent)); // interpolacja sferyczna kąta
+        // qCurrent=Slerp(qStart,qDesired,fAngleCurrent); //interpolacja sferyczna kąta
+        if (qCurrent.w ==
+            1.0) // rozpoznać brak obrotu i wyłączyć w iAnim w takim przypadku
+            iAnim &= ~4; // kąty są zerowe
     }
 }
 
@@ -392,10 +398,12 @@ namespace {
 
 // the colour of a light of lightcolors, written as hex digits RRGGBB; a word which isn't one is logged and the light
 // keeps the Colour it had
-glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, cParser const &Input ) {
+// Where: where the word is, for the log
+template <typename Where_>
+glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, Where_ const &Where ) {
     auto const colour { data_number::to_int( Token, 16 ) };
     if( false == colour.has_value() ) {
-        ErrorLog( std::format( R"(Bad data: the colour of a light "{}" in {} isn't a number, the light keeps its colour)", Token, data_number::where( Input ) ), logtype::model );
+        ErrorLog( std::format( R"(Bad data: the colour of a light "{}" in {} isn't a number, the light keeps its colour)", Token, Where() ), logtype::model );
         return Colour;
     }
     return {
@@ -429,7 +437,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
         void LightColour( int const Index, std::string const &Word ) const {
             if( Index < model.iNumLights
              && Word != "-1" ) { // -1 leaves the default color intact
-                model.m_lightcolors[ Index ] = light_colour( Word, model.m_lightcolors[ Index ], parser );
+                model.m_lightcolors[ Index ] = light_colour( Word, model.m_lightcolors[ Index ], [ this ]() { return data_number::where( parser ); } );
             }
         }
         glm::vec3 &Angles() const {
@@ -455,6 +463,35 @@ bool TAnimModel::Load(cParser *parser, bool ter)
 
     update_instanceable_flag();
     return true;
+}
+
+void TAnimModel::Load( model_words::record_values const &Values, std::function<std::string()> const &Place )
+{
+    auto name { Values.model };
+    auto skin { Values.skin };
+    replace_slashes( name );
+    replace_slashes( skin );
+    assign_model( name, skin, false );
+    for( int index = 0; index < static_cast<int>( Values.lights.size() ) && index < iNumLights; ++index ) {
+        // stan światła jest liczbą z ułamkiem
+        LightSet( index, data_number::read_or<float>( Values.lights[ index ], lsLights[ index ], "the state of a light", Place(), logtype::model ) );
+    }
+    for( int index = 0; index < static_cast<int>( Values.colours.size() ) && index < iNumLights; ++index ) {
+        if( Values.colours[ index ] != "-1" ) { // -1 leaves the default color intact
+            m_lightcolors[ index ] = light_colour( Values.colours[ index ], m_lightcolors[ index ], Place );
+        }
+    }
+    if( Values.angles.has_value() ) {
+        vAngle = *Values.angles;
+    }
+    if( Values.scale.has_value()
+     && Values.scale->x > 0.0f && Values.scale->y > 0.0f && Values.scale->z > 0.0f ) {
+        m_scale *= *Values.scale;
+    }
+    if( false == Values.transition ) {
+        m_transition = false;
+    }
+    update_instanceable_flag();
 }
 
 // sets up the instance from the values of a definition which was already taken apart, the way Load() does it from the text

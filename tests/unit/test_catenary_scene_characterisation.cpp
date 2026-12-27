@@ -1,7 +1,8 @@
 // characterisation of the scene of the catenary (world/catenary_scene.cpp): what it puts into the world for a few catenary files, as they
 // are loaded and after the changes the scenery editor makes, compared with what it put there when the expected files were recorded.
 // The files are in data/catenary_scene: scenes/ (made up at random, with entries of every kind), catalogue/ (the entries of the game's
-// traction_*.txt they use) and expected/. A missing expected file is recorded anew, which fails the test once
+// traction_*.txt they use), expected/ and recomputed/ (what the buttons of the editor which recompute it change). A missing expected file
+// is recorded anew, which fails the test once
 #include "stdafx.h"
 
 #include "catenary_scene_world.h"
@@ -107,6 +108,17 @@ std::string written(std::string const &kind, figure const &item) {
 		line += " " + (number == "-0" ? "0" : number);
 	}
 	return line + "\n";
+}
+
+// the figures which aren't as they were before, and how many kinds of lines are gone
+std::string changesOf(figures const &before, figures const &now) {
+	std::string text;
+	for (auto const &[kind, item] : now) {
+		if (auto const found{before.find(kind)}; found == before.end() || false == unchanged(found->second, item)) {
+			text += written(kind, item);
+		}
+	}
+	return text + std::format("kinds of lines gone {}\n", std::ranges::count_if(before, [&now](auto const &item) { return now.find(item.first) == now.end(); }));
 }
 
 // a line of an expected file is the same as the one from now, but for the rounding of its numbers
@@ -362,13 +374,7 @@ class recorder {
 			dropAll(line, m_catalogue);
 			m_text += std::format("log {}\n", line);
 		}
-		// what is as it was at the stage before isn't put down again
-		for (auto const &[kind, item] : now) {
-			if (auto const before{m_before.find(kind)}; before == m_before.end() || false == unchanged(before->second, item)) {
-				m_text += written(kind, item);
-			}
-		}
-		m_text += std::format("kinds of lines gone {}\n", std::ranges::count_if(m_before, [&now](auto const &item) { return now.find(item.first) == now.end(); }));
+		m_text += changesOf(m_before, now);
 		m_before = std::move(now);
 	}
 	void add(std::string_view const text) { m_text += text; }
@@ -419,7 +425,18 @@ void loadNodes(std::string const &text) {
 	}
 }
 
-// Asnodes: read as the entries of a scenery file rather than by the "catenary" directive
+// asNodes: read as the entries of a scenery file rather than by the "catenary" directive
+void loadScene(std::string const &scene, bool const asNodes) {
+	if (asNodes) {
+		loadNodes(scene);
+	}
+	else {
+		cParser parser{fileName() + " endcatenary", cParser::buffer_TEXT};
+		catenary_scene_load(parser, nullptr);
+	}
+	catenary_scene_resolve();
+}
+
 std::string record(std::string const &scene, std::string const &catalogue, bool const asNodes, test::catenary_world::fittings const fittings) {
 	global_state const state;
 	test::scratch_folder const scratch{"catenary_scene_characterisation"};
@@ -429,14 +446,7 @@ std::string record(std::string const &scene, std::string const &catalogue, bool 
 	scratch.write(fileName(), scene);
 	recorder result{catalogue};
 	test::catenary_world::session const session{fittings};
-	if (asNodes) {
-		loadNodes(scene);
-	}
-	else {
-		cParser parser{fileName() + " endcatenary", cParser::buffer_TEXT};
-		catenary_scene_load(parser, nullptr);
-	}
-	catenary_scene_resolve();
+	loadScene(scene, asNodes);
 	result.stage("loaded", queries());
 	moveSuspensions();
 	result.stage("suspensions moved");
@@ -462,9 +472,38 @@ std::string record(std::string const &scene, std::string const &catalogue, bool 
 	return result.text();
 }
 
-} // namespace
+figures standing() {
+	figures now;
+	addFigures(now, test::catenary_world::dump(false) + test::catenary_world::describe());
+	return now;
+}
 
-TEST_CASE("catenary scene characterisation: files loaded, changed and saved") {
+// what the buttons of the editor which recompute a chain and the whole catenary change in the scene as it was loaded. Without the log: a
+// part of its lines comes once in the process, so they'd depend on the tests before
+std::string recompute(std::string const &scene, std::string const &, bool const asNodes, test::catenary_world::fittings const fittings) {
+	global_state const state;
+	test::scratch_folder const scratch{"catenary_scene_recompute"};
+	Global.asCurrentSceneryPath = scratch.path();
+	Global.bLoadTraction = true;
+	Global.AirTemperature = 10.0;
+	scratch.write(fileName(), scene);
+	[[maybe_unused]] test::log_capture const capture;
+	test::catenary_world::session const session{fittings};
+	loadScene(scene, asNodes);
+	auto before{standing()};
+	std::string text;
+	for (auto const index : kept(catenary_chain_size(), catenary_chain_get)) {
+		catenary_chain_refresh(index);
+		auto now{standing()};
+		text += std::format("==== chain {} recomputed\n{}", catenary_chain_get(index)->name, changesOf(before, now));
+		before = std::move(now);
+	}
+	catenary_scene_refresh();
+	return text + std::format("==== all recomputed\n{}", changesOf(before, standing()));
+}
+
+// every scene of data/catenary_scene/scenes put down by How and compared with its file in the folder Expected
+void checkScenes(std::string_view const expected, std::string (*how)(std::string const &, std::string const &, bool, test::catenary_world::fittings)) {
 	std::filesystem::path const data{std::filesystem::path{EU07_UNIT_TESTS_DATA} / "catenary_scene"};
 	auto const catalogue{(data / "catalogue").generic_string() + "/"};
 	catenary_scene_data(catalogue);
@@ -482,8 +521,8 @@ TEST_CASE("catenary scene characterisation: files loaded, changed and saved") {
 		auto const name{scene.filename().string()};
 		CAPTURE(name);
 		using enum test::catenary_world::fittings;
-		auto const now{record(textOf(scene), catalogue, name.find("nodes") != std::string::npos, name.find("bare") != std::string::npos ? none : made)};
-		auto const path{data / "expected" / scene.filename()};
+		auto const now{how(textOf(scene), catalogue, name.find("nodes") != std::string::npos, name.find("bare") != std::string::npos ? none : made)};
+		auto const path{data / expected / scene.filename()};
 		if (false == std::filesystem::exists(path)) {
 			std::filesystem::create_directories(path.parent_path());
 			std::ofstream{path, std::ios::binary} << now;
@@ -493,4 +532,14 @@ TEST_CASE("catenary scene characterisation: files loaded, changed and saved") {
 		auto const difference{differenceOf(textOf(path), now)};
 		CHECK_MESSAGE(difference.empty(), difference);
 	}
+}
+
+} // namespace
+
+TEST_CASE("catenary scene characterisation: files loaded, changed and saved") {
+	checkScenes("expected", record);
+}
+
+TEST_CASE("catenary scene characterisation: chains and the whole catenary recomputed") {
+	checkScenes("recomputed", recompute);
 }

@@ -47,8 +47,10 @@ auto constexpr hintTime{std::chrono::seconds(20)};
 void drawCode(qrcodegen::QrCode const &code)
 {
 	int constexpr quiet{4};
-	auto const module{std::max(3.f, std::round(5.f * Global.ui_scale))};
-	auto const side{(code.getSize() + 2 * quiet) * module};
+	auto const square{std::max(3.f, std::round(5.f * Global.ui_scale))};
+	// where a square of the code begins, from the corner of the quiet zone
+	auto const at = [square](int const place) { return static_cast<float>(quiet + place) * square; };
+	auto const side{at(code.getSize() + quiet)};
 	auto const origin{ImGui::GetCursorScreenPos()};
 	auto *list{ImGui::GetWindowDrawList()};
 	list->AddRectFilled(origin, {origin.x + side, origin.y + side}, IM_COL32_WHITE);
@@ -65,8 +67,8 @@ void drawCode(qrcodegen::QrCode const &code)
 			auto const first{x};
 			while (x < code.getSize() && code.getModule(x, y))
 				++x;
-			ImVec2 const from{origin.x + (quiet + first) * module, origin.y + (quiet + y) * module};
-			list->AddRectFilled(from, {origin.x + (quiet + x) * module, from.y + module}, IM_COL32_BLACK);
+			ImVec2 const from{origin.x + at(first), origin.y + at(y)};
+			list->AddRectFilled(from, {origin.x + at(x), from.y + square}, IM_COL32_BLACK);
 		}
 	}
 	ImGui::Dummy({side, side});
@@ -195,8 +197,8 @@ void PhonePanel::render()
 {
 	if (false == is_open)
 		return;
-	auto const windowTitle{std::format("{}###phonepanel", STR("Phone / tablet"))};
-	if (ImGui::Begin(windowTitle.c_str(), &is_open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing))
+	if (auto const windowTitle{std::format("{}###phonepanel", STR("Phone / tablet"))};
+	    ImGui::Begin(windowTitle.c_str(), &is_open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing))
 		renderContents();
 	ImGui::End();
 }
@@ -251,8 +253,8 @@ void PhonePanel::renderScreenChoice()
 
 void PhonePanel::renderAddress()
 {
-	auto const label = [](lan::Address const &address) { return std::format("{}  ({})", address.ip, address.adapter); };
-	if (addresses.size() > 1 && ImGui::BeginCombo(STR_C("Network"), label(addresses[chosen]).c_str()))
+	if (auto const label{[](lan::Address const &address) { return std::format("{}  ({})", address.ip, address.adapter); }};
+	    addresses.size() > 1 && ImGui::BeginCombo(STR_C("Network"), label(addresses[chosen]).c_str()))
 	{
 		for (std::size_t index = 0; index < addresses.size(); ++index)
 			if (ImGui::Selectable(label(addresses[index]).c_str(), index == chosen))

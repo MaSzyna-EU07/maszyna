@@ -63,9 +63,8 @@ std::optional<std::vector<double>> read_numbers(record const &Entry, std::string
 	auto const *text{Entry.find(Key)};
 	if (text == nullptr)
 		return std::nullopt;
-	auto numbers{text_numbers(*text)};
 	// written so that not a number fails too
-	if (numbers.size() == Count && std::ranges::all_of(numbers, [Least, Most](double const Number) { return Number >= Least && Number <= Most; }))
+	if (auto numbers{text_numbers(*text)}; numbers.size() == Count && std::ranges::all_of(numbers, [Least, Most](double const Number) { return Number >= Least && Number <= Most; }))
 		return numbers;
 	Entry.refuse(Key, "its numbers can't be read or are out of their range");
 	return std::nullopt;

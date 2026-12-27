@@ -344,45 +344,41 @@ enum class start_t
 	direction
 };
 /// <summary>Bit flags representing vehicle external lights (positions and types). Combinable.</summary>
-enum light
+struct light
 {
-
 	/// <summary>Headlight, left.</summary>
-	headlight_left = 1 << 0,
+	static constexpr int headlight_left{1 << 0};
 	/// <summary>Red marker, left.</summary>
-	redmarker_left = 1 << 1,
+	static constexpr int redmarker_left{1 << 1};
 	/// <summary>Headlight, upper centre.</summary>
-	headlight_upper = 1 << 2,
+	static constexpr int headlight_upper{1 << 2};
 	// TBD, GE#651: redmarker_upper support?
 	/// <summary>Headlight, right.</summary>
-	headlight_right = 1 << 4,
+	static constexpr int headlight_right{1 << 4};
 	/// <summary>Red marker, right.</summary>
-	redmarker_right = 1 << 5,
+	static constexpr int redmarker_right{1 << 5};
 	/// <summary>Rear-end markers (combined).</summary>
-	rearendsignals = 1 << 6,
+	static constexpr int rearendsignals{1 << 6};
 	/// <summary>Auxiliary light, left (e.g. ditch light).</summary>
-	auxiliary_left = 1 << 7,
+	static constexpr int auxiliary_left{1 << 7};
 	/// <summary>Auxiliary light, right.</summary>
-	auxiliary_right = 1 << 8,
+	static constexpr int auxiliary_right{1 << 8};
 	/// <summary>High-beam headlight, left.</summary>
-	highbeamlight_left = 1 << 9,
+	static constexpr int highbeamlight_left{1 << 9};
 	/// <summary>High-beam headlight, right.</summary>
-	highbeamlight_right = 1 << 10,
+	static constexpr int highbeamlight_right{1 << 10};
 	/// <summary>High-beam headlight, upper centre.</summary>
-	highbeamlight_upper = 1 << 11
+	static constexpr int highbeamlight_upper{1 << 11};
 };
 
 /// <summary>The cab interior light a position of the light preset selector sets (eu07/maszyna#529).</summary>
 struct lights_preset_cablight
 {
-	/// <summary>Bits of the optional third column of a LightsList row.</summary>
-	enum flag
-	{
-		/// <summary>The cab light is on.</summary>
-		light_on = 1 << 0,
-		/// <summary>The cab light is dimmed.</summary>
-		light_dimmed = 1 << 1
-	};
+	// bits of the optional third column of a LightsList row
+	/// <summary>The cab light is on.</summary>
+	static constexpr int light_on{1 << 0};
+	/// <summary>The cab light is dimmed.</summary>
+	static constexpr int light_dimmed{1 << 1};
 	bool light{false};
 	bool dim{false};
 };
@@ -417,90 +413,84 @@ static int const dbrake_automatic = 8;
 /// <summary>Bit flags identifying sound events emitted by a vehicle. Combinable.</summary>
 struct sound
 {
-	enum : int
-	{
-		/// <summary>No sound event.</summary>
-		none,
-		/// <summary>Generic "loud" event flag (e.g. impact / forced action).</summary>
-		loud = 1 << 0,
-		/// <summary>Coupler stretching to its limit.</summary>
-		couplerstretch = 1 << 1,
-		/// <summary>Buffer clash (vehicles colliding).</summary>
-		bufferclash = 1 << 2,
-		/// <summary>Contactor / relay clicking.</summary>
-		relay = 1 << 3,
-		/// <summary>Series-parallel switch operating.</summary>
-		parallel = 1 << 4,
-		/// <summary>Field-shunt contactor operating.</summary>
-		shuntfield = 1 << 5,
-		/// <summary>Generic pneumatic event.</summary>
-		pneumatic = 1 << 6,
-		/// <summary>Coupling detached.</summary>
-		detach = 1 << 7,
-		/// <summary>Mechanical coupler attached.</summary>
-		attachcoupler = 1 << 8,
-		/// <summary>Brake hose attached.</summary>
-		attachbrakehose = 1 << 9,
-		/// <summary>Main air hose attached.</summary>
-		attachmainhose = 1 << 10,
-		/// <summary>Control cable attached.</summary>
-		attachcontrol = 1 << 11,
-		/// <summary>Gangway attached.</summary>
-		attachgangway = 1 << 12,
-		/// <summary>Heating cable attached.</summary>
-		attachheating = 1 << 13,
-		/// <summary>Adapter piece attached to coupler.</summary>
-		attachadapter = 1 << 14,
-		/// <summary>Adapter piece removed from coupler.</summary>
-		removeadapter = 1 << 15,
-		/// <summary>Door-open permission signalling.</summary>
-		doorpermit = 1 << 16,
-	};
+	/// <summary>No sound event.</summary>
+	static constexpr int none{0};
+	/// <summary>Generic "loud" event flag (e.g. impact / forced action).</summary>
+	static constexpr int loud{1 << 0};
+	/// <summary>Coupler stretching to its limit.</summary>
+	static constexpr int couplerstretch{1 << 1};
+	/// <summary>Buffer clash (vehicles colliding).</summary>
+	static constexpr int bufferclash{1 << 2};
+	/// <summary>Contactor / relay clicking.</summary>
+	static constexpr int relay{1 << 3};
+	/// <summary>Series-parallel switch operating.</summary>
+	static constexpr int parallel{1 << 4};
+	/// <summary>Field-shunt contactor operating.</summary>
+	static constexpr int shuntfield{1 << 5};
+	/// <summary>Generic pneumatic event.</summary>
+	static constexpr int pneumatic{1 << 6};
+	/// <summary>Coupling detached.</summary>
+	static constexpr int detach{1 << 7};
+	/// <summary>Mechanical coupler attached.</summary>
+	static constexpr int attachcoupler{1 << 8};
+	/// <summary>Brake hose attached.</summary>
+	static constexpr int attachbrakehose{1 << 9};
+	/// <summary>Main air hose attached.</summary>
+	static constexpr int attachmainhose{1 << 10};
+	/// <summary>Control cable attached.</summary>
+	static constexpr int attachcontrol{1 << 11};
+	/// <summary>Gangway attached.</summary>
+	static constexpr int attachgangway{1 << 12};
+	/// <summary>Heating cable attached.</summary>
+	static constexpr int attachheating{1 << 13};
+	/// <summary>Adapter piece attached to coupler.</summary>
+	static constexpr int attachadapter{1 << 14};
+	/// <summary>Adapter piece removed from coupler.</summary>
+	static constexpr int removeadapter{1 << 15};
+	/// <summary>Door-open permission signalling.</summary>
+	static constexpr int doorpermit{1 << 16};
 };
 
 /// <summary>Bit flags for the customizable reset button — which protective relay it resets. Combinable.</summary>
-enum relay_t
+struct relay_t
 {
 	/// <summary>Main circuit ground-fault relay.</summary>
-	maincircuitground = 1 << 0,
+	static constexpr int maincircuitground{1 << 0};
 	/// <summary>Auxiliary circuit ground-fault relay.</summary>
-	auxiliarycircuitground = 1 << 1,
+	static constexpr int auxiliarycircuitground{1 << 1};
 	/// <summary>Traction motor overload relay.</summary>
-	tractionnmotoroverload = 1 << 2,
+	static constexpr int tractionnmotoroverload{1 << 2};
 	/// <summary>Primary converter overload relay.</summary>
-	primaryconverteroverload = 1 << 3,
+	static constexpr int primaryconverteroverload{1 << 3};
 	/// <summary>Secondary converter overload relay.</summary>
-	secondaryconverteroverload = 1 << 4,
+	static constexpr int secondaryconverteroverload{1 << 4};
 	/// <summary>Ventilator overload relay.</summary>
-	ventillatoroverload = 1 << 5,
+	static constexpr int ventillatoroverload{1 << 5};
 	/// <summary>Heating overload relay.</summary>
-	heatingoverload = 1 << 6,
+	static constexpr int heatingoverload{1 << 6};
 	/// <summary>Electrodynamic-brake overload relay.</summary>
-	electrodynamicbrakesoverload = 1 << 7,
+	static constexpr int electrodynamicbrakesoverload{1 << 7};
 };
 
 /// <summary>Bit flags for actions triggered on cab activation / deactivation. Combinable.</summary>
 struct activation
 {
-	enum : int
-	{
-		/// <summary>Engage the emergency brake.</summary>
-		emergencybrake = 1 << 0,
-		/// <summary>Operate cab mirrors.</summary>
-		mirrors = 1 << 1,
-		/// <summary>Raise the pantographs.</summary>
-		pantographsup = 1 << 2,
-		/// <summary>Switch on red end-of-train markers.</summary>
-		redmarkers = 1 << 3,
-		/// <summary>Set door-open permit.</summary>
-		doorpermition = 1 << 4,
-		/// <summary>Engage the spring brake.</summary>
-		springbrakeon = 1 << 5,
-		/// <summary>Release the spring brake.</summary>
-		springbrakeoff = 1 << 6,
-		/// <summary>Place the reverser in neutral.</summary>
-		neutraldirection = 1 << 7,
-	};
+	/// <summary>Engage the emergency brake.</summary>
+	static constexpr int emergencybrake{1 << 0};
+	/// <summary>Operate cab mirrors.</summary>
+	static constexpr int mirrors{1 << 1};
+	/// <summary>Raise the pantographs.</summary>
+	static constexpr int pantographsup{1 << 2};
+	/// <summary>Switch on red end-of-train markers.</summary>
+	static constexpr int redmarkers{1 << 3};
+	/// <summary>Set door-open permit.</summary>
+	static constexpr int doorpermition{1 << 4};
+	/// <summary>Engage the spring brake.</summary>
+	static constexpr int springbrakeon{1 << 5};
+	/// <summary>Release the spring brake.</summary>
+	static constexpr int springbrakeoff{1 << 6};
+	/// <summary>Place the reverser in neutral.</summary>
+	static constexpr int neutraldirection{1 << 7};
 };
 
 /// <summary>The vehicles the code handles in a way of their own, by the Type of the Param section of the .fiz

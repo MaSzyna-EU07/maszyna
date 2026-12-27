@@ -184,9 +184,8 @@ TIsolated::TIsolated(std::string const &n, TIsolated *i) :
 void TIsolated::DeleteAll() {
 
     while( pRoot ) {
-        auto *next = pRoot->Next();
-        delete pRoot;
-        pRoot = next;
+        std::unique_ptr<TIsolated> const removed { pRoot };
+        pRoot = removed->Next();
     }
 }
 
@@ -514,13 +513,12 @@ TEnvironmentType environmentOf( std::string const &name ) {
     return e_unknown;
 }
 
-// the material of the name, none for the word none. unloaded: the name of a material which couldn't be loaded
-material_handle fetchMaterial( std::string name, std::string &unloaded ) {
+// the material of the name, none for the word none. kept: the name, for the export
+material_handle fetchMaterial( std::string name, std::string &kept ) {
 
     replace_slashes( name );
-    material_handle const material { name == "none" ? null_handle : GfxRenderer->Fetch_Material( name ) };
-    unloaded = ( material == null_handle && name != "none" ) ? name : std::string{};
-    return material;
+    kept = name != "none" ? name : std::string{};
+    return name != "none" ? GfxRenderer->Fetch_Material( name ) : null_handle;
 }
 
 // the events an attribute adds to, null where it isn't one of an event
@@ -598,11 +596,11 @@ void TTrack::loadKind( track_reading::Statement const &statement ) {
 
 void TTrack::loadMaterials( track_reading::Statement const &statement ) {
 
-    m_material1 = fetchMaterial( statement.material1, unloadedMaterials[0] ); // railtex
+    m_material1 = fetchMaterial( statement.material1, materialNames[0] ); // railtex
     fTexLength = statement.textureLength; // tex tile length
     if (fTexLength < 0.01)
         fTexLength = 4; // Ra: zabezpiecznie przed zawieszeniem
-    m_material2 = fetchMaterial( statement.material2, unloadedMaterials[1] ); // sub || railtex
+    m_material2 = fetchMaterial( statement.material2, materialNames[1] ); // sub || railtex
     fTexHeight1 = statement.textureHeight;
     fTexWidth = statement.textureWidth;
     fTexSlope = statement.textureSlope;
@@ -673,12 +671,12 @@ bool TTrack::loadRunningAttribute( track_reading::Attribute const &attribute ) {
 }
 
 // the attributes of a switch alone, passed over on another track
-bool TTrack::loadSwitchAttribute( track_reading::Attribute const &attribute ) const {
+bool TTrack::loadSwitchAttribute( track_reading::Attribute const &attribute ) {
 
     if( auto const &str { attribute.keyword }; str == "trackbed" ) {
         // switch trackbed texture
         if( eType == tt_Switch ) {
-            SwitchExtension->m_material3 = GfxRenderer->Fetch_Material( attribute.word );
+            SwitchExtension->m_material3 = fetchMaterial( attribute.word, materialNames[ 2 ] );
         }
     }
     else if( str == "frogs" ) {
@@ -841,14 +839,19 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     // track made of them
     track_reading::Statement statement;
     static_cast<void>( track_reading::Read( *parser, statement ) );
+    Load( statement, pOrigin );
+}
 
+void TTrack::Load(track_reading::Statement const &statement, glm::dvec3 const &pOrigin)
+{
     loadKind( statement );
     if (Global.iWriteLogEnabled & 4)
         WriteLog(statement.kind);
     fTrackWidth = statement.width;
     fFriction = statement.friction;
     fSoundDistance = statement.soundDistance;
-	if (eType == tt_Switch)
+	// with the joints of the rails in place a switch clatters by its entry
+	if (eType == tt_Switch && false == Global.gfx_rail_joints)
 	{
 		fSoundDistance = 10.0f;
 	}
@@ -1557,6 +1560,8 @@ void for_each_railed_path( TTrack const &Track, Lay_ const &Lay ) {
 void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
 
     m_drawnrun = {};
+    m_joints.clear();
+    GeometryJoints.clear();
 
     track_rails::forget();
     auto const erase = [ this ]( gfx::geometry_handle const &Chunk ) {
@@ -1650,7 +1655,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     share_joints();
     m_sleepers3d.active = track_sleepers::lays( *this );
-    if( rail_phase( 0.0 ) >= 0.0 ) {
+    if( joint_phase( 0.0 ) >= 0.0 ) {
         m_drawnrun = m_railrun;
     }
     // bake per-instance sleeper transforms now that the owning cell has assigned m_origin.
@@ -1815,6 +1820,7 @@ void TTrack::createPlainRail( RailJob const &rails, int const side, float const 
     else {
         Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
     }
+    cut_rail_joints( vertices, nnumPts, texturelength, eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0, side );
     if( open ) {
         // no wheel runs over the open ends of a track, they aren't worn
         track_rails::cut_faces( vertices, nnumPts, trPrev == nullptr, trNext == nullptr, job.bank, GeometryCut1, false );
@@ -1871,6 +1877,7 @@ void TTrack::createFixedRail( RailJob const &rails, int const path, gfx::vertex_
     else {
         SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, track_rails::blade_steps( *this, path ) );
     }
+    cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, track_rails::blade_length( *this, path ), path, side );
     geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
 }
 
@@ -1882,6 +1889,7 @@ void TTrack::createWholeRail( RailJob const &rails, int const path, gfx::vertex_
     if( false == lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = 0.0 }, geometry, path ? GeometryCut2 : GeometryCut1 ) ) {
         gfx::vertex_array vertices;
         SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, jointLength );
+        cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, 0.0, path, side );
         geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
     }
 }
@@ -2895,12 +2903,15 @@ void export_piece_as_text( std::ostream &Output, segment_data const &Piece ) {
         << Piece.radius << ' ';
 }
 
-// a texture of the track as the scenery file has it: without the textures folder, and one which couldn't be loaded by the name
-// the scenery gave it (Unloaded), which would otherwise be written as none and lost
-std::string exportedMaterial( material_handle const Material, std::string_view const Unloaded ) {
+// a texture of the track as the scenery file has it: the name it was given (Name), and for one with none, taken from the track
+// beside, the name of the material without the textures folder
+std::string exportedMaterial( material_handle const Material, std::string const &Name ) {
 
+    if( false == Name.empty() ) {
+        return Name;
+    }
     if( Material == null_handle ) {
-        return Unloaded.empty() ? std::string{ "none" } : std::string{ Unloaded };
+        return "none";
     }
     auto name { GfxRenderer->Material( Material )->GetName() };
     if( name.starts_with( paths::textures ) ) {
@@ -2975,13 +2986,8 @@ void export_switch_attributes( std::ostream &output, TTrack const &track ) {
         return;
     }
     auto const &extension { *track.SwitchExtension };
-    if( extension.m_material3 != null_handle ) {
-        auto texturefile { GfxRenderer->Material( extension.m_material3 )->GetName() };
-        if( texturefile.find( paths::textures ) == 0 ) {
-            // don't include 'textures/' in the path
-            texturefile.erase( 0, std::string{ paths::textures }.size() );
-        }
-        output << "trackbed " << texturefile << ' ';
+    if( auto const trackbed { exportedMaterial( extension.m_material3, track.materialNames[ 2 ] ) }; trackbed != "none" ) {
+        output << "trackbed " << trackbed << ' ';
     }
     if( extension.m_frogs ) {
         output << "frogs ";
@@ -3055,9 +3061,9 @@ TTrack::export_as_text_( std::ostream &Output ) const {
     if( m_visible ) {
         // texture parameters are supplied only if the path is set as visible
         Output
-            << exportedMaterial( m_material1, unloadedMaterials[ 0 ] ) << ' '
+            << exportedMaterial( m_material1, materialNames[ 0 ] ) << ' '
             << fTexLength << ' '
-            << exportedMaterial( m_material2, unloadedMaterials[ 1 ] ) << ' ';
+            << exportedMaterial( m_material2, materialNames[ 1 ] ) << ' ';
 
         Output
             << (fTexHeight1 - fTexHeightOffset ) * ( iCategoryFlag & 4 ? -1 : 1 ) << ' '
@@ -4307,9 +4313,10 @@ path_table::init_isolated( TIsolated *isolated ) {
         // TODO: determine suitable location for this one, create and add world reference node
         scene::node_data nodedata;
         nodedata.name = isolated->asName;
-        memorycell = new TMemCell( nodedata ); // to nie musi mieć nazwy, nazwa w wyszukiwarce wystarczy
+        auto made { std::make_unique<TMemCell>( nodedata ) }; // to nie musi mieć nazwy, nazwa w wyszukiwarce wystarczy
         // NOTE: autogenerated cells aren't exported; they'll be autogenerated anew when exported file is loaded
-        memorycell->is_exportable = false;
+        made->is_exportable = false;
+        memorycell = made.release();
         simulation::Memory.insert( memorycell );
     }
     // przypisanie powiązanej komórki

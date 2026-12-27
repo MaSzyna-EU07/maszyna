@@ -395,9 +395,9 @@ void ui::map_panel::render_map_lines(glm::mat4 const &transform, ImVec2 const or
 void ui::map_panel::gather_stations()
 {
 	auto const seen{simulation::StationSourcesRevision()};
-	if (seen == m_stations_seen)
+	if (seen == m_stations.seen)
 		return;
-	m_stations_seen = seen;
+	m_stations.seen = seen;
 	std::vector<station> stations;
 	for (auto &found : simulation::SceneryStations())
 	{
@@ -407,10 +407,10 @@ void ui::map_panel::gather_stations()
 		for (auto const &stop : found.stops)
 			added.stops.push_back(stop.point);
 		// the next stop kept for the stations still there
-		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
+		if (auto const old{std::ranges::find(m_stations.entries, added.key, &station::key)}; old != m_stations.entries.end())
 			added.next = old->next;
 	}
-	m_stations = std::move(stations);
+	m_stations.entries = std::move(stations);
 }
 
 void ui::map_panel::render_station_list()
@@ -419,12 +419,12 @@ void ui::map_panel::render_station_list()
 	if (ImGui::BeginChild("##stations", ImVec2(12.0f * ImGui::GetFontSize(), 0.0f), ImGuiChildFlags_Borders))
 	{
 		ImGui::SetNextItemWidth(-1.0f);
-		ImGui::InputTextWithHint("##filter", STR_C("Search"), m_station_filter.data(), m_station_filter.size());
+		ImGui::InputTextWithHint("##filter", STR_C("Search"), m_stations.filter.data(), m_stations.filter.size());
 		// the text typed is utf-8, the keys are of the names in windows-1250
-		auto const filter{timetable::station_key(utf8_to_win1250(m_station_filter.data()))};
-		for (std::size_t index{0}; index < m_stations.size(); ++index)
+		auto const filter{timetable::station_key(utf8_to_win1250(m_stations.filter.data()))};
+		for (std::size_t index{0}; index < m_stations.entries.size(); ++index)
 		{
-			station &entry{m_stations[index]};
+			station &entry{m_stations.entries[index]};
 			if (false == filter.empty() && entry.key.find(filter) == std::string::npos)
 				continue;
 			ImGui::PushID(static_cast<int>(index));
@@ -476,58 +476,23 @@ void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm
 	ImGui::PopStyleColor();
 }
 
-void ui::map_panel::render_contents()
+void ui::map_panel::render_zoom_buttons()
 {
-    if (!init_done && !m_lines) {
-        is_open = false;
-        return;
-    }
-    // the lines of the tracks, made the first time the map is drawn
-    simulation::Region->create_map_geometry();
+	float const prev_zoom = zoom;
 
-	{
-		float prev_zoom = zoom;
-
-		if (ImGui::Button("+"))
-			zoom *= 2.0f;
-		ImGui::SameLine();
-
-		if (ImGui::Button("-"))
-			zoom /= 2.0f;
-		ImGui::SameLine();
-
-		float x = zoom / prev_zoom;
-		translate *= x;
-	}
-
-	glm::mat4 transform;
-	transform[0][0] = -1.0f;
-
-    ImGui::RadioButton(STR_C("Pan"), (int *)&mode, 0);
+	if (ImGui::Button("+"))
+		zoom *= 2.0f;
 	ImGui::SameLine();
-    ImGui::RadioButton(STR_C("Follow camera"), (int *)&mode, 1);
+
+	if (ImGui::Button("-"))
+		zoom /= 2.0f;
 	ImGui::SameLine();
-    ImGui::RadioButton(STR_C("Follow vehicle"), (int *)&mode, 2);
-	ImGui::SameLine();
-	ImGui::Checkbox(STR_C("Stations"), &m_station_list);
 
-	if (m_station_list)
-	{
-		render_station_list();
-		ImGui::SameLine();
-	}
+	translate *= zoom / prev_zoom;
+}
 
-	ImVec2 surface_size_im = ImGui::GetContentRegionAvail();
-	glm::vec2 surface_size(surface_size_im.x, surface_size_im.y);
-
-	glm::mat4 aspect_transform;
-	if (float aspect = surface_size.y / surface_size.x; aspect > 1.0f / aspect)
-		aspect_transform = glm::scale(glm::mat4(), glm::vec3(aspect, 1.0f, 1.0f));
-	else
-		aspect_transform = glm::scale(glm::mat4(), glm::vec3(1.0f, 1.0f, 1.0f / aspect));
-
-	transform *= aspect_transform;
-
+glm::mat4 ui::map_panel::follow(glm::mat4 transform)
+{
 	if (mode == MODE_VEHICLE && simulation::Train)
 	{
 		float rotation = get_vehicle_rotation();
@@ -552,20 +517,12 @@ void ui::map_panel::render_contents()
 		glm::dvec3 position = world_geometry::plan_point(Global.pCamera.Pos);
 		translate = glm::vec2(position.x, position.z) * -zoom;
 	}
+	return transform;
+}
 
-	transform = glm::translate(transform, glm::vec3(translate.x, 0.0f, translate.y));
-	transform = glm::scale(transform, glm::vec3(zoom));
-
-	// imgui takes no item of an empty size
-	if (m_lines && (surface_size.x < 1.0f || surface_size.y < 1.0f))
-		return;
-
-	if (!m_lines)
-		render_map_texture(transform, surface_size);
-
-	ImVec2 window_origin = ImGui::GetCursorPos();
-	ImVec2 screen_origin = ImGui::GetCursorScreenPos();
-
+void ui::map_panel::render_surface(glm::mat4 const &transform, ImVec2 const screen_origin, glm::vec2 const surface_size)
+{
+	ImVec2 const surface_size_im(surface_size.x, surface_size.y);
 	if (m_lines)
 	{
 		ImGui::InvisibleButton("##map", surface_size_im);
@@ -593,72 +550,137 @@ void ui::map_panel::render_contents()
 		ImGui::PopStyleVar();
 		ImGui::PopStyleColor(3);
 	}
+}
+
+void ui::map_panel::zoom_with_wheel(glm::mat4 const &aspect_transform, glm::vec2 const ndc_pos, glm::vec2 const surface_screen_center)
+{
+	if (const ImGuiIO &io = ImGui::GetIO(); io.MouseWheel != 0.0f)
+	{
+		float prev_zoom = zoom;
+		zoom = static_cast<float>(zoom * std::pow(2.0, io.MouseWheel));
+		float x = zoom / prev_zoom;
+
+		glm::vec4 corrected = glm::inverse(aspect_transform) * glm::vec4(ndc_pos.x, 0.0f, ndc_pos.y, 1.0f);
+		translate += glm::vec2(corrected.x, corrected.z);
+		translate *= x;
+
+		Application.set_cursor_pos(surface_screen_center.x, surface_screen_center.y);
+	}
+}
+
+void ui::map_panel::point_at_objects(glm::vec3 const &world_pos)
+{
+	map::sorted_object_list objects = map::Objects.find_in_range(glm::vec3(world_pos.x, NAN, world_pos.z), 0.03f / zoom);
+
+	if (false == ImGui::IsMouseClicked(1))
+	{
+		if (!objects.empty())
+			handle_map_object_hover(objects.begin()->second);
+		return;
+	}
+	if (objects.size() > 1)
+		register_popup(std::make_unique<ui::disambiguation_popup>(*this, std::move(objects)));
+	else if (objects.size() == 1)
+		handle_map_object_click(*this, objects.begin()->second);
+	else
+	{
+		glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{world_pos.x, 0.0, world_pos.z}));
+		auto const nearestplan{glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}))};
+		if (!glm::isnan(nearest.x)
+		        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearestplan.x, nearestplan.z)) < 60.0f)
+			register_popup(std::make_unique<obstacle_insert_window>(*this, nearest));
+	}
+}
+
+void ui::map_panel::handle_mouse(glm::mat4 const &transform, glm::mat4 const &aspect_transform, ImVec2 const screen_origin, glm::vec2 const surface_size)
+{
+	const ImVec2 screen_pos = ImGui::GetMousePos();
+	const glm::vec2 surface_pos(screen_pos.x - screen_origin.x, screen_pos.y - screen_origin.y);
+	const glm::vec2 ndc_pos = surface_pos / surface_size * 2.0f - 1.0f;
+	zoom_with_wheel(aspect_transform, ndc_pos, glm::vec2(screen_origin.x, screen_origin.y) + surface_size / 2.0f);
+
+    if (FreeFlyModeFlag && ImGui::IsMouseClicked(2)) {
+        glm::vec3 world_pos = glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f);
+
+        // picked in the plan, put on the body at the height the camera has above it
+        Global.FreeCameraInit[0] = world_geometry::plan_on_body(glm::dvec3{world_pos.x, world_geometry::height_above_body(Global.pCamera.Pos), world_pos.z});
+    }
+	if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+	{
+		Global.CameraTeleport = teleport_target(glm::vec3(glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f)));
+	}
+	if (mode == 0 && ImGui::IsMouseDragging(0))
+	{
+		ImVec2 delta_im = ImGui::GetMouseDragDelta();
+		ImGui::ResetMouseDragDelta();
+
+		glm::vec2 delta(delta_im.x, delta_im.y);
+
+		translate -= delta / surface_size * 2.0f;
+	}
+	else
+	{
+		point_at_objects(glm::vec3(glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f)));
+	}
+}
+
+void ui::map_panel::render_contents()
+{
+    if (!init_done && !m_lines) {
+        is_open = false;
+        return;
+    }
+    // the lines of the tracks, made the first time the map is drawn
+    simulation::Region->create_map_geometry();
+
+	render_zoom_buttons();
+
+	glm::mat4 transform;
+	transform[0][0] = -1.0f;
+
+    ImGui::RadioButton(STR_C("Pan"), (int *)&mode, 0);
+	ImGui::SameLine();
+    ImGui::RadioButton(STR_C("Follow camera"), (int *)&mode, 1);
+	ImGui::SameLine();
+    ImGui::RadioButton(STR_C("Follow vehicle"), (int *)&mode, 2);
+	ImGui::SameLine();
+	ImGui::Checkbox(STR_C("Stations"), &m_stations.shown);
+
+	if (m_stations.shown)
+	{
+		render_station_list();
+		ImGui::SameLine();
+	}
+
+	ImVec2 surface_size_im = ImGui::GetContentRegionAvail();
+	glm::vec2 surface_size(surface_size_im.x, surface_size_im.y);
+
+	glm::mat4 aspect_transform;
+	if (float aspect = surface_size.y / surface_size.x; aspect > 1.0f / aspect)
+		aspect_transform = glm::scale(glm::mat4(), glm::vec3(aspect, 1.0f, 1.0f));
+	else
+		aspect_transform = glm::scale(glm::mat4(), glm::vec3(1.0f, 1.0f, 1.0f / aspect));
+
+	transform *= aspect_transform;
+
+	transform = follow(transform);
+	transform = glm::translate(transform, glm::vec3(translate.x, 0.0f, translate.y));
+	transform = glm::scale(transform, glm::vec3(zoom));
+
+	// imgui takes no item of an empty size
+	if (m_lines && (surface_size.x < 1.0f || surface_size.y < 1.0f))
+		return;
+
+	if (!m_lines)
+		render_map_texture(transform, surface_size);
+
+	ImVec2 window_origin = ImGui::GetCursorPos();
+	ImVec2 screen_origin = ImGui::GetCursorScreenPos();
+
+	render_surface(transform, screen_origin, surface_size);
 
 	if (ImGui::IsItemHovered())
-	{
-		const ImVec2 screen_pos = ImGui::GetMousePos();
-		const glm::vec2 surface_pos(screen_pos.x - screen_origin.x, screen_pos.y - screen_origin.y);
-		const glm::vec2 ndc_pos = surface_pos / surface_size * 2.0f - 1.0f;
-		if (const ImGuiIO &io = ImGui::GetIO(); io.MouseWheel != 0.0f)
-		{
-			float prev_zoom = zoom;
-			zoom = static_cast<float>(zoom * std::pow(2.0, io.MouseWheel));
-			float x = zoom / prev_zoom;
-
-			glm::vec4 corrected = glm::inverse(aspect_transform) * glm::vec4(ndc_pos.x, 0.0f, ndc_pos.y, 1.0f);
-			translate += glm::vec2(corrected.x, corrected.z);
-			translate *= x;
-
-			glm::vec2 surface_screen_center = glm::vec2(screen_origin.x, screen_origin.y) + surface_size / 2.0f;
-			Application.set_cursor_pos(surface_screen_center.x, surface_screen_center.y);
-		}
-
-        if (FreeFlyModeFlag && ImGui::IsMouseClicked(2)) {
-            glm::vec3 world_pos = glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f);
-
-            // picked in the plan, put on the body at the height the camera has above it
-            Global.FreeCameraInit[0] = world_geometry::plan_on_body(glm::dvec3{world_pos.x, world_geometry::height_above_body(Global.pCamera.Pos), world_pos.z});
-        }
-		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-		{
-			Global.CameraTeleport = teleport_target(glm::vec3(glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f)));
-		}
-		if (mode == 0 && ImGui::IsMouseDragging(0))
-		{
-			ImVec2 delta_im = ImGui::GetMouseDragDelta();
-			ImGui::ResetMouseDragDelta();
-
-			glm::vec2 delta(delta_im.x, delta_im.y);
-
-			translate -= delta / surface_size * 2.0f;
-		}
-		else
-		{
-			glm::vec3 world_pos = glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f);
-
-			map::sorted_object_list objects = map::Objects.find_in_range(glm::vec3(world_pos.x, NAN, world_pos.z), 0.03f / zoom);
-
-			if (ImGui::IsMouseClicked(1))
-			{
-				if (objects.size() > 1)
-					register_popup(std::make_unique<ui::disambiguation_popup>(*this, std::move(objects)));
-				else if (objects.size() == 1)
-					handle_map_object_click(*this, objects.begin()->second);
-				else
-				{
-					glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{world_pos.x, 0.0, world_pos.z}));
-					auto const nearestplan{glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}))};
-					if (!glm::isnan(nearest.x)
-					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearestplan.x, nearestplan.z)) < 60.0f)
-						register_popup(std::make_unique<obstacle_insert_window>(*this, nearest));
-				}
-			}
-			else if (!objects.empty())
-			{
-				handle_map_object_hover(objects.begin()->second);
-			}
-		}
-	}
+		handle_mouse(transform, aspect_transform, screen_origin, surface_size);
 
 	render_labels(transform, window_origin, surface_size);
 }
@@ -770,30 +792,7 @@ void ui::semaphore_window::render_content()
             if (auto const *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
                 gl->Update_AnimModel(model);
 #endif
-			auto state = model->LightGet(i);
-			if (!state)
-				continue;
-
-			glm::vec3 lamp_color = std::get<2>(*state).value_or(glm::vec3(0.5f));
-			glm::vec3 current_color = lamp_color * std::get<1>(*state);
-			float level = std::get<0>(*state);
-
-			if (level < 0.0f)
-				continue;
-
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lamp_color.x, lamp_color.y, lamp_color.z, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
-
-			if (std::string res = std::format("  ##{}", i); ImGui::Button(res.c_str()))
-			{
-				level += 1.0f;
-				if (level >= 3.0f)
-					level = 0.0f;
-
-				m_relay.post(user_command::setlight, (double)i, level, GLFW_PRESS, 0, glm::vec3(0.0f), &model->name());
-			}
-
-			ImGui::PopStyleColor(2);
+			render_lamp(*model, i);
 		}
 
 		ImGui::PopID();
@@ -815,6 +814,35 @@ void ui::semaphore_window::render_content()
 			m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &item->name());
 		}
 	}
+}
+
+// the button of a lamp of the signal, in the color it shines with: a click changes its state
+void ui::semaphore_window::render_lamp(TAnimModel &model, int const Lamp) const
+{
+	auto state = model.LightGet(Lamp);
+	if (!state)
+		return;
+
+	glm::vec3 lamp_color = std::get<2>(*state).value_or(glm::vec3(0.5f));
+	glm::vec3 current_color = lamp_color * std::get<1>(*state);
+	float level = std::get<0>(*state);
+
+	if (level < 0.0f)
+		return;
+
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lamp_color.x, lamp_color.y, lamp_color.z, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
+
+	if (std::string res = std::format("  ##{}", Lamp); ImGui::Button(res.c_str()))
+	{
+		level += 1.0f;
+		if (level >= 3.0f)
+			level = 0.0f;
+
+		m_relay.post(user_command::setlight, (double)Lamp, level, GLFW_PRESS, 0, glm::vec3(0.0f), &model.name());
+	}
+
+	ImGui::PopStyleColor(2);
 }
 
 ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launcher> sw) : popup(panel), m_switch(std::move(sw)) {}
@@ -865,18 +893,16 @@ void ui::track_switch_window::render_content()
     std::array<std::string, 4> names = { "ac", "ad", "bc", "bd" };
 
     for (size_t i = 0; i < 4; i++) {
-        if (m_switch->action[i]) {
-            if (ImGui::Button(names[i].c_str()))
-                m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->action[i]->name());
-            if (ImGui::IsItemHovered()) {
-                for (size_t j = 0; j < 4; j++) {
-                    if ((names[i][0] - 'a') != j && (names[i][1] - 'a') != j)
-                        continue;
-                    highlight.push_back(std::make_pair(m_switch->track[j], m_switch->preview[i][j] == '1' ? 1 : 0));
-                }
-            }
-            ImGui::SameLine();
+        if (nullptr == m_switch->action[i])
+            continue;
+        if (ImGui::Button(names[i].c_str()))
+            m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->action[i]->name());
+        for (size_t j = 0; ImGui::IsItemHovered() && j < 4; j++) {
+            // the two tracks the path goes between
+            if ((names[i][0] - 'a') == j || (names[i][1] - 'a') == j)
+                highlight.push_back(std::make_pair(m_switch->track[j], m_switch->preview[i][j] == '1' ? 1 : 0));
         }
+        ImGui::SameLine();
     }
 }
 

@@ -618,6 +618,56 @@ TEST_CASE("road point: the traffic of a spawn point not made ready ahead, one wi
 	test::check_golden_text("road_point_unready", text);
 }
 
+TEST_CASE("road point: the vehicles of a spawn point are counted in the isolated section of their lane only while they're on the road")
+{
+	test::Railway railway; // owns the sections, longer than the lanes have them
+	reset();
+	std::vector<TTrack *> lanes;
+	for (auto const *road : lay_street("street", -100.0, 2, 100.0))
+	{
+		std::ranges::copy(road->tracks(), std::back_inserter(lanes));
+	}
+	for (auto *lane : lanes)
+	{
+		railway.isolate(*lane, "section");
+	}
+	auto const axles = [&lanes] {
+		auto count{0};
+		for (auto const *lane : lanes)
+		{
+			count += lane->Isolated.front()->axles();
+		}
+		return count;
+	};
+	// what the table of the vehicles does with each one taken off, whenever any of them is
+	auto const erase_disabled = [] {
+		for (auto *vehicle : simulation::Vehicles.sequence())
+		{
+			if (false == vehicle->bEnabled)
+			{
+				vehicle->Axle0.CountOut();
+				vehicle->Axle1.CountOut();
+			}
+		}
+	};
+	auto &spawn{put_point("spawn", kind_type::spawn, {-40.0, 0.0, 1.0}, [](roadpoint_node::state &State) {
+		State.count = 3;
+		State.vehicles = vehicle_kinds({"star"});
+	})};
+	spawn.prepare();
+	CHECK(spawn.waiting() == 3);
+	CHECK(axles() == 0);
+	erase_disabled();
+	CHECK(axles() == 0);
+	spawn.update(30.0);
+	CHECK(spawn.waiting() == 2);
+	CHECK(axles() == 2);
+	erase_disabled();
+	CHECK(axles() == 2);
+	test::reset_scenery();
+	test::take_journal();
+}
+
 TEST_CASE("road point: a run of the traffic of a spawn point, its vehicles stuck, gone back, held at a crossing and taken off the road")
 {
 	std::string text;

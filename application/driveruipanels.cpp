@@ -45,6 +45,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/uart.h"
 #endif
 
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+#include "hardware/hardware_manager.h"
+#endif
 #include <format>
 #include <initializer_list>
 #include <list>
@@ -176,41 +179,7 @@ drivingaid_panel::update() {
             train->ggJointCtrl.SubModel != nullptr } ) ) };
 
     { // throttle, velocity, speed limits and grade
-        std::string expandedtext;
-        if( is_expanded ) {
-            // grade
-            std::string gradetext;
-            auto const reverser { ( physics->DirActive > 0 ? 1 : -1 ) };
-            // against the vertical at the vehicle: the y of its front on the plane, as always
-            if( auto const grade { -world_geometry::track_gradient( world_geometry::current_body(), controlled->VectorFront(), controlled->GetPosition() ) * 100 * ( controlled->DirectionGet() == reverser ? 1 : -1 ) * reverser }; std::abs( grade ) >= 0.25 ) {
-                std::snprintf(
-                    m_buffer.data(), m_buffer.size(),
-				    STR_C(" Grade: %.1f%%%%"),
-                    grade );
-                gradetext = m_buffer.data();
-            }
-            // next speed limit
-            auto const speedlimit { static_cast<int>( owner->VelDesired ) };
-            auto const [ nextspeedlimit, nextspeedlimitdistance ] { owner->next_speed_limit() };
-            std::string nextspeedlimittext;
-            if( nextspeedlimit != speedlimit ) {
-                std::snprintf(
-                    m_buffer.data(), m_buffer.size(),
-				    STR_C(", new limit: %d km/h in %.1f km"),
-                    nextspeedlimit,
-                    nextspeedlimitdistance * 0.001 );
-                nextspeedlimittext = m_buffer.data();
-            }
-            // current speed and limit
-            std::snprintf(
-                m_buffer.data(), m_buffer.size(),
-			    STR_C(" Speed: %d km/h (limit %d km/h%s)%s"),
-                static_cast<int>( std::floor( physics->Vel ) ),
-                speedlimit,
-                nextspeedlimittext.c_str(),
-                gradetext.c_str() );
-            expandedtext = m_buffer.data();
-        }
+        std::string const expandedtext { is_expanded ? speed_details( *controlled, *owner ) : "" };
         // base data and optional bits put together
         char direction { 'N' };
         if( physics->SpeedCtrlUnit.IsActive ) { direction = 'T'; }
@@ -268,27 +237,7 @@ drivingaid_panel::update() {
     }
 
     { // alerter, hints
-        std::string expandedtext;
-        if( is_expanded ) {
-            auto const stoptime { static_cast<int>( owner->ExchangeTime ) };
-            if( stoptime > 0 ) {
-                std::snprintf(
-                    m_buffer.data(), m_buffer.size(),
-				    STR_C(" Loading/unloading in progress (%d s left)"),
-                    stoptime );
-                expandedtext = m_buffer.data();
-            }
-            else {
-                auto const trackobstacledistance { std::abs( owner->TrackObstacle() ) };
-                if( trackobstacledistance <= 75.0 ) {
-                    std::snprintf(
-                        m_buffer.data(), m_buffer.size(),
-					    STR_C(" Another vehicle ahead (distance: %.1f m)"),
-                        trackobstacledistance );
-                    expandedtext = m_buffer.data();
-                }
-            }
-        }
+        std::string const expandedtext { is_expanded ? stop_details( *owner ) : "" };
         std::string textline =
 		    physics->SecuritySystem.is_vigilance_blinking() && (train == nullptr || train->fBlinkTimer > 0) ? STR("!ALERTER! ") : "          ";
         textline +=
@@ -296,6 +245,66 @@ drivingaid_panel::update() {
 
         text_lines.emplace_back( textline + "  " + expandedtext, Global.UITextColor );
     }
+}
+
+// the speed with its limits, and the grade
+std::string
+drivingaid_panel::speed_details( TDynamicObject const &Vehicle, TController const &Owner ) {
+
+    auto const *physics { Vehicle.physics };
+    // grade
+    std::string gradetext;
+    auto const reverser { ( physics->DirActive > 0 ? 1 : -1 ) };
+    // against the vertical at the vehicle: the y of its front on the plane, as always
+    if( auto const grade { -world_geometry::track_gradient( world_geometry::current_body(), Vehicle.VectorFront(), Vehicle.GetPosition() ) * 100 * ( Vehicle.DirectionGet() == reverser ? 1 : -1 ) * reverser }; std::abs( grade ) >= 0.25 ) {
+        std::snprintf(
+            m_buffer.data(), m_buffer.size(),
+		    STR_C(" Grade: %.1f%%%%"),
+            grade );
+        gradetext = m_buffer.data();
+    }
+    // next speed limit
+    auto const speedlimit { static_cast<int>( Owner.VelDesired ) };
+    auto const [ nextspeedlimit, nextspeedlimitdistance ] { Owner.next_speed_limit() };
+    std::string nextspeedlimittext;
+    if( nextspeedlimit != speedlimit ) {
+        std::snprintf(
+            m_buffer.data(), m_buffer.size(),
+		    STR_C(", new limit: %d km/h in %.1f km"),
+            nextspeedlimit,
+            nextspeedlimitdistance * 0.001 );
+        nextspeedlimittext = m_buffer.data();
+    }
+    // current speed and limit
+    std::snprintf(
+        m_buffer.data(), m_buffer.size(),
+	    STR_C(" Speed: %d km/h (limit %d km/h%s)%s"),
+        static_cast<int>( std::floor( physics->Vel ) ),
+        speedlimit,
+        nextspeedlimittext.c_str(),
+        gradetext.c_str() );
+    return m_buffer.data();
+}
+
+// how long the train is to stand yet, or how far the vehicle ahead is
+std::string
+drivingaid_panel::stop_details( TController const &Owner ) {
+
+    if( auto const stoptime { static_cast<int>( Owner.ExchangeTime ) }; stoptime > 0 ) {
+        std::snprintf(
+            m_buffer.data(), m_buffer.size(),
+            STR_C(" Loading/unloading in progress (%d s left)"),
+            stoptime );
+        return m_buffer.data();
+    }
+    if( auto const trackobstacledistance { std::abs( Owner.TrackObstacle() ) }; trackobstacledistance <= 75.0 ) {
+        std::snprintf(
+            m_buffer.data(), m_buffer.size(),
+            STR_C(" Another vehicle ahead (distance: %.1f m)"),
+            trackobstacledistance );
+        return m_buffer.data();
+    }
+    return {};
 }
 
 void
@@ -312,20 +321,20 @@ ImVec2
 drivingaid_panel::repair_size() const {
     auto const &style { ImGui::GetStyle() };
     auto const row { ImGui::GetFrameHeight() }; // of the title too
-    ImVec2 size {
+    ImVec2 needed {
         2.f * ( style.WindowPadding.x + style.FramePadding.x ) + ImGui::CalcTextSize( STR_C( "Repair coupler" ) ).x,
         2.f * ( style.WindowPadding.y + row ) };
     if( autopilot_driver() != nullptr ) {
-        size.y += style.ItemSpacing.y + row;
+        needed.y += style.ItemSpacing.y + row;
     }
     else {
-        size.x += row + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
+        needed.x += row + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
     }
     if( false == text_lines.empty() ) {
         // the lines below don't have to fit, and bring the scroll bar
-        size.x += style.ScrollbarSize;
+        needed.x += style.ScrollbarSize;
     }
-    return { std::ceil( size.x ), std::ceil( size.y ) };
+    return { std::ceil( needed.x ), std::ceil( needed.y ) };
 }
 
 void
@@ -475,27 +484,7 @@ timetable_panel::update() {
     if( is_expanded ) {
 
         if( owner->is_train() ) {
-            // consist data
-            auto consistmass { owner->fMass };
-            auto consistlength { owner->fLength };
-            if( false == owner->is_dmu()
-             && false == owner->is_emu() ) {
-				//odejmij lokomotywy czynne, a przynajmniej aktualną
-				consistmass -= owner->pVehicle->physics->TotalMass();
-				// subtract potential other half of a two-part vehicle
-				if( auto const *previous { owner->pVehicle->Prev( Coupling::permanent ) }; previous != nullptr ) { consistmass -= previous->physics->TotalMass(); }
-				auto const *next { owner->pVehicle->Next( Coupling::permanent ) };
-				if( next != nullptr ) { consistmass -= next->physics->TotalMass(); }
-			}
-            std::snprintf(
-                m_buffer.data(), m_buffer.size(),
-                STR_C("Consist weight: %d t (specified) %d t (actual)\nConsist length: %d m"),
-                static_cast<int>( table.LocLoad ),
-                static_cast<int>( consistmass / 1000 ),
-                static_cast<int>( consistlength ) );
-
-            text_lines.emplace_back( m_buffer.data(), Global.UITextColor );
-            text_lines.emplace_back( "", Global.UITextColor );
+            add_consist_lines( *owner );
         }
 
         if( 0 == table.StationCount ) {
@@ -514,64 +503,90 @@ timetable_panel::update() {
 			// header
 			m_tablelines.emplace_back(U8("┌─────┬────────────────────────────────────┬─────────┬─────┐"), Global.UITextColor);
 
-            Mtable::TMTableLine const *tableline;
             for( int i = table.StationStart; i <= table.StationCount; ++i ) {
-                // wyświetlenie pozycji z rozkładu
-                tableline = table.TimeTable.data() + i; // linijka rozkładu
-
-                bool vmaxchange { true };
-                if( i > table.StationStart ) {
-                    auto const *previoustableline { tableline - 1 };
-                    if( tableline->vmax == previoustableline->vmax ) {
-                        vmaxchange = false;
-                    }
-                }
-                std::string vmax { "   " };
-                if( true == vmaxchange ) {
-                    vmax += to_string( tableline->vmax, 0 );
-                    vmax = vmax.substr( vmax.size() - 3, 3 ); // z wyrównaniem do prawej
-                }
-                // the name as the timetable spells it; in utf-8 a letter can take more than one byte, the column is
-                // 34 characters wide
-                auto const station { utf8_fit( timetable::station_caption( tableline->StationLabel ), 34 ) };
-                auto const location { (
-                    ( tableline->km > 0.0 ?
-                        to_string( tableline->km, 2 ) :
-                        "" )
-                    + "                                  " )
-                    .substr( 0, 34 - tableline->StationWare.size() ) };
-                auto const arrival { (
-                    tableline->Ah >= 0 ?
-                        std::to_string( int( 100 + tableline->Ah ) ).substr( 1, 2 ) + ":" + to_minutes_str( tableline->Am, true, 3 ) :
-                        U8("  │   ") ) };
-                auto const departure { (
-                    tableline->Dh >= 0 ?
-                        std::to_string( int( 100 + tableline->Dh ) ).substr( 1, 2 ) + ":" + to_minutes_str( tableline->Dm, true, 3 ) :
-                        U8("  │   ") ) };
-                auto const traveltime { travel_time( table, i ) };
-                auto const linecolor { i != table.StationStart ? Global.UITextColor : stationColor( *owner, *vehicle ) };
-                std::string const trackcount{ ( tableline->TrackNo == 1 ? U8(" ┃  ") : U8(" ║  " )) };
-                m_tablelines.emplace_back(U8("│ ") + vmax + U8(" │ ") + station + trackcount + arrival + U8(" │ ") + traveltime + U8(" │"),
-                    linecolor );
-                m_tablelines.emplace_back(U8("│     │ ") + location + tableline->StationWare + trackcount + departure + U8(" │     │"),
-                    linecolor );
-                // divider/footer
-                if( i < table.StationCount ) {
-                    auto const *nexttableline { tableline + 1 };
-                    std::string const vmaxnext{ ( tableline->vmax == nexttableline->vmax ? U8("│     ├") : U8("├─────┼") ) };
-                    auto const trackcountnext{ ( nexttableline->TrackNo == 1 ? U8("╂") : U8("╫") ) };
-                    m_tablelines.emplace_back(
-                        vmaxnext + U8("────────────────────────────────────") + trackcountnext + U8("─────────┼─────┤"),
-                        Global.UITextColor );
-                }
-                else {
-                    m_tablelines.emplace_back(
-                        U8("└─────┴────────────────────────────────────┴─────────┴─────┘"),
-                        Global.UITextColor );
-                }
+                add_station_lines( *owner, *vehicle, i );
             }
         }
     } // is_expanded
+}
+
+// the weight and the length of the consist, as given and as they are
+void timetable_panel::add_consist_lines( TController const &Owner ) {
+
+    auto const &table { Owner.TrainTimetable() };
+    // consist data
+    auto consistmass { Owner.fMass };
+    auto consistlength { Owner.fLength };
+    if( false == Owner.is_dmu()
+     && false == Owner.is_emu() ) {
+		//odejmij lokomotywy czynne, a przynajmniej aktualną
+		consistmass -= Owner.pVehicle->physics->TotalMass();
+		// subtract potential other half of a two-part vehicle
+		if( auto const *previous { Owner.pVehicle->Prev( Coupling::permanent ) }; previous != nullptr ) { consistmass -= previous->physics->TotalMass(); }
+		auto const *next { Owner.pVehicle->Next( Coupling::permanent ) };
+		if( next != nullptr ) { consistmass -= next->physics->TotalMass(); }
+	}
+    std::snprintf(
+        m_buffer.data(), m_buffer.size(),
+        STR_C("Consist weight: %d t (specified) %d t (actual)\nConsist length: %d m"),
+        static_cast<int>( table.LocLoad ),
+        static_cast<int>( consistmass / 1000 ),
+        static_cast<int>( consistlength ) );
+
+    text_lines.emplace_back( m_buffer.data(), Global.UITextColor );
+    text_lines.emplace_back( "", Global.UITextColor );
+}
+
+// the rows of the table for a station, with the line under them
+void timetable_panel::add_station_lines( TController const &Owner, TDynamicObject const &Vehicle, int const Station ) {
+
+    auto const &table { Owner.TrainTimetable() };
+    // wyświetlenie pozycji z rozkładu
+    auto const *tableline { table.TimeTable.data() + Station }; // linijka rozkładu
+    auto const vmaxchange { Station <= table.StationStart || tableline->vmax != ( tableline - 1 )->vmax };
+    std::string vmax { "   " };
+    if( true == vmaxchange ) {
+        vmax += to_string( tableline->vmax, 0 );
+        vmax = vmax.substr( vmax.size() - 3, 3 ); // z wyrównaniem do prawej
+    }
+    // the name as the timetable spells it; in utf-8 a letter can take more than one byte, the column is
+    // 34 characters wide
+    auto const station { utf8_fit( timetable::station_caption( tableline->StationLabel ), 34 ) };
+    auto const location { (
+        ( tableline->km > 0.0 ?
+            to_string( tableline->km, 2 ) :
+            "" )
+        + "                                  " )
+        .substr( 0, 34 - tableline->StationWare.size() ) };
+    auto const arrival { (
+        tableline->Ah >= 0 ?
+            std::to_string( int( 100 + tableline->Ah ) ).substr( 1, 2 ) + ":" + to_minutes_str( tableline->Am, true, 3 ) :
+            U8("  │   ") ) };
+    auto const departure { (
+        tableline->Dh >= 0 ?
+            std::to_string( int( 100 + tableline->Dh ) ).substr( 1, 2 ) + ":" + to_minutes_str( tableline->Dm, true, 3 ) :
+            U8("  │   ") ) };
+    auto const traveltime { travel_time( table, Station ) };
+    auto const linecolor { Station != table.StationStart ? Global.UITextColor : stationColor( Owner, Vehicle ) };
+    std::string const trackcount{ ( tableline->TrackNo == 1 ? U8(" ┃  ") : U8(" ║  " )) };
+    m_tablelines.emplace_back(U8("│ ") + vmax + U8(" │ ") + station + trackcount + arrival + U8(" │ ") + traveltime + U8(" │"),
+        linecolor );
+    m_tablelines.emplace_back(U8("│     │ ") + location + tableline->StationWare + trackcount + departure + U8(" │     │"),
+        linecolor );
+    // divider/footer
+    if( Station < table.StationCount ) {
+        auto const *nexttableline { tableline + 1 };
+        std::string const vmaxnext{ ( tableline->vmax == nexttableline->vmax ? U8("│     ├") : U8("├─────┼") ) };
+        auto const trackcountnext{ ( nexttableline->TrackNo == 1 ? U8("╂") : U8("╫") ) };
+        m_tablelines.emplace_back(
+            vmaxnext + U8("────────────────────────────────────") + trackcountnext + U8("─────────┼─────┤"),
+            Global.UITextColor );
+    }
+    else {
+        m_tablelines.emplace_back(
+            U8("└─────┴────────────────────────────────────┴─────────┴─────┘"),
+            Global.UITextColor );
+    }
 }
 
 glm::vec4 timetable_panel::stationColor( TController const &Owner, TDynamicObject const &Vehicle ) const {
@@ -688,6 +703,9 @@ void debug_panel::update()
 #ifdef WITH_UART
     m_uartlines.clear();
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    m_hardwarelines.clear();
+#endif
 
 	update_section_vehicle( m_vehiclelines );
 	update_section_engine( m_enginelines );
@@ -701,6 +719,9 @@ void debug_panel::update()
 	update_section_coupler( m_couplerlines );
 #ifdef WITH_UART
     update_section_uart(m_uartlines);
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    update_section_hardware(m_hardwarelines);
 #endif
 }
 
@@ -722,6 +743,10 @@ bool render_section_memcells() {
 
 void
 debug_panel::render() {
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    // a controller waiting for an answer must be visible whether the panel is open or not
+    render_hardware_prompt();
+#endif
     if( false == is_open ) { return; }
 
 	ImGui::PushFont(ui_layer::font_mono);
@@ -767,13 +792,18 @@ debug_panel::render() {
         if(true == render_section( "UART", m_uartlines)) {
             // the names of the ports for the list, kept by the vector for the call only (they were leaked every frame)
             std::vector<char const *> avlports;
-            avlports.reserve(UartStatus.available_ports.size());
-            for (auto const &port : UartStatus.available_ports) {
+            avlports.reserve(UartStatus().available_ports.size());
+            for (auto const &port : UartStatus().available_ports) {
                 avlports.push_back(port.c_str());
             }
-            ImGui::Combo("Port", &UartStatus.selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
-            ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list.data(), static_cast<int>(uart_baudrates_list_num));
-            ImGui::Checkbox("Enabled", &UartStatus.enabled);
+            ImGui::Combo("Port", &UartStatus().selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
+            ImGui::Combo("Baud", &UartStatus().selected_baud_index, uart_baudrates_list.data(), static_cast<int>(uart_baudrates_list_num));
+            ImGui::Checkbox("Enabled", &UartStatus().enabled);
+        }
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+        if( true == ImGui::CollapsingHeader( "Hardware Protocol v2" ) ) {
+            render_section_hardware();
         }
 #endif
         // toggles
@@ -923,12 +953,33 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
     if( m_input.vehicle == nullptr ) { return; }
     if( m_input.physics == nullptr ) { return; }
 
+    add_vehicle_state( Output );
+    add_vehicle_devices( Output );
+    add_vehicle_controllers( Output );
+    add_vehicle_brakes( Output );
+    add_vehicle_motion( Output );
+    if( m_input.physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
+        add_vehicle_power( Output );
+    }
+
+    auto const &physics { *m_input.physics };
+	if (!std::isnan(last_time)) {
+		double dt = Timer::GetTime() - last_time;
+		AccN_jerk_graph.update(static_cast<float>((physics.AccN() - last_AccN) / dt));
+		AccN_acc_graph.update(static_cast<float>(physics.AccN()));
+	}
+
+	last_AccN = static_cast<float>(physics.AccN());
+	last_time = Timer::GetTime();
+}
+
+// the name, the load, the engine and the couplers of the vehicle
+void
+debug_panel::add_vehicle_state( std::vector<text_line> &Output ) {
+
     auto const &vehicle { *m_input.vehicle };
     auto const &physics { *m_input.physics };
-
     auto const isowned { vehicle.ctOwner != nullptr && vehicle.ctOwner->Vehicle() != m_input.vehicle };
-    auto const isdieselenginepowered { physics.EngineType == TEngineType::DieselElectric || physics.EngineType == TEngineType::DieselEngine };
-    auto const isdieselinshuntmode { physics.ShuntMode && physics.EngineType == TEngineType::DieselElectric };
 
     std::snprintf(
         m_buffer.data(), m_buffer.size(),
@@ -944,6 +995,15 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         update_vehicle_coupler( VehicleEnd::rear ).c_str() );
 
     Output.emplace_back( std::string{ m_buffer.data() }, Global.UITextColor );
+}
+
+// the devices of the vehicle and the power going through its couplers
+void
+debug_panel::add_vehicle_devices( std::vector<text_line> &Output ) {
+
+    using enum VehicleEnd;
+    auto const &physics { *m_input.physics };
+    auto const isdieselenginepowered { physics.EngineType == TEngineType::DieselElectric || physics.EngineType == TEngineType::DieselEngine };
 
     std::string radiotext;
     if( m_input.mechanik ) {
@@ -956,11 +1016,11 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.lowVoltage.IsBatteryOn() ? 'B' : '.',
         physics.pantographAir.valve.is_active ? '+' : '.',
         state_mark( {
-            { physics.pantographs[VehicleEnd::rear].valve.is_active, 'O' },
-            { physics.pantographs[VehicleEnd::rear].valve.is_enabled, 'o' } } ),
+            { physics.pantographs[rear].valve.is_active, 'O' },
+            { physics.pantographs[rear].valve.is_enabled, 'o' } } ),
         state_mark( {
-            { physics.pantographs[VehicleEnd::front].valve.is_active, 'P' },
-            { physics.pantographs[VehicleEnd::front].valve.is_enabled, 'p' } } ),
+            { physics.pantographs[front].valve.is_active, 'P' },
+            { physics.pantographs[front].valve.is_enabled, 'p' } } ),
         state_mark( {
             { physics.pantographAir.IsPressureLockActive(), '!' },
             { physics.pantographAir.IsPressureSwitchPrimed(), '*' } } ),
@@ -1003,23 +1063,32 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         std::string( isdieselenginepowered ? STR(" oil pressure: ") + to_string( physics.OilPump.pressure, 2 )  : "" ).c_str(),
         // power transfers
         // 3000v
-        physics.Couplers[ VehicleEnd::front ].power_high.voltage,
-        physics.Couplers[ VehicleEnd::front ].power_high.current,
-        std::string( physics.Couplers[ VehicleEnd::front ].power_high.is_local ? ":" : ":=" ).c_str(),
+        physics.Couplers[ front ].power_high.voltage,
+        physics.Couplers[ front ].power_high.current,
+        std::string( physics.Couplers[ front ].power_high.is_local ? ":" : ":=" ).c_str(),
         physics.EngineVoltage,
-        std::string( physics.Couplers[ VehicleEnd::rear ].power_high.is_local ? ":" : "=:" ).c_str(),
-        physics.Couplers[ VehicleEnd::rear ].power_high.voltage,
-        physics.Couplers[ VehicleEnd::rear ].power_high.current,
+        std::string( physics.Couplers[ rear ].power_high.is_local ? ":" : "=:" ).c_str(),
+        physics.Couplers[ rear ].power_high.voltage,
+        physics.Couplers[ rear ].power_high.current,
         // 110v
-        physics.Couplers[ VehicleEnd::front ].power_110v.voltage,
-        physics.Couplers[ VehicleEnd::front ].power_110v.current,
-        std::string( physics.Couplers[ VehicleEnd::front ].power_110v.is_local ? ":" : ":=" ).c_str(),
+        physics.Couplers[ front ].power_110v.voltage,
+        physics.Couplers[ front ].power_110v.current,
+        std::string( physics.Couplers[ front ].power_110v.is_local ? ":" : ":=" ).c_str(),
         physics.PowerCircuits[ 1 ].first,
-        std::string( physics.Couplers[ VehicleEnd::rear ].power_110v.is_local ? ":" : "=:" ).c_str(),
-        physics.Couplers[ VehicleEnd::rear ].power_110v.voltage,
-        physics.Couplers[ VehicleEnd::rear ].power_110v.current );
+        std::string( physics.Couplers[ rear ].power_110v.is_local ? ":" : "=:" ).c_str(),
+        physics.Couplers[ rear ].power_110v.voltage,
+        physics.Couplers[ rear ].power_110v.current );
 
     Output.emplace_back( m_buffer.data(), Global.UITextColor );
+}
+
+// the controllers, the revolutions and the temperatures
+void
+debug_panel::add_vehicle_controllers( std::vector<text_line> &Output ) {
+
+    auto const &physics { *m_input.physics };
+    auto const isdieselenginepowered { physics.EngineType == TEngineType::DieselElectric || physics.EngineType == TEngineType::DieselEngine };
+    auto const isdieselinshuntmode { physics.ShuntMode && physics.EngineType == TEngineType::DieselElectric };
 
     std::snprintf(
         m_buffer.data(), m_buffer.size(),
@@ -1055,6 +1124,13 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
     }
 
     Output.emplace_back( textline, Global.UITextColor );
+}
+
+// the brakes and the pressures
+void
+debug_panel::add_vehicle_brakes( std::vector<text_line> &Output ) {
+
+    auto const &physics { *m_input.physics };
 
     std::snprintf(
         m_buffer.data(), m_buffer.size(),
@@ -1082,7 +1158,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.air.MainReservoirPressure(),
         physics.brakes.distributor->GetCRP() );
 
-    textline = m_buffer.data();
+    std::string textline { m_buffer.data() };
 
     if( physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
         std::snprintf(
@@ -1094,6 +1170,14 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
     }
 
 	Output.emplace_back( textline, Global.UITextColor );
+}
+
+// the forces, the acceleration and the position
+void
+debug_panel::add_vehicle_motion( std::vector<text_line> &Output ) {
+
+    auto const &vehicle { *m_input.vehicle };
+    auto const &physics { *m_input.physics };
 
     int occupiedcab { physics.CabOccupied() };
     if( occupiedcab == 0 ) {
@@ -1120,40 +1204,36 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         vehicle.GetPosition().z );
 
     Output.emplace_back( m_buffer.data(), Global.UITextColor );
+}
 
-    if( physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
-        std::snprintf(m_buffer.data(), m_buffer.size(), STR_C("Power use:\n drawn:    %.1f kWh\n returned: %.1f kWh\n balance:  %.1f kWh"),
-                      physics.EnergyMeter.first, -physics.EnergyMeter.second, physics.EnergyMeter.first + physics.EnergyMeter.second);
-        textline = m_buffer.data();
-        if( DebugTractionFlag ) {
-            for( int i = 0; i < vehicle.iAnimType[ ANIM_PANTS ]; ++i ) { // pętla po wszystkich pantografach
-                auto const *p { vehicle.pants[ i ].fParamPants };
-                if( p && p->hvPowerWire ) {
-                    auto const *powerwire { p->hvPowerWire };
-                    std::snprintf(
-                        m_buffer.data(), m_buffer.size(),
-                        STR_C("\n pantograph %d: drawing from: [%s, %s] through: [%.2f, %.2f, %.2f]"),
-                        i,
-                        powerwire->psPower[ 0 ] ? powerwire->psPower[ 0 ]->name().c_str() : "none",
-                        powerwire->psPower[ 1 ] ? powerwire->psPower[ 1 ]->name().c_str() : "none",
-                        powerwire->pPoint1[ 0 ],
-                        powerwire->pPoint1[ 1 ],
-                        powerwire->pPoint1[ 2 ] );
-                    textline += m_buffer.data();
-                }
-            }
+// the energy drawn and returned, and the wires the pantographs draw it from
+void
+debug_panel::add_vehicle_power( std::vector<text_line> &Output ) {
+
+    auto const &vehicle { *m_input.vehicle };
+    auto const &physics { *m_input.physics };
+
+    std::snprintf(m_buffer.data(), m_buffer.size(), STR_C("Power use:\n drawn:    %.1f kWh\n returned: %.1f kWh\n balance:  %.1f kWh"),
+                  physics.EnergyMeter.first, -physics.EnergyMeter.second, physics.EnergyMeter.first + physics.EnergyMeter.second);
+    std::string textline { m_buffer.data() };
+    if( DebugTractionFlag ) {
+        for( int i = 0; i < vehicle.iAnimType[ ANIM_PANTS ]; ++i ) { // pętla po wszystkich pantografach
+            auto const *p { vehicle.pants[ i ].fParamPants };
+            if( p == nullptr || p->hvPowerWire == nullptr ) { continue; }
+            auto const *powerwire { p->hvPowerWire };
+            std::snprintf(
+                m_buffer.data(), m_buffer.size(),
+                STR_C("\n pantograph %d: drawing from: [%s, %s] through: [%.2f, %.2f, %.2f]"),
+                i,
+                powerwire->psPower[ 0 ] ? powerwire->psPower[ 0 ]->name().c_str() : "none",
+                powerwire->psPower[ 1 ] ? powerwire->psPower[ 1 ]->name().c_str() : "none",
+                powerwire->pPoint1[ 0 ],
+                powerwire->pPoint1[ 1 ],
+                powerwire->pPoint1[ 2 ] );
+            textline += m_buffer.data();
         }
-	Output.emplace_back( textline, Global.UITextColor );
     }
-
-	if (!std::isnan(last_time)) {
-		double dt = Timer::GetTime() - last_time;
-		AccN_jerk_graph.update(static_cast<float>((physics.AccN() - last_AccN) / dt));
-		AccN_acc_graph.update(static_cast<float>(physics.AccN()));
-	}
-
-	last_AccN = static_cast<float>(physics.AccN());
-	last_time = Timer::GetTime();
+    Output.emplace_back( textline, Global.UITextColor );
 }
 
 void debug_panel::graph_data::update(float val) {
@@ -1226,104 +1306,119 @@ debug_panel::update_vehicle_brake() const {
 void
 debug_panel::update_section_engine( std::vector<text_line> &Output ) const {
 
-	if( m_input.vehicle == nullptr ) { return; }
-	if( m_input.physics == nullptr ) { return; }
+    if( m_input.vehicle == nullptr ) { return; }
+    if( m_input.physics == nullptr ) { return; }
 
-	auto const &vehicle{ *m_input.vehicle };
-	auto const &physics{ *m_input.physics };
+    auto const &physics { *m_input.physics };
 
-	// induction motor data
-	if( physics.EngineType == TEngineType::ElectricInductionMotor ) {
-
-		Output.emplace_back( "      eimc:            eimv:            press:", Global.UITextColor );
-		auto const config{ physics.inductionMotor.ConfigListing() };
-		auto const state{ physics.inductionMotor.StateListing() };
-		for( int i = 0; i <= 20; ++i ) {
-
-			std::string parameters =
-			    std::string( config[ i ].first ) + to_string( config[ i ].second, 2, 9 )
-			    + " | "
-			    + std::string( state[ i ].first ) + to_string( state[ i ].second, 2, 9 );
-
-			if( i < 10 ) {
-				parameters +=
-                    m_input.train != nullptr && m_input.train->Dynamic() == m_input.vehicle ? " | " + TTrain::fPress_labels[i] + to_string(m_input.train->fPress[i][0], 2, 9) : "";
-			}
-			else if( i == 12 ) {
-				parameters += "        med:";
-			}
-			else if( i >= 13 ) {
-				parameters += " | " + std::string( physics::ConsistBrakeBlending::Labels[ i - 13 ] ) + to_string( vehicle.brakeBlending.Figures()[ i - 13 ], 2, 9 );
-			}
-
-            Output.emplace_back( parameters, Global.UITextColor );
-        }
-        Output.emplace_back( "Inverter:\n frequency: " + to_string( physics.inductionMotor.inverterFrequency, 2 ), Global.UITextColor );
-    }
+    // induction motor data
+    if( physics.EngineType == TEngineType::ElectricInductionMotor ) { add_inverter_lines( Output ); }
     // the genset of a dual-mode vehicle
-    if( physics.Genset.fitted() ) {
-        auto const &genset { physics.Genset };
-        char const *state { "stopped" };
-        if( genset.fault != physics::genset_device::fault_t::none ) { state = "fault"; }
-        else if( genset.is_cranking ) { state = "starting"; }
-        else if( genset.is_active ) { state = "running"; }
-        std::string parameterstext = std::string( "genset      " ) + state + ( physics.GensetSelected() ? ", traction" : "" );
-        std::vector< std::pair <std::string, double> > const gensetvalues {
-            { "  rpm: ", genset.sound_rpm() },
-            { " volt: ", genset.voltage },
-            { "power: ", genset.output },
-            { "f_act: ", genset.fuel_flow },
-            { "f_tot: ", genset.fuel_used } };
-        for( auto const &[parametername, parametervalue] : gensetvalues ) {
-            parameterstext += "\n" + parametername + to_string( parametervalue, 2, 9 );
-        }
-        parameterstext += "\nlevel: " + ( genset.has_tank() ? to_string( genset.fuel_level, 2, 9 ) : std::string( "        -" ) );
-        Output.emplace_back( parameterstext, Global.UITextColor );
-    }
+    if( physics.Genset.fitted() ) { add_genset_lines( Output ); }
     // diesel engine data
-    if( physics.EngineType == TEngineType::DieselEngine ) {
+    if( physics.EngineType == TEngineType::DieselEngine ) { add_diesel_lines( Output ); }
+}
 
-		double fuel_mean = 0.0;
-		if (physics.DistCounter() > 0.5) {
-			fuel_mean = 100 * physics.diesel.fuelConsumedTotal / physics.DistCounter();
+void
+debug_panel::add_inverter_lines( std::vector<text_line> &Output ) const {
+
+    auto const &vehicle { *m_input.vehicle };
+    auto const &physics { *m_input.physics };
+
+	Output.emplace_back( "      eimc:            eimv:            press:", Global.UITextColor );
+	auto const config{ physics.inductionMotor.ConfigListing() };
+	auto const state{ physics.inductionMotor.StateListing() };
+	for( int i = 0; i <= 20; ++i ) {
+
+		std::string parameters =
+		    std::string( config[ i ].first ) + to_string( config[ i ].second, 2, 9 )
+		    + " | "
+		    + std::string( state[ i ].first ) + to_string( state[ i ].second, 2, 9 );
+
+		if( i < 10 ) {
+			parameters +=
+                m_input.train != nullptr && m_input.train->Dynamic() == m_input.vehicle ? " | " + TTrain::fPress_labels[i] + to_string(m_input.train->fPress[i][0], 2, 9) : "";
+		}
+		else if( i == 12 ) {
+			parameters += "        med:";
+		}
+		else if( i >= 13 ) {
+			parameters += " | " + std::string( physics::ConsistBrakeBlending::Labels[ i - 13 ] ) + to_string( vehicle.brakeBlending.Figures()[ i - 13 ], 2, 9 );
 		}
 
-        std::string parameterstext = "param       value";
-        std::vector< std::pair <std::string, double> > const paramvalues {
-			{ "  rpm: ", physics.enrot * 60.0 },
-			{ "efill: ", physics.diesel.fill },
-            { "etorq: ", physics.diesel.torque },
-			{ "power: ", physics.diesel.power },
-			{ "f_act: ", physics.diesel.fuelConsumptionActual },
-			{ "f_tot: ", physics.diesel.fuelConsumedTotal },
-			{ "fmean: ", fuel_mean },
-            { "creal: ", physics.diesel.clutchPressure },
-            { "cdesi: ", physics.diesel.clutchState },
-            { "cdelt: ", physics.diesel.clutchSlip },
-            { "gears: ", physics.diesel.automaticGearShift} };
-        for( auto const &[parametername, parametervalue] : paramvalues ) {
-            parameterstext += "\n" + parametername + to_string( parametervalue, 2, 9 );
-        }
-        Output.emplace_back( parameterstext, Global.UITextColor );
+        Output.emplace_back( parameters, Global.UITextColor );
+    }
+    Output.emplace_back( "Inverter:\n frequency: " + to_string( physics.inductionMotor.inverterFrequency, 2 ), Global.UITextColor );
+}
 
-        parameterstext = "hydro      value";
-        std::vector< std::pair <std::string, double> > const hydrovalues {
-            { "hTCnI: ", physics.torqueConverter.revolutionsIn },
-            { "hTCnO: ", physics.torqueConverter.revolutionsOut },
-            { "hTCTM: ", physics.torqueConverter.torqueRatio },
-            { "hTCTI: ", physics.torqueConverter.torqueIn },
-            { "hTCTO: ", physics.torqueConverter.torqueOut },
-            { "hTCfl: ", physics.torqueConverter.fill },
-            { "hRtFl: ", physics.retarder.fill } ,
-			{ " hRtn: ", physics.retarder.revolutions } ,
-			{ "hRtTq: ", physics.retarder.torque }
+void
+debug_panel::add_genset_lines( std::vector<text_line> &Output ) const {
 
-		};
-		for( auto const &[parametername, parametervalue] : hydrovalues ) {
-			parameterstext += "\n" + parametername + to_string( parametervalue, 2, 9 );
-		}
-		Output.emplace_back( parameterstext, Global.UITextColor );
+    auto const &physics { *m_input.physics };
+    auto const &genset { physics.Genset };
+    char const *state { "stopped" };
+    if( genset.fault != physics::genset_device::fault_t::none ) { state = "fault"; }
+    else if( genset.is_cranking ) { state = "starting"; }
+    else if( genset.is_active ) { state = "running"; }
+    std::string parameterstext = std::string( "genset      " ) + state + ( physics.GensetSelected() ? ", traction" : "" );
+    std::vector< std::pair <std::string, double> > const gensetvalues {
+        { "  rpm: ", genset.sound_rpm() },
+        { " volt: ", genset.voltage },
+        { "power: ", genset.output },
+        { "f_act: ", genset.fuel_flow },
+        { "f_tot: ", genset.fuel_used } };
+    for( auto const &[parametername, parametervalue] : gensetvalues ) {
+        parameterstext += "\n" + parametername + to_string( parametervalue, 2, 9 );
+    }
+    parameterstext += "\nlevel: " + ( genset.has_tank() ? to_string( genset.fuel_level, 2, 9 ) : std::string( "        -" ) );
+    Output.emplace_back( parameterstext, Global.UITextColor );
+}
+
+void
+debug_panel::add_diesel_lines( std::vector<text_line> &Output ) const {
+
+    auto const &physics { *m_input.physics };
+
+	double fuel_mean = 0.0;
+	if (physics.DistCounter() > 0.5) {
+		fuel_mean = 100 * physics.diesel.fuelConsumedTotal / physics.DistCounter();
 	}
+
+    std::string parameterstext = "param       value";
+    std::vector< std::pair <std::string, double> > const paramvalues {
+		{ "  rpm: ", physics.enrot * 60.0 },
+		{ "efill: ", physics.diesel.fill },
+        { "etorq: ", physics.diesel.torque },
+		{ "power: ", physics.diesel.power },
+		{ "f_act: ", physics.diesel.fuelConsumptionActual },
+		{ "f_tot: ", physics.diesel.fuelConsumedTotal },
+		{ "fmean: ", fuel_mean },
+        { "creal: ", physics.diesel.clutchPressure },
+        { "cdesi: ", physics.diesel.clutchState },
+        { "cdelt: ", physics.diesel.clutchSlip },
+        { "gears: ", physics.diesel.automaticGearShift} };
+    for( auto const &[parametername, parametervalue] : paramvalues ) {
+        parameterstext += "\n" + parametername + to_string( parametervalue, 2, 9 );
+    }
+    Output.emplace_back( parameterstext, Global.UITextColor );
+
+    parameterstext = "hydro      value";
+    std::vector< std::pair <std::string, double> > const hydrovalues {
+        { "hTCnI: ", physics.torqueConverter.revolutionsIn },
+        { "hTCnO: ", physics.torqueConverter.revolutionsOut },
+        { "hTCTM: ", physics.torqueConverter.torqueRatio },
+        { "hTCTI: ", physics.torqueConverter.torqueIn },
+        { "hTCTO: ", physics.torqueConverter.torqueOut },
+        { "hTCfl: ", physics.torqueConverter.fill },
+        { "hRtFl: ", physics.retarder.fill } ,
+		{ " hRtn: ", physics.retarder.revolutions } ,
+		{ "hRtTq: ", physics.retarder.torque }
+
+	};
+	for( auto const &[parametername, parametervalue] : hydrovalues ) {
+		parameterstext += "\n" + parametername + to_string( parametervalue, 2, 9 );
+	}
+	Output.emplace_back( parameterstext, Global.UITextColor );
 }
 
 void
@@ -1473,7 +1568,7 @@ debug_panel::update_section_scantable( std::vector<text_line> &Output ) const {
 #ifdef WITH_UART
 void
 debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
-    uart_status const *status = &UartStatus;
+    uart_status const *status = &UartStatus();
 
     Output.emplace_back(
         ("Port: " + status->port_name).c_str(),
@@ -1493,6 +1588,271 @@ debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
         std::format( "Packets sent: {} Packets received: {}", status->packets_sent, status->packets_received ).c_str(),
         Global.UITextColor
     );
+}
+#endif
+
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+
+namespace {
+
+char const *const hardware_baudrates[] = {
+    "9600", "19200", "38400", "57600", "115200", "230400", "250000", "500000", "1000000", "2000000" };
+
+} // anonymous namespace
+
+void
+debug_panel::update_section_hardware( std::vector<text_line> &Output ) {
+
+    auto const *manager = hardware::hardware_manager::instance();
+    if( manager == nullptr ) { return; }
+
+    // one entry per link, in the same order as the reports; render_section_hardware()
+    // interleaves them with the controls of each link
+    for( auto const &report : manager->reports() ) {
+
+        auto const &protocol = report.protocol;
+
+        std::string textline =
+            ( report.device_name.empty() ? std::string( "(waiting for device)" ) : report.device_name )
+            + ( report.device_role.empty() ? "" : " [" + report.device_role + "]" )
+            + ( report.device_id.empty() ? "" : " id: " + report.device_id )
+            + ( report.firmware_version.empty() ? "" : " fw: " + report.firmware_version );
+
+        textline +=
+            "\n" + report.transport_kind + " " + report.endpoint
+            + "  " + ( report.enabled ? hardware::to_string( report.state ) : "OFF" )
+            + " / " + hardware::to_string( report.session );
+
+        if( report.session_id != 0 ) {
+            textline +=
+                "\nprotocol v" + std::to_string( report.protocol_major ) + "." + std::to_string( report.protocol_minor )
+                + "  session " + std::to_string( report.session_id )
+                + "  frame " + std::to_string( report.frame_size ) + " b"
+                + "  handles " + std::to_string( report.handles )
+                + "  subscriptions " + std::to_string( report.subscriptions );
+        }
+
+        textline +=
+            "\nrx " + to_string( protocol.rx_rate, 0 ) + " pkt/s"
+            + "  tx " + to_string( protocol.tx_rate, 0 ) + " pkt/s"
+            + "  rtt " + to_string( protocol.round_trip_time_ms, 1 ) + " ms"
+            + "  last frame " + to_string( protocol.last_rx_age, 2 ) + " s ago";
+
+        textline +=
+            "\nframes rx " + std::to_string( protocol.rx_frames ) + " tx " + std::to_string( protocol.tx_frames )
+            + "  bytes rx " + std::to_string( report.transport.rx_bytes ) + " tx " + std::to_string( report.transport.tx_bytes );
+
+        textline +=
+            "\nprotocol errors: crc " + std::to_string( protocol.crc_errors )
+            + "  frame " + std::to_string( protocol.frame_errors )
+            + "  length " + std::to_string( protocol.length_errors )
+            + "  version " + std::to_string( protocol.version_errors )
+            + "  gaps " + std::to_string( protocol.sequence_gaps );
+
+        textline +=
+            "\nunknown: message " + std::to_string( protocol.unknown_messages )
+            + "  symbol " + std::to_string( protocol.unknown_symbols )
+            + "  handle " + std::to_string( protocol.unknown_handles )
+            + "  duplicates " + std::to_string( protocol.duplicate_commands )
+            + "  rate limited " + std::to_string( protocol.rate_limited )
+            + "  handshakes " + std::to_string( protocol.handshakes );
+
+        textline +=
+            "\nack " + std::to_string( protocol.acks )
+            + "  nack " + std::to_string( protocol.nacks )
+            + "  state updates " + std::to_string( protocol.state_updates )
+            + "  commands " + std::to_string( protocol.commands_executed )
+            + "  controls " + std::to_string( protocol.controls_applied );
+
+        textline +=
+            "\nsession uptime " + to_string( protocol.connection_uptime, 0 ) + " s"
+            + "  transport errors " + std::to_string( report.transport.transport_errors )
+            + "  reconnects " + std::to_string( report.transport.reconnects );
+
+        if( false == report.transport.last_error.empty() ) {
+            textline += "\nlast transport error: " + report.transport.last_error;
+        }
+
+        if( true == report.device.available ) {
+            textline +=
+                "\ndevice: uptime " + std::to_string( report.device.uptime_ms / 1000 ) + " s"
+                + ", supply " + to_string( report.device.supply_voltage, 2 ) + " V"
+                + ", temperature " + to_string( report.device.temperature, 1 ) + " deg C"
+                + ", overflows rx " + std::to_string( report.device.rx_overflows ) + " tx " + std::to_string( report.device.tx_overflows )
+                + ", watchdog resets " + std::to_string( report.device.watchdog_resets );
+            if( false == report.device.firmware_build.empty() ) {
+                textline += ", build " + report.device.firmware_build;
+            }
+        }
+
+        Output.emplace_back( textline, Global.UITextColor );
+    }
+}
+
+void
+debug_panel::render_section_hardware() {
+
+    auto *manager = hardware::hardware_manager::instance();
+    if( manager == nullptr ) {
+        ImGui::TextUnformatted( "(the hardware protocol is not running)" );
+        return;
+    }
+
+    auto const &reports = manager->reports();
+    if( m_hardwarefunction.size() < reports.size() ) {
+        m_hardwarefunction.resize( reports.size(), 0 );
+    }
+
+    for( std::size_t index = 0; index < reports.size(); ++index ) {
+
+        auto const &report = reports[ index ];
+        ImGui::PushID( static_cast<int>( index ) );
+        ImGui::Separator();
+
+        if( index < m_hardwarelines.size() ) {
+            auto const &line = m_hardwarelines[ index ];
+            ImGui::TextColored( ImVec4( line.color.r, line.color.g, line.color.b, line.color.a ), "%s", line.data.c_str() );
+        }
+
+        // switching a link off closes its port, so the controller can be reprogrammed
+        if( ImGui::Button( report.enabled ? "Disconnect" : "Connect" ) ) {
+            manager->set_link_enabled( index, false == report.enabled );
+        }
+        ImGui::SameLine();
+        if( ImGui::Button( "Remove" ) ) {
+            manager->remove_link( index );
+            ImGui::PopID();
+            break;
+        }
+
+        if( false == report.functions.empty() ) {
+
+            auto &selection = m_hardwarefunction[ index ];
+            if( selection >= static_cast<int>( report.functions.size() ) ) { selection = 0; }
+            if( selection < 0 ) { selection = 0; }
+
+            std::vector<char const *> names;
+            names.reserve( report.functions.size() );
+            for( auto const &function : report.functions ) {
+                names.emplace_back( function.name.c_str() );
+            }
+
+            bool const running = ( report.diagnostic.state == hardware::diagnostic_state::running );
+
+            ImGui::SetNextItemWidth( 260 * Global.ui_scale );
+            ImGui::Combo( "###diagnosticfunction", &selection, names.data(), static_cast<int>( names.size() ) );
+            ImGui::SameLine();
+            if( true == running ) {
+                if( ImGui::Button( "Cancel" ) ) {
+                    manager->cancel_diagnostic( index );
+                }
+            }
+            else {
+                if( ImGui::Button( "Run diagnostic" ) ) {
+                    manager->start_diagnostic( index, report.functions[ selection ].id );
+                }
+            }
+        }
+
+        if( report.diagnostic.state != hardware::diagnostic_state::idle ) {
+            ImGui::Text(
+                "diagnostic %u: %s %u%% %s",
+                static_cast<unsigned>( report.diagnostic.function ),
+                hardware::to_string( report.diagnostic.state ),
+                static_cast<unsigned>( report.diagnostic.progress ),
+                report.diagnostic.message.c_str() );
+        }
+
+        if( false == report.log.empty() ) {
+            if( true == ImGui::TreeNode( "Device log" ) ) {
+                ImGui::BeginChild( "###devicelog", ImVec2S( 0, 140 ), true );
+                for( auto const &entry : report.log ) {
+                    ImGui::Text(
+                        "[%8.3f] %-7s %s",
+                        entry.device_uptime_ms / 1000.0,
+                        hardware::to_string( entry.severity ),
+                        entry.text.c_str() );
+                }
+                ImGui::EndChild();
+                ImGui::TreePop();
+            }
+        }
+
+        ImGui::PopID();
+    }
+
+    // adding a controller which appeared after the simulation started
+    ImGui::Separator();
+    m_hardwareportnames = manager->available_ports();
+    m_hardwareports.clear();
+    for( auto const &name : m_hardwareportnames ) {
+        m_hardwareports.emplace_back( name.c_str() );
+    }
+
+    if( true == m_hardwareports.empty() ) {
+        ImGui::TextUnformatted( "(no serial ports detected)" );
+    }
+    else {
+        if( m_hardwareport >= static_cast<int>( m_hardwareports.size() ) ) { m_hardwareport = -1; }
+        ImGui::SetNextItemWidth( 140 * Global.ui_scale );
+        ImGui::Combo( "###hardwareport", &m_hardwareport, m_hardwareports.data(), static_cast<int>( m_hardwareports.size() ) );
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth( 120 * Global.ui_scale );
+        ImGui::Combo( "###hardwarebaud", &m_hardwarebaud, hardware_baudrates, static_cast<int>( sizeof( hardware_baudrates ) / sizeof( hardware_baudrates[ 0 ] ) ) );
+        ImGui::SameLine();
+        if( ImGui::Button( "Add controller" ) ) {
+            if( ( m_hardwareport >= 0 ) && ( m_hardwareport < static_cast<int>( m_hardwareportnames.size() ) ) ) {
+                manager->add_serial_link( m_hardwareportnames[ m_hardwareport ], std::atoi( hardware_baudrates[ m_hardwarebaud ] ) );
+            }
+        }
+    }
+
+    ImGui::Separator();
+    bool logmessages = hardware::debug_flags.log_messages;
+    if( ImGui::Checkbox( "Log protocol messages", &logmessages ) ) {
+        hardware::debug_flags.log_messages = logmessages;
+    }
+    bool logframes = hardware::debug_flags.log_frames;
+    if( ImGui::Checkbox( "Log every frame", &logframes ) ) {
+        hardware::debug_flags.log_frames = logframes;
+    }
+}
+
+void
+debug_panel::render_hardware_prompt() {
+
+    auto *manager = hardware::hardware_manager::instance();
+    if( manager == nullptr ) { return; }
+
+    for( auto const &report : manager->reports() ) {
+
+        if( false == report.prompt.active ) { continue; }
+
+        auto const title =
+            ( report.device_name.empty() ? std::string( "Controller" ) : report.device_name )
+            + "###hardwareprompt" + std::to_string( report.index );
+
+        bool open = true;
+        ImGui::SetNextWindowSize( ImVec2S( 420, 0 ), ImGuiCond_Appearing );
+        if( true == ImGui::Begin( title.c_str(), &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize ) ) {
+            ImGui::TextWrapped( "%s", report.prompt.text.c_str() );
+            ImGui::Separator();
+            for( std::size_t option = 0; option < report.prompt.options.size(); ++option ) {
+                if( option > 0 ) { ImGui::SameLine(); }
+                ImGui::PushID( static_cast<int>( option ) );
+                if( ImGui::Button( report.prompt.options[ option ].c_str() ) ) {
+                    manager->answer_prompt( report.index, static_cast<std::uint8_t>( option ) );
+                }
+                ImGui::PopID();
+            }
+        }
+        ImGui::End();
+
+        if( false == open ) {
+            // closing the window without choosing tells the controller the user walked away
+            manager->answer_prompt( report.index, hardware::prompt_dismissed );
+        }
+    }
 }
 #endif
 
@@ -2060,8 +2420,8 @@ transcripts_panel::update() {
 
 	text_lines.clear();
 
-	for( auto const &transcript : ui::Transcripts.aLines ) {
-		if( Global.fTimeAngleDeg + ( transcript.fShow - Global.fTimeAngleDeg > 180 ? 360 : 0 ) < transcript.fShow ) { continue; }
+	for( auto const &transcript : ui::Transcripts().Lines() ) {
+		if( Timer::GetTime() < transcript.fShow ) { continue; }
 		std::string text = transcript.asText;
 		std::ranges::replace(text, '|', ' ');
 		text_lines.emplace_back( text, colors::white );
