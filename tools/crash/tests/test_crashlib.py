@@ -91,6 +91,24 @@ class Reports(unittest.TestCase):
             with self.assertRaises(ValueError):
                 open_report(archive)
 
+    def test_a_damaged_zip_is_told_by_a_value_error_whatever_packed_it(self):
+        methods = [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA]
+        if hasattr(zipfile, "ZIP_ZSTANDARD"):
+            methods.append(zipfile.ZIP_ZSTANDARD)
+        text = json.dumps({"schema": "eu07.crash/1", "modules": [f"module{index * 7919 % 1009}.dll" for index in range(400)]})
+        with working_folder() as folder:
+            archive = Path(folder) / "report.zip"
+            for method in methods:
+                with zipfile.ZipFile(archive, "w", method) as packed:
+                    packed.writestr("crash.json", text)
+                whole = archive.read_bytes()
+                for place in range(55, 155, 7):  # in the packed data, past the name of the file and the header of LZMA
+                    damaged = bytearray(whole)
+                    damaged[place] ^= 0xFF
+                    archive.write_bytes(damaged)
+                    with self.subTest(method=method, place=place), self.assertRaises(ValueError):
+                        open_report(archive)
+
 
 if __name__ == "__main__":
     unittest.main()

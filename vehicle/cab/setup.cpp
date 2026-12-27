@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/linebreaker.h"
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
+#include "vehicle/heatingswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/cabdefinitions.h"
 #include "vehicle/mainctrlact.h"
@@ -496,12 +497,12 @@ void TTrain::loadPythonScreen(cParser &parser)
 		tex->make_stub();
 	}
 
-	tex->create(true); // make the surface static so it doesn't get destroyed by garbage
-	                   // collector if the user spends long time outside cab
-	// TBD, TODO: keep texture handles around, so we can undo the static switch when the
-	// user changes cabs?
 	auto rt = std::make_shared<python_rt>();
 	rt->shared_tex = tex;
+	// the surface isn't released if the user spends long time outside the cab, only after the cab is gone and the last task
+	// drawing into it is done
+	rt->kept_texture = tex->keep();
+	tex->create();
 
 	// record renderer and material binding for future update requests
 	m_screens.emplace_back(screen);
@@ -1252,7 +1253,7 @@ void TTrain::setHeatingAndBrakeControls()
 	// heating
 	if (false == ggTrainHeatingButton.is_push() && false == occupied->trainHeating.config.switchImpulse)
 	{
-		ggTrainHeatingButton.PutValue(onOffPosition(controlled->trainHeating.IsOn()));
+		ggTrainHeatingButton.PutValue(onOffPosition(heating_switch::shown_on(controlled->trainHeating)));
 	}
 	// brake acting time
 	if (ggBrakeProfileCtrl.SubModel != nullptr)

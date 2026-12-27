@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Globals.h"
 #include "application/application.h"
+#include "application/hostonly.h"
 #include "utilities/translation.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
@@ -808,11 +809,13 @@ debug_panel::render() {
 #endif
         // toggles
         ImGui::Separator();
+        ui::host_only const hostonly;
         bool flag = DebugModeFlag;
         if (ImGui::Checkbox("Debug Mode", &flag)) {
             command_relay commandrelay;
             commandrelay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
         }
+        hostonly.tooltip();
     }
 
     ImGui::End();
@@ -823,10 +826,9 @@ bool
 debug_panel::render_section_scenario() const {
 
     if( false == render_section( "Scenario", m_scenariolines ) ) { return false; }
-    if( Application.is_client() ) {
-        // NOTE: simulation clients can't adjust scenarion state, this is reserved for the server/standalone instance
-        return true;
-    }
+    // NOTE: simulation clients can't adjust scenario state, this is reserved for the server/standalone instance
+    ui::host_only const hostonly;
+    hostonly.line();
     // fog slider
     {
         auto fogrange = std::log( Global.fFogEnd );
@@ -2439,6 +2441,10 @@ transcripts_panel::render() {
         | ImGuiWindowFlags_NoCollapse
         | ( size.x > 0 ? ImGuiWindowFlags_NoResize : 0 );
 
+    // the first time the window opens it goes to the right side: left to itself it would lie on the scenario and the driving aid, which open
+    // in the same place, and the lines would show one through another. from then on it's where the player keeps it (imgui.ini)
+    auto const *viewport { ImGui::GetMainViewport() };
+    ImGui::SetNextWindowPos( ImVec2( viewport->WorkPos.x + viewport->WorkSize.x - 60.f, viewport->WorkPos.y + 60.f ), ImGuiCond_FirstUseEver, ImVec2( 1.f, 0.f ) );
     if( size.x > 0 ) {
         ImGui::SetNextWindowSize( ImVec2S( size.x, size.y ) );
     }
