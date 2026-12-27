@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
+#include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include <format>
@@ -66,6 +67,27 @@ TModelsManager::memory() {
         }
     }
     return result;
+}
+
+void
+TModelsManager::release() {
+
+    std::vector<TSubModel *> pending;
+    for( auto const &[ name, index ] : m_modelsmap ) {
+        auto const *model { m_models[ index ].Model.get() };
+        if( model == nullptr ) { continue; }
+        pending.assign( 1, model->Root );
+        while( false == pending.empty() ) {
+            auto *submodel { pending.back() };
+            pending.pop_back();
+            if( submodel == nullptr ) { continue; }
+            GfxRenderer->Release_Material( submodel->GetMaterial() );
+            pending.push_back( submodel->ChildGet() );
+            pending.push_back( submodel->NextGet() );
+        }
+        GfxRenderer->ClearBank( model->m_geometrybank );
+    }
+    m_modelsmap.clear();
 }
 
 // wczytanie modelu do tablicy

@@ -171,6 +171,7 @@ class TTrain {
     struct script_screen_entry {
         script_screens::screen_config config;
         dictionary_source parameters; // the config's parameters, pre-processed
+        std::shared_ptr<void> kept_texture; // keeps the surface made as long as the cab is loaded (ITexture::keep())
         std::shared_ptr<script_screen> screen;
         std::shared_ptr<std::vector<glm::vec2>> touch_list;
     };
@@ -360,8 +361,8 @@ class TTrain {
     // update function subroutines
     void update_sounds( double const Deltatime );
     void updateIndependentBrakeSounds( double const Deltatime );
-    void updateFv4aSounds();
-    void updateDriverValveSounds();
+    void updateFv4aSounds(double Deltatime);
+    void updateDriverValveSounds(double Deltatime);
     void updateBlocksSound();
     void updateSpeedSounds();
     void updateRainSound();
