@@ -296,3 +296,33 @@ TEST_CASE("engine start: the stopped engine of the cab's vehicle doesn't stop th
 	CHECK_FALSE(first.lineBreaker.IsClosed());
 	CHECK(first.enrot == 0.0);
 }
+
+TEST_CASE("engine start: an engine stopped before the oil pressure is up doesn't start") {
+	for (auto const stopped : {false, true}) {
+		CAPTURE(stopped);
+		consist train;
+		// the oil pump runs from the start of the engine on, and takes some 7 s to the least pressure
+		auto &railcar{train.add(sn61().set("Engine", "OilMinPressure", 0.25), 1).physics()};
+		prepare(train);
+		REQUIRE(railcar.MainSwitch(true, railcar.MainSwitchRange()));
+		train.run(3.0);
+		REQUIRE(railcar.diesel.startupRequested);
+		REQUIRE_FALSE(railcar.lineBreaker.IsClosed());
+		REQUIRE(railcar.OilPump.is_active);
+		if (stopped) {
+			// the cab takes the answer for the engine stopped
+			CHECK(railcar.MainSwitch(false, railcar.MainSwitchRange()));
+			CHECK_FALSE(railcar.diesel.startupRequested);
+			train.run(1.0);
+			CHECK_FALSE(railcar.OilPump.is_active);
+		}
+		train.run(20.0);
+		CHECK(railcar.lineBreaker.IsClosed() == (false == stopped));
+		if (stopped) {
+			// and it starts as usual the next time
+			CHECK(railcar.MainSwitch(true, railcar.MainSwitchRange()));
+			train.run(20.0);
+			CHECK(running(railcar));
+		}
+	}
+}

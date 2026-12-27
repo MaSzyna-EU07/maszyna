@@ -835,6 +835,7 @@ public: // reszta może by?publiczna
     TGauge ggRearRightEndLightButton;
 
     TGauge ggIgnitionKey;
+    bool ignitionKeyByItself{false}; // the key turned after the engine, not by the player (vehicle/ignitionkey.h)
 
     TGauge ggCompressorButton;
     TGauge ggCompressorLocalButton; // controls only compressor of its own unit (et42-specific)

@@ -24,6 +24,8 @@ add_executable(${ENGINE_TESTS_NAME}
 	# the head tracking, on the joystick of fake_joystick.cpp (test_headtrack.cpp)
 	"${CMAKE_SOURCE_DIR}/utilities/headtrack.cpp"
 	"${CMAKE_SOURCE_DIR}/vehicle/cab/sounds.cpp")
+# the commands of the power of the cab, for test_ignition_key.cpp
+target_sources(${ENGINE_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/vehicle/cab/powercommands.cpp")
 if(WITH_UART)
 	target_sources(${ENGINE_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/utilities/uart.cpp")
 endif()
