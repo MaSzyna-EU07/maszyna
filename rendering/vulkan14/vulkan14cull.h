@@ -159,8 +159,8 @@ class hiz_pyramid
   public:
 	bool init(VkDevice Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout);
 	void destroy(VkDevice Device, deletion_queue *Deletions = nullptr, std::uint64_t Value = 0);
-	// the pyramid made from Depth (a sampled image of Width x Height, in the read only layout), the images made anew for another size
-	bool build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t Value, VkImageView Depth, VkSampler Sampler, int Width, int Height);
+	// the pyramid made from Depth, the images made anew for another size
+	bool build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t Value, depth_source const &Depth);
 	// the occlusion test of the pass
 	cull_occlusion occlusion(VkSampler Sampler, glm::mat4 const &Projection) const;
 	// init() made its kernel
@@ -207,9 +207,9 @@ class shadow_fitter : public gfx::shadow_fit
 	{
 		return bool(m_depthkernel) && bool(m_boundskernel) && bool(m_buffer);
 	}
-	// measures the depth of the view: Depth, the resolved depth of Width x Height pixels in the read only layout, outside a rendering.
+	// measures the resolved depth of the view, outside a rendering.
 	// Frame: the frame of the renderer; Slot, Value: the frame being recorded, as the readback rings take it
-	void measure(command_stream *Commands, VkImageView Depth, VkSampler Sampler, int Width, int Height, view const &View, unsigned int Frame, std::uint32_t Slot, std::uint64_t Value);
+	void measure(command_stream *Commands, depth_source const &Depth, view const &View, unsigned int Frame, std::uint32_t Slot, std::uint64_t Value);
 	// takes in the newest measurement the gpu has finished (Completed: the value of the timeline it reached), and returns the
 	// newest one taken in so far
 	result const *latest(std::uint64_t Completed);

@@ -96,11 +96,16 @@ void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)
 
 	if (Gauge.SubModel != nullptr)
 	{
-		m_controlnames.try_emplace(Gauge.SubModel, Label);
+		m_controls.names.try_emplace(Gauge.SubModel, Label);
+		// one which neither moves nor lights up
+		if ((Gauge.SubModelOn == nullptr) && (false == Gauge.moves()))
+		{
+			m_controls.placeholders.emplace(Gauge.SubModel);
+		}
 	}
 	if (Gauge.SubModelOn != nullptr)
 	{
-		m_controlnames.try_emplace(Gauge.SubModelOn, Label);
+		m_controls.names.try_emplace(Gauge.SubModelOn, Label);
 	}
 	// the duplicate submodels of a control (duplicate: yes) work the control as well (eu07/maszyna#527)
 	for (auto const &mirror : Gauge.mirrors())
@@ -112,15 +117,8 @@ void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)
 std::string control_mapper::find(TSubModel const *Control) const
 {
 
-	auto const lookup = m_controlnames.find(Control);
-	if (lookup != m_controlnames.end())
-	{
-		return lookup->second;
-	}
-	else
-	{
-		return "";
-	}
+	return control_parts::label(
+	    m_controls, Control, [](TSubModel const &Submodel) { return Submodel.ParentGet(); }, [](TSubModel const &Submodel) { return Submodel.screen_touch_list != nullptr; });
 }
 
 bool control_mapper::contains(std::string const &Control) const

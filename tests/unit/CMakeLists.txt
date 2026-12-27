@@ -68,6 +68,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/watermap.cpp"
 	# the scenarios as the built-in launcher reads them, beside their index (test_scenario_index.cpp)
 	"${CMAKE_SOURCE_DIR}/launcher/scenery_scanner.cpp"
+	# and what the links of a scenario open (test_scenery_link.cpp)
+	"${CMAKE_SOURCE_DIR}/launcher/scenery_link.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
 	# the weather of the scenery: the report read into it (parse_metar), the section text; with the live weather client it holds
@@ -107,6 +109,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/model/tga.cpp"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the miniatures of the vehicles
+	"${CMAKE_SOURCE_DIR}/rendering/common/vehiclemini.cpp"
 	# and the view the controls are picked along with a vr headset
 	"${CMAKE_SOURCE_DIR}/rendering/common/vrview.cpp"
 	# and the hands of the player with it: how the fingers lie around things, the shapes of a hand

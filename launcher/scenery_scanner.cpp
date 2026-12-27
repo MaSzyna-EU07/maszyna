@@ -6,6 +6,7 @@
 #include "world/worldsource.h"
 
 #include <algorithm>
+#include <format>
 #include <sstream>
 #include <system_error>
 
@@ -13,7 +14,7 @@ namespace
 {
 
 // the skin of the vehicle by the name of its file, none for one the vehicle doesn't have
-std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::string const &Name)
+std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::string_view const Name)
 {
 	for (const std::shared_ptr<ui::skin_set> &vehicle_skin : Vehicle.matching_skinsets) {
 		if (vehicle_skin->skin == Name)
@@ -23,6 +24,37 @@ std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::st
 }
 
 } // namespace
+
+std::string trainset_statement(trainset_desc const &Trainset)
+{
+	std::string set = "trainset ";
+	set += Trainset.name + " ";
+	set += Trainset.track + " ";
+	set += std::format("{:f} ", Trainset.offset);
+	set += std::format("{:f}{}", Trainset.velocity, Trainset.reversed ? " reversed\n" : "\n");
+	for (const auto &veh : Trainset.vehicles) {
+		if (!veh.skin) {
+			ErrorLog("trainset contains invalid vehicle " + veh.name);
+			continue;
+		}
+
+		set += "node -1 0 " + veh.name + " dynamic ";
+		set += veh.vehicle->path.parent_path().generic_string() + " ";
+		set += veh.skin->skin + " ";
+		set += veh.vehicle->path.stem().generic_string() + " ";
+		set += std::format("{:f} {} ", veh.offset, veh.drivertype);
+		set += std::to_string(veh.coupling);
+		if (veh.params.size() > 0)
+			set += "." + veh.params;
+		set += std::format(" {} ", veh.loadcount);
+		if (veh.loadcount > 0)
+			set += veh.loadtype + " ";
+		set += "enddynamic\n";
+	}
+	set += Trainset.assignment;
+	set += "endtrainset\n";
+	return set;
+}
 
 scenery_scanner::scenery_scanner(ui::vehicles_bank &bank)
     : bank(bank)
@@ -80,7 +112,8 @@ void scenery_scanner::scan_scn(std::filesystem::path const &path)
 	for (auto const &mark : contents.marks)
 	{
 		// the line //$<letter> <text>
-		if (mark.text.size() < 3)
+		// one with nothing after the space is left out, but in the description it's an empty line between two paragraphs
+		if (mark.text.size() < 3 && mark.text != "d ")
 			continue;
 
 		auto const text{mark.text.substr(2)};
@@ -117,6 +150,7 @@ void scenery_scanner::addTrainset(scenario_index::Trainset const &read)
 	trainset.offset = read.offset;
 	trainset.velocity = read.velocity;
 	trainset.reversed = read.reversed;
+	trainset.assignment = read.assignment;
 	if (false == read.description.empty())
 		trainset.description = data_text_to_utf8(read.description);
 

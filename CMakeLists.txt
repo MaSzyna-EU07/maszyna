@@ -307,6 +307,8 @@ set(SOURCES
 "model/eu07m/eu07m_load.cpp"
 "application/export_btf_standalone.cpp"
 "application/nodebank_previews_standalone.cpp"
+"application/offscreen_standalone.cpp"
+"application/vehicle_minis_standalone.cpp"
 "world/Event.cpp"
 "world/EvLaunch.cpp"
 "utilities/Float3d.cpp"
@@ -385,6 +387,7 @@ set(SOURCES
 "simulation/simulationtime.cpp"
 "simulation/memoryreport.cpp"
 "simulation/scenerychunks.cpp"
+"simulation/tileinstances.cpp"
 "simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
@@ -572,6 +575,8 @@ set(SOURCES
 "scene/scenerychunks.cpp"
 "simulation/simulationenvironment.cpp"
 "simulation/simulationstateserializer.cpp"
+"world/worldloadreaders.cpp"
+"world/worldloadscenario.cpp"
 "rendering/precipitation.cpp"
 "scripting/pythonscreenviewer.cpp"
 "utilities/dictionary.cpp"
@@ -637,6 +642,7 @@ set(SOURCES
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
 "rendering/common/vrview.cpp"
+"rendering/common/vehiclemini.cpp"
 "rendering/common/fieldinsects.cpp"
 "scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
@@ -667,6 +673,7 @@ set(SOURCES
 
 "launcher/launchermode.cpp"
 "launcher/saved_games.cpp"
+"launcher/scenery_link.cpp"
 "launcher/scenery_list.cpp"
 "launcher/launcheruilayer.cpp"
 "launcher/vehicle_picker.cpp"
@@ -1275,6 +1282,8 @@ set(CORE_SOURCES
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
+"world/RoadPointReading.cpp"
+"world/NodeEntries.cpp"
 "world/EtcsBalise.cpp"
 # the movement authority the track side of the ETCS makes of the route ahead, which the unit tests check
 "vehicle/etcsroute.cpp"
@@ -1285,6 +1294,7 @@ set(CORE_SOURCES
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
+"simulation/scenariovalues.cpp"
 # and its cache files: the header, the name table, the directory of tiles and the tile blocks
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
@@ -1309,6 +1319,8 @@ set(CORE_SOURCES
 # and the records of the tracks, the spans of the catenary and its power sources, with the reading of a track the loader shares
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
+# and the reading of a sweep, which the loader and the check of its records share
+"world/SweepReading.cpp"
 "world/RailProfileFile.cpp"
 # and the records of the entries of the catenary, compared by its reader of the suspensions, which the game shares
 "world/worldsourcecatenary.cpp"
@@ -1317,6 +1329,18 @@ set(CORE_SOURCES
 "world/worldsourcescenery.cpp"
 # and the signals, whose loader reads them with the same fields
 "world/worldsourcesignal.cpp"
+# and their values read by the loader, apart so that eu07-package, which uses the types alone, doesn't link the loader
+"world/worldsourcescenerysources.cpp"
+# the load of a scenario of version 8 straight from its records into the objects, the text way shared by type
+"world/worldload.cpp"
+# the fields of the records of the tracks, the catenary and the isolated circuits read into what the game's readers read of their text
+"world/worldloadtracks.cpp"
+# and the events, memory cells, event launchers and sounds read from their records, made as their text is
+"world/worldloadlogic.cpp"
+# the names of the model instances nothing refers to, which the packages put into the surroundings
+"world/unreferrednames.cpp"
+# the state of the models of the logic the streaming makes later or lets go of, kept for them by their names
+"simulation/keptmodels.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
@@ -1325,6 +1349,8 @@ set(CORE_SOURCES
 "world/worldsourceeditor.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
+# and the reach of the cells of its catenary, written beside the index, for a load which streams the surroundings
+"world/tractionreach.cpp"
 "utilities/wholefile.cpp"
 # the files the last load of a scenario opened, opened ahead of its next load (file.openahead)
 "utilities/filesopenedahead.cpp"
