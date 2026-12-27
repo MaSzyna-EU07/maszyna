@@ -27,6 +27,11 @@ existing data.
 - **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over** (#1176), and `errors.txt` tells of it. The first
   number is the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake
   in the entry. Needs: nothing.
+- **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new). A side view from the model with a
+  transparent background, a 32-bit `.bmp` 120 pixels high (`-height`) in the scale of the ones drawn by hand, saved in
+  `textures/mini` (`-output`). Without options every miniature the `textures.txt` files name and which isn't there yet;
+  `-force` replaces the ones there too, `-folder pkp/303e_v1` keeps to a folder, `-consist <file>` draws the vehicles of
+  a consist written as in a scenery. Notices: nobody, until it's run. Needs: OpenGL 4.6, as the node bank previews do.
 - **The physics logs are written every 2 s by a thread of their own** (#385 on `master`, on `staging` with #443).
   The files are opened only for the moment of writing; a crash loses the last 2 s. A log whose file can't be written
   keeps its lines and is retried (up to 64 MB in all). `physicslog yes` still logs every driver, road vehicles
