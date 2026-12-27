@@ -2724,6 +2724,9 @@ void start()
 {
 	auto &schedule{requested()};
 	auto loaded{false};
+	// what a snapshot loaded before in this run left for a cab the player never got into isn't for this one
+	awaited_player().reset();
+	ai_driven().clear();
 	if (schedule.pending.has_value())
 	{
 		auto const document{std::move(*schedule.pending)};
