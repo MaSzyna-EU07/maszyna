@@ -236,6 +236,35 @@ TEST_CASE("supply systems: one with its trip under its most voltage is left out"
 	CHECK_FALSE(locomotive->SupplySystemsFitted().Fitted());
 }
 
+TEST_CASE("supply systems: a value the drive can't run with is left out, and that of the Engine section stays") {
+	for (auto const *key : {"Uzmax", "Uzh", "Imax"}) {
+		CAPTURE(key);
+		vehicle locomotive{dragon().set("SupplySystem1", "Volt", 3000).set("SupplySystem1", "MinV", 2000).set("SupplySystem1", "MaxVoltage", 4600).set("SupplySystem1", key, 0), 0.0, "test", 1};
+		auto const force{pull(locomotive, 60.0, 3000.0)};
+		CHECK(std::isfinite(force));
+		CHECK(force > 100.0);
+		CHECK(locomotive->inductionMotor.converter.maxLinkVoltage == 2150.0);
+		CHECK(locomotive->inductionMotor.converter.brakingLinkVoltage > 0.0);
+		CHECK(locomotive->inductionMotor.traction.maxCurrent == 1870.0);
+	}
+}
+
+TEST_CASE("supply systems: one whose no-load current takes all of its Imax doesn't pull backwards") {
+	vehicle locomotive{dragon().set("SupplySystem1", "Volt", 3000).set("SupplySystem1", "MinV", 2000).set("SupplySystem1", "MaxVoltage", 4600).set("SupplySystem1", "Imax", 50).set("SupplySystem1", "I0", 60), 0.0, "test", 1};
+	CHECK(pull(locomotive, 60.0, 3000.0) == doctest::Approx(0.0));
+}
+
+TEST_CASE("supply systems: RecupVMax of the Engine section goes by MaxVoltage on a system without its own") {
+	physics::SupplySystem system{.number = 1};
+	system.maxVoltage = 1950.0;
+	physics::SupplyValues values;
+	CHECK_FALSE(system.Apply(values).braking.DefinesEnergyShare());
+	values.braking.recuperationMaxVoltage = 3800.0;
+	CHECK(system.Apply(values).braking.recuperationMaxVoltage == 1950.0);
+	system.recuperationMaxVoltage = 1900.0;
+	CHECK(system.Apply(values).braking.recuperationMaxVoltage == 1900.0);
+}
+
 TEST_CASE("supply systems: one without its voltages is left out") {
 	vehicle locomotive{dragon().set("SupplySystem1", "Volt", 15000), 0.0, "test", 1};
 	CHECK_FALSE(locomotive->SupplySystemsFitted().Fitted());

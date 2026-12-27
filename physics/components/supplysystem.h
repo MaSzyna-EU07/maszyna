@@ -89,7 +89,15 @@ struct SupplySystem
 		values.braking.maxPower = brakingPower.value_or(values.braking.maxPower);
 		values.braking.resistorMaxPower = resistorPower.value_or(values.braking.resistorMaxPower);
 		values.braking.recuperationOff = recuperationOff.value_or(values.braking.recuperationOff);
-		values.braking.recuperationMaxVoltage = recuperationMaxVoltage;
+		// RecupVMax of Engine: is of another voltage, but says that the resistors take over gradually: here up to MaxVoltage
+		if (recuperationMaxVoltage > 0.0)
+		{
+			values.braking.recuperationMaxVoltage = recuperationMaxVoltage;
+		}
+		else if (values.braking.recuperationMaxVoltage > 0.0)
+		{
+			values.braking.recuperationMaxVoltage = maxVoltage;
+		}
 		values.currentReserve = currentReserve.value_or(values.currentReserve);
 		if (delta)
 		{

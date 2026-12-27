@@ -1655,11 +1655,13 @@ void physics::Vehicle::LoadFIZ_LineCurrentLimit(std::string const &Input)
 	ReadNotNegative(limiter.highest, "LineCurrentLimit", Input);
 	if (false == limiter.Fitted())
 	{
+		limiter.Set(0.0); // a definition read again may take the limit away
 		return;
 	}
 	ReadPositive(limiter.lowest, "LineCurrentLimitMin", Input);
 	limiter.lowest = std::min(limiter.lowest, limiter.highest);
 	ReadNotNegative(limiter.reserve, "LineCurrentReserve", Input);
+	limiter.Set(limiter.Setting()); // within what a definition read again gives
 }
 
 // EimEDLevel: the most force of the electrodynamic brake of induction motors (ElectrodynamicBrakeLevels)
@@ -1671,21 +1673,26 @@ void physics::Vehicle::LoadFIZ_EimEDLevel(std::string const &line)
 	ReadPositive(levels.rapid, "R", line);
 }
 
-// the value of an optional key of a supply system, at least 0; nothing without the key or with a wrong value, which is told
-// in the log
-static void ReadOptional(std::optional<double> &value, int const number, std::string const &key, std::string const &line)
+// the value of an optional key of a supply system, at least 0, or over it where the drive can't run with none; nothing
+// without the key or with a wrong value, which is told in the log
+enum class AllowZero : bool
+{
+	no,
+	yes
+};
+static void ReadOptional(std::optional<double> &value, int const number, std::string const &key, std::string const &line, AllowZero const zero = AllowZero::yes)
 {
 	auto read{0.0};
 	if (false == extract_value(read, key, line, ""))
 	{
 		return;
 	}
-	if (read >= 0.0)
+	if (read > 0.0 || (read == 0.0 && zero == AllowZero::yes))
 	{
 		value = read;
 		return;
 	}
-	WriteLog(std::format("SupplySystem{}: {}={} ignored: it has to be at least 0, the value of Engine: is kept", number, key, read));
+	WriteLog(std::format("SupplySystem{}: {}={} ignored: it has to be {} 0, the value of Engine: is kept", number, key, read, zero == AllowZero::yes ? "at least" : "over"));
 }
 
 // SupplySystem1: .. SupplySystem4: a supply system of a multi-system vehicle (physics/components/supplysystem.h)
@@ -1697,10 +1704,10 @@ void physics::Vehicle::LoadFIZ_SupplySystem(int const number, std::string const 
 	ReadPositive(system.maxVoltage, "MaxVoltage", line);
 	ReadPositive(system.tripVoltage, "TripVoltage", line);
 	ReadOptional(system.maxPower, number, "Pmax", line);
-	ReadOptional(system.maxCurrent, number, "Imax", line);
+	ReadOptional(system.maxCurrent, number, "Imax", line, AllowZero::no);
 	ReadOptional(system.noLoadCurrent, number, "I0", line);
-	ReadOptional(system.maxLinkVoltage, number, "Uzmax", line);
-	ReadOptional(system.brakingLinkVoltage, number, "Uzh", line);
+	ReadOptional(system.maxLinkVoltage, number, "Uzmax", line, AllowZero::no);
+	ReadOptional(system.brakingLinkVoltage, number, "Uzh", line, AllowZero::no);
 	ReadOptional(system.brakingPower, number, "Ph", line);
 	ReadOptional(system.resistorPower, number, "PhRes", line);
 	ReadOptional(system.currentReserve, number, "LineCurrentReserve", line);

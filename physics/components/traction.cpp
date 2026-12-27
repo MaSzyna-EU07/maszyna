@@ -1318,9 +1318,10 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 		// the genset feeds the drive past the line, whose current the driver limits
 		auto const maxCurrent{GensetSelected() ? inductionMotor.traction.maxCurrent : inductionMotor.lineCurrentLimiter.DriveCurrent(inductionMotor.traction.maxCurrent)};
 		inductionMotor.state.powerLimit = std::min(inductionMotor.traction.maxPower, 0.001 * EngineVoltage * (maxCurrent - inductionMotor.converter.noLoadCurrent) * Pirazy2 * inductionMotor.motor.torquePerCurrent / inductionMotor.motor.polePairs / inductionMotor.motor.voltsPerHertz);
-		if (inductionMotor.lineCurrentLimiter.Setting() > 0.0)
+		if (inductionMotor.lineCurrentLimiter.Setting() > 0.0 || supplySystems.Fitted())
 		{
-			inductionMotor.state.powerLimit = std::max(inductionMotor.state.powerLimit, 0.0); // the auxiliaries may take all the setting
+			// the auxiliaries may take all the setting, or I0 all of Imax of the system
+			inductionMotor.state.powerLimit = std::max(inductionMotor.state.powerLimit, 0.0);
 		}
 		if (GensetSelected())
 		{
@@ -1471,14 +1472,15 @@ void physics::Vehicle::InductionMotorForceLimits()
 		inductionMotor.state.maxForce = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.state.powerLimit * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * inductionMotor.forceShare, inductionMotor.state.absoluteMaxForce));
 		double pr = inductionMotor.forceShare;
 		if (inductionMotor.logForce)
+		{
 			pr = -log(1 - 4 * pr) / log(5);
-		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.state.powerLimit * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
-		if (inductionMotor.inverterRatio < 1.0)
 			if (inductionMotor.braking.levels.Defined())
 			{
 				pr = std::max(pr, -electrodynamicLevelShare()); // the curve gives more than the setting, but not more than the level
 			}
 		}
+		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.state.powerLimit * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
+		if (inductionMotor.inverterRatio < 1.0)
 			inductionMotor.state.fullForce = 0;
 		//*std::min(1,(Vel-inductionMotor.braking.offSpeed)/(inductionMotor.braking.fullSpeed-inductionMotor.braking.offSpeed))
 	}
