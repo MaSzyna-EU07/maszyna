@@ -1662,14 +1662,20 @@ texture_source::streamed() const {
           && ( false == is_rendertarget ) );
 }
 
+bool
+texture_source::read_again() {
+
+    return ( std::exchange( drawninto, false ) || streamed() );
+}
+
 // releases resources allocated on the opengl end, storing local copy if requested
 void
 opengl_texture::release() {
 
     if( id == -1 ) { return; }
-    if( is_static ) { return; }
+    if( kept() ) { return; }
 
-    if( true == streamed() ) {
+    if( true == read_again() ) {
         // no copy of the data is kept, it's read from the file again when the texture is needed (prefetch(), create())
         data = std::vector<unsigned char>();
         data_state = resource_state::none;
@@ -1844,14 +1850,15 @@ texture_source::downsize( GLuint const Format ) {
         }
 
         WriteLog( "Texture pixelcount exceeds specified limits, downsampling data" );
-        // trim potential odd texture sizes
+        // trim potential odd texture sizes; the rows of the data keep their length
+        std::size_t const rowlength { data_width };
         data_width  -= data_width % 2;
         data_height -= data_height % 2;
         switch( Format ) {
 
-            case GL_RGB:  { downsample< glm::tvec3<std::uint8_t> >( data_width, data_height, data.data() ); break; }
+            case GL_RGB:  { downsample< glm::tvec3<std::uint8_t> >( data_width, data_height, rowlength, data.data() ); break; }
             case GL_BGRA:
-            case GL_RGBA: { downsample< glm::tvec4<std::uint8_t> >( data_width, data_height, data.data() ); break; }
+            case GL_RGBA: { downsample< glm::tvec4<std::uint8_t> >( data_width, data_height, rowlength, data.data() ); break; }
             default:      { break; }
         }
         data_width /= 2;
@@ -2061,6 +2068,7 @@ texture_bank::mark_as_needed( texture_handle const Texture, bool const Near ) {
         needed = m_releasescantime;
         auto &texture { *m_textures[ Texture ].first };
         if( ( true == texture.reload_on_use )
+         && ( false == texture.busy() ) // another thread of the renderer reads it by itself
          && ( texture.data_state == resource_state::none ) ) {
             // the vehicle came back, the texture is read again before it's drawn (in the background with gfx.textures.streaming)
             texture.reload_on_use = false;
@@ -2086,7 +2094,7 @@ texture_bank::unload( texture_handle const Texture, bool const Drawn ) {
     if( ( ( false == Drawn ) && ( timestamp != resource_timestamp() ) )
      || ( true == texture.busy() ) // another thread of the renderer makes it
      || ( ( true == texture.resident() ) && ( texture.get_id() == 0 ) ) // failed to load
-     || ( true == texture.is_static )
+     || ( true == texture.kept() )
      || ( true == texture.is_rendertarget )
      || ( texture.type == "make:" )
      || ( texture.type == "internalsrc:" ) ) {
@@ -2133,7 +2141,7 @@ texture_bank::release_unneeded() {
         auto &texture { *source };
         if( ( false == texture.resident() )
          || ( texture.get_id() == 0 )
-         || ( true == texture.is_static )
+         || ( true == texture.kept() )
          || ( true == texture.is_rendertarget )
          || ( texture.type == "make:" )
          || ( texture.type == "internalsrc:" ) ) {
@@ -2213,7 +2221,10 @@ texture_bank::prefetch( texture_handle const Texture, glm::dvec3 const &Origin )
      || ( Texture >= static_cast<texture_handle>( m_textures.size() ) ) ) {
         return;
     }
-    m_textures[ Texture ].first->prefetch( &Origin );
+    // one made by another thread of the renderer is past waiting for its data, which that thread takes over
+    if( auto &texture { *m_textures[ Texture ].first }; false == texture.busy() ) {
+        texture.prefetch( &Origin );
+    }
 }
 
 // gives back the data read for textures which nothing drew within the specified time since it was asked for, or read ahead of the
@@ -2225,6 +2236,7 @@ texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, gl
     std::size_t count { 0 };
     for( auto const &[ texture, timestamp ] : m_textures ) {
         if( ( texture == nullptr )
+         || ( true == texture->busy() ) // another thread of the renderer takes the data over (complete_data())
          || ( texture->request == nullptr ) ) {
             continue;
         }

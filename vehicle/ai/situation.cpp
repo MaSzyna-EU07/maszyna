@@ -218,12 +218,12 @@ void TController::controlPantographsRaised( int const shuntPantographSetup, bool
 
 // the pantographs of a moving vehicle
 void TController::controlPantographsMoving( int const shuntPantographSetup, bool const useRegularPantographLayout ) {
-    if( fOverhead2 >= 0.0 || iOverheadZero ) {
+    if( runsWithoutCurrent() ) {
         // jeśli jazda bezprądowa albo z opuszczonym pantografem
         cue_action( driver_hint::mastercontrollersetzerospeed );
     }
 
-    if( fOverhead2 > 0.0 || iOverheadDown ) {
+    if( runsWithPantographsDown() ) {
         // jazda z opuszczonymi pantografami
         if( pantographUnit->pantographs[ VehicleEnd::front ].is_active ) {
             cue_action( driver_hint::frontpantographvalveoff );
@@ -665,6 +665,61 @@ void
 TController::scan_route( double const Range ) {
 
     TableCheck( Range );
+    scanPowerlessSection();
+}
+
+bool
+TController::holdsPowerOff() const {
+
+    return Global.AIPowerlessAhead
+        && pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
+        && runsWithoutCurrent()
+        && powerless_section::Before( powerless_section::Running::coasting, 0.0, occupied->Vel ) != powerless_section::Running::usual;
+}
+
+powerless_section::Running
+TController::powerlessUnderTrain() const {
+    // We8 and We2 hold from the head of the train on, wherever its pantographs are (Ie-1 par. 17 ust. 20). driven from a control car, the
+    // head can be long past the section when the pantographs get to it
+    auto passed { powerless_section::Running::usual };
+    auto asked { powerless_section::Running::usual };
+    for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+        if( auto const *track { vehicle->RaTrackGet() }; track != nullptr ) {
+            passed = std::max( passed, powerless_section::AskedBy( track->fOverhead ) );
+        }
+        // an engine hauled dead takes no power, and one banking the train has its own driver
+        if( vehicle->iOverheadMask != 0 && vehicle->is_connected( pVehicle, Coupling::control ) ) {
+            asked = passed;
+        }
+    }
+    return asked;
+}
+
+powerless_section::Running
+TController::powerlessAt( TSpeedPos const &Point ) const {
+
+    if( false == Global.AIPowerlessAhead
+     || false == Point.flags.HasAll( SpeedPointFlag::track )
+     || Point.trTrack == nullptr
+     || Point.fDist <= -pVehicles[ VehicleEnd::front ]->physics->Dim.L ) {
+        return powerless_section::Running::usual;
+    }
+    return powerless_section::AskedBy( Point.trTrack->fOverhead );
+}
+
+void
+TController::scanPowerlessSection() {
+
+    powerlessAhead = powerless_section::Running::usual;
+    if( false == Global.AIPowerlessAhead
+     || pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) {
+        return;
+    }
+    powerlessAhead = powerless_section::Before( powerlessUnderTrain(), 0.0, occupied->Vel );
+    // a stretch with the pantographs down can follow one without current only, and they need more time to come down
+    for( auto const &point : sSpeedTable ) {
+        powerlessAhead = std::max( powerlessAhead, powerless_section::Before( powerlessAt( point ), point.fDist, occupied->Vel ) );
+    }
 }
 
 void

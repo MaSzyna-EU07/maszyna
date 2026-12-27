@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/driverhints.h"
 #include "vehicle/uphillstart.h"
 #include "vehicle/signalscope.h"
+#include "vehicle/powerlesssection.h"
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
@@ -436,6 +437,21 @@ private:
     void scan_obstacles( double const Range );
     void control_wheelslip();
     void control_pantographs();
+    // looks in the speed table for a section run without power ahead
+    void scanPowerlessSection();
+    // what the tracks under the train ask for, from its head to the last vehicle with pantographs driven from here
+    powerless_section::Running powerlessUnderTrain() const;
+    // what a track of the speed table asks for: one ahead, or one the head of the train has got to and its first axle not yet
+    powerless_section::Running powerlessAt( TSpeedPos const &Point ) const;
+    // the train is to take no current, or to run with the pantographs down: told by an event, by the track under a vehicle with
+    // pantographs, or by the section ahead
+    bool runsWithoutCurrent() const {
+        return fOverhead2 >= 0.0 || iOverheadZero != 0 || powerlessAhead != powerless_section::Running::usual; }
+    // the same for the vehicles other than those with series motors, which took power on such a section before: these too are to take
+    // none, unless they go too slowly to run through it
+    bool holdsPowerOff() const;
+    bool runsWithPantographsDown() const {
+        return fOverhead2 > 0.0 || iOverheadDown != 0 || powerlessAhead == powerless_section::Running::lowered; }
     void control_pantographs_setup( int const Setup );
     // the parts of control_pantographs()
     void raisePantographBehind( bool const useRegularPantographLayout );
@@ -565,6 +581,7 @@ public:
     void SetMedAmax( double const Deceleration ) { fMedAmax = Deceleration; }
 private:
     bool aiControlled = false; // rzeczywisty/wirtualny maszynista
+    powerless_section::Running powerlessAhead { powerless_section::Running::usual }; // as a section run without power ahead asks for already
     int iOverheadZero = 0; // suma bitowa jezdy bezprądowej, bity ustawiane przez pojazdy z podniesionymi pantografami
     int iOverheadDown = 0; // suma bitowa opuszczenia pantografów, bity ustawiane przez pojazdy z podniesionymi pantografami
     double BrakeCtrlPosition = 0.0; // intermediate position of main brake controller

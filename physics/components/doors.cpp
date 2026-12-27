@@ -275,7 +275,7 @@ void physics::Vehicle::PermitDoors_(VehicleSide const Door, bool const State)
 
 	if (State && State != Doors.instances[Door].open_permit)
 	{
-		SetFlag(soundFlag, sound::doorpermit);
+		SetFlag(soundFlag, Door == VehicleSide::left ? sound::doorpermitleft : sound::doorpermitright);
 	}
 	Doors.instances[Door].open_permit = State;
 }

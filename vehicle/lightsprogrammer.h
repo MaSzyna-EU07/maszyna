@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "physics/vehicletypes.h"
 
+#include <optional>
+
 // the lights the light preset selector (programmer) of the occupied cab gives one vehicle of the consist
 namespace lights_programmer {
 
@@ -35,6 +37,17 @@ inline consist_lights vehicle_lights(ByEnd<int> const &Cablights, bool const Cab
 	auto const headend{Direction > 0 ? front : rear};
 	auto const rearend{Direction > 0 ? rear : front};
 	return {Coupled[headend] ? 0 : headlights, Coupled[rearend] ? 0 : rearlights};
+}
+
+// which ends of the vehicle have their lamps switched off by the dimmer of the driver.
+// Current: as they are. Dimmeroff: the dimmer in its off position.
+// Cabend: the end of the active cab, whose lamps the dimmer works; the other end gives up what the dimmer did to it when the driver
+// was there, or its red markers would stay dark. with no active cab both stay as they are
+inline ByEnd<bool> ends_off(ByEnd<bool> const &Current, bool const Dimmeroff, std::optional<VehicleEnd> const Cabend) {
+	using enum VehicleEnd;
+	if (false == Cabend.has_value())
+		return Current;
+	return {Dimmeroff && *Cabend == front, Dimmeroff && *Cabend == rear};
 }
 
 } // namespace lights_programmer
