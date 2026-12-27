@@ -351,6 +351,8 @@ set(SOURCES
 "world/Spring.cpp"
 "rendering/frustum.cpp"
 "application/uilayer.cpp"
+"application/uipanel.cpp"
+"application/uibackdrop.cpp"
 "application/soundmenu.cpp"
 "application/uistyle.cpp"
 "rendering/openglmatrixstack.cpp"

@@ -201,7 +201,7 @@ bool docks_empty(unsigned int const Dockspace)
 
 bool editor_ui::islands()
 {
-	return layout_of(ui_layer::m_palette) == layout_mode::islands;
+	return layout_of(palette_set()) == layout_mode::islands;
 }
 
 editor_islands::rect const &editor_ui::island_rect(island const Which)

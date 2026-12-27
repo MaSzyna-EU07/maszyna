@@ -181,6 +181,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
+	# the panels of a user interface and the picture behind it, in a view of imgui without a window (test_ui_panels_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/application/uipanel.cpp"
+	"${CMAKE_SOURCE_DIR}/application/uibackdrop.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
