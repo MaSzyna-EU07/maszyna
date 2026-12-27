@@ -9,6 +9,11 @@ test::Joystick &test::joystick()
 	return joystick;
 }
 
+int glfwJoystickPresent(int const jid)
+{
+	return jid == GLFW_JOYSTICK_1 && false == test::joystick().name.empty() ? GLFW_TRUE : GLFW_FALSE;
+}
+
 char const *glfwGetJoystickName(int const)
 {
 	return test::joystick().name.empty() ? nullptr : test::joystick().name.c_str();
