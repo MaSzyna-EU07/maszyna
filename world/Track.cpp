@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/Track.h"
+#include "world/crossways.h"
 #include <algorithm>
 #include <iterator>
 #include "world/worldgeometry.h"
@@ -54,11 +55,9 @@ static float const fMaxOffset = 0.1f; // double(0.1f)==0.100000001490116
 std::array<int, 4> const iLewo4 = {5, 3, 4, 6}; // segmenty (1..6) do skręcania w lewo
 std::array<int, 4> const iPrawo4 = {-4, -6, -3, -5}; // segmenty (1..6) do skręcania w prawo
 std::array<int, 4> const iProsto4 = {1, -1, 2, -2}; // segmenty (1..6) do jazdy prosto
-std::array<int, 13> const iEnds4 = {3, 0, 2, 1, 2, 0, -1, 1, 3, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 std::array<int, 4> const iLewo3 = {1, 3, 2, 1}; // segmenty do skręcania w lewo
 std::array<int, 4> const iPrawo3 = {-2, -1, -3, -2}; // segmenty do skręcania w prawo
 std::array<int, 4> const iProsto3 = {1, -1, 2, 1}; // segmenty do jazdy prosto
-std::array<int, 13> const iEnds3 = {3, 0, 2, 1, 2, 0, -1, 1, 0, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 TIsolated *TIsolated::pRoot = nullptr;
 
 namespace {
@@ -3415,8 +3414,7 @@ TTrack *switch_path_neighbour( TSwitchExtension const &Extension, int const s, d
 // the track joined at the end of the crossroads left in the direction (s) gives, turning (d) where it runs the other way
 TTrack *crossroads_neighbour( TSwitchExtension const &Extension, int const s, double &d ) {
 
-    switch (Extension.iRoads == 4 ? iEnds4[s + 6] :
-                                    iEnds3[s + 6]) // numer końca 0..3, -1 to błąd
+    switch (cross_ways::End(Extension.iRoads, s)) // numer końca 0..3, -1 to błąd
     { // zjazd ze skrzyżowania
     case 0:
         if (Extension.pPrevs[0] && (s > 0) == Extension.iPrevDirection[0])
