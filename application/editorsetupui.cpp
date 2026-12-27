@@ -20,7 +20,6 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cfloat>
 #include <cmath>
-#include <cstring>
 #include <vector>
 
 namespace setup_ui
@@ -41,7 +40,7 @@ bool texture_field(char const *Label, char const *Id, std::string &Value, char c
 {
 	field_row(Label);
 	std::array<char, 256> text{};
-	std::strncpy(text.data(), Value.c_str(), text.size() - 1);
+	Value.copy(text.data(), text.size() - 1);
 	if (false == ImGui::InputTextWithHint(Id, Hint, text.data(), text.size()))
 		return false;
 	Value = text.data();

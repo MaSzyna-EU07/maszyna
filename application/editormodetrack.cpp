@@ -3765,7 +3765,7 @@ void editor_mode::draw_switch_numbers(screen_projection const &projection, ImDra
 	for (std::size_t i = 0; i < Switches.size(); ++i)
 	{
 		auto const *track{Switches[i]};
-		if (track == hovered)
+		if (hovered != nullptr && track == hovered)
 			for (auto const &path : track->m_paths)
 				draw_path_line(projection, drawlist, path, overlay_color::marked);
 		// beside the start of its blades, where its drive goes
