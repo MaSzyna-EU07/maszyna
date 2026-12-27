@@ -88,7 +88,7 @@ TEST_CASE("atp: a track point with all its properties, written and read back the
 TEST_CASE("atp: a value with a semicolon or the start of a comment is read back whole, as is what stands after it") {
 	TrackPointDefinition point;
 	point.position = {1.0, 2.0, 3.0};
-	point.data = {{"text", "Tor;zamkniety"}, {"more", "a; b"}, {"page", "http://a.b"}, {"mask", "tor/*"}, {"speed", "40"}};
+	point.data = {{"text", "Tor;zamkniety"}, {"more", "a; b"}, {"page", "https://a.b"}, {"mask", "tor/*"}, {"speed", "40"}};
 	point.event = "p_any";
 	std::vector<std::string> problems;
 	auto const again{read_point(TrackPointText(point), problems)};
