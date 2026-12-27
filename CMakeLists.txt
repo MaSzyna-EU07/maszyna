@@ -529,6 +529,7 @@ set(SOURCES
 "application/editormodecatenary.cpp"
 "application/editormodecatenaryconversion.cpp"
 "application/editormodepower.cpp"
+"application/editormodehooks.cpp"
 "application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"

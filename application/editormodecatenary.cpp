@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormodecatenary.h"
+#include "application/editorcommandmenu.h"
 #include <numeric>
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -2997,19 +2998,19 @@ glm::dvec3 catenary_editor::catenary_mast_point() const
 {
 	// on the ground, at the height of the rail heads of the track under the cursor if there's one
 	auto point{e.cursor_ground()};
-	if (e.m_hover.track != nullptr)
+	if (e.hovered_track().track != nullptr)
 	{
-		point.y = e.m_hover.point.y + kRailTop;
+		point.y = e.hovered_track().point.y + kRailTop;
 		// the first mast: its face at the set distance from the axis of that track, on the side of the cursor
 		auto const &tool{m_catenary};
 		auto const *catalog{catenary_scene_catalog()};
-		if (tool.gantry_snap && false == tool.gantry_first.has_value() && false == e.m_hover.track->m_paths.empty() && catalog != nullptr && false == tool.masts.empty())
+		if (tool.gantry_snap && false == tool.gantry_first.has_value() && false == e.hovered_track().track->m_paths.empty() && catalog != nullptr && false == tool.masts.empty())
 		{
-			auto const path{std::clamp(e.m_hover.path, 0, static_cast<int>(e.m_hover.track->m_paths.size()) - 1)};
-			bezier const curve{e.m_hover.track->m_paths[path]};
-			auto const parameter{nearest_parameter(*e.m_hover.track, path, point)};
+			auto const path{std::clamp(e.hovered_track().path, 0, static_cast<int>(e.hovered_track().track->m_paths.size()) - 1)};
+			bezier const curve{e.hovered_track().track->m_paths[path]};
+			auto const parameter{nearest_parameter(*e.hovered_track().track, path, point)};
 			auto const axis{curve.point(parameter)};
-			auto const right{right_of(forward_at(*e.m_hover.track, path, parameter))};
+			auto const right{right_of(forward_at(*e.hovered_track().track, path, parameter))};
 			auto const side{glm::dot(plan_of(point) - plan_of(axis), right) >= 0.0 ? 1.0 : -1.0};
 			auto const *mast{catalog->mast(tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)])};
 			auto const half{mast != nullptr ? mast->offset : 0.0};
@@ -3130,13 +3131,13 @@ bool find_target_on(TTrack *track, glm::dvec3 const &ground, glm::dvec3 const &c
 bool catenary_editor::catenary_find_target(place_target &Target) const
 {
 	Target = place_target{};
-	if (e.m_hover.track != nullptr && false == e.m_hover.track->m_editorremoved && false == e.m_hover.track->m_paths.empty())
+	if (e.hovered_track().track != nullptr && false == e.hovered_track().track->m_editorremoved && false == e.hovered_track().track->m_paths.empty())
 	{
 		// the cursor on a track: that one
-		Target.track = e.m_hover.track;
-		Target.path = std::clamp(e.m_hover.path, 0, static_cast<int>(e.m_hover.track->m_paths.size()) - 1);
-		Target.point = e.m_hover.point;
-		Target.cursor = e.cursor_level(e.m_hover.point.y);
+		Target.track = e.hovered_track().track;
+		Target.path = std::clamp(e.hovered_track().path, 0, static_cast<int>(e.hovered_track().track->m_paths.size()) - 1);
+		Target.point = e.hovered_track().point;
+		Target.cursor = e.cursor_level(e.hovered_track().point.y);
 		return true;
 	}
 	// the nearest track to the place under the cursor, within the reach of a pole by it; the place taken again at the height of
@@ -5473,7 +5474,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 	// the swap, the span typed and "cards for" were for this pole: the next one by the track again (Jan 2026-11-06)
 	tool.zigzag_flip = false;
 	tool.bend = 0;
-	e.m_typed.clear();
+	e.typed_clear();
 	tool.status = format(STR_C("Pole %s with card %d execution %d placed, A = %.2f m"), data.pole_type.c_str(), Spot.card, data.execution, Spot.reach);
 	tool.status += ", " + format(Spot.toward ? STR_C("stagger %.2f m towards the pole (short cantilever)") : STR_C("stagger %.2f m away from the pole (long cantilever)"), zigzag_stagger(Spot.curve));
 	if (span > 0.0 && false == inserting)
@@ -18358,7 +18359,7 @@ void catenary_editor::draw_overlay_gantry(std::size_t const index, catenary::can
 	if (gantry == nullptr || false == catenary_gantry_beam(index, from, to, bottom) || glm::distance(from, camera) > kCatenaryRange)
 		return;
 	auto const selected{static_cast<int>(index) == tool.gantry_selected};
-	auto const hovered{is_intent(e.m_intent, intent_detail::gantry) && e.m_intent.index == static_cast<int>(index)};
+	auto const hovered{is_intent(e.mouse_intent(), intent_detail::gantry) && e.mouse_intent().index == static_cast<int>(index)};
 	auto const broken{catenary_gantry_parts(index) == 0};
 	if (false == CatenaryView.gantries && false == selected && false == hovered)
 		return;
@@ -18483,7 +18484,7 @@ void catenary_editor::draw_overlay_pole(std::size_t const index, std::map<std::s
 	if (data == nullptr || false == data->has_at || glm::distance(pole_of(*data), camera) > kCatenaryRange)
 		return;
 	auto const selected{static_cast<int>(index) == tool.selected};
-	auto const hovered{is_intent(e.m_intent, intent_detail::select) && e.m_intent.index == static_cast<int>(index)};
+	auto const hovered{is_intent(e.mouse_intent(), intent_detail::select) && e.mouse_intent().index == static_cast<int>(index)};
 	auto const broken{catenary_scene_parts(index) == 0};
 	auto const contacts{wanted.contains(index) ? wanted.at(index) : 0};
 	auto const holds{contacts > 0 ? pole_holds(*data) : 0};
@@ -18523,7 +18524,7 @@ void catenary_editor::draw_overlay_anchor(std::size_t const index, catenary::can
 	// selected, or its settings in the panel under the mouse (this frame or the one before: the panel may draw after the view)
 	auto const inpanel{static_cast<int>(index) == tool.anchor_panel && ImGui::GetFrameCount() - tool.anchor_panel_frame <= 1};
 	auto const selected{static_cast<int>(index) == tool.anchor_selected || inpanel};
-	auto const hovered{is_intent(e.m_intent, intent_detail::anchor) && e.m_intent.index == static_cast<int>(index)};
+	auto const hovered{is_intent(e.mouse_intent(), intent_detail::anchor) && e.mouse_intent().index == static_cast<int>(index)};
 	if (false == CatenaryView.anchors && false == selected && false == hovered)
 		return;
 	catenary_anchor_outline shape{};
@@ -18562,7 +18563,7 @@ void catenary_editor::draw_overlay_span(Span const &span, std::string const &net
 	auto const &tool{m_catenary};
 	auto const a{wire_of(*catenary_scene_get(span.from))};
 	auto const b{wire_of(*catenary_scene_get(span.to))};
-	auto const chosen{span.chain >= 0 && (span.chain == tool.chain_selected || (is_intent(e.m_intent, intent_detail::chain) && e.m_intent.index == span.chain))};
+	auto const chosen{span.chain >= 0 && (span.chain == tool.chain_selected || (is_intent(e.mouse_intent(), intent_detail::chain) && e.mouse_intent().index == span.chain))};
 	if (false == CatenaryView.spans && false == chosen)
 		return;
 	// the radius of the track at both poles where they're known (as in the chain report), at a turnout no limit (Jan 2026-12-05)
@@ -18859,7 +18860,7 @@ void catenary_editor::draw_catenary_overlay() const
 	if (CatenaryView.chain_ends && tool.chain_selected >= 0)
 		draw_chain_ends(projection, drawlist, static_cast<std::size_t>(tool.chain_selected));
 	// what a click puts there, with the span from the last pole
-	if (is_intent(e.m_intent, intent_detail::place) && m_target.track != nullptr && false == m_target.track->m_editorremoved)
+	if (is_intent(e.mouse_intent(), intent_detail::place) && m_target.track != nullptr && false == m_target.track->m_editorremoved)
 		draw_overlay_placing(network, projection, drawlist);
 }
 
@@ -18869,12 +18870,12 @@ float const kDragStart{6.0f};
 bool catenary_editor::catenary_pole_drag_spot(catenary_spot const &found, catenary_spot &spot)
 {
 	auto &tool{m_catenary};
-	auto *track{e.m_hover.track != nullptr ? e.m_hover.track : found.track};
-	auto path{e.m_hover.track != nullptr ? e.m_hover.path : found.path};
+	auto *track{e.hovered_track().track != nullptr ? e.hovered_track().track : found.track};
+	auto path{e.hovered_track().track != nullptr ? e.hovered_track().path : found.path};
 	// with the button held the editor doesn't look for the track under the cursor: past the end of the track of the pole,
 	// the track joined there
 	auto side{found.side};
-	if (e.m_hover.track == nullptr && drag_onwards(track, path, e.cursor_level(found.axis.y)))
+	if (e.hovered_track().track == nullptr && drag_onwards(track, path, e.cursor_level(found.axis.y)))
 	{
 		// the joined track may run the other way: the side stays the same on the ground
 		auto const cursor{e.cursor_level(found.axis.y)};
@@ -19928,9 +19929,9 @@ void catenary_editor::catenary_anchor_key()
 bool catenary_editor::catenary_escape_modes()
 {
 	auto &tool{m_catenary};
-	if (false == e.m_typed.empty())
+	if (e.typed_any())
 	{
-		e.m_typed.clear();
+		e.typed_clear();
 		return true;
 	}
 	if (tool.zigzag_flip)
@@ -20374,7 +20375,7 @@ bool catenary_editor::catenary_pick_part(void const *Node)
 	auto const owner{catenary_scene_part_owner(Node, index, &span)};
 	if (owner == 0)
 		return false;
-	e.choose_work_area(editor_mode::work_area::catenary);
+	e.choose_work_area(WorkArea::catenary);
 	switch (owner)
 	{
 	case 1:
@@ -20427,54 +20428,4 @@ bool catenary_editor::catenary_pick_part(void const *Node)
 		break;
 	}
 	return true;
-}
-
-bool editor_mode::catenary_pick_part(scene::basic_node const *Node)
-{
-	return catenary_tool().catenary_pick_part(Node);
-}
-
-bool editor_mode::catenary_takes_typed() const
-{
-	return m_catenary_editor && m_catenary_editor->typed_span();
-}
-
-catenary_editor &editor_mode::catenary_tool()
-{
-	if (false == static_cast<bool>(m_catenary_editor))
-		m_catenary_editor = std::make_shared<catenary_editor>(*this);
-	return *m_catenary_editor;
-}
-
-void editor_mode::catenary_scan() { catenary_tool().catenary_scan(); }
-bool editor_mode::catenary_intent(track_intent &Intent) { return catenary_tool().catenary_intent(Intent); }
-void editor_mode::catenary_press(track_intent const &Intent) { catenary_tool().catenary_press(Intent); }
-void editor_mode::catenary_release() { catenary_tool().catenary_release(); }
-bool editor_mode::catenary_dragging() const { return m_catenary_editor && m_catenary_editor->m_catenary.dragging != 0; }
-void editor_mode::catenary_drag_update() { catenary_tool().catenary_drag_update(); }
-void editor_mode::draw_catenary_overlay() const
-{
-	if (m_catenary_editor)
-		m_catenary_editor->draw_catenary_overlay();
-}
-void editor_mode::render_catenary_ui() { catenary_tool().render_catenary_ui(); }
-void editor_mode::catenary_saved()
-{
-	if (m_catenary_editor)
-		m_catenary_editor->catenary_conversion_forget();
-}
-bool editor_mode::catenary_delete_selected() { return catenary_tool().catenary_delete_selected(); }
-bool editor_mode::catenary_undo() { return catenary_tool().catenary_undo(); }
-bool editor_mode::catenary_redo() { return catenary_tool().catenary_redo(); }
-bool editor_mode::catenary_can_redo() const { return m_catenary_editor && false == m_catenary_editor->m_catenary.redo.empty(); }
-int editor_mode::catenary_page() { return catenary_tool().m_catenary.page; }
-int editor_mode::catenary_gantry_page() { return catenary_tool().m_catenary.gantry_page; }
-void editor_mode::catenary_choose_page(int const Page) { catenary_tool().catenary_choose_page(Page); }
-bool editor_mode::catenary_on_key(int const Key, int const Action, int const Mods) { return catenary_tool().catenary_on_key(Key, Action, Mods); }
-bool editor_mode::catenary_command(editor_commands::command const Id) { return catenary_tool().catenary_command(Id); }
-std::string editor_mode::catenary_mode_name() const { return m_catenary_editor ? m_catenary_editor->catenary_mode_name() : STR_C("Catenary: LMB by the track places a pole on that side, LMB on a pole selects it"); }
-void editor_mode::catenary_key_hints(std::vector<key_hint> &Hints) const
-{
-	if (m_catenary_editor)
-		m_catenary_editor->catenary_key_hints(Hints);
 }

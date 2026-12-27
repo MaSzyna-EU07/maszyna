@@ -267,7 +267,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the way the camera looks, in the plan
 	glm::dvec3 camera_look() const;
 
-	editor_ui *ui() const;
+	editor_ui *ui() const override;
 	void redo_last();
 	// a single step of the history, see undo_last()
 	void undo_one();
@@ -363,7 +363,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground under a point the cursor landed on, for things which are to stand on the ground
 	glm::dvec3 placement_on_ground(glm::dvec3 Location) override;
 	// the ground under a point, the point itself with none there
-	glm::dvec3 ground_at(glm::dvec3 Location) const;
+	glm::dvec3 ground_at(glm::dvec3 Location) const override;
 	// puts every instance of the model the selected node shows on the ground under it
 	void drop_model_instances();
 	void render_object_menu();
@@ -427,7 +427,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<clipboard_entry> m_clipboard;
 	void copy_selection();
 	void paste_clipboard(glm::dvec3 const &Location);
-	glm::dvec3 cursor_ground(); // the point of the ground under the cursor
+	glm::dvec3 cursor_ground() override; // the point of the ground under the cursor
 	// groups (Ctrl+G, Ctrl+Shift+G), written to the scenery as group ... endgroup
 	void group_selection();
 	void ungroup_selection() const;
@@ -1796,20 +1796,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// an edit mode of the node bank as the field of work, from the toolbar or its key (1-5)
 	void choose_edit_mode(nodebank_panel::edit_mode const Mode);
 	// fields of work of the editor, in the row above the toolbar: the models around, the tracks, the roads, the terrain
-	enum class work_area
-	{
-		surroundings,
-		tracks,
-		roads,
-		terrain,
-		catenary, // the catenary tool of the tracks, as a field of work of its own
-		models,   // the EU07M models of the scenery and of the vehicles
-		power     // the power lines (energetyka), by their voltage: nN, SN, WN
-	};
+	using work_area = WorkArea;
 	work_area current_work_area() const;
 	// colour of a work mode as 0xRRGGBB, for the accents of the light or the dark palette
 	static int work_area_colour(work_area const Area, bool const Dark);
-	void choose_work_area(work_area const Area);
+	void choose_work_area(work_area const Area) override;
 	void render_workspaces();
 	// the capsule of the light and the dark palettes: the plate of the work mode with the list of the modes, its tools, undo and redo
 	void render_capsule();
@@ -3149,12 +3140,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void start_straight_gesture(int const Tool);
 	void finish_straight_gesture();
 	void toggle_straight_set(TTrack &Track);
-	struct key_hint
-	{
-		char const *key;
-		std::string action;
-		char const *raw{nullptr}; // the key before it's translated, its gesture drawn from it
-	};
+	using key_hint = KeyHint;
 	std::vector<key_hint> track_key_hints(bool const All) const;
 	void render_track_guide();
 	std::string track_readout() const;
@@ -3175,20 +3161,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_track_labels{true};
 	void draw_track_labels() const;
 	void draw_track_hover() const;
-	struct track_intent
-	{
-		enum class kind { none, gizmo, select, track_point, box, straight_set, straight_break, detour, straight_tool, straight_handle, route_vertex, route_grip, switch_at, switch_free, lay, lay_end, sweep, turntable_place, turntable_exit, turntable_fit, spread, extend_end, signal_place, signal_move, signal_read, switch_slide, pick_style, grade_line_pick, fouling, measure, route_trace, kilometrage, srk_boundary, srk_joint, catenary, atp };
-		kind what{kind::none};
-		TTrack *track{nullptr};
-		int path{0};
-		editor_track::point_ref point;
-		int index{-1};
-		glm::dvec3 position{0.0};
-		editor_track::snap_target snap;
-		std::string action;
-		int detail{0}; // what the tool of the intent means by it (catenary: what was hit)
-	};
+	using track_intent = TrackIntent;
 	track_intent m_intent;
+	track_intent const &mouse_intent() const override { return m_intent; }
 	// the measure between two points (M): on the ground, at a free end or on the axis of the track under the cursor
 	struct tape_state
 	{
@@ -3247,9 +3222,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool route_hit(int &Vertex, int &Grip) const;
 	int straight_handle_hit();
 	bool switch_reach(glm::dvec3 const &Ground, glm::dvec3 &Point);
-	glm::dvec3 cursor_ground() const;
-	glm::dvec3 cursor_level(double const Height) const;
-	glm::dvec3 cursor_terrain(double const Height) const;
+	glm::dvec3 cursor_ground() const override;
+	glm::dvec3 cursor_level(double const Height) const override;
+	glm::dvec3 cursor_terrain(double const Height) const override;
 	double bed_height(glm::dvec3 const &Point, glm::dvec2 const &Direction, TTrack const *Style) const override;
 	double nearby_ground(glm::dvec3 const &Point) const;
 	static std::pair<double, double> trackbed(TTrack const *Style);
@@ -4360,7 +4335,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
-	friend struct catenary_editor;
 	std::shared_ptr<catenary_editor> m_catenary_editor;
 	catenary_editor &catenary_tool();
 	void catenary_scan();
@@ -4391,9 +4365,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void catenary_choose_page(int const Page);
 
 	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
-	friend struct power_editor;
 	std::shared_ptr<power_editor> m_power_editor;
 	bool m_power_open{false}; // the power lines are the field of work
+	bool power_open() const override { return m_power_open; }
 	power_editor &power_tool();
 	void power_update(); // the hover and what's drawn over the view, each frame while it's the field of work
 	void power_click(); // LMB in the view
@@ -4758,7 +4732,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string m_typed;
 	// what the typed value sets in the gesture under way, nullptr when the gesture takes none
 	char const *typed_meaning() const;
-	std::vector<double> typed_values() const;
+	std::vector<double> typed_values() const override;
+	bool typed_any() const override { return false == m_typed.empty(); }
+	void typed_clear() override { m_typed.clear(); }
 	bool typed_key(int const Key);
 	glm::dvec3 typed_lay(glm::dvec3 const &Mouse) const;
 	void typed_turn();

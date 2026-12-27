@@ -165,6 +165,41 @@ inline std::map<std::string, std::string, std::less<>> selftest_values(std::istr
 	return values;
 }
 
+// the fields of work of the editor, in the row above the toolbar
+enum class WorkArea
+{
+	surroundings,
+	tracks,
+	roads,
+	terrain,
+	catenary, // the catenary tool of the tracks, as a field of work of its own
+	models,   // the EU07M models of the scenery and of the vehicles
+	power     // the power lines (energetyka), by their voltage: nN, SN, WN
+};
+
+// a key and what it does now, for the hints at the bottom of the view
+struct KeyHint
+{
+	char const *key;
+	std::string action;
+	char const *raw{nullptr}; // the key before it's translated, its gesture drawn from it
+};
+
+// what a click in the view would do now
+struct TrackIntent
+{
+	enum class kind { none, gizmo, select, track_point, box, straight_set, straight_break, detour, straight_tool, straight_handle, route_vertex, route_grip, switch_at, switch_free, lay, lay_end, sweep, turntable_place, turntable_exit, turntable_fit, spread, extend_end, signal_place, signal_move, signal_read, switch_slide, pick_style, grade_line_pick, fouling, measure, route_trace, kilometrage, srk_boundary, srk_joint, catenary, atp };
+	kind what{kind::none};
+	TTrack *track{nullptr};
+	int path{0};
+	editor_track::point_ref point;
+	int index{-1};
+	glm::dvec3 position{0.0};
+	editor_track::snap_target snap;
+	std::string action;
+	int detail{0}; // what the tool of the intent means by it (catenary: what was hit)
+};
+
 class editor_selection
 {
   public:
@@ -252,6 +287,7 @@ class editor_ground
 {
   public:
 	virtual glm::dvec3 placement_on_ground(glm::dvec3 Location) = 0;
+	virtual glm::dvec3 ground_at(glm::dvec3 Location) const = 0;
 	virtual void nmt_locate() = 0;
 	virtual std::vector<nmt_place> nmt_track_places(double const Step) const = 0;
 	virtual editor_nmt &terrain_model() = 0;
@@ -292,6 +328,38 @@ class editor_laying
 	~editor_laying() = default;
 };
 
+// what the mouse and the keys are at in the view
+class editor_cursor
+{
+  public:
+	virtual TrackIntent const &mouse_intent() const = 0;
+	// the point under the cursor: put on the ground, no farther than models are placed; the const one is the very point the renderer
+	// found there, on the level of zero where it found none
+	virtual glm::dvec3 cursor_ground() = 0;
+	virtual glm::dvec3 cursor_ground() const = 0;
+	// at the height given, and on the ground looked for from it
+	virtual glm::dvec3 cursor_level(double const Height) const = 0;
+	virtual glm::dvec3 cursor_terrain(double const Height) const = 0;
+	// the numbers typed during a gesture
+	virtual std::vector<double> typed_values() const = 0;
+	virtual bool typed_any() const = 0;
+	virtual void typed_clear() = 0;
+
+  protected:
+	~editor_cursor() = default;
+};
+
+class editor_workspace
+{
+  public:
+	virtual void choose_work_area(WorkArea const Area) = 0;
+	virtual bool power_open() const = 0; // the power lines are the field of work
+	virtual editor_ui *ui() const = 0;
+
+  protected:
+	~editor_workspace() = default;
+};
+
 class editor_guide
 {
   public:
@@ -303,7 +371,7 @@ class editor_guide
 	~editor_guide() = default;
 };
 
-class editor_services : public editor_selection, public editor_view, public editor_history, public editor_templates, public editor_signals, public editor_ground, public editor_track_design, public editor_laying, public editor_guide
+class editor_services : public editor_selection, public editor_view, public editor_history, public editor_templates, public editor_signals, public editor_ground, public editor_track_design, public editor_laying, public editor_cursor, public editor_workspace, public editor_guide
 {
   protected:
 	~editor_services() = default;
