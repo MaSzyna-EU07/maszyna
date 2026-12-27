@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -35,9 +36,9 @@ class log_queue {
 		std::deque<std::string> errors;
 	};
 	// told of a line of the log as it is logged, in the order of the lines (the crash report keeps the last ones)
-	using note_function = void (*)(char const *Text, std::size_t Length);
+	using note_function = std::function<void(char const *Text, std::size_t Length)>;
 
-	void push_log(std::string Line, bool IsError, note_function Note = nullptr);
+	void push_log(std::string Line, bool IsError, note_function const &Note = nullptr);
 	void push_error(std::string Line);
 	// all the lines logged since the last take; the queue is left empty
 	lines take();

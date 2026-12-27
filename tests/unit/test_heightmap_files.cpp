@@ -97,7 +97,7 @@ void checkSame(chunk_data const &Read, chunk_data const &Written) {
 	CHECK(Read.grass_density == Written.grass_density);
 }
 
-template <typename Type_> Type_ valueAt(std::string const &Data, std::size_t const Offset) {
+template <typename Type_> Type_ valueAt(std::string_view const Data, std::size_t const Offset) {
 	Type_ value{};
 	REQUIRE(Offset + sizeof(Type_) <= Data.size());
 	std::memcpy(&value, Data.data() + Offset, sizeof(Type_));

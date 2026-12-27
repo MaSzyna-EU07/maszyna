@@ -224,33 +224,7 @@ bool ui::scenerylist_panel::launch_simulation() const
 
 void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset) const
 {
-	std::string set = "trainset ";
-	set += trainset.name + " ";
-	set += trainset.track + " ";
-	set += std::format("{:f} ", trainset.offset);
-	set += std::format("{:f}{}", trainset.velocity, trainset.reversed ? " reversed\n" : "\n");
-	for (const auto &veh : trainset.vehicles) {
-		if (!veh.skin) {
-			ErrorLog("trainset contains invalid vehicle " + veh.name);
-			continue;
-		}
-
-		set += "node -1 0 " + veh.name + " dynamic ";
-		set += veh.vehicle->path.parent_path().generic_string() + " ";
-		set += veh.skin->skin + " ";
-		set += veh.vehicle->path.stem().generic_string() + " ";
-		set += std::format("{:f} {} ", veh.offset, veh.drivertype);
-		set += std::to_string(veh.coupling);
-		if (veh.params.size() > 0)
-			set += "." + veh.params;
-		set += std::format(" {} ", veh.loadcount);
-		if (veh.loadcount > 0)
-			set += veh.loadtype + " ";
-		set += "enddynamic\n";
-	}
-	set += "endtrainset\n";
-
-	Global.trainset_overrides.try_emplace(trainset.file_bounds.first, set);
+	Global.trainset_overrides.try_emplace(trainset.file_bounds.first, trainset_statement(trainset));
 }
 
 void ui::scenerylist_panel::draw_trainset_box()

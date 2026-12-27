@@ -5,6 +5,8 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "light_stubs.h"
+
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/instancecull.h"
@@ -69,15 +71,16 @@ class kept_cull : public gfx::instance_cull {
 		m_arrived = {Frame, total, static_cast<std::uint32_t>(Entries.size()), 0, 0, 0, 0, 0};
 		m_arrived.insert(m_arrived.end(), Entries.begin(), Entries.end());
 	}
-	int restarts{0};
-	int pushed{0};
+	// how many times the records were begun anew and the counts asked for
+	int restarts() const { return m_restarts; }
+	int pushed() const { return m_pushed; }
 
   protected:
 	std::int64_t record_buffer_size() const override { return *m_size; }
 	void resize_record_buffer(std::int64_t const Size) override { *m_size = Size; }
 	void send_records(std::uint32_t const First, scene::basic_cell::instance_record const *, std::uint32_t const Count) override { m_sent.emplace_back(First, Count); }
-	void restart_records() override { ++restarts; }
-	void push_counts() override { ++pushed; }
+	void restart_records() override { ++m_restarts; }
+	void push_counts() override { ++m_pushed; }
 	bool pop_counts(std::uint32_t *Into) override {
 		if (m_arrived.empty())
 			return false;
@@ -89,6 +92,8 @@ class kept_cull : public gfx::instance_cull {
 	std::shared_ptr<std::int64_t> m_size;
 	std::vector<std::pair<std::uint32_t, std::uint32_t>> m_sent;
 	Counts m_arrived;
+	int m_restarts{0};
+	int m_pushed{0};
 };
 
 void records(bucket const &Bucket, std::size_t const Count) {
@@ -247,7 +252,7 @@ TEST_CASE("gpu culling: the records are sent once, and again in their place once
 	CHECK(cull.jobs()[0].first == 15);
 	CHECK(queue(5).empty());
 	CHECK(cull.capacity() == 100);
-	CHECK(cull.restarts == 0);
+	CHECK(cull.restarts() == 0);
 }
 
 TEST_CASE("gpu culling: a full buffer is started over, and grows when it's too small or full again right away") {
@@ -268,13 +273,13 @@ TEST_CASE("gpu culling: a full buffer is started over, and grows when it's too s
 	CHECK(queue(cull, 1, {&buckets[1]}) == Sent{{5, 4}});
 	// full: the places are given from the start, to the buckets of this pass alone
 	CHECK(queue(cull, 10, {&buckets[2]}) == Sent{{0, 4}});
-	CHECK(cull.restarts == 1);
+	CHECK(cull.restarts() == 1);
 	CHECK(cull.capacity() == 10);
 	CHECK(queue(cull, 10, {&buckets[0]}) == Sent{{5, 4}});
 	// started over in the frame before: it grows
 	CHECK(queue(cull, 11, {&buckets[1]}) == Sent{{0, 4}});
 	CHECK(cull.capacity() == 20);
-	CHECK(cull.restarts == 1);
+	CHECK(cull.restarts() == 1);
 
 	// a pass which takes more than a half of it: the ones queued before get places in the new buffer too
 	kept_cull tight{10};
@@ -352,8 +357,7 @@ TEST_CASE("gpu culling: the planes of the view are moved to its camera") {
 }
 
 TEST_CASE("gpu culling: the instances the cpu drew are counted in the bands of their groups, for the comparison") {
-	auto const before{Global.gfx_gpucull};
-	Global.gfx_gpucull = 2;
+	test::setting const gpucull{Global.gfx_gpucull, 2};
 	auto const house{model({100.f, 400.f})};
 	auto const post{model()};
 	bucket first;
@@ -397,8 +401,7 @@ TEST_CASE("gpu culling: the instances the cpu drew are counted in the bands of t
 		cull.collect();
 		CHECK(cull.info().starts_with("\ngpu cull: no result yet"));
 	}
-	CHECK(cull.pushed == 1);
-	Global.gfx_gpucull = before;
+	CHECK(cull.pushed() == 1);
 }
 
 TEST_CASE("gpu culling: a pass with nothing queued isn't dispatched, and gives no counts") {
@@ -407,14 +410,13 @@ TEST_CASE("gpu culling: a pass with nothing queued isn't dispatched, and gives n
 	cull.begin_pass(pass(1));
 	CHECK_FALSE(cull.dispatch_begin());
 	cull.end_pass();
-	CHECK(cull.pushed == 0);
+	CHECK(cull.pushed() == 0);
 	CHECK(cull.ran());
 }
 
 TEST_CASE("gpu culling: what the panel says of a pass") {
-	auto const before{std::pair{Global.gfx_gpucull, Global.gfx_gpucull_bucketrange}};
-	Global.gfx_gpucull = 1;
-	Global.gfx_gpucull_bucketrange = true;
+	test::setting const gpucull{Global.gfx_gpucull, 1};
+	test::setting const bucketrange{Global.gfx_gpucull_bucketrange, true};
 	auto const post{model()};
 	TAnimModel const alone{scene::node_data{}};
 	bucket first;
@@ -442,6 +444,4 @@ TEST_CASE("gpu culling: what the panel says of a pass") {
 	CHECK(cull.info("view") == "\nview: 32 instances drawn, 0 hidden by occlusion (test off), 2 bands; 5 indirect draws in 3 calls (+4 depth prepass in 2), cpu 0.250 ms" + queued);
 	Global.gfx_gpucull = 0;
 	CHECK(cull.info("view") == "");
-	Global.gfx_gpucull = before.first;
-	Global.gfx_gpucull_bucketrange = before.second;
 }

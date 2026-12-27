@@ -747,8 +747,8 @@ void vulkan14_renderer::chooseFormats(context &ctx)
 	}
 	// the history of the screen space reflections is copied and filtered by blits
 	vkGetPhysicalDeviceFormatProperties(ctx.device.physical(), scene.history_format, &properties);
-	auto const blits{VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT};
-	if ((properties.optimalTilingFeatures & blits) != blits)
+	if (auto const blits{VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT};
+	    (properties.optimalTilingFeatures & blits) != blits)
 	{
 		scene.history_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 	}
