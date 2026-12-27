@@ -969,8 +969,8 @@ existing data.
 - **A vehicle hauled dead can take its air from the brake pipe, and one with air springs fills them**
   (feat/36wea-physics). With `HaulSupply` in `Brake:` the brake pipe feeds the main pipe of a vehicle prepared for
   hauling (the parameter `H`) through a check valve. With `SuspVolume` the main pipe fills the reservoir of the air
-  springs, over `SuspMinPress` only, so the brakes fill first. Notices: nobody without the keys. Needs: the keys in the
-  .fiz of the vehicles.
+  springs; with `SuspMinPress` too, only over that pressure, so the brakes fill first. Notices: nobody without the
+  keys. Needs: the keys in the .fiz of the vehicles.
 - **Files for the Newag Impuls 36WEa by its documentation** (feat/36wea-physics). `docs/36wea/` has the physics of its
   three cars, with the figures of its technical and operating documentation and the assumed ones marked, see
   `docs/36wea-physics.md`. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: a merge of
@@ -1288,4 +1288,4 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Blending `EdFadeRate` (m/s3), `EdFadeDelay` (s) | The deceleration the ED brake hands over to the EP one in a second, under the `Vh1` of the unit, and how long before it the EP brake starts. Read from the vehicle driven from. Without `EdFadeRate` (0) the ED brake fades with the speed as before. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
 | `.fiz` Engine `EDLosses=Yes` (default `No`) | The losses of the gear, the motors and the converter taken off the energy the ED brake of induction motors gives back, `Fh` and `Ph` on the wheels. | 36WEa. | feat/36wea-physics |
 | `.fiz` Cntrl `HoldingSpeed` (km/h), `HoldingRelease` | The speed the holding brake of a unit with induction motors comes in under (0.5; it's off over twice of it), and how many times the pull of the grade its motors have to give before it lets go (0: it doesn't wait for them); the train is all the vehicles coupled, the hauled ones too. Read from the vehicle driven from. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
-| `.fiz` Brake `HaulSupply`; `SuspVolume` (l), `SuspMinPress` (bar), `SuspArea` | The opening the brake pipe feeds the main pipe through while the vehicle is hauled dead, in the unit of the flows of the brake valves (the main reservoir's is 0.5067; some 0.01, at 0.1 a locomotive can't charge the brake pipe of an EMU empty of air); the reservoir of the air springs, the pressure of the main pipe it fills over and the opening of its valve (0.1). Without them neither is there. | Vehicles with air springs, or hauled with the brake pipe alone: 36WEa. | feat/36wea-physics |
+| `.fiz` Brake `HaulSupply`; `SuspVolume` (l), `SuspMinPress` (bar), `SuspArea` | The opening the brake pipe feeds the main pipe through while the vehicle is hauled dead, in the unit of the flows of the brake valves (the main reservoir's is 0.5067; some 0.01, at 0.1 a locomotive can't charge the brake pipe of an EMU empty of air); the reservoir of the air springs, the pressure of the main pipe it fills over (0: from the first air on, along with the brakes) and the opening of its valve (0.1). Without them neither is there. | Vehicles with air springs, or hauled with the brake pipe alone: 36WEa. | feat/36wea-physics |

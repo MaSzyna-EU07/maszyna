@@ -313,7 +313,7 @@ class AirSuspension
 	struct Config
 	{
 		double volume{0.0}; // SuspVolume: of the reservoir [l]; 0: the vehicle has none
-		double minPressure{0.0}; // SuspMinPress: the pressure of the main pipe it is fed over [bar]
+		double minPressure{0.0}; // SuspMinPress: the pressure of the main pipe it is fed over [bar]; 0: from the first air on
 		double valveArea{0.1}; // SuspArea: the opening of the valve, in the unit of the flows of the brake valves
 	};
 	Config config;
