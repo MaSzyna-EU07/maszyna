@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/worldsourcebinary.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -37,7 +38,10 @@ bool Sane(Cell const &cell) {
 std::string FileName(std::string_view const sceneryFolder, std::string_view scenario) {
 	if (scenario.ends_with(".scn"))
 		scenario.remove_suffix(4);
-	return std::format("{}source/{}.reach.eu07", sceneryFolder, scenario);
+	// a launcher starts its own copy of a scenario, with '$' ahead of the name: the maps are the same, so is the file made with them
+	auto const name{scenario.find_last_of("/\\") + 1};
+	auto const plain{std::min(scenario.find_first_not_of('$', name), scenario.size())};
+	return std::format("{}source/{}{}.reach.eu07", sceneryFolder, scenario.substr(0, name), scenario.substr(plain));
 }
 
 std::string Bytes(std::vector<Cell> const &cells) {
