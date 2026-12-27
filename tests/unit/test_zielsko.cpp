@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <format>
+#include <iterator>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -78,7 +79,7 @@ std::vector<std::uint8_t> zipEntry(std::string_view const Name, Bytes const &Dat
 	put16(static_cast<std::uint16_t>(Name.size()));
 	put16(0);
 	out.insert(out.end(), Name.begin(), Name.end());
-	out.insert(out.end(), Data.begin(), Data.end());
+	out.insert(out.end(), std::begin(Data), std::end(Data));
 	return out;
 }
 } // namespace

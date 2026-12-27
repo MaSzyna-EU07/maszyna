@@ -13,8 +13,16 @@ namespace {
 std::vector<switch_curve::track_point> line(double const Straight, double const Transition, double const Arc, double const Radius, double const Cant) {
 	std::vector<switch_curve::track_point> points;
 	double heading{0.0};
-	auto const curvature = [&](double const S) { return S <= Straight ? 0.0 : S <= Straight + Transition ? (S - Straight) / Transition / Radius : 1.0 / Radius; };
-	auto const cant = [&](double const S) { return S <= Straight ? 0.0 : S <= Straight + Transition ? Cant * (S - Straight) / Transition : Cant; };
+	auto const curvature = [Straight, Transition, Radius](double const S) {
+		if (S <= Straight)
+			return 0.0;
+		return S <= Straight + Transition ? (S - Straight) / Transition / Radius : 1.0 / Radius;
+	};
+	auto const cant = [Straight, Transition, Cant](double const S) {
+		if (S <= Straight)
+			return 0.0;
+		return S <= Straight + Transition ? Cant * (S - Straight) / Transition : Cant;
+	};
 	for (int k = 0; k * 0.5 <= Straight + Transition + Arc + 1e-9; ++k) {
 		auto const s{k * 0.5};
 		if (s > 0.0)
@@ -29,7 +37,7 @@ std::vector<switch_curve::track_point> line(double const Straight, double const 
 std::pair<std::vector<switch_curve::track_point>, std::vector<switch_curve::track_point>> laid(std::vector<switch_curve::track_point> const &Line, double const From, double const Length, double const Radius, int const Side) {
 	std::vector<switch_curve::track_point> main;
 	std::vector<switch_curve::track_point> branch;
-	auto const first{std::lower_bound(Line.begin(), Line.end(), From, [](auto const &Point, double const Value) { return Point.station < Value; })};
+	auto const first{std::ranges::lower_bound(Line, From, {}, &switch_curve::track_point::station)};
 	for (auto point{first}; point != Line.end() && point->station <= From + Length + 1e-9; ++point) {
 		auto const s{point->station - From};
 		main.emplace_back(s, point->heading - first->heading, 0.0);

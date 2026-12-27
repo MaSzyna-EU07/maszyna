@@ -182,7 +182,7 @@ void opengl46_timbers::expand(std::vector<glm::mat4> const &Origins, std::vector
 	for (std::size_t done = 0; done < Ranges.size();)
 	{
 		auto const count{std::min<std::size_t>(Ranges.size() - done, 65535)};
-		::glProgramUniform4ui(*m_program, 0, first + static_cast<std::uint32_t>(done), origin, 0, 0);
+		::glProgramUniform4ui(m_program->Handle(), 0, first + static_cast<std::uint32_t>(done), origin, 0, 0);
 		m_program->dispatch(static_cast<GLuint>(count));
 		done += count;
 	}

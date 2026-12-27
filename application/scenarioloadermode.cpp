@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtestrules.h"
 #include "simulation/memoryreport.h"
@@ -30,15 +31,16 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
 #include "model/TextModelsAhead.h"
+#include "utilities/filesopenedahead.h"
 #include "scene/scene.h"
 #include "simulation/simulationtestrules.h"
 #include "utilities/utilities.h"
 #include "network/mp_client.h"
-#include "utilities/Timer.h"
 
 #include <filesystem>
 #include <format>
 #include <system_error>
+#include <utility>
 
 namespace {
 
@@ -84,10 +86,20 @@ std::optional<simulation::test_verdict> runSourcePass()
 	return simulation::test_verdict{simulation::test_result::error, std::format("the caches weren't built: the pass writing the packages of the source ended with {}, its log is in logs/", code)};
 }
 
+// the parts of the bar of the loading screen: the scenery, up to loadedPart, then the programs of the materials, up to
+// preparedPart, and the geometry and the textures around the start
+constexpr float loadedPart{0.8f};
+constexpr float preparedPart{0.9f};
+
 } // namespace
 
 scenarioloader_mode::scenarioloader_mode() {
     m_userinterface = std::make_shared<scenarioloader_ui>();
+}
+
+// the interface of this mode is always the loader's, made in the constructor
+scenarioloader_ui &scenarioloader_mode::loadingScreen() const {
+	return static_cast<scenarioloader_ui &>(*m_userinterface);
 }
 
 // initializes internal data structures of the mode. returns: true on success, false otherwise
@@ -96,27 +108,60 @@ bool scenarioloader_mode::init() {
     return true;
 }
 
+// tells the player of a network game that the server keeps refusing it, which otherwise looks like waiting for the server
+void scenarioloader_mode::show_refusal() const {
+	auto &screen{loadingScreen()};
+	if (Application.is_refused())
+		screen.set_notice(STR("The server refuses the connection. Check that both games are of the same version."));
+	else
+		screen.set_notice({});
+}
+
+// the loading ends without the simulation, back where the scenery was picked
+void scenarioloader_mode::abort_loading( std::string_view const Reason ) {
+	// the threads reading it ahead (deserialize_begin(), and those started with the program) stop with it
+	text_models_ahead::Stop();
+	files_opened_ahead::Stop();
+	state.reset();
+	if( Global.test.enabled ) {
+		// there's nothing to test; the exit code says the run went wrong
+		simulation::test().finish( simulation::test_result::error, std::string{ Reason } );
+		return;
+	}
+	Global.SceneryFile.clear();
+	loadingScreen().close();
+	Application.pop_mode();
+	Application.push_mode( eu07_application::mode::launcher );
+}
+
+// the session of the network game goes on while the scenery loads. false: the server ended it, and the loading with it
+bool scenarioloader_mode::keep_session() {
+	if( false == Global.multiplayer.enabled ) {
+		return true;
+	}
+	// by the clock, not by the time of the simulation, which stands still here
+	auto const now{ std::chrono::steady_clock::now() };
+	auto &session{ network::mp_client::instance() };
+	session.update( std::chrono::duration<double>( now - std::exchange( m_sessiontime, now ) ).count() );
+	if( session.is_rejected() ) {
+		ErrorLog( "Multiplayer: the server ended the session while the scenery was loading: " + session.status_text() );
+		abort_loading( "the server ended the session" );
+		return false;
+	}
+	return true;
+}
+
 // mode-specific update of simulation data. returns: false on error, true otherwise
 bool scenarioloader_mode::update() {
-	if (Global.multiplayer.enabled) {
-		auto &mp = network::mp_client::instance();
-		mp.update(Timer::GetDeltaRenderTime());
-		if (mp.is_rejected()) {
-			ErrorLog("Multiplayer: connection rejected before loading scenery: " + mp.status_text());
-			Global.SceneryFile.clear();
-			Application.pop_mode();
-			Application.push_mode(eu07_application::mode::launcher);
-			return true;
-		}
-		if (!mp.is_authenticated()) {
-			m_userinterface->set_progress(mp.status_text());
-			return true;
-		}
+	if( false == keep_session() ) {
+		return true;
 	}
 
-	if (!Global.ready_to_load)
+	if (!Global.ready_to_load) {
 		// waiting for network connection
+		show_refusal();
 		return true;
+	}
 
 	if (m_closing > 0) {
 		// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
@@ -130,12 +175,24 @@ bool scenarioloader_mode::update() {
 			return true;
 		}
 		m_closing = 0;
+		// not the client of a network game, which goes by the time of the server
+		if( false == Application.is_client() ) {
+			loadingScreen().hold_simulation();
+		}
 		Application.pop_mode();
 		Application.push_mode( eu07_application::mode::driver );
 		return true;
 	}
 
+	if (false == m_shown) {
+		// the loading screen first: opening the scenario takes seconds, with nothing of the game on the screen until then
+		m_shown = true;
+		return true;
+	}
+
 	if (!state) {
+		// the server has answered
+		loadingScreen().set_notice({});
 		WriteLog(std::format("using simulation seed: {}", Global.random_seed), logtype::generic);
         WriteLog(std::format("using simulation starting timestamp: {}", Global.starting_timestamp), logtype::generic);
 
@@ -154,6 +211,8 @@ bool scenarioloader_mode::update() {
 				return true;
 			}
 		}
+		// for the snapshots taken in this run
+		simulation::snapshot::scenario_loading();
 		timestart = std::chrono::system_clock::now();
 		try {
 			state = simulation::State.deserialize_begin(Global.SceneryFile);
@@ -162,16 +221,7 @@ bool scenarioloader_mode::update() {
 		// what the file system throws
 		catch (std::runtime_error const &e) {
 			ErrorLog(std::format("Bad init: scenario \"{}\" couldn't be opened ({})", Global.SceneryFile, e.what()));
-			// the threads reading it ahead (deserialize_begin()) stop with it
-			text_models_ahead::Stop();
-			state.reset();
-			if (Global.test.enabled) {
-				simulation::test().finish(simulation::test_result::error, "scenario couldn't be opened");
-				return true;
-			}
-			Global.SceneryFile.clear();
-			Application.pop_mode();
-			Application.push_mode(eu07_application::mode::launcher);
+			abort_loading("scenario couldn't be opened");
 			return true;
 		}
 	}
@@ -180,19 +230,10 @@ bool scenarioloader_mode::update() {
 		if (simulation::State.deserialize_continue(state))
 			return true;
 	}
-	catch (invalid_scenery_exception &e) {
+	catch (invalid_scenery_exception const &) {
 		// back to the launcher as when the scenario can't be opened, not on to the driver mode with the scenery half loaded
 		ErrorLog( "Bad init: scenario loading failed" );
-		text_models_ahead::Stop();
-		state.reset();
-		if( Global.test.enabled ) {
-			// there's nothing to test; the exit code says the run went wrong
-			simulation::test().finish( simulation::test_result::error, "scenario loading failed" );
-			return true;
-		}
-		Global.SceneryFile.clear();
-		Application.pop_mode();
-		Application.push_mode(eu07_application::mode::launcher);
+		abort_loading( "scenario loading failed" );
 		return true;
 	}
 	if (Global.test.build_caches) {
@@ -225,13 +266,12 @@ bool scenarioloader_mode::update() {
 	WriteLog( std::format( "Scenario loading time: {} seconds", std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) );
 	// with debug.memorystats: where the memory of the scenery went
 	log_memory_report( "after loading the scenery" );
-	// TODO: implement and use next mode cue
 
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).
-	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry. the interface
-	// of this mode is always the loader's, made in the constructor
-	m_userinterface->set_progress(std::string{});
-	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
+	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry
+	m_userinterface->set_progress(std::string_view{});
+	loadingScreen().set_stage(loadedPart, preparedPart);
+	loadingScreen().set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
 	m_closing = 1;
 
     return true;
@@ -250,6 +290,7 @@ bool scenarioloader_mode::geometry_ready() {
 	auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
 	auto const first { false == m_geometryasked };
 	if( first ) {
+		loadingScreen().set_stage( preparedPart, 1.f );
 		m_geometryasked = true;
 		m_geometrystart = std::chrono::steady_clock::now();
 		GfxRenderer->Collect_Start_Textures( true );
@@ -288,6 +329,15 @@ bool scenarioloader_mode::geometry_ready() {
 	return false;
 }
 
+bool scenarioloader_mode::keep_screen() const {
+	loadingScreen().keep();
+	return loadingScreen().draws_itself();
+}
+
+void scenarioloader_mode::fade_out() const {
+	loadingScreen().fade_out();
+}
+
 bool scenarioloader_mode::is_command_processor() const {
 	return false;
 }
@@ -298,6 +348,8 @@ void scenarioloader_mode::enter() {
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 
     simulation::is_ready = false;
+	m_shown = false;
+	m_sessiontime = std::chrono::steady_clock::now();
     // a file the last load missed may have been put in since; the lookups are made again for this load
     audio::renderer.clear_file_lookups();
     ClearTextureTests();
@@ -305,12 +357,10 @@ void scenarioloader_mode::enter() {
 
     Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
 	m_userinterface->set_progress(STR("Loading scenery"));
+	loadingScreen().begin();
+	loadingScreen().set_stage(0.f, loadedPart);
 	// the notice of a load before is gone
-	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
-	if (Global.multiplayer.enabled) {
-		// a session of a load before, refused or left when that one failed, was for another scenery
-		network::mp_client::instance().start();
-	}
+	loadingScreen().set_notice({});
 }
 
 // maintenance method, called when the mode is deactivated

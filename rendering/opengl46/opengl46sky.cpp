@@ -138,7 +138,7 @@ void opengl46_sky::update_atmosphere(glm::vec3 const &Sundirection)
 		glBindTextureUnit(unit, 0);
 	opengl_texture::reset_unit_cache();
 
-	m_result_readback.push(*m_atmosphere_result_ssbo);
+	m_result_readback.push(m_atmosphere_result_ssbo->Handle());
 }
 
 void opengl46_sky::update(opengl46_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome const &Skydome, glm::vec3 const &Sundirection, float const Sunangle)
@@ -192,11 +192,11 @@ void opengl46_sky::prefilter(gl::cubemap const &Source)
 	{
 		auto const size{static_cast<int>(gl::ENVMAP_GGX_SIZE >> level)};
 		auto const roughness{gl::ENVMAP_GGX_ROUGHNESS_MIN + (1.f - gl::ENVMAP_GGX_ROUGHNESS_MIN) * static_cast<float>(level) / static_cast<float>(gl::ENVMAP_GGX_LEVELS - 1)};
-		glBindImageTexture(0, *m_prefiltered, static_cast<GLint>(level), GL_TRUE, 0, GL_WRITE_ONLY, GL_RGBA16F);
-		glProgramUniform1f(*m_prefilter_program, 0, roughness);
-		glProgramUniform1i(*m_prefilter_program, 1, size);
-		glProgramUniform1f(*m_prefilter_program, 2, static_cast<float>(gl::ENVMAP_SIZE));
-		glProgramUniform1i(*m_prefilter_program, 3, 64);
+		glBindImageTexture(0, m_prefiltered->Handle(), static_cast<GLint>(level), GL_TRUE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+		glProgramUniform1f(m_prefilter_program->Handle(), 0, roughness);
+		glProgramUniform1i(m_prefilter_program->Handle(), 1, size);
+		glProgramUniform1f(m_prefilter_program->Handle(), 2, static_cast<float>(gl::ENVMAP_SIZE));
+		glProgramUniform1i(m_prefilter_program->Handle(), 3, 64);
 		auto const groups{static_cast<GLuint>((size + gl::ENVMAP_GGX_GROUP_SIZE - 1) / gl::ENVMAP_GGX_GROUP_SIZE)};
 		m_prefilter_program->dispatch(groups, groups, 6);
 	}

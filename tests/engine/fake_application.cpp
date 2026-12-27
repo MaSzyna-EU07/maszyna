@@ -17,6 +17,8 @@ void eu07_application::on_char(unsigned int const Char) { test::note(std::format
 void eu07_application::on_cursor_pos(double const Horizontal, double const Vertical) { test::note(std::format("cursor at {} {}", Horizontal, Vertical)); } // NOSONAR(cpp:S5817) signature from application/application.h
 void eu07_application::on_mouse_button(int const Button, int const Action, int const Mods) { test::note(std::format("button {} action {} mods {}", Button, Action, Mods)); } // NOSONAR(cpp:S5817) signature from application/application.h
 void eu07_application::on_scroll(double const Xoffset, double const Yoffset) { test::note(std::format("wheel {} {}", Xoffset, Yoffset)); } // NOSONAR(cpp:S5817) signature from application/application.h
+void eu07_application::set_cursor(int const) { /* no window */ } // NOSONAR(cpp:S5817) signature from application/application.h
+void eu07_application::set_cursor_pos(double const, double const) { /* no window */ } // NOSONAR(cpp:S5817) signature from application/application.h
 void eu07_application::queue_screenshot(bool const WithInterface) { test::note(std::format("screenshot, interface {}", WithInterface)); } // NOSONAR(cpp:S5817) signature from application/application.h
 void eu07_application::queue_quit(bool const Direct) { test::note(std::format("quit, direct {}", Direct)); } // NOSONAR(cpp:S5817) signature from application/application.h
 

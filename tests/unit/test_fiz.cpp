@@ -45,6 +45,19 @@ TEST_CASE("fiz: changes made by a test reach the vehicle") {
 	CHECK(vehicle{definition{eu07}.remove("Param", "Vmax")}->Vmax() != doctest::Approx(125.0));
 }
 
+TEST_CASE("fiz: the kind of drive is named by the word it is read from") {
+	auto const wagon{definition::load("wagon")};
+	for (std::string const word : {"Dumb", "WheelsDriven", "ElectricSeriesMotor", "ElectricInductionMotor", "DieselEngine", "SteamEngine", "DieselElectric", "Main"}) {
+		CAPTURE(word);
+		CHECK(EngineTypeName(vehicle{definition{wagon}.set("Engine", "EngineType", word)}->EngineType) == word);
+	}
+	// the older word is read, and named by the present one
+	CHECK(EngineTypeName(vehicle{definition{wagon}.set("Engine", "EngineType", "DumbDE")}->EngineType) == "DieselElectric");
+	// a vehicle without a drive, and one with a word which isn't of any
+	CHECK(EngineTypeName(vehicle{wagon}->EngineType) == "None");
+	CHECK(EngineTypeName(vehicle{definition{wagon}.set("Engine", "EngineType", "Unknown")}->EngineType) == "None");
+}
+
 namespace {
 
 // a section of the game's definition, as data/fiz keeps it

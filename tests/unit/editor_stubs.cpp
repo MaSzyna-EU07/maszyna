@@ -8,10 +8,6 @@
 
 locale Translations;
 
-const char *locale::lookup_c(const char *msg, bool) { return msg; }
-
-const std::string &locale::lookup_s(const std::string &msg, bool) { return msg; }
-
 const char *locale::lookup_n(const char *singular, const char *plural, long long n) { return n == 1 ? singular : plural; }
 
 // editor/editorTrack.cpp reaches into the whole of the scenery (the tracks, the region, the includes), so it isn't linked: this is

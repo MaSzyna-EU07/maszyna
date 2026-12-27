@@ -94,8 +94,7 @@ inline std::string curve_label(alignment::curve_report const &Curve, alignment::
 	if (Curve.transition_in > 0.0 || Curve.transition_out > 0.0)
 		text += std::abs(Curve.transition_in - Curve.transition_out) < 0.5 ? format("  L %.0f", Curve.transition_in) : format("  L %.0f/%.0f", Curve.transition_in, Curve.transition_out);
 	// a compound curve shows the cant of each arc where they aren't all the same
-	auto const varied{std::ranges::any_of(Curve.cants, [&](double const Cant) { return std::abs(Cant - Curve.cants.front()) >= 0.5; })};
-	if (varied)
+	if (auto const varied{std::ranges::any_of(Curve.cants, [&Curve](double const Cant) { return std::abs(Cant - Curve.cants.front()) >= 0.5; })}; varied)
 		for (std::size_t i = 0; i < Curve.cants.size(); ++i)
 			text += format(i == 0 ? "  h %.0f" : "/%.0f", Curve.cants[i]);
 	else if (Curve.cant > 0.0)
@@ -193,9 +192,10 @@ inline char const *point_label(editor_track::point_kind const Kind)
 {
 	switch (Kind)
 	{
-	case editor_track::point_kind::start: return STR_C("Start");
-	case editor_track::point_kind::control1: return STR_C("Control 1");
-	case editor_track::point_kind::control2: return STR_C("Control 2");
+		using enum editor_track::point_kind;
+	case start: return STR_C("Start");
+	case control1: return STR_C("Control 1");
+	case control2: return STR_C("Control 2");
 	default: return STR_C("End");
 	}
 }
@@ -266,8 +266,13 @@ inline double switch_from(editor_track::straight const &Line, double const Lengt
 inline std::string link_summary(editor_track::snap_target const &Target, editor_track::branch_link const &Link, double const Switchradius)
 {
 	auto const name{Target.track != nullptr && false == Target.track->name().empty() ? Target.track->name() : std::string{STR_C("(no name)")}};
-	auto text{Link.reverse ? format(STR_C("The branch leads into %s with reverse curves R %.0f m"), name.c_str(), Link.radius) :
-	          Link.radius > 0.0 ? format(STR_C("The branch leads into %s with an R %.0f m curve"), name.c_str(), Link.radius) : format(STR_C("The branch leads straight into %s"), name.c_str())};
+	std::string text;
+	if (Link.reverse)
+		text = format(STR_C("The branch leads into %s with reverse curves R %.0f m"), name.c_str(), Link.radius);
+	else if (Link.radius > 0.0)
+		text = format(STR_C("The branch leads into %s with an R %.0f m curve"), name.c_str(), Link.radius);
+	else
+		text = format(STR_C("The branch leads straight into %s"), name.c_str());
 	if (Link.insert > 0.0)
 		text += format(STR_C(", a straight of %.1f m between them"), Link.insert);
 	if (Link.reverse && Link.radius < Switchradius - 0.5)

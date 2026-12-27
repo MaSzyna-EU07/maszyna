@@ -82,6 +82,12 @@ public:
             mirror.m_offset = Offset; } }
     float scale() const {
         return m_scale; }
+    // what the control shows for Value: turns about the y axis of its submodel (turns()), or metres along the z axis (slides())
+    float ScaledValue( float Value ) const;
+    bool turns() const {
+        return m_animation == TGaugeAnimation::gt_Rotate; }
+    bool slides() const {
+        return m_animation == TGaugeAnimation::gt_Move; }
     // returns offset of submodel associated with the button from the model centre
     glm::vec3 model_offset() const;
     TGaugeType type() const;
@@ -96,6 +102,9 @@ public:
         return ( static_cast<int>( type() ) & static_cast<int>( TGaugeType::toggle ) ) != 0; }
     bool is_delayed() const {
         return ( static_cast<int>( type() ) & static_cast<int>( TGaugeType::delayed ) ) != 0; }
+    // whether the submodel is moved by the value, rather than given a scale of 0
+    bool moves() const {
+        return ( m_scale != 0.f ) || has_scaletable() || ( m_interpolatescale && ( m_endscale != 0.f ) ); }
     // true if the gauge was given a non-uniform scale (scaletable:)
     bool has_scaletable() const {
         return false == m_scaletable.empty(); }
@@ -132,8 +141,6 @@ private:
         Load_mapping( cParser &Input, TGauge::scratch_data &Scratchpad );
     static bool
         Load_scaletable( cParser &Input, TGauge::scratch_data &Scratchpad );
-    float
-        GetScaledValue() const;
     void
         UpdateAnimation( TSubModel *Submodel ) const;
     // shows the default or the active state submodel as the state says

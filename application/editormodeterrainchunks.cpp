@@ -31,16 +31,14 @@ namespace
 // how often the list takes in what changed in memory: the chunks loaded, edited and drawn
 double constexpr list_refresh{0.5};
 
-enum terrain_chunk_column
-{
-	column_chunk,
-	column_file,
-	column_spacing,
-	column_triangles,
-	column_drawn,
-	column_state,
-	column_count
-};
+// the columns of the list
+int constexpr column_chunk{0};
+int constexpr column_file{1};
+int constexpr column_spacing{2};
+int constexpr column_triangles{3};
+int constexpr column_drawn{4};
+int constexpr column_state{5};
+int constexpr column_count{6};
 
 // what each column of the list holds, for the tooltips of their headers
 std::array<char const *, column_count> const column_tooltips{
@@ -123,7 +121,7 @@ template <typename ChunkList> void rebuildRows(ChunkList &list, terrain_streamer
 	// the filter: a part of the name of the file, or of the coordinates of the chunk
 	if (list.filter[0] != '\0')
 	{
-		std::string const filter{list.filter};
+		std::string const filter{list.filter.data()};
 		std::erase_if(rows, [&filter](auto const &Row) {
 			return heightmap::pack_file_name(heightmap::pack_of(Row.key)).find(filter) == std::string::npos &&
 			       format("%d,%d", Row.key.first, Row.key.second).find(filter) == std::string::npos;
@@ -162,7 +160,7 @@ template <typename ChunkList> void renderSummary(ChunkList const &list, terrain_
 template <typename ChunkList> bool renderListTools(ChunkList &list, heightmap::chunk_key const &here)
 {
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
-	if (ImGui::InputTextWithHint("##chunkfilter", STR_C("Filter: file or x,z"), list.filter, sizeof(list.filter)))
+	if (ImGui::InputTextWithHint("##chunkfilter", STR_C("Filter: file or x,z"), list.filter.data(), list.filter.size()))
 		list.built = -1.0;
 	item_tooltip("Shows only the chunks whose file name or x,z holds the text typed");
 	ImGui::SameLine();

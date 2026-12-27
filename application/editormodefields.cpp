@@ -1475,7 +1475,7 @@ void editor_mode::render_patches_list()
     item_tooltip("Takes the field away: a painted one leaves the first material of the palette under it, a surface of its own closes its hole");
     if (give_back)
     {
-        auto const gone = patches[m_patch_selected];
+        auto const &gone = patches[m_patch_selected];
         auto all{patches};
         all.erase(all.begin() + m_patch_selected);
         m_patch_selected = -1;

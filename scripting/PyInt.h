@@ -63,6 +63,9 @@ struct python_rt
 	std::mutex mutex;
 
 	ITexture *shared_tex;
+	// keeps the texture made for as long as a screen shows it or a task draws into it (ITexture::keep()); none for a texture the owner
+	// of the target keeps itself
+	std::shared_ptr<void> kept_texture;
 
 	int format;
 	int components;
@@ -109,6 +112,9 @@ class render_task
 	}
 
   private:
+	// methods
+	// whether the target has a texture and an image for it, of this task or of one before
+	bool has_image() const;
 	// members
 	std::string m_renderername;
 	PyObject *m_renderer{nullptr};

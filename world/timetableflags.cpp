@@ -99,4 +99,8 @@ int run_flags_entry(int const StationIndex, int const StationCount) {
 	return std::clamp(StationIndex - 1, 0, std::max(StationCount, 0));
 }
 
+std::optional<int> next_station_entry(int const StationIndex, int const StationCount) {
+	return StationIndex >= 0 && StationIndex < StationCount ? std::optional{StationIndex + 1} : std::nullopt;
+}
+
 } // namespace timetable

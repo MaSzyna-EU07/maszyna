@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <map>
 #include <string_view>
+#include <system_error>
 
 namespace
 {
@@ -33,7 +34,7 @@ char const *const material_payload{"EU07_MATERIAL"};
 // files the browser shows: textures, and the materials, which are kept with them
 bool texture_file(std::string_view const Extension)
 {
-	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".ktx" || Extension == ".tex";
+	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".tex";
 }
 
 std::string lowercase(std::string Text)
@@ -167,12 +168,11 @@ template <typename Browser> void list_textures(Browser &browser)
 			extension = lowercase(path.extension().string());
 			stem = path.stem().string();
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			continue;
 		}
-		std::error_code status;
-		if (entry->is_directory(status))
+		if (std::error_code status; entry->is_directory(status))
 		{
 			browser.folders.push_back(name);
 			continue;
@@ -183,7 +183,7 @@ template <typename Browser> void list_textures(Browser &browser)
 		auto &item{items[stem]};
 		item.name = browser.folder + stem;
 		item.label = stem;
-		item.material |= material;
+		item.material = item.material || material;
 	}
 	for (auto &item : items)
 		browser.items.push_back(std::move(item.second));
@@ -203,7 +203,8 @@ std::string folder_above(std::string Folder)
 template <typename Browser> void folder_buttons(Browser &browser)
 {
 	auto const right{ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x};
-	for (std::size_t index = 0; index < browser.folders.size(); ++index)
+	auto const count{browser.folders.size()};
+	for (std::size_t index = 0; index < count; ++index)
 	{
 		auto const label{"[" + browser.folders[index] + "]"};
 		auto const width{ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f};
@@ -228,7 +229,7 @@ template <typename Browser> void folder_buttons(Browser &browser)
 template <typename Browser> auto shown_items(Browser const &browser)
 {
 	std::vector<typename Browser::item const *> shown;
-	auto const filter{lowercase(browser.filter)};
+	auto const filter{lowercase(browser.filter.data())};
 	for (auto const &item : browser.items)
 		if (filter.empty() || lowercase(item.label).find(filter) != std::string::npos)
 			shown.push_back(&item);
@@ -244,7 +245,7 @@ struct card_place
 };
 
 // a card of the browser past its button: the source of a drag, the image or its placeholder, the marks and the tooltip
-template <typename Item> void card_face(Item const &item, std::string const &Selected, std::uint64_t const texture, card_place const &Place, bool const hovered)
+template <typename Item> void card_face(Item const &item, std::string_view const Selected, std::uint64_t const texture, card_place const &Place, bool const hovered)
 {
 	auto const &style{ImGui::GetStyle()};
 	auto *drawlist{Place.drawlist};
@@ -309,7 +310,7 @@ void editor_mode::render_texture_browser()
 	ImGui::SameLine();
 	ImGui::TextUnformatted((std::string{paths::textures} + browser.folder).c_str());
 	ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x * 0.5f));
-	ImGui::InputTextWithHint("##texturefilter", STR_C("Filter"), browser.filter, IM_ARRAYSIZE(browser.filter));
+	ImGui::InputTextWithHint("##texturefilter", STR_C("Filter"), browser.filter.data(), browser.filter.size());
 	item_tooltip("Shows only the textures and materials whose names hold this text, in any case");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x));
@@ -362,7 +363,7 @@ void editor_mode::render_texture_browser()
 			if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 			{
 				browser.selected = item.name;
-				*std::format_to_n(m_terrain_material, static_cast<std::ptrdiff_t>(IM_ARRAYSIZE(m_terrain_material)) - 1, "{}", item.name).out = '\0';
+				*std::format_to_n(m_terrain_material.data(), static_cast<std::ptrdiff_t>(m_terrain_material.size()) - 1, "{}", item.name).out = '\0';
 			}
 			if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && m_streamer.active())
 				m_terrain_layer = m_streamer.layer(item.name, m_terrain_material_size);

@@ -92,8 +92,7 @@ struct Joints
 		if (Ends.size() != 2 || Ends[0].line == Ends[1].line)
 			return;
 		auto const &left{*lines[Ends[0].line]};
-		auto const &right{*lines[Ends[1].line]};
-		if (left.kind != right.kind || left.details != right.details)
+		if (auto const &right{*lines[Ends[1].line]}; left.kind != right.kind || left.details != right.details)
 			return;
 		if (false == straightEnough(Ends[0], Ends[1]))
 			return;

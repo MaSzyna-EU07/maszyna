@@ -125,20 +125,28 @@ TEST_CASE("braking curve: a shunting engine braking to a point gets down to walk
 	CHECK(run.speed <= 10.0);
 }
 
+TEST_CASE("braking curve: a brake worked by time takes the longer to fill, the less pressure its cylinder gets") {
+	CHECK(braking_curve::fill_time(4.1) == doctest::Approx(4.0)); // ET21
+	CHECK(braking_curve::fill_time(3.5) == doctest::Approx(4.53).epsilon(0.01)); // SM03
+	CHECK(braking_curve::fill_time(2.8) == doctest::Approx(5.37).epsilon(0.01)); // EU04
+	// without a pressure in the data it stays finite
+	CHECK(braking_curve::fill_time(0.0) == doctest::Approx(20.4));
+}
+
 TEST_CASE("braking curve: the run before a brake worked by time acts grows with the speed") {
-	CHECK(braking_curve::fill_run(0.0, false) == doctest::Approx(0.0));
-	CHECK(braking_curve::fill_run(9.0, false) == doctest::Approx(10.0));
-	CHECK(braking_curve::fill_run(18.0, false) == doctest::Approx(20.0));
+	CHECK(braking_curve::fill_run(0.0, false, 4.0) == doctest::Approx(0.0));
+	CHECK(braking_curve::fill_run(9.0, false, 4.0) == doctest::Approx(10.0));
+	CHECK(braking_curve::fill_run(18.0, false, 4.0) == doctest::Approx(20.0));
 }
 
 TEST_CASE("braking curve: with the brake on, the run doesn't shrink as it slows the train down") {
-	auto const atpace{braking_curve::fill_run(10.0, false)};
+	auto const atpace{braking_curve::fill_run(10.0, false, 4.0)};
 	for (auto const speed : {10.0, 7.0, 3.0, 0.0}) {
 		CAPTURE(speed);
-		CHECK(braking_curve::fill_run(speed, true) == doctest::Approx(atpace));
+		CHECK(braking_curve::fill_run(speed, true, 4.0) == doctest::Approx(atpace));
 	}
 	// faster than that it is as with the brake off
-	CHECK(braking_curve::fill_run(20.0, true) == doctest::Approx(braking_curve::fill_run(20.0, false)));
+	CHECK(braking_curve::fill_run(20.0, true, 4.0) == doctest::Approx(braking_curve::fill_run(20.0, false, 4.0)));
 }
 
 TEST_CASE("braking curve: a train with a worked out brake table plans along the shape of its brake") {

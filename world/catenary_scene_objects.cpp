@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "model/AnimModel.h"
+#include "model/MdlMngr.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
@@ -27,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_span.h"
 #include "world/catenary_power_scene.h"
 #include "world/worldimport.h"
+#include "vehicle/DynObj.h"
 
 // część należy do pliku sieci, nie do pliku scenerii, w którym akurat jest dyrektywa: bez warstwy zapis scenerii
 // w edytorze jej nie przepisuje (inaczej każda część wysięgnika trafiłaby do scenerii jako zwykły model)
@@ -38,6 +40,14 @@ catenary_part_detach( TAnimModel *Model ) {
     Model->layer( null_handle );
     // edytor nie rusza jej jak zwykłego modelu (przesunięta albo usunięta osobno odpadłaby od sieci, która ją trzyma)
     Model->m_catenary = true;
+}
+
+// model z fazami szczegółowości "_LOD<n>" (Model3d.cpp, assign_lod_ranges); wczytany tak, jak wczytuje go potem wpis node model
+bool
+catenary_model_phases( std::string const &Model ) {
+
+    auto const *model { TModelsManager::GetModel( Model + ".t3d", false, true, 0, true ) };
+    return model != nullptr && model->has_lod_phases();
 }
 
 // wysokość główki szyny przy słupie części (zero słupa): pył shaderów leży według wysokości nad nią (world/catenary_dust.h).
@@ -91,7 +101,7 @@ void
 catenary_part_delete( TAnimModel *Model ) {
 
     if( Model == nullptr ) { return; }
-    simulation::State.delete_model( Model );
+    simulation::State.delete_unreferenced_model( Model );
 }
 
 // przęsła obok zmienionego: linie od nowa. Dwa przęsła w każdą stronę – kształt przęsła (zwis, połówka linki Y) zależy od sąsiada,
@@ -212,10 +222,25 @@ catenary_span_reload( TTraction *Span, std::string const &Name, std::string cons
     return true;
 }
 
+// the pantographs which touch the span lose it: each looks for the wire over it anew (vehicle_table::update_traction())
+static void
+leave_pantographs( TTraction const *Span ) {
+
+    for( auto const *vehicle : simulation::Vehicles.sequence() ) {
+        if( vehicle == nullptr || vehicle->pants == nullptr ) { continue; }
+        for( int index = 0; index < vehicle->iAnimType[ ANIM_PANTS ]; ++index ) {
+            if( auto *pantograph { vehicle->pants[ index ].fParamPants }; pantograph != nullptr && pantograph->hvPowerWire == Span ) {
+                pantograph->hvPowerWire = nullptr;
+            }
+        }
+    }
+}
+
 void
 catenary_span_delete( TTraction *Span ) {
 
     if( Span == nullptr ) { return; }
+    leave_pantographs( Span );
     catenary_power_changed();
     // sąsiednie przęsła tracą połączenie z tym, a z nim np. wspólną linkę Y: ich linie i bryły od nowa
     std::vector<TTraction *> neighbours;

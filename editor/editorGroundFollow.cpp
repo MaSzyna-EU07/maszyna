@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorGeometry.hpp"
+#include "utilities/functionref.h"
 
 #include <algorithm>
 #include <cmath>
@@ -100,7 +101,7 @@ bool grade_line(request const &Asked, profile::line &Line)
 	auto const &Grading{Asked.grades};
 	auto const none{std::numeric_limits<double>::quiet_NaN()};
 	std::vector chainages{0.0};
-	std::vector<double> ground{none};
+	std::vector ground{none};
 	chainages.insert(chainages.end(), Asked.chainages.begin(), Asked.chainages.end());
 	ground.insert(ground.end(), Asked.targets.begin(), Asked.targets.end());
 	chainages.push_back(Total);
@@ -158,7 +159,7 @@ std::vector<segment_data> cut(std::vector<segment_data> const &Pieces, std::vect
 	return result;
 }
 
-void lift(segment_data &Piece, std::pair<double, double> const &Span, std::function<double(double, double &)> const &At)
+void lift(segment_data &Piece, std::pair<double, double> const &Span, function_ref<double(double, double &)> const At)
 {
 	auto &points{Piece.points};
 	auto const [a, b]{Span};

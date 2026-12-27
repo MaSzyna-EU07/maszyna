@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <optional>
 #include <array>
 
@@ -94,7 +95,7 @@ void side_picture::track(float const Y, ImU32 const Colour, bool const Dashed) c
 void side_picture::label_at(int const Row, char const *Label, bool const Lit) const
 {
 	auto const size{ImGui::CalcTextSize(Label)};
-	list->AddText(ImVec2(top.x + pad + column - size.x, std::round(top.y + row * (Row + 0.5f) - size.y * 0.5f)), ImGui::GetColorU32(Lit ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
+	list->AddText(ImVec2(top.x + pad + column - size.x, std::round(top.y + row * (static_cast<float>(Row) + 0.5f) - size.y * 0.5f)), ImGui::GetColorU32(Lit ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
 }
 
 void side_picture::draw_side(int const side, bool const chosen, ImU32 const accent, double const Spacing) const
@@ -108,14 +109,14 @@ void side_picture::draw_side(int const side, bool const chosen, ImU32 const acce
 	auto const x{std::round(left + (right - left) * 0.62f)};
 	ImU32 const dimension{IM_COL32(255, 210, 60, 255)};
 	list->AddLine(ImVec2(x, middle), ImVec2(x, y), dimension, 1.5f);
-	list->AddTriangleFilled(ImVec2(x, middle), ImVec2(x - 3.0f, middle + side * 6.0f), ImVec2(x + 3.0f, middle + side * 6.0f), dimension);
-	list->AddTriangleFilled(ImVec2(x, y), ImVec2(x - 3.0f, y - side * 6.0f), ImVec2(x + 3.0f, y - side * 6.0f), dimension);
-	char text[32];
-	std::snprintf(text, sizeof(text), "%.2f m", Spacing);
-	auto const size{ImGui::CalcTextSize(text)};
+	auto const sidesign{static_cast<float>(side)};
+	list->AddTriangleFilled(ImVec2(x, middle), ImVec2(x - 3.0f, middle + sidesign * 6.0f), ImVec2(x + 3.0f, middle + sidesign * 6.0f), dimension);
+	list->AddTriangleFilled(ImVec2(x, y), ImVec2(x - 3.0f, y - sidesign * 6.0f), ImVec2(x + 3.0f, y - sidesign * 6.0f), dimension);
+	auto const text{std::format("{:.2f} m", Spacing)};
+	auto const size{ImGui::CalcTextSize(text.c_str())};
 	ImVec2 const at{x + 6.0f, std::round((middle + y) * 0.5f - size.y * 0.5f)};
 	list->AddRectFilled(ImVec2(at.x - 3.0f, at.y), ImVec2(at.x + size.x + 3.0f, at.y + size.y), ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
-	list->AddText(at, dimension, text);
+	list->AddText(at, dimension, text.c_str());
 }
 
 // the side of the new track as a picture: three rows, the new track on the left of the line, the line with its direction,
@@ -344,8 +345,7 @@ void parallel_tool::parallel_lay(std::vector<std::pair<TTrack *, segment_data>> 
 		piece.points[segment_data::point::control1] = control1 * startscale;
 		piece.points[segment_data::point::control2] = control2 * endscale;
 		piece.rolls = source.rolls;
-		auto const middle{0.5 * (curvature(source, false) + curvature(source, true))};
-		if (source.radius != 0.0f && std::abs(middle) > 1e-7)
+		if (auto const middle{0.5 * (curvature(source, false) + curvature(source, true))}; source.radius != 0.0f && std::abs(middle) > 1e-7)
 			piece.radius = static_cast<float>(std::copysign(std::abs(std::abs(static_cast<double>(source.radius)) - std::copysign(offset, middle)), static_cast<double>(source.radius)));
 		tool.length += bezier{piece}.plan_length();
 		tool.pieces.push_back(piece);

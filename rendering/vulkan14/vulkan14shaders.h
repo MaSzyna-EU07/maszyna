@@ -104,6 +104,15 @@ struct vertex_layout
 	std::vector<VkVertexInputAttributeDescription> attributes;
 };
 
+// how a pipeline is made
+enum class PipelineGuard
+{
+	none,
+	// under the guard against the driver crashing on it (gfx::DriverCrashGuard): for the pipelines the renderer can go without.
+	// one the driver crashed on comes back null, now and in the sessions after with the same driver
+	driverCrash
+};
+
 // what a pipeline is made of; the rest of the state is set while drawing (vk14::set_draw_state())
 struct pipeline_desc
 {
@@ -121,15 +130,7 @@ struct pipeline_desc
 	// the values of the specialization constants 0, 1, 2 ... of all the stages
 	std::vector<std::uint32_t> specialization;
 	std::string name;
-};
-
-// how a compute pipeline is made
-enum class PipelineGuard
-{
-	none,
-	// under the guard against the driver crashing on it (gfx::DriverCrashGuard): for the pipelines the renderer can go without.
-	// one the driver crashed on comes back null, now and in the sessions after with the same driver
-	driverCrash
+	PipelineGuard guard{PipelineGuard::none};
 };
 
 class pipeline_library
@@ -160,8 +161,9 @@ class pipeline_library
 	std::uint64_t key_of(pipeline_desc const &Desc) const;
 	// the pipeline made for the key by another thread meanwhile is kept, the one of the caller destroyed
 	VkPipeline keep(std::uint64_t Key, VkPipeline Pipeline, double Milliseconds);
-	// the compute pipeline of Info made under crashGuard, the program named to it by Key
-	VkPipeline makeGuardedCompute(VkComputePipelineCreateInfo const &info, std::string const &key, std::string const &name);
+	// the pipeline of the one info given (the other null) made under crashGuard, the program named to it by name and code, the hash
+	// of what it is made of
+	VkPipeline makeGuarded(VkGraphicsPipelineCreateInfo const *graphics, VkComputePipelineCreateInfo const *compute, std::string const &name, std::uint64_t code);
 
 	gfx::DriverCrashGuard crashGuard;
 

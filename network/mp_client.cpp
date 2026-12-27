@@ -483,7 +483,7 @@ void mp_client::show_notice(std::string const &text, float const seconds)
 {
 	if (m_noticeLimit.Take())
 	{
-		ui::Transcripts.AddLine(text, 0.0, seconds, false);
+		ui::Transcripts().AddLine(text, 0.0, seconds, false);
 	}
 }
 
@@ -900,7 +900,7 @@ void mp_client::handle_radio(mp_server_message const &msg)
 		if (dist <= 10000.0 && m_radioCallLimit.Take())
 		{
 			std::string const sender = msg.login.empty() ? "?" : msg.login;
-			ui::Transcripts.AddLine(std::vformat(STR("[Radio, channel {}] Call {} from {}"), std::make_format_args(msg.channel, msg.call, sender)), 0.0, 6.0, false);
+			ui::Transcripts().AddLine(std::vformat(STR("[Radio, channel {}] Call {} from {}"), std::make_format_args(msg.channel, msg.call, sender)), 0.0, 6.0, false);
 			simulation::Events.queue_receivers(msg.call == 1 ? radio_message::call1 : radio_message::call3, msg.pos);
 			if (simulation::Train->m_radiostop)
 			{

@@ -19,7 +19,7 @@ struct Definition;
 }
 
 // radio-transmitted event launch messages
-enum radio_message {
+enum class radio_message : int {
     call3 = -3,
     call1 = -1
 };
@@ -28,10 +28,12 @@ class TEventLauncher : public scene::basic_node {
 
 public:
 // constructor
-    explicit TEventLauncher( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {}
+    using basic_node::basic_node;
 
 // methods
     bool Load( cParser *parser );
+    // the launcher made of its words, read from its text or its record of version 8 (world/worldloadlogic.cpp)
+    void Load( launcher_words::Definition const &Definition );
 	bool check_activation_key() const;
     bool check_activation();
     // checks conditions associated with the event. returns: true if the conditions are met

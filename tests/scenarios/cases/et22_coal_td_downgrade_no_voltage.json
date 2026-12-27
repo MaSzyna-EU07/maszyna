@@ -1,0 +1,68 @@
+{
+  "description": "An ET22 with 25 loaded coal wagons (413S) running down a gradient of 5 per mille at 60 km/h loses the voltage of the overhead wire for good. Without the compressor each release of the brake takes air from the main reservoir that doesn't come back: the AI is to keep the brake on before the air runs out, and the train to come to a stand on the way. It used to brake and let go until there was too little air left to brake with, and ran on past the signal at stop far down the line.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_downgrade_no_voltage.scn",
+  "timetable": "td_freight_downgrade.txt",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\et22_v3 201E-836 201E2 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w01 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w02 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w03 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w04 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w05 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w06 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w07 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w08 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w09 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w10 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w11 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w12 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w13 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w14 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w15 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w16 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w17 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w18 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w19 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w20 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w21 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w22 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w23 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w24 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic",
+      "node -1 0 {{vehicle}}_w25 dynamic pkp\\413s_v1 82516739096-2 413S 0 nobody 3 50 coal enddynamic"
+    ]
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "expect": "standstill",
+  "duration": 1800,
+  "timeout": 1200,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 40,
+      "within": 400
+    },
+    {
+      "type": "max_speed",
+      "limit": 60,
+      "tolerance": 5
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 20,
+      "min_distance": 3000,
+      "max_distance": 12900
+    },
+    {
+      "type": "stays_stopped",
+      "moving_speed": 20,
+      "stop_speed": 0.5
+    }
+  ]
+}

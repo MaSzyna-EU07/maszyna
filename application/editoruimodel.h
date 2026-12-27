@@ -80,6 +80,18 @@ class eu07m_model_panel
 	// the same: its model is edited, the node stays as it is
 	void PickInstance(TAnimModel &Instance);
 
+	// the box of the model shown, in its own space, and the number of its triangles drawn close up: the most detailed level, none of the
+	// parts shown only from further away (eu07 -model); none while it shows none
+	struct facts
+	{
+		glm::dvec3 low;
+		glm::dvec3 high;
+		std::size_t triangles{0};
+	};
+	std::optional<facts> Facts() const;
+	// the same of any model as it was loaded, whichever file it came from; none when it has nothing to draw
+	static std::optional<facts> FactsOf(TModel3d &Model);
+
 	tool current_tool() const { return m_tool; }
 	void choose_tool(tool Tool);
 	bool has_vehicle() const { return m_target.vehicle != nullptr; }
@@ -484,6 +496,8 @@ class eu07m_model_panel
 	void restore(snapshot const &Snapshot);
 	void apply_tree(tree_change const &Change, bool Forward);
 	void push_change(snapshot Snapshot);
+	// takes back or does again the changes till the model is as it was saved last, or as it was opened
+	void backToSaved();
 	// after a change taken back or made again: the lights shown as they are, the next change kept from here
 	void settled();
 	void add_light(std::uint32_t Parent, glm::vec3 const &Position, glm::quat const &Rotation, bool Spot);
@@ -560,6 +574,7 @@ class eu07m_model_panel
 	std::optional<bool> m_placing; // a light to be put where the model is clicked: a spot or a point light
 	std::vector<snapshot> m_undo;
 	std::vector<snapshot> m_redo;
+	std::optional<std::size_t> savedStep{0}; // how many changes there were to take back when the files were read or saved; none when the changes kept don't lead there
 	snapshot m_before; // the model when no press or drag was going on
 	bool m_changing{false}; // the press or the drag going on has changed the model, its change is kept
 	std::optional<std::uint32_t> m_pick_after; // the part put back by the change taken back or made again, to be picked

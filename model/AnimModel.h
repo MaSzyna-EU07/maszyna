@@ -14,13 +14,20 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <memory>
 #include <optional>
-
+#include <string_view>
 #include <vector>
 #include "utilities/Classes.h"
 #include "utilities/Float3d.h"
 #include "model/Model3d.h"
+#include "model/modelwords.h"
 #include "model/materialdata.h"
+#include "model/partmotion.h"
 #include "model/partposes.h"
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
@@ -30,7 +37,7 @@ const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
 
 // typy stanu świateł
-enum TLightState
+enum class TLightState
 {
 	ls_Off = 0, // zgaszone
 	ls_On = 1, // zapalone
@@ -43,11 +50,11 @@ enum TLightState
 class TAnimVocaloidFrame
 { // ramka animacji typu Vocaloid Motion Data z programu MikuMikuDance
   public:
-    char cBone[15]; // nazwa kości, może być po japońsku
+    std::array<char, 15> cBone; // nazwa kości, może być po japońsku
     int iFrame; // numer ramki
     float3 f3Vector; // przemieszczenie
     float4 qAngle; // kwaternion obrotu
-    char cBezier[64]; // krzywe Béziera do interpolacji dla x,y,z i obrotu
+    std::array<char, 64> cBezier; // krzywe Béziera do interpolacji dla x,y,z i obrotu
 };
 
 class basic_event;
@@ -74,15 +81,17 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
   private:
 	std::shared_ptr<float4x4> mAnim; // macierz do animacji kwaternionowych
     // dla kinematyki odwróconej używane są kwaterniony
-    float fLength; // długość kości dla IK
     int iAnim{0}; // animacja: +1-obrót Eulera, +2-przesuw, +4-obrót kwaternionem, +8-IK
     //+0x80000000: animacja z eventem, wykonywana poza wyświetlaniem
     //+0x100: pierwszy stopień IK - obrócić w stronę pierwszego potomnego (dziecka)
     //+0x200: drugi stopień IK - dostosować do pozycji potomnego potomnego (wnuka)
     basic_event *evDone{nullptr}; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
-    // the shift and the turn of UpdateModel()
+    // the shift and the turn of UpdateModel(), the turn by a quaternion of PrepareModel()
     void shiftStep();
     void turnStep();
+    void quaternionStep();
+    // a part with an event at the end of its animation moves on while its model isn't drawn as well: puts it on the list of those
+    void moveUndrawn();
   public:
     // wyświetlania
 	TAnimContainer();
@@ -118,6 +127,44 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     int PoseKinds() const { return iAnim & 3; }
     // puts the rotation and the shift of the kinds given there at once, with no animation, as Finish() does
     void SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translation, int Kinds);
+    // the whole of the animation, one under way included, for the snapshots of the simulation: a part given the motion of another
+    // moves on from there as that one would have, to the event at its end
+    part_motion Motion() const;
+    void Motion(part_motion const &Motion);
+};
+
+class TAnimModel;
+
+// the instances whose parts events animate or whose skins they change: a model puts itself on the list the first time that happens and
+// leaves it as it's deleted, so a saved game needn't go through all the models of the scenery, some three million in the largest.
+// the list has no storage of its own, as the models of the scenery are deleted at the very end of the program
+class altered_model {
+
+public:
+	explicit altered_model(TAnimModel const *Model) : m_model{Model}, m_next{s_first}
+	{
+		if (m_next != nullptr)
+			m_next->m_previous = this;
+		s_first = this;
+	}
+	~altered_model()
+	{
+		if (m_next != nullptr)
+			m_next->m_previous = m_previous;
+		(m_previous != nullptr ? m_previous->m_next : s_first) = m_next;
+	}
+	altered_model(altered_model const &) = delete;
+	altered_model &operator=(altered_model const &) = delete;
+
+	static altered_model const *first() { return s_first; }
+	altered_model const *next() const { return m_next; }
+	TAnimModel const *model() const { return m_model; }
+
+private:
+	inline static altered_model *s_first{nullptr};
+	TAnimModel const *m_model;
+	altered_model *m_previous{nullptr};
+	altered_model *m_next;
 };
 
 // opakowanie modelu, określające stan egzemplarza
@@ -138,6 +185,9 @@ public:
     // Twin: instance set up for the same model and texture, to take them after instead of locating them again; can be nullptr.
     // Angles, Scale: content of the optional blocks of the definition, nullptr for a block which isn't there
     void Load( std::string const &Name, std::string const &Texture, TAnimModel const *Twin, glm::vec3 const *Angles, glm::vec3 const *Scale, bool const Transition );
+    // sets up the instance from the values of a record (model_words::record_values) the way Load(cParser *) does from the words.
+    // Place: where the record is, for the log
+    void Load( model_words::record_values const &Values, std::function<std::string()> const &Place );
     // what a record of a tile of the surroundings keeps of the instance (scene/scenerychunks.h): the model file and the skin the way
     // Load() takes them, and the ranges. nothing if the instance holds more than a record does: lights, a skin it can't name
     struct surroundings_appearance {
@@ -162,6 +212,9 @@ public:
 	void LightsUpClose(bool const Close) { m_lightsupclose = Close; }
 	bool LightsUpClose() const { return m_lightsupclose; }
     void SkinSet( int const Index, material_handle const Material );
+    // whether the replacable skin (1 to 4) was changed by SkinSet() since the instance got its model
+    bool SkinChanged( int const Index ) const {
+        return ( Index >= 1 ) && ( Index <= static_cast<int>( m_skinschanged.size() ) ) && m_skinschanged[ Index - 1 ]; }
 	std::optional<std::tuple<float, float, std::optional<glm::vec3> > > LightGet( int const n );
     int TerrainCount() const;
     TSubModel * TerrainSquare(int n);
@@ -240,7 +293,6 @@ public:
 	// lista animacji z eventem, które muszą być przeliczane również bez wyświetlania
 	static std::list<std::weak_ptr<TAnimContainer>> acAnimList;
 
-public:
 // methods
     void RaPrepare(); // ustawienie animacji egzemplarza na wzorcu
     void prepareLight( int const Light ) const;
@@ -258,7 +310,10 @@ public:
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
     std::pair<float, float> lightPeriod( TLightState const Mode, float const Fraction ) const;
-    void animateLight( int const Light, double const Timedelta, bool const Transition );
+    // Elapsed: the time since the timers were last brought up to date, longer than the one of the frame if the model wasn't drawn
+    void animateLight( int const Light, double const Timedelta, double const Elapsed, bool const Transition );
+    // the lights blinking since the scenery was loaded start each instance at another moment of their period
+    void spreadLights();
     // starts the animation clip of the model (EU07M) with the name at From seconds of it (its beginning by default), at Speed times its
     // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. From is counted only for
     // a positive Speed: 0 holds the clip at its start, a negative Speed runs it backwards. false when the model has no clip of the name
@@ -302,6 +357,15 @@ public:
     bool m_rotationscalevalid { false };
     bool m_texturesprefetched { false }; // the renderer had the data of its textures read ahead (gfx.textures.streaming)
     material_data m_materialdata;
+    std::array<bool, 4> m_skinschanged {}; // see SkinChanged()
+    // where the instance was put in the table of them, see instance_table::place_of()
+    static constexpr std::uint32_t no_place { std::numeric_limits<std::uint32_t>::max() };
+    std::uint32_t m_tableplace { no_place };
+    // puts the instance on the list of those changed since they were read (altered_model)
+    void mark_altered() {
+        if( m_altered == nullptr ) {
+            m_altered = std::make_unique<altered_model>( this ); } }
+    std::unique_ptr<altered_model> m_altered;
     part_poses editorPoses; // see EditorPoses()
 
     std::string asText; // tekst dla wyświetlacza znakowego
@@ -316,11 +380,13 @@ public:
 	TSubModel *sm_autumn_variant {}; // submodel jesiennego wariantu
     std::array<float, iMaxNumLights> lsLights {}; // ls_Off
     std::array<glm::vec3, iMaxNumLights> m_lightcolors; // -1 in constructor
+    // where a light is in its period, s, as of the time m_lightclock
     std::array<float, iMaxNumLights> m_lighttimers {};
+    std::array<bool, iMaxNumLights> m_lightsswitched {}; // the light was switched to blinking after the definition was read
+    double m_lightclock { 0.0 }; // the time of lightClock() the timers were last brought to
     std::array<float, iMaxNumLights> m_lightopacities; // {1} in constructor
     float fOnTime { 1.f / 2 };// { 60.f / 45.f / 2 };
     float fOffTime { 1.f / 2 };// { 60.f / 45.f / 2 }; // były stałymi, teraz mogą być zmienne dla każdego egzemplarza
-//    float fTransitionTime { fOnTime * 0.9f }; // time
     bool m_transition { true }; // smooth transition between light states
     bool m_lightsanimated { false }; // the lights were brought to their state at least once
     bool m_lightsupclose { false }; // LightsUpClose()
@@ -378,6 +444,20 @@ public:
 
 class instance_table : public basic_table<TAnimModel> {
 
+public:
+	bool insert(TAnimModel *Item)
+	{
+		Item->m_tableplace = static_cast<std::uint32_t>(m_items.size());
+		return basic_table::insert(Item);
+	}
+	// they would leave the instance without its place
+	bool insert(TAnimModel *Item, std::string Name) = delete;
+	bool insert_unborn(TAnimModel *Item) = delete;
+	// the place of the instance in the table, or the size of the table for one which isn't there. the instances keep it themselves: a
+	// map of all of them would take over a hundred megabytes in the largest sceneries
+	std::size_t place_of(TAnimModel const *Item);
+	// the instances of the table whose parts events animate or whose skins they changed, in the order of the table
+	std::vector<TAnimModel const *> altered();
 };
 
 //---------------------------------------------------------------------------

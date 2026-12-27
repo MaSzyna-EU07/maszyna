@@ -309,13 +309,7 @@ namespace scene
 {
 
 basic_region::basic_region() = default;
-basic_region::~basic_region()
-{
-	for (auto const &[key, section] : m_sections)
-	{
-		delete section; // NOSONAR(cpp:S5025) owned by the region as a plain pointer, as in scene/scene.cpp
-	}
-}
+basic_region::~basic_region() = default;
 
 bool basic_region::point_inside(glm::dvec3 const &Location) const
 {
@@ -329,7 +323,7 @@ basic_section &basic_region::section(glm::dvec3 const &Location)
 	auto &section{m_sections[key]};
 	if (section == nullptr)
 	{
-		section = new basic_section(); // NOSONAR(cpp:S5025) owned by the region as a plain pointer, as in scene/scene.cpp
+		section = std::make_unique<basic_section>();
 	}
 	return *section;
 }
@@ -345,7 +339,7 @@ basic_cell &basic_section::cell(glm::dvec3 const &Location, glm::ivec2 const &)
 }
 
 void basic_cell::erase(TAnimModel *) { /* not reached by these tests */ } // NOSONAR signature from scene/scene.h
-void basic_region::insert(shape_node, scratch_data &, bool const) { /* not reached by these tests */ } // NOSONAR(cpp:S5817) signature from scene/scene.h
+void basic_region::insert(shape_node const &, scratch_data &, bool const) { /* not reached by these tests */ } // NOSONAR(cpp:S5817) signature from scene/scene.h
 
 // the groups of nodes the editor makes and takes apart, as they stand in scene/scenenodegroups.cpp, which reaches for the map and
 // the events

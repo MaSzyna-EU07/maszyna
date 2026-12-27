@@ -4,6 +4,7 @@
 // niczego sam nie rozstawia.
 #pragma once
 #include <map>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -83,6 +84,14 @@ public:
     line_span const *find( std::string const &Number, char Track, double Km ) const;
     // opis typu sieci; pusty gdy go nie ma
     std::string description( std::string const &Symbol ) const;
+    // prędkości sieci danego typu na liniach PKP PLK (użytkownik 2026-12-17: typowa prędkość typu do scenerii fikcyjnych):
+    // typical - ta, z którą typ wisi na najdłuższej łącznie długości torów, highest - największa; 0 - typu nie ma albo bez prędkości
+    struct type_speeds {
+        int typical { 0 };
+        int highest { 0 };
+        double km { 0.0 };      // łączna długość torów z tym typem i podaną prędkością
+    };
+    type_speeds speeds( std::string_view Symbol ) const;
 
 private:
     bool parse_row( std::string const &Row );

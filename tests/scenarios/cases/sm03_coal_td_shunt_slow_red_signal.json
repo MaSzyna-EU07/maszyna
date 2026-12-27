@@ -1,0 +1,26 @@
+{
+  "description": "As sm03_td_shunt_slow_red_signal with five loaded coal wagons behind the SM03. The AI brakes them with the train brake, which doesn't need the longer range the independent brake of the SM03 gets: with it, the train stopped 14 m sooner and crept on to the signal.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_shunt_red_signal.scn",
+  "vars": {
+    "offset": "60.0",
+    "velocity": "10",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\sm03_v1 sm03-268 sm03 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w4 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w5 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic"
+    ]
+  },
+  "duration": 240,
+  "timeout": 600,
+  "test_config": ["test.fail_if_stop_overran no"],
+  "checks": [
+    { "type": "stops", "moving_speed": 5, "stop_speed": 0.5, "hold": 5 },
+    { "type": "stays_stopped", "moving_speed": 5, "stop_speed": 0.5 },
+    { "type": "distance", "max": 91 }
+  ]
+}

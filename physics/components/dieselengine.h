@@ -67,7 +67,7 @@ struct EngineHeat
 	float rpmwz2{0.0}; // desired auxiliary circuit fan revolutions
 	bool zaluzje2{false};
 	// output, temperatures
-	float Te{15.0}; // ambient temperature TODO: get it from environment data
+	float Te{15.0}; // ambient temperature
 	// NOTE: by default the engine is initialized in warm, startup-ready state
 	float Ts{50.0}; // engine temperature
 	float To{45.0}; // oil temperature

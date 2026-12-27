@@ -189,7 +189,7 @@ class ProtectionRelays
 		if (config.groundStart != start_t::manual)
 		{
 			// NOTE: we're ignoring intricaties of battery and converter types as they're unlikely to be used
-			// TODO: generic check method which takes these into account
+			// GE#611: generic check method which takes these into account
 			ground |= lowVoltagePower;
 		}
 	}
@@ -263,7 +263,7 @@ class PowerConverter
 		float startDelay{0.0f}; // the delay before it starts, once its conditions are met [s]
 		start_t overloadRelayStart{start_t::manual}; // whether its overload relay is reset by a button of its own
 		bool overloadRelayOffWithLineBreaker{false}; // ConverterOverloadRelayOffWhenMainIsOff
-		std::string switchType; // ConvSwitchType: the kind of the switch of the cab. TODO: the kinds of the switches belong to the cab definition
+		std::string switchType; // ConvSwitchType: the kind of the switch of the cab. GE#625: the kinds of the switches belong to the cab definition
 	};
 	Config config;
 

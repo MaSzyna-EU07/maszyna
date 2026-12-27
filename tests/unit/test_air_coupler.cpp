@@ -19,7 +19,7 @@ class lamp_model {
 			m_off.Next = &m_xon;
 		}
 		m_model.Root = &m_on;
-		lamp.Init(Name, &m_model);
+		m_lamp.Init(Name, &m_model);
 	}
 	// the submodels shown, by the ends of their names
 	std::string shown() const {
@@ -31,15 +31,14 @@ class lamp_model {
 		}
 		return names;
 	}
+	AirCoupler &lamp() { return m_lamp; }
 
   private:
 	TSubModel m_on;
 	TSubModel m_off;
 	TSubModel m_xon;
 	TModel3d m_model;
-
-  public:
-	AirCoupler lamp;
+	AirCoupler m_lamp;
 };
 
 } // namespace
@@ -48,15 +47,15 @@ TEST_CASE("lamp: a dimmed one shows its _xon submodel, one at full light its _on
 	for (auto const *name : {"highbeam11", "highbeam12", "highbeam13", "highbeam21", "highbeam22", "highbeam23"}) {
 		CAPTURE(name);
 		lamp_model model{name, true};
-		REQUIRE(model.lamp.Active());
+		REQUIRE(model.lamp().Active());
 
-		model.lamp.TurnOff();
+		model.lamp().TurnOff();
 		CHECK(model.shown() == "_off");
-		model.lamp.TurnOnDimmed(false);
+		model.lamp().TurnOnDimmed(false);
 		CHECK(model.shown() == "_on");
-		model.lamp.TurnOnDimmed(true);
+		model.lamp().TurnOnDimmed(true);
 		CHECK(model.shown() == "_xon");
-		model.lamp.TurnOff();
+		model.lamp().TurnOff();
 		CHECK(model.shown() == "_off");
 	}
 }
@@ -64,11 +63,11 @@ TEST_CASE("lamp: a dimmed one shows its _xon submodel, one at full light its _on
 TEST_CASE("lamp: one without an _xon submodel stays with its _on when dimmed") {
 	lamp_model model{"highbeam12", false};
 
-	model.lamp.TurnOnDimmed(false);
+	model.lamp().TurnOnDimmed(false);
 	CHECK(model.shown() == "_on");
-	model.lamp.TurnOnDimmed(true);
+	model.lamp().TurnOnDimmed(true);
 	CHECK(model.shown() == "_on");
-	model.lamp.TurnOff();
+	model.lamp().TurnOff();
 	CHECK(model.shown() == "_off");
 }
 
@@ -79,7 +78,7 @@ TEST_CASE("lamp: a model without the submodels of the lamp has none, and nothing
 	highbeam.Init("highbeam11", &other);
 	CHECK_FALSE(highbeam.Active());
 
-	model.lamp.TurnOnDimmed(false);
+	model.lamp().TurnOnDimmed(false);
 	highbeam.TurnOnDimmed(true);
 	CHECK(model.shown() == "_on");
 	highbeam.TurnOff();

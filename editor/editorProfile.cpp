@@ -923,13 +923,60 @@ struct FitGiven
 	std::vector<double> const &reaches;
 };
 
-// the grade line laid onto the ground: the line sought on its nodes, then the design which keeps to it
-class GroundFit
+// the samples of the ground on the nodes the line is sought on, and how closely the line has to keep to each of them
+struct FitGrid : FitGiven
+{
+	// Unset: the line with its settings and no points yet; Count: of the samples; Length: of their chainages, a metre at least
+	FitGrid(FitGiven const &Given, line const &Unset, std::size_t const Count, double const Length);
+
+	double node(std::size_t const K) const { return origin + step * static_cast<double>(K); }
+	bool onHump(double const Chainage) const;
+	double least(double const Chainage) const;
+	bool onSwitch(double const From, double const To) const;
+	double told(std::size_t const I) const;
+	double own(std::size_t const I) const { return followed[I] > 0.0 ? closeTo : told(I); }
+	double reach(std::size_t const I) const;
+	void followHumps();
+
+	std::size_t count;
+	double origin;
+	// the line is sought on nodes a few metres apart, straight between them: the grade can change only at a node
+	std::size_t nodes;
+	double step;
+	std::vector<std::size_t> cell;
+	std::vector<double> part;
+	// a change of grade at a node is the curve of the required radius around it. On a hump the least radius is the one of the
+	// hump, though a convex curve over a switch is no sharper than switch_crest
+	double required;
+	double sharpest;
+	bool startFixed;
+	bool endFixed;
+	double tolerance;
+	// the ground the line follows however far it parts, and as closely as asked, where it parted longer than a structure would
+	std::vector<double> followed;
+	double closeTo;
+};
+
+// a height the line keeps between, on the nodes
+struct HeldHeight
+{
+	std::size_t cell;
+	double part;
+	double low;
+	double high;
+	bool yielding;
+};
+
+// the line sought on the nodes: the heights which cost the least, by how far the ground is off them, how much the grade changes
+// and what has to hold
+class LineSearch
 {
   public:
-	// Unset: the line with its settings and no points yet; Count: of the samples; Length: of their chainages, a metre at least
-	GroundFit(FitGiven const &Given, line const &Unset, std::size_t const Count, double const Length);
-	line run();
+	LineSearch(FitGrid &Grid, line const &Unset);
+	void run();
+	// the line found, its height at each node
+	std::vector<double> const &heights() const { return x; }
+	std::vector<HeldHeight> const &held() const { return bounds; }
 
   private:
 	// what has to hold, the heights of the joined ends, holds before the grades of the ends, and these before the limits of the
@@ -941,15 +988,6 @@ class GroundFit
 	// the steepness of the ground over a few metres, past the noise of the model
 	static double constexpr chord{5.0};
 
-	// a height the line keeps between, on the nodes
-	struct Held
-	{
-		std::size_t cell;
-		double part;
-		double low;
-		double high;
-		bool yielding;
-	};
 	using TermList = std::initializer_list<std::pair<std::size_t, double>>;
 	// the band of the curvature of the cost factored as L D L^T, with two diagonals below the main one
 	struct Factors
@@ -975,25 +1013,8 @@ class GroundFit
 		int way{0};
 		double most{0.0};
 	};
-	// of the points of a design the bends of the line they stand for
-	struct Bends
-	{
-		std::vector<double> rooms{0.0};
-		std::vector<double> lengths{0.0};
-		// the first node of the bend of each point and the one past its last
-		std::vector<std::pair<std::size_t, std::size_t>> runs{{0, 0}};
-	};
-
-	double node(std::size_t const K) const { return origin + step * static_cast<double>(K); }
-	bool onHump(double const Chainage) const;
-	double least(double const Chainage) const;
-	bool onSwitch(double const From, double const To) const;
 	void limitBends();
 	void holdHeights();
-	double told(std::size_t const I) const;
-	double own(std::size_t const I) const { return followed[I] > 0.0 ? closeTo : told(I); }
-	double reach(std::size_t const I) const;
-	void followHumps();
 	void startOnGround();
 
 	void add(TermList const Terms, double const Value, double const Slope, double const Curvature);
@@ -1018,8 +1039,51 @@ class GroundFit
 	bool followLooseEnd(bool const Atend);
 	void followPartedGround();
 
-	double change(std::size_t const K) const { return (x[K - 1] - 2.0 * x[K] + x[K + 1]) / step; }
-	bool bends(std::size_t const K) const { return std::abs(change(K)) >= significant; }
+	FitGrid &grid;
+	std::vector<double> sagMax;
+	std::vector<double> crestMax;
+	std::vector<HeldHeight> bounds;
+	// a change of grade costs the price times its size, so the line breaks where the ground keeps away from it long enough to
+	// be worth it. The ground costs the square of its distance over its tolerance; past its reach ever less, up to a bound:
+	// what parts from the line, a bridge, a viaduct, a wall, a track on another level, is gone past rather than followed. The
+	// bends are no sharper than the radius of the norms and the grades no steeper than the limit
+	double price;
+	double gradeMax;
+	std::vector<double> x;
+	// the cost of a line, with its slope and the band of its curvature when asked. The distance of the ground counts up to
+	// its tolerance times the root of the spread, the size of a change of grade is rounded off within the flat
+	double spread{256.0};
+	double flat;
+	std::vector<double> gradient;
+	std::vector<double> diagonal;
+	std::vector<double> firstBelow;
+	std::vector<double> secondBelow;
+	double total{0.0};
+	bool derivatives{false};
+};
+
+// the design made of the line found: points of intersection with their curves, as few as keep to the line
+class LineDesign
+{
+  public:
+	// Heights: of the line found; Bounds: the heights it was held between; Unset: the line with its settings and no points yet
+	LineDesign(FitGrid const &Grid, std::vector<double> const &Heights, std::vector<HeldHeight> const &Bounds, line const &Unset) : grid{Grid}, x{Heights}, bounds{Bounds}, result{Unset} {}
+	line run();
+
+  private:
+	// of the points of a design the bends of the line they stand for
+	struct Bends
+	{
+		std::vector<double> rooms{0.0};
+		std::vector<double> lengths{0.0};
+		// the first node of the bend of each point and the one past its last
+		std::vector<std::pair<std::size_t, std::size_t>> runs{{0, 0}};
+	};
+
+	double change(std::size_t const K) const { return (x[K - 1] - 2.0 * x[K] + x[K + 1]) / grid.step; }
+	// the least change of grade at a node which is a bend
+	double significant() const { return grid.sharpest * 0.01; }
+	bool bends(std::size_t const K) const { return std::abs(change(K)) >= significant(); }
 	void breakGradesNotTaken();
 	void limitDepartures();
 	double departureOf(line const &Line, double const From, double const To) const;
@@ -1037,63 +1101,19 @@ class GroundFit
 	std::vector<std::pair<double, line>> simpler() const;
 	void simplify(std::ptrdiff_t Faults);
 
-	std::vector<double> const &chainages;
-	std::vector<double> const &ground;
-	context const &facts;
-	line const &settings;
-	ground_fit const &options;
-	std::vector<double> const &tolerances;
-	std::vector<double> const &reaches;
+	FitGrid const &grid;
+	std::vector<double> const &x;
+	std::vector<HeldHeight> const &bounds;
 	line result;
-	std::size_t count;
-	double origin;
-	// the line is sought on nodes a few metres apart, straight between them: the grade can change only at a node
-	std::size_t nodes;
-	double step;
-	std::vector<std::size_t> cell;
-	std::vector<double> part;
-	// a change of grade at a node is the curve of the required radius around it. On a hump the least radius is the one of the
-	// hump, though a convex curve over a switch is no sharper than switch_crest
-	double required;
-	double sharpest;
-	double significant;
-	std::vector<double> sagMax;
-	std::vector<double> crestMax;
-	std::vector<Held> bounds;
-	bool startFixed;
-	bool endFixed;
-	// a change of grade costs the price times its size, so the line breaks where the ground keeps away from it long enough to
-	// be worth it. The ground costs the square of its distance over its tolerance; past its reach ever less, up to a bound:
-	// what parts from the line, a bridge, a viaduct, a wall, a track on another level, is gone past rather than followed. The
-	// bends are no sharper than the radius of the norms and the grades no steeper than the limit
-	double tolerance;
-	// the ground the line follows however far it parts, and as closely as asked, where it parted longer than a structure would
-	std::vector<double> followed;
-	double closeTo;
-	double price;
-	double gradeMax;
-	std::vector<double> x;
-	// the cost of a line, with its slope and the band of its curvature when asked. The distance of the ground counts up to
-	// its tolerance times the root of the spread, the size of a change of grade is rounded off within the flat
-	double spread{256.0};
-	double flat;
-	std::vector<double> gradient;
-	std::vector<double> diagonal;
-	std::vector<double> firstBelow;
-	std::vector<double> secondBelow;
-	double total{0.0};
-	bool derivatives{false};
 	// the design keeps within half the tolerance of the line found, the one of the ground agreeing with it
 	std::vector<double> limit;
 };
 
-GroundFit::GroundFit(FitGiven const &Given, line const &Unset, std::size_t const Count, double const Length)
-	: chainages{Given.chainages}, ground{Given.ground}, facts{Given.facts}, settings{Given.settings}, options{Given.options}, tolerances{Given.tolerances}, reaches{Given.reaches}, result{Unset}, count{Count},
-	  origin{Given.chainages.front()}, nodes{std::max<std::size_t>(3, static_cast<std::size_t>(std::ceil(Length / 5.0)) + 1)}, step{Length / static_cast<double>(nodes - 1)}, cell(Count), part(Count),
-	  required{std::ceil(required_radius(result) / 10.0) * 10.0}, sharpest{step / (required * 1.001)}, significant{sharpest * 0.01}, sagMax(nodes), crestMax(nodes),
+FitGrid::FitGrid(FitGiven const &Given, line const &Unset, std::size_t const Count, double const Length)
+	: FitGiven{Given}, count{Count}, origin{Given.chainages.front()}, nodes{std::max<std::size_t>(3, static_cast<std::size_t>(std::ceil(Length / 5.0)) + 1)},
+	  step{Length / static_cast<double>(nodes - 1)}, cell(Count), part(Count), required{std::ceil(required_radius(Unset) / 10.0) * 10.0}, sharpest{step / (required * 1.001)},
 	  startFixed{Given.settings.join_start && Given.facts.start_joined}, endFixed{Given.settings.join_end && Given.facts.end_joined}, tolerance{std::max(0.01, Given.options.tolerance)}, followed(Count, 0.0),
-	  closeTo{Given.options.follow_tolerance > 0.0 ? std::max(0.005, Given.options.follow_tolerance) : tolerance}, price{24000.0 * tolerance * tolerance},
-	  gradeMax{(Given.options.grade_max > 0.0 ? Given.options.grade_max : result.norms.grade_max) / 1000.0}, x(nodes), flat{sharpest}, gradient(nodes), diagonal(nodes), firstBelow(nodes), secondBelow(nodes)
+	  closeTo{Given.options.follow_tolerance > 0.0 ? std::max(0.005, Given.options.follow_tolerance) : tolerance}
 {
 	for (std::size_t i = 0; i < count; ++i)
 	{
@@ -1101,51 +1121,80 @@ GroundFit::GroundFit(FitGiven const &Given, line const &Unset, std::size_t const
 		cell[i] = std::min(nodes - 2, static_cast<std::size_t>(at));
 		part[i] = at - static_cast<double>(cell[i]);
 	}
-	limitBends();
-	holdHeights();
 	followHumps();
 }
 
-bool GroundFit::onHump(double const Chainage) const
+bool FitGrid::onHump(double const Chainage) const
 {
 	return std::ranges::any_of(options.humps, [&](hump const &Hump) { return Chainage >= Hump.from && Chainage <= Hump.to; });
 }
 
-double GroundFit::least(double const Chainage) const
+double FitGrid::least(double const Chainage) const
 {
 	return options.hump_radius > 0.0 && onHump(Chainage) ? std::min(required, std::ceil(options.hump_radius / 10.0) * 10.0) : required;
 }
 
-bool GroundFit::onSwitch(double const From, double const To) const
+bool FitGrid::onSwitch(double const From, double const To) const
 {
 	return std::ranges::any_of(facts.switches, [&](auto const &Zone) { return Zone.to > From && Zone.from < To; });
 }
 
-void GroundFit::limitBends()
+double FitGrid::told(std::size_t const I) const
 {
-	for (std::size_t k = 0; k < nodes; ++k)
+	return I < tolerances.size() && tolerances[I] > 0.0 ? std::max(0.005, tolerances[I]) : tolerance;
+}
+
+double FitGrid::reach(std::size_t const I) const
+{
+	if (followed[I] > 0.0)
+		return followed[I];
+	if (I < reaches.size() && reaches[I] > 0.0)
+		return std::max(0.005, reaches[I]);
+	return told(I);
+}
+
+void FitGrid::followHumps()
+{
+	for (auto const &hump : options.humps)
+		for (std::size_t i = 0; i < count; ++i)
+			if (std::isfinite(ground[i]) && told(i) >= tolerance && chainages[i] >= hump.from && chainages[i] <= hump.to)
+				followed[i] = hump.height + tolerance;
+}
+
+LineSearch::LineSearch(FitGrid &Grid, line const &Unset)
+	: grid{Grid}, sagMax(Grid.nodes), crestMax(Grid.nodes), price{24000.0 * Grid.tolerance * Grid.tolerance},
+	  gradeMax{(Grid.options.grade_max > 0.0 ? Grid.options.grade_max : Unset.norms.grade_max) / 1000.0}, x(Grid.nodes), flat{Grid.sharpest}, gradient(Grid.nodes), diagonal(Grid.nodes),
+	  firstBelow(Grid.nodes), secondBelow(Grid.nodes)
+{
+	limitBends();
+	holdHeights();
+}
+
+void LineSearch::limitBends()
+{
+	for (std::size_t k = 0; k < grid.nodes; ++k)
 	{
-		auto const radius{least(node(k))};
-		crestMax[k] = step / (radius * 1.001);
+		auto const radius{grid.least(grid.node(k))};
+		crestMax[k] = grid.step / (radius * 1.001);
 		sagMax[k] = crestMax[k];
 		// a sharper one keeps its curve off the switches
 		if (radius < switch_crest)
-			for (auto const &zone : facts.switches)
-				crestMax[k] = std::min(crestMax[k], std::max(step / (switch_crest * 1.001), 2.0 * std::max(zone.from - node(k), node(k) - zone.to) / (radius * 1.001)));
+			for (auto const &zone : grid.facts.switches)
+				crestMax[k] = std::min(crestMax[k], std::max(grid.step / (switch_crest * 1.001), 2.0 * std::max(zone.from - grid.node(k), grid.node(k) - zone.to) / (radius * 1.001)));
 	}
 }
 
-void GroundFit::holdHeights()
+void LineSearch::holdHeights()
 {
-	for (auto const &bound : options.bounds)
+	for (auto const &bound : grid.options.bounds)
 	{
-		auto const at{std::clamp((bound.chainage - origin) / step, 0.0, static_cast<double>(nodes - 1))};
-		auto const within{std::min(nodes - 2, static_cast<std::size_t>(at))};
+		auto const at{std::clamp((bound.chainage - grid.origin) / grid.step, 0.0, static_cast<double>(grid.nodes - 1))};
+		auto const within{std::min(grid.nodes - 2, static_cast<std::size_t>(at))};
 		bounds.emplace_back(within, at - static_cast<double>(within), std::min(bound.low, bound.high), std::max(bound.low, bound.high), bound.yielding);
 	}
 	// the bounds which contradict each other about one place, as of two crossovers into lines fitted apart in height, hold as far
 	// as both can: the line keeps between them. Held both, it would tear itself apart over them
-	std::ranges::stable_sort(bounds, {}, [](Held const &Bound) { return static_cast<double>(Bound.cell) + Bound.part; });
+	std::ranges::stable_sort(bounds, {}, [](HeldHeight const &Bound) { return static_cast<double>(Bound.cell) + Bound.part; });
 	for (std::size_t first = 0; first < bounds.size();)
 	{
 		auto last{first + 1};
@@ -1168,45 +1217,23 @@ void GroundFit::holdHeights()
 	}
 }
 
-double GroundFit::told(std::size_t const I) const
-{
-	return I < tolerances.size() && tolerances[I] > 0.0 ? std::max(0.005, tolerances[I]) : tolerance;
-}
-
-double GroundFit::reach(std::size_t const I) const
-{
-	if (followed[I] > 0.0)
-		return followed[I];
-	if (I < reaches.size() && reaches[I] > 0.0)
-		return std::max(0.005, reaches[I]);
-	return told(I);
-}
-
-void GroundFit::followHumps()
-{
-	for (auto const &hump : options.humps)
-		for (std::size_t i = 0; i < count; ++i)
-			if (std::isfinite(ground[i]) && told(i) >= tolerance && chainages[i] >= hump.from && chainages[i] <= hump.to)
-				followed[i] = hump.height + tolerance;
-}
-
-void GroundFit::startOnGround()
+void LineSearch::startOnGround()
 {
 	std::size_t i{0};
-	for (std::size_t k = 0; k < nodes; ++k)
+	for (std::size_t k = 0; k < grid.nodes; ++k)
 	{
-		while (i + 1 < count && chainages[i] < node(k))
+		while (i + 1 < grid.count && grid.chainages[i] < grid.node(k))
 			++i;
 		auto j{i};
-		while (j > 0 && false == std::isfinite(ground[j]))
+		while (j > 0 && false == std::isfinite(grid.ground[j]))
 			--j;
-		while (j + 1 < count && false == std::isfinite(ground[j]))
+		while (j + 1 < grid.count && false == std::isfinite(grid.ground[j]))
 			++j;
-		x[k] = ground[j];
+		x[k] = grid.ground[j];
 	}
 }
 
-void GroundFit::add(TermList const Terms, double const Value, double const Slope, double const Curvature)
+void LineSearch::add(TermList const Terms, double const Value, double const Slope, double const Curvature)
 {
 	total += Value;
 	if (false == derivatives)
@@ -1226,26 +1253,26 @@ void GroundFit::add(TermList const Terms, double const Value, double const Slope
 	}
 }
 
-void GroundFit::costOfGround(std::vector<double> const &Line)
+void LineSearch::costOfGround(std::vector<double> const &Line)
 {
-	for (std::size_t i = 0; i < count; ++i)
+	for (std::size_t i = 0; i < grid.count; ++i)
 	{
-		if (false == std::isfinite(ground[i]))
+		if (false == std::isfinite(grid.ground[i]))
 			continue;
-		auto const off{Line[cell[i]] * (1.0 - part[i]) + Line[cell[i] + 1] * part[i] - ground[i]};
-		auto const agreeing{spread * reach(i) * reach(i)};
+		auto const off{Line[grid.cell[i]] * (1.0 - grid.part[i]) + Line[grid.cell[i] + 1] * grid.part[i] - grid.ground[i]};
+		auto const agreeing{spread * grid.reach(i) * grid.reach(i)};
 		auto const share{agreeing / (agreeing + off * off)};
-		auto const weight{tolerance * tolerance / (own(i) * own(i))};
-		add({{cell[i], 1.0 - part[i]}, {cell[i] + 1, part[i]}}, weight * off * off * share, weight * 2.0 * off * share * share, weight * 2.0 * share * share);
+		auto const weight{grid.tolerance * grid.tolerance / (grid.own(i) * grid.own(i))};
+		add({{grid.cell[i], 1.0 - grid.part[i]}, {grid.cell[i] + 1, grid.part[i]}}, weight * off * off * share, weight * 2.0 * off * share * share, weight * 2.0 * share * share);
 	}
 }
 
-void GroundFit::costOfBends(std::vector<double> const &Line)
+void LineSearch::costOfBends(std::vector<double> const &Line)
 {
-	for (std::size_t k = 1; k + 1 < nodes; ++k)
+	for (std::size_t k = 1; k + 1 < grid.nodes; ++k)
 	{
-		auto const terms = {std::pair{k - 1, 1.0 / step}, std::pair{k, -2.0 / step}, std::pair{k + 1, 1.0 / step}};
-		auto const bend{(Line[k - 1] - 2.0 * Line[k] + Line[k + 1]) / step};
+		auto const terms = {std::pair{k - 1, 1.0 / grid.step}, std::pair{k, -2.0 / grid.step}, std::pair{k + 1, 1.0 / grid.step}};
+		auto const bend{(Line[k - 1] - 2.0 * Line[k] + Line[k + 1]) / grid.step};
 		auto const root{std::sqrt(bend * bend + flat * flat)};
 		add(terms, price * root, price * bend / root, price * flat * flat / (root * root * root));
 		if (auto const most{bend > 0.0 ? sagMax[k] : crestMax[k]}; std::abs(bend) > most)
@@ -1253,33 +1280,33 @@ void GroundFit::costOfBends(std::vector<double> const &Line)
 	}
 }
 
-void GroundFit::costOfGrades(std::vector<double> const &Line)
+void LineSearch::costOfGrades(std::vector<double> const &Line)
 {
-	for (std::size_t k = 0; k + 1 < nodes; ++k)
+	for (std::size_t k = 0; k + 1 < grid.nodes; ++k)
 	{
-		auto const slope{(Line[k + 1] - Line[k]) / step};
+		auto const slope{(Line[k + 1] - Line[k]) / grid.step};
 		if (std::abs(slope) > gradeMax)
-			square({{k, -1.0 / step}, {k + 1, 1.0 / step}}, slope - std::copysign(gradeMax, slope), firm);
+			square({{k, -1.0 / grid.step}, {k + 1, 1.0 / grid.step}}, slope - std::copysign(gradeMax, slope), firm);
 	}
 }
 
-void GroundFit::costOfEnds(std::vector<double> const &Line)
+void LineSearch::costOfEnds(std::vector<double> const &Line)
 {
-	if (startFixed)
+	if (grid.startFixed)
 	{
-		square({{0, 1.0}}, Line[0] - facts.start_elevation, stiff);
-		if (options.hold_grades)
-			square({{0, -1.0 / step}, {1, 1.0 / step}}, (Line[1] - Line[0]) / step - facts.start_grade, firm * 10.0);
+		square({{0, 1.0}}, Line[0] - grid.facts.start_elevation, stiff);
+		if (grid.options.hold_grades)
+			square({{0, -1.0 / grid.step}, {1, 1.0 / grid.step}}, (Line[1] - Line[0]) / grid.step - grid.facts.start_grade, firm * 10.0);
 	}
-	if (endFixed)
+	if (grid.endFixed)
 	{
-		square({{nodes - 1, 1.0}}, Line[nodes - 1] - facts.end_elevation, stiff);
-		if (options.hold_grades)
-			square({{nodes - 2, -1.0 / step}, {nodes - 1, 1.0 / step}}, (Line[nodes - 1] - Line[nodes - 2]) / step - facts.end_grade, firm * 10.0);
+		square({{grid.nodes - 1, 1.0}}, Line[grid.nodes - 1] - grid.facts.end_elevation, stiff);
+		if (grid.options.hold_grades)
+			square({{grid.nodes - 2, -1.0 / grid.step}, {grid.nodes - 1, 1.0 / grid.step}}, (Line[grid.nodes - 1] - Line[grid.nodes - 2]) / grid.step - grid.facts.end_grade, firm * 10.0);
 	}
 }
 
-void GroundFit::costOfHeights(std::vector<double> const &Line)
+void LineSearch::costOfHeights(std::vector<double> const &Line)
 {
 	for (auto const &bound : bounds)
 	{
@@ -1289,7 +1316,7 @@ void GroundFit::costOfHeights(std::vector<double> const &Line)
 	}
 }
 
-double GroundFit::cost(std::vector<double> const &Line, bool const Derivatives)
+double LineSearch::cost(std::vector<double> const &Line, bool const Derivatives)
 {
 	derivatives = Derivatives;
 	if (Derivatives)
@@ -1308,61 +1335,61 @@ double GroundFit::cost(std::vector<double> const &Line, bool const Derivatives)
 	return total;
 }
 
-GroundFit::Factors GroundFit::factored() const
+LineSearch::Factors LineSearch::factored() const
 {
-	Factors band{std::vector<double>(nodes), std::vector<double>(nodes, 0.0), std::vector<double>(nodes, 0.0)};
+	Factors band{std::vector<double>(grid.nodes), std::vector<double>(grid.nodes, 0.0), std::vector<double>(grid.nodes, 0.0)};
 	auto &d{band.d};
 	auto &l1{band.l1};
 	auto &l2{band.l2};
-	for (std::size_t i = 0; i < nodes; ++i)
+	for (std::size_t i = 0; i < grid.nodes; ++i)
 	{
 		d[i] = diagonal[i] - (i >= 1 ? l1[i - 1] * l1[i - 1] * d[i - 1] : 0.0) - (i >= 2 ? l2[i - 2] * l2[i - 2] * d[i - 2] : 0.0);
-		if (i + 1 < nodes)
+		if (i + 1 < grid.nodes)
 			l1[i] = (firstBelow[i] - (i >= 1 ? l2[i - 1] * l1[i - 1] * d[i - 1] : 0.0)) / d[i];
-		if (i + 2 < nodes)
+		if (i + 2 < grid.nodes)
 			l2[i] = secondBelow[i] / d[i];
 	}
 	return band;
 }
 
 // the step of Newton, the band factored as L D L^T with two diagonals below the main one
-std::vector<double> GroundFit::newton() const
+std::vector<double> LineSearch::newton() const
 {
 	auto const band{factored()};
 	auto const &d{band.d};
 	auto const &l1{band.l1};
 	auto const &l2{band.l2};
-	std::vector<double> z(nodes);
-	for (std::size_t i = 0; i < nodes; ++i)
+	std::vector<double> z(grid.nodes);
+	for (std::size_t i = 0; i < grid.nodes; ++i)
 		z[i] = -gradient[i] - (i >= 1 ? l1[i - 1] * z[i - 1] : 0.0) - (i >= 2 ? l2[i - 2] * z[i - 2] : 0.0);
-	for (std::size_t i = 0; i < nodes; ++i)
+	for (std::size_t i = 0; i < grid.nodes; ++i)
 		z[i] /= d[i];
-	for (auto i = nodes - 1; i-- > 0;)
-		z[i] -= l1[i] * z[i + 1] + (i + 2 < nodes ? l2[i] * z[i + 2] : 0.0);
+	for (auto i = grid.nodes - 1; i-- > 0;)
+		z[i] -= l1[i] * z[i + 1] + (i + 2 < grid.nodes ? l2[i] * z[i + 2] : 0.0);
 	return z;
 }
 
 // the line taken down the cost as it stands, by steps of Newton, each shortened until the cost falls
-void GroundFit::descend()
+void LineSearch::descend()
 {
 	auto current{cost(x, true)};
 	for (int pass = 0; pass < 100; ++pass)
 	{
 		auto const direction{newton()};
 		auto descent{0.0};
-		for (std::size_t k = 0; k < nodes; ++k)
+		for (std::size_t k = 0; k < grid.nodes; ++k)
 			descent += gradient[k] * direction[k];
-		std::vector<double> trial(nodes);
+		std::vector<double> trial(grid.nodes);
 		auto length{1.0};
 		for (;; length *= 0.5)
 		{
-			for (std::size_t k = 0; k < nodes; ++k)
+			for (std::size_t k = 0; k < grid.nodes; ++k)
 				trial[k] = x[k] + length * direction[k];
 			if (cost(trial, false) <= current + 1e-4 * length * descent || length < 1e-6)
 				break;
 		}
 		auto moved{0.0};
-		for (std::size_t k = 0; k < nodes; ++k)
+		for (std::size_t k = 0; k < grid.nodes; ++k)
 			moved = std::max(moved, std::abs(length * direction[k]));
 		x = std::move(trial);
 		current = cost(x, true);
@@ -1373,10 +1400,10 @@ void GroundFit::descend()
 
 // the spread and the flat narrow down level by level, each level going on from the line of the one before: from nearly
 // all the ground agreeing and changes of grade costing their square, to the tolerance and their size
-void GroundFit::solve()
+void LineSearch::solve()
 {
 	spread = 256.0;
-	flat = sharpest;
+	flat = grid.sharpest;
 	for (;;)
 	{
 		descend();
@@ -1389,27 +1416,27 @@ void GroundFit::solve()
 
 // the way the ground of the sample has parted from the line by Off, farther than its reach: 1 below the line, -1 above it, 0 not
 // parted, or followed already
-int GroundFit::partedSide(std::size_t const I, double const Off) const
+int LineSearch::partedSide(std::size_t const I, double const Off) const
 {
-	if (followed[I] > 0.0)
+	if (grid.followed[I] > 0.0)
 		return 0;
-	if (Off > reach(I))
+	if (Off > grid.reach(I))
 		return 1;
-	if (Off < -reach(I))
+	if (Off < -grid.reach(I))
 		return -1;
 	return 0;
 }
 
 // the run comes to its end: followed from now on where it is long enough, not too far from the line nor too steep
-bool GroundFit::closeRun(PartedRun &Run)
+bool LineSearch::closeRun(PartedRun &Run)
 {
 	auto &run{Run.samples};
 	auto more{false};
-	if (Run.side != 0 && chainages[run.back()] - chainages[run.front()] > options.follow_length && Run.farthest <= options.follow_height && Run.steepest <= options.follow_steepest / 1000.0)
+	if (Run.side != 0 && grid.chainages[run.back()] - grid.chainages[run.front()] > grid.options.follow_length && Run.farthest <= grid.options.follow_height && Run.steepest <= grid.options.follow_steepest / 1000.0)
 	{
 		for (auto const i : run)
-			if (followed[i] <= 0.0)
-				followed[i] = Run.farthest + tolerance;
+			if (grid.followed[i] <= 0.0)
+				grid.followed[i] = Run.farthest + grid.tolerance;
 		more = true;
 	}
 	Run.side = 0;
@@ -1417,24 +1444,24 @@ bool GroundFit::closeRun(PartedRun &Run)
 	return more;
 }
 
-void GroundFit::startRun(PartedRun &Run, int const Side, std::size_t const Previous) const
+void LineSearch::startRun(PartedRun &Run, int const Side, std::size_t const Previous) const
 {
 	Run.side = Side;
 	Run.back = 0;
 	Run.farthest = 0.0;
 	Run.steepest = 0.0;
-	if (Previous < count)
+	if (Previous < grid.count)
 		Run.samples.push_back(Previous);
 }
 
-void GroundFit::extendRun(PartedRun &Run, std::size_t const I) const
+void LineSearch::extendRun(PartedRun &Run, std::size_t const I) const
 {
 	auto &run{Run.samples};
 	auto &back{Run.back};
-	while (back + 1 < run.size() && chainages[I] - chainages[run[back + 1]] >= chord)
+	while (back + 1 < run.size() && grid.chainages[I] - grid.chainages[run[back + 1]] >= chord)
 		++back;
-	if (false == run.empty() && chainages[I] - chainages[run[back]] >= chord)
-		Run.steepest = std::max(Run.steepest, std::abs(ground[I] - ground[run[back]]) / (chainages[I] - chainages[run[back]]));
+	if (false == run.empty() && grid.chainages[I] - grid.chainages[run[back]] >= chord)
+		Run.steepest = std::max(Run.steepest, std::abs(grid.ground[I] - grid.ground[run[back]]) / (grid.chainages[I] - grid.chainages[run[back]]));
 	run.push_back(I);
 }
 
@@ -1443,16 +1470,16 @@ void GroundFit::extendRun(PartedRun &Run, std::size_t const I) const
 // over. It agrees with the line however far it is, and the line is sought again. The ground which tells the height no more
 // closely than the tolerance counts, the model, not the rail tops beside; its steepness over a few metres, past the noise
 // of the model
-bool GroundFit::followPartedRuns()
+bool LineSearch::followPartedRuns()
 {
 	auto more{false};
 	PartedRun run;
-	std::size_t previous{count};
-	for (std::size_t i = 0; i < count; ++i)
+	std::size_t previous{grid.count};
+	for (std::size_t i = 0; i < grid.count; ++i)
 	{
-		if (false == std::isfinite(ground[i]) || told(i) < tolerance)
+		if (false == std::isfinite(grid.ground[i]) || grid.told(i) < grid.tolerance)
 			continue;
-		auto const off{x[cell[i]] * (1.0 - part[i]) + x[cell[i] + 1] * part[i] - ground[i]};
+		auto const off{x[grid.cell[i]] * (1.0 - grid.part[i]) + x[grid.cell[i] + 1] * grid.part[i] - grid.ground[i]};
 		auto const now{partedSide(i, off)};
 		if (now != run.side)
 		{
@@ -1472,22 +1499,22 @@ bool GroundFit::followPartedRuns()
 }
 
 // the stretch takes the sample, the next one from the loose end on; false: the stretch ends before it
-bool GroundFit::takeIntoStretch(LooseStretch &Stretch, std::size_t const I, bool const Atend) const
+bool LineSearch::takeIntoStretch(LooseStretch &Stretch, std::size_t const I, bool const Atend) const
 {
 	auto &stretch{Stretch.samples};
 	auto &behind{Stretch.behind};
 	// the ground coming to an end short of the end of the line: what's past it isn't ground, the line ends on a structure
-	if (stretch.empty() && std::abs(chainages[I] - chainages[Atend ? count - 1 : 0]) > chord)
+	if (stretch.empty() && std::abs(grid.chainages[I] - grid.chainages[Atend ? grid.count - 1 : 0]) > chord)
 		return false;
-	auto const off{x[cell[I]] * (1.0 - part[I]) + x[cell[I] + 1] * part[I] - ground[I]};
+	auto const off{x[grid.cell[I]] * (1.0 - grid.part[I]) + x[grid.cell[I] + 1] * grid.part[I] - grid.ground[I]};
 	auto const now{partedSide(I, off)};
 	if (now == 0 || (Stretch.way != 0 && now != Stretch.way))
 		return false;
 	Stretch.way = now;
-	while (behind + 1 < stretch.size() && std::abs(chainages[I] - chainages[stretch[behind + 1]]) >= chord)
+	while (behind + 1 < stretch.size() && std::abs(grid.chainages[I] - grid.chainages[stretch[behind + 1]]) >= chord)
 		++behind;
 	if (false == stretch.empty())
-		if (auto const along{std::abs(chainages[I] - chainages[stretch[behind]])}; along >= chord && std::abs(ground[I] - ground[stretch[behind]]) / along > options.follow_steepest / 1000.0)
+		if (auto const along{std::abs(grid.chainages[I] - grid.chainages[stretch[behind]])}; along >= chord && std::abs(grid.ground[I] - grid.ground[stretch[behind]]) / along > grid.options.follow_steepest / 1000.0)
 			return false;
 	Stretch.most = std::max(Stretch.most, std::abs(off));
 	stretch.push_back(I);
@@ -1497,33 +1524,33 @@ bool GroundFit::takeIntoStretch(LooseStretch &Stretch, std::size_t const I, bool
 // a structure comes to an end. The ground parted from the line up to a loose end of it, however far, back to the first bank or
 // wall, is only the line going on at the grade it left the ground with, as six metres under a level field past a viaduct it
 // had to keep to
-bool GroundFit::followLooseEnd(bool const Atend)
+bool LineSearch::followLooseEnd(bool const Atend)
 {
 	LooseStretch found;
-	for (std::size_t index = 0; index < count; ++index)
+	for (std::size_t index = 0; index < grid.count; ++index)
 	{
-		auto const i{Atend ? count - 1 - index : index};
-		if (false == std::isfinite(ground[i]) || told(i) < tolerance)
+		auto const i{Atend ? grid.count - 1 - index : index};
+		if (false == std::isfinite(grid.ground[i]) || grid.told(i) < grid.tolerance)
 			continue;
 		if (false == takeIntoStretch(found, i, Atend))
 			break;
 	}
 	auto const &stretch{found.samples};
-	if (stretch.empty() || std::abs(chainages[stretch.back()] - chainages[stretch.front()]) <= options.follow_length)
+	if (stretch.empty() || std::abs(grid.chainages[stretch.back()] - grid.chainages[stretch.front()]) <= grid.options.follow_length)
 		return false;
 	for (auto const i : stretch)
-		followed[i] = found.most + tolerance;
+		grid.followed[i] = found.most + grid.tolerance;
 	return true;
 }
 
-void GroundFit::followPartedGround()
+void LineSearch::followPartedGround()
 {
-	for (int round = 0; round < 3 && options.follow_length > 0.0; ++round)
+	for (int round = 0; round < 3 && grid.options.follow_length > 0.0; ++round)
 	{
 		auto more{followPartedRuns()};
-		if (false == startFixed)
+		if (false == grid.startFixed)
 			more = followLooseEnd(false) || more;
-		if (false == endFixed)
+		if (false == grid.endFixed)
 			more = followLooseEnd(true) || more;
 		if (false == more)
 			break;
@@ -1531,54 +1558,61 @@ void GroundFit::followPartedGround()
 	}
 }
 
-// an end whose grade the line couldn't take over keeps only its height, the grade breaks at the joint
-void GroundFit::breakGradesNotTaken()
+void LineSearch::run()
 {
-	if (startFixed && std::abs((x[1] - x[0]) / step - facts.start_grade) > significant)
+	startOnGround();
+	solve();
+	followPartedGround();
+}
+
+// an end whose grade the line couldn't take over keeps only its height, the grade breaks at the joint
+void LineDesign::breakGradesNotTaken()
+{
+	if (grid.startFixed && std::abs((x[1] - x[0]) / grid.step - grid.facts.start_grade) > significant())
 		result.join_start = false;
-	if (endFixed && std::abs((x[nodes - 1] - x[nodes - 2]) / step - facts.end_grade) > significant)
+	if (grid.endFixed && std::abs((x[grid.nodes - 1] - x[grid.nodes - 2]) / grid.step - grid.facts.end_grade) > significant())
 		result.join_end = false;
 }
 
-void GroundFit::limitDepartures()
+void LineDesign::limitDepartures()
 {
-	limit.assign(nodes, tolerance);
-	for (std::size_t i = 0; i < count; ++i)
-		if (std::isfinite(ground[i]) && std::abs(ground[i] - (x[cell[i]] * (1.0 - part[i]) + x[cell[i] + 1] * part[i])) <= reach(i))
-			for (auto const k : {cell[i], cell[i] + 1})
-				limit[k] = std::min(limit[k], own(i));
+	limit.assign(grid.nodes, grid.tolerance);
+	for (std::size_t i = 0; i < grid.count; ++i)
+		if (std::isfinite(grid.ground[i]) && std::abs(grid.ground[i] - (x[grid.cell[i]] * (1.0 - grid.part[i]) + x[grid.cell[i] + 1] * grid.part[i])) <= grid.reach(i))
+			for (auto const k : {grid.cell[i], grid.cell[i] + 1})
+				limit[k] = std::min(limit[k], grid.own(i));
 	for (auto const &bound : bounds)
 		for (auto const k : {bound.cell, bound.cell + 1})
 			limit[k] = std::min(limit[k], std::max(0.001, (bound.high - bound.low) * 0.5));
 }
 
-double GroundFit::departureOf(line const &Line, double const From, double const To) const
+double LineDesign::departureOf(line const &Line, double const From, double const To) const
 {
 	auto worst{0.0};
-	for (std::size_t k = 0; k < nodes; ++k)
-		if (node(k) >= From && node(k) <= To)
-			worst = std::max(worst, std::abs(elevation(Line, node(k)) - x[k]) / limit[k]);
+	for (std::size_t k = 0; k < grid.nodes; ++k)
+		if (grid.node(k) >= From && grid.node(k) <= To)
+			worst = std::max(worst, std::abs(elevation(Line, grid.node(k)) - x[k]) / limit[k]);
 	return worst;
 }
 
 // the point of the bend which starts at the node First; the node past the bend
-std::size_t GroundFit::layPoint(std::size_t const First, std::set<std::size_t> const &Splits, Bends &Laid)
+std::size_t LineDesign::layPoint(std::size_t const First, std::set<std::size_t> const &Splits, Bends &Laid)
 {
 	auto k{First};
 	auto const sign{change(k) > 0.0};
 	double sum{0.0};
 	double moment{0.0};
-	for (; k + 1 < nodes && bends(k) && (change(k) > 0.0) == sign && (k == First || false == Splits.contains(k)); ++k)
+	for (; k + 1 < grid.nodes && bends(k) && (change(k) > 0.0) == sign && (k == First || false == Splits.contains(k)); ++k)
 	{
 		sum += change(k);
-		moment += change(k) * node(k);
+		moment += change(k) * grid.node(k);
 	}
 	auto const at{moment / sum};
-	pvi const point{at, x[First] + (x[First] - x[First - 1]) / step * (at - node(First))};
-	auto const room{std::min(at - node(First) + step * 0.5, node(k - 1) + step * 0.5 - at)};
+	pvi const point{at, x[First] + (x[First] - x[First - 1]) / grid.step * (at - grid.node(First))};
+	auto const room{std::min(at - grid.node(First) + grid.step * 0.5, grid.node(k - 1) + grid.step * 0.5 - at)};
 	result.points.push_back(point);
 	Laid.rooms.push_back(room);
-	Laid.lengths.push_back(node(k - 1) - node(First) + step);
+	Laid.lengths.push_back(grid.node(k - 1) - grid.node(First) + grid.step);
 	Laid.runs.emplace_back(First, k);
 	return k;
 }
@@ -1586,10 +1620,10 @@ std::size_t GroundFit::layPoint(std::size_t const First, std::set<std::size_t> c
 // the design: the changes of grade along a bend, one after another the same way, are one point of intersection where
 // the grades before and after them meet. No change at a node is sharper than the required radius, so the curve of that
 // radius stays within the nodes of its bend; where the ends held the line sharper, the curve is as sharp as the line
-void GroundFit::layPoints(std::set<std::size_t> const &Splits, Bends &Laid)
+void LineDesign::layPoints(std::set<std::size_t> const &Splits, Bends &Laid)
 {
-	result.points.emplace_back(origin, x[0]);
-	for (std::size_t k = 1; k + 1 < nodes;)
+	result.points.emplace_back(grid.origin, x[0]);
+	for (std::size_t k = 1; k + 1 < grid.nodes;)
 	{
 		if (false == bends(k))
 		{
@@ -1598,15 +1632,15 @@ void GroundFit::layPoints(std::set<std::size_t> const &Splits, Bends &Laid)
 		}
 		k = layPoint(k, Splits, Laid);
 	}
-	result.points.emplace_back(node(nodes - 1), x[nodes - 1]);
+	result.points.emplace_back(grid.node(grid.nodes - 1), x[grid.nodes - 1]);
 	Laid.rooms.push_back(0.0);
 	Laid.lengths.push_back(0.0);
-	Laid.runs.emplace_back(nodes, nodes);
+	Laid.runs.emplace_back(grid.nodes, grid.nodes);
 }
 
 // the curve of the required radius where it has room, off the curves beside; where it hasn't, as sharp as the room lets it
 // be. On a hump as long as the bend of the line, no sharper than the radius of the hump, nor than a switch lets a convex one
-void GroundFit::roundPoint(std::size_t const I, Bends const &Laid)
+void LineDesign::roundPoint(std::size_t const I, Bends const &Laid)
 {
 	auto const &rooms{Laid.rooms};
 	auto const &lengths{Laid.lengths};
@@ -1614,23 +1648,23 @@ void GroundFit::roundPoint(std::size_t const I, Bends const &Laid)
 	if (turn * 1000.0 <= result.norms.curve_threshold + 1e-6)
 	{
 		// a change no curve needs breaks bare, but not on a switch
-		if (auto const at{result.points[I].chainage}; turn > 1e-9 && onSwitch(at, at))
+		if (auto const at{result.points[I].chainage}; turn > 1e-9 && grid.onSwitch(at, at))
 		{
-			result.points[I].radius = std::min(required, 2.0 * std::max(0.0, rooms[I] - 1e-4) / turn);
+			result.points[I].radius = std::min(grid.required, 2.0 * std::max(0.0, rooms[I] - 1e-4) / turn);
 			result.points[I].automatic = false;
 		}
 		return;
 	}
-	auto const radius{least(result.points[I].chainage)};
-	auto bent{radius < required ? std::clamp(std::ceil(lengths[I] / turn / 10.0) * 10.0, radius, required) : required};
-	if (auto const at{result.points[I].chainage}; bent < switch_crest && grade_after(result, I) < grade_after(result, I - 1) && onSwitch(at - bent * turn * 0.5, at + bent * turn * 0.5))
+	auto const radius{grid.least(result.points[I].chainage)};
+	auto bent{radius < grid.required ? std::clamp(std::ceil(lengths[I] / turn / 10.0) * 10.0, radius, grid.required) : grid.required};
+	if (auto const at{result.points[I].chainage}; bent < switch_crest && grade_after(result, I) < grade_after(result, I - 1) && grid.onSwitch(at - bent * turn * 0.5, at + bent * turn * 0.5))
 		bent = switch_crest;
 	if (bent * turn * 0.5 > rooms[I] - 1e-4)
 	{
 		result.points[I].radius = 2.0 * std::max(0.0, rooms[I] - 1e-4) / turn;
 		result.points[I].automatic = false;
 	}
-	else if (bent < required)
+	else if (bent < grid.required)
 	{
 		result.points[I].radius = bent;
 		result.points[I].automatic = false;
@@ -1639,23 +1673,23 @@ void GroundFit::roundPoint(std::size_t const I, Bends const &Laid)
 
 // a bend which one point can't keep to, as a long gentle one the curve of the required radius cuts across, is two, split by
 // its middle, each of them tried again: the nodes a run of bends is split before
-bool GroundFit::splitBends(Bends const &Laid, std::set<std::size_t> &Splits) const
+bool LineDesign::splitBends(Bends const &Laid, std::set<std::size_t> &Splits) const
 {
 	auto split{false};
 	for (std::size_t i = 1; i + 1 < result.points.size(); ++i)
 	{
 		auto const [first, past]{Laid.runs[i]};
-		if (past - first < 2 || departureOf(result, node(first - 1), node(past)) <= 0.5)
+		if (past - first < 2 || departureOf(result, grid.node(first - 1), grid.node(past)) <= 0.5)
 			continue;
 		auto middle{first + 1};
-		while (middle + 1 < past && node(middle) < result.points[i].chainage)
+		while (middle + 1 < past && grid.node(middle) < result.points[i].chainage)
 			++middle;
 		split = Splits.insert(middle).second || split;
 	}
 	return split;
 }
 
-void GroundFit::design()
+void LineDesign::design()
 {
 	auto const unset{result};
 	std::set<std::size_t> splits;
@@ -1672,23 +1706,23 @@ void GroundFit::design()
 	}
 }
 
-std::ptrdiff_t GroundFit::errors(line const &Line) const
+std::ptrdiff_t LineDesign::errors(line const &Line) const
 {
 	auto completed{Line};
-	complete(completed, facts);
-	auto const found{check(completed, facts)};
+	complete(completed, grid.facts);
+	auto const found{check(completed, grid.facts)};
 	return std::ranges::count_if(found, [](issue const &Issue) { return Issue.error; });
 }
 
 // a convex curve over a switch which the room of its bend cut sharper than a switch may lie on takes the radius it may have,
 // as far as the curves beside leave it room
-void GroundFit::widenCrestsOnSwitches(std::ptrdiff_t &Faults)
+void LineDesign::widenCrestsOnSwitches(std::ptrdiff_t &Faults)
 {
 	for (std::size_t i = 1; Faults > 0 && i + 1 < result.points.size(); ++i)
 	{
 		auto const turn{grade_after(result, i) - grade_after(result, i - 1)};
 		auto const radius{result.points[i].radius};
-		if (auto const at{result.points[i].chainage}; radius <= 0.0 || radius >= switch_crest || turn >= 0.0 || false == onSwitch(at + radius * turn * 0.5, at - radius * turn * 0.5))
+		if (auto const at{result.points[i].chainage}; radius <= 0.0 || radius >= switch_crest || turn >= 0.0 || false == grid.onSwitch(at + radius * turn * 0.5, at - radius * turn * 0.5))
 			continue;
 		auto wider{result};
 		wider.points[i].radius = switch_crest;
@@ -1702,7 +1736,7 @@ void GroundFit::widenCrestsOnSwitches(std::ptrdiff_t &Faults)
 }
 
 // an end whose grade the curve of the joint can't take over without a fault breaks at the joint
-void GroundFit::breakJoints(std::ptrdiff_t &Faults)
+void LineDesign::breakJoints(std::ptrdiff_t &Faults)
 {
 	for (auto *join : {&result.join_start, &result.join_end})
 		if (Faults > 0 && *join)
@@ -1717,20 +1751,20 @@ void GroundFit::breakJoints(std::ptrdiff_t &Faults)
 
 // where the line can't bend from the grades of its ends into the ground within the norms, as a short piece between two
 // lines, the grades break at the joints: the line keeps only the heights of the ends
-std::optional<line> GroundFit::withLooseGrades(std::ptrdiff_t const Faults) const
+std::optional<line> LineDesign::withLooseGrades(std::ptrdiff_t const Faults) const
 {
-	if (Faults > 0 && options.hold_grades && (startFixed || endFixed))
+	if (Faults > 0 && grid.options.hold_grades && (grid.startFixed || grid.endFixed))
 	{
-		auto loose{options};
+		auto loose{grid.options};
 		loose.hold_grades = false;
-		if (auto again{fit_ground(chainages, ground, facts, settings, loose, tolerances, reaches)}; errors(again) < Faults)
+		if (auto again{fit_ground(grid.chainages, grid.ground, grid.facts, grid.settings, loose, grid.tolerances, grid.reaches)}; errors(again) < Faults)
 			return again;
 	}
 	return std::nullopt;
 }
 
 // the design with the points I and the one after it, bending the same way, made one
-void GroundFit::addMerged(std::size_t const I, double const From, std::vector<std::pair<double, line>> &Candidates) const
+void LineDesign::addMerged(std::size_t const I, double const From, std::vector<std::pair<double, line>> &Candidates) const
 {
 	auto const &points{result.points};
 	auto const last{points.size() - 1};
@@ -1748,7 +1782,7 @@ void GroundFit::addMerged(std::size_t const I, double const From, std::vector<st
 }
 
 // the designs a point simpler, each with how far it departs from the line found
-std::vector<std::pair<double, line>> GroundFit::simpler() const
+std::vector<std::pair<double, line>> LineDesign::simpler() const
 {
 	auto const &points{result.points};
 	auto const last{points.size() - 1};
@@ -1768,7 +1802,7 @@ std::vector<std::pair<double, line>> GroundFit::simpler() const
 
 // then the simplest design which keeps within half the tolerance of the line found: a point is dropped, or two bending the
 // same way become one, as long as that departs the least and adds no fault
-void GroundFit::simplify(std::ptrdiff_t Faults)
+void LineDesign::simplify(std::ptrdiff_t Faults)
 {
 	for (;;)
 	{
@@ -1783,11 +1817,8 @@ void GroundFit::simplify(std::ptrdiff_t Faults)
 	}
 }
 
-line GroundFit::run()
+line LineDesign::run()
 {
-	startOnGround();
-	solve();
-	followPartedGround();
 	breakGradesNotTaken();
 	limitDepartures();
 	design();
@@ -1817,7 +1848,10 @@ line fit_ground(std::vector<double> const &Chainages, std::vector<double> const 
 	auto const length{Chainages[count - 1] - origin};
 	if (length < 1.0)
 		return result;
-	return GroundFit{{Chainages, Ground, Context, Settings, Options, Tolerances, Reaches}, result, count, length}.run();
+	FitGrid grid{{Chainages, Ground, Context, Settings, Options, Tolerances, Reaches}, result, count, length};
+	LineSearch search{grid, result};
+	search.run();
+	return LineDesign{grid, search.heights(), search.held(), result}.run();
 }
 
 std::vector<departure> departures(line const &Line, std::vector<double> const &Chainages, std::vector<double> const &Ground, double const Tolerance)
@@ -1913,7 +1947,7 @@ std::vector<double> fewest_breaks(line const &Line, std::vector<double> Joints, 
 	return fewest_breaks(breaks(Line), std::move(Joints), Tolerance, [&Line](double const Chainage) { return elevation(Line, Chainage); }, [&Line](double const Chainage) { return grade(Line, Chainage); });
 }
 
-std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, std::function<double(double)> const &Elevation, std::function<double(double)> const &Grade)
+std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, function_ref<double(double)> const Elevation, function_ref<double(double)> const Grade)
 {
 	std::ranges::sort(Joints);
 	Joints.erase(std::ranges::unique(Joints, [](double const A, double const B) { return std::abs(A - B) < 1e-6; }).begin(), Joints.end());

@@ -24,6 +24,10 @@ what they found.
   three ranges a process; about 40 s on 12 threads instead of three minutes in one process). Set
   `EU07_UNIT_TESTS_JOBS` in the environment for another number of processes at once; `1` runs all
   of them in one process. The reports of the ranges are in `tests/unit/run_tests/` of the build.
+- **On demand**: with `-DEU07_TESTS_IN_BUILD=OFF` a build of the game neither builds nor runs the tests.
+  The target `eu07_check` (`cmake --build <build dir> --config RelWithDebInfo --target eu07_check`) builds
+  and runs all three test programs then, in the same build folder. A failing test fails that target and
+  leaves the game where it is.
 - **From the IDE**: run or debug the `eu07_unit_tests` target. CLion recognises doctest and lists the
   test cases, so a single one can be run or debugged from the gutter.
 - **By hand**: `ctest --test-dir <build dir> --build-config Release`, or the binary itself, which takes

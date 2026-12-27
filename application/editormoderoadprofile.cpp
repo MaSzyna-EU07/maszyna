@@ -302,23 +302,31 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 	}
 }
 
+// what a profile is evened out to: its steepest grade, the radius of a crest and of a dip
+struct evened_to
+{
+	double grade;
+	double crest;
+	double sag;
+};
+
 // evened out between two nodes, which stay where they are: the grade no steeper than set, the bend of the profile no sharper
 // than the radius of a crest (bending down) or a dip (bending up), and as near the heights it had as that lets it.
 // The heights and the grades of the nodes between come out of it. returns: the grade it was evened out with, the one set or
 // the mean one the two nodes need between them (road_grade::allow())
-road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t const First, std::size_t const Last, double const Grade, double const Crest, double const Sag,
+road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t const First, std::size_t const Last, evened_to const &To,
                     std::vector<double> &Heights, std::vector<double> &Grades)
 {
 	std::vector<double> runs;
 	std::vector<double> heights;
 	sample_between(Profile, First, Last, runs, heights);
 	if (runs.size() < 3)
-		return {Grade, false};
+		return {To.grade, false};
 	auto const from{Profile.runs[First]};
 	auto const to{Profile.runs[Last]};
 	auto const length{to - from};
 	if (length < 1.0)
-		return {Grade, false};
+		return {To.grade, false};
 	auto const count{static_cast<std::size_t>(std::ceil(length / 2.0)) + 1};
 	auto const ds{length / static_cast<double>(count - 1)};
 	std::vector<double> design(count);
@@ -334,8 +342,8 @@ road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t con
 	design.back() = Heights[Last];
 	// the ends stay where they are: further apart in height than the grade set lets them be, they get the mean grade between
 	// them, or what is over would all end up in the first couple of metres of the stretch
-	auto const grade{road_grade::allow(Grade, design.back() - design.front(), length)};
-	design = road_grade::even_out(design, ds, {grade.grade, Crest, Sag});
+	auto const grade{road_grade::allow(To.grade, design.back() - design.front(), length)};
+	design = road_grade::even_out(design, ds, {grade.grade, To.crest, To.sag});
 	auto const height_at = [&](double const S) {
 		auto const x{std::clamp((S - from) / ds, 0.0, static_cast<double>(count - 1))};
 		auto const i{std::min(static_cast<std::size_t>(x), count - 2)};
@@ -605,7 +613,7 @@ void editor_mode::road_profile_smooth()
 	auto heights{profile.heights};
 	auto grades{profile.grades};
 	auto const grade{std::clamp(static_cast<double>(tool.maxgrade), 0.1, 30.0) / 100.0};
-	auto const used{smooth_between(profile, 0, heights.size() - 1, grade, std::max(50.0, static_cast<double>(tool.crest)), std::max(50.0, static_cast<double>(tool.sag)), heights, grades)};
+	auto const used{smooth_between(profile, 0, heights.size() - 1, {grade, std::max(50.0, static_cast<double>(tool.crest)), std::max(50.0, static_cast<double>(tool.sag))}, heights, grades)};
 	// the ends meet the neighbours as they did: their grades kept, or the road gets a kink there; a free end takes the evened grade
 	if (end_joined(profile, 0))
 		grades.front() = profile.grades.front();
@@ -787,7 +795,7 @@ operation_result even_out(operation_context const &Context, float const MaxGrade
 	if (last == first)
 		return {{}, STR_C("Select two nodes at least: what's between them is evened out")};
 	auto const grade{std::clamp(static_cast<double>(MaxGrade), 0.1, 30.0) / 100.0};
-	auto const used{smooth_between(Context.profile, first, last, grade, std::max(50.0, static_cast<double>(Crest)), std::max(50.0, static_cast<double>(Sag)), Context.heights, grades)};
+	auto const used{smooth_between(Context.profile, first, last, {grade, std::max(50.0, static_cast<double>(Crest)), std::max(50.0, static_cast<double>(Sag))}, Context.heights, grades)};
 	if (first == 0 && end_joined(Context.profile, 0))
 		grades.front() = Context.profile.grades.front();
 	if (last + 1 == grades.size() && end_joined(Context.profile, grades.size() - 1))
@@ -972,8 +980,9 @@ template <typename View, typename Sample> void forget_gone_road(View &view, Samp
 // the nodes of the graph at the points
 template <typename View> void select_nodes_at(View &view, std::vector<glm::dvec3> const &Points)
 {
-	for (std::size_t i = 0; i < view.selected.size(); ++i)
-		view.selected[i] = std::any_of(Points.begin(), Points.end(), [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
+	auto const count{view.selected.size()};
+	for (std::size_t i = 0; i < count; ++i)
+		view.selected[i] = std::ranges::any_of(Points, [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
 }
 
 // points selected in the view: the nodes of the graph with them; a point of another road: the window goes to it
@@ -981,7 +990,7 @@ template <typename View, typename Sample> void sync_road_points(View &view, std:
 {
 	view.synced = Points;
 	select_nodes_at(view, Points);
-	if (Points.empty() || std::any_of(view.selected.begin(), view.selected.end(), [](char const Selected) { return Selected != 0; }))
+	if (Points.empty() || std::ranges::any_of(view.selected, [](char const Selected) { return Selected != 0; }))
 		return;
 	auto const ends{editor_road::ends_at(Points.front())};
 	if (false == ends.empty() && ends.front().road != view.road)
@@ -1153,7 +1162,8 @@ template <typename View, typename Commit> bool drop_profile_nodes(View &view, fl
 		return false;
 	auto heights{profile.heights};
 	auto grades{profile.grades};
-	for (std::size_t i = 0; i < heights.size(); ++i)
+	auto const count{heights.size()};
+	for (std::size_t i = 0; i < count; ++i)
 		if (view.selected[i] != 0)
 			heights[i] += offset;
 	moved_grades(profile, heights, view.selected, grades);
@@ -1177,8 +1187,9 @@ template <typename View, typename Select> void profile_box(View &view, ImDrawLis
 	auto const tiny{b.x - a.x < 3.0f && b.y - a.y < 3.0f};
 	if (false == io.KeyShift)
 		std::ranges::fill(view.selected, 0);
+	auto const count{view.node_runs.size()};
 	if (false == tiny)
-		for (std::size_t i = 0; i < view.node_runs.size(); ++i)
+		for (std::size_t i = 0; i < count; ++i)
 		{
 			auto const p{Frame.at(view.node_runs[i], view.node_heights[i])};
 			// across the run is enough: a box over a stretch takes all its nodes, whatever their heights

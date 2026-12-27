@@ -272,6 +272,10 @@ class tensioner_catalog {
 public:
     bool load( std::string const &Filename, std::vector<std::string> &Errors );
     void parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors );
+    // kotwienia samej liny i samych przewodów na osobnych słupach (Jan 2026-12-22): z każdego pełnego kotwienia ciężarowego na jednym
+    // stosie "<karta>-m" i "<karta>-c" - to samo złożenie z uchwytami i prowadnicą, bez dźwigni, z łańcuchem jednej grupy drutów.
+    // Połówki rozdzielonego (0482-m/-c, 0486-m/-c) są na jeden słup: ramę prowadnic ma tam lina, przewody stoją odsadzone na 5040
+    void add_halves();
     tensioner_table const *table( std::string_view Name ) const;
     tensioner_weight const *weight( std::string_view Name ) const;
     tensioner_pulley const *pulley( std::string_view Name ) const;
@@ -285,6 +289,7 @@ public:
 private:
     // długości uchwytów liny podmienionych przez typy sieci (wpis "part" może stać w pliku za urządzeniem)
     void resolve_type_clamps();
+    void add_half( tensioner_device const &Whole, bool Messenger );
 
     std::vector<tensioner_table> m_tables;
     std::vector<tensioner_weight> m_weights;
@@ -322,6 +327,7 @@ struct tensioner_input {
     // ucho z modelu (inaczej z urządzenia)
     bool beam { false };
     double beam_reach { 0.0 };
+    bool safety_up { false };               // ramiona zabezpieczenia 4600 do góry (odciąg po stronie drutów, dwa kotwienia na słupie)
     bool old_guide { false };               // stara prowadnica z pierścieni 5060 i prętów 5050 (karta 23-0454) zamiast rury 5070
     // punkty, w które celują łańcuchy do liny nośnej i do przewodów jezdnych (ostatnie podwieszenie, układ urządzenia);
     // bez nich łańcuchy poziomo wzdłuż +X
@@ -330,6 +336,7 @@ struct tensioner_input {
     std::array<double, 3> contact_target { 0.0, 0.0, 0.0 };        // stare złożenie (druty zaśniedziałe): uchwyty krańcowe przewodów 5110 zamiast 5120
     double height { 0.0 };              // oś rolek nad główką szyny; 0 = z tablicy. Wyżej/niżej: ciężary o tyle samo (lina ta sama)
     double rope_height { 0.0 };         // kotwienie stałe: uchwyt liny nośnej nad główką; 0 = jak drut przy ostatnim podwieszeniu
+    double shift { 0.0 };               // całe mocowanie wyżej (+) / niżej (−) względem wysokości wyżej (dwa kotwienia jedno nad drugim)
     double ground { -0.50 };            // najniższe położenie spodu ciężarów względem główki szyny (grunt, fundament); ZAŁOŻENIE
     // urządzenie bez naciągu drutów (rozebrana sieć - zwisa z przegubu, użytkownik 2026-11-28): rolka ruchoma odjeżdża od stałej, aż
     // ramiona zabezpieczenia 4600 się wyprostują - urządzenie wisi w jednej linii; spód ciężarów bez zmian

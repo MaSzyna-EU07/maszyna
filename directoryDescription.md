@@ -20,7 +20,6 @@
 | launcher/ | Scenario/Vehicle Selection (built in starter) |
 | model/ | 3D models, materials, textures, resource manager |
 | network/ | Multiplayer Support |
-| openvrconfig/ | OpenVR action manifest and controller bindings |
 | physics/ | Vehicle physics: the physics, brakes, couplers, collisions, derailment |
 | ref/ | Third-party libraries (git submodules) |
 | rendering/ | Renderers (OpenGL 4.6 in rendering/opengl46/, Vulkan 1.4 in rendering/vulkan14/), geometry banks, particles, lights, frustum |

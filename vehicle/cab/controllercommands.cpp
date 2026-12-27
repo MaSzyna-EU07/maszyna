@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -553,6 +552,21 @@ void TTrain::OnCommand_tempomattoggle(TTrain *Train, command_data const &Command
 			Train->ggScndCtrlButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
 	}
+}
+
+// the off button of the cruise control: a press with the cruise control off changes nothing
+void TTrain::OnCommand_tempomatdisable(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_REPEAT)
+	{
+		return;
+	}
+	if (Command.action == GLFW_PRESS && Train->controlled->IsSpeedCtrlEngaged())
+	{
+		Train->controlled->SpeedCtrlSwitch(false);
+	}
+	// visual feedback
+	Train->ggScndCtrlOffButton.UpdateValue(Command.action == GLFW_PRESS ? 1.0 : 0.0, Train->dsbSwitch);
 }
 
 void TTrain::OnCommand_distancecounteractivate(TTrain *Train, command_data const &Command)

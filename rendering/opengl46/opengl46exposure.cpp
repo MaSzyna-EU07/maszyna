@@ -110,7 +110,7 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 	m_exposure_ssbo->bind_base();
 	Image.bind(0);
 	auto const histogramrange{gfx::exposure_settings::histogram_range()};
-	glProgramUniform2f(*m_histogram_program, 0, histogramrange.x, histogramrange.y);
+	glProgramUniform2f(m_histogram_program->Handle(), 0, histogramrange.x, histogramrange.y);
 	auto const groupsize{2 * static_cast<int>(gl::EXPOSURE_HISTOGRAM_GROUP_SIZE)};
 	m_histogram_program->dispatch((Image.get_width() + groupsize - 1) / groupsize, (Image.get_height() + groupsize - 1) / groupsize);
 	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
@@ -118,15 +118,15 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 	auto const averagerange{gfx::exposure_settings::average_range()};
 	auto const adaptation{gfx::exposure_settings::adaptation(Deltatime)};
 	auto const exposurerange{gfx::exposure_settings::exposure_range()};
-	glProgramUniform2f(*m_average_program, 0, averagerange.x, averagerange.y);
-	glProgramUniform4f(*m_average_program, 1, adaptation.x, adaptation.y, adaptation.z, adaptation.w);
-	glProgramUniform2f(*m_average_program, 2, exposurerange.x, exposurerange.y);
+	glProgramUniform2f(m_average_program->Handle(), 0, averagerange.x, averagerange.y);
+	glProgramUniform4f(m_average_program->Handle(), 1, adaptation.x, adaptation.y, adaptation.z, adaptation.w);
+	glProgramUniform2f(m_average_program->Handle(), 2, exposurerange.x, exposurerange.y);
 	m_average_program->dispatch(1);
 	// read by the tonemapping, and copied for the debug window
 	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 	m_exposure_timer.end();
 
-	m_readback.push(*m_exposure_ssbo, offsetof(gl::exposure_data, adapted_luminance));
+	m_readback.push(m_exposure_ssbo->Handle(), offsetof(gl::exposure_data, adapted_luminance));
 	opengl_texture::reset_unit_cache();
 }
 

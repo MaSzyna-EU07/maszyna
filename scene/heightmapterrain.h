@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/geometrybank.h"
 #include "rendering/grasskind.h"
+#include "utilities/functionref.h"
 
 // heightmap terrain: the ground of a scenery as a grid of square chunks of heights, kept in the folder
 // terrain/<name>/ of the simulator: a description of the terrain (terrain.yaml) and pack files (.tch, terrain chunks)
@@ -366,11 +368,11 @@ struct SlopeProbe
 // the probe and interpolated as its ground is, where the probe gives them; where it doesn't, the slope at the offset itself, the
 // natural shape anywhere between the gentlest and the steepest it lets be
 double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
-                      std::function<std::optional<SlopeProbe>(double)> const &Probe);
+                      function_ref<std::optional<SlopeProbe>(double)> Probe);
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);
-bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error = nullptr);
-bool save_manifest(std::string const &Path, manifest const &Manifest, std::string *Error = nullptr);
+bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::string *Error = nullptr);
+bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, std::string *Error = nullptr);
 
 // pack file (.tch), little endian:
 //
@@ -425,7 +427,7 @@ class pack_file
 };
 
 // writes specified chunks (all of the same pack) to the pack file. returns: true on success
-bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_ptr> const &Chunks, bool const Compress, std::string *Error = nullptr);
+bool write_pack(std::filesystem::path const &Path, pack_key const &Key, std::vector<chunk_ptr> const &Chunks, bool const Compress, std::string *Error = nullptr);
 
 // triangles (indices of the points, three to a triangle) covering a simple polygon in the XZ plane
 std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline);

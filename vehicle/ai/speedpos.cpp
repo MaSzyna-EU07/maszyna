@@ -31,10 +31,12 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/timetableservice.h"
 #include "world/mtable.h"
 #include "world/stationnames.h"
+#include "world/roadturn.h"
 #include "vehicle/DynObj.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/RoadOrder.h"
+#include "simulation/signals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "simulation/simulationtime.h"
@@ -67,9 +69,23 @@ void TSpeedPos::Clear()
     fDist = 0.0;
     bSeenAhead = false;
     curveLimit = -1.0;
+    speedEnd = signal_scope::SpeedEnd::unknown;
     vPos = glm::dvec3(0, 0, 0);
     trTrack = nullptr; // brak wskaźnika
 };
+
+namespace {
+
+// where the speed the signal of the event gives ends
+signal_scope::SpeedEnd
+speedEndOf( basic_event const &Event ) {
+    auto const *cell { Global.AISignalScope ? Event.input_cell() : nullptr };
+    if( cell == nullptr ) { return signal_scope::SpeedEnd::unknown; }
+    auto const told { simulation::Signals.ToldBy( cell->name(), { cell->Text(), cell->Value1(), cell->Value2() } ) };
+    return told.has_value() ? signal_scope::EndOf( told->indication, told->head ) : signal_scope::SpeedEnd::unknown;
+}
+
+} // namespace
 
 void TSpeedPos::CommandCheck()
 { // sprawdzenie typu komendy w evencie i określenie prędkości
@@ -89,6 +105,7 @@ void TSpeedPos::CommandCheck()
     // the point of a PointVelocity limit is taken anew from the current command
     flags = flags.Without(pointSpeed);
     fPointDist = 0.0;
+    speedEnd = signal_scope::SpeedEnd::unknown;
     switch (command)
     {
     case TCommandType::cm_ShuntVelocity:
@@ -103,6 +120,7 @@ void TSpeedPos::CommandCheck()
         // SetVelocity -1 100 -> można jechać, przy następnym ograniczenie (SBL)
         // SetVelocity 40 -1  -> PutValues: jechać 40 aż do minięcia (koniec ograniczenia(
         fVelNext = value1;
+        speedEnd = speedEndOf( *evEvent );
         flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock);
         flags |= signal;// nie manewrowa, nie przystanek, nie zatrzymać na SBL, ale semafor
         if (value1 == 0.0 && value2 != 0.0) // jeśli pierwsza zerowa
@@ -208,13 +226,10 @@ updateTrackPoint( TSpeedPos &point ) {
     }
     else {
         // roads and others
-        if( point.crossRoute != 0 && point.crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
-            // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
-            // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
-            // TODO: uzależnić prędkość od promienia;
-            // albo niech będzie ograniczona w skrzyżowaniu (velocity z ujemną wartością)
-            point.fVelNext = 30.0;
-        }
+        // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
+        // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
+        // the route as the top 4 bits read without the sign: -1 counts as turning
+        point.fVelNext = road_turn::Limit( point.fVelNext, point.crossRoute, point.trTrack->CrossingWay( point.crossRoute ) );
     }
     return false;
 }
@@ -248,6 +263,8 @@ std::string TSpeedPos::GetName() const
 {
     if( flags & SpeedPointFlag::track ) // jeśli tor
         return trTrack->name();
+    else if( IsTrackEnd() )
+        return "end of " + trTrack->name();
     else if( flags & SpeedPointFlag::event ) // jeśli event
         return std::format( "{} [{}, {}]", evEvent->m_name, static_cast<int>( evEvent->input_value( 1 ) ), static_cast<int>( evEvent->input_value( 2 ) ) );
     else
@@ -322,7 +339,7 @@ bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, Driver
 void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 { // zapamiętanie zmiany prędkości w torze
     fDist = dist; // odległość do początku toru
-    trTrack = track; // TODO: (t) może być NULL i nie odczytamy końca poprzedniego :/
+    trTrack = track;
     curveLimit = -1.0;
     if (trTrack)
     {
@@ -334,15 +351,31 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
         if (trTrack->iDamageFlag & 128)
             fVelNext = 0.0; // jeśli uszkodzony, to też stój
         if (flags & SpeedPointFlag::trackEnd)
-            fVelNext = trTrack->iCategoryFlag & 1 ?
-                           0.0 :
-                           20.0; // jeśli koniec, to pociąg stój, a samochód zwolnij
+            fVelNext = 20.0; // the end of a road: slow down. a railway ends with an entry of its own, SetTrackEnd()
         vPos =
             flags & SpeedPointFlag::reverse ?
                 trTrack->CurrentSegment()->FastGetPoint_1() :
                 trTrack->CurrentSegment()->FastGetPoint_0();
     }
 };
+
+void TSpeedPos::SetTrackEnd( TTrack *lastTrack, double const dist, bool const reversed ) {
+    using enum SpeedPointFlag;
+    // the distance is that of the last track, as the scan goes on from there: a turntable may join the end
+    fDist = dist;
+    fPointDist = lastTrack->Length();
+    trTrack = lastTrack;
+    crossRoute = 0;
+    curveLimit = -1.0;
+    fVelNext = 0.0;
+    flags = enabled | trackEnd;
+    if( reversed ) {
+        flags |= reverse;
+    }
+    vPos = reversed ?
+        lastTrack->CurrentSegment()->FastGetPoint_0() :
+        lastTrack->CurrentSegment()->FastGetPoint_1();
+}
 
 void TSpeedPos::LimitCurve( double const Limit ) {
     curveLimit = Limit;

@@ -51,7 +51,7 @@ objects Objects; // NOSONAR widgets/map_objects.h
 } // namespace map
 
 namespace multiplayer {
-void WyslijEvent(const std::string &, const std::string &) {
+void WyslijEvent(std::string_view, std::string_view) {
 	// no network without the simulation
 }
 } // namespace multiplayer

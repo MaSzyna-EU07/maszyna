@@ -4,6 +4,7 @@
 
 #include <libserialport.h>
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -20,9 +21,18 @@ struct Serial
 	std::deque<std::uint8_t> incoming;
 	std::vector<std::string> failing;
 	int outgoing{0}; // the bytes still waiting to be sent
+	bool deaf{false}; // the device takes nothing of what is sent to it
 	std::optional<int> readsLeft; // the reads which succeed before the next ones fail
 };
 Serial &serial();
+
+// an opening of a port which takes as long as the test wants, and fails then; shared with the thread which opens the port
+struct SlowOpening
+{
+	std::atomic<bool> wanted{false};
+	std::atomic<int> underWay{0};
+};
+SlowOpening &slowOpening();
 
 } // namespace test
 

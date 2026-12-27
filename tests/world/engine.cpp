@@ -78,6 +78,8 @@ void ErrorLog(std::string const &Text, logtype const Type) { WriteLog(Text.c_str
 void Error(std::string const &Text, bool const) { WriteLog(Text.c_str(), logtype::generic, true); }
 void WriteLog(std::string_view const Text, logtype const Type, bool const isError) { WriteLog(std::string{Text}.c_str(), Type, isError); }
 void ErrorLog(std::string_view const Text, logtype const Type) { WriteLog(std::string{Text}.c_str(), Type, true); }
+// no test turns the log off
+bool LogMuted() { return false; }
 
 // the scene and its drawing: none, but for what a test puts there -------------------------------------------------------------
 

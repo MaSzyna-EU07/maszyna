@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14common.h"
 #include "rendering/vulkan14/vulkan14capabilities.h"
 
+#include <mutex>
+
 namespace vk14
 {
 
@@ -46,7 +48,8 @@ class device
 
 	// picks the gpu. Surface: the window to show images in, null before there's one (the presentation is then asked of
 	// glfw). Verbose: every gpu and why it can't be used goes to the log. false: no usable gpu, Reason tells why
-	bool select(VkInstance Instance, VkSurfaceKHR Surface, std::string const &Wanted, bool const Verbose, std::string &Reason);
+	// Required: the only gpu which will do (the one of the vr headset), null: any
+	bool select(VkInstance Instance, VkSurfaceKHR Surface, std::string const &Wanted, bool const Verbose, std::string &Reason, VkPhysicalDevice Required = VK_NULL_HANDLE);
 	// makes the VkDevice of the gpu picked by select()
 	// Wanted: the extensions a library asks for (dlss), taken where the device has them, with the features of vulkan 1.2 it uses
 	bool create(instance const &Instance, std::string &Reason, std::vector<std::string> const &Wanted = {});
@@ -71,6 +74,12 @@ class device
 	VkQueue graphics_queue() const
 	{
 		return m_graphics_queue;
+	}
+	// held around each use of the queues, and around a wait for the whole device: the thread of the loading screen submits to the
+	// graphics queue as well (vulkan14loading.cpp)
+	std::mutex &queue_mutex() const
+	{
+		return m_queue_mutex;
 	}
 	// the queue of the compute family; the graphics queue where the family is the same
 	VkQueue compute_queue() const
@@ -133,6 +142,7 @@ class device
 	bool m_checkpoints{false};
 	bool m_device_fault{false};
 
+	mutable std::mutex m_queue_mutex;
 	VkQueue m_graphics_queue{VK_NULL_HANDLE};
 	VkQueue m_compute_queue{VK_NULL_HANDLE};
 	VkQueue m_transfer_queue{VK_NULL_HANDLE};

@@ -20,11 +20,17 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14descriptors.h"
 #include "rendering/vulkan14/vulkan14memory.h"
 #include "rendering/vulkan14/vulkan14shaders.h"
+#include "utilities/bytes.h"
 
+#include <cstddef>
+#include <glm/glm.hpp>
 #include <optional>
+#include <span>
 
 namespace vk14
 {
+
+class uploader;
 
 // what a template of a pushed set reads for each of its bindings: an image or a buffer, laid out alike
 union descriptor
@@ -61,6 +67,29 @@ constexpr std::uint32_t COMPUTE_PUSH_SET = 1;
 // the push constants of the kernels at most, vulkan 1.4 guarantees them
 constexpr std::uint32_t COMPUTE_PUSH_CONSTANTS = 256;
 
+// a depth image the kernels read, in the read only layout, and its size in pixels
+struct depth_source
+{
+	VkImageView view{VK_NULL_HANDLE};
+	VkSampler sampler{VK_NULL_HANDLE};
+	glm::ivec2 size{0};
+};
+
+// what the parts of the renderer with kernels of their own are given at their start, all of it outliving them. Alignment: of the
+// uniform buffers of the device
+struct compute_resources
+{
+	VkDevice device;
+	pipeline_library &pipelines;
+	shader_library &shaders;
+	VkDescriptorSetLayout passlayout; // of the pass set of the scene
+	allocator &memory;
+	uploader &uploads;
+	deletion_queue &deletions;
+	frame_ring &ring;
+	VkDeviceSize alignment;
+};
+
 class compute_kernel
 {
   public:
@@ -85,24 +114,23 @@ class compute_kernel
 	{
 		return m_count;
 	}
-	// the pipeline bound, the set pushed (Descriptors in the order of the bindings of the shader), the constants pushed (Size
-	// bytes) and the groups dispatched
-	void dispatch(command_stream *Commands, descriptor const *Descriptors, void const *Constants, std::uint32_t Size, std::uint32_t X, std::uint32_t Y = 1, std::uint32_t Z = 1) const;
+	// the pipeline bound, the set pushed (Descriptors in the order of the bindings of the shader), the constants pushed and the groups dispatched
+	void dispatch(command_stream *Commands, descriptor const *Descriptors, std::span<std::byte const> Constants, std::uint32_t X, std::uint32_t Y = 1, std::uint32_t Z = 1) const;
 	template <typename Constants> void dispatch(command_stream *Commands, std::vector<descriptor> const &Descriptors, Constants const &Data, std::uint32_t X, std::uint32_t Y = 1, std::uint32_t Z = 1) const
 	{
 		static_assert(sizeof(Constants) <= COMPUTE_PUSH_CONSTANTS, "too many push constants");
-		dispatch(Commands, Descriptors.data(), &Data, static_cast<std::uint32_t>(sizeof(Constants)), X, Y, Z);
+		dispatch(Commands, Descriptors.data(), std::as_bytes(std::span{&Data, 1}), X, Y, Z);
 	}
 	// the same without push constants
 	void run(command_stream *Commands, std::vector<descriptor> const &Descriptors, std::uint32_t X, std::uint32_t Y = 1, std::uint32_t Z = 1) const
 	{
-		dispatch(Commands, Descriptors.data(), nullptr, 0, X, Y, Z);
+		dispatch(Commands, Descriptors.data(), std::span<std::byte const>{}, X, Y, Z);
 	}
 	// the same with the groups taken from a buffer
-	void dispatch_indirect(command_stream *Commands, descriptor const *Descriptors, void const *Constants, std::uint32_t Size, VkBuffer Buffer, VkDeviceSize Offset) const;
+	void dispatch_indirect(command_stream *Commands, descriptor const *Descriptors, std::span<std::byte const> Constants, VkBuffer Buffer, VkDeviceSize Offset) const;
 
   private:
-	void bind(command_stream *Commands, descriptor const *Descriptors, void const *Constants, std::uint32_t Size) const;
+	void bind(command_stream *Commands, descriptor const *Descriptors, std::span<std::byte const> Constants) const;
 
 	push_set m_set;
 	VkPipelineLayout m_layout{VK_NULL_HANDLE};
@@ -117,7 +145,11 @@ void memory_barrier(command_stream *Commands, VkPipelineStageFlags2 SrcStage, Vk
 void compute_barrier(command_stream *Commands);
 // Size bytes of Data (a multiple of 4, at most 64 KiB) written to the buffer from Offset with the commands of the frame, between
 // its reads by the shaders before and after. outside a rendering
-void update_buffer(command_stream *Commands, buffer const &Target, void const *Data, VkDeviceSize Size, VkDeviceSize Offset);
+void update_buffer(command_stream *Commands, buffer const &Target, std::span<std::byte const> Data, VkDeviceSize Offset);
+template <typename Type_> void update_buffer(command_stream *Commands, buffer const &Target, Type_ const *Data, VkDeviceSize const Size, VkDeviceSize const Offset)
+{
+	update_buffer(Commands, Target, bytes_of(Data, static_cast<std::size_t>(Size)), Offset);
+}
 
 // data copied from the gpu for the cpu: a buffer per frame in flight, the copy of a frame read once the gpu is done with it
 class readback_ring
@@ -131,7 +163,11 @@ class readback_ring
 	void push(command_stream *Commands, std::uint32_t Slot, std::uint64_t Value, VkBuffer Source, VkDeviceSize Offset, VkDeviceSize Size);
 	// the newest copy the gpu is done with (Completed: the value of the timeline it reached), copied to Data; false when there's
 	// none newer than the one taken last
-	bool pop(std::uint64_t Completed, void *Data, VkDeviceSize Size);
+	template <typename Type_> bool pop(std::uint64_t const Completed, Type_ *Data, VkDeviceSize const Size)
+	{
+		return pop(Completed, writable_bytes_of(Data, static_cast<std::size_t>(Size)));
+	}
+	bool pop(std::uint64_t Completed, std::span<std::byte> Data);
 	// the frame of the copy taken last, for the data which tell what they were made for
 	std::uint64_t popped_value() const
 	{

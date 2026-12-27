@@ -18,11 +18,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
+#include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include <format>
 #include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
+#include "application/modelview.h"
 
 // wczytanie modelu do kontenerka
 TModel3d *
@@ -65,6 +67,27 @@ TModelsManager::memory() {
         }
     }
     return result;
+}
+
+void
+TModelsManager::release() {
+
+    std::vector<TSubModel *> pending;
+    for( auto const &[ name, index ] : m_modelsmap ) {
+        auto const *model { m_models[ index ].Model.get() };
+        if( model == nullptr ) { continue; }
+        pending.assign( 1, model->Root );
+        while( false == pending.empty() ) {
+            auto *submodel { pending.back() };
+            pending.pop_back();
+            if( submodel == nullptr ) { continue; }
+            GfxRenderer->Release_Material( submodel->GetMaterial() );
+            pending.push_back( submodel->ChildGet() );
+            pending.push_back( submodel->NextGet() );
+        }
+        GfxRenderer->ClearBank( model->m_geometrybank );
+    }
+    m_modelsmap.clear();
 }
 
 // wczytanie modelu do tablicy
@@ -113,8 +136,14 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
      && contains(Name, '/') ) {
         // pobieranie tekstur z katalogu, w którym jest model
         // when loading vehicles the path is set by the calling routine, so we can skip it here
-        Global.asCurrentTexturePath += Name;
-        Global.asCurrentTexturePath.erase( Global.asCurrentTexturePath.rfind( '/' ) + 1 );
+        if( model_view::Opened( Name ) ) {
+            // the model opened from Explorer (eu07 -model), named whole: the textures of its own data first
+            Global.asCurrentTexturePath = model_view::TextureFolder( Global.model_view );
+        }
+        else {
+            Global.asCurrentTexturePath += Name;
+            Global.asCurrentTexturePath.erase( Global.asCurrentTexturePath.rfind( '/' ) + 1 );
+        }
     }
     erase_extension( filename );
     filename = ToLower( filename );
@@ -186,6 +215,10 @@ TModelsManager::find_in_databank( std::string const &Name ) {
 std::string
 TModelsManager::find_on_disk( std::string const &Name ) {
 
+    // the model opened from Explorer (eu07 -model): the very file opened
+    if( auto const opened { model_view::OpenedAs( Name ) }; false == opened.empty() ) {
+        return FileCased( Name + opened ).empty() ? std::string{} : Name;
+    }
     return find_on_disk( Name, Global.modelformat_eu07m );
 }
 
@@ -197,12 +230,19 @@ TModelsManager::find_on_disk( std::string const &Name, bool const Ng3d ) {
         // a model may come as an .ng3d alone
         extensions.emplace_back( ".ng3d" );
     }
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for. a name with a leading
+    // separator is found among the models only
+    auto const named { data_path_safe( Name ) };
+    auto const inmodels { DataPathAllowed( paths::models + Name ) };
+    if( ( false == named ) && ( false == inmodels ) ) {
+        return {};
+    }
     for( auto const &extension : extensions ) {
 
-        if( false == FileCased( Name + extension ).empty() ) {
+        if( named && ( false == FileCased( Name + extension ).empty() ) ) {
             return Name;
         }
-        if( false == FileCased( paths::models + Name + extension ).empty() ) {
+        if( inmodels && ( false == FileCased( paths::models + Name + extension ).empty() ) ) {
             return paths::models + Name;
         }
     }

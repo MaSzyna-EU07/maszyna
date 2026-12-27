@@ -15,10 +15,12 @@
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
 #include "utilities/uart.h"
+#include "utilities/utilities.h"
 
 #include <array>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <memory>
 #include <random>
 #include <string>
@@ -59,7 +61,7 @@ class Uart
 		test::trainState() = {};
 		Global.uart_conf = Configuration;
 		Global.iPause = 0;
-		UartStatus = {};
+		UartStatus() = {};
 		simulation::Time.data() = {};
 		m_cab.physics().MainCtrlPosNo = 28;
 		test::takeJournal();
@@ -79,7 +81,7 @@ class Uart
 	std::string poll(std::string_view const Title)
 	{
 		m_input->poll();
-		auto const &status{UartStatus};
+		auto const &status{UartStatus()};
 		return std::format("{}\n{}  = {} connected {} synced {} sent {} received {} baud {} port {} master {}\n", Title, test::takeJournal(), m_input->is_connected() ? "open" : "shut", status.is_connected, status.is_synced,
 		                   status.packets_sent, status.packets_received, status.baud, status.port_name, test::number(m_cab.physics().EimicAnalog()));
 	}
@@ -280,17 +282,17 @@ TEST_CASE("uart: the port and its speed chosen in the settings of the game")
 	Uart uart{configuration};
 	auto text{uart.poll("no such port")};
 	text += uart.poll("nor now");
-	UartStatus.selected_port_index = 0;
+	UartStatus().selected_port_index = 0;
 	text += uart.poll("the first port");
 	text += uart.poll("at work");
-	UartStatus.selected_baud_index = 4;
+	UartStatus().selected_baud_index = 4;
 	text += uart.poll("slower");
-	UartStatus.selected_port_index = 1;
+	UartStatus().selected_port_index = 1;
 	text += uart.poll("the second port");
-	UartStatus.enabled = false;
+	UartStatus().enabled = false;
 	text += uart.poll("turned off");
 	text += uart.poll("still off");
-	UartStatus.enabled = true;
+	UartStatus().enabled = true;
 	text += uart.poll("turned on");
 	simulation::Train = nullptr;
 	text += uart.receive("no cab", {0x01});
@@ -304,17 +306,112 @@ TEST_CASE("uart: with a pause between its polls it waits, and looks for the port
 	Uart uart{configuration};
 	uart.poll("no such port");
 	test::serial().ports.emplace_back("COM7");
-	CHECK(UartStatus.available_ports.size() == 2);
+	CHECK(UartStatus().available_ports.size() == 2);
 	std::this_thread::sleep_for(std::chrono::milliseconds{1100});
 	uart.poll("the port is there now");
-	CHECK(UartStatus.available_ports.size() == 3);
-	CHECK(UartStatus.is_connected);
+	CHECK(UartStatus().available_ports.size() == 3);
+	CHECK(UartStatus().is_connected);
 
 	configuration.updatetime = 3600.f;
 	Uart slow{configuration};
 	slow.receive("too early", {0x01});
-	CHECK(UartStatus.packets_received == 0);
+	CHECK(UartStatus().packets_received == 0);
 	CHECK(test::serial().incoming.size() == 20);
+}
+
+TEST_CASE("uart: a pin no packet has isn't bound, and a command there isn't is never posted")
+{
+	Uart uart{someConfiguration(), "127 impulse sandboxactivate\n128 impulse sandboxactivate\n4000000000 impulse sandboxactivate\n-1 impulse sandboxactivate\n0 impulse nosuchcommand\n"};
+	auto const opened{uart.poll("opened")};
+	CHECK(contains(opened, "Uart binding for input pin 128 left out, the pins are 0 to 127"));
+	CHECK(contains(opened, "Uart binding for input pin 4000000000 left out"));
+	Packet pressed{};
+	pressed.fill(0xff);
+	auto const text{uart.receive("all pressed", pressed)};
+	auto const first{text.find("sandboxactivate")};
+	CHECK(first != std::string::npos);
+	CHECK(text.find("sandboxactivate", first + 1) == std::string::npos);
+	CHECK_FALSE(contains(text, "none"));
+}
+
+TEST_CASE("uart: a lever and a meter with no range set, and a value below the meter, give numbers in their ranges")
+{
+	auto configuration{someConfiguration()};
+	configuration.mainbrakemin = 0.f;
+	configuration.mainbrakemax = 0.f;
+	configuration.localbrakemin = 100.f;
+	configuration.localbrakemax = 100.f;
+	configuration.pipemax = 0.f;
+	Uart uart{configuration};
+	test::trainState().hv_current = {-310.f, 0.f, 0.f};
+	auto text{uart.poll("opened")};
+	// bytes 9-10 and 15-16 after the preamble: the brake pipe and the first current
+	CAPTURE(text);
+	CHECK(contains(text, "sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"));
+	text = uart.receive("at zero", {});
+	CHECK(contains(text, "trainbrakeset 0 0"));
+	CHECK(contains(text, "independentbrakeset 0 0"));
+	text = uart.receive("moved", {0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 200, 0});
+	CHECK(contains(text, "trainbrakeset 1 0"));
+	CHECK(contains(text, "independentbrakeset 1 0"));
+}
+
+TEST_CASE("uart: a device which takes nothing doesn't hold the game up, and what it does is still taken")
+{
+	Uart uart{someConfiguration()};
+	test::serial().deaf = true;
+	auto const text{uart.poll("opened")};
+	CHECK(contains(text, "nothing taken"));
+	CHECK(contains(text, "doesn't take the state of the train"));
+	CHECK(UartStatus().packets_sent == 0);
+	auto const later{uart.receive("a button", {0x01})};
+	CHECK(contains(later, "mastercontrollerincrease"));
+	CHECK_FALSE(contains(later, "nothing taken"));
+	// connected again, it's tried anew
+	UartStatus().enabled = false;
+	uart.poll("turned off");
+	UartStatus().enabled = true;
+	test::serial().deaf = false;
+	uart.poll("turned on");
+	uart.poll("at work");
+	CHECK(UartStatus().packets_sent == 1);
+}
+
+TEST_CASE("uart: a device busy for a while gets the state of the train again")
+{
+	auto configuration{someConfiguration()};
+	configuration.stallwait = 0.f; // tried at once
+	Uart uart{configuration};
+	test::serial().deaf = true;
+	uart.poll("opened");
+	auto const again{uart.poll("still busy")};
+	CHECK(contains(again, "nothing taken"));
+	CHECK_FALSE(contains(again, "doesn't take the state of the train")); // told once
+	CHECK(UartStatus().packets_sent == 0);
+	test::serial().deaf = false;
+	CHECK(contains(uart.poll("ready"), "takes the state of the train again"));
+	CHECK(UartStatus().packets_sent == 1);
+}
+
+TEST_CASE("uart: a speed which is no number shows as none")
+{
+	auto configuration{someConfiguration()};
+	configuration.tachoscale = std::numeric_limits<float>::quiet_NaN();
+	Uart uart{configuration};
+	CHECK(contains(uart.poll("opened"), "sent ef ef ef ef 00 00 "));
+}
+
+TEST_CASE("uart: a silence in the middle of a preamble isn't taken for more of it")
+{
+	auto configuration{someConfiguration()};
+	configuration.debug = true;
+	Uart uart{configuration};
+	uart.poll("opened");
+	incoming(24, 0x11);
+	incoming(1, 0xEF);
+	auto const text{uart.poll("cut short")};
+	CHECK(contains(text, "tired of trying"));
+	CHECK_FALSE(contains(text, "uart: synced"));
 }
 
 TEST_CASE("uart: packets and states at random")

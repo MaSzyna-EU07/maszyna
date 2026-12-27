@@ -37,7 +37,7 @@ public:
         close();
 	// update minimap objects
 	void
-	    update_map();
+	    update_map() const;
     // returns current active group, or null_handle if group stack is empty
     group_handle
         handle() const;
@@ -89,7 +89,7 @@ private:
     group_handle
         create_handle();
     bool
-        assign_cross_switch(map::track_switch&sw, std::string &sw_name, const std::string &id, size_t idx) const;
+        assign_cross_switch(map::track_switch&sw, std::string const &sw_name, const std::string &id, size_t idx) const;
     // the node leaves the group it's in
     void
         leave( scene::basic_node *Node );

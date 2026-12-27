@@ -100,7 +100,7 @@ bool physics::Vehicle::CabActivisation(bool const Enforce)
 		CabActive = cabOccupied; // sterowanie jest z kabiny z obsadą
 		DirAbsolute = DirActive * CabActive;
 		cabMaster = true;
-		SecuritySystem.set_enabled(true); // activate the alerter TODO: make it part of control based cab selection
+		SecuritySystem.set_enabled(true); // activate the alerter GE#672: make it part of control based cab selection
 		SendCtrlToNext(VehicleCommand::cabActivation, 1, CabActive);
 		SendCtrlToNext(VehicleCommand::direction, DirActive, CabActive);
 		if (InactiveCabFlag & activation::springbrakeoff)
@@ -151,7 +151,7 @@ bool physics::Vehicle::CabDeactivisation(bool const Enforce)
 		DirAbsolute = DirActive * CabActive;
 		cabMaster = false;
 		departureSignalOn = false; // nie buczeć z nieaktywnej kabiny
-		SecuritySystem.set_enabled(false); // deactivate alerter TODO: make it part of control based cab selection
+		SecuritySystem.set_enabled(false); // deactivate alerter GE#672: make it part of control based cab selection
 
 		SendCtrlToNext(VehicleCommand::cabActivation, 0, cabOccupied); // CabActive==0!
 	}

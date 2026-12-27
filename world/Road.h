@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 
 #include <array>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -23,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "world/RoadSurfaceType.h"
 #include "world/RoadBarrier.h"
+#include "world/NodeEntries.h"
 
 namespace scene
 {
@@ -125,10 +128,7 @@ class road_node : public scene::basic_node
 		std::array<float, 2> width{0.f, 0.f}; // at the start and at the end of the axis
 		std::array<float, 2> drop{0.f, 0.f}; // how far below the edge of the road it ends; negative if it rises
 
-		bool operator==(bank_data const &Other) const
-		{
-			return set == Other.set && width == Other.width && drop == Other.drop;
-		}
+		bool operator==(bank_data const &Other) const = default;
 	};
 	// everything the scenery says about the road. the lanes go left to right when facing along the axis:
 	// the ones going against it, outermost first, then the ones going along it
@@ -237,8 +237,9 @@ class road_node : public scene::basic_node
 	// constructors
 	explicit road_node(scene::node_data const &Nodedata);
 	// methods
-	// restores content of the node from provided input stream; reads up to and including the closing 'endroad'
-	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the road of its axis and its entries as they are read (track_reading::ReadPath(), node_entries::Read() of
+	// node_entries::RoadProperties, the loader of the records), the ends of the axis moved by Offset; what is wrong with them goes to the log
+	void import_from(track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, glm::dvec3 const &Offset);
 	state const &definition() const
 	{
 		return m_state;
@@ -278,7 +279,7 @@ class road_node : public scene::basic_node
 	{
 		return m_ways;
 	}
-	std::vector<TTrack *> const &turns() const
+	std::span<TTrack const *const> turns() const
 	{
 		return m_turns;
 	}
@@ -303,7 +304,14 @@ class road_node : public scene::basic_node
 	bool m_editorremoved{false}; // removed in the editor; kept around so the removal can be undone
 
   private:
+	// what's said about the lanes, kept until all the entries are read
+	struct pending_data;
 	// methods
+	// a property of the lanes, kept in Pending or set at once; of the sides, the kerbs, the banks and the median; of the surface; false
+	// where the entry is none of these
+	bool import_lane_property(node_entries::Entry const &Entry, pending_data &Pending);
+	bool import_side_property(node_entries::Entry const &Entry, std::string const &Label);
+	bool import_surface_property(node_entries::Entry const &Entry, std::string const &Label);
 	// radius() subclass details, calculates node's bounding radius
 	float radius_() const override;
 	// serialize() subclass details, sends content of the subclass to provided stream
@@ -315,7 +323,10 @@ class road_node : public scene::basic_node
 	// creates a path for the vehicles and registers it with the simulation
 	TTrack *create_track(std::string const &Name, segment_data const &Path, float const Width, float const Velocity);
 	// the same for a path put together by the caller, the way the scenery defines one
-	TTrack *create_track(std::string const &Name, std::string const &Definition);
+	TTrack *create_track(std::string_view const Name, std::string const &Definition);
+	// the parts of create_links()
+	void create_links(int Direction, std::array<double, 2> const &Range);
+	TTrack *create_fork(std::string const &Name, std::size_t Lane, std::vector<segment_data> const &Ways, TTrack *Head, std::vector<TTrack *> const &Tails);
 	// members
 	state m_state;
 	std::vector<TTrack *> m_tracks;
@@ -461,8 +472,9 @@ class junction_node : public scene::basic_node
 	// constructors
 	explicit junction_node(scene::node_data const &Nodedata);
 	// methods
-	// restores content of the node from provided input stream; reads up to and including the closing 'endjunction'
-	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the junction of its centre and its entries as they are read (node_entries::Read() of node_entries::JunctionProperties, the loader of
+	// the records), moved by Offset; what is wrong with them goes to the log
+	void import_from(glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, glm::dvec3 const &Offset);
 	state const &definition() const
 	{
 		return m_state;
@@ -510,7 +522,12 @@ class junction_node : public scene::basic_node
 	bool m_editorremoved{false};
 
   private:
+	// what's said about the arms, kept until all the entries are read
+	struct pending_data;
 	// methods
+	// a property of the arms, kept in Pending; of the surface and the corners, set at once; false where the entry is none of these
+	bool import_arm_property(node_entries::Entry const &Entry, pending_data &Pending);
+	bool import_surface_property(node_entries::Entry const &Entry, std::string const &Label);
 	float radius_() const override;
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;

@@ -55,6 +55,7 @@ http://mozilla.org/MPL/2.0/.
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -147,7 +148,7 @@ struct scene_pipeline_record
 	std::string name;
 	// one line of the list, and the record of it; false: not a line of the list
 	std::string line() const;
-	bool parse(std::string const &Line);
+	bool parse(std::string_view Line);
 };
 
 // what a pass of the scene draws to; the pipelines are made for these
@@ -161,6 +162,16 @@ struct target_formats
 	std::uint32_t view_mask{0};
 	// the number the pipelines of the targets are known by
 	std::uint32_t id{0};
+};
+
+// how a pipeline of the scene draws: the blending, the class of the primitive, the settings of the game its shaders take as
+// specialization constants, and whether its targets have no velocity
+struct scene_pipeline_state
+{
+	blend_mode blend{blend_mode::none};
+	VkPrimitiveTopology primitive{VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+	std::uint32_t settings{0};
+	bool single{false};
 };
 
 // the images a viewport draws its scene to, made for its size and the settings
@@ -431,6 +442,15 @@ struct glare_state
 	unsigned int frame{0}; // the frame the last result of the point came in (scene_state::glare_frame)
 };
 
+// the pass sets of the scene (scene_state::pass_sets)
+enum class pass_set_kind
+{
+	set_colour, // the shadow map and the environment map
+	set_reflections, // the shadow map and the empty environment map
+	set_plain // the empty maps (shadows, picking)
+};
+inline constexpr std::size_t pass_set_count{static_cast<std::size_t>(pass_set_kind::set_plain) + 1};
+
 // what the scene is drawn with
 struct scene_state
 {
@@ -445,14 +465,7 @@ struct scene_state
 	VkPipelineLayout cluster_layout{VK_NULL_HANDLE};
 	// the pass sets: made with the pool when the images they read are made anew
 	VkDescriptorPool pass_pool{VK_NULL_HANDLE};
-	enum pass_set_kind
-	{
-		set_colour, // the shadow map and the environment map
-		set_reflections, // the shadow map and the empty environment map
-		set_plain, // the empty maps (shadows, picking)
-		set_count
-	};
-	std::array<VkDescriptorSet, set_count> pass_sets{};
+	std::array<VkDescriptorSet, pass_set_count> pass_sets{};
 	bool pass_sets_stale{true};
 	// the pass sets were made anew this many times (the ones of the cullings follow them)
 	std::uint64_t pass_generation{0};
@@ -538,6 +551,9 @@ struct scene_state
 	// the swarms of moths at the lamps (moths.vert, insects.frag)
 	std::shared_ptr<scene_program> mothsProgram;
 	bool mothsTried{false};
+	// the area of an eye the vr headset doesn't show (hiddenarea.vert, hiddenarea.frag), made when it's first drawn
+	std::shared_ptr<scene_program> vrMask;
+	bool vrMaskTried{false};
 	// the smoke and the rain or snow of the gpu
 	gpu_particles particles;
 	// the water on the windscreens of the cab of the train; its storage is held by the pass sets (WATER_SSBO)
@@ -642,6 +658,8 @@ struct vulkan14_renderer::context
 			VkCommandPool pool{VK_NULL_HANDLE};
 			std::vector<VkCommandBuffer> buffers;
 			std::size_t used{0};
+			// the next command buffer not used in the frame yet, made when there's none; VK_NULL_HANDLE when it can't be
+			VkCommandBuffer next(VkDevice Device);
 		};
 		std::vector<worker_commands> workers;
 		// the command buffers of the chunks of the frame, in their order
@@ -821,10 +839,15 @@ struct vulkan14_renderer::context
 	// of a frame when there's the render thread to wait); Id: the id of the present of the main window (0: none); false: the device is lost
 	// (a lost surface is made anew by its swapchain)
 	bool present(std::vector<vk14::swapchain *> const &Windows, std::uint64_t Id);
+	// the Count frames generated for the main window presented (Ids: the presents have ids); false: the device is lost
+	bool presentGenerated(vk14::swapchain *Main, std::uint32_t Count, bool Ids);
 	// the render thread (gfx.vulkan.renderthread, M4): the frames are recorded, submitted and presented by it while the main
 	// thread goes on with the simulation of the next one. the main thread waits for it to be done before it begins a frame and
 	// before anything else touches the queue, the swapchains or the device as a whole
 	void start_render_thread();
+	// what the thread does, and one job of it: render_pending submitted and presented, Failure says where it failed
+	void renderLoop();
+	void renderPendingJob(bool &Done, char const *&Failure);
 	void stop_render_thread();
 	bool render_threaded() const
 	{
@@ -844,12 +867,10 @@ struct vulkan14_renderer::context
 	// made already, or made by the background threads (Key: of the program's map); the ones of the list of the last session made
 	// ahead, the list of this one written
 	std::shared_ptr<vk14::shader_code const> scene_fragment(vk14::scene_program &Program, bool Single, bool Compile);
-	VkPipeline make_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single);
-	bool find_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single,
-	                         VkPipeline &Pipeline);
+	VkPipeline make_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State);
+	bool find_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State, VkPipeline &Pipeline);
 	// Late: a draw waits for it (counted as made late); otherwise it's made ahead
-	void queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single,
-	                          std::uint64_t Key, bool Late = true);
+	void queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State, std::uint64_t Key, bool Late = true);
 	void warm_scene_pipelines();
 	void save_scene_pipelines();
 	// the value of the timeline the gpu reached, 0 when it can't be read
@@ -867,7 +888,7 @@ struct vulkan14_renderer::draw_state
 	vk14::command_stream *commands{nullptr};
 	vk14::target_formats const *targets{nullptr};
 	VkExtent2D extent{0, 0};
-	vk14::scene_state::pass_set_kind set{vk14::scene_state::set_plain};
+	vk14::pass_set_kind set{vk14::pass_set_kind::set_plain};
 	bool rendering{false}; // inside a rendering of a pass of the scene
 	bool shadows{false}; // a pass of the sun shadows: the back faces are drawn
 	// the offsets of the pass set in the rings of the frame
@@ -936,7 +957,7 @@ struct vulkan14_renderer::draw_state
 	// the map of a lamp or of headlights the pass draws to (begin_local_shadow_rendering())
 	vk14::local_shadow_maps::draw_target local_target;
 	// the pass sets of the scene a walker binds: those of the frame when it was given its pass (the main renderer binds them as they are)
-	std::array<VkDescriptorSet, vk14::scene_state::set_count> pass_sets{};
+	std::array<VkDescriptorSet, vk14::pass_set_count> pass_sets{};
 	// what a walker's draws used, marked as used by the main renderer once the walks are done (the marks aren't made by several
 	// threads): the banks of the geometry and the textures
 	std::vector<std::uint32_t> used_banks;

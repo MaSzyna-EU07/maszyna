@@ -111,7 +111,9 @@ std::string cone_text(float const Cosine, bool const Degrees)
 	{
 		return Number(Cosine);
 	}
-	return short_number(2.0 * glm::degrees(std::acos(std::clamp(static_cast<double>(Cosine), -1.0, 1.0))));
+	auto const degrees{2.0 * glm::degrees(std::acos(std::clamp(static_cast<double>(Cosine), -1.0, 1.0)))};
+	// a number up to 1 is read as the cosine (cone_of()), so a cone that narrow can't be told in degrees
+	return degrees > 1.0 ? short_number(degrees) : Number(Cosine);
 }
 
 // the tokens of one submodel, read in the order TSubModel::Load takes them
@@ -611,33 +613,36 @@ bool Parse(std::string Text, Document &Result, std::string &Error)
 	// the first token of each submodel, and of each include: one ends where the next thing starts
 	std::vector<std::size_t> starts;
 	std::vector<bool> included;
-	for (std::size_t idx = 0; idx < tokens.size(); ++idx)
+	std::size_t next{0};
+	while (next < tokens.size())
 	{
-		if (is(tokens[idx], "parent:"))
+		auto const current{next};
+		++next;
+		if (is(tokens[current], "parent:"))
 		{
-			starts.push_back(idx);
+			starts.push_back(current);
 			included.push_back(false);
 			continue;
 		}
-		if (false == is(tokens[idx], "include"))
+		if (false == is(tokens[current], "include"))
 		{
 			continue;
 		}
 		document.includes = true;
-		starts.push_back(idx);
+		starts.push_back(current);
 		included.push_back(true);
 		Include include;
-		while ((idx + 1 < tokens.size()) && (false == is(tokens[idx + 1], "end")))
+		while ((next < tokens.size()) && (false == is(tokens[next], "end")))
 		{
-			++idx;
 			if (include.file.empty())
 			{
-				include.file = tokens[idx].text;
+				include.file = tokens[next].text;
 			}
 			else
 			{
-				include.parameters.push_back(tokens[idx].text);
+				include.parameters.push_back(tokens[next].text);
 			}
+			++next;
 		}
 		if (false == include.file.empty())
 		{
@@ -811,11 +816,12 @@ std::vector<Edit> RenameEdits(std::vector<Submodel> const &Records, std::size_t 
 	{
 		return edits;
 	}
-	auto const &old{Records[Record].name};
+	// the game finds the parent whatever the case of its letters (TModel3d::GetFromName())
+	auto const old{lowered(Records[Record].name)};
 	edits.emplace_back(Records[Record].nameSpan, std::string{Name});
 	for (auto const &record : Records)
 	{
-		if (record.parent == old)
+		if (lowered(record.parent) == old)
 		{
 			edits.emplace_back(record.parentSpan, std::string{Name});
 		}

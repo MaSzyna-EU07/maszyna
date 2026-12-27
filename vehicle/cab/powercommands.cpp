@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -179,6 +178,9 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 		// a diesel with only the starter button gets its engine stopped. the button stays put: held down, it would start the engine again
 		// play sound immediately when the switch is hit, not after release
 		Train->fMainRelayTimer = 0.0f;
+		// the ignition key held in place of a switch goes back as well: left turned, it would start the engine again
+		// (updateLineBreakerState())
+		Train->ggIgnitionKey.UpdateValue(0.0);
 
 		if (Train->m_linebreakerstate == linebreaker::state::open)
 		{
@@ -223,6 +225,7 @@ void TTrain::OnCommand_linebreakerclose(TTrain *Train, command_data const &Comma
 			// no switch capable of doing the job
 			// HACK: ignition key ignores lack of submodel, so we can start vehicles without any modeled controls
 			Train->ggIgnitionKey.UpdateValue(1.0);
+			Train->ignitionKeyByItself = false;
 			return;
 		}
 		// the actual closing of the line breaker is handled in the train update routine
@@ -239,6 +242,11 @@ void TTrain::OnCommand_linebreakerclose(TTrain *Train, command_data const &Comma
 		{
 			Train->ggMainButton.UpdateValue(0.5, Train->dsbSwitch);
 		}
+		else if (Train->ggMainButton.SubModel == nullptr)
+		{
+			// the ignition key held in place of a switch
+			Train->ggIgnitionKey.UpdateValue(0.0);
+		}
 
 		if (Train->m_linebreakerstate == linebreaker::state::closed)
 		{
@@ -247,7 +255,7 @@ void TTrain::OnCommand_linebreakerclose(TTrain *Train, command_data const &Comma
 
 		// we don't need to start the diesel twice, but the other types (with impulse switch setup) still need to be launched
 		// NOTE: this behaviour should depend on MainOnButton presence and type_delayed
-		// TODO: change it when/if vehicle definition files get their proper switch types
+		// GE#691: change it when/if vehicle definition files get their proper switch types
 		if (Train->m_linebreakerstate == linebreaker::state::closing && Train->controlled->EngineType == TEngineType::ElectricSeriesMotor)
 		{
 			// try to finalize state change of the line breaker, set the state based on the outcome
@@ -407,7 +415,7 @@ void TTrain::update_remote_linebreakers(double const Deltatime)
 void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Command)
 {
 
-	// TODO: don't rely on presense of 3d model to determine presence of the switch
+	// GE#625: don't rely on presense of 3d model to determine presence of the switch
 	if (Train->ggStLinOffButton.SubModel == nullptr)
 	{
 		if (Command.action == GLFW_PRESS)
@@ -451,7 +459,7 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &Command)
 {
 
-	// TODO: don't rely on presense of 3d model to determine presence of the switch
+	// GE#625: don't rely on presense of 3d model to determine presence of the switch
 	if (Train->ggStLinOffButton.SubModel == nullptr)
 	{
 		if (Command.action == GLFW_PRESS)

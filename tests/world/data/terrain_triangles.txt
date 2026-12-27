@@ -54,8 +54,6 @@ from 223: failed: the file is damaged, 0 seen
 with ffffffff in it
 from 4: failed: the file is of either unrecognized type or version, 0 seen
 from 32: failed: the file is damaged, 0 seen
-from 71: done: 4 triangle(s), 4 seen
-from 75: failed: the file is damaged, 0 seen
 from 119: failed: the file is damaged, 1 seen
 from 123: failed: the file is damaged, 0 seen
 from 127: done: 4 triangle(s), 4 seen

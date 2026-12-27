@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cmath>
 //---------------------------------------------------------------------------
 
@@ -23,16 +24,28 @@ class float3
     float Length() const;
     float LengthSquared() const;
 
-	operator glm::vec3() const
+	explicit operator glm::vec3() const
 	{
 		return glm::vec3(x, y, z);
 	}
+	friend bool operator==(const float3 &v1, const float3 &v2) = default;
+    friend float3 operator-(const float3 &v1, const float3 &v2)
+    {
+        return float3(v1.x - v2.x, v1.y - v2.y, v1.z - v2.z);
+    }
+    friend float3 operator+(const float3 &v1, const float3 &v2)
+    {
+        return float3(v1.x + v2.x, v1.y + v2.y, v1.z + v2.z);
+    }
+    friend float3 operator*( float3 const &v, float const  k ) {
+        return float3( v.x * k, v.y * k, v.z * k );
+    }
+    friend float3 operator/( float3 const &v, float const k )
+    {
+        return float3(v.x / k, v.y / k, v.z / k);
+    }
 };
 
-inline bool operator==(const float3 &v1, const float3 &v2)
-{
-    return v1.x == v2.x && v1.y == v2.y && v1.z == v2.z;
-};
 inline float3 &operator+=(float3 &v1, const float3 &v2)
 {
     v1.x += v2.x;
@@ -44,14 +57,6 @@ inline float3 operator-(const float3 &v)
 {
     return float3(-v.x, -v.y, -v.z);
 };
-inline float3 operator-(const float3 &v1, const float3 &v2)
-{
-    return float3(v1.x - v2.x, v1.y - v2.y, v1.z - v2.z);
-};
-inline float3 operator+(const float3 &v1, const float3 &v2)
-{
-    return float3(v1.x + v2.x, v1.y + v2.y, v1.z + v2.z);
-};
 inline float float3::Length() const
 {
     return std::sqrt(LengthSquared());
@@ -59,13 +64,6 @@ inline float float3::Length() const
 inline float float3::LengthSquared() const {
     return x * x + y * y + z * z;
 }
-inline float3 operator*( float3 const &v, float const  k ) {
-    return float3( v.x * k, v.y * k, v.z * k );
-};
-inline float3 operator/( float3 const &v, float const k )
-{
-    return float3(v.x / k, v.y / k, v.z / k);
-};
 inline float3 SafeNormalize(const float3 &v)
 { // bezpieczna normalizacja (wektor długości 1.0)
     auto const l = v.Length();
@@ -111,29 +109,29 @@ class float4
     {
         return static_cast<float>(sqrt(x * x + y * y + z * z + w * w));
     };
-};
-inline float4 operator*(const float4 &q1, const float4 &q2)
-{ // mnożenie to prawie jak mnożenie macierzy
-    return float4(q1.w * q2.x + q1.x * q2.w + q1.y * q2.z - q1.z * q2.y,
-                  q1.w * q2.y + q1.y * q2.w + q1.z * q2.x - q1.x * q2.z,
-                  q1.w * q2.z + q1.z * q2.w + q1.x * q2.y - q1.y * q2.x,
-                  q1.w * q2.w - q1.x * q2.x - q1.y * q2.y - q1.z * q2.z);
-}
-inline float4 operator-(const float4 &q)
-{ // sprzężony; odwrotny tylko dla znormalizowanych!
-    return float4(-q.x, -q.y, -q.z, q.w);
-};
-inline float4 operator-(const float4 &q1, const float4 &q2)
-{ // z odejmowaniem nie ma lekko
-    return -q1 * q2; // inwersja tylko dla znormalizowanych!
-};
-inline float4 operator+(const float4 &v1, const float4 &v2)
-{
-    return float4(v1.x + v2.x, v1.y + v2.y, v1.z + v2.z, v1.w + v2.w);
-};
-inline float4 operator/(const float4 &v, float const k)
-{
-    return float4(v.x / k, v.y / k, v.z / k, v.w / k);
+    friend float4 operator*(const float4 &q1, const float4 &q2)
+    { // mnożenie to prawie jak mnożenie macierzy
+        return float4(q1.w * q2.x + q1.x * q2.w + q1.y * q2.z - q1.z * q2.y,
+                      q1.w * q2.y + q1.y * q2.w + q1.z * q2.x - q1.x * q2.z,
+                      q1.w * q2.z + q1.z * q2.w + q1.x * q2.y - q1.y * q2.x,
+                      q1.w * q2.w - q1.x * q2.x - q1.y * q2.y - q1.z * q2.z);
+    }
+    friend float4 operator-(const float4 &q)
+    { // sprzężony; odwrotny tylko dla znormalizowanych!
+        return float4(-q.x, -q.y, -q.z, q.w);
+    }
+    friend float4 operator-(const float4 &q1, const float4 &q2)
+    { // z odejmowaniem nie ma lekko
+        return -q1 * q2; // inwersja tylko dla znormalizowanych!
+    }
+    friend float4 operator+(const float4 &v1, const float4 &v2)
+    {
+        return float4(v1.x + v2.x, v1.y + v2.y, v1.z + v2.z, v1.w + v2.w);
+    }
+    friend float4 operator/(const float4 &v, float const k)
+    {
+        return float4(v.x / k, v.y / k, v.z / k, v.w / k);
+    }
 };
 inline float4 Normalize(const float4 &v)
 { // bezpieczna normalizacja (wektor długości 1.0)
@@ -201,7 +199,7 @@ struct float8
 class float4x4
 { // macierz transformacji pojedynczej precyzji
 public:
-    float e[16];
+    std::array<float, 16> e;
 
 	void deserialize_float32(std::istream&);
 	void deserialize_float64(std::istream&);
@@ -218,7 +216,7 @@ public:
     }
     const float * readArray(void) const
     {
-        return e;
+        return e.data();
     }
     void Identity()
     {
@@ -255,23 +253,42 @@ public:
     void Quaternion(float4 const *q);
     inline float3 *TranslationGet()
     {
-        return (float3 *)(e + 12);
+        return (float3 *)(e.data() + 12);
+    }
+    friend float3 operator*(const float4x4 &m, const float3 &v)
+    { // mnożenie wektora przez macierz
+        return float3(v.x * m[0][0] + v.y * m[1][0] + v.z * m[2][0] + m[3][0],
+                      v.x * m[0][1] + v.y * m[1][1] + v.z * m[2][1] + m[3][1],
+                      v.x * m[0][2] + v.y * m[1][2] + v.z * m[2][2] + m[3][2]);
+    }
+    friend glm::vec3 operator*( const float4x4 &m, const glm::vec3 &v ) { // mnożenie wektora przez macierz
+        return glm::vec3(
+            v.x * m[ 0 ][ 0 ] + v.y * m[ 1 ][ 0 ] + v.z * m[ 2 ][ 0 ] + m[ 3 ][ 0 ],
+            v.x * m[ 0 ][ 1 ] + v.y * m[ 1 ][ 1 ] + v.z * m[ 2 ][ 1 ] + m[ 3 ][ 1 ],
+            v.x * m[ 0 ][ 2 ] + v.y * m[ 1 ][ 2 ] + v.z * m[ 2 ][ 2 ] + m[ 3 ][ 2 ] );
+    }
+    friend bool operator==(const float4x4& v1, const float4x4& v2)
+    {
+	for (size_t i = 0; i < 16; i++)
+	{
+		if (v1.e[i] != v2.e[i])
+			return false;
+	}
+	return true;
+    }
+    friend float4x4 operator*(const float4x4 &m1, const float4x4 &m2)
+    { // iloczyn macierzy
+        float4x4 retVal;
+        for (int x = 0; x < 4; ++x)
+            for (int y = 0; y < 4; ++y)
+            {
+                retVal(x)[y] = 0;
+                for (int i = 0; i < 4; ++i)
+                    retVal(x)[y] += m1[i][y] * m2[x][i];
+            }
+        return retVal;
     }
 };
-
-inline float3 operator*(const float4x4 &m, const float3 &v)
-{ // mnożenie wektora przez macierz
-    return float3(v.x * m[0][0] + v.y * m[1][0] + v.z * m[2][0] + m[3][0],
-                  v.x * m[0][1] + v.y * m[1][1] + v.z * m[2][1] + m[3][1],
-                  v.x * m[0][2] + v.y * m[1][2] + v.z * m[2][2] + m[3][2]);
-}
-
-inline glm::vec3 operator*( const float4x4 &m, const glm::vec3 &v ) { // mnożenie wektora przez macierz
-    return glm::vec3(
-        v.x * m[ 0 ][ 0 ] + v.y * m[ 1 ][ 0 ] + v.z * m[ 2 ][ 0 ] + m[ 3 ][ 0 ],
-        v.x * m[ 0 ][ 1 ] + v.y * m[ 1 ][ 1 ] + v.z * m[ 2 ][ 1 ] + m[ 3 ][ 1 ],
-        v.x * m[ 0 ][ 2 ] + v.y * m[ 1 ][ 2 ] + v.z * m[ 2 ][ 2 ] + m[ 3 ][ 2 ] );
-}
 
 inline float4x4 &float4x4::Rotation(float const Angle, float3 const &Axis)
 {
@@ -303,29 +320,6 @@ inline float4x4 &float4x4::Rotation(float const Angle, float3 const &Axis)
     e[14] = 0;
     e[15] = 1;
     return *this;
-};
-
-inline bool operator==(const float4x4& v1, const float4x4& v2)
-{
-	for (size_t i = 0; i < 16; i++)
-	{
-		if (v1.e[i] != v2.e[i])
-			return false;
-	}
-	return true;
-}
-
-inline float4x4 operator*(const float4x4 &m1, const float4x4 &m2)
-{ // iloczyn macierzy
-    float4x4 retVal;
-    for (int x = 0; x < 4; ++x)
-        for (int y = 0; y < 4; ++y)
-        {
-            retVal(x)[y] = 0;
-            for (int i = 0; i < 4; ++i)
-                retVal(x)[y] += m1[i][y] * m2[x][i];
-        }
-    return retVal;
 };
 
 // From code in Graphics Gems; p. 766

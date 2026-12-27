@@ -1,0 +1,40 @@
+{
+  "description": "As sm42_td_shunt_past_w4, but 700 m before the W4, which is that of Dol, the next station, and with a signal for trains first, which makes the engine a train again; it comes to Dol by the shunting signal past it. The order given before is of no matter there: the engine stops at the W4 and waits for its departure.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_shunt_w4.scn",
+  "timetable": "td_downgrade.txt",
+  "vars": {
+    "w4": "dol",
+    "events_start": [
+      "event0 autotest_wake",
+      "event2 wf_main_info"
+    ],
+    "event_far": "",
+    "event_w4": "",
+    "head": 290,
+    "track": "wf_0",
+    "offset": "280.0",
+    "velocity": "0.01"
+  },
+  "duration": 270,
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "uncoupled"
+    },
+    {
+      "type": "distance",
+      "min": 660,
+      "max": 760
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailed"
+    }
+  ]
+}

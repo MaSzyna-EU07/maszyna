@@ -89,12 +89,25 @@ private:
 		std::string folder;
 		world_source::package package;
 	};
-	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there)
+	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there). whole: the folder
+	// of a package written whole into the newest version, whose every file the snapshot holds, a file it doesn't hold being one the
+	// write made
 	struct Snapshot {
 		std::size_t place{0};
 		world_source::package package;
 		std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> files;
+		std::filesystem::path whole{};
 	};
+	// what Write() is to store: the packages by their place in m_packages, with the regions changed, the texts taken by the names of
+	// their files, and the text of the scenario held (none: it isn't among them)
+	struct Edits {
+		std::map<std::size_t, std::pair<world_source::package, std::set<std::pair<bool, std::uint64_t>>>> packages;
+		std::vector<std::pair<std::string, std::string const *>> saved;
+		std::string const *scenario{nullptr};
+	};
+	// takes the texts of the files into the packages which hold them. returns the empty string on success, the reason of the failure
+	// otherwise
+	std::string takeTexts(std::vector<std::pair<std::string, std::string>> const &texts, Edits &edits) const;
 	// the place in m_packages of the package which holds the file, by its name relative to the folder of the sceneries; none
 	std::size_t holder(std::string_view name) const;
 	// writes the package at the place with its runs changed (the regions: changed), its snapshot into snapshots first. returns the empty
@@ -105,12 +118,14 @@ private:
 	std::string scenarioOnDisk() const;
 	// the stored files an index lists (earlier; none when they aren't all known), with those read in this session (NoteStored())
 	std::optional<std::vector<std::string>> storedFiles(std::optional<std::vector<std::string>> const &earlier) const;
-	// stores the scenario held (OpenScenario()) with the text, and makes its index anew, their snapshot into snapshots first. returns the
-	// empty string on success, the reason of the failure otherwise
-	std::string writeScenario(std::string const &text, std::vector<Snapshot> &snapshots);
+	// stores the scenario held (OpenScenario()) with the text, and makes its index anew, their snapshot into snapshots first; storedAs: the
+	// text the stored scenario reads as now. returns the empty string on success, the reason of the failure otherwise
+	std::string writeScenario(std::string const &text, std::vector<Snapshot> &snapshots, std::string &storedAs);
 	// the files and the packages of the snapshots back as they were, the last first. returns the empty string on success, the files
 	// which couldn't be put back otherwise
 	std::string restore(std::vector<Snapshot> &snapshots);
+	// the same after a failure of a write: the failure, with the files which couldn't be put back
+	std::string undone(std::string const &failure, std::vector<Snapshot> &snapshots);
 
 	std::string m_sceneryFolder;
 	// the scenario held through its stored scenario (OpenScenario()), relative to the folder of the sceneries; empty if none
@@ -126,6 +141,11 @@ private:
 	// the texts before the last write, and what it replaced, for TakeBack()
 	std::map<std::string, std::shared_ptr<std::string const>, std::less<>> m_textsBefore;
 	std::vector<Snapshot> m_lastWrite;
+	// the text the stored scenario reads as after the last save of the editor, which a record writes in its own form (time 8:05 for
+	// 08:05): what scenarioOnDisk() compares the disk with. none before a save, when that is the text it was read as. and before the last
+	// write, for TakeBack()
+	std::optional<std::string> m_storedAs;
+	std::optional<std::string> m_storedAsBefore;
 	// the packages whose package file was copied in this session, and whether the stored scenario was
 	std::set<std::size_t> m_backedUp;
 	bool m_scenarioBackedUp{false};

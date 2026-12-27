@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -22,7 +23,10 @@ http://mozilla.org/MPL/2.0/.
 // refuses a newer version
 namespace scenario_index {
 
+// the version of the text form, which a starter reads (eu07 -scenario-index), and of the layout of the fields of the file of the binary
+// form, which is the file of the index (a file of the text form, written before, is read too)
 constexpr int formatVersion{1};
+constexpr std::uint32_t layoutVersion{2};
 
 // a vehicle of a trainset, as the launcher reads it (launcher/scenery_scanner.cpp)
 struct Vehicle {
@@ -58,6 +62,9 @@ struct Trainset {
 	std::vector<Vehicle> vehicles;
 	// the line //$o among its lines, after "//$o ", as written (the last one of them)
 	std::string description;
+	// its sections assignment ... endassignment as written, with every language they are given in, none without one: for the launcher,
+	// which writes the trainset anew (trainset_statement() in launcher/scenery_scanner.h). not kept in an index
+	std::string assignment;
 
 	bool operator==(Trainset const &) const = default;
 };
@@ -71,27 +78,27 @@ struct Mark {
 	bool operator==(Mark const &) const = default;
 };
 
-// a statement of the scenario file StarterNG reads (time ... endtime, atmo ... endatmo, config ... endconfig): its tokens as
-// written, separated by spaces
-struct Statement {
-	int line{0};
-	std::string text;
-
-	bool operator==(Statement const &) const = default;
-};
-
-// the bytes of a file the scenario includes, as the include names it
-struct FileText {
-	std::string file;
-	std::string bytes;
-
-	bool operator==(FileText const &) const = default;
-};
-
 // what the launcher reads of a file: its trainsets and its marks
 struct FileContents {
 	std::vector<Trainset> trainsets;
 	std::vector<Mark> marks;
+};
+
+// the table a name of the logic is looked up in, as the events and the other nodes refer to it
+enum class NameKind : std::uint8_t { track, traction, memoryCell, model, sound, event, launcher };
+
+// a name of the logic of the scenario and the region of the statement that made what it names (world_logic_cache::statement_region()), 0
+// for a statement of the whole package. one a name of a kind: of a repeated name, the item the tables of the simulation find by it (the
+// later in the order of the files, basic_table::insert()), with the region of its own statement
+struct Name {
+	NameKind kind{NameKind::track};
+	std::string name;
+	std::uint64_t region{0};
+	// a model instance nothing refers to but the events whose effect is kept for a model not made (lights, visible, texture, a part
+	// turned or moved: simulation/keptmodels.h): the streaming may make it only around the camera, if it is a plain model
+	bool streamed{false};
+
+	bool operator==(Name const &) const = default;
 };
 
 struct Index {
@@ -99,36 +106,49 @@ struct Index {
 	std::string scenario;
 	// those of the scenario file
 	std::vector<Mark> marks;
-	std::vector<Statement> statements;
 	// those of the scenario file, then those of each file it includes plainly (include <file> end), in the order of the includes
 	std::vector<Trainset> trainsets;
 	// the files the packages of the maps of the scenario hold, relative to the folder of the sceneries: a starter takes them as there
 	std::vector<std::string> held;
-	// the files the scenario includes plainly which hold trainsets, whole: a starter that puts such a file in place of its include
-	// (StarterNG) reads it from here when it isn't there
-	std::vector<FileText> texts;
 	// the files the scenario and the packages of its maps read from their stored files when they aren't there (world.binary.standalone,
 	// world/worldsource.h), relative to the folder of the sceneries: the stored files no index lists are read by no scenario
 	// (world_source_editor::UnreadStoredFiles()). none in an index written without the switch, or before the indexes listed them
 	std::optional<std::vector<std::string>> stored;
+	// the names of the logic by their kind and name, so that a load by regions finds the region of what an event names rather than
+	// binding the regions of a name ahead (layout 2). none in an index written by the editor, or before; not in the text a starter reads
+	std::vector<Name> names;
 
 	bool operator==(Index const &) const = default;
 };
 
 // gives the bytes of the file of the name, relative to the folder of the sceneries; false if it can't be read
 using FileReader = std::function<bool(std::string const &name, std::string &bytes)>;
+// the reader of the files of the folder of the sceneries: a file from the disk (onDisk: where a file of the folder is on it), or from its
+// stored file or stored scenario where it isn't there (world_source::ScenarioText())
+FileReader SceneryFiles(std::string sceneryFolder, std::function<std::string(std::string const &)> onDisk);
 
 // what the launcher reads of the bytes of a file (launcher/scenery_scanner.cpp), the trainsets with the file given
 FileContents ReadText(std::string const &bytes, std::string_view file);
 // the index of the scenario, read through the reader. held: the files the packages of its maps hold. earlier: the index written
-// before, which gives the text of a file that can't be read any more. returns the empty string on success, the reason otherwise
+// before, which gives the trainsets of a file that can't be read any more. returns the empty string on success, the reason otherwise
 std::string Make(std::string const &scenario, FileReader const &read, std::vector<std::string> held, Index const *earlier, Index &result);
 // the file of the index of the scenario: source/<scenario without .scn>.scenario.eu07 in the folder of the sceneries
 std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
-// the index as its file holds it, and back. Parse() returns the empty string on success, the reason otherwise
+// the index in the text form, and back. Text(): its fields only, as eu07-package edits them. StarterText(): what a starter reads
+// (eu07 -scenario-index), with the time, atmo and config statements of the scenario file and the bytes of each file of its trainsets
+// other than the scenario file put back from the files through the reader; none of a file it can't read. Parse() passes over those,
+// gives the text without their lines in fields where asked (what Text() of the index is to equal), and returns the empty string on
+// success, the reason otherwise
 std::string Text(Index const &index);
-std::string Parse(std::string_view text, Index &result);
-// the file of the index written whole, and read. both return the empty string on success, the reason otherwise
+std::string StarterText(Index const &index, FileReader const &read);
+std::string Parse(std::string_view text, Index &result, std::string *fields = nullptr);
+// the index as the file of the binary form holds it (world/worldsourcebinary.h, the kind ESIX), and back from the bytes of a file of either
+// form. Decode() returns the empty string on success, the reason otherwise (a newer layout or version refused); layoutRead: where asked, the
+// layout of the binary form read, 0 for the text form
+std::string Bytes(Index const &index);
+std::string Decode(std::string_view bytes, Index &result, std::uint32_t *layoutRead = nullptr);
+// the file of the index written whole (in the binary form), and read (of either form). both return the empty string on success, the
+// reason otherwise
 std::string Write(std::filesystem::path const &path, Index const &index);
 std::string Read(std::filesystem::path const &path, Index &result);
 

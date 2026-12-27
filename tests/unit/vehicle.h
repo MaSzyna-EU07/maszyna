@@ -1,11 +1,13 @@
 #pragma once
 
 #include <array>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -39,7 +41,7 @@ public:
 	static definition fiz(std::string const &Path);
 	// a .fiz file of the repository, read as it is (<Path> from the root of the repository, docs/sm31_v1/411d.fiz say):
 	// what a branch proposes for the game's data, tested without a conversion. it can't be changed by set() or remove()
-	static definition source(std::string const &Path);
+	static definition source(std::filesystem::path const &Path);
 
 	// sets the key of the section, adding either one when it's missing
 	definition &set(std::string const &Section, std::string const &Key, nlohmann::ordered_json const &Value);
@@ -164,7 +166,7 @@ public:
 
 	// called after each finding of the neighbours, which it may change: stands in for the ends of vehicles off the track
 	// meeting where they are (TDynamicObject::update_neighbours() with physics.derailment new), not along the track
-	std::function<void()> neighbours_found;
+	void on_neighbours_found(std::function<void()> Change) { m_neighbours_found = std::move(Change); }
 
 private:
 	struct placement {
@@ -178,6 +180,7 @@ private:
 	void find_neighbours();
 
 	std::array<placement, 2> m_vehicles;
+	std::function<void()> m_neighbours_found;
 };
 
 } // namespace test

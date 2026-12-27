@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "utilities/utilities.h"
+#include "utilities/physicslog.h"
 
 // the state shared by the steps of the blending
 struct physics::ConsistBrakeBlending::Step {
@@ -196,7 +197,7 @@ void physics::ConsistBrakeBlending::OpenLog(Step const &state, Vehicle const &Le
     if (state.Fzad > 1 && !log.is_open() && false == logUnavailable && Lead.Vel > 1)
     {
         log.open(
-            std::format( "MEDLOGS/{}_{}.csv", Lead.Name, ++logCount ),
+            std::format( "MEDLOGS/{}_{}.csv", vehicle_log_name( Lead.Name ), ++logCount ),
             std::ios::in | std::ios::out | std::ios::trunc );
         if( false == log.is_open() ) {
             // no MEDLOGS folder (the usual case, the game doesn't come with one): not tried again for this vehicle.
@@ -301,7 +302,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
     }
 }
 
-void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::vector<Vehicle *> const &Consist)
+void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::span<Vehicle *const> const Consist)
 {
     auto &PrzekrF { distribution.saturated };
     auto &FzEP { distribution.ep };
@@ -385,7 +386,7 @@ void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step c
 }
 
 // the state of the blending kept for the debug screen, and written to the log of the braking while it is open
-void physics::ConsistBrakeBlending::Record(Step const &state, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double const dt1)
+void physics::ConsistBrakeBlending::Record(Step const &state, Vehicle const &Lead, std::span<Vehicle *const> const Consist, double const dt1)
 {
     figures[0] = state.masa*0.001;
     figures[1] = state.amax;

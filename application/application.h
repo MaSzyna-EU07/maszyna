@@ -10,11 +10,14 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/applicationmode.h"
+#include <string_view>
 #include "scripting/PyInt.h"
 #include "scripting/scriptscreens.h"
+#include "network/catchup.h"
 #include "network/manager.h"
 #include "application/diagnosticchannel.h"
 #include "utilities/headtrack.h"
+#include <chrono>
 #ifdef WITH_UART
 #include "utilities/uart.h"
 #endif
@@ -58,6 +61,10 @@ public:
         render_ui();
 	void
 	    begin_ui_frame();
+    // called between the long steps of the loading of a scenery, on the main thread: the window answers the system and the loading
+    // screen is drawn anew where it has no thread of its own, ten times a second at most. does nothing outside of the loading
+    void
+        KeepLoadingScreen();
     // the mode the application is in
     mode
         CurrentMode() const {
@@ -90,7 +97,7 @@ public:
     // gives access to specified window, creates a new window if index == -1
     GLFWwindow *
         window( int const Windowindex = 0, bool visible = false, int width = 1, int height = 1, GLFWmonitor *monitor = nullptr, bool keep_ownership = true, bool share_ctx = true );
-    GLFWmonitor * find_monitor( const std::string &str ) const;
+    GLFWmonitor * find_monitor( std::string_view const str ) const;
     std::string describe_monitor( GLFWmonitor *monitor ) const;
 	// the windows of the renderer have an opengl context, which the windows made later can share (not with vulkan)
 	bool WindowsHaveGlContext() const;
@@ -100,11 +107,19 @@ public:
 	// a quit the active mode holds back (hold_quit) doesn't happen: the mode asks the user and quits again once they confirm
 	void
         queue_quit(bool direct);
+	// the buttons of the window of the editor: minimised, the whole screen of its monitor or back to the window it was
+	void minimize_window();
+	void toggle_window_fullscreen();
+	bool window_fullscreen() const;
 	// the active mode keeps the application from closing, see application_mode::hold_quit
 	bool
         hold_quit();
     bool
         is_client() const;
+	// whether the server of the network game keeps refusing this client
+	bool is_refused() const;
+	// of a client of a network game which goes through the frames the server ran before: how far it is, 0 to 1
+	std::optional<float> catching_up() const { return m_catchup.share(); }
 
 private:
 // types
@@ -132,8 +147,11 @@ private:
     int  init_modes();
 	bool init_network();
     int run_crashgui();
+    // the mode whose interface is drawn: the active one, or the loading screen while the simulation isn't ready to be shown
+    application_mode const &shownMode() const;
 // members
 
+    std::chrono::steady_clock::time_point m_loadingframe; // when the loading screen was drawn last
     bool m_screenshot_queued = false;
     bool screenshotInterface = false;
     // the ui of the crash gui, drawn in the frames of the renderer instead of the ui of the modes while it's there
@@ -144,9 +162,11 @@ private:
     python_taskqueue m_taskqueue;
     script_screen_queue m_screenqueue;
     std::vector<GLFWwindow *> m_windows;
+    std::array<int, 4> m_windowed_rect{100, 100, 1280, 720}; // x, y, width, height of the window before it took the whole screen
     gfx_backend_desc const *m_gfxbackend { nullptr }; // owned by gfx_renderer_factory
 
 	std::optional<network::manager> m_network;
+	network::catch_up_progress m_catchup;
 	DiagnosticChannel diagnostics;
     std::optional<headtrack> m_headtrack;
 };

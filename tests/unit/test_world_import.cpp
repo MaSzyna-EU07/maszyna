@@ -282,7 +282,7 @@ TEST_CASE("PUWG 1992: the convergence is the turn of the north of the grid, east
 
 TEST_CASE("PUWG 1992: a scenery goes to its place, its north along the north of the grid, its lengths those of the file") {
 	auto const planet{body::fictional_planet()};
-	// linia61_osobowy1.scn: //$g PUWG1992 488 320
+	// the zero linia61_osobowy1.scn gives itself: 488 km and 320 km on the grid
 	auto const placement{PlacementOf(planet, {SceneryGrid::puwg1992, 488'000.0, 320'000.0})};
 	auto const zero{to_geodetic(planet, placement.place(glm::dvec3{0.0}))};
 	auto const expected{GridToGeodetic(puwg1992, 488'000.0, 320'000.0)};

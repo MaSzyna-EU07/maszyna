@@ -10,8 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 #include "model/Texture.h"
 #include "widgets/popup.h"
+#include "application/uistyle.h"
 
 // GuiLayer -- basic user interface class. draws requested information on top of openGL screen
 
@@ -45,7 +47,7 @@ public:
 	int window_flags = -1;
 	bool no_title_bar = false;
 
-	const std::string& name() { return m_name; }
+	const std::string& name() const { return m_name; }
 	void register_popup(std::unique_ptr<ui::popup> &&popup);
 
 protected:
@@ -78,11 +80,13 @@ public:
 	// methods
     static bool init( GLFWwindow *Window );
 	static void imgui_style();
+	// the font of the loading screen, added to the atlas. returns: nullptr when the game folder has none
+	static ImFont *AddLoadingFont(ImFontAtlas &atlas, float rasterScale);
 	// colours of the user interface: 0 the green ones shared with the starter, 1 the amber ones of the editor,
 	// 2 and 3 the light and the dark ones of the editor with rounded, padded elements and a colour of the work mode
 	static void imgui_colors(int const Palette);
 	// the palettes drawn with rounded, padded elements and an accent given by the ui, see accent()
-	static bool rounded_palette(int const Palette) { return Palette == 2 || Palette == 3; }
+	static bool rounded_palette(int const Palette) { return ui_style::Rounded(Palette); }
 	static bool rounded() { return rounded_palette(m_palette); }
 
     // assign texturing hardware unit
@@ -112,11 +116,11 @@ public:
 	static void draw_cursor( bool Draw );
 	static bool drawn_cursor() { return m_drawcursor; }
 	// loading
-	void set_progress(std::string const &Text);
+	void set_progress(std::string_view const Text);
 	void set_progress(float progress, float subtaskprogress);
 	// sets the ui background texture, if any
 	void set_background( std::string const &Filename = "" );
-    void set_tooltip( std::string const &Tooltip ) { m_tooltip = Tooltip; }
+    void set_tooltip( std::string_view const Tooltip ) { m_tooltip = Tooltip; }
     void clear_panels();
     void add_external_panel( ui_panel *Panel ) { m_panels.emplace_back( Panel ); }
 	void add_owned_panel( ui_panel *Panel );
@@ -153,6 +157,8 @@ protected:
 
    virtual void render_menu_contents();
 	// items of the windows menu which belong to the ui of a mode, after the common ones
+	// F10 asks whether to quit; the editor has the close button of its window for that
+	virtual bool f10_asks_to_quit() const { return true; }
 	virtual void render_windows_menu() { /* nothing by default: a layer overrides it */ }
 	// items of the tools menu which belong to the ui of a mode, after the common ones
 	virtual void render_tools_menu() { /* nothing by default: a layer overrides it */ }
@@ -183,6 +189,8 @@ protected:
 	float m_progress { 0.0f }; // percentage of filled progres bar, to indicate lengthy operations.
 	float m_subtaskprogress{ 0.0f }; // percentage of filled progres bar, to indicate lengthy operations.
 	std::string m_progresstext; // label placed over the progress bar
+	// draws the background picture into the list
+	void draw_background( ImDrawList &List ) const;
 
  private:
 // methods

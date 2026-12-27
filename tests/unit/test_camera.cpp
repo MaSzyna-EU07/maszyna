@@ -168,7 +168,8 @@ TEST_CASE("camera: turned to a point, the free camera looks at it, level, on the
 		body_restore(body_restore const &) = delete;
 		body_restore &operator=(body_restore const &) = delete;
 		~body_restore() { world_geometry::set_current_body(world_geometry::body::plane()); }
-	} const restore{};
+	};
+	body_restore const restore{};
 
 	for (auto const &body : {world_geometry::body::plane(), world_geometry::body::fictional_planet()}) {
 		CAPTURE(body.curved());

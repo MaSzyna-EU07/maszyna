@@ -6,12 +6,12 @@
 
 gl::framebuffer::framebuffer()
 {
-    glGenFramebuffers(1, *this);
+    glGenFramebuffers(1, HandleAddress());
 }
 
 gl::framebuffer::~framebuffer()
 {
-    glDeleteFramebuffers(1, *this);
+    glDeleteFramebuffers(1, HandleAddress());
 }
 
 void gl::framebuffer::bind(GLuint id)
@@ -34,13 +34,13 @@ void gl::framebuffer::attach(const opengl_texture &tex, GLenum location, GLint l
 void gl::framebuffer::attach(const cubemap &tex, int face, GLenum location)
 {
     bind();
-    glFramebufferTexture2D(GL_FRAMEBUFFER, location, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, *tex, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, location, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, tex.Handle(), 0);
 }
 
 void gl::framebuffer::attach(const renderbuffer &rb, GLenum location)
 {
     bind();
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, location, GL_RENDERBUFFER, *rb);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, location, GL_RENDERBUFFER, rb.Handle());
 }
 
 void gl::framebuffer::detach(GLenum location)
@@ -82,8 +82,8 @@ void gl::framebuffer::blit_from(framebuffer const *other, int w, int h, GLbitfie
 
 void gl::framebuffer::blit(framebuffer const *src, framebuffer const *dst, int sx, int sy, int w, int h, GLbitfield mask, GLenum attachment)
 {
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, src ? *src : 0);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst ? *dst : 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, src ? src->Handle() : 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst ? dst->Handle() : 0);
 
     if (mask & GL_COLOR_BUFFER_BIT)
     {

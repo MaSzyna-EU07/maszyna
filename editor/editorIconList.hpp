@@ -158,6 +158,8 @@ enum class icon
 	save_version,
 	// File / Repository: the files of the scenery committed to git or svn
 	repository,
+	// View / Context card on right click
+	context_card,
 	count
 };
 

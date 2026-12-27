@@ -72,10 +72,14 @@ struct engine_output
 	double wall_heat{0.0}; // W lost by the steam to the cylinder walls
 	double chest_pressure{0.0};
 	double chest_temperature{0.0};
-	double exhaust_pressure{0.0};
-	double exhaust_temperature{0.0};
-	double exhaust_dryness{1.0};
-	double exhaust_volume{0.0}; // specific
+	struct exhaust_state
+	{
+		double pressure{0.0};
+		double temperature{0.0};
+		double dryness{1.0};
+		double volume{0.0}; // specific
+	};
+	exhaust_state exhaust;
 	std::array<double, 4> chamber_pressures{}; // right front, right back, left front, left back
 	double crank{0.0}; // the angle of the right crank
 	double weighshaft{0.0}; // the angle of the lifting arm

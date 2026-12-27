@@ -39,7 +39,7 @@ bool imgui_backend::create(resources const &Resources, shader_library &Shaders, 
 		Reason = "no descriptor set layout for the user interface";
 		return false;
 	}
-	m_layout = make_pipeline_layout(device, {m_set.layout}, {VkPushConstantRange{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(float) * 4}}, "ui");
+	m_layout = make_pipeline_layout(device, std::array{m_set.layout}, std::array{VkPushConstantRange{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(float) * 4}}, "ui");
 	if ((m_layout == VK_NULL_HANDLE) || (false == m_set.create_template(device, m_layout, "ui texture")))
 	{
 		Reason = "no pipeline layout for the user interface";

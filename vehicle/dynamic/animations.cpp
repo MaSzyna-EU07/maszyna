@@ -168,17 +168,18 @@ int TAnim::TypeSet(int i, physics::Vehicle const &currentPhysics)
     case 5: // 5-pantograf - 5 submodeli
         iFlags = 0x055;
         fParamPants = new TAnimPant();
+        using enum TPantType;
         switch (currentPhysics.EnginePowerSource.CollectorParameters.PantographType) {
-		    case TPantType::AKP_4E:
+		    case AKP_4E:
 			    fParamPants->AKP_4E();
                 break;
-		    case TPantType::DSAx:
+		    case DSAx:
                 fParamPants->DSAx();
 			    break;
-            case TPantType::EC160_200:
+            case EC160_200:
                 fParamPants->EC160_200();
 			    break;
-            case TPantType::WBL85:
+            case WBL85:
                 fParamPants->WBL85();
 			    break;
         }
@@ -401,7 +402,7 @@ void fold_wing( TSubModel *Wing, door_wings::fold_angles const &Angles ) {
 } // namespace
 
 // animacja drzwi - przesuw
-void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) const {
+void TDynamicObject::UpdateDoorTranslate(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -414,7 +415,7 @@ void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) const {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) const {
+void TDynamicObject::UpdateDoorRotate(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -427,7 +428,7 @@ void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) const {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorFold(TAnim *pAnim) const {
+void TDynamicObject::UpdateDoorFold(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -438,7 +439,7 @@ void TDynamicObject::UpdateDoorFold(TAnim *pAnim) const {
 };
 
 // animacja drzwi - odskokprzesuw
-void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) const {
+void TDynamicObject::UpdateDoorPlug(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -451,7 +452,7 @@ void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) const {
 }
 
 // a wing animated in its own way (animdoor: of the .mmd): as far along its own range as the door of its side is
-void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) const {
+void TDynamicObject::UpdateDoorWing( TAnim const *pAnim, door_wings::wing_spec const &Spec ) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -485,7 +486,7 @@ void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &
 void TDynamicObject::bind_door_animation( TAnim &Animation ) {
 
     if( auto const *spec { door_wings::find( m_doorwings, Animation.iNumber ) } ) {
-        Animation.yUpdate = [ this, spec = *spec ]( TAnim *pAnim ) { UpdateDoorWing( pAnim, spec ); };
+        Animation.yUpdate = [ this, spec = *spec ]( TAnim const *pAnim ) { UpdateDoorWing( pAnim, spec ); };
         return;
     }
     switch( physics->Doors.type ) { // od razu zapinamy potrzebny typ animacji
@@ -587,7 +588,7 @@ void TDynamicObject::UpdateMirror( TAnim *pAnim ) const {
 }
 
 // wipers
-void TDynamicObject::UpdateWiper(TAnim* pAnim) const
+void TDynamicObject::UpdateWiper(TAnim const *pAnim) const
 {
 	if (!pAnim || !pAnim->smElement)
 		return;
@@ -620,7 +621,7 @@ TDynamicObject::toggle_lights() {
         SectionLightsActive = false;
     }
     else {
-        // set lights with probability depending on the compartment type. TODO: expose this in .mmd file
+        // set lights with probability depending on the compartment type. GE#630: expose this in .mmd file
         for( auto &section : Sections ) {
 
             auto const sectionname { section.compartment->pName };

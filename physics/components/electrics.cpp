@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -89,8 +88,7 @@ void physics::Vehicle::PantPressureSwitchTrip()
 	else
 	{
 		// specialized variant for EMU -- pwr system disables converter and heating,
-		// and prevents their activation until pressure switch is set again
-		// TODO: separate 'heating allowed' from actual heating flag, so we can disable it here without messing up heating toggle
+		// and prevents their activation until pressure switch is set again; for the heating the lock does both, see HeatingCheck()
 		ConverterSwitch(false, range_t::unit);
 	}
 }
@@ -102,7 +100,6 @@ void physics::Vehicle::UpdateBatteryVoltage(double dt)
 	{
 
 		// HACK: allow to draw power also from adjacent converter, applicable for EMUs
-		// TODO: expand power cables system to include low voltage power transfers
 		// HACK: emulate low voltage generator powered directly by the diesel engine
 		auto const converteractive{lowVoltage.Is110vAvailable() || (EngineType == DieselElectric && true == lineBreaker.IsClosed()) || (EngineType == DieselEngine && true == lineBreaker.IsClosed())};
 
@@ -565,7 +562,8 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 
 	// quick check first to avoid unnecessary calls...
-	if (false == trainHeating.IsAllowed())
+	// (the pressure switch of the pantographs of a multiple unit locks the heating with the converter, the switch of the heating stays as it was)
+	if (false == trainHeating.IsAllowed() || pantographAir.IsPressureLockActive())
 	{
 		trainHeating.SetOn(false);
 		return;
@@ -924,6 +922,16 @@ bool physics::Vehicle::MainSwitch(bool const State, range_t const Notify)
 
 void physics::Vehicle::MainSwitch_(bool const State)
 {
+	if (false == State && (diesel.startupRequested || diesel.ignitionRequested))
+	{
+		// an engine being started runs only once the oil pressure is up: stopped before that, it doesn't start, and the pumps
+		// the start has put on go off
+		diesel.startupRequested = false;
+		diesel.ignitionRequested = false;
+		OilPump.is_active &= OilPump.is_enabled;
+		WaterPump.is_active &= WaterPump.is_enabled;
+		FuelPump.is_active &= FuelPump.is_enabled;
+	}
 
 	if (lineBreaker.IsClosed() == State || MainCtrlPosNo == 0)
 	{
@@ -1001,7 +1009,6 @@ bool physics::Vehicle::MainSwitchCheck() const
 	using enum TEngineType;
 
 	// prevent the switch from working if there's no power
-	// TODO: consider whether it makes sense for diesel engines and such
 	bool powerisavailable{Drive().MainsPowerAvailable(*this)};
 	if (GensetSelected())
 	{

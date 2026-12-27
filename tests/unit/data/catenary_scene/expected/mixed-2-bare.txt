@@ -355,8 +355,8 @@ node 500 0 c2 suspension scheme 1123 4 at 1131.936 41.431 1754.268 rope 1131.936
 node 1000 5 c3 suspension scheme 161 1 at 1114.195 41.431 1713.517 rope 1114.195 42.731 1713.517 pole 1665 1115.625 35.860 1712.848 umbrella w3 dismantled_steady off dismantled_insulators strut dismantled_tilt 46.9 endsuspension
 node -1 0 l2 chain power zas3 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 1 type KB70-C hangers 0.4 4 3 0.04 anchor_start k2 dismantled looted suspensions b0 b1 b2 endchain
 node -1 0 l3 chain power zas5 voltage 3000 current 4500 resistivity 0.01 material cu thickness 3 state 1 type SKB70-C hangers 0.4 4 3 0.04 suspensions c0 c1 c2 c3 endchain
-node -1 0 zas1 substation at 1096.88 35.86 1762.05 voltage 3300 internal 0.2 outlet o1 trip 2500 outlet o2 partner kab.x1 endsubstation
-node -1 0 kab substation cabin at 1054.48 35.86 1671.48 outlet x1 partner zas1.o2 endsubstation
+node -1 0 zas1 substation at 1096.879 35.860 1762.046 voltage 3300 internal 0.2 outlet o1 trip 2500 outlet o2 partner kab.x1 endsubstation
+node -1 0 kab substation cabin at 1054.482 35.860 1671.478 outlet x1 partner zas1.o2 endsubstation
 // Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.
 node 1000 0 a0_2 suspension scheme 1134 4 insulators 25 at 1176.711 41.431 1837.728 rope 1176.699 42.682 1837.734 pole 1701-02 1174.193 35.860 1838.907 spread 1174.160 35.860 1838.836 dismantled looted dismantled_tilt -10.6 endsuspension
 node -1 0 a1 suspension scheme 1211 1 at 1156.837 41.431 1795.864 rope 1156.903 43.164 1795.833 attach 1154.883 35.860 1796.685 endsuspension

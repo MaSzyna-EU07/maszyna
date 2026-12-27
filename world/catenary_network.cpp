@@ -328,7 +328,9 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
     auto const &m0 { Points.messenger_start };
     auto const &m1 { Points.messenger_end };
     auto const length { std::hypot( c1.x - c0.x, c1.z - c0.z ) };
-    if( length < 1.0 ) { Error = "span shorter than 1 m"; return false; }
+    if( length < 0.05 ) { Error = "span shorter than 5 cm"; return false; }
+    // między wysięgnikami rozstawionymi na jednym słupie: za krótko na wieszaki i linki Y
+    auto const stub { length < 1.0 };
 
     span_input input;
     input.length = length;
@@ -346,13 +348,13 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
     int attempt { 0 };
     while( attempt < 3 && false == solved ) {
         try {
-            if( attempt == 2 || Hangergaps.empty() ) { result = solve_free_span( type, length, input.height_start, input.height_end ); }
+            if( attempt == 2 || stub || Hangergaps.empty() ) { result = solve_free_span( type, length, input.height_start, input.height_end ); }
             else {
                 if( attempt == 1 ) {
                     input.y_at_end = false;
                     input.y_at_start = false;
                 }
-                result = solve_span( type, input, 4.0 );
+                result = SolveSpanAbove( type, input, 4.0 );
             }
             solved = true;
         }
@@ -362,8 +364,8 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
         ++attempt;
     }
     if( false == solved ) { return false; }
-    // lina poniżej przewodu jezdnego (przęsło za długie albo za mała wysokość konstrukcyjna dla tego typu sieci): podciągnięta
-    // nad przewód, wieszaki skrócone - przęsło wygląda dziwnie, ale się rysuje
+    // lina poniżej przewodu jezdnego mimo mocniejszego napięcia (SolveSpanAbove) albo bez wieszaków: podciągnięta nad przewód,
+    // wieszaki skrócone - przęsło wygląda dziwnie, ale się rysuje
     // (końce zostają tam, gdzie są punkty przęsła: najniżej na prostej między nimi)
     auto const lowest { ( type.messenger_count > 1 ? type.messenger_stack : 0.0 ) + 0.02 };
     for( auto *line : { &result.messenger, &result.y_start, &result.y_end } ) {

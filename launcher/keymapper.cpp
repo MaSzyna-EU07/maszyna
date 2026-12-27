@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "keymapper.h"
+#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
 #include <format>

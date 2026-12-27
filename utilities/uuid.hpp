@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <mutex>
 #include "utilities/utilities.h"
-#include "utilities/Globals.h"
 
 class UID {
 public:

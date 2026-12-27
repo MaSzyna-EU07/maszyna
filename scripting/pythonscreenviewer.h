@@ -42,6 +42,9 @@ class python_screen_viewer
 	size_t m_initialtexture{0};
 
 	void threadfunc();
+	static bool drawByRenderer(window_state &Window, python_rt const &rt, std::string const &surfacename);
+	void setupWindow(window_state &Window) const;
+	void renderWindow(window_state &Window);
 	// with python.sharectx, binds the texture with the last image of the screen, in the context of the window made current
 	void bind_shared_texture() const;
 

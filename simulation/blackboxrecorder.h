@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -52,6 +53,9 @@ public:
 	// Event: the one telling the aspect of the signal
 	void signal_passed(TDynamicObject const *Vehicle, basic_event const &Event, double Speed1, double Speed2, double Trainspeed, double Overrun, std::uint8_t Flags);
 	void vehicle_removed(TDynamicObject const *Vehicle);
+	// world.regions: the tracks and the memory cells of a region let go of are about to be deleted. their switches and signals keep
+	// their numbers, with nothing more recorded of them
+	void scenery_released(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells);
 	// the vehicle derailed, by any model: the derailment record as it happens
 	void derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice);
 	// a train at a station of its timetable; the time and the vehicle are filled in here
@@ -60,7 +64,7 @@ public:
 	void horn_requested(TDynamicObject const *Vehicle, double Duration, double Tone, glm::dvec3 const &Position);
 	// where the user looks from, every frame; written when it changes, at most twice a second. Owner: the vehicle the
 	// camera goes with; the time and its number are filled in here
-	void camera(blackbox::camera_state Camera, TDynamicObject const *Owner);
+	void camera(blackbox::camera_state const &Camera, TDynamicObject const *Owner);
 
 private:
 	struct coupler_entry {

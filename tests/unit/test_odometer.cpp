@@ -191,6 +191,44 @@ TEST_CASE("odometer: a guessed state is the same for the same vehicle, in range"
 	CHECK(odometer::guessed_state("ET22-100") != odometer::guessed_state("ET22-101"));
 }
 
+TEST_CASE("odometer: both cabs of a unit nothing is known about start from the same state") {
+	scratch_directory directory{"odometer_unit"};
+	odometer::store const store;
+	auto const start = [&](char const *Vehicle) { return odometer::starting_state(store, Vehicle, directory.path, directory.path).km; };
+	CHECK(start("EN76-022a") == start("EN76-022d"));
+	CHECK(start("EN57-001ra") == start("EN57-001rb"));
+	CHECK(start("EN57-2062RA'21") == start("EN57-2062RB'21"));
+	CHECK(start("EN57-082'11RA") == start("EN57-082'11RB"));
+	// other units have states of their own
+	CHECK(start("EN76-022a") != start("EN76-023a"));
+
+	for (auto const &[vehicle, unit] : {std::pair{"EN76-022a", "EN76-022"}, std::pair{"EN57-1051RA", "EN57-1051"}, std::pair{"EN57-2062RA'21", "EN57-2062'21"},
+	                                    std::pair{"EN57-082'11S", "EN57-082'11"}, std::pair{"36WEa-008c", "36WEa-008"}, std::pair{"SM42-001", "SM42-001"},
+	                                    std::pair{"EN57-2062'21", "EN57-2062'21"}, std::pair{"loco", "loco"}, std::pair{"wagon_a", "wagon_a"}, std::pair{"a", "a"},
+	                                    std::pair{"", ""}, std::pair{"'21", "'21"}, std::pair{"ra'21", "ra'21"}, std::pair{"12", "12"}, std::pair{"EN57-1abc", "EN57-1abc"}}) {
+		CAPTURE(vehicle);
+		CHECK(odometer::unit_name(vehicle) == unit);
+	}
+}
+
+TEST_CASE("odometer: a saved state counted from the state made up of the whole name of the car keeps its distance run") {
+	// the made up states of the names, as every build before gave them
+	scratch_directory directory{"odometer_unit_saved"};
+	for (auto const &[vehicle, madeup] : {std::pair{"EN76-022a", 375849.0}, std::pair{"EN76-022d", 300482.0}, std::pair{"EN57-001ra", 232917.0}, std::pair{"EN57-001rb", 308284.0}}) {
+		CAPTURE(vehicle);
+		// saved by such a build, and by this one: 12.5 km run either way
+		for (auto const from : {madeup, odometer::guessed_state(vehicle)}) {
+			std::stringstream file{std::format("~{} {}\n", from + 12.5, vehicle)};
+			odometer::store store;
+			REQUIRE(store.read(file) == 1);
+			auto const state{odometer::starting_state(store, vehicle, directory.path, directory.path)};
+			CHECK(state.source == odometer::origin::guessed);
+			CHECK(state.km == doctest::Approx(from + 12.5));
+			CHECK(state.guess == doctest::Approx(from));
+		}
+	}
+}
+
 TEST_CASE("odometer: the cab's counter offset replaces only a guessed state, the distance run kept") {
 	CHECK(odometer::counter_seed(101532.f, 1.f).value() == 101532.0);
 	CHECK(odometer::counter_seed(1015320.f, 10.f).value() == doctest::Approx(101532.0));
@@ -681,6 +719,22 @@ TEST_CASE("odometer: the files of both kinds of python screens are read, by the 
 	// neither
 	CHECK_FALSE(odometer::legacy_state(vehicles, "EU07-425", scripts).has_value());
 	CHECK_FALSE(odometer::legacy_state(vehicles, "", scripts).has_value());
+}
+
+TEST_CASE("odometer: only the plain name of a vehicle has a file of the python screens") {
+	scratch_directory directory{"odometer_legacy_names"};
+	auto const vehicles{directory.path / "dynamic" / "elf_v1"};
+	auto const scripts{directory.path / "scripts"};
+	write_file(vehicles / "kilometry" / "EN76-022_przebieg.txt", "250000.5");
+	write_file(directory.path / "other_przebieg.txt", "777.0");
+	auto const absolute{(directory.path / "other").generic_string()};
+	for (std::string const &name : {absolute, absolute + "a", std::string{"../../other"}, std::string{"../../../other"}, std::string{"..\\..\\other"}, std::string{"../kilometry/EN76-022a"}}) {
+		CAPTURE(name);
+		CHECK_FALSE(odometer::legacy_state(vehicles, name, scripts).has_value());
+		// the vehicle runs with a state made up from its name, as any other without a file
+		CHECK(odometer::starting_state(odometer::store{}, name, vehicles, scripts).source == odometer::origin::guessed);
+	}
+	CHECK(odometer::legacy_state(vehicles, "EN76-022a", scripts).has_value());
 }
 
 // the day a state was last updated, kept in the file so the vehicles not run for long are dropped from it (review of
