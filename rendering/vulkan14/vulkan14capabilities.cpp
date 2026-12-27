@@ -175,10 +175,10 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 		return std::ranges::any_of(extensions, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
 	};
 
-	Caps.ext_swapchain = hasextension(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-	Caps.ext_memory_budget = hasextension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
-	Caps.ext_swapchain_maintenance1 = hasextension(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) || hasextension(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
-	Caps.ext_extended_dynamic_state3 = hasextension(VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
+	Caps.extensions.swapchain = hasextension(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+	Caps.extensions.memory_budget = hasextension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+	Caps.extensions.swapchain_maintenance1 = hasextension(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) || hasextension(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+	Caps.extensions.extended_dynamic_state3 = hasextension(VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
 
 	// properties
 	VkPhysicalDeviceVulkan12Properties properties12{};
@@ -243,12 +243,12 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 	Queried.reset();
 	vkGetPhysicalDeviceFeatures2(Physical, Queried.head());
 
-	Caps.draw_indirect_count = (Queried.v12.drawIndirectCount == VK_TRUE);
+	Caps.optional.draw_indirect_count = (Queried.v12.drawIndirectCount == VK_TRUE);
 	Caps.host_image_copy = (Queried.v14.hostImageCopy == VK_TRUE);
-	Caps.fill_mode_non_solid = (Queried.features2.features.fillModeNonSolid == VK_TRUE);
-	Caps.pipeline_statistics_query = (Queried.features2.features.pipelineStatisticsQuery == VK_TRUE);
-	Caps.sampler_filter_minmax = (Queried.v12.samplerFilterMinmax == VK_TRUE);
-	Caps.shader_output_layer = (Queried.v12.shaderOutputLayer == VK_TRUE);
+	Caps.optional.fill_mode_non_solid = (Queried.features2.features.fillModeNonSolid == VK_TRUE);
+	Caps.optional.pipeline_statistics_query = (Queried.features2.features.pipelineStatisticsQuery == VK_TRUE);
+	Caps.optional.sampler_filter_minmax = (Queried.v12.samplerFilterMinmax == VK_TRUE);
+	Caps.optional.shader_output_layer = (Queried.v12.shaderOutputLayer == VK_TRUE);
 
 	// the ray queries: the structures of the extensions are asked about only where the device has the extensions
 	if (hasextension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && hasextension(VK_KHR_RAY_QUERY_EXTENSION_NAME) && hasextension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME))
@@ -271,19 +271,19 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 		properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 		properties2.pNext = &indexing;
 		vkGetPhysicalDeviceProperties2(Physical, &properties2);
-		Caps.scratch_alignment = std::max<std::uint32_t>(accelerationproperties.minAccelerationStructureScratchOffsetAlignment, 1);
+		Caps.rays.scratch_alignment = std::max<std::uint32_t>(accelerationproperties.minAccelerationStructureScratchOffsetAlignment, 1);
 		// the textures of the scenery the reflections are traced through, beside the other bindings of the stage
 		// (combined image samplers: they count as samplers too)
 		auto const textures{std::min({Caps.limits.maxPerStageDescriptorSampledImages, Caps.limits.maxDescriptorSetSampledImages, Caps.limits.maxPerStageDescriptorSamplers,
 		                              Caps.limits.maxDescriptorSetSamplers, Caps.limits.maxPerStageResources})};
-		Caps.max_indexed_textures = std::min<std::uint32_t>(textures > 64 ? textures - 64 : 0, 65536);
-		Caps.ray_query = (acceleration.accelerationStructure == VK_TRUE) && (rayquery.rayQuery == VK_TRUE) && (Queried.v12.bufferDeviceAddress == VK_TRUE) &&
+		Caps.rays.max_indexed_textures = std::min<std::uint32_t>(textures > 64 ? textures - 64 : 0, 65536);
+		Caps.rays.query = (acceleration.accelerationStructure == VK_TRUE) && (rayquery.rayQuery == VK_TRUE) && (Queried.v12.bufferDeviceAddress == VK_TRUE) &&
 		                 (Queried.v12.runtimeDescriptorArray == VK_TRUE) && (Queried.v12.descriptorBindingPartiallyBound == VK_TRUE) && (Queried.v12.descriptorBindingVariableDescriptorCount == VK_TRUE) &&
-		                 (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) && (Caps.max_indexed_textures >= 256);
+		                 (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) && (Caps.rays.max_indexed_textures >= 256);
 	}
 
 	// can the renderer run on it
-	if (!Caps.ext_swapchain)
+	if (!Caps.extensions.swapchain)
 	{
 		Caps.missing.push_back(std::string(VK_KHR_SWAPCHAIN_EXTENSION_NAME) + " isn't supported, the device can't show images in a window");
 	}
@@ -328,19 +328,19 @@ std::string capability_report(capabilities const &Caps)
 	line("api               " + version_string(Caps.api_version));
 	line("driver            " + Caps.driver_name + " " + Caps.driver_info);
 	line("device memory     " + memory_size_string(Caps.device_local_memory));
-	line(std::string("draw indirect count     ") + flag(Caps.draw_indirect_count));
+	line(std::string("draw indirect count     ") + flag(Caps.optional.draw_indirect_count));
 	char const *hostcopylayout{""};
 	if (Caps.host_image_copy)
 		hostcopylayout = (Caps.host_copy_sampled ? " (to the sampled layout)" : " (not to the sampled layout)");
 	line(std::string("host image copy         ") + flag(Caps.host_image_copy) + hostcopylayout);
-	line(std::string("extended dynamic state3 ") + flag(Caps.ext_extended_dynamic_state3));
-	line(std::string("memory budget           ") + flag(Caps.ext_memory_budget));
-	line(std::string("swapchain maintenance1  ") + flag(Caps.ext_swapchain_maintenance1));
-	line(std::string("sampler filter minmax   ") + flag(Caps.sampler_filter_minmax));
-	line(std::string("shader output layer     ") + flag(Caps.shader_output_layer));
-	line(std::string("fill mode non solid     ") + flag(Caps.fill_mode_non_solid));
-	line(std::string("pipeline statistics     ") + flag(Caps.pipeline_statistics_query));
-	line(std::string("ray queries             ") + flag(Caps.ray_query));
+	line(std::string("extended dynamic state3 ") + flag(Caps.extensions.extended_dynamic_state3));
+	line(std::string("memory budget           ") + flag(Caps.extensions.memory_budget));
+	line(std::string("swapchain maintenance1  ") + flag(Caps.extensions.swapchain_maintenance1));
+	line(std::string("sampler filter minmax   ") + flag(Caps.optional.sampler_filter_minmax));
+	line(std::string("shader output layer     ") + flag(Caps.optional.shader_output_layer));
+	line(std::string("fill mode non solid     ") + flag(Caps.optional.fill_mode_non_solid));
+	line(std::string("pipeline statistics     ") + flag(Caps.optional.pipeline_statistics_query));
+	line(std::string("ray queries             ") + flag(Caps.rays.query));
 
 	return report;
 }

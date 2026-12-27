@@ -13,20 +13,22 @@ namespace {
 
 // a wagon behind the locomotive, joined by the couplings given; nothing else around
 class two_vehicles {
+	using enum VehicleEnd;
+
 public:
 	explicit two_vehicles(CouplingSet const Couplings) {
-		join(*locomotive, VehicleEnd::rear, *wagon, VehicleEnd::front, Couplings);
-		join(*wagon, VehicleEnd::front, *locomotive, VehicleEnd::rear, Couplings);
+		join(*locomotive, rear, *wagon, front, Couplings);
+		join(*wagon, front, *locomotive, rear, Couplings);
 	}
 
 	vehicle first{definition::load("diesel_electric"), 0.0, "locomotive"};
 	vehicle second{definition::load("wagon"), 0.0, "wagon"};
 	physics::Vehicle *locomotive{&first.physics()};
 	physics::Vehicle *wagon{&second.physics()};
-	TCoupling &locomotive_front{locomotive->Couplers[VehicleEnd::front]};
-	TCoupling &locomotive_rear{locomotive->Couplers[VehicleEnd::rear]};
-	TCoupling &wagon_front{wagon->Couplers[VehicleEnd::front]};
-	TCoupling &wagon_rear{wagon->Couplers[VehicleEnd::rear]};
+	TCoupling &locomotive_front{locomotive->Couplers[front]};
+	TCoupling &locomotive_rear{locomotive->Couplers[rear]};
+	TCoupling &wagon_front{wagon->Couplers[front]};
+	TCoupling &wagon_rear{wagon->Couplers[rear]};
 
 private:
 	static void join(physics::Vehicle &Vehicle, VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd, CouplingSet const Couplings) {
@@ -112,10 +114,11 @@ TEST_CASE("power couplers: which current goes with which coupling") {
 }
 
 TEST_CASE("power couplers: the high voltage put on the train and passed on") {
+	using enum Coupling;
 	SUBCASE("through the heating coupling, with the heating on") {
-		two_vehicles train{Coupling::coupler | Coupling::heating};
+		two_vehicles train{coupler | heating};
 		train.locomotive->trainHeating.SetOn(true);
-		train.locomotive->PowerCouplersVoltage(Coupling::highVoltage, 3000.0, true);
+		train.locomotive->PowerCouplersVoltage(highVoltage, 3000.0, true);
 		CHECK(train.locomotive_rear.power_high.voltage == doctest::Approx(3000.0));
 		CHECK(train.locomotive_rear.power_high.is_local);
 		CHECK(train.locomotive_rear.power_high.is_live);
@@ -125,7 +128,7 @@ TEST_CASE("power couplers: the high voltage put on the train and passed on") {
 
 		// through the wagon, less by the current drawn at its front: 3000 - 500 * 0.02
 		train.wagon_front.power_high.current = 500.0;
-		train.wagon->PowerCouplersVoltage(Coupling::highVoltage, 0.0, false);
+		train.wagon->PowerCouplersVoltage(highVoltage, 0.0, false);
 		CHECK(train.wagon_rear.power_high.voltage == doctest::Approx(2990.0));
 		CHECK_FALSE(train.wagon_rear.power_high.is_local);
 		CHECK_FALSE(train.wagon_rear.power_high.is_live); // the last one
@@ -134,29 +137,29 @@ TEST_CASE("power couplers: the high voltage put on the train and passed on") {
 		CHECK_FALSE(train.wagon_front.power_high.is_live);
 
 		// with the heating coupled to one more it's live there too
-		train.wagon_rear.CouplingFlag = Coupling::coupler | Coupling::heating;
-		train.wagon->PowerCouplersVoltage(Coupling::highVoltage, 0.0, false);
+		train.wagon_rear.CouplingFlag = coupler | heating;
+		train.wagon->PowerCouplersVoltage(highVoltage, 0.0, false);
 		CHECK(train.wagon_rear.power_high.is_live);
 	}
 	SUBCASE("not with the heating off") {
-		two_vehicles train{Coupling::coupler | Coupling::heating};
+		two_vehicles train{coupler | heating};
 		train.locomotive->trainHeating.SetOn(false);
-		train.locomotive->PowerCouplersVoltage(Coupling::highVoltage, 3000.0, true);
+		train.locomotive->PowerCouplersVoltage(highVoltage, 3000.0, true);
 		CHECK_FALSE(train.locomotive_rear.power_high.is_live);
-		train.wagon->PowerCouplersVoltage(Coupling::highVoltage, 0.0, false);
+		train.wagon->PowerCouplersVoltage(highVoltage, 0.0, false);
 		CHECK(train.wagon_rear.power_high.voltage == doctest::Approx(0.0));
 	}
 	SUBCASE("the coupling of the traction supply is live whatever the heating") {
-		two_vehicles train{Coupling::coupler | Coupling::highVoltage};
+		two_vehicles train{coupler | highVoltage};
 		train.locomotive->trainHeating.SetOn(false);
-		train.locomotive->PowerCouplersVoltage(Coupling::highVoltage, 3000.0, true);
+		train.locomotive->PowerCouplersVoltage(highVoltage, 3000.0, true);
 		CHECK(train.locomotive_rear.power_high.is_live);
 	}
 	SUBCASE("a source of its own weaker than the train's") {
-		two_vehicles train{Coupling::coupler | Coupling::highVoltage};
-		train.locomotive->PowerCouplersVoltage(Coupling::highVoltage, 3000.0, true);
+		two_vehicles train{coupler | highVoltage};
+		train.locomotive->PowerCouplersVoltage(highVoltage, 3000.0, true);
 		train.wagon_front.power_high.current = 100.0;
-		train.wagon->PowerCouplersVoltage(Coupling::highVoltage, 1000.0, true);
+		train.wagon->PowerCouplersVoltage(highVoltage, 1000.0, true);
 		CHECK(train.wagon_rear.power_high.voltage == doctest::Approx(2998.0));
 		CHECK(train.wagon_rear.power_high.is_local);
 	}
@@ -182,7 +185,8 @@ TEST_CASE("power couplers: the low voltage goes through the couplings and the en
 }
 
 TEST_CASE("power couplers: the current") {
-	two_vehicles train{Coupling::coupler | Coupling::heating};
+	using enum Coupling;
+	two_vehicles train{coupler | heating};
 
 	SUBCASE("a vehicle without a source draws it through its couplers, shared by their voltages") {
 		train.wagon->TotalCurrent = 90.0;
@@ -190,30 +194,30 @@ TEST_CASE("power couplers: the current") {
 		train.wagon_rear.power_high.voltage = 1000.0;
 		train.wagon_rear.power_high.current = 7.0;
 		train.locomotive_front.power_high.current = 5.0;
-		train.wagon->PowerCouplersCurrent(Coupling::highVoltage, false);
+		train.wagon->PowerCouplersCurrent(highVoltage, false);
 		CHECK(train.wagon_front.power_high.current == doctest::Approx(60.0));
 		CHECK(train.wagon_rear.power_high.current == doctest::Approx(0.0)); // nothing coupled there
 		CHECK(train.wagon->TotalCurrent == doctest::Approx(90.0));
 		// through a live one goes also what the other end of the vehicle there draws
 		train.wagon_front.power_high.is_live = true;
-		train.wagon->PowerCouplersCurrent(Coupling::highVoltage, false);
+		train.wagon->PowerCouplersCurrent(highVoltage, false);
 		CHECK(train.wagon_front.power_high.current == doctest::Approx(65.0));
 	}
 	SUBCASE("none without a voltage") {
 		train.wagon->TotalCurrent = 90.0;
 		train.wagon_front.power_high.voltage = 0.4;
 		train.wagon_rear.power_high.voltage = 0.4;
-		train.wagon->PowerCouplersCurrent(Coupling::highVoltage, false);
+		train.wagon->PowerCouplersCurrent(highVoltage, false);
 		CHECK(train.wagon_front.power_high.current == doctest::Approx(0.0));
 	}
 	SUBCASE("a vehicle with a source of its own takes what the other end of the next vehicle draws, through a live coupler") {
 		train.locomotive->TotalCurrent = 100.0;
 		train.wagon_rear.power_high.current = 40.0;
 		train.locomotive_rear.power_high.is_live = false;
-		train.locomotive->PowerCouplersCurrent(Coupling::highVoltage, true);
+		train.locomotive->PowerCouplersCurrent(highVoltage, true);
 		CHECK(train.locomotive->TotalCurrent == doctest::Approx(100.0));
 		train.locomotive_rear.power_high.is_live = true;
-		train.locomotive->PowerCouplersCurrent(Coupling::highVoltage, true);
+		train.locomotive->PowerCouplersCurrent(highVoltage, true);
 		CHECK(train.locomotive->TotalCurrent == doctest::Approx(140.0));
 	}
 	SUBCASE("the low voltage ones have currents of their own") {
@@ -221,26 +225,27 @@ TEST_CASE("power couplers: the current") {
 		train.wagon->PowerCircuits[1].second = 20.0;
 		train.wagon_front.power_24v.voltage = 24.0;
 		train.wagon_front.power_110v.voltage = 110.0;
-		train.wagon->PowerCouplersCurrent(Coupling::power24v, false);
-		train.wagon->PowerCouplersCurrent(Coupling::power110v, false);
+		train.wagon->PowerCouplersCurrent(power24v, false);
+		train.wagon->PowerCouplersCurrent(power110v, false);
 		CHECK(train.wagon_front.power_24v.current == doctest::Approx(10.0));
 		CHECK(train.wagon_front.power_110v.current == doctest::Approx(20.0));
 	}
 }
 
 TEST_CASE("power couplers: a whole check, and none for a coupling which carries no power") {
-	two_vehicles train{Coupling::coupler | Coupling::heating};
+	using enum Coupling;
+	two_vehicles train{coupler | heating};
 	train.locomotive->HeatingPowerSource.SourceType = TPowerSource::CurrentCollector;
 	train.locomotive->pantographCircuit.SetSupplyVoltage(2900.0);
 	train.locomotive->trainHeating.SetOn(true);
-	train.locomotive->PowerCouplersCheck(0.01, Coupling::heating);
+	train.locomotive->PowerCouplersCheck(0.01, heating);
 	CHECK(train.locomotive_rear.power_high.voltage == doctest::Approx(0.0));
-	train.locomotive->PowerCouplersCheck(0.01, Coupling::highVoltage);
+	train.locomotive->PowerCouplersCheck(0.01, highVoltage);
 	CHECK(train.locomotive_rear.power_high.voltage == doctest::Approx(2900.0));
 	CHECK(train.locomotive_rear.power_high.is_live);
 	// a voltage of 1 V or less isn't a source
 	train.locomotive->pantographCircuit.SetSupplyVoltage(1.0);
-	train.locomotive->PowerCouplersCheck(0.01, Coupling::highVoltage);
+	train.locomotive->PowerCouplersCheck(0.01, highVoltage);
 	CHECK_FALSE(train.locomotive_rear.power_high.is_local);
 	CHECK_FALSE(train.locomotive_rear.power_high.is_live);
 }

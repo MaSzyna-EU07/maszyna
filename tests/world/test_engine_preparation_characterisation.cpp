@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <format>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <random>
@@ -65,6 +66,19 @@ union Wire
 	Wire &operator=(Wire const &) = delete;
 	TTraction traction;
 };
+
+void warmUp(EngineHeat &Heat, float const Temperature)
+{
+	Heat.temperatura1 = Temperature;
+	Heat.temperatura2 = Temperature;
+	Heat.To = Temperature;
+}
+
+void stopCompressors(std::initializer_list<physics::Vehicle *> const Vehicles)
+{
+	for (auto *vehicle : Vehicles)
+		vehicle->air.compressor.config.speed = 0.0;
+}
 
 } // namespace
 
@@ -216,7 +230,7 @@ void scenario_panel::outfit(physics::Vehicle &Vehicle, traction const Kind, bool
 	heat.water.config.temp_min = 40.f;
 	heat.water_aux.config.temp_min = 40.f;
 	heat.oil.config.temp_min = 40.f;
-	heat.temperatura1 = heat.temperatura2 = heat.To = IsRunning ? 70.f : 10.f;
+	warmUp(heat, IsRunning ? 70.f : 10.f);
 }
 
 // what the driver does -----------------------------------------------------------------------------------------------------------
@@ -326,14 +340,15 @@ std::vector<scenario_panel::state> const &scenario_panel::states()
 	    {"no compressor", [](panel &p) { p.m_driver->IsAnyCompressorPresent = false; p.m_driver->IsAnyCompressorEnabled = false; }},
 	    {"compressor off", [](panel &p) { p.m_driver->IsAnyCompressorEnabled = false; }},
 	    {"compressors of the main circuit", [](panel &p) {
-		     p.cab().air.compressor.config.supply = p.engine().air.compressor.config.supply = p.wire().air.compressor.config.supply = physics::CompressorSupply::mainCircuit;
+		     for (auto *vehicle : {&p.cab(), &p.engine(), &p.wire()})
+			     vehicle->air.compressor.config.supply = physics::CompressorSupply::mainCircuit;
 	     }},
-	    {"compressor of the last vehicle alone", [](panel &p) { p.cab().air.compressor.config.speed = p.engine().air.compressor.config.speed = 0.0; }},
+	    {"compressor of the last vehicle alone", [](panel &p) { stopCompressors({&p.cab(), &p.engine()}); }},
 	    {"compressor of the coach alone", [](panel &p) {
-		     p.cab().air.compressor.config.speed = p.engine().air.compressor.config.speed = p.wire().air.compressor.config.speed = 0.0;
+		     stopCompressors({&p.cab(), &p.engine(), &p.wire()});
 		     p.coach().air.compressor.config.speed = 0.1;
 	     }},
-	    {"no compressor fitted", [](panel &p) { p.cab().air.compressor.config.speed = p.engine().air.compressor.config.speed = p.wire().air.compressor.config.speed = 0.0; }},
+	    {"no compressor fitted", [](panel &p) { stopCompressors({&p.cab(), &p.engine(), &p.wire()}); }},
 	    {"main pipe at 4.5", [](panel &p) { p.engine().mainPipe.SetPressure(4.5); }},
 	    {"main pipe at 4.4", [](panel &p) { p.engine().mainPipe.SetPressure(4.4); }},
 	    {"no main reservoir", [](panel &p) { p.engine().mainPipe.SetPressure(0.0); p.engine().air.config.mainReservoirVolume = 0.0; }},
@@ -363,7 +378,7 @@ std::vector<scenario_panel::state> const &scenario_panel::states()
 	    {"no vehicle with pantographs", [](panel &p) { p.m_hascarrier = false; }},
 	    // the diesel
 	    {"engine cold", [](panel &p) { p.engine().diesel.heat.To = 10.f; }},
-	    {"engine warm", [](panel &p) { auto &heat{p.engine().diesel.heat}; heat.temperatura1 = heat.temperatura2 = heat.To = 70.f; }},
+	    {"engine warm", [](panel &p) { warmUp(p.engine().diesel.heat, 70.f); }},
 	    {"water pump running", [](panel &p) { p.engine().WaterPump.is_active = true; }},
 	    // the brakes
 	    {"valve filling", [](panel &p) { p.cab().brakes.SetHandlePositionSmooth(p.cab().brakes.driverValve->GetPos(bh_FS)); }},
@@ -418,6 +433,24 @@ std::string start(std::string const &Title, traction const Kind, std::vector<std
 
 } // namespace
 
+namespace
+{
+
+// the trains of one traction in each of the states, got ready one after another
+template <typename Traction_> std::string prepared_in_states(Traction_ const Kind, bool const Isrunning, bool const Isai)
+{
+	std::string text;
+	for (auto const &[name, set] : scenario_panel::states())
+	{
+		scenario_panel train{Kind, Isrunning, Isai};
+		set(train);
+		text += std::format("== {}, {}, {}, {}\n{}", name_of(Kind), Isrunning ? "running" : "cold", Isai ? "AI" : "human", name, train.prepare());
+	}
+	return text;
+}
+
+} // namespace
+
 TEST_CASE("the driver prepares a train in each of its states as it did")
 {
 	std::string text;
@@ -426,14 +459,7 @@ TEST_CASE("the driver prepares a train in each of its states as it did")
 		for (auto const isrunning : {false, true})
 		{
 			for (auto const isai : {true, false})
-			{
-				for (auto const &[name, set] : scenario_panel::states())
-				{
-					scenario_panel train{kind, isrunning, isai};
-					set(train);
-					text += std::format("== {}, {}, {}, {}\n{}", name_of(kind), isrunning ? "running" : "cold", isai ? "AI" : "human", name, train.prepare());
-				}
-			}
+				text += prepared_in_states(kind, isrunning, isai);
 		}
 	}
 	test::check_golden_text("engine_preparation_states", text);
