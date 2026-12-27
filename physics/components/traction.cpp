@@ -1235,8 +1235,12 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 	// ustalanie współczynnika blendingu do luzowania hamulca PN
 	if (inductionMotor.state.maxForce * Sign(travelSpeed) * DirAbsolute < -1)
 	{
-		PosRatio = -Sign(travelSpeed) * DirAbsolute * inductionMotor.state.force / (inductionMotor.BlendingForce() * std::max(edBCP, std::max(0.01, brakes.distributor->GetEDBCP())) / brakes.config.maxCylinderPressure[0]);
+		PosRatio = -Sign(travelSpeed) * DirAbsolute * inductionMotor.state.force / (inductionMotor.braking.maxForce * std::max(edBCP, std::max(0.01, brakes.distributor->GetEDBCP())) / brakes.config.maxCylinderPressure[0]);
 		PosRatio = std::clamp(PosRatio, 0.0, 1.0);
+		if (inductionMotor.DriverLimitOn())
+		{
+			PosRatio = std::max(PosRatio, inductionMotor.DriverLimitShare(std::abs(inductionMotor.state.force)));
+		}
 	}
 	else
 	{
@@ -1293,11 +1297,15 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	}
 	else
 	{
-		inductionMotor.state.powerLimit = std::min(GensetSelected() ? inductionMotor.traction.maxPower : inductionMotor.TractionPower(inductionMotor.supplyVoltage), 0.001 * EngineVoltage * (inductionMotor.traction.maxCurrent - inductionMotor.converter.noLoadCurrent) * Pirazy2 * inductionMotor.motor.torquePerCurrent / inductionMotor.motor.polePairs / inductionMotor.motor.voltsPerHertz);
+		inductionMotor.state.powerLimit = std::min(inductionMotor.traction.maxPower, 0.001 * EngineVoltage * (inductionMotor.traction.maxCurrent - inductionMotor.converter.noLoadCurrent) * Pirazy2 * inductionMotor.motor.torquePerCurrent / inductionMotor.motor.polePairs / inductionMotor.motor.voltsPerHertz);
 		if (GensetSelected())
 		{
 			// on the genset of a dual-mode vehicle the traction takes no more than the genset gives
 			inductionMotor.state.powerLimit = std::min(inductionMotor.state.powerLimit, GensetTractionPowerLimit());
+		}
+		else if (inductionMotor.traction.powerByVoltage.IsDefined())
+		{
+			inductionMotor.state.powerLimit = std::min(inductionMotor.state.powerLimit, inductionMotor.TractionPower(inductionMotor.supplyVoltage));
 		}
 	}
 	inductionMotor.state.absoluteMaxForce = 0.001 *
@@ -1360,17 +1368,10 @@ void physics::Vehicle::InductionMotorForceLimits()
 		if (inductionMotor.logForce)
 			pr = -log(1 - 4 * pr) / log(5);
 		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
-		auto const cap{inductionMotor.BrakingForceCap(Vel)};
-		inductionMotor.state.fullForce = std::min(inductionMotor.state.fullForce, cap);
-		inductionMotor.state.maxForce = std::clamp(inductionMotor.state.maxForce, -cap, cap);
-		inductionMotor.state.force = std::clamp(inductionMotor.state.force, -cap, cap);
-		if (inductionMotor.inverterRatio < 1.0)
-		{
-			// state.force stays the one of all the motors, InductionMotorDrive() takes the working ones of it
-			inductionMotor.state.fullForce *= inductionMotor.BrakingShare();
-			if (inductionMotor.braking.inverterLoss == InverterLossBraking::proportional)
-				inductionMotor.state.maxForce *= inductionMotor.inverterRatio;
-		}
+		// nothing with an inverter out, unless the vehicle goes on with the working ones
+		if (inductionMotor.inverterRatio < 1.0 && inductionMotor.braking.inverterLoss == InverterLossBraking::cutOff)
+			inductionMotor.state.fullForce = 0;
+		inductionMotor.ApplyBrakingOptions(Vel);
 		//*std::min(1,(Vel-inductionMotor.braking.offSpeed)/(inductionMotor.braking.fullSpeed-inductionMotor.braking.offSpeed))
 	}
 	else

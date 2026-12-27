@@ -1593,6 +1593,22 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	LoadFIZ_DieselElectricDynamicBrake(Input);
 }
 
+// Engine: how the electrodynamic brake of an induction motor drive gives way: with inverters out, to the driver's limit, in an emergency
+void physics::Vehicle::LoadFIZ_EngineInductionBraking(std::string const &Input)
+{
+	auto &braking{inductionMotor.braking};
+	if (auto const loss{ToLower(extract_value("EDInverterLoss", Input))}; loss == "proportional")
+	{
+		braking.inverterLoss = InverterLossBraking::proportional;
+	}
+	else if (false == loss.empty() && loss != "off")
+	{
+		WriteLog(std::format("EDInverterLoss={} ignored: it has to be Off or Proportional, Off kept", loss));
+	}
+	physics::fiz::ReadNotNegative(braking.driverLimit, "EDLimitPN", Input);
+	physics::fiz::ReadNotNegative(braking.emergencyPressure, "EDEmergencyOff", Input);
+}
+
 // Engine: of an induction motor drive
 void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 {
@@ -1639,22 +1655,6 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 		inductionMotor.inverterCount = 1;
 	}
 	inductionMotor.inverters.resize(inductionMotor.inverterCount);
-}
-
-// Engine: how the electrodynamic brake of an induction motor drive gives way: with inverters out, to the driver's limit, in an emergency
-void physics::Vehicle::LoadFIZ_EngineInductionBraking(std::string const &Input)
-{
-	auto &braking{inductionMotor.braking};
-	if (auto const loss{ToLower(extract_value("EDInverterLoss", Input))}; loss == "proportional")
-	{
-		braking.inverterLoss = InverterLossBraking::proportional;
-	}
-	else if (false == loss.empty() && loss != "off")
-	{
-		WriteLog(std::format("EDInverterLoss={} ignored: it has to be Off or Proportional, Off kept", loss));
-	}
-	physics::fiz::ReadNotNegative(braking.driverLimit, "EDLimitPN", Input);
-	physics::fiz::ReadNotNegative(braking.emergencyPressure, "EDEmergencyOff", Input);
 }
 
 // Engine: what both kinds of diesels have, their heat among it

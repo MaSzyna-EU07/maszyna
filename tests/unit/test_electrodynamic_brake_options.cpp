@@ -58,7 +58,8 @@ TEST_CASE("electrodynamic brake: the vehicles of the game have none of the optio
 		CHECK_FALSE(motor.braking.forceBySpeed.IsDefined());
 		CHECK(motor.braking.driverLimit == 0.0);
 		CHECK_FALSE(motor.BrakingOffInEmergency(0.0));
-		CHECK(std::isinf(motor.BrakingForceCap(50.0)));
+		CHECK_FALSE(motor.BrakingOffInEmergency(-0.1));
+		CHECK_FALSE(motor.DriverLimitOn());
 		CHECK_FALSE(motor.traction.powerByVoltage.IsDefined());
 		CHECK(motor.TractionPower(1234.0) == motor.traction.maxPower);
 	}

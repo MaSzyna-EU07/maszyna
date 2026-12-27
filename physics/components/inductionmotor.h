@@ -13,13 +13,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <iterator>
 #include <limits>
 #include <map>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "physics/components/drivecurve.h"
 
 // an inverter of the drive
 struct Inverter
@@ -55,35 +55,11 @@ struct InductionMotorConverter
 	double brakingVoltsPerHertz = 0.0; // fcfuH: the same in electrodynamic braking, fcfu without it
 };
 
-// a figure of the drive by another one, given by points: in straight lines between them, level past the first and the last
-class DriveCurve
+// what the electrodynamic brake does with some of the inverters out (EDInverterLoss of the .fiz)
+enum class InverterLossBraking
 {
-  public:
-	bool IsDefined() const { return false == points.empty(); }
-	void Clear() { points.clear(); }
-	// a point given again takes the place of the one before
-	void Add(double const Argument, double const Value) { points.insert_or_assign(Argument, Value); }
-	double At(double const Argument) const
-	{
-		if (points.empty())
-		{
-			return 0.0;
-		}
-		auto const upper{points.upper_bound(Argument)};
-		if (upper == points.begin())
-		{
-			return upper->second;
-		}
-		auto const lower{std::prev(upper)};
-		if (upper == points.end())
-		{
-			return lower->second;
-		}
-		return std::lerp(lower->second, upper->second, (Argument - lower->first) / (upper->first - lower->first));
-	}
-
-  private:
-	std::map<double, double> points;
+	cutOff, // Off, the default: one inverter out takes the electrodynamic brake off the whole vehicle
+	proportional, // Proportional: the inverters still working brake, each with its share of the force and of the power
 };
 
 // what the drive gives in traction (the p_ entries of eimc before)
@@ -92,15 +68,8 @@ struct InductionMotorTraction
 	double startingForce = 0.0; // F0: the force at a standstill [kN]
 	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
 	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
-	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
 	DriveCurve powerByVoltage; // PvsU: the share of maxPower, from 0 to 1, by the voltage of the line [V]; none, all of it at any voltage
-};
-
-// what the electrodynamic brake does with some of the inverters out (EDInverterLoss of the .fiz)
-enum class InverterLossBraking
-{
-	cutOff, // Off, the default: one inverter out takes the electrodynamic brake off the whole vehicle
-	proportional, // Proportional: the inverters still working brake, each with its share of the force and of the power
+	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
 };
 
 // the electrodynamic brake of the drive (the p_ entries of eimc before)
@@ -108,14 +77,14 @@ struct InductionMotorBraking
 {
 	double maxForce = 0.0; // Fh: the most braking force [kN]
 	double maxPower = 0.0; // Ph: the most braking power [kW]
-	double offSpeed = 0.0; // Vh0: below this speed the electrodynamic brake gives nothing [km/h]
-	double fullSpeed = 0.0; // Vh1: above this speed the electrodynamic brake gives all it can; between the two it fades [km/h]
-	double cylinderPressureGain = 0.0; // abed: the share of the brake cylinder pressure the electrodynamic brake takes; 0: the air brake cuts it off
-	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
 	InverterLossBraking inverterLoss = InverterLossBraking::cutOff; // EDInverterLoss
 	DriveCurve forceBySpeed; // EDFList: the most braking force [kN] by the speed [km/h], within maxForce and maxPower; none, just the two
 	double driverLimit = 0.0; // EDLimitPN: the most braking force of the vehicle with the limit the driver switches on [kN]; 0: no such switch
 	double emergencyPressure = 0.0; // EDEmergencyOff: under this pressure of the brake pipe the braking is an emergency one, by the air alone [bar]; 0: the electrodynamic brake works in it too
+	double offSpeed = 0.0; // Vh0: below this speed the electrodynamic brake gives nothing [km/h]
+	double fullSpeed = 0.0; // Vh1: above this speed the electrodynamic brake gives all it can; between the two it fades [km/h]
+	double cylinderPressureGain = 0.0; // abed: the share of the brake cylinder pressure the electrodynamic brake takes; 0: the air brake cuts it off
+	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
 };
 
 // the values of the model of the drive in the step (eimv before)
@@ -195,18 +164,35 @@ struct InductionMotor
 	}
 
 	// whether the electrodynamic brake is taken off by an emergency braking, with the pressure of the brake pipe [bar]
-	bool BrakingOffInEmergency(double const PipePressure) const { return PipePressure < braking.emergencyPressure; }
+	bool BrakingOffInEmergency(double const PipePressure) const { return braking.emergencyPressure > 0.0 && PipePressure < braking.emergencyPressure; }
 
-	// the most the electrodynamic brake gives at the speed [km/h] besides its force and its power [kN], with every inverter
-	// working: the curve of the vehicle and the limit switched on by the driver; no limit without them. the driver's one is of
-	// the whole vehicle, so fewer inverters may give more each
-	double BrakingForceCap(double const Speed) const
+	// whether the driver's limit of the electrodynamic brake holds now (EDLimitPN)
+	bool DriverLimitOn() const { return brakingLimited && braking.driverLimit > 0.0; }
+	// the share of the air the force of the electrodynamic brake [kN] takes the place of with the driver's limit on: all of
+	// it at the limit, which is all the braking the driver wants then
+	double DriverLimitShare(double const Force) const { return std::clamp(Force / braking.driverLimit, 0.0, 1.0); }
+
+	// what the options of the vehicle take off the forces of its braking (state.fullForce, maxForce and force) at the speed
+	// [km/h]: the curve (EDFList), the driver's limit (EDLimitPN) and the inverters out (EDInverterLoss). a vehicle with none
+	// of them keeps the forces it has
+	void ApplyBrakingOptions(double const Speed)
 	{
-		auto const curve{braking.forceBySpeed.IsDefined() ? braking.forceBySpeed.At(Speed) : std::numeric_limits<double>::infinity()};
-		return brakingLimited && braking.driverLimit > 0.0 && inverterRatio > 0.0 ? std::min(curve, braking.driverLimit / inverterRatio) : curve;
+		if (braking.forceBySpeed.IsDefined())
+		{
+			capBraking(braking.forceBySpeed.At(Speed));
+		}
+		// the limit is of the whole vehicle, so fewer inverters may give more each
+		if (DriverLimitOn() && inverterRatio > 0.0)
+		{
+			capBraking(braking.driverLimit / inverterRatio);
+		}
+		// state.force stays the one of all the motors, the drive takes the working ones of it
+		if (braking.inverterLoss == InverterLossBraking::proportional && inverterRatio < 1.0)
+		{
+			state.fullForce *= inverterRatio;
+			state.maxForce *= inverterRatio;
+		}
 	}
-	// the force of the electrodynamic brake which takes the place of all the air: the most it gives, or the driver's limit [kN]
-	double BlendingForce() const { return brakingLimited && braking.driverLimit > 0.0 ? std::min(braking.maxForce, braking.driverLimit) : braking.maxForce; }
 	// the driver switches the limit over, on a vehicle which has it
 	void ToggleBrakingLimit() { brakingLimited = braking.driverLimit > 0.0 && false == brakingLimited; }
 
@@ -258,5 +244,14 @@ struct InductionMotor
 		         {"Fzad:", state.forceDemand},
 		         {"Imax:", state.currentLimit},
 		         {"Fful:", state.fullForce}}};
+	}
+
+  private:
+	// the forces of the braking within the most [kN]
+	void capBraking(double const Most)
+	{
+		state.fullForce = std::min(state.fullForce, Most);
+		state.maxForce = std::clamp(state.maxForce, -Most, Most);
+		state.force = std::clamp(state.force, -Most, Most);
 	}
 };
