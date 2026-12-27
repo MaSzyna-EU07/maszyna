@@ -221,7 +221,7 @@ enum TUniversalBrake // możliwe działania uniwersalnego przycisku hamulca
 	                    /// <summary>Anti-slip light braking button (ZR).</summary>
 	ub_AntiSlipBrake = 0x10, // przycisk przyhamowania przeciwposlizgowego - ZR
 	                         /// <summary>Button switching the driver's limit of the electrodynamic brake over (EDLimitPN; the vehicle).</summary>
-	ub_EDLimit = 0x40, // 0x20 is taken by the branch feat/br285-physics
+	ub_EDLimit = 0x40, // przycisk ograniczenia hamulca ED - POJAZD
 	                         /// <summary>Reserved sentinel — last bit flag (highest bit).</summary>
 	ub_Ostatni = 0x80000000 // ostatnia flaga bitowa
 };

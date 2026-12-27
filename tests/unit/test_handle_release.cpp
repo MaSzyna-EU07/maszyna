@@ -108,7 +108,7 @@ TEST_CASE("K5P release: the overcharge after a braking") {
 	CHECK(handle.overcharge() == doctest::Approx(0.0).epsilon(0.001));
 }
 
-TEST_CASE("K5P release: the overcharge falls after a release quicker than it comes in") {
+TEST_CASE("K5P release: after a quick release the overcharge still comes in whole, then falls by OPD") {
 	// the pressure is up in 5 s, then the overcharge in 7 s
 	handle handle{0.2, 0.28};
 	to_full_braking(handle);

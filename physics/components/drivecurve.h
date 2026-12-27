@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the drive of asynchronous motors fed by inverters (ElectricInductionMotor): its definition from the .fiz and its state
+// a curve of the drive of a vehicle given in the .fiz by its points, e.g. the most force by the speed (EDFList:)
 
 #pragma once
 

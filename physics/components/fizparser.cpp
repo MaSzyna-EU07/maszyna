@@ -47,7 +47,7 @@ enum class GovernorTable
 	fillSteps, // DieselFillSteps:
 };
 
-// the curve of an induction motor drive being read (DriveCurve in inductionmotor.h)
+// the curve of an induction motor drive being read (DriveCurve in drivecurve.h)
 enum class DriveCurveTable
 {
 	closed,
