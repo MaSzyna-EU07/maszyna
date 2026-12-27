@@ -966,7 +966,7 @@ existing data.
 - **A limit of the current from the line, set by the driver** (feat/br189-physics). A vehicle with induction motors and
   `LineCurrentLimit` has a setting of the most current it takes in traction, less `LineCurrentReserve` for the
   auxiliaries; braking and running on a genset aren't limited. The vehicle command `LineCurrentLimit` [A] sets it, 0 takes
-  it off, and all the locomotives in multiple share it; the screens get it as `line_current_limit`, 0 for none. There's
+  it off, and it goes to all the locomotives in multiple; the screens get it as `line_current_limit`, 0 for none. There's
   no command of the cab for it yet, and the AI doesn't set it. Notices: nobody without the key. Needs: the key, and a
   scenery which gives the command.
 - **The fans of the braking resistors by the current of the resistors** (feat/br189-physics). With
@@ -975,7 +975,8 @@ existing data.
   it was, though it takes a current from a power. Notices: nobody without the key. Needs: the key.
 - **The rotating masses of a vehicle out of its weight** (feat/br189-physics). With `MredWeight=No` in the `Param.` line
   `Mred` counts in the inertia alone, and the force of a gradient, the running resistance by the weight and the adhesion go
-  by the mass and the load. Without the key `Mred` weighs too, as before. Notices: nobody without the key. Needs: the key.
+  by the mass and the load. Without the key `Mred` weighs too, as before. The branch `fix/rotating-mass-weight`, put aside,
+  does it for every vehicle; see `docs/br189-physics.md`. Notices: nobody without the key. Needs: the key.
 - **Vehicles for more than one supply system** (feat/br189-physics). The sections `SupplySystem1:` .. `SupplySystem4:` of
   a vehicle with induction motors give the voltages of a system and what is different on it: the power, the current, the
   voltages of the motors, the electrodynamic brake and the winding in delta (`Delta=Yes`). The vehicle picks the system by

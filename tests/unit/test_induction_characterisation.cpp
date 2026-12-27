@@ -17,8 +17,10 @@
 
 // the real vehicles with induction motors and none of the keys a vehicle can have of its own (PhRes, ResistorFansByCurrent,
 // SupplySystem1:, EimEDLevel:, LineCurrentLimit, MredWeight): started up, run at full power and braked in full under a wire that
-// takes the energy, one that doesn't, one whose voltage answers the current and ones out of the range of the vehicle. what they do is kept as a hash: the keys of
-// one vehicle don't change the others. the message has a hash of every bit of every step as well, to compare two builds by
+// takes the energy, one that doesn't, one whose voltage answers the current and ones out of the range of the vehicle. what they
+// do is kept as a hash of the numbers of every second, rounded: the keys of one vehicle don't change the others. the last bits
+// depend on the compiler, so the test doesn't check them; its message has a hash of every bit of every step, to compare two
+// builds of one compiler by
 
 using test::definition;
 using test::vehicle;
