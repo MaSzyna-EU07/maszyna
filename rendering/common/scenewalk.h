@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "physics/vehicletypes.h"
+#include "rendering/common/highlight.h"
 #include "rendering/geometrybank.h"
 #include "rendering/openglcamera.h"
 #include "scene/scene.h"
@@ -159,6 +160,7 @@ class scene_walk
 	{
 		pick, // a colour for the picking of the scenery or the controls
 		pick_surface, // the gradient of a touch screen for the picking of the controls
+		pick_alpha, // pick with the alpha test of the texture
 		line, // the wires of the traction and the lines
 		line_shadow, // the shadows of the wires of the traction, blown aside by the wind as the wires are drawn (wire_sway.glsl)
 		billboard, // the glare of a lamp
@@ -266,6 +268,12 @@ class scene_walk
 	void drawOpaqueColour(TSubModel *Submodel);
 	void drawShadowCaster(TSubModel *Submodel);
 	void drawPickedControl(TSubModel *Submodel);
+	// the mask of a part of the cab which is to glow (gfx::highlight), in the pass and with the matrices of the colour pass. the area:
+	// what of the image the glow reaches, none for a part of a cab which isn't drawn any more
+	std::optional<glm::vec4> marked_area(gfx::highlight const &Highlight, float const Aspect) const;
+	void draw_marked(gfx::highlight const &Highlight);
+	void draw_marked(TSubModel *Submodel);
+	gfx::highlight m_marked; // asked for since the last frame
 	void drawStars(TSubModel *Submodel);
 	void drawTranslucent(TSubModel *Submodel);
 	void drawFreeSpotlight(TSubModel *Submodel);
