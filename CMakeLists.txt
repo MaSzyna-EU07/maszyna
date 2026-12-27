@@ -1305,6 +1305,8 @@ set(CORE_SOURCES
 "world/worldsourceeditor.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
+# and the reach of the cells of its catenary, written beside the index, for a load which streams the surroundings
+"world/tractionreach.cpp"
 "utilities/wholefile.cpp"
 # the files the last load of a scenario opened, opened ahead of its next load (file.openahead)
 "utilities/filesopenedahead.cpp"

@@ -73,6 +73,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/signals.h"
 #include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
+#include "world/tractionreach.h"
 #include "world/worldtiles.h"
 #include "scene/scenerychunks.h"
 #include "simulation/scenerychunks.h"
@@ -1495,6 +1496,30 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
         return;
     }
     WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, {} names of the logic)", file, index.trainsets.size(), index.names.size() ) );
+    // beside it, the reach of the cells of the catenary, for a load which streams the surroundings (world/tractionreach.h)
+    auto const reachfile { FileOnDiskToWrite( traction_reach::FileName( Global.asCurrentSceneryPath, scenario ) ) };
+    if( auto const failure { traction_reach::Write( reachfile, Loading.scratchpad.tractionreach ) }; false == failure.empty() ) {
+        ErrorLog( std::format( "Bad world source: the reach of the cells of the catenary: {}", failure ) );
+        return;
+    }
+    WriteLog( std::format( R"(World source: the reach of the cells of the catenary written: "{}", {} cells)", reachfile, Loading.scratchpad.tractionreach.size() ) );
+}
+
+// a load which streams the surroundings: the cells of the catenary made to reach as far as the load of the text had them, from the file
+// its packages were made with. without it, or with a file which can't be read, the catenary is joined by what the cells hold now
+void
+raise_traction_reach() {
+
+    auto const file { traction_reach::FileName( Global.asCurrentSceneryPath, Global.SceneryFile ) };
+    std::vector<traction_reach::Cell> reach;
+    if( auto const failure { traction_reach::Read( FileOnDisk( file ), reach ) }; false == failure.empty() ) {
+        WriteLog( std::format( "World tiles: the reach of the cells of the catenary isn't there ({}): the catenary is joined as the models made so far let it, maybe otherwise than from the text", failure ) );
+        return;
+    }
+    if( auto const refused { simulation::Region->RaiseCellReach( reach ) }; refused != 0 ) {
+        // an edit since the packages were made (the editor, eu07-package) moves the catenary without making the file anew
+        WriteLog( std::format( R"(World tiles: {} of the {} cells in "{}" are of no cell of the catenary here, they're left out: the catenary may be joined otherwise than from the text)", refused, reach.size(), file ) );
+    }
 }
 
 // the files which go into their stored files with world.binary.standalone: those the packages and the scenario read as files (the
@@ -4105,6 +4130,14 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     simulation::TrackPoints.Bind();
     // the catenary entries of the scenery files make their spans before these get tied together
     catenary_scene_loaded();
+    // the catenary is joined as from the text, whose cells hold every model when it is: a load which streams the surroundings makes them
+    // reach as far as the load of the text had them; that load notes how far they reach, for the packages it makes (world/tractionreach.h)
+    if( simulation::StreamedTiles() != 0 ) {
+        raise_traction_reach();
+    }
+    else {
+        Scratchpad.tractionreach = simulation::Region->TractionCellReach();
+    }
     simulation::Traction.InitTraction();
     catenary_scene_resolve();
     package_wide_catenary();
