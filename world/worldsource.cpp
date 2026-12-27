@@ -1701,23 +1701,21 @@ stored_pieces stored_records(std::string_view const name, std::string_view const
 	return stored;
 }
 
-// the text of the pieces of a stored file of version 7: each a text (0) or a record (world_source_record::record_piece, or
-// record_lines_piece with its line ends), made again of its fields as a load reads them (read_statement_record())
-std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
-	content.clear();
+// the pieces of a stored file of version 7 and on: each a text (0), a record (world_source_record::record_piece, or record_lines_piece
+// with its line ends), made again of its fields as a load reads them (read_statement_record()), or an instance record (version 8)
+std::string read_stored_pieces(world_source_binary::FieldReader &reader, std::vector<world_source_record::Piece> &pieces) {
+	pieces.clear();
 	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
 		auto const kind{reader.U8()};
 		if (kind == 0) {
-			content += reader.Text();
+			pieces.emplace_back(std::string{reader.Text()}, std::nullopt, std::nullopt);
 			continue;
 		}
 		if (kind == instance_piece) {
-			// the parser reads its template from the definition it names, as it does those of the packages
 			world_source_prefab::Instance instance;
 			if (false == world_source_prefab::Read(reader, instance, true))
 				return "an instance record of it can't be read";
-			world_source_prefab::Note(instance.file, instance.definition);
-			content += world_source_prefab::Directive(instance);
+			pieces.emplace_back(std::string{}, std::move(instance), std::nullopt);
 			continue;
 		}
 		world_source_record::Record record;
@@ -1732,9 +1730,29 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 		}
 		if (false == world_source_record::LineEndsFit(lineEnds))
 			return "the line ends of a record aren't in their order";
-		content += world_source_record::Statement(record, lineEnds);
+		pieces.emplace_back(std::string{}, std::nullopt, std::move(record), std::move(lineEnds));
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+// the text of the pieces of a stored file of version 7 and on, its records as their statements; the parser reads the template of an
+// instance record from the definition it names, as it does those of the packages
+std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
+	content.clear();
+	std::vector<world_source_record::Piece> pieces;
+	if (auto failure{read_stored_pieces(reader, pieces)}; false == failure.empty())
+		return failure;
+	for (auto const &piece : pieces) {
+		if (piece.instance.has_value()) {
+			world_source_prefab::Note(piece.instance->file, piece.instance->definition);
+			content += world_source_prefab::Directive(*piece.instance);
+		}
+		else if (piece.record.has_value())
+			content += world_source_record::Statement(*piece.record, piece.lineEnds);
+		else
+			content += piece.text;
+	}
+	return {};
 }
 
 // a piece of a stored file of version 7: a text, a record, or a record with the line ends inside its statement; of version 8 an
@@ -1814,6 +1832,18 @@ std::string UnpackStoredFile(std::string_view const packed, std::string &name, s
 			*records = version >= world_source_binary::record_version ? StoredRecords::made : StoredRecords::none;
 	}
 	return failure;
+}
+
+std::string StoredFilePieces(std::string_view const packed, std::uint32_t &version, std::vector<world_source_record::Piece> &pieces) {
+	std::string fields;
+	if (auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version)}; false == failure.empty())
+		return failure;
+	world_source_binary::FieldReader reader{fields};
+	static_cast<void>(reader.Text());
+	if (version >= world_source_binary::record_version)
+		return read_stored_pieces(reader, pieces);
+	pieces = {{std::string{reader.Text()}, std::nullopt, std::nullopt}};
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
 void LogNewerVersion(std::string_view const what, std::string_view const name, std::optional<std::uint32_t> const was, std::uint32_t const type) {
@@ -2797,20 +2827,53 @@ std::optional<package> earlier_package(std::string const &Folder, world_logic_ca
 	return header;
 }
 
-std::string read(std::string const &Folder, std::string &Text) {
+std::string read(std::string const &Folder, std::string &Text, std::vector<include_substitute::run_place> &Places) {
 	package_lines lines;
 	if (false == read_package_file(Folder, lines))
 		return "no package file of this version";
 	std::vector<std::string> texts(lines.regions.size());
 	std::map<std::size_t, marked_run> runs;
+	// of each run its region file, the line its text starts on in the text of that file, as RegionFileText() writes it, and the lines
+	// it ends
+	struct run_lines {
+		std::size_t region{0};
+		std::size_t line{0};
+		std::size_t ends{0};
+	};
+	std::map<std::size_t, run_lines> regionLines;
 	for (std::size_t index = 0; index < lines.regions.size(); ++index) {
 		if (false == read_file(std::filesystem::path{Folder} / lines.regions[index], texts[index]))
 			return std::format("the region file \"{}\" can't be read", lines.regions[index]);
 		std::pair<bool, std::uint64_t> where;
-		if (auto const failure{fileRuns(texts[index], lines.binary, runs, where)}; false == failure.empty())
+		std::map<std::size_t, marked_run> fileRunsRead;
+		if (auto const failure{fileRuns(texts[index], lines.binary, fileRunsRead, where)}; false == failure.empty())
 			return failure;
+		std::size_t line{1};
+		for (auto const &[number, marked] : fileRunsRead) {
+			if (false == runs.try_emplace(number, marked).second)
+				return std::format("the run {} is in the package twice", number);
+			// the text after the line of its mark
+			auto const ends{static_cast<std::size_t>(std::ranges::count(marked.text, '\n'))};
+			regionLines.try_emplace(number, index, line + 1, ends);
+			line += 1 + ends;
+		}
 	}
-	return joinRuns(runs, Text);
+	if (auto const failure{joinRuns(runs, Text)}; false == failure.empty())
+		return failure;
+	Places.clear();
+	Places.reserve(runs.size());
+	std::size_t line{1};
+	for (auto const &[number, marked] : runs) {
+		auto const &run{regionLines.at(number)};
+		Places.emplace_back(line, std::string{marked.layer}, lines.regions[run.region], run.line);
+		line += run.ends;
+	}
+	return {};
+}
+
+std::string read(std::string const &Folder, std::string &Text) {
+	std::vector<include_substitute::run_place> places;
+	return read(Folder, Text, places);
 }
 
 std::string ReadPackage(std::string const &folder, package &result) {
@@ -2921,7 +2984,8 @@ refusal refuse(std::string const &folder, package const &header, bool const stan
 } // namespace
 
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view const Text, world_logic_cache::context const &Ahead,
-                                             world_logic_cache::load_settings const &Settings, bool const AbsentMaps) {
+                                             world_logic_cache::load_settings const &Settings, bool const AbsentMaps,
+                                             std::function<bool(std::string const &Folder)> const &Records) {
 	// the packages of the file, of other scenarios too, which include the map with other directives: the one which stands for the
 	// most of the text and can be read there. a package of fewer of its includes may stand for a part of it too, but would leave the
 	// rest to files which may not be there. if there is none, the log says why the last one looked at can't
@@ -2941,12 +3005,16 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 		if (AbsentMaps && Standalone(header))
 			WriteLog(std::format(R"(World source: the files of the map of the package "{}" aren't there, the package is their source)", folder));
 		include_substitute result;
-		if (auto const failure{read(folder, result.text)}; false == failure.empty()) {
+		result.length = length;
+		result.name = folder.substr(Sceneryfolder.size());
+		if (Records && Records(folder)) {
+			WriteLog(std::format(R"(World source: the includes from "{}" on are loaded from the records of the package "{}")", File, folder));
+			return result;
+		}
+		if (auto const failure{read(folder, result.text, result.places)}; false == failure.empty()) {
 			refused = {std::format(R"(Bad world source: "{}" couldn't be read: {})", folder, failure), true};
 			continue;
 		}
-		result.length = length;
-		result.name = folder.substr(Sceneryfolder.size());
 		WriteLog(std::format(R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, result.text.size()));
 		return result;
 	}

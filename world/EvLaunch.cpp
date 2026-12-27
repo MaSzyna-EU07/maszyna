@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
 #include "Console/Console.h"
+#include "simulation/scenarioshift.h"
 #include "simulation/simulationtime.h"
 
 //---------------------------------------------------------------------------
@@ -95,7 +96,7 @@ std::string activation_key_token( int const Key ) {
 std::string activation_time_token( int Hour, int Minute ) {
 
     // NOTE: activation hour might be affected by user-requested time offset
-    if( auto const timeoffset{ static_cast<int>( Global.ScenarioTimeOffset * 60 ) }; timeoffset != 0 ) {
+    if( auto const timeoffset{ scenario_shift::Minutes( Global.ScenarioTimeOffset ) }; timeoffset != 0 ) {
         auto const adjustedtime{ clamp_circular( Hour * 60 + Minute - timeoffset, 24 * 60 ) };
         Hour = adjustedtime / 60 % 24;
         Minute = adjustedtime % 60;
@@ -111,7 +112,12 @@ std::string activation_time_token( int Hour, int Minute ) {
 
 bool TEventLauncher::Load(cParser *parser)
 { // wczytanie wyzwalacza zdarzeń
-    auto const definition { launcher_words::Read( *parser ) };
+    Load( launcher_words::Read( *parser ) );
+    return true;
+}
+
+void TEventLauncher::Load( launcher_words::Definition const &definition )
+{
     dRadius = definition.radius; // promień działania
     if (dRadius > 0.0)
         dRadius *= dRadius; // do kwadratu, pod warunkiem, że nie jest ujemne
@@ -131,7 +137,6 @@ bool TEventLauncher::Load(cParser *parser)
     }
 
     set_activation_time();
-    return true;
 }
 
 // the memory cell, the text and the values the launcher checks before it's set off
@@ -164,7 +169,7 @@ void TEventLauncher::set_activation_time() {
         iHour = int( DeltaTime - iMinute ) / 100; // godzina to setki
         DeltaTime = 0; // bez powtórzeń
         // potentially shift the provided time by requested offset
-        if( auto const timeoffset{ static_cast<int>( Global.ScenarioTimeOffset * 60 ) }; timeoffset != 0 ) {
+        if( auto const timeoffset{ scenario_shift::Minutes( Global.ScenarioTimeOffset ) }; timeoffset != 0 ) {
             auto const adjustedtime{ clamp_circular( iHour * 60 + iMinute + timeoffset, 24 * 60 ) };
             iHour = adjustedtime / 60 % 24;
             iMinute = adjustedtime % 60;

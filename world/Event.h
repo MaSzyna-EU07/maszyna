@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "input/command.h"
 #include "utilities/comparison.h"
+#include "utilities/functionref.h"
 #include "utilities/transparenthash.h"
 #include "world/whoismode.h"
 #include "world/eventnames.h"
@@ -26,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -69,7 +71,41 @@ public:
         std::vector<std::string> names;
         std::vector<basic_event const *> events;
     };
+    // what every event has after its type, as the text of its statement or its record of version 8 (world/worldloadlogic.cpp)
+    // gives it. either is made into the event by the same calls: LoadHead(), then Load() of its kind with the values of the kind,
+    // then LoadOptions()
+    struct Head {
+        double delay { 0.0 };
+        // the names of the targets, split at | and ,
+        std::vector<std::string> targets;
+    };
+    // an option after the values of the kind, randomdelay or departuredelay, with its value
+    struct Option {
+        bool departure { false };
+        double value { 0.0 };
+    };
+    // a test of the conditions of updatevalues, addvalues and multiple as written, before it is made sense of
+    struct ConditionTest {
+        enum class Kind { trackOccupied, trackFree, probability, memCompare, memCompareEx, unknown };
+        Kind kind { Kind::unknown };
+        // of probability
+        float probability { 0.f };
+        // of memcompareex: how the comparisons go together
+        std::string pass;
+        // of memcompare and memcompareex: what the cell's text and values are compared to, none where one isn't (*), and of
+        // memcompareex the operator of each
+        std::optional<std::string> text;
+        std::optional<double> value1;
+        std::optional<double> value2;
+        std::string textOperator;
+        std::string value1Operator;
+        std::string value2Operator;
+        // of an unknown word: the word, which goes to the log
+        std::string word;
+    };
 // methods
+    void LoadHead( Head const &Read );
+    void LoadOptions( std::span<Option const> Read );
     std::vector<scene::basic_node *> target_nodes() const;
     // the names the event refers to as its statement gives them, before init() resolves them: its targets, and what each kind adds
     // (the events a multiple sets off, the cell a copyvalues copies from)
@@ -177,8 +213,14 @@ protected:
         std::vector<TTrack *> tracks; // used by conditional_track
         bool has_else { false };
 
+        // the tests of the condition, read up to the next keyword of the event
+        static std::vector<ConditionTest> Read( cParser &Input );
         // the event name only goes to the log, for the faults found in the condition
+        void Load( std::span<ConditionTest const> Tests, std::string_view Eventname );
+        // Read() and Load() together
         void deserialize( cParser &Input, std::string_view Eventname );
+        // the values a memcompare or a memcompareex compares, with the operators and the pass of a memcompareex
+        void loadMemCompare( ConditionTest const &Test );
         void bind( basic_event::node_sequence *Nodes );
         void init( std::string_view Eventname );
         // adds the tracks the condition tests (trackfree, trackoccupied) which init() found
@@ -191,6 +233,12 @@ protected:
 // methods
     template <class TableType_>
     void init_targets( TableType_ &Repository, std::string const &Targettype, bool const Logerrors = true );
+    // the target model instances, as init_targets() finds them, but for one the streaming makes later or lets go of
+    // (simulation::kept_models::Expected()): it isn't missing, and is looked up as the event runs (model_target())
+    void init_model_targets();
+    // the model instance of the target, nullptr if it isn't made now: one the streaming makes is looked up by its name, as it may have
+    // been made or let go of since the event was set up
+    static TAnimModel *model_target( basic_node const &Target );
     // returns true if provided token is a an event desription keyword, false otherwise
     static bool is_keyword( std::string_view Token );
 
@@ -201,8 +249,8 @@ private:
 // methods
     // event type string
     virtual std::string type() const = 0;
-    // deserialization helper, converts provided string to a list of target nodes
-    virtual void deserialize_targets( std::string const &Input );
+    // the targets named, none among them, made the targets of the event
+    virtual void setTargets( std::vector<std::string> const &Names );
     // deserialize() subclass details
     virtual void deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) = 0;
     // run() subclass details
@@ -217,6 +265,8 @@ private:
     bool leadsName { false }; // see LeadRepeatedName()
 
     friend class event_manager;
+    // the unit tests, which compare the event made of a text with the one made of its record field by field
+    friend struct EventFieldsForTest;
 };
 
 
@@ -225,7 +275,7 @@ private:
 // TBD: replace the generic module with specialized mixins
 class input_event : public basic_event {
 
-    friend basic_event * make_event( cParser &Input, scene::scratch_data &Scratchpad );
+    friend basic_event * MakeEvent( std::string_view Type, std::string const &Name );
 
 protected:
 // types
@@ -252,6 +302,7 @@ protected:
 
 public:
     void collect_references( references &References ) const override;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -259,7 +310,18 @@ public:
 class updatevalues_event : public input_event {
 
 public:
+// types
+    // the values after the targets: the text and the values written into the cells, none where one isn't (*), and the tests of
+    // the condition
+    struct Values {
+        std::optional<std::string> text;
+        std::optional<double> value1;
+        std::optional<double> value2;
+        std::vector<ConditionTest> conditions;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
     // returns: true if the event should be executed immediately
@@ -278,6 +340,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     event_conditions m_conditions;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -285,7 +348,15 @@ private:
 class copyvalues_event : public input_event {
 
 public:
+// types
+    // the values after the targets, each where it is written: the cell copied from, and the mask of what is copied
+    struct Values {
+        std::optional<std::string> source;
+        std::optional<int> mask;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
     void collect_names( std::vector<std::string> &Names ) const override;
@@ -300,6 +371,7 @@ private:
     void run_() override;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -331,6 +403,7 @@ private:
     void run_() override;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -338,7 +411,17 @@ private:
 class putvalues_event : public input_event {
 
 public:
+// types
+    // the values after the targets: where the command is sent from, the command as written, and its values, none where one isn't
+    struct Values {
+        glm::dvec3 location { 0.0 };
+        std::string command;
+        std::optional<double> value1;
+        std::optional<double> value2;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read, scene::scratch_data &Scratchpad, std::string_view File );
     // prepares event for use
     void init() override;
     // input data access
@@ -359,6 +442,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
     //determines whether provided input should be passed to consist owner
     bool is_command_for_owner( input_data const &Input ) const;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -366,7 +450,14 @@ private:
 class whois_event : public input_event {
 
 public:
+// types
+    // the value after the targets, where it is written: what the event writes into the cells
+    struct Values {
+        std::optional<int> mask;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -380,6 +471,7 @@ private:
     void run_() override;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -401,6 +493,7 @@ private:
     void run_() override;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -408,7 +501,21 @@ private:
 class multi_event : public basic_event {
 
 public:
+// types
+    // the values after the targets: the events set off, each with whether it is set off when the conditions fail (after an odd
+    // number of the words else), whether the event runs when they fail (the words else read in all), and the tests of the condition
+    struct Child {
+        std::string name;
+        bool otherwise { false };
+    };
+    struct Values {
+        std::vector<Child> children;
+        bool otherwise { false };
+        std::vector<ConditionTest> conditions;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -442,6 +549,7 @@ private:
     std::vector<conditional_event> m_children; // events which are placed in the query when this event is executed
     event_conditions m_conditions;
     unsigned int leadComparison { 0 }; // the comparison flags off while it leads, given back when it no longer does
+    friend struct EventFieldsForTest;
 };
 
 
@@ -449,7 +557,15 @@ private:
 class sound_event : public basic_event {
 
 public:
+// types
+    // the values after the targets: the mode, and the radio channel where it is written
+    struct Values {
+        int mode { 0 };
+        std::optional<int> channel;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
     void collect_references( references &References ) const override;
@@ -462,8 +578,8 @@ private:
 // methods
     // event type string
     std::string type() const override;
-    // deserialization helper, converts provided string to a list of target nodes
-    void deserialize_targets( std::string const &Input ) override;
+    // the targets named, none among them, made the sounds of the event
+    void setTargets( std::vector<std::string> const &Names ) override;
     // deserialize() subclass details
     void deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) override;
     // run() subclass details
@@ -476,6 +592,7 @@ private:
     std::vector<basic_sound> m_sounds;
     int m_soundmode{ 0 };
     int m_soundradiochannel{ 0 };
+    friend struct EventFieldsForTest;
 };
 
 
@@ -485,7 +602,16 @@ private:
 class texture_event : public basic_event {
 
 public:
+// types
+    // the values after the targets: the skin replaced, the texture put on and the cell its parameters come from (none for none)
+    struct Values {
+        int skinIndex { 0 };
+        std::string skin;
+        std::string cell;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
     void collect_references( references &References ) const override;
@@ -512,6 +638,7 @@ private:
     int m_skinindex { 0 }; // index of target replacable skin
     std::string m_skin; // expression defining skin filename
     input_data m_input; // optional source of expression parameters
+    friend struct EventFieldsForTest;
 };
 
 
@@ -519,11 +646,25 @@ private:
 class animation_event : public basic_event {
 
 public:
+// types
+    // the values after the targets: the kind as written (rotate, translate, digital, clip, channel, or the file of a .vmd), the
+    // submodel (the clip, the channel) and the parameters, of which a clip and a channel have the first only, where it is written
+    struct Values {
+        std::string kind;
+        std::string submodel;
+        std::array<double, 4> parameters { 0.0 };
+        bool first { true };
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
     // the animation it set brought to its end at once, for the editor which shows it with the time stopped
     void finish() const;
+    // it turns or moves a part of its models (rotate, translate): what a model the streaming makes later keeps of it
+    bool MovesParts() const {
+        return m_animationtype == 1 || m_animationtype == 2; }
     // the form "clip <name> <pace>": an animation clip of the model (EU07M) started, or the clips stopped with a pace of 0
     static constexpr int clip_animation{ 16 };
     // the form "channel <name> <value>": a channel of the model (EU07M) set, which moves the joints and the clips bound to it
@@ -538,6 +679,9 @@ private:
     // run() subclass details
     void run_() override;
     void run_clips() const;
+    void run_streamed() const;
+    // the animation of a .vmd file, in the folder of the models
+    void loadFile( std::string const &File );
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
 // members
@@ -547,6 +691,7 @@ private:
 	std::list<std::weak_ptr<TAnimContainer>> m_animationcontainers;
     std::string m_animationfilename;
     std::vector<char> m_animationfiledata;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -554,7 +699,14 @@ private:
 class lights_event : public basic_event {
 
 public:
+// types
+    // the values after the targets: the state of each light, as many as written
+    struct Values {
+        std::vector<float> states;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -570,6 +722,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     std::vector<float> m_lights;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -577,7 +730,16 @@ private:
 class switch_event : public basic_event {
 
 public:
+// types
+    // the values after the targets: the state, and the rate and the delay of the move, each where it is written
+    struct Values {
+        int state { 0 };
+        std::optional<float> rate;
+        std::optional<float> delay;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -595,6 +757,7 @@ private:
     int m_switchstate{ 0 };
     float m_switchmoverate{ -1.f };
     float m_switchmovedelay{ -1.f };
+    friend struct EventFieldsForTest;
 };
 
 
@@ -602,7 +765,13 @@ private:
 class track_event : public basic_event {
 
 public:
+// types
+    struct Values {
+        float velocity { 0.f };
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -618,6 +787,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     float m_velocity{ 0.f };
+    friend struct EventFieldsForTest;
 };
 
 
@@ -626,7 +796,14 @@ private:
 class disconnector_event : public basic_event {
 
 public:
+// types
+    // the value after the targets: the state as written
+    struct Values {
+        std::string state;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -642,6 +819,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     int m_state { 0 }; // 0 zamknięty, 1 otwarty, 2 uszyniony
+    friend struct EventFieldsForTest;
 };
 
 
@@ -651,7 +829,17 @@ private:
 class buckle_event : public basic_event {
 
 public:
+// types
+    // the values after the targets: the amplitude, and the length, the centre and the side, each where it is written
+    struct Values {
+        float amplitude { 0.f };
+        std::optional<float> length;
+        std::optional<float> centre;
+        std::optional<float> side;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -667,6 +855,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     track_buckle::declared m_buckle;
+    friend struct EventFieldsForTest;
 };
 
 
@@ -674,7 +863,13 @@ private:
 class voltage_event : public basic_event {
 
 public:
+// types
+    struct Values {
+        float voltage { 0.f };
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -690,6 +885,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     float m_voltage{ -1.f };
+    friend struct EventFieldsForTest;
 };
 
 
@@ -697,7 +893,13 @@ private:
 class visible_event : public basic_event {
 
 public:
+// types
+    struct Values {
+        bool visible { false };
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -713,6 +915,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     bool m_visible{ true };
+    friend struct EventFieldsForTest;
 };
 
 
@@ -720,7 +923,13 @@ private:
 class friction_event : public basic_event {
 
 public:
+// types
+    struct Values {
+        float friction { 0.f };
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -736,6 +945,7 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     float m_friction{ -1.f };
+    friend struct EventFieldsForTest;
 };
 
 #ifdef WITH_LUA
@@ -760,7 +970,14 @@ private:
 class message_event : public basic_event {
 
 public:
+// types
+    // the values after the targets: the words of the message
+    struct Values {
+        std::vector<std::string> words;
+    };
 // methods
+    // makes the event of the values, read from its text or its record
+    void Load( Values const &Read );
     // prepares event for use
     void init() override;
 
@@ -776,12 +993,17 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     std::string m_message;
+    friend struct EventFieldsForTest;
 };
 
 
 
 basic_event *
 make_event( cParser &Input, scene::scratch_data &Scratchpad );
+// the event of the type (the word of its statement) and the name, with nothing read of it yet: what make_event() makes of the two words
+// it reads, and the record of an event of version 8. nullptr, logged, for a type which isn't one
+basic_event *
+MakeEvent( std::string_view Type, std::string const &Name );
 
 // the delay [s] for event_manager::AddToQuery() which puts an event added at Now behind one waiting in the queue to run at
 // Launchtime, as AddToQuery() keeps events of an equal time in the order they came: 0 when that one is due already
@@ -893,7 +1115,7 @@ public:
     // to them; the names lead to the rest as before. the events are the caller's to delete, and none of them may be in the queue.
     // returns: them, in their order
     std::vector<basic_event *>
-        take_out( std::function<bool( basic_event const * )> const &Taken );
+        take_out( function_ref<bool( basic_event const * )> Taken );
     // world.regions: takes the launchers Taken picks out of the collections, and out of the queue of the global ones. the
     // launchers are the caller's to delete. returns: them
     std::vector<TEventLauncher *>

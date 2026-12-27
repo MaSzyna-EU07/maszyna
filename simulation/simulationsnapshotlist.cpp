@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotscenario.h"
 #include "utilities/Globals.h"
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
@@ -73,6 +74,17 @@ std::string as_written(std::string const &Name, std::string_view const Text)
 		auto const end{at + name.size()};
 		if ((at == 0 || breaks.find(lower[at - 1]) != std::string_view::npos) && (end == lower.size() || breaks.find(lower[end]) != std::string_view::npos))
 			return std::string{Text.substr(at, name.size())};
+	}
+	return {};
+}
+
+// the name as the first of the trainsets with it writes it
+std::string as_written(std::string const &Name, std::map<int, std::string> const &Trainsets)
+{
+	for (auto const &[line, trainset] : Trainsets)
+	{
+		if (auto found{as_written(Name, trainset)}; false == found.empty())
+			return found;
 	}
 	return {};
 }
@@ -181,15 +193,8 @@ std::optional<saved_game> read_saved_game(std::string const &File)
 	{
 		auto const &name{players.front()->name};
 		auto vehicle{as_written(name, text)};
-		if (scenario.has_value())
-		{
-			for (auto const &[line, trainset] : scenario->trainsets)
-			{
-				if (false == vehicle.empty())
-					break;
-				vehicle = as_written(name, trainset);
-			}
-		}
+		if (vehicle.empty() && scenario.has_value())
+			vehicle = as_written(name, scenario->trainsets);
 		game.vehicle = data_text_to_utf8(vehicle.empty() ? name : vehicle);
 	}
 	game.title = scenario_title(text);
@@ -217,8 +222,16 @@ std::vector<saved_game> saved_games()
 		}
 		if (false == file.ends_with(extension) || false == entry->is_regular_file(error))
 			continue;
-		if (auto game{read_saved_game(file)}; game.has_value())
-			games.emplace_back(std::move(*game));
+		try
+		{
+			if (auto game{read_saved_game(file)}; game.has_value())
+				games.emplace_back(std::move(*game));
+		}
+		catch (std::system_error const &)
+		{
+			// a damaged file can name a scenery the system has no name for; the others are listed
+			ErrorLog(std::format("saved games: \"{}\" can't be read", file));
+		}
 	}
 	std::ranges::stable_sort(games, std::ranges::greater{}, &saved_game::saved);
 	return games;
@@ -228,9 +241,10 @@ std::string delete_saved_game(saved_game const &Game)
 {
 	std::filesystem::path const path{Game.file};
 	std::error_code error;
-	if (false == Game.file.ends_with(extension) || false == std::filesystem::equivalent(path.parent_path(), saved_games_folder(), error) || error)
+	if (false == Game.file.ends_with(extension) || std::filesystem::is_directory(path, error) || false == std::filesystem::equivalent(path.parent_path(), saved_games_folder(), error) || error)
 		return std::format("\"{}\" isn't a file of the saved games", Game.file);
-	if (std::filesystem::remove(path, error); error)
+	std::filesystem::remove(path, error);
+	if (error)
 		return std::format("\"{}\" can't be deleted: {}", Game.file, error.message());
 	return {};
 }

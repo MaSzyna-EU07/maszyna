@@ -304,6 +304,13 @@ struct earlier_cache {
 // reads the shared segments of the cache which a split can take over: those with a key, whose file is there and was made by this
 // build, of some bytes and with every statement within them, and with the files of their tapes listed. the cache needn't be current. returns the empty string when it was read, the reason why nothing can be taken otherwise
 std::string read_earlier(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, earlier_cache &Earlier);
+// a tape recorded whole: its bytes, the names of the files it was recorded from, and the places the outermost parser opened its
+// includes at (parser_tape::writer::includes())
+struct tape_source {
+	std::string_view bytes;
+	std::vector<std::string> const &files;
+	std::vector<std::size_t> const &includes;
+};
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
 // and their start state on its tape. the statements of the shapes of the cache (statement::cachedShapes) are left out: of the table,
 // and of the tapes but for the entries they hold besides their tokens (the groups of the templates opened and closed on the way),
@@ -312,8 +319,8 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 // string on success, the reason of the failure otherwise. the include entries go onto the tapes of the segments too, but those of the
 // includes the scenario file opens itself and the ends of the includes: what the patch of a tape after an edit finds the statements of
 // the templates by (world/worldtapepatch.h)
-// Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
-// files ends and another begins, though no statement of the scenario file stands between them
+// at the includes of the tape a run of the included files ends and another begins, though no statement of the scenario file stands
+// between them
 // Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
 // index of the segment after it (segment::file), rather than held in memory; for a tape of gigabytes. the caller removes the files
 // Earlier: given, a run of statements of the included files whose key is that of a shared segment of the cache written before is
@@ -321,7 +328,7 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 // are those the split would make
 // Cuts: the indices of the statements of the table, sorted, which begin a segment whatever comes before them: those which follow a run
 // of statements taken over from another cache, which isn't on the tape (split_reused())
-std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {}, earlier_cache const *Earlier = nullptr, std::vector<std::size_t> const &Cuts = {});
+std::string split_tape(tape_source const &Tape, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {}, earlier_cache const *Earlier = nullptr, std::vector<std::size_t> const &Cuts = {});
 // gives the shared segments split_tape() found to hold an include whole the key of the include noted at the place it opened, by that
 // place on the tape recorded whole
 void name_includes(std::vector<segment> &Segments, std::map<std::size_t, std::uint64_t> const &Keys);
@@ -344,7 +351,7 @@ struct reused_run {
 // each statement on its segment. no statement is left out, so the repeated events (statement_table::repeated_events) keep their
 // statements: one of the shapes of the cache (statement::cachedShapes) is refused. Source: the table of the cache the runs come from.
 // returns the empty string on success, the reason of the failure otherwise
-std::string split_reused(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::vector<reused_run> const &Runs, std::vector<segment> &Reused, statement_table const &Source, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
+std::string split_reused(tape_source const &Tape, std::vector<reused_run> const &Runs, std::vector<segment> &Reused, statement_table const &Source, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
 // the file the tape of the cache is recorded into as it's recorded (parser_tape::writer::spill), next to the cache: a name of its own,
 // as two games may record the same scenery at once. the Spillfiles of split_tape() are this name with ".segment" after it
 std::string TapeFileName(std::string const &Cachefile);
@@ -469,9 +476,14 @@ std::string read(std::string const &Filename, std::uint64_t Engine, load_setting
 // writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already; the tape
 // of each from memory or from its file, segment::file), the names of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
+// the names of the files of a tape, with the stamps of them
+struct stamped_files {
+	std::vector<std::string> const &files;
+	std::vector<file_stamp> const &stamps;
+};
 // as above, with the stamps of the files given rather than made by reading the files: for the patch of the cache after an edit
 // (world/worldlogicpatch.h), which knows them
-std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
+std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, stamped_files const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
 // the hash of the bytes of a shared segment, its name; never 0, which stands for a segment of the scenario
 std::uint64_t segment_hash(std::string_view Tape);
 

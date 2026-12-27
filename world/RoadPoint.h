@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
 #include "world/Road.h"
+#include "world/RoadPointReading.h"
 
 class TDynamicObject;
 class basic_event;
@@ -77,35 +78,11 @@ class roadpoint_node : public scene::basic_node
 		despawn,
 		crosswalk
 	};
-	struct vehicle_data
-	{
-		std::string folder; // where the vehicle is defined, in the folder of the vehicles
-		std::string skin;
-		std::string type; // name of its definition files
-		int load{0};
-		std::string loadtype;
-
-		bool operator==(vehicle_data const &Other) const = default;
-	};
-	struct state
+	using vehicle_data = roadpoint_reading::Vehicle;
+	// what the entry gives the point (world/RoadPointReading.h), and its kind
+	struct state : roadpoint_reading::Values
 	{
 		kind_type kind{kind_type::crossing};
-		glm::dvec3 position{0.0};
-		// level crossing
-		float clearance{6.f}; // distance along the road from the point to the places the vehicles stop at
-		float warning{800.f}; // how far along the rails a train coming closes the crossing
-		bool stoplines{true}; // lines are painted where the vehicles stop
-		std::string memcell; // name of the memory cell the scenery tells the crossing by; empty: the one named after the crossing
-		// point where vehicles appear
-		float interval{20.f}; // seconds from a vehicle to the next
-		float variation{0.5f}; // part of the interval which is drawn at random
-		float velocity{50.f}; // speed the vehicles appear with, and are told to keep, km/h
-		int count{6}; // how many vehicles of the point can be on the roads at a time. that many are made ready, drawn from the listed ones
-		std::vector<vehicle_data> vehicles;
-		// point where vehicles are taken away
-		float radius{2.f}; // vehicles on lanes this close to the point are taken
-		// pedestrian crossing
-		float length{4.f}; // how much of the road the stripes take along it
 
 		// brings the content to a usable form
 		void normalize();
@@ -121,8 +98,9 @@ class roadpoint_node : public scene::basic_node
 	// constructors
 	explicit roadpoint_node(scene::node_data const &Nodedata);
 	// methods
-	// restores content of the node from provided input stream; reads up to and including the closing statement
-	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the point as its entry is read (roadpoint_reading::Read(), the loader of the records), the position moved by Offset; what the
+	// reading found wrong goes to the log
+	void import_from(roadpoint_reading::Statement const &Statement, glm::dvec3 const &Offset);
 	state const &definition() const
 	{
 		return m_state;
@@ -209,10 +187,6 @@ class roadpoint_node : public scene::basic_node
 	float radius_() const override;
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;
-	// a property of the point read in import_from(), false where the Token is none it has
-	bool importProperty(std::string_view const Token, cParser &Input, int &Copies, bool &Counted);
-	// a vehicle of the point read in import_from(), from its node on; true where the point ends within it
-	bool importVehicle(cParser &Input, std::string const &Type, std::string const &Label);
 	void export_as_text_(std::ostream &Output) const override;
 	void bind_crossing();
 	void bind_stops();

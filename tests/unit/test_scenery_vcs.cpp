@@ -76,7 +76,7 @@ bool available(char const *program)
 // a name beyond ASCII given as UTF-8, as the version control of the scenery takes it, made a path of the file system
 fs::path utf8(std::string_view const name)
 {
-	return fs::path{std::u8string{reinterpret_cast<char8_t const *>(name.data()), name.size()}};
+	return fs::path{std::u8string(name.begin(), name.end())};
 }
 
 std::vector<Change> sorted(std::vector<Change> changes)

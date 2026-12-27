@@ -36,6 +36,9 @@ constexpr std::string_view cab_and_weather{"weatherstate rails state 0.059931371
                                            "player ep07-424 light0 0 light0dimmed 0 light1 1 light1dimmed 0 light2 0 light2dimmed 0 instrumentlight 1\n"
                                            "    desklight 0 timetablelight 0 radiovolume 0.725 fmpower 0 fmvolume 0.5 endplayer\n"};
 
+constexpr std::string_view kept_scenario{"scenario td.scn line \"|//$n Tor do\xb6wiadczalny\" line \"|//$i td.jpg\" line | line \"|time 10:34 06:30 19:00 endtime\"\n"
+                                         "    line \"|include td/drogi.scm end\" line | endscenario\n"};
+
 std::string header(int const Version)
 {
 	return std::format("snapshot {} scenery td.scn seed 2301474613 timer 63.52 tracks 99 switches 2 memcells 23 events 414 launchers 0 vehicles 4 names e079359431659af8 endsnapshot\n", Version);
@@ -51,6 +54,7 @@ std::vector<std::string> old_files()
 	    header(1) + start + "player ep07-424 cab 1 endplayer\n",
 	    header(2) + start + models + "player ep07-424 endplayer\n",
 	    header(3) + start + models + cab,
+	    header(4) + std::string{kept_scenario} + start + models + cab,
 	};
 }
 
@@ -97,6 +101,9 @@ TEST_CASE("snapshot: a file of each older version of the format is used, with wh
 		CHECK((snapshot::read_cab(*player, cab_just_made()) == cab_just_made()) == (version < 3));
 		// 4: the scenario. without it the one of the name in the header loads, as its file is now
 		CHECK(snapshot::read_scenario(read).has_value() == (version >= 4));
+		// 5: where the things stand. without it a scenery with any track, event, cell or vehicle more or less refuses the file
+		CHECK_FALSE(read.header()->has("places"));
+		CHECK(read.of("trackplace").empty());
 		CHECK(snapshot::take_refusals().empty());
 	}
 }
