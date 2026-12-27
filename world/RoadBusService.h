@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 
 // the stop of the buses in a bay beside a road (world/RoadBusBay.h): a bus stands in the bay for a set time with its doors open,
 // waits for a gap in the traffic of the lane it's to come back to, and after a while of waiting is let in by that traffic
+class TDynamicObject;
+
 namespace road_busstop
 {
 
@@ -28,7 +30,7 @@ constexpr double longest_pause{600.0};
 // what's to be seen from the bay at a moment
 struct sight
 {
-	void const *bus{nullptr}; // the first one in the bay, none without one
+	TDynamicObject const *bus{nullptr}; // the first one in the bay, none without one
 	bool still{false}; // it stands
 	bool gap{false}; // nobody on the lane is in its way
 	bool held{false}; // the ones on the lane would stop short of the place it comes back at
@@ -85,7 +87,7 @@ class service
 	// members
 	phase m_phase{phase::arriving};
 	traffic m_lane{traffic::free};
-	void const *m_bus{nullptr};
+	TDynamicObject const *m_bus{nullptr}; // only told apart from another
 	bool m_holds{false};
 	double m_settled{0.0};
 	double m_stood{0.0};
@@ -94,6 +96,8 @@ class service
 	double m_pause{0.0}; // s the bus waits before it's let out again, 0 until it fails to go
 };
 
-} // namespace road_busstop
+} // class TDynamicObject;
+
+namespace road_busstop
 
 //---------------------------------------------------------------------------

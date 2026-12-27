@@ -732,6 +732,13 @@ private:
         double direction; // 1 facing the way of the traffic, -1 the other way
     };
     static ForkPlace PlaceOnFork( TTrackFollower const &Axle, TTrack const &Fork );
+  public:
+    // m the axle the vehicle is counted by has to the end of the way through the fork of a lane beside a bay for the buses; the axle has
+    // to be on the fork
+    double LeftOfFork( TTrack const &Fork ) const {
+        auto const place { PlaceOnFork( LeadingAxle(), Fork ) };
+        return place.length - place.along; }
+  private:
     // the axle the vehicle is counted by, and the other one
     TTrackFollower const &LeadingAxle() const { return iAxleFirst ? Axle1 : Axle0; }
     TTrackFollower const &TrailingAxle() const { return iAxleFirst ? Axle0 : Axle1; }

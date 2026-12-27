@@ -121,7 +121,7 @@ char const *bay_without_way(road_node::state const &Road)
 {
 	if (Road.changing())
 		return STR_C("The buses pass the bay by: the piece gains or loses lanes");
-	return STR_C("The buses pass the bay by: it has to lie on this piece whole, be 2.5 m deep, with 10 m to stop and 10 m to drive in and out, and not across from another bay on the same lane");
+	return STR_C("The buses pass the bay by: it has to lie on this piece whole, be 2.5 m deep, with 10 m to stop and 10 m to drive in and out, and not across from another bay on the same lane, nor less than 20 m after one");
 }
 
 // moves the bay along the piece so none of it lies past the ends of the road. returns: false if there's no room for it

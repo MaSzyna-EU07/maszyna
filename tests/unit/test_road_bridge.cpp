@@ -71,13 +71,16 @@ TEST_CASE("road bridge: an entry reads back as it was written") {
 	entry read;
 	REQUIRE(road_bridge::parse(text, read));
 	CHECK(read == written);
+	// a texture can be given with settings of its own
+	written.material = "beton:s/most:r";
+	REQUIRE(road_bridge::parse(road_bridge::format(written), read));
+	CHECK(read == written);
 }
 
 TEST_CASE("road bridge: what isn't an entry isn't read") {
 	entry read{bridge(1.f, 9.f)};
 	auto const before{read};
-	for (auto const *text : {"", "1:2", "1:20:arch:1:1:5:5:5:none:none", "1:20:slab:1:1:5:5:5:rope:none", "x:20:slab:1:1:5:5:5:none:none", "1:20:slab:1.5:1:5:5:5:none:none", "1:20:slab:1:1:5:5:5:none:",
-	                         "1:20:slab:1:1:5:5:5:none:none:more"}) {
+	for (auto const *text : {"", "1:2", "1:20:arch:1:1:5:5:5:none:none", "1:20:slab:1:1:5:5:5:rope:none", "x:20:slab:1:1:5:5:5:none:none", "1:20:slab:1.5:1:5:5:5:none:none", "1:20:slab:1:1:5:5:5:none:"}) {
 		CAPTURE(text);
 		CHECK_FALSE(road_bridge::parse(text, read));
 	}

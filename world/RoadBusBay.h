@@ -87,7 +87,7 @@ void normalize(std::vector<entry> &Entries, double const Length);
 std::vector<entry> part(std::vector<entry> const &Entries, double const Length, double const From, double const To);
 // the same bays for the axis laid out the other way
 std::vector<entry> flipped(std::vector<entry> const &Entries, double const Length);
-// the bays of two pieces made one, the second going on from the end of the first. Length: of the axis of that piece
+// the bays of two pieces made one, the second going on from the end of the first. Length: of the axis of the two together
 std::vector<entry> joined(std::vector<entry> const &First, double const Firstlength, std::vector<entry> const &Second, double const Length);
 
 // the bay along the piece it belongs to

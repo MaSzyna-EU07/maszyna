@@ -63,9 +63,9 @@
   "checks": [
     {
       "type": "max_speed",
-      "limit": 36,
-      "from_distance": 1240,
-      "until_distance": 1290
+      "limit": 20,
+      "from_distance": 1256,
+      "until_distance": 1272
     },
     {
       "type": "keeps_moving",

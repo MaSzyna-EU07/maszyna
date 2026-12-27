@@ -478,7 +478,7 @@ void add_wall_end(std::vector<world_vertex> &Output, layout const &Layout, bool 
 bool parse(std::string_view const Text, entry &Entry)
 {
 	auto const fields{fields_of(Text)};
-	if (fields.size() != 10 || fields[9].empty())
+	if (fields.size() < 10 || fields[9].empty())
 		return false;
 	auto const type{index_of(kind_names, fields[2])};
 	auto const rails{index_of(railing_names, fields[8])};
@@ -493,7 +493,8 @@ bool parse(std::string_view const Text, entry &Entry)
 	}
 	result.type = static_cast<kind>(*type);
 	result.rails = static_cast<railing>(*rails);
-	result.material = std::string{fields[9]};
+	// the last one is the rest of the text: a name of a texture can have colons of its own
+	result.material = std::string{Text.substr(static_cast<std::size_t>(fields[9].data() - Text.data()))};
 	confine(result);
 	Entry = result;
 	return true;

@@ -21970,8 +21970,8 @@ msgstr "Autobusy prowadzone przez komputer wjeżdżają do zatoki, stoją w niej
 msgid "The buses pass the bay by: the piece gains or loses lanes"
 msgstr "Autobusy omijają zatokę: na tym odcinku przybywa albo ubywa pasów"
 
-msgid "The buses pass the bay by: it has to lie on this piece whole, be 2.5 m deep, with 10 m to stop and 10 m to drive in and out, and not across from another bay on the same lane"
-msgstr "Autobusy omijają zatokę: musi w całości leżeć na tym odcinku, mieć 2,5 m głębokości, 10 m na postój i po 10 m na wjazd i wyjazd, i nie może leżeć naprzeciw innej zatoki przy tym samym pasie"
+msgid "The buses pass the bay by: it has to lie on this piece whole, be 2.5 m deep, with 10 m to stop and 10 m to drive in and out, and not across from another bay on the same lane, nor less than 20 m after one"
+msgstr "Autobusy omijają zatokę: musi w całości leżeć na tym odcinku, mieć 2,5 m głębokości, 10 m na postój i po 10 m na wjazd i wyjazd, i nie może leżeć naprzeciw innej zatoki przy tym samym pasie ani mniej niż 20 m za nią"
 
 msgid "Bus bays changed, Ctrl+Z takes it back"
 msgstr "Zatoki autobusowe zmienione, Ctrl+Z cofa"

@@ -48,6 +48,7 @@ class stop
 
   private:
 	sight look() const;
+	TDynamicObject const *bus_on_fork(double &Along) const;
 	void look_at_lane(sight &Sight, double const Buslength) const;
 	// tells the first bus on its way to the bay to wait ahead of it while there's no room
 	void hold_back() const;

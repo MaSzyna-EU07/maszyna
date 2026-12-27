@@ -303,7 +303,7 @@ bool editor_mode::render_road_bridge_fields(road_bridge::entry &Bridge)
 		Bridge.rails = static_cast<road_bridge::railing>(std::clamp(railing, 0, 2));
 		changed = true;
 	}
-	if (render_road_material(STR_C("Concrete##roadbridge"), Bridge.material))
+	if (render_road_material("Concrete##roadbridge", Bridge.material))
 		changed = true;
 	return changed;
 }

@@ -336,7 +336,8 @@ TEST_CASE("road bus bay: there's no way through a bay which is too small, off th
 
 TEST_CASE("road bus bay: a bus stands for its time with the doors open, then waits for a gap") {
 	road_busstop::service service;
-	int const bus{0};
+	int const place{0};
+	auto const *bus{reinterpret_cast<TDynamicObject const *>(&place)}; // only told apart from another
 	road_busstop::sight sight;
 	auto const run = [&service, &sight](double const Seconds) {
 		for (int step = 0; step < static_cast<int>(Seconds * 10.0 + 0.5); ++step) {
@@ -345,7 +346,7 @@ TEST_CASE("road bus bay: a bus stands for its time with the doors open, then wai
 	};
 	run(5.0);
 	CHECK_FALSE(service.doors());
-	sight.bus = &bus;
+	sight.bus = bus;
 	run(5.0);
 	CHECK_FALSE(service.doors());
 	// on its way to its place it's told to stop once it has to brake for it
@@ -380,8 +381,9 @@ TEST_CASE("road bus bay: a bus stands for its time with the doors open, then wai
 
 TEST_CASE("road bus bay: the traffic slows down for a bus which waits for long, and lets it in") {
 	road_busstop::service service;
-	int const bus{0};
-	road_busstop::sight sight{&bus, true, false, false, false, true, false};
+	int const place{0};
+	auto const *bus{reinterpret_cast<TDynamicObject const *>(&place)}; // only told apart from another
+	road_busstop::sight sight{bus, true, false, false, false, true, false};
 	auto const run = [&service, &sight](double const Seconds) {
 		for (int step = 0; step < static_cast<int>(Seconds * 10.0 + 0.5); ++step) {
 			service.step(sight, 0.1);
@@ -433,9 +435,10 @@ TEST_CASE("road bus bay: a bay is made shorter for the buses on a short piece")
 }
 
 TEST_CASE("road bus bay: a bus which has to stand short of its place moves up to it, unless it can't") {
-	int const bus{0};
+	int const place{0};
+	auto const *bus{reinterpret_cast<TDynamicObject const *>(&place)}; // only told apart from another
 	road_busstop::service service;
-	road_busstop::sight sight{&bus, true, false, false, false, false, false};
+	road_busstop::sight sight{bus, true, false, false, false, false, false};
 	auto const run = [&service, &sight](double const Seconds) {
 		for (int step = 0; step < static_cast<int>(Seconds * 10.0 + 0.5); ++step) {
 			service.step(sight, 0.1);

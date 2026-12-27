@@ -1310,6 +1310,8 @@ void editor_mode::undo_one()
         redoSnap.node_name = snap.node_name;
         redoSnap.serialized = snap.serialized;
         redoSnap.position = snap.position;
+        redoSnap.rotation = snap.rotation;
+        redoSnap.scale = snap.scale;
         redoSnap.node_ptr = nullptr;
         redoSnap.uuid = snap.uuid;
         redoSnap.layer = snap.layer;
@@ -1321,6 +1323,7 @@ void editor_mode::undo_one()
             scene::Layers.move(created, snap.layer); // back to the layer it was deleted from, rather than the active one
             created->location(snap.position);
             created->Angles(snap.rotation);
+            scene::basic_editor::scale(created, snap.scale);
             m_node = created;
             m_node->uuid = snap.uuid; // restore original UUID for better tracking (not strictly necessary) 
             add_to_hierarchy(created);
@@ -1416,6 +1419,8 @@ void editor_mode::redo_delete(EditorSnapshot const &snap)
     hist.node_name = snap.node_name;
     hist.serialized = snap.serialized;
     hist.position = snap.position;
+    hist.rotation = snap.rotation;
+    hist.scale = snap.scale;
     hist.uuid = snap.uuid;
     hist.layer = snap.layer;
     hist.joined = snap.joined;

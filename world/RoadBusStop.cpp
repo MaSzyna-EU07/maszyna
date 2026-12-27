@@ -165,6 +165,23 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 	}
 }
 
+// the bus still counted as on the fork whose front is in the part of the bay for the buses already, nullptr if there's none. Along:
+// receives where it is from the start of that part, so less than 0
+TDynamicObject const *stop::bus_on_fork(double &Along) const
+{
+	for (auto *vehicle : m_paths.fork->Dynamics)
+	{
+		if (vehicle == nullptr || false == driven(*vehicle) || false == heads_for_bay(*vehicle, m_paths.fork))
+			continue;
+		if (auto const left{vehicle->LeftOfFork(*m_paths.fork)}; left < front_overhang(*vehicle))
+		{
+			Along = -left;
+			return vehicle;
+		}
+	}
+	return nullptr;
+}
+
 sight stop::look() const
 {
 	sight result;
@@ -176,11 +193,17 @@ sight stop::look() const
 			first = vehicle;
 	}
 	result.leaving = false == m_paths.out->Dynamics.empty();
+	auto along{first != nullptr ? first->RaTranslationGet() : 0.0};
+	if (first == nullptr && m_paths.stand->Dynamics.empty())
+	{
+		// in a short bay a bus stops with only its front in the part for the buses, and it's counted as on the fork still
+		first = bus_on_fork(along);
+	}
 	if (first != nullptr)
 	{
 		result.bus = first;
 		auto const speed{std::abs(first->physics->V())};
-		auto const left{m_paths.stand->Length() - stand_margin - first->RaTranslationGet() - front_overhang(*first)};
+		auto const left{m_paths.stand->Length() - stand_margin - along - front_overhang(*first)};
 		result.still = speed < still_speed;
 		result.placed = left < place_reach;
 		result.braking = left < stopping_distance(speed);
@@ -265,7 +288,7 @@ void stop::update(double const Deltatime)
 	m_busorder->m_velocity = (m_service.released() ? -1.0 : 0.0);
 	// a driver who's a little past the place of the order no longer goes by it
 	if (m_service.holds())
-		static_cast<TDynamicObject const *>(sight.bus)->Mechanik->HoldAtBusStop();
+		sight.bus->Mechanik->HoldAtBusStop();
 	switch (m_service.lane())
 	{
 	case traffic::free:
@@ -279,7 +302,7 @@ void stop::update(double const Deltatime)
 		break;
 	}
 	hold_back();
-	auto const *bus{static_cast<TDynamicObject const *>(sight.bus)};
+	auto const *bus{sight.bus};
 	if (auto const doors{m_service.doors()}; bus != nullptr && doors != (m_doors && m_served == bus))
 	{
 		operate_doors(bus, doors);

@@ -913,7 +913,9 @@ the car: it has to keep its speed.
 
 `berliet_td_bus_bay_queue` (fragment `td_bus_bay.scn`): two buses and a queue at a bay beside a road with room for one bus. The first
 bus stands in the bay for 60 s and goes on, the second waits for it on the lane, and the cars of a spawn point held up behind it
-stay on the road, though they stand there longer than the 15 s after which such a car is taken off.
+stay on the road, though they stand there longer than the 15 s after which such a car is taken off. `berliet_td_bus_bay_second` is the
+same seen from the second bus, which has 60 s of its own in the bay. In `berliet_td_bus_bay_short` (fragment `td_bus_bay_short.scn`) the
+bay is the shortest one the buses drive into; a bus used to stand there for good.
 `golf_td_bus_bay_slowed` (fragment `td_bus_bay_slowed.scn`): cars with no gap between them pass a bay while the bus waits to come
 back to the lane, so they are slowed down to 20 km/h there. The car under test has to drive on at the speed of the road past the bay,
 with another bay ahead of it; the cars used to keep to 20 km/h.

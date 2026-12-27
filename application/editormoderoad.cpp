@@ -2856,6 +2856,10 @@ std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
 		{
 			auto const &state{road->definition()};
 			count({state.surface, state.sides[0].material, state.sides[1].material, state.kerbmaterial, state.bankmaterial, state.median.material});
+			std::set<std::string> bridges;
+			for (auto const &bridge : state.bridges)
+				bridges.emplace(bridge.material);
+			count(bridges);
 		}
 	for (auto const *junction : simulation::Junctions.sequence())
 		if (junction != nullptr && false == junction->m_editorremoved)

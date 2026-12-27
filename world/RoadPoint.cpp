@@ -248,7 +248,7 @@ TTrack *nearest_lane(glm::dvec3 const &Point, double const Reach, double &Statio
 		// where the buses turn off into a bay the lane is a fork, which nothing can be put on: that's the end of the lane before it
 		for (auto *fork : road->links())
 		{
-			if (fork == nullptr || fork->m_busroute == 0 || out_of_reach(fork->m_paths.front(), Point, Reach))
+			if (fork == nullptr || fork->m_busroute == 0 || fork->trPrev == nullptr || out_of_reach(fork->m_paths.front(), Point, Reach))
 			{
 				continue;
 			}
