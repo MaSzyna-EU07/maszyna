@@ -1200,7 +1200,7 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 				continue;
 			auto name{sweep->definition().model};
 			std::transform(name.begin(), name.end(), name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-			if (name.rfind("@cbp/", 0) != 0 && name.find("przejazd") == std::string::npos && name.find("plyt") == std::string::npos)
+			if (name.rfind("@cbp/", 0) != 0 && name.find("przejazd") == std::string::npos)
 				continue;
 			take(sweep->create_shapes(), built.panels);
 		}

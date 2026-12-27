@@ -645,7 +645,7 @@ TEST_CASE("a road becomes a record with its axis and its properties in their ord
 	static_cast<void>(made(RoadType(), "node 600 0 Droga_1 road 0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 lanes 2 1 lanesto 1 1 width 3.25 velocity 50 taper 1 0.8 lane f1 velocity 40 "
 	                                   "change f1 b1 none surface Asfalt/Dark surfacetype paved texlength 5 texangle 15 side both sidewalk 2 chodnik kerb 0.12 slope 1 0.4 "
 	                                   "markings white friction 0.8 environment flat weight 50 median island 1 1.5 wysepka medianround 2 2 kerbs left 0.15 kraweznik "
-	                                   "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad"));
+	                                   "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout crossing rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad"));
 	static_cast<void>(made(RoadType(), "node -1 0 r2 road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 endroad"));
 	// a word the game passes over with an error in the log is left out
 	auto const record{made(RoadType(), "node -1 0 r road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 strange lanes 1 1 endroad")};

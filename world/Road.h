@@ -71,7 +71,9 @@ class owned_shapes
 // lanesto <along the axis> <against the axis>: lanes the piece has at the end of its axis, where these aren't the ones it starts with,
 // texangle <degrees>: the image of the surface laid flat over the world and turned by that much, not along the road (left out: along the road),
 // rough <metres up and down> <metres a wave>: an uneven road, such as a dirt one (left out: even),
-// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>: a safety barrier, see world/RoadBarrier.h; can be repeated
+// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>: a safety barrier, see world/RoadBarrier.h; can be repeated,
+// crossing: the piece was laid over a level crossing by the editor, so it's cut along the rails and under the crossing panels (left out:
+// the road is drawn whole, as it always was)
 class road_node : public scene::basic_node
 {
 
@@ -165,6 +167,7 @@ class road_node : public scene::basic_node
 		std::array<bank_data, 2> banks; // left, right
 		std::string bankmaterial{"none"}; // what a bank is covered with, other than one of a shoulder, which goes with the shoulder
 		bool roundabout{false}; // the piece is a part of a roundabout: traffic on it goes ahead of the traffic joining it
+		bool crossing{false}; // laid by the editor over a level crossing: only such a piece is cut at the rails and has its lanes on their heads
 		// rough <m> <m>: what's seen of the piece rises and falls by up to this much (m) in waves about roughscale m long, the same
 		// way at every piece over the same ground, so the pieces meet; the traffic goes by the axis. 0: even, as a road always was
 		float rough{0.f};

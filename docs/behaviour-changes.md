@@ -1257,6 +1257,13 @@ existing data.
   turned on in the settings (off by default), lines edited as a whole. The model of the lines is kept in the binary file of the
   world source its tracks are in; a scenery of text has none. A file with a model, the panels of level crossings (`@cbp/`) and an own
   switch template with `frog movable` can't be read by the builds before this; they are written only where these are used.
+- **A road the editor lays over a level crossing is cut along the rails** (#678). Such a piece has the new word `crossing` in its
+  `node ... road`: only a piece with it has its surface cut at the rails and under the crossing panels, and its lanes led over the
+  heads of the rails. The roads of the sceneries made before have no such word and stay as they were, looks and lanes. The builds
+  before this log an unknown property of the road and draw it whole. Notices: nobody until a crossing is laid. Needs: nothing.
+- **New optional words in the comments the editor keeps its data in** (#678): `aligned` at the end of `//$o` (the photo was set
+  onto the scenery by hand) and the line `//$j setup ...` (the norms, speed and rail of the project) in a scenery of the wizard.
+  Older builds pass over them.
 - **A new scenery of the wizard is in the binary format** (#678): `scenery/source/files/<name>.scn.eu07` with its index, no `.scn`.
   Notices: whoever looked for the text file, which File / "Export to .scn" gives. Needs: nothing; older builds don't open it.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own

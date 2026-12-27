@@ -1579,6 +1579,10 @@ bool road_node::import_lane_property(node_entries::Entry const &Entry, pending_d
 	{
 		m_state.roundabout = true;
 	}
+	else if (token == "crossing")
+	{
+		m_state.crossing = true;
+	}
 	else
 	{
 		return false;
@@ -2022,6 +2026,8 @@ std::string road_node::crossing_report() const
 
 void road_node::fit_lanes()
 {
+	if (false == m_state.crossing)
+		return;
 	std::vector<TTrack *> fitted;
 	{
 		// on a curved body in the view at the piece, as its geometry is made (cut_crossing()); the paths go back into the world
@@ -2396,6 +2402,9 @@ std::vector<world_vertex> road_node::cut_crossing(std::vector<std::vector<world_
 	m_gaptracks.clear();
 	m_bridges.clear();
 	m_covers.clear();
+	// the roads of the sceneries made before go on as they were
+	if (false == m_state.crossing)
+		return {};
 	// on a curved body in the view at the piece, where the vertical is +y; what's made goes back into the world
 	world_geometry::view_scope const view{road_axis{m_state.axis}.point(0.5)};
 	auto const road{viewed(m_state)};
@@ -5803,6 +5812,10 @@ void road_node::export_as_text_(std::ostream &Output) const
 	{
 		Output << "roundabout ";
 	}
+	if (road.crossing)
+	{
+		Output << "crossing ";
+	}
 	if (road.rough > 0.f)
 	{
 		Output << "rough " << road.rough << ' ' << road.roughscale << ' ';
@@ -6008,13 +6021,14 @@ void keep_top(road_crossing::panel &Panel)
 	Panel.faces = std::move(top);
 }
 
-// a name of a model of the crossings (przejazdy/) or of the slabs (plyty), or of a panel made of its drawings
+// a name of a model of the crossings (przejazdy/plyty_przejazd_wew_2_seg and the like), or of a panel made of its drawings; the slabs of
+// yards and platforms (przemysl/plyty_jumbo_plac) aren't
 bool panel_name(std::string Name)
 {
 	if (crossing_panels::spec spec; crossing_panels::parse(Name, spec))
 		return true;
 	std::transform(Name.begin(), Name.end(), Name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-	return Name.find("przejazd") != std::string::npos || Name.find("plyt") != std::string::npos;
+	return Name.find("przejazd") != std::string::npos;
 }
 
 } // namespace

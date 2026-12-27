@@ -2663,7 +2663,7 @@ bool same_state(road_node::state const &A, road_node::state const &B)
 			return false;
 	if (std::abs(A.axis.rolls[0] - B.axis.rolls[0]) > 1e-3f || std::abs(A.axis.rolls[1] - B.axis.rolls[1]) > 1e-3f)
 		return false;
-	if (A.forward != B.forward || A.backward != B.backward || A.lanes.size() != B.lanes.size() || A.markings != B.markings || A.surface != B.surface || A.taper != B.taper || A.kerbs != B.kerbs ||
+	if (A.forward != B.forward || A.backward != B.backward || A.lanes.size() != B.lanes.size() || A.markings != B.markings || A.surface != B.surface || A.taper != B.taper || A.kerbs != B.kerbs || A.crossing != B.crossing ||
 	    A.missing != B.missing || A.median.type != B.median.type || A.median.width != B.median.width || false == (A.banks[0] == B.banks[0]) || false == (A.banks[1] == B.banks[1]))
 		return false;
 	for (std::size_t i = 0; i < A.lanes.size(); ++i)
@@ -2833,6 +2833,7 @@ bool editor_road::settle_crossing(road_node &Road, record &Record, level_crossin
 		{
 			auto state{part(oriented[piece->source], piece->from, piece->to)};
 			state.axis = piece->axis;
+			state.crossing = true;
 			auto const middle{starts[piece->source] + 0.5 * (piece->from + piece->to) * (starts[piece->source + 1] - starts[piece->source])};
 			auto const *look{middle < 0.5 * (from + to) ? (before != nullptr ? before : after) : (after != nullptr ? after : before)};
 			if (piece->deck)
