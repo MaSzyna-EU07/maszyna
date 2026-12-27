@@ -43,7 +43,7 @@ textureLookups() {
 
 } // namespace
 
-// Ra 2015-01: sprawdzenie dostępności tekstury o podanej nazwie
+// checks if the texture of the given name is available
 std::string
 TextureTest( std::string const &Name ) {
     auto &lookups { textureLookups() };
@@ -110,7 +110,7 @@ material_data::assign( std::string const &Replacableskin ) {
         } while( skinindex < 4 );
         multi_textures = skinindex;
         if( multi_textures == 0 ) {
-            // zestaw nie zadziałał, próbujemy normanie
+            // the set didn't work, try the usual way
             replacable_skins[ 1 ] = GfxRenderer->Fetch_Material( Replacableskin );
         }
     }
@@ -121,18 +121,18 @@ material_data::assign( std::string const &Replacableskin ) {
 
     // BUGS! it's not entierly designed whether opacity is property of material or submodel,
     // and code does confusing things with this in various places
-    textures_alpha = GfxRenderer->Material(replacable_skins[1])->is_translucent() ? 0x31310031 : // tekstura -1 z kanałem alfa - nie renderować w cyklu nieprzezroczystych
-	                                                                                0x30300030; // wszystkie tekstury nieprzezroczyste - nie renderować w cyklu przezroczystych
+    textures_alpha = GfxRenderer->Material(replacable_skins[1])->is_translucent() ? 0x31310031 : // texture -1 with an alpha channel - not drawn in the opaque pass
+	                                                                                0x30300030; // all textures opaque - not drawn in the translucent pass
     if( GfxRenderer->Material( replacable_skins[ 2 ] )->is_translucent() ) {
-        // tekstura -2 z kanałem alfa - nie renderować w cyklu nieprzezroczystych
+        // texture -2 with an alpha channel - not drawn in the opaque pass
         textures_alpha |= 0x02020002;
     }
     if( GfxRenderer->Material( replacable_skins[ 3 ] )->is_translucent() ) {
-        // tekstura -3 z kanałem alfa - nie renderować w cyklu nieprzezroczystych
+        // texture -3 with an alpha channel - not drawn in the opaque pass
         textures_alpha |= 0x04040004;
     }
     if( GfxRenderer->Material( replacable_skins[ 4 ] )->is_translucent() ) {
-        // tekstura -4 z kanałem alfa - nie renderować w cyklu nieprzezroczystych
+        // texture -4 with an alpha channel - not drawn in the opaque pass
         textures_alpha |= 0x08080008;
     }
 }

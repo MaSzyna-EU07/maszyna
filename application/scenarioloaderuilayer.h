@@ -55,7 +55,7 @@ public:
 	void fade_out();
 private:
 	// List: nullptr for the one of the window of the loading screen
-	void draw( ImDrawList *List );
+	void draw( ImDrawList *List ) const;
 
 	/// <summary>
 	/// Loads random trivia from lang/trivia.json

@@ -131,7 +131,7 @@ private:
     void
         discard_value( cParser &Input, bool const Loadnow );
     void
-        deserialize_attribute( cParser &Input, std::string const &Key, int const Priority, bool const Loadnow );
+        deserialize_attribute( cParser &Input, std::string_view Key, int const Priority, bool const Loadnow );
     void
         deserialize_param( cParser &Input, std::string const &Key, int const Priority );
     void
@@ -201,7 +201,7 @@ public:
     std::size_t
         size() const { return m_materials.size(); }
     // material updates executed when environment changes
-    // TODO: registerable callbacks in environment manager
+    // GE#692: registerable callbacks in environment manager
     void
         on_weather_change();
     void
