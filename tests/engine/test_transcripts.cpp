@@ -31,7 +31,7 @@ std::string shown(ui::TTranscripts &Captions)
 {
 	Captions.Update();
 	std::string text;
-	for (auto const &line : Captions.aLines)
+	for (auto const &line : Captions.Lines())
 	{
 		text += line.asText + ';';
 	}
@@ -100,7 +100,7 @@ TEST_CASE("captions: a line has the times it's shown from and until in seconds o
 	Clock const clock{100.0};
 	ui::TTranscripts captions;
 	captions.AddLine("later", 2.f, 6.f, false);
-	REQUIRE(captions.aLines.size() == 1);
-	CHECK(captions.aLines.front().fShow == doctest::Approx(102.0));
-	CHECK(captions.aLines.front().fHide == doctest::Approx(106.0));
+	REQUIRE(captions.Lines().size() == 1);
+	CHECK(captions.Lines().front().fShow == doctest::Approx(102.0));
+	CHECK(captions.Lines().front().fHide == doctest::Approx(106.0));
 }

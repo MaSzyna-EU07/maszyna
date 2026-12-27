@@ -2,7 +2,9 @@
 #include <memory>
 #include <functional>
 #include <optional>
+#include <deque>
 #include <queue>
+#include <set>
 #include <chrono>
 #include "network/message.h"
 #include "input/command.h"
@@ -22,6 +24,7 @@ namespace network
 		bool is_client;
 		bool reached{false}; // of a client: the server was there and took the connection
 		bool answered{false}; // of a client: the server answered its hello
+		std::set<user_command> refused; // of a server: the commands of the client passed over as the host's, told of in the log
 
 	protected:
 		std::shared_ptr<std::istream> backbuffer;
@@ -58,9 +61,17 @@ namespace network
 		virtual ~connection() = default;
 	};
 
+	// the most the commands of the clients take in a frame, as sent. it goes out to every client in one message and is kept for those who
+	// join later, so it has to stay below the largest message there is (MAX_MSG_SIZE) with the commands of the server itself
+	constexpr std::size_t MAX_FRAME_COMMANDS{60'000};
+	// the most which waits for the next frames: beyond it they are passed over
+	constexpr std::size_t MAX_WAITING_COMMANDS{1'000'000};
+
 	class server
 	{
 	private:
+		void add_commands(command_queue::commands_map &&Commands);
+
 		std::shared_ptr<std::istream> backbuffer;
 
 	protected:
@@ -68,11 +79,19 @@ namespace network
 
 		std::vector<std::shared_ptr<connection>> clients;
 
-		command_queue::commands_map client_commands_queue;
+		// the commands of a message of a client, waiting for their frame
+		struct waiting_commands {
+			command_queue::commands_map commands;
+			std::size_t size; // as sent
+		};
+		std::deque<waiting_commands> client_commands_queue;
+		std::size_t waiting_size{0}; // of all of them
+		bool passed_over{false}; // commands beyond the limits since the queue was last empty, told of in the log once
 
 	public:
 		explicit server(std::shared_ptr<std::istream> buf);
 		void push_delta(const frame_info &msg);
+		// the commands of the clients for the next frame: those which fit in it, the others wait for the ones after
 		command_queue::commands_map pop_commands();
 	};
 

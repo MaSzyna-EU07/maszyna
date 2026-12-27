@@ -42,7 +42,7 @@ std::unordered_map<std::string_view, std::string_view> const &node_ends() {
 	    {"triangles", "endtri"}, {"triangle_strip", "endtri"}, {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
 	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
 	    {"suspension", "endsuspension"}, {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"earthing", "endearthing"},
-	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}};
+	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}, {"sweep", "endsweep"}, {"trackpoint", "endtrackpoint"}};
 	return ends;
 }
 
@@ -352,6 +352,12 @@ struct noted_files {
 	std::map<std::string, std::vector<std::uint64_t>, std::less<>> definitions;
 	std::set<std::string, std::less<>> logged;
 };
+// the definitions Noted() gives alone on this thread (OnlyDefinitions), none for those noted
+std::map<std::string, std::uint64_t, std::less<>> const *&only_definitions() {
+	thread_local std::map<std::string, std::uint64_t, std::less<>> const *definitions{nullptr};
+	return definitions;
+}
+
 std::mutex &noted_lock() {
 	static std::mutex lock;
 	return lock;
@@ -764,12 +770,33 @@ void Note(std::string const &file, std::uint64_t const definition) {
 		definitions.push_back(definition);
 }
 
+void Unnote(std::string const &file, std::uint64_t const definition) {
+	std::scoped_lock const lock{noted_lock()};
+	auto const found{noted().definitions.find(noted_name(file))};
+	if (found == noted().definitions.end())
+		return;
+	std::erase(found->second, definition);
+	if (found->second.empty())
+		noted().definitions.erase(found);
+}
+
 void Forget() {
 	std::scoped_lock const lock{noted_lock()};
 	noted() = {};
 }
 
+OnlyDefinitions::OnlyDefinitions(std::map<std::string, std::uint64_t, std::less<>> definitions)
+    : m_definitions{std::move(definitions)}, m_before{std::exchange(only_definitions(), &m_definitions)} {}
+
+OnlyDefinitions::~OnlyDefinitions() {
+	only_definitions() = m_before;
+}
+
 std::optional<std::uint64_t> Noted(std::string const &file) {
+	if (auto const *const only{only_definitions()}; only != nullptr) {
+		auto const own{only->find(noted_name(file))};
+		return own == only->end() ? std::nullopt : std::optional{own->second};
+	}
 	std::scoped_lock const lock{noted_lock()};
 	auto const found{noted().definitions.find(noted_name(file))};
 	if (found == noted().definitions.end())
@@ -777,7 +804,7 @@ std::optional<std::uint64_t> Noted(std::string const &file) {
 	return found->second.front();
 }
 
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *const definitionRead) {
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *const definitionRead, bool const text) {
 	if (false == name.starts_with(sceneryFolder))
 		return false;
 	std::uint64_t definition{0};
@@ -808,7 +835,8 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 			ErrorLog(std::format(R"(Bad world source: the records of the definition of the prefab "{}" can't be read)", file));
 			return false;
 		}
-		read.bytes = world_source_prefab_records::TextOf(read);
+		if (text)
+			read.bytes = world_source_prefab_records::TextOf(read);
 	}
 	for (auto const &[nestedfile, nesteddefinition] : read.nested)
 		Note(nestedfile, nesteddefinition);
