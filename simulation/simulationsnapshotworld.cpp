@@ -134,7 +134,7 @@ template <typename Table_, typename Item_> std::string reference_in(Table_ const
 
 // as reference_in(), with the place the thing has among all of its table in the order they came in (table_births): its place in the
 // table while nothing is let go of (world.regions), which is how a session putting the snapshot over its scenery has it then
-template <typename Table_, typename Item_> std::string born_reference_in(Table_ const &Table, table_index<Item_> &Index, Item_ const *Item)
+template <typename Table_, typename Index_, typename Item_> std::string born_reference_in(Table_ const &Table, Index_ &Index, Item_ const *Item)
 {
 	if (Item == nullptr)
 		return {};
@@ -162,11 +162,10 @@ table_index<TTractionPowerSource> &powersource_index()
 	return index;
 }
 
-table_index<TAnimModel> &model_index()
-{
-	static table_index<TAnimModel> index;
-	return index;
-}
+// the models know their places themselves (instance_table::place_of())
+struct model_places {
+	template <typename Sequence_> std::size_t of(Sequence_ const &, TAnimModel const *Model) const { return Instances.place_of(Model); }
+};
 
 table_index<TTraction> &traction_index()
 {
@@ -202,7 +201,8 @@ template <typename Item_> std::string noted(std::string Reference, Item_ const *
 
 std::string model_reference(TAnimModel const *Model)
 {
-	return noted(born_reference_in(Instances, model_index(), Model), Model, unnamed().models);
+	model_places places;
+	return noted(born_reference_in(Instances, places, Model), Model, unnamed().models);
 }
 
 // the scenery the snapshot is being put over isn't the one it was taken in: the things it names, found where they stood
@@ -1202,10 +1202,8 @@ void keep_parts(TAnimModel const &Model, model_state &Kept)
 void capture_models(document &Document)
 {
 	auto const turntables{turntable_models()};
-	for (auto const *model : Instances.sequence())
+	for (auto const *model : Instances.altered())
 	{
-		if (model == nullptr)
-			continue;
 		model_state state;
 		if (false == turntables.contains(model))
 			keep_parts(*model, state);

@@ -3,7 +3,7 @@
 
 #include "vehicle/trackend.h"
 
-// the end of the railway track as the place where the AI is to stop (TController::tableUpdateTrackEnd). the table
+// the end of the railway track as the place where the AI is to stop (speed_target::take_track_end). the table
 // of an SM42 standing 4 m before a derailer which opens: the derailer, then the last track, 8 m ahead of the head
 // and 216 m long, ending in nothing. neither of them imposes a speed, so nothing before the end asks for any
 // acceleration (0)
