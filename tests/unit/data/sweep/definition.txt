@@ -768,6 +768,8 @@ along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0
 parameters
 piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
 length 30.179194425098725 left [next] [words]
+log Bad sweep: unknown anchor "bad" in file "" (line 1), the origin is taken
+log Bad sweep: unknown anchor "worse" in file "" (line 1), the origin is taken
 exported node 0 0 of the test sweep model.t3d skin mode bend 
 piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
 endsweep
@@ -780,6 +782,8 @@ parameters
 piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
 piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
 length 89.510282724331901 left
+log Bad sweep: unknown anchor "bad" in file "" (line 1), the origin is taken
+log Bad sweep: unknown anchor "worse" in file "" (line 1), the origin is taken
 exported node 0 0 of the test sweep model.t3d skin mode bend 
 piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
 piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300

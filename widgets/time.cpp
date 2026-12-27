@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "widgets/time.h"
 
+#include "application/hostonly.h"
+
 #include "environment/climate.h"
 #include "environment/weather.h"
 #include "simulation/simulationenvironment.h"
@@ -74,6 +76,8 @@ ui::time_panel::time_panel() : ui_panel(STR_C("Time and environment"), false)
 
 void ui::time_panel::render_contents()
 {
+	host_only const hostonly;
+	hostonly.line();
 	// the live weather keeps the clock and the date of the system (weather.live.locktime)
 	if (Global.ClockLocked)
 		ImGui::TextDisabled("%s", STR_C("Date and time: the ones of the system, for the live weather (weather.live.locktime)"));

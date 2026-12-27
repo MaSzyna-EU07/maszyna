@@ -69,18 +69,23 @@ class power_luminaire_wizard
 	std::array<float, 3> m_spigot{}; // mm
 	int m_lit{0}; // of m_parts
 	int m_unlit{0};
-	std::array<char, 64> m_code{};
-	std::array<char, 128> m_maker{};
-	std::array<char, 128> m_name{};
-	float m_power{70.0f}; // W
-	float m_flux{6600.0f}; // lm
-	int m_flux_kind{1}; // 0 the luminaire's, 1 the lamp's
-	float m_cct{2000.0f}; // K
-	float m_tilt{0.0f}; // degrees
-	std::array<float, 2> m_spigot_sizes{42.0f, 60.0f}; // mm, the diameters of the arm it fits
-	std::array<char, 64> m_source{};
-	std::array<char, 256> m_source_url{};
-	std::array<char, 256> m_source_title{};
+	// the data of the luminaire, as the fields of the window hold them
+	struct luminaire_data
+	{
+		std::array<char, 64> code{};
+		std::array<char, 128> maker{};
+		std::array<char, 128> name{};
+		float power{70.0f}; // W
+		float flux{6600.0f}; // lm
+		int flux_kind{1}; // 0 the luminaire's, 1 the lamp's
+		float cct{2000.0f}; // K
+		float tilt{0.0f}; // degrees
+		std::array<float, 2> spigot_sizes{42.0f, 60.0f}; // mm, the diameters of the arm it fits
+		std::array<char, 64> source{};
+		std::array<char, 256> source_url{};
+		std::array<char, 256> source_title{};
+	};
+	luminaire_data m_data;
 	std::string m_status;
 	bool m_status_error{false};
 };

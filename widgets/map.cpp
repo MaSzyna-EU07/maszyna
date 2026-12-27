@@ -9,6 +9,7 @@
 #include "vehicle/Driver.h"
 #include "model/AnimModel.h"
 #include "application/application.h"
+#include "application/hostonly.h"
 #include "vehicle/DynObj.h"
 #include "world/worldgeometry.h"
 #include "simulation/scenerystations.h"
@@ -395,9 +396,9 @@ void ui::map_panel::render_map_lines(glm::mat4 const &transform, ImVec2 const or
 void ui::map_panel::gather_stations()
 {
 	auto const seen{simulation::StationSourcesRevision()};
-	if (seen == m_stations_seen)
+	if (seen == m_stations.seen)
 		return;
-	m_stations_seen = seen;
+	m_stations.seen = seen;
 	std::vector<station> stations;
 	for (auto &found : simulation::SceneryStations())
 	{
@@ -407,10 +408,10 @@ void ui::map_panel::gather_stations()
 		for (auto const &stop : found.stops)
 			added.stops.push_back(stop.point);
 		// the next stop kept for the stations still there
-		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
+		if (auto const old{std::ranges::find(m_stations.entries, added.key, &station::key)}; old != m_stations.entries.end())
 			added.next = old->next;
 	}
-	m_stations = std::move(stations);
+	m_stations.entries = std::move(stations);
 }
 
 void ui::map_panel::render_station_list()
@@ -419,12 +420,12 @@ void ui::map_panel::render_station_list()
 	if (ImGui::BeginChild("##stations", ImVec2(12.0f * ImGui::GetFontSize(), 0.0f), ImGuiChildFlags_Borders))
 	{
 		ImGui::SetNextItemWidth(-1.0f);
-		ImGui::InputTextWithHint("##filter", STR_C("Search"), m_station_filter.data(), m_station_filter.size());
+		ImGui::InputTextWithHint("##filter", STR_C("Search"), m_stations.filter.data(), m_stations.filter.size());
 		// the text typed is utf-8, the keys are of the names in windows-1250
-		auto const filter{timetable::station_key(utf8_to_win1250(m_station_filter.data()))};
-		for (std::size_t index{0}; index < m_stations.size(); ++index)
+		auto const filter{timetable::station_key(utf8_to_win1250(m_stations.filter.data()))};
+		for (std::size_t index{0}; index < m_stations.entries.size(); ++index)
 		{
-			station &entry{m_stations[index]};
+			station &entry{m_stations.entries[index]};
 			if (false == filter.empty() && entry.key.find(filter) == std::string::npos)
 				continue;
 			ImGui::PushID(static_cast<int>(index));
@@ -644,9 +645,9 @@ void ui::map_panel::render_contents()
 	ImGui::SameLine();
     ImGui::RadioButton(STR_C("Follow vehicle"), (int *)&mode, 2);
 	ImGui::SameLine();
-	ImGui::Checkbox(STR_C("Stations"), &m_station_list);
+	ImGui::Checkbox(STR_C("Stations"), &m_stations.shown);
 
-	if (m_station_list)
+	if (m_stations.shown)
 	{
 		render_station_list();
 		ImGui::SameLine();
@@ -780,6 +781,8 @@ ui::semaphore_window::semaphore_window(ui_panel &panel, std::shared_ptr<map::sem
 
 void ui::semaphore_window::render_content()
 {
+	host_only const hostonly;
+	hostonly.line();
 	for (auto &model : m_sem->models)
 	{
 		ImGui::PushID(model);
@@ -849,6 +852,8 @@ ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launc
 
 void ui::launcher_window::render_content()
 {
+	host_only const hostonly;
+	hostonly.line();
 	ImGui::TextUnformatted(data_name_to_utf8(m_switch->name).c_str());
 
 	const std::string &open_label =
@@ -889,6 +894,9 @@ void ui::track_switch_window::render_content()
     ImGui::TextUnformatted(data_name_to_utf8(m_switch->name).c_str());
 
     highlight.clear();
+
+    host_only const hostonly;
+    hostonly.line();
 
     std::array<std::string, 4> names = { "ac", "ad", "bc", "bd" };
 
@@ -935,6 +943,8 @@ void ui::obstacle_insert_window::render_content()
 		return;
 	}
 
+	host_only const hostonly;
+	hostonly.line();
 	ImGui::TextUnformatted(STR_C("Insert obstacle:"));
 	for (auto const &[entryFirst, entrySecond] : m_obstacles)
 	{
@@ -967,6 +977,8 @@ ui::obstacle_remove_window::obstacle_remove_window(ui_panel &panel, std::shared_
 
 void ui::obstacle_remove_window::render_content()
 {
+	host_only const hostonly;
+	hostonly.line();
 	if (ImGui::Button(STR_C("Delete obstacle"))) {
 		m_relay.post(user_command::deletemodel, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(), &m_obstacle->model_name);
 
@@ -1010,6 +1022,8 @@ void drawCommandCombo(std::array<char, 128> &Buffer)
 
 void ui::vehicle_click_window::render_content()
 {
+	host_only const hostonly;
+	hostonly.line();
 	ImGui::TextUnformatted(STR_C("Light signal:"));
 
 	if (ImGui::Button(STR_C("none"))) {

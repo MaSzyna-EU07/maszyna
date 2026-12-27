@@ -1,0 +1,21 @@
+{
+  "description": "A line of tracks without names with an SM42 running along it at 60 s, a launcher without a name counting ticks and an event in the queue. The scenery changes after the snapshot is taken: a locomotive standing on a siding is taken out. The snapshot has to be refused.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_changed_scenery.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 60,
+    "until": 70,
+    "changes": [
+      {
+        "replace": "node -1 0 parked_{{vehicle}} dynamic pkp\\sm42_v1 6D-468 6D 0 nobody 0 0 enddynamic",
+        "with": ""
+      }
+    ],
+    "refused": "the vehicle parked_\\S+ isn't in the scenery"
+  },
+  "timeout": 600
+}

@@ -38,6 +38,17 @@ struct include_substitute
 	std::size_t length{0};
 	std::string text;
 	std::string name;
+	// where the runs of the text come from, in their order: the line of the text a run starts on, the file of the map it was read
+	// from, the region file of the package which holds it and the line its text starts on in that file's text, as eu07-package cat
+	// writes it. Place() names the place of a line of the text by them
+	struct run_place
+	{
+		std::size_t line{0};
+		std::string file;
+		std::string region;
+		std::size_t regionLine{0};
+	};
+	std::vector<run_place> places;
 };
 // asked at each include directive of the file: given the name of the file it includes and the text of the file from the directive
 // on, the text to read instead, or none
@@ -70,9 +81,13 @@ class cParser //: public std::stringstream
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
     explicit cParser( parser_tape::reader &Tape );
+    cParser( cParser const & ) = delete;
+    cParser &operator=( cParser const & ) = delete;
     // asks the substitution at each include directive of this file (not of the files it includes) whether to read another text in
     // place of the run of includes from there on
     void substituteIncludes( include_substitution Substitution ) { mSubstitution = std::move( Substitution ); }
+    // the text is that of a package: Name is the package as Place() names it, Places where its runs come from
+    void PlaceRuns( std::string Name, std::vector<include_substitute::run_place> Places ) { mName = std::move( Name ); mRunPlaces = std::move( Places ); }
     // asks the hook at each include directive of this file (not of the files it includes) whether to replay a tape in place of the
     // file it opens. a tape being recorded gets nothing of what such a tape gives, as if the include weren't there
     void tapeIncludes( include_tape Tapes ) { mTapes = std::move( Tapes ); }
@@ -89,11 +104,16 @@ class cParser //: public std::stringstream
     // gives the bytes of a file the parsers can't read from the disk (the stored files of the world source, world/worldsource.h),
     // false if it has none; the name as the parser names the file, its folder and its name
     using stored_file_reader = bool ( * )( std::string const &Name, std::string &Bytes );
-    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open
-    static void ReadStoredFiles( stored_file_reader Reader );
+    // whether that reader has the file, as it would answer, without the bytes it would make of it
+    using stored_file_check = bool ( * )( std::string const &Name );
+    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open. the check
+    // answers StoredThere(); without one the reader does
+    static void ReadStoredFiles( stored_file_reader Reader, stored_file_check Check = nullptr );
     // the bytes of a file that isn't on the disk from that reader, for what reads a file of the scenery past the parsers; false if
     // there's no reader or it has none. the name as the parser names the file
     static bool ReadStored( std::string const &Name, std::string &Bytes );
+    // whether ReadStored() gives the bytes of the file, for what only asks whether the parser can read it
+    static bool StoredThere( std::string const &Name );
     // destructor:
     virtual ~cParser();
     // methods:
@@ -159,6 +179,11 @@ class cParser //: public std::stringstream
     std::string Name() const;
     // returns number of currently processed line
     std::size_t Line() const;
+    // the place of the line of the file Name() names, for the log: file "<Name()>" (line <Line>), or, in the text of a package of the
+    // world format, the file of the map the line comes from and the line of the text of the region file of the package which holds it
+    // (file "<map file>" in "<package>/<region file>" (line <line>)); in a file the text of a package includes, that place of the
+    // include after its own
+    std::string Place(std::size_t Line) const;
 	// returns number of currently processed line in main file, -1 if inside include
 	int LineMain() const;
 	// location of the most recently read token in its source file, as byte offsets
@@ -332,6 +357,7 @@ class cParser //: public std::stringstream
     std::streamoff mTokenBegin { 0 }; // location of the most recently read token
     std::streamoff mTokenEnd { 0 };
     std::streamoff mIncludeBegin { -1 }; // location of the include directive being processed, -1 if unknown
+    std::size_t mIncludeLine { 0 }; // the line of the include directive being processed, for Place()
     bool mFirstToken { true }; // processing first token in the current file; helper used when checking for utf bom
     using commentmap = std::map<std::string, std::string, std::less<>>;
     commentmap mComments {
@@ -340,6 +366,7 @@ class cParser //: public std::stringstream
     include_tape mTapes; // asked at each include directive of the file, see tapeIncludes()
     std::shared_ptr<parser_tape::reader> mIncludeTape; // the tape the include parser replays, given by mTapes; outlives that parser
     std::shared_ptr<cParser> mIncludeParser; // child class to handle include directives.
+    std::vector<include_substitute::run_place> mRunPlaces; // where the lines of the text of a package come from, see Place()
     std::vector<std::string> parameters; // parameter list for included file.
     std::string mPreviousFileActivity; // the file being parsed before this one, for the crash report (crashdump::Activity::file)
     bool mFileActivitySet { false };

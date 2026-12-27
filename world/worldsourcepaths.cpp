@@ -79,7 +79,7 @@ bool Local(std::string_view name) {
 	if (name.empty() || OnNetwork(name))
 		return false;
 	// the drive; what goes on after it from its root, or from the folder the program has on it, holds no other
-	if (auto const letter{static_cast<char>(name.front() | 0x20)}; name.size() > 2 && letter >= 'a' && letter <= 'z' && name[1] == ':')
+	if (auto const letter{name.front()}; name.size() > 2 && ((letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z')) && name[1] == ':')
 		name.remove_prefix(2);
 	if (OnNetwork(name))
 		return false;
