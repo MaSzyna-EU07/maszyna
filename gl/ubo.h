@@ -462,6 +462,9 @@ namespace gl
 
     // binding points of the shader storage blocks: layout(std430, binding = ...) in glsl_common
     const GLuint LIGHT_SSBO_BINDING = 0;
+    // uniform block of the header of light_data and of its first light, the sun (light_header): what changes from object to object
+    // within a pass, written to its own place for every change
+    const GLuint LIGHT_HEADER_UBO_BINDING = 8;
 
     // one light source, element of light_ssbo.lights[] (GLSL: light_s)
     struct light_element
@@ -555,6 +558,8 @@ namespace gl
     static_assert(offsetof(light_data, env_ggx) == 40, "bad layout of light_data");
     static_assert(offsetof(light_data, lights) == 48, "bad layout of light_data");
     static_assert(sizeof(light_data) == 48 + sizeof(light_element) * MAX_LIGHTS, "bad size of light_data");
+    // the bytes of light_data in the block of LIGHT_HEADER_UBO_BINDING (std140 lays them out as std430 does)
+    constexpr std::size_t LIGHT_HEADER_SIZE = offsetof(light_data, lights) + sizeof(light_element);
 
     // light clusters (see gl/cluster_grid.h): the view frustum is cut into CLUSTER_GRID_X x CLUSTER_GRID_Y screen
     // tiles and CLUSTER_GRID_Z depth slices, spaced exponentially between the near and far plane of the pass.

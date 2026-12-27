@@ -645,6 +645,11 @@ on, these go to buffers the processor writes to directly, a new place for every 
 frames; before, every draw replaced the data of the one block with a separate copy through the driver. The picture is the
 same either way.
 
+The light of the object drawn (the ambient light and the sun, weaker in tunnels) goes the same way, in a block of its own. It used
+to replace the head of the light buffer in the middle of the colour pass, and on AMD cards a part of the pixels was then lit with
+the values of another object: dark or bright squares flickering on vehicles and plants. With `gfx.bufferstreaming no` such cards
+may still show data of other objects.
+
 | Entry | Default | Meaning |
 |---|---|---|
 | `gfx.bufferstreaming yes/no` | `yes` | `yes`: the data of the draws is written to persistently mapped buffers. `no`: as before (`glBufferSubData`), for comparison or when a driver misbehaves. Read at the start |
