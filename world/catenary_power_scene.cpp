@@ -280,6 +280,7 @@ bool scenery_input( std::string const &name, catenary_power::source_input &item 
     item.parameters.slow_timeout = source->slow_fuse_timeout();
     item.parameters.recuperation = source->recuperation();
     item.section = source->bSection;
+    item.each_part = true;
     copy_point( source->location(), item.location );
     return true;
 }

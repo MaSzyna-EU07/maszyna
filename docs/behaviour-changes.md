@@ -925,7 +925,9 @@ existing data.
   disconnector, or with the substation named in its chains and no feeder going into it, the vehicles got the nominal voltage of
   the chain; the editor showed it grey, with no supply, all along. Now they get 0 V. A substation with a capital letter in its name
   is found under the name the spans have (they are read in lower case); its chains counted as ones with no substation before. A net with no substation, section cabin or
-  power source at all, nor a connection to one, keeps the nominal voltage as before. The log counts the spans cut off. Notices: drivers and the AI
+  power source at all, nor a connection to one, keeps the nominal voltage as before. A power source of the scenery
+  (`tractionpowersource`) with no disconnector of its own feeds each separate part of the net which names it, such as the two tracks
+  of a line; only one of them was in the circuit before, the others took the voltage straight from the source. The log counts the spans cut off. Notices: drivers and the AI
   under such a part; scenery authors with the supply of the new catenary half done: a chain takes its current through a
   disconnector of a feeder, a connection or a tension overlap that isn't insulated. Needs: nothing.
 - **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,

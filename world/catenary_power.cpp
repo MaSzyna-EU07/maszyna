@@ -869,7 +869,7 @@ void circuit_builder::note_nearest( std::size_t const Item ) {
     auto const &input { m_sources[ found->second ] };
     // a span with an insulator: its feeder is of the part before the gap (the end 0); the end 1 belongs to the section behind the insulator
     for( int end = 0; end < ( gapped( m_spans[ Item ] ) ? 1 : 2 ); ++end ) {
-        auto const key { std::make_pair( found->second, input.section ? find_root( m_whole, Item * 2 + end ) : std::size_t { 0 } ) };
+        auto const key { std::make_pair( found->second, ( input.section || input.each_part ) ? find_root( m_whole, Item * 2 + end ) : std::size_t { 0 } ) };
         auto const gap { distance( m_spans[ Item ].ends[ end ].data(), input.location.data() ) };
         auto place { m_nearest.find( key ) };
         if( place == m_nearest.end() || gap < place->second.first ) { m_nearest[ key ] = { gap, Item * 2 + end }; }
@@ -937,8 +937,9 @@ void circuit_builder::attach_link( link_input const &Link ) {
     else if( Link.state == 2 ) { add_earth( "earth:" + Link.name, b ); }
 }
 
-// only the spans of a part with a feeder are in the circuit; the rest (e.g. a name of a feeder without an entry in the scenery) the old way.
-// The breakers of the outlets count as closed: a part behind a tripped outlet is in the circuit (without a voltage), not the old way
+// only the spans of a part with a feeder are in the circuit; the rest have the nominal voltage of their chain or none, as the scene tells
+// them apart (world/catenary_power_scene.cpp). The breakers of the outlets count as closed: a part behind a tripped outlet is in the
+// circuit (without a voltage)
 void circuit_builder::map_powered() {
     std::vector<char> tripped;
     for( auto &item : m_network.breakers() ) { tripped.push_back( item.tripped ? 1 : 0 ); item.tripped = false; }
