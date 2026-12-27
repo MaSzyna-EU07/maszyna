@@ -175,5 +175,4 @@ protected:
     bool m_quit_active = false;
 	bool m_imgui_demo = false;
     bool m_editor_hierarchy = false;
-    bool m_editor_change_history = false;
 };

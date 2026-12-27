@@ -100,7 +100,7 @@ std::string drawn(ImVec2 const &View, ImVec2 const &Picture) {
 		text += " " + text_of(list.VtxBuffer[i].pos) + " uv " + text_of(list.VtxBuffer[i].uv);
 	}
 	auto const textured{std::ranges::count_if(list.CmdBuffer, [](ImDrawCmd const &Command) { return Command.ElemCount > 0 && Command.GetTexID() == ImTextureID{7}; })};
-	return text + std::format(" with it: {}\n", textured);
+	return std::format("{} with it: {}\n", text, textured);
 }
 
 } // namespace

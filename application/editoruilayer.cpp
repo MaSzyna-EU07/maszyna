@@ -578,7 +578,7 @@ bool rail_button(char const *Id, char const *Tooltip, char const *Description, b
 	Draw(list, ImVec2(position.x + side * 0.5f, position.y + side * 0.5f), s, colour);
 	if (hovered)
 		ImGui::SetTooltip("%s", Tooltip);
-	ui::rest_description(Description, Tooltip, ui_layer::font_bold);
+	ui::rest_description(Description, Tooltip, ui_look::font_bold);
 	return clicked;
 }
 
@@ -1491,7 +1491,7 @@ void editor_ui::render_tool_options()
 
 void editor_ui::island_heading(char const *Kind, char const *Name)
 {
-	ui_style::IslandHeading(Kind, Name, ui_layer::font_bold);
+	ui_style::IslandHeading(Kind, Name, ui_look::font_bold);
 }
 
 void editor_ui::renderSelection()
