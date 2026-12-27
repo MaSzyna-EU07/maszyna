@@ -2745,6 +2745,9 @@ void catenary_editor::catenary_file_follow()
 		else if (auto const stored{EditorSettings.catenary_file(Global.SceneryFile)}; false == stored.empty() && stored != tool.file)
 			*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", stored.c_str()).out = '\0';
 	}
+	// typed another way than the scenery has it: that file, not a second one written over it
+	if (auto const known{catenary_scene_file_name(tool.file)}; known != tool.file)
+		*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", known).out = '\0';
 	catenary_scene_target(tool.file);
 	if (tool.file[0] == '\0')
 		return;
@@ -14289,7 +14292,7 @@ bool catenary_editor::catenary_pull_next(TTrack &Track, int const Path)
 void catenary_editor::catenary_move_to_file(std::size_t const index)
 {
 	auto &tool{m_catenary};
-	std::string const target{tool.move_file};
+	auto const target{catenary_scene_file_name(tool.move_file)};
 	// the file of a layer takes the entries straight, another one is a catenary file of its own included by the active layer
 	auto const active{scene::Layers.active()};
 	if (catenary_layer_of(target) != 0)
