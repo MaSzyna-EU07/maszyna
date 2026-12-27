@@ -539,6 +539,9 @@ struct catenary_editor
 	// the drop of the selected cantilever on a gantry (without an umbrella) to the other side of the track: at the same distance
 	// from the track axis, the wires stay where they are, so the card may go from a short cantilever to a long one or back
 	bool catenary_drop_flip(std::size_t const Index);
+	// a pole to the other side of its track, with all its cantilevers; the wires stay over the track
+	bool catenary_pole_flip(std::size_t const Index);
+	catenary_spot catenary_pole_mirrored(std::size_t const Index, glm::dvec2 const &Shift);
 	// the beam the drop of the suspension hangs on; false: not a drop on the beam of a gantry
 	// a drop on the beam of a span of a gantry: the suspension, the span, where it hangs
 	struct drop_place

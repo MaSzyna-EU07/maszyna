@@ -16440,6 +16440,18 @@ msgstr "4,00 m przy rozjeździe samo"
 msgid "A new pole by a switch (by the track of a switch or close to it) gets the face 4.00 m from the track axis whatever is set above; elsewhere the face set above"
 msgstr "Nowy słup przy rozjeździe (przy torze rozjazdu albo blisko niego) dostaje lico 4,00 m od osi toru niezależnie od ustawienia wyżej; gdzie indziej – lico ustawione wyżej"
 
+msgid "Pole to the other side of the track"
+msgstr "Słup na drugą stronę toru"
+
+msgid "The pole goes over to the other side of the track axis at the same distance from it, with all that is on it; the wires stay where they are, so the cantilever goes from short to long or back and the card is chosen anew"
+msgstr "Słup przechodzi na drugą stronę osi toru, w tej samej odległości, ze wszystkim, co na nim jest; druty zostają, gdzie są, więc wysięgnik zmienia się z krótkiego na długi albo odwrotnie, a karta jest dobierana od nowa"
+
+msgid "Pole moved to the other side of the track: card %04d, %s, A = %.2f m"
+msgstr "Słup przestawiony na drugą stronę toru: karta %04d, %s, A = %.2f m"
+
+msgid "A cantilever of this pole goes to a track on its other side: the pole stays"
+msgstr "Wysięgnik na tym słupie idzie do toru po jego drugiej stronie: słup zostaje"
+
 msgid "Drop to the other side of the track"
 msgstr "Zwis na drugą stronę toru"
 

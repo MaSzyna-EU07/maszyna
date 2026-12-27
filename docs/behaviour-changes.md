@@ -983,7 +983,8 @@ existing data.
   single anchor where the card has a split one (0482); on tracks laid the other way round the poles went over to the other side of
   the line. Now each pole has what its card draws for each network: the family of the cantilever, the system height, the stagger and
   its side, on a bend from the tables 0027, the messenger anchored a pole before the wires (0060-20, 0062-35). A button takes the
-  overlap just placed to the other side of the track. Going on with a chain keeps the Wires page open. Notices: scenery authors using the templates; overlaps already in a scenery stay as they are. Needs:
+  overlap just placed to the other side of the track. Another one, by a selected
+  pole, does the same with the pole and all that is on it, the wires staying where they are. Going on with a chain keeps the Wires page open. Notices: scenery authors using the templates; overlaps already in a scenery stay as they are. Needs:
   `data/traction_overlaps.txt` with the settings of the networks behind the poles (older versions of the game don't read them); with
   the old file the poles stay as it has them.
 - **`world.planet`: a scenery goes to its place on the planet, the sun of the planet is that of the place** (#981).

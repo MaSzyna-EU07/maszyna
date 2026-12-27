@@ -4704,6 +4704,133 @@ bool catenary_editor::catenary_drop_spot(std::size_t const Index, double const A
 	return Spot.card != 0;
 }
 
+namespace
+{
+// the family for the card on the other side of the track: its own when it takes both staggers (079x, 100x), otherwise the one drawn as its
+// pair in the group (111x - 112x, 125x - 126x: the long one follows the short one); empty - none, the group picks
+std::string mirrored_family(int const Card, int const Execution)
+{
+	auto const &structures{catenary_scene_structures()};
+	auto const *own{structures.family_of(Card, Execution)};
+	if (own == nullptr || own->cards.empty())
+		return {};
+	if (own->toward != 0 && own->toward != 1)
+		return own->id;
+	std::string best;
+	auto nearest{std::numeric_limits<int>::max()};
+	for (auto const &family : structures.families())
+	{
+		if (family.group != own->group || family.toward != 1 - own->toward || family.curve != own->curve || family.cards.empty())
+			continue;
+		auto const step{family.cards.front() - own->cards.front()};
+		auto const gap{2 * std::abs(step) + ((step > 0) == (own->toward == 1) ? 0 : 1)};
+		if (gap < nearest)
+		{
+			nearest = gap;
+			best = family.id;
+		}
+	}
+	return best;
+}
+} // namespace
+
+// the cantilever Index of a pole moved by Shift across its track (in plan): the wires where they are, the card chosen anew; card 0 - none
+catenary_editor::catenary_spot catenary_editor::catenary_pole_mirrored(std::size_t const Index, glm::dvec2 const &Shift)
+{
+	auto &tool{m_catenary};
+	auto const &data{*catenary_scene_get(Index)};
+	auto spot{*catenary_spot_of(Index)};
+	double offset{0.0};
+	stagger_of(Index, offset);
+	spot.side = -spot.side;
+	auto planned{data};
+	planned.pole[0] += Shift.x;
+	planned.pole[2] += Shift.y;
+	planned.spread[0] += Shift.x;
+	planned.spread[2] += Shift.y;
+	// by its own settings
+	auto const saved{panel_save()};
+	auto const selected{tool.selected};
+	tool.selected = static_cast<int>(Index); // the arms for the network of its own chain
+	catenary_take_settings(Index);
+	tool.catalog_family = mirrored_family(data.card, data.execution);
+	tool.catalog_card = 0;
+	catenary_keep_pole(spot, planned, std::abs(offset), offset <= 0.0);
+	tool.selected = selected;
+	panel_restore(saved);
+	auto &result{spot.data};
+	result.name = data.name;
+	result.range_max = data.range_max;
+	result.range_min = data.range_min;
+	result.skin = data.skin;
+	keep_pole_skin(data, result);
+	result.overrides = data.overrides;
+	result.insulators = data.insulators;
+	result.messenger = data.messenger;
+	result.contact = data.contact;
+	result.umbrella = data.umbrella;
+	result.shared_pole = data.shared_pole;
+	keep_lifted(data, result);
+	// the guys as in a mirror: along the track as they were, across it to the other side
+	auto const across{glm::normalize(Shift)};
+	for (auto &guy : result.guys)
+	{
+		auto const angle{glm::radians(guy.heading)};
+		glm::dvec2 const way{std::cos(angle), std::sin(angle)};
+		guy.heading = guy_heading(way - across * (2.0 * glm::dot(way, across)));
+	}
+	return spot;
+}
+
+bool catenary_editor::catenary_pole_flip(std::size_t const Index)
+{
+	auto &tool{m_catenary};
+	auto const *current{catenary_scene_get(Index)};
+	auto const *found{current != nullptr && current->has_pole ? catenary_spot_of(Index) : nullptr};
+	if (found == nullptr)
+	{
+		tool.status = STR("The suspension isn't by any track: it can't be changed here");
+		return false;
+	}
+	auto const foot{pole_of(*current)};
+	auto const right{right_of(found->forward)};
+	auto const shift{right * (-2.0 * glm::dot(plan_of(foot) - plan_of(found->axis), right))};
+	auto const sharers{pole_sharers(Index)};
+	if (glm::length(shift) < 0.1 || std::ranges::any_of(sharers, [this, &foot, &shift](std::size_t const Other) {
+		    return catenary_spot_of(Other) == nullptr || glm::dot(plan_of(wire_of(*catenary_scene_get(Other))) - plan_of(foot), shift) <= 0.0; }))
+	{
+		tool.status = STR("A cantilever of this pole goes to a track on its other side: the pole stays");
+		return false;
+	}
+	if (auto const blocker{pole_in_the_way(foot + glm::dvec3{shift.x, 0.0, shift.y}, sharers, foot)}; blocker >= 0)
+	{
+		tool.status = format(STR_C("Another pole stands there (%s): the pole stays where it was"), catenary_scene_get(static_cast<std::size_t>(blocker))->name.c_str());
+		return false;
+	}
+	std::vector<catenary_spot> spots;
+	for (auto const index : sharers)
+	{
+		spots.push_back(catenary_pole_mirrored(index, shift));
+		if (spots.back().card == 0)
+		{
+			tool.status = spots.back().problem;
+			return false;
+		}
+	}
+	++tool.group;
+	for (std::size_t k = 0; k < sharers.size(); ++k)
+	{
+		tool.undo.emplace_back(tool.group, false, sharers[k], *catenary_scene_get(sharers[k]), std::nullopt, false);
+		catenary_scene_update(sharers[k], spots[k].data);
+		tool.spots[sharers[k]] = spots[k];
+	}
+	tool.probed = false;
+	catenary_take_settings(Index);
+	auto const &spot{tool.spots[Index]};
+	tool.status = format(STR_C("Pole moved to the other side of the track: card %04d, %s, A = %.2f m"), spot.card, spot.toward ? STR_C("short cantilever") : STR_C("long cantilever"), spot.reach);
+	return true;
+}
+
 bool catenary_editor::catenary_drop_flip(std::size_t const Index)
 {
 	auto &tool{m_catenary};
@@ -6458,6 +6585,9 @@ std::string catenary_editor::catenary_overlap_console(catenary::overlap_pole con
 		if (console == nullptr || false == console->console)
 			return format(STR_C("Pole %s carries no console for spread cantilevers (\"console\" in its entry in traction_supports.txt)"), data.pole_type.c_str());
 		auto const along{Forward * std::abs(console->console_x[0]) * (First ? -1.0 : 1.0)};
+		// (its place by the track goes along with it)
+		spot->axis.x += Foot.x + along.x - data.pole[0];
+		spot->axis.z += Foot.z + along.y - data.pole[2];
 		data.has_spread = true;
 		data.spread = {Foot.x + along.x, Foot.y, Foot.z + along.y};
 		for (auto *point : {data.at, data.rope})
@@ -14798,7 +14928,7 @@ bool catenary_editor::render_cantilever_stagger()
 	return changed;
 }
 
-// a drop: to the other side of the track
+// a pole or a drop: to the other side of the track
 void catenary_editor::render_cantilever_drop_flip()
 {
 	auto const &tool{m_catenary};
@@ -14806,8 +14936,17 @@ void catenary_editor::render_cantilever_drop_flip()
 	if (data == nullptr || false == data->has_pole)
 		return;
 	auto const *localCatalog{catenary_scene_catalog()};
-	if (auto const *own{localCatalog != nullptr ? localCatalog->pole(data->pole_type) : nullptr}; own == nullptr || own->drop.empty())
+	auto const *own{localCatalog != nullptr ? localCatalog->pole(data->pole_type) : nullptr};
+	// (a cantilever on a mast stands with its gantry)
+	if (own == nullptr || own->gantry)
 		return;
+	if (own->drop.empty())
+	{
+		if (ImGui::Button(STR_C("Pole to the other side of the track")))
+			catenary_pole_flip(static_cast<std::size_t>(tool.selected));
+		item_tooltip("The pole goes over to the other side of the track axis at the same distance from it, with all that is on it; the wires stay where they are, so the cantilever goes from short to long or back and the card is chosen anew");
+		return;
+	}
 	auto const umbrella{pole_sharers(static_cast<std::size_t>(tool.selected)).size() > 1};
 	ImGui::BeginDisabled(umbrella);
 	if (ImGui::Button(STR_C("Drop to the other side of the track")))
