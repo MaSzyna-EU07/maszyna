@@ -3816,9 +3816,7 @@ basic_region::RaiseCellReach( std::span<cell_reach const> const Reach ) {
     }
     std::size_t refused { 0 };
     for( auto const &reach : Reach ) {
-        auto const sane { std::isfinite( reach.radius ) && reach.radius >= 0.f && reach.radius <= traction_reach::largestRadius
-            && std::isfinite( reach.centre.x ) && std::isfinite( reach.centre.y ) && std::isfinite( reach.centre.z ) };
-        auto const found { sane ? cells.find( centreKey( reach.centre ) ) : cells.end() };
+        auto const found { traction_reach::Sane( reach ) ? cells.find( centreKey( reach.centre ) ) : cells.end() };
         if( found == cells.end() ) {
             ++refused;
             continue;

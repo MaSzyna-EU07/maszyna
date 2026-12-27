@@ -27,12 +27,12 @@ inline constexpr std::uint32_t reach_type{world_cache::four_cc('E', 'S', 'T', 'R
 // the bytes of a cell in the fields: its middle as three float64 and its radius as a float32
 constexpr std::size_t cellBytes{3 * 8 + 4};
 
-bool sane(Cell const &cell) {
-	return std::isfinite(cell.centre.x) && std::isfinite(cell.centre.y) && std::isfinite(cell.centre.z) && std::isfinite(cell.radius) && cell.radius >= 0.f
-	       && cell.radius <= largestRadius;
-}
-
 } // namespace
+
+bool Sane(Cell const &cell) {
+	auto const bounded{[](double const coordinate) { return std::isfinite(coordinate) && std::abs(coordinate) <= largestRadius; }};
+	return bounded(cell.centre.x) && bounded(cell.centre.y) && bounded(cell.centre.z) && std::isfinite(cell.radius) && cell.radius >= 0.f && cell.radius <= largestRadius;
+}
 
 std::string FileName(std::string_view const sceneryFolder, std::string_view scenario) {
 	if (scenario.ends_with(".scn"))
@@ -74,7 +74,7 @@ std::string Decode(std::string_view const bytes, std::vector<Cell> &result) {
 		cell.radius = fields.F32();
 		if (fields.Failed())
 			break;
-		if (false == sane(cell)) {
+		if (false == Sane(cell)) {
 			result.clear();
 			return "a cell with a value no load writes";
 		}

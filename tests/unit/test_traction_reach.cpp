@@ -66,6 +66,8 @@ TEST_CASE("traction reach file: a file no load writes is refused, and nothing of
 	                                                          {{0.0, std::numeric_limits<double>::infinity(), 0.0}, 1.f},
 	                                                          {{0.0, 0.0, 0.0}, -1.f},
 	                                                          {{0.0, 0.0, 0.0}, 2e8f},
+	                                                          {{2e8, 0.0, 0.0}, 1.f},
+	                                                          {{0.0, 0.0, -1e300}, 1.f},
 	                                                          {{0.0, 0.0, 0.0}, std::numeric_limits<float>::quiet_NaN()}})
 	{
 		CHECK(refused(traction_reach::Bytes({cells.front(), cell})));

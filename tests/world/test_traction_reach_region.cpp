@@ -96,6 +96,7 @@ TEST_CASE("traction reach: a reach of no cell of the catenary here, or not sane,
 	std::vector<traction_reach::Cell> const wrong{
 		{farthest.centre + glm::dvec3{1000.0, 0.0, 0.0}, farthest.radius},
 		{{nan, 0.0, 0.0}, farthest.radius},
+		{{0.0, 0.0, 1e300}, farthest.radius},
 		{farthest.centre, -1.f},
 		{farthest.centre, 2e8f},
 		{farthest.centre, std::numeric_limits<float>::quiet_NaN()},

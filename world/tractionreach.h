@@ -38,6 +38,10 @@ struct Cell {
 	bool operator==(Cell const &) const = default;
 };
 
+// whether a load could have written the cell: every number finite, the radius from 0 to largestRadius, and no coordinate of the middle
+// farther than largestRadius from the zero (so that the middle in centimetres fits a long long)
+bool Sane(Cell const &cell);
+
 // the file of the scenario: source/<scenario without .scn>.reach.eu07 in the folder of the sceneries
 std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
 // the cells in the binary form, and back. Decode() refuses a file of another kind, of a newer layout, with broken fields, or with a
