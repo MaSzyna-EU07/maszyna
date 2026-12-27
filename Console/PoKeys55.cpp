@@ -16,8 +16,8 @@ http://mozilla.org/MPL/2.0/.
 // HIDscaner: http://forum.simflight.com/topic/68257-latest-lua-package-for-fsuipc-and-wideclient/
 //#define MY_DEVICE_ID  "Vid_04d8&Pid_003F"
 //#define MY_DEVICE_ID  "Vid_1dc3&Pid_1001&Rev_1000&MI_01"
-// HID\Vid_1dc3&Pid_1001&Rev_1000&MI_01 - MI_01 to jest interfejs komunikacyjny (00-joystick,
-// 02-klawiatura)
+// HID\Vid_1dc3&Pid_1001&Rev_1000&MI_01 - MI_01 is the communication interface (00 - joystick,
+// 02 - keyboard)
 
 HANDLE WriteHandle = INVALID_HANDLE_VALUE;
 HANDLE ReadHandle = INVALID_HANDLE_VALUE;
@@ -28,12 +28,12 @@ TPoKeys55::TPoKeys55()
 {
     cRequest = 0;
     iPWMbits = 1;
-    iFaza = 0;
+    iPhase = 0;
     iLastCommand = 0;
     fAnalog[0] = fAnalog[1] = fAnalog[2] = fAnalog[3] = fAnalog[4] = fAnalog[5] = fAnalog[6] = -1.0;
     iPWM[0] = iPWM[1] = iPWM[2] = iPWM[3] = iPWM[4] = iPWM[5] = iPWM[6] = 0;
     iPWM[7] = 4096;
-	iInputs[0] = 0; // czy normalnie są w stanie wysokim?
+	iInputs[0] = 0; // are they normally high?
     iRepeats = 0;
     bNoError = true;
 };
@@ -44,7 +44,7 @@ TPoKeys55::~TPoKeys55()
 };
 //---------------------------------------------------------------------------
 void TPoKeys55::Close()
-{ // rozłączenie komunikacji
+{ // closes the connection
     if (WriteHandle != INVALID_HANDLE_VALUE)
         CloseHandle(WriteHandle);
     WriteHandle = INVALID_HANDLE_VALUE;
@@ -54,10 +54,10 @@ void TPoKeys55::Close()
 };
 //---------------------------------------------------------------------------
 bool TPoKeys55::Connect()
-{ // Ra: to jest do wyczyszcznia z niepotrzebnych zmiennych i komunikatów
+{ // to be cleaned of the unneeded variables and messages
     Close();
     GUID InterfaceClassGuid = {0x4d1e55b2, 0xf16f, 0x11cf, 0x88, 0xcb, 0x00,
-                               0x11,       0x11,   0x00,   0x00, 0x30}; // wszystkie HID tak mają
+                               0x11,       0x11,   0x00,   0x00, 0x30}; // the same for all HID devices
     HDEVINFO DeviceInfoTable;
     PSP_DEVICE_INTERFACE_DATA InterfaceDataStructure = new SP_DEVICE_INTERFACE_DATA;
     PSP_DEVICE_INTERFACE_DETAIL_DATA DetailedInterfaceDataStructure =
@@ -175,7 +175,7 @@ bool TPoKeys55::Connect()
             }
             SetupDiDestroyDeviceInfoList(
                 DeviceInfoTable); // Clean up the old structure we no longer need.
-            iRepeats = 0; // nowe szanse na podłączenie
+            iRepeats = 0; // a new set of attempts to connect
             return true;
         }
         InterfaceIndex++;
@@ -190,16 +190,16 @@ bool TPoKeys55::Write(unsigned char c, unsigned char b3, unsigned char b4, unsig
     DWORD BytesWritten = 0;
     OutputBuffer[0] = 0; // The first byte is the "Report ID" and does not get transmitted over the
     // USB bus. Always set=0.
-    OutputBuffer[1] = 0xBB; // 0xBB - bajt rozpoznawczy dla PoKeys55
-    OutputBuffer[2] = iLastCommand = c; // operacja: 0x31: blokowy odczyt wejść
-    OutputBuffer[3] = b3; // np. numer pinu (o 1 mniej niż numer na płytce)
+    OutputBuffer[1] = 0xBB; // 0xBB - byte which identifies PoKeys55
+    OutputBuffer[2] = iLastCommand = c; // operation: 0x31: block reading of the inputs
+    OutputBuffer[3] = b3; // e.g. the number of the pin (1 less than the number on the board)
     OutputBuffer[4] = b4;
     OutputBuffer[5] = b5;
     OutputBuffer[6] = 0;
-    OutputBuffer[7] = ++cRequest; // numer żądania
+    OutputBuffer[7] = ++cRequest; // number of the request
     OutputBuffer[8] = 0;
     for (int i = 0; i < 8; ++i)
-        OutputBuffer[8] += OutputBuffer[i]; // czy sumować też od 9 do 64?
+        OutputBuffer[8] += OutputBuffer[i]; // should 9 to 64 be added too?
     // The basic Windows I/O functions WriteFile() and ReadFile() can be used to read and write to
     // HID class USB devices
     //(once we have the read and write handles to the device, which are obtained with CreateFile()).
@@ -207,7 +207,7 @@ bool TPoKeys55::Write(unsigned char c, unsigned char b3, unsigned char b4, unsig
     WriteFile(WriteHandle, &OutputBuffer, 65, &BytesWritten,
               0); // Blocking function, unless an "overlapped" structure is used
     return BytesWritten == 65;
-    // Read(); //odczyt trzeba zrobić inaczej - w tym miejscu będzie za szybko i nic się nie odczyta
+    // Read(); // reading has to be done otherwise - here it would be too early and nothing would be read
 }
 
 //---------------------------------------------------------------------------
@@ -228,18 +228,18 @@ bool TPoKeys55::Read()
 }
 //---------------------------------------------------------------------------
 bool TPoKeys55::ReadLoop(int i)
-{ // próbuje odczytać (i) razy
+{ // tries to read (i) times
     do
     {
         if (Read())
             return true;
-        Sleep(1); // trochę poczekać, aż odpowie
+        Sleep(1); // wait a little for the response
     } while (--i);
     return false;
 }
 //---------------------------------------------------------------------------
 std::string TPoKeys55::Version()
-{ // zwraca numer wersji, funkcja nieoptymalna czasowo (czeka na odpowiedź)
+{ // returns the version; slow, as it waits for the response
     if (!WriteHandle)
         return "";
     Write(0x00, 0); // 0x00 - Read serial number, version
@@ -254,23 +254,23 @@ std::string TPoKeys55::Version()
 };
 
 bool TPoKeys55::PWM(int x, float y)
-{ // ustawienie wskazanego PWM (@12Mhz: 12000=1ms=1000Hz)
+{ // sets the given PWM (@12Mhz: 12000=1ms=1000Hz)
     // iPWM[7]=1024; //1024==85333.3333333333ns=11718.75Hz
     iPWM[x] = int(0.5f + 0x0FFF * y) & 0x0FFF; // 0x0FFF=4095
     return true;
 }
 
 bool TPoKeys55::Update(bool pause)
-{ // funkcja powinna być wywoływana regularnie, np. raz w każdej ramce ekranowej
+{ // should be called regularly, e.g. once per frame
     if (pause)
-    { // specjalna procedura, jeśli utracone połączenie spowodowało pauzę
-        iLastCommand = 0; // połączenie zostało na nowo otwarte
-        // iFaza=0; //jeden błąd i podtrzymanie pauzy jest kontynuowane
+    { // special procedure for a pause caused by a lost connection
+        iLastCommand = 0; // the connection has been opened anew
+        // iPhase=0; // after a single error the pause would go on
     }
-    switch (iFaza)
+    switch (iPhase)
     {
-    case 0: // uaktualnienie PWM raz na jakiś czas
-        OutputBuffer[9] = 0x3F; // maska użytych PWM
+    case 0: // update of the PWM once in a while
+        OutputBuffer[9] = 0x3F; // mask of the used PWMs
         *(int *)(OutputBuffer + 10) = iPWM[0]; // PWM1 (pin 22)
         *(int *)(OutputBuffer + 14) = iPWM[1]; // PWM2 (pin 21)
         *(int *)(OutputBuffer + 18) = iPWM[2]; // PWM3 (pin 20)
@@ -278,15 +278,15 @@ bool TPoKeys55::Update(bool pause)
         *(int *)(OutputBuffer + 26) = iPWM[4]; // PWM5 (pin 18)
         *(int *)(OutputBuffer + 30) = iPWM[5]; // PWM6 (pin 17)
         *(int *)(OutputBuffer + 34) = iPWM[7]; // PWM period
-        if (Write(0xCB, 1)) // wysłanie ustawień (1-ustaw, 0-odczyt)
-            iRepeats = 0; // informacja, że poszło dobrze
-        ++iFaza; // ta faza została zakończona
+        if (Write(0xCB, 1)) // send the settings (1 - set, 0 - read)
+            iRepeats = 0; // it went well
+        ++iPhase; // this phase is done
         break;
-    case 1: // odczyt wejść analogowych - komenda i przetwarzanie
-        if (iLastCommand != 0x3A) // asynchroniczne ustawienie kontrolki może namieszać
+    case 1: // analog inputs - the command and the processing of the response
+        if (iLastCommand != 0x3A) // setting an indicator light in the meantime can get in the way
             Write(0x3A, 0); // 0x3A - Analog inputs reading – all analog inputs in one command
         else if (Read())
-        { // jest odebrana ramka i zgodność numeru żądania
+        { // a frame has been received and the number of the request matches
             fAnalog[0] = ((InputBuffer[21] << 8) + InputBuffer[22]) / 4095.0f; // pin 47
             fAnalog[1] = ((InputBuffer[19] << 8) + InputBuffer[20]) / 4095.0f; // pin 46
             fAnalog[2] = ((InputBuffer[17] << 8) + InputBuffer[18]) / 4095.0f; // pin 45
@@ -294,43 +294,43 @@ bool TPoKeys55::Update(bool pause)
             fAnalog[4] = ((InputBuffer[13] << 8) + InputBuffer[14]) / 4095.0f; // pin 43
             fAnalog[5] = ((InputBuffer[11] << 8) + InputBuffer[12]) / 4095.0f; // pin 42
             fAnalog[6] = ((InputBuffer[9] << 8) + InputBuffer[10]) / 4095.0f; // pin 41
-            ++iFaza; // skoro odczytano, można przejść do kolejnej fazy
-            iRepeats = 0; // zerowanie licznika prób
+            ++iPhase; // the reading is done, go to the next phase
+            iRepeats = 0; // clear the counter of attempts
         }
         else
-            ++iRepeats; // licznik nieudanych prób
+            ++iRepeats; // counter of failed attempts
         break;
-    case 2: // odczyt wejść cyfrowych - komenda i przetwarzanie
-        if (iLastCommand != 0x31) // asynchroniczne ustawienie kontrolki może namieszać
-            Write(0x31, 0); // 0x31: blokowy odczyt wejść
+    case 2: // digital inputs - the command and the processing of the response
+        if (iLastCommand != 0x31) // setting an indicator light in the meantime can get in the way
+            Write(0x31, 0); // 0x31: block reading of the inputs
         else if (Read())
-        { // jest odebrana ramka i zgodność numeru żądania
-            iInputs[0] = *(int *)(InputBuffer + 3); // odczyt 32 bitów
-            iFaza = 3; // skoro odczytano, można kolejny cykl
-            iRepeats = 0; // zerowanie licznika prób
+        { // a frame has been received and the number of the request matches
+            iInputs[0] = *(int *)(InputBuffer + 3); // read 32 bits
+            iPhase = 3; // the reading is done, go to the next phase
+            iRepeats = 0; // clear the counter of attempts
         }
         else
-            ++iRepeats; // licznik nieudanych prób
+            ++iRepeats; // counter of failed attempts
         break;
-    case 3: // ustawienie wyjść analogowych, 0..4095 mapować na 0..65520 (<<4)
-        if (Write(0x41, 43 - 1, iPWM[6] >> 4, iPWM[6] << 4)) // wysłanie ustawień
-            iRepeats = 0; // informacja, że poszło dobrze
-        iFaza = 0; //++iFaza; //ta faza została zakończona
-        // powinno jeszcze przyjść potwierdzenie o kodzie 0x41
+    case 3: // analog output, 0..4095 mapped to 0..65520 (<<4)
+        if (Write(0x41, 43 - 1, iPWM[6] >> 4, iPWM[6] << 4)) // send the settings
+            iRepeats = 0; // it went well
+        iPhase = 0; // ++iPhase; // this phase is done
+        // a confirmation with the code 0x41 should still come
         break;
 	default:
-        iFaza = 0; // na wypadek, gdyby zbłądziło po jakichś zmianach w kodzie
+        iPhase = 0; // in case it got lost after some change of the code
     }
     if (!iRepeats)
-        bNoError = true; // jest OK
-    else if (iRepeats >= 10) // youBy 2014-07: przy 5 powtórzeniach sieje mi pauzą po 2 razy na
-    // sekundę, a przy 10 jest ok
-    { // przekroczenie liczby prób wymusza kolejną fazę
-        ++iFaza;
-        iRepeats = 1; // w nowej fazie nowe szanse, ale nie od 0!
-        bNoError = false; // zgłosić błąd
+        bNoError = true; // all right
+    else if (iRepeats >= 10) // youBy 2014-07: 5 repeats give me a pause twice a
+    // second, with 10 it is fine
+    { // too many attempts force the next phase
+        ++iPhase;
+        iRepeats = 1; // a new phase gets new attempts, but not from 0!
+        bNoError = false; // report the error
     }
-    return bNoError; // true oznacza prawidłowe działanie
-    // czy w przypadku błędu komunikacji z PoKeys włączać pauzę?
-    // dopiero poprawne podłączenie zeruje licznik prób
+    return bNoError; // true means it works properly
+    // should a communication error with PoKeys turn the pause on?
+    // only a proper connection clears the counter of attempts
 };

@@ -131,7 +131,7 @@ private:
 	void handle_command_event( decoded_packet const &Packet );
 	void handle_control_set( decoded_packet const &Packet );
 	void handle_device_diagnostics( decoded_packet const &Packet );
-	void handle_heartbeat( decoded_packet const &Packet );
+	void handle_heartbeat( decoded_packet const &Packet ) const;
 	void handle_device_log( decoded_packet const &Packet );
 	void handle_diagnostic_functions( decoded_packet const &Packet );
 	void handle_diagnostic_status( decoded_packet const &Packet );

@@ -288,9 +288,6 @@ TTrack::TTrack( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {
 TTrack::~TTrack()
 { // likwidacja odcinka
     track_rails::forget();
-	if( eType == tt_Cross ) {
-		delete[] SwitchExtension->vPoints; // skrzyżowanie może mieć punkty
-	}
 }
 
 void TTrack::Init()
@@ -302,7 +299,6 @@ void TTrack::Init()
         break;
     case tt_Cross: // tylko dla skrzyżowania dróg
 		SwitchExtension = std::make_shared<TSwitchExtension>( this, 6 ); // 6 po³¹czeñ
-        SwitchExtension->vPoints = nullptr; // brak tablicy punktów
         SwitchExtension->bPoints = false; // tablica punktów nie wypełniona
         SwitchExtension->iRoads = 4; // domyślnie 4
         break;
@@ -1983,15 +1979,15 @@ void TTrack::createCrossroadsGeometry( GeometryJob const &job ) {
             + SwitchExtension->Segments[ 4 ]->RaSegCount()
             + SwitchExtension->Segments[ 5 ]->RaSegCount();
     }
-    if (!SwitchExtension->vPoints)
+    if (SwitchExtension->vPoints.empty())
     { // jeśli tablica punktów nie jest jeszcze utworzona, zliczamy punkty i tworzymy ją
         // we'll need to add couple extra points for the complete fan we'll build
-        SwitchExtension->vPoints = new glm::vec3[pointcount + SwitchExtension->iRoads];
+        SwitchExtension->vPoints.resize(pointcount + SwitchExtension->iRoads);
     }
     glm::vec3 *b =
         SwitchExtension->bPoints ?
             nullptr :
-            SwitchExtension->vPoints; // zmienna robocza, NULL gdy tablica punktów już jest wypełniona
+            SwitchExtension->vPoints.data(); // zmienna robocza, NULL gdy tablica punktów już jest wypełniona
     gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
     if (m_material1 || m_material2) { // punkty się przydadzą, nawet jeśli nawierzchni nie ma
         create_road_profile( bpts1, true );

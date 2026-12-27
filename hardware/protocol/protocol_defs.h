@@ -93,15 +93,12 @@ enum class message_type : std::uint16_t
 };
 
 // header flag bits
-enum packet_flag : std::uint8_t
-{
-	packetflag_none = 0x00,
-	packetflag_ack_required = 0x01,
-	packetflag_response = 0x02,
-	packetflag_error = 0x04,
-	packetflag_high_priority = 0x08,
-	packetflag_snapshot = 0x10
-};
+constexpr std::uint8_t packetflag_none = 0x00;
+constexpr std::uint8_t packetflag_ack_required = 0x01;
+constexpr std::uint8_t packetflag_response = 0x02;
+constexpr std::uint8_t packetflag_error = 0x04;
+constexpr std::uint8_t packetflag_high_priority = 0x08;
+constexpr std::uint8_t packetflag_snapshot = 0x10;
 
 // wire data types
 enum class value_type : std::uint8_t
@@ -142,12 +139,10 @@ enum class symbol_kind : std::uint8_t
 	diagnostic = 3
 };
 
-enum access_mode : std::uint8_t
-{
-	access_read = 0x01,
-	access_write = 0x02,
-	access_readwrite = 0x03
-};
+// what a device may do with a symbol, bits
+constexpr std::uint8_t access_read = 0x01;
+constexpr std::uint8_t access_write = 0x02;
+constexpr std::uint8_t access_readwrite = 0x03;
 
 enum class subscription_mode : std::uint8_t
 {
@@ -193,17 +188,17 @@ enum class error_code : std::uint16_t
 };
 
 // capabilities advertised by the device in HELLO
-enum capability_flag : std::uint32_t
+enum class capability_flag : std::uint32_t
 {
-	capability_none = 0x00000000,
-	capability_receive_state = 0x00000001,
-	capability_send_commands = 0x00000002,
-	capability_send_controls = 0x00000004,
-	capability_diagnostics = 0x00000008,
-	capability_soft_takeover = 0x00000010,
-	capability_control_leases = 0x00000020,
+	none = 0x00000000,
+	receive_state = 0x00000001,
+	send_commands = 0x00000002,
+	send_controls = 0x00000004,
+	diagnostics = 0x00000008,
+	soft_takeover = 0x00000010,
+	control_leases = 0x00000020,
 	// the device offers diagnostic routines which can be started from the debug panel
-	capability_diagnostic_functions = 0x00000040
+	diagnostic_functions = 0x00000040
 };
 
 // severity of a text line sent by the device

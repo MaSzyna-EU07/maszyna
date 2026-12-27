@@ -94,6 +94,17 @@ TEST_CASE("etcs balise: WriteEtcsBalise writes a full content as a group and as 
 	CHECK(written(content, {}, "S1") == "signal|other=kept|level@v1=2|text@v2=kept too|release=30|overlap=120|level=2,1|distance=450|rbc=7|ack=150|condition=lower_pantograph:100:200|condition=current_limit:300:0:250|tsr=40:500:600|tsr=60:700:100:12|tsrrevoke=9|tsrrevoke=11|lxprotected=4|lx=5:40:30:20|lx=6:60:30:30:200|mode=os:10:300:40|text=text|textclass=1|textconfirm=2|textlength=800|shunting=signal|crossing=disc:1900:60");
 }
 
+TEST_CASE("etcs balise: a stop marker written stays one") {
+	TrackPointDefinition point;
+	point.system = physics::AtpSystem::etcs;
+	point.kind = kEtcsMarkerKind;
+	auto content{ReadEtcsBalise(point)};
+	content.text.text = "typed";
+	WriteEtcsBalise(content, point);
+	CHECK(point.kind == kEtcsMarkerKind);
+	CHECK(point.data.size() == 1);
+}
+
 TEST_CASE("etcs balise: WriteEtcsBalise over the contents, the variants and the signals") {
 	std::uint64_t hash{14695981039346656037ULL};
 	auto const add = [&hash](std::string const &Text) {

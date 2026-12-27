@@ -229,7 +229,7 @@ TTrack &test::lay_path(std::string_view const Name, segment_data const &Path, in
 	return *track;
 }
 
-road_node &test::lay_road(std::string_view const Name, segment_data const &Axis, std::function<void(road_node::state &)> const &Define)
+road_node &test::lay_road(std::string_view const Name, segment_data const &Axis, function_ref<void(road_node::state &)> const Define)
 {
 	scene::node_data data;
 	data.name = Name;

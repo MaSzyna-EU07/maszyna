@@ -12,10 +12,12 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include "hardware/protocol/protocol_defs.h"
+#include "utilities/transparenthash.h"
 
 // public symbol table of the hardware api
 // merges the state and command registries into one namespace-prefixed list; devices refer to symbols
@@ -50,7 +52,7 @@ public:
 
 	std::vector<symbol_descriptor> const &entries() const { return m_entries; }
 	// returns index of the symbol, or npos if the name isn't known
-	std::size_t find( std::string const &Name ) const;
+	std::size_t find( std::string_view const Name ) const;
 
 private:
 // methods
@@ -58,7 +60,7 @@ private:
 
 // members
 	std::vector<symbol_descriptor> m_entries;
-	std::unordered_map<std::string, std::size_t> m_index;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> m_index;
 };
 
 } // namespace hardware

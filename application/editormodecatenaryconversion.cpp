@@ -496,7 +496,7 @@ void catenary_editor::catenary_conversion_selftest_set(std::istringstream &Words
 
 // the self-test of the review: catreview (analyse, waiting for it), catreviewgroup <n> (the n-th kind of doubt, from 1), catreviewitem <n>,
 // catreviewset (see above)
-bool catenary_editor::catenary_conversion_selftest(std::string const &Command, std::istringstream &Words)
+bool catenary_editor::catenary_conversion_selftest(std::string_view const Command, std::istringstream &Words)
 {
 	auto &state{conversion};
 	if (Command == "catreview")

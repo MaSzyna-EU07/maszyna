@@ -229,7 +229,7 @@ void keyboard_input::recall_entry( cParser &Entry, user_command const Command, k
         Entry >> bindingkeyname;
 
         // Parse command description, starting with "//".
-        // TODO: At some point, rewind this and add translation keys instead for multilingual support.
+        // GE#622: At some point, rewind this and add translation keys instead for multilingual support.
         // This can't be done now as by default this would destroy all command descriptions,
         // which are used by Starter.
         // Do this when szczawik's Starter becomes deprecated or implements command descriptions in some other way.

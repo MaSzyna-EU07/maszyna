@@ -248,6 +248,7 @@ void editor_mode::rails_make_lines()
 	m_rails_lines.clear();
 	m_rails_plans.clear();
 	m_rails_cut = m_rails.data;
+	m_rails_origin = georeference::scenery_origin();
 	for (auto const &chain : rail_data::chains_of(m_rails_data))
 		for (auto &stretch : rail_data::stretches_of(chain, m_rails.data))
 		{
@@ -550,7 +551,10 @@ void editor_mode::draw_rails_plan(rails_pen const &Line, rails_plan const &Plan)
 
 void editor_mode::draw_rails_preview(ImDrawList *Drawlist) const
 {
-	if (false == m_rails_read || false == georeference::scenery_origin().has_value())
+	if (false == m_rails_read)
+		return;
+	// the lines placed by another origin wait for the window, which places them anew
+	if (auto const origin{georeference::scenery_origin()}; false == origin.has_value() || origin != m_rails_origin)
 		return;
 	screen_projection const projection;
 	// a place of the plan on the screen, Above m over the ground; false where it isn't seen
@@ -708,6 +712,8 @@ void editor_mode::render_rails_ui()
 	}
 	if (false == m_rails_read)
 		rails_read();
+	else if (georeference::scenery_origin() != m_rails_origin)
+		rails_make_lines(); // the origin was corrected: the lines go to their places by the new one, what was designed is dropped
 	if (ImGui::Button(STR_C("Read the map again##rails")))
 		rails_read();
 	item_tooltip(STR_C("The files .geojson (PUWG 1992, EPSG:2180) of the folder tory/ beside the terrain of the scenery: the axes of the lines with LN, km_s, km_e, v_k, NT, EL"));
