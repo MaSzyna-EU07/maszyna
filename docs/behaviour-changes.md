@@ -366,6 +366,9 @@ existing data.
   that limit when the last track had no speed of its own. Before a last track closed with the speed 0 it plans the stop
   at its beginning from afar, and a train standing at the end of a track goes on once a turntable is set to it. Notices:
   the AI at dead ends and turntables. Needs: nothing.
+- **Taking over the cab of an AI driver on the move no longer ends the game** (#1393). The other vehicles of the train kept
+  the driver deleted at the takeover, and the game closed at the next event of a track. They belong to the driver of the
+  player now. Notices: players who walk to a cab the AI drives, as from the rear vehicle of an EN57. Needs: nothing.
 
 ## Cab controls
 
