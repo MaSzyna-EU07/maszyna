@@ -31,9 +31,6 @@ struct catenary_settings {
     float profile_range { 30.f };
     // number plates of the supports of the entries "number" (user 2026-12-17, "gfx.catenary.pole_numbers no" in eu07.ini turns them off)
     bool pole_numbers { true };
-    // droppers by the last suspension in a long span to an anchoring, as on the cards 13-0078 and 13-0060 ("gfx.catenary.anchor_droppers no" in
-    // eu07.ini: none, as before)
-    bool anchor_droppers { true };
 };
 extern catenary_settings CatenarySettings;
 
