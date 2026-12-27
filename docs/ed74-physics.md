@@ -46,7 +46,7 @@ simulator give a measured or published run; *assumed* is one with no source, *ty
 | `Cntrl` `UniCtrlEmergency` | `Blending` | **Assumed**, see below |
 | `Cntrl` `SBD`, `SBDReleaseDelay` | 0.6 m/s², 1 s | **Assumed** |
 | `Cntrl` `BrakeHandle`, `LocBrakeHandle` | `MHZ_K5P`, `FD1` | **Assumed**: the nearest valve of the game to the five positions of S1 p. 25; the second one the code requires |
-| `Cntrl` `MainInitTime`, `ConverterStartDelay` | 5, 10 s | S1 p. 17, 21 |
+| `Cntrl` `MainInitTime`, `ConverterStartDelay` | 5, 10 s | **Assumed**, near the times of S1, which measures something else: about 5 s from the start to the picture on the screen (p. 17) and about 10 s from the start of the converters by themselves to the sign of the compressors working (p. 21). The keys delay the line breaker and the start of the converter |
 | `Power` `MaxVoltage`, `MinV` | 4000, 2000 V | L1 fig. 2. The rest typical |
 | `Engine` `Trans` | 71:343 | **Assumed**: 4.831, published for the Elf and not for the ED74; it agrees with the force and the torque of L1 to 0.3 %. The two numbers aren't those of the teeth |
 | `Engine` `cfu`, `fcfu`, `p`, `cim`, `dfic`, `icif`, `Uzmax` | `Uzmax` 2340 V | Worked out from the rating of the motor (L3) and the efficiency of 0.92 (L1) |
@@ -69,13 +69,15 @@ controller is a position of the train brake. The ED74 can't be written so, as it
 |---|---|---|
 | `UniCtrlEmergency` (`EIMCtrlType=3`) | none | The row 0 of the `UCList`, which `MCPN` counts already, is an emergency brake: it asks for all of the braking at once, whatever the steps of its row. `BrakePipe`: it vents the brake pipe of the train. `Blending`: the brake pipe stays charged and the blending of the brakes of the consist asks for the most the friction brakes give at the load, without the limit of the service braking (`MED_amax`); that of each car (`edep`) stays. The motors don't brake then unless `abed` is set, as with the emergency position of the driver's valve. |
 
-- `Blending` works only with `EngineType=ElectricInductionMotor`: other brakes aren't blended, so it is taken as `BrakePipe` there, with a
-  line in the log.
+- `Blending` works only when the unit is driven from a vehicle with `EngineType=ElectricInductionMotor`: elsewhere the brakes aren't
+  blended, so it is taken as `BrakePipe`. An engine of another type gets a line in the log; a car without one (`EngineType` none), as
+  the trailers of the ED74, doesn't: the key does nothing in it unless the unit is driven from its cab, and vents the pipe then.
+- With another `EIMCtrlType` the key is ignored, with a line in the log.
 - With `Blending` only the vehicles joined by the control coupling brake. One coupled by the brake pipe alone, hauled behind the unit,
   doesn't brake in this position, as nothing in its pipe changes; the train brake stops it.
 - With `IntegratedBrakePN=Yes` the row 0 sets the train brake too, and its emergency position vents the pipe either way.
 - The controller needs a position without power above the row 0. Without one the key is ignored, with a line in the log.
-- The AI doesn't go to this position when it brakes or takes the power off.
+- The AI doesn't go to this position when it brakes or takes the power off, driving from a car without an engine included.
 
 **Assumed:** `Blending` for the ED74. S1 has the vent valves of the brake pipe worked by the vigilance device, the
 RadioStop and the passengers' handles (p. 79) and the emergency loop raising the pressure through the electropneumatic valves

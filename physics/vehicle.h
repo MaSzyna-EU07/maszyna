@@ -2044,6 +2044,7 @@ class Vehicle
 	void SetDefaultBrakeDelays();
 	void FindUniversalNoPowerPosition();
 	void CheckUniversalEmergency();
+	void CheckUniversalEmergencyBrake();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();

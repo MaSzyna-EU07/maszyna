@@ -96,12 +96,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		Genset = genset_device{};
 	}
 
-	// the brakes of a consist are blended only with induction motors: elsewhere nothing would brake with the brake pipe charged
-	if (uniCtrlEmergency == UniversalEmergency::blending && EngineType != TEngineType::ElectricInductionMotor && EngineType != TEngineType::None)
-	{
-		ErrorLog(std::format("Bad fiz: UniCtrlEmergency=Blending in {} works only with EngineType=ElectricInductionMotor, taken as BrakePipe", TypeName));
-		uniCtrlEmergency = UniversalEmergency::brakePipe;
-	}
+	CheckUniversalEmergencyBrake();
 
 	// NOTE: legacy compatibility behaviour for vehicles without defined heating power source
 	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector && HeatingPowerSource.SourceType == TPowerSource::NotDefined)
@@ -244,6 +239,31 @@ void physics::Vehicle::FindUniversalNoPowerPosition()
 			}
 		}
 		CheckUniversalEmergency();
+	}
+}
+
+// what the emergency brake position of the universal controller (UniCtrlEmergency) brakes with, on the vehicle there is
+void physics::Vehicle::CheckUniversalEmergencyBrake()
+{
+	if (uniCtrlEmergency == UniversalEmergency::none)
+	{
+		return;
+	}
+	if (EIMCtrlType != 3)
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency ignored in {}, it works only with EIMCtrlType=3", TypeName));
+		uniCtrlEmergency = UniversalEmergency::none;
+		return;
+	}
+	if (uniCtrlEmergency == UniversalEmergency::blending && EngineType != TEngineType::ElectricInductionMotor)
+	{
+		// the brakes of a consist are blended only when it is driven from a vehicle with induction motors: elsewhere nothing would brake
+		// with the brake pipe charged. a car without an engine has the key as a part of its unit, which is no mistake of its file
+		if (EngineType != TEngineType::None)
+		{
+			ErrorLog(std::format("Bad fiz: UniCtrlEmergency=Blending in {} works only with EngineType=ElectricInductionMotor, taken as BrakePipe", TypeName));
+		}
+		uniCtrlEmergency = UniversalEmergency::brakePipe;
 	}
 }
 

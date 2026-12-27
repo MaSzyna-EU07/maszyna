@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "consist.h"
 #include "drive.h"
+#include "dieselelectric.h"
 
 #include "physics/brakes.h"
 #include "physics/consistbraking.h"
@@ -38,13 +39,13 @@ definition trailer() {
 
 // units of four cars coupled in multiple and driven from the front one, stepped as the game steps them
 struct ed74_train {
-	explicit ed74_train(int const Units, double const Voltage = test::catenary_3kv) : line{0.3, 0.0, Voltage} {
+	explicit ed74_train(int const Units, double const Voltage = test::catenary_3kv, definition const &Motorcar = motor_car(), definition const &Trailer = trailer()) : line{0.3, 0.0, Voltage} {
 		auto const multiple{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control};
 		for (auto index = 0; index < Units; ++index) {
-			train.add(motor_car(), index == 0 ? 1 : 0, index == 0 ? test::consist::full_coupling : multiple);
-			train.add(trailer());
-			train.add(trailer());
-			train.add(motor_car());
+			train.add(Motorcar, index == 0 ? 1 : 0, index == 0 ? test::consist::full_coupling : multiple);
+			train.add(Trailer);
+			train.add(Trailer);
+			train.add(Motorcar);
 		}
 		ready = test::start_up(test::driving(train), line);
 		for (auto index = 0; index < 3 && cab().DirActive <= 0; ++index) {
@@ -350,6 +351,117 @@ TEST_CASE("ed74: R brakes with the friction brake in full at once, without the m
 	cab.SetMainCtrlPos(hold);
 	unit.run_at(100.0, 10.0);
 	CHECK(cab.eimic == doctest::Approx(0.0));
+}
+
+TEST_CASE("ed74: with UniCtrlEmergency=BrakePipe R vents the brake pipe, from the vehicle driven from alone") {
+	test::scratch_folder const folder{"ed74_brakepipe"};
+	std::vector<std::pair<std::string, std::string>> const venting{{"UniCtrlEmergency=Blending", "UniCtrlEmergency=BrakePipe"}};
+	auto const car = [&](std::string_view const path, std::string const &name) {
+		return definition::source(test::FizChanged(folder, path, name, venting));
+	};
+	ed74_train unit{1, test::catenary_3kv, car("docs/ed74_v1/310b.fiz", "310b.fiz"), car("docs/ed74_v1/411b.fiz", "411b.fiz")};
+	REQUIRE(unit.ready);
+	auto &cab{unit.cab()};
+	cab.SetMainCtrlPos(neutral);
+	unit.run_at(100.0, 10.0);
+
+	// the controllers of the others show the same, and vent nothing
+	for (auto *other : unit.cars) {
+		if (other != &cab) {
+			other->SetMainCtrlPos(emergency);
+			CHECK(other->IsMainCtrlEmergencyPos());
+		}
+	}
+	unit.run_at(100.0, 5.0);
+	for (auto const *each : unit.cars) {
+		CHECK(each->brakePipe.Pressure() > 4.8);
+	}
+
+	cab.SetMainCtrlPos(emergency);
+	CHECK_FALSE(cab.IsMainCtrlEmergencyLoop());
+	unit.run_at(100.0, 10.0);
+	for (auto const *each : unit.cars) {
+		CAPTURE(each->Name);
+		CHECK(each->brakePipe.Pressure() < 1.0);
+		CHECK(each->brakes.cylinderPressure > 2.5);
+	}
+}
+
+TEST_CASE("ed74: driven from a car without an engine, R vents the brake pipe with UniCtrlEmergency=Blending too") {
+	// nothing blends the brakes of a unit driven from there
+	for (auto const position : {hold, emergency}) {
+		CAPTURE(position);
+		test::log_capture const log;
+		test::vehicle car{trailer(), 0.0, "car", 1};
+		REQUIRE(car->EngineType == TEngineType::None);
+		CHECK_FALSE(test::Logged(log, "UniCtrlEmergency")); // the key is right in a part of a unit
+		car->BatterySwitch(true);
+		car->CabActivisation();
+		REQUIRE(car->IsCabMaster());
+		car->SetMainCtrlPos(position);
+		car->brakes.SetHandlePosition(car->brakes.driverValve->GetPos(bh_NP));
+		car->brakePipe.SetPressure(5.0);
+		car.step({});
+		CHECK_FALSE(car->IsMainCtrlEmergencyLoop());
+		// the valve alone: with no compressor in the car its pipe empties by the handle too
+		CHECK((car->brakes.emergencyValve.flow != 0.0) == (position == emergency));
+	}
+}
+
+TEST_CASE("ed74: UniCtrlEmergency on another controller does nothing, and the log says so") {
+	for (auto const *path : {"elf_v1/21we-a", "vectron_v1/wariant_7w", "21xm_v1/214ma"}) {
+		for (auto const *key : {"", "BrakePipe", "Blending"}) {
+			CAPTURE(path);
+			CAPTURE(key);
+			test::log_capture const log;
+			auto changed{definition::fiz(path)};
+			if (*key != 0) {
+				changed.set("Cntrl", "UniCtrlEmergency", key);
+			}
+			test::vehicle vehicle{changed, 0.0, "vehicle", 1};
+			auto const universal{vehicle->EIMCtrlType == 3};
+			CHECK((vehicle->UniCtrlEmergencyPositions() == 1) == (universal && *key != 0));
+			CHECK(test::Logged(log, "UniCtrlEmergency ignored in") == (false == universal && *key != 0));
+			CHECK(test::Logged(log, "taken as BrakePipe") == (universal && std::string_view{key} == "Blending"));
+		}
+	}
+}
+
+TEST_CASE("ed74: the AI taking the power off from another car leaves the controller out of the emergency brake") {
+	auto const railcar{definition::fiz("sa134_v1/218mc_a")};
+	test::vehicle plain{railcar, 0.0, "plain", 1};
+	test::vehicle before{railcar, 0.0, "before", 1};
+	test::vehicle fitted{definition{railcar}.set("Cntrl", "UniCtrlEmergency", "BrakePipe"), 0.0, "fitted", 1};
+	for (auto *vehicle : {&plain, &before, &fitted}) {
+		(*vehicle)->BatterySwitch(true);
+		(*vehicle)->CabActivisation();
+		REQUIRE((*vehicle)->CabActive != 0);
+	}
+	auto const off{fitted->MainCtrlNoPowerPos()};
+	REQUIRE(off > 0);
+	CHECK(universalpositions::PowerOff(plain.physics()) == 0);
+	CHECK(universalpositions::PowerOff(fitted.physics()) == off);
+	for (auto position{0}; position <= plain->MainCtrlPosNo; ++position) {
+		CAPTURE(position);
+		for (auto const amount : {0, 1, 2, 3}) {
+			CAPTURE(amount);
+			for (auto *vehicle : {&plain, &before, &fitted}) {
+				(*vehicle)->SetMainCtrlPos(position);
+			}
+			auto const moved{before->DecMainCtrl(amount)};
+			CHECK(universalpositions::StepDown(plain.physics(), amount) == moved);
+			CHECK(plain->MainCtrlPos() == before->MainCtrlPos());
+			auto const stepped{universalpositions::StepDown(fitted.physics(), amount)};
+			CHECK(fitted->MainCtrlPos() == std::max(before->MainCtrlPos(), std::min(off, position)));
+			CHECK(stepped == (fitted->MainCtrlPos() != position)); // the AI repeats it as long as it is true
+		}
+		for (auto *vehicle : {&plain, &fitted}) {
+			(*vehicle)->SetMainCtrlPos(position);
+			universalpositions::SwitchPowerOff(vehicle->physics());
+		}
+		CHECK(plain->MainCtrlPos() == 0);
+		CHECK(fitted->MainCtrlPos() == std::min(off, position)); // a braking position stays
+	}
 }
 
 TEST_CASE("ed74: the tractive force of one unit follows the characteristic of the documentation") {

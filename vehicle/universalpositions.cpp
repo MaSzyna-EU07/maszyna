@@ -75,4 +75,37 @@ Settling PowerSettling(physics::Vehicle const &Controlling)
 	return result;
 }
 
+int PowerOff(physics::Vehicle const &Controlling)
+{
+	return Controlling.UniCtrlEmergencyPositions() > 0 ? Controlling.MainCtrlNoPowerPos() : 0;
+}
+
+void SwitchPowerOff(physics::Vehicle &Controlling)
+{
+	auto const off{PowerOff(Controlling)};
+	while (Controlling.MainCtrlPos() > off && Controlling.DecMainCtrl(1))
+	{
+		// down to it
+	}
+}
+
+bool StepDown(physics::Vehicle &Controlling, int const Amount)
+{
+	auto const off{PowerOff(Controlling)};
+	if (off == 0)
+	{
+		return Controlling.DecMainCtrl(Amount);
+	}
+	if (Controlling.MainCtrlPos() <= off)
+	{
+		return false; // the AI repeats the step until it does nothing
+	}
+	auto const moved{Controlling.DecMainCtrl(Amount)};
+	while (Controlling.MainCtrlPos() < off && Controlling.IncMainCtrl(1))
+	{
+		// a fast step may go too far
+	}
+	return moved;
+}
+
 } // namespace universalpositions

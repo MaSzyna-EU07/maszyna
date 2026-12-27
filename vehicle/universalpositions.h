@@ -35,4 +35,14 @@ struct Settling
 };
 Settling PowerSettling(physics::Vehicle const &Controlling);
 
+// the position the AI leaves the controller of any vehicle at with the power off: 0, but for a vehicle with the emergency brake
+// position, whose row 0 it is
+int PowerOff(physics::Vehicle const &Controlling);
+
+// takes the controller down to that position, notch by notch; the braking ones under it stay as they are
+void SwitchPowerOff(physics::Vehicle &Controlling);
+
+// takes the controller down by Amount (see DecMainCtrl()), not under that position; false when it does nothing
+bool StepDown(physics::Vehicle &Controlling, int Amount);
+
 } // namespace universalpositions

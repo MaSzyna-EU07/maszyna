@@ -805,7 +805,7 @@ bool TController::DecSpeed(bool force)
         drivingFlags.incSpeed = false; // usunięcie flagi jazdy
         if (force && mvControlling->MainCtrlPosNo > 0) // przy aktywacji kabiny jest potrzeba natychmiastowego wyzerowania
 		                                               // McZapkie-041003: wagon sterowniczy, np. EZT
-			mvControlling->DecMainCtrl(std::min(mvControlling->MainCtrlPowerPos(), 2));
+			universalpositions::StepDown(*mvControlling, std::min(mvControlling->MainCtrlPowerPos(), 2));
         return false;
     case TEngineType::ElectricSeriesMotor:
         OK = mvControlling->DecScndCtrl(2); // najpierw bocznik na zero
@@ -816,7 +816,7 @@ bool TController::DecSpeed(bool force)
     case TEngineType::DieselElectric:
         OK = mvControlling->DecScndCtrl(2);
         if (!OK)
-            OK = mvControlling->DecMainCtrl( std::min( mvControlling->MainCtrlPowerPos(), 2 + mvControlling->MainCtrlPowerPos() / 2 ) );
+            OK = universalpositions::StepDown( *mvControlling, std::min( mvControlling->MainCtrlPowerPos(), 2 + mvControlling->MainCtrlPowerPos() / 2 ) );
         break;
 	case TEngineType::ElectricInductionMotor:
 		OK = DecSpeedEIM();
@@ -960,13 +960,11 @@ void TController::SpeedSet() {
     case TEngineType::None: { // McZapkie-041003: wagon sterowniczy
         if (mvControlling->MainCtrlPosNo > 0)
         { // jeśli ma czym kręcić
+            auto const powerOff{ universalpositions::PowerOff( *mvControlling ) };
             // TODO: sprawdzanie innego czlonu //if (!FuseFlagCheck())
             if( false == drivingFlags.incSpeed ) {
                 // przetok rozłączać od razu (no dependency on fActionTime)
-                while( mvControlling->MainCtrlPos()
-                    && mvControlling->DecMainCtrl(1) ) {
-                    // na zero
-                }
+                universalpositions::SwitchPowerOff( *mvControlling );
                 if( fActionTime >= 0.0 ) {
                     fActionTime = -5.0; // niech trochę potrzyma
                 }
@@ -980,16 +978,20 @@ void TController::SpeedSet() {
                     occupied->DirectionForward(); //żeby EN57 jechały na drugiej nastawie
                 }
 
-                if( mvControlling->MainCtrlPos() > 0
+                while( mvControlling->MainCtrlPos() < powerOff
+                    && mvControlling->IncMainCtrl( 1 ) ) {
+                    // from the braking positions of a controller with the emergency brake one
+                }
+                if( mvControlling->MainCtrlPos() > powerOff
                  && false == mvControlling->lineContactors.IsClosed() ) {
                     // jak niby jedzie, ale ma rozłączone liniowe to na zero i czekać na przewalenie kułakowego
-                    mvControlling->DecMainCtrl( 2 );
+                    universalpositions::StepDown( *mvControlling, 2 );
                 }
                 else {
                     // ruch nastawnika uzależniony jest od aktualnie ustawionej pozycji
-                    switch( mvControlling->MainCtrlPos() ) {
+                    switch( mvControlling->MainCtrlPos() - powerOff ) {
                         case 0:
-                            if( mvControlling->MainCtrlActualPos ) {
+                            if( mvControlling->MainCtrlActualPos > powerOff ) {
                                 // jeśli kułakowy nie jest wyzerowany to czekać na wyzerowanie
                                 break;
                             }
@@ -1014,7 +1016,7 @@ void TController::SpeedSet() {
                             break;
                     }
                 }
-                if( mvControlling->MainCtrlPos() ) // jak załączył pozycję
+                if( mvControlling->MainCtrlPos() != powerOff ) // jak załączył pozycję
                 {
                     fActionTime = -5.0; // niech trochę potrzyma
 //                    mvControlling->AutoRelayCheck(); // sprawdzenie logiki sterowania
@@ -1045,7 +1047,7 @@ void TController::SpeedSet() {
             if( velocity > 0.75 * motorparams.mfi ) {
                 // ...presuming there is a higher gear
                 if( mvControlling->ScndCtrlPos() < mvControlling->ScndCtrlPosNo() ) {
-                    mvControlling->DecMainCtrl( 2 );
+                    universalpositions::StepDown( *mvControlling, 2 );
                     while( mvControlling->IncScndCtrl(1)
                         && mvControlling->MotorParam[mvControlling->ScndCtrlPos()].mIsat == 0.0 ) { // jeśli bieg jałowy to kolejny
                         // all work is done in the loop condition
@@ -1055,7 +1057,7 @@ void TController::SpeedSet() {
             // jak prędkość mniejsza niż minimalna na danym biegu, wrzucić niższy
             else if( velocity < motorparams.fi && mvControlling->ScndCtrlPos() > 1 ) {
                 // ... but ensure we don't switch all way down to 0
-				mvControlling->DecMainCtrl(2);
+				universalpositions::StepDown(*mvControlling, 2);
 				while (mvControlling->ScndCtrlPos() > 1 // repeat the entry check as we're working in a loop
 				       && mvControlling->DecScndCtrl(1) && mvControlling->MotorParam[mvControlling->ScndCtrlPos()].mIsat == 0.0)
 				{ // jeśli bieg jałowy to kolejny
