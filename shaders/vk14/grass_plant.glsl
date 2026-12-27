@@ -365,15 +365,16 @@ void main()
 	float phase = random(state);
 	float early = random(state);
 
-	// place: R2 spreads the first blades evenly at any count, a little jitter breaks its lattice. gfx.grass.light: the fraction of
-	// the step taken in integers (the same constants times 2^32), as a tile then holds more than 65536 blades, past which the floats
-	// of the product put them in rows
+	// place: R2 spreads the first blades evenly at any count, but in rows. the jitter breaks them up: it reaches as far as the
+	// spacing of the blades up to this one, so the fewer blades drawn further away are out of rows too. gfx.grass.light: the
+	// fraction of the step taken in integers (the same constants times 2^32), as a tile then holds more than 65536 blades, past
+	// which the floats of the product put them in rows
 	bool bladelight = (grass_chunk.w > 0.5);
 	vec2 stride = float(blade) * vec2(0.7548776662466927, 0.5698402909980532);
 	if (bladelight)
 		stride = vec2(uvec2(uint(blade)) * uvec2(3242174889u, 2447445414u)) * (1.0 / 4294967296.0);
 	vec2 spot = fract(shift + stride);
-	vec2 point = grass_tile.xy + fract(spot + jitter * (0.7 / sqrt(grass_tile.w))) * grass_tile.z;
+	vec2 point = grass_tile.xy + fract(spot + jitter * (2.0 / sqrt(float(blade) + 1.0))) * grass_tile.z;
 	// gfx.grass.light: the blades grow in tufts, each blade drawn a quarter of the way to the middle of its tuft, a hand or two
 	// across and placed at random in its cell
 	if (bladelight)
