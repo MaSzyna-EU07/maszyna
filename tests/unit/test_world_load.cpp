@@ -12,6 +12,7 @@
 #include "world/worldsourcescenery.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -303,7 +304,8 @@ TEST_CASE("a model left to the streaming which more refers to than the index kne
 	auto const begin{[&made]() { made += "| "; }};
 	auto const make{[&made](world_load::Statement const &statement) { made += dynamic_cast<named_statement const &>(statement).Label() + ' '; }};
 	for (auto const &region : regions)
-		world_load::VisitModels(*region, referred, begin, make);
+		world_load::VisitStatements(
+		    *region, [&referred](world_load::Statement const &statement) { return std::ranges::binary_search(referred, statement.ModelName(), std::less<>{}); }, begin, make);
 	CHECK(made == "| *origin lampa_a *endorigin | *rotate lampa_c | *scale lampa_c ");
 	static_cast<void>(world_load::TakeCensus());
 	world_load::StreamNames({});
@@ -433,6 +435,72 @@ std::vector<bool> readInstances(test::scratch_folder const &Folder, std::string 
 std::string const cellTemplate{"// a cell and its pair\nnode -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n\nnode -1 0 (p1)_b memcell 0 0 0 text 1 2 none endmemcell\n"};
 
 } // namespace
+
+namespace {
+
+// a reader of the models which keeps their names, and whether they were read only to be searched
+std::atomic<bool> searchedOnly{true}; // NOSONAR(cpp:S5421) written by the threads which read the test's files
+
+std::unique_ptr<world_load::Statement> nameModel(std::uint32_t, std::uint32_t, world_load::Fields &Values, world_load::Origin const &) {
+	static_cast<void>(Values.Real());
+	static_cast<void>(Values.Real());
+	if (false == world_load::OnlySearching())
+		searchedOnly = false;
+	return std::make_unique<named_statement>(std::string{Values.Lowered()});
+}
+
+world_load::Reader modelReader(std::uint32_t const Tag) {
+	return Tag == world_source_scenery::ModelType().tag ? &nameModel : nullptr;
+}
+
+} // namespace
+
+TEST_CASE("a model of the surroundings the scenery refers to since the compile is found in its tile, which leaves it out then") {
+	world_source_checks::Register();
+	test::scratch_folder const records{"find_models"};
+	test::written_region(records, "node -1 0 Lampa3 model 0 0 0 0 a.t3d none endmodel\nnode -1 0 drzewo model 1 0 0 0 a.t3d none endmodel\n");
+	auto const folder{records.path("package")};
+	std::string file;
+	{
+		world_load::PackageLoad load{folder};
+		REQUIRE(load.Failure().empty());
+		file = load.Regions().front()->file;
+	}
+	std::vector<std::pair<std::string, std::string>> const files{{folder, "surroundings/missing.eu07"}, {folder, file}};
+	auto const lamp{[](std::string_view const name) { return name == "lampa3"; }};
+
+	test::readerOf = &modelReader;
+	searchedOnly = true;
+	auto const found{world_load::FindModels(files, lamp)};
+	auto const none{world_load::FindModels(files, [](std::string_view const name) { return name == "lampa4"; })};
+	CHECK(searchedOnly);
+	CHECK_FALSE(world_load::OnlySearching());
+	test::readerOf = nullptr;
+	CHECK(none.empty());
+	REQUIRE(found.size() == 1);
+	CHECK(found.front().file == 1);
+	CHECK_FALSE(found.front().text);
+	std::vector<std::string> made;
+	world_load::VisitStatements(
+	    *found.front().region, [&lamp](world_load::Statement const &statement) { return world_load::MakesModel(statement, lamp); }, []() { /* one run */ },
+	    [&made](world_load::Statement const &statement) { made.emplace_back(statement.ModelName()); });
+	CHECK(made == std::vector<std::string>{"lampa3"});
+
+	auto const &statements{found.front().region->runs.front().statements};
+	auto const leftOut{[&statements]() { return std::ranges::count_if(statements, [](auto const &statement) { return world_load::MadeAtStart(*statement); }); }};
+	CHECK(leftOut() == 0);
+	world_load::MakeAtStart({"lampa3"});
+	CHECK(leftOut() == 1);
+	// a new load
+	world_load::StreamNames({});
+	CHECK(leftOut() == 0);
+
+	// with no reader the records go the text way: the name is found among the words
+	auto const words{world_load::FindModels(files, lamp)};
+	REQUIRE(words.size() == 1);
+	CHECK(words.front().text);
+	static_cast<void>(world_load::TakeCensus());
+}
 
 TEST_CASE("an instance of a prefab whose definition is of records is made of them, its parameters in their slots") {
 	test::scratch_folder const folder{"world_load_instance"};

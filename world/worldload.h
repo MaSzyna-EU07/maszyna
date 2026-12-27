@@ -175,6 +175,9 @@ public:
 	virtual bool Places() const { return false; }
 	// the name of the model instance it makes; empty for one with none, and for the statements of the other types
 	virtual std::string_view ModelName() const { return {}; }
+	// the statements of the file it includes; and the text it is made into, empty for one made of its values
+	virtual std::span<std::unique_ptr<Statement> const> Inner() const { return {}; }
+	virtual std::string_view Words() const { return {}; }
 	// where the statement is, for the log
 	Origin const &Where() const { return where; }
 	// the tag of the type of its record (world_source_record::Type::tag), for the census; 0 for a text of a run
@@ -315,9 +318,31 @@ struct LeftModels {
 	std::set<std::string, std::less<>> repeated;
 };
 LeftModels ModelsLeft(std::span<std::unique_ptr<ReadRegion> const> Regions);
-// gives Make the statements of the region which make the models of the names (in their order), counted in the census, and those which
-// place them, in the order of its runs; Begin is called as each run begins. of a region with none of the models, nothing
-void VisitModels(ReadRegion const &Region, std::span<std::string const> Names, std::function<void()> const &Begin, std::function<void(Statement &)> const &Make);
+// gives Make the statements of the region which are Wanted, counted in the census, and those which place them, in the order of its runs;
+// Begin is called as each run begins. of a run with none wanted, nothing
+void VisitStatements(ReadRegion const &Region, std::function<bool(Statement const &)> const &Wanted, std::function<void()> const &Begin,
+                     std::function<void(Statement &)> const &Make);
+
+// whether a model of the name is looked for
+using NameTest = std::function<bool(std::string_view)>;
+// whether the statement, or one of the file it includes, makes a model the test takes the name of
+bool MakesModel(Statement const &Made, NameTest const &Wanted);
+// a tile of the surroundings which makes a model looked for: its place among the files searched, what was read of it, and whether the
+// name is in a text of it, whose statements are only known as it is made
+struct FoundTile {
+	std::size_t file{0};
+	std::unique_ptr<ReadRegion> region;
+	bool text{false};
+};
+// reads the files (each the folder of its package and its name in it) on threads and gives back those which make a model the test
+// takes the name of, in their order. Wanted is called on the threads. the files of the models of the rest aren't read ahead
+std::vector<FoundTile> FindModels(std::span<std::pair<std::string, std::string> const> Files, NameTest const &Wanted);
+// whether the thread reads files only to look for a model, whose records don't tell of the models to read ahead (FindModels())
+bool OnlySearching();
+// the models of the names were made at the start of their tiles, which leave them out as they are streamed (MadeAtStart()); a new load
+// forgets them (StreamNames())
+void MakeAtStart(std::set<std::string, std::less<>> Names);
+bool MadeAtStart(Statement const &Made);
 
 // the float the parser reads of the word written for the double (world_source_record::Word()): the float nearest to the double, but
 // where the double is right between two floats, the one the word reads as

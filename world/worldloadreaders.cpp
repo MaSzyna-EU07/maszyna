@@ -627,7 +627,7 @@ public:
 
 	// the model the statement names: its file is read once, the first time it's named
 	void Name(std::string const &Model) {
-		if (Model.empty() || Model == "none" || Model.starts_with(trees::pool_folder) || Global.test.skip_assets())
+		if (OnlySearching() || Model.empty() || Model == "none" || Model.starts_with(trees::pool_folder) || Global.test.skip_assets())
 			return;
 		std::scoped_lock const lock{mutex};
 		if (false == named.insert(Model).second)

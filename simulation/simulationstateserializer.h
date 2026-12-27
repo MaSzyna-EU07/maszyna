@@ -367,7 +367,10 @@ private:
     bool make_packages( deserializer_state &State );
     // at FirstInit, ahead of what looks for the models by their names: makes the models left to the streaming which more refers to than
     // the index of the scenario knew, and leaves what else only shows of the regions of the packages to it (add_shows())
-    void make_referred_models();
+    void make_referred_models( std::string const &Scenariofile );
+    // the models of the names looked for which lie in the tiles of the surroundings, as nothing referred to them when the scenario was
+    // compiled: made at the start, their tiles leaving them out
+    void make_surroundings_models( std::string const &Scenariofile );
     // binds the functions of the keywords of the statements to the parser and the scratchpad of the state
     void bind_statements( deserializer_state &State );
     // the statement the keyword begins

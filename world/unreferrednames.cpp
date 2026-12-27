@@ -48,6 +48,19 @@ void CountWords(std::string_view const Text, std::unordered_map<std::string_view
 	});
 }
 
+bool AnyWord(std::string_view const Text, std::function<bool(std::string_view)> const &Test) {
+	std::string lowered;
+	auto found{false};
+	forEachWord(Text, [&Test, &lowered, &found](std::string_view const Word) {
+		if (found)
+			return;
+		lowered.assign(Word);
+		std::ranges::transform(lowered, lowered.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+		found = Test(lowered);
+	});
+	return found;
+}
+
 namespace {
 
 // where the comment of Lua at Start ends: a long one (--[[ or --[==[) at its closing brackets, another at the end of its line
@@ -76,7 +89,23 @@ std::size_t literalEnd(std::string_view const Text, std::size_t const Start) {
 
 } // namespace
 
+void ScriptNames::addSkinned(std::string_view const Text) {
+	constexpr std::string_view function{"model_settexture_n"};
+	constexpr std::string_view blank{" \t\r\n"};
+	for (auto at{Text.find(function)}; at != std::string_view::npos; at = Text.find(function, at + 1)) {
+		auto const open{Text.find_first_not_of(blank, at + function.size())};
+		auto const quote{open != std::string_view::npos && Text[open] == '(' ? Text.find_first_not_of(blank, open + 1) : std::string_view::npos};
+		auto const end{quote != std::string_view::npos && (Text[quote] == '"' || Text[quote] == '\'') ? literalEnd(Text, quote) : std::string_view::npos};
+		auto const after{end != std::string_view::npos ? Text.find_first_not_of(blank, end + 1) : std::string_view::npos};
+		if (after != std::string_view::npos && Text[after] == ',')
+			skinned.emplace(Text.substr(quote + 1, end - quote - 1));
+		else
+			skinsBuilt = true;
+	}
+}
+
 void ScriptNames::Add(std::string_view const Text) {
+	addSkinned(Text);
 	forEachWord(Text, [this](std::string_view const Word) { words.emplace(Word); });
 	auto start{Text.find_first_of("\"'-")};
 	while (start != std::string_view::npos) {

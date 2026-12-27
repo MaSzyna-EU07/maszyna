@@ -209,7 +209,7 @@ public:
 	std::string ShownName(std::string_view bytes) const;
 	// the statement of the event replaced, a new one added, the event taken away: an edit of the run the event is in, saved as any.
 	// a statement is taken only when the game's parser takes it (CheckEvent()); a name it refers to that no event or node of the
-	// package has gives a warning, as it may be in another package. a new event goes into the run of the first node it names, or
+	// package has gives a warning, as it may be in another package. a new event goes into the run of the first node of the logic it names, or
 	// into the last run of the logic of the package, as the scenery editor puts a new node at the end of a map file, ahead of the
 	// lines which close the origin and the scale of the run (endscale, endorigin). an edit keeps the place of the event among the
 	// events; a new one's place is given (Added). return the empty string on success, the reason why nothing changed otherwise
