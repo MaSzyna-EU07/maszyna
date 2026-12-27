@@ -20,7 +20,6 @@
 #include <numbers>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -174,10 +173,14 @@ TEST_CASE("shadow fit: the bounds of the passes read back, the parameters given 
 TEST_CASE("shadow fit: the fixed cascades reach farther with a map larger than 2048") {
 	shadow_settings const settings;
 	CHECK(gfx::shadow_fit::fixed_splits() == std::array{0.f, 8.f, 32.f, 256.f});
-	for (auto const &entry : {std::pair{1024u, 1.f}, std::pair{4096u, 2.f}, std::pair{8192u, 4.f}}) {
-		CAPTURE(entry.first);
-		auto const factor{entry.second};
-		test::setting const map{Global.shadowtune.map_size, entry.first};
+	struct reach {
+		unsigned int size; // of the map
+		float factor; // how many times farther
+	};
+	for (auto const &map : {reach{1024, 1.f}, reach{4096, 2.f}, reach{8192, 4.f}}) {
+		CAPTURE(map.size);
+		auto const factor{map.factor};
+		test::setting const size{Global.shadowtune.map_size, map.size};
 		CHECK(gfx::shadow_fit::fixed_splits() == std::array{0.f, 8.f * factor, 32.f * factor, 256.f * factor});
 	}
 }
