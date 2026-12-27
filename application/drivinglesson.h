@@ -39,9 +39,9 @@ struct step
 	std::map<std::string, std::string, std::less<>> texts; // the command, by the language
 	std::string command; // the command of the game the key is shown of, may be empty
 	std::string control; // the element of the cab, by its name in the .mmd file ("battery_sw:"), may be empty
-	std::string part; // the submodel of the element to point at, e.g. the handle of a valve; may be empty
+	std::vector<std::string> parts; // the submodels of the cab to make glow instead of the one of the element, e.g. the handle of a valve
 	std::string cover; // a flap over it ("universal0:"), pointed at until it is open
-	float size{0.02f}; // radius of the halo around the element [m]
+	std::optional<glm::vec3> view; // from where the element is seen: the way of the eye to the right, up and forward [m]
 	condition done;
 	bool once{false}; // carried out once it stays so, whatever happens to its condition later
 };
@@ -97,10 +97,35 @@ struct pointer
 	bool visible{false}; // at the element itself; otherwise at the edge of the screen, towards it
 	glm::vec2 position{0.f};
 	glm::vec2 direction{0.f}; // of the arrow at the edge, the y axis down
-	float scale{0.f}; // pixels to a metre at the element
 };
 // Point: relative to the camera in its axes, x to the right, y up, looking along -z. Fov: the vertical field of view in radians.
 // Margin: how far from the edges of the screen the element counts as visible, and the arrow is drawn
 pointer place(glm::vec3 const &Point, float Fov, glm::vec2 const &Screen, float Margin);
+
+// a way in the axes of the driver (to the right, up, forward) in the ones of the vehicle. Cab: 1 or -1
+glm::vec3 vehicle_way(glm::vec3 const &Way, int Cab);
+// the angles of the view, the pitch and the yaw, from the cab in a direction in the axes of the vehicle
+glm::vec2 view_angles(glm::vec3 const &Direction, int Cab);
+
+// a view which turns and moves by itself: by how much in a frame. what the player does to the view meanwhile stays
+class glide
+{
+public:
+	static double constexpr duration{1.2};
+
+	glide() = default;
+	glide(glm::vec3 const &Way, glm::vec2 const &Turn) : m_way{Way}, m_turn{Turn}, m_time{0.0} {}
+	struct change
+	{
+		glm::vec3 way{0.f};
+		glm::vec2 turn{0.f};
+	};
+	change update(double Deltatime);
+
+private:
+	glm::vec3 m_way{0.f};
+	glm::vec2 m_turn{0.f};
+	double m_time{duration};
+};
 
 } // namespace driving_lesson

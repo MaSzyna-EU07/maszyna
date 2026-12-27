@@ -788,6 +788,7 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46water.cpp"
             "rendering/opengl46/opengl46terrain.cpp"
             "rendering/opengl46/opengl46grass.cpp"
+            "rendering/opengl46/opengl46highlight.cpp"
             "rendering/opengl46/opengl46snow.cpp"
             "rendering/opengl46/opengl46backend.cpp"
             "rendering/opengl46/opengl46renderer.cpp")
@@ -843,6 +844,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14snow.cpp"
 		"rendering/vulkan14/vulkan14terrain.cpp"
 		"rendering/vulkan14/vulkan14grass.cpp"
+		"rendering/vulkan14/vulkan14highlight.cpp"
 		"rendering/vulkan14/vulkan14particles.cpp"
 		"rendering/vulkan14/vulkan14water.cpp"
 		"rendering/vulkan14/vulkan14debug.cpp"

@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
-// the box around the vertices of a part of a model. its middle is where the part is seen, which the pivot of the part need not be:
+// the box around the vertices of parts of a model. its middle is where they are seen, which the pivot of a part need not be:
 // the needle of a gauge turns around a point far from it, a flap around its hinge
 class model_box
 {
@@ -30,6 +30,8 @@ class model_box
 		}
 	}
 	bool empty() const { return m_empty; }
+	glm::vec3 const &least() const { return m_least; }
+	glm::vec3 const &most() const { return m_most; }
 	// none of a box with nothing in it
 	std::optional<glm::vec3> middle() const { return m_empty ? std::nullopt : std::optional<glm::vec3>{(m_least + m_most) * 0.5f}; }
 

@@ -1724,32 +1724,30 @@ gfx::position_array TSubModel::geometry_positions() const
 	return positions;
 }
 
-glm::vec3 TSubModel::middle()
+void TSubModel::box(model_box &Box)
 {
 
-	model_box box;
-	auto const add{[&box](TSubModel &Submodel) {
-		auto const transform{Submodel.posed_transform()};
-		auto const positions{Submodel.geometry_positions()};
-		if ((positions.empty()) && (Submodel.m_nodebounds != nullptr))
+	if (iVisible == 0)
+	{
+		return;
+	}
+	if (eType < TP_ROTATOR)
+	{
+		auto const positions{geometry_positions()};
+		if ((positions.empty()) && (m_nodebounds != nullptr))
 		{
 			// the vertices of a streamed model may not be there: the bounds of its node will do
-			box.add(*Submodel.m_nodebounds, transform);
+			Box.add(*m_nodebounds, posed_transform());
 		}
 		else
 		{
-			box.add(positions, transform);
-		}
-	}};
-	add(*this);
-	if (box.empty())
-	{
-		for (auto *child = Child; child != nullptr; child = child->Next)
-		{
-			add(*child);
+			Box.add(positions, posed_transform());
 		}
 	}
-	return box.middle().value_or(offset(std::numeric_limits<float>::max()));
+	for (auto *child = Child; child != nullptr; child = child->Next)
+	{
+		child->box(Box);
+	}
 }
 
 // returns offset vector from root

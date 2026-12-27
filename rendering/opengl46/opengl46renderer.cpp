@@ -2362,6 +2362,12 @@ if (!Global.gfx_skippipeline)
 		if (!Global.gfx_shadergamma)
 			glDisable(GL_FRAMEBUFFER_SRGB);
 
+		if (vp.main && (false == m_marked.parts.empty()))
+		{
+			gpupart("highlight");
+			Render_highlight(vp, target_size);
+		}
+
 		glDebug("uilayer render");
 		gpupart("ui");
 		Timer::subsystem.gfx_gui.start();
@@ -5468,6 +5474,9 @@ void opengl46_renderer::walk_program(walk_shader const Program)
 	case pick_surface:
 		m_pick_surface_shader->bind();
 		break;
+	case pick_alpha:
+		m_highlight.alpha_program().bind();
+		break;
 	case line:
 		m_line_shader->bind();
 		break;
@@ -8108,6 +8117,31 @@ void opengl46_renderer::Render_cluster_heatmap(viewport_config &vp, gl::framebuf
 	if (!blending)
 		glDisable(GL_BLEND);
 	opengl_texture::unbind(0);
+}
+
+void opengl46_renderer::Render_highlight(viewport_config &Viewport, glm::ivec2 const &Targetsize)
+{
+	glDebug("Render_highlight");
+
+	auto const highlight{std::exchange(m_marked, {})};
+	// there's no depth to read without the pipeline, and the window shows the view of an eye with a headset
+	if (!Viewport.msaa_fb || headsetRuns() || Global.bWireFrame)
+		return;
+	setup_matrices();
+	glm::ivec2 const size{Viewport.width, Viewport.height};
+	auto const area{marked_area(highlight, static_cast<float>(size.x) / static_cast<float>(std::max(size.y, 1)))};
+	if (false == area.has_value() || false == Resolved_Depth_Target(Viewport))
+		return;
+	Viewport.msaa_fb->blit_to(Viewport.clusters_depth_fb.get(), size.x, size.y, GL_DEPTH_BUFFER_BIT, GL_DEPTH_ATTACHMENT);
+	if (false == m_highlight.begin(*Viewport.clusters_depth_tex, size))
+		return;
+	setup_drawing(true);
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	scene_ubo->update(scene_ubs);
+	draw_marked(highlight);
+	std::ranges::copy(gfx::highlight_params(size, *area, highlight.strength), std::begin(model_ubs.param));
+	model_ubo->update(model_ubs);
+	m_highlight.finish(Targetsize);
 }
 
 bool opengl46_renderer::Init_caps()

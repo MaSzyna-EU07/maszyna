@@ -31,6 +31,8 @@ http://mozilla.org/MPL/2.0/.
 #undef snprintf // pyint.h->python
 
 
+class model_box;
+
 const double fCzuwakBlink = 0.15;
 const float fConverterPrzekaznik = 1.5f; // hunter-261211: do przekaznika nadmiarowego przetwornicy
 const float fHaslerTime = 1.2f;
@@ -88,10 +90,9 @@ public:
     void
         place( std::string const &Label, TSubModel *Submodel ) {
             if( Submodel != nullptr ) { m_places.try_emplace( Label, Submodel ); } }
-    // where the element is seen in the space of the cab model: the middle of its geometry, or of the submodel Part in it, e.g. the
-    // handle of a valve, as it is now for the vehicle Instance
-    std::optional<glm::vec3>
-        place( std::string_view Label, std::string const &Part, std::uintptr_t Instance ) const;
+    // the submodel of the element, none for an unknown name
+    TSubModel *
+        submodel( std::string_view Label ) const;
 };
 
 class TTrain {
@@ -210,10 +211,11 @@ class TTrain {
     // the controls of the cab with their labels, each once: its copies are its mirrors()
     std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
         return m_controlmapper.gauges(); }
-    // where an element of the present cab is in the space of its model, by its name in the .mmd: a control, a gauge or a lamp,
-    // or where the submodel Part of it is
-    std::optional<glm::vec3> ElementOffset( std::string_view const Label, std::string const &Part = {} ) const {
-        return m_controlmapper.place( Label, Part, reinterpret_cast<std::uintptr_t>( DynamicObject ) ); }
+    // the submodel of an element of the present cab, by its name in the .mmd: a control, a gauge or a lamp
+    TSubModel *Element( std::string_view const Label ) const {
+        return m_controlmapper.submodel( Label ); }
+    // the box around parts of the present cab in the space of its model, as they are now
+    model_box ElementBox( std::vector<TSubModel *> const &Parts ) const;
     // the levers of the cab a hand can take (vr)
     std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1

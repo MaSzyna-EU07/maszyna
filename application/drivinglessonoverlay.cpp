@@ -11,7 +11,10 @@ http://mozilla.org/MPL/2.0/.
 #include "application/drivinglessonoverlay.h"
 
 #include "application/uilayer.h"
+#include "model/modelbox.h"
+#include "model/Model3d.h"
 #include "physics/vehicle.h"
+#include "rendering/common/highlight.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -26,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -99,22 +103,6 @@ ImU32 yellow(float const Alpha)
 	return ImGui::GetColorU32(ImVec4(1.f, 0.82f, 0.12f, Alpha));
 }
 
-// soft rings around the element, which slowly grow and shrink. they are open in the middle: the element has to be seen
-void draw_halo(ImVec2 const Centre, float const Radius)
-{
-	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	auto const pulse{0.5f + 0.5f * static_cast<float>(std::sin(ImGui::GetTime() * 3.5))};
-	auto const radius{Radius * (1.f + 0.12f * pulse)};
-	auto const width{std::max(2.f, Radius * 0.09f)};
-	int constexpr rings{7};
-	for (int ring{rings}; ring > 0; --ring)
-	{
-		auto const share{static_cast<float>(ring) / rings};
-		drawlist->AddCircle(Centre, radius + width * static_cast<float>(ring), yellow((1.f - share) * (0.30f + 0.20f * pulse)), 0, width * 1.6f);
-	}
-	drawlist->AddCircle(Centre, radius, yellow(0.75f + 0.25f * pulse), 0, width);
-}
-
 // an arrow at the edge of the screen, swaying towards the element
 void draw_arrow(ImVec2 const Tip, ImVec2 const Direction, float const Size)
 {
@@ -132,26 +120,29 @@ void draw_arrow(ImVec2 const Tip, ImVec2 const Direction, float const Size)
 	}
 }
 
-// a tick in place of the key, the fonts may have none
-void draw_tick(float const Size)
+// a short text on a dark plate, with its middle as near to the place as the screen lets it be
+void draw_note(ImVec2 const Place, std::string const &Text, ImFont *Font, float const Size)
 {
-	auto const corner{ImGui::GetCursorScreenPos()};
-	auto const points{std::to_array<ImVec2>({{corner.x + Size * 0.1f, corner.y + Size * 0.55f}, {corner.x + Size * 0.4f, corner.y + Size * 0.85f}, {corner.x + Size * 0.95f, corner.y + Size * 0.2f}})};
-	ImGui::GetWindowDrawList()->AddPolyline(points.data(), static_cast<int>(points.size()), IM_COL32(90, 220, 110, 255), 0, std::max(2.f, Size * 0.14f));
-	ImGui::Dummy(ImVec2(Size, Size));
+	auto const *viewport{ImGui::GetMainViewport()};
+	auto const extent{Font->CalcTextSizeA(Size, FLT_MAX, 0.f, Text.c_str())};
+	ImVec2 const half{extent.x * 0.5f + Size * 0.6f, extent.y * 0.5f + Size * 0.35f};
+	auto const fit = [Size](float const At, float const Half, float const Least, float const Length) {
+		return std::clamp(At, Least + Half + Size * 0.5f, std::max(Least + Half + Size * 0.5f, Least + Length - Half - Size * 0.5f));
+	};
+	ImVec2 const middle{fit(Place.x, half.x, viewport->Pos.x, viewport->Size.x), fit(Place.y, half.y, viewport->Pos.y, viewport->Size.y)};
+	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	drawlist->AddRectFilled(ImVec2(middle.x - half.x, middle.y - half.y), ImVec2(middle.x + half.x, middle.y + half.y), IM_COL32(12, 14, 18, 235), Size * 0.3f);
+	drawlist->AddText(Font, Size, ImVec2(middle.x - extent.x * 0.5f, middle.y - extent.y * 0.5f), IM_COL32(255, 255, 255, 255), Text.c_str());
 }
 
-// a key as a yellow plate
-void draw_key(std::string const &Key)
+// a tick in place of the key, the fonts may have none
+void draw_tick(ImVec2 const Corner, float const Size)
 {
-	auto const size{ImGui::CalcTextSize(Key.c_str())};
-	auto const gap{ImGui::GetFontSize() * 0.3f};
-	auto const corner{ImGui::GetCursorScreenPos()};
-	auto *drawlist{ImGui::GetWindowDrawList()};
-	drawlist->AddRectFilled(corner, ImVec2(corner.x + size.x + 2.f * gap, corner.y + size.y), yellow(1.f), gap * 0.6f);
-	drawlist->AddText(ImVec2(corner.x + gap, corner.y), IM_COL32(0, 0, 0, 255), Key.c_str());
-	ImGui::Dummy(ImVec2(size.x + 2.f * gap, size.y));
+	auto const points{std::to_array<ImVec2>({{Corner.x + Size * 0.05f, Corner.y + Size * 0.55f}, {Corner.x + Size * 0.35f, Corner.y + Size * 0.85f}, {Corner.x + Size * 0.95f, Corner.y + Size * 0.15f}})};
+	ImGui::GetWindowDrawList()->AddPolyline(points.data(), static_cast<int>(points.size()), IM_COL32(90, 220, 110, 255), 0, std::max(2.f, Size * 0.16f));
 }
+
+float constexpr barHeight{0.075f}; // of the bar with the command, in the heights of the window
 
 } // namespace
 
@@ -164,6 +155,9 @@ void driving_lesson_overlay::load()
 	m_lesson = {};
 	m_progress = {};
 	m_finishedtime = 0.0;
+	m_viewedsteps = 0;
+	m_viewmoved = false;
+	m_glide = {};
 	if (file.empty() || false == FileExists(file))
 		return;
 
@@ -203,7 +197,7 @@ bool driving_lesson_overlay::is_met(driving_lesson::condition const &Condition, 
 void driving_lesson_overlay::render()
 {
 	load();
-	auto const *train{simulation::Train};
+	auto *train{simulation::Train};
 	if (m_lesson.steps.empty() || train == nullptr || train->Dynamic() == nullptr)
 		return;
 
@@ -211,6 +205,7 @@ void driving_lesson_overlay::render()
 	std::vector<bool> met;
 	std::ranges::transform(m_lesson.steps, std::back_inserter(met), [&](auto const &Step) { return is_met(Step.done, *train); });
 	m_progress.update(met, deltatime);
+	update_view(*train, std::min(deltatime, 0.05));
 	if (m_progress.finished())
 	{
 		m_finishedtime += deltatime;
@@ -231,58 +226,79 @@ void driving_lesson_overlay::render_command()
 {
 	auto const finished{m_progress.finished()};
 	auto const *viewport{ImGui::GetMainViewport()};
-	ImGui::SetNextWindowPos(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + viewport->WorkSize.y * 0.06f), ImGuiCond_Always, ImVec2(0.5f, 0.f));
-	ImGui::SetNextWindowViewport(viewport->ID);
-	ImGui::SetNextWindowBgAlpha(0.95f);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetFontSize() * 1.2f, ImGui::GetFontSize() * 0.7f));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, ImGui::GetFontSize() * 0.4f);
-	auto stop{false};
-	if (ImGui::Begin("driving lesson", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+	auto *const font{ui_layer::font_loading};
+	auto *const smallfont{ImGui::GetFont()};
+	auto const smallsize{ImGui::GetFontSize()};
+
+	std::string number;
+	std::string command{STR("Lesson completed")};
+	std::string key;
+	if (false == finished)
 	{
-		auto *const font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
-		auto const scale{ImGui::GetFont()->FontSize / font->FontSize * 2.f}; // twice the text of the other windows
-		ImGui::PushFont(font);
-		ImGui::SetWindowFontScale(scale);
-		auto const size{ImGui::GetFontSize()};
-		if (finished)
+		auto const &step{m_lesson.steps[m_progress.current()]};
+		number = std::format("{}/{}", m_progress.current() + 1, m_lesson.steps.size());
+		command = driving_lesson::text(step, Global.asLang);
+		if (false == step.command.empty() && m_keyhint)
+			key = key_name(m_keyhint(simulation::commandMap.at(step.command)));
+	}
+	auto const done{finished || m_progress.ticked()};
+	std::string const stop{finished ? std::string{} : STR("Stop the lesson")};
+
+	// all of it in a row, as large as the window lets it be
+	auto const height{viewport->Size.y * barHeight};
+	auto size{height * 0.56f};
+	auto const width = [font](float const Size, std::string const &Text) { return Text.empty() ? 0.f : font->CalcTextSizeA(Size, FLT_MAX, 0.f, Text.c_str()).x; };
+	auto const stopwidth{stop.empty() ? 0.f : smallfont->CalcTextSizeA(smallsize, FLT_MAX, 0.f, stop.c_str()).x + smallsize * 1.2f};
+	auto const row = [&](float const Size) {
+		auto const mark{key.empty() && false == done ? 0.f : std::max(width(Size, key) + Size * 0.8f, Size) + Size * 0.6f};
+		return width(Size, number) + (number.empty() ? 0.f : Size * 0.6f) + width(Size, command) + mark + (stop.empty() ? 0.f : stopwidth + Size) + Size * 1.4f;
+	};
+	auto const longest{viewport->Size.x * 0.97f};
+	if (auto const length{row(size)}; length > longest)
+		size *= std::max(0.4f, (longest - stopwidth) / std::max(length - stopwidth, 1.f));
+
+	ImGui::SetNextWindowPos(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + viewport->Size.y * 0.012f), ImGuiCond_Always, ImVec2(0.5f, 0.f));
+	ImGui::SetNextWindowSize(ImVec2(row(size), height));
+	ImGui::SetNextWindowViewport(viewport->ID);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(12, 14, 18, 245));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, height * 0.16f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+	auto stopped{false};
+	if (ImGui::Begin("driving lesson", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove))
+	{
+		auto *drawlist{ImGui::GetWindowDrawList()};
+		auto const corner{ImGui::GetWindowPos()};
+		auto const top{corner.y + (height - size) * 0.5f};
+		auto x{corner.x + size * 0.7f};
+		if (false == number.empty())
 		{
-			ImGui::TextUnformatted(STR("Lesson completed").c_str());
-			ImGui::SameLine();
-			draw_tick(size);
+			drawlist->AddText(font, size, ImVec2(x, top), yellow(1.f), number.c_str());
+			x += width(size, number) + size * 0.6f;
 		}
-		else
+		drawlist->AddText(font, size, ImVec2(x, top), IM_COL32(255, 255, 255, 255), command.c_str());
+		x += width(size, command) + size * 0.6f;
+		if (done)
 		{
-			auto const &step{m_lesson.steps[m_progress.current()]};
-			ImGui::TextUnformatted(driving_lesson::text(step, Global.asLang).c_str());
-			std::string key;
-			if (false == step.command.empty() && m_keyhint)
-				key = key_name(m_keyhint(simulation::commandMap.at(step.command)));
-			if (m_progress.ticked())
-			{
-				ImGui::SameLine();
-				draw_tick(size);
-			}
-			else if (false == key.empty())
-			{
-				ImGui::SameLine();
-				draw_key(key);
-			}
+			draw_tick(ImVec2(x, top), size);
 		}
-		ImGui::PopFont();
-		ImGui::SetWindowFontScale(1.f);
-		if (false == finished)
+		else if (false == key.empty())
 		{
-			auto const number{m_progress.current() + 1};
-			auto const count{m_lesson.steps.size()};
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted(std::vformat(STR("Step {} of {}"), std::make_format_args(number, count)).c_str());
-			ImGui::SameLine(0.f, ImGui::GetFontSize() * 2.f);
-			stop = ImGui::SmallButton(STR_C("Stop the lesson"));
+			auto const plate{width(size, key) + size * 0.8f};
+			drawlist->AddRectFilled(ImVec2(x, top - size * 0.12f), ImVec2(x + plate, top + size * 1.12f), yellow(1.f), size * 0.18f);
+			drawlist->AddText(font, size, ImVec2(x + size * 0.4f, top), IM_COL32(0, 0, 0, 255), key.c_str());
+		}
+		if (false == stop.empty())
+		{
+			auto const buttonheight{smallsize * 1.7f};
+			ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - stopwidth - size * 0.4f, (height - buttonheight) * 0.5f));
+			stopped = ImGui::Button(stop.c_str(), ImVec2(stopwidth, buttonheight));
 		}
 	}
 	ImGui::End();
-	ImGui::PopStyleVar(2);
-	if (stop)
+	ImGui::PopStyleVar(3);
+	ImGui::PopStyleColor();
+	if (stopped)
 	{
 		WriteLog("Lesson stopped by the player");
 		m_lesson = {};
@@ -292,21 +308,76 @@ void driving_lesson_overlay::render_command()
 void driving_lesson_overlay::render_pointer(TTrain const &Train) const
 {
 	auto const &step{m_lesson.steps[m_progress.current()]};
+	auto const *vehicle{Train.Dynamic()};
+	std::vector<TSubModel *> parts;
 	// the element under a flap can't be seen nor clicked: the flap comes first
 	auto const cover{std::ranges::find(Train.Controls(), step.cover, &std::pair<std::string, TGauge const *>::first)};
 	auto const covered{cover != Train.Controls().end() && cover->second->GetDesiredValue() < 0.5f};
-	auto const offset{covered ? Train.ElementOffset(step.cover) : Train.ElementOffset(step.control, step.part)};
-	if (false == offset.has_value())
+	if (covered)
+	{
+		parts.emplace_back(cover->second->SubModel);
+	}
+	else if (vehicle->mdKabina != nullptr)
+	{
+		std::ranges::transform(step.parts, std::back_inserter(parts), [vehicle](auto const &Name) { return vehicle->mdKabina->GetFromName(Name); });
+	}
+	std::erase(parts, nullptr);
+	if (auto *const element{Train.Element(step.control)}; parts.empty() && element != nullptr)
+		parts.emplace_back(element);
+	auto const box{Train.ElementBox(parts)};
+	auto const middle{box.middle()};
+	if (false == middle.has_value())
 		return;
+
 	auto const *viewport{ImGui::GetMainViewport()};
-	auto const relative{Train.Dynamic()->GetWorldPosition(*offset) - GfxRenderer->Camera_Position()};
+	auto const relative{vehicle->GetWorldPosition(*middle) - GfxRenderer->Camera_Position()};
 	auto const point{glm::vec3{GfxRenderer->Camera_View_Matrix() * glm::vec4{glm::vec3{relative}, 1.f}}};
 	auto const fov{glm::radians(Global.FieldOfView / std::max(Global.ZoomFactor, 0.01f))};
-	auto const unit{ImGui::GetFontSize()};
-	auto const pointer{driving_lesson::place(point, fov, {viewport->Size.x, viewport->Size.y}, unit * 2.f)};
-	ImVec2 const position{viewport->Pos.x + pointer.position.x, viewport->Pos.y + pointer.position.y};
+	auto const size{viewport->Size.y * 0.055f};
+	auto const pointer{driving_lesson::place(point, fov, {viewport->Size.x, viewport->Size.y}, size * 0.8f)};
+	GfxRenderer->Highlight({.parts = std::move(parts), .vehicle = vehicle, .least = box.least(), .most = box.most(), .strength = gfx::highlight_pulse(ImGui::GetTime())});
 	if (pointer.visible)
-		draw_halo(position, std::clamp(pointer.scale * step.size, unit * 0.9f, unit * 6.f));
-	else
-		draw_arrow(position, {pointer.direction.x, pointer.direction.y}, unit * 2.4f);
+		return;
+	ImVec2 const position{viewport->Pos.x + pointer.position.x, viewport->Pos.y + pointer.position.y};
+	draw_arrow(position, {pointer.direction.x, pointer.direction.y}, size);
+	// a mouse which picks the controls turns the view only with its right button held
+	auto const &text{Global.ControlPicking ? STR("Hold the right mouse button to look around") : STR("Move the mouse to look around")};
+	// above the arrow in the lower half of the screen and under it in the upper one, clear of the whole of it
+	auto const side{pointer.position.y > viewport->Size.y * 0.5f ? -1.f : 1.f};
+	auto const clear{2.05f * std::max(0.f, -pointer.direction.y * side) + 0.9f * std::abs(pointer.direction.x) + 0.65f};
+	draw_note(ImVec2(position.x - pointer.direction.x * size, position.y + side * clear * size), text, ui_layer::font_loading, viewport->Size.y * 0.028f);
+}
+
+void driving_lesson_overlay::update_view(TTrain &Train, double const Deltatime)
+{
+	if (FreeFlyModeFlag || Global.CabWindowOpen || Train.Dynamic()->physics->CabOccupied() == 0)
+		return;
+	auto const cab{Train.Dynamic()->physics->CabOccupied()};
+	auto const current{m_progress.current()};
+	if (current >= m_viewedsteps)
+	{
+		m_viewedsteps = current + 1;
+		if (m_viewmoved)
+		{
+			// back to where the player was. the way he has turned the head himself since stays
+			auto const turned{glm::length(Train.pMechViewAngle - m_viewangle) > 0.15f};
+			m_glide = {-m_viewway, turned ? glm::vec2{0.f} : -m_viewturn};
+			m_viewmoved = false;
+		}
+		auto *const element{current < m_lesson.steps.size() ? Train.Element(m_lesson.steps[current].control) : nullptr};
+		if (element != nullptr && m_lesson.steps[current].view.has_value())
+		{
+			if (auto const middle{Train.ElementBox({element}).middle()}; middle.has_value())
+			{
+				m_viewway = driving_lesson::vehicle_way(*m_lesson.steps[current].view, cab);
+				m_viewangle = driving_lesson::view_angles(*middle - glm::vec3{Train.pMechOffset} - m_viewway, cab);
+				m_viewturn = m_viewangle - Train.pMechViewAngle;
+				m_glide = {m_viewway, m_viewturn};
+				m_viewmoved = true;
+			}
+		}
+	}
+	auto const change{m_glide.update(Deltatime)};
+	Train.pMechOffset += glm::dvec3{change.way};
+	Train.pMechViewAngle += change.turn;
 }

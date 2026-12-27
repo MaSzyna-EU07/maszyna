@@ -35,9 +35,18 @@ std::optional<step> parse_step(nlohmann::json const &Entry, std::string &Error)
 		result.texts.try_emplace(language, text.get<std::string>());
 	result.command = Entry.value("command", std::string{});
 	result.control = Entry.value("control", std::string{});
-	result.part = Entry.value("part", std::string{});
+	result.parts = Entry.value("parts", std::vector<std::string>{});
 	result.cover = Entry.value("cover", std::string{});
-	result.size = Entry.value("size", result.size);
+	if (Entry.contains("view"))
+	{
+		auto const way = Entry["view"].get<std::vector<float>>();
+		if (way.size() != 3)
+		{
+			Error = R"("view" needs three numbers)";
+			return std::nullopt;
+		}
+		result.view = {way[0], way[1], way[2]};
+	}
 	result.once = Entry.value("once", false);
 
 	auto const done = Entry.value("done", nlohmann::json::object()); // not braces: they would make a list of it with gcc
@@ -186,7 +195,6 @@ pointer place(glm::vec3 const &Point, float const Fov, glm::vec2 const &Screen, 
 	if (depth > nearest)
 	{
 		offset = glm::vec2{Point.x, -Point.y} * (focal / depth);
-		result.scale = focal / depth;
 		if (std::abs(offset.x) <= inner.x && std::abs(offset.y) <= inner.y)
 		{
 			result.visible = true;
@@ -205,6 +213,31 @@ pointer place(glm::vec3 const &Point, float const Fov, glm::vec2 const &Screen, 
 	auto const reach{std::min(inner.x / std::max(std::abs(result.direction.x), 1e-4f), inner.y / std::max(std::abs(result.direction.y), 1e-4f))};
 	result.position = half + result.direction * reach;
 	return result;
+}
+
+glm::vec3 vehicle_way(glm::vec3 const &Way, int const Cab)
+{
+	// the x axis of a vehicle goes to its left, the z axis to its front
+	auto const forward{Cab < 0 ? -1.f : 1.f};
+	return {-forward * Way.x, Way.y, forward * Way.z};
+}
+
+glm::vec2 view_angles(glm::vec3 const &Direction, int const Cab)
+{
+	auto const length{glm::length(Direction)};
+	if (length <= 0.f)
+		return glm::vec2{0.f};
+	auto const forward{Cab < 0 ? -1.f : 1.f};
+	return {std::asin(std::clamp(Direction.y / length, -1.f, 1.f)), std::atan2(forward * Direction.x, forward * Direction.z)};
+}
+
+glide::change glide::update(double const Deltatime)
+{
+	auto const share = [](double const Time) { return static_cast<float>(glm::smoothstep(0.0, duration, Time)); };
+	auto const before{share(m_time)};
+	m_time = std::min(m_time + std::max(Deltatime, 0.0), duration);
+	auto const part{share(m_time) - before};
+	return {m_way * part, m_turn * part};
 }
 
 } // namespace driving_lesson
