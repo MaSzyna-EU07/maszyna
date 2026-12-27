@@ -977,7 +977,7 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 	    {"//$z", {"#", "point"}},
 	    {"//$w", {"#", "gradeline"}},
 	    {"//$t", {"#", "fitted"}},
-	    {"//$u", {"#", "area", "clear", "rows", "points", "outline", "template", "end"}},
+	    {"//$u", {"#", "area", "clear", "rows", "points", "plants", "outline", "template", "end"}},
 	}};
 	auto const lookup{std::ranges::find_if(words, [&](auto const &Entry) { return Entry.first == Mark; })};
 	if (lookup == words.end())
