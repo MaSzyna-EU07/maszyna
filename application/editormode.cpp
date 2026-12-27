@@ -32,7 +32,11 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editordirectcache.h"
 #include "application/editorhistorynodes.h"
 #include "application/editorprojection.h"
+#include "application/editormodegoto.h"
+#include "application/editormodemodelview.h"
 #include "application/editormoderails.h"
+#include "application/editormodeterrainchunks.h"
+#include "application/editormodetracknames.h"
 
 #include "application/application.h"
 #include "editor/editorGeoreference.hpp"
@@ -650,10 +654,15 @@ editor_mode::editor_mode() {
 	fill_store::reset();
 	kilometrage::reset();
 	// the parts of the editor the tool works through: its bases are private, which only the editor itself can convert to
-	editor_view const &view{*this};
+	editor_view &view{*this};
 	editor_history &history{*this};
 	editor_laying &rules{*this};
+	editor_workspace &workspace{*this};
 	m_railmap = std::make_unique<RailMapTool>(view, history, rules);
+	goToWindow = std::make_unique<GoToWindow>(view);
+	terrainChunks = std::make_unique<TerrainChunkList>(view);
+	trackNames = std::make_unique<TrackNameList>(workspace);
+	modelViewer = std::make_unique<ModelViewer>(workspace);
 	m_userinterface = std::make_shared<editor_ui>();
 	// the area fill settings live in the node bank window, in the tab of the fill mode
 	m_minimap.underlay(&m_map_underlay_link);
@@ -670,7 +679,7 @@ editor_mode::editor_mode() {
 	ui()->set_workspace_bank(editor_ui::workspace::terrain, [this]() { render_texture_browser(); }, STR("Textures"));
 	// the models have no tool options of their own: the model, its parts and their settings are all in the inspector
 	ui()->set_workspace_options(editor_ui::workspace::models, {}, [this]() {
-		if (render_model_view())
+		if (modelViewer->Render())
 			ui()->model_panel().render_selection();
 	});
 	ui()->set_workspace_bank(editor_ui::workspace::models, [this]() { ui()->model_panel().render_bank(); }, STR("Model"));
@@ -1832,7 +1841,14 @@ bool editor_mode::update()
     selftest_step();
     steps.step("selftest");
     if (false == Global.model_view.empty())
-        update_model_view(Timer::GetDeltaRenderTime());
+    {
+        if (auto const pose{modelViewer->Update(Timer::GetDeltaRenderTime())}; pose.has_value())
+        {
+            Camera.Pos = pose->position;
+            Camera.Angle = pose->angle;
+            Global.pCamera = Camera;
+        }
+    }
     thumbnails_trim();
     if (auto const compiled{sourceCompile.Poll()}; compiled.has_value())
     {
@@ -1980,7 +1996,7 @@ bool editor_mode::update()
     m_gauge.update();
     m_gauge.render_windows();
     m_minimap.render_windows();
-    render_track_names_window();
+    trackNames->render_windows();
     render_orthophoto_window();
 
     // roads: trajectories of the lanes, and the tools of the road window
@@ -2023,11 +2039,11 @@ bool editor_mode::update()
     render_environment_window();
     render_treegenx_window();
     m_railmap->render_windows();
-    render_go_to_window();
+    goToWindow->render_windows();
     if (m_terrain_open)
-        render_terrain_chunks_window();
+        terrainChunks->render_windows();
     else
-        m_chunklist.scanned = false; // the files are read again when the terrain is the field of work again
+        terrainChunks->ReadAgain(); // the files are read again when the terrain is the field of work again
     draw_selection_overlay();
     render_context_menu();
     renderContextCard();
@@ -2256,7 +2272,7 @@ void editor_mode::render_terrain_chunks_panel()
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("Makes the chunks missing around the camera, shaped as the ground under them"));
     if (ImGui::Button(STR_C("List of the chunks...")))
-        m_chunklist.open = true;
+        terrainChunks->Open();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("All the chunks of the terrain with the files they're kept in and their triangles;\n"
                                 "a double click on a chunk takes the camera to it"));
@@ -2882,8 +2898,8 @@ void editor_mode::draw_terrain_chunks(terrain_pen const &Pen, glm::dvec3 const &
         for (auto const &key : m_terrain_selection)
             Pen.chunk_outline(key, cursor.y, IM_COL32(90, 220, 255, 230), 3.0f);
     // the chunk chosen in the list of the chunks
-    if (m_chunklist.open && m_chunklist.chosen)
-        Pen.chunk_outline(*m_chunklist.chosen, cursor.y, IM_COL32(255, 150, 40, 230), 3.0f);
+    if (auto const chosen{terrainChunks->Chosen()}; chosen.has_value())
+        Pen.chunk_outline(*chosen, cursor.y, IM_COL32(255, 150, 40, 230), 3.0f);
     if ((m_terrain_tool == chunks || m_terrain_tool == spacing) && hovering)
     {
         auto const key = heightmap::chunk_at(cursor.x, cursor.z);
@@ -5212,8 +5228,8 @@ void editor_mode::render_map_menu()
         return;
     using enum editor_commands::command;
     command_menu_item(minimap);
-    if (ImGui::MenuItem(STR_C("Go to..."), nullptr, m_goto_open))
-        m_goto_open = !m_goto_open;
+    if (ImGui::MenuItem(STR_C("Go to..."), nullptr, goToWindow->IsOpen()))
+        goToWindow->Toggle();
     ui::rest_description(STR_C("A window which takes the camera to a point clicked on the map of Poland, to a town or village found by name, or to a place of the camera kept next to the scenery."));
     ImGui::Separator();
     command_menu_item(orthophoto);
@@ -9104,13 +9120,27 @@ void editor_mode::show_empty_origin()
     WriteLog("Editor: camera over the origin of the empty scenery");
 }
 
+void editor_mode::openModelView()
+{
+    auto *placed{modelViewer->Open()};
+    if (placed == nullptr)
+        return;
+    m_node = placed;
+    ui()->set_node(m_node);
+    Camera.m_owner = nullptr;
+    FreeFlyModeFlag = true;
+    // the windows of the scenery closed after the field of work, which opens the window of the node bank
+    ui()->ShowModelOnly();
+    WriteLog("Editor: the model " + Global.model_view + " shown alone");
+}
+
 void editor_mode::place_opening_camera()
 {
     m_opened_at_track = true;
-    check_track_names(true);
+    trackNames->Check(true);
     restore_saved_camera();
     if (false == Global.model_view.empty())
-        open_model_view();
+        openModelView();
     else if (false == m_saved_camera.has_value())
     {
         show_first_track();
@@ -9267,8 +9297,7 @@ void editor_mode::erase_model(TAnimModel *model)
         m_node = nullptr;
         m_dragging = false;
     }
-    if (m_model_view.model == model)
-        m_model_view.model = nullptr;
+    modelViewer->Forget(model);
     simulation::State.delete_model(model);
 }
 

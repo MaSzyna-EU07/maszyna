@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodetracknames.h"
 #include "application/editormodepower.h"
 #include "application/editoruilayer.h"
 #include "application/editorcommandmenu.h"
@@ -207,7 +208,7 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case change_history:
 		return m_change_history;
 	case ascii_names:
-		return m_track_names_open;
+		return trackNames->IsOpen();
 	case logging:
 		return (Global.iWriteLogEnabled & 1) != 0;
 	case debug_mode:
@@ -420,9 +421,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		m_change_history = false == m_change_history;
 		return true;
 	case ascii_names:
-		if (false == m_track_names_open)
-			check_track_names(false);
-		m_track_names_open = false == m_track_names_open;
+		if (false == trackNames->IsOpen())
+			trackNames->Check(false);
+		trackNames->Toggle();
 		return true;
 	case logging:
 		Global.iWriteLogEnabled ^= 1;

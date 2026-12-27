@@ -46,7 +46,6 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorMinimap.hpp"
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
-#include "editor/editorPlaces.hpp"
 #include "editor/sceneryFiles.hpp"
 #include "editor/sceneryVcs.hpp"
 #include "editor/editorTrack.hpp"
@@ -106,6 +105,10 @@ struct catenary_editor; // application/editormodecatenary.h
 struct power_editor; // application/editormodepower.h
 class screen_projection; // application/editorprojection.h
 class RailMapTool; // application/editormoderails.h
+class GoToWindow; // application/editormodegoto.h
+class TerrainChunkList; // application/editormodeterrainchunks.h
+class TrackNameList; // application/editormodetracknames.h
+class ModelViewer; // application/editormodemodelview.h
 struct editor_track_preset; // editor/editorTrackPresets.hpp
 
 class editor_mode : public application_mode, private editor_track::observer, private editor_services
@@ -662,30 +665,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_nmt m_nmt;
 	nmt_state m_nmt_state;
 	editor_map m_nmt_map;
-	// Map, Go to (editormodegoto.cpp): the map with the camera, the towns and villages found, the places of the camera kept
-	struct camera_place
-	{
-		glm::dvec3 position{0.0};
-		glm::dvec3 angle{0.0}; // pitch, yaw, roll
-		std::string name;
-	};
-	bool m_goto_open{false};
-	editor_map m_goto_map;
-	std::array<char, 64> m_goto_query{};
-	std::size_t m_goto_found{std::numeric_limits<std::size_t>::max()}; // of the places found, the one chosen: none before a search
-	editor_places::search m_goto_towns; // the places found for the name, asked of GUGiK's UUG
-	std::vector<camera_place> m_camera_places;
-	std::string m_camera_places_of; // the scenery they were read for
-	std::array<char, 64> m_camera_place_name{};
-	void go_to_plan(glm::dvec2 const &Plan); // the camera taken to x, z of the scenery
-	void read_camera_places();
-	void write_camera_places() const;
-	void render_go_to_map(std::optional<glm::dvec2> const &Origin);
-	void render_go_to_towns(std::optional<glm::dvec2> const &Origin);
-	// the list of the places found; a click shows one on the map, a double click goes there
-	void render_go_to_found(std::optional<glm::dvec2> const &Origin);
-	void render_camera_places();
-	void render_go_to_window();
 	std::vector<nmt_place> nmt_track_places(double const Step) const override;
 	void nmt_locate() override;
 	void nmt_fit();
@@ -1227,14 +1206,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_models_open{false};        // the models are the field of work, chosen in the toolbar
 	// a model of the folder of the models put in the scenery and selected; Parameters go after its skin, such as "lights 3"
 	void place_model_file(std::string const &File, std::string const &Parameters = {});
-	// eu07 -model: the model of the file alone at the origin, the field of work of the models open on it
-	void open_model_view();
-	// the camera framing the model once its box is known, then turning slowly around it until the mouse is used; the skins
-	// found in the sceneries taken in
-	void update_model_view(double Delta);
-	// the model shown and its skin, at the top of the inspector; false when the model couldn't be read, so that the inspector shows
-	// nothing more of it
-	bool render_model_view();
 	// a click of the field of work of the models: true when it was all of it, false when the node clicked is to be selected
 	bool modelsClick(scene::basic_node *Node);
 	// the states of the lamps of the model, picked in the window of the models, made those it starts with in the scenery; Before are
@@ -1310,34 +1281,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	float m_water_selected_level{0.0f}; // level of the chosen water, while it's edited
 	bool m_water_level_dragged{false};
 	std::string m_terrain_status;
-	// the window listing the chunks of the terrain, the files they're kept in and their triangles (editormodeterrainchunks.cpp)
-	void render_terrain_chunks_window();
-	// the camera brought over the chunk, to look at the whole of it
-	void go_to_terrain_chunk(heightmap::chunk_key const &Key);
-	struct terrain_chunk_row
-	{
-		heightmap::chunk_key key{0, 0};
-		int cells{0}; // quads along a side; 0: unknown
-		bool stored{false}; // in a pack file as it's on the disk
-	};
-	struct terrain_chunk_list
-	{
-		bool open{true};
-		bool scanned{false}; // the pack files were read
-		bool modified{false}; // the terrain had unsaved changes when last seen: once it hasn't, it was saved and the files are read again
-		std::vector<std::pair<heightmap::chunk_key, int>> stored; // the chunks of the pack files, as read last
-		std::vector<terrain_chunk_row> rows; // the chunks listed: of the files and of the memory, filtered and sorted
-		std::size_t chunks{0}; // listed before the filter
-		std::size_t files{0};
-		std::size_t triangles{0}; // of the full grids of all the chunks
-		double built{-1.0}; // when the rows were made
-		bool resort{true};
-		int sortcolumn{0};
-		bool descending{false};
-		std::array<char, 64> filter{};
-		std::optional<heightmap::chunk_key> chosen; // outlined in the view
-	};
-	terrain_chunk_list m_chunklist;
 
 	// the heightmap terrain, shared with the scenery loader so it shows in every mode
 	terrain_streamer &m_streamer{EditorTerrain};
@@ -1353,40 +1296,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool restart_editor(std::string const &Scenery);
 	bool m_openscenery_asked{false};
 	bool m_opened_at_track{false};
-	// eu07 -model: the model shown, the skins to put on it, the scan of the sceneries for more, how the camera goes round it
-	struct model_view_state
-	{
-		TAnimModel *model{nullptr};
-		std::optional<eu07m_model_panel::facts> facts; // of the model as it was loaded
-		std::vector<std::string> skins; // from textures, or from the folder of the textures of the model
-		std::size_t skin{0};
-		bool neutral{false}; // the grey put on for want of a skin
-		std::future<std::vector<std::string>> scan;
-		std::array<char, 256> own{};
-		bool framed{false};
-		bool orbit{true};
-		glm::dvec3 centre{0.0};
-		double distance{10.0};
-		double turn{0.0};
-		double shown{0.0}; // seconds since it was framed
-		std::vector<std::string> problems; // the errors its loading logged
-		bool failed{false}; // it couldn't be read at all
-	};
-	model_view_state m_model_view;
-	// the tracks whose names have letters outside of ASCII, listed once the scenery is opened for editing and in a window of their
-	// own: nothing is renamed, the names the scenery has go on working as they did; the editor gives no new name outside of ASCII
-	struct track_name_entry
-	{
-		std::string name; // as it reads (UTF-8)
-		std::string ascii; // the name without the letters outside of ASCII
-		bool clash{false}; // another path has that name already, or another name gives the same
-		bool include{false}; // given by a parameter of an include, which names more than the track with it
-		bool written{true}; // in a file the editor writes
-	};
-	std::vector<track_name_entry> m_track_names;
-	bool m_track_names_open{false};
-	void check_track_names(bool Report);
-	void render_track_names_window();
 	bool m_turntable_included{false};
 	bool turntable_controls(std::vector<std::string> &Rootstatements);
 	bool m_nose_included{false};
@@ -1819,6 +1728,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool track_editing() const override;
 	std::size_t history_revision() const override;
 	glm::dvec3 camera_position() const override;
+	glm::vec3 camera_angle() const override;
+	void place_camera(glm::dvec3 const &Position, glm::vec3 const &Angle) override;
 	track_hover const &hovered_track() const override;
 	std::vector<TTrack *> const &track_set() const override;
 	editor_track_tab current_track_tab() const override;
@@ -5019,6 +4930,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	minimap_tool m_minimap{*this, *this, m_ride};
 	// behind a pointer: a change of its header compiles only what uses the tool
 	std::unique_ptr<RailMapTool> m_railmap;
+	std::unique_ptr<GoToWindow> goToWindow;
+	std::unique_ptr<TerrainChunkList> terrainChunks;
+	std::unique_ptr<TrackNameList> trackNames;
+	std::unique_ptr<ModelViewer> modelViewer;
+	void openModelView(); // eu07 -model: the model of the file alone at the origin, in place of a scenery
 	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap};
 
 	void infra_rebase();

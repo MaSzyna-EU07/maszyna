@@ -141,6 +141,20 @@ glm::dvec3 editor_mode::camera_position() const
 	return Camera.Pos;
 }
 
+glm::vec3 editor_mode::camera_angle() const
+{
+	return Camera.Angle;
+}
+
+void editor_mode::place_camera(glm::dvec3 const &Position, glm::vec3 const &Angle)
+{
+	m_focus_active = false;
+	Camera.Pos = Position;
+	Camera.Angle = Angle;
+	Camera.Velocity = glm::dvec3{0.0};
+	Global.pCamera = Camera;
+}
+
 track_hover const &editor_mode::hovered_track() const
 {
 	return m_hover;
