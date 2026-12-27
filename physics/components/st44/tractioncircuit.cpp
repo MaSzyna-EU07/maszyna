@@ -81,7 +81,7 @@ double TractionCircuit::share(int const Stage, double const Temperature) const
 double TractionCircuit::Flux(double const Current, int const Stage, double const Temperature) const
 {
 	auto const field{share(Stage, Temperature) * std::abs(Current)};
-	return config.fluxA * std::tanh(field / config.fluxB) + config.fluxC * field;
+	return config.flux.a * std::tanh(field / config.flux.b) + config.flux.c * field;
 }
 
 double TractionCircuit::FieldResistance(int const Stage, double const Temperature) const
@@ -170,7 +170,7 @@ std::span<double const> TractionCircuit::Update(Inputs const &In)
 
 void TractionCircuit::updateSlipRelays(int const Stage, std::span<bool const> const Closed)
 {
-	if (config.slipRelayVoltage <= 0.0)
+	if (config.slipRelay.voltage <= 0.0)
 	{
 		slipping = false;
 		return;
@@ -186,11 +186,11 @@ void TractionCircuit::updateSlipRelays(int const Stage, std::span<bool const> co
 		auto const field{0.5 * (FieldResistance(Stage, temperatures[k]) + FieldResistance(Stage, temperatures[k + 1]))};
 		bridge = std::max(bridge, field * std::abs(currents[k] - currents[k + 1]));
 	}
-	if (bridge >= config.slipRelayVoltage)
+	if (bridge >= config.slipRelay.voltage)
 	{
 		slipping = true;
 	}
-	else if (bridge < config.slipRelayVoltage * config.slipRelayReturn)
+	else if (bridge < config.slipRelay.voltage * config.slipRelay.dropout)
 	{
 		slipping = false;
 	}

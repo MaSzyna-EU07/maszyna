@@ -70,11 +70,15 @@ class valve_gear
 		double return_crank;
 		double return_crank_angle;
 		double eccentric_rod;
-		double link_x;
-		double link_y;
-		double link_foot;
-		double link_foot_setback;
-		double link_radius;
+		struct link_dimensions
+		{
+			double x;
+			double y;
+			double foot;
+			double foot_setback;
+			double radius;
+		};
+		link_dimensions link;
 		double radius_rod;
 		double radius_rod_tail;
 		double lever_upper;
@@ -83,10 +87,14 @@ class valve_gear
 		double valve_centre;
 		double union_link;
 		double crosshead_arm;
-		double weighshaft_x;
-		double weighshaft_y;
-		double lifting_arm;
-		double lifting_link;
+		struct lifting_dimensions
+		{
+			double shaft_x;
+			double shaft_y;
+			double arm;
+			double link;
+		};
+		lifting_dimensions lifting;
 		double steam_lap;
 		double exhaust_lap;
 		double port_width;
