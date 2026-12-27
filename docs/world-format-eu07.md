@@ -2527,7 +2527,7 @@ it reads and writes exactly what the game does. It is built with the game on Win
   `endevent` after it (with a value missing it takes `endevent` for the value and, in a scenery, reads on into what follows), no
   comment after it left open. A statement without its `endevent` ends ahead of the next statement starting a line (`event`,
   `node`); it is listed as refused, and a delete takes it alone. A name it refers to that no event or node of the package has is a
-  warning, not a refusal, as it may be in another package. A new event goes into the run of the first node it names, or into the
+  warning, not a refusal, as it may be in another package. A new event goes into the run of the first node of the logic it names, or into the
   last run of the logic of the package, as the editor puts a new node at the end of a map file, ahead of the lines that close the
   origin and the scale of the run (`endscale`, `endorigin`), so that it is read with the run's transformation; a deleted one takes
   its line with it, and a statement edited to end in a `//` comment gets a line end when something follows it on its line. A
