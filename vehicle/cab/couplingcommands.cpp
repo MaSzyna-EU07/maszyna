@@ -64,7 +64,7 @@ void TTrain::OnCommand_nearestcarcouplingincrease(TTrain *Train, command_data co
 		}
 		if (Train->DynamicObject->Mechanik)
 		{
-			// aktualizacja flag kierunku w składzie
+			// update the direction flags in the consist
 			Train->DynamicObject->Mechanik->CheckVehicles(DriverOrder::connect);
 		}
 	}
@@ -88,7 +88,7 @@ void TTrain::OnCommand_nearestcarcouplingdisconnect(TTrain *Train, command_data 
 		}
 		if (Train->DynamicObject->Mechanik)
 		{
-			// aktualizacja flag kierunku w składzie
+			// update the direction flags in the consist
 			Train->DynamicObject->Mechanik->CheckVehicles(DriverOrder::disconnect);
 		}
 	}
@@ -152,7 +152,7 @@ void TTrain::OnCommand_occupiedcarcouplingdisconnect(TTrain *Train, command_data
 			Train->DynamicObject->uncouple(Train->cab_to_end());
 			if (Train->DynamicObject->Mechanik)
 			{
-				// aktualizacja flag kierunku w składzie
+				// update the direction flags in the consist
 				Train->DynamicObject->Mechanik->CheckVehicles(DriverOrder::disconnect);
 			}
 		}
@@ -182,7 +182,7 @@ void TTrain::OnCommand_occupiedcarcouplingdisconnectback(TTrain *Train, command_
 			Train->DynamicObject->uncouple(Opposite(Train->cab_to_end()));
 			if (Train->DynamicObject->Mechanik)
 			{
-				// aktualizacja flag kierunku w składzie
+				// update the direction flags in the consist
 				Train->DynamicObject->Mechanik->CheckVehicles(DriverOrder::disconnect);
 			}
 		}

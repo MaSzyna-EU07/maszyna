@@ -90,14 +90,9 @@ bool TDynamicObject::destination_data::deserialize_mapping( cParser &Input ) {
 }
 
 /*
-Ra:
-  Powinny być dwie funkcje wykonujące aktualizację fizyki. Jedna wykonująca
-krok obliczeń, powtarzana odpowiednią liczbę razy, a druga wykonująca zbiorczą
-aktualzację mniej istotnych elementów.
-  Ponadto należało by ustalić odległość składów od kamery i jeśli przekracza
-ona np. 10km, to traktować składy jako uproszczone, np. bez wnikania w siły
-na sprzęgach, opóźnienie działania hamulca itp. Oczywiście musi mieć to pewną
-histerezę czasową, aby te tryby pracy nie przełączały się zbyt szybko.
+An idea: consists farther from the camera than e.g. 10 km could be simplified, e.g. without the forces
+in the couplers, the delay of the brakes etc. It would need some hysteresis in time, so that these modes
+don't change too often.
 */
 
 void TDynamicObject::update_destinations() {
@@ -108,7 +103,7 @@ void TDynamicObject::update_destinations() {
 
     DestinationSign.sign->fLight = DestinationSign.has_light && lowvoltagepower ? 2.0 : -1.0;
 
-    // jak są 4 tekstury wymienne, to nie zmieniać rozkładem
+    // with 4 replaceable textures the timetable doesn't change them
     if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; }
     // GE#638: dedicated setting to discern electronic signs, instead of fallback on light presence
     m_materialdata.replacable_skins[ 4 ] = DestinationSign.destination != null_handle && (false == DestinationSign.has_light // physical destination signs remain up until manually changed
@@ -141,15 +136,14 @@ void TDynamicObject::DestinationClear() {
 }
 
 void TDynamicObject::DestinationSet(std::string const &to, std::string const &numer) {
-    // ustawienie stacji docelowej oraz wymiennej tekstury 4, jeśli istnieje plik
-    // w zasadzie, to każdy wagon mógłby mieć inną stację docelową
-    // zwłaszcza w towarowych, pod kątem zautomatyzowania maewrów albo pracy górki
-    // ale to jeszcze potrwa, zanim będzie możliwe, na razie można wpisać stację z
-    // rozkładu
+    // sets the destination and the replaceable texture 4, if the file exists
+    // in fact each coach could have another destination, freight wagons above all, for automated
+    // shunting or the work of a hump, but that will take a while; for now the station of the
+    // timetable can be given
 
     asDestination = to;
 
-    if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; } // jak są 4 tekstury wymienne, to nie zmieniać rozkładem
+    if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; } // with 4 replaceable textures the timetable doesn't change them
     if( DestinationSign.sign == nullptr )                { return; } // no sign submodel, no problem
     // a sign drawn for the previous destination
     DestinationSign.script_sign.reset();
@@ -299,7 +293,7 @@ material_handle TDynamicObject::DestinationFind( std::string Destination ) const
     }
     else {
         // regular texture
-        Destination = Bezogonkow( Destination ); // do szukania pliku obcinamy ogonki
+        Destination = Bezogonkow( Destination ); // the Polish letters are replaced in the name of the file to look for
         // now see if we can find any version of the texture
         std::vector<std::string> const destinations {
             Destination + '@' + physics->TypeName,

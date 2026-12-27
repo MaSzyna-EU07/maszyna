@@ -7,9 +7,9 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Przęsło sieci trakcyjnej rysowane wg typu sieci: powiązanie TTraction z katalogiem typów i solverem.
-// Cały stan potrzebny do tego trzymany jest w strukturze catenary_span, do której TTraction ma tylko wskaźnik,
-// żeby zmiany w tej części nie wymagały ruszania nagłówka Traction.h
+// Span of the catenary drawn by its type: connects TTraction with the catalogue of the types and the solver.
+// The whole state needed for it is kept in the structure catenary_span, to which TTraction has only a pointer,
+// so that changes in this part don't need changes in the header Traction.h
 
 #pragma once
 
@@ -22,19 +22,19 @@ http://mozilla.org/MPL/2.0/.
 class TTraction;
 namespace catenary { struct solid_vertex; struct vec3; }
 
-// ustawienia rysowania sieci, zmieniane z eu07.ini i z panelu ustawień
+// settings of the drawing of the catenary, changed from eu07.ini and in the settings panel
 struct catenary_settings {
-    float solid_range { 150.f }; // zasięg rysowania przewodów, lin i uchwytów jako brył [m]; 0 wyłącza bryły
-    // przewód jezdny z bliska jako profil Djp z rowkami i startym spodem (Jan 2026-12-03, "gfx.catenary.profiled_wire yes" w eu07.ini;
-    // domyślnie wyłączony - sześciokąt jak dotąd), do profile_range [m], dalej sześciokąt
+    float solid_range { 150.f }; // range of drawing the wires, ropes and clamps as solids [m]; 0 turns the solids off
+    // contact wire seen from near as the section Djp with grooves and a worn bottom (Jan, 2026-12-03, "gfx.catenary.profiled_wire yes" in eu07.ini;
+    // off by default - a hexagon as so far), up to profile_range [m], a hexagon further away
     bool profiled_wire { false };
     float profile_range { 30.f };
-    // tablice numerowe konstrukcji wsporczych z wpisów "number" (użytkownik 2026-12-17, "gfx.catenary.pole_numbers no" w eu07.ini wyłącza)
+    // number plates of the supports of the entries "number" (user 2026-12-17, "gfx.catenary.pole_numbers no" in eu07.ini turns them off)
     bool pole_numbers { true };
 };
 extern catenary_settings CatenarySettings;
 
-// dodatkowe dopiski przęsła dla catenary_span_assign (rope2, spread, pull - opisane niżej); nullptr = nie podane
+// additional words of a span for catenary_span_assign (rope2, spread, pull - described below); nullptr = not given
 struct catenary_span_extras {
     glm::dvec3 const *rope2 { nullptr };
     bool const *rope2set { nullptr };
@@ -42,138 +42,138 @@ struct catenary_span_extras {
     double const *pull { nullptr };
 };
 
-// przypisuje przęsłu typ sieci z dopisku "type" i dobiera rozstaw wieszaków; wołane po wczytaniu punktów przęsła.
-// pusty symbol albo wyłączone rysowanie wg typu zostawia przęsło rysowane po staremu
-// Messenger, Contact: naciąg liny nośnej i przewodów jezdnych w daN zamiast naciągu typu (dopisek "tension"); 0 = jak w typie
-// Extra.rope2: końce drugiej liny nośnej podane w wpisie ("rope2 start|end x y z", kotwienie z dwiema liniami): [0] start, [1] koniec,
-// Extra.rope2set - które podane
-// Extra.spread: rozstaw przewodów jezdnych w uchwytach na początku i końcu (dopisek "spread start|end <m>", ramiona 6207/6208); 0 = jak w typie
+// gives a span the type of the catenary of the word "type" and chooses the spacing of the droppers; called after the points of the span are loaded.
+// an empty symbol, or the drawing by the type turned off, leaves the span drawn in the old way
+// Messenger, Contact: tension of the messenger wire and of the contact wires in daN in place of the tension of the type (the word "tension"); 0 = as in the type
+// Extra.rope2: ends of the second messenger wire given in the entry ("rope2 start|end x y z", anchoring with two messenger wires): [0] start, [1] end,
+// Extra.rope2set - which of them are given
+// Extra.spread: spacing of the contact wires in the clamps at the start and the end (the word "spread start|end <m>", arms 6207/6208); 0 = as in the type
 void catenary_span_assign( TTraction &Traction, std::string const &Symbol, double Messenger = 0.0, double Contact = 0.0,
     catenary_span_extras const &Extra = {} );
-// Extra.pull (dopisek "pull <od> <całość>"): przęsło jest częścią rozpiętości między podwieszeniami przedzielonej odciągami sieci - zaczyna się
-// <od> m od pierwszego podwieszenia rozpiętości o długości <całość>. Wieszaki z tablicy dla całej rozpiętości, przy odciągu bez linki Y
-// izolator sekcyjny w przęśle (dopisek "gap contact <od> <do>" / "gap messenger <od> <do>"): odcinki przewodów jezdnych i liny nośnej,
-// w których miejscu stoi izolator - nie rysowane, razem z wieszakami w nich. Odległości w planie od pierwszego końca przęsła (pPoint1),
-// wzdłuż kierunku przęsła; Contact / Messenger nullptr = bez przerwy
+// Extra.pull (the words "pull <from> <whole>"): the span is a part of a distance between suspensions which is divided by pull-offs - it begins
+// <from> m from the first suspension of a distance of the length <whole>. The droppers of the table for the whole distance, no Y rope at the pull-off
+// section insulator in a span (the words "gap contact <from> <to>" / "gap messenger <from> <to>"): the sections of the contact wires and of the messenger wire
+// in whose place the insulator stands - not drawn, nor the droppers in them. Distances in the plan from the first end of the span (pPoint1),
+// along the direction of the span; Contact / Messenger nullptr = without a gap
 void catenary_span_gaps( TTraction const &Traction, double const *Contact, double const *Messenger );
-// słupy bez Y na początku i końcu przęsła (dopisek "noy start|end")
+// masts without Y at the start and the end of the span (the words "noy start|end")
 void catenary_span_no_y( TTraction const &Traction, bool Start, bool End );
-// przerwa w przewodach jezdnych (izolator sekcyjny), w planie od pPoint1; false - bez przerwy
+// gap in the contact wires (section insulator), in the plan from pPoint1; false - without a gap
 bool catenary_span_contact_gap( TTraction const &Traction, double &From, double &To );
-// punkt liny nośnej (Messenger) albo osi przewodów jezdnych w odległości Along w planie od pierwszego końca przęsła, z przęsła
-// policzonego wg typu sieci (bez przerw na izolator); false, gdy przęsło nie jest liczone wg typu. Index: który przewód / która lina
-// w kolejności z przęsła (lina: 0 - górna, 1 - dolna w sieciach z dwiema liniami; false, gdy go nie ma); -1 = górna lina albo oś przewodów
+// point of the messenger wire (Messenger) or of the axis of the contact wires at the distance Along in the plan from the first end of the span, of a span
+// computed by the type of the catenary (without the gaps for an insulator); false when the span isn't computed by the type. Index: which contact / messenger wire
+// in the order of the span (messenger wire: 0 - the upper one, 1 - the lower one in catenaries with two; false when there is none); -1 = the upper messenger wire or the axis of the contact wires
 bool catenary_span_point( TTraction const &Traction, double Along, bool Messenger, glm::dvec3 &Point, int Index = -1 );
-// środki wieszaków przęsła (sceneria); puste, gdy przęsło nie liczone wg typu sieci
+// middles of the droppers of a span (scenery); empty when the span isn't computed by the type of the catenary
 std::vector<glm::dvec3> catenary_span_hangers( TTraction const &Traction );
-// sama lina nośna przęsła (sieć "dismantled messenger"): bryła liny (z linkami Y) i, gdy Hangers, wieszaków z uchwytami - tak, jak
-// przęsło by je narysowało, podniesione o Lift (przęsło-nosiciel leży niżej); false - przęsło nie jest liczone wg typu sieci
+// the messenger wire of a span alone (catenary "dismantled messenger"): the solid of the wire (with Y ropes) and, with Hangers, of the droppers with their clamps - the way
+// the span would draw them, lifted by Lift (the span which carries it lies lower); false - the span isn't computed by the type of the catenary
 bool catenary_span_messenger_solid( TTraction const &Traction, double Lift, bool Hangers, std::vector<catenary::solid_vertex> &Solid );
-// symbol typu sieci przypisany przęsłu; pusty gdy brak
+// symbol of the type of the catenary given to the span; empty when there is none
 std::string catenary_span_symbol( TTraction const &Traction );
-// kod typu sieci (traction_code, karta 0002) przęsła policzonego wg typu sieci; -1 gdy przęsło nie ma typu
+// code of the type of the catenary (traction_code, card 0002) of a span computed by the type; -1 when the span has no type
 int catenary_span_code( TTraction const &Traction );
-// odcinki przęsła policzone wg typu sieci, dopisywane do Vertices; false gdy przęsło ma być narysowane po staremu
+// sections of a span computed by the type of the catenary, added to Vertices; false when the span is to be drawn in the old way
 bool catenary_span_lines( TTraction const &Traction, gfx::vertex_array &Vertices );
-// bryły przęsła do oglądania z bliska: przewody i liny w prawdziwej grubości oraz osprzęt (bryły zastępcze w miejscach połączeń).
-// osobno, bo rysowane są z różnych materiałów; pusty uchwyt oznacza, że nie ma czego rysować
-// kubełki lin aluminiowych przęsła wg stanu (catenary_solid::alu)
+// solids of a span to be seen from near: wires and ropes in their real thickness and the fittings (placeholder solids at the joints).
+// separate, as they are drawn with various materials; an empty handle means there is nothing to draw
+// buckets of the aluminium ropes of a span by their state (catenary_solid::alu)
 inline constexpr std::size_t kAluStates { 5 };
-// kubełki farby tablic numerowych słupów (catenary_solid::paint, użytkownik 2026-12-17): [ tło żółte 0..2, cyfry czarne 3..5 ],
-// w każdym połysk wg stanu słupa: 0 nowy (błyszczy), 1 stary i najstarszy (odmalowywany, pośrodku), 2 przejściowy i beton (matowy)
+// buckets of the paint of the number plates of masts (catenary_solid::paint, user 2026-12-17): [ yellow background 0..2, black digits 3..5 ],
+// in each of them the gloss by the state of the mast: 0 new (glossy), 1 old and the oldest (repainted, in between), 2 used and concrete (matt)
 inline constexpr std::size_t kPaintLooks { 6 };
-// liny i linki stalowe (cięgła urządzeń naprężających, linki 4490, odciągi) wg tekstury osprzętu (użytkownik 2026-12-19: nie starzały
-// się przy sieci old / extreme): 0 nowa (ocynk), 1 przejściowa, 2 stara, 3 skrajna
+// steel ropes and cords (ropes of the tensioning devices, cords 4490, stays) by the texture of the fittings (user 2026-12-19: they didn't get old
+// with an old / extreme catenary): 0 new (zinc), 1 used, 2 old, 3 extreme
 inline constexpr std::size_t kRopeLooks { 4 };
 
 struct catenary_solid {
     gfx::geometry_handle wires;
     gfx::geometry_handle fittings;
-    gfx::geometry_handle rope;      // bryła dołączona z zewnątrz (lina urządzenia naprężającego na końcu przęsła), stal nowa
-    std::array<gfx::geometry_handle, kRopeLooks - 1> rope_aged;  // to samo ze stali przejściowej, starej i skrajnej (kubełki 1..3)
-    gfx::geometry_handle copper;    // bryła dołączona z zewnątrz w kolorze przewodów (linki 9811 wysięgników), jak przewody
-    gfx::geometry_handle bronze;    // lina nośna z krzemobrązu (sieci KB)
-    // bryły dołączone z zewnątrz, aluminium (liny AFL uszynienia, przewodów wzmacniających, kable LPN), wg stanu lin sekcji:
-    // [0] bez stanu (dotychczasowy kolor), [1..4] nowe, przejściowe, czarne, zaśniedziałe
+    gfx::geometry_handle rope;      // solid attached from outside (rope of a tensioning device at the end of the span), new steel
+    std::array<gfx::geometry_handle, kRopeLooks - 1> rope_aged;  // the same of used, old and extreme steel (buckets 1..3)
+    gfx::geometry_handle copper;    // solid attached from outside in the colour of the wires (cords 9811 of cantilevers), as the wires
+    gfx::geometry_handle bronze;    // messenger wire of silicon bronze (catenaries KB)
+    // solids attached from outside, aluminium (AFL wires of the earthing, of the reinforcing feeders, LPN cables), by the state of the wires of the section:
+    // [0] without a state (the colour so far), [1..4] new, used, black, tarnished
     std::array<gfx::geometry_handle, kAluStates> alu;
-    std::array<gfx::geometry_handle, kPaintLooks> paint;   // bryły dołączone z zewnątrz: tablice numerowe słupów (kubełki kPaintLooks)
-    // osprzęt z modeli z teksturą (Jan 2026-12-04: uchwyty wieszaków 5420), zlepiony w jedną bryłę przęsła; materiał (material_handle)
-    // z tekstury druty_osprzet_* wg stanu przęsła, 0 - brak
+    std::array<gfx::geometry_handle, kPaintLooks> paint;   // solids attached from outside: number plates of masts (buckets kPaintLooks)
+    // fittings of textured models (Jan, 2026-12-04: clamps of the droppers 5420), joined into a single solid of the span; the material (material_handle)
+    // of the texture druty_osprzet_* by the state of the span, 0 - none
     gfx::geometry_handle textured;
     int textured_material { 0 };
 };
-// bryły tworzone są, gdy kamera jest blisko przęsła, i zwalniane, gdy się oddali
+// the solids are made when the camera is near the span and released when it goes away
 catenary_solid catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera );
-// przęsło po zmianie sąsiadów (np. w edytorze): linie liczone od nowa, bryły zrobią się od nowa
+// span after a change of its neighbours (e.g. in the editor): the lines computed anew, the solids will be made anew
 void catenary_span_refresh( TTraction &Traction );
-// zwalnia linie i bryły przęsła przed jego usunięciem
+// releases the lines and the solids of a span before it is removed
 void catenary_span_release( TTraction &Traction );
-// dołącza do brył przęsła bryłę spoza przęsła (lina kotwienia przy jego końcu; trójkąty w układzie scenerii), rysowaną
-// razem z nim z bliska, ze stali. Pusta lista odłącza. false, gdy przęsło nie jest rysowane wg typu sieci
-// Copper - bryły w kolorze przewodów (linki 9811). Bez argumentu domyślnego: pusty wektor niepełnego typu jako argument domyślny
-// MSVC sprawdza już przy deklaracji i nie kompiluje (C2036) w plikach bez world/catenary_network.h
-// Lines - linki jako odcinki (pary punktów), rysowane z daleka w liniach przęsła
+// attaches to the solids of a span a solid from outside of it (rope of the anchoring at its end; triangles in the axes of the scenery), drawn
+// along with it from near, of steel. An empty list detaches it. false when the span isn't drawn by the type of the catenary
+// Copper - solids in the colour of the wires (cords 9811). Without a default argument: an empty vector of an incomplete type as a default argument
+// is checked by MSVC already at the declaration and doesn't compile (C2036) in files without world/catenary_network.h
+// Lines - cords as sections (pairs of points), drawn from afar in the lines of the span
 bool catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
     std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
     std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint );
 
-// skrzyżowania przewodów nad rozjazdami (karta 33-0561): przęsła, które w planie mogą krzyżować się z danym. Podaje je scena
-// (łańcuchy sieci), bo przęsło nie zna innych przęseł; nullptr = bez ogranicznika. Ogranicznik rysuje przęsło dolne, w bryłach
+// crossings of wires over switches (card 33-0561): the spans which may cross the given one in the plan. They come from the scene
+// (chains of the catenary), as a span doesn't know other spans; nullptr = without a limiter. The limiter is drawn by the lower span, in its solids
 using catenary_crossing_candidates = std::vector<TTraction *> ( * )( TTraction const &Span );
 // the hook itself, kept in a function-local static: the scene sets it from its own static initialisation, which may run
 // before or after that of this file
 catenary_crossing_candidates &catenary_crossing_hook();
 
-// osprzęt przęseł z modeli (Jan 2026-12-04): części wczytuje i zlepia world/catenary_fittings.cpp (menedżer modeli, renderer),
-// rejestrując się przez catenary_fittings_register(); bez niej (testy) - bryły zastępcze jak dotąd. Układ części: oś przewodu wzdłuż Y
-// modelu w Blenderze, zero w osi przewodu
+// fittings of the spans from models (Jan, 2026-12-04): the parts are loaded and joined by world/catenary_fittings.cpp (model manager, renderer),
+// which registers itself with catenary_fittings_register(); without it (tests) - placeholder solids as so far. Axes of a part: the axis of the wire along Y
+// of the model in Blender, zero on the axis of the wire
 struct catenary_fitting_place {
-    glm::dvec3 position;    // oś przewodu w miejscu części, sceneria
-    glm::dvec3 along;       // kierunek przewodu (z rzutem prostopadłym do "up")
-    glm::dvec3 up { 0.0, 1.0, 0.0 };    // Y modelu silnika (Z w Blenderze); kausze wieszaków - wzdłuż wieszaka
+    glm::dvec3 position;    // axis of the wire at the place of the part, scenery
+    glm::dvec3 along;       // direction of the wire (projected perpendicular to "up")
+    glm::dvec3 up { 0.0, 1.0, 0.0 };    // Y of the model in the engine (Z in Blender); thimbles of the droppers - along the dropper
 };
-// lina obiegająca kauszę 6301 (Jan 2026-12-04): punkty od końca kutasika przez złączkę 6311, czubek, obieg wkładki po promieniu Bend
-// wokół Eye, z powrotem przez złączkę do wyjścia liny na osi; Into - od ucha w głąb liny, Side - w płaszczyźnie wkładki, prostopadle
-// do Into. Złączka w CrimpAt( Tip ) od ucha
+// rope which goes around the thimble 6301 (Jan, 2026-12-04): points from the end of the tail through the sleeve 6311, the tip, around the insert at the radius Bend
+// about Eye, back through the sleeve to where the rope leaves on the axis; Into - from the eye into the rope, Side - in the plane of the insert, perpendicular
+// to Into. The sleeve at CrimpAt( Tip ) from the eye
 std::vector<glm::dvec3> catenary_thimble_path( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3 const &Side, double Rope, double Tip, double Bend );
 double catenary_crimp_at( double Tip );
-double constexpr kCatenaryThimbleSmallTip { 0.0237 };    // czubek 6301-01 (punkt "tip")
-double constexpr kCatenaryThimbleSmallBend { 0.010 };    // r + r1 wkładki 10
-double constexpr kCatenaryThimbleBigTip { 0.0325 };      // czubek 6301-02
-double constexpr kCatenaryThimbleBigBend { 0.0145 };     // r + r1 wkładki 35
-double constexpr kCatenaryThimbleReach { 0.13 };         // od ucha do końca kutasika z zapasem (6301-01; 6301-02 - +0,01)
+double constexpr kCatenaryThimbleSmallTip { 0.0237 };    // tip of 6301-01 (the point "tip")
+double constexpr kCatenaryThimbleSmallBend { 0.010 };    // r + r1 of the insert 10
+double constexpr kCatenaryThimbleBigTip { 0.0325 };      // tip of 6301-02
+double constexpr kCatenaryThimbleBigBend { 0.0145 };     // r + r1 of the insert 35
+double constexpr kCatenaryThimbleReach { 0.13 };         // from the eye to the end of the tail with a margin (6301-01; 6301-02 - +0.01)
 struct catenary_fitting_hooks {
-    // punkt części (pusty obiekt, np. "eye", "y_end") w układzie modelu silnika: x w poprzek, y w górę, z wzdłuż; false - modelu nie ma;
-    // punktu w modelu nie ma - zero
+    // point of a part (an empty object, e.g. "eye", "y_end") in the axes of the model in the engine: x across, y up, z along; false - there is no model;
+    // there is no such point in the model - zero
     bool ( *point )( std::string const &Model, std::string const &Name, glm::dvec3 &Point ) { nullptr };
-    // trójkąty części (LOD 0-3) w miejscach Places, względem Origin, dopisane do Out; false - modelu nie ma
+    // triangles of a part (LOD 0-3) at the places Places, relative to Origin, added to Out; false - there is no model
     bool ( *build )( std::string const &Model, int Lod, std::vector<catenary_fitting_place> const &Places, glm::dvec3 const &Origin, gfx::vertex_array &Out ) { nullptr };
-    // materiał tekstury osprzętu wg stanu przęsła (TTraction::DamageFlag); 0 - brak
+    // material of the texture of the fittings by the state of the span (TTraction::DamageFlag); 0 - none
     int ( *material )( unsigned int Damage ) { nullptr };
 };
 extern catenary_fitting_hooks CatenaryFittings;
 void catenary_fittings_register();
 
-// wygląd metalu brył: kolor własny (sRGB), metaliczność, połysk i siła odbicia otoczenia, każde w zakresie 0–1
+// look of the metal of the solids: its own colour (sRGB), metalness, gloss and strength of the reflection of the surroundings, each in the range 0–1
 struct catenary_metal {
     std::array<float, 3> color;
     float metalness;
     float gloss;
     float reflection;
 };
-// wygląd przewodów (Fitting = false) albo osprzętu przęsła o podanym materiale i stanie z wpisu scenerii.
-// wartości domyślne można zmienić bez kompilacji plikiem data/traction_materials.txt, czytanym przy pierwszym użyciu
+// look of the wires (Fitting = false) or of the fittings of a span with the given material and state from the entry of the scenery.
+// the default values can be changed without a build with the file data/traction_materials.txt, read when first used
 catenary_metal const &catenary_span_metal( TTraction const &Traction, bool Fitting );
-// wygląd liny nośnej z krzemobrązu w stanie przęsła
+// look of a messenger wire of silicon bronze in the state of the span
 catenary_metal const &catenary_bronze_metal( TTraction const &Traction );
-// wygląd liny stalowej (cięgło 4490 urządzenia naprężającego) w kubełku Look (kRopeLooks: nowa, przejściowa, stara, skrajna)
+// look of a steel rope (4490 of a tensioning device) in the bucket Look (kRopeLooks: new, used, old, extreme)
 catenary_metal const &catenary_rope_metal( std::size_t Look = 0 );
-// wygląd lin aluminiowo-stalowych AFL (uszynienie, przewody wzmacniające, kable LPN) w kubełku Bucket (catenary_solid::alu): 0 - dotychczasowy
-// zmatowiały, 1..4 - jak druty aluminiowe sieci w stanie nowe / przejściowe / czarne / zaśniedziałe
+// look of the aluminium-steel AFL wires (earthing, reinforcing feeders, LPN cables) in the bucket Bucket (catenary_solid::alu): 0 - the one so far,
+// gone matt, 1..4 - as the aluminium wires of a catenary in the state new / used / black / tarnished
 catenary_metal const &catenary_alu_metal( std::size_t Bucket = 0 );
-// wygląd farby tablic numerowych w kubełku Bucket (catenary_solid::paint)
+// look of the paint of the number plates in the bucket Bucket (catenary_solid::paint)
 catenary_metal const &catenary_paint_look( std::size_t Bucket );
-// materiał brył przęseł (przewody, liny, osprzęt zastępczy), oświetlany: textures/siec_trakcyjna/przewody.mat, bez niego wbudowany
-// "colored"; kolor bryły idzie z oświetlenia (diffuse). Pobierany przy tworzeniu pierwszej bryły (wątek główny); null_handle do
-// tego czasu - wtedy bryły rysowane jak dawniej, płaskim kolorem
+// material of the solids of the spans (wires, ropes, placeholder fittings), lit: textures/siec_trakcyjna/przewody.mat, without it the built-in
+// "colored"; the colour of a solid comes from the lighting (diffuse). Taken when the first solid is made (main thread); null_handle until
+// then - the solids are drawn as before in that case, with a flat colour
 int catenary_solid_material();

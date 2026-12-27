@@ -55,57 +55,56 @@ http://mozilla.org/MPL/2.0/.
 
 /*
 
-Moduł obsługujący sterowanie pojazdami (składami pociągów, samochodami).
-Ma działać zarówno jako AI oraz przy prowadzeniu przez człowieka. W tym
-drugim przypadku jedynie informuje za pomocą napisów o tym, co by zrobił
-w tym pierwszym. Obejmuje zarówno maszynistę jak i kierownika pociągu
-(dawanie sygnału do odjazdu).
+The module which controls the vehicles (trains, cars).
+It works both as the AI and when a human drives. In the latter case it only
+tells with texts what it would do in the former one. It covers the driver
+as well as the conductor (giving the signal to depart).
 
-Przeniesiona tutaj została zawartość ai_driver.pas przerobiona na C++.
-Również niektóre funkcje dotyczące składów z DynObj.cpp.
+The content of ai_driver.pas was moved here and rewritten in C++, along with
+some of the functions on consists from DynObj.cpp.
 
-Teoria jest wtedy kiedy wszystko wiemy, ale nic nie działa.
-Praktyka jest wtedy, kiedy wszystko działa, ale nikt nie wie dlaczego.
-Tutaj łączymy teorię z praktyką - tu nic nie działa i nikt nie wie dlaczego…
+Theory is when we know everything but nothing works.
+Practice is when everything works but nobody knows why.
+Here we combine theory with practice: nothing works and nobody knows why...
 
 */
 
-// zrobione:
-// 0. pobieranie komend z dwoma parametrami
-// 1. przyspieszanie do zadanej predkosci, ew. hamowanie jesli przekroczona
-// 2. hamowanie na zadanym odcinku do zadanej predkosci (ze stabilizacja przyspieszenia)
-// 3. wychodzenie z sytuacji awaryjnych: bezpiecznik nadmiarowy, poslizg
-// 4. przygotowanie pojazdu do drogi, zmiana kierunku ruchu
-// 5. dwa sposoby jazdy - manewrowy i pociagowy
-// 6. dwa zestawy psychiki: spokojny i agresywny
-// 7. przejscie na zestaw spokojny jesli wystepuje duzo poslizgow lub wybic nadmiarowego.
-// 8. lagodne ruszanie (przedluzony czas reakcji na 2 pierwszych nastawnikach)
-// 9. unikanie jazdy na oporach rozruchowych
-// 10. logowanie fizyki //Ra: nie przeniesione do C++
-// 11. kasowanie czuwaka/SHP
-// 12. procedury wspomagajace "patrzenie" na odlegle semafory
-// 13. ulepszone procedury sterowania
-// 14. zglaszanie problemow z dlugim staniem na sygnale S1
-// 15. sterowanie EN57
-// 16. zmiana kierunku //Ra: z przesiadką po ukrotnieniu
-// 17. otwieranie/zamykanie drzwi
-// 18. Ra: odczepianie z zahamowaniem i podczepianie
-// 19. dla Humandriver: tasma szybkosciomierza - zapis do pliku!
-// 20. wybór pozycji zaworu maszynisty w oparciu o zadane opoznienie hamowania
+// done:
+// 0. receiving commands with two parameters
+// 1. accelerating to the given speed, or braking if it is exceeded
+// 2. braking to the given speed over the given distance (with a steady deceleration)
+// 3. getting out of emergencies: overload relay, wheel slip
+// 4. preparing the vehicle for the road, change of the direction of travel
+// 5. two modes of driving - shunting and train
+// 6. two sets of temper: calm and aggressive
+// 7. change to the calm set if there are many wheel slips or trips of the overload relay
+// 8. gentle start (longer reaction time on the first 2 positions of the controller)
+// 9. avoiding running on the starting resistors
+// 10. logging of the physics
+// 11. resetting the vigilance system and SHP
+// 12. procedures which help to "look" at distant signals
+// 13. improved procedures of control
+// 14. reporting of long waits at the signal S1
+// 15. control of EN57
+// 16. change of direction, moving to the other vehicle in multiple unit control
+// 17. opening and closing of doors
+// 18. uncoupling with the brakes applied, and coupling
+// 19. for Humandriver: speedometer tape - written to a file!
+// 20. choice of the position of the driver's brake valve by the required deceleration
 
 
-// do zrobienia:
-// 1. kierownik pociagu
-// 2. madrzejsze unikanie grzania oporow rozruchowych i silnika
-// 3. unikanie szarpniec, zerwania pociagu itp
-// 4. obsluga innych awarii
-// 5. raportowanie problemow, usterek nie do rozwiazania
-// 7. samouczacy sie algorytm hamowania
+// to do:
+// 1. conductor
+// 2. smarter avoiding of heating of the starting resistors and the motor
+// 3. avoiding jerks, breaking of the train etc.
+// 4. handling of other failures
+// 5. reporting of problems and faults which can't be solved
+// 7. self-learning braking algorithm
 
-// stałe
-const double EasyReactionTime = 0.5; //[s] przebłyski świadomości dla zwykłej jazdy
+// constants
+const double EasyReactionTime = 0.5; // [s] moments of awareness in normal running
 
-const double PrepareTime = 2.0; //[s] przebłyski świadomości przy odpalaniu
+const double PrepareTime = 2.0; // [s] moments of awareness while starting up
 
 // what the split parts of TController share, kept out of the global namespace
 namespace vehicle_ai {
