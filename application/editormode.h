@@ -4081,6 +4081,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool plate{false};
 		bool linked{false};
 		std::vector<int> speeds;
+		bool placed{false}; // takes whether it is an entry or an exit signal, the parameter kPlaceParameter
 		int aspects{0}; // of a block signal, 3 or 4
 		int arms{0}; // of a semaphore, 1 or 2, from its description
 		// m, of the zero of its model over the rail heads, from its description: where it stands by default
@@ -4149,6 +4150,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool plate_m{false}; // the drawn plate gets the "m" of a signal giving shunting signals too
 		std::array<char, 64> linked{"none"};
 		float height{0.0f};
+		int place{0}; // of the main signal placed next: 0 not told, 1 an entry one, 2 an exit one
 		bool placing{false};
 		signal_spot press;
 		signal_spot press_raw; // where the press was, before it went to a round distance to the switch ahead

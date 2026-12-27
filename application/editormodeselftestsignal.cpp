@@ -228,6 +228,9 @@ void editor_mode::selftest_signal_place(selftest_value_map &values)
 	tool.plate_index.fill('\0');
 	std::ranges::copy(std::string_view{values["index"]}.substr(0, tool.plate_index.size() - 1), tool.plate_index.begin());
 	tool.plate_m = values["m"] == "1";
+	// place=entry|exit: of a main signal
+	std::array<std::string_view, 3> const places{"none", "entry", "exit"};
+	tool.place = static_cast<int>(std::ranges::find(places, std::string_view{values["place"]}) - places.begin()) % 3;
 	auto const side{values["side"] == "left" ? -1 : 1};
 	auto const facing{signal_facing_of(values["facing"])};
 	// offset=<m>: from the axis, for this signal only

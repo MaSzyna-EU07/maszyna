@@ -333,3 +333,27 @@ TEST_CASE("editor records: the description of a template (//$e) read and written
 		CHECK(second.parameters[index].value == first.parameters[index].value);
 	}
 }
+
+TEST_CASE("editor records: the speeds of a signal template by its commands, and by its aspects where it is a statement of a signal") {
+	test::scratch_folder const folder{"signal_speeds"};
+	folder.write("old.inc", "event (p1)_a updatevalues 0 (p1)_sem_mem SetVelocity 40 * endevent\nevent (p1)_b updatevalues 0 (p1)_sem_mem SetVelocity -1 -1 endevent\n");
+	std::string const head{"//$e version: 1\n//$e name: new\n//$e category: signal\n//$e signal: {kind: main, lamps: zcpb, aspects: {S1: s1, S2: s2, S10a: s10a, Sz: sz1}}\n"};
+	folder.write("new.inc", head + "node -1 0 (p1) signal 0 0 0 0 kind main lamps zcpb endsignal\n");
+	// the aspects of a description alone say nothing of the speeds of a template with events
+	folder.write("described.inc", head + "event (p1)_a updatevalues 0 (p1)_sem_mem SetVelocity 100 * endevent\n");
+	struct scenery_folder {
+		explicit scenery_folder(std::string const &Path) : before{Global.asCurrentSceneryPath} { Global.asCurrentSceneryPath = Path; }
+		~scenery_folder() { Global.asCurrentSceneryPath = before; }
+		scenery_folder(scenery_folder const &) = delete;
+		scenery_folder &operator=(scenery_folder const &) = delete;
+		std::string before;
+	} const scenery{folder.path()};
+
+	std::vector<int> speeds;
+	REQUIRE(editor_includes::signal_speeds("old.inc", speeds));
+	CHECK(speeds == std::vector{-1, 40});
+	REQUIRE(editor_includes::signal_speeds("new.inc", speeds));
+	CHECK(speeds == std::vector{-1, 40, 60});
+	REQUIRE(editor_includes::signal_speeds("described.inc", speeds));
+	CHECK(speeds == std::vector{100});
+}

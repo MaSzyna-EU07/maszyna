@@ -88,6 +88,7 @@ struct signal_order
 	std::string plate; // the name on the plate under the head, when the template has one
 	std::string linked{"none"}; // the signal before it, when the template takes one: a block signal shows its aspects by it
 	std::string file; // the template, of its kind; empty for the one chosen for the kind
+	std::string place{"none"}; // of a main signal: entry or exit, when the template takes it
 };
 struct signal_rename
 {

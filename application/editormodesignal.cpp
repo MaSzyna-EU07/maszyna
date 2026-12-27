@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "scene/scenelayers.h"
+#include "simulation/signals.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -57,6 +58,9 @@ using geometry::bezier;
 using geometry::heading_of;
 using geometry::plan_of;
 
+// the parameter of the templates of main signals which tells an entry signal from an exit one (docs/signalling.md, place)
+constexpr int kPlaceParameter{9};
+char const *const kPlaceValue{"#9"};
 double const kRailTop{0.18};
 // m, a signal lowered at most so far onto the ground under it; more is no ground of its own, under a bridge
 double const kGroundReach{3.0};
@@ -589,6 +593,8 @@ std::optional<editor_mode::signal_template> editor_mode::signal_template_read(st
 		// the signal it's linked to: a link, or a text as the older descriptions give it, not a texture or another value
 		if (parameter.id == 7 && (parameter.role == "link" || parameter.role == "text"))
 			item.linked = true;
+		if (parameter.id == kPlaceParameter && parameter.role == "text")
+			item.placed = true;
 	}
 	editor_includes::signal_speeds(File, item.speeds);
 	if (item.kind == "block")
@@ -2009,7 +2015,7 @@ void signal_looks(basic_event *First, double const At, std::vector<std::pair<dou
 		auto const *multiple{dynamic_cast<multi_event const *>(current)};
 		if (multiple == nullptr)
 		{
-			if (dynamic_cast<animation_event *>(current) != nullptr || dynamic_cast<lights_event *>(current) != nullptr || dynamic_cast<visible_event *>(current) != nullptr)
+			if (dynamic_cast<animation_event *>(current) != nullptr || dynamic_cast<lights_event *>(current) != nullptr || dynamic_cast<visible_event *>(current) != nullptr || dynamic_cast<simulation::SignalEvent *>(current) != nullptr)
 				Looks.emplace_back(at, current);
 			continue;
 		}
@@ -2132,6 +2138,8 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 		item.values["#6"] = tool.plate[0] != '\0' ? std::string{tool.plate.data()} : signal_plate(name, set_plate_style(tool.plate_index.data(), tool.plate_m));
 	if (Template.linked)
 		item.values["#7"] = tool.linked[0] != '\0' ? std::string{tool.linked.data()} : std::string{"none"};
+	if (Template.placed && tool.place > 0)
+		item.values[kPlaceValue] = tool.place == 1 ? "entry" : "exit";
 	if (std::string error; place_templates({item}, error, output_layer("srk")) == 0)
 	{
 		tool.status = refused(STR_C("The signal couldn't be placed: ") + error);
@@ -3039,6 +3047,8 @@ void editor_mode::signal_batch_orders(std::vector<signal_order> const &Orders, s
 			placing.values["#6"] = signal_plate(order.plate, set_plate_style());
 		if (variant->linked)
 			placing.values["#7"] = order.linked.empty() ? std::string{"none"} : order.linked;
+		if (variant->placed)
+			placing.values[kPlaceValue] = order.place;
 		Items.push_back(std::move(placing));
 		Reads.emplace_back(spot, variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, {order.name}));
 	}
@@ -3126,6 +3136,8 @@ std::vector<std::string> editor_mode::signal_values_for(signal_template const &I
 		value = value_of_role(had, role, Values);
 		if (id == 7 && Variant.linked)
 			value = Item.linked && Values.size() > 6 ? Values[6] : std::string{"none"};
+		if (id == kPlaceParameter && Variant.placed)
+			value = Item.placed && Values.size() >= kPlaceParameter ? Values[kPlaceParameter - 1] : std::string{"none"};
 		if (value.empty() && id == 6 && Variant.plate)
 			value = signal_plate(signal_plate_text(Values[0]), set_plate_style());
 		if (value.empty())
@@ -3907,7 +3919,7 @@ void editor_mode::render_signal_ui()
 void editor_mode::render_signal_own_settings(signal_template const *Armed)
 {
 	auto &tool{m_signal};
-	if (Armed == nullptr || (false == Armed->plate && false == Armed->linked))
+	if (Armed == nullptr || (false == Armed->plate && false == Armed->linked && false == Armed->placed))
 		return;
 	ImGui::SeparatorText(STR_C("This signal"));
 	item_tooltip("Of the signal placed next, the one named above. A signal already standing keeps its own, they are in its node properties");
@@ -3921,6 +3933,12 @@ void editor_mode::render_signal_own_settings(signal_template const *Armed)
 			field_row("Linked signal");
 			ImGui::InputText("##linked", tool.linked.data(), tool.linked.size());
 			item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
+		}
+		if (Armed->placed)
+		{
+			field_row("Place##signal");
+			segmented("signalplace", tool.place, {{0, STR_C("not given")}, {1, STR_C("entry signal")}, {2, STR_C("exit signal")}});
+			item_tooltip("An entry signal or an exit one: the substitute signal Sz holds to the next signal from an entry one, to the end of the switches from an exit one");
 		}
 		ImGui::EndTable();
 	}

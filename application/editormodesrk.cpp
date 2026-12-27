@@ -3547,6 +3547,8 @@ void srk_tool::signal_setting::name_circuit(cut const &entry)
 void srk_tool::signal_setting::order_signals()
 {
 	for (std::size_t i = 0; i < plan.size(); ++i)
+		if (planned.kind != station::signal::role::shunting)
+			order.place = planned.kind == station::signal::role::entry ? "entry" : "exit";
 	{
 		auto const &planned{plan[i]};
 		auto const plate{signal_shown(planned.name, {})}; // the text of its drawn plate
