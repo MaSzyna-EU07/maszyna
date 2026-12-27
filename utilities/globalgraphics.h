@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 // the settings of the picture (the layers of the settings: utilities/globalsession.h)
 struct GlobalGraphics : GlobalSimulation {
     bool CatenaryProcedural{ true }; // przęsła z dopiskiem "type" rysowane wg typu sieci (lina nośna, wieszaki i Y liczone)
-    bool Frogs{ false }; // whether the rails are cut where they cross other rails into frogs, wing rails and check rails; off, they're laid whole as before
+    bool Frogs{ true }; // whether the rails are cut where they cross other rails into frogs, wing rails and check rails; off, they're laid whole as before
     // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
     // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
     bool gfx_terrain_far{ false };

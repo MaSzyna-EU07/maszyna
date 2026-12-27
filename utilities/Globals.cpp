@@ -1330,7 +1330,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
 
     if (token == "frogs")
     {
-        // yes: the rails of the plain tracks and of the switches with the key frogs cut where they cross other rails
+        // yes: the rails of the plain tracks and of the switches cut where they cross other rails
         ParseOne(Parser, Frogs);
         return true;
     }
