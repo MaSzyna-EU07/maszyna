@@ -52,7 +52,7 @@ TEST_CASE("driving lesson: a step with all it can have") {
 	// a comment of the author
 	"steps": [
 		{ "text": { "pl": "Załącz baterię", "en": "Switch the battery on" }, "command": "batterytoggle", "control": "battery_sw:", "cover": "universal0:", "size": 0.05, "done": { "hint": "batteryon" } },
-		{ "text": { "en": "Wait for 5 bar" }, "control": "pipepress:", "done": { "measure": "brakepipe", "min": 4.8, "max": 5.5 }, "once": true }
+		{ "text": { "en": "Wait for 5 bar" }, "control": "pipepress:", "part": "needle", "done": { "measure": "brakepipe", "min": 4.8, "max": 5.5 }, "once": true }
 	] })", error)};
 	REQUIRE(lesson.has_value());
 	CHECK(error.empty());
@@ -63,12 +63,14 @@ TEST_CASE("driving lesson: a step with all it can have") {
 	CHECK(battery.command == "batterytoggle");
 	CHECK(battery.control == "battery_sw:");
 	CHECK(battery.cover == "universal0:");
+	CHECK(battery.part.empty());
 	CHECK(battery.size == doctest::Approx(0.05f));
 	CHECK(battery.done.hint == "batteryon");
 	CHECK_FALSE(battery.once);
 	auto const &pipe{lesson->steps[1]};
 	CHECK(pipe.command.empty());
 	CHECK(pipe.cover.empty());
+	CHECK(pipe.part == "needle");
 	CHECK(pipe.size > 0.f);
 	CHECK(pipe.once);
 	CHECK_FALSE(in_range(pipe.done, 4.7f));
