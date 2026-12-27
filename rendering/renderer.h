@@ -255,6 +255,8 @@ public:
     virtual void Release_Texture( texture_handle const Texture ) { /* nothing to do by default */ }
     // as Unload_Texture() for all the textures of a material, those of its variants with them
     void Unload_Material( material_handle const Material );
+    // as Release_Texture() for all the textures of a material; one of the replaceable skins or none is left alone
+    void Release_Material( material_handle const Material );
     // utility methods
     virtual void Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> const & Callback ) = 0;
     virtual void Pick_Node_Callback( std::function<void( scene::basic_node * )> const & Callback ) = 0;

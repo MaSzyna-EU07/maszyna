@@ -2,6 +2,7 @@
 
 #include "application/offscreen_standalone.h"
 #include "launcher/textures_scanner.h"
+#include "model/MdlMngr.h"
 #include "physics/vehicle.h"
 #include "rendering/common/vehiclemini.h"
 #include "rendering/renderer.h"
@@ -184,15 +185,7 @@ TTrack *make_track()
 void release_skin(TDynamicObject const &Vehicle)
 {
 	for (auto const material : Vehicle.Material()->replacable_skins)
-	{
-		if (material <= 0)
-			continue;
-		if (auto const *data{GfxRenderer->Material(material)}; data != nullptr)
-		{
-			for (auto const texture : data->GetAllTextures())
-				GfxRenderer->Release_Texture(texture);
-		}
-	}
+		GfxRenderer->Release_Material(material);
 }
 
 // the rail vehicles have a common scale; the men, the animals, the draisines and what's carried by hand would be too small in it
@@ -264,6 +257,9 @@ std::size_t generate_minis(std::vector<mini_job> const &Jobs, mini_settings cons
 			// a broken vehicle shouldn't stop the others
 			outcome = Error.what();
 		}
+		// the models of the whole pack don't fit in the memory either. the next vehicle often has the same one, in another skin
+		if (idx + 1 < Jobs.size() && (Jobs[idx + 1].model != job.model || Jobs[idx + 1].folder != job.folder))
+			TModelsManager::release();
 		if (false == success)
 			++failures;
 		offscreen::Report(std::format("[{}/{}] {}/{} {}{}{}", idx + 1, Jobs.size(), job.folder, job.model, job.skin, success ? " -> " : ": ", outcome), false == success);
