@@ -23,6 +23,9 @@ http://mozilla.org/MPL/2.0/.
 #ifdef WITH_UART
 #include "utilities/uart.h"
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+#include "hardware/hardware_manager.h"
+#endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
 #endif
@@ -96,6 +99,9 @@ private:
 #ifdef WITH_UART
         std::unique_ptr<uart_input> uart;
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+        std::unique_ptr<hardware::hardware_manager> hardware;
+#endif
 #ifdef WITH_ZMQ
         std::unique_ptr<zmq_input> zmq;
 #endif
@@ -156,6 +162,7 @@ private:
 	[[no_unique_address]] command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
+	TDynamicObject const *m_reportedvehicle { nullptr }; // the vehicle the crash report was told of, only compared
 	bool m_cursorcentred { false }; // the cursor was put at (0, 0) after its last position, so the next one is a move from there
     audio::rail_singing_effect m_railsinging; // the rail by the listener hissing with the trains coming along it
 };

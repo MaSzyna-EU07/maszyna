@@ -334,7 +334,7 @@ flowchart TB
     subgraph aidir["vehicle/ai/  (TController, Driver.h)"]
         adrv["driver.cpp, orders.cpp<br/>construction, Update, orders"]
         aroute["routescan.cpp, speedtable.cpp, speedpos.cpp,<br/>obstacles.cpp, situation.cpp<br/>the speed table, the signals, the obstacles"]
-        acontrol["speed.cpp, force.cpp, controls.cpp,<br/>engine.cpp, doors.cpp, consist.cpp<br/>target speed, controllers, brakes, doors, consist"]
+        acontrol["speed.cpp, force.cpp, controls.cpp,<br/>engine.cpp, doors.cpp, consist.cpp, changevehicle.cpp<br/>target speed, controllers, brakes, doors, consist"]
         alog["physicslog.cpp"]
     end
 

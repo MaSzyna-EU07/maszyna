@@ -29,7 +29,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/powerline_catalog.h"
 
+#include <array>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -56,6 +60,14 @@ struct LineDefinition
 // reads the content of an entry, past its keyword up to and including endpowerline. The points are moved by Offset.
 // false and Error set when the entry is broken: the rest of it is skipped up to endpowerline
 bool ReadLine(cParser &Input, glm::dvec3 const &Offset, LineDefinition &Line, std::string &Error);
+
+// the rules of ReadLine(), which the loader of the records shares (world/worldloadtracks.h): the keys of a conductor after its code,
+// the conductor of its values by their keys in their order (the error, or empty), the colour of its three numbers, and what is wrong
+// with a line read whole (the error, or empty)
+inline constexpr std::array<std::string_view, 9> ConductorKeys{"diameter", "mass", "cores", "section", "modulus", "expansion", "stress", "temperature", "load"};
+std::string SetConductor(Conductor &Wire, std::span<std::pair<std::string, double> const> Values);
+void SetColour(LineDefinition &Line, glm::dvec3 const &Colour);
+std::string LineProblem(LineDefinition const &Line);
 
 // the content of an entry: the keyword, the conductor, the colour, the points (less Offset) and endpowerline
 std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset);

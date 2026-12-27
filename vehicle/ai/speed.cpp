@@ -214,6 +214,8 @@ TController::pick_optimal_speed( double const Range ) {
     }
     else {
         drivingFlags.shuntHold = false; // a train again
+        // a train again, by an order or a signal: it stops at the W4 of its stops as any train, also one it comes to by shunting later
+        drivingFlags.shuntPastStop = false;
     }
     // uncoupling mode changes velocity/acceleration between stages
     if( OrderCurrentGet().HasAny(DriverOrder::disconnect) ) {

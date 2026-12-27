@@ -227,7 +227,14 @@ bool TController::PrepareEngine()
 { // odpalanie silnika
     using enum driver_hint;
     // HACK: don't immediately activate inert vehicle in case the simulation is about to replace us with human driver
-    if( occupied->Vel < 1.0 && fActionTime < 0.0 ) { return false; }
+    if( occupied->Vel < 1.0 && fActionTime < 0.0 ) {
+        // with the engine on nobody asks again, and the AI given the controls back at a stand (TakeControl()) would be left without
+        // the direction, taking its speed for zero
+        if( iEngineActive && iDirection == 0 ) {
+            PrepareDirection();
+        }
+        return false;
+    }
 
     LastReactionTime = 0.0;
     ReactionTime = occupied->Vel < 5 ? PrepareTime : EasyReactionTime; // react faster with rolling start

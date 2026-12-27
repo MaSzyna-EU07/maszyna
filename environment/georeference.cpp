@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -31,16 +32,29 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
+// the name of the file; none when it can't be put in the characters of the system
+std::optional<std::string> nameOf(std::filesystem::path const &File)
+{
+	try
+	{
+		return File.filename().string();
+	}
+	catch (std::system_error const &)
+	{
+		return std::nullopt;
+	}
+}
+
 std::string lowered(std::string Text)
 {
 	std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return Text;
 }
 
-// a file of the scenery folder by its name, whatever the case of its letters
-std::filesystem::path scenery_file(std::filesystem::path const &Name)
+// a file by its path, whatever the case of the letters of its name
+std::filesystem::path scenery_file(std::filesystem::path const &Path)
 {
-	std::filesystem::path path{std::filesystem::path{Global.asCurrentSceneryPath} / Name};
+	std::filesystem::path path{Path};
 	std::error_code error;
 	if (std::filesystem::exists(path, error))
 		return path;
@@ -48,15 +62,8 @@ std::filesystem::path scenery_file(std::filesystem::path const &Name)
 	auto const wanted{lowered(path.filename().string())};
 	for (std::filesystem::directory_iterator entry{folder, error}, end; entry != end; entry.increment(error))
 	{
-		try
-		{
-			if (lowered(entry->path().filename().string()) == wanted)
-				return entry->path();
-		}
-		catch (std::system_error const &)
-		{
-			// the name can't be put in the characters of the system, so it isn't the one looked for: on to the next entry
-		}
+		if (auto const name{nameOf(entry->path())}; name.has_value() && lowered(*name) == wanted)
+			return entry->path();
 	}
 	return path;
 }
@@ -78,16 +85,34 @@ std::optional<std::string> included_name(std::string_view const Line)
 // how far into a file of the scenery its //$g line is looked for
 constexpr int marked_lines{200};
 
+// a file to read, or the text of its stored file where it isn't there; empty if neither is there
+std::unique_ptr<std::istream> file_stream(std::filesystem::path const &Path)
+{
+	if (auto file{std::make_unique<std::ifstream>(scenery_file(Path))}; file->is_open())
+		return file;
+	std::string text;
+	if (auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, Path.generic_string())}; false == stored.empty())
+		world_source::ReadStoredFile(FileOnDisk(stored), text);
+	return std::make_unique<std::istringstream>(std::move(text));
+}
+
+// the scenario itself, whose name comes from the player or the launcher: in the folder of the sceneries, or where a full path leads
+std::unique_ptr<std::istream> scenario_stream(std::string const &Name)
+{
+	return file_stream(std::filesystem::path{Global.asCurrentSceneryPath} / Name);
+}
+
 } // namespace
 
 std::unique_ptr<std::istream> georeference::SceneryStream(std::filesystem::path const &Name)
 {
-	if (auto file{std::make_unique<std::ifstream>(scenery_file(Name))}; file->is_open())
-		return file;
-	std::string text;
-	if (auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, (std::filesystem::path{Global.asCurrentSceneryPath} / Name).generic_string())}; false == stored.empty())
-		world_source::ReadStoredFile(FileOnDisk(stored), text);
-	return std::make_unique<std::istringstream>(std::move(text));
+	auto const name{Name.generic_string()};
+	if (false == name.empty() && Name == std::filesystem::path{Global.SceneryFile})
+		return scenario_stream(name);
+	// the name may be one an include of the scenery gives: looked for as the parser looks for it, after the folder of the scenery
+	if (name.empty() || false == DataPathAllowed(Global.asCurrentSceneryPath, name))
+		return std::make_unique<std::istringstream>();
+	return file_stream(Global.asCurrentSceneryPath + name);
 }
 
 namespace
@@ -167,7 +192,7 @@ world_geometry::SceneryGeoreference georeference::ParseGeoreference(std::string 
 
 world_geometry::SceneryGeoreference georeference::MainFileGeoreference(std::string const &Scenariofile)
 {
-	auto const stream{georeference::SceneryStream(Scenariofile)};
+	auto const stream{scenario_stream(Scenariofile)};
 	std::string line;
 	for (int count = 0; (count < marked_lines) && std::getline(*stream, line); ++count)
 	{

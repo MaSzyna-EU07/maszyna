@@ -213,15 +213,15 @@ bool swapchain::create(instance const &Instance, device const &Device, GLFWwindo
 
 	VkSemaphoreCreateInfo semaphoreinfo{};
 	semaphoreinfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-	m_acquiresemaphores.assign(Frames * (1 + m_generatedcapacity), VK_NULL_HANDLE);
-	for (std::uint32_t i = 0; i < m_acquiresemaphores.size(); ++i)
+	m_semaphores.acquire.assign(Frames * (1 + m_extra.capacity), VK_NULL_HANDLE);
+	for (std::uint32_t i = 0; i < m_semaphores.acquire.size(); ++i)
 	{
-		if (!VK14_VERIFY(vkCreateSemaphore(Device.handle(), &semaphoreinfo, nullptr, &m_acquiresemaphores[i])))
+		if (!VK14_VERIFY(vkCreateSemaphore(Device.handle(), &semaphoreinfo, nullptr, &m_semaphores.acquire[i])))
 		{
 			Reason = "no semaphores for " + Name;
 			return false;
 		}
-		Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_acquiresemaphores[i]), std::format("{} acquire {}", Name, i));
+		Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_semaphores.acquire[i]), std::format("{} acquire {}", Name, i));
 	}
 
 	return build(Reason);
@@ -229,14 +229,14 @@ bool swapchain::create(instance const &Instance, device const &Device, GLFWwindo
 
 bool swapchain::outdated() const
 {
-	if (m_rebuild || (m_swapchain == VK_NULL_HANDLE) || (m_vsync != wanted_vsync()) || (m_srgb != wanted_srgb()))
+	if (m_rebuild || (m_swapchain == VK_NULL_HANDLE) || (m_made.vsync != wanted_vsync()) || (m_made.srgb != wanted_srgb()))
 	{
 		return true;
 	}
 	int width{0};
 	int height{0};
 	GetFramebufferSize(m_window, &width, &height);
-	return (width != m_framebuffer.x) || (height != m_framebuffer.y);
+	return (width != m_made.framebuffer.x) || (height != m_made.framebuffer.y);
 }
 
 bool swapchain::build(std::string &Reason)
@@ -254,7 +254,7 @@ bool swapchain::build(std::string &Reason)
 		return true;
 	}
 
-	if (m_surfacelost && (false == restore_surface(Reason)))
+	if (m_lost.surface && (false == restore_surface(Reason)))
 	{
 		return false;
 	}
@@ -293,7 +293,7 @@ bool swapchain::build(std::string &Reason)
 	vkGetPhysicalDeviceSurfacePresentModesKHR(physical, m_surface, &modecount, modes.data());
 	auto const presentmode{choose_present_mode(modes, vsync)};
 
-	auto const imagecount{image_count(capabilities, m_generatedcapacity)};
+	auto const imagecount{image_count(capabilities, m_extra.capacity)};
 
 	auto const compositealpha{choose_composite_alpha(capabilities.supportedCompositeAlpha)};
 
@@ -331,7 +331,7 @@ bool swapchain::build(std::string &Reason)
 	VkSwapchainLatencyCreateInfoNV latency{};
 	latency.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV;
 	latency.latencyModeEnable = VK_TRUE;
-	auto const lowlatency{(m_lowlatency > 0) && m_device->low_latency_enabled()};
+	auto const lowlatency{(m_reflex.mode > 0) && m_device->low_latency_enabled()};
 	if (lowlatency)
 	{
 		create.pNext = &latency;
@@ -351,18 +351,18 @@ bool swapchain::build(std::string &Reason)
 		return false;
 	}
 	m_swapchain = swapchain;
-	m_lowlatencyon = false;
+	m_reflex.on = false;
 	if (lowlatency && (vkSetLatencySleepModeNV != nullptr))
 	{
-		m_lowlatencyon = turn_on_low_latency(device, m_swapchain, m_lowlatency, m_name);
+		m_reflex.on = turn_on_low_latency(device, m_swapchain, m_reflex.mode, m_name);
 	}
-	m_format = chosen.format;
-	m_colorspace = chosen.colorSpace;
-	m_presentmode = presentmode;
-	m_extent = extent;
-	m_framebuffer = {width, height};
-	m_vsync = vsync;
-	m_srgb = srgb;
+	m_made.format = chosen.format;
+	m_made.colorspace = chosen.colorSpace;
+	m_made.presentmode = presentmode;
+	m_made.extent = extent;
+	m_made.framebuffer = {width, height};
+	m_made.vsync = vsync;
+	m_made.srgb = srgb;
 	m_rebuild = false;
 	m_instance->set_object_name(device, VK_OBJECT_TYPE_SWAPCHAIN_KHR, reinterpret_cast<std::uint64_t>(m_swapchain), m_name + " swapchain");
 
@@ -371,33 +371,33 @@ bool swapchain::build(std::string &Reason)
 	m_images.resize(count);
 	vkGetSwapchainImagesKHR(device, m_swapchain, &count, m_images.data());
 	// the images the program may hold acquired at once (an acquire which waits without end may be done only within them)
-	m_acquirable = (count > capabilities.minImageCount ? count - capabilities.minImageCount : 1);
-	m_extratimeouts = 0;
-	m_extraskipped = 0;
+	m_extra.acquirable = (count > capabilities.minImageCount ? count - capabilities.minImageCount : 1);
+	m_extra.timeouts = 0;
+	m_extra.skipped = 0;
 	m_states.assign(count, image_state{});
 
 	VkSemaphoreCreateInfo semaphoreinfo{};
 	semaphoreinfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
 	m_views.assign(count, VK_NULL_HANDLE);
-	m_presentsemaphores.assign(count, VK_NULL_HANDLE);
+	m_semaphores.present.assign(count, VK_NULL_HANDLE);
 	for (std::uint32_t i = 0; i < count; ++i)
 	{
 		VkImageViewCreateInfo view{};
 		view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 		view.image = m_images[i];
 		view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-		view.format = m_format;
+		view.format = m_made.format;
 		view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-		if (!VK14_VERIFY(vkCreateImageView(device, &view, nullptr, &m_views[i])) || !VK14_VERIFY(vkCreateSemaphore(device, &semaphoreinfo, nullptr, &m_presentsemaphores[i])))
+		if (!VK14_VERIFY(vkCreateImageView(device, &view, nullptr, &m_views[i])) || !VK14_VERIFY(vkCreateSemaphore(device, &semaphoreinfo, nullptr, &m_semaphores.present[i])))
 		{
 			Reason = "the images of the swapchain of " + m_name + " can't be used";
 			return false;
 		}
 		m_instance->set_object_name(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(m_images[i]), std::format("{} image {}", m_name, i));
-		m_instance->set_object_name(device, VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_presentsemaphores[i]), std::format("{} present {}", m_name, i));
+		m_instance->set_object_name(device, VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_semaphores.present[i]), std::format("{} present {}", m_name, i));
 	}
 
-	log_info(std::format("swapchain of {}: {}x{}, {} images, {} format {}, present mode {}{}", m_name, m_extent.width, m_extent.height, count, (is_srgb(m_format) ? "srgb" : "unorm"), static_cast<int>(m_format), present_mode_string(m_presentmode), (m_vsync ? " (vsync)" : "")));
+	log_info(std::format("swapchain of {}: {}x{}, {} images, {} format {}, present mode {}{}", m_name, m_made.extent.width, m_made.extent.height, count, (is_srgb(m_made.format) ? "srgb" : "unorm"), static_cast<int>(m_made.format), present_mode_string(m_made.presentmode), (m_made.vsync ? " (vsync)" : "")));
 	return true;
 }
 
@@ -405,25 +405,25 @@ std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
 {
 	if (std::string reason; false == build(reason))
 	{
-		if (m_devicelost)
+		if (m_lost.device)
 		{
 			log_error(reason);
 			return acquire_result::failed;
 		}
 		// a surface or a swapchain which can't be had now (lost, or the window changed meanwhile) is tried again with the next
 		// frame, the window isn't drawn till then. said once
-		if (false == m_failing)
+		if (false == m_lost.failing)
 		{
 			log_warning(reason + ", trying again with the next frames");
-			m_failing = true;
+			m_lost.failing = true;
 		}
 		m_rebuild = true;
 		return acquire_result::skipped;
 	}
-	if (m_failing && (m_swapchain != VK_NULL_HANDLE))
+	if (m_lost.failing && (m_swapchain != VK_NULL_HANDLE))
 	{
 		log_info(m_name + ": the swapchain is back");
-		m_failing = false;
+		m_lost.failing = false;
 	}
 	return std::nullopt;
 }
@@ -433,13 +433,13 @@ bool swapchain::acquireGeneratedImage(std::uint32_t const Frame, std::uint32_t c
 	// the images held are this frame's: the one drawn and the generated ones so far. past those the swapchain keeps free for
 	// the program, a timeout (the valid usage of vkAcquireNextImageKHR), and none in time leaves the frame with fewer
 	constexpr std::uint64_t wait{50'000'000}; // ns
-	auto const guaranteed{1 + Index < m_acquirable};
+	auto const guaranteed{1 + Index < m_extra.acquirable};
 	std::uint32_t image{0};
 	auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, guaranteed ? UINT64_MAX : wait, generated_acquire_semaphore(Frame, Index), VK_NULL_HANDLE, &image)};
 	if ((extra == VK_TIMEOUT) || (extra == VK_NOT_READY))
 	{
-		++m_extratimeouts;
-		if (m_extratimeouts == extra_patience)
+		++m_extra.timeouts;
+		if (m_extra.timeouts == extra_patience)
 		{
 			log_info(std::format("{}: the swapchain gave no image for a generated frame {} times in a row, it's asked again once in {} frames", m_name, extra_patience, extra_retry));
 		}
@@ -447,7 +447,7 @@ bool swapchain::acquireGeneratedImage(std::uint32_t const Frame, std::uint32_t c
 	}
 	if (false == guaranteed)
 	{
-		m_extratimeouts = 0;
+		m_extra.timeouts = 0;
 	}
 	if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
 	{
@@ -459,7 +459,7 @@ bool swapchain::acquireGeneratedImage(std::uint32_t const Frame, std::uint32_t c
 		m_rebuild = true;
 	}
 	m_states[image] = image_state{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
-	m_generated.push_back(image);
+	m_extra.images.push_back(image);
 	return true;
 }
 
@@ -467,19 +467,19 @@ bool swapchain::acquireGeneratedImage(std::uint32_t const Frame, std::uint32_t c
 // images of a frame can all be acquired. one which can't be had leaves fewer of them
 void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const Generated)
 {
-	auto room{std::min(std::min(Generated, m_generatedcapacity), generatedLimit() - 1)};
-	if (m_extratimeouts >= extra_patience)
+	auto room{std::min(std::min(Generated, m_extra.capacity), generatedLimit() - 1)};
+	if (m_extra.timeouts >= extra_patience)
 	{
 		// a surface which keeps the image to itself would cost the wait in every frame: past the images it keeps free it's asked
 		// only once in a while
-		++m_extraskipped;
-		if (m_extraskipped < extra_retry)
+		++m_extra.skipped;
+		if (m_extra.skipped < extra_retry)
 		{
-			room = std::min(room, m_acquirable - 1);
+			room = std::min(room, m_extra.acquirable - 1);
 		}
 		else
 		{
-			m_extraskipped = 0;
+			m_extra.skipped = 0;
 		}
 	}
 	for (std::uint32_t i = 0; i < room; ++i)
@@ -498,7 +498,7 @@ swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uin
 
 swapchain::acquire_result swapchain::acquireImages(std::uint32_t const Frame, std::uint32_t const Generated)
 {
-	m_generated.clear();
+	m_extra.images.clear();
 	if (outdated())
 	{
 		if (auto const ended{rebuildForAcquire()}; ended.has_value())
@@ -547,10 +547,10 @@ swapchain::acquire_result swapchain::acquireImages(std::uint32_t const Frame, st
 	}
 	// the surface lost, the exclusive fullscreen taken away and the like: the swapchain (with its surface, when that's what is lost) is
 	// made anew for the next frame, as build() does when it fails. said once
-	if (false == m_failing)
+	if (false == m_lost.failing)
 	{
 		log_warning(std::string("vkAcquireNextImageKHR of ") + m_name + " failed with " + result_string(result) + ", the swapchain is made anew");
-		m_failing = true;
+		m_lost.failing = true;
 	}
 	note_failure(result);
 	m_rebuild = true;
@@ -573,11 +573,11 @@ void swapchain::note_failure(VkResult const Result)
 {
 	if (Result == VK_ERROR_DEVICE_LOST)
 	{
-		m_devicelost = true;
+		m_lost.device = true;
 	}
 	else if (Result == VK_ERROR_SURFACE_LOST_KHR)
 	{
-		m_surfacelost = true;
+		m_lost.surface = true;
 	}
 }
 
@@ -616,7 +616,7 @@ bool swapchain::restore_surface(std::string &Reason)
 		note_failure(result);
 		return false;
 	}
-	m_surfacelost = false;
+	m_lost.surface = false;
 	return true;
 }
 
@@ -675,10 +675,10 @@ void swapchain::release_images()
 		}
 	}
 	// the presentation may still wait for the semaphores after the queue is idle: kept till an image of the next swapchain comes back
-	std::ranges::copy_if(m_presentsemaphores, std::back_inserter(m_retiredsemaphores), [](VkSemaphore const Semaphore) { return Semaphore != VK_NULL_HANDLE; });
+	std::ranges::copy_if(m_semaphores.present, std::back_inserter(m_semaphores.retired), [](VkSemaphore const Semaphore) { return Semaphore != VK_NULL_HANDLE; });
 	m_acquired = 0;
 	m_views.clear();
-	m_presentsemaphores.clear();
+	m_semaphores.present.clear();
 	m_images.clear();
 	m_states.clear();
 }
@@ -687,7 +687,7 @@ void swapchain::destroy_retired(bool const Now)
 {
 	// an image acquired more times than the swapchain has of them was acquired twice, and so came back from a present queued after
 	// those of the swapchains before
-	if (m_retiredsemaphores.empty() || ((false == Now) && (m_acquired <= m_images.size())))
+	if (m_semaphores.retired.empty() || ((false == Now) && (m_acquired <= m_images.size())))
 	{
 		return;
 	}
@@ -696,11 +696,11 @@ void swapchain::destroy_retired(bool const Now)
 	{
 		return;
 	}
-	for (auto const semaphore : m_retiredsemaphores)
+	for (auto const semaphore : m_semaphores.retired)
 	{
 		vkDestroySemaphore(device, semaphore, nullptr);
 	}
-	m_retiredsemaphores.clear();
+	m_semaphores.retired.clear();
 }
 
 void swapchain::destroy() noexcept
@@ -716,14 +716,14 @@ void swapchain::destroy() noexcept
 				vkDestroyImageView(device, view, nullptr);
 			}
 		}
-		for (auto const semaphore : m_presentsemaphores)
+		for (auto const semaphore : m_semaphores.present)
 		{
 			if (semaphore != VK_NULL_HANDLE)
 			{
 				vkDestroySemaphore(device, semaphore, nullptr);
 			}
 		}
-		for (auto const semaphore : m_retiredsemaphores)
+		for (auto const semaphore : m_semaphores.retired)
 		{
 			vkDestroySemaphore(device, semaphore, nullptr);
 		}
@@ -731,7 +731,7 @@ void swapchain::destroy() noexcept
 		{
 			vkDestroySwapchainKHR(device, m_swapchain, nullptr);
 		}
-		for (auto semaphore : m_acquiresemaphores)
+		for (auto semaphore : m_semaphores.acquire)
 		{
 			if (semaphore != VK_NULL_HANDLE)
 			{
@@ -741,13 +741,13 @@ void swapchain::destroy() noexcept
 	}
 	m_acquired = 0;
 	m_views.clear();
-	m_presentsemaphores.clear();
-	m_retiredsemaphores.clear();
+	m_semaphores.present.clear();
+	m_semaphores.retired.clear();
 	m_images.clear();
 	m_states.clear();
 	m_swapchain = VK_NULL_HANDLE;
-	m_acquiresemaphores.clear();
-	m_generated.clear();
+	m_semaphores.acquire.clear();
+	m_extra.images.clear();
 	if ((m_surface != VK_NULL_HANDLE) && (m_instance != nullptr) && (m_instance->handle() != VK_NULL_HANDLE))
 	{
 		vkDestroySurfaceKHR(m_instance->handle(), m_surface, nullptr);

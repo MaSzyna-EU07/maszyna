@@ -34,6 +34,12 @@ struct ITexture
 		// the image went in place right away
 		return true;
 	}
+	// keeps the texture made, for an image drawn into it by a script: it isn't released as unused while what is returned here, or a copy
+	// of it, is held. released afterwards, it is read from its file again when it's needed. null for a texture with nothing to release
+	virtual std::shared_ptr<void> keep()
+	{
+		return nullptr;
+	}
 	static ITexture *null_texture()
 	{
 		struct NullTexture : public ITexture

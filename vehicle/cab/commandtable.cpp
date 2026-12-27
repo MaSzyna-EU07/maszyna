@@ -339,6 +339,7 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::nearestcarcoupleradapterattach, &TTrain::OnCommand_nearestcarcoupleradapterattach},
     {user_command::nearestcarcoupleradapterremove, &TTrain::OnCommand_nearestcarcoupleradapterremove},
     {user_command::occupiedcarcouplingdisconnect, &TTrain::OnCommand_occupiedcarcouplingdisconnect},
+    {user_command::occupiedcarcouplingdisconnectback, &TTrain::OnCommand_occupiedcarcouplingdisconnectback},
     {user_command::departureannounce, &TTrain::OnCommand_departureannounce},
     {user_command::hornlowactivate, &TTrain::OnCommand_hornlowactivate},
     {user_command::hornhighactivate, &TTrain::OnCommand_hornhighactivate},
