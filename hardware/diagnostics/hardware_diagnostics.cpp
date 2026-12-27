@@ -20,7 +20,7 @@ void rate_counter::update( double const Deltatime )
 	{
 		return;
 	}
-	m_rate = static_cast<float>( m_accumulator / m_window );
+	m_rate = static_cast<float>( static_cast<double>( m_accumulator ) / m_window );
 	m_accumulator = 0;
 	m_window = 0.0;
 }

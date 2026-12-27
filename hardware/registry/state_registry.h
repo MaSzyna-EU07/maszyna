@@ -12,10 +12,12 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include "hardware/protocol/protocol_defs.h"
+#include "utilities/transparenthash.h"
 #include "vehicle/Train.h"
 
 // shared TrainState registry
@@ -72,7 +74,7 @@ public:
 	static state_registry const &instance();
 
 	std::vector<state_descriptor> const &entries() const { return m_entries; }
-	state_descriptor const *find( std::string const &Name ) const;
+	state_descriptor const *find( std::string_view const Name ) const;
 
 	// fills the snapshot from the currently occupied train; simulation thread only
 	static void capture( state_snapshot &Snapshot );
@@ -84,7 +86,7 @@ private:
 
 // members
 	std::vector<state_descriptor> m_entries;
-	std::unordered_map<std::string, std::size_t> m_index;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> m_index;
 };
 
 } // namespace hardware

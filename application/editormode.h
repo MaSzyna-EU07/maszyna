@@ -1397,6 +1397,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::array<char, 64> m_openscenery_search{};
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
+	void ask_open_scenery();
 	void render_open_scenery_popup();
 	// File / Open scenery shows of the scenery chosen its description and the changelog of its versions, read only, with going back
 	// to a version and the deletion asked about. File / Save version saves and makes a version: a time stamp and a text of what
@@ -3171,6 +3172,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void rails_count();
 	rails_settings m_rails;
 	rail_data::stretch_settings m_rails_cut; // the settings the stretches were made with
+	std::optional<glm::dvec2> m_rails_origin; // the origin of the scenery the lines were placed by
 	rail_data::dataset m_rails_data;
 	std::vector<rails_line> m_rails_lines;
 	std::vector<rails_plan> m_rails_plans;
@@ -4099,11 +4101,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_names_valid();
 	bool gather_catenary_blocks(save_pass &Pass);
 	bool save_catenary_files(save_pass &Pass);
-	// returns: false if the files of the terrain couldn't be written, with the reason in Error
+	// returns: false if the files of the terrain couldn't be written, with the reason in Error. A terrain whose description can't be
+	// written over is left out, with the reason in the Pass: the rest of the scenery is saved without it
 	bool save_heightmap(save_pass &Pass, std::string &Error);
 	static void add_catenary_directives(save_pass &Pass);
 	void mark_scenery_state();
 	void settle_saved(save_pass const &Pass, scene::save_result const &result);
+	void tell_saved(save_pass const &Pass, scene::save_result const &result);
 	static void insert_starter_vehicle(std::span<std::string const> const trailing);
 	// a signal whose directive is changed: what it's read by before and after, and the name it had if it's another now
 	struct changed_signal

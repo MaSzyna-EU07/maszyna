@@ -50,4 +50,22 @@ void draw_refused_saved_game();
 // over the paused simulation until the player goes on
 void draw_changed_saved_game();
 
+// the part of the window of the pause which saves the game, and asks before it's left for the list of the saved games
+class pause_saving
+{
+  public:
+	// draws the two buttons, as wide as given, with what became of the last save under the first one, and the question while it's open
+	void draw(float Width);
+	// whether the question is open: the keys of the window of the pause are its own then
+	bool asking() const { return m_asking; }
+
+  private:
+	void draw_state(float Width) const;
+	void draw_question();
+
+	bool m_asking{false};
+	bool m_leaving{false}; // for the list, once the game is saved
+	bool m_failed{false}; // the game couldn't be started again
+};
+
 } // namespace ui

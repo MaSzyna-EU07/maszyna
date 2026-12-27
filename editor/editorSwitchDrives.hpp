@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <vector>
 
+#include "utilities/functionref.h"
+
 // what the switch tool of the editor tells of the drives of the switches, with no track and no window of its own
 namespace switch_drives
 {
@@ -57,11 +59,11 @@ class template_switches
   public:
 	// what follows the first parameter in the names of the switches File throws, as editor_includes::switched_tracks() tells it.
 	// returns: false if the file can't be read
-	using reader = std::function<bool(std::string const &File, std::vector<std::string> &Suffixes)>;
+	using reader = function_ref<bool(std::string const &File, std::vector<std::string> &Suffixes)>;
 
 	// the switches File throws, none for a template which isn't a drive or can't be read. Revision: of the templates found, Frame: the
 	// frame asked in. the reference holds until a call with another revision
-	std::vector<std::string> const &of(std::string const &File, int Revision, int Frame, reader const &Read);
+	std::vector<std::string> const &of(std::string const &File, int Revision, int Frame, reader Read);
 
   private:
 	struct entry
