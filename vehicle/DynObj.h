@@ -432,6 +432,8 @@ private:
         sound_source sPantDown { sound_placement::external };
         // the crackle of an arc at a break of the contact ("pantographarc:" of the .mmd, else made by the simulator)
         sound_source arc { sound_placement::external, 250.f };
+        // the end whose pantograph it sounds for, by the number of it and not by its place; none for one the model doesn't have
+        std::optional<VehicleEnd> heard_at;
     };
 
     struct door_sounds {
@@ -998,9 +1000,10 @@ private:
     void updatePantograph( int i, int activepantographs, double fPantCurrent, double &fCurrent, double dt1 );
     void drawFromWire( TAnimPant &Pantograph, bool const front, double const fPantCurrent, double &fCurrent );
     void updatePantographVoltage( int i, TAnimPant *p, double PantDiff, bool icebreak, double fPantCurrent, double &fCurrent, double dt1 );
-    void playPantographContactSounds( bool Front );
+    void playPantographContactSounds( VehicleEnd End );
     void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
     void playPantographDropSounds();
+    void playPantographDropSounds( VehicleEnd End );
     void updateWipers( double dt1 );
     void updateMirrors( double dt1 );
 public:
@@ -1525,6 +1528,18 @@ public:
     // again at most once a second of the simulation, for the drivers of the cars, which are updated one after another
     bool
         CrossingClosed( LevelCrossing const &Crossing ) const;
+    // for a simulation snapshot: what CrossingClosed() found and still goes by, at the crossing with that point. without it a
+    // driver of the loaded simulation looks at another moment than the one of the run which went on, and stops or goes later
+    struct CrossingFinding {
+        glm::dvec3 point { 0.0 };
+        double checkedAt { 0.0 }; // [s] by Timer::GetTime()
+        bool closed { false };
+    };
+    std::vector<CrossingFinding>
+        CrossingFindings() const;
+    // returns: false if no crossing is there
+    bool
+        RestoreCrossingFinding( CrossingFinding const &Finding );
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
     void
         restart_draws() { m_drawframe = 0; }
@@ -1710,6 +1725,8 @@ private:
     // physics.collisions.road: the road vehicles and the trains meet at the level crossings, the road vehicles at the junctions
     // (vehicle/roadcontact.h): looked at only for a vehicle moving with an axle on a track of a crossing zone
     // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
+    void
+        makeRoadZones();
     void
         updateRoadContacts( double const deltaTime );
     // the vehicle and those on the tracks of the zones it is in, added to pairs: the pairs of updateRoadContacts()

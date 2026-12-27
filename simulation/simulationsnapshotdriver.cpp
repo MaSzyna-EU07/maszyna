@@ -106,7 +106,7 @@ void save_point(snapshot::record &Entry, std::string const &Key, TSpeedPos const
 {
 	std::array const numbers{Point.fDist,  Point.fVelNext, Point.fSectionVelocityDist, Point.fPointDist, static_cast<double>(Point.LegacyFlagsValue()),
 	                         Point.bMoved ? 1.0 : 0.0, Point.fMoved,   Point.vPos.x,               Point.vPos.y,     Point.vPos.z};
-	Entry.set(Key, snapshot::numbers_text(numbers));
+	Entry.set_numbers(Key, numbers);
 	if (Point.trTrack != nullptr)
 		Entry.set(Key + "track", snapshot::track_reference(Point.trTrack));
 	save_event(Entry, Key + "event", Point.evEvent);
@@ -259,6 +259,8 @@ struct TController::snapshot_members {
 	template <typename Driver_, typename Converted_, typename Visit_> static void timers(Driver_ &D, Converted_ &, Visit_ const &Visit)
 	{
 		Visit("brakeheldtime", D.fBrakeHeldTime);
+		Visit("brakechargebest", D.BrakeCharge.best);
+		Visit("brakechargebesttime", D.BrakeCharge.best_time);
 		Visit("shortfall", D.brakingShortfall.value);
 		Visit("shortfalltime", D.brakingShortfall.time);
 		Visit("uphillstarttime", D.uphillStart.startTime);
@@ -352,6 +354,12 @@ struct TController::snapshot_members {
 		Visit("heavycargotrain", D.IsHeavyCargoTrain);
 		Visit("isready", D.Ready);
 		Visit("consistbraked", D.IsConsistBraked);
+		Visit("consistcharged", D.IsConsistCharged);
+		Visit("brakechargestalled", D.BrakeCharge.stalled);
+		Visit("brakechargegoing", D.BrakeCharge.going);
+		Visit("brakechargestart", D.bBrakeChargeStart);
+		Visit("brakechargehold", D.bBrakeChargeHold);
+		Visit("hasrun", D.bHasRun);
 		Visit("nextstopannouncement", D.m_makenextstopannouncement);
 		Visit("doorneedsopening", D.DoesAnyDoorNeedOpening);
 		// a start that slipped: sanding under power until the train is under way (#494)
@@ -411,6 +419,10 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	// a timetable given as text (TController::PutTimetableText()) has no file to be read again from
 	if (false == TrainParams.sourceText.empty())
 		Entry.set("tttext", TrainParams.sourceText).set("ttshift", TrainParams.sourceShift);
+	// one of a file is read again from it, by the name it was asked for by: the file may be in a folder of its own, and give the train
+	// another name
+	else if (false == TrainParams.sourceFile.empty())
+		Entry.set("ttfile", TrainParams.sourceFile).set("ttshift", TrainParams.sourceShift);
 	Entry.set("station", TrainParams.StationIndex);
 	Entry.set("stationstart", TrainParams.StationStart);
 	Entry.set("nextstation", TrainParams.NextStationName);
@@ -432,8 +444,8 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	members::levels(*this, converted, save);
 	Entry.set("exchangetime", ExchangeTime);
 	// what the brake of the consist gives at each speed, as worked out when the consist was last looked over
-	Entry.set("brakea0", snapshot::numbers_text(fBrake_a0));
-	Entry.set("brakea1", snapshot::numbers_text(fBrake_a1));
+	Entry.set_numbers("brakea0", fBrake_a0);
+	Entry.set_numbers("brakea1", fBrake_a1);
 	Entry.set("brakesystem", BrakeSystem);
 	Entry.set("doorclosure", DoorClosure);
 	Entry.set("lastannouncement", m_lastannouncement);
@@ -469,13 +481,13 @@ void TController::snapshot_save_table(simulation::snapshot::record &Entry) const
 		auto const &limit{m_pointlimits[index]};
 		auto const key{std::format("l{}", index)};
 		std::array const numbers{limit.velocity, limit.distance, limit.celldistance, limit.heading.x, limit.heading.y, limit.heading.z, limit.end, limit.endknown ? 1.0 : 0.0};
-		Entry.set(key, snapshot::numbers_text(numbers));
+		Entry.set_numbers(key, numbers);
 		save_event(Entry, key + "event", limit.source);
 	}
 	if (m_pointlimitsvehicle != nullptr)
 	{
 		std::array const position{m_pointlimitsposition.x, m_pointlimitsposition.y, m_pointlimitsposition.z, m_pointlimitslength};
-		Entry.set("limitsvehicle", snapshot::vehicle_reference(m_pointlimitsvehicle)).set("limitsposition", snapshot::numbers_text(position));
+		Entry.set("limitsvehicle", snapshot::vehicle_reference(m_pointlimitsvehicle)).set_numbers("limitsposition", position);
 		Entry.set("limitsend0", snapshot::vehicle_reference(m_pointlimitsends[0])).set("limitsend1", snapshot::vehicle_reference(m_pointlimitsends[1]));
 	}
 }
@@ -549,15 +561,25 @@ namespace {
 // text comes back from its text, which the entry holds
 void load_timetable(Mtable::TTrainParameters &params, snapshot::record const &entry, std::string_view const owner)
 {
+	constexpr auto minutesOfDay{24 * 60};
+	auto shift{0};
+	entry.get("ttshift", shift, -minutesOfDay, minutesOfDay);
 	if (auto const *text{entry.find("tttext")}; text != nullptr)
 	{
-		constexpr auto minutesOfDay{24 * 60};
-		auto shift{0};
-		entry.get("ttshift", shift, -minutesOfDay, minutesOfDay);
 		params = Mtable::TTrainParameters("");
 		if (params.LoadTTtext(*text, shift) != 0)
 			ErrorLog(std::format("snapshot: the timetable text of {} can't be read", owner));
 	}
+	else if (auto const file{entry.text("ttfile")}; false == file.empty())
+	{
+		// the one the scenery gave stays, unless it's another one or moved in time otherwise
+		if (file == params.sourceFile && shift == params.sourceShift && entry.text("train", params.TrainName) == params.TrainName)
+			return;
+		params = Mtable::TTrainParameters(file);
+		if (false == params.LoadTTfile(Global.asCurrentSceneryPath, shift, entry.value("ttvmax", 0.0)))
+			ErrorLog(std::format("snapshot: timetable \"{}\" of {} can't be loaded", file, owner));
+	}
+	// a snapshot taken before it kept the name of the file has the name of the train only
 	else if (auto const train{entry.text("train", params.TrainName)}; train != params.TrainName)
 	{
 		params = Mtable::TTrainParameters(train);
@@ -592,6 +614,17 @@ std::pair<TDynamicObject *, TDynamicObject *> coupled_ends(TDynamicObject &vehic
 		last = next;
 	}
 	return {first, last};
+}
+
+// the vehicle the driver is to couple to and the end of it, one of its two couplers
+std::optional<std::pair<TDynamicObject *, int>> load_coupling_vehicle(simulation::snapshot::record const &Entry)
+{
+	auto *vehicle{simulation::snapshot::find_vehicle(Entry.text("couplingvehicle"))};
+	if (vehicle == nullptr)
+		return std::nullopt;
+	if (auto end{0}; Entry.get("couplingend", end, 0, 1) || false == Entry.has("couplingend"))
+		return std::make_pair(vehicle, end);
+	return std::nullopt;
 }
 
 } // namespace
@@ -660,13 +693,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	iDirectionBackup.reset();
 	if (auto direction{0}; Entry.get("directionbackup", direction, -1, 1))
 		iDirectionBackup = direction;
-	iCouplingVehicle.reset();
-	// the end of the vehicle to couple to is one of its two couplers
-	if (auto *vehicle{snapshot::find_vehicle(Entry.text("couplingvehicle"))}; vehicle != nullptr)
-	{
-		if (auto end{0}; Entry.get("couplingend", end, 0, 1) || false == Entry.has("couplingend"))
-			iCouplingVehicle = std::make_pair(vehicle, end);
-	}
+	iCouplingVehicle = load_coupling_vehicle(Entry);
 	if (drivingFlags.connect && false == iCouplingVehicle.has_value())
 	{
 		// the driver looks for the vehicle to couple to again

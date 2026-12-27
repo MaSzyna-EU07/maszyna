@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Globals.h"
 #include "application/application.h"
+#include "application/hostonly.h"
 #include "utilities/translation.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
@@ -321,20 +322,20 @@ ImVec2
 drivingaid_panel::repair_size() const {
     auto const &style { ImGui::GetStyle() };
     auto const row { ImGui::GetFrameHeight() }; // of the title too
-    ImVec2 size {
+    ImVec2 needed {
         2.f * ( style.WindowPadding.x + style.FramePadding.x ) + ImGui::CalcTextSize( STR_C( "Repair coupler" ) ).x,
         2.f * ( style.WindowPadding.y + row ) };
     if( autopilot_driver() != nullptr ) {
-        size.y += style.ItemSpacing.y + row;
+        needed.y += style.ItemSpacing.y + row;
     }
     else {
-        size.x += row + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
+        needed.x += row + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
     }
     if( false == text_lines.empty() ) {
         // the lines below don't have to fit, and bring the scroll bar
-        size.x += style.ScrollbarSize;
+        needed.x += style.ScrollbarSize;
     }
-    return { std::ceil( size.x ), std::ceil( size.y ) };
+    return { std::ceil( needed.x ), std::ceil( needed.y ) };
 }
 
 void
@@ -792,13 +793,13 @@ debug_panel::render() {
         if(true == render_section( "UART", m_uartlines)) {
             // the names of the ports for the list, kept by the vector for the call only (they were leaked every frame)
             std::vector<char const *> avlports;
-            avlports.reserve(UartStatus.available_ports.size());
-            for (auto const &port : UartStatus.available_ports) {
+            avlports.reserve(UartStatus().available_ports.size());
+            for (auto const &port : UartStatus().available_ports) {
                 avlports.push_back(port.c_str());
             }
-            ImGui::Combo("Port", &UartStatus.selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
-            ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list.data(), static_cast<int>(uart_baudrates_list_num));
-            ImGui::Checkbox("Enabled", &UartStatus.enabled);
+            ImGui::Combo("Port", &UartStatus().selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
+            ImGui::Combo("Baud", &UartStatus().selected_baud_index, uart_baudrates_list.data(), static_cast<int>(uart_baudrates_list_num));
+            ImGui::Checkbox("Enabled", &UartStatus().enabled);
         }
 #endif
 #ifdef WITH_HARDWARE_PROTOCOL_V2
@@ -808,11 +809,13 @@ debug_panel::render() {
 #endif
         // toggles
         ImGui::Separator();
+        ui::host_only const hostonly;
         bool flag = DebugModeFlag;
         if (ImGui::Checkbox("Debug Mode", &flag)) {
             command_relay commandrelay;
             commandrelay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
         }
+        hostonly.tooltip();
     }
 
     ImGui::End();
@@ -823,10 +826,9 @@ bool
 debug_panel::render_section_scenario() const {
 
     if( false == render_section( "Scenario", m_scenariolines ) ) { return false; }
-    if( Application.is_client() ) {
-        // NOTE: simulation clients can't adjust scenarion state, this is reserved for the server/standalone instance
-        return true;
-    }
+    // NOTE: simulation clients can't adjust scenario state, this is reserved for the server/standalone instance
+    ui::host_only const hostonly;
+    hostonly.line();
     // fog slider
     {
         auto fogrange = std::log( Global.fFogEnd );
@@ -1568,7 +1570,7 @@ debug_panel::update_section_scantable( std::vector<text_line> &Output ) const {
 #ifdef WITH_UART
 void
 debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
-    uart_status const *status = &UartStatus;
+    uart_status const *status = &UartStatus();
 
     Output.emplace_back(
         ("Port: " + status->port_name).c_str(),
@@ -2420,7 +2422,7 @@ transcripts_panel::update() {
 
 	text_lines.clear();
 
-	for( auto const &transcript : ui::Transcripts.aLines ) {
+	for( auto const &transcript : ui::Transcripts().Lines() ) {
 		if( Timer::GetTime() < transcript.fShow ) { continue; }
 		std::string text = transcript.asText;
 		std::ranges::replace(text, '|', ' ');
@@ -2439,6 +2441,10 @@ transcripts_panel::render() {
         | ImGuiWindowFlags_NoCollapse
         | ( size.x > 0 ? ImGuiWindowFlags_NoResize : 0 );
 
+    // the first time the window opens it goes to the right side: left to itself it would lie on the scenario and the driving aid, which open
+    // in the same place, and the lines would show one through another. from then on it's where the player keeps it (imgui.ini)
+    auto const *viewport { ImGui::GetMainViewport() };
+    ImGui::SetNextWindowPos( ImVec2( viewport->WorkPos.x + viewport->WorkSize.x - 60.f, viewport->WorkPos.y + 60.f ), ImGuiCond_FirstUseEver, ImVec2( 1.f, 0.f ) );
     if( size.x > 0 ) {
         ImGui::SetNextWindowSize( ImVec2S( size.x, size.y ) );
     }

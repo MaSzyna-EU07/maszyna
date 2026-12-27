@@ -21,8 +21,10 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotplace.h"
 #include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
+#include "simulation/simulationsnapshotwriter.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
+#include "simulation/yearday.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
@@ -43,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -131,7 +134,7 @@ template <typename Table_, typename Item_> std::string reference_in(Table_ const
 
 // as reference_in(), with the place the thing has among all of its table in the order they came in (table_births): its place in the
 // table while nothing is let go of (world.regions), which is how a session putting the snapshot over its scenery has it then
-template <typename Table_, typename Item_> std::string born_reference_in(Table_ const &Table, table_index<Item_> &Index, Item_ const *Item)
+template <typename Table_, typename Index_, typename Item_> std::string born_reference_in(Table_ const &Table, Index_ &Index, Item_ const *Item)
 {
 	if (Item == nullptr)
 		return {};
@@ -159,11 +162,10 @@ table_index<TTractionPowerSource> &powersource_index()
 	return index;
 }
 
-table_index<TAnimModel> &model_index()
-{
-	static table_index<TAnimModel> index;
-	return index;
-}
+// the models know their places themselves (instance_table::place_of())
+struct model_places {
+	template <typename Sequence_> std::size_t of(Sequence_ const &, TAnimModel const *Model) const { return Instances.place_of(Model); }
+};
 
 table_index<TTraction> &traction_index()
 {
@@ -199,7 +201,8 @@ template <typename Item_> std::string noted(std::string Reference, Item_ const *
 
 std::string model_reference(TAnimModel const *Model)
 {
-	return noted(born_reference_in(Instances, model_index(), Model), Model, unnamed().models);
+	model_places places;
+	return noted(born_reference_in(Instances, places, Model), Model, unnamed().models);
 }
 
 // the scenery the snapshot is being put over isn't the one it was taken in: the things it names, found where they stood
@@ -320,6 +323,8 @@ void capture_header(document &Document)
 	auto &header{Document.add("snapshot", std::to_string(format_version))};
 	header.set("scenery", Global.SceneryFile);
 	header.set("seed", Global.random_seed);
+	// the hours the timetables and the launchers of the scenery were moved by, as it loaded
+	header.set("timeoffset", Global.ScenarioTimeOffset);
 	header.set("timer", Timer::GetTime());
 	// how many models came into the scenery. it isn't a part of the fingerprint: a model more or less doesn't refuse the snapshot, it
 	// says whether the places of the models without a name are what they were (model_finder)
@@ -351,7 +356,7 @@ bool apply_time(record const &Entry)
 	if (constexpr std::array<WORD, 13> days{0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 	    false == Entry.get("day", time.wDay, WORD{1}, days[time.wMonth]) && Entry.has("day"))
 		return false;
-	if (time.wMonth == 2 && time.wDay == 29 && false == ((time.wYear % 4 == 0 && time.wYear % 100 != 0) || time.wYear % 400 == 0))
+	if (time.wMonth == 2 && time.wDay == 29 && false == calendar::leap_year(time.wYear))
 	{
 		Entry.refuse("day", "the year isn't a leap one");
 		return false;
@@ -364,6 +369,7 @@ bool apply_time(record const &Entry)
 	    (false == Entry.get("milliseconds", milliseconds, 0.0, 999.999999) && Entry.has("milliseconds")))
 		return false;
 	Time.restore(time, milliseconds);
+	Environment.take_time_zone();
 	// the season goes by the date, and the weather by the season
 	Environment.compute_season(Time.year_day());
 	return true;
@@ -373,11 +379,13 @@ void capture_weather(document &Document)
 {
 	auto &entry{Document.add("weather", "now")};
 	entry.set("overcast", Global.Overcast).set("fog", Global.fFogEnd).set("temperature", Global.AirTemperature);
+	// the grip of the whole scenery, which an event can change (friction_event)
+	entry.set("friction", Global.fFriction);
 	// the wind: it changes now and then, by numbers drawn at random
 	std::vector<double> wind;
 	for (auto const value : Environment.wind_state())
 		wind.emplace_back(value);
-	entry.set("wind", numbers_text(wind));
+	entry.set_numbers("wind", wind);
 
 	auto const &weather{Environment.weather()};
 	auto const now{weather.state()};
@@ -399,6 +407,7 @@ void apply_weather(record const &Entry)
 	Entry.get("overcast", Global.Overcast, 0.f, 10.f);
 	Entry.get("fog", Global.fFogEnd, 0.f, big);
 	Entry.get("temperature", Global.AirTemperature, -100.f, 100.f);
+	Entry.get("friction", Global.fFriction, 0.f, 100.f);
 	Environment.compute_weather();
 	auto state{Environment.wind_state()};
 	if (auto const wind{Entry.numbers("wind")}; wind.size() == state.size())
@@ -592,7 +601,7 @@ void capture_power(document &Document)
 		if (source->IsAutogenerated && std::ranges::equal(state.begin() + 1, state.end(), idle.begin(), idle.end()))
 			continue;
 		if (auto const name{noted(reference_in(Powergrid, powersource_index(), source), source, unnamed().sources)}; false == name.empty())
-			Document.add("powersource", name).set("state", numbers_text(state));
+			Document.add("powersource", name).set_numbers("state", state);
 	}
 }
 
@@ -699,7 +708,7 @@ void capture_signals(document &Document)
 		if (asked.dark)
 			entry.set("dark", true);
 		if (false == asked.lights.empty())
-			entry.set("lights", numbers_text(std::vector<double>(asked.lights.begin(), asked.lights.end())));
+			entry.set_numbers("lights", std::vector<double>(asked.lights.begin(), asked.lights.end()));
 		if (state.substituteUntil.has_value())
 			entry.set("substitute", *state.substituteUntil - Timer::GetTime());
 	}
@@ -767,7 +776,7 @@ void capture_buffer_stops(document &Document)
 			if (auto const &stop{track->bufferstop(end)}; stop != nullptr)
 				set_buffer_stop(entry, end, stop->now);
 		}
-		if (entry.fields.empty())
+		if (entry.empty())
 			continue;
 		// asked for only now: the place of each track with a reference is kept, and looked for as the snapshot is loaded
 		entry.name = track_reference(track);
@@ -825,6 +834,31 @@ bool apply_crossing(record const &Entry)
 		return false;
 	track->Segment = track->SwitchExtension->Segments[index];
 	return true;
+}
+
+// what the drivers of the cars found at the level crossings in the last second, and go by until they look again. each by the
+// point of the crossing and not by its tracks: a track named has to be there for the snapshot to be loaded, and this is little
+void capture_crossing_looks(document &Document)
+{
+	auto index{0};
+	for (auto const &finding : Vehicles.CrossingFindings())
+	{
+		Document.add("crossinglook", std::to_string(++index))
+		    .set("x", finding.point.x)
+		    .set("y", finding.point.y)
+		    .set("z", finding.point.z)
+		    .set("at", finding.checkedAt)
+		    .set("closed", finding.closed ? 1 : 0);
+	}
+}
+
+bool apply_crossing_look(record const &Entry)
+{
+	vehicle_table::CrossingFinding finding;
+	if (false == (Entry.get("x", finding.point.x) && Entry.get("y", finding.point.y) && Entry.get("z", finding.point.z) && Entry.get("at", finding.checkedAt, 0.0, Timer::GetTime())))
+		return false;
+	finding.closed = (Entry.value("closed", 0, 0, 1) == 1);
+	return Vehicles.RestoreCrossingFinding(finding);
 }
 
 // the tracks made on the run, each by the track of the scenery it was made at and the end of it. they come back in
@@ -1106,7 +1140,7 @@ void capture_lights(document &Document)
 			if (auto const state{model->LightGet(light)}; state.has_value())
 				entry.set(std::format("light{}", light), std::get<0>(*state));
 		}
-		if (false == entry.fields.empty())
+		if (false == entry.empty())
 			Document.records.emplace_back(std::move(entry));
 	}
 }
@@ -1168,10 +1202,8 @@ void keep_parts(TAnimModel const &Model, model_state &Kept)
 void capture_models(document &Document)
 {
 	auto const turntables{turntable_models()};
-	for (auto const *model : Instances.sequence())
+	for (auto const *model : Instances.altered())
 	{
-		if (model == nullptr)
-			continue;
 		model_state state;
 		if (false == turntables.contains(model))
 			keep_parts(*model, state);
@@ -1263,7 +1295,7 @@ std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_con
 	auto const *state{std::as_const(Vehicles).flank_state()};
 	if (state == nullptr)
 		return result;
-	for (auto const &[pair, contact] : state->contacts)
+	for (auto const &[pair, contact] : state->contacts())
 	{
 		result[pair.first].emplace_back(
 		    vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2);
@@ -1563,7 +1595,7 @@ void restore_contact(flank_zones::contact &contact, flank_contact const &kept, b
 // puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
 int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
-	auto &contacts{Vehicles.flank_state().contacts};
+	auto &contacts{Vehicles.flank_state().contacts()};
 	std::unordered_map<TDynamicObject const *, std::size_t> places;
 	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
 		places.emplace(Vehicles.sequence()[place], place);
@@ -1601,7 +1633,7 @@ void apply_flank_contacts(document const &Document, vehicle_set const &Left, app
 	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
 	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
 		return;
-	auto &contacts{Vehicles.flank_state().contacts};
+	auto &contacts{Vehicles.flank_state().contacts()};
 	contacts.clear();
 	auto const dropped{restore_flank_contacts(saved, Left)};
 	if (false == contacts.empty())
@@ -1805,7 +1837,8 @@ TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicOb
 
 // the drivers of the snapshot, in the vehicles it has them in. the vehicles Left keep the drivers the scenery gave them
 // the drivers of the snapshot, one by one, in the vehicles Taken; returns the number of those which had no vehicle or no driver to become
-int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken)
+int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken,
+                        TDynamicObject const *Player)
 {
 	auto missing{0};
 	for (auto const *entry : Entries)
@@ -1826,6 +1859,10 @@ int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set 
 		{
 			if (auto *spare{spare_driver(vehicle, Taken)}; spare != nullptr)
 				spare->MoveTo(vehicle);
+			// the player may be in a cab the scenery has nobody in, with the AI driving from another one. made only as they get in, their
+			// driver would take the train over from it
+			else if (vehicle == Player)
+				vehicle->create_controller("p", true);
 		}
 		if (vehicle->Mechanik == nullptr)
 		{
@@ -1868,7 +1905,9 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 	std::unordered_set<TDynamicObject const *> taken;
 	for (auto const *entry : entries)
 		taken.emplace(find_vehicle(entry->name));
-	if (auto const missing{load_driver_entries(entries, Left, Summary, taken)}; missing != 0)
+	auto const players{Document.of("player")};
+	auto const *player{players.empty() ? nullptr : find_vehicle(players.front()->name)};
+	if (auto const missing{load_driver_entries(entries, Left, Summary, taken, player)}; missing != 0)
 		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
 	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew
@@ -1916,6 +1955,13 @@ void capture_player(document &Document)
 std::optional<record> &awaited_player()
 {
 	static std::optional<record> instance;
+	return instance;
+}
+
+// the vehicle of the player of the snapshot loaded when the AI drove it, until the player gets into a cab (take_ai_driver()); empty: none
+std::string &ai_driven()
+{
+	static std::string instance;
 	return instance;
 }
 
@@ -2267,6 +2313,7 @@ struct schedule {
 	bool player{false}; // the one to load was picked by the player in the launcher (request_saved_game())
 	bool refused{false}; // and it wasn't put over its scenery, which the player is to be told
 	bool changed{false}; // and it was, though the scenery has changed, which they're to be told too
+	std::optional<float> movelight; // the day of the year of the settings, while the scenery loads with the one of the snapshot
 };
 
 schedule &requested()
@@ -2352,41 +2399,98 @@ basic_event *find_event(std::string const &Name, int const Sibling)
 	return found;
 }
 
+namespace {
+
+double milliseconds_since(std::chrono::steady_clock::time_point const Start)
+{
+	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
+}
+
+// how long each part of the last snapshot took to gather [ms], for the log: the game stands still for the sum of them
+std::vector<std::pair<std::string_view, double>> &gather_times()
+{
+	static std::vector<std::pair<std::string_view, double>> instance;
+	return instance;
+}
+
+// the parts which took longest, "models 12.1, vehicles 8.0, tracks 3.2"
+std::string slowest_parts()
+{
+	constexpr std::size_t listed{3};
+	auto times{gather_times()};
+	std::ranges::stable_sort(times, std::ranges::greater{}, &std::pair<std::string_view, double>::second);
+	std::string text;
+	for (auto const &[part, time] : times | std::views::take(listed))
+		text += std::format("{}{} {:.1f}", text.empty() ? "" : ", ", part, time);
+	return text;
+}
+
+// writes the games the player saves, while the simulation goes on
+background_writer &writer()
+{
+	static background_writer instance;
+	return instance;
+}
+
+// tells the player and the log how the writing of a saved game ended
+void tell(written_file const &Written)
+{
+	if (Written.error.empty())
+	{
+		WriteLog(std::format("snapshot: \"{}\" written in the background in {:.0f} ms, {} entries", Written.file, Written.milliseconds, Written.entries));
+		ui::Transcripts().AddLine(std::format("Snapshot saved: {}", Written.file), 0.f, 10.f, false);
+		return;
+	}
+	ErrorLog(std::format("snapshot: {}", Written.error));
+	ui::Transcripts().AddLine(std::format("Snapshot not saved, {} can't be written (see errors.txt)", Written.file), 0.f, 10.f, false);
+}
+
+} // namespace
+
 document capture()
 {
+	gather_times().clear();
+	auto const gather = [](std::string_view const Part, document &Document, void (*Capture)(document &)) {
+		auto const start{std::chrono::steady_clock::now()};
+		Capture(Document);
+		gather_times().emplace_back(Part, milliseconds_since(start));
+	};
 	unnamed() = {};
 	unnamed().collected = true;
 	document result;
-	capture_header(result);
+	gather("header", result, capture_header);
 	if (auto const &scenario{loaded_scenario()}; false == scenario.text.empty())
 		set_scenario(result, scenario);
-	capture_time(result);
+	gather("time", result, capture_time);
 	// what the list of the saved games reads ends here (read_saved_game())
-	capture_player(result);
-	capture_weather(result);
-	capture_memcells(result);
-	capture_signals(result);
-	capture_tracks(result);
-	capture_passages(result);
-	capture_buffer_stops(result);
-	capture_crossings(result);
-	capture_made_tracks(result);
-	capture_power(result);
-	capture_events(result);
-	capture_launchers(result);
-	capture_lights(result);
-	capture_models(result);
-	capture_visibility(result);
-	capture_vehicles(result);
-	capture_isolated(result);
-	capture_drivers(result);
+	gather("player", result, capture_player);
+	// the text of the values is made as the file is written
+	result.gathering = true;
+	gather("weather", result, capture_weather);
+	gather("memcells", result, capture_memcells);
+	gather("signals", result, capture_signals);
+	gather("tracks", result, capture_tracks);
+	gather("passages", result, capture_passages);
+	gather("buffer stops", result, capture_buffer_stops);
+	gather("crossings", result, capture_crossings);
+	gather("level crossings", result, capture_crossing_looks);
+	gather("made tracks", result, capture_made_tracks);
+	gather("power", result, capture_power);
+	gather("events", result, capture_events);
+	gather("launchers", result, capture_launchers);
+	gather("lights", result, capture_lights);
+	gather("models", result, capture_models);
+	gather("visibility", result, capture_visibility);
+	gather("vehicles", result, capture_vehicles);
+	gather("isolated", result, capture_isolated);
+	gather("drivers", result, capture_drivers);
 	// with world.regions: what the regions not loaded keep, for the regions loaded aren't all of the logic
 	if (State.late_regions().has_value())
-		capture_regions(result);
+		gather("regions", result, capture_regions);
 	// after everything which names a thing
-	capture_places(result);
+	gather("places", result, capture_places);
 	// the long one last, out of the way of whoever reads the file
-	capture_random(result);
+	gather("random", result, capture_random);
 	// a file cut short between two entries is told by this
 	result.records.front().set("entries", result.records.size());
 	return result;
@@ -2397,8 +2501,12 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_summary summary;
 	// the things found for this snapshot are of no use to anything after it
 	struct forget_changes {
+		forget_changes() = default;
 		~forget_changes() { changed().reset(); }
-	} const forgetting;
+		forget_changes(forget_changes const &) = delete;
+		forget_changes &operator=(forget_changes const &) = delete;
+	};
+	forget_changes const forgetting;
 	auto const *header{Document.header()};
 	if (header == nullptr)
 	{
@@ -2466,9 +2574,16 @@ apply_summary apply(document const &Document, bool const Force)
 	// with world.regions, a snapshot of a session loaded by regions: the regions it had let go of go again
 	if (header->has("regions") && State.late_regions().has_value())
 		apply_regions(Document, summary);
+	// after the last track made or let go of with its region: either has the crossings looked for anew, with nothing found at them yet
+	apply_each(Document, "crossinglook", summary, apply_crossing_look);
 	awaited_player().reset();
+	ai_driven().clear();
 	if (auto const players{Document.of("player")}; false == players.empty())
+	{
 		awaited_player() = *players.front();
+		if (driven_by_ai(Document, players.front()->name))
+			ai_driven() = players.front()->name;
+	}
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
 	// the values of the file which weren't taken
@@ -2490,8 +2605,10 @@ bool save(std::string const &File)
 	return true;
 }
 
-std::string save_now()
+void save_now()
 {
+	// one at a time, and the name of the next one goes by the files which are there
+	finish_saving();
 	auto const &time{Time.data()};
 	auto scenery{Global.SceneryFile};
 	if (auto const extension{scenery.rfind('.')}; extension != std::string::npos)
@@ -2501,13 +2618,27 @@ std::string save_now()
 	auto const folder{saved_games_folder()};
 	std::error_code error;
 	std::filesystem::create_directories(folder, error);
+	if (static auto cleaned{false}; false == std::exchange(cleaned, true))
+		remove_leftovers(folder);
 	// two saves in the same second of the simulation (while it's paused, say) don't write over each other
 	auto const file{free_file(std::format("{}/{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.snapshot", folder, scenery, time.wYear, time.wMonth, time.wDay, time.wHour,
 	                                      time.wMinute, time.wSecond))};
-	auto const saved{save(file)};
-	ui::Transcripts.AddLine(saved ? std::format("Snapshot saved: {}", file) : std::format("Snapshot not saved, {} can't be written (see errors.txt)", file), 0.f, 10.f,
-	                        false);
-	return saved ? file : std::string{};
+	auto const start{std::chrono::steady_clock::now()};
+	auto document{capture()};
+	WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), file));
+	writer().start(file, std::move(document));
+}
+
+void poll_saving()
+{
+	if (auto const written{writer().take()}; written.has_value())
+		tell(*written);
+}
+
+void finish_saving()
+{
+	if (auto const written{writer().wait()}; written.has_value())
+		tell(*written);
 }
 
 void request(command_line const &Requests)
@@ -2541,10 +2672,36 @@ void cab_made(TTrain &Cab)
 		ErrorLog(std::format("snapshot: {}", refusal));
 }
 
+bool take_ai_driver(std::string_view const Vehicle)
+{
+	auto const driven{std::exchange(ai_driven(), {})};
+	if (driven.empty() || driven != Vehicle)
+		return false;
+	WriteLog(std::format("snapshot: the AI goes on driving \"{}\"", driven));
+	return true;
+}
+
 namespace {
 
 // the pause of the player (command pausetoggle), global_settings::iPause
 constexpr int player_pause{2};
+
+// has the scenery load with the day of the year of the snapshot rather than the one of the settings: the trees made for a season
+// (TreeGenX) take it as they load, long before the clock is put back. a day the scenery sets itself still goes first
+void take_date(document const &Document)
+{
+	auto const times{Document.of("time")};
+	if (times.empty())
+		return;
+	auto const month{times.front()->value("month", 0, 1, 12)};
+	auto const day{times.front()->value("day", 0, 1, 31)};
+	if (month == 0 || day == 0)
+		return;
+	if (auto &kept{requested().movelight}; false == kept.has_value())
+		kept = Global.fMoveLight;
+	Global.fMoveLight = static_cast<float>(calendar::day_of_date({day, month}, calendar::leap_year(times.front()->value("year", 1, 1, 9999))));
+	Environment.compute_season(static_cast<int>(Global.fMoveLight));
+}
 
 // the settings the scenario of the snapshot is to load with. returns: what went wrong, empty if nothing did
 std::string take_settings(document const &Document)
@@ -2570,6 +2727,7 @@ std::string take_settings(document const &Document)
 	}
 	// nothing was drawn for the scenario yet, so it loads with the numbers it had then
 	Global.random_engine.seed(Global.random_seed);
+	take_date(Document);
 	auto const players{Document.of("player")};
 	Global.local_start_vehicle = players.empty() ? std::string{"ghostview"} : ToLower(players.front()->name);
 	return {};
@@ -2611,6 +2769,12 @@ void forget_saved_game()
 	schedule.requests.load.clear();
 	schedule.pending.reset();
 	Global.trainset_overrides.clear();
+	if (schedule.movelight.has_value())
+	{
+		Global.fMoveLight = *schedule.movelight;
+		schedule.movelight.reset();
+		Environment.compute_season(static_cast<int>(Global.fMoveLight));
+	}
 }
 
 bool saved_game_refused()
@@ -2634,6 +2798,8 @@ void put_back_requested_scenario(bool const Named)
 {
 	auto const *pending{accepted_pending()};
 	auto const scenario{pending != nullptr ? read_scenario(*pending) : std::nullopt};
+	if (pending != nullptr)
+		take_date(*pending);
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));
 	// without a scenery the launcher opens, and nothing would load the snapshot and tell what's wrong with it
@@ -2665,6 +2831,17 @@ std::optional<std::uint32_t> requested_seed()
 	auto const *header{pending != nullptr ? pending->header() : nullptr};
 	if (std::uint32_t seed{0}; header != nullptr && header->get("seed", seed))
 		return seed;
+	return std::nullopt;
+}
+
+std::optional<float> requested_time_offset()
+{
+	// more hours than any scenario is moved by: the clock and the timetables take what is left of whole days
+	constexpr auto most{1000.f};
+	auto const *pending{accepted_pending()};
+	auto const *header{pending != nullptr ? pending->header() : nullptr};
+	if (auto offset{0.f}; header != nullptr && header->get("timeoffset", offset, -most, most))
+		return offset;
 	return std::nullopt;
 }
 
@@ -2703,6 +2880,9 @@ void start()
 {
 	auto &schedule{requested()};
 	auto loaded{false};
+	// what a snapshot loaded before in this run left for a cab the player never got into isn't for this one
+	awaited_player().reset();
+	ai_driven().clear();
 	if (schedule.pending.has_value())
 	{
 		auto const document{std::move(*schedule.pending)};

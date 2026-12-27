@@ -174,7 +174,7 @@ basic_event::~basic_event() = default;
 void basic_event::collect_references(references &) const { /* refers to nothing */ }
 void basic_event::collect_names(std::vector<std::string> &) const { /* names nothing */ }
 void basic_event::deserialize(cParser &, scene::scratch_data &) { /* never read here */ }
-void basic_event::deserialize_targets(std::string const &) { /* never read here */ }
+void basic_event::setTargets(std::vector<std::string> const &) { /* never read here */ }
 void basic_event::run() { /* never run here */ }
 void basic_event::export_as_text(std::ostream &) const { /* never written here */ }
 void basic_event::LeadRepeatedName(bool const Lead) { leadsName = Lead; }

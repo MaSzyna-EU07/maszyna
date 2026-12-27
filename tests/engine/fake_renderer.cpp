@@ -102,6 +102,7 @@ class NoRenderer : public gfx_renderer // NOSONAR(cpp:S1448) the operations rend
 } // namespace
 
 // what the base class of the renderers and the banks of geometry are linked with
+void gfx_renderer::Release_Material(material_handle const) { /* no textures here */ }
 material_handle gfx_renderer::Terrain_Material(material_handle const, std::vector<gfx::terrain_layer> const &, int const, std::uint8_t const *, glm::vec3 const &, int const, std::uint8_t const *) { return null_handle; } // NOSONAR(cpp:S107) signature from rendering/renderer.h
 gfx::vertex_array gfx::decode_compact(gfx::position_array const &, gfx::compact_array const &) { return {}; }
 

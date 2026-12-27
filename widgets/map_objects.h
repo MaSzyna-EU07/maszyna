@@ -1,6 +1,10 @@
 #pragma once
 
 #include <array>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
 
 #include "simulation/simulation.h"
 #include "world/Event.h"
@@ -88,6 +92,16 @@ struct objects
 {
 	std::vector<std::shared_ptr<map_object>> entries;
 	bool poi_dirty = true;
+
+	// call before the model is deleted: the semaphore it's a part of is shown and lit without it
+	void forget(TAnimModel const *Model) const
+	{
+		for (auto const &entry : entries)
+		{
+			if (auto *signal{dynamic_cast<semaphore *>(entry.get())}; signal != nullptr)
+				std::erase(signal->models, Model);
+		}
+	}
 
 	// returns objects in range from vec3, NaN in Y ignores it
 	sorted_object_list find_in_range(glm::vec3 from, float distance) const;

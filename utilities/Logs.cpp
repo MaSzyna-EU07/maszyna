@@ -28,7 +28,8 @@ struct log_streams
 {
 	std::ofstream output; // standardowy "log.txt", można go wyłączyć
 	std::ofstream errors; // lista błędów "errors.txt", zawsze działa
-} streams;
+};
+log_streams streams;
 } // namespace
 
 std::string filename_date() {
@@ -39,8 +40,8 @@ std::string filename_date() {
     clock_gettime(CLOCK_REALTIME, &ts);
     std::tm const tm = local_tm(ts.tv_sec);
     std::tm const *tms = &tm;
-    st.wYear = static_cast<uint16_t>(tms->tm_year);
-    st.wMonth = static_cast<uint16_t>(tms->tm_mon);
+    st.wYear = static_cast<uint16_t>(tms->tm_year + 1900);
+    st.wMonth = static_cast<uint16_t>(tms->tm_mon + 1);
     st.wDayOfWeek = static_cast<uint16_t>(tms->tm_wday);
     st.wDay = static_cast<uint16_t>(tms->tm_mday);
     st.wHour = static_cast<uint16_t>(tms->tm_hour);
@@ -52,12 +53,13 @@ std::string filename_date() {
 #endif
 
     return std::format(
-	    "{}{:02}{:02}_{:02}{:02}{:03}",
+	    "{}{:02}{:02}_{:02}{:02}{:02}{:03}",
         st.wYear,
         st.wMonth,
         st.wDay,
         st.wHour,
 	    st.wMinute,
+	    st.wSecond,
 	    st.wMilliseconds);
 }
 

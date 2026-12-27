@@ -62,7 +62,8 @@ TEST_CASE("catenary: a span with room for its sag stays as it was") {
 	catenary::span_input input;
 	input.length = 58.0;
 	input.hanger_gaps = span58;
-	input.height_start = input.height_end = 1.3;
+	input.height_start = 1.3;
+	input.height_end = 1.3;
 	auto const plain{catenary::solve_span(c1202c().type, input, 4.0)};
 	auto const above{catenary::SolveSpanAbove(c1202c().type, input, 4.0)};
 	CHECK(above.sag == plain.sag);
