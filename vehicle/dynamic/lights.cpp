@@ -136,24 +136,10 @@ void TDynamicObject::SetLightDimmings()
 		HighBeamLights = false;
 		DimHeadlights = false;
 
-		// obsługa OFF: the headlights at the end of the active cab, as RaLightsSet() picks them: A at the front, B at the
-		// rear, none without an active cab
-		if (dps.isOff)
-		{
-			HighBeamLights = false;
-			DimHeadlights = false;
-			if (auto const cabend{CabEnd(physics->CabActive)}; cabend.has_value())
-			{
-				(*cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff) = true;
-			}
-		}
-		else
-		{
-			if (auto const cabend{CabEnd(physics->CabActive)}; cabend.has_value())
-			{
-				(*cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff) = false;
-			}
-		}
+		// obsługa OFF: the headlights at the end of the active cab, as RaLightsSet() picks them: A at the front, B at the rear
+		auto const off{lights_programmer::ends_off({HeadlightsAoff, HeadlightsBoff}, dps.isOff, CabEnd(physics->CabActive))};
+		HeadlightsAoff = off[VehicleEnd::front];
+		HeadlightsBoff = off[VehicleEnd::rear];
 
 		// obsługa przyciemnionych
 		DimHeadlights = dps.isDimmed;

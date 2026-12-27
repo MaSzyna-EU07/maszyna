@@ -669,9 +669,9 @@ void target_maker::makeBloom(VkFormat const Bloomformat) const
 	auto const sizes{gfx::exposure_settings::bloom_sizes(static_cast<int>(targets.output_extent.width), static_cast<int>(targets.output_extent.height))};
 	auto bloomok{true};
 	// after a level which can't be made no other is
-	for (std::size_t level = 0; level < sizes.size(); ++level)
+	for (auto const &size : sizes)
 	{
-		bloomok = bloomok && makeLevel(targets.bloom_down, sizes[level], Bloomformat, "bloom down");
+		bloomok = bloomok && makeLevel(targets.bloom_down, size, Bloomformat, "bloom down");
 	}
 	for (std::size_t level = 0; level + 1 < sizes.size(); ++level)
 	{
@@ -1986,19 +1986,20 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	pass_view view;
 	Config.viewport_camera.position() = Global.pCamera.Pos;
 
+	using enum rendermode;
 	switch (Mode)
 	{
-	case rendermode::color:
+	case color:
 		setupColourView(Viewport, Config, view, Znear, Zfar, Ignoredebug);
 		break;
-	case rendermode::shadows:
+	case shadows:
 		setupShadowView(Config, view, Znear, Zfar);
 		break;
-	case rendermode::pickcontrols:
-	case rendermode::pickscenery:
+	case pickcontrols:
+	case pickscenery:
 		setupPickView(Viewport, Config, view, Mode);
 		break;
-	case rendermode::reflections:
+	case reflections:
 		setupReflectionView(Config, view);
 		break;
 	default:
@@ -2584,7 +2585,7 @@ void vulkan14_renderer::build_weather_pyramid(std::size_t const Index)
 		}
 	}
 	auto const &extent{targets.scene_depth->desc().extent};
-	if (hiz.build(m_commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), targets.scene_depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(extent.width), static_cast<int>(extent.height)))
+	if (hiz.build(m_commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), {targets.scene_depth->view(), ctx.sampling.clamp_nearest, glm::ivec2{extent.width, extent.height}}))
 	{
 		hiz.made_in(ctx.framecount, OpenGLMatrices.data(GL_PROJECTION) * glm::mat4{glm::mat3{OpenGLMatrices.data(GL_MODELVIEW)}});
 	}
@@ -3398,15 +3399,15 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 		auto &image{*scene.env_map};
 		auto const mips{image.desc().mips};
 		auto const size{static_cast<std::int32_t>(image.desc().extent.width)};
-		auto barrier = [&](std::uint32_t Level, std::uint32_t Count, VkImageLayout From, VkImageLayout To, VkPipelineStageFlags2 SrcStage, VkAccessFlags2 SrcAccess, VkPipelineStageFlags2 DstStage, VkAccessFlags2 DstAccess) {
+		auto barrier = [&](std::uint32_t Level, std::uint32_t Count, vk14::image_state const &From, vk14::image_state const &To) {
 			VkImageMemoryBarrier2 entry{};
 			entry.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-			entry.srcStageMask = SrcStage;
-			entry.srcAccessMask = SrcAccess;
-			entry.dstStageMask = DstStage;
-			entry.dstAccessMask = DstAccess;
-			entry.oldLayout = From;
-			entry.newLayout = To;
+			entry.srcStageMask = From.stage;
+			entry.srcAccessMask = From.access;
+			entry.dstStageMask = To.stage;
+			entry.dstAccessMask = To.access;
+			entry.oldLayout = From.layout;
+			entry.newLayout = To.layout;
 			entry.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			entry.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			entry.image = image.handle();
@@ -3418,10 +3419,10 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 			commands->pipeline_barrier2(&dependency);
 		};
 		// the first level was drawn, the others are undefined
-		barrier(0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, colour_stage, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		barrier(0, 1, {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT}, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 		if (mips > 1)
 		{
-			barrier(1, mips - 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+			barrier(1, mips - 1, {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE}, {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
 		}
 		for (std::uint32_t level = 1; level < mips; ++level)
 		{
@@ -3441,9 +3442,9 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 			info.pRegions = &blit;
 			info.filter = VK_FILTER_LINEAR;
 			commands->blit_image2(&info);
-			barrier(level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+			barrier(level, 1, {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT}, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 		}
-		barrier(0, mips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, sampled_stage, sampled_access);
+		barrier(0, mips, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT}, {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access});
 		image.state = vk14::image_state{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access};
 		m_environmentready = true;
 		ctx.passes.end_pass();
@@ -3514,7 +3515,7 @@ void vulkan14_renderer::render_reflection_face(viewport_config &Viewport)
 // the blocks the pass set is bound with
 void vulkan14_renderer::bindDrawState()
 {
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	if (draw.set_dirty)
 	{
 		bind_pass_set();

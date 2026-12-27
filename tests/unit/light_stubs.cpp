@@ -50,6 +50,7 @@ TTrackFollower::~TTrackFollower() = default;
 TAnim::~TAnim() = default;
 TDynamicObject::~TDynamicObject() = default; // for the table of the vehicles; the tests take theirs out of it, they are no objects
 double TDynamicObject::radius() const { return 10.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+double TDynamicObject::GetVelocity() const { return 0.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 float TDynamicObject::CompartmentLightIntensity() const { return 0.5f; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 void TDynamicObject::ABuLittleUpdate(double const ObjSqrDist) { test::light_calls().push_back("vehicle set up at " + test::number(ObjSqrDist)); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 void TDynamicObject::TurnOff() { test::light_calls().emplace_back("vehicle put back"); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h

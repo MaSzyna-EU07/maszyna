@@ -12,6 +12,7 @@
 #include "utilities/utilities.h"
 
 #include <array>
+#include <cmath>
 #include <format>
 #include <functional>
 #include <optional>
@@ -178,6 +179,35 @@ TEST_CASE("cab sounds: the driver's brake valve")
 		}
 	}
 	test::checkKept("cab_driver_valve", text);
+}
+
+TEST_CASE("cab sounds: the hiss of the driver's valve fades out, one with a sound for the end is ended by it")
+{
+	using enum TBrakeHandle;
+	SoundedCab sounded;
+	sounded.vehicle().brakes.config.driverValveType = FV4a;
+	auto const &train{sounded.cab.train()};
+	auto &faded{test::sound(train.rsHissE.value())};
+	auto &ended{test::sound(train.rsHissT.value())};
+	ended.ending = true;
+	sounded.cab.valve() = std::array<double, 5>{1.0, 1.0, 1.0, 1.0, 1.0};
+	sounded.frame("open");
+	REQUIRE(faded.playing);
+	REQUIRE(ended.playing);
+	CHECK(faded.gain == doctest::Approx(0.45));
+	sounded.cab.valve() = std::array<double, 5>{-9.0, -9.0, -9.0, -9.0, -9.0};
+	sounded.frame("shut");
+	CHECK_FALSE(ended.playing);
+	CHECK(faded.playing);
+	CHECK(faded.gain == doctest::Approx(0.45 * std::exp(-0.5)));
+	auto frames{1};
+	for (; faded.playing && frames < 100; ++frames)
+	{
+		auto const before{faded.gain};
+		sounded.frame("fading");
+		CHECK(faded.gain <= before);
+	}
+	CHECK(frames == 8); // of 0.05 s
 }
 
 TEST_CASE("cab sounds: at speed, in the cab and out of it")
