@@ -325,6 +325,62 @@ void add_disconnector( std::size_t const item, catenary::disconnector const &dat
     links.push_back( link );
 }
 
+// the end of a span a disconnector with a cable stands at, and the wire there
+struct cable_end {
+    int span { -1 };
+    int end { 0 };
+    std::array<double, 3> place {};
+};
+
+bool cable_end_of( std::size_t const Item, catenary::disconnector const &Data, span_numbers const &Index, cable_end &End ) {
+    TTraction *span { nullptr };
+    if( false == catenary_disconnector_feed( Item, span, End.end ) || false == catenary_disconnector_point( Item, End.place.data() ) ) {
+        ErrorLog( "Bad catenary: disconnector \"" + Data.name + "\" points at a chain or a suspension which isn't there" );
+        return false;
+    }
+    End.span = number_of( Index, span );
+    return End.span >= 0;
+}
+
+// a feeder cable: two aluminium cables of 500 mm² side by side (the technical design of the Przymłynie substation, 2023)
+double constexpr kFeederCableSection { 1000.0 };
+
+// a cable between two disconnectors: the catenary at one of them feeds that at the other while both are closed; an earthed one is
+// a break and shorts its own side to the rails, as one with the cable of a feeder
+void add_cable( std::size_t const A, std::size_t const B, span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
+    auto const &first { *catenary_disconnector_get( A ) };
+    auto const &second { *catenary_disconnector_get( B ) };
+    cable_end a;
+    cable_end b;
+    if( false == cable_end_of( A, first, index, a ) || false == cable_end_of( B, second, index, b ) ) { return; }
+    auto const length { std::hypot( b.place[ 0 ] - a.place[ 0 ], b.place[ 2 ] - a.place[ 2 ] ) };
+    auto const resistance { length * catenary_power::current_settings().aluminium / kFeederCableSection };
+    links.push_back( { first.name + "-" + second.name, a.span, a.end, b.span, b.end, ( first.state == 0 && second.state == 0 ) ? 0 : 1, resistance } );
+    if( first.state == 2 ) { links.push_back( { first.name, b.span, b.end, a.span, a.end, 2 } ); }
+    if( second.state == 2 ) { links.push_back( { second.name, a.span, a.end, b.span, b.end, 2 } ); }
+}
+
+// a disconnector with a cable: of the feeder which points at it, to another disconnector, or of the power source of its span
+void add_cable_or_feed( std::size_t const item, span_numbers const &index, outlet_map const &outletof, feed_map &feeds, std::vector<catenary_power::link_input> &links ) {
+    auto const &data { *catenary_disconnector_get( item ) };
+    if( data.to_point == "-" && catenary_disconnector_cable_end( item ) >= catenary_disconnector_size() ) {
+        add_feed( item, data, index, outletof, feeds );
+        return;
+    }
+    if( outletof.contains( data.name ) ) {
+        ErrorLog( "Bad catenary: a feeder goes through disconnector \"" + data.name + "\", its cable can't go to another disconnector as well" );
+        add_feed( item, data, index, outletof, feeds );
+        return;
+    }
+    auto const other { catenary_disconnector_cable_end( item ) };
+    if( other >= catenary_disconnector_size() ) {
+        ErrorLog( "Bad catenary: the cable of disconnector \"" + data.name + "\" goes to \"" + data.to_point + "\", which isn't a disconnector with a free end of a cable" );
+        return;
+    }
+    // once for the two of them; one of a feeder has been reported above
+    if( item < other && false == outletof.contains( catenary_disconnector_get( other )->name ) ) { add_cable( item, other, index, links ); }
+}
+
 // łączniki 0642 / 0648 (z innym łańcuchem) i 0650 / 0652 (przez linię 3 kV): zawsze zamknięte
 void add_connections( span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
     for( auto const &connection : catenary_connection_links() ) {
@@ -380,7 +436,7 @@ void rebuild() {
     for( std::size_t item = 0; item < catenary_disconnector_size(); ++item ) {
         auto const *data { catenary_disconnector_get( item ) };
         if( data == nullptr ) { continue; }
-        if( data->to_chain == "cable" ) { add_feed( item, *data, index, outletof, feeds ); }
+        if( data->to_chain == "cable" ) { add_cable_or_feed( item, index, outletof, feeds, links ); }
         else { add_disconnector( item, *data, index, links ); }
     }
     add_connections( index, links );

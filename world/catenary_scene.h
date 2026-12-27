@@ -280,6 +280,9 @@ std::size_t catenary_chain_poles_to_name( std::size_t Index );
 std::string catenary_scene_new_substation_name( std::string const &File, bool Cabin );
 // odłącznik z kablem zasilacza (strona "do" - "cable"): przęsło i koniec po stronie "od" (przyłącze zasilacza w obwodzie); false - inny
 bool catenary_disconnector_feed( std::size_t Index, TTraction *&From, int &FromEnd );
+// the disconnector at the other end of the cable of this one ("to cable <disconnector>", written in either of the two); the one of the same
+// file goes before one of that name in another. catenary_disconnector_size() - none: the cable of a feeder, or no such disconnector
+std::size_t catenary_disconnector_cable_end( std::size_t Index );
 // obwód prądu (catenary_power_scene, użytkownik 2026-11-30: izolator tylko izoluje, prąd idzie łącznikami i odłącznikami):
 // łańcuch każdego przęsła nowej sieci; przęsło naprężenia łańcuchów A i B zwarte (łącznik 0640); łączniki 0642 / 0648 / 0650 / 0652
 // jako połączenia końców przęseł (przęsło z izolatorem - koniec po stronie przerwy, w której stoi łącznik)

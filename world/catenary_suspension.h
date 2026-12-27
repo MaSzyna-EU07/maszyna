@@ -529,6 +529,8 @@ struct disconnector {
     std::string from_point;
     std::string to_chain;
     std::string to_point;                   // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
+                                            // "to cable <disconnector>": the cable goes to that other disconnector with a cable, not to a
+                                            // feeder (a bypass cable, e.g. of a side line fed from the track beside it); enough in one of the two
     // zespół odłącznika na słupie (karty 83-0661...0677, użytkownik 2026-11-22: na razie zaślepki zamiast modeli): karta, słup (podwieszenie,
     // na którego słupie stoi; puste - from_point), wysokość zacisków nad główką szyny (ujemna - nad szczytem słupa). Bez karty - jak dotąd
     // sam znak w edytorze. Połączenia linek wg kart 0641 (między sekcjami), 0643/0644 (po bramce), 0655 (kabel)

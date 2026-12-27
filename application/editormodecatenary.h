@@ -846,6 +846,7 @@ struct catenary_editor
 	void render_disconnector_number_state(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_card_on(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_cable(std::size_t const Index, catenary::disconnector const &Data);
+	void render_disconnector_cable_end(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_placement(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_ends(std::size_t const Index, catenary::disconnector const &Data);
 	void render_new_disconnector();
@@ -969,6 +970,7 @@ struct catenary_editor
 	void disconnector_change(std::size_t Index, catenary::disconnector const &Data);
 	std::size_t disconnector_add(std::string const &File, catenary::disconnector const &Data);
 	void disconnector_remove(std::size_t Index);
+	void disconnector_cable_release(std::size_t Index);
 	void substation_change(std::size_t Index, catenary::substation const &Data);
 	std::size_t substation_add(std::string const &File, catenary::substation const &Data);
 	void substation_remove(std::size_t Index);

@@ -933,7 +933,7 @@ void circuit_builder::attach_link( link_input const &Link ) {
     if( false == linked( Link ) ) { return; }
     auto const a { node_of( static_cast<std::size_t>( Link.a ) * 2 + Link.a_end ) };
     auto const b { node_of( static_cast<std::size_t>( Link.b ) * 2 + Link.b_end ) };
-    if( Link.state == 0 ) { m_network.add_branch( a, b, kSwitchResistance ); }
+    if( Link.state == 0 ) { m_network.add_branch( a, b, kSwitchResistance + Link.resistance ); }
     else if( Link.state == 2 ) { add_earth( "earth:" + Link.name, b ); }
 }
 
