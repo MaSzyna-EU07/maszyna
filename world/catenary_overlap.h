@@ -13,7 +13,10 @@ http://mozilla.org/MPL/2.0/.
 // Kod niezależny od reszty symulatora (C++17, tylko biblioteka standardowa).
 #pragma once
 #include <array>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace catenary {
@@ -21,10 +24,25 @@ namespace catenary {
 // rola sieci na słupie przęsła naprężenia
 enum class overlap_role { none, anchor, work, lift };
 
+// jak jedna sieć wisi na słupie (końcówka wiersza "pole" za "A" albo "B"); bez wpisów - jak w całej karcie. Starsze exe końcówki nie czyta
+struct overlap_net {
+    std::string family;                 // rodzina wysięgnika z traction_catalog.txt (120x na słupach K); pusta - rurowe przechylne
+    std::optional<double> height;       // wysokość liny nad przewodem roboczym (hk); przewód poderwany jest bliżej niej o poderwanie
+    std::optional<double> height_inside; // to samo na słupie wewnątrz łuku
+    std::optional<double> stagger;      // odsuw od osi toru
+    std::optional<bool> toward;         // do słupa (na łuku: na zewnątrz łuku) albo od słupa
+    std::vector<std::pair<double, double>> curve; // promień łuku i odsuw z tablicy 0027, promienie rosnąco
+    bool rope_anchor { false };         // lina nośna kończy się na tym słupie, przewody idą dalej do swojego kotwienia (0060-20, 0062-35)
+    int network { -1 };                 // kod typu tej sieci, gdy karta łączy dwa typy (0068)
+    // odsuw na łuku o promieniu Radius (0 - prosta): z najbliższego wiersza tablicy, bez niej stały; Default - odsuw karty
+    double stagger_at( double Radius, double Default ) const;
+};
+
 struct overlap_pole {
     std::string name;                   // K1, P1, A0... (z karty)
     double distance { 0.0 };            // m, od poprzedniego słupa wzdłuż toru
     std::array<overlap_role, 2> net { overlap_role::none, overlap_role::none };  // sieć A, sieć B
+    std::array<overlap_net, 2> hold;    // i jak tam wisi
     bool same { false };                // na tej samej konstrukcji co poprzedni (wysięgniki rozstawione na konsoli 4890)
 };
 
@@ -40,13 +58,18 @@ struct overlap_card {
     double anchor_rope { 6.70 };        // kotwienie liny i przewodów nad główką szyny
     double anchor_wire { 6.70 };
     std::vector<overlap_pole> poles;
-    // pierwszy słup, na którym pracuje albo jest poderwana któraś sieć (tam klika użytkownik); poles.size() gdy żadnego
+    // pierwszy słup krzyżowy (tam klika użytkownik): któraś sieć na nim pracuje albo jest poderwana, a żadna się nie kotwi;
+    // poles.size() gdy żadnego
     std::size_t first_crossing() const;
     // odległość wzdłuż toru od pierwszego słupa krzyżowego do słupa Index (ujemna przed nim)
     double offset( std::size_t Index ) const;
     // długość całego przęsła (od kotwowego do kotwowego)
     double length() const;
     bool fits( int Network ) const;
+    // kod typu sieci Net, gdy karta łączy dwa typy (0068); -1 - obie jednakowe
+    int network( std::size_t Net ) const;
+    // ta sama karta od drugiej strony: słupy od końca, sieci zamienione miejscami
+    overlap_card mirrored() const;
 };
 
 // czyta plik szablonów podany liniami (komentarze // zdejmuje sam). Błędne wpisy pomijane, opis trafia do Errors

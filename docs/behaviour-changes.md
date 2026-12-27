@@ -978,6 +978,14 @@ existing data.
   the vehicle made the load coefficient of the distributor divide by 0: the brake never applied. Such a valve now
   weighs nothing and gives the whole of `MaxBP`. Notices: drivers of vehicles with such a `.fiz`, which brake now.
   Needs: nothing; other values give the same coefficient as before.
+- **Tension overlaps from a template as on the cards** (this branch, `siec-przesla-naprezenia`). The template of the Wires page of the
+  catenary tool put the wrong network on the cantilevers of the crossing poles of the four-pole cards, none on the anchor poles, and a
+  single anchor where the card has a split one (0482); on tracks laid the other way round the poles went over to the other side of
+  the line. Now each pole has what its card draws for each network: the family of the cantilever, the system height, the stagger and
+  its side, on a bend from the tables 0027, the messenger anchored a pole before the wires (0060-20, 0062-35). A button takes the
+  overlap just placed to the other side of the track. Going on with a chain keeps the Wires page open. Notices: scenery authors using the templates; overlaps already in a scenery stay as they are. Needs:
+  `data/traction_overlaps.txt` with the settings of the networks behind the poles (older versions of the game don't read them); with
+  the old file the poles stay as it has them.
 - **`world.planet`: a scenery goes to its place on the planet, the sun of the planet is that of the place** (#981).
   Before, every scenery went onto the fictional planet with its zero at latitude 0, longitude 0, so the sky over the
   camera (`sky.cameraplace`) was that of the equator: days of 12 hours all year, a high sun, local time about 1 h 16 min

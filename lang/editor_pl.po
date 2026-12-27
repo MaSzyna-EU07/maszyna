@@ -16896,11 +16896,17 @@ msgstr "Izolatory w przewodach i linie schodzących do kotwień przy słupach kr
 msgid "swap the networks"
 msgstr "zamień sieci"
 
-msgid "Off: on the crossing poles the wire going on to its anchor by the pole, the working one by the track (on the middle pole with both working the incoming network by the pole); on: the other way round"
-msgstr "Wyłączone: na słupach krzyżowych przewód idący dalej do swojego kotwienia od strony słupa, pracujący od strony toru (na słupie środkowym, gdzie pracują oba, sieć dochodząca od strony słupa); włączone: na odwrót"
+msgid "Off: the networks on the sides of the track axis as on the card (mostly the incoming one towards the poles, the outgoing one away from them); on: the other way round"
+msgstr "Wyłączone: sieci po stronach osi toru jak na karcie (zwykle dochodząca do słupów, wychodząca od słupów); włączone: na odwrót"
 
 msgid "the other way"
 msgstr "w drugą stronę"
+
+msgid "The last pole of the chain stands %.1f m past the first pole of %s: click further on"
+msgstr "Ostatni słup łańcucha stoi %.1f m za pierwszym słupem karty %s: kliknij dalej"
+
+msgid " - the card isn't for a bend like this one"
+msgstr " - ta karta nie jest na taki łuk"
 
 msgid "The overlap goes the other way along the track than from the last pole of the chain"
 msgstr "Przęsło idzie wzdłuż toru w drugą stronę niż od ostatniego słupa łańcucha"
@@ -16959,8 +16965,14 @@ msgstr "Urządzenie naprężające schodzi z własnego słupa na słup kliknięt
 msgid "The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever, or an anchor pole of another anchor), or on the leg of the gantry clicked (the one nearer to the device)"
 msgstr "Urządzenie naprężające schodzi ze swojego słupa na kliknięty słup (już stojący, z wysięgnikiem) albo na nogę klikniętej bramki (bliższą urządzeniu)"
 
-msgid "All the poles of the card at its distances along the track: on a crossing pole one cantilever \"z\" (120x) for the network working there, the lifted one goes past it freely; the anchors at both ends; the chain being built comes in and ends at the far anchor, a new chain starts at the near anchor and goes on"
-msgstr "Wszystkie słupy karty w jej odległościach wzdłuż toru: na słupie krzyżowym jeden wysięgnik „z” (120x) sieci, która tam pracuje, poderwana przechodzi obok swobodnie; kotwienia na obu końcach; ciągnięty łańcuch wchodzi i kończy się na dalszym kotwieniu, nowy zaczyna się na bliższym i ciągnie się dalej"
+msgid "All the poles of the card at its distances along the track, on the side of the first one, with the cantilevers and the anchors as the card draws them; the chain being built comes in and ends at the far anchor, a new chain starts at the near anchor and goes on. A last pole of the chain by the first one of the card is taken for it"
+msgstr "Wszystkie słupy karty w jej odległościach wzdłuż toru, po stronie pierwszego, z wysięgnikami i kotwieniami jak na karcie; ciągnięty łańcuch wchodzi i kończy się na dalszym kotwieniu, nowy zaczyna się na bliższym i ciągnie się dalej. Ostatni słup łańcucha stojący przy pierwszym słupie karty jest brany za niego"
+
+msgid "Overlap to the other side of the track"
+msgstr "Przęsło na drugą stronę toru"
+
+msgid "All the poles of the overlap placed last go to the other side of the track, the anchors with them; as long as nothing has been changed since"
+msgstr "Wszystkie słupy ostatnio wstawionego przęsła przechodzą na drugą stronę toru, razem z kotwieniami; dopóki nic po nim nie zmieniono"
 
 msgid "a gentle arc as it is, not straightened"
 msgstr "łagodny łuk zostaje łukiem, bez prostowania"
