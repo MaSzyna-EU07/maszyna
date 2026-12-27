@@ -140,13 +140,13 @@ TEST_CASE("sm41: the file reads, with every part of its main circuit and of its 
 	CHECK(circuit.generator.config.magnetisation.back().y == doctest::Approx(589.12));
 	CHECK(circuit.generator.config.ironLoss.size() == 8);
 	CHECK(circuit.generator.config.windingsFollowArmature);
-	CHECK(circuit.generator.config.shuntOpenResistance == doctest::Approx(200.0));
+	CHECK(circuit.generator.config.shunt.openResistance == doctest::Approx(200.0));
 	CHECK(circuit.excitation.config.magnetisation.size() == 21);
-	CHECK(circuit.excitation.config.tachoFlux.size() == 11);
+	CHECK(circuit.excitation.config.tacho.flux.size() == 11);
 	CHECK(circuit.excitation.config.steps.size() == 21);
 	CHECK(circuit.excitation.config.potentiometer == doctest::Approx(8.36));
-	CHECK(circuit.excitation.config.tachoResistance == doctest::Approx(11.5466));
-	CHECK(circuit.excitation.config.compliance == doctest::Approx(0.35));
+	CHECK(circuit.excitation.config.tacho.resistance == doctest::Approx(11.5466));
+	CHECK(circuit.excitation.config.pile.compliance == doctest::Approx(0.35));
 	// the line contactors from X, the excitation from 1a, the last tap the whole potentiometer
 	CHECK(circuit.ContactorsPosition() == position_x);
 	CHECK_FALSE(circuit.excitation.StepOf(position_x).excited);

@@ -35,8 +35,22 @@ namespace {
 // the words of the kinds of the names of the logic in the text form, in the order of NameKind
 constexpr std::array<std::string_view, 7> nameKinds{"track", "traction", "memcell", "model", "sound", "event", "launcher"};
 
-// the trainset at whose keyword the parser stands, as the launcher reads it (launcher/scenery_scanner.cpp)
-void readTrainset(cParser &parser, std::string_view const file, Trainset &trainset) {
+// the assignment at whose keyword the parser stands, taken from the bytes as written, quotes and all; the parser is moved past it
+void readAssignment(cParser &parser, std::string_view const bytes, Trainset &trainset) {
+	auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
+	while (parser.peek() != "endassignment") {
+		parser.getTokens();
+		// the file ended before the section did
+		if (parser.peek().empty())
+			return;
+	}
+	trainset.assignment += bytes.substr(begin, static_cast<std::size_t>(parser.TokenEnd()) - begin);
+	trainset.assignment += '\n';
+	parser.getTokens();
+}
+
+// the trainset at whose keyword the parser of the bytes stands, as the launcher reads it (launcher/scenery_scanner.cpp)
+void readTrainset(cParser &parser, std::string_view const bytes, std::string_view const file, Trainset &trainset) {
 	trainset.file = file;
 	trainset.firstLine = static_cast<int>(parser.Line());
 	parser.getTokens(4);
@@ -47,7 +61,12 @@ void readTrainset(cParser &parser, std::string_view const file, Trainset &trains
 		trainset.reversed = true;
 		parser.getTokens();
 	}
-	while (parser.peek() == "node") {
+	// the assignment may stand ahead of the vehicles, among them and after them
+	while (parser.peek() == "node" || parser.peek() == "assignment") {
+		if (parser.peek() == "assignment") {
+			readAssignment(parser, bytes, trainset);
+			continue;
+		}
 		auto &vehicle{trainset.vehicles.emplace_back()};
 		std::string coupling;
 
@@ -78,7 +97,8 @@ void readTrainset(cParser &parser, std::string_view const file, Trainset &trains
 	trainset.lastLine = static_cast<int>(parser.Line());
 }
 
-// the lines of the bytes, split at "\n" as std::getline() splits them, each with its number from 1
+// the lines of the bytes, each with its number from 1, without their line ends of either kind: a text kept with the "\r" isn't the same
+// as that of a file with the other line ends, and the launcher showed one group of scenarios as two
 std::vector<std::pair<int, std::string_view>> lines(std::string_view const bytes) {
 	std::vector<std::pair<int, std::string_view>> result;
 	std::size_t start{0};
@@ -86,7 +106,10 @@ std::vector<std::pair<int, std::string_view>> lines(std::string_view const bytes
 		auto end{bytes.find('\n', start)};
 		if (end == std::string_view::npos)
 			end = bytes.size();
-		result.emplace_back(static_cast<int>(result.size()) + 1, bytes.substr(start, end - start));
+		auto line{bytes.substr(start, end - start)};
+		if (line.ends_with('\r'))
+			line.remove_suffix(1);
+		result.emplace_back(static_cast<int>(result.size()) + 1, line);
 		start = end + 1;
 	}
 	return result;
@@ -434,7 +457,7 @@ FileContents ReadText(std::string const &bytes, std::string_view const file) {
 	while (false == parser.eof()) {
 		parser.getTokens();
 		if (parser.peek() == "trainset")
-			readTrainset(parser, file, result.trainsets.emplace_back());
+			readTrainset(parser, bytes, file, result.trainsets.emplace_back());
 	}
 
 	for (auto const &[number, line] : lines(bytes)) {
@@ -472,6 +495,9 @@ std::string Make(std::string const &scenario, FileReader const &read, std::vecto
 		auto trainsets{read(withSlashes(file), included) ? ReadText(included, file).trainsets : earlierTrainsets(earlier, file)};
 		std::ranges::move(trainsets, std::back_inserter(result.trainsets));
 	}
+	// a starter reads the assignments from the text of the file
+	for (auto &trainset : result.trainsets)
+		trainset.assignment.clear();
 
 	std::ranges::sort(held);
 	auto const [first, last]{std::ranges::unique(held)};

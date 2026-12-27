@@ -187,7 +187,7 @@ struct Census {
 	std::size_t texts{0};
 	// the templates an include directive which stays text names (TextUseName()), and whether one names none (a random set, a file
 	// named by a parameter, a directive without its end): the parser reads their files
-	std::set<std::string> textUses;
+	std::set<std::string, std::less<>> textUses;
 	bool unnamedTextUse{false};
 };
 Census TakeCensus();

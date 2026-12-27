@@ -62,6 +62,9 @@ struct Trainset {
 	std::vector<Vehicle> vehicles;
 	// the line //$o among its lines, after "//$o ", as written (the last one of them)
 	std::string description;
+	// its sections assignment ... endassignment as written, with every language they are given in, none without one: for the launcher,
+	// which writes the trainset anew (trainset_statement() in launcher/scenery_scanner.h). not kept in an index
+	std::string assignment;
 
 	bool operator==(Trainset const &) const = default;
 };
