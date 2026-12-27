@@ -1,0 +1,21 @@
+{
+  "description": "A line of tracks without names with an SM42 running along it at 60 s, a launcher without a name counting ticks and an event in the queue. The scenery changes after the snapshot is taken: the track the train is on is moved by a metre. The snapshot has to be refused.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_changed_scenery.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 60,
+    "until": 70,
+    "changes": [
+      {
+        "replace": "1300.4 0.2 836.111  0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n1300.4 0.2 1436.111  0.0",
+        "with": "1301.4 0.2 836.111  0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n1301.4 0.2 1436.111  0.0"
+      }
+    ],
+    "refused": "isn't where it was, or it's another one now"
+  },
+  "timeout": 600
+}

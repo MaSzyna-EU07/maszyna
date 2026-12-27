@@ -118,6 +118,7 @@ class TTrain {
         float pantograph_pressure;
         float hv_voltage;
         std::array<float, 3> hv_current;
+        float engine_voltage;
         float lv_voltage;
 		double distance;
 		std::uint8_t radio_channel;
@@ -281,6 +282,8 @@ class TTrain {
     bool LoadMMediaFile(std::string const &asFileName);
     std::shared_ptr<dictionary_source> GetTrainState( dictionary_source const &Extraparameters );
     state_t get_state() const;
+    // the voltage across the motors as its gauge shows it, for the cab without that gauge too
+    double EngineVoltage() const;
     // the lights and the radio of the cab as the player set them, and set at once, with their controls: for a simulation snapshot
     cab_state CabState() const;
     void CabState( cab_state const &State );

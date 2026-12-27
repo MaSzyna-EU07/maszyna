@@ -57,6 +57,7 @@ struct span_network {
 
 struct kept_world {
 	bool active{false};
+	bool registers{false}; // catenary_fittings_register gives the points made up
 	std::vector<placed_model> models;
 	std::vector<placed_span> spans;
 	std::unordered_map<TTraction const *, span_network> networks;
@@ -431,12 +432,19 @@ std::vector<glm::dvec3> catenary_thimble_path(glm::dvec3 const &Eye, glm::dvec3 
 		Eye + Side * Rope + Into * Tip, Eye + Side * Rope + Into * (crimp + 0.02), Eye + Into * (crimp + 0.07)};
 }
 
+void catenary_fittings_register() {
+	if (kept().registers) {
+		CatenaryFittings.point = &madePoint;
+	}
+}
+
 namespace test::catenary_world {
 
 session::session(fittings const Fittings) {
+	CatenaryFittings.point = Fittings == fittings::made ? &madePoint : nullptr;
+	kept().registers = Fittings == fittings::registered;
 	catenary_scene_clear();
 	kept().active = true;
-	CatenaryFittings.point = Fittings == fittings::made ? &madePoint : nullptr;
 }
 
 session::~session() {

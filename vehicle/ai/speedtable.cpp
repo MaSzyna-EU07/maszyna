@@ -710,6 +710,15 @@ bool TController::tableUpdateStationStop( TCommandType &command, TSpeedPos &poin
 }
 
 bool
+TController::TableStandsAtStopPoint() const {
+    return std::ranges::any_of( sSpeedTable, [ this ]( TSpeedPos const &point ) {
+        return point.flags.HasAll( SpeedPointFlag::enabled | SpeedPointFlag::passengerStop )
+            && point.fDist <= passengerstopmaxdistance
+            && point.fDist >= -fLength
+            && timetable::stop_point_is_for( point.evEvent->input_text(), asNextStop ); } );
+}
+
+bool
 TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, double const Signaldistance ) {
     // stop points are irrelevant when not in one of the basic modes
     if( false == OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank ) ) { return true; }
@@ -722,7 +731,16 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
         tableUpdateOtherStopPoint( Point );
         return true; // ignorowanie jakby nie było tej pozycji
     }
-    else if (drivingFlags.stopPoint) // jeśli pomijanie W4, to nie sprawdza czasu odjazdu
+    if( drivingFlags.shuntPastStop ) {
+        // the W4 neither holds the shunting driver nor makes them one of a train, and stays in the table for the train they
+        // may be again at it, unless left behind. pick_optimal_speed() ends this as soon as they drive a train
+        if( Point.fDist < -fLength ) {
+            Point.ResetFlags();
+        }
+        Point.fVelNext = -1;
+        return true;
+    }
+    if (drivingFlags.stopPoint) // jeśli pomijanie W4, to nie sprawdza czasu odjazdu
     { // tylko gdy nazwa zatrzymania się zgadza
         tableUpdateStationRadioChannel();
         IsScheduledPassengerStopVisible = true; // block potential timetable rewind if the next stop shows up later in the scan
