@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "hardware/transport/serial_transport.h"
 
+#include <format>
+
 namespace hardware
 {
 
@@ -49,12 +51,12 @@ serial_transport::serial_transport( std::string Port, int const Baud ) : m_portn
 
 serial_transport::~serial_transport()
 {
-	disconnect();
+	serial_transport::disconnect();
 }
 
 std::string serial_transport::endpoint() const
 {
-	return m_portname + " @ " + std::to_string( m_baud );
+	return std::format( "{} @ {}", m_portname, m_baud );
 }
 
 bool serial_transport::configure( sp_port *Port )

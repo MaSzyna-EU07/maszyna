@@ -22,7 +22,7 @@ symbol_registry const &symbol_registry::instance()
 	return registry;
 }
 
-std::size_t symbol_registry::find( std::string const &Name ) const
+std::size_t symbol_registry::find( std::string_view const Name ) const
 {
 	auto const lookup = m_index.find( Name );
 	return ( lookup != m_index.end() ? lookup->second : npos );
@@ -45,7 +45,7 @@ symbol_registry::symbol_registry()
 		descriptor.minimum = state.minimum;
 		descriptor.maximum = state.maximum;
 		descriptor.source_index = index;
-		m_index.emplace( descriptor.name, m_entries.size() );
+		m_index.try_emplace( descriptor.name, m_entries.size() );
 		m_entries.emplace_back( std::move( descriptor ) );
 	}
 
@@ -61,7 +61,7 @@ symbol_registry::symbol_registry()
 		descriptor.minimum = command.minimum;
 		descriptor.maximum = command.maximum;
 		descriptor.source_index = index;
-		m_index.emplace( descriptor.name, m_entries.size() );
+		m_index.try_emplace( descriptor.name, m_entries.size() );
 		m_entries.emplace_back( std::move( descriptor ) );
 	}
 }

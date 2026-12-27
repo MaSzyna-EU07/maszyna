@@ -44,7 +44,7 @@ class Line : public hardware::session_output
 	std::vector<Sent> sent;
 	bool busy{false};
 
-	void send_packet(hardware::packet_header const &Header, std::vector<std::uint8_t> const &Payload) override { sent.push_back({Header, Payload}); }
+	void send_packet(hardware::packet_header const &Header, std::vector<std::uint8_t> const &Payload) override { sent.emplace_back(Sent{Header, Payload}); }
 	bool congested() const override { return busy; }
 
 	std::vector<Sent> take(message_type const Type)
@@ -266,7 +266,7 @@ class Link
 		hardware::frame_decoder decoder;
 		for (auto const &bytes : std::exchange(port.written, {}))
 		{
-			decoder.feed(bytes.data(), bytes.size(), packets);
+			decoder.feed(bytes, packets);
 		}
 		return packets;
 	}
@@ -474,9 +474,9 @@ TEST_CASE("hardware protocol: a busy line gets the latest value once it's free, 
 	device.subscribe(speed);
 	device.line.sent.clear();
 	device.line.busy = true;
-	for (float velocity = 1.f; velocity < 20.f; velocity += 1.f)
+	for (int velocity = 1; velocity < 20; ++velocity)
 	{
-		test::trainState().velocity = velocity;
+		test::trainState().velocity = static_cast<float>(velocity);
 		device.frame(0.01);
 	}
 	CHECK(device.line.take(message_type::state_update).empty());

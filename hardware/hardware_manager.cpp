@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Logs.h"
 
+#include <format>
+
 #ifdef WITH_UART
 #include "hardware/transport/serial_transport.h"
 #endif
@@ -192,8 +194,7 @@ void hardware_link::service()
 
 void hardware_link::connect()
 {
-	auto const now = clock::now();
-	if( std::chrono::duration<float>( now - m_lastconnectattempt ).count() < m_config.reconnect_interval )
+	if( auto const now = clock::now(); std::chrono::duration<float>( now - m_lastconnectattempt ).count() < m_config.reconnect_interval )
 	{
 		return;
 	}
@@ -238,7 +239,7 @@ bool hardware_link::receive()
 	}
 
 	std::vector<decoded_packet> packets;
-	m_decoder.feed( m_readbuffer.data(), static_cast<std::size_t>( received ), packets );
+	m_decoder.feed( std::span { m_readbuffer }.first( static_cast<std::size_t>( received ) ), packets );
 	if( false == packets.empty() )
 	{
 		m_lastheard = clock::now();
@@ -328,7 +329,7 @@ bool hardware_link::transmit()
 	m_lastsent = clock::now();
 	if( auto const speed = m_transport->bytes_per_second(); ( speed > 0.0 ) && ( true == m_writebuffer.empty() ) )
 	{
-		m_txready = now + frame_gap + std::chrono::duration_cast<clock::duration>( std::chrono::duration<double>( m_framesize / speed ) );
+		m_txready = now + frame_gap + std::chrono::duration_cast<clock::duration>( std::chrono::duration<double>( static_cast<double>( m_framesize ) / speed ) );
 	}
 
 	std::scoped_lock lock( m_mutex );
@@ -344,7 +345,7 @@ bool hardware_link::silent() const
 	return clock::now() - m_lastheard > std::max<std::chrono::milliseconds>( limit, 2 * sessiontimeout );
 }
 
-void hardware_link::drop( std::string const &Reason )
+void hardware_link::drop( std::string_view const Reason )
 {
 	m_transport->disconnect();
 	m_writebuffer.clear();
@@ -465,7 +466,7 @@ hardware_manager::hardware_manager( config const &Config ) : m_config( Config )
 	for( auto const &link : m_config.serial_links )
 	{
 		add_link( link.port, link.baud );
-		WriteLog( "hardware: protocol v2 link on " + link.port + " @ " + std::to_string( link.baud ) );
+		WriteLog( std::format( "hardware: protocol v2 link on {} @ {}", link.port, link.baud ) );
 	}
 #endif
 
@@ -551,7 +552,7 @@ bool hardware_manager::add_serial_link( std::string const &Port, int const Baud 
 	}
 
 	add_link( Port, Baud );
-	WriteLog( "hardware: protocol v2 link added on " + Port + " @ " + std::to_string( Baud ) );
+	WriteLog( std::format( "hardware: protocol v2 link added on {} @ {}", Port, Baud ) );
 	return true;
 #else
 	( void )Port;

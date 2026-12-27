@@ -2156,7 +2156,7 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
 
     if (token == "uart2framesize")
     {
-        int framesize = static_cast<int>(hardware_conf.frame_size);
+        auto framesize = static_cast<int>(hardware_conf.frame_size);
         ParseOneClamped(Parser, framesize, static_cast<int>(hardware::protocol_frame_size_min), static_cast<int>(hardware::protocol_frame_size_max));
         hardware_conf.frame_size = static_cast<std::size_t>(framesize);
         return true;
