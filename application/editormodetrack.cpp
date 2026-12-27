@@ -28,6 +28,7 @@ http:
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "world/Event.h"
 #include "model/AnimModel.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"

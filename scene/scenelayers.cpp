@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "model/AnimModel.h"
 #include "world/Track.h"
 #include "world/Traction.h"

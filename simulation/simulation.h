@@ -10,9 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/Classes.h"
-#include "scene/scenelayers.h"
-#include "world/Event.h"
-#include "rendering/particles.h"
+#include "model/ResourceManager.h"
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -26,6 +24,18 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include <glm/glm.hpp>
+
+// the tables of the scenery are only named here, and so is the region: most of the program includes this header. a file which uses one of
+// them includes the header of its class (Events: world/Event.h, Paths: world/Track.h, Region: scene/scene.h...)
+class path_table;
+class traction_table;
+class sound_table;
+namespace scene {
+struct layer_context;
+class basic_region;
+}
 
 namespace bufferstop {
 struct notice;

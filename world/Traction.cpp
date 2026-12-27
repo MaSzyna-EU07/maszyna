@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/tractionsway.h"
 
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "simulation/simulationenvironment.h"
 #include "utilities/globalsimulation.h"
 #include "world/TractionPower.h"

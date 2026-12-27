@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "vehicle/Train.h"
 #include "model/AnimModel.h"
 #include "world/catenary_scene.h"

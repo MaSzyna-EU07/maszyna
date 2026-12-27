@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenerytext.h"
 #include "scene/shapeblocks.h"
 #include "simulation/simulation.h"
+#include "utilities/Logs.h"
 #include "simulation/simulationstateserializer.h"
 #include "utilities/globalsimulation.h"
 #include "utilities/parser.h"

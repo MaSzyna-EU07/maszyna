@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "vehicle/Camera.h"
 #include "simulation/simulation.h"
+#include "rendering/particles.h"
 #include "model/MdlMngr.h"
 #include "audio/audiorenderer.h"
 #include "world/Track.h"
