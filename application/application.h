@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/PyInt.h"
 #include "scripting/scriptscreens.h"
 #include "network/catchup.h"
+#include "application/focuspause.h"
 #include "network/manager.h"
 #include "application/diagnosticchannel.h"
 #include "utilities/headtrack.h"
@@ -92,7 +93,8 @@ public:
     void on_cursor_pos( double const Horizontal, double const Vertical );
     void on_mouse_button( int const Button, int const Action, int const Mods );
     void on_scroll( double const Xoffset, double const Yoffset );
-	void on_focus_change(bool focus);
+	// any window of the application got the focus or lost it
+	void on_focus_change(GLFWwindow const *Window, bool Focus);
 	void on_window_resize(int w, int h);
     // gives access to specified window, creates a new window if index == -1
     GLFWwindow *
@@ -146,6 +148,8 @@ private:
     int  init_data();
     int  init_modes();
 	bool init_network();
+	// inactivepause: the simulation stops while no window of the application has the focus
+	void update_focus_pause();
     int run_crashgui();
     // the mode whose interface is drawn: the active one, or the loading screen while the simulation isn't ready to be shown
     application_mode const &shownMode() const;
@@ -167,6 +171,7 @@ private:
 
 	std::optional<network::manager> m_network;
 	network::catch_up_progress m_catchup;
+	focus_pause<GLFWwindow> m_focuspause;
 	DiagnosticChannel diagnostics;
     std::optional<headtrack> m_headtrack;
 };

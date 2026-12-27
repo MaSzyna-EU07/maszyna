@@ -191,11 +191,22 @@ namespace
 // window creation of the glfw backend, wrapped to give the new windows the key callback of the simulator
 void (*imgui_create_window)(ImGuiViewport *Viewport){nullptr};
 
+// a panel in its own window belongs to the application like the main window: going to it isn't leaving the game
+void viewport_focus_callback(GLFWwindow *Window, int Focused)
+{
+	ImGui_ImplGlfw_WindowFocusCallback(Window, Focused);
+	Application.on_focus_change(Window, Focused != 0);
+}
+
 void create_viewport_window(ImGuiViewport *Viewport)
 {
 	imgui_create_window(Viewport);
 	if (Viewport->PlatformHandle != nullptr)
-		glfwSetKeyCallback(static_cast<GLFWwindow *>(Viewport->PlatformHandle), ui_layer::viewport_key_callback);
+	{
+		auto *const window{static_cast<GLFWwindow *>(Viewport->PlatformHandle)};
+		glfwSetKeyCallback(window, ui_layer::viewport_key_callback);
+		glfwSetWindowFocusCallback(window, viewport_focus_callback);
+	}
 #ifdef _WIN32
 	if (Viewport->PlatformHandleRaw != nullptr)
 		::SetWindowLongPtr(static_cast<HWND>(Viewport->PlatformHandleRaw), GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(ImGui::GetMainViewport()->PlatformHandleRaw));

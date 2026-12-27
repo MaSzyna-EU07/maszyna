@@ -27,6 +27,13 @@ existing data.
 - **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over** (#1176), and `errors.txt` tells of it. The first
   number is the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake
   in the entry. Needs: nothing.
+- **`inactivepause yes` works again, and without the entry it is off** (fix/pause-in-background). The game pauses when the player
+  goes to another program and goes on when they return; a pause the player made stays. It had not worked outside of a network
+  game since September 2025. Going to another window of the game (an extra view, a screen of the cab, a panel taken out) isn't
+  leaving it, and a game left while the scenery loads starts paused. A network game is paused for everyone when the host
+  leaves it, as before, and not when a player who joined does. Without the entry in eu07.ini the setting was on, and is off now.
+  Notices: whoever has `inactivepause yes`; hosts of a network game without the entry, whose game no longer pauses. Needs:
+  `inactivepause yes` in eu07.ini for the pause; the eu07.ini of the package has `no`.
 - **The physics logs are written every 2 s by a thread of their own** (#385 on `master`, on `staging` with #443).
   The files are opened only for the moment of writing; a crash loses the last 2 s. A log whose file can't be written
   keeps its lines and is retried (up to 64 MB in all). `physicslog yes` still logs every driver, road vehicles

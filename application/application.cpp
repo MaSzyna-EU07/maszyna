@@ -208,10 +208,16 @@ extern WNDPROC BaseWindowProc;
 
 // user input callbacks
 
-void focus_callback(GLFWwindow *, int focus)
+void focus_callback(GLFWwindow *window, int focus)
 {
 	ui_layer::focus_callback(focus);
-	Application.on_focus_change(focus != 0);
+	Application.on_focus_change(window, focus != 0);
+}
+
+// the other windows: the extra views and the screens of the cab. the ones of the panels have the callback of the ui
+void child_focus_callback(GLFWwindow *window, int focus)
+{
+	Application.on_focus_change(window, focus != 0);
 }
 
 // the close button of the window, Alt+F4: the mode may keep the window open to ask first
@@ -891,6 +897,7 @@ int eu07_application::run()
 			glfwPollEvents();
 			nextpoll = std::chrono::steady_clock::now() + std::chrono::milliseconds{50};
 		}
+		update_focus_pause();
 
 		if (m_headtrack)
 			m_headtrack->update();
@@ -1425,12 +1432,21 @@ void eu07_application::on_char(unsigned int c)
 		return;
 }
 
-void eu07_application::on_focus_change(bool focus)
+void eu07_application::on_focus_change(GLFWwindow const *Window, bool const Focus)
 {
-	if (Global.bInactivePause && m_network.has_value() && !m_network->client)
-	{ // jeśli ma być pauzowanie okna w tle
-		command_relay relay;
-		relay.post(user_command::focuspauseset, focus ? 1.0 : 0.0, 0.0, GLFW_PRESS, 0);
+	m_focuspause.focus(Window, Focus);
+}
+
+void eu07_application::update_focus_pause()
+{
+	// a player who joined a network game doesn't stop it for the others by leaving their own window
+	auto const enabled{Global.bInactivePause && false == is_client()};
+	// the commands given outside of the simulation (the launcher, the loading, the editor) are dropped
+	auto const listening{m_modes[m_modestack.top()]->is_command_processor()};
+	if (auto const pause{m_focuspause.update(enabled, listening)}; pause.has_value())
+	{
+		command_relay const relay;
+		relay.post(user_command::focuspauseset, *pause ? 0.0 : 1.0, 0.0, GLFW_PRESS, 0);
 	}
 }
 
@@ -1478,6 +1494,8 @@ GLFWwindow *eu07_application::window(int const Windowindex, bool visible, int wi
 	auto *childwindow = glfwCreateWindow(width, height, "eu07window", monitor, share_ctx ? m_windows.front() : nullptr);
 	if (!childwindow)
 		return nullptr;
+
+	glfwSetWindowFocusCallback(childwindow, child_focus_callback);
 
 	if (keep_ownership)
 		m_windows.emplace_back(childwindow);
@@ -2248,6 +2266,9 @@ void eu07_application::init_callbacks()
 	glfwSetWindowSizeCallback(window, window_resize_callback);
 	glfwSetFramebufferSizeCallback(window, framebuffer_resize_callback);
 	glfwSetWindowFocusCallback(window, focus_callback);
+	// it may have got the focus when it was made, before the callback was there
+	if (glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0)
+		on_focus_change(window, true);
 	glfwSetCursorEnterCallback(window, cursor_enter_callback);
 	glfwSetWindowCloseCallback(window, close_callback);
 	if (Global.test.enabled)
