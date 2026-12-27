@@ -34,6 +34,9 @@ class ModelTextures
 	void ReleaseFar(texture_bank &Textures, material_manager const &Materials, glm::dvec3 const &Camera, float Range);
 
   private:
+	// keeps the textures of Model, which may be none, from the release, or with Needed false leaves them to it
+	void markModel(texture_bank &Textures, TModel3d *Model, material_manager const &Materials, bool Needed);
+
 	std::unordered_map<TModel3d const *, std::vector<texture_handle>> found;
 };
 

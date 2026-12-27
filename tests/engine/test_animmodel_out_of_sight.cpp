@@ -39,11 +39,13 @@ std::string given(TAnimModel &Node, double const Time)
 // the frames up to the time go by without the instance drawn: only the parts with an event at the end are moved on
 void unseen(double const From, double const To)
 {
-	for (auto time{From}; time < To; time += 0.02)
+	auto time{From};
+	while (time < To)
 	{
 		test::clock().frame = 0.02;
 		test::clock().now = time;
 		TAnimModel::AnimUpdate(0.02);
+		time += 0.02;
 	}
 }
 

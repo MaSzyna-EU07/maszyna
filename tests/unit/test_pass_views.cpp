@@ -35,6 +35,22 @@ opengl_camera view_to(glm::dvec3 const &Position, float const Near, float const 
 	return camera;
 }
 
+// the camera of the next cascade of Cascades, for a view from Place
+opengl_camera next_cascade(gfx::SunCascades &Cascades, glm::dvec3 const &Place) {
+	auto view{view_to(Place, 12.f, 60.f)};
+	auto receivers{view_to(Place, 0.1f, 63.f)};
+	gfx::CascadeSlice slice;
+	slice.Add(view, receivers);
+	auto const cascade{Cascades.SetUp(slice, glm::normalize(glm::vec3{0.4f, -1.f, 0.3f}), 48.f, 2048.f)};
+	opengl_camera camera;
+	camera.position() = cascade.position;
+	camera.projection() = cascade.projection;
+	camera.modelview() = glm::mat4{cascade.modelview};
+	camera.update_frustum(cascade.frustum, cascade.modelview);
+	camera.set_frustum_sides(cascade.sides);
+	return camera;
+}
+
 } // namespace
 
 TEST_CASE("pass projection: the depth goes from 1 at the near plane to 0 far away, the distance is near / depth") {
@@ -167,35 +183,20 @@ TEST_CASE("sun cascades: the map holds the slice of the view, with whole texels 
 
 TEST_CASE("sun cascades: a far one keeps its map while it holds the slice, the nearest one never") {
 	test::setting const interval{Global.gfx_shadow_cascade_interval, 3};
-	auto const sun{glm::normalize(glm::vec3{0.4f, -1.f, 0.3f})};
-	auto const set_up{[&sun](gfx::SunCascades &Cascades, glm::dvec3 const &Place) {
-		auto view{view_to(Place, 12.f, 60.f)};
-		auto receivers{view_to(Place, 0.1f, 63.f)};
-		gfx::CascadeSlice slice;
-		slice.Add(view, receivers);
-		auto const cascade{Cascades.SetUp(slice, sun, 48.f, 2048.f)};
-		opengl_camera camera;
-		camera.position() = cascade.position;
-		camera.projection() = cascade.projection;
-		camera.modelview() = glm::mat4{cascade.modelview};
-		camera.update_frustum(cascade.frustum, cascade.modelview);
-		camera.set_frustum_sides(cascade.sides);
-		return camera;
-	}};
 	gfx::SunCascades cascades;
 	cascades.Begin({0.f, 12.f, 60.f, 150.f});
-	auto const drawn{set_up(cascades, glm::dvec3{0.0})};
+	auto const drawn{next_cascade(cascades, glm::dvec3{0.0})};
 	// nothing drawn yet
 	CHECK_FALSE(cascades.Keeps(1, 10, drawn));
 	// the frames after it, one of which is its turn
-	auto const kept{[&](std::size_t const Cascade, glm::dvec3 const &Place) {
+	auto const kept{[&cascades, &drawn](std::size_t const Cascade, glm::dvec3 const &Place) {
 		cascades.Drawn(Cascade, 10, true);
 		int count{0};
 		for (unsigned int frame = 11; frame <= 12; ++frame) {
-			set_up(cascades, Place);
+			next_cascade(cascades, Place);
 			count += (cascades.Keeps(Cascade, frame, drawn) ? 1 : 0);
 		}
-		set_up(cascades, glm::dvec3{0.0});
+		next_cascade(cascades, glm::dvec3{0.0});
 		return count;
 	}};
 	CHECK(kept(1, glm::dvec3{0.0}) > 0);

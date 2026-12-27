@@ -88,6 +88,18 @@ std::vector<texture_handle> const &gfx::ModelTextures::Of(TModel3d *Model, mater
 	return textures;
 }
 
+void gfx::ModelTextures::markModel(texture_bank &Textures, TModel3d *Model, material_manager const &Materials, bool const Needed)
+{
+	if (Model == nullptr)
+	{
+		return;
+	}
+	for (auto const texture : Of(Model, Materials))
+	{
+		Textures.mark_as_needed(texture, Needed);
+	}
+}
+
 void gfx::ModelTextures::ReleaseFar(texture_bank &Textures, material_manager const &Materials, glm::dvec3 const &Camera, float const Range)
 {
 	auto const releaserange{static_cast<double>(Global.gfx_texture_releasedistance) * Range};
@@ -99,20 +111,13 @@ void gfx::ModelTextures::ReleaseFar(texture_bank &Textures, material_manager con
 			continue;
 		}
 		bool const isnear{glm::length(vehicle->vPosition - Camera) - vehicle->radius() <= releaserange};
-		auto const mark{[this, &Textures, &Materials, isnear](TModel3d *Model) {
-			if (Model == nullptr)
-			{
-				return;
-			}
-			for (auto const texture : Of(Model, Materials))
-			{
-				Textures.mark_as_needed(texture, isnear);
-			}
-		}};
-		mark(vehicle->mdModel);
-		mark(vehicle->mdLowPolyInt);
-		mark(vehicle->mdLoad);
-		std::ranges::for_each(vehicle->mdAttachments, mark);
+		markModel(Textures, vehicle->mdModel, Materials, isnear);
+		markModel(Textures, vehicle->mdLowPolyInt, Materials, isnear);
+		markModel(Textures, vehicle->mdLoad, Materials, isnear);
+		for (auto *attachment : vehicle->mdAttachments)
+		{
+			markModel(Textures, attachment, Materials, isnear);
+		}
 		for (auto const skin : vehicle->Material()->replacable_skins)
 		{
 			if (skin > 0)
