@@ -18,6 +18,9 @@ struct dynamic_desc {
 
 	std::shared_ptr<ui::vehicle_desc> vehicle;
 	std::shared_ptr<ui::skin_set> skin;
+	// the folder, the skin and the .mmd as the scenario file has them, for a vehicle whose skin the bank doesn't know; none for one put
+	// in by the player
+	std::string written;
 };
 
 struct trainset_desc {

@@ -1069,7 +1069,8 @@ void editor_mode::finish_extend()
 		created.push_back(editor_track::create_path(*style, piece));
 	give_own_speed(created);
 	editor_track::commit(created);
-	auto const from{m_history.size()};
+	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+	auto const from{history_room(12)};
 	push_track_snapshot({}, created);
 	first_step_done(first_step::laid);
 	if (target.track != nullptr)
@@ -2565,7 +2566,8 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	// with the points clicked, which the plan fits the curves to again when their transitions or cants change
 	if (plan.shape.valid && false == created.empty() && false == scene::Layers.empty())
 		alignment_store::store(plan.design, plan.shape, 0.0, alignment_store::layer_of(*created.front()), "drawn", 0.0, tool.points);
-	tool.history = m_history.size();
+	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+	tool.history = history_room(12);
 	push_track_snapshot({}, created);
 	first_step_done(first_step::laid);
 	if (plan.shape.valid && false == plan.shape.curves.empty())

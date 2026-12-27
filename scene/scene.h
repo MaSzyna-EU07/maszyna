@@ -21,7 +21,9 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <unordered_map>
 #include <map>
+#include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "utilities/parser.h"
@@ -381,7 +383,7 @@ public:
     void
         center( glm::dvec3 Center );
     // the paths of the cell
-    std::vector<TTrack *> const &
+    std::span<TTrack *const>
         paths() const {
             return m_paths; }
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
@@ -1113,7 +1115,7 @@ public:
         find_section( int const Row, int const Column ) const {
             return find_section( section_key { Row, Column } ); }
     // every section the region has, row by row
-    std::map<section_key, basic_section *> const &
+    std::map<section_key, std::unique_ptr<basic_section>> const &
         all_sections() const {
             return m_sections; }
 	gfx::geometrybank_handle
@@ -1123,7 +1125,7 @@ public:
 
 //private:
 // types
-    using section_array = std::map<section_key, basic_section *>;
+    using section_array = std::map<section_key, std::unique_ptr<basic_section>>;
 
     struct region_scratchpad {
 
@@ -1209,6 +1211,10 @@ public:
 
 // global hierarchy map for scene nodes
 extern std::map<std::string, basic_node *, std::less<>> Hierarchy;
+
+// whether the name of a material has in it that of a texture of the old trackbeds of the switches, which the trackbed made by the
+// game replaces (createswitchtrackbeds)
+bool OldSwitchTrackbedTexture( std::string_view Name );
 } // scene
 
 //---------------------------------------------------------------------------

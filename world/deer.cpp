@@ -578,7 +578,7 @@ void remove_deer(TAnimModel *Model)
 {
 	if (Model != nullptr)
 	{
-		simulation::State.delete_model(Model);
+		simulation::State.delete_unreferenced_model(Model);
 		++scene::node_state_version;
 	}
 }
@@ -885,7 +885,11 @@ std::optional<double> side_to_run(path_place const &Place, double const First, s
 
 } // namespace
 
-simulation::deer_herd simulation::Deer;
+simulation::deer_herd &simulation::Deer()
+{
+	static simulation::deer_herd instance;
+	return instance;
+}
 
 bool animals::PathAhead(TTrack const *Track, double const Offset, double const Direction, double const Distance, Place &Result)
 {

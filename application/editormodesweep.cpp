@@ -255,10 +255,12 @@ void editor_mode::sweep_curve()
 {
 	auto &tool{m_sweep};
 	auto *track{selected_track()};
-	if (track == tool.curve_for && tool.curve_history == m_history.size())
+	// the last step, not their number: a full history drops one for each it takes
+	auto const step{static_cast<std::size_t>(history_state().first)};
+	if (track == tool.curve_for && tool.curve_history == step)
 		return;
 	tool.curve_for = track;
-	tool.curve_history = m_history.size();
+	tool.curve_history = step;
 	tool.curve.clear();
 	tool.curve_pieces.clear();
 	if (track != nullptr && false == track->m_paths.empty() && editor_track::is_supported(*track))

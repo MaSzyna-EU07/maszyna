@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "simulation/scenerychunks.h"
 #include "vehicle/Train.h"
+#include "widgets/map_objects.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
@@ -75,7 +76,6 @@ instance_table Instances;
 vehicle_table Vehicles;
 train_table Trains;
 light_array Lights;
-particle_manager Particles;
 
 #ifdef WITH_LUA
 lua Lua;
@@ -84,8 +84,26 @@ lua Lua;
 scene::basic_region *Region { nullptr };
 TTrain *Train { nullptr };
 
-uint16_t prev_train_id { 0 };
 bool is_ready { false };
+
+namespace {
+
+// what the simulation keeps. made whole at the first use, in the order of the members, and gone in the reverse one: a member
+// others use while they are destroyed goes before them. the constructor of none may ask for this structure
+struct simulation_world {
+	particle_manager particles;
+};
+
+simulation_world &world() {
+	static simulation_world instance;
+	return instance;
+}
+
+} // namespace
+
+particle_manager &particles() {
+	return world().particles;
+}
 
 std::shared_ptr<deserializer_state>
 state_manager::deserialize_begin(std::string const &Scenariofile) {
@@ -734,7 +752,8 @@ void run_command(command_data const &Command) {
 		send_ai_command(Command);
 		break;
 	case snapshotsave:
-		if (Command.action == GLFW_PRESS)
+		// the command comes to each computer of a network game: its server saves for all
+		if (Command.action == GLFW_PRESS && false == Application.is_client())
 			snapshot::save_now();
 		break;
 	case quitsimulation:
@@ -838,11 +857,22 @@ void state_manager::delete_model(TAnimModel *model) const {
 	if (model == nullptr) {
 		return;
 	}
+	map::Objects.forget(model);
+	Events.forget(model);
+	Paths.forget(model);
+	delete_unreferenced_model(model);
+}
+
+void state_manager::delete_unreferenced_model(TAnimModel *model) const {
+	if (model == nullptr) {
+		return;
+	}
 	if (GfxRenderer) {
 		GfxRenderer->Forget_Node(model);
 	}
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	scene::Layers.forget(model);
+	particles().forget(model);
 	Region->erase(model);
 	// a named instance of a tile of the surroundings: the tile lets go of it, which the table deletes now
 	ForgetStreamed(model);

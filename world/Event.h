@@ -107,6 +107,8 @@ public:
     void LoadHead( Head const &Read );
     void LoadOptions( std::span<Option const> Read );
     std::vector<scene::basic_node *> target_nodes() const;
+    // a node which is about to be destroyed isn't a target any more: the event runs without it, as with a target not found
+    void forget( scene::basic_node const *Node );
     // the names the event refers to as its statement gives them, before init() resolves them: its targets, and what each kind adds
     // (the events a multiple sets off, the cell a copyvalues copies from)
     virtual
@@ -257,6 +259,8 @@ private:
     virtual void run_() = 0;
     // export_as_text() subclass details
     virtual void export_as_text_( std::ostream &Output ) const = 0;
+    // export_as_text() helper, the names of the targets
+    virtual std::vector<std::string> target_names() const;
 // members
     scene::group_handle m_group { null_handle }; // group this event belongs to, if any
     std::uint64_t statementOrder { 0 }; // see StatementOrder(), given by event_manager::insert()
@@ -584,6 +588,8 @@ private:
     void run_() override;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
+    // export_as_text() helper, the sounds aren't among the targets of basic_event
+    std::vector<std::string> target_names() const override;
 // members
     std::vector<basic_sound> m_sounds;
     int m_soundmode{ 0 };
@@ -1179,6 +1185,9 @@ public:
 	// takes every event out of the queue
 	void
 	    clear_queue();
+	// no event points to the node any more, which is about to be destroyed (a model deleted in the editor)
+	void
+	    forget( scene::basic_node const *Node ) const;
 	// puts the event in the queue to run at the given time (Timer::GetTime()), with none of its delays added:
 	// for an event taken from a saved queue. returns: false if the event is in the queue already
 	bool

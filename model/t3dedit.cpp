@@ -111,7 +111,9 @@ std::string cone_text(float const Cosine, bool const Degrees)
 	{
 		return Number(Cosine);
 	}
-	return short_number(2.0 * glm::degrees(std::acos(std::clamp(static_cast<double>(Cosine), -1.0, 1.0))));
+	auto const degrees{2.0 * glm::degrees(std::acos(std::clamp(static_cast<double>(Cosine), -1.0, 1.0)))};
+	// a number up to 1 is read as the cosine (cone_of()), so a cone that narrow can't be told in degrees
+	return degrees > 1.0 ? short_number(degrees) : Number(Cosine);
 }
 
 // the tokens of one submodel, read in the order TSubModel::Load takes them
@@ -814,11 +816,12 @@ std::vector<Edit> RenameEdits(std::vector<Submodel> const &Records, std::size_t 
 	{
 		return edits;
 	}
-	auto const &old{Records[Record].name};
+	// the game finds the parent whatever the case of its letters (TModel3d::GetFromName())
+	auto const old{lowered(Records[Record].name)};
 	edits.emplace_back(Records[Record].nameSpan, std::string{Name});
 	for (auto const &record : Records)
 	{
-		if (record.parent == old)
+		if (lowered(record.parent) == old)
 		{
 			edits.emplace_back(record.parentSpan, std::string{Name});
 		}

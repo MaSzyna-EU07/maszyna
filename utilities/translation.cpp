@@ -300,4 +300,8 @@ const std::string& locale::coupling_name(int c)
 		return lookup_s(unknown);
 }
 
-locale Translations;
+locale &Translations()
+{
+	static locale instance;
+	return instance;
+}

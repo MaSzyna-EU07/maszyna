@@ -118,7 +118,7 @@ std::string changesOf(figures const &before, figures const &now) {
 			text += written(kind, item);
 		}
 	}
-	return text + std::format("kinds of lines gone {}\n", std::ranges::count_if(before, [&now](auto const &item) { return now.find(item.first) == now.end(); }));
+	return std::format("{}kinds of lines gone {}\n", text, std::ranges::count_if(before, [&now](auto const &item) { return now.find(item.first) == now.end(); }));
 }
 
 // a line of an expected file is the same as the one from now, but for the rounding of its numbers
@@ -499,11 +499,11 @@ std::string recompute(std::string const &scene, std::string const &, bool const 
 		before = std::move(now);
 	}
 	catenary_scene_refresh();
-	return text + std::format("==== all recomputed\n{}", changesOf(before, standing()));
+	return std::format("{}==== all recomputed\n{}", text, changesOf(before, standing()));
 }
 
 // every scene of data/catenary_scene/scenes put down by How and compared with its file in the folder Expected
-void checkScenes(std::string_view const expected, std::string (*how)(std::string const &, std::string const &, bool, test::catenary_world::fittings)) {
+template <typename How> void checkScenes(std::string_view const expected, How const how) {
 	std::filesystem::path const data{std::filesystem::path{EU07_UNIT_TESTS_DATA} / "catenary_scene"};
 	auto const catalogue{(data / "catalogue").generic_string() + "/"};
 	catenary_scene_data(catalogue);

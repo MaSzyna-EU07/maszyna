@@ -29,10 +29,14 @@ class time_panel : public ui_panel
 	float precipitation_intensity{0.f};
 	float visibility{10000.f};
 	float snow_depth{0.f}; // cm
+	bool time_edited{false};
+	bool date_edited{false};
 	bool weather_edited{false};
 	bool snow_edited{false};
 
 	void render_time();
+	// the controls of the time and of the date set to the clock of the simulation, those not changed by hand since the last Apply
+	void follow_clock();
 	void render_weather();
 	void render_now() const;
 	// the weather of the controls applied; with a kind of weather, one drawn of the climate for the month first

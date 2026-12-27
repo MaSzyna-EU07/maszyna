@@ -87,7 +87,15 @@ This is about the cab only. The physics, derailment included, and the noise of t
 
 A pantograph rises at the rate set by the pressure, about 0.14 m/s, and a gap to the wire over 1 cm cuts the voltage and trips the main breaker. Unevenness adds to this at high speed. On the tracks of Bałtyk a simulation gives a gap of 0.6 cm when the vertical value times the speed in km/h is 1150, for example 9.6 mm at 120 km/h, 16 mm at 70 km/h and 29 mm at 40 km/h. The values in the Id-14 table are higher than that. The wire alone can do it too: at `tor0290` on Bałtyk it rises by about 1%, so a pantograph keeps up to about 46 km/h there, and above that the breaker trips on a straight track as well.
 
-The physics takes the curve radius and the grade from the design, so unevenness doesn't change them. It adds only the cross level towards derailment, about 0.06 m/s² at `uneven 18` against a threshold of about 3.2 m/s².
+The physics takes the curve radius and the grade from the design, so unevenness doesn't change them. Towards derailment, by the criteria used unless `eu07.ini` says otherwise (`physics.derailment new`, `physics/derailment.h`), it counts in three ways:
+
+- **The cant under the vehicle:** the cross level tilts it, which is about 0.06 m/s² of lateral acceleration at `uneven 18`.
+- **The sideways waves:** they push the vehicle to the side it leans on already, the more the faster it goes, with the square of the speed: up to about 0.2 m/s² at `uneven 18` and 80 km/h, and more on a track with damage flags. An empty coach overturns at about 4 m/s², a locomotive at about 3.5 m/s².
+- **The cross level (position 4):** each millimetre takes 1% of the load off a wheel, 60% at most, so the flange climbs the rail sooner: 18% at `uneven 18`. This is the one to watch on a sharp curve, and it is absent on switches.
+
+These count below the speed limit of the track too. With `physics.derailment old` only the first one does, against a threshold of about 3.2 m/s².
+
+With `physics.trackbuckling auto` a track with a sideways value over 15 buckles in the heat at a temperature 3 degrees lower.
 
 ## Grading the tracks of any scenery
 

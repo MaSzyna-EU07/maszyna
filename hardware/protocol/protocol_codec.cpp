@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "hardware/protocol/protocol_codec.h"
 
-#include <cstring>
+#include <bit>
 
 namespace hardware
 {
@@ -67,18 +67,18 @@ std::uint32_t extract_uint32( std::uint8_t const *Data )
 
 } // anonymous namespace
 
-std::uint32_t crc32c( std::uint8_t const *Data, std::size_t const Size, std::uint32_t const Seed )
+std::uint32_t crc32c( std::span<std::uint8_t const> const Data, std::uint32_t const Seed )
 {
 	auto const &table = crc32c_table();
 	std::uint32_t crc = ~Seed;
-	for( std::size_t index = 0; index < Size; ++index )
+	for( auto const byte : Data )
 	{
-		crc = table[ ( crc ^ Data[ index ] ) & 0xFF ] ^ ( crc >> 8 );
+		crc = table[ ( crc ^ byte ) & 0xFF ] ^ ( crc >> 8 );
 	}
 	return ~crc;
 }
 
-void cobs_encode( std::uint8_t const *Data, std::size_t const Size, std::vector<std::uint8_t> &Output )
+void cobs_encode( std::span<std::uint8_t const> const Data, std::vector<std::uint8_t> &Output )
 {
 	Output.clear();
 	// the first byte holds the distance to the first zero, it's patched once that distance is known
@@ -86,11 +86,11 @@ void cobs_encode( std::uint8_t const *Data, std::size_t const Size, std::vector<
 	Output.emplace_back( 0 );
 	std::uint8_t code = 1;
 
-	for( std::size_t index = 0; index < Size; ++index )
+	for( auto const byte : Data )
 	{
-		if( Data[ index ] != 0 )
+		if( byte != 0 )
 		{
-			Output.emplace_back( Data[ index ] );
+			Output.emplace_back( byte );
 			++code;
 			if( code != 0xFF )
 			{
@@ -106,12 +106,12 @@ void cobs_encode( std::uint8_t const *Data, std::size_t const Size, std::vector<
 	Output[ codeposition ] = code;
 }
 
-bool cobs_decode( std::uint8_t const *Data, std::size_t const Size, std::vector<std::uint8_t> &Output )
+bool cobs_decode( std::span<std::uint8_t const> const Data, std::vector<std::uint8_t> &Output )
 {
 	Output.clear();
 	std::size_t index = 0;
 
-	while( index < Size )
+	while( index < Data.size() )
 	{
 		std::uint8_t const code = Data[ index ];
 		if( code == 0 )
@@ -121,13 +121,14 @@ bool cobs_decode( std::uint8_t const *Data, std::size_t const Size, std::vector<
 		}
 		++index;
 		std::size_t const runlength = static_cast<std::size_t>( code ) - 1;
-		if( index + runlength > Size )
+		if( index + runlength > Data.size() )
 		{
 			return false;
 		}
-		Output.insert( Output.end(), Data + index, Data + index + runlength );
+		auto const run = Data.subspan( index, runlength );
+		Output.insert( Output.end(), run.begin(), run.end() );
 		index += runlength;
-		if( ( code != 0xFF ) && ( index < Size ) )
+		if( ( code != 0xFF ) && ( index < Data.size() ) )
 		{
 			Output.emplace_back( 0 );
 		}
@@ -158,9 +159,9 @@ void encode_frame( packet_header const &Header, std::uint8_t const *Payload, std
 		packet.insert( packet.end(), Payload, Payload + PayloadSize );
 	}
 
-	append_uint32( packet, crc32c( packet.data(), packet.size() ) );
+	append_uint32( packet, crc32c( packet ) );
 
-	cobs_encode( packet.data(), packet.size(), Output );
+	cobs_encode( packet, Output );
 	Output.emplace_back( 0 );
 }
 
@@ -212,19 +213,15 @@ void payload_writer::write_int64( std::int64_t const Value )
 
 void payload_writer::write_float32( float const Value )
 {
-	std::uint32_t bits = 0;
-	std::memcpy( &bits, &Value, sizeof( bits ) );
-	append_uint32( m_data, bits );
+	append_uint32( m_data, std::bit_cast<std::uint32_t>( Value ) );
 }
 
 void payload_writer::write_float64( double const Value )
 {
-	std::uint64_t bits = 0;
-	std::memcpy( &bits, &Value, sizeof( bits ) );
-	write_uint64( bits );
+	write_uint64( std::bit_cast<std::uint64_t>( Value ) );
 }
 
-void payload_writer::write_string( std::string const &Value )
+void payload_writer::write_string( std::string_view const Value )
 {
 	auto const length = std::min( Value.size(), protocol_string_max );
 	m_data.emplace_back( static_cast<std::uint8_t>( length ) );
@@ -325,18 +322,12 @@ std::int64_t payload_reader::read_int64()
 
 float payload_reader::read_float32()
 {
-	std::uint32_t const bits = read_uint32();
-	float value = 0.0f;
-	std::memcpy( &value, &bits, sizeof( value ) );
-	return value;
+	return std::bit_cast<float>( read_uint32() );
 }
 
 double payload_reader::read_float64()
 {
-	std::uint64_t const bits = read_uint64();
-	double value = 0.0;
-	std::memcpy( &value, &bits, sizeof( value ) );
-	return value;
+	return std::bit_cast<double>( read_uint64() );
 }
 
 std::string payload_reader::read_string( std::size_t const Sizelimit )
@@ -367,15 +358,57 @@ void frame_decoder::set_frame_size_limit( std::size_t const Limit )
 	m_framesizelimit = std::clamp<std::size_t>( Limit, protocol_frame_size_min, protocol_frame_size_max );
 }
 
-void frame_decoder::feed( std::uint8_t const *Data, std::size_t const Size, std::vector<decoded_packet> &Output )
+void frame_decoder::decode( std::vector<decoded_packet> &Output )
+{
+	if( false == cobs_decode( m_buffer, m_scratch ) )
+	{
+		++m_stats.frame_errors;
+		return;
+	}
+	if( m_scratch.size() < protocol_header_size + protocol_crc_size )
+	{
+		++m_stats.length_errors;
+		return;
+	}
+	if( extract_uint16( m_scratch.data() ) != protocol_magic )
+	{
+		++m_stats.frame_errors;
+		return;
+	}
+	std::size_t const headersize = m_scratch[ 5 ];
+	std::size_t const payloadlength = extract_uint16( m_scratch.data() + 20 );
+	if( ( headersize < protocol_header_size ) || ( headersize + payloadlength + protocol_crc_size != m_scratch.size() ) )
+	{
+		++m_stats.length_errors;
+		return;
+	}
+	if( auto const checkedsize = m_scratch.size() - protocol_crc_size; extract_uint32( m_scratch.data() + checkedsize ) != crc32c( std::span { m_scratch }.first( checkedsize ) ) )
+	{
+		++m_stats.crc_errors;
+		return;
+	}
+
+	decoded_packet packet;
+	packet.header.protocol_major = m_scratch[ 2 ];
+	packet.header.protocol_minor = m_scratch[ 3 ];
+	packet.header.flags = m_scratch[ 4 ];
+	packet.header.type = static_cast<message_type>( extract_uint16( m_scratch.data() + 6 ) );
+	packet.header.session_id = extract_uint32( m_scratch.data() + 8 );
+	packet.header.sequence = extract_uint32( m_scratch.data() + 12 );
+	packet.header.timestamp_ms = extract_uint32( m_scratch.data() + 16 );
+	packet.header.payload_length = static_cast<std::uint16_t>( payloadlength );
+	packet.payload.assign( m_scratch.begin() + headersize, m_scratch.begin() + headersize + payloadlength );
+	++m_stats.frames;
+	Output.emplace_back( std::move( packet ) );
+}
+
+void frame_decoder::feed( std::span<std::uint8_t const> const Data, std::vector<decoded_packet> &Output )
 {
 	// worst case cobs expansion, plus the code byte
 	std::size_t const encodedlimit = m_framesizelimit + m_framesizelimit / 254 + 2;
 
-	for( std::size_t index = 0; index < Size; ++index )
+	for( auto const byte : Data )
 	{
-		std::uint8_t const byte = Data[ index ];
-
 		if( byte == 0 )
 		{
 			// frame delimiter; anything gathered so far is either a frame or debris to be dropped
@@ -385,53 +418,7 @@ void frame_decoder::feed( std::uint8_t const *Data, std::size_t const Size, std:
 			}
 			else if( false == m_buffer.empty() )
 			{
-				if( true == cobs_decode( m_buffer.data(), m_buffer.size(), m_scratch ) )
-				{
-					if( m_scratch.size() < protocol_header_size + protocol_crc_size )
-					{
-						++m_stats.length_errors;
-					}
-					else if( extract_uint16( m_scratch.data() ) != protocol_magic )
-					{
-						++m_stats.frame_errors;
-					}
-					else
-					{
-						std::size_t const headersize = m_scratch[ 5 ];
-						std::size_t const payloadlength = extract_uint16( m_scratch.data() + 20 );
-						if( ( headersize < protocol_header_size ) || ( headersize + payloadlength + protocol_crc_size != m_scratch.size() ) )
-						{
-							++m_stats.length_errors;
-						}
-						else
-						{
-							std::uint32_t const expectedcrc = extract_uint32( m_scratch.data() + m_scratch.size() - protocol_crc_size );
-							if( expectedcrc != crc32c( m_scratch.data(), m_scratch.size() - protocol_crc_size ) )
-							{
-								++m_stats.crc_errors;
-							}
-							else
-							{
-								decoded_packet packet;
-								packet.header.protocol_major = m_scratch[ 2 ];
-								packet.header.protocol_minor = m_scratch[ 3 ];
-								packet.header.flags = m_scratch[ 4 ];
-								packet.header.type = static_cast<message_type>( extract_uint16( m_scratch.data() + 6 ) );
-								packet.header.session_id = extract_uint32( m_scratch.data() + 8 );
-								packet.header.sequence = extract_uint32( m_scratch.data() + 12 );
-								packet.header.timestamp_ms = extract_uint32( m_scratch.data() + 16 );
-								packet.header.payload_length = static_cast<std::uint16_t>( payloadlength );
-								packet.payload.assign( m_scratch.begin() + headersize, m_scratch.begin() + headersize + payloadlength );
-								++m_stats.frames;
-								Output.emplace_back( std::move( packet ) );
-							}
-						}
-					}
-				}
-				else
-				{
-					++m_stats.frame_errors;
-				}
+				decode( Output );
 			}
 			m_buffer.clear();
 			continue;

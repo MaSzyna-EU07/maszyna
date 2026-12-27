@@ -1309,12 +1309,13 @@ bool editor_mode::lay_crossover(int const Shape, glm::dvec3 const &Press, glm::d
 	if (false == started)
 		return false;
 	tool.mouse = {Release.x, tool.point.y, Release.z};
-	auto const steps{m_history.size()};
+	// the last step, not their number: a full history drops one for each it takes
+	auto const step{history_state().first};
 	if (tool.curved)
 		insert_curved_connection();
 	else
 		insert_connection();
-	if (m_history.size() == steps)
+	if (history_state().first == step)
 		return false;
 	// both switches joined to their tracks at the start and at the end of the main track, else the line under them moved
 	// and it's taken back

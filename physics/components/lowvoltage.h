@@ -66,7 +66,7 @@ class LowVoltageSupply
 		auto const toolow{config.nominalBatteryVoltage / batteryVoltage > 1.57};
 		if (batteryVoltage > config.nominalBatteryVoltage)
 		{
-			batteryVoltage = config.nominalBatteryVoltage; // wstrzymanie ładowania pow. 110V
+			batteryVoltage = config.nominalBatteryVoltage; // no charging above the nominal voltage
 		}
 		if (batteryVoltage < 0.01)
 		{

@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "widgets/cameraview_extcam.h"
 #include "application/phonepanel.h"
 #include "application/drivinglessonoverlay.h"
+#include "launcher/saved_games.h"
 
 class driver_ui : public ui_layer {
 
@@ -79,4 +80,5 @@ private:
 	ui::cameraview_panel m_cameraviewpanel;
 	PhonePanel m_phonepanel;
 	driving_lesson_overlay m_lesson;
+	ui::pause_saving m_pausesaving;
 };

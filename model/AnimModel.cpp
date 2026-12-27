@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "model/AnimModel.h"
+#include "scene/exactplaces.h"
 #include "model/modelwords.h"
 #include <cmath>
 #include <limits>
@@ -356,7 +357,10 @@ void report_unread_model( std::string &Name, bool const Terrain ) {
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
-    // an instance given another model (a power pole made anew) keeps none of the lights and variants of the one before
+    // an instance given another model (a power pole made anew) keeps none of the clips, lights and variants of the one before
+    m_clips.clear();
+    m_channels.clear();
+    m_autoplaystarted = false;
     LightsOn = {};
     LightsOff = {};
     sm_winter_variant = nullptr;
@@ -365,6 +369,8 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     sm_autumn_variant = nullptr;
     iNumLights = 0;
     m_skinschanged = {};
+    m_missingmodel.clear();
+    m_missinglights.clear();
     if( true == Global.test.skip_assets() && false == ter ) {
         // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
         // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
@@ -376,6 +382,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     }
     if (!Init( name, texture ))
     {
+        m_missingmodel = name;
         report_unread_model( name, ter );
     }
     else
@@ -414,6 +421,17 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, Where
 
 } // namespace
 
+// keeps a value of the Block (lights or lightcolors) of a model which couldn't be read. which lights it has isn't known, so
+// the words go out as they came in
+void TAnimModel::keepMissingLight( std::string_view const Block, int const Index, std::string const &Word )
+{
+    if( m_missingmodel.empty() ) { return; }
+    if( Index == 0 ) {
+        m_missinglights.append( Block ).append( " " );
+    }
+    m_missinglights.append( Word ).append( " " );
+}
+
 bool TAnimModel::Load(cParser *parser, bool ter)
 { // rozpoznanie wpisu modelu i ustawienie świateł
     // what Load() does with each of the words of the definition, as they are read
@@ -428,6 +446,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
             model.assign_model( name, texture, terrain );
         }
         void Light( int const Index, std::string const &Word ) const {
+            model.keepMissingLight( "lights", Index, Word );
             if( Index < model.iNumLights ) {
                 // stan światła jest liczbą z ułamkiem
                 // not LightSet(), which takes it for a light switched on just now
@@ -435,6 +454,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
             }
         }
         void LightColour( int const Index, std::string const &Word ) const {
+            model.keepMissingLight( "lightcolors", Index, Word );
             if( Index < model.iNumLights
              && Word != "-1" ) { // -1 leaves the default color intact
                 model.m_lightcolors[ Index ] = light_colour( Word, model.m_lightcolors[ Index ], [ this ]() { return data_number::where( parser ); } );
@@ -472,6 +492,12 @@ void TAnimModel::Load( model_words::record_values const &Values, std::function<s
     replace_slashes( name );
     replace_slashes( skin );
     assign_model( name, skin, false );
+    for( int index = 0; index < static_cast<int>( Values.lights.size() ); ++index ) {
+        keepMissingLight( "lights", index, Values.lights[ index ] );
+    }
+    for( int index = 0; index < static_cast<int>( Values.colours.size() ); ++index ) {
+        keepMissingLight( "lightcolors", index, Values.colours[ index ] );
+    }
     for( int index = 0; index < static_cast<int>( Values.lights.size() ) && index < iNumLights; ++index ) {
         // stan światła jest liczbą z ułamkiem
         LightSet( index, data_number::read_or<float>( Values.lights[ index ], lsLights[ index ], "the state of a light", Place(), logtype::model ) );
@@ -673,6 +699,7 @@ std::shared_ptr<TAnimContainer> TAnimModel::AddContainer(std::string const &Name
 		auto tmp = std::make_shared<TAnimContainer>();
         tmp->Init(tsb);
 		m_animlist.push_back(tmp);
+		mark_altered();
 		// containers are added by events after the instance was loaded and bucketed;
 		// the instanced path skips RaAnimate(), so this instance has to be drawn on its own
 		if( m_instanceable ) { ++s_instanceable_revoked; }
@@ -1078,6 +1105,7 @@ void TAnimModel::apply_clips() {
     auto *root { pModel->GetSMRoot() };
     auto const count { pModel->submodel_count() };
     for( auto const &playing : m_clips ) {
+        if( playing.clip >= clips.size() ) { continue; }
         auto const &clip { clips[ playing.clip ] };
         auto const time { animation::clip_time( clip, playing.held.value_or( ( now - playing.start ) * playing.speed ) ) };
         for( auto const &node : clip.nodes ) {
@@ -1193,11 +1221,46 @@ std::optional<std::tuple<float, float, std::optional<glm::vec3>> > TAnimModel::L
 	return std::make_tuple(lsLights[n], m_lightopacities[n], color);
 }
 
+std::size_t instance_table::place_of(TAnimModel const *Item)
+{
+	auto const stands{[this](TAnimModel const *Model) { return Model->m_tableplace < m_items.size() && m_items[Model->m_tableplace] == Model; }};
+	// one which was never put in the table
+	if (Item->m_tableplace == TAnimModel::no_place)
+		return m_items.size();
+	if (false == stands(Item))
+	{
+		// the places changed since, as a region of the logic was let go of or loaded again (world.regions)
+		for (std::uint32_t place{0}; auto *model : m_items)
+		{
+			if (model != nullptr)
+				model->m_tableplace = place;
+			++place;
+		}
+	}
+	return stands(Item) ? Item->m_tableplace : m_items.size();
+}
+
+std::vector<TAnimModel const *> instance_table::altered()
+{
+	std::vector<std::pair<std::size_t, TAnimModel const *>> found;
+	for (auto const *entry{altered_model::first()}; entry != nullptr; entry = entry->next())
+	{
+		if (auto const place{place_of(entry->model())}; place < m_items.size())
+			found.emplace_back(place, entry->model());
+	}
+	std::ranges::sort(found);
+	std::vector<TAnimModel const *> models;
+	models.reserve(found.size());
+	std::ranges::transform(found, std::back_inserter(models), [](auto const &Entry) { return Entry.second; });
+	return models;
+}
+
 void TAnimModel::SkinSet( int const Index, material_handle const Material ) {
 
     auto const skin { std::clamp( Index, 1, 4 ) };
     m_materialdata.replacable_skins[ skin ] = Material;
     m_skinschanged[ skin - 1 ] = true;
+    mark_altered();
     // the instance stays in the bucket of its old skin set, where it would get the textures of the batch
     if( m_instanceable ) { ++s_instanceable_revoked; }
     m_instanceable = false;
@@ -1272,7 +1335,10 @@ TAnimModel::surroundings() const {
 std::string
 TAnimModel::exportedModel() const {
 
-    if( pModel == nullptr ) { return "none"; }
+    if( pModel == nullptr ) {
+        // a model which couldn't be read goes out as it came in, so the scenery finds it once its file is there
+        return m_missingmodel.empty() ? "none" : m_missingmodel;
+    }
     // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
     if( auto const variant { treegenx::variant_of( ToLower( pModel->NameGet() ) ) }; false == variant.empty() ) {
         return variant + ".t3d";
@@ -1305,6 +1371,8 @@ TAnimModel::exportedSkin() const {
 void
 TAnimModel::exportLights( std::ostream &Output ) const {
 
+    // those of a model which couldn't be read, the way they came in
+    Output << m_missinglights;
     // light submodels activation configuration
     if( iNumLights > 0 ) {
         Output << "lights ";
@@ -1331,6 +1399,8 @@ TAnimModel::exportLights( std::ostream &Output ) const {
 void
 TAnimModel::export_as_text_( std::ostream &Output ) const {
 
+    // the three decimals are for the model alone, what is written after it has its own
+    scene::exact_places const format { Output };
     // header
     Output << "model ";
 
