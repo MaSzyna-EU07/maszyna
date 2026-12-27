@@ -34127,6 +34127,10 @@ msgid "barrier"
 msgstr "barrier"
 
 msgctxt "eu07-package"
+msgid "busbay"
+msgstr "busbay"
+
+msgctxt "eu07-package"
 msgid "bend"
 msgstr "wygięcie"
 
