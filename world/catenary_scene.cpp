@@ -13889,12 +13889,45 @@ move_disconnector( scene_disconnector &Item, linked_renames const &Renames, std:
     Item.file = File;
 }
 
-// the outlets of the substations left in the file: the disconnectors which went from it under their new names
+// the disconnector is on a chain supplied from the substation, the whole or a section of it
+bool
+fed_from( scene_disconnector const &Item, std::string const &Station ) {
+    return std::ranges::any_of( Chains, [ & ]( scene_chain const &Chain ) {
+        return false == Chain.removed && Chain.file == Item.file && disconnector_on( Item.data, Chain.data.name )
+            && ( Chain.data.power == Station || std::ranges::any_of( Chain.data.insulators, [ &Station ]( auto const &Insulator ) { return Insulator.power == Station; } ) ); } );
+}
+
+// an outlet of the substation naming a disconnector means this one: the one in the file of the substation, and without one there that of
+// another file, as the electrical network looks for it by the name alone. Of more such ones that on a chain supplied from the substation
+bool
+outlet_means( scene_substation const &Station, std::string_view const Name, std::size_t const Index ) {
+    auto const &item { Disconnectors[ Index ] };
+    if( item.data.name != Name ) { return false; }
+    if( item.file == Station.file ) { return true; }
+    auto rival { false };
+    for( auto const &other : Disconnectors ) {
+        if( other.removed || &other == &item || other.data.name != Name ) { continue; }
+        if( other.file == Station.file ) { return false; }
+        rival = rival || fed_from( other, Station.data.name );
+    }
+    return false == rival || fed_from( item, Station.data.name );
+}
+
+// the outlets of the substations, in whichever file they are, follow the new name of the disconnector they mean
 void
-repoint_outlets( std::string_view const Source, linked_renames const &Renames ) {
-    for( auto &station : Substations ) {
-        if( station.removed || station.file != Source ) { continue; }
-        for( auto &outlet : station.data.outlets ) { apply_rename( outlet.disconnector, Renames.disconnectors ); }
+repoint_outlets( std::size_t const Index, std::string const &Name ) {
+    auto const old { Disconnectors[ Index ].data.name };
+    for( std::size_t index = 0; index < Substations.size(); ++index ) {
+        auto const &station { Substations[ index ] };
+        if( station.removed || false == outlet_means( station, old, Index ) ) { continue; }
+        auto data { station.data };
+        auto touched { false };
+        for( auto &outlet : data.outlets ) {
+            if( outlet.disconnector != old ) { continue; }
+            outlet.disconnector = Name;
+            touched = true;
+        }
+        if( touched ) { catenary_substation_update( index, data ); }
     }
 }
 
@@ -13924,11 +13957,14 @@ repoint_parallels( linked_entries const &Entries, linked_renames const &Renames 
 
 void
 move_entries( linked_entries const &Entries, linked_renames const &Renames, std::string const &File ) {
+    // before anything goes: the outlets are matched by the files and the chains as they are
+    for( auto const d : Entries.disconnectors ) {
+        if( auto const renamed { Renames.disconnectors.find( Disconnectors[ d ].data.name ) }; renamed != Renames.disconnectors.end() ) { repoint_outlets( d, renamed->second ); }
+    }
     move_suspensions( Entries, Renames, File );
     for( auto const c : Entries.chains ) { move_chain( Chains[ c ], Renames, File ); }
     for( auto const d : Entries.disconnectors ) { move_disconnector( Disconnectors[ d ], Renames, File ); }
     if( false == Entries.disconnectors.empty() ) { ++disconnector_state().generation; }
-    repoint_outlets( Entries.source, Renames );
     for( auto const a : Entries.anchors ) {
         apply_rename( Anchors[ a ].data.name, Renames.anchors );
         Anchors[ a ].file = File;
@@ -13950,12 +13986,53 @@ reassemble_entries( linked_entries const &Entries ) {
     for( auto const e : Entries.earthings ) { assemble_earthing( Earthings[ e ] ); }
 }
 
+// the same file for the disk, whatever the way its name is written
+std::string
+same_file_key( std::string const &Name ) {
+    return std::filesystem::path { file_key( Name ) }.lexically_normal().generic_string();
+}
+
+std::string stored_only_file( std::string const &Path );
+
+// a file the scenery doesn't have, but the disk (or the world source) does: another scenery may use it
+bool
+foreign_file( std::string const &File ) {
+    if( file_named( File ) != nullptr ) { return false; }
+    for( std::size_t layer = 1; layer <= scene::Layers.size(); ++layer ) {
+        auto const handle { static_cast<scene::layer_handle>( layer ) };
+        if( scene::Layers.listed( handle ) && scene::Layers.layer( handle ).name == File ) { return false; }
+    }
+    auto const path { Global.asCurrentSceneryPath + File };
+    std::error_code error;
+    return std::filesystem::exists( path, error ) || false == stored_only_file( path ).empty();
+}
+
 } // namespace
 
+std::string
+catenary_scene_file_name( std::string const &Wanted ) {
+    if( Wanted.empty() || file_named( Wanted ) != nullptr ) { return Wanted; }
+    auto const key { same_file_key( Wanted ) };
+    for( auto const &file : known_files().list ) {
+        if( same_file_key( file.name ) == key ) { return file.name; }
+    }
+    for( std::size_t layer = 1; layer <= scene::Layers.size(); ++layer ) {
+        auto const handle { static_cast<scene::layer_handle>( layer ) };
+        if( scene::Layers.listed( handle ) && same_file_key( scene::Layers.layer( handle ).name ) == key ) { return scene::Layers.layer( handle ).name; }
+    }
+    return Wanted;
+}
+
 catenary_move_result
-catenary_scene_move( std::size_t const Index, std::string const &File, bool const Apply ) {
+catenary_scene_move( std::size_t const Index, std::string const &Wanted, bool const Apply ) {
     catenary_move_result result;
+    // two spellings of one file would be two files here, written one over the other
+    auto const File { catenary_scene_file_name( Wanted ) };
     if( Index >= Suspensions.size() || Suspensions[ Index ].removed || File.empty() || Suspensions[ Index ].file == File ) { return result; }
+    if( foreign_file( File ) ) {
+        result.on_disk = true;
+        return result;
+    }
     auto const entries { entries_linked_to( Index ) };
     auto const renames { renames_in( entries, File ) };
     result.suspensions = entries.suspensions.size();
@@ -15144,18 +15221,7 @@ catenary_disconnector_rename( std::size_t const Index, std::string const &Name )
     if( std::ranges::any_of( Disconnectors, [ &file, &Name ]( scene_disconnector const &Other ) { return false == Other.removed && Other.file == file && Other.data.name == Name; } ) ) {
         return false;
     }
-    for( std::size_t station = 0; station < Substations.size(); ++station ) {
-        if( Substations[ station ].removed || Substations[ station ].file != file ) { continue; }
-        auto data { Substations[ station ].data };
-        auto touched { false };
-        for( auto &outlet : data.outlets ) {
-            if( outlet.disconnector == old ) {
-                outlet.disconnector = Name;
-                touched = true;
-            }
-        }
-        if( touched ) { catenary_substation_update( station, data ); }
-    }
+    repoint_outlets( Index, Name );
     auto data { Disconnectors[ Index ].data };
     data.name = Name;
     return catenary_disconnector_update( Index, data );

@@ -2795,6 +2795,9 @@ void catenary_editor::catenary_file_follow()
 		else if (auto const stored{EditorSettings.catenary_file(Global.SceneryFile)}; false == stored.empty() && stored != tool.file)
 			*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", stored.c_str()).out = '\0';
 	}
+	// typed another way than the scenery has it: that file, not a second one written over it
+	if (auto const known{catenary_scene_file_name(tool.file)}; known != tool.file)
+		*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", known).out = '\0';
 	catenary_scene_target(tool.file);
 	if (tool.file[0] == '\0')
 		return;
@@ -7093,6 +7096,21 @@ std::string catenary_editor::catenary_connect_named(std::size_t const Index, std
 	return data.name;
 }
 
+namespace
+{
+// what stands in the spans to the anchors and can't stay there once pole Pa of First is joined with pole Pb of Second
+// (catenary_connect_join): a chain turned round has no entry for a fitting before its first pole
+std::size_t fittings_lost(catenary::chain const *First, std::size_t const Pa, catenary::chain const *Second, std::size_t const Pb)
+{
+	std::size_t lost{0};
+	if (First != nullptr && (Second != nullptr || (Pa == 0 && First->suspensions.size() > 1)))
+		lost += catenary::loose_fittings(*First, false);
+	if (First != nullptr && Second != nullptr)
+		lost += catenary::loose_fittings(*Second, Pb == 0 && false == Second->anchor_end.empty());
+	return lost;
+}
+} // namespace
+
 // the chain the span ends up in: From's chain with From last then To (and To's chain from To on), or From put before To on To's
 // chain, or a new chain of the two. returns its index
 int catenary_editor::catenary_connect_join(connect_ends const &Ends)
@@ -7349,6 +7367,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	ends.file = file;
 	ends.namea = catenary_connect_named(from, file);
 	ends.nameb = catenary_connect_named(To, file);
+	auto const lost{fittings_lost(chaina, pa, chainb, pb)};
 	auto const result{catenary_connect_join(ends)};
 	catenary_connect_second_net(result, secondfrom, secondto, ends);
 	tool.chain_selected = result;
@@ -7357,6 +7376,8 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	tool.selected = static_cast<int>(To);
 	tool.probed = false;
 	tool.status = format(STR_C("Span %s - %s hung; LMB the next pole, or stop with the button"), ends.namea.c_str(), ends.nameb.c_str());
+	if (lost > 0)
+		tool.status += ". " + format(STR_C("Section insulators and connections removed with the spans to the anchors: %d"), static_cast<int>(lost));
 }
 
 namespace
@@ -14396,7 +14417,7 @@ bool catenary_editor::catenary_pull_next(TTrack &Track, int const Path)
 void catenary_editor::catenary_move_to_file(std::size_t const index)
 {
 	auto &tool{m_catenary};
-	std::string const target{tool.move_file};
+	auto const target{catenary_scene_file_name(tool.move_file)};
 	// the file of a layer takes the entries straight, another one is a catenary file of its own included by the active layer
 	auto const active{scene::Layers.active()};
 	if (catenary_layer_of(target) != 0)
@@ -14452,6 +14473,8 @@ void catenary_editor::render_catenary_move_ui()
 	item_tooltip("The catenary file the chain goes to");
 	ImGui::PopItemWidth();
 	auto const plan{catenary_scene_move(index, tool.move_file, false)};
+	if (plan.on_disk)
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("This file is on the disk, but the scenery doesn't include it: it would be written over"));
 	if (plan.total() == 0)
 		ImGui::BeginDisabled();
 	if (ImGui::Button(STR_C("Move the chain to this file")))

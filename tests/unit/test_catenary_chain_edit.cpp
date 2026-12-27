@@ -182,3 +182,17 @@ TEST_CASE("catenary chain: cut in two, each part keeps what stands in its spans 
 	CHECK(second.connections.front().after == "p2");
 	CHECK(second.shared.empty());
 }
+
+TEST_CASE("catenary chain: the fittings of the span to the anchor are counted before they go") {
+	auto anchored{line()};
+	anchored.anchor_end = "k1";
+	CHECK(catenary::loose_fittings(anchored, false) == 0);
+	anchored.insulators.push_back({.after = "p3", .power = "", .at = 3.0});
+	anchored.connections.push_back({.after = "p3", .card = "0642", .other = "x", .at = 5.0});
+	CHECK(catenary::loose_fittings(anchored, true) == 0);
+	CHECK(catenary::loose_fittings(anchored, false) == 2);
+
+	catenary::reverse_chain(anchored, lengths);
+	CHECK(anchored.insulators.size() == 1);
+	CHECK(anchored.connections.size() == 1);
+}

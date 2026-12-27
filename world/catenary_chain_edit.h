@@ -69,11 +69,25 @@ inline bool connects_feeder(chain::connection const &Connection)
 	return Connection.card == "0650" || Connection.card == "0652";
 }
 
+// the spans a fitting can stand in. Anchored: with the one from the last pole to the anchor
+inline std::size_t fitting_spans(chain const &Chain, bool const Anchored)
+{
+	return Chain.suspensions.size() - (Anchored || Chain.suspensions.empty() ? 0 : 1);
+}
+
+// how many section insulators and connections drop_loose_fittings() takes away
+inline std::size_t loose_fittings(chain const &Chain, bool const Anchored)
+{
+	auto const spans{fitting_spans(Chain, Anchored)};
+	auto const loose = [&Chain, spans](auto const &Fitting) { return chain_position(Chain, Fitting.after) >= spans; };
+	return static_cast<std::size_t>(std::ranges::count_if(Chain.insulators, loose) + std::ranges::count_if(Chain.connections, loose));
+}
+
 // what stands in a span which isn't there: after a pole of another chain, or after the last pole. Anchored: past the last pole the span
 // to the anchor stays
 inline void drop_loose_fittings(chain &Chain, bool const Anchored)
 {
-	auto const spans{Chain.suspensions.size() - (Anchored || Chain.suspensions.empty() ? 0 : 1)};
+	auto const spans{fitting_spans(Chain, Anchored)};
 	auto const loose = [&Chain, spans](std::string_view const After) { return chain_position(Chain, After) >= spans; };
 	std::erase_if(Chain.insulators, [&loose](auto const &Insulator) { return loose(Insulator.after); });
 	std::erase_if(Chain.connections, [&loose](auto const &Connection) { return loose(Connection.after); });

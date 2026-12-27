@@ -6419,6 +6419,12 @@ msgstr "Przenieś ciąg do tego pliku"
 msgid "Moved to %s: poles %d, chains %d, anchors %d, gantries %d, earthing %d, disconnectors %d; renamed %d (Ctrl+Z doesn't take it back, move them back instead)"
 msgstr "Przeniesione do %s: słupów %d, łańcuchów %d, kotwień %d, bramek %d, uszynień %d, odłączników %d; nowych nazw %d (Ctrl+Z tego nie cofa – przenieś z powrotem)"
 
+msgid "This file is on the disk, but the scenery doesn't include it: it would be written over"
+msgstr "Ten plik jest na dysku, ale sceneria go nie dołącza: zostałby nadpisany"
+
+msgid "Section insulators and connections removed with the spans to the anchors: %d"
+msgstr "Izolatory sekcyjne i połączenia usunięte razem z przęsłami do kotwień: %d"
+
 msgid "Give another file than the one of the pole"
 msgstr "Podaj inny plik niż plik słupa"
 

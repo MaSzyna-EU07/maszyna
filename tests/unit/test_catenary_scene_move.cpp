@@ -11,6 +11,8 @@
 #include "world/catenary_scene.h"
 
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -143,4 +145,73 @@ TEST_CASE("catenary scene: a new name of a moved pole isn't the one of another p
 
 	REQUIRE(catenary_chain_get(0) != nullptr);
 	CHECK(catenary_chain_get(0)->suspensions == std::vector<std::string>{"t1_3", "t1_2"});
+}
+
+TEST_CASE("catenary scene: the outlet of a substation follows its disconnector through another file") {
+	catalogue const read;
+	test::catenary_world::session const session{test::catenary_world::fittings::none};
+	load(line, "net.txt");
+	load(taken, "third.txt");
+	catenary_scene_resolve();
+	auto const outlet = [] { return catenary_substation_get(0)->outlets.front().disconnector; };
+	REQUIRE(catenary_substation_get(0) != nullptr);
+
+	// nothing of those names there: the substation stays in net.txt, its disconnector goes
+	CHECK(catenary_scene_move(0, "other.txt", true).renamed == 0);
+	CHECK(outlet() == "sw");
+
+	SUBCASE("moved again, to a file with a disconnector of that name") {
+		CHECK(catenary_scene_move(0, "third.txt", true).renamed == 3);
+		CHECK(catenary_disconnector_get(0)->name == "sw_2");
+		CHECK(outlet() == "sw_2");
+		CHECK(catenary_scene_file_changed("net.txt"));
+	}
+	SUBCASE("given another name") {
+		CHECK(catenary_disconnector_rename(0, "swa"));
+		CHECK(outlet() == "swa");
+	}
+	SUBCASE("the disconnector of another substation given another name") {
+		// the one of third.txt, on a chain supplied from zas2
+		CHECK(catenary_disconnector_rename(2, "swb"));
+		CHECK(outlet() == "sw");
+	}
+}
+
+TEST_CASE("catenary scene: a file the scenery has, written another way, is the same file") {
+	catalogue const read;
+	test::catenary_world::session const session{test::catenary_world::fittings::none};
+	load(line, "net.txt");
+	load(taken, "sub/other.txt");
+	catenary_scene_resolve();
+
+	CHECK(catenary_scene_file_name("NET.txt") == "net.txt");
+	CHECK(catenary_scene_file_name("./net.txt") == "net.txt");
+	CHECK(catenary_scene_file_name("Sub\\Other.txt") == "sub/other.txt");
+	CHECK(catenary_scene_file_name("New.txt") == "New.txt");
+	CHECK(catenary_scene_move(0, "NET.txt", true).total() == 0);
+	CHECK(catenary_scene_move(0, "Sub\\Other.txt", true).chains == 2);
+	CHECK(catenary_chain_file(0) == "sub/other.txt");
+	CHECK(catenary_scene_files().size() == 2);
+}
+
+TEST_CASE("catenary scene: a chain doesn't go to a file which the scenery doesn't include") {
+	catalogue const read;
+	test::catenary_world::session const session{test::catenary_world::fittings::none};
+	load(line, "net.txt");
+	catenary_scene_resolve();
+	auto const folder{std::filesystem::temp_directory_path() / "eu07_catenary_scene_move"};
+	std::filesystem::create_directories(folder);
+	std::ofstream{folder / "foreign.txt"} << "// of another scenery\n";
+	auto const scenery{Global.asCurrentSceneryPath};
+	Global.asCurrentSceneryPath = folder.generic_string() + "/";
+
+	auto const refused{catenary_scene_move(0, "foreign.txt", true)};
+	auto const moved{catenary_scene_move(0, "new.txt", true)};
+
+	Global.asCurrentSceneryPath = scenery;
+	std::filesystem::remove_all(folder);
+	CHECK(refused.on_disk);
+	CHECK(refused.total() == 0);
+	CHECK_FALSE(moved.on_disk);
+	CHECK(moved.chains == 2);
 }
