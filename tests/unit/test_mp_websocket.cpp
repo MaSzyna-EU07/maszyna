@@ -152,7 +152,7 @@ private:
 			return {};
 		}
 		auto const rest{std::string_view(request).substr(key + name.size())};
-		return "HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: " + network::compute_ws_accept_key(rest.substr(0, rest.find("\r\n"))) + "\r\n\r\n";
+		return "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + network::compute_ws_accept_key(rest.substr(0, rest.find("\r\n"))) + "\r\n\r\n";
 	}
 
 	asio::io_context context;
@@ -354,7 +354,7 @@ def serve(connection):
             if line.lower().startswith(b'sec-websocket-key:'):
                 key = line.split(b':', 1)[1].strip()
         accept = base64.b64encode(hashlib.sha1(key + b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest())
-        tls.sendall(b'HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: ' + accept + b'\r\n\r\n')
+        tls.sendall(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + b'\r\n\r\n')
         while len(head := stream.read(2)) == 2:
             length = head[1] & 127
             extended = stream.read({126: 2, 127: 8}.get(length, 0))

@@ -35,9 +35,14 @@ class Scenery
 	{
 		test::reset_engine();
 		test::reset_scenery();
+		test::measured_tracks() = true;
 		simulation::Region = m_region.get();
 	}
-	~Scenery() { simulation::Region = nullptr; }
+	~Scenery()
+	{
+		test::measured_tracks() = false;
+		simulation::Region = nullptr;
+	}
 	Scenery(Scenery const &) = delete;
 	Scenery &operator=(Scenery const &) = delete;
 

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "network/mp_limits.h"
+#include "network/mp_protocol.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,7 +35,8 @@ TEST_CASE("mp_limits: a rate allows a burst, then what comes back with time")
 TEST_CASE("mp_limits: the vehicles made for one player and for all of them")
 {
 	network::VehicleBudget budget;
-	for (int i = 0; i < network::limits::vehiclesMadePerPlayer; ++i)
+	constexpr int perPlayer{static_cast<int>(network::limits::vehiclesMadePerPlayer)};
+	for (int i = 0; i < perPlayer; ++i)
 	{
 		REQUIRE_FALSE(budget.Spent("greedy"));
 		budget.Count("greedy");
@@ -42,13 +44,35 @@ TEST_CASE("mp_limits: the vehicles made for one player and for all of them")
 	CHECK(budget.Spent("greedy"));
 	CHECK_FALSE(budget.Spent("other"));
 	// under new logins all the time, as a hostile server could send them
-	for (int i = network::limits::vehiclesMadePerPlayer; i < network::limits::vehiclesMade; ++i)
+	for (int i = perPlayer; i < network::limits::vehiclesMade; ++i)
 	{
 		auto const login{"player" + std::to_string(i)};
 		REQUIRE_FALSE(budget.Spent(login));
 		budget.Count(login);
 	}
 	CHECK(budget.Spent("other"));
+}
+
+TEST_CASE("mp_limits: what a player was given comes back with time")
+{
+	network::VehicleBudget budget;
+	while (false == budget.Spent("jan"))
+	{
+		budget.Count("jan");
+	}
+	budget.Refill(std::numeric_limits<double>::quiet_NaN());
+	budget.Refill(-10.0);
+	CHECK(budget.Spent("jan"));
+	budget.Refill(network::limits::vehiclesMadeTime / network::limits::vehiclesMadePerPlayer);
+	CHECK_FALSE(budget.Spent("jan"));
+
+	network::RateLimit limit{{2.0, 1.0}};
+	CHECK(limit.Take(2.0));
+	limit.Refill(std::numeric_limits<double>::quiet_NaN());
+	CHECK_FALSE(limit.Ready());
+	CHECK(limit.Wait() == doctest::Approx(1.0));
+	limit.Refill(1.0);
+	CHECK(limit.Take());
 }
 
 namespace
@@ -152,9 +176,9 @@ TEST_CASE("mp_limits: a vehicle standing in another one is looked at again later
 	CHECK(motion.Steady());
 }
 
-TEST_CASE("mp_limits: the wait before another login grows, up to two minutes")
+TEST_CASE("mp_limits: the wait before another login grows up to the longest")
 {
-	network::RetryDelay delay;
+	network::RetryDelay delay{30.0, 120.0};
 	CHECK(delay.Next() == doctest::Approx(30.0));
 	CHECK(delay.Next() == doctest::Approx(60.0));
 	CHECK(delay.Next() == doctest::Approx(120.0));
@@ -183,9 +207,10 @@ Ride ride(double const speed, std::vector<std::pair<int, double>> const &paces, 
 	Ride seen;
 	double sentAt{0.0};
 	double now{0.0};
-	double drawn{0.0};
-	double from{0.0};
-	double to{0.0};
+	network::remote_vehicle_state drawn;
+	network::remote_vehicle_state from;
+	network::remote_vehicle_state to;
+	to.vel = speed * 3.6;
 	int count{0};
 	for (auto const &[states, apart] : paces)
 	{
@@ -193,22 +218,23 @@ Ride ride(double const speed, std::vector<std::pair<int, double>> const &paces, 
 		{
 			sentAt += apart;
 			double const comes = sentAt + 0.05 + jitter * std::abs(std::sin(1.7 * ++count));
-			for (; now < comes; now += frame)
+			while (now < comes)
 			{
 				clock.Advance(frame);
-				double const next = from + (to - from) * clock.Share() + speed * clock.Beyond();
-				motion.Moved({0.0, 0.0, next}, speed, frame, true);
+				auto const next = network::DrawnState(from, to, clock);
+				motion.Moved(next.pos, speed, frame, true);
 				if (now > 4.0)
 				{
-					seen.slowest = std::min(seen.slowest, (next - drawn) / (speed * frame));
-					seen.fastest = std::max(seen.fastest, (next - drawn) / (speed * frame));
+					seen.slowest = std::min(seen.slowest, (next.pos.z - drawn.pos.z) / (speed * frame));
+					seen.fastest = std::max(seen.fastest, (next.pos.z - drawn.pos.z) / (speed * frame));
 					seen.steady = seen.steady && motion.Steady();
 				}
 				drawn = next;
+				now += frame;
 			}
 			clock.StateCame();
 			from = drawn;
-			to = speed * sentAt;
+			to.pos.z = speed * sentAt;
 		}
 	}
 	return seen;

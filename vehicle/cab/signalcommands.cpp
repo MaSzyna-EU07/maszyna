@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Event.h"
 #include "simulation/simulationtime.h"
 #include "vehicle/Camera.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "model/MdlMngr.h"
 #include "model/Model3d.h"

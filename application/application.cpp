@@ -71,7 +71,9 @@ http://mozilla.org/MPL/2.0/.
 #endif
 
 #include "rendering/common/watersurroundings.h"
-#include "network/mp_protocol.h"
+#include "application/adminpanel.h"
+#include "application/sessionlobby.h"
+#include "network/mp_options.h"
 #include "network/mp_websocket.h"
 
 #ifdef _WIN32
@@ -1332,6 +1334,10 @@ bool eu07_application::push_mode(mode const Mode)
 			m_modes[Mode] = std::make_shared<driver_mode>();
 		if (Mode == editor)
 			m_modes[Mode] = std::make_shared<editor_mode>();
+		if (Mode == sessionlobby)
+			m_modes[Mode] = std::make_shared<sessionlobby_mode>();
+		if (Mode == adminpanel)
+			m_modes[Mode] = std::make_shared<adminpanel_mode>();
 
 		if (!m_modes[Mode]->init())
 			return false;
@@ -1685,6 +1691,73 @@ void eu07_application::init_files()
 }
 namespace fs = std::filesystem;
 
+namespace
+{
+
+// the password out of the first line of the file, or out of the environment, which it's gone from then: neither the programs started from
+// here nor a crash dump are to have it. nothing when the file can't be read
+std::optional<std::string> multiplayerPassword(std::string const &File)
+{
+	std::string password;
+	if (false == File.empty())
+	{
+		std::ifstream file(File);
+		if (false == static_cast<bool>(std::getline(file, password)))
+		{
+			return std::nullopt;
+		}
+		if (password.ends_with('\r'))
+		{
+			password.pop_back();
+		}
+		return password;
+	}
+	if (char const *const given{std::getenv("EU07_MP_PASS")}; given != nullptr)
+	{
+		password = given;
+#ifdef _WIN32
+		_putenv_s("EU07_MP_PASS", "");
+#else
+		unsetenv("EU07_MP_PASS");
+#endif
+	}
+	return password;
+}
+
+// takes the options of a multiplayer session (--ip and those which go with it). returns: what is wrong with them, empty when nothing is
+std::string setUpMultiplayer(std::span<char const *const> const Arguments)
+{
+	std::vector<std::string> const arguments(Arguments.begin() + std::min<std::ptrdiff_t>(1, std::ssize(Arguments)), Arguments.end());
+	auto const [options, error]{network::ParseClientOptions(arguments)};
+	if (false == options.has_value())
+	{
+		return error;
+	}
+	auto &settings{Global.multiplayer};
+	settings.enabled = true;
+	settings.admin = options->admin;
+	settings.insecure = options->insecure;
+	settings.use_tls = network::IsEncrypted(options->server);
+	settings.host = options->server.host;
+	settings.port = options->port;
+	settings.login = options->login;
+	if (settings.use_tls && false == network::mp_websocket::TlsSupported())
+	{
+		// a host other than this machine given without ws:// is taken as wss://
+		return "--ip: there is no TLS for wss:// here (a server given without a scheme is wss:// unless it is this machine): install libcurl, or give ws:// for a "
+		       "server without encryption";
+	}
+	auto password{multiplayerPassword(options->passFile)};
+	if (false == password.has_value())
+	{
+		return std::format("--pass-file: can't read {}", options->passFile);
+	}
+	settings.password = std::move(*password);
+	return {};
+}
+
+} // namespace
+
 int eu07_application::init_settings(int Argc, char *Argv[])
 {
 	Global.asVersion = VERSION_INFO;
@@ -1702,9 +1775,11 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		}
 		return -1;
 	}
-	// the server of --host, and whether --insecure-ws was given: put together once all is read, in whichever order it came
-	network::ServerAddress multiplayerserver;
-	bool insecurews{false};
+	if (auto const error{setUpMultiplayer(arguments)}; false == error.empty())
+	{
+		std::cerr << error << std::endl;
+		return -1;
+	}
 	if (testcommandline.timeout.has_value())
 	{
 		Global.test.timeout = *testcommandline.timeout;
@@ -1886,71 +1961,9 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 				start_heap_counting();
 			}
 		}
-		else if (token == "--host")
+		else if (auto const values{network::ClientOptionValues(token)}; values.has_value())
 		{
-			if (i + 1 >= Argc)
-			{
-				std::cerr << "--host requires a server IP, domain, or ws:// / wss:// URL" << std::endl;
-				return -1;
-			}
-			auto const address{network::parse_server_address(Argv[++i])};
-			if (false == address.has_value())
-			{
-				std::cerr << "invalid --host value" << std::endl;
-				return -1;
-			}
-			multiplayerserver = *address;
-			if (address->port)
-			{
-				Global.multiplayer.port = *address->port;
-			}
-			Global.multiplayer.host = address->host;
-			Global.multiplayer.enabled = true;
-		}
-		else if (token == "--insecure-ws")
-		{
-			insecurews = true;
-		}
-		else if (token == "--port")
-		{
-			if (i + 1 >= Argc)
-			{
-				std::cerr << "--port requires a port number" << std::endl;
-				return -1;
-			}
-			try
-			{
-				int const parsedport{std::stoi(Argv[++i])};
-				if (parsedport < 1 || parsedport > 65535)
-				{
-					std::cerr << "--port must be between 1 and 65535" << std::endl;
-					return -1;
-				}
-				Global.multiplayer.port = static_cast<uint16_t>(parsedport);
-			}
-			catch (...)
-			{
-				std::cerr << "invalid --port value" << std::endl;
-				return -1;
-			}
-		}
-		else if (token == "--login")
-		{
-			if (i + 1 >= Argc)
-			{
-				std::cerr << "--login requires a nickname" << std::endl;
-				return -1;
-			}
-			Global.multiplayer.login = Argv[++i];
-		}
-		else if (token == "--pass-file")
-		{
-			if (i + 1 >= Argc)
-			{
-				std::cerr << "--pass-file requires a file path" << std::endl;
-				return -1;
-			}
-			Global.multiplayer.pass_file = Argv[++i];
+			i += *values; // read all together before
 		}
 		else
 		{
@@ -1961,7 +1974,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-model modelfile]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
-			          << " [--host wss://host[:port] [--port port] --login \"nick\" [--pass-file path] [--insecure-ws]]"
+			          << " [--ip address [--port port] [--login nick] [--pass-file path] [--insecure-ws] [--admin]]"
+			          << " | --host interface [--port port] [--data folder] [--player-collisions] [--behind-proxy]"
 			          << " [-vr]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
@@ -1972,55 +1986,6 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			return -1;
 		}
 		++i;
-	}
-	if (Global.multiplayer.enabled)
-	{
-		auto const tls{network::uses_tls(multiplayerserver, insecurews)};
-		if (false == tls.has_value())
-		{
-			std::cerr << "--host: ws:// to another machine sends the password unencrypted; use wss://, or add --insecure-ws if that is what you want" << std::endl;
-			return -1;
-		}
-		Global.multiplayer.use_tls = *tls;
-		if (!Global.multiplayer.pass_file.empty())
-		{
-			std::ifstream pf(Global.multiplayer.pass_file);
-			if (!pf)
-			{
-				std::cerr << "cannot open --pass-file: " << Global.multiplayer.pass_file << std::endl;
-				return -1;
-			}
-			std::string line;
-			std::getline(pf, line);
-			while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
-			{
-				line.pop_back();
-			}
-			Global.multiplayer.password = std::move(line);
-		}
-		else if (char const *env_pass = std::getenv("EU07_MP_PASS"); env_pass != nullptr && env_pass[0] != '\0')
-		{
-			Global.multiplayer.password = env_pass;
-			// not for the programs started from here, nor for the environment in a crash dump
-#ifdef _WIN32
-			_putenv_s("EU07_MP_PASS", "");
-#else
-			unsetenv("EU07_MP_PASS");
-#endif
-		}
-		if (Global.multiplayer.login.empty())
-		{
-			std::cerr << "--host requires --login \"nick\" (password can be given via --pass-file, EU07_MP_PASS, or in-game)" << std::endl;
-			return -1;
-		}
-		if (Global.multiplayer.use_tls && !network::mp_websocket::TlsSupported())
-		{
-			// a host other than this machine given without ws:// is taken as wss://
-			std::cerr << "--host: this build has no TLS for wss:// (a host given without a scheme is wss:// unless it is local); use ws:// with a "
-			             "server on this machine or a build with TLS"
-			          << std::endl;
-			return -1;
-		}
 	}
 	if (vrfromcommandline)
 	{
@@ -2502,7 +2467,9 @@ int eu07_application::init_modes()
 	}
 
 	// activate the default mode
-	if (Global.SceneryFile.empty())
+	if (Global.multiplayer.enabled)
+		push_mode(Global.multiplayer.admin ? mode::adminpanel : mode::sessionlobby);
+	else if (Global.SceneryFile.empty())
 		push_mode(mode::launcher);
 	else
 		push_mode(mode::scenarioloader);
@@ -2514,8 +2481,8 @@ bool eu07_application::init_network()
 {
 	if (Global.multiplayer.enabled && (!Global.network_servers.empty() || Global.network_client))
 	{
-		// cleared, so that the session of --host starts and the loading doesn't wait for the old network
-		ErrorLog("Multiplayer (--host) cannot run alongside network.server / network.client; disabling legacy network.");
+		// cleared, so that the session of --ip starts and the loading doesn't wait for the old network
+		ErrorLog("Multiplayer (--ip) cannot run alongside network.server / network.client; disabling legacy network.");
 		Global.network_servers.clear();
 		Global.network_client.reset();
 	}

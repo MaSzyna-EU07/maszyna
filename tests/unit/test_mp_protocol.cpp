@@ -254,7 +254,7 @@ TEST_CASE("mp_protocol: the codes of what the server tells the player")
 	CHECK(network::IsPassingRefusal("server_full"));
 	CHECK(network::IsPassingRefusal("too_many_attempts"));
 	CHECK_FALSE(network::IsPassingRefusal("bad_credentials"));
-	CHECK_FALSE(network::IsPassingRefusal("account_locked"));
+	CHECK(network::IsPassingRefusal("account_locked"));
 	CHECK_FALSE(network::IsPassingRefusal(""));
 }
 
@@ -300,6 +300,32 @@ TEST_CASE("mp_websocket: RFC 6455 Sec-WebSocket-Accept verification")
 	    "HTTP/1.1 101 Switching Protocols\r\n"
 	    "Sec-WebSocket-Accept: wrong==\r\n\r\n";
 	CHECK_FALSE(network::verify_ws_handshake_response(bad_hdr, accept));
+
+	// all three headers are needed
+	auto const answers = [&accept](std::string_view const headers) {
+		return network::verify_ws_handshake_response("HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: " + accept + "\r\n" + std::string{headers} + "\r\n", accept);
+	};
+	CHECK(answers("UPGRADE: WebSocket\r\nconnection: keep-alive, Upgrade\r\n"));
+	CHECK_FALSE(answers("Upgrade: websocket\r\n"));
+	CHECK_FALSE(answers("Connection: Upgrade\r\n"));
+	CHECK_FALSE(answers("Upgrade: h2c\r\nConnection: Upgrade\r\n"));
+	CHECK_FALSE(answers("Upgrade: websocket\r\nConnection: close\r\n"));
+}
+
+TEST_CASE("mp_websocket: the accept key over the lengths SHA-1 pads in one block and in two")
+{
+	// computed with hashlib of Python; the keys of 19 and 20 bytes make 55 and 56 with the suffix of the RFC
+	for (auto const &[key, accept] : {
+	    std::pair{"x3JJHMbDL1EzLkh9GBhXDw==", "HSmrc0sMlYUkAGmm5OPpG2HaGWk="},
+	    std::pair{"", "Kfh9QIsMVZcl6xEPYxPHzW8SZ8w="},
+	    std::pair{"aaaaaaaaaaaaaaaaaaa", "yzaGyu0mcUukN7CdsSwa30tnCpc="},
+	    std::pair{"aaaaaaaaaaaaaaaaaaaa", "dUYRM7bOMwDmbriNIPr11x+r3E0="},
+	    std::pair{"aaaaaaaaaaaaaaaaaaaaaaaaaaaa", "xMWmCBqYJY4uXzUs8PNU1t+Pzro="},
+	})
+	{
+		CAPTURE(key);
+		CHECK(network::compute_ws_accept_key(key) == accept);
+	}
 }
 
 TEST_CASE("mp_protocol: a path says nothing else to the file system or to the parser of the data files")
@@ -388,9 +414,21 @@ TEST_CASE("mp_protocol: what a message holds is limited before it's kept")
 		}
 		return "[" + items + "]";
 	};
-	auto const consist = network::parse_server_message(R"({"type":"player_consist","playerId":"p1","vehicles":)" + many(R"({"basedir":"a","typename":"b"})", 200) + "}");
+	std::string vehicles;
+	for (int i = 0; i < 200; ++i)
+	{
+		vehicles += (i > 0 ? "," : "") + (R"({"name":"v)" + std::to_string(i) + R"(","basedir":"a","typename":"b"})");
+	}
+	auto const consist = network::parse_server_message(R"({"type":"player_consist","playerId":"p1","vehicles":[)" + vehicles + "]}");
 	REQUIRE(consist.has_value());
 	CHECK(consist->consist.size() == network::limits::vehiclesPerConsist);
+	// a state is found by the name of its vehicle: one without a name, or with that of another, can't be shown
+	auto const nameless = network::parse_server_message(R"({"type":"player_consist","playerId":"p1","vehicles":)" + many(R"({"basedir":"a","typename":"b"})", 3) + "}");
+	REQUIRE(nameless.has_value());
+	CHECK(nameless->consist.empty());
+	auto const same = network::parse_server_message(R"({"type":"player_consist","playerId":"p1","vehicles":)" + many(R"({"name":"v","basedir":"a","typename":"b"})", 3) + "}");
+	REQUIRE(same.has_value());
+	CHECK(same->consist.size() == 1);
 	auto const players = network::parse_server_message(R"({"type":"auth_ok","players":)" + many(R"({"playerId":"p1"})", 200) + "}");
 	REQUIRE(players.has_value());
 	CHECK(players->players.size() == network::limits::players);
@@ -434,11 +472,8 @@ TEST_CASE("mp_protocol: places and axes out of reach are dropped")
 	// JSON has no NaN and no infinity
 	CHECK_FALSE(state("[1e999,2,3]", "[0,0,1]").has_value());
 	CHECK_FALSE(state("[NaN,2,3]", "[0,0,1]").has_value());
-	// an axis of no length gives a sound one
-	auto const zero = state("[1,2,3]", "[0,0,0]");
-	REQUIRE(zero.has_value());
-	REQUIRE(zero->states.size() == 1);
-	CHECK(glm::length(zero->states[0].front) == doctest::Approx(1.0));
+	// facing nowhere
+	CHECK_FALSE(kept("[1,2,3]", "[0,0,0]"));
 }
 
 TEST_CASE("mp_protocol: ids, names and radio messages of a strange form")
@@ -453,13 +488,13 @@ TEST_CASE("mp_protocol: ids, names and radio messages of a strange form")
 	CHECK_FALSE(network::parse_server_message(R"({"type":"radio_msg","channel":3,"sound":"a { soundmain b }","pos":[0,0,0]})").has_value());
 	// not UTF-8
 	CHECK_FALSE(network::parse_server_message("{\"type\":\"chat\",\"login\":\"a\",\"text\":\"\xFF\"}").has_value());
-	auto const consist = network::parse_server_message(R"({"type":"player_consist","playerId":"p1","vehicles":[{"basedir":"a","typename":"b","skin":"x end include ../../y end"}]})");
+	auto const consist = network::parse_server_message(R"({"type":"player_consist","playerId":"p1","vehicles":[{"name":"v","basedir":"a","typename":"b","skin":"x end include ../../y end"}]})");
 	REQUIRE(consist.has_value());
 	REQUIRE(consist->consist.size() == 1);
 	CHECK(consist->consist[0].skin.empty());
 }
 
-TEST_CASE("mp_protocol: the server given with --host")
+TEST_CASE("mp_protocol: the server given with --ip")
 {
 	using network::ServerScheme;
 	auto const full = network::parse_server_address("wss://example.com:443/path");
@@ -483,23 +518,28 @@ TEST_CASE("mp_protocol: the server given with --host")
 	}
 }
 
-TEST_CASE("mp_protocol: the password doesn't leave the computer unencrypted unless asked for")
+TEST_CASE("mp_protocol: only the address says whether the connection is encrypted")
 {
-	// 1 encrypted, 0 not, -1 refused
-	auto const tls = [](char const *text, bool const insecure) {
-		auto const result = network::uses_tls(network::parse_server_address(text).value(), insecure);
-		return result.has_value() ? static_cast<int>(*result) : -1;
-	};
-	CHECK(tls("example.com", false) == 1);
-	CHECK(tls("wss://example.com", false) == 1);
-	CHECK(tls("localhost", false) == 0);
-	CHECK(tls("ws://127.0.0.1:42400", false) == 0);
-	CHECK(tls("ws://[::1]", false) == 0);
-	CHECK(tls("ws://example.com", false) == -1);
-	CHECK(tls("ws://127.0.0.1.example.com", false) == -1);
-	CHECK(tls("ws://example.com", true) == 0);
-	CHECK(tls("example.com", true) == 0);
-	// what was asked for as encrypted stays so
-	CHECK(tls("wss://example.com", true) == 1);
-	CHECK(tls("wss://localhost", true) == 1);
+	auto const encrypted = [](char const *text) { return network::IsEncrypted(network::parse_server_address(text).value()); };
+	CHECK(encrypted("example.com"));
+	CHECK(encrypted("wss://example.com"));
+	CHECK(encrypted("wss://localhost"));
+	CHECK_FALSE(encrypted("localhost"));
+	CHECK_FALSE(encrypted("ws://127.0.0.1:42400"));
+	CHECK_FALSE(encrypted("ws://[::1]"));
+	CHECK_FALSE(encrypted("ws://example.com"));
+	CHECK(encrypted("127.0.0.1.example.com"));
+}
+
+TEST_CASE("mp_protocol: a vehicle which faces nowhere has no axes")
+{
+	glm::dvec3 front(0.0);
+	glm::dvec3 up(0.0, 1.0, 0.0);
+	glm::dvec3 left(1.0, 0.0, 0.0);
+	CHECK_FALSE(network::orthonormalize_basis(front, up, left));
+	// upright when only that is missing
+	front = {0.0, 0.0, 1.0};
+	up = glm::dvec3(0.0);
+	CHECK(network::orthonormalize_basis(front, up, left));
+	CHECK(up.y == doctest::Approx(1.0));
 }

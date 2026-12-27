@@ -8,6 +8,10 @@
 
 namespace test {
 
+// whether a track is as large as its ends are away from its middle, for the tests which look for tracks in the region; without it all
+// tracks are points
+bool &measured_tracks();
+
 // the end of a path a neighbour is joined to, as the scenery numbers them: the start, the end, the end of the second path of a switch
 enum class PathEnd
 {

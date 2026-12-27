@@ -365,7 +365,7 @@ drivingaid_panel::render_contents() {
     auto &mp = network::mp_client::instance();
     if (mp.is_active()) {
         ImGui::Separator();
-        ImGui::Text(STR_C("Multiplayer: %s"), mp.status_text().c_str());
+        ImGui::TextWrapped(STR_C("Multiplayer: %s"), mp.status_text().c_str());
         ImGui::Text(STR_C("Role: %s | Dispatchers in the room: %d"),
             mp.is_dispatcher() ? STR_C("Dispatcher") : STR_C("Driver"),
             mp.dispatcher_count());

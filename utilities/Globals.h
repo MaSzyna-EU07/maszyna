@@ -176,12 +176,13 @@ struct global_settings {
     std::vector<std::string> ini_files;
     struct multiplayer_settings {
         bool enabled{ false };
+        bool admin{ false }; // the panel of the administrators instead of the game
+        bool insecure{ false }; // a connection to another machine without encryption was asked for
         bool use_tls{ true };
         std::string host;
         uint16_t port{ 42400 };
         std::string login;
-        std::string password;
-        std::string pass_file;
+        std::string password; // only until the player is let in
     };
     multiplayer_settings multiplayer;
     // eu07.ini the settings came from: the one of the player's profile, or of the game folder if there is none

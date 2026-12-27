@@ -9,9 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include <array>
 #include "application/uilayer.h"
-#include "application/sessionlogin.h"
+#include "application/sessionpanel.h"
 #include "application/driveruipanels.h"
 #include "input/command.h"
 
@@ -33,6 +32,8 @@ public:
     driver_ui();
 // methods
 	void showDebugUI() override;
+	// Ctrl+T of a multiplayer session: on_key() gets no key pressed with a modifier. returns: whether the key was for it
+	bool on_session_key(int const Key, int const Action) { return m_session.OnKey(Key, Action); }
     // potentially processes provided input key. returns: true if the input was processed, false otherwise
     bool
         on_key( int const Key, int const Action ) override;
@@ -68,10 +69,7 @@ private:
 	trainingcard_panel m_trainingcardpanel;
 	perfgraph_panel m_perfgraphpanel;
     bool m_paused { false };
-    bool m_chat_open { false };
-    bool m_chat_focus_input { false };
-    std::array<char, 301> m_chat_input {};
-    ui::SessionPassword m_mp_password_input {};
+	ui::SessionPanel m_session; // the chat and the names of a multiplayer session
 
 	[[no_unique_address]] command_relay m_relay;
 	ui::vehiclelist_panel m_vehiclelist { ui::vehiclelist_panel(*this) };

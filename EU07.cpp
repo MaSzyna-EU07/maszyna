@@ -20,6 +20,8 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 
 #include "application/application.h"
 #include "application/modelview.h"
+#include "network/mp_options.h"
+#include "network/server/serverprogram.h"
 #include "simulation/simulationtest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -31,6 +33,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include "world/worldsource.h"
 #include "world/scenarioindex.h"
 #include "world/worldsourceeditor.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -294,6 +297,14 @@ int convertTerrain(std::span<char const *const> const arguments)
 // ends as a run of the simulator does; nothing when the command line asks for no tool. the other tools end the program here
 std::optional<int> runTool(int argc, char **argv)
 {
+	// the server of the multiplayer sessions: --host <address of the interface> [options], in network/mp_options.h
+	if (std::vector<std::string> const arguments(argv + std::min(argc, 1), argv + argc); network::WantsServer(arguments))
+	{
+		auto const result{network::mp_server::RunServerProgram(arguments)};
+		fflush(stdout);
+		fflush(stderr);
+		std::_Exit(result);
+	}
 	// quick short-circuit for standalone e3d export
 	if (argc == 6 && std::string(argv[1]) == "-e3d")
 	{

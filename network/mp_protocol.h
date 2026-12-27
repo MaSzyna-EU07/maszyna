@@ -19,6 +19,9 @@ http://mozilla.org/MPL/2.0/.
 namespace network
 {
 
+// of the messages, raised with each change after which an older game or server can't take part
+constexpr int protocolVersion{2};
+
 struct remote_vehicle_desc
 {
 	std::string name;
@@ -99,7 +102,7 @@ struct mp_server_message
 	std::string code; // of the reason, for a text of our own; empty from a server which gives none
 	std::string text;
 	std::string time;
-	std::string event_name;
+	std::string event_name; // of the dispatcher's event; of a rejected message, the event or the model it was about
 	std::string model;
 	std::string sound;
 	std::string what; // of a rejected message, the type of the one refused
@@ -112,6 +115,10 @@ struct mp_server_message
 	float level{0.0f};
 	int call{3};
 	int channel{1};
+	int retryAfter{0}; // [s] of a refused login, 0 when the server doesn't say
+	int protocol{0}; // of the server, see protocolVersion; 0 when it doesn't say
+	std::string epoch; // of the room: another one when the server began the room anew, with the numbers of the changes from the start
+	std::string token; // logs the player in again after a lost connection, instead of the password
 	// the number the server gave a dispatcher's event or light, 0 if none
 	std::int64_t seq{0};
 	glm::dvec3 pos{0.0, 0.0, 0.0};
@@ -139,7 +146,7 @@ enum class ServerScheme
 	wss
 };
 
-// a server as given with --host: [ws://|wss://]host[:port], an IPv6 address with a port or a scheme in []
+// a server as given with --ip: [ws://|wss://]host[:port], an IPv6 address with a port or a scheme in []
 struct ServerAddress
 {
 	ServerScheme scheme{ServerScheme::none};
@@ -149,15 +156,21 @@ struct ServerAddress
 
 std::optional<ServerAddress> parse_server_address(std::string_view text);
 bool is_loopback_host(std::string_view host);
-// whether the connection is encrypted; none when it wouldn't be, with a server on another machine and --insecure-ws not given: the
-// password would go in the open
-std::optional<bool> uses_tls(ServerAddress const &address, bool insecure_allowed);
+// whether the connection is made with TLS, which the address alone says: with wss:// it is, with ws:// it isn't, and without either
+// it is unless the server is on this machine
+bool IsEncrypted(ServerAddress const &address);
 
 // the lights of a model a dispatcher can set (TAnimModel, iMaxNumLights)
 constexpr int dispatcherLightCount{8};
 bool is_finite_vec3(glm::dvec3 const &v) noexcept;
 bool orthonormalize_basis(glm::dvec3 &front, glm::dvec3 &up, glm::dvec3 &left) noexcept;
 glm::dvec3 extrapolate_position(glm::dvec3 const &pos, glm::dvec3 const &front, double signed_vel_kmh, double extrap_dt) noexcept;
+class StateClock;
+// the vehicle as it's drawn on the way from the one state to the other, or past it
+remote_vehicle_state DrawnState(remote_vehicle_state const &from, remote_vehicle_state const &to, StateClock const &clock);
+// whether a dispatcher may send an event of the name
+bool IsDispatcherEventName(std::string_view name);
+bool IsAsciiAlnum(unsigned char c) noexcept;
 std::optional<mp_server_message> parse_server_message(std::string_view text);
 
 } // namespace network

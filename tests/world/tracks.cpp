@@ -50,6 +50,12 @@ Neighbour at_crossroads(TSwitchExtension const &Crossroads, int const End)
 
 } // namespace
 
+bool &test::measured_tracks()
+{
+	static bool measured{false};
+	return measured;
+}
+
 // the tracks ---------------------------------------------------------------------------------------------------------------
 
 TTrack::TTrack(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
@@ -57,8 +63,9 @@ TTrack::~TTrack() = default;
 std::string TTrack::tooltip() const { return name(); }
 float TTrack::radius_() const
 {
-	// of a track with a path, as far as its ends are
-	return Segment != nullptr ? static_cast<float>(std::max(glm::distance(location(), Segment->FastGetPoint_0()), glm::distance(location(), Segment->FastGetPoint_1()))) : 0.f;
+	return test::measured_tracks() && Segment != nullptr ?
+	           static_cast<float>(std::max(glm::distance(location(), Segment->FastGetPoint_0()), glm::distance(location(), Segment->FastGetPoint_1()))) :
+	           0.f;
 }
 void TTrack::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
 void TTrack::deserialize_(std::istream &) { /* not kept in a binary file here */ }

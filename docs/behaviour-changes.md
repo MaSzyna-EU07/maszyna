@@ -1343,6 +1343,24 @@ existing data.
   from the switch. Notices: authors and players of sceneries with tram curves and other curves under 150 m. Needs: nothing;
   an offset lowered to make up for the old widening under 50 m has to be raised back.
 
+## Multiplayer
+
+All of it is off without the new options of the command line (#1078). `docs/multiplayer-architecture.md` describes it whole.
+
+- **New options.** `--host <interface>` runs the program as the server of the sessions, with no window (`--port`, `--data`,
+  `--player-collisions`, `--behind-proxy`; `EU07_MP_ADMIN_LOGIN` and `EU07_MP_ADMIN_PASS` for the first administrator).
+  `--ip <address>` starts the game on a screen with the login and the lists of the sceneries and the trains (`--port`, `--login`,
+  `--pass-file` or `EU07_MP_PASS`, `--insecure-ws`), and with `--admin` the panel of the administrators. Notices: nobody without
+  them. Needs: nothing; `lang/multiplayer_pl.po` for the texts in Polish.
+- **In a session `network.server` and `network.client` of eu07.ini are off**, and the log says so.
+- **In a session the train moves only by driving.** `dynamicmove`, `consistteleport` and Ctrl+[ / Ctrl+] are refused with a
+  message, and the time runs at its normal speed. An administrator can stop a train: it brakes and its reverser stays in neutral
+  until it is let go.
+- **In a session the trains of the other players are drawn, not driven.** Their cab can't be taken (`entervehicle` is refused, F5
+  rides in them as a passenger), the AI can't take them and nothing couples to them. Trains of players pass through each other
+  unless the server has `--player-collisions`.
+- **In a session a Radio-Stop** of another player stops only the trains near its sender tuned to the same channel.
+
 ## Data keys that need new data
 
 All optional; without the key everything is as before. The data files are in the SVN, not here.

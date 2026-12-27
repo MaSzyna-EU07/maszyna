@@ -1,0 +1,682 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the whole server of the multiplayer sessions: its logic with a clock of the test, and the real one through sockets of this machine
+
+#include "stdafx.h"
+#include "doctest.h"
+
+#include <chrono>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "network/mp_admin.h"
+#include "network/mp_protocol.h"
+#include "network/mp_websocket.h"
+#include "network/server/accountstore.h"
+#include "network/server/gameserver.h"
+#include "network/server/scrypt.h"
+#include "network/server/websocketserver.h"
+
+using namespace network;
+using namespace network::mp_server;
+using Json = nlohmann::json;
+
+namespace
+{
+
+constexpr char const *playerPassword{"semafor-S1/2"};
+constexpr char const *adminPassword{"nastawnia-TD-77"};
+
+// quicker to make and to check than those of HashPassword()
+std::string quickHash(std::string_view const password)
+{
+	std::string const digits{"0123456789abcdef"};
+	std::string key;
+	for (unsigned char const byte : Scrypt(password, "00ff", {1024, 1, 1}, 64))
+	{
+		key.push_back(digits[byte / 16]);
+		key.push_back(digits[byte % 16]);
+	}
+	return "scrypt:1024:1:1:00ff:" + key;
+}
+
+// the server without sockets, its time standing still but for Pass()
+struct TestServer : Outbox, Worker
+{
+	std::filesystem::path folder{std::filesystem::temp_directory_path() / ("eu07_mp_test_" + NewId())};
+	double now{1000.0};
+	bool busy{false};
+	bool holdWork{false};
+	std::map<ConnectionId, std::vector<Json>> messages;
+	std::map<ConnectionId, std::string> closed;
+	std::deque<std::function<void()>> waiting;
+	AccountStore store{folder};
+	std::unique_ptr<GameServer> game;
+	ConnectionId last{0};
+
+	explicit TestServer(bool const withAdmin = true)
+	{
+		auto const hash{quickHash(playerPassword)};
+		store.Save(Account{"a-jan", "", "Jan", hash, "", false, false});
+		store.Save(Account{"a-ewa", "", "Ewa", hash, "", false, false});
+		store.Save(Account{"a-dys", "", "Dyspozytorka", hash, "", false, true});
+		if (withAdmin)
+		{
+			store.Save(Admin{"a-szef", "Szef", quickHash(adminPassword), ""});
+		}
+		Restart();
+	}
+	~TestServer() override
+	{
+		std::error_code ignored;
+		std::filesystem::remove_all(folder, ignored);
+	}
+	TestServer(TestServer const &) = delete;
+	TestServer &operator=(TestServer const &) = delete;
+
+	void Restart() { game = std::make_unique<GameServer>(GameServerParts{store, *this, *this, [this]() { return now; }, [](std::string_view) { /* nobody reads it */ }}); }
+
+	void Send(ConnectionId const connection, SharedText const &text, bool) override { messages[connection].push_back(Json::parse(*text)); }
+	void Close(ConnectionId const connection, std::uint16_t, std::string_view const reason) override { closed.try_emplace(connection, reason); }
+	bool Run(std::function<void()> work, std::function<void(bool)> then) override
+	{
+		if (busy)
+		{
+			return false;
+		}
+		waiting.emplace_back([work = std::move(work), then = std::move(then)]() {
+			work();
+			then(true);
+		});
+		if (false == holdWork)
+		{
+			Work();
+		}
+		return true;
+	}
+	void Work()
+	{
+		while (false == waiting.empty())
+		{
+			auto const next{std::move(waiting.front())};
+			waiting.pop_front();
+			next();
+		}
+	}
+
+	ConnectionId Connect(std::string const &address = "10.0.0.1")
+	{
+		++last;
+		game->Connected(last, address);
+		return last;
+	}
+	void Say(ConnectionId const connection, Json const &message) { game->Received(connection, message.dump()); }
+	void Pass(double const seconds)
+	{
+		now += seconds;
+		game->Tick();
+	}
+	// the messages of the type sent since the last call, all are taken
+	std::vector<Json> Take(ConnectionId const connection, std::string_view const type)
+	{
+		std::vector<Json> found;
+		for (auto const &message : std::exchange(messages[connection], {}))
+		{
+			if (message["type"] == type)
+			{
+				found.push_back(message);
+			}
+		}
+		return found;
+	}
+	// the code of the refusal, or "ok"
+	std::string LogIn(ConnectionId const connection, std::string const &login, Json const &more = Json::object())
+	{
+		Json message{{"type", "auth"}, {"protocol", protocolVersion}, {"login", login}, {"password", playerPassword}, {"scenery", "td.scn"}};
+		message.update(more);
+		messages[connection].clear();
+		Say(connection, message);
+		auto const &answers{messages[connection]};
+		if (answers.empty())
+		{
+			return "nothing";
+		}
+		return answers.front()["type"] == "auth_ok" ? "ok" : answers.front().value("code", "?");
+	}
+	ConnectionId Join(std::string const &login)
+	{
+		auto const connection{Connect()};
+		REQUIRE(LogIn(connection, login) == "ok");
+		return connection;
+	}
+	ConnectionId LogInAdmin()
+	{
+		auto const connection{Connect()};
+		Say(connection, {{"type", "admin_auth"}, {"protocol", protocolVersion}, {"login", "szef"}, {"password", adminPassword}});
+		REQUIRE(Take(connection, "admin_ok").size() == 1);
+		return connection;
+	}
+	Json Ask(ConnectionId const connection, Json request)
+	{
+		request["type"] = "admin";
+		request["request"] = 7;
+		Say(connection, request);
+		auto const results = Take(connection, "admin_result");
+		REQUIRE(results.size() == 1);
+		CHECK(results[0]["request"] == 7);
+		return results[0];
+	}
+};
+
+// the server on a thread of its own, ended with the test however that ends
+class RunningServer
+{
+public:
+	RunningServer(WebSocketServer &newSockets, GameServer &game) : sockets(newSockets), thread([&newSockets, &game]() { newSockets.Run(game, false); }) {}
+	~RunningServer() { sockets.Stop(); }
+	RunningServer(RunningServer const &) = delete;
+	RunningServer &operator=(RunningServer const &) = delete;
+
+private:
+	WebSocketServer &sockets;
+	std::jthread thread;
+};
+
+Json consist(std::vector<std::string> const &names)
+{
+	auto vehicles = Json::array();
+	for (auto const &name : names)
+	{
+		vehicles.push_back({{"name", name}, {"basedir", "pkp"}, {"typename", "eu07"}, {"skin", ""}, {"reversed", false}, {"length", 16.0}});
+	}
+	return {{"type", "consist"}, {"vehicles", vehicles}};
+}
+
+Json state(std::string const &name, double const x)
+{
+	Json const vehicle{{"name", name}, {"pos", {x, 0.0, 0.0}}, {"front", {0.0, 0.0, 1.0}}, {"up", {0.0, 1.0, 0.0}}, {"left", {1.0, 0.0, 0.0}}, {"vel", 0.0}};
+	return {{"type", "state"}, {"t", 1}, {"vehicles", Json::array({vehicle})}};
+}
+
+} // namespace
+
+TEST_CASE("mp_server: who is let in")
+{
+	TestServer server;
+	CHECK(server.LogIn(server.Connect(), "Jan") == "ok");
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"password", "zle-haslo"}}) == "bad_credentials");
+	CHECK(server.LogIn(server.Connect(), "Nikt") == "bad_credentials");
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"protocol", 1}}) == "protocol_mismatch");
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"scenery", ".."}}) == "no_scenery");
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"type", "chat"}, {"text", "x"}}) == "auth_required");
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"password", std::string(5000, 'x')}}) == "auth_required");
+	server.busy = true;
+	CHECK(server.LogIn(server.Connect(), "Jan") == "server_busy");
+}
+
+TEST_CASE("mp_server: a login twice at once, and a line which drops while the password is checked")
+{
+	TestServer server;
+	server.holdWork = true;
+	auto const twice{server.Connect()};
+	CHECK(server.LogIn(twice, "Jan") == "nothing");
+	CHECK(server.LogIn(twice, "Jan") == "auth_in_progress");
+	auto const dropped{server.Connect()};
+	CHECK(server.LogIn(dropped, "Ewa") == "nothing");
+	server.game->Closed(dropped);
+	server.Work();
+	CHECK(server.messages[dropped].empty());
+	server.holdWork = false;
+	CHECK(server.LogIn(server.Connect(), "Ewa") == "ok");
+}
+
+TEST_CASE("mp_server: a connection which doesn't log in is closed, one whose password is being checked isn't")
+{
+	TestServer server;
+	auto const silent{server.Connect()};
+	server.holdWork = true;
+	auto const checking{server.Connect()};
+	server.LogIn(checking, "Jan");
+	server.Pass(10.5);
+	CHECK(server.closed.contains(silent));
+	CHECK_FALSE(server.closed.contains(checking));
+	for (int i = 0; i < 20; ++i)
+	{
+		server.Connect("10.9.9.9");
+	}
+	CHECK(server.closed.contains(server.last));
+	CHECK_FALSE(server.closed.contains(server.last - 19));
+}
+
+TEST_CASE("mp_server: the players of a room see each other")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	server.Say(jan, consist({"loco"}));
+	server.Say(jan, state("loco", 10.0));
+
+	auto const ewa{server.Connect()};
+	REQUIRE(server.LogIn(ewa, "Ewa") == "ok");
+	auto const welcome = server.messages[ewa].front();
+	CHECK(welcome["scenery"] == "td.scn");
+	CHECK(welcome["protocol"] == protocolVersion);
+	REQUIRE(welcome["players"].size() == 1);
+	CHECK(welcome["players"][0]["consist"][0]["name"] == "loco");
+	CHECK(welcome["players"][0]["state"][0]["pos"][0] == 10.0);
+	CHECK(server.Take(jan, "player_joined").size() == 1);
+
+	// Ewa has said something, so isn't loading any more
+	server.Say(ewa, consist({"loco", "other"}));
+	auto const refusal = server.Take(ewa, "consist_rejected");
+	REQUIRE(refusal.size() == 1);
+	CHECK(refusal[0]["code"] == "vehicles_taken");
+	CHECK(refusal[0]["vehicles"] == Json::array({"loco"}));
+	auto const seen = server.Take(jan, "player_consist");
+	REQUIRE(seen.size() == 1);
+	CHECK(seen[0]["vehicles"].size() == 1);
+
+	server.Pass(0.1);
+	server.Say(jan, state("loco", 10.0));
+	CHECK(server.Take(ewa, "player_state").size() == 1);
+	server.Say(jan, state("other", 10.0)); // not Jan's
+	CHECK(server.Take(ewa, "player_state").empty());
+
+	server.Say(jan, {{"type", "chat"}, {"text", " cześć\n "}});
+	auto const chat = server.Take(ewa, "chat");
+	REQUIRE(chat.size() == 1);
+	CHECK(chat[0]["text"] == "cześć");
+	CHECK(chat[0]["login"] == "Jan");
+
+	server.game->Closed(jan);
+	CHECK(server.Take(ewa, "player_left").size() == 1);
+	// the vehicle is free again
+	server.Pass(5.0);
+	server.Say(ewa, consist({"loco", "other"}));
+	CHECK(server.Take(ewa, "consist_rejected").empty());
+}
+
+TEST_CASE("mp_server: a second login ends the first, and a token takes the place of the password")
+{
+	TestServer server;
+	auto const first{server.Connect()};
+	REQUIRE(server.LogIn(first, "Jan") == "ok");
+	std::string const token{server.messages[first].front()["token"]};
+	auto const second{server.Connect()};
+	CHECK(server.LogIn(second, "Jan", {{"token", token}, {"password", ""}}) == "ok");
+	CHECK(server.Take(first, "kicked")[0]["code"] == "other_login");
+	CHECK(server.closed.contains(first));
+	// each is good for once
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"token", token}, {"password", ""}}) == "token_expired");
+	CHECK(server.LogIn(server.Connect(), "Ewa", {{"token", token}, {"password", ""}}) == "token_expired");
+}
+
+TEST_CASE("mp_server: what the dispatchers did")
+{
+	TestServer server;
+	auto const dispatcher{server.Join("Dyspozytorka")};
+	auto const jan{server.Connect()};
+	REQUIRE(server.LogIn(jan, "Jan") == "ok");
+	std::string const epoch{server.messages[jan].front()["epoch"]};
+	server.messages[jan].clear();
+
+	server.Say(dispatcher, {{"type", "dispatcher_event"}, {"event", "sem_a_s1"}});
+	server.Say(dispatcher, {{"type", "dispatcher_event"}, {"event", "sem_a_s2"}});
+	server.Say(dispatcher, {{"type", "dispatcher_event"}, {"event", "sem_a_s1"}});
+	server.Say(dispatcher, {{"type", "dispatcher_light"}, {"model", "tm1"}, {"index", 2}, {"level", 1.0}});
+	auto const acks = server.Take(dispatcher, "dispatcher_ack");
+	REQUIRE(acks.size() == 4);
+	CHECK(acks[3]["seq"] == 4);
+	auto const events = server.Take(jan, "dispatcher_event");
+	REQUIRE(events.size() == 3);
+	CHECK(events[2]["by"] == "Dyspozytorka");
+
+	server.Say(jan, {{"type", "dispatcher_event"}, {"event", "sem_a_s1"}});
+	CHECK(server.Take(jan, "rejected")[0]["reason"] == "role");
+
+	// the last run of each, in their order
+	auto const late{server.Connect()};
+	REQUIRE(server.LogIn(late, "Ewa") == "ok");
+	auto const replayed = server.Take(late, "dispatcher_event");
+	REQUIRE(replayed.size() == 2);
+	CHECK(replayed[0]["event"] == "sem_a_s2");
+	CHECK(replayed[1]["event"] == "sem_a_s1");
+
+	auto const again{[&server](Json const &from) {
+		auto const connection{server.Connect()};
+		REQUIRE(server.LogIn(connection, "Jan", from) == "ok");
+		return server.messages[connection].size();
+	}};
+	auto const nothingNew{again({{"epoch", epoch}, {"last_seq", 4}})};
+	CHECK(again({{"epoch", epoch}, {"last_seq", 3}}) == nothingNew + 1);
+	// the numbers of a room which ended mean nothing here
+	CHECK(again({{"epoch", "other"}, {"last_seq", 4}}) == nothingNew + 3);
+}
+
+TEST_CASE("mp_server: a room is kept for a while without players")
+{
+	TestServer server;
+	auto const epochOf{[&server](std::string const &login) {
+		auto const connection{server.Connect()};
+		REQUIRE(server.LogIn(connection, login) == "ok");
+		std::string epoch{server.messages[connection].front()["epoch"]};
+		server.game->Closed(connection);
+		return epoch;
+	}};
+	auto const first{epochOf("Jan")};
+	server.Pass(60.0);
+	CHECK(epochOf("Ewa") == first);
+	server.Pass(roomKeptSeconds + 1.0);
+	server.Pass(60.0);
+	CHECK(epochOf("Ewa") != first);
+}
+
+TEST_CASE("mp_server: the radio is heard where the train is, and a muted player has none")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	auto const ewa{server.Join("Ewa")};
+	auto const admin{server.LogInAdmin()};
+	server.Say(jan, consist({"loco"}));
+	server.Say(jan, state("loco", 0.0));
+	Json stop{{"type", "radio_stop"}, {"channel", 3}, {"pos", {100.0, 0.0, 0.0}}};
+	server.Say(jan, stop);
+	CHECK(server.Take(ewa, "radio_stop")[0]["channel"] == 3);
+	stop["pos"] = {5000.0, 0.0, 0.0};
+	server.Say(jan, stop);
+	CHECK(server.Take(ewa, "radio_stop").empty());
+	CHECK(server.Take(jan, "rejected")[0]["reason"] == "position");
+
+	CHECK(server.Ask(admin, {{"do", "account_update"}, {"id", "a-jan"}, {"muted", true}})["code"] == "");
+	CHECK(server.Take(jan, "mute_status")[0]["muted"] == true);
+	server.Pass(30.0);
+	stop["pos"] = {0.0, 0.0, 0.0};
+	server.Say(jan, stop);
+	CHECK(server.Take(jan, "rejected")[0]["reason"] == "muted");
+	server.Say(jan, {{"type", "chat"}, {"text", "x"}});
+	CHECK(server.Take(jan, "chat_error")[0]["code"] == "muted");
+	CHECK(server.messages[ewa].empty());
+}
+
+TEST_CASE("mp_server: an impossible movement blocks the account for a while, also over its connections")
+{
+	TestServer server;
+	auto jan{server.Join("Jan")};
+	double x{0.0};
+	server.Say(jan, consist({"loco"}));
+	server.Say(jan, state("loco", x));
+	for (int jump = 0; jump < 3; ++jump)
+	{
+		// a new connection doesn't begin the count anew
+		server.game->Closed(jan);
+		server.Pass(1.0);
+		jan = server.Join("Jan");
+		server.Say(jan, consist({"loco"}));
+		x += 20'000.0;
+		server.Say(jan, state("loco", x));
+		CHECK(server.Take(jan, "rejected").size() == 1);
+		server.Pass(2.5);
+		server.Say(jan, state("loco", x));
+	}
+	server.Pass(1.0);
+	server.Say(jan, state("loco", 0.0));
+	CHECK(server.Take(jan, "kicked")[0]["code"] == "impossible_movement");
+	CHECK(server.LogIn(server.Connect(), "Jan") == "account_blocked");
+	server.Pass(blockedSeconds + 1.0);
+	CHECK(server.LogIn(server.Connect(), "Jan") == "ok");
+}
+
+TEST_CASE("mp_server: too many messages")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	auto const ewa{server.Join("Ewa")};
+	server.messages[jan].clear();
+	for (int i = 0; i < 20; ++i)
+	{
+		server.Say(jan, {{"type", "chat"}, {"text", "x"}});
+	}
+	CHECK(server.Take(ewa, "chat").size() == 5);
+	CHECK(server.Take(jan, "rejected").size() == 1);
+
+	// the last consist isn't lost, it waits
+	for (auto const *const name : {"a", "b", "c", "d"})
+	{
+		server.Say(jan, consist({name}));
+	}
+	CHECK(server.Take(ewa, "player_consist").size() == 2);
+	server.Pass(1.0);
+	auto const later = server.Take(ewa, "player_consist");
+	REQUIRE(later.size() == 1);
+	CHECK(later[0]["vehicles"][0]["name"] == "d");
+
+	for (int i = 0; i < 1300; ++i)
+	{
+		server.Say(jan, {{"type", "ping"}});
+	}
+	CHECK(server.closed.contains(jan));
+}
+
+TEST_CASE("mp_server: the panel of the administrators")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	server.Say(jan, consist({"loco"}));
+	server.Say(jan, state("loco", 25.0));
+	auto const admin{server.LogInAdmin()};
+
+	server.Pass(90.0);
+	auto const status = server.Ask(admin, {{"do", "status"}});
+	// a whole number, as the panel reads it
+	CHECK(status["data"]["uptime"].is_number_integer());
+	CHECK(status["data"]["uptime"] >= 90);
+	CHECK(status["data"]["players"] == 1);
+	auto const &player = status["data"]["rooms"][0]["players"][0];
+	CHECK(player["login"] == "Jan");
+	CHECK(player["cars"] == Json::array({25.0, 0.0}));
+
+	CHECK(server.Ask(admin, {{"do", "stop"}, {"id", player["id"]}, {"active", true}})["code"] == "");
+	CHECK(server.Take(jan, "admin_stop")[0]["active"] == true);
+
+	server.Say(jan, {{"type", "track_map_chunk"}, {"total", 2}, {"chunk", 0}, {"segments", {{0, 0, 10.26, 0}}}});
+	CHECK(server.Ask(admin, {{"do", "map"}, {"scenery", "td.scn"}})["data"]["segments"].empty());
+	server.Say(jan, {{"type", "track_map_chunk"}, {"total", 2}, {"chunk", 1}, {"segments", {{10, 0, 20, 5}}}});
+	CHECK(server.Ask(admin, {{"do", "map"}, {"scenery", "td.scn"}})["data"]["segments"] == Json::array({0.0, 0.0, 10.3, 0.0, 10.0, 0.0, 20.0, 5.0}));
+	CHECK(server.Ask(admin, {{"do", "map"}, {"scenery", "nic"}})["code"] == "not_found");
+
+	CHECK(server.Ask(admin, {{"do", "account_create"}, {"login", "Ola"}, {"password", playerPassword}})["code"] == "");
+	CHECK(server.Ask(admin, {{"do", "account_create"}, {"login", "ola"}, {"password", playerPassword}})["code"] == "login_taken");
+	CHECK(server.Ask(admin, {{"do", "account_create"}, {"login", "Iza"}, {"password", "krotkie"}})["code"] == "password_length");
+	CHECK(server.LogIn(server.Connect(), "Ola") == "ok");
+	auto const accounts = server.Ask(admin, {{"do", "accounts"}});
+	CHECK(accounts["data"].size() == 4);
+	CHECK(accounts.dump().find("scrypt") == std::string::npos);
+
+	CHECK(server.Ask(admin, {{"do", "account_update"}, {"id", "a-jan"}, {"dispatcher", true}})["code"] == "");
+	CHECK(server.Take(jan, "role_status")[0]["role"] == "dispatcher");
+	CHECK(server.Ask(admin, {{"do", "account_update"}, {"id", "a-jan"}, {"password", "nowe-haslo-9"}})["code"] == "");
+	CHECK(server.Take(jan, "kicked")[0]["code"] == "password_changed");
+	CHECK(server.LogIn(server.Connect(), "Jan") == "bad_credentials");
+
+	auto const ewa{server.Join("Ewa")};
+	CHECK(server.Ask(admin, {{"do", "account_delete"}, {"id", "a-ewa"}})["code"] == "");
+	CHECK(server.Take(ewa, "kicked")[0]["code"] == "account_deleted");
+	CHECK(server.LogIn(server.Connect(), "Ewa") == "bad_credentials");
+
+	CHECK(server.Ask(admin, {{"do", "admin_delete"}, {"id", "a-szef"}})["code"] == "own_account");
+	CHECK(server.Ask(admin, {{"do", "admin_create"}, {"login", "Zastepca"}, {"password", adminPassword}})["code"] == "");
+	CHECK(server.Ask(admin, {{"do", "admins"}})["data"].size() == 2);
+	CHECK(server.Ask(admin, {{"do", "nic"}})["code"] == "unknown_request");
+
+	CHECK(server.Ask(admin, {{"do", "password"}, {"current", "nie to"}, {"password", "inne-haslo-2024"}})["code"] == "bad_credentials");
+	CHECK(server.Ask(admin, {{"do", "password"}, {"current", adminPassword}, {"password", "inne-haslo-2024"}})["code"] == "");
+	// the sessions of the old password are over
+	server.Say(admin, {{"type", "admin"}, {"do", "accounts"}});
+	CHECK(server.Take(admin, "auth_error")[0]["code"] == "session_expired");
+}
+
+TEST_CASE("mp_server: a player is no administrator, nor the other way round")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	server.messages[jan].clear();
+	server.Say(jan, {{"type", "admin"}, {"request", 1}, {"do", "accounts"}});
+	CHECK(server.messages[jan].empty());
+	auto const connection{server.Connect()};
+	server.Say(connection, {{"type", "admin_auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", playerPassword}});
+	CHECK(server.Take(connection, "auth_error")[0]["code"] == "bad_credentials");
+	CHECK(server.LogIn(server.Connect(), "Szef", {{"password", adminPassword}}) == "bad_credentials");
+	auto const early{server.Connect()};
+	server.Say(early, {{"type", "admin"}, {"request", 1}, {"do", "accounts"}});
+	CHECK(server.Take(early, "auth_error")[0]["code"] == "auth_required");
+}
+
+TEST_CASE("mp_server: the first administrator is made with the setup code, once")
+{
+	TestServer server{false};
+	auto const code{server.game->SetupCode()};
+	REQUIRE(code.size() == 20);
+	auto const setUp{[&server](std::string const &with, std::string const &password) {
+		auto const connection{server.Connect()};
+		server.Say(connection, {{"type", "admin_setup"}, {"protocol", protocolVersion}, {"code", with}, {"login", "Szefowa"}, {"password", password}});
+		auto const &answer{server.messages[connection].front()};
+		return answer["type"] == "admin_ok" ? std::string{"ok"} : answer.value("code", "?");
+	}};
+	CHECK(setUp("", adminPassword) == "bad_setup_code");
+	CHECK(setUp(code, "krotkie") == "password_length");
+	CHECK(setUp(code, adminPassword) == "ok");
+	CHECK(server.game->SetupCode().empty());
+	CHECK(setUp(code, adminPassword) == "bad_setup_code");
+	CHECK(setUp("", adminPassword) == "bad_setup_code");
+	server.Restart();
+	CHECK(server.game->SetupCode().empty());
+}
+
+TEST_CASE("mp_server: the client of the game and the server talk through a socket")
+{
+	TestServer parts; // for the accounts only
+	WebSocketServer sockets{{"127.0.0.1", 0, false, [](std::string_view) { /* nobody reads it */ }}};
+	GameServer game{{parts.store, sockets.Out(), sockets.Hashing(), WebSocketServer::Now, [](std::string_view) { /* nobody reads it */ }}};
+	RunningServer const running{sockets, game};
+
+	mp_websocket client;
+	std::string received;
+	bool ended{false};
+	auto const waitFor{[&client, &received, &ended](std::string_view const text) {
+		auto const until{std::chrono::steady_clock::now() + std::chrono::seconds(10)};
+		while (std::chrono::steady_clock::now() < until && received.find(text) == std::string::npos && false == ended)
+		{
+			for (auto const &event : client.poll_events(1024 * 1024))
+			{
+				received += event.kind == ws_event::kind_t::connected ? "<connected>" : event.text;
+				ended = ended || event.kind == ws_event::kind_t::disconnected;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		return received.find(text) != std::string::npos;
+	}};
+	client.connect("127.0.0.1", sockets.Port(), false);
+	CHECK(waitFor("<connected>"));
+	client.send_text(Json{{"type", "auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", playerPassword}, {"scenery", "td.scn"}}.dump());
+	CHECK(waitFor("auth_ok"));
+	client.send_text(Json{{"type", "ping"}, {"t", 4242}}.dump());
+	CHECK(waitFor("4242"));
+	// more than one read of the server takes
+	auto many = Json::array();
+	for (int i = 0; i < 1500; ++i)
+	{
+		many.push_back({1000.5 + i, 2000.25, 3000.125, 4000.0});
+	}
+	client.send_text(Json{{"type", "track_map_chunk"}, {"total", 1}, {"chunk", 0}, {"segments", many}}.dump());
+	client.send_text(Json{{"type", "ping"}, {"t", 4343}}.dump());
+	CHECK(waitFor("4343"));
+	sockets.Stop();
+	CHECK_FALSE(waitFor("never"));
+	CHECK(ended);
+}
+
+TEST_CASE("mp_server: an address which isn't of this machine")
+{
+	Log const silent{[](std::string_view) { /* nobody reads it */ }};
+	CHECK_THROWS_AS((WebSocketServer{{"example.com", 0, false, silent}}), std::runtime_error);
+	CHECK_THROWS_AS((WebSocketServer{{"203.0.113.7", 0, false, silent}}), std::runtime_error);
+	WebSocketServer const first{{"127.0.0.1", 0, false, silent}};
+	CHECK_THROWS_AS((WebSocketServer{{"127.0.0.1", first.Port(), false, silent}}), std::runtime_error);
+}
+
+TEST_CASE("mp_admin: the panel makes the first administrator, an account, and sees what became of its requests")
+{
+	TestServer parts{false}; // for the accounts only
+	WebSocketServer sockets{{"127.0.0.1", 0, false, [](std::string_view) { /* nobody reads it */ }}};
+	GameServer game{{parts.store, sockets.Out(), sockets.Hashing(), WebSocketServer::Now, [](std::string_view) { /* nobody reads it */ }}};
+	RunningServer const running{sockets, game};
+
+	AdminClient panel;
+	auto const waitFor{[&panel](auto const &happened) {
+		auto const until{std::chrono::steady_clock::now() + std::chrono::seconds(20)};
+		while (std::chrono::steady_clock::now() < until)
+		{
+			panel.Update(0.005);
+			if (happened())
+			{
+				return true;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		return false;
+	}};
+	auto const isOffline{[&panel]() { return panel.Current() == AdminClient::State::offline; }};
+	auto const isOnline{[&panel]() { return panel.Current() == AdminClient::State::online; }};
+	AdminClient::Server const server{"127.0.0.1", sockets.Port(), false};
+
+	panel.SetUp(server, "00000000000000000000", "Szef", adminPassword);
+	CHECK(waitFor(isOffline));
+	CHECK(panel.Code() == "bad_setup_code");
+
+	panel.SetUp(server, game.SetupCode(), "Szef", adminPassword);
+	CHECK(waitFor(isOnline));
+	CHECK(waitFor([&panel]() { return panel.Accounts().size() == 3 && panel.Admins().size() == 1 && panel.Status().accounts == 3; }));
+	CHECK(panel.Admins().front().id == panel.OwnId());
+
+	std::optional<AdminOutcome> outcome;
+	auto const answered{[&panel, &outcome]() {
+		outcome = panel.TakeOutcome();
+		return outcome.has_value();
+	}};
+	panel.Do("account_create", {{"login", "Ola"}, {"password", playerPassword}, {"dispatcher", true}});
+	REQUIRE(waitFor(answered));
+	CHECK(outcome->code.empty());
+	CHECK(waitFor([&panel]() { return panel.Accounts().size() == 4; }));
+	CHECK(panel.Accounts().back().dispatcher);
+	panel.Do("kick", {{"id", "nobody"}});
+	REQUIRE(waitFor(answered));
+	CHECK(outcome->what == "kick");
+	CHECK(outcome->code == "not_found");
+
+	panel.LogOut();
+	CHECK(panel.Accounts().empty());
+	panel.LogIn(server, "Szef", "zle-haslo-zle-haslo");
+	CHECK(waitFor(isOffline));
+	CHECK(panel.Code() == "bad_credentials");
+	panel.LogIn(server, "Szef", adminPassword);
+	CHECK(waitFor(isOnline));
+	sockets.Stop();
+	CHECK(waitFor(isOffline));
+	CHECK(panel.Code() == "server_stopping");
+}

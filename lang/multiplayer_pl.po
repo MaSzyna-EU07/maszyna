@@ -4,7 +4,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-# texts of a multiplayer session, read only with --host (utilities/translation.cpp)
+# texts of a multiplayer session, read only with --ip (utilities/translation.cpp)
 
 # the login
 
@@ -40,8 +40,8 @@ msgstr "Połączono ({})"
 msgid "Disconnected"
 msgstr "Rozłączono"
 
-msgid "Disconnected: {}"
-msgstr "Rozłączono: {}"
+msgid "Disconnected: {}."
+msgstr "Rozłączono: {}."
 
 msgid "no connection"
 msgstr "brak połączenia"
@@ -188,7 +188,7 @@ msgstr "Administrator pozwala jechać dalej."
 msgid "STOPPED BY THE ADMINISTRATOR! (emergency brake, reverser in neutral)"
 msgstr "ZATRZYMANO PRZEZ ADMINISTRATORA! (hamowanie nagłe, nawrotnik w położeniu neutralnym)"
 
-# what the server says with a code (server/src/playerMessages.js)
+# what the server says with a code (network/mp_texts.cpp)
 
 msgid "{} Trying again in {} s."
 msgstr "{} Kolejna próba za {} s."
@@ -240,3 +240,245 @@ msgstr "Inny gracz zajął już pojazd z Twojego składu."
 
 msgid "There are too many vehicles of players in this scenery."
 msgstr "Na tej scenerii jest już zbyt wiele pojazdów graczy."
+
+# the choice of the scenery and the panel of the administrators
+
+msgid "Administration of the server"
+msgstr "Administracja serwera"
+
+msgid "Server: {}:{}"
+msgstr "Serwer: {}:{}"
+
+msgid "Login"
+msgstr "Login"
+
+msgid "Password"
+msgstr "Hasło"
+
+msgid "Create the first administrator of a new server"
+msgstr "Utwórz pierwszego administratora nowego serwera"
+
+msgid "Setup code from the console of the server"
+msgstr "Kod konfiguracji z konsoli serwera"
+
+msgid "Connect without encryption"
+msgstr "Połącz bez szyfrowania"
+
+msgid "Log in"
+msgstr "Zaloguj"
+
+msgid "Cancel"
+msgstr "Anuluj"
+
+msgid "Done."
+msgstr "Gotowe."
+
+msgid "Not done: {}"
+msgstr "Nie wykonano: {}"
+
+msgid "Sessions"
+msgstr "Sesje"
+
+msgid "Accounts of the players"
+msgstr "Konta graczy"
+
+msgid "Administrators"
+msgstr "Administratorzy"
+
+msgid "{}:{}   players: {}   accounts: {}   running for {}"
+msgstr "{}:{}   gracze: {}   konta: {}   działa od {}"
+
+msgid "Log out"
+msgstr "Wyloguj"
+
+msgid "Nobody is playing."
+msgstr "Nikt teraz nie gra."
+
+msgid "Scenery"
+msgstr "Sceneria"
+
+msgid "Player"
+msgstr "Gracz"
+
+msgid "Speed"
+msgstr "Prędkość"
+
+msgid "Address"
+msgstr "Adres"
+
+msgid "Since"
+msgstr "Od"
+
+msgid "dispatcher"
+msgstr "dyżurny"
+
+msgid "muted"
+msgstr "wyciszony"
+
+msgid "stopped"
+msgstr "zatrzymany"
+
+msgid "Let go"
+msgstr "Puść"
+
+msgid "Stop the train"
+msgstr "Zatrzymaj"
+
+msgid "Disconnect"
+msgstr "Rozłącz"
+
+msgid "Disconnect {} from the server?"
+msgstr "Rozłączyć gracza {} z serwerem?"
+
+msgid "The map comes once a player has loaded the scenery."
+msgstr "Mapa pojawi się, gdy któryś z graczy wczyta scenerię."
+
+msgid "Search..."
+msgstr "Szukaj..."
+
+msgid "E-mail"
+msgstr "E-mail"
+
+msgid "Created"
+msgstr "Utworzono"
+
+msgid "Muted"
+msgstr "Wyciszony"
+
+msgid "New password"
+msgstr "Nowe hasło"
+
+msgid "Delete"
+msgstr "Usuń"
+
+msgid "Delete the account {}?"
+msgstr "Usunąć konto {}?"
+
+msgid "E-mail, if any"
+msgstr "E-mail (opcjonalnie)"
+
+msgid "Create the account"
+msgstr "Utwórz konto"
+
+msgid "New password of {}"
+msgstr "Nowe hasło konta {}"
+
+msgid "The player is disconnected and has to log in with the new password."
+msgstr "Gracz zostanie rozłączony i będzie musiał zalogować się nowym hasłem."
+
+msgid "Change"
+msgstr "Zmień"
+
+msgid "Create the administrator"
+msgstr "Utwórz administratora"
+
+msgid "Your password"
+msgstr "Twoje hasło"
+
+msgid "Your new password"
+msgstr "Twoje nowe hasło"
+
+msgid "Change your password"
+msgstr "Zmień swoje hasło"
+
+msgid "Delete the administrator {}?"
+msgstr "Usunąć administratora {}?"
+
+msgid "Are you sure?"
+msgstr "Czy na pewno?"
+
+msgid "The reason, for the player"
+msgstr "Powód, dla gracza"
+
+msgid "Yes"
+msgstr "Tak"
+
+msgid "No"
+msgstr "Nie"
+
+msgid "Enter the login and the password."
+msgstr "Podaj login i hasło."
+
+msgid "Choose the scenery."
+msgstr "Wybierz scenerię."
+
+msgid "Choose the train."
+msgstr "Wybierz pociąg."
+
+msgid "Agree to the connection which isn't encrypted."
+msgstr "Zgódź się na połączenie bez szyfrowania."
+
+msgid "Multiplayer session"
+msgstr "Gra wieloosobowa"
+
+msgid "No train: only look, or be the dispatcher"
+msgstr "Bez pociągu: tylko obserwuj albo bądź dyżurnym"
+
+msgid "The scenery couldn't be loaded, see the log."
+msgstr "Nie udało się wczytać scenerii, zobacz log."
+
+msgid "The server is stopping."
+msgstr "Serwer kończy pracę."
+
+msgid "The server and the game are of different versions: both have to be updated to the same one."
+msgstr "Serwer i gra są w różnych wersjach: trzeba zaktualizować oba do tej samej."
+
+msgid "The server is checking too many logins now."
+msgstr "Serwer sprawdza teraz zbyt wiele logowań."
+
+msgid "The session has ended, give the password again."
+msgstr "Sesja wygasła, podaj hasło ponownie."
+
+msgid "The session has ended, log in again."
+msgstr "Sesja wygasła, zaloguj się ponownie."
+
+msgid "Wrong setup code: it's written in the console of the server."
+msgstr "Zły kod konfiguracji: jest wypisany w konsoli serwera."
+
+msgid "An administrator has disconnected you."
+msgstr "Administrator Cię rozłączył."
+
+msgid "The others can't be shown a vehicle of your train: its files have a name the server doesn't take."
+msgstr "Inni nie zobaczą pojazdu z Twojego składu: serwer nie przyjmuje nazwy jego plików."
+
+msgid "It isn't there any more."
+msgstr "Już tego nie ma."
+
+msgid "The server couldn't write its files, nothing was changed."
+msgstr "Serwer nie mógł zapisać swoich plików, nic nie zmieniono."
+
+msgid "You can't delete the account you are logged in with."
+msgstr "Nie możesz usunąć konta, na które jesteś zalogowany."
+
+msgid "The login has to have from 3 to 32 characters."
+msgstr "Login musi mieć od 3 do 32 znaków."
+
+msgid "The login can't have such characters."
+msgstr "Login nie może zawierać takich znaków."
+
+msgid "This login is reserved."
+msgstr "Ten login jest zastrzeżony."
+
+msgid "There is an account with such a login, or one which looks the same."
+msgstr "Istnieje już konto o takim lub podobnie wyglądającym loginie."
+
+msgid "The password is too short or too long."
+msgstr "Hasło jest za krótkie lub za długie."
+
+msgid "The password is too easy to guess."
+msgstr "Hasło jest zbyt łatwe do odgadnięcia."
+
+msgid "It isn't an e-mail address."
+msgstr "To nie jest adres e-mail."
+
+msgid "There is an account with this e-mail address."
+msgstr "Istnieje już konto z tym adresem e-mail."
+
+msgid "The server doesn't know this request."
+msgstr "Serwer nie zna tego żądania."
+
+msgid "only a dispatcher may send it"
+msgstr "może to wysłać tylko dyżurny"
+
+msgid "your account is muted"
+msgstr "Twoje konto jest wyciszone"

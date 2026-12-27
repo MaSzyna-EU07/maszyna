@@ -1,3 +1,0 @@
-# The settings of this server, the first password of the administrator among them, and its certificate
-server.env
-certs/

@@ -1,0 +1,360 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "application/sessionlobby.h"
+
+#include "application/application.h"
+#include "imgui/imgui.h"
+#include "network/mp_client.h"
+#include "network/mp_texts.h"
+#include "simulation/simulation.h"
+#include "utilities/Globals.h"
+#include "utilities/translation.h"
+#include "utilities/utilities.h"
+
+#include <algorithm>
+#include <format>
+#include <utility>
+
+namespace
+{
+
+constexpr char const *noVehicle{"ghostview"};
+constexpr ImVec4 warningColour{1.0f, 0.45f, 0.45f, 1.0f};
+constexpr ImVec4 noticeColour{1.0f, 0.78f, 0.25f, 1.0f};
+
+// whether the text holds the part, whatever the case of its letters of the alphabet
+bool holds(std::string const &Text, std::string const &Part)
+{
+	return ToLower(Text).find(ToLower(Part)) != std::string::npos;
+}
+
+// the vehicle of the trainset the player gets, as the list of the scenarios has it: the first one with somebody in it
+dynamic_desc const *drivenVehicle(trainset_desc const &Trainset)
+{
+	auto const driven{std::ranges::find_if(Trainset.vehicles, [](dynamic_desc const &Vehicle) { return false == Vehicle.drivertype.empty() && Vehicle.drivertype != "nobody"; })};
+	return driven != Trainset.vehicles.end() ? &*driven : nullptr;
+}
+
+std::string trainLabel(trainset_desc const &Trainset, dynamic_desc const &Driven)
+{
+	auto const others{Trainset.vehicles.size() - 1};
+	auto label{data_text_to_utf8(Driven.name)};
+	if (others > 0)
+	{
+		label += std::format(" + {}", others);
+	}
+	if (false == Trainset.name.empty() && Trainset.name != "none")
+	{
+		label += std::format("  ({})", data_text_to_utf8(Trainset.name));
+	}
+	return label;
+}
+
+void trainTooltip(trainset_desc const &Trainset)
+{
+	ImGui::BeginTooltip();
+	ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
+	if (false == Trainset.description.empty())
+	{
+		ImGui::TextUnformatted(Trainset.description.c_str());
+		ImGui::Separator();
+	}
+	for (auto const &one : Trainset.vehicles)
+	{
+		ImGui::TextUnformatted(data_text_to_utf8(one.name).c_str());
+	}
+	ImGui::PopTextWrapPos();
+	ImGui::EndTooltip();
+}
+
+} // namespace
+
+sessionlobby_ui::sessionlobby_ui() : scanner(bank)
+{
+	login.Set(Global.multiplayer.login);
+	password.Set(std::exchange(Global.multiplayer.password, {}));
+	scanner.scan();
+	m_logpanel.is_open = false;
+	m_suppress_menu = true;
+	unencryptedAccepted = Global.multiplayer.insecure;
+	selectGiven();
+}
+
+// what was given with -s and -v is chosen already
+void sessionlobby_ui::selectGiven()
+{
+	auto const wanted{ToLower(std::exchange(Global.SceneryFile, {}))};
+	auto const found{std::ranges::find_if(scanner.scenarios, [&wanted](scenery_desc const &One) { return ToLower(One.path.generic_string()) == wanted; })};
+	if (wanted.empty() || found == scanner.scenarios.end())
+	{
+		return;
+	}
+	scenery = &*found;
+	vehicle = ToLower(Global.local_start_vehicle);
+	given = missing().empty();
+}
+
+std::string sessionlobby_ui::missing() const
+{
+	if (login.Empty() || password.Empty())
+	{
+		return STR("Enter the login and the password.");
+	}
+	if (scenery == nullptr)
+	{
+		return STR("Choose the scenery.");
+	}
+	if (vehicle.empty())
+	{
+		return STR("Choose the train.");
+	}
+	if (network::mp_client::instance().is_unencrypted() && false == unencryptedAccepted)
+	{
+		return STR("Agree to the connection which isn't encrypted.");
+	}
+	return {};
+}
+
+void sessionlobby_ui::connect()
+{
+	message.clear();
+	Global.multiplayer.login = login.Text();
+	Global.multiplayer.password = password.Take();
+	Global.SceneryFile = scenery->path.generic_string();
+	Global.local_start_vehicle = vehicle;
+	auto &client{network::mp_client::instance()};
+	client.start();
+	connecting = client.is_active();
+}
+
+void sessionlobby_ui::Update(double const Seconds)
+{
+	if (std::exchange(given, false))
+	{
+		connect();
+	}
+	if (false == connecting)
+	{
+		return;
+	}
+	auto &client{network::mp_client::instance()};
+	client.update(Seconds);
+	if (client.is_authenticated())
+	{
+		connecting = false;
+		Application.pop_mode();
+		Application.push_mode(eu07_application::mode::scenarioloader);
+		return;
+	}
+	if (client.is_rejected() || client.needs_password())
+	{
+		message = client.status_text();
+		client.stop();
+		connecting = false;
+	}
+}
+
+void sessionlobby_ui::render_()
+{
+	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+	ImGui::SetNextWindowSize(ImVec2(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y)));
+	constexpr auto flags{ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus};
+	if (ImGui::Begin(std::format("{}###sessionlobby", STR("Multiplayer session")).c_str(), nullptr, flags))
+	{
+		ImGui::BeginDisabled(connecting);
+		renderAccount();
+		ImGui::Separator();
+		float const footer{ImGui::GetFrameHeightWithSpacing() * 2.5f};
+		float const half{ImGui::GetContentRegionAvail().x * 0.5f};
+		if (ImGui::BeginChild("sceneries", ImVec2(half, -footer), ImGuiChildFlags_Borders))
+		{
+			renderSceneries();
+		}
+		ImGui::EndChild();
+		ImGui::SameLine();
+		if (ImGui::BeginChild("trains", ImVec2(0.0f, -footer), ImGuiChildFlags_Borders))
+		{
+			renderTrains();
+		}
+		ImGui::EndChild();
+		ImGui::EndDisabled();
+		renderConnect();
+	}
+	ImGui::End();
+}
+
+void sessionlobby_ui::renderAccount()
+{
+	auto const &settings{Global.multiplayer};
+	ImGui::TextUnformatted(network::FormatText(STRN("Server: {}:{}"), settings.host, settings.port).c_str());
+	float const width{ImGui::GetFontSize() * 18.0f};
+	ImGui::SetNextItemWidth(width);
+	login.Draw("##login", STR_C("Login"));
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(width);
+	password.Draw("##password", STR_C("Password"), ImGuiInputTextFlags_Password);
+	if (network::mp_client::instance().is_unencrypted())
+	{
+		ImGui::TextColored(warningColour, "%s", STR_C("Not encrypted: others on the network can read the password."));
+		ImGui::Checkbox(STR_C("Connect without encryption"), &unencryptedAccepted);
+	}
+}
+
+void sessionlobby_ui::renderSceneries()
+{
+	ImGui::TextUnformatted(STR_C("Scenery"));
+	ImGui::SetNextItemWidth(-1.0f);
+	search.Draw("##search", STR_C("Search..."));
+	for (auto const &one : scanner.scenarios)
+	{
+		if (one.category.empty())
+		{
+			renderScenery(one);
+		}
+	}
+	for (auto const &[category, sceneries] : scanner.categories)
+	{
+		if (std::ranges::none_of(sceneries, [this](scenery_desc const *One) { return sought(*One); }))
+		{
+			continue;
+		}
+		if (false == search.Empty())
+		{
+			ImGui::SetNextItemOpen(true);
+		}
+		if (false == ImGui::CollapsingHeader(category.c_str()))
+		{
+			continue;
+		}
+		for (auto const *const one : sceneries)
+		{
+			renderScenery(*one);
+		}
+	}
+}
+
+bool sessionlobby_ui::sought(scenery_desc const &Scenery) const
+{
+	return search.Empty() || holds(Scenery.path.stem().string(), search.Text()) || holds(Scenery.name, search.Text());
+}
+
+void sessionlobby_ui::renderScenery(scenery_desc const &Scenery)
+{
+	if (false == sought(Scenery))
+	{
+		return;
+	}
+	auto const file{Scenery.path.stem().string()};
+	ImGui::PushID(&Scenery);
+	auto const label{Scenery.name.empty() ? file : std::format("{}  ({})", Scenery.name, file)};
+	if (ImGui::Selectable(label.c_str(), scenery == &Scenery) && scenery != &Scenery)
+	{
+		scenery = &Scenery;
+		vehicle.clear();
+	}
+	ImGui::PopID();
+}
+
+void sessionlobby_ui::renderTrains()
+{
+	ImGui::TextUnformatted(STR_C("Train"));
+	if (scenery == nullptr)
+	{
+		ImGui::TextDisabled("%s", STR_C("Choose the scenery."));
+		return;
+	}
+	if (ImGui::Selectable(STR_C("No train: only look, or be the dispatcher"), vehicle == noVehicle))
+	{
+		vehicle = noVehicle;
+	}
+	for (auto const &trainset : scenery->trainsets)
+	{
+		auto const *const driven{drivenVehicle(trainset)};
+		if (driven == nullptr)
+		{
+			continue;
+		}
+		ImGui::PushID(&trainset);
+		auto const name{ToLower(driven->name)};
+		if (ImGui::Selectable(trainLabel(trainset, *driven).c_str(), vehicle == name))
+		{
+			vehicle = name;
+		}
+		if (ImGui::IsItemHovered())
+		{
+			trainTooltip(trainset);
+		}
+		ImGui::PopID();
+	}
+	if (false == scenery->description.empty())
+	{
+		ImGui::Separator();
+		ImGui::TextWrapped("%s", scenery->description.c_str());
+	}
+}
+
+void sessionlobby_ui::renderConnect()
+{
+	auto const lacking{missing()};
+	auto const &client{network::mp_client::instance()};
+	auto text{message.empty() ? lacking : message};
+	if (connecting)
+	{
+		text = client.status_text();
+	}
+	ImGui::TextColored(noticeColour, "%s", text.c_str());
+	ImVec2 const size{ImGui::GetFontSize() * 12.0f, 0.0f};
+	if (connecting)
+	{
+		if (ImGui::Button(STR_C("Cancel"), size))
+		{
+			network::mp_client::instance().stop();
+			connecting = false;
+		}
+		return;
+	}
+	ImGui::BeginDisabled(false == lacking.empty());
+	bool const chosen{ImGui::Button(STR_C("Connect"), size)};
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Quit"), size))
+	{
+		Application.queue_quit(false);
+	}
+	bool const entered{ImGui::IsKeyPressed(ImGuiKey_Enter, false) && lacking.empty()};
+	if (chosen || entered)
+	{
+		connect();
+	}
+}
+
+sessionlobby_mode::sessionlobby_mode() : menu_mode(std::make_shared<sessionlobby_ui>()) {}
+
+void sessionlobby_mode::enter()
+{
+	Application.set_cursor(GLFW_CURSOR_NORMAL);
+	Application.set_title(Global.AppName);
+	simulation::is_ready = false;
+	lastUpdate = std::chrono::steady_clock::now();
+	// back from the loading, which the server or a fault of the scenery ended
+	if (auto &client{network::mp_client::instance()}; client.is_active())
+	{
+		lobby().SetMessage(client.is_rejected() ? client.status_text() : STR("The scenery couldn't be loaded, see the log."));
+		client.stop();
+	}
+}
+
+bool sessionlobby_mode::update()
+{
+	auto const now{std::chrono::steady_clock::now()};
+	lobby().Update(std::chrono::duration<double>(now - std::exchange(lastUpdate, now)).count());
+	return true;
+}

@@ -566,6 +566,10 @@ void driver_mode::on_key(int const Key, int const Scancode, int const Action, in
 		m_userinterface->showDebugUI();
 		return;
 	}
+	if (static_cast<driver_ui &>(*m_userinterface).on_session_key(Key, Action))
+	{
+		return;
+	}
 	// ...if the input is left untouched, pass it on
 	if (true == m_input.keyboard.key(Key, Action))
 	{
@@ -1255,7 +1259,6 @@ void driver_mode::use_free_camera(int const i)
 	}
 }
 
-// przesiadka do innego pojazdu
 // in a multiplayer session: a vehicle driven by another player, or one without a cab, is ridden rather than driven. returns: whether
 // the player does
 bool driver_mode::ride_as_passenger(TDynamicObject &Vehicle)
@@ -1281,6 +1284,7 @@ bool driver_mode::ride_as_passenger(TDynamicObject &Vehicle)
 	return true;
 }
 
+// przesiadka do innego pojazdu
 void driver_mode::enter_nearest_vehicle()
 {
 	if (TDynamicObject *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false)); dynamic != nullptr)

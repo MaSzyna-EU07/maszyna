@@ -44,8 +44,5 @@ __pycache__/
 *.stackdump
 build-*/
 
-# Multiplayer server runtime & certs
-server/node_modules/
-server/data/*.json
-server/data/*.tmp
-server/certs/
+# accounts of the multiplayer server (--host)
+/mp_server/

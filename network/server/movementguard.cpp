@@ -1,0 +1,186 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "network/server/movementguard.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "network/server/serverlimits.h"
+
+namespace network::mp_server
+{
+
+namespace
+{
+
+constexpr double fastest{limits::speed / 3.6}; // [m/s]
+constexpr double speedFactor{1.3};
+constexpr double extraSpeed{3.0}; // [m/s]
+constexpr double acceleration{1.5}; // [m/s2] of a train which may have started or sped up during a silence of the network
+constexpr double slack{100.0}; // [m]
+constexpr double longestSilence{heartbeatSeconds * (missedAnswers + 1)}; // [s] made up for: the longest a connection lives through
+constexpr double couplerGap{15.0}; // [m] between the ends of two vehicles of a train
+constexpr double unknownLength{60.0}; // [m] of a vehicle whose length wasn't given
+constexpr double holdTime{2.0}; // [s] a jump is refused, then taken as a new place: a function of the game moved the train
+constexpr std::size_t allowedJumps{3};
+constexpr double jumpsTime{300.0}; // [s] in which that many are allowed
+constexpr double rememberedTime{600.0}; // [s] a vehicle the player let go of
+constexpr std::size_t rememberedVehicles{1024};
+
+// how far a train of the speed goes at most in the time
+double wayIn(double const seconds, double const speed)
+{
+	double const steady{std::min(speed * speedFactor + extraSpeed, fastest)};
+	return std::min(steady * seconds + 0.5 * acceleration * seconds * seconds, fastest * seconds);
+}
+
+} // namespace
+
+MovementGuard::MovementGuard() : reach(slack) {}
+
+void MovementGuard::SetConsist(std::span<remote_vehicle_desc const> const consist, double const now)
+{
+	for (auto &[name, vehicle] : vehicles)
+	{
+		if (false == vehicle.releasedAt.has_value())
+		{
+			vehicle.releasedAt = now;
+		}
+	}
+	for (auto const &description : consist)
+	{
+		auto &vehicle{vehicles[description.name]};
+		vehicle.length = description.length;
+		if (vehicle.releasedAt.has_value() && *vehicle.releasedAt < now)
+		{
+			vehicle.returned = true;
+			vehicle.away += now - *vehicle.releasedAt;
+		}
+		vehicle.releasedAt.reset();
+	}
+	std::erase_if(vehicles, [now](auto const &entry) { return entry.second.releasedAt.has_value() && now - *entry.second.releasedAt > rememberedTime; });
+	if (vehicles.size() > rememberedVehicles)
+	{
+		std::erase_if(vehicles, [](auto const &entry) { return entry.second.releasedAt.has_value(); });
+	}
+}
+
+std::vector<remote_vehicle_state> MovementGuard::Own(std::vector<remote_vehicle_state> states) const
+{
+	std::erase_if(states, [this](remote_vehicle_state const &state) {
+		auto const vehicle{vehicles.find(state.name)};
+		return vehicle == vehicles.end() || vehicle->second.releasedAt.has_value();
+	});
+	return states;
+}
+
+MovementGuard::Verdict MovementGuard::Check(std::span<remote_vehicle_state const> const states, double const now)
+{
+	double newSpeed{0.0};
+	for (auto const &state : states)
+	{
+		newSpeed = std::max(newSpeed, std::abs(state.vel) / 3.6);
+	}
+	extendReach(std::max(newSpeed, speed), now);
+
+	bool const oneTrain{isOneTrain(states)};
+	if (oneTrain && isWithinReach(states))
+	{
+		accept(states, newSpeed, reach - std::min(reach, furthestMove(states)));
+		return Verdict::good;
+	}
+	if (false == refusedSince.has_value())
+	{
+		refusedSince = now;
+		return countJump(now) ? Verdict::refused : Verdict::banned;
+	}
+	if (now - *refusedSince < holdTime)
+	{
+		return Verdict::refused;
+	}
+	refusedSince.reset();
+	if (false == oneTrain)
+	{
+		return Verdict::refused;
+	}
+	accept(states, newSpeed, slack);
+	return Verdict::good;
+}
+
+// the vehicles of a train are coupled: the centres of two next to each other can't be further apart than their lengths allow
+bool MovementGuard::isOneTrain(std::span<remote_vehicle_state const> const states) const
+{
+	auto const halfLength{[this](remote_vehicle_state const &state) {
+		double const length{vehicles.at(state.name).length};
+		return 0.5 * (length > 0.0 ? length : unknownLength);
+	}};
+	return std::ranges::adjacent_find(states, [&halfLength](remote_vehicle_state const &first, remote_vehicle_state const &second) {
+		       return glm::distance(first.pos, second.pos) > halfLength(first) + halfLength(second) + couplerGap;
+	       }) == states.end();
+}
+
+bool MovementGuard::isWithinReach(std::span<remote_vehicle_state const> const states) const
+{
+	return std::ranges::all_of(states, [this](remote_vehicle_state const &state) {
+		auto const &vehicle{vehicles.at(state.name)};
+		// one let go of may have been driven by the computer meanwhile
+		double const allowed{vehicle.returned ? slack + fastest * vehicle.away : reach};
+		return false == vehicle.place.has_value() || glm::distance(state.pos, *vehicle.place) <= allowed;
+	});
+}
+
+double MovementGuard::furthestMove(std::span<remote_vehicle_state const> const states) const
+{
+	double furthest{0.0};
+	for (auto const &state : states)
+	{
+		if (auto const &vehicle{vehicles.at(state.name)}; vehicle.place.has_value() && false == vehicle.returned)
+		{
+			furthest = std::max(furthest, glm::distance(state.pos, *vehicle.place));
+		}
+	}
+	return furthest;
+}
+
+// what a silence of the network held back comes at once, beginning with the speed from before it: the train may have sped up since
+void MovementGuard::extendReach(double const newSpeed, double const now)
+{
+	double const elapsed{std::clamp(now - checkedAt, 0.0, longestSilence)};
+	reach = std::min(slack + wayIn(longestSilence, newSpeed), reach + wayIn(elapsed, newSpeed));
+	checkedAt = now;
+}
+
+void MovementGuard::accept(std::span<remote_vehicle_state const> const states, double const newSpeed, double const newReach)
+{
+	for (auto const &state : states)
+	{
+		auto &vehicle{vehicles.at(state.name)};
+		vehicle.place = state.pos;
+		vehicle.returned = false;
+		vehicle.away = 0.0;
+	}
+	speed = newSpeed;
+	reach = newReach;
+	refusedSince.reset();
+}
+
+bool MovementGuard::countJump(double const now)
+{
+	std::erase_if(jumps, [now](double const jump) { return now - jump > jumpsTime; });
+	if (jumps.size() >= allowedJumps)
+	{
+		return false;
+	}
+	jumps.push_back(now);
+	return true;
+}
+
+} // namespace network::mp_server

@@ -32,6 +32,18 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	"${CMAKE_SOURCE_DIR}/network/network.cpp"
 	"${CMAKE_SOURCE_DIR}/network/backend/asio.cpp"
+	# the server of the multiplayer sessions (test_mp_server*.cpp)
+	"${CMAKE_SOURCE_DIR}/network/server/accountstore.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/adminservice.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/clientmessage.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/credentials.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/gameserver.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/movementguard.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/rooms.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/scrypt.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/serverlimits.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/websocketframes.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/websocketserver.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
 	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)

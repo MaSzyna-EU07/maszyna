@@ -34,6 +34,8 @@ public:
         scenarioloader,
         driver,
         editor,
+        sessionlobby,
+        adminpanel,
         count_
     };
 // constructors

@@ -131,7 +131,7 @@ void scenarioloader_mode::abort_loading( std::string_view const Reason ) {
 	Global.SceneryFile.clear();
 	loadingScreen().close();
 	Application.pop_mode();
-	Application.push_mode( eu07_application::mode::launcher );
+	Application.push_mode( Global.multiplayer.enabled ? eu07_application::mode::sessionlobby : eu07_application::mode::launcher );
 }
 
 // the session of the network game goes on while the scenery loads. false: the server ended it, and the loading with it

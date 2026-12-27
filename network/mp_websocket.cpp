@@ -46,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstring>
 #include <deque>
 #include <format>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -247,6 +248,21 @@ std::string_view trimAscii(std::string_view text)
 	constexpr std::string_view blanks{" \t\r\n"};
 	text.remove_prefix(std::min(text.find_first_not_of(blanks), text.size()));
 	return text.substr(0, text.find_last_not_of(blanks) + 1);
+}
+
+// whether "upgrade" is one of the words of a Connection header
+bool namesUpgrade(std::string_view value)
+{
+	while (!value.empty())
+	{
+		auto const word = value.substr(0, value.find(','));
+		if (toLowerAscii(trimAscii(word)) == "upgrade")
+		{
+			return true;
+		}
+		value.remove_prefix(std::min(word.size() + 1, value.size()));
+	}
+	return false;
 }
 
 // what came and waits for the game: written by the network thread, read by the main one
@@ -691,31 +707,29 @@ bool verify_ws_handshake_response(std::string_view response_header, std::string_
 		return false;
 	}
 
-	size_t pos = line_end + 2;
-	while (pos < response_header.size())
+	bool upgraded = false;
+	bool connectionUpgraded = false;
+	bool accepted = false;
+	std::string_view rest = response_header.substr(line_end + 2);
+	while (!rest.empty() && !rest.starts_with("\r\n"))
 	{
-		auto next = response_header.find("\r\n", pos);
-		if (next == std::string_view::npos)
-		{
-			next = response_header.size();
-		}
-		auto const line = response_header.substr(pos, next - pos);
-		pos = next + 2;
-		if (line.empty())
-		{
-			break;
-		}
+		auto const line = rest.substr(0, rest.find("\r\n"));
+		rest.remove_prefix(std::min(line.size() + 2, rest.size()));
 		auto const colon = line.find(':');
 		if (colon == std::string_view::npos)
 		{
 			continue;
 		}
-		if (toLowerAscii(trimAscii(line.substr(0, colon))) == "sec-websocket-accept")
+		auto const name = toLowerAscii(trimAscii(line.substr(0, colon)));
+		auto const value = trimAscii(line.substr(colon + 1));
+		upgraded = upgraded || (name == "upgrade" && toLowerAscii(value) == "websocket");
+		connectionUpgraded = connectionUpgraded || (name == "connection" && namesUpgrade(value));
+		if (name == "sec-websocket-accept")
 		{
-			return trimAscii(line.substr(colon + 1)) == expected_accept;
+			accepted = value == expected_accept;
 		}
 	}
-	return false;
+	return upgraded && connectionUpgraded && accepted;
 }
 
 // one connection to a server. the network thread runs it; the main thread only sends, reads the events and asks for its end
@@ -800,7 +814,11 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 
 	// a server which doesn't answer the opening handshake; past it, it may be silent
 	asio::steady_timer handshakeTimer{io};
+	// the server gets the closing frame before the connection goes, if it still reads
+	asio::steady_timer farewellTimer{io};
+	bool opened{false}; // the network thread's own: the handshake is done
 	asio::streambuf handshakeAnswer{limits::handshakeBytes};
+	std::function<void()> farewell; // what follows the closing frame
 	std::string expectedAccept;
 	Early early;
 	Frame frame;
@@ -823,6 +841,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 	{
 		asio::error_code ec;
 		handshakeTimer.cancel();
+		farewellTimer.cancel();
 #if defined(EU07_WITH_CURL)
 		tls.Close();
 #endif
@@ -858,9 +877,49 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 		connected.store(false);
 		// not a shared pointer: the thread may have ended, and what waits in the io of a connection can't hold that connection
 		asio::post(io, [this]() {
-			closeTransport();
-			io.stop();
+			if (false == opened || farewell)
+			{
+				end();
+				return;
+			}
+			farewell = [this]() { end(); };
+			sayFarewell();
 		});
+	}
+
+	void end()
+	{
+		closeTransport();
+		io.stop();
+	}
+
+	// sends the closing frame, after the message being sent, then goes on with the farewell; the time for both is short
+	void sayFarewell()
+	{
+		farewellTimer.expires_after(std::chrono::milliseconds(300));
+		farewellTimer.async_wait([this](asio::error_code const &ec) {
+			if (!ec)
+			{
+				farewell();
+			}
+		});
+		if (writeQueue.empty())
+		{
+			sendClosingFrame();
+		}
+	}
+
+	void sendClosingFrame()
+	{
+		using namespace std::string_view_literals;
+		auto const bytes = std::make_shared<std::vector<uint8_t>>(buildFrame(0x8, "\x03\xE8"sv)); // 1000
+		auto sent = [self = shared_from_this(), bytes](asio::error_code const &ec, size_t) {
+			if (!ec)
+			{
+				self->farewell();
+			}
+		};
+		withStream([&bytes, &sent](auto &stream) { asio::async_write(stream, asio::buffer(*bytes), std::move(sent)); });
 	}
 
 	// the network thread
@@ -1101,6 +1160,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 		if (winHttpSession != nullptr)
 		{
 			WinHttpSetTimeouts(winHttpSession, 5000, 5000, 5000, 30000);
+			bool secure = true;
 			// never below TLS 1.2; an older Windows doesn't know 1.3
 			DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
 #ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
@@ -1108,9 +1168,10 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 			if (!WinHttpSetOption(winHttpSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &newerProtocols, sizeof(newerProtocols)))
 #endif
 			{
-				WinHttpSetOption(winHttpSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols));
+				// the system's own choice may be an older one
+				secure = WinHttpSetOption(winHttpSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols)) != FALSE;
 			}
-			winHttpConnect = WinHttpConnect(winHttpSession, whost.c_str(), port, 0);
+			winHttpConnect = secure ? WinHttpConnect(winHttpSession, whost.c_str(), port, 0) : nullptr;
 		}
 		if (winHttpConnect != nullptr)
 		{
@@ -1370,6 +1431,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 			return;
 		}
 		handshakeTimer.cancel();
+		opened = true;
 		connected.store(true);
 		events.Push(ws_event{ws_event::kind_t::connected, {}, 0});
 		readFrame();
@@ -1390,7 +1452,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 		}
 		unsentBytes += bytes.size();
 		asio::post(io, [self, bytes = std::move(bytes)]() mutable {
-			if (self->closing.load())
+			if (self->closing.load() || self->farewell)
 			{
 				return;
 			}
@@ -1412,7 +1474,11 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 			}
 			self->unsentBytes -= self->writeQueue.front().size();
 			self->writeQueue.pop_front();
-			if (!self->writeQueue.empty() && !self->closing.load())
+			if (self->farewell)
+			{
+				self->sendClosingFrame();
+			}
+			else if (!self->writeQueue.empty() && !self->closing.load())
 			{
 				self->writeNext();
 			}
@@ -1501,7 +1567,12 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 			code = static_cast<uint16_t>(payload[0] * 256u + payload[1]);
 			reason.assign(payload.begin() + 2, payload.end());
 		}
-		failAndClose(code, std::move(reason));
+		if (farewell)
+		{
+			return; // the answer to ours
+		}
+		farewell = [this, code, reason = std::move(reason)]() { failAndClose(code, reason); };
+		sayFarewell();
 	}
 
 	// false when the connection ends with it
@@ -1526,6 +1597,14 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 
 namespace
 {
+
+// the threads which wait for the system to end looking up a name nobody needs any more
+constexpr int abandonedLookups{4};
+std::atomic<int> &lookupsAbandoned()
+{
+	static std::atomic<int> count{0};
+	return count;
+}
 
 // why wss:// can't be used here
 char const *noTlsReason() noexcept
@@ -1560,6 +1639,11 @@ void mp_websocket::connect(std::string host, uint16_t port, bool use_tls)
 		connection->events.Push(ws_event{ws_event::kind_t::disconnected, noTlsReason(), 1015});
 		return;
 	}
+	if (lookupsAbandoned().load() >= abandonedLookups)
+	{
+		connection->events.Push(ws_event{ws_event::kind_t::disconnected, "The system is still looking the name of the server up", 1006});
+		return;
+	}
 #if defined(EU07_MP_WINHTTP)
 	connection->lookingUp.store(!use_tls); // WinHTTP gives up looking the name up as well
 #else
@@ -1578,9 +1662,11 @@ void mp_websocket::disconnect()
 	{
 		// the system looks the name of the server up for as long as it wants (many seconds without an answer of the DNS), and the
 		// connection can't go before it ends. so another thread waits for that
+		++lookupsAbandoned();
 		std::jthread([abandoned = std::move(connection), running = std::move(thread)]() mutable {
 			running.join();
 			abandoned.reset();
+			--lookupsAbandoned();
 		}).detach();
 		return;
 	}

@@ -7,7 +7,8 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// what the multiplayer client takes at most from the network, whoever sends it: another player, a dispatcher or the server itself
+// what is taken at most from the network, whoever sends it: another player, a dispatcher or the server itself. what the server takes
+// from the games beside that is in network/server/serverlimits.h
 
 #pragma once
 
@@ -25,6 +26,10 @@ namespace network::limits
 // the connection
 constexpr std::size_t handshakeBytes{16 * 1024};
 constexpr int handshakeSeconds{15};
+constexpr double loginAnswerSeconds{45.0}; // the server may have other logins to check first
+constexpr double silenceSeconds{35.0}; // the server answers a ping every 10 s
+constexpr double firstRetrySeconds{5.0};
+constexpr double longestRetrySeconds{60.0};
 constexpr std::size_t messageBytes{4 * 1024 * 1024};
 constexpr std::size_t waitingBytes{32 * 1024 * 1024}; // received and not read by the game yet, as while the scenery loads
 constexpr std::size_t eventOverhead{64}; // what a message counts for beside its text
@@ -37,6 +42,8 @@ constexpr std::size_t jsonValues{400'000};
 constexpr std::size_t players{64};
 constexpr std::size_t vehiclesPerConsist{64};
 constexpr double coordinate{1e6}; // [m]
+constexpr double speed{500.0}; // [km/h]
+constexpr std::size_t nameBytes{256}; // of a vehicle, a model or an event of the scenery
 constexpr std::size_t loginBytes{64};
 constexpr std::size_t textBytes{512};
 
@@ -47,7 +54,10 @@ constexpr std::size_t dispatcherChangesPerFrame{64};
 
 // the vehicles made for the other players: each loads its files and stays until the scenario ends
 constexpr int vehiclesMade{1536};
-constexpr int vehiclesMadePerPlayer{256};
+constexpr double vehiclesMadePerPlayer{256.0};
+constexpr double vehiclesMadeTime{600.0}; // [s] in which the vehicles of a player are given back to the budget, as the server has it
+
+constexpr int claimedTrains{8}; // of the scenery, which one player drives
 
 constexpr std::size_t radioSounds{256}; // different ones, each stays in the memory
 
@@ -74,18 +84,27 @@ namespace network
 class RateLimit
 {
 public:
-	explicit RateLimit(limits::Rate const rate) : rate(rate), left(rate.burst) {}
+	explicit RateLimit(limits::Rate const limit) : rate(limit), left(limit.burst) {}
 
-	void Refill(double const seconds) { left = std::min(rate.burst, left + seconds * rate.perSecond); }
-	bool Ready() const { return left >= 1.0; }
-	// whether one more is allowed now
-	bool Take()
+	// a time which isn't one, or goes back, adds nothing
+	void Refill(double const seconds)
 	{
-		if (false == Ready())
+		if (seconds > 0.0)
+		{
+			left = std::min(rate.burst, left + seconds * rate.perSecond);
+		}
+	}
+	bool Ready(double const cost = 1.0) const { return left >= cost; }
+	// how long until it's ready for the cost [s]
+	double Wait(double const cost = 1.0) const { return Ready(cost) ? 0.0 : (std::min(cost, rate.burst) - left) / rate.perSecond; }
+	// whether one more is allowed now
+	bool Take(double const cost = 1.0)
+	{
+		if (false == Ready(cost))
 		{
 			return false;
 		}
-		left -= 1.0;
+		left -= cost;
 		return true;
 	}
 
@@ -102,17 +121,29 @@ public:
 	bool Spent(std::string const &login) const
 	{
 		auto const entry = madeFor.find(login);
-		return made >= limits::vehiclesMade || (entry != madeFor.end() && entry->second >= limits::vehiclesMadePerPlayer);
+		return made >= limits::vehiclesMade || (entry != madeFor.end() && entry->second > limits::vehiclesMadePerPlayer - 1.0);
 	}
 	void Count(std::string const &login)
 	{
 		++made;
-		++madeFor[login];
+		madeFor[login] += 1.0;
+	}
+	// what a player was given comes back with time; the number of all of them doesn't, as each stays in the memory
+	void Refill(double const seconds)
+	{
+		if (false == (seconds > 0.0))
+		{
+			return;
+		}
+		for (auto &[login, count] : madeFor)
+		{
+			count = std::max(0.0, count - seconds * limits::vehiclesMadePerPlayer / limits::vehiclesMadeTime);
+		}
 	}
 
 private:
 	int made{0};
-	std::unordered_map<std::string, int> madeFor;
+	std::unordered_map<std::string, double> madeFor;
 };
 
 // whether the vehicle of another player moves as a vehicle does, so that it may take part in the collisions here: one which has just
@@ -195,10 +226,13 @@ private:
 	double step{0.05};
 };
 
-// how long to wait before another login where the server had no place, or no time, for this one: longer each time
+// how long to wait before another try: longer each time
 class RetryDelay
 {
 public:
+	// [s]
+	RetryDelay(double const firstWait, double const longestWait) : first(firstWait), longest(longestWait) {}
+
 	double Next()
 	{
 		double const now = next;
@@ -208,8 +242,8 @@ public:
 	void Reset() { next = first; }
 
 private:
-	static constexpr double first{30.0}; // [s]
-	static constexpr double longest{120.0}; // [s]
+	double first;
+	double longest;
 	double next{first};
 };
 

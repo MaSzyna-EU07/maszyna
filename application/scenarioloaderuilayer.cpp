@@ -261,7 +261,6 @@ void scenarioloader_ui::draw( ImDrawList *const List ) const
 	LoadingScene::OpenWindow(screenSize());
 	m_scene.Draw(List != nullptr ? *List : *ImGui::GetWindowDrawList(), screenSize(), font_loading, m_status);
 	ImGui::End();
-
 }
 
 void scenarioloader_ui::set_stage( float const Start, float const End )
