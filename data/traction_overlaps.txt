@@ -1,0 +1,216 @@
+// Szablony przęseł naprężenia dla edytora sieci (karty Katalogu ESN tom 1: 0060, 0062, 0068, 0078, odsuwy na łukach 0027;
+// Kolprojekt 2010: 0060-36/37). Wszystkie liczby przepisane z kart 2026-12-27.
+// Edytor stawia z nich całe przęsło jednym kliknięciem: słupy w odległościach z karty, wysięgniki obu sieci, poderwanie przewodu
+// schodzącego do kotwienia, kotwienia na obu końcach i dwa łańcuchy. Sieć A (na kartach linia przerywana) dochodzi do przęsła, to
+// łańcuch, który się ciągnęło; sieć B (linia ciągła) z niego wychodzi, to nowy łańcuch.
+//
+// overlap <karta> networks <kody typów sieci> [curve] : <opis>
+//   z <m>            odsuw każdej sieci od osi toru, gdy słup nie ma własnego
+//   lift <m>         poderwanie przewodu schodzącego do kotwienia nad przewód roboczy
+//   common <m>       wspólna bieżnia (c z karty; 0 - karta nie podaje) - tylko do opisu
+//   hk <m>           wysokość konstrukcyjna, gdy słup nie ma własnej
+//   anchor <lina> <przewody>   wysokość kotwienia nad główką szyny (rozdzielone: 7,00 / 6,30)
+//   pole <nazwa> <od poprzedniego, m> <sieć A> <sieć B> [same] [A <jak wisi>] [B <jak wisi>]
+//                    rola sieci na słupie: anchor - kotwienie, work - przewód roboczy, lift - poderwany, - - przechodzi luzem albo jej
+//                    tu nie ma; słup kotwowy jednej sieci trzyma zwykle wysięgnik drugiej (work anchor);
+//                    "same" - na tej samej konstrukcji co poprzedni wpis (wysięgniki rozstawione na konsoli 4890)
+//     jak wisi (starsze exe tego nie czyta):
+//       family <rodzina>   rodzina wysięgnika z traction_catalog.txt; bez niej rurowy przechylny z ramionami (11xx).
+//                          Słupy K: 120x (przewody wprost na wysięgu); 079x - same przewody; 100x, 101x - sama lina
+//       family_inside <rodzina>   to samo na słupie wewnątrz łuku
+//       hk <m>, hk_inside <m>   lina nad przewodem ROBOCZYM (tak na kartach); hk_inside - słupy wewnątrz łuku
+//       z <m>              odsuw na tym słupie
+//       curve <R>=<z> ...  odsuw na łuku z tablicy 0027, najbliższy promień; ujemny - na drugą stronę niż na prostej
+//       toward | away      do słupa albo od słupa; na łuku to samo co na zewnątrz albo do środka łuku (słupy wewnątrz: samo się odwraca)
+//       rope_anchor        lina nośna kotwi się na tym słupie, przewody idą dalej do słupa "anchor" (0060-20, 0062-35)
+//       network <kod>      typ tej sieci, gdy karta łączy dwa typy (0068)
+// endoverlap
+// NIEZGODNOŚCI W KATALOGU: 0078-10 rysuje hk 1,30 przy K1 i P2, a tablica 0027-10 podaje 1,20 - wzięta tablica: tak samo
+// mają karty tych słupów (105x wyk. 2 i 4 na zewnątrz łuku, 106x wyk. 1 i 3 oraz 108x wewnątrz; planiki na nich). 0062-32: odległość 62,0 na rysunku i a = 59,0 dają L = 183,0, a tabelka podaje 189,0
+// - wzięte 65,0, które daje L z tabelki (Jan 2026-12-27; 0060-32 ma tak samo 65,0 i 189,0). Tablica 0027-10 przy R 300 i 400 daje na P2 odsuw 0,32 i 0,10 bez znaku - przyjęte na
+// zewnątrz łuku (do środka przewód wychodziłby w połowie przęsła za daleko).
+
+overlap 33-0060-3 networks 3 : czterosłupowe (C120-2C), prosta i łuki od R 1550
+    z 0.19 lift 0.15 common 1.0 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A hk 1.70 toward curve 1550=0.40 1600=0.40 1700=0.38 1800=0.36 1900=0.34 2000=0.33 2100=0.31 2200=0.30 2300=0.29 2400=0.27 2500=0.26 2600=0.25 2700=0.24 2800=0.23 2900=0.22 3000=0.22 3100=0.21 3200=0.20 3300=0.20 3400=0.19 3500=0.19 3600=0.18 3700=0.18 3800=0.17 3900=0.17 4000=0.16
+    pole K1 22.0 -      lift   B family 120x hk 1.70 away curve 1550=0.26 1600=0.25 1700=0.25 1800=0.25 1900=0.25 2000=0.25 2100=0.26 2200=0.26 2300=0.26 2400=0.26 2500=0.26 2600=0.26 2700=0.26 2800=0.26 2900=0.26 3000=0.26 3100=0.26 3200=0.26 3300=0.27 3400=0.27 3500=0.27 3600=0.27 3700=0.27 3800=0.27 3900=0.27 4000=0.27
+    pole K2 32.0 lift   -      A family 120x hk 1.30 toward curve 1550=0.26 1600=0.27 1700=0.27 1800=0.27 1900=0.27 2000=0.27 2100=0.27 2200=0.27 2300=0.26 2400=0.26 2500=0.26 2600=0.26 2700=0.26 2800=0.26 2900=0.26 3000=0.26 3100=0.26 3200=0.26 3300=0.26 3400=0.26 3500=0.26 3600=0.26 3700=0.25 3800=0.25 3900=0.25 4000=0.25
+    pole A3 22.0 anchor work   B hk 1.70 away curve 1550=-0.40 1600=-0.40 1700=-0.38 1800=-0.36 1900=-0.34 2000=-0.33 2100=-0.31 2200=-0.30 2300=-0.29 2400=-0.27 2500=-0.26 2600=-0.25 2700=-0.24 2800=-0.23 2900=-0.22 3000=-0.22 3100=-0.21 3200=-0.20 3300=-0.20 3400=-0.19 3500=-0.19 3600=-0.18 3700=-0.18 3800=-0.17 3900=-0.17 4000=-0.16
+endoverlap
+
+overlap 33-0060-4 networks 4 : czterosłupowe (C95-2C), prosta i łuki od R 1550
+    z 0.21 lift 0.15 common 2.4 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A hk 1.70 toward curve 1550=0.40 1600=0.40 1700=0.38 1800=0.36 1900=0.34 2000=0.33 2100=0.31 2200=0.30 2300=0.29 2400=0.27 2500=0.26 2600=0.25 2700=0.24 2800=0.23 2900=0.22 3000=0.22 3100=0.21 3200=0.20 3300=0.20 3400=0.19 3500=0.19 3600=0.18 3700=0.18 3800=0.17 3900=0.17 4000=0.16
+    pole K1 22.0 -      lift   B family 120x hk 1.70 away curve 1550=0.26 1600=0.25 1700=0.25 1800=0.25 1900=0.25 2000=0.25 2100=0.26 2200=0.26 2300=0.26 2400=0.26 2500=0.26 2600=0.26 2700=0.26 2800=0.26 2900=0.26 3000=0.26 3100=0.26 3200=0.26 3300=0.27 3400=0.27 3500=0.27 3600=0.27 3700=0.27 3800=0.27 3900=0.27 4000=0.27
+    pole K2 32.0 lift   -      A family 120x hk 1.30 toward curve 1550=0.26 1600=0.27 1700=0.27 1800=0.27 1900=0.27 2000=0.27 2100=0.27 2200=0.27 2300=0.26 2400=0.26 2500=0.26 2600=0.26 2700=0.26 2800=0.26 2900=0.26 3000=0.26 3100=0.26 3200=0.26 3300=0.26 3400=0.26 3500=0.26 3600=0.26 3700=0.25 3800=0.25 3900=0.25 4000=0.25
+    pole A3 22.0 anchor work   B hk 1.70 away curve 1550=-0.40 1600=-0.40 1700=-0.38 1800=-0.36 1900=-0.34 2000=-0.33 2100=-0.31 2200=-0.30 2300=-0.29 2400=-0.27 2500=-0.26 2600=-0.25 2700=-0.24 2800=-0.23 2900=-0.22 3000=-0.22 3100=-0.21 3200=-0.20 3300=-0.20 3400=-0.19 3500=-0.19 3600=-0.18 3700=-0.18 3800=-0.17 3900=-0.17 4000=-0.16
+endoverlap
+
+overlap 33-0060-10 networks 10 : czterosłupowe (C95-C, stacyjna), prosta i łuki od R 1850
+    z 0.17 lift 0.15 common 1.8 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A hk 1.30 toward curve 1850=0.40 1900=0.40 2000=0.38 2100=0.36 2200=0.35 2300=0.33 2400=0.32 2500=0.31 2600=0.30 2700=0.28 2800=0.27 2900=0.26 3000=0.25 3100=0.24 3200=0.23 3300=0.23 3400=0.22 3500=0.22 3600=0.21 3700=0.20 3800=0.20 3900=0.20 4000=0.19
+    pole K1 22.0 -      lift   B family 120x hk 1.30 away curve 1850=0.22 1900=0.21 2000=0.21 2100=0.21 2200=0.22 2300=0.22 2400=0.22 2500=0.22 2600=0.22 2700=0.23 2800=0.23 2900=0.23 3000=0.23 3100=0.23 3200=0.23 3300=0.23 3400=0.23 3500=0.23 3600=0.23 3700=0.23 3800=0.23 3900=0.24 4000=0.24
+    pole K2 38.0 lift   -      A family 120x hk 1.30 toward curve 1850=0.30 1900=0.31 2000=0.31 2100=0.31 2200=0.30 2300=0.30 2400=0.30 2500=0.30 2600=0.30 2700=0.30 2800=0.30 2900=0.29 3000=0.29 3100=0.29 3200=0.29 3300=0.29 3400=0.29 3500=0.29 3600=0.29 3700=0.29 3800=0.29 3900=0.29 4000=0.29
+    pole A3 22.0 anchor work   B hk 1.30 away curve 1850=-0.40 1900=-0.40 2000=-0.38 2100=-0.36 2200=-0.35 2300=-0.33 2400=-0.32 2500=-0.31 2600=-0.30 2700=-0.28 2800=-0.27 2900=-0.26 3000=-0.25 3100=-0.24 3200=-0.23 3300=-0.23 3400=-0.22 3500=-0.22 3600=-0.21 3700=-0.20 3800=-0.20 3900=-0.20 4000=-0.19
+endoverlap
+
+overlap 13-0060-26 networks 26 : czterosłupowe na prostej (YwsC120-2C)
+    z 0.20 lift 0.15 common 1.7 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A hk 1.70 toward
+    pole K1 23.0 -      lift   B family 120x hk 1.70 away
+    pole K2 38.0 lift   -      A family 120x hk 1.30 toward
+    pole A3 23.0 anchor work   B hk 1.70 away
+endoverlap
+
+overlap 23-0060-20 networks 20 : sześciosłupowe na prostej (YC120-2C150)
+    z 0.15 lift 0.27 common 3.0 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A hk 1.70 toward
+    pole K1 23.0 -      lift   B family 079x away rope_anchor
+    pole K2 23.0 -      work   B hk 1.70 away
+    pole K3 3.0  work   -      A hk 1.30 toward
+    pole K4 23.0 lift   -      A family 079x toward rope_anchor
+    pole A5 23.0 anchor work   B hk 1.70 away
+endoverlap
+
+overlap 13-0060-30 networks 30 : sześciosłupowe na prostej, słupy K i P osobno (YwsC120-2C-M)
+    z 0.20 lift 0.20 common 7.5 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 away
+    pole K1 59.0 -      lift   B family 120x hk 1.70 away
+    pole P1 3.0  work   -      A hk 1.30 toward
+    pole P2 59.0 -      work   B hk 1.30 away
+    pole K2 3.0  lift   -      A family 120x hk 1.70 toward
+    pole A5 59.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 13-0060-32 networks 32 : sześciosłupowe na prostej, słupy K i P osobno (2C120-2C-3)
+    z 0.20 lift 0.30 common 0.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 away
+    pole K1 62.0 -      lift   B family 120x hk 1.50 away
+    pole P1 3.0  work   -      A hk 1.30 toward
+    pole P2 59.0 -      work   B hk 1.30 away
+    pole K2 3.0  lift   -      A family 120x hk 1.50 toward
+    pole A5 62.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 13-0060-35 networks 35 : sześciosłupowe na prostej, słupy K i P osobno (2C120-2C-4)
+    z 0.16 lift 0.20 common 7.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 away
+    pole K1 59.0 -      lift   B family 120x hk 1.70 away
+    pole P1 3.0  work   -      A hk 1.30 toward
+    pole P2 59.0 -      work   B hk 1.30 away
+    pole K2 3.0  lift   -      A family 120x hk 1.70 toward
+    pole A5 59.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 13-0060-36 networks 36 : sześciosłupowe na prostej, słupy K i P osobno (YC150-2CS150)
+    z 0.20 lift 0.25 common 6.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 away
+    pole K1 59.0 -      lift   B family 120x hk 1.80 away
+    pole P1 3.0  work   -      A hk 1.40 toward
+    pole P2 59.0 -      work   B hk 1.40 away
+    pole K2 3.0  lift   -      A family 120x hk 1.80 toward
+    pole A5 59.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 13-0060-37 networks 37 : sześciosłupowe na prostej, słupy K i P osobno (YC120-2CS150)
+    z 0.20 lift 0.25 common 6.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 away
+    pole K1 59.0 -      lift   B family 120x hk 1.80 away
+    pole P1 3.0  work   -      A hk 1.40 toward
+    pole P2 59.0 -      work   B hk 1.40 away
+    pole K2 3.0  lift   -      A family 120x hk 1.80 toward
+    pole A5 59.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 13-0062-30 networks 30 : czterosłupowe na prostej (YwsC120-2C-M)
+    z 0.20 lift 0.17 common 7.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 toward
+    pole K1 23.0 -      lift   B family 120x hk 1.70 away
+    pole K2 32.0 lift   -      A family 120x hk 1.30 toward
+    pole A3 23.0 anchor work   B hk 1.70 away
+endoverlap
+
+overlap 13-0062-32 networks 32 : czterosłupowe na prostej, wysięgniki K i P na jednym słupie (2C120-2C-3)
+    z 0.20 lift 0.30 common 0.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 away
+    pole K1 65.0 -      lift   B family 120x hk 1.50 away
+    pole P1 0.0  work   -      same A hk 1.30 toward
+    pole P2 59.0 -      work   B hk 1.30 away
+    pole K2 0.0  lift   -      same A family 120x hk 1.50 toward
+    pole A3 65.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 13-0062-35 networks 35 : pięciosłupowe na prostej, ze słupem środkowym (2C120-2C-4)
+    z 0.19 lift 0.22 common 0.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 toward
+    pole K1 22.0 -      lift   B family 079x away rope_anchor
+    pole SK 22.0 work   work   A family 100x hk 1.20 toward B family 101x hk 1.50 away
+    pole K2 22.0 lift   -      A family 079x toward rope_anchor
+    pole A4 22.0 anchor work   B hk 1.70 away
+endoverlap
+
+overlap 33-0068-3 networks 3 10 : czterosłupowe kombinowane na prostej: C95-C (10) z C120-2C (3)
+    z 0.21 lift 0.15 common 1.2 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A network 10 hk 1.30 toward
+    pole K1 22.0 -      lift   B family 120x hk 1.70 away
+    pole K2 35.0 lift   -      A family 120x hk 1.30 toward
+    pole A3 22.0 anchor work   B network 3 hk 1.70 away
+endoverlap
+
+overlap 33-0068-4 networks 4 10 : czterosłupowe kombinowane na prostej: C95-C (10) z C95-2C (4)
+    z 0.21 lift 0.15 common 2.1 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A network 10 hk 1.30 toward
+    pole K1 22.0 -      lift   B family 120x hk 1.70 away
+    pole K2 35.0 lift   -      A family 120x hk 1.30 toward
+    pole A3 22.0 anchor work   B network 4 hk 1.70 away
+endoverlap
+
+overlap 33-0078-3 networks 3 curve : sześciosłupowe na łuku do R 1500, słupy K i P osobno (C120-2C)
+    z 0.40 lift 0.15 common 1.0 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A hk 1.70 toward
+    pole P1 19.0 work   -      A family_inside 108x hk 1.70 hk_inside 1.20 toward
+    pole K1 3.0  -      lift   B family 120x hk 1.20 hk_inside 1.70 away curve 300=0.13 400=0.10 500=0.08 600=0.06 700=0.06 800=0.04 900=0.03 1000=0.03 1100=0.02 1200=0.02 1300=0.02 1400=0.02 1500=0.02
+    pole P2 32.0 -      work   B family 105x family_inside 106x hk 1.20 hk_inside 1.70 toward z 0.00
+    pole K2 3.0  lift   -      A family 120x hk 1.70 hk_inside 1.20 toward curve 300=0.55 400=0.51 500=0.48 600=0.47 700=0.45 800=0.45 900=0.44 1000=0.44 1100=0.43 1200=0.43 1300=0.42 1400=0.42 1500=0.42
+    pole A5 19.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 33-0078-4 networks 4 curve : sześciosłupowe na łuku do R 1500, słupy K i P osobno (C95-2C)
+    z 0.40 lift 0.15 common 2.4 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A hk 1.70 toward
+    pole P1 19.0 work   -      A family_inside 108x hk 1.70 hk_inside 1.20 toward
+    pole K1 3.0  -      lift   B family 120x hk 1.20 hk_inside 1.70 away curve 300=0.13 400=0.10 500=0.08 600=0.06 700=0.06 800=0.04 900=0.03 1000=0.03 1100=0.02 1200=0.02 1300=0.02 1400=0.02 1500=0.02
+    pole P2 32.0 -      work   B family 105x family_inside 106x hk 1.20 hk_inside 1.70 toward z 0.00
+    pole K2 3.0  lift   -      A family 120x hk 1.70 hk_inside 1.20 toward curve 300=0.55 400=0.51 500=0.48 600=0.47 700=0.45 800=0.45 900=0.44 1000=0.44 1100=0.43 1200=0.43 1300=0.42 1400=0.42 1500=0.42
+    pole A5 19.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 23-0078-10 networks 10 curve : sześciosłupowe na łuku do R 1800, słupy K i P osobno (C95-C)
+    z 0.40 lift 0.15 common 1.8 hk 1.70 anchor 6.70 6.70
+    pole A0 0.0  work   anchor A hk 1.30 toward
+    pole P1 19.0 work   -      A family_inside 108x hk 1.70 hk_inside 1.20 toward
+    pole K1 3.0  -      lift   B family 120x hk 1.20 hk_inside 1.70 away curve 300=0.12 400=0.09 500=0.07 600=0.06 700=0.04 800=0.03 900=0.02 1000=0.02 1100=0.02 1200=0.01 1300=0.01 1400=0.01 1500=0.00 1600=0.00 1700=0.00 1800=0.00
+    pole P2 38.0 -      work   B family 105x family_inside 106x hk 1.20 hk_inside 1.70 toward curve 300=0.32 400=0.10 500=0.00 600=0.00 700=0.00 800=0.00 900=0.00 1000=0.00 1100=0.00 1200=0.00 1300=0.00 1400=0.00 1500=0.00 1600=0.00 1700=0.00 1800=0.00
+    pole K2 3.0  lift   -      A family 120x hk 1.70 hk_inside 1.20 toward curve 300=0.90 400=0.60 500=0.48 600=0.46 700=0.45 800=0.44 900=0.43 1000=0.42 1100=0.42 1200=0.41 1300=0.41 1400=0.40 1500=0.40 1600=0.39 1700=0.39 1800=0.39
+    pole A5 19.0 anchor work   B hk 1.30 toward
+endoverlap
+
+overlap 13-0078-30 networks 30 curve : sześciosłupowe na łuku, słupy K i P osobno (YwsC120-2C-M)
+    z 0.40 lift 0.52 common 7.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 toward
+    pole K1 59.0 -      lift   B family 120x hk 1.70 z 0.00 away
+    pole P1 3.0  work   -      A hk 1.30 z 0.35 toward
+    pole P2 54.0 -      work   B hk 1.30 z 0.15 toward
+    pole K2 3.0  lift   -      A family 120x hk 1.70 z 0.62 toward
+    pole A5 59.0 anchor work   B hk 1.70 toward
+endoverlap
+
+overlap 13-0078-35 networks 35 curve : sześciosłupowe na łuku, słupy K i P osobno (2C120-2C-4)
+    z 0.40 lift 0.52 common 7.0 hk 1.70 anchor 7.00 6.30
+    pole A0 0.0  work   anchor A hk 1.70 toward
+    pole K1 59.0 -      lift   B family 120x hk 1.70 z 0.00 away
+    pole P1 3.0  work   -      A hk 1.30 z 0.35 toward
+    pole P2 54.0 -      work   B hk 1.30 z 0.15 toward
+    pole K2 3.0  lift   -      A family 120x hk 1.70 z 0.62 toward
+    pole A5 59.0 anchor work   B hk 1.70 toward
+endoverlap
