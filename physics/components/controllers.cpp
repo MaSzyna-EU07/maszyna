@@ -324,47 +324,33 @@ int physics::Vehicle::MainCtrlPowerPos() const
 
 int physics::Vehicle::EIMCtrlEmergencyPositions() const
 {
-	return (EIMCtrlType >= 2 && eimCtrlMainEmergency) ? 1 : 0;
+	return (EIMCtrlType == 2 && eimCtrlMainEmergency) ? 1 : 0;
+}
+
+int physics::Vehicle::UniCtrlEmergencyPositions() const
+{
+	return (EIMCtrlType == 3 && uniCtrlEmergency != UniversalEmergency::none) ? 1 : 0;
 }
 
 bool physics::Vehicle::IsMainCtrlEmergencyLoop() const
 {
-	return IsMainCtrlEmergencyPos() && false == eimCtrlEmergencyVent;
+	return mainCtrlPos < UniCtrlEmergencyPositions() && uniCtrlEmergency == UniversalEmergency::blending;
 }
 
 bool physics::Vehicle::IsMainCtrlEmergencyPos() const
 {
-	return mainCtrlPos < EIMCtrlEmergencyPositions();
+	return mainCtrlPos < EIMCtrlEmergencyPositions() + UniCtrlEmergencyPositions();
 }
 
 int physics::Vehicle::MainCtrlPosForCoupled() const
 {
-	// the emergency brake itself reaches the train from the vehicle driven from: through the brake pipe it vents, or through the
-	// blending of the brakes of the consist (EIMCtrlEmergencyVent=No)
-	return std::max(0, mainCtrlPos - MainCtrlCoupledShift());
+	// the emergency brake itself reaches the train through the brake pipe, vented by the vehicle driven from
+	return std::max(0, mainCtrlPos - EIMCtrlEmergencyPositions());
 }
 
 int physics::Vehicle::MainCtrlPosFromCoupled(int const Position) const
 {
-	return Position + MainCtrlCoupledShift();
-}
-
-int physics::Vehicle::MainCtrlCoupledShift() const
-{
-	return EIMCtrlType == 2 ? EIMCtrlEmergencyPositions() : 0;
-}
-
-int physics::Vehicle::UniCtrlPowerDownPos() const
-{
-	auto const lowest{EIMCtrlEmergencyPositions()};
-	for (auto position{MainCtrlPosNo}; position >= lowest; --position)
-	{
-		if (UniCtrlList[position].SetCtrlVal <= 0 && UniCtrlList[position].SpeedDown > 0.01)
-		{
-			return position;
-		}
-	}
-	return lowest;
+	return Position + EIMCtrlEmergencyPositions();
 }
 
 // *************************************************************************************************
@@ -1180,7 +1166,7 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 
 	if (IsMainCtrlEmergencyPos())
 	{
-		// the emergency brake position (EIMCtrlMainEmergency) brakes in full at once, whatever the steps of its row
+		// the emergency brake position (UniCtrlEmergency) brakes in full at once, whatever the steps of its row
 		eimic = -1.0;
 	}
 	else if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)

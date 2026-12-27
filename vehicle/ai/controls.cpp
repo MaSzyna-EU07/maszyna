@@ -46,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
+#include "vehicle/universalpositions.h"
 
 
 // one step more of the train brake, sized from the consist brake table against the deceleration asked for
@@ -348,8 +349,7 @@ bool TController::IncBrakeEIM()
         }
         case 3: {
             if( occupied->UniCtrlIntegratedLocalBrakeCtrl() ) {
-                // the first service braking position, above the emergency brake one where the controller has it
-                auto const brakepos{occupied->EIMCtrlEmergencyPositions()};
+                auto const brakepos{ universalpositions::FullBrake( *occupied ) };
                 OK = occupied->MainCtrlPos() > brakepos;
                 if( OK )
                     occupied->SetMainCtrlPos(brakepos);
@@ -1222,16 +1222,15 @@ void TController::SetTimeControllers()
         auto const DizelActualPercentage { int(100.4 * mvControlling->EimicReal()) };
 
         auto const PosInc { mvControlling->MainCtrlPosNo };
-        auto PosDec { mvControlling->UniCtrlPowerDownPos() };
+        auto PosDec { universalpositions::PowerDown( *mvControlling ) };
 
         if( std::abs( DizelPercentage_Speed - DizelActualPercentage ) > 0 ) {
 
-            if( PosDec > mvControlling->EIMCtrlEmergencyPositions()
-             && ( DizelActualPercentage - DizelPercentage_Speed > 50
-               || ( DizelPercentage_Speed == 0
-                 && DizelActualPercentage > 10 ) ) ) {
+            if( DizelActualPercentage - DizelPercentage_Speed > 50
+             || ( DizelPercentage_Speed == 0
+               && DizelActualPercentage > 10 ) ) {
                 //one position earlier should be fast decreasing
-                PosDec -= 1;
+                PosDec = universalpositions::PowerDownFast( *mvControlling );
             }
             auto const DesiredPos { (
                 DizelPercentage_Speed > DizelActualPercentage ?
@@ -1269,17 +1268,9 @@ void TController::SetTimeControllers()
         // NOTE: partial implementation for speedinc/dec
         // TBD, TODO: implement fully?
 		auto const PosInc{mvControlling->MainCtrlPosNo};
-		auto const PosDec{mvControlling->UniCtrlPowerDownPos()};
-		auto PosKeep{mvControlling->EIMCtrlEmergencyPositions()};
-		for (int i = PosInc; i > PosDec; --i)
-		{
-			if (mvControlling->UniCtrlList[i].SetCtrlVal <= 0 && mvControlling->UniCtrlList[i].SpeedDown == 0.0)
-			{
-				PosKeep = i;
-			}
-		}
+		auto const settling{universalpositions::PowerSettling(*mvControlling)};
 
-		auto const PosNoInc{AccDesired < AbsAccS - 0.05 ? PosDec : PosKeep};
+		auto const PosNoInc{AccDesired < AbsAccS - 0.05 ? settling.down : settling.keep};
 		auto const DesiredPos{AccDesired > AbsAccS + 0.05 ? PosInc : PosNoInc};
 
 		while (mvControlling->MainCtrlPos() > DesiredPos && mvControlling->DecMainCtrl(1))
@@ -1350,13 +1341,7 @@ void TController::CheckTimeControllers()
 	if (mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->EIMCtrlType == 3)
 	{
 		auto DizelActualPercentage = static_cast<int>( 100.4 * mvControlling->EimicReal() );
-		int NeutralPos = mvControlling->MainCtrlPosNo - 1; //przedostatnia powinna wstrzymywać - hipoteza robocza
-		for (int i = mvControlling->MainCtrlPosNo; i >= 0; i--)
-			if (mvControlling->UniCtrlList[i].SetCtrlVal <= 0 && mvControlling->UniCtrlList[i].SpeedDown < 0.01) //niby zero, ale nie zmniejsza procentów
-			{
-				NeutralPos = i;
-				break;
-			}
+		auto const NeutralPos{universalpositions::PowerHold(*mvControlling)};
 		if (BrakeCtrlPosition < 0.1) //jesli nie hamuje
 		{
 			if (DizelActualPercentage >= DizelPercentage_Speed && mvControlling->MainCtrlPos() > NeutralPos)

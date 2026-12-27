@@ -1164,7 +1164,7 @@ class Vehicle
 	bool const &SpeedCtrlTypeTime() const { return speedCtrlTypeTime; } /*czy tempomat sterowany czasowo*/
 	int SpeedCtrlAutoTurnOffFlag = 0; /*czy tempomat sam się wyłącza*/
 	bool const &EIMCtrlEmergency() const { return eimCtrlEmergency; } /*czy ma dodatkowe zero jazdy i zero hamowania */
-	bool const &EIMCtrlMainEmergency() const { return eimCtrlMainEmergency; } /*czy najnizsza pozycja zadajnika typu 2 (Elf) albo 3 (UCList) to hamowanie nagle*/
+	bool const &EIMCtrlMainEmergency() const { return eimCtrlMainEmergency; } /*czy zadajnik typu 2 (Elf) ma pozycje hamowania naglego ponizej swojej pozycji 0*/
 	double const &eimicSpeedCtrl() const { return eimicSpeedCtrlValue; } /*pozycja sugerowana przez tempomat*/
 	double const &NewSpeed() const { return newSpeed; } /*nowa predkosc do zadania*/
 
@@ -1537,24 +1537,20 @@ class Vehicle
 	bool IsMainCtrlMaxPowerPos() const;
 	int MainCtrlNoPowerPos() const; // highest setting of master controller which won't cause engine to generate extra power
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
-	// positions the master controller has below its service ones, the emergency brake (0 or 1): EIMCtrlMainEmergency of the
-	// EIMCtrlType 2 (Elf) and 3 (UCList)
+	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
-	// whether the master controller is in its emergency brake position
+	// rows of the UCList of the EIMCtrlType 3, its first ones, which are the emergency brake (0 or 1): UniCtrlEmergency
+	int UniCtrlEmergencyPositions() const;
+	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency, 3 with UniCtrlEmergency)
 	bool IsMainCtrlEmergencyPos() const;
-	// whether it is in one which leaves the brake pipe charged (EIMCtrlEmergencyVent=No): the blending of the brakes of the consist
+	// whether it is in one which leaves the brake pipe charged (UniCtrlEmergency=Blending): the blending of the brakes of the consist
 	// applies the friction brake in full
 	bool IsMainCtrlEmergencyLoop() const;
 	// the master controller position sent to the coupled vehicles ("MainCtrl"), the same with and without
-	// EIMCtrlMainEmergency. the Elf's (EIMCtrlType 2) goes without the emergency brake one the key adds below the others, as the
-	// full braking; the rows of a UCList (EIMCtrlType 3) are the same with the key and go as they are
+	// EIMCtrlMainEmergency: the Elf's positions without the emergency brake one, which goes as the full braking
 	int MainCtrlPosForCoupled() const;
 	// the master controller position of this vehicle for one received from a coupled vehicle ("MainCtrl")
 	int MainCtrlPosFromCoupled(int Position) const;
-	// how many positions the key puts below those which go to the coupled vehicles (0 or 1)
-	int MainCtrlCoupledShift() const;
-	// the highest row of the UCList which takes the power down, never the emergency brake one
-	int UniCtrlPowerDownPos() const;
 	/*! pomocniczy nastawnik:*/
 	bool IncScndCtrl(int CtrlSpeed);
 	bool DecScndCtrl(int CtrlSpeed);
@@ -2047,6 +2043,7 @@ class Vehicle
 	void SetBrakesForLoad();
 	void SetDefaultBrakeDelays();
 	void FindUniversalNoPowerPosition();
+	void CheckUniversalEmergency();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
@@ -2261,7 +2258,13 @@ class Vehicle
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
-	bool eimCtrlEmergencyVent = true;
+	// UniCtrlEmergency: whether the first row of the UCList is an emergency brake, and what it brakes with
+	enum class UniversalEmergency {
+		none,
+		brakePipe, // the brake pipe vented
+		blending // the friction brakes of the consist through their blending, the brake pipe left charged
+	};
+	UniversalEmergency uniCtrlEmergency{UniversalEmergency::none};
 	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
 	double aiHintLocalBrakeAccFactor{1.05};

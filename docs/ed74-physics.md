@@ -3,9 +3,8 @@
 The ED74 is a four-car EMU (310Bak + 411Bak + 411Bbk + 310Bbk) with four induction motors, and it runs in trains of up to three
 units. Two parts it needs come in this branch; what is still missing is listed at the end:
 
-- **an emergency brake position of the universal controller** (`EIMCtrlType=3`, the positions in the `UCList`). The Elf's
-  controller (`EIMCtrlType=2`) had one with `EIMCtrlMainEmergency=Yes`; the key now does the same for the first row of a `UCList`.
-  A second key, `EIMCtrlEmergencyVent=No`, makes a position which leaves the brake pipe charged;
+- **an emergency brake position of the universal controller** (`EIMCtrlType=3`, the positions in the `UCList`), with a key of its own,
+  `UniCtrlEmergency`. The Elf's controller (`EIMCtrlType=2`, `EIMCtrlMainEmergency`) is another one and stays as it is;
 - **the most power the whole train takes from the line** (`TrainPmax`), shared by the units coupled in multiple.
 
 All the keys are optional. Without them a vehicle is read and runs exactly as before.
@@ -36,15 +35,15 @@ simulator give a measured or published run; *assumed* is one with no source, *ty
 | `Param` `Vmax`, `PWR` | 160 km/h, 1000 kW | L5, L3 (two motors of 500 kW) |
 | `Dimensions` | L 20.08, `Cx` 0.385 | A quarter of the unit, L5. `Cx` fitted to the resistance of L1 |
 | `Wheels` `D`; `Axle`, `Ad`, `Bd`, `Rmin` | 0.84; Bo'1', 1'1'; `Ad` 2.5 | L5. The rest **assumed**; the bogies shared by two cars are cut in two |
-| `Brake` `BrakeValve` | `EStED` | **Assumed**: S1 (p. 67, 70) has a KE0dvK valve in its EP version; this is the valve of the game whose cylinders the blending with the motors works through |
+| `Brake` `BrakeValve` | `EStED` | **Assumed**: S1 has a KE valve (p. 67, 70), a KE0dvK in its EP version (p. 79, 83); this is the valve of the game whose cylinders the blending with the motors works through |
 | `Brake` `NBpA`, `BCN` | 2, 6 / 4 | S1 p. 70 |
 | `Brake` `MaxBP`, `BCR`, `BCM`, `BRE`, `TareMaxBP`; `MaxBPMass` | 3.8, 4.106, 3.43 bar; 52.9 / 35.3 t | **Assumed**: chosen for 1.2 m/s² at every load. The real distance of an emergency braking may be up to half longer |
 | `Brake` `MinCP`, `MaxCP`, `HiPP` | 7.7, 9, 5 bar | S1 p. 22, 66 |
 | `Brake` `BVV`, `Vv`, `CompressorSpeed`; the rows of the brake positions | | **Assumed**, typical |
 | `SpringBrake` | `MBF` 3.66 | **Assumed**: holds on 40 ‰ loaded; the rest typical |
-| `Load`, `Doors`, `BuffCoupl`, `Security`, `Light` | | 310 seats: L5. The rest typical |
+| `Load`, `Doors`, `BuffCoupl`, `Security`, `Light` | `AwareMinSpeed` 11 km/h | 310 seats: L5. The speed: S1 p. 43 has it for the SHP; **assumed** the same for the vigilance device. The rest typical |
 | `Cntrl` `EIMCtrlType`, `UCList` positions | R, BP, V, J, S | S1 p. 23-24. The rates of S and BP (0.15 and 0.25 a second): **assumed** |
-| `Cntrl` `EIMCtrlEmergencyVent` | `No` | **Assumed**, see below |
+| `Cntrl` `UniCtrlEmergency` | `Blending` | **Assumed**, see below |
 | `Cntrl` `SBD`, `SBDReleaseDelay` | 0.6 m/s², 1 s | **Assumed** |
 | `Cntrl` `BrakeHandle`, `LocBrakeHandle` | `MHZ_K5P`, `FD1` | **Assumed**: the nearest valve of the game to the five positions of S1 p. 25; the second one the code requires |
 | `Cntrl` `MainInitTime`, `ConverterStartDelay` | 5, 10 s | S1 p. 17, 21 |
@@ -68,13 +67,17 @@ controller is a position of the train brake. The ED74 can't be written so, as it
 
 | Key (`.fiz` Cntrl) | Default | Meaning |
 |---|---|---|
-| `EIMCtrlMainEmergency` | `No` | The lowest position of the controller is an emergency brake. With `EIMCtrlType=3` it is the row 0 of the `UCList`, which `MCPN` counts already. It asks for all of the braking at once, whatever the steps of its row. The controller needs a position without power above it: without one the key is ignored, with a line in the log. The other vehicles of the train get the row as it is; with the Elf's controller they get the full braking. |
-| `EIMCtrlEmergencyVent` | `Yes` | `Yes`: the position vents the brake pipe, as the Elf's does. `No`: the brake pipe stays charged and the blending of the brakes of the consist asks for the most the friction brakes give at the load, without the limit of the service braking (`MED_amax`); that of each car (`edep`) stays. The motors don't brake then unless `abed` is set, as with the emergency position of the driver's valve. Only with `EngineType=ElectricInductionMotor`: elsewhere no brakes are blended, and the key is ignored with a line in the log. |
+| `UniCtrlEmergency` (`EIMCtrlType=3`) | none | The row 0 of the `UCList`, which `MCPN` counts already, is an emergency brake: it asks for all of the braking at once, whatever the steps of its row. `BrakePipe`: it vents the brake pipe of the train. `Blending`: the brake pipe stays charged and the blending of the brakes of the consist asks for the most the friction brakes give at the load, without the limit of the service braking (`MED_amax`); that of each car (`edep`) stays. The motors don't brake then unless `abed` is set, as with the emergency position of the driver's valve. |
 
-`EIMCtrlEmergencyVent=No` is for controllers apart from the train brake: with `IntegratedBrakePN=Yes` the row 0 sets the train brake
-too, and its emergency position vents the pipe either way.
+- `Blending` works only with `EngineType=ElectricInductionMotor`: other brakes aren't blended, so it is taken as `BrakePipe` there, with a
+  line in the log.
+- With `Blending` only the vehicles joined by the control coupling brake. One coupled by the brake pipe alone, hauled behind the unit,
+  doesn't brake in this position, as nothing in its pipe changes; the train brake stops it.
+- With `IntegratedBrakePN=Yes` the row 0 sets the train brake too, and its emergency position vents the pipe either way.
+- The controller needs a position without power above the row 0. Without one the key is ignored, with a line in the log.
+- The AI doesn't go to this position when it brakes or takes the power off.
 
-**Assumed:** `EIMCtrlEmergencyVent=No` for the ED74. S1 has the vent valves of the brake pipe worked by the vigilance device, the
+**Assumed:** `Blending` for the ED74. S1 has the vent valves of the brake pipe worked by the vigilance device, the
 RadioStop and the passengers' handles (p. 79) and the emergency loop raising the pressure through the electropneumatic valves
 (p. 69), and doesn't say what R does to the pipe or to the motors.
 

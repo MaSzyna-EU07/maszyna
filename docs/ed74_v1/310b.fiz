@@ -8,14 +8,14 @@ SpringBrake: Volume=10 MBF=3.66 MaxSP=5.5 ResetP=4 MinFP=3.5 PressOff=4.5 PressO
 Doors: OpenCtrl=Mixed CloseCtrl=DriverCtrl DoorOpenMethod=Plug OpenSpeed=0.3 CloseSpeed=0.3 DoorMaxShiftL=0.65 DoorMaxShiftR=0.65 DoorMaxShiftPlug=0.05 DoorBlocked=Yes DoorNeedPermit=Yes
 BuffCoupl1. CType=Automatic kB=20000 DmaxB=0.05 FmaxB=1500 kC=20000 DmaxC=0.05 FmaxC=1000 beta=0.5 AllowedFlag=39 AutomaticFlag=39 ControlType=pesa_ed74
 BuffCoupl2. CType=Articulated kB=20000 DmaxB=0.05 FmaxB=1500 kC=20000 DmaxC=0.05 FmaxC=1000 beta=0.5 AllowedFlag=-255
-Cntrl. BrakeSystem=ElectroPneumatic BCPN=3 BDelay1=4 BDelay2=15 BDelay3=4 BDelay4=15 BrakeDelays=R BrakeOpModes=PN BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake MaxBPMass=52.9 ASB=Yes MCPN=4 SCPN=0 EIMCtrlType=3 EIMCtrlMainEmergency=Yes EIMCtrlEmergencyVent=No DirChangeMaxPos=3 IniCDelay=0 SCDelay=0 CoupledCtrl=No SBD=0.6 SBDReleaseDelay=1 SpringBrakeCutsOffDrive=Yes MainInitTime=5 MainStart=Manual BatteryStart=Manual ConverterStart=Automatic ConverterStartDelay=10 CompressorStart=Automatic PantCompressorStart=Automatic PantAutoValve=Yes MaxTachoSpeed=180
+Cntrl. BrakeSystem=ElectroPneumatic BCPN=3 BDelay1=4 BDelay2=15 BDelay3=4 BDelay4=15 BrakeDelays=R BrakeOpModes=PN BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake MaxBPMass=52.9 ASB=Yes MCPN=4 SCPN=0 EIMCtrlType=3 UniCtrlEmergency=Blending DirChangeMaxPos=3 IniCDelay=0 SCDelay=0 CoupledCtrl=No SBD=0.6 SBDReleaseDelay=1 SpringBrakeCutsOffDrive=Yes MainInitTime=5 MainStart=Manual BatteryStart=Manual ConverterStart=Automatic ConverterStartDelay=10 CompressorStart=Automatic PantCompressorStart=Automatic PantAutoValve=Yes MaxTachoSpeed=180
 -1 5.0 0.0 12 ElectroPneumatic
 0 5.0 0.0 4 ElectroPneumatic
 1 -1 -1 0 ElectroPneumatic
 2 3.5 3.8 4 ElectroPneumatic
 3 0.0 3.8 8 ElectroPneumatic
 
-Security: AwareSystem=Active,CabSignal AwareDelay=60 AwareMinSpeed=10 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 RadioStop=Yes
+Security: AwareSystem=Active,CabSignal AwareDelay=60 AwareMinSpeed=11 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 RadioStop=Yes
 Light: Light=Generator LMaxVoltage=24
 Power: EnginePower=CurrentCollector CollectorsNo=1 PantType=DSA250 MaxVoltage=4000 MinV=2000 InsetV=2100 MaxCurrent=1200 MinH=0.4 MaxH=2.6 CSW=1.4
 Blending: MED_amax=1.086 MED_EPVC=No MED_Ncor=No MED_FirstDelayED=0.5 MED_ScndDelayED=0.25

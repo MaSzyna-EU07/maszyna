@@ -909,18 +909,29 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	extract_value(EIMCtrlAdditionalZeros, "EIMCtrlAddZeros", line, "");
 	extract_value(eimCtrlEmergency, "EIMCtrlEmergency", line, "");
 	// Elf (EIMCtrlType 2): an emergency brake position below the controller's position 0, which shifts the other positions up by one
-	// the universal controller (EIMCtrlType 3): the first row of its UCList is an emergency brake position, the rows and MCPN of the file
-	// count it already
 	extract_value(eimCtrlMainEmergency, "EIMCtrlMainEmergency", line, "");
-	// whether that position vents the brake pipe, or brakes with the electropneumatic brake alone
-	extract_value(eimCtrlEmergencyVent, "EIMCtrlEmergencyVent", line, "");
-	if (auto const elfpositions{4 + EIMCtrlEmergencyPositions()}; EIMCtrlType == 2 && EIMCtrlEmergencyPositions() > 0 && MainCtrlPosNo < elfpositions)
+	if (auto const elfpositions{4 + EIMCtrlEmergencyPositions()}; EIMCtrlEmergencyPositions() > 0 && MainCtrlPosNo < elfpositions)
 	{
 		// the old positions in the file: without the fix-up the controller would have no power position, and the
 		// reverser would stop working at neutral (DirChangeMaxPos read before, in the old positions)
 		mainCtrlMaxDirChangePos += EIMCtrlEmergencyPositions();
 		ErrorLog(std::format("Bad fiz: EIMCtrlMainEmergency needs MCPN={} in {}, DirChangeMaxPos taken as {}", elfpositions, TypeName, mainCtrlMaxDirChangePos));
 		MainCtrlPosNo = elfpositions;
+	}
+	// the universal controller (EIMCtrlType 3): the first row of its UCList, which MCPN counts already, is an emergency brake position
+	std::string emergency;
+	extract_value(emergency, "UniCtrlEmergency", line, "");
+	if (emergency == "BrakePipe")
+	{
+		uniCtrlEmergency = UniversalEmergency::brakePipe;
+	}
+	else if (emergency == "Blending")
+	{
+		uniCtrlEmergency = UniversalEmergency::blending;
+	}
+	else if (false == emergency.empty())
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency={} in {} is neither BrakePipe nor Blending, ignored", emergency, TypeName));
 	}
 
 	extract_value(ScndS, "ScndS", line, ""); // brak pozycji rownoleglej przy niskiej nastawie PSR

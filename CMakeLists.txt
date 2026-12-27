@@ -1218,6 +1218,7 @@ set(CORE_SOURCES
 "vehicle/signalscope.cpp"
 "vehicle/brakereleaser.cpp"
 "vehicle/handover.cpp"
+"vehicle/universalpositions.cpp"
 "vehicle/uphillstart.cpp"
 "vehicle/crew.cpp"
 "vehicle/brakecharge.cpp"

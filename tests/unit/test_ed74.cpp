@@ -5,6 +5,7 @@
 
 #include "physics/brakes.h"
 #include "physics/consistbraking.h"
+#include "vehicle/universalpositions.h"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +16,7 @@
 
 // the ED74 (Pesa 16WEk) as this branch proposes it for the SVN: docs/ed74_v1/*.fiz themselves, read through the parser of the
 // game, and the two parts it needs which nothing had: the emergency brake position of the universal controller
-// (EIMCtrlMainEmergency of the EIMCtrlType 3) and the most power of the whole train (TrainPmax). where the figures come
+// (UniCtrlEmergency) and the most power of the whole train (TrainPmax). where the figures come
 // from, and which of them are assumed, is in docs/ed74-physics.md
 
 using test::definition;
@@ -126,29 +127,50 @@ struct ed74_train {
 
 } // namespace
 
-TEST_CASE("ed74: a universal controller has an emergency brake position only with EIMCtrlMainEmergency") {
-	// a vehicle of the game with such a controller, whose lowest position is no emergency brake
-	test::vehicle plain{definition::fiz("sa134_v1/218mc_a"), 0.0, "plain", 1};
-	REQUIRE(plain->EIMCtrlType == 3);
-	CHECK(plain->EIMCtrlEmergencyPositions() == 0);
-	plain->SetMainCtrlPos(0);
-	CHECK_FALSE(plain->IsMainCtrlEmergencyPos());
-	CHECK_FALSE(plain->IsMainCtrlEmergencyLoop());
+TEST_CASE("ed74: a universal controller has an emergency brake position only with UniCtrlEmergency") {
+	// a vehicle of the game with such a controller, whose lowest position is no emergency brake. the key of the Elf's controller
+	// does nothing to it, nor does a value the key doesn't have
+	auto const railcar{definition::fiz("sa134_v1/218mc_a")};
+	for (auto const &plain : {railcar, definition{railcar}.set("Cntrl", "EIMCtrlMainEmergency", "Yes"), definition{railcar}.set("Cntrl", "UniCtrlEmergency", "Yes")}) {
+		test::vehicle vehicle{plain, 0.0, "plain", 1};
+		REQUIRE(vehicle->EIMCtrlType == 3);
+		CHECK(vehicle->EIMCtrlEmergencyPositions() == 0);
+		CHECK(vehicle->UniCtrlEmergencyPositions() == 0);
+		vehicle->SetMainCtrlPos(0);
+		CHECK_FALSE(vehicle->IsMainCtrlEmergencyPos());
+		CHECK_FALSE(vehicle->IsMainCtrlEmergencyLoop());
+	}
 
-	test::vehicle fitted{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "EIMCtrlMainEmergency", "Yes"), 0.0, "fitted", 1};
-	CHECK(fitted->EIMCtrlEmergencyPositions() == 1);
-	CHECK(fitted->MainCtrlPosNo == plain->MainCtrlPosNo); // the rows of the UCList count it already
+	test::vehicle fitted{definition{railcar}.set("Cntrl", "UniCtrlEmergency", "BrakePipe"), 0.0, "fitted", 1};
+	CHECK(fitted->UniCtrlEmergencyPositions() == 1);
+	CHECK(fitted->EIMCtrlEmergencyPositions() == 0);
 	fitted->SetMainCtrlPos(0);
 	CHECK(fitted->IsMainCtrlEmergencyPos());
-	CHECK_FALSE(fitted->IsMainCtrlEmergencyLoop()); // it vents the brake pipe, as the Elf's does
+	CHECK_FALSE(fitted->IsMainCtrlEmergencyLoop()); // it vents the brake pipe
 	fitted->SetMainCtrlPos(1);
 	CHECK_FALSE(fitted->IsMainCtrlEmergencyPos());
 }
 
-TEST_CASE("ed74: a universal controller goes to the coupled vehicles row by row, with the emergency brake position or without") {
-	for (auto const *key : {"No", "Yes"}) {
+TEST_CASE("ed74: the controller of the Elf takes nothing of UniCtrlEmergency") {
+	for (auto const *mainemergency : {"No", "Yes"}) {
+		CAPTURE(mainemergency);
+		auto const elf{definition::fiz("elf_v1/21we-a").set("Cntrl", "EIMCtrlMainEmergency", mainemergency)};
+		test::vehicle plain{elf, 0.0, "plain", 1};
+		test::vehicle given{definition{elf}.set("Cntrl", "UniCtrlEmergency", "Blending"), 0.0, "given", 1};
+		REQUIRE(plain->EIMCtrlType == 2);
+		CHECK(given->UniCtrlEmergencyPositions() == 0);
+		CHECK(given->EIMCtrlEmergencyPositions() == plain->EIMCtrlEmergencyPositions());
+		plain->SetMainCtrlPos(0);
+		given->SetMainCtrlPos(0);
+		CHECK(given->IsMainCtrlEmergencyPos() == plain->IsMainCtrlEmergencyPos());
+		CHECK_FALSE(given->IsMainCtrlEmergencyLoop());
+	}
+}
+
+TEST_CASE("ed74: the positions of a universal controller go to the coupled vehicles as they are") {
+	for (auto const *key : {"", "BrakePipe", "Blending"}) {
 		CAPTURE(key);
-		test::vehicle railcar{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "EIMCtrlMainEmergency", key), 0.0, "railcar", 1};
+		test::vehicle railcar{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "UniCtrlEmergency", key), 0.0, "railcar", 1};
 		for (auto position{0}; position <= railcar->MainCtrlPosNo; ++position) {
 			railcar->SetMainCtrlPos(position);
 			CHECK(railcar->MainCtrlPosForCoupled() == position);
@@ -157,37 +179,119 @@ TEST_CASE("ed74: a universal controller goes to the coupled vehicles row by row,
 	}
 }
 
-TEST_CASE("ed74: taking the power off by the UCList never reaches the emergency brake position") {
-	ed74_train unit{1};
-	CHECK(unit.cab().UniCtrlPowerDownPos() == brakeMore); // V keeps what is set
-	for (auto &row : unit.cab().UniCtrlList) {
-		row.SpeedDown = 0.0; // no row takes it down
+namespace {
+
+// the positions the AI chose before there was UniCtrlEmergency, word for word (vehicle/ai/controls.cpp at c6fbc0937)
+struct positions_before {
+	explicit positions_before(physics::Vehicle const &Vehicle) {
+		auto const PosInc{Vehicle.MainCtrlPosNo};
+		for (int i = PosInc; i >= 0; --i) {
+			if (Vehicle.UniCtrlList[i].SetCtrlVal <= 0 && Vehicle.UniCtrlList[i].SpeedDown > 0.01) {
+				down = i;
+				break;
+			}
+		}
+		downfast = down;
+		if (downfast > 0) {
+			downfast -= 1;
+		}
+		hold = Vehicle.MainCtrlPosNo - 1;
+		for (int i = Vehicle.MainCtrlPosNo; i >= 0; i--) {
+			if (Vehicle.UniCtrlList[i].SetCtrlVal <= 0 && Vehicle.UniCtrlList[i].SpeedDown < 0.01) {
+				hold = i;
+				break;
+			}
+		}
+		for (int i = PosInc; i >= 0; --i) {
+			if (Vehicle.UniCtrlList[i].SetCtrlVal <= 0) {
+				if (Vehicle.UniCtrlList[i].SpeedDown == 0.0) {
+					electrickeep = i;
+				}
+				if (Vehicle.UniCtrlList[i].SpeedDown > 0.01) {
+					electricdown = i;
+					break;
+				}
+			}
+		}
 	}
-	CHECK(unit.cab().UniCtrlPowerDownPos() == brakeMore);
-	// the row 0 alone does: an emergency brake with the key, a position like the others without it
-	unit.cab().UniCtrlList[0].SpeedDown = 1.0;
-	CHECK(unit.cab().UniCtrlPowerDownPos() == brakeMore);
+	int down{0};
+	int downfast{0};
+	int hold{0};
+	int electrickeep{0};
+	int electricdown{0};
+};
+
+} // namespace
+
+TEST_CASE("ed74: the AI goes to the positions of a universal controller it went to before, and never to its emergency brake") {
 	test::vehicle plain{definition::fiz("sa134_v1/218mc_a"), 0.0, "plain", 1};
-	for (auto &row : plain->UniCtrlList) {
-		row.SpeedDown = 0.0;
+	test::vehicle fitted{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "UniCtrlEmergency", "BrakePipe"), 0.0, "fitted", 1};
+	REQUIRE(fitted->UniCtrlEmergencyPositions() == 1);
+	CHECK(universalpositions::FullBrake(plain.physics()) == 0);
+	CHECK(universalpositions::FullBrake(fitted.physics()) == 1);
+	// every table of up to five rows of these: the settings and the rates which the choices tell apart
+	std::array const settings{-1.0, 0.0, 1.0};
+	std::array const rates{0.0, 0.005, 0.01, 0.25};
+	auto const kinds{static_cast<int>(settings.size() * rates.size())};
+	auto differences{0};
+	auto emergencies{0};
+	auto tables{0};
+	for (auto last{0}; last < 5; ++last) {
+		plain->MainCtrlPosNo = last;
+		fitted->MainCtrlPosNo = last;
+		auto const count{static_cast<int>(std::lround(std::pow(kinds, last + 1)))};
+		for (auto table{0}; table < count; ++table) {
+			auto rest{table};
+			for (auto row{0}; row <= last; ++row) {
+				auto const kind{static_cast<std::size_t>(rest % kinds)};
+				rest /= kinds;
+				for (auto *vehicle : {&plain.physics(), &fitted.physics()}) {
+					vehicle->UniCtrlList[row].SetCtrlVal = settings[kind % settings.size()];
+					vehicle->UniCtrlList[row].SpeedDown = rates[kind / settings.size()];
+				}
+			}
+			++tables;
+			positions_before const before{plain.physics()};
+			auto const settling{universalpositions::PowerSettling(plain.physics())};
+			if (universalpositions::PowerDown(plain.physics()) != before.down || universalpositions::PowerDownFast(plain.physics()) != before.downfast || universalpositions::PowerHold(plain.physics()) != before.hold || settling.keep != before.electrickeep || settling.down != before.electricdown) {
+				++differences;
+			}
+			if (last > 1) { // the key needs a position without power above the emergency brake, and one which gives it
+				auto const kept{universalpositions::PowerSettling(fitted.physics())};
+				if (std::min({universalpositions::PowerDown(fitted.physics()), universalpositions::PowerDownFast(fitted.physics()), universalpositions::PowerHold(fitted.physics()), kept.keep, kept.down}) < 1) {
+					++emergencies;
+				}
+			}
+		}
 	}
-	plain->UniCtrlList[0].SpeedDown = 1.0;
-	CHECK(plain->UniCtrlPowerDownPos() == 0);
+	CHECK(tables == 271452);
+	CHECK(differences == 0);
+	CHECK(emergencies == 0);
 }
 
-TEST_CASE("ed74: EIMCtrlMainEmergency is ignored where the UCList has no position without power above it") {
-	// every row but the first gives power
-	test::vehicle railcar{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "EIMCtrlMainEmergency", "Yes").set("Cntrl", "MCPN", 0), 0.0, "railcar", 1};
-	CHECK(railcar->EIMCtrlEmergencyPositions() == 0);
-	CHECK_FALSE(railcar->IsMainCtrlEmergencyPos());
+TEST_CASE("ed74: UniCtrlEmergency needs a position without power above it") {
+	auto const railcar = [](nlohmann::ordered_json const &Rows) {
+		return definition::fiz("sa134_v1/218mc_a").set("Cntrl", "UniCtrlEmergency", "BrakePipe").set("Cntrl", "MCPN", Rows.size() - 1).set("UCList", "Size", Rows.size() - 1).set("UCList", "rows", Rows);
+	};
+	SUBCASE("the row 1 gives power") {
+		test::vehicle vehicle{railcar({{0, 0, -1, -1, -1, 1.0, 1.0, 0, 1, 0}, {1, 0, 0, 1, 0, 0.0, 0.0, 1, 2, 0}, {2, 0, 0, 1, 1, 0.15, 0.0, 1, 2, 1}}), 0.0, "vehicle", 1};
+		CHECK(vehicle->UniCtrlEmergencyPositions() == 0);
+		vehicle->SetMainCtrlPos(0);
+		CHECK_FALSE(vehicle->IsMainCtrlEmergencyPos());
+	}
+	SUBCASE("only the last one does") {
+		test::vehicle vehicle{railcar({{0, 0, -1, -1, -1, 1.0, 1.0, 0, 1, 0}, {1, 0, -1, 0, -1, 0.0, 0.25, 2, 2, 0}, {2, 0, -1, 0, 0, 0.0, 0.0, 2, 3, 1}, {3, 0, 0, 1, 1, 0.15, 0.0, 2, 3, 2}}), 0.0, "vehicle", 1};
+		CHECK(vehicle->UniCtrlEmergencyPositions() == 1);
+		CHECK(vehicle->MainCtrlNoPowerPos() == 2);
+	}
 }
 
-TEST_CASE("ed74: a diesel with an emergency brake position vents the brake pipe, EIMCtrlEmergencyVent=No or not") {
+TEST_CASE("ed74: a diesel with an emergency brake position vents the brake pipe, UniCtrlEmergency=Blending or not") {
 	// its brakes aren't blended: with the pipe charged nothing would brake
-	for (auto const *vent : {"Yes", "No"}) {
-		CAPTURE(vent);
+	for (auto const *brake : {"BrakePipe", "Blending"}) {
+		CAPTURE(brake);
 		// its own controller works the train brake as well (IntegratedBrakePN), which would vent the pipe either way
-		test::vehicle railcar{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "EIMCtrlMainEmergency", "Yes").set("Cntrl", "EIMCtrlEmergencyVent", vent).set("UCList", "IntegratedBrakePN", "No"), 0.0, "railcar", 1};
+		test::vehicle railcar{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "UniCtrlEmergency", brake).set("UCList", "IntegratedBrakePN", "No"), 0.0, "railcar", 1};
 		REQUIRE(test::start_up(test::driving(railcar), {}));
 		test::release_brakes(railcar.physics());
 		railcar->SetMainCtrlPos(railcar->MainCtrlNoPowerPos());
@@ -199,43 +303,6 @@ TEST_CASE("ed74: a diesel with an emergency brake position vents the brake pipe,
 		CHECK(railcar->brakePipe.Pressure() < 1.0);
 		CHECK(railcar->brakes.cylinderPressure > 2.0);
 	}
-}
-
-TEST_CASE("ed74: with EIMCtrlEmergencyVent=No the emergency brake position of the Elf brakes with the brake pipe charged") {
-	// the one which vents it is in test_elf_controller.cpp
-	test::consist unit;
-	for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
-		unit.add(definition::fiz(car).set("Cntrl", "EIMCtrlMainEmergency", "Yes").set("Cntrl", "EIMCtrlEmergencyVent", "No"), unit.size() == 0 ? 1 : 0);
-	}
-	test::track const line{0.3, 0.0, test::catenary_3kv};
-	REQUIRE(test::start_up(test::driving(unit), line));
-	auto &cab{unit[0].physics()};
-	test::release_brakes(cab);
-	std::vector<physics::Vehicle *> const cars{&unit[0].physics(), &unit[1].physics(), &unit[2].physics()};
-	physics::ConsistBrakeBlending blending;
-	auto const run_at_100 = [&cars, &unit, &line, &blending, &cab](double const Seconds) {
-		for (auto left{std::lround(Seconds * 100.0)}; left > 0; --left) {
-			for (auto *car : cars) {
-				car->SetV(100.0 / 3.6);
-				car->Vel = 100.0;
-			}
-			unit.step(line);
-			blending.Update(cab, cars, {}, 0.01);
-		}
-	};
-	cab.SetMainCtrlPos(cab.MainCtrlNoPowerPos());
-	run_at_100(20.0);
-	auto const charged{cab.brakePipe.Pressure()};
-	REQUIRE(charged > 4.5);
-	cab.SetMainCtrlPos(0);
-	REQUIRE(cab.IsMainCtrlEmergencyLoop());
-	run_at_100(5.0);
-	CHECK(cab.brakePipe.Pressure() == doctest::Approx(charged).epsilon(0.05));
-	auto friction{0.0};
-	for (auto const *car : cars) {
-		friction += std::abs(car->Fb()) * 0.001;
-	}
-	CHECK(friction > 100.0);
 }
 
 TEST_CASE("ed74: R brakes with the friction brake in full at once, without the motors and with the brake pipe charged") {

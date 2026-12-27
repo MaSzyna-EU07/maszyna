@@ -97,10 +97,10 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	}
 
 	// the brakes of a consist are blended only with induction motors: elsewhere nothing would brake with the brake pipe charged
-	if (false == eimCtrlEmergencyVent && EngineType != TEngineType::ElectricInductionMotor)
+	if (uniCtrlEmergency == UniversalEmergency::blending && EngineType != TEngineType::ElectricInductionMotor && EngineType != TEngineType::None)
 	{
-		WriteLog("EIMCtrlEmergencyVent=No ignored: it works only with EngineType=ElectricInductionMotor");
-		eimCtrlEmergencyVent = true;
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency=Blending in {} works only with EngineType=ElectricInductionMotor, taken as BrakePipe", TypeName));
+		uniCtrlEmergency = UniversalEmergency::brakePipe;
 	}
 
 	// NOTE: legacy compatibility behaviour for vehicles without defined heating power source
@@ -243,12 +243,27 @@ void physics::Vehicle::FindUniversalNoPowerPosition()
 				break;
 			}
 		}
-		if (eimCtrlMainEmergency && UniCtrlNoPowerPos < EIMCtrlEmergencyPositions())
-		{
-			// the vehicle would be left in the emergency brake whenever its driver takes the power off
-			ErrorLog(std::format("Bad fiz: EIMCtrlMainEmergency ignored in {}, its UCList has no position without power above the row 0", TypeName));
-			eimCtrlMainEmergency = false;
-		}
+		CheckUniversalEmergency();
+	}
+}
+
+// the emergency brake position of the universal controller (UniCtrlEmergency) needs one without power above it: the vehicle would be
+// left in the emergency brake whenever its driver takes the power off
+void physics::Vehicle::CheckUniversalEmergency()
+{
+	if (UniCtrlEmergencyPositions() == 0)
+	{
+		return;
+	}
+	if (UniCtrlNoPowerPos == 0 && MainCtrlPosNo > 1 && UniCtrlList[0].MaxCtrlVal <= 0.0 && UniCtrlList[1].MaxCtrlVal <= 0.0)
+	{
+		// no row under the last gives power, which the search for them leaves out
+		UniCtrlNoPowerPos = MainCtrlPosNo - 1;
+	}
+	if (UniCtrlNoPowerPos < UniCtrlEmergencyPositions())
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency ignored in {}, its UCList has no position without power above the row 0", TypeName));
+		uniCtrlEmergency = UniversalEmergency::none;
 	}
 }
 

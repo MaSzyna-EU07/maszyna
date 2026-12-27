@@ -155,7 +155,7 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 	{
 		// sent as MainCtrlPosForCoupled(), passed on unchanged. an event of a scenery can give any number: the position is an
 		// index of the tables of the controller, so one below zero isn't taken, as one above the last isn't
-		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= MainCtrlPosNo - MainCtrlCoupledShift())
+		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= MainCtrlPosNo - EIMCtrlEmergencyPositions())
 		{
 			mainCtrlPos = MainCtrlPosFromCoupled(static_cast<int>(requested));
 			restartTimerOnMainStep(lineContactors, delayCtrlFlag, mainCtrlPos == 1, initialCtrlDelay, CtrlDelay);
