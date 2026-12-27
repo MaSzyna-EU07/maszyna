@@ -54,6 +54,26 @@ TEST_CASE("snapshot: the lights and the radio of the cab come back the same")
 	CHECK(snapshot::take_refusals().empty());
 }
 
+TEST_CASE("snapshot: the AI goes on driving only the vehicle it drove")
+{
+	snapshot::document document;
+	document.add("snapshot", "1");
+	document.add("driver", "ep07-424").set("ai", true);
+	document.add("driver", "en57-636ra").set("ai", false);
+	document.add("driver", "sm42-001");
+	document.add("driver", "sm42-002").set("ai", "maybe");
+	document.add("player", "ep07-424");
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	CHECK(snapshot::driven_by_ai(read, "ep07-424"));
+	CHECK_FALSE(snapshot::driven_by_ai(read, "en57-636ra"));
+	// a driver whose entry doesn't tell, or tells neither, and a vehicle with no driver: the player takes it over, as ever
+	CHECK_FALSE(snapshot::driven_by_ai(read, "sm42-001"));
+	CHECK_FALSE(snapshot::driven_by_ai(read, "sm42-002"));
+	CHECK_FALSE(snapshot::driven_by_ai(read, "ep07-425"));
+	CHECK(snapshot::take_refusals().empty());
+}
+
 TEST_CASE("snapshot: the receiver of the cab nobody tuned yet stays so")
 {
 	auto state{at_night()};

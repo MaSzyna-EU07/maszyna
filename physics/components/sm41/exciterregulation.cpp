@@ -59,14 +59,14 @@ void physics::sm41::ExciterRegulation::Restore(State const &saved)
 
 double physics::sm41::ExciterRegulation::pileResistance(double const at) const
 {
-	return config.pileMinResistance * std::pow(config.pileMaxResistance / config.pileMinResistance, std::clamp(at, 0.0, 1.0));
+	return config.pile.minResistance * std::pow(config.pile.maxResistance / config.pile.minResistance, std::clamp(at, 0.0, 1.0));
 }
 
 double physics::sm41::ExciterRegulation::TachoCurrent(double const engineRpm) const
 {
 	// a series generator on its own circuit: the current at which its electromotive force is the drop on the circuit
 	auto const rpm{engineRpm * config.gearRatio};
-	auto const surplus{[this, rpm](double const Current) { return CurveValue(config.tachoFlux, Current) * rpm - Current * config.tachoResistance; }};
+	auto const surplus{[this, rpm](double const Current) { return CurveValue(config.tacho.flux, Current) * rpm - Current * config.tacho.resistance; }};
 	if (surplus(leastTachoCurrent) <= 0.0)
 	{
 		return 0.0;
@@ -94,9 +94,9 @@ void physics::sm41::ExciterRegulation::updateRegulator(Inputs const &in)
 		return;
 	}
 	coilCurrent = TachoCurrent(in.engineRpm) + StepOf(in.position).biasCurrent * in.batteryVoltage / config.batteryVoltage;
-	auto const offBalance{coilCurrent - config.balanceCurrent};
-	stroke = std::clamp(stroke + offBalance / std::max(config.travelTime, 1e-3) * in.dt, 0.0, 1.0);
-	effectiveStroke = std::clamp(stroke + config.compliance * offBalance, 0.0, 1.0);
+	auto const offBalance{coilCurrent - config.pile.balanceCurrent};
+	stroke = std::clamp(stroke + offBalance / std::max(config.pile.travelTime, 1e-3) * in.dt, 0.0, 1.0);
+	effectiveStroke = std::clamp(stroke + config.pile.compliance * offBalance, 0.0, 1.0);
 }
 
 double physics::sm41::ExciterRegulation::Update(Inputs const &in)
@@ -110,8 +110,8 @@ double physics::sm41::ExciterRegulation::Update(Inputs const &in)
 	auto const pile{regulating ? pileResistance(effectiveStroke) : openCircuit};
 
 	// the shunt winding with its pile across it, behind its two resistors
-	auto const shuntWinding{config.shuntResistance + (in.excited ? 0.0 : config.shuntOpenResistor)};
-	auto const shuntBranch{parallel(shuntWinding, pile) + config.shuntSeriesResistor + config.feedbackResistor};
+	auto const shuntWinding{config.shunt.resistance + (in.excited ? 0.0 : config.shunt.openResistor)};
+	auto const shuntBranch{parallel(shuntWinding, pile) + config.shunt.seriesResistor + config.feedbackResistor};
 
 	// the separate winding with its pile across it: on the tap of the potentiometer, or on the drop of FeedbackRes through
 	// its rectifier where that is the higher
@@ -129,7 +129,7 @@ double physics::sm41::ExciterRegulation::Update(Inputs const &in)
 	separateCurrent = feedCurrent * pile / (pile + config.separateResistance);
 	seriesExcitation = std::max(in.generatorCurrent * in.seriesWindingResistance - config.rectifierDrop, 0.0) * config.seriesConductance;
 
-	auto const target{separateCurrent + config.shuntTurns * shuntCurrent - seriesExcitation};
+	auto const target{separateCurrent + config.shunt.turns * shuntCurrent - seriesExcitation};
 	excitation += (target - excitation) * std::min(in.dt / std::max(config.fieldTime, 1e-6), 1.0);
 	auto const ratedEmf{excitation >= 0.0 ? CurveValue(config.magnetisation, excitation) : std::max(config.magnetisation.front().y + reversalSlope * excitation, 0.0)};
 	auto const emf{ratedEmf * in.engineRpm * config.gearRatio / config.ratedSpeed};

@@ -33,6 +33,8 @@ struct Path {
     glm::dvec3 end {};
     float roll2 {};
     float radius {};
+
+    bool operator==( Path const & ) const = default;
 };
 
 // an attribute after the paths, by its keyword (in lower case, as read), with the values it takes
@@ -55,6 +57,8 @@ struct Attribute {
     std::array<float, 5> sleeper {};
     // pieces1, pieces2
     std::vector<Path> pieces;
+
+    bool operator==( Attribute const & ) const = default;
 };
 
 struct Statement {
@@ -79,6 +83,8 @@ struct Statement {
     float textureSlope { 0.9f };
     std::vector<Path> paths;
     std::vector<Attribute> attributes;
+
+    bool operator==( Statement const & ) const = default;
 };
 
 // the number of paths a track of the kind has: two of a switch, a crossing and a tributary, one of the others

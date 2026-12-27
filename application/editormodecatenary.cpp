@@ -2022,7 +2022,7 @@ void catenary_view_menu()
 	auto const circuits{CatenaryView.span_circuits};
 	item(STR_C("Span colours by sections"), CatenaryView.span_sections, STR_C("Each run of spans from an anchor or a section insulator to the next one in its own colour"));
 	item(STR_C("Span colours by the circuit"), CatenaryView.span_circuits,
-	     STR_C("The spans connected with each other in the circuit (connections, disconnectors closed) with power in one colour; without power grey, earthed dark red. Chains without a substation: amber, the nominal voltage of the chain with no circuit (0 V - grey)"));
+	     STR_C("The spans connected with each other in the circuit (connections, disconnectors closed) with power in one colour, another one for each feeder of a substation; without power grey, earthed dark red. Chains without a substation: amber, the nominal voltage of the chain with no circuit (0 V - grey)"));
 	if (CatenaryView.span_sections && false == sections)
 		CatenaryView.span_circuits = false;
 	if (CatenaryView.span_circuits && false == circuits)

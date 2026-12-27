@@ -31,11 +31,18 @@ class TTraction;
 // obsługa dyrektywy "catenary" ze scenerii: wczytuje wskazany plik podwieszeń
 // Offset: przesunięcie bloku "origin", w którym stoi dyrektywa (punkty pliku są względem niego); nullptr = bez
 void catenary_scene_load( cParser &Input, double const *Offset = nullptr );
+// the file of the directive read (its name, the case kept), from the text or from its record alike
+void catenary_scene_load( std::string const &Filename, double const *Offset = nullptr );
 // wpis "node <max> <min> <nazwa> suspension|chain|gantry|anchor ... end<typ>" wprost w pliku scenerii; Input stoi za typem.
 // File: plik scenerii (warstwa), do którego wpis należy - jego wpisy sieci zapisuje zapis scenerii
 void catenary_scene_node( cParser &Input, std::string const &Type, double RangeMax, double RangeMin, std::string const &Name, std::string const &File, double const *Offset = nullptr );
+// the entry of its words read, from "node" to its end word (the case kept, the end word in lower case), as catenary_scene_node() reads
+// them from the text and the load from the record makes them of its fields
+void catenary_scene_entry( std::vector<std::string> const &Tokens, std::string const &File, double const *Offset = nullptr );
 // "skin <tekstura>" w pliku scenerii: domyślna tekstura podwieszeń tego pliku (jak w osobnym pliku sieci)
 void catenary_scene_skin( cParser &Input, std::string const &File );
+// the skin read (the case kept), from the text or from its record alike
+void catenary_scene_skin( std::string const &Skin, std::string const &File );
 // po wczytaniu wpisów scenerii, przed InitTraction: dodaje zebrane wpisy sieci z plików scenerii
 void catenary_scene_loaded();
 // po wczytaniu scenerii: wiąże podwieszenia z konstrukcjami wsporczymi i przęsłami po nazwach, zgłasza braki

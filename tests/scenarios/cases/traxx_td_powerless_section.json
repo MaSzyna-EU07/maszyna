@@ -1,0 +1,34 @@
+{
+  "description": "As eu07_coaches_td_powerless_section_ahead with a Traxx (induction motors, a controller whose T position holds the power asked for, cruise control): it takes no power on the section. It kept its speed over it with the cruise control.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_timetable.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp/e186_v2 146_226-6 p160dc 0 headdriver 0 0 enddynamic"
+  },
+  "track_events": {
+    "tdo_n194": "overhead 0",
+    "tdo_n157": "overhead 0"
+  },
+  "duration": 200,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "traction",
+      "from_distance": 690,
+      "to_distance": 840,
+      "at_most": 0.1
+    },
+    {
+      "type": "traction",
+      "from_distance": 880,
+      "to_distance": 980,
+      "reaches": 1
+    }
+  ]
+}
