@@ -952,7 +952,7 @@ bool junction_control_layout(junction_node::state &State)
 		editor_road::regulate(State, control);
 		changed = true;
 	}
-	item_tooltip("Without signs: the traffic from the right goes first.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own.\nWho goes first can be changed for each road below");
+	item_tooltip("Without signs: nothing stands beside the roads; who goes first is what is set for each road below.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own. The stop lines, the lanes and who goes first stay when the lights or the signs are taken away.\nWho goes first can be changed for each road below");
 	if (State.control == junction_node::traffic_control::lights)
 	{
 		if (number_field(STR_C("Green light [s]"), State.green, 1.0f, "%.0f"))
@@ -1939,6 +1939,7 @@ void editor_mode::road_click_build()
 		make_junction(plan.end, tool.crossingspeed, tool.crossingcontrol, record);
 	auto const created{editor_road::create(spread_layout(pieces, tool.settings))};
 	record.roads_created.insert(record.roads_created.end(), created.begin(), created.end());
+	editor_road::slow_attached(record);
 	push_road_snapshot(std::move(record));
 	tool.branchroad = nullptr;
 	tool.branchjunction = nullptr;
@@ -3428,7 +3429,7 @@ void editor_mode::render_road_build_options()
 		ImGui::SetNextItemWidth(120.0f);
 		if (ImGui::InputFloat(STR_C("Junction speed limit [km/h]"), &tool.crossingspeed, 5.0f, 10.0f, "%.0f"))
 			tool.crossingspeed = std::clamp(tool.crossingspeed, 5.0f, 200.0f);
-		item_tooltip("The speed limit the junctions made by the new roads get");
+		item_tooltip("The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower");
 		ImGui::TreePop();
 	}
 	ImGui::PopID();

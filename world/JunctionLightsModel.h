@@ -15,8 +15,6 @@ http://mozilla.org/MPL/2.0/.
 // on its top. The lamps are the lights 0 (red), 1 (yellow) and 2 (green) of the instance
 namespace junction_furniture {
 
-// [m] the radius of the post
-inline constexpr double postFront{0.057};
 // [m] a sign on the post hangs on its holders this far in front of the axis of the post, clear of what holds the head
 inline constexpr double signFront{0.075};
 // [m] the light of a lamp reaches this far, with the brightness of the lamps left as it comes (gfx.lights.freespot.intensity 10)

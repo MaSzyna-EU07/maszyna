@@ -204,6 +204,7 @@ set(SOURCES
 "world/JunctionSignals.cpp"
 "world/JunctionFurniture.cpp"
 "world/JunctionLightsModel.cpp"
+"world/JunctionWays.cpp"
 "world/RoadRough.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"

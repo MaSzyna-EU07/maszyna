@@ -22,9 +22,11 @@ namespace
 
 // roads are taken to face each other when they're at least this far from leaving the same way: the cosine of 135 degrees
 constexpr double facingCosine{-0.7072};
-// a driver takes this long to brake [s], and brakes this hard [m/s²]
+// a driver of the game takes this long to brake [s], brakes this hard [m/s²] and stops this far short of the line [m]. one told to stop
+// from closer than that overruns the line and drives on
 constexpr double reactionTime{1.0};
-constexpr double usualBraking{3.0};
+constexpr double usualBraking{1.5};
+constexpr double usualGap{2.0};
 
 // of the roads not taken yet the one which faces the given one the most
 std::optional<std::size_t> facingArm(std::span<Arm const> const arms, std::size_t const arm, std::vector<int> const &taken)
@@ -106,7 +108,7 @@ Aspect aspectOfPhase(Program const &program, int const phase, double const Time)
 	{
 		return Time < -clearanceTime ? yellow : red;
 	}
-	if (program.count < 2)
+	if (program.greens.size() < 2)
 	{
 		return green;
 	}
@@ -137,14 +139,14 @@ int phaseOf(std::vector<int> const &phases, std::size_t const arm)
 Program MakeProgram(std::span<Arm const> const Arms, double const Green)
 {
 	Program result;
-	result.green = std::clamp(Green, static_cast<double>(shortestGreen), static_cast<double>(longestGreen));
+	auto const usual{std::clamp(Green, static_cast<double>(shortestGreen), static_cast<double>(longestGreen))};
 	auto count{0};
 	auto const groups{groupsOf(Arms, true, count)};
 	result.phases = groups;
 	result.leftPhases = groups;
 	for (int group = 0; group < count; ++group)
 	{
-		auto const phase{result.count};
+		auto const phase{static_cast<int>(result.greens.size())};
 		auto const left{wantsLeftPhase(Arms, groups, group)};
 		for (std::size_t arm = 0; arm < groups.size(); ++arm)
 		{
@@ -154,12 +156,11 @@ Program MakeProgram(std::span<Arm const> const Arms, double const Green)
 				result.leftPhases[arm] = (left ? phase + 1 : phase);
 			}
 		}
-		result.greens.emplace_back(result.green);
+		result.greens.emplace_back(usual);
 		if (left)
 		{
-			result.greens.emplace_back(std::max(static_cast<double>(shortestGreen), leftShare * result.green));
+			result.greens.emplace_back(std::max(static_cast<double>(shortestGreen), leftShare * usual));
 		}
-		result.count = static_cast<int>(result.greens.size());
 	}
 	return result;
 }
@@ -172,6 +173,11 @@ double CycleOf(Program const &Program)
 		result += phaseTime(green);
 	}
 	return result;
+}
+
+double ProgramTime(double const SecondOfDay)
+{
+	return SecondOfDay - nightEnd * 3600.0 - openingTime;
 }
 
 bool AtNight(int const Hour)
@@ -197,7 +203,33 @@ Aspect LeftAspectOf(Program const &Program, std::size_t const Arm, double const 
 
 bool TooCloseToStop(double const Distance, double const Speed)
 {
-	return Speed > 0.0 && Distance < Speed * reactionTime + Speed * Speed / (2.0 * usualBraking);
+	return Speed > 0.0 && Distance < Speed * reactionTime + Speed * Speed / (2.0 * usualBraking) + usualGap;
+}
+
+void Watch::NewVehicle()
+{
+	decided = false;
+	passing = false;
+}
+
+void Watch::Look(Aspect const Shown, double const Elapsed, double const Distance, double const Speed, bool const Waited)
+{
+	using enum Aspect;
+	if (Shown == green || Shown == flashingYellow)
+	{
+		*this = {};
+		return;
+	}
+	if (Shown == yellow && false == decided)
+	{
+		decided = true;
+		passing = Waited || TooCloseToStop(Distance, Speed);
+	}
+	redTime = (Shown == Aspect::red ? redTime + Elapsed : 0.0);
+	// one let go on which hasn't set off by the time the other roads are let in stays
+	auto const late{Shown == redYellow || (redTime >= clearanceTime && Speed < 0.5)};
+	passing = passing && false == late;
+	closed = false == passing;
 }
 
 std::vector<bool> MainArms(std::span<Arm const> const Arms)

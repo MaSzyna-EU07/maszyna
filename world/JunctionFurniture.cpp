@@ -19,9 +19,9 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationstateserializer.h"
 #include "world/levelgeometry.h"
 
-#include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -49,36 +49,27 @@ std::string generatedModel(Piece const &piece)
 {
 	using enum Piece::Kind;
 	std::string name;
-	std::string text;
+	std::function<std::string()> text;
 	switch (piece.kind)
 	{
 	case lights:
-	{
-		static std::array const made{LightsModel(false), LightsModel(true)};
 		name = "generated/junction_lights";
-		text = made[piece.left ? 1 : 0];
+		text = [&piece]() { return LightsModel(piece.left); };
 		break;
-	}
 	case sideLights:
-	{
-		static std::array const made{HeadModel(false, false), HeadModel(false, true)};
 		name = "generated/junction_head";
-		text = made[piece.left ? 1 : 0];
+		text = [&piece]() { return HeadModel(false, piece.left); };
 		break;
-	}
 	case laneLights:
-	{
-		static std::array const made{HeadModel(true, false), HeadModel(true, true)};
 		name = "generated/junction_head_board";
-		text = made[piece.left ? 1 : 0];
+		text = [&piece]() { return HeadModel(true, piece.left); };
 		break;
-	}
 	case mast:
 	{
 		// to a centimetre, so that lanes of the same width share a model
 		auto const width{std::lround(piece.laneWidth * 100.0)};
 		name = std::format("generated/junction_mast_{}_{}", piece.lanes, width);
-		text = MastModel(piece.lanes, static_cast<double>(width) * 0.01);
+		text = [&piece, width]() { return MastModel(piece.lanes, static_cast<double>(width) * 0.01); };
 		break;
 	}
 	default:
@@ -113,31 +104,32 @@ void addMast(std::vector<Piece> &pieces, Piece piece, junction_node::state const
 	auto const across{acrossRoad(arm)};
 	auto const out{world_geometry::plan_level(arm.position, arm.direction)};
 	auto const foot{piece.position};
+	auto const up{world_geometry::up_at(foot)};
 	piece.kind = Piece::Kind::mast;
 	piece.lanes = arm.incoming;
 	piece.laneWidth = arm.width;
 	pieces.emplace_back(piece);
 	piece.kind = Piece::Kind::sideLights;
 	piece.left = state.left_only(piece.arm, arm.incoming);
-	piece.position = foot + out * sideHeadFront + glm::dvec3{0.0, sideHeadBottom, 0.0};
+	piece.position = foot + out * sideHeadFront + up * sideHeadBottom;
 	pieces.emplace_back(piece);
 	piece.kind = Piece::Kind::laneLights;
 	for (int lane = 0; lane < arm.incoming; ++lane)
 	{
 		// the lanes of the junction are counted from the middle of the road
 		piece.left = state.left_only(piece.arm, arm.incoming - lane);
-		piece.position = foot - across * LaneReach(lane, arm.width) + out * laneHeadFront + glm::dvec3{0.0, laneHeadBottom, 0.0};
+		piece.position = foot - across * LaneReach(lane, arm.width) + out * laneHeadFront + up * laneHeadBottom;
 		pieces.emplace_back(piece);
 	}
 }
 
-} // namespace
-
-bool HasLamps(Piece::Kind const Kind)
+bool hasLamps(Piece::Kind const kind)
 {
 	using enum Piece::Kind;
-	return Kind == lights || Kind == sideLights || Kind == laneLights;
+	return kind == lights || kind == sideLights || kind == laneLights;
 }
+
+} // namespace
 
 std::vector<Piece> PiecesOf(junction_node::state const &State)
 {
@@ -201,7 +193,7 @@ std::vector<junction_node::furniture_data> Show(std::vector<Piece> const &Pieces
 		{
 			model = signModel(piece);
 		}
-		auto const lamps{HasLamps(piece.kind)};
+		auto const lamps{hasLamps(piece.kind)};
 		auto const entry{std::format("node {} 0 none model 0 0 0 0 {} {} endmodel", drawRange, model, lamps ? "notransition" : "")};
 		auto *instance{simulation::State.create_model(entry, "none", piece.position)};
 		if (instance == nullptr)

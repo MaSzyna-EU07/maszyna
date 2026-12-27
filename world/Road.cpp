@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/levelgeometry.h"
 
 #include "world/JunctionFurniture.h"
+#include "world/JunctionWays.h"
 #include "world/RoadOrder.h"
 #include "world/RoadRough.h"
 #include "model/AnimModel.h"
@@ -3100,21 +3101,20 @@ double junction_node::state::arm_width(std::size_t const Arm) const
 	return Arm < arms.size() ? static_cast<double>(arms[Arm].incoming + arms[Arm].outgoing) * arms[Arm].width + arms[Arm].median : 0.0;
 }
 
-// whether the junction can be left to the left from the arm
+// whether the junction can be left to the left from the arm, and not only to the left. goes by the lanes the arms are to have, attached to a
+// road or not
 bool junction_node::state::has_left_exit(std::size_t const Arm) const
 {
-	auto leftmost{0.0};
-	auto exits{0};
+	std::vector<double> turns;
 	for (std::size_t other = 0; other < arms.size(); ++other)
 	{
 		if (other != Arm && arms[other].outgoing > 0)
 		{
-			auto const turn{turn_angle(-arms[Arm].direction, arms[other].direction)};
-			leftmost = (exits == 0 ? turn : std::max(leftmost, turn));
-			++exits;
+			turns.emplace_back(turn_angle(-arms[Arm].direction, arms[other].direction));
 		}
 	}
-	return exits > 1 && (exits == 3 || leftmost > glm::radians(50.0));
+	std::ranges::sort(turns, std::ranges::greater{});
+	return turns.size() > 1 && std::ranges::count(junction_ways::KindsOf(turns), junction_ways::Kind::left) > 0;
 }
 
 // whether the scenery has the lane, counted from the middle of the road, starting with 1, only for turning left
@@ -3641,14 +3641,8 @@ struct ArmLanes
 	float weight{100.f}; // how willing the drivers are to leave by the road
 };
 
-enum class WayKind
-{
-	left,
-	straight,
-	right
-};
+using WayKind = junction_ways::Kind;
 
-// a road to leave the junction by
 struct ExitData
 {
 	std::size_t arm;
@@ -3740,33 +3734,6 @@ junction_node::turn_flags flagOf(WayKind const kind)
 	}
 }
 
-WayKind kindOf(double const turn, double const sideways)
-{
-	if (turn > sideways)
-	{
-		return WayKind::left;
-	}
-	return turn < -sideways ? WayKind::right : WayKind::straight;
-}
-
-// two ways of the same kind are told apart by which one is more to the left
-void tellApart(ExitData &left, ExitData &right)
-{
-	if (left.kind == WayKind::right)
-	{
-		left.kind = WayKind::straight;
-	}
-	else if (left.kind == WayKind::left)
-	{
-		right.kind = WayKind::straight;
-	}
-	else
-	{
-		left.kind = WayKind::left;
-		right.kind = WayKind::right;
-	}
-}
-
 // the other arms with a road to leave by, from the leftmost to the rightmost
 std::vector<ExitData> findExits(std::vector<junction_node::arm_data> const &arms, std::vector<ArmLanes> const &lanes, std::size_t const arm, glm::dvec2 const &heading)
 {
@@ -3780,22 +3747,15 @@ std::vector<ExitData> findExits(std::vector<junction_node::arm_data> const &arms
 		exits.emplace_back( other, turn_angle(heading, arms[other].direction), WayKind::straight, nullptr );
 	}
 	std::ranges::sort(exits, [](ExitData const &Left, ExitData const &Right) { return Left.turn > Right.turn; });
-	if (exits.size() == 3)
+	std::vector<double> turns;
+	for (auto const &exit : exits)
 	{
-		exits[0].kind = WayKind::left;
-		exits[2].kind = WayKind::right;
+		turns.emplace_back(exit.turn);
 	}
-	else
+	auto const kinds{junction_ways::KindsOf(turns)};
+	for (std::size_t index = 0; index < exits.size(); ++index)
 	{
-		auto const sideways{glm::radians(50.0)};
-		for (auto &exit : exits)
-		{
-			exit.kind = kindOf(exit.turn, sideways);
-		}
-		if (exits.size() == 2 && exits[0].kind == exits[1].kind)
-		{
-			tellApart(exits[0], exits[1]);
-		}
+		exits[index].kind = kinds[index];
 	}
 	return exits;
 }
@@ -4347,7 +4307,7 @@ bool watchGate(junction_node::gate_data &gate)
 	{
 		gate.first = first;
 		gate.committed = false;
-		gate.lightpassing = false;
+		gate.light.NewVehicle();
 		gate.stopped = false;
 		gate.waited = 0.0;
 		gate.idle = 0.0;
@@ -4434,6 +4394,11 @@ bool precedes(std::vector<junction_node::arm_data> const &arms, junction_node::g
 	}
 	// neither has the right of way over the other: the one coming from the right goes first,
 	// and so does the one coming from the opposite side, if its way is turned across
+	if (gate.phase >= 0 && gate.phase == rival.phase)
+	{
+		// the lights let them in together, so they face each other, however skew the junction is
+		return turnsLeft(gate) && false == turnsLeft(rival);
+	}
 	auto const bearing{turn_angle(-arms[gate.arm].direction, arms[rival.arm].direction)};
 	if (bearing < -glm::radians(20.0) && bearing > -glm::radians(160.0))
 	{
@@ -4462,7 +4427,7 @@ bool heldBy(std::vector<junction_node::arm_data> const &arms, junction_node::gat
 	{
 		return true;
 	}
-	if (rival.lightclosed)
+	if (rival.light.Closed())
 	{
 		return false;
 	}
@@ -4487,28 +4452,22 @@ bool heldBySign(junction_node::gate_data &gate, junction_node::right_of_way cons
 	return true;
 }
 
-// whether the traffic lights hold the first vehicle of the lane
-void watch_light(junction_node::gate_data &gate, junction_signals::Aspect const aspect)
+// where the programs of all the traffic lights are, by the clock of the scenario
+double programTime()
 {
-	using enum junction_signals::Aspect;
+	auto const &clock{simulation::Time.data()};
+	return junction_signals::ProgramTime(clock.wHour * 3600.0 + clock.wMinute * 60.0 + simulation::Time.second());
+}
+
+// whether the traffic lights hold the first vehicle of the lane. Elapsed: seconds since the last look
+void watch_light(junction_node::gate_data &gate, junction_signals::Aspect const aspect, double const elapsed)
+{
 	auto const distance{std::max(0.0, gate.distance - gate.halflength)};
-	if (aspect == green || aspect == flashingYellow)
+	// on the line, held by the traffic of the other lanes and not by the lights: to turn left it had to let the others go
+	auto const waited{gate.waited > 0.0 && gate.blocked && false == gate.light.Closed() && distance < light_line};
+	gate.light.Look(aspect, elapsed, distance, gate.speed, waited);
+	if (gate.light.Closed())
 	{
-		gate.lightpassing = false;
-		gate.lightclosed = false;
-		return;
-	}
-	if (aspect == yellow)
-	{
-		// one which waited on the line for the others all through the green light, to turn left, goes behind the last of them
-		auto const waited{gate.waited > 0.0 && gate.blocked && false == gate.lightclosed && distance < light_line};
-		gate.lightpassing = gate.lightpassing || waited || junction_signals::TooCloseToStop(distance, gate.speed);
-	}
-	// one let go on by the yellow light which hasn't set off by the red one stays
-	gate.lightclosed = aspect == redYellow || false == gate.lightpassing || (aspect == red && gate.speed < 0.5);
-	if (gate.lightclosed)
-	{
-		gate.lightpassing = false;
 		gate.committed = false;
 	}
 }
@@ -4545,7 +4504,7 @@ void commitGate(junction_node::gate_data &gate, bool const blocked, double const
 bool isBlocked(std::vector<junction_node::arm_data> const &arms, std::vector<junction_node::gate_data> &gates, std::size_t const index)
 {
 	auto &gate{gates[index]};
-	auto blocked{gate.lightclosed};
+	auto blocked{gate.light.Closed()};
 	for (std::size_t other = 0; other < gates.size() && false == blocked; ++other)
 	{
 		blocked = heldBy(arms, gate, gates[other], other);
@@ -4573,25 +4532,16 @@ std::vector<std::size_t> gateOrder(std::vector<junction_node::arm_data> const &a
 
 } // namespace
 
-// moves the traffic lights on and shows what they've come to
-void junction_node::update_lights(double const Elapsed)
+// shows what the traffic lights have come to
+void junction_node::update_lights()
 {
 	auto const night{junction_signals::AtNight(simulation::Time.data().wHour)};
-	if (m_night && false == night && false == m_aspects.empty())
-	{
-		// the program starts anew in the morning
-		m_clock = -junction_signals::openingTime;
-	}
-	else
-	{
-		m_clock = std::fmod(m_clock + Elapsed, std::max(1.0, junction_signals::CycleOf(m_program)));
-	}
-	m_night = night;
+	auto const time{programTime()};
 	std::vector<arm_aspects> aspects;
 	aspects.reserve(m_state.arms.size());
 	for (std::size_t arm = 0; arm < m_state.arms.size(); ++arm)
 	{
-		aspects.push_back({.main = junction_signals::AspectOf(m_program, arm, m_clock, night), .left = junction_signals::LeftAspectOf(m_program, arm, m_clock, night)});
+		aspects.push_back({.main = junction_signals::AspectOf(m_program, arm, time, night), .left = junction_signals::LeftAspectOf(m_program, arm, time, night)});
 	}
 	if (aspects == m_aspects)
 	{
@@ -4622,9 +4572,11 @@ void junction_node::update(double const Deltatime)
 	auto const elapsed{gate_period - m_scan};
 	m_scan = gate_period;
 	auto const lights{m_state.control == traffic_control::lights};
+	// at night the signs count
+	auto const night{lights && junction_signals::AtNight(simulation::Time.data().wHour)};
 	if (lights)
 	{
-		update_lights(elapsed);
+		update_lights();
 	}
 
 	// who's first in line on each lane leading in, and who's on the ways through
@@ -4632,9 +4584,14 @@ void junction_node::update(double const Deltatime)
 	for (auto &gate : m_gates)
 	{
 		auto const watched{watchGate(gate)};
+		gate.phase = -1;
 		if (lights)
 		{
-			watch_light(gate, gate.leftonly ? m_aspects[gate.arm].left : m_aspects[gate.arm].main);
+			if (false == night)
+			{
+				gate.phase = (gate.leftonly ? m_program.leftPhases : m_program.phases)[gate.arm];
+			}
+			watch_light(gate, gate.leftonly ? m_aspects[gate.arm].left : m_aspects[gate.arm].main, elapsed);
 		}
 		traffic = traffic || watched;
 	}
@@ -4652,8 +4609,7 @@ void junction_node::update(double const Deltatime)
 	}
 	m_quiet = false;
 
-	// at night the signs count
-	auto const &arms{lights && false == m_night ? m_lightarms : m_state.arms};
+	auto const &arms{lights && false == night ? m_lightarms : m_state.arms};
 	for (auto const index : gateOrder(arms, m_gates))
 	{
 		auto &gate{m_gates[index]};
@@ -5417,12 +5373,12 @@ void junction_node::show_furniture()
 	m_furniture = junction_furniture::Show(junction_furniture::PiecesOf(m_state));
 	// the lamps before the first step of the simulation, and in the editor, where the time stands still
 	auto const program{junction_signals::MakeProgram(signal_arms(m_state), m_state.green)};
+	auto const time{programTime()};
 	auto const night{junction_signals::AtNight(simulation::Time.data().wHour)};
 	for (auto const &piece : m_furniture)
 	{
 		if (piece.lights)
 		{
-			auto const time{m_clock + junction_signals::redYellowTime};
 			junction_furniture::Light(*piece.instance, piece.left ? junction_signals::LeftAspectOf(program, piece.arm, time, night) : junction_signals::AspectOf(program, piece.arm, time, night));
 		}
 	}

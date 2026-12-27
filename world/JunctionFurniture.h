@@ -41,8 +41,6 @@ struct Piece
 	double heading{0.0}; // [degrees] the way it faces, the turn about the vertical from z to x
 };
 
-// whether the piece has the lamps
-bool HasLamps(Piece::Kind Kind);
 // what the junction asks to stand beside its roads
 std::vector<Piece> PiecesOf(junction_node::state const &State);
 // puts the pieces in the scene. the instances of the lights come with the numbers of their roads

@@ -86,14 +86,14 @@ TModelsManager::LoadModel(std::string const &Name, std::string const &virtualNam
 }
 
 TModel3d *
-TModelsManager::KeepGenerated(std::string const &Name, std::string const &Text) {
+TModelsManager::KeepGenerated(std::string const &Name, std::function<std::string()> const &MakeText) {
     if( auto const [found, model] { find_in_databank( Name ) }; found ) {
         return model;
     }
     m_models.emplace_back();
     auto &container { m_models.back() };
     container.Model = std::make_shared<TModel3d>();
-    if( false == container.Model->LoadFromText( Name, Text ) ) {
+    if( false == container.Model->LoadFromText( Name, MakeText() ) ) {
         m_models.pop_back();
         return nullptr;
     }

@@ -479,6 +479,15 @@ editor_mode::selftest_result editor_mode::selftest_scene_view(std::string_view c
 editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view const command, std::istringstream &words)
 {
 	auto &test{m_selftest};
+	if (command == "roadtool")
+	{
+		// the tool of the roads (0: select, 1: build, 2: place), as its button picks it; the clicks after it are the ones of the mouse
+		auto tool{0};
+		words >> tool;
+		road_choose_tool(tool);
+		WriteLog(format("SELFTEST roadtool %d", m_roadtool.tool));
+		return selftest_result::handled;
+	}
 	if (command == "mouseat")
 	{
 		glm::dvec3 at{0.0};

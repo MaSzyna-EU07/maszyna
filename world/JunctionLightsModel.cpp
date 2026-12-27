@@ -39,6 +39,7 @@ constexpr std::string_view bodyPart{"body"};
 // the dimensions [m] give the look of the lights made for the polish roads, with lamps of 300 mm on a post of 114 mm. they weren't
 // taken from the regulation. the head stands on the top of the post, over the sign on it
 constexpr double postDepth{1.0}; // under the ground, for a shoulder falling away
+constexpr double postRadius{0.057};
 constexpr double postTop{2.84};
 constexpr double headBottom{3.10};
 constexpr double doorHeight{0.356};
@@ -52,7 +53,8 @@ constexpr double lensRadius{0.142};
 constexpr double lensDepth{0.024};
 constexpr double visorRadius{0.156};
 constexpr int roundSides{32};
-// [m] the small parts aren't drawn past this
+constexpr int farSides{10};
+// [m] the small parts aren't drawn past this, and the glasses and the hoods are drawn simpler
 constexpr double detailRange{80.0};
 // the brightness of a light which falls to nothing at lampReach, percent: a light of 100% has the brightness of 10, and is given up
 // where it falls below 0.01 (rendering/common/locallights.cpp)
@@ -102,12 +104,12 @@ Ring facing(Ring ring, glm::dvec3 const &normal)
 }
 
 // a circle facing +z, its normals leaning forwards by Lean: 0 outwards, 1 all the way
-Ring circle(glm::dvec3 const &centre, double const radius, double const lean)
+Ring circle(glm::dvec3 const &centre, double const radius, double const lean, int const sides = roundSides)
 {
 	Ring ring;
-	for (int side = 0; side <= roundSides; ++side)
+	for (int side = 0; side <= sides; ++side)
 	{
-		auto const angle{2.0 * std::numbers::pi * side / roundSides};
+		auto const angle{2.0 * std::numbers::pi * side / sides};
 		glm::dvec3 const outwards{std::cos(angle), std::sin(angle), 0.0};
 		ring.push_back({centre + outwards * radius, glm::normalize(outwards * (1.0 - lean) + glm::dvec3{0.0, 0.0, lean})});
 	}
@@ -151,7 +153,7 @@ double visorReach(double const height)
 }
 
 // the hood over a lamp: a thin tube hanging a little, its end cut slantwise, on a collar on the door
-void addVisor(t3d::MeshPart &part, glm::dvec3 const &centre)
+void addVisor(t3d::MeshPart &part, glm::dvec3 const &centre, int const sides)
 {
 	constexpr double thickness{0.004};
 	constexpr double droop{0.10}; // down for each metre out
@@ -159,9 +161,9 @@ void addVisor(t3d::MeshPart &part, glm::dvec3 const &centre)
 	Ring outerFront;
 	Ring innerBack;
 	Ring innerFront;
-	for (int side = 0; side <= roundSides; ++side)
+	for (int side = 0; side <= sides; ++side)
 	{
-		auto const angle{2.0 * std::numbers::pi * side / roundSides};
+		auto const angle{2.0 * std::numbers::pi * side / sides};
 		glm::dvec3 const outwards{std::sin(angle), std::cos(angle), 0.0};
 		auto const reach{visorReach(outwards.y)};
 		glm::dvec3 const forwards{0.0, -droop * reach, reach};
@@ -173,6 +175,10 @@ void addVisor(t3d::MeshPart &part, glm::dvec3 const &centre)
 	glm::dvec3 const rim{0.0, 0.0, 1.0};
 	addStrip(part, outerBack, outerFront);
 	addStrip(part, innerBack, innerFront);
+	if (sides < roundSides)
+	{
+		return;
+	}
 	addStrip(part, facing(outerFront, rim), facing(innerFront, rim));
 	auto const front{centre + glm::dvec3{0.0, 0.0, 0.014}};
 	addStrip(part, circle(centre, visorRadius + 0.010, 0.0), circle(front, visorRadius + 0.008, 0.0));
@@ -209,6 +215,32 @@ void addGlass(t3d::MeshPart &ribs, t3d::MeshPart &grooves, glm::dvec3 const &cen
 	}
 }
 
+// the same from afar: flat, just behind the ribs
+void addDisc(t3d::MeshPart &part, glm::dvec3 const &centre)
+{
+	auto const edge{circle(centre - glm::dvec3{0.0, 0.0, 0.0005}, lensRadius, 1.0, farSides)};
+	Corner const middle{centre - glm::dvec3{0.0, 0.0, 0.0005}, {0.0, 0.0, 1.0}};
+	for (std::size_t index = 0; index + 1 < edge.size(); ++index)
+	{
+		addTriangle(part, middle, edge[index], edge[index + 1]);
+	}
+}
+
+// a glass as a disc, the mesh parent, with the ribs over it nearby, switched on and off with it. their names start with name: the game
+// takes any part named Light_On... for a lamp
+void addLens(t3d::Model &model, t3d::MeshPart &disc, std::string const &parent, std::string const &name, std::array<glm::ivec3, 2> const &colours, glm::dvec3 const &glass)
+{
+	addDisc(disc, glass);
+	auto &ribs{model.Mesh(name + "_ribs", parent, {}, colours[0])};
+	auto &grooves{model.Mesh(name + "_grooves", parent, {}, colours[1])};
+	for (auto *part : {&ribs, &grooves})
+	{
+		part->maxDistance = detailRange;
+		part->selfIllum = disc.selfIllum;
+	}
+	addGlass(ribs, grooves, glass);
+}
+
 struct Lamp
 {
 	glm::ivec3 lit;
@@ -224,7 +256,7 @@ std::array<Lamp, 3> const lamps{Lamp{{255, 28, 16}, {205, 8, 6}, {92, 10, 9}, {4
 void addPost(t3d::Model &model)
 {
 	auto &post{model.Mesh(bodyPart, {}, {}, steelColour)};
-	t3d::Builder{post, 0.5}.Frustum({.base = {0.0, -postDepth, 0.0}, .length = postDepth + postTop, .baseRadius = postFront, .topRadius = postFront, .segments = 24, .uRepeat = 1.0, .caps = true});
+	t3d::Builder{post, 0.5}.Frustum({.base = {0.0, -postDepth, 0.0}, .length = postDepth + postTop, .baseRadius = postRadius, .topRadius = postRadius, .segments = 24, .uRepeat = 1.0, .caps = true});
 
 	// the door of the terminals of the cables, at the back, with the gap round it
 	auto const panel = [](t3d::MeshPart &part, double const bottom, double const top, double const opening, double const radius) {
@@ -242,10 +274,10 @@ void addPost(t3d::Model &model)
 	};
 	auto &gap{model.Mesh("gap", bodyPart, {}, {60, 62, 63})};
 	gap.maxDistance = detailRange;
-	panel(gap, 0.597, 0.903, 0.75, postFront + 0.0012);
+	panel(gap, 0.597, 0.903, 0.75, postRadius + 0.0012);
 	auto &door{model.Mesh("door", bodyPart, {}, steelColour)};
 	door.maxDistance = detailRange;
-	panel(door, 0.602, 0.898, 0.68, postFront + 0.0024);
+	panel(door, 0.602, 0.898, 0.68, postRadius + 0.0024);
 }
 
 // the mast of the lights over the road
@@ -385,10 +417,17 @@ void addLamp(t3d::Model &model, std::size_t const index, bool const arrow)
 	}
 
 	glm::dvec3 const middle{0.0, bottom + 0.5 * doorHeight, headFront};
-	addVisor(model.Mesh("visors", bodyPart, {}, blackColour), middle);
+	auto &hoods{model.Mesh("visors", bodyPart, {}, blackColour)};
+	hoods.maxDistance = detailRange;
+	addVisor(hoods, middle, roundSides);
+	auto &farHoods{model.Mesh("far_visors", bodyPart, {}, blackColour)};
+	farHoods.minDistance = detailRange;
+	addVisor(farHoods, middle, farSides);
 	// the seal of the glass
 	auto const glass{middle + glm::dvec3{0.0, 0.0, 0.004}};
-	addStrip(model.Mesh("seals", bodyPart, {}, rubberColour), circle(middle + glm::dvec3{0.0, 0.0, 0.001}, visorRadius - 0.003, 1.0), circle(glass, lensRadius, 1.0));
+	auto &seals{model.Mesh("seals", bodyPart, {}, rubberColour)};
+	seals.maxDistance = detailRange;
+	addStrip(seals, circle(middle + glm::dvec3{0.0, 0.0, 0.001}, visorRadius - 0.003, 1.0), circle(glass, lensRadius, 1.0));
 
 	auto const &lamp{lamps[index]};
 	auto const on{std::format("Light_On{:02}", index)};
@@ -401,14 +440,12 @@ void addLamp(t3d::Model &model, std::size_t const index, bool const arrow)
 		// of the green lamp only the arrow lights
 		addArrow(lit, glass);
 		addArrow(dark, glass);
-		addGlass(model.Mesh("mask", bodyPart, {}, {15, 16, 16}), model.Mesh("mask_grooves", bodyPart, {}, {8, 9, 9}), glass);
+		addLens(model, model.Mesh("mask", bodyPart, {}, {15, 16, 16}), "mask", "mask", {glm::ivec3{15, 16, 16}, {8, 9, 9}}, glass);
 	}
 	else
 	{
-		auto &litGrooves{model.Mesh(std::format("on_grooves{}", index), on, {}, lamp.litGroove)};
-		litGrooves.selfIllum = t3d::SelfIllumAlways;
-		addGlass(lit, litGrooves, glass);
-		addGlass(dark, model.Mesh(std::format("off_grooves{}", index), off, {}, lamp.darkGroove), glass);
+		addLens(model, lit, on, std::format("on{}", index), {lamp.lit, lamp.litGroove}, glass);
+		addLens(model, dark, off, std::format("off{}", index), {lamp.dark, lamp.darkGroove}, glass);
 		if (arrow)
 		{
 			addArrow(model.Mesh("arrows", bodyPart, {}, {6, 6, 6}), glass);

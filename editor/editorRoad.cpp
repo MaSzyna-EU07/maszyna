@@ -22,8 +22,10 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorRoadLimits.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 
 namespace
 {
@@ -2330,18 +2332,15 @@ namespace
 {
 
 // where traffic lights are, of more lanes than one the inner one is for turning left, unless it was told what it's for
-void give_left_lanes(junction_node::state &Junction)
+void give_left_lane(junction_node::state &Junction, std::size_t const Index)
 {
-	for (std::size_t index = 0; index < Junction.arms.size(); ++index)
-	{
-		auto &arm{Junction.arms[index]};
-		if (arm.incoming < 2 || false == Junction.has_left_exit(index))
-			continue;
-		if (arm.turns.empty())
-			arm.turns.emplace_back(0);
-		if (arm.turns.front() == 0)
-			arm.turns.front() = junction_node::turn_left;
-	}
+	auto &arm{Junction.arms[Index]};
+	if (arm.incoming < 2 || false == Junction.has_left_exit(Index))
+		return;
+	if (arm.turns.empty())
+		arm.turns.emplace_back(0);
+	if (arm.turns.front() == 0)
+		arm.turns.front() = junction_node::turn_left;
 }
 
 } // namespace
@@ -2351,12 +2350,9 @@ void editor_road::regulate(junction_node::state &Junction, junction_node::traffi
 	using enum junction_node::right_of_way;
 	Junction.control = Control;
 	auto &arms{Junction.arms};
+	// who goes first stays as it was set: only the signs go
 	if (Control == junction_node::traffic_control::none)
-	{
-		for (auto &arm : arms)
-			arm.priority = none;
 		return;
-	}
 	if (std::ranges::all_of(arms, [](junction_node::arm_data const &Arm) { return Arm.priority == none; }))
 	{
 		std::vector<junction_signals::Arm> roads;
@@ -2368,9 +2364,11 @@ void editor_road::regulate(junction_node::state &Junction, junction_node::traffi
 	}
 	if (Control == junction_node::traffic_control::lights)
 	{
-		for (auto &arm : arms)
-			arm.stopline = arm.stopline || arm.incoming > 0;
-		give_left_lanes(Junction);
+		for (std::size_t index = 0; index < arms.size(); ++index)
+		{
+			arms[index].stopline = arms[index].stopline || arms[index].incoming > 0;
+			give_left_lane(Junction, index);
+		}
 	}
 }
 
@@ -2431,7 +2429,7 @@ bool editor_road::branch_from(junction_node &Junction, glm::dvec2 const &Directi
 	Result.arm = Result.layout.arms.size() - 1;
 	Result.layout.normalize();
 	if (layout.control == junction_node::traffic_control::lights)
-		give_left_lanes(Result.layout);
+		give_left_lane(Result.layout, Result.arm);
 	return true;
 }
 
@@ -2456,6 +2454,90 @@ junction_node *editor_road::carry_out(branch const &Branch, record &Record)
 		return nullptr;
 	Record.junctions_created.emplace_back(junctions.front());
 	return junctions.front();
+}
+
+namespace
+{
+
+// speed limit of the roads attached to a junction [km/h], and how far from the junction it reaches [m]: a car at this speed stops within that
+constexpr float attachedSpeed{30.f};
+constexpr double attachedStretch{40.0};
+// a road isn't cut for the limit when less than this would be left of it [m]
+constexpr double shortestRest{20.0};
+
+// lowers a speed limit, none if it isn't above 0, to the one of the roads at a junction. returns: true if it was changed
+bool slowDown(float &Velocity)
+{
+	if (Velocity > 0.f && Velocity <= attachedSpeed)
+		return false;
+	Velocity = attachedSpeed;
+	return true;
+}
+
+// the same for all the lanes of a road
+bool slowDown(road_node::state &State)
+{
+	auto changed{slowDown(State.velocity)};
+	for (auto &lane : State.lanes)
+		changed = slowDown(lane.velocity) || changed;
+	return changed;
+}
+
+// the ends of road which got attached to a junction, by what an operation made. the far ends of the pieces come first: cutting one leaves
+// the piece with its near end
+std::vector<editor_road::piece_end> newlyAttached(editor_road::record const &Record)
+{
+	std::vector<editor_road::piece_end> result;
+	auto const add = [&result](editor_road::piece_end const &End) {
+		if (std::ranges::none_of(result, [&End](editor_road::piece_end const &Other) { return Other.road == End.road && Other.atend == End.atend; }))
+			result.emplace_back(End);
+	};
+	for (auto const *junction : Record.junctions_created)
+	{
+		for (auto const &arm : junction->definition().arms)
+			std::ranges::for_each(editor_road::ends_at(arm.position), add);
+	}
+	for (auto *road : Record.roads_created)
+	{
+		for (auto const atend : {false, true})
+		{
+			if (false == editor_road::arms_at(axis_end(road->definition(), atend)).empty())
+				add({road, atend});
+		}
+	}
+	std::ranges::stable_sort(result, std::ranges::greater{}, &editor_road::piece_end::atend);
+	return result;
+}
+
+// cuts the stretch at specified end off a piece, unless the piece is too short for that. returns: the piece with that end
+road_node *cutStretch(editor_road::piece_end const &End, editor_road::record &Record)
+{
+	auto const lengths{stations(End.road->definition())};
+	if (lengths.back() < attachedStretch + shortestRest)
+		return End.road;
+	auto *rest{editor_road::split(*End.road, parameter_at(lengths, End.atend ? lengths.back() - attachedStretch : attachedStretch))};
+	if (rest == nullptr)
+		return End.road;
+	Record.roads_created.emplace_back(rest);
+	return End.atend ? rest : End.road;
+}
+
+} // namespace
+
+void editor_road::slow_attached(record &Record)
+{
+	for (auto const &end : newlyAttached(Record))
+	{
+		auto slowed{end.road->definition()};
+		if (false == slowDown(slowed) || false == can_edit(*end.road, nullptr))
+			continue;
+		if (std::ranges::find(Record.roads_created, end.road) == Record.roads_created.end())
+			remember(Record, end.road);
+		auto *stretch{cutStretch(end, Record)};
+		auto state{stretch->definition()};
+		slowDown(state);
+		apply(std::vector<std::pair<road_node *, road_node::state>>{{stretch, state}});
+	}
 }
 
 std::vector<road_node::state> editor_road::roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string_view const Island)

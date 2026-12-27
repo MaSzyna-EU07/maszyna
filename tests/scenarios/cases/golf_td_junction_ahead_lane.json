@@ -1,7 +1,7 @@
 {
-  "description": "The same junction as in golf_td_junction_left_arrow, a car in the outer lane: it waits for the green light of its lane, 28 s from the start, and drives on.",
+  "description": "The same junction as in golf_td_junction_left_arrow, a car in the outer lane: it waits for the green light of its lane, 27 s from the start, and drives on.",
   "base_scenery": "td.scn",
-  "time": "10:34",
+  "time": "10:40",
   "fragment": "td_road_lights_wide.scn",
   "vars": {
     "control": "lights 10 turns 1 1 l turns 2 1 l turns 3 1 l turns 4 1 l stopline 1 stopline 2 stopline 3 stopline 4",
@@ -28,7 +28,7 @@
     },
     {
       "type": "starts_again",
-      "after": 26.5,
+      "after": 25.5,
       "min_speed": 15,
       "within": 12
     },

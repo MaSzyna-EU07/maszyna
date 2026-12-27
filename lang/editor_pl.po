@@ -8468,8 +8468,8 @@ msgstr "ze znakami"
 msgid "with traffic lights"
 msgstr "z sygnalizacją świetlną"
 
-msgid "Without signs: the traffic from the right goes first.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own.\nWho goes first can be changed for each road below"
-msgstr "Bez znaków: pierwszeństwo ma nadjeżdżający z prawej.\nZe znakami: pierwszeństwo ma droga główna, a przy drogach stają znaki.\nZ sygnalizacją: przy każdej drodze stają sygnalizatory i powstają linie zatrzymania, drogi naprzeciw siebie mają zielone razem. Gdy pasów jest więcej niż jeden, wewnętrzny jest do skrętu w lewo, ze strzałką i własnym zielonym światłem.\nPierwszeństwo każdej drogi można zmienić niżej"
+msgid "Without signs: nothing stands beside the roads; who goes first is what is set for each road below.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own. The stop lines, the lanes and who goes first stay when the lights or the signs are taken away.\nWho goes first can be changed for each road below"
+msgstr "Bez znaków: przy drogach nic nie stoi, a pierwszeństwo jest takie, jak ustawiono niżej dla każdej drogi.\nZe znakami: pierwszeństwo ma droga główna, a przy drogach stają znaki.\nZ sygnalizacją: przy każdej drodze stają sygnalizatory i powstają linie zatrzymania, drogi naprzeciw siebie mają zielone razem. Gdy pasów jest więcej niż jeden, wewnętrzny jest do skrętu w lewo, ze strzałką i własnym zielonym światłem. Linie zatrzymania, pasy i pierwszeństwo zostają po zabraniu świateł lub znaków.\nPierwszeństwo każdej drogi można zmienić niżej"
 
 msgid "Green light [s]"
 msgstr "Zielone światło (s)"
@@ -8486,8 +8486,8 @@ msgstr "Sygnalizatory i znaki należą do skrzyżowania: zmienisz je, klikając 
 msgid "Junction speed limit [km/h]"
 msgstr "Prędkość na skrzyżowaniach (km/h)"
 
-msgid "The speed limit the junctions made by the new roads get"
-msgstr "Dozwolona prędkość na skrzyżowaniach, które tworzą nowe drogi"
+msgid "The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower"
+msgstr "Dozwolona prędkość na skrzyżowaniach, które tworzą nowe drogi.\nOstatnie 40 m dopiętych do nich dróg dostaje 30 km/h, chyba że same mają niższe ograniczenie"
 
 msgid "LMB on a road"
 msgstr "LPM na drodze"

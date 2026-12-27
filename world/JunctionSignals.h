@@ -59,10 +59,11 @@ struct Program
 	std::vector<int> phases; // for each road the phase it has the green light in, -1 for a road nobody comes in by
 	std::vector<int> leftPhases; // the same for the lanes only the left turn can be made from
 	std::vector<double> greens; // [s] of each phase
-	int count{0}; // of the phases
-	double green{usualGreen}; // [s]
 };
 
+// how long after the start of the program of that day it is, by the time of the day [s]: the programs start at nightEnd, after openingTime,
+// so a time before that is below 0. the lights go by the clock alone: a game saved and loaded finds them as they were
+double ProgramTime(double SecondOfDay);
 // the roads facing each other have the green light together, any other road on its own. where a lane of theirs only turns left, across
 // the way of the road facing it, such lanes have the red light then, and a shorter phase of their own next
 Program MakeProgram(std::span<Arm const> Arms, double Green);
@@ -77,8 +78,30 @@ Aspect AspectOf(Program const &Program, std::size_t Arm, double Time);
 Aspect AspectOf(Program const &Program, std::size_t Arm, double Time, bool Night);
 // the same for the lanes only the left turn can be made from
 Aspect LeftAspectOf(Program const &Program, std::size_t Arm, double Time, bool Night);
-// whether a vehicle Distance [m] short of the line going at Speed [m/s] is too close to stop when the light turns yellow
+// whether a vehicle Distance [m] short of the line going at Speed [m/s] is too close to stop, asked once, as the light turns yellow: one
+// which has begun to brake would seem too close later
 bool TooCloseToStop(double Distance, double Speed);
+
+// whether the traffic lights hold the first vehicle of a lane
+class Watch
+{
+  public:
+	// another vehicle is the first one now
+	void NewVehicle();
+	// Elapsed [s] since the last look, the vehicle Distance [m] short of the line, going at Speed [m/s]. Waited: it stood on the line
+	// through the green light, for the others to pass
+	void Look(Aspect Shown, double Elapsed, double Distance, double Speed, bool Waited);
+	bool Closed() const
+	{
+		return closed;
+	}
+
+  private:
+	bool closed{false};
+	bool decided{false}; // whether to go on, at the first look at the yellow light
+	bool passing{false}; // it goes on, though the green light is over
+	double redTime{0.0}; // [s] how long the red light is on
+};
 // for each road whether it's a part of the main road through the junction: of the pairs of roads facing each other the one with the
 // most lanes, the first of equal ones; with no such pair the road with the most lanes
 std::vector<bool> MainArms(std::span<Arm const> Arms);

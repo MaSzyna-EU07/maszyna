@@ -1,7 +1,7 @@
 {
-  "description": "A car comes to the traffic lights of a junction on red: road b has its green light in the second phase, 37 s from the start. It waits at the line and drives through on green.",
+  "description": "A car comes to the traffic lights of a junction on red: road b has its green light in the second phase, 30 s from the start. It waits at the line and drives through on green.",
   "base_scenery": "td.scn",
-  "time": "10:34",
+  "time": "10:35",
   "fragment": "td_road_lights.scn",
   "vars": {
     "control": "lights 30 stopline 1 stopline 2 stopline 3 stopline 4",
@@ -28,7 +28,7 @@
     },
     {
       "type": "starts_again",
-      "after": 34.0,
+      "after": 28.0,
       "min_speed": 15,
       "within": 12
     },

@@ -434,8 +434,8 @@ class junction_node : public scene::basic_node
 		double waited{0.0}; // how long it's been standing there
 		double idle{0.0}; // how long it's been standing there since it was let through
 		bool leftonly{false}; // only the left turn can be made from the lane: it goes by the lights with the arrow
-		bool lightclosed{false}; // the traffic lights hold it
-		bool lightpassing{false}; // it goes on though the green light is over: it was too close to stop, or waited on the line to turn left
+		int phase{-1}; // of the traffic lights it goes in by; -1: without them, or at night
+		junction_signals::Watch light; // whether the traffic lights hold it
 	};
 	// a model standing beside a road of the junction
 	struct furniture_data
@@ -555,8 +555,8 @@ class junction_node : public scene::basic_node
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
-	// moves the traffic lights on by the time given and shows what they've come to
-	void update_lights(double const Elapsed);
+	// shows what the traffic lights have come to
+	void update_lights();
 	// creates a path through the junction from provided definition and registers it with the simulation
 	TTrack *create_track(std::string const &Definition, std::size_t const Index);
 	// geometry of a junction of two roads
@@ -572,8 +572,6 @@ class junction_node : public scene::basic_node
 	double m_scan{0.0}; // time left to the next look at the traffic
 	std::vector<arm_data> m_lightarms; // the arms as the lights leave them: none has the right of way over another
 	junction_signals::Program m_program; // of the traffic lights
-	double m_clock{0.0}; // [s] where the lights are in it, below 0 before its start in the morning
-	bool m_night{false}; // the yellow lights flash and the signs count
 	std::vector<arm_aspects> m_aspects; // what the lights show, for each arm; empty when not known yet
 	std::vector<furniture_data> m_furniture;
 	bool m_quiet{false}; // there was no traffic the last time
