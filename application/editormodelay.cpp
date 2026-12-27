@@ -2810,6 +2810,21 @@ alignment::limits editor_mode::laying_norms() const
 	return norms;
 }
 
+alignment::transition_shape editor_mode::laying_shape() const
+{
+	return m_route.design.shape;
+}
+
+editor_track::path_style const &editor_mode::laying_style() const
+{
+	return m_lay.style;
+}
+
+void editor_mode::laying(bool const Under)
+{
+	m_nmt_state.laying = Under;
+}
+
 // the points clicked are no track until they're laid: said first, with the keys as buttons
 void editor_mode::render_lay_pending()
 {

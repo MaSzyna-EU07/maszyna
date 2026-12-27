@@ -25,6 +25,10 @@ http://mozilla.org/MPL/2.0/.
 
 class TTrack;
 class editor_nmt;
+namespace ground_follow
+{
+struct grading; // editor/editorGroundFollow.hpp
+}
 struct TrackPointChanges; // application/editormodeatp.h
 
 enum class editor_selftest_result
@@ -270,6 +274,24 @@ class editor_track_design
 	~editor_track_design() = default;
 };
 
+// how new tracks are laid: the norms, the shape of the transition curves and the style set for them, and the ground under them
+class editor_laying
+{
+  public:
+	virtual alignment::limits laying_norms() const = 0;
+	virtual alignment::transition_shape laying_shape() const = 0;
+	virtual editor_track::path_style const &laying_style() const = 0;
+	virtual ground_follow::grading laying_grading(TTrack const *Style) const = 0;
+	// the height of a track on the ground at the point, running along the direction; the same for many points at once
+	virtual double bed_height(glm::dvec3 const &Point, glm::dvec2 const &Direction, TTrack const *Style) const = 0;
+	virtual std::vector<double> bed_heights(std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions, TTrack const *Style) const = 0;
+	// Under: the tracks committed from now on are being laid and leave the terrain as it is, till it's called with false
+	virtual void laying(bool const Under) = 0;
+
+  protected:
+	~editor_laying() = default;
+};
+
 class editor_guide
 {
   public:
@@ -281,7 +303,7 @@ class editor_guide
 	~editor_guide() = default;
 };
 
-class editor_services : public editor_selection, public editor_view, public editor_history, public editor_templates, public editor_signals, public editor_ground, public editor_track_design, public editor_guide
+class editor_services : public editor_selection, public editor_view, public editor_history, public editor_templates, public editor_signals, public editor_ground, public editor_track_design, public editor_laying, public editor_guide
 {
   protected:
 	~editor_services() = default;

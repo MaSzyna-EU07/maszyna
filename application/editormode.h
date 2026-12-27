@@ -71,8 +71,6 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIcons.hpp"
 #include "editor/editorParcel.hpp"
 #include "editor/editorCrossing.hpp"
-#include "editor/editorRailData.hpp"
-#include "editor/editorRailDesign.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
 #include "utilities/functionref.h"
@@ -107,6 +105,7 @@ class TDynamicObject;
 struct catenary_editor; // application/editormodecatenary.h
 struct power_editor; // application/editormodepower.h
 class screen_projection; // application/editorprojection.h
+class RailMapTool; // application/editormoderails.h
 struct editor_track_preset; // editor/editorTrackPresets.hpp
 
 class editor_mode : public application_mode, private editor_track::observer, private editor_services
@@ -2670,7 +2669,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::size_t history{0}; // the step of the history the track laid last was begun at
 	};
 	lay_tool m_lay;
-	alignment::limits laying_norms() const;
+	alignment::limits laying_norms() const override;
+	alignment::transition_shape laying_shape() const override;
+	editor_track::path_style const &laying_style() const override;
+	void laying(bool const Under) override;
 	glm::dvec3 lay_angle_snap(glm::dvec3 const &Mouse, std::string &Label) const;
 	// the straight track Alt turns the laid straight to: the nearest one the straight from From to To crosses, or one along From
 	TTrack const *skew_reference(glm::dvec3 const &From, glm::dvec3 const &To, double const Reach) const;
@@ -3137,72 +3139,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_name(TTrack &Track);
 	void render_straight_ui();
 	track_tab m_track_tab{track_tab::path};
-	// F3 Tracks, From data: the lines of a railway map designed by the norms and laid as tracks (editormoderails.cpp, editor/editorRailData.cpp, editor/editorRailDesign.cpp)
-	struct rails_settings
-	{
-		int radius{1}; // chunks round the one under the camera
-		float spacing{4.0f}; // m between the axes of the two tracks of a double line
-		float piece{100.0f}; // m, the pieces of track no longer
-		rail_data::stretch_settings data;
-	};
-	// a stretch of a line of the map in the plan of the scenery
-	struct rails_line
-	{
-		rail_data::stretch stretch;
-		std::vector<glm::dvec2> bends;
-		std::vector<glm::dvec2> points; // of the map, the ones the stretch was made of
-	};
-	// a stretch designed as the axis of its line, in pieces
-	struct rails_plan
-	{
-		std::size_t line{0};
-		float spacing{4.0f}; // the settings it was designed with
-		float piece{100.0f};
-		alignment::limits norms;
-		alignment::transition_shape shape{alignment::transition_shape::cubic_parabola};
-		bool pair{false}; // two tracks, either side of the axis
-		rail_design::plan design;
-		rail_design::deviation deviation;
-		std::vector<segment_data> axis;
-		std::vector<double> speeds; // km/h, of the pieces
-		std::vector<std::vector<segment_data>> tracks; // in the plan, not at their heights yet: the axis, or the two beside it
-		std::size_t waiting{0}; // pieces within the area not laid yet
-	};
-	std::array<int, 3> m_rails_counted{0, 0, -1}; // the chunk of the camera and the radius the waiting pieces were counted for
-	void rails_count();
-	rails_settings m_rails;
-	rail_data::stretch_settings m_rails_cut; // the settings the stretches were made with
-	std::optional<glm::dvec2> m_rails_origin; // the origin of the scenery the lines were placed by
-	rail_data::dataset m_rails_data;
-	std::vector<rails_line> m_rails_lines;
-	std::vector<rails_plan> m_rails_plans;
-	bool m_rails_read{false};
-	std::string m_rails_status;
-	std::string rails_folder() const;
-	glm::dvec2 rails_world(glm::dvec2 const &Map) const; // east and north of PUWG 1992 as x and z of the scenery
-	void rails_read();
-	void rails_make_lines();
-	void rails_area(glm::dvec2 &Low, glm::dvec2 &High) const;
-	std::vector<std::size_t> rails_lines_in_area() const;
-	bool rails_current(rails_plan const &Plan) const; // designed with the settings there are now
-	void rails_design();
-	bool rails_laid(segment_data const &Piece) const;
-	std::vector<std::pair<std::size_t, std::size_t>> rails_runs(rails_plan const &Plan) const;
-	std::optional<editor_track::snap_target> rails_joint(glm::dvec2 const &At) const;
-	bool rails_missed(glm::dvec2 const &At, glm::dvec2 const &Heading) const;
-	std::size_t rails_heights(std::vector<segment_data> &Run, double Speed, double Offset) const;
-	void rails_create(rails_plan const &Plan, std::vector<segment_data> const &Pieces, std::size_t Track, std::size_t First, std::vector<TTrack *> &Created) const;
-	std::size_t rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const;
-	void rails_lay();
-	using rails_pen = std::function<void(std::vector<glm::dvec2> const &, unsigned int, float)>; // draws a line on the ground
-	void draw_rails_plan(rails_pen const &Line, rails_plan const &Plan) const;
-	void draw_rails_preview(ImDrawList *Drawlist) const;
-	void render_rails_lines();
-	void render_rails_plans();
-	void render_rails_settings();
-	void render_rails_ui();
-	void render_rails_window();
-	bool m_rails_open{false}; // the window of the railway map, opened from the toolbar of the Tracks
 	void delete_selected_track();
 	// the switch thrown over to its other path in the editor, its blades going over as in the simulation; the scenery keeps no state of it
 	void throw_switch(TTrack &Switch);
@@ -3314,12 +3250,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec3 cursor_ground() const;
 	glm::dvec3 cursor_level(double const Height) const;
 	glm::dvec3 cursor_terrain(double const Height) const;
-	double bed_height(glm::dvec3 const &Point, glm::dvec2 const &Direction, TTrack const *Style) const;
+	double bed_height(glm::dvec3 const &Point, glm::dvec2 const &Direction, TTrack const *Style) const override;
 	double nearby_ground(glm::dvec3 const &Point) const;
 	static std::pair<double, double> trackbed(TTrack const *Style);
-	std::vector<double> bed_heights(std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions, TTrack const *Style) const;
+	std::vector<double> bed_heights(std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions, TTrack const *Style) const override;
 	void follow_ground(std::vector<segment_data> &Pieces, double const Height0, double const Grade0, double const Height1, double const Grade1, TTrack const *Style) const;
-	ground_follow::grading laying_grading(TTrack const *Style) const;
+	ground_follow::grading laying_grading(TTrack const *Style) const override;
 	// the grade lines of the tracks shown while they're laid are fitted on a thread of their own, not to hold up the frames
 	mutable ground_follow::fitter m_fitter; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	mutable bool m_follow_preview{false}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
@@ -5105,6 +5041,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	AtpTool m_atp{*this, *this, *this};
 	track_ride m_ride;
 	minimap_tool m_minimap{*this, *this, m_ride};
+	// behind a pointer: a change of its header compiles only what uses the tool
+	std::unique_ptr<RailMapTool> m_railmap;
 	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap};
 
 	void infra_rebase();

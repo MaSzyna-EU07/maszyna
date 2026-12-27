@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderails.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
@@ -337,8 +338,8 @@ void editor_mode::trackTools(std::vector<tool_button> &Buttons)
 	add(track_tab::lineside, false);
 	// From data: the lines of a railway map designed by the norms and laid as tracks
 	Buttons.emplace_back(icon::profile, STR_C("Railway map"), nullptr,
-	                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_rails_open,
-	                   [this]() { m_rails_open = !m_rails_open; }, true);
+	                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_railmap->IsOpen(),
+	                   [this]() { m_railmap->Toggle(); }, true);
 	auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_gauge.is_open()};
 	auto const more{EditorSettings.track_tools_more()};
 	Buttons.emplace_back(icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, gauge"), more, [more]() {

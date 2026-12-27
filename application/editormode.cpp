@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editordirectcache.h"
 #include "application/editorhistorynodes.h"
 #include "application/editorprojection.h"
+#include "application/editormoderails.h"
 
 #include "application/application.h"
 #include "editor/editorGeoreference.hpp"
@@ -648,6 +649,11 @@ editor_mode::editor_mode() {
 	switch_store::reset();
 	fill_store::reset();
 	kilometrage::reset();
+	// the parts of the editor the tool works through: its bases are private, which only the editor itself can convert to
+	editor_view const &view{*this};
+	editor_history &history{*this};
+	editor_laying &rules{*this};
+	m_railmap = std::make_unique<RailMapTool>(view, history, rules);
 	m_userinterface = std::make_shared<editor_ui>();
 	// the area fill settings live in the node bank window, in the tab of the fill mode
 	m_minimap.underlay(&m_map_underlay_link);
@@ -1666,8 +1672,7 @@ void editor_mode::draw_terrain_aids(double const Deltatime)
     // the trees of TreeGenX shown, its outline and its brush, whatever the field of work
     draw_treegenx_overlay(ImGui::GetBackgroundDrawList());
     // the area, the lines of the railway map and the tracks designed from them, while its window is open
-    if (m_rails_open)
-        draw_rails_preview(ImGui::GetBackgroundDrawList());
+    m_railmap->draw_overlay();
 }
 
 void editor_mode::ground_arrivals()
@@ -2017,7 +2022,7 @@ bool editor_mode::update()
     render_switch_designer();
     render_environment_window();
     render_treegenx_window();
-    render_rails_window();
+    m_railmap->render_windows();
     render_go_to_window();
     if (m_terrain_open)
         render_terrain_chunks_window();
