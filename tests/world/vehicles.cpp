@@ -148,7 +148,7 @@ sound_source::~sound_source() = default;
 
 // the drivers --------------------------------------------------------------------------------------------------------------
 
-TController::TController(bool const, TDynamicObject *NewControll, bool const, bool const primary) : pVehicle(NewControll)
+TController::TController(bool const Ai, TDynamicObject *NewControll, bool const, bool const primary) : aiControlled(Ai), pVehicle(NewControll)
 {
 	drivingFlags.primary = primary;
 	iDirection = direction_of_next_driver();

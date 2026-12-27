@@ -68,6 +68,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/watermap.cpp"
 	# the scenarios as the built-in launcher reads them, beside their index (test_scenario_index.cpp)
 	"${CMAKE_SOURCE_DIR}/launcher/scenery_scanner.cpp"
+	# and what the links of a scenario open (test_scenery_link.cpp)
+	"${CMAKE_SOURCE_DIR}/launcher/scenery_link.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
 	# the weather of the scenery: the report read into it (parse_metar), the section text; with the live weather client it holds
@@ -86,6 +88,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
 	# and the table of the commands of the editor, its keys and icons
 	"${CMAKE_SOURCE_DIR}/editor/editorCommands.cpp"
+	# and the lists the user makes in it: the presets of the tracks and the sets of models (test_editor_lists.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorTrackPresets.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorModelSets.cpp"
 	# and the description and the journal of the saves the editor keeps beside a scenery
 	"${CMAKE_SOURCE_DIR}/editor/sceneryJournal.cpp"
 	# and the files of a scenery its version control keeps
@@ -104,6 +109,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/model/tga.cpp"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the miniatures of the vehicles
+	"${CMAKE_SOURCE_DIR}/rendering/common/vehiclemini.cpp"
 	# and the view the controls are picked along with a vr headset
 	"${CMAKE_SOURCE_DIR}/rendering/common/vrview.cpp"
 	# and the hands of the player with it: how the fingers lie around things, the shapes of a hand
@@ -141,6 +148,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the weather made of the climate of a place
 	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
+	# and the place of the sun and the moon on the sky (test_celestial_body.cpp)
+	"${CMAKE_SOURCE_DIR}/environment/celestialbody.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
 	# the lines a thread records rather than logs, for another thread to log in their place (test_log_recording.cpp)
 	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
@@ -219,6 +228,11 @@ add_executable(${UNIT_TESTS_NAME}
 	# the planes of the view frustum far from the zero of the world (test_frustum.cpp), with the matrix stack they read
 	"${CMAKE_SOURCE_DIR}/rendering/frustum.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/openglmatrixstack.cpp"
+	# and the camera of the renderers, the cascades of the sun shadows fitted to its view and the temporal anti-aliasing (test_shadowfit.cpp,
+	# test_temporalaa.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/openglcamera.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadowfit.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/temporalaa.cpp"
 	# the hints for the driver and what the AI does for them (test_driver_hints_characterisation.cpp), with the rest of the driver stood in for
 	"${CMAKE_SOURCE_DIR}/application/driverhints.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys

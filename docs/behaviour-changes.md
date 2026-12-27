@@ -27,6 +27,11 @@ existing data.
 - **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over** (#1176), and `errors.txt` tells of it. The first
   number is the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake
   in the entry. Needs: nothing.
+- **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new). A side view from the model with a
+  transparent background, a 32-bit `.bmp` 120 pixels high (`-height`) in the scale of the ones drawn by hand, saved in
+  `textures/mini` (`-output`). Without options every miniature the `textures.txt` files name and which isn't there yet;
+  `-force` replaces the ones there too, `-folder pkp/303e_v1` keeps to a folder, `-consist <file>` draws the vehicles of
+  a consist written as in a scenery. Notices: nobody, until it's run. Needs: OpenGL 4.6, as the node bank previews do.
 - **The physics logs are written every 2 s by a thread of their own** (#385 on `master`, on `staging` with #443).
   The files are opened only for the moment of writing; a crash loses the last 2 s. A log whose file can't be written
   keeps its lines and is retried (up to 64 MB in all). `physicslog yes` still logs every driver, road vehicles
@@ -96,6 +101,10 @@ existing data.
   `config` block of a scenery no longer changes `fmradio.stations`, `sceneryfile` and `multiplelogs`, which only eu07.ini
   sets. Notices: authors of private sceneries which name files elsewhere on the disk. Needs: such files copied into the
   folder of the game.
+- **A link of a scenario opens a document or a web page.** The buttons of the built-in launcher made of the lines `//$f` open
+  a document from the folder of the simulator (pdf, html, txt, a picture, a text or a spreadsheet of an office), found in any
+  case of its name, or an address with `http://` or `https://`. Anything else isn't opened, with a line in the log
+  (`Bad link: "..."`). Notices: authors of scenarios whose link names a file of another kind. Needs: nothing.
 - **A scenery load in play keeps what it reads until it ends, `file.loadcache`** (#1183; on by default). Before, only
   test runs did. The files the parser reads of up to 1 MiB (templates, the `.fiz` and `.mmd` of the vehicles) are read
   once for all their uses, and whether a file of `dynamic/`, `sounds/`, `models/` or `textures/` exists is answered by
@@ -143,6 +152,12 @@ existing data.
   stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
   at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,
   or a signal ahead lets it go. Notices: scripts; an event of a scenery never sends `ShuntVelocity`. Needs: nothing.
+- **A shunting driver whom the signal ahead lets go doesn't turn round for one behind them** (#1336). With a farther
+  signal at stop, the AI took its way ahead for closed and turned to a signal behind it which let it go; there it found
+  the same the other way, and turned there and back every 4 s for good, e.g. told to couple to vehicles past a shunting
+  signal. It now goes on up to that farther signal. Where vehicles just past the signal ahead leave it no way to go, it
+  turns round as before, and no longer turns back at once for the vehicles now behind it. Notices: engines shunting
+  between two signals which both let them go. Needs: nothing.
 - **The W4 of a stop doesn't hold an engine told to shunt there** (#1337). A driver told `Shunt` by a command while
   standing at the W4 of the next stop of their timetable was made one of a train again at once, and waited for the
   departure; so was an engine which had left its coaches elsewhere at the station and came by the W4 on its way round
@@ -429,6 +444,15 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
+- **The commands of a network session keep to their ranges.** An obstacle is deleted from the map only if it was put in from the
+  map, the weather, the clock and the moves of a consist take the values the windows of the game offer, or a little beyond them,
+  and frames sent faster than the connection takes them come whole and in their order. Commands of the clients above what one
+  frame can take wait for the next frames. An address of `network.server` or
+  `network.client` which isn't a number of an address and a port stops the start with a text which says so. Notices: players of
+  networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
+- **A WebAssembly screen has the limits of a Lua one.** Its memory goes up to 128 MB, and the image functions and the files read in
+  one call have a limit as well (docs/script_screens_doc.md). A module over them is switched off, with the reason in the log.
+  Notices: authors of WebAssembly screens. Needs: nothing.
 - **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
   version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
   the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
@@ -530,10 +554,22 @@ existing data.
 - **The first image after a snapshot is loaded without a vehicle of the player is lit right**: it was drawn before the light
   of the day was worked out, black and white, for a moment. Notices: players who load snapshots to watch the scenery.
   Needs: nothing.
+- **A saved game goes on with the AI driving the player's train when the AI drove it** ([Shift]+[Q]). Before, the player always
+  took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
+  driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
+  its timetable. Older saved games tell who drove too, and load the same way. Notices: players who load saved games. Needs: nothing.
 - **A snapshot of the simulation keeps the setting of the motor overload relay**: the switch of the high or the low threshold,
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the timetable an event gave, the date and the grip of the rails.** A train given a timetable of a folder
+  (`Timetable:folder/name`) while the scenery ran had none after loading, and now has it with the shift of its hours. The sun and
+  the trees are those of the day of the save, also with the clocks changed since, the grip set by an event of the kind `friction`
+  comes back, and an AI driver charging the brakes before it starts goes on with that. The grip is the one of the save also when
+  no event set it: another `friction` in eu07.ini works on the games started anew, not on those saved before the change. A car
+  near a level crossing notices the train at the moment it would have without the loading, not up to a second off it. Games
+  saved before have the sun and the trees of their day too, and otherwise load as they did.
+  Notices: players who load saved games. Needs: nothing.
 - **A snapshot of the simulation keeps which couplers broke.** Before, a vehicle loaded had the damage and yet the driving aid
   (F1) didn't offer the repair which takes it off, and an automatic coupler torn off caught again. Snapshots taken before load
   as they did. Notices: players who load snapshots. Needs: nothing.
@@ -705,6 +741,12 @@ existing data.
   log says why. **A track moved under a train now refuses the snapshot** also when nothing else has changed; before, the train
   was put on the moved track. Snapshots taken before, and those taken with `world.regions yes`, are still refused after any
   such change. Notices: players who load saved games, authors of sceneries. Needs: nothing.
+- **A damaged saved game is read more carefully.** A number of a snapshot which isn't finite isn't taken, nor is a list with one in
+  it: what it stands for stays as the scenery has it, and the log names the value. A vehicle whose saved place isn't made of
+  numbers stays where the scenery put it, the state of a driver and what a vehicle does (its speed, its forces, the position of
+  the driver's brake valve) are taken within the ranges the game reaches, a driver said to couple with no vehicle given looks for it again, a region of the logic with numbers its things can't have is left out, a timetable is
+  looked for in the folder of the game only, for the sceneries too, and a file above 128 MB isn't read. Files the game wrote
+  load as before. Notices: players who load saved games. Needs: nothing.
 - **A snapshot of the simulation keeps where the things without a name stand** which it names by their places in the
   scenery ("#12"): tracks, models, wires, power sources and launchers. A model added to a scenery or taken out of it
   doesn't refuse a snapshot, but moved those places, and the lights, the moved parts or the hiding of one model could go
