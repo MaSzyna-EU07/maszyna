@@ -91,7 +91,7 @@ TEST_CASE("traction reach: a reach of no cell of the catenary here, or not sane,
 	test::reset_engine();
 	catenary net;
 	auto const reach{net.text.TractionCellReach()};
-	auto const farthest{reach.front()};
+	auto const &farthest{reach.front()};
 	auto const nan{std::numeric_limits<double>::quiet_NaN()};
 	std::vector<traction_reach::Cell> const wrong{
 		{farthest.centre + glm::dvec3{1000.0, 0.0, 0.0}, farthest.radius},

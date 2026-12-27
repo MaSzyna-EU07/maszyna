@@ -8,7 +8,9 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 // the file of the reach of the cells of the catenary of a scenario (world/tractionreach.h): the cells back as written, and a file with a
@@ -44,14 +46,24 @@ TEST_CASE("traction reach file: the cells come back as written, bit for bit")
 
 TEST_CASE("traction reach file: written and read")
 {
-	auto const path{std::filesystem::temp_directory_path() / "eu07_unit_tests" / "traction_reach" / "source" / "main.reach.eu07"};
-	std::filesystem::remove(path);
+	// a folder of its own for each run, so that two builds testing at once don't share the file
+	struct folder {
+		std::filesystem::path root{std::filesystem::temp_directory_path() / ("eu07_traction_reach_" + std::to_string(std::random_device{}()))}; // NOSONAR: a folder of a random name, for the file of the test only and removed after it
+		folder() = default;
+		folder(folder const &) = delete;
+		folder &operator=(folder const &) = delete;
+		~folder() {
+			std::error_code error;
+			std::filesystem::remove_all(root, error);
+		}
+	};
+	folder const temporary;
+	auto const path{temporary.root / "source" / "main.reach.eu07"};
 	std::vector<traction_reach::Cell> back;
 	CHECK_FALSE(traction_reach::Read(path, back).empty());
 	REQUIRE(traction_reach::Write(path, cells).empty());
 	CHECK(traction_reach::Read(path, back).empty());
 	CHECK(back == cells);
-	std::filesystem::remove(path);
 }
 
 TEST_CASE("traction reach file: a file no load writes is refused, and nothing of it is kept")
