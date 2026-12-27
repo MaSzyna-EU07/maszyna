@@ -381,7 +381,7 @@ std::vector<std::string> const &editor_mode::drive_switches(std::string const &F
 	if (Variants.contains(File))
 		return single;
 	// a template changed is read again with the next revision of the templates, one which couldn't be read in the next frame
-	return m_drive_templates.of(File, EditorIncludes.revision(), ImGui::GetFrameCount(), editor_includes::switched_tracks);
+	return m_drive_templates.of(File, EditorIncludes.revision(), ImGui::GetFrameCount(), &editor_includes::switched_tracks);
 }
 
 std::map<std::string, std::pair<int, int>, std::less<>> editor_mode::drive_variants() const

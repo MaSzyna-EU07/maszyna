@@ -27,6 +27,11 @@ existing data.
 - **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over** (#1176), and `errors.txt` tells of it. The first
   number is the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake
   in the entry. Needs: nothing.
+- **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new). A side view from the model with a
+  transparent background, a 32-bit `.bmp` 120 pixels high (`-height`) in the scale of the ones drawn by hand, saved in
+  `textures/mini` (`-output`). Without options every miniature the `textures.txt` files name and which isn't there yet;
+  `-force` replaces the ones there too, `-folder pkp/303e_v1` keeps to a folder, `-consist <file>` draws the vehicles of
+  a consist written as in a scenery. Notices: nobody, until it's run. Needs: OpenGL 4.6, as the node bank previews do.
 - **The physics logs are written every 2 s by a thread of their own** (#385 on `master`, on `staging` with #443).
   The files are opened only for the moment of writing; a crash loses the last 2 s. A log whose file can't be written
   keeps its lines and is retried (up to 64 MB in all). `physicslog yes` still logs every driver, road vehicles
@@ -96,6 +101,10 @@ existing data.
   `config` block of a scenery no longer changes `fmradio.stations`, `sceneryfile` and `multiplelogs`, which only eu07.ini
   sets. Notices: authors of private sceneries which name files elsewhere on the disk. Needs: such files copied into the
   folder of the game.
+- **A link of a scenario opens a document or a web page.** The buttons of the built-in launcher made of the lines `//$f` open
+  a document from the folder of the simulator (pdf, html, txt, a picture, a text or a spreadsheet of an office), found in any
+  case of its name, or an address with `http://` or `https://`. Anything else isn't opened, with a line in the log
+  (`Bad link: "..."`). Notices: authors of scenarios whose link names a file of another kind. Needs: nothing.
 - **A scenery load in play keeps what it reads until it ends, `file.loadcache`** (#1183; on by default). Before, only
   test runs did. The files the parser reads of up to 1 MiB (templates, the `.fiz` and `.mmd` of the vehicles) are read
   once for all their uses, and whether a file of `dynamic/`, `sounds/`, `models/` or `textures/` exists is answered by
@@ -109,6 +118,9 @@ existing data.
   (`remotetimetable.port` in eu07.ini), which goes on until the simulator closes; with the window never opened nothing
   listens. See `docs/phone-timetable.md`. Notices: whoever opens the window; the firewall may ask. Needs:
   `lang/phone_pl.po` in the `lang` folder of the game for the Polish texts, English without it.
+- **The window of the transcripts opens on the right side of the screen.** Before, it opened in the same place as the scenario and
+  the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
+  windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
 - **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
   default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
   cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the
@@ -238,6 +250,13 @@ existing data.
   train has left the switches between the signal and the next one, and to Sz of an entry signal up to the next signal. Where
   a W5 board stands past the switches, the reduced speed ended there before too. Notices: only sceneries with
   `node ... signal`; the other signals are read as before. `ai.signalscope no` in eu07.ini turns it off (default yes).
+- **The AI shuts off the current before a section run without power**, not once its pantograph is on it: a track with
+  `overhead 0` (between We8 and We9) or above 0 (between We2 and We3, the pantographs down). From 20 km/h up it winds the
+  controller back 5 s ahead of the section and lowers the pantographs 12 s ahead, and keeps so from the head of the train on
+  (Ie-1 § 17 ust. 20) until the last pantographs driven from there are past it, also with the engine at the back. Slower, it
+  shuts off as before. The vehicles with induction motors take no power there either, from 20 km/h up: a Traxx ran over such a
+  section on its cruise control. Notices: the sceneries with `overhead` tracks (Bałtyk, Drawinowo). `ai.powerlessahead no` in
+  eu07.ini has the AI go only by the track under its pantographs (default yes).
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
@@ -357,6 +376,9 @@ existing data.
   knocked out (the converter overload relay of the EP05) the first press puts the lever off, the second closes the
   breaker. Applies to every cab with a lone two-state `main_sw`: e6act, ep03, ep05, et21, et22-2000, eu05, wmb10 (list
   from the review; the cab files are in the SVN and were not checked here). Notices: whoever expects one press.
+- **`driverNangle:`, `driverNpos:` and `driverNsitpos:` of a `.mmd` go in any order** (eu07/maszyna#646), still right behind
+  the dimensions of the cab. Out of the order angle, position, sitting position the later ones were left out. Notices:
+  vehicle authors; the vehicles of the game keep the order. Needs: nothing.
 - **A `main_off_bt` declared `type: toggle` is the bistable hold coil lever of the ET22 and EP09** (#268): off opens the
   breaker and keeps it from closing, back on only feeds the coil. Cabs keep a push button unless their `.mmd` says
   `toggle`.
@@ -435,6 +457,24 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
+- **The commands of a network session keep to their ranges.** An obstacle is deleted from the map only if it was put in from the
+  map, the weather, the clock and the moves of a consist take the values the windows of the game offer, or a little beyond them,
+  and frames sent faster than the connection takes them come whole and in their order. Commands of the clients above what one
+  frame can take wait for the next frames. An address of `network.server` or
+  `network.client` which isn't a number of an address and a port stops the start with a text which says so. Notices: players of
+  networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
+- **In a network game the players who join drive, and the host looks after the game.** A player who joined gets into the vehicles,
+  drives them and works on the train as before, and may pause. The weather, the date and time, the events of the scenery (also
+  by the keys of the scenery and from the map: signals, switches, obstacles, orders to the drivers of the AI), the debug mode and
+  saving the state of the simulation are the host's: the server passes such commands of the others over and names each of them
+  once in its log. In the windows of a player who joined they are greyed out, with the reason. Quitting ends only the game of the
+  player who quits; the host quitting ends it for everyone, as before. Programs which send commands to a game which joined
+  (messages of Windows, `zmq.address`) have the rights of its player, so one which sets signals belongs on the host's machine.
+  `input/commandrights.h` lists who may give each command. The version of the protocol stays. Notices: players of networked
+  sessions. Needs: nothing.
+- **A WebAssembly screen has the limits of a Lua one.** Its memory goes up to 128 MB, and the image functions and the files read in
+  one call have a limit as well (docs/script_screens_doc.md). A module over them is switched off, with the reason in the log.
+  Notices: authors of WebAssembly screens. Needs: nothing.
 - **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
   version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
   the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
@@ -462,6 +502,10 @@ existing data.
   the diagnostic channel know, and only the error log told of it. `none` isn't among them any more, because it is no
   command. Notices: authors of screens.
   Needs: nothing.
+- **The mode buttons of a gamepad choose the mode of their number.** `button4 mode 1` in `eu07_input-gamepad.ini` chose
+  mode 4, the number of the button, so a mode could only sit on the button of its own number. Notices: a file written around
+  it, with the axes given the number of the button. A mode button let go before the stick also lets go of the horn or of the
+  brake the stick held, which went on.
 
 ## Physics and scenery
 
@@ -659,8 +703,9 @@ existing data.
   speed limits, memory cells, lights, visibility, launcher timers) is kept; when a vehicle comes near again the region
   loads anew from the logic cache, gets that state back, and its `onstart` events don't run again. A region is kept,
   with the reason in the log, while anything outside it points at it: a vehicle or a driver's scan on its tracks, an
-  event in the queue, an outside event, launcher, track or wire referring to it, a moving track, an isolated section
-  shared with outside tracks. Nothing is let go of while a Lua script of the scenery runs. The log gets the lines
+  event in the queue, an outside event, launcher, track or wire referring to it, an outside model whose movement ends
+  with its event, a moving track, a lane of a road, an isolated section shared with outside tracks. Nothing
+  is let go of while a Lua script of the scenery runs. The log gets the lines
   `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
   synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
 - **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,
@@ -714,6 +759,20 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
+- **The game saves itself every five minutes of play**, and when it's left, to `autosave_1.snapshot`, `autosave_2.snapshot` and
+  `autosave_3.snapshot` in the folder of the saved games: the oldest of the three is written over, whatever scenery it's from. The
+  games the player saves are never touched. It doesn't when the player has no vehicle or its train is off the rails, in the editor, with
+  `--test` or `--snapshot-at`, on a computer joined to a network game, and on the way out of a game played for less than a minute. Notices: players;
+  the list of the saved games. Needs: nothing; `autosave <minutes>` in eu07.ini sets another time, `autosave 0` turns it off.
+- **The window of the pause saves the game and opens the list of the saved games** ("Save the game", "Load a game"). A scenery loads
+  once in a run, so for another game the simulator closes and starts again with the list, after a question which can save the game
+  first. A game which couldn't be saved then isn't left. On a computer joined to a network game both are off, and
+  [Ctrl]+[Shift]+[F9] saves on the server only; before, each of the computers wrote a file. Notices: players. Needs: nothing.
+- **Saving a game no longer holds the picture until the file is written.** The state is taken between two frames, and the file is
+  put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The time
+  the taking of the state holds the game for isn't made up for: the train goes on from where it was. The log says how long both
+  took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.
+  `--snapshot-at` waits for the file as before. Notices: players who save on large sceneries. Needs: nothing.
 - **A saved game loads after small changes of the scenery.** Until now a track, an event, a memory cell or a vehicle more or
   less refused it. A snapshot now also keeps where each track it names stands and which events it names, and what it needs is
   looked for in the scenery: a track where it stood (within 1 cm, of the same kind and length, a switch with both its ways),
@@ -933,6 +992,15 @@ existing data.
   simulation started at the full minute, up to 59 s behind the clock of the system; now it starts at its second, still
   behind by the time the scenery takes to load. Notices: the start against the timetable, up to 59 s later than before.
   With the time of the scenery or `scenario.time.override` nothing changes. Needs: nothing.
+- **A part of the new catenary cut off from its substation has no voltage** (this branch, `siec-odcieta-bez-pradu`). Behind an open
+  disconnector, or with the substation named in its chains and no feeder going into it, the vehicles got the nominal voltage of
+  the chain; the editor showed it grey, with no supply, all along. Now they get 0 V. A substation with a capital letter in its name
+  is found under the name the spans have (they are read in lower case); its chains counted as ones with no substation before. A net with no substation, section cabin or
+  power source at all, nor a connection to one, keeps the nominal voltage as before. A power source of the scenery
+  (`tractionpowersource`) with no disconnector of its own feeds each separate part of the net which names it, such as the two tracks
+  of a line; only one of them was in the circuit before, the others took the voltage straight from the source. The log counts the spans cut off. Notices: drivers and the AI
+  under such a part; scenery authors with the supply of the new catenary half done: a chain takes its current through a
+  disconnector of a feeder, a connection or a tension overlap that isn't insulated. Needs: nothing.
 - **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
   `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
   the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter
@@ -951,6 +1019,13 @@ existing data.
   short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
   authors of the new catenary (#703).
   Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
+- **A cable between two disconnectors of the catenary** (this branch, `siec-kabel-odlacznikow`). The cable of a disconnector can go to
+  another one instead of a feeder of a substation: `to cable <disconnector>` in the entry of either of the two, "Cable to" in the
+  editor. The catenary at one of them then feeds that at the other while both are closed, through the resistance of the cable (its length in the plan, two aluminium
+  cables of 500 mm²) and with no breaker of its own, as with a bypass cable to a side line that has no feeder; one earthed is a break and shorts its
+  own side. The two can be in different files of the catenary. An entry with a name of no such disconnector is logged and gives no current;
+  `to cable -` is the cable of a feeder as before. Notices: scenery authors of the new catenary. Older builds take the cable for that of the power source of
+  the chain. Needs: nothing.
 - **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
   the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
   shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,
@@ -1221,6 +1296,10 @@ existing data.
   suspension `number`, `sign2`, `foundation_lift`; in an anchor `file`, `shift`, `number`, `foundation_lift`, `safety`; in a
   gantry `reversed`, `number`, the beam `none`. The release logs an error for them. A catenary saved without these features is
   read by it as before. Notices: authors who give such a scenery to players of the release. Needs: the next release.
+- **"Span colours by the circuit" has a colour for each feeder of a substation** (this branch, `siec-kolory-odplywow`). All that one substation
+  fed was in one colour, so the two sides of an open disconnector between its feeders looked connected. A section up to the busbars of the
+  substations and the cabins has the colour of the feeder its current comes in by now, as on the sectioning diagrams. Notices:
+  authors of catenary. Needs: nothing.
 - **Renaming a chain, a disconnector, a substation, or the poles after their chain clears the undo and the redo of the
   catenary** (#1050): their steps have the old names. Notices: authors of catenary. Needs: nothing.
 - **A shortcut with two modifiers no longer switches the input language of Windows, in the editor and in the game**

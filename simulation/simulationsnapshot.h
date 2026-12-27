@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "simulation/regionrelease.h"
+#include "utilities/functionref.h"
 
 class cParser;
 namespace bufferstop {
@@ -82,9 +83,23 @@ public:
 
 	// adds the value, or replaces the one the key has
 	template <typename Type_> record &set(std::string_view Key, Type_ const &Value);
+	// the same for a few numbers as one value (numbers_text())
+	record &set_numbers(std::string_view Key, std::span<double const> Numbers);
+	// from now on set() only puts the key and the value away as they are, which takes a fraction of the time: the values are made into
+	// text, and one replaces another of the same key, once the entry is written or something is looked for in it (settle()). until then
+	// fields doesn't have them. for the state of the simulation, which the game waits for while the file is written on another thread
+	void gather() { m_gathering = true; }
+	// puts what was gathered into fields. an entry is used by one thread at a time, so it's done for one which is only read too
+	void settle() const;
 	// the value of the key, or nullptr
 	std::string const *find(std::string_view Key) const;
 	bool has(std::string_view Key) const { return find(Key) != nullptr; }
+	// whether the entry has no value at all, gathered ones as well: fields.empty() is true for one with nothing but those
+	bool empty() const
+	{
+		settle();
+		return fields.empty();
+	}
 	// the value of the key in the type of Target, which stays as it is when the entry has no such key or the value
 	// can't be read as that type (a whole number for a whole one, within the range of the type). a value which can't
 	// be read is refused (refuse()). returns: true if Target was set
@@ -103,14 +118,28 @@ public:
 	// tells of a value of the entry the reader didn't take, and why (refuse())
 	void refuse(std::string_view Key, std::string_view Why) const;
 
-	bool operator==(record const &) const = default;
+	bool operator==(record const &Other) const;
 
 	std::string type;
 	std::string name;
-	std::vector<std::pair<std::string, std::string>> fields;
+	mutable std::vector<std::pair<std::string, std::string>> fields;
 
 private:
+	// what a gathered value is, for the text it's made into
+	enum class kind : char {
+		whole, // long long
+		natural, // unsigned long long
+		real, // double
+		single, // float
+		text,
+		numbers // any number of doubles
+	};
 	void set_text(std::string_view Key, std::string Value);
+	void put_away(std::string_view Key, kind Kind, void const *Data, std::size_t Size);
+	template <typename Type_> void put_away_value(std::string_view Key, Type_ const &Value);
+
+	bool m_gathering{false};
+	mutable std::string m_gathered; // one after another: the length of the key, that of the value, the kind of it, the key, the value
 };
 
 // a count the entry gives of things it lists, each under a key of its own (the points of a table of a driver: "table"
@@ -129,6 +158,8 @@ struct document {
 	std::vector<std::string> problems;
 	// what a reader should know, but which doesn't keep the document from being used: a file of an older version
 	std::vector<std::string> warnings;
+	// whether the entries added gather their values (record::gather())
+	bool gathering{false};
 
 	record &add(std::string_view Type, std::string_view Name);
 	// the entries of the type, in the order of the file
@@ -268,8 +299,8 @@ double frame_leftover(record const &Header);
 // with world.regions: what a region let go of keeps of its objects (region_release::region_state), written into an entry and read
 // back. the skins go by the names of their materials: Skinname gives the name of a handle (empty for none), Skinhandle the handle of a
 // name. returns: empty if the entry doesn't hold a whole state, which is refused (refuse())
-void write_region_state(record &Entry, region_release::region_state const &State, std::function<std::string(int)> const &Skinname);
-std::optional<region_release::region_state> read_region_state(record const &Entry, std::function<int(std::string const &)> const &Skinhandle);
+void write_region_state(record &Entry, region_release::region_state const &State, function_ref<std::string(int)> Skinname);
+std::optional<region_release::region_state> read_region_state(record const &Entry, function_ref<int(std::string const &)> Skinhandle);
 // the regions of the logic a session loaded after its start (world.regions), in groups each loaded at once, in the order they were
 // loaded in. the tables of the scenery fill in that order, and the places in them ("#12") and the fingerprint hold only for a scenery
 // loaded the same way, so a snapshot of a session loaded by regions keeps them in its header ("regions"), and a session which puts
@@ -450,9 +481,32 @@ template <typename Type_> std::string bound_text(Type_ const Value)
 
 } // namespace detail
 
+// the kinds as detail::value_text() tells them apart
+template <typename Type_> void record::put_away_value(std::string_view const Key, Type_ const &Value)
+{
+	using type = std::remove_cvref_t<Type_>;
+	auto const put = [&](kind const Kind, auto const &Number) { put_away(Key, Kind, &Number, sizeof(Number)); };
+	if constexpr (std::is_enum_v<type> || (std::is_integral_v<type> && std::is_signed_v<type>))
+		put(kind::whole, static_cast<long long>(Value));
+	else if constexpr (std::is_integral_v<type>)
+		put(kind::natural, static_cast<unsigned long long>(Value));
+	else if constexpr (std::is_same_v<type, float>)
+		put(kind::single, Value);
+	else if constexpr (std::is_floating_point_v<type>)
+		put(kind::real, static_cast<double>(Value));
+	else
+	{
+		std::string_view const text{Value};
+		put_away(Key, kind::text, text.data(), text.size());
+	}
+}
+
 template <typename Type_> record &record::set(std::string_view const Key, Type_ const &Value)
 {
-	set_text(Key, detail::value_text(Value));
+	if (m_gathering)
+		put_away_value(Key, Value);
+	else
+		set_text(Key, detail::value_text(Value));
 	return *this;
 }
 

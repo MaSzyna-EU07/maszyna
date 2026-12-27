@@ -9,15 +9,18 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/regionrelease.h"
+#include "simulation/keptmodels.h"
 
 #include "simulation/simulation.h"
 #include "simulation/logicregions.h"
+#include "simulation/regiontrack.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "scene/scenelayers.h"
 #include "scene/scenenodegroups.h"
+#include "simulation/blackboxrecorder.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/EvLaunch.h"
@@ -240,6 +243,19 @@ std::string refusal_of_events(object_sets const &Sets)
 	return {};
 }
 
+// a model outside the region with a part which sets off an event of the region at the end of its animation (<model>.<part>:done)
+std::string refusal_of_outside_models(object_sets const &Sets)
+{
+	for (auto const *model : Instances.sequence())
+	{
+		if (model == nullptr || Sets.models.contains(model))
+			continue;
+		if (std::ranges::any_of(model->Animations(), [&Sets](auto const &Part) { return Sets.events.contains(Part->Event()); }))
+			return std::format("the model \"{}\" outside it sets off its event at the end of an animation", model->name());
+	}
+	return {};
+}
+
 // what a track outside the region does to the objects in it: sets off its events, crosses its tracks, or moves with its track or model
 std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Track)
 {
@@ -256,21 +272,6 @@ std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Trac
 			return std::format("the switch \"{}\" outside it sets off its events", Track->name());
 		if (Sets.tracks.contains(extension->pNextAnim) || (Track->eType == tt_Table && Sets.models.contains(extension->pModel)))
 			return std::format("the track \"{}\" outside it moves with its track or model", Track->name());
-	}
-	return {};
-}
-
-// what a track in the region has on it: a vehicle, a movement, an isolated section it shares with the tracks outside
-std::string refusal_of_inside_track(TTrack const *Track, std::unordered_set<TIsolated const *> const &Sharedsections)
-{
-	if (false == Track->Dynamics.empty())
-		return std::format("a vehicle stands on its track \"{}\"", Track->name());
-	if (Track->InMovement() || (Track->SwitchExtension != nullptr && Track->SwitchExtension->pNextAnim != nullptr))
-		return std::format("its track \"{}\" is moving", Track->name());
-	for (auto const *isolated : Track->Isolated)
-	{
-		if (Sharedsections.contains(isolated))
-			return std::format("its isolated section \"{}\" reaches tracks outside it", isolated->asName);
 	}
 	return {};
 }
@@ -333,6 +334,8 @@ void release_events(region_objects const &Objects, std::uint64_t const LogicRegi
 
 void release_paths(region_objects const &Objects)
 {
+	// the tracks the heat can buckle are looked for again among those left
+	TTrack::reset_buckling();
 	for (auto *track : Objects.tracks)
 	{
 		track_sleepers::forget_layout(*track);
@@ -452,6 +455,8 @@ std::string refusal(region_objects const &Objects)
 		return reason;
 	if (auto reason{refusal_of_events(sets)}; false == reason.empty())
 		return reason;
+	if (auto reason{refusal_of_outside_models(sets)}; false == reason.empty())
+		return reason;
 	return refusal_of_tracks(sets, Objects);
 }
 
@@ -542,6 +547,7 @@ std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t co
 	}
 	// the road points stay too: those tied to its rails or its memory cells tie themselves anew to what is left, and again as it loads
 	Roadpoints.let_go(sets.tracks, sets.cells);
+	Blackbox.scenery_released(sets.tracks, sets.cells);
 	// the thread laying out the sleepers reads the links of the tracks with no lock
 	track_sleepers::settle_background();
 	release_events(Objects, LogicRegion);
@@ -591,3 +597,53 @@ bool restore(region_state const &savedState, region_objects const &Objects)
 }
 
 } // namespace simulation::region_release
+
+// the streaming of the models of version 8 (simulation/keptmodels.h): a model let go of keeps all of its state, as a region does, and a
+// model made gets what was kept of it, only what was set
+namespace simulation::kept_models {
+
+void KeepModel(TAnimModel &Model)
+{
+	region_release::region_state::model kept;
+	region_release::keep_model(&Model, kept);
+	auto &state{For(Model.name())};
+	state = {};
+	state.lights = std::move(kept.lights);
+	for (auto &pose : kept.poses)
+		state.poses.emplace_back(std::move(pose.part), pose.kinds, pose.angles, pose.shift);
+	for (std::size_t skin = 0; skin < kept.skins.size(); ++skin)
+		state.skins[skin] = kept.skins[skin];
+	state.visible = kept.visible;
+}
+
+void ApplyKeptModel(TAnimModel &Model)
+{
+	auto const kept{Take(Model.name())};
+	if (false == kept.has_value())
+		return;
+	for (std::size_t light = 0; light < kept->lights.size(); ++light)
+	{
+		if (kept->lights[light].has_value())
+			Model.LightSet(static_cast<int>(light), *kept->lights[light]);
+	}
+	for (auto const &pose : kept->poses)
+	{
+		// marked as animated, as the event's init marks the part of a model made at the start: a part with no transform of its own is
+		// drawn without its pose otherwise
+		if (auto const part{Model.GetContainer(pose.part)}; part != nullptr)
+		{
+			part->WillBeAnimated();
+			part->SetPose(pose.angles, pose.shift, pose.kinds);
+		}
+	}
+	for (std::size_t skin = 0; skin < kept->skins.size(); ++skin)
+	{
+		// only a changed one: a skin set takes the model out of the instanced draws
+		if (kept->skins[skin].has_value() && Model.Material()->replacable_skins[skin + 1] != *kept->skins[skin])
+			Model.SkinSet(static_cast<int>(skin + 1), *kept->skins[skin]);
+	}
+	if (kept->visible.has_value())
+		Model.visible(*kept->visible);
+}
+
+} // namespace simulation::kept_models

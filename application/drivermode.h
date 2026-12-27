@@ -127,6 +127,12 @@ private:
     double shake_fraction() const;
     // handles vehicle change flag
     void OnKeyDown( int cKey );
+    void use_free_camera( int const i );
+    void enter_nearest_vehicle();
+    void change_vehicle();
+    void note_camera() const;
+    void update_tooltip();
+    void show_control_tooltip( TTrain const &Train );
     void InOutKey();
     void CabView();
     void ExternalView();
@@ -162,6 +168,7 @@ private:
 	[[no_unique_address]] command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
+	TDynamicObject const *m_reportedvehicle { nullptr }; // the vehicle the crash report was told of, only compared
 	bool m_cursorcentred { false }; // the cursor was put at (0, 0) after its last position, so the next one is a move from there
     audio::rail_singing_effect m_railsinging; // the rail by the listener hissing with the trains coming along it
 };

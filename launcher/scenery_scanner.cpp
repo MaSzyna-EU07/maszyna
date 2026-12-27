@@ -2,10 +2,12 @@
 #include "scenery_scanner.h"
 #include "utilities/utilities.h"
 #include "utilities/Logs.h"
+#include "physics/vehicletypes.h"
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
 
 #include <algorithm>
+#include <format>
 #include <sstream>
 #include <system_error>
 
@@ -22,7 +24,53 @@ std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::st
 	return nullptr;
 }
 
+// the couplings as a number above zero: a file writes the ones which aren't parted when shunting below it, as the loader reads them
+// (coupling_type() of simulation/simulationstateserializer.cpp)
+unsigned int couplingsOf(unsigned int const Written)
+{
+	auto const number{static_cast<int>(Written)};
+	return static_cast<unsigned int>(number < 0 ? (CouplingSet::FromBits(-number) | Coupling::permanent).Bits() : number);
+}
+
 } // namespace
+
+std::string trainset_statement(trainset_desc const &Trainset)
+{
+	std::string set = "trainset ";
+	set += Trainset.name + " ";
+	set += Trainset.track + " ";
+	set += std::format("{:f} ", Trainset.offset);
+	set += std::format("{:f}{}", Trainset.velocity, Trainset.reversed ? " reversed\n" : "\n");
+	for (const auto &veh : Trainset.vehicles) {
+		// a vehicle the bank has no such skin of goes as the file has it: the game may well load it, and tells if it can't
+		if (!veh.skin && veh.written.empty()) {
+			ErrorLog("trainset contains invalid vehicle " + veh.name);
+			continue;
+		}
+
+		set += "node -1 0 " + veh.name + " dynamic ";
+		if (veh.skin) {
+			set += veh.vehicle->path.parent_path().generic_string() + " ";
+			set += veh.skin->skin + " ";
+			// the whole name: what follows a dot in it is a part of it ("9-107.4"), the path has no extension
+			set += veh.vehicle->path.filename().generic_string() + " ";
+		}
+		else {
+			set += veh.written + " ";
+		}
+		set += std::format("{:f} {} ", veh.offset, veh.drivertype);
+		set += std::to_string(veh.coupling);
+		if (veh.params.size() > 0)
+			set += "." + veh.params;
+		set += std::format(" {} ", veh.loadcount);
+		if (veh.loadcount > 0)
+			set += veh.loadtype + " ";
+		set += "enddynamic\n";
+	}
+	set += Trainset.assignment;
+	set += "endtrainset\n";
+	return set;
+}
 
 scenery_scanner::scenery_scanner(ui::vehicles_bank &bank)
     : bank(bank)
@@ -80,7 +128,8 @@ void scenery_scanner::scan_scn(std::filesystem::path const &path)
 	for (auto const &mark : contents.marks)
 	{
 		// the line //$<letter> <text>
-		if (mark.text.size() < 3)
+		// one with nothing after the space is left out, but in the description it's an empty line between two paragraphs
+		if (mark.text.size() < 3 && mark.text != "d ")
 			continue;
 
 		auto const text{mark.text.substr(2)};
@@ -117,6 +166,7 @@ void scenery_scanner::addTrainset(scenario_index::Trainset const &read)
 	trainset.offset = read.offset;
 	trainset.velocity = read.velocity;
 	trainset.reversed = read.reversed;
+	trainset.assignment = read.assignment;
 	if (false == read.description.empty())
 		trainset.description = data_text_to_utf8(read.description);
 
@@ -127,8 +177,9 @@ void scenery_scanner::addTrainset(scenario_index::Trainset const &read)
 		dyn.offset = vehicle.offset;
 		dyn.loadtype = vehicle.loadType;
 		dyn.loadcount = vehicle.loadCount;
-		dyn.coupling = vehicle.coupling;
+		dyn.coupling = couplingsOf(vehicle.coupling);
 		dyn.params = vehicle.parameters;
+		dyn.written = std::format("{} {} {}", vehicle.folder, vehicle.skin, vehicle.mmd);
 
 		auto skinfile = ToLower(vehicle.skin);
 		erase_extension(skinfile);

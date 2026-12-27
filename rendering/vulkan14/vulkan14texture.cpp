@@ -1252,11 +1252,11 @@ void vulkan14_texture::release()
 	{
 		return;
 	}
-	if (is_static)
+	if (kept())
 	{
 		return;
 	}
-	if (true == streamed())
+	if (true == read_again())
 	{
 		// no copy of the data is kept, it's read from the file again when the texture is needed (prefetch(), create())
 		data = std::vector<unsigned char>();

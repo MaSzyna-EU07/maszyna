@@ -352,9 +352,9 @@ eu07 off ai linebreakerclose(0): waits 0
 eu07 off ai linebreakeropen(0): done
 eu07 off ai compressoron(0): v0.compressorallow:0>1 waits 0
 eu07 off ai compressoroff(0): done
-eu07 off ai frontmotorblowerson(0): v0.blower0:2>1 done
+eu07 off ai frontmotorblowerson(0): v0.blower0:2>1 v1.blower0:2>1 done
 eu07 off ai frontmotorblowersoff(0): done
-eu07 off ai rearmotorblowerson(0): v0.blower1:2>1 done
+eu07 off ai rearmotorblowerson(0): v0.blower1:2>1 v1.blower1:2>1 done
 eu07 off ai rearmotorblowersoff(0): done
 eu07 off ai springbrakeon(0): waits 0
 eu07 off ai springbrakeoff(0): done
@@ -1480,9 +1480,9 @@ sm42 off ai linebreakerclose(0): waits 0
 sm42 off ai linebreakeropen(0): done
 sm42 off ai compressoron(0): v0.compressorallow:0>1 waits 0
 sm42 off ai compressoroff(0): done
-sm42 off ai frontmotorblowerson(0): v0.blower0:2>1 done
+sm42 off ai frontmotorblowerson(0): v0.blower0:2>1 v1.blower0:2>1 done
 sm42 off ai frontmotorblowersoff(0): done
-sm42 off ai rearmotorblowerson(0): v0.blower1:2>1 done
+sm42 off ai rearmotorblowerson(0): v0.blower1:2>1 v1.blower1:2>1 done
 sm42 off ai rearmotorblowersoff(0): done
 sm42 off ai springbrakeon(0): waits 0
 sm42 off ai springbrakeoff(0): done
@@ -2608,9 +2608,9 @@ en57 off ai linebreakerclose(0): waits 0
 en57 off ai linebreakeropen(0): done
 en57 off ai compressoron(0): v0.compressorallow:0>1 v1.compressorallow:0>1 v2.compressorallow:0>1 waits 0
 en57 off ai compressoroff(0): done
-en57 off ai frontmotorblowerson(0): v0.blower0:2>1 done
+en57 off ai frontmotorblowerson(0): v0.blower0:2>1 v1.blower0:2>1 v2.blower0:2>1 done
 en57 off ai frontmotorblowersoff(0): done
-en57 off ai rearmotorblowerson(0): v0.blower1:2>1 done
+en57 off ai rearmotorblowerson(0): v0.blower1:2>1 v1.blower1:2>1 v2.blower1:2>1 done
 en57 off ai rearmotorblowersoff(0): done
 en57 off ai springbrakeon(0): waits 0
 en57 off ai springbrakeoff(0): done
@@ -3736,9 +3736,9 @@ impuls off ai linebreakerclose(0): waits 0
 impuls off ai linebreakeropen(0): done
 impuls off ai compressoron(0): v0.compressorallow:0>1 v1.compressorallow:0>1 v2.compressorallow:0>1 v3.compressorallow:0>1 waits 0
 impuls off ai compressoroff(0): done
-impuls off ai frontmotorblowerson(0): v0.blower0:2>1 done
+impuls off ai frontmotorblowerson(0): v0.blower0:2>1 v1.blower0:2>1 v2.blower0:2>1 v3.blower0:2>1 done
 impuls off ai frontmotorblowersoff(0): done
-impuls off ai rearmotorblowerson(0): v0.blower1:2>1 done
+impuls off ai rearmotorblowerson(0): v0.blower1:2>1 v1.blower1:2>1 v2.blower1:2>1 v3.blower1:2>1 done
 impuls off ai rearmotorblowersoff(0): done
 impuls off ai springbrakeon(0): waits 0
 impuls off ai springbrakeoff(0): done

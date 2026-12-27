@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sharedcache.h"
 #include "scene/grassclumps.h"
 #include "scene/grassground.h"
+#include "scene/ownednodes.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
@@ -48,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -55,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <stdexcept>
 #include <set>
+#include <tuple>
 
 namespace scene {
 
@@ -887,6 +890,75 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
     return true;
 }
 
+namespace {
+
+// lets go of the geometry of a shape or lines let go of (owned_nodes::Drop())
+void
+eraseGeometry( gfx::geometry_handle const &Geometry ) {
+
+    GfxRenderer->Erase( Geometry );
+}
+
+// the geometry of the nodes which have none yet made in the Bank
+template <class Node_>
+void
+makeLateNodes( std::vector<Node_> &Nodes, gfx::geometrybank_handle const &Bank ) {
+
+    for( auto &node : Nodes ) {
+        if( node.data().geometry == null_handle && false == node.data().vertices.empty() ) {
+            node.create_geometry( Bank );
+        }
+    }
+}
+
+// whether a shape of a cell may merge into the Target: the same ranges, close to each other (basic_cell::insert())
+bool
+cellShapesJoin( shape_node::shapenode_data const &Target, shape_node::shapenode_data const &Shape ) {
+
+    return Shape.rangesquared_min == Target.rangesquared_min
+        && Shape.rangesquared_max == Target.rangesquared_max
+        && shape_spill::MergeReach( Shape.area.center, Target.area.center );
+}
+
+// whether lines of a cell may merge into the Target: the same ranges, within 10 m (basic_cell::insert())
+bool
+cellLinesJoin( lines_node::linesnode_data const &Target, lines_node::linesnode_data const &Lines ) {
+
+    return Lines.rangesquared_min == Target.rangesquared_min
+        && Lines.rangesquared_max == Target.rangesquared_max
+        && glm::length2( Lines.area.center - Target.area.center ) < sq( 10.0 );
+}
+
+} // namespace
+
+std::size_t
+basic_cell::DropOwned( std::uint32_t const Owner ) {
+
+    return owned_nodes::Drop( m_shapesopaque, Owner, eraseGeometry ) + owned_nodes::Drop( m_shapestranslucent, Owner, eraseGeometry )
+         + owned_nodes::Drop( m_lines, Owner, eraseGeometry );
+}
+
+void
+basic_cell::Adopt( std::uint32_t const From, std::uint32_t const To ) {
+
+    owned_nodes::Adopt( m_shapesopaque, From, To, cellShapesJoin );
+    owned_nodes::Adopt( m_shapestranslucent, From, To, cellShapesJoin );
+    owned_nodes::Adopt( m_lines, From, To, cellLinesJoin );
+}
+
+void
+basic_cell::MakeLateGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
+
+    // the shapes are made first, the lines last (MakeGeometry())
+    if( made.shapes || made.all ) {
+        makeLateNodes( m_shapesopaque, shapeBank );
+        makeLateNodes( m_shapestranslucent, shapeBank );
+    }
+    if( made.all ) {
+        makeLateNodes( m_lines, Bank );
+    }
+}
+
 bool
 basic_cell::PathMade( TTrack const &Path ) const {
 
@@ -1413,6 +1485,36 @@ basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadlin
         }
     }
     return cellsMade == m_cells.size();
+}
+
+std::size_t
+basic_section::DropOwned( std::uint32_t const Owner ) {
+
+    auto dropped { owned_nodes::Drop( m_shapes, Owner, eraseGeometry ) };
+    for( auto &cell : m_cells ) {
+        dropped += cell.DropOwned( Owner );
+    }
+    return dropped;
+}
+
+void
+basic_section::Adopt( std::uint32_t const From, std::uint32_t const To ) {
+
+    // the large shapes of the section merge into any they can (insert())
+    owned_nodes::Adopt( m_shapes, From, To, []( shape_node::shapenode_data const &, shape_node::shapenode_data const & ) { return true; } );
+    for( auto &cell : m_cells ) {
+        cell.Adopt( From, To );
+    }
+}
+
+void
+basic_section::MakeLateGeometry() {
+
+    if( false == m_geometrycreated ) { return; }
+    makeLateNodes( m_shapes, ShapeBank() );
+    for( std::size_t index = 0; index < cellsMade; ++index ) {
+        m_cells[ index ].MakeLateGeometry( m_geometrybank, ShapeBank() );
+    }
 }
 
 void
@@ -2343,7 +2445,7 @@ basic_region::~basic_region() {
     GrassClumps.Clear();
     GrassGround.Clear();
 
-    for( auto const &[ key, section ] : m_sections ) { delete section; }
+    m_sections.clear();
     // no section waits on a damaged file any more, and the next start writes it anew
     for( auto const &file : damaged_region_files() ) {
         remove_damaged_region_file( file );
@@ -2355,7 +2457,7 @@ basic_section *
 basic_region::find_section( section_key const Key ) const {
 
     auto const found { m_sections.find( Key ) };
-    return found != m_sections.end() ? found->second : nullptr;
+    return found != m_sections.end() ? found->second.get() : nullptr;
 }
 
 // potentially activates event handler with the same name as provided node, and within handler activation range
@@ -2557,8 +2659,8 @@ basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile )
         auto const key { classic_section_key( sectionindex ) };
         auto &target { m_sections[ key ] };
         if( target == nullptr ) {
-            target = section.release();
-            index_section( key, target );
+            target = std::move( section );
+            index_section( key, target.get() );
         }
         else {
             target->merge( std::move( *section ) );
@@ -2609,7 +2711,7 @@ makeShapeBlock( std::span<shape_node *const> const Shapes, MaterialNames &Names,
 // read apart and go on waiting, so their vertices aren't kept for the rest of the session; the others (which hold shapes of their
 // own already) have their waiting geometry loaded for it. returns: whether it was written
 bool
-writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+writeShapeBlocks( std::map<section_key, std::unique_ptr<basic_section>> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
 
     auto const start { std::chrono::steady_clock::now() };
     std::vector<std::pair<world_geometry::tile_id, shape_blocks::SectionBlock>> blocks;
@@ -2620,7 +2722,7 @@ writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::s
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) ) { continue; }
         basic_section apart;
-        auto *source { section };
+        auto *source { section.get() };
         if( section->ReadDeferredGeometry( apart ) ) {
             source = &apart;
         }
@@ -3036,7 +3138,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     for( auto const &[ key, section ] : m_sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
-        sections.emplace_back( *tile, section );
+        sections.emplace_back( *tile, section.get() );
         table.emplace_back( *tile, section->area().radius );
     }
     MaterialNumbers materials;
@@ -3222,13 +3324,13 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         // world.planet: a section of the plane of the scenery goes onto the body whole (scene/placedblocks.h)
         auto const flat { sections_on_tiles() && ( key.face == world_geometry::plane_face ) };
         if( target == nullptr ) {
-            target = new basic_section();
+            target = std::make_unique<basic_section>();
             if( flat ) {
                 target->KeepFlat();
             }
             target->center( section_center( key ) );
             if( false == flat ) {
-                index_section( key, target );
+                index_section( key, target.get() );
             }
         }
         if( flat ) {
@@ -3243,7 +3345,7 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         basic_section::note_radius( target->m_area.radius );
         if( streams ) {
             auto shapes { std::make_shared<basic_section::StreamedShapes>() };
-            shapes->section = target;
+            shapes->section = target.get();
             shapes->source = basic_section::ShapeBlockSource { Reader, tile, true, target->BodyFrame() };
             shapes->job = std::make_shared<StreamedShapesJob>( shapes, shapes->source );
             target->streamedShapes = std::move( shapes );
@@ -3289,9 +3391,9 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
         auto const key { classic_section_key( sectionindex ) };
         auto &target { m_sections[ key ] };
         if( target == nullptr ) {
-            target = new basic_section();
+            target = std::make_unique<basic_section>();
             target->center( section_center( key ) );
-            index_section( key, target );
+            index_section( key, target.get() );
         }
         target->defer( region_block { file, dataoffset, datasize, Ownfile }, area );
         ++deferred;
@@ -3473,6 +3575,8 @@ basic_region::insert_piece( shape_node &Piece, bool const Flat ) {
     }
     auto &target { Flat ? flatSection( center ) : section( center ) };
     if( shapeSpill == nullptr ) {
+        Piece.Owner( shapeOwner );
+        noteOwned( target );
         target.insert( Piece );
     }
     else {
@@ -3488,6 +3592,58 @@ basic_region::SpillShape( shape_node &Shape, basic_section &Section ) {
         // a full disk: the shapes spilled so far go back into their sections, and the rest goes there as it comes
         ErrorLog( std::format( "Bad file: the spill \"{}\" can't be written, the shapes are held in their sections while the scenery loads", shapeSpill->Path().string() ) );
         RestoreSpilledShapes();
+    }
+}
+
+void
+basic_region::AdoptShapes( std::uint32_t const From, std::uint32_t const To ) {
+
+    auto const found { ownedSections.find( From ) };
+    if( found == ownedSections.end() ) { return; }
+    auto const sections { std::move( found->second ) };
+    ownedSections.erase( found );
+    for( auto *section : sections ) {
+        section->Adopt( From, To );
+        if( To == 0 ) {
+            section->MakeLateGeometry();
+            continue;
+        }
+        if( auto &owned { ownedSections[ To ] }; std::ranges::find( owned, section ) == owned.end() ) {
+            owned.push_back( section );
+        }
+    }
+}
+
+void
+basic_region::MakeOwnedGeometry( std::uint32_t const Owner ) {
+
+    if( auto const found { ownedSections.find( Owner ) }; found != ownedSections.end() ) {
+        for( auto *section : found->second ) {
+            section->MakeLateGeometry();
+        }
+    }
+}
+
+std::size_t
+basic_region::DropShapes( std::uint32_t const Owner ) {
+
+    auto const found { ownedSections.find( Owner ) };
+    if( found == ownedSections.end() ) { return 0; }
+    std::size_t dropped { 0 };
+    for( auto *section : found->second ) {
+        dropped += section->DropOwned( Owner );
+    }
+    ownedSections.erase( found );
+    return dropped;
+}
+
+void
+basic_region::noteOwned( basic_section &Section ) {
+
+    if( shapeOwner == 0 ) { return; }
+    ++ownedInserted;
+    if( auto &owned { ownedSections[ shapeOwner ] }; std::ranges::find( owned, &Section ) == owned.end() ) {
+        owned.push_back( &Section );
     }
 }
 
@@ -3525,7 +3681,10 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     note_insert( Lines.m_data.area.center );
     if( point_inside( Lines.m_data.area.center ) ) {
         // NOTE: nodes placed outside of region boundaries are discarded
-        section( Lines.m_data.area.center ).insert( Lines );
+        auto &target { section( Lines.m_data.area.center ) };
+        Lines.Owner( shapeOwner );
+        noteOwned( target );
+        target.insert( Lines );
     }
     else {
         ErrorLog(
@@ -3620,6 +3779,72 @@ basic_region::find_traction( glm::dvec3 const &Point, TTraction const *Other, in
         }
     }
     return { tractionnearest, endpointnearest };
+}
+
+namespace {
+
+// the place of the middle of a cell in centimetres, to find the cell a reach names
+std::tuple<long long, long long, long long> centreKey( glm::dvec3 const &Centre ) {
+
+    return { std::llround( Centre.x * 100.0 ), std::llround( Centre.y * 100.0 ), std::llround( Centre.z * 100.0 ) };
+}
+
+} // namespace
+
+std::vector<basic_cell *>
+basic_section::TractionEndCells() {
+
+    std::vector<basic_cell *> cells;
+    for( auto &cell : m_cells ) {
+        if( cell.holds_traction_end() ) { cells.push_back( &cell ); }
+    }
+    return cells;
+}
+
+void
+basic_section::RaiseCellReach( basic_cell &Cell, float const Radius ) {
+
+    Cell.reach( Radius );
+    m_area.radius = std::max(
+        m_area.radius,
+        static_cast<float>( glm::length( m_area.center - Cell.area().center ) + Cell.area().radius ) );
+    note_radius( m_area.radius );
+}
+
+std::vector<basic_region::cell_reach>
+basic_region::TractionCellReach() {
+
+    std::vector<cell_reach> reach;
+    for( auto const &section : m_sections | std::views::values ) {
+        if( section == nullptr ) { continue; }
+        for( auto const *cell : section->TractionEndCells() ) {
+            reach.emplace_back( cell->area().center, cell->area().radius );
+        }
+    }
+    return reach;
+}
+
+std::size_t
+basic_region::RaiseCellReach( std::span<cell_reach const> const Reach ) {
+
+    std::map<std::tuple<long long, long long, long long>, std::pair<basic_section *, basic_cell *>> cells;
+    for( auto const &section : m_sections | std::views::values ) {
+        if( section == nullptr ) { continue; }
+        for( auto *cell : section->TractionEndCells() ) {
+            cells.try_emplace( centreKey( cell->area().center ), section.get(), cell );
+        }
+    }
+    std::size_t refused { 0 };
+    for( auto const &reach : Reach ) {
+        auto const found { traction_reach::Sane( reach ) ? cells.find( centreKey( reach.centre ) ) : cells.end() };
+        if( found == cells.end() ) {
+            ++refused;
+            continue;
+        }
+        auto const &[ section, cell ] { found->second };
+        section->RaiseCellReach( *cell, reach.radius );
+    }
+    return refused;
 }
 
 // finds sections inside specified sphere. returns: list of sections
@@ -3719,11 +3944,11 @@ basic_region::RouteAhead( TDynamicObject *Vehicle ) {
 namespace {
 
 // the sections within the radius of the point put on the list, each section looked at once
-void take_sections_near( std::map<section_key, basic_section *> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
+void take_sections_near( std::map<section_key, std::unique_ptr<basic_section>> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
 
     for( auto const &[ key, section ] : All ) {
         if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
-            Sections.emplace_back( section );
+            Sections.emplace_back( section.get() );
         }
     }
 }
@@ -3943,10 +4168,10 @@ basic_region::section( glm::dvec3 const &Location ) {
 
     if( section == nullptr ) {
         // there's no guarantee the section exists at this point, so check and if needed, create it
-        section = new basic_section();
+        section = std::make_unique<basic_section>();
         // assign center of the section. NOTE: the column and the row before the clamp, as it always was
         section->center( section_center( located ) );
-        index_section( key, section );
+        index_section( key, section.get() );
     }
 
     return *section;
@@ -3958,7 +4183,7 @@ basic_region::flatSection( glm::dvec3 const &Location ) {
     auto const key { plane_section_key( Location ) };
     auto &section { m_sections[ key ] };
     if( section == nullptr ) {
-        section = new basic_section();
+        section = std::make_unique<basic_section>();
         section->KeepFlat();
         section->center( section_center( key ) );
     }

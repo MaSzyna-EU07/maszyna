@@ -31,11 +31,18 @@ class TTraction;
 // obsługa dyrektywy "catenary" ze scenerii: wczytuje wskazany plik podwieszeń
 // Offset: przesunięcie bloku "origin", w którym stoi dyrektywa (punkty pliku są względem niego); nullptr = bez
 void catenary_scene_load( cParser &Input, double const *Offset = nullptr );
+// the file of the directive read (its name, the case kept), from the text or from its record alike
+void catenary_scene_load( std::string const &Filename, double const *Offset = nullptr );
 // wpis "node <max> <min> <nazwa> suspension|chain|gantry|anchor ... end<typ>" wprost w pliku scenerii; Input stoi za typem.
 // File: plik scenerii (warstwa), do którego wpis należy - jego wpisy sieci zapisuje zapis scenerii
 void catenary_scene_node( cParser &Input, std::string const &Type, double RangeMax, double RangeMin, std::string const &Name, std::string const &File, double const *Offset = nullptr );
+// the entry of its words read, from "node" to its end word (the case kept, the end word in lower case), as catenary_scene_node() reads
+// them from the text and the load from the record makes them of its fields
+void catenary_scene_entry( std::vector<std::string> const &Tokens, std::string const &File, double const *Offset = nullptr );
 // "skin <tekstura>" w pliku scenerii: domyślna tekstura podwieszeń tego pliku (jak w osobnym pliku sieci)
 void catenary_scene_skin( cParser &Input, std::string const &File );
+// the skin read (the case kept), from the text or from its record alike
+void catenary_scene_skin( std::string const &Skin, std::string const &File );
 // po wczytaniu wpisów scenerii, przed InitTraction: dodaje zebrane wpisy sieci z plików scenerii
 void catenary_scene_loaded();
 // po wczytaniu scenerii: wiąże podwieszenia z konstrukcjami wsporczymi i przęsłami po nazwach, zgłasza braki
@@ -128,6 +135,8 @@ std::string const &catenary_scene_target();
 void catenary_scene_target( std::string_view File );
 void catenary_scene_target_request( std::string_view File );
 std::string catenary_scene_target_take();
+// the name under which the scenery has the file already, a catenary file or a layer; letter case, slashes and "./" apart. A new one: as it is
+std::string catenary_scene_file_name( std::string const &Wanted );
 struct catenary_move_result {
     std::size_t suspensions { 0 };
     std::size_t chains { 0 };
@@ -280,6 +289,9 @@ std::size_t catenary_chain_poles_to_name( std::size_t Index );
 std::string catenary_scene_new_substation_name( std::string const &File, bool Cabin );
 // odłącznik z kablem zasilacza (strona "do" - "cable"): przęsło i koniec po stronie "od" (przyłącze zasilacza w obwodzie); false - inny
 bool catenary_disconnector_feed( std::size_t Index, TTraction *&From, int &FromEnd );
+// the disconnector at the other end of the cable of this one ("to cable <disconnector>", written in either of the two); the one of the same
+// file goes before one of that name in another. catenary_disconnector_size() - none: the cable of a feeder, or no such disconnector
+std::size_t catenary_disconnector_cable_end( std::size_t Index );
 // obwód prądu (catenary_power_scene, użytkownik 2026-11-30: izolator tylko izoluje, prąd idzie łącznikami i odłącznikami):
 // łańcuch każdego przęsła nowej sieci; przęsło naprężenia łańcuchów A i B zwarte (łącznik 0640); łączniki 0642 / 0648 / 0650 / 0652
 // jako połączenia końców przęseł (przęsło z izolatorem - koniec po stronie przerwy, w której stoi łącznik)
@@ -309,9 +321,10 @@ catenary_anchor_pole catenary_anchor_pole_state( std::size_t Index );
 std::size_t catenary_anchor_parts( std::size_t Index );
 // wynik solvera ostatniego złożenia (b, s, ciężary, naciągi, uwagi); nullptr gdy usunięte
 catenary::tensioner_result const *catenary_anchor_result( std::size_t Index );
+using catenary_anchor_outline = std::array<std::array<double, 3>, 4>;
 // obrys złożonego urządzenia dla edytora (współrzędne scenerii): czoło słupa i oś rolki ruchomej na wysokości rolek, góra i spód
 // kolumny ciężarów; false gdy usunięte albo niezłożone
-bool catenary_anchor_shape( std::size_t Index, double ( &Shape )[ 4 ][ 3 ] );
+bool catenary_anchor_shape( std::size_t Index, catenary_anchor_outline &Shape );
 // karty urządzeń kotwienia do wyboru (bez odmian dla typów sieci, np. 0461-2x2): nazwa, kotwienie stałe, rolki szeregowe
 struct catenary_anchor_card {
     std::string card;

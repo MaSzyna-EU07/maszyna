@@ -15,7 +15,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
-#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/powerline_node.h"
 #include "model/e3dtext.h"
@@ -458,13 +457,14 @@ PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 
 powerpole_node::powerpole_node(scene::node_data const &Nodedata) : powerline_entry(Nodedata) {}
 
-bool powerpole_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
+bool powerpole_node::ImportFrom(powerline::PoleEntry const &Pole, std::string_view const Error, std::string_view const Place)
 {
-	if (std::string error; false == powerline::ReadPole(Input, Offset, entry, error))
+	if (false == Error.empty())
 	{
-		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in {}: {})", m_name, Input.Place(Input.Line()), error));
+		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in {}: {})", m_name, Place, Error));
 		return false;
 	}
+	entry = Pole;
 	// world.planet: the entry stays in the axes of the scenery, where the lines find the fixings of the pole; its model is put onto the
 	// body as it's made while the scenery is read (state_serializer::create_model())
 	location(world_geometry::scenery_point(entry.position));
