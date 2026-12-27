@@ -60,7 +60,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `fullscreenwindowed` | yes/no | no | yes | A window without a frame over the whole monitor, whatever `width` and `height` say |
 | `fullscreenmonitor` | name | none | yes | The monitor of the full screen, by its name; empty: the main one |
 | `lang` | code | `pl` | yes | Language of the program: `pl`, `en`… |
-| `inactivepause` | yes/no | yes | yes | Pause while the window isn't the active one |
+| `inactivepause` | yes/no | no | yes | Pause while no window of the game has the focus; a pause made by the player stays. A player who joined a network game doesn't pause it |
 | `pause` | yes/no | no | yes | The simulation is paused as it starts. A `no` doesn't take back a `yes` read before |
 | `execonexit` | command | none | – | A program run when the simulator closes; `_` stands for a space **(ini only)** |
 | `screenshotsdir` | folder | none | yes | Where the pictures go **(ini only)** |

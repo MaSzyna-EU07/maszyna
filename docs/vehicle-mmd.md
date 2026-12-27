@@ -197,7 +197,7 @@ start, the middle (looped) and the end. The numbers always go in this order, and
 
 | Key | Values | Meaning |
 | --- | --- | --- |
-| `soundmain:` | random set | The main sample |
+| `soundmain:` | random set | The main sample. One of the set is drawn for every playing; a loop, or a sound with `soundbegin:`, keeps the one drawn at the load |
 | `soundbegin:`, `soundend:` | random set | Played before and after the main one. The same sample as the main one is left out |
 | `soundset:` | three samples | Start, main and end in one key. Each may be a random set |
 | `soundN:` | random set | A table of samples: this one from the value N on, for example `sound30:` |
