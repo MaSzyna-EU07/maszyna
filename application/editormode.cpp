@@ -8799,6 +8799,11 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
     signal_gizmo_step();
 }
 
+glm::mat4 EditorProjection(float const Aspect)
+{
+    return editor_mode::projection_matrix(Aspect);
+}
+
 glm::mat4 editor_mode::projection_matrix(float const Aspect)
 {
     if (Global.EditorOrtho)
