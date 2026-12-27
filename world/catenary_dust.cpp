@@ -25,7 +25,7 @@ namespace catenary_dust {
 
 namespace {
 
-// kolor z pliku: #RRGGBB albo trzy liczby 0-1, oba sRGB; zamieniony na liniowy
+// colour from the file: #RRGGBB or three numbers 0-1, both sRGB; changed into a linear one
 bool read_color( std::istringstream &Line, glm::vec3 &Color ) {
     std::string word;
     if( false == static_cast<bool>( Line >> word ) ) { return false; }
@@ -44,7 +44,7 @@ bool read_color( std::istringstream &Line, glm::vec3 &Color ) {
     return true;
 }
 
-// profil: wysokość ilość, wysokość ilość ... - od 2 do kProfilePoints par, wysokości rosnąco
+// profile: height amount, height amount ... - from 2 to kProfilePoints pairs, the heights rising
 bool read_profile( std::istringstream &Line, settings &Result ) {
     std::vector<glm::vec2> points;
     glm::vec2 point;
@@ -54,14 +54,14 @@ bool read_profile( std::istringstream &Line, settings &Result ) {
     }
     if( points.size() < 2 || points.size() > static_cast<std::size_t>( kProfilePoints )
         || false == std::ranges::is_sorted( points, []( glm::vec2 const &Left, glm::vec2 const &Right ) { return Left.x < Right.x; } ) ) { return false; }
-    // brakujące punkty jak ostatni: profil w shaderze ma zawsze kProfilePoints punktów
+    // the missing points as the last one: the profile in the shader always has kProfilePoints points
     for( int index = 0; index < kProfilePoints; ++index ) {
         Result.profile[ index ] = points[ std::min<std::size_t>( index, points.size() - 1 ) ];
     }
     return true;
 }
 
-// wartości jednego klucza; false, gdy klucz jest nieznany albo wartości złe
+// values of a single key; false when the key is unknown or the values are wrong
 bool read_key( std::string const &Key, std::istringstream &Line, std::map<std::string, float *, std::less<>> const &Numbers, settings &Result ) {
     if( auto const found { Numbers.find( Key ) }; found != Numbers.end() ) {
         float value;
@@ -122,11 +122,11 @@ void setup_scene( gl::scene_ubs &Scene, glm::dvec3 const &Camera ) {
     for( int index = 0; index < kProfilePoints / 2; ++index ) {
         Scene.dust_profile[ index ] = glm::vec4 { set.profile[ 2 * index ], set.profile[ 2 * index + 1 ] };
     }
-    // śnieg: przy dust_origin.w = 0 (pył wyłączony) shader i tak nic nie nakłada - śnieg siedzi w tym samym przebiegu
+    // snow: with dust_origin.w = 0 (dust off) the shader puts nothing on anyway - the snow sits in the same pass
     Scene.snow_color = glm::vec4 { set.snow_color, snowing() ? set.snow_strength : 0.f };
     Scene.snow_params = glm::vec4 { set.snow_top, set.snow_side, set.snow_lee, set.snow_contrast };
     Scene.snow_params2 = glm::vec4 { set.snow_gloss, set.snow_metal, set.snow_reflection, std::max( set.snow_region, 50.f ) };
-    // pył wyłączony, a śnieg jest: shader ma liczyć (w dust_color.a = 0 pyłu nie będzie, śnieg tak)
+    // the dust is off and there is snow: the shader has to compute (with dust_color.a = 0 there won't be dust, but there will be snow)
     if( Scene.snow_color.w > 0.f ) { Scene.dust_origin.w = 1.f; }
 }
 

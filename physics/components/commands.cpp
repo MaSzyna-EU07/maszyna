@@ -771,8 +771,8 @@ void physics::Vehicle::EndReplacedLoadExchange(VehicleCommand const NewCommand)
 
 // RunCommand() for the load and the damage; returns whether the command is one of them
 // naladunek/rozladunek
-// TODO: have these commands leverage load exchange system instead
-// TODO: CValue1 defines amount to load/unload
+// GE#639: have these commands leverage load exchange system instead
+// GE#639: CValue1 defines amount to load/unload
 bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view const Argument, bool &OK)
 {
 	if (Command == VehicleCommand::load)

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationsnapshot.h"
 
+#include <chrono>
 #include <cstddef>
 #include <future>
 #include <optional>
@@ -50,8 +51,21 @@ private:
 	std::future<written_file> m_writing;
 };
 
-// deletes what a game which was cut off while it wrote left in the folder: "<name>.snapshot.tmp". those of the last hour stay, another
-// game may be writing them. returns: how many were deleted
+// how old a file "<name>.snapshot.tmp" has to be to be one nobody writes any more: writing one takes seconds
+inline constexpr std::chrono::minutes leftover_age{10};
+
+// makes the file beside File which it's written to first ("<file>.tmp"), empty, so that no other game run from the same folder takes the
+// same File meanwhile; putting it in place or failing to write it gives it up. for the names games share, those of autosave_file()
+enum class claim {
+	made,
+	taken, // another game writes that one now
+	failed // the folder can't be written to, which the writing will tell the reason of
+};
+claim claim_file(std::string const &File);
+void give_up_claim(std::string const &File);
+
+// deletes what a game which was cut off while it wrote left in the folder: "<name>.snapshot.tmp". the ones younger than leftover_age stay,
+// another game may be writing them. returns: how many were deleted
 int remove_leftovers(std::string const &Folder);
 
 } // namespace simulation::snapshot

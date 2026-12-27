@@ -42,37 +42,37 @@ catenary_crossing_hook() {
     return hook;
 }
 
-// bank na bryły przęsła z fragmentami zrobionymi w nim dotąd: ponowne wczytanie brył wypełnia te same fragmenty (opróżnione przy
-// zwalnianiu), nowe powstają tylko za pierwszym razem - bank nie rośnie przy każdym podejściu kamery
+// bank for the solids of a span with the chunks made in it so far: when the solids are loaded again the same chunks are filled (emptied when
+// released), new ones are made only the first time - the bank doesn't grow each time the camera comes near
 struct solid_bank {
     gfx::geometrybank_handle handle;
     catenary_solid chunks;
 };
 
-// stan przęsła rysowanego wg typu sieci
+// state of a span drawn by the type of the catenary
 struct catenary_span {
-    std::string symbol;                                         // typ sieci z dopisku "type"
-    catenary::network_definition const *definition { nullptr }; // opis typu z katalogu; nullptr gdy brak albo przęsła nie da się policzyć
-    std::vector<double> hangergaps;                             // odstępy wieszaków dobrane do rozpiętości; puste = odcinek bez wieszaków
-    solid_bank solidbank;                                       // osobny bank na bryły tego przęsła
-    catenary_solid solid;                                       // bryły do oglądania z bliska
+    std::string symbol;                                         // type of the catenary of the word "type"
+    catenary::network_definition const *definition { nullptr }; // description of the type in the catalogue; nullptr when there is none or the span can't be computed
+    std::vector<double> hangergaps;                             // distances of the droppers chosen for the length of the span; empty = a section without droppers
+    solid_bank solidbank;                                       // separate bank for the solids of this span
+    catenary_solid solid;                                       // solids to be seen from near
     bool solidloaded { false };
-    bool solidprofiled { false };                               // przewód jezdny brył profilowany (Djp), nie sześciokąt
-    int solidlod { -1 };                                        // LOD osprzętu z modeli w bryłach (0-3); -1 - bez modeli
-    std::array<std::vector<catenary::solid_vertex>, kRopeLooks> attached; // bryły dołączone stalowe (lina kotwienia) wg kubełka stali, układ scenerii
-    std::vector<catenary::solid_vertex> attached_copper;        // bryła dołączona w kolorze przewodów (linki wysięgników), układ scenerii
-    std::array<std::vector<catenary::solid_vertex>, kAluStates> attached_alu;   // bryły dołączone aluminiowe (liny AFL, kable LPN) wg stanu
-    std::array<std::vector<catenary::solid_vertex>, kPaintLooks> attached_paint; // tablice numerowe słupów wg kubełka farby
-    std::vector<catenary::vec3> attached_lines;                 // linki dołączone jako odcinki (pary punktów) w liniach przęsła - z daleka
-    std::shared_ptr<catenary::network_definition> own;          // kopia typu z naciągiem z dopisku "tension"
-    std::array<bool, 2> rope2set { false, false };                        // końce drugiej liny nośnej z dopisku "rope2"
+    bool solidprofiled { false };                               // the contact wire of the solids has the section Djp, not a hexagon
+    int solidlod { -1 };                                        // LOD of the fittings from models in the solids (0-3); -1 - without models
+    std::array<std::vector<catenary::solid_vertex>, kRopeLooks> attached; // attached steel solids (rope of an anchoring) by the bucket of the steel, axes of the scenery
+    std::vector<catenary::solid_vertex> attached_copper;        // attached solid in the colour of the wires (cords of cantilevers), axes of the scenery
+    std::array<std::vector<catenary::solid_vertex>, kAluStates> attached_alu;   // attached aluminium solids (AFL wires, LPN cables) by their state
+    std::array<std::vector<catenary::solid_vertex>, kPaintLooks> attached_paint; // number plates of masts by the bucket of the paint
+    std::vector<catenary::vec3> attached_lines;                 // attached cords as sections (pairs of points) in the lines of the span - from afar
+    std::shared_ptr<catenary::network_definition> own;          // copy of the type with the tension of the word "tension"
+    std::array<bool, 2> rope2set { false, false };                        // ends of the second messenger wire of the word "rope2"
     std::array<catenary::vec3, 2> rope2;
-    std::array<double, 2> spread { 0.0, 0.0 };                            // rozstaw przewodów w uchwytach na końcach z dopisku "spread"
-    bool pulled { false };                                      // część rozpiętości przedzielonej odciągami sieci (dopisek "pull")
-    std::array<double, 2> pull { 0.0, 0.0 };                              // początek przęsła od pierwszego podwieszenia rozpiętości i jej długość
-    std::array<bool, 2> gapped { false, false };                          // przerwa na izolator sekcyjny: [0] przewody jezdne, [1] lina nośna
-    std::array<std::array<double, 2>, 2> gap {};          // od - do, w planie od pPoint1
-    std::array<bool, 2> no_y { false, false };                            // słup bez Y na końcu przęsła (dopisek "noy")
+    std::array<double, 2> spread { 0.0, 0.0 };                            // spacing of the contact wires in the clamps at the ends of the word "spread"
+    bool pulled { false };                                      // part of a distance divided by pull-offs (the word "pull")
+    std::array<double, 2> pull { 0.0, 0.0 };                              // start of the span from the first suspension of the distance and the length of the distance
+    std::array<bool, 2> gapped { false, false };                          // gap for a section insulator: [0] contact wires, [1] messenger wire
+    std::array<std::array<double, 2>, 2> gap {};          // from - to, in the plan from pPoint1
+    std::array<bool, 2> no_y { false, false };                            // mast without Y at the end of the span (the word "noy")
 };
 
 namespace {
@@ -102,25 +102,25 @@ points( TTraction const &Traction ) {
     return result;
 }
 
-// długość podwieszenia Y, jaką typ sieci przewiduje przy podwieszeniu na końcu End (0: Point1, 1: Point2); 0 gdy brak. Przy wysokości
-// konstrukcyjnej poniżej 1 m najkrótsza z tablicy typu, przy słupie bez Y (dopisek "noy") żadna (użytkownik 2026-12-13)
+// length of the Y suspension which the type of the catenary provides at the suspension at the end End (0: Point1, 1: Point2); 0 when there is none. With a system
+// height below 1 m the shortest one of the table of the type, at a mast without Y (the word "noy") none (user 2026-12-13)
 double
 y_length( TTraction const &Traction, int const End ) {
 
     auto const *type { definition( Traction ) };
     if( type == nullptr ) { return 0.0; }
-    if( Traction.m_catenaryspan->hangergaps.empty() ) { return 0.0; } // odcinek bez wieszaków
+    if( Traction.m_catenaryspan->hangergaps.empty() ) { return 0.0; } // section without droppers
     if( type->type.y_tension <= 0.0 ) { return 0.0; }
     if( Traction.m_catenaryspan->no_y[ End ] ) { return 0.0; }
     auto const length { std::hypot( Traction.SceneryPoint( 1 ).x - Traction.SceneryPoint( 0 ).x, Traction.SceneryPoint( 1 ).z - Traction.SceneryPoint( 0 ).z ) };
-    // przęsło przedzielone odciągiem: linka Y wg całej rozpiętości między podwieszeniami
+    // span divided by a pull-off: the Y rope by the whole distance between the suspensions
     auto const span { Traction.m_catenaryspan->pulled ? Traction.m_catenaryspan->pull[ 1 ] : length };
     auto const height { End == 0 ? Traction.SceneryPoint( 2 ).y - Traction.SceneryPoint( 0 ).y : Traction.SceneryPoint( 3 ).y - Traction.SceneryPoint( 1 ).y };
     auto const ylength { type->type.y_length( span, height ) };
     return ( ylength < length ? ylength : 0.0 );
 }
 
-// koniec przęsła (0: Point1, 1: Point2) jest na odciągu sieci, nie na podwieszeniu
+// the end of the span (0: Point1, 1: Point2) is at a pull-off, not at a suspension
 bool
 pull_end( TTraction const &Traction, int const End ) {
     if( !Traction.m_catenaryspan || false == Traction.m_catenaryspan->pulled ) { return false; }
@@ -129,7 +129,7 @@ pull_end( TTraction const &Traction, int const End ) {
     return ( End == 0 ? pull[ 0 ] > 0.01 : pull[ 0 ] + length < pull[ 1 ] - 0.01 );
 }
 
-// przerwa na izolator sekcyjny (przewody albo lina) bliżej podwieszenia na końcu End niż Reach (w planie)
+// gap for a section insulator (contact or messenger wire) nearer to the suspension at the end End than Reach (in the plan)
 bool
 gap_within( TTraction const &Traction, int const End, double const Reach ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return false; }
@@ -143,15 +143,15 @@ gap_within( TTraction const &Traction, int const End, double const Reach ) {
     return false;
 }
 
-// czy przy podwieszeniu od strony wskazanego końca (0: Point1, 1: Point2) jest linka Y wspólna z sąsiednim przęsłem.
-// linka Y to jedno cięgno na dwa przęsła, więc jest tylko wtedy, gdy oba przęsła ją przewidują, w tej samej długości
-// i z tych samych przewodów, a ich liny nośne schodzą się w jednym punkcie
+// whether there is a Y rope common with the neighbouring span at the suspension on the side of the given end (0: Point1, 1: Point2).
+// a Y rope is a single rope for two spans, so it is there only when both spans provide it, of the same length
+// and of the same wires, and their messenger wires meet at one point
 bool
 y_at( TTraction const &Traction, int const End ) {
 
     auto const ylength { y_length( Traction, End ) };
     if( ylength <= 0.0 ) { return false; }
-    // przy odciągu sieci linki Y nie ma (odciąg nie podwiesza sieci)
+    // there is no Y rope at a pull-off (a pull-off doesn't suspend the catenary)
     if( pull_end( Traction, End ) ) { return false; }
     auto const *neighbour { Traction.hvNext[ End ] };
     if( neighbour == nullptr ) { return false; }
@@ -167,15 +167,15 @@ y_at( TTraction const &Traction, int const End ) {
      || type.messenger_count != neighbourtype.messenger_count ) {
         return false;
     }
-    // izolator sekcyjny (albo izolatory przęsła izolowanego) bliżej podwieszenia niż sięga Y, po którejkolwiek stronie: Y przy tym
-    // podwieszeniu nie ma - linka zwierałaby izolator (użytkownik 2026-11-22: „tak jest na gruncie”)
+    // a section insulator (or the insulators of an insulated overlap) nearer to the suspension than the Y reaches, on either side: there is no Y at this
+    // suspension - its rope would short the insulator (user 2026-11-22: "it is so in the field")
     if( gap_within( Traction, End, 0.5 * ylength ) || gap_within( *neighbour, neighbourend, 0.5 * ylength ) ) { return false; }
     auto const &rope { End == 0 ? Traction.SceneryPoint( 2 ) : Traction.SceneryPoint( 3 ) };
     auto const &neighbourrope { neighbourend == 0 ? neighbour->SceneryPoint( 2 ) : neighbour->SceneryPoint( 3 ) };
     return ( glm::length( rope - neighbourrope ) < 0.05 );
 }
 
-// liczy przęsło osobno, z linkami Y tam, gdzie są wspólne z sąsiadami; false gdy się nie da (zgłasza błąd raz)
+// computes the span alone, with the Y ropes where they are common with the neighbours; false when it can't (reports the error once)
 bool
 solve( TTraction const &Traction, catenary::span_solution &Solution ) {
 
@@ -194,7 +194,7 @@ solve( TTraction const &Traction, catenary::span_solution &Solution ) {
     return true;
 }
 
-// połowa linki Y od strony wskazanego końca, do uzgodnienia z sąsiednim przęsłem; false gdy przęsła nie da się policzyć
+// half of the Y rope on the side of the given end, to be agreed with the neighbouring span; false when the span can't be computed
 bool
 y_half( TTraction const &Traction, int const End, catenary::y_half &Half ) {
 
@@ -204,7 +204,7 @@ y_half( TTraction const &Traction, int const End, catenary::y_half &Half ) {
     return true;
 }
 
-// liczy przęsło i uzgadnia linki Y z sąsiednimi przęsłami, żeby połówki spotkały się w osi podwieszenia
+// computes the span and makes the Y ropes agree with the neighbouring spans, so that the halves meet on the axis of the suspension
 bool
 solve_joined( TTraction const &Traction, catenary::span_solution &Solution ) {
 
@@ -218,15 +218,15 @@ solve_joined( TTraction const &Traction, catenary::span_solution &Solution ) {
             ++end;
         }
         else {
-            // sąsiad jednak nie da się policzyć i narysuje się po staremu, więc linki Y tu nie będzie
+            // the neighbour can't be computed after all and will be drawn in the old way, so there won't be a Y rope here
             if( false == solve( Traction, Solution ) ) { return false; }
-            end = 0; // od nowa, już bez tego sąsiada
+            end = 0; // again, without this neighbour now
         }
     }
     return true;
 }
 
-// odległość punktu w planie od pierwszego końca przęsła, wzdłuż przęsła
+// distance of a point in the plan from the first end of the span, along the span
 double
 plan_along( TTraction const &Traction, catenary::vec3 const &Point ) {
     auto const dx { Traction.SceneryPoint( 1 ).x - Traction.SceneryPoint( 0 ).x };
@@ -236,13 +236,13 @@ plan_along( TTraction const &Traction, catenary::vec3 const &Point ) {
     return ( ( Point.x - Traction.SceneryPoint( 0 ).x ) * dx + ( Point.z - Traction.SceneryPoint( 0 ).z ) * dz ) / length;
 }
 
-// czy miejsce leży w przerwie na izolator sekcyjny: Which 0 - przewodów jezdnych, 1 - liny nośnej
+// whether a place lies in a gap for a section insulator: Which 0 - of the contact wires, 1 - of the messenger wire
 bool
 in_gap( catenary_span const &Span, int const Which, double const At ) {
     return Span.gapped[ Which ] && At > Span.gap[ Which ][ 0 ] && At < Span.gap[ Which ][ 1 ];
 }
 
-// odcinek przewodu albo liny bez części w przerwie; A, B - położenie jego końców wzdłuż przęsła
+// section of a contact or messenger wire without its part in the gap; A, B - positions of its ends along the span
 void
 keep_outside_gap( catenary::span_element const &element, double const a, double const b, double const g0, double const g1, std::vector<catenary::span_element> &kept ) {
     auto const lo { std::min( a, b ) };
@@ -251,7 +251,7 @@ keep_outside_gap( catenary::span_element const &element, double const a, double 
     auto const lerp = []( catenary::vec3 const &A, catenary::vec3 const &B, double const T ) {
         return catenary::vec3 { A.x + ( B.x - A.x ) * T, A.y + ( B.y - A.y ) * T, A.z + ( B.z - A.z ) * T };
     };
-    // części odcinka przed przerwą i za nią
+    // parts of the section before the gap and beyond it
     auto const at = [ & ]( double const D ) { return lerp( element.from, element.to, ( D - a ) / ( b - a ) ); };
     if( lo < g0 ) {
         auto piece { element };
@@ -265,7 +265,7 @@ keep_outside_gap( catenary::span_element const &element, double const a, double 
     }
 }
 
-// przerwy na izolator sekcyjny: odcinki przewodów jezdnych i liny nośnej w przerwie wycięte, wieszaki i ich uchwyty w przerwach usunięte
+// gaps for a section insulator: the sections of the contact wires and of the messenger wire in a gap cut out, the droppers and their clamps in the gaps removed
 void
 cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
@@ -281,7 +281,7 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
         auto const a { plan_along( Traction, element.from ) };
         auto const b { plan_along( Traction, element.to ) };
         if( which < 0 ) {
-            // wieszak z liny na przewód (albo inny łącznik) w przerwie którejkolwiek - bez niego
+            // dropper from the messenger to the contact wire (or another link) in a gap of either of them - left out
             if( element.kind == hanger && ( in_gap( span, 0, a ) || in_gap( span, 1, a ) ) ) { continue; }
             kept.push_back( element );
             continue;
@@ -296,14 +296,14 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
             return ( F.kind == rope_clamp || F.kind == wire_clamp || F.kind == spacer ) && ( in_gap( span, 0, d ) || in_gap( span, 1, d ) ); }).begin(), Geometry.fittings.end());
 }
 
-// zbiera elementy przęsła: policzone, z linkami Y uzgodnionymi z sąsiadami także w planie; Gaps - z przerwami na izolator sekcyjny
+// collects the elements of the span: computed, with the Y ropes agreed with the neighbours in the plan too; Gaps - with the gaps for a section insulator
 bool
 build( TTraction const &Traction, catenary::span_geometry &Geometry, bool const Gaps = true ) {
 
     catenary::span_solution solution;
     if( false == solve_joined( Traction, solution ) ) { return false; }
     auto const spanpoints { points( Traction ) };
-    // przebieg linek Y w planie, wspólny z sąsiednim przęsłem: na łuku linka przechodzi obok załomu liny przy podwieszeniu
+    // course of the Y ropes in the plan, common with the neighbouring span: on a curve the rope passes beside the bend of the messenger wire at the suspension
     std::array<catenary::y_plan, 2> plans;
     for( int end = 0; end < 2; ++end ) {
         if( false == y_at( Traction, end ) ) { continue; }
@@ -337,7 +337,7 @@ vertex( TTraction const &Traction, catenary::vec3 const &Point ) {
     return result;
 }
 
-// zamienia bryły na wierzchołki do banku geometrii
+// changes solids into vertices for a geometry bank
 gfx::vertex_array
 vertices( TTraction const &Traction, std::vector<catenary::solid_vertex> const &Solid ) {
     gfx::vertex_array result;
@@ -350,7 +350,7 @@ vertices( TTraction const &Traction, std::vector<catenary::solid_vertex> const &
     return result;
 }
 
-// materiał brył przęseł (Jan 2026-11-28: "po ludzku z materiałem uczciwym"); pobrany raz, przy pierwszej bryle
+// material of the solids of the spans (Jan, 2026-11-28: "properly, with an honest material"); taken once, with the first solid
 struct solid_material {
     int handle { null_handle };
     bool fetched { false };
@@ -366,12 +366,12 @@ fetch_solid_material() {
     auto &material { SolidMaterial() };
     if( material.fetched ) { return; }
     material.fetched = true;
-    // własny materiał tylko gdy jest w danych gry: brak pliku dałby teksturę błędu
+    // a material of our own only when it is in the data of the game: a missing file would give the error texture
     if( std::error_code error; std::filesystem::exists( "textures/siec_trakcyjna/przewody.mat", error ) ) { material.handle = GfxRenderer->Fetch_Material( "siec_trakcyjna/przewody" ); }
     if( material.handle == null_handle ) { material.handle = GfxRenderer->Fetch_Material( "colored" ); }
 }
 
-// opróżnia fragment geometrii, zwalniając jego pamięć
+// empties a chunk of geometry and frees its memory
 void
 release( gfx::geometry_handle const &Geometry ) {
     if( Geometry == null_handle ) { return; }
@@ -380,16 +380,16 @@ release( gfx::geometry_handle const &Geometry ) {
     GfxRenderer->Replace( empty, userdata, Geometry, GL_TRIANGLES );
 }
 
-// banki brył przęseł usuniętych albo wczytanych od nowa, do ponownego użycia. Menedżer banków nie usuwa banków, a edytor
-// przy przeciąganiu suwaka robił przęsło od nowa co klatkę - każde z własnym, nowym bankiem (2026-11-06)
+// banks of the solids of spans which were removed or loaded again, to be used again. The bank manager doesn't remove banks, and the editor
+// made a span anew each frame while a slider was dragged - each with a new bank of its own (2026-11-06)
 std::vector<solid_bank> &
 SolidBanks() {
     static std::vector<solid_bank> banks;
     return banks;
 }
 
-// bryła w fragmencie banku przęsła: fragment zrobiony wcześniej dostaje ją w miejsce dawnej zawartości (opróżnionej przy zwalnianiu),
-// nowy powstaje tylko za pierwszym razem. Zwraca uchwyt do rysowania; pusty, gdy nie ma czego rysować
+// solid in a chunk of the bank of the span: a chunk made before gets it in place of its former content (emptied when it was released),
+// a new one is made only the first time. Returns the handle for drawing; empty when there is nothing to draw
 gfx::geometry_handle
 fill_chunk( gfx::geometrybank_handle const &Bank, gfx::geometry_handle &Chunk, gfx::vertex_array Data ) {
     if( Data.empty() ) { return {}; }
@@ -403,7 +403,7 @@ fill_chunk( gfx::geometrybank_handle const &Bank, gfx::geometry_handle &Chunk, g
     return Chunk;
 }
 
-// opróżnia wszystkie bryły przęsła
+// empties all the solids of a span
 void
 release_solid( catenary_solid const &Solid ) {
     release( Solid.wires );
@@ -417,7 +417,7 @@ release_solid( catenary_solid const &Solid ) {
     for( auto const &paint : Solid.paint ) { release( paint ); }
 }
 
-// bryły przęsła opróżnione; bank zostaje przy opisie (Keep) albo wraca do puli
+// the solids of a span emptied; the bank stays with the description (Keep) or goes back to the pool
 void
 give_back_solid( catenary_span &Span, bool const Keep ) {
     if( Span.solidloaded ) { release_solid( Span.solid ); }
@@ -428,15 +428,15 @@ give_back_solid( catenary_span &Span, bool const Keep ) {
     Span.solidbank = {};
 }
 
-// wygląd metalu: [ metal: miedź, aluminium, krzemobrąz (tylko liny nośne) ][ przewód, osprzęt ][ stan: nowa, przejściowa, czarna, zaśniedziała ]
-// osprzęt sieci miedzianej jest z brązu albo mosiądzu. Czarna (Jan 2026-11-01): matowa, prawie bez połysku - wartości na oko
+// look of the metal: [ metal: copper, aluminium, silicon bronze (messenger wires only) ][ wire, fitting ][ state: new, used, black, tarnished ]
+// the fittings of a copper catenary are of bronze or brass. Black (Jan, 2026-11-01): matt, almost without gloss - values by eye
 struct metal_table {
     catenary_metal look[ 3 ][ 2 ][ 4 ] {
         { { { { 0.89f, 0.59f, 0.50f }, 0.9f, 0.65f, 0.60f }, { { 0.50f, 0.30f, 0.16f }, 0.8f, 0.18f, 0.15f }, { { 0.11f, 0.09f, 0.08f }, 0.5f, 0.08f, 0.05f }, { { 0.30f, 0.52f, 0.46f }, 0.3f, 0.10f, 0.10f } },
           { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } },
         { { { { 0.80f, 0.81f, 0.83f }, 0.9f, 0.45f, 0.30f }, { { 0.55f, 0.55f, 0.56f }, 0.8f, 0.25f, 0.15f }, { { 0.16f, 0.16f, 0.16f }, 0.6f, 0.08f, 0.05f }, { { 0.30f, 0.30f, 0.31f }, 0.6f, 0.15f, 0.10f } },
           { { { 0.70f, 0.71f, 0.73f }, 0.9f, 0.35f, 0.30f }, { { 0.48f, 0.48f, 0.49f }, 0.8f, 0.20f, 0.15f }, { { 0.18f, 0.18f, 0.18f }, 0.6f, 0.08f, 0.05f }, { { 0.32f, 0.32f, 0.33f }, 0.6f, 0.15f, 0.10f } } },
-        // krzemobrąz (Jan 2026-12-06): nowy prawie jak mosiądz, ściemniały żółto-pomarańczowy; osprzęt jak miedziany
+        // silicon bronze (Jan, 2026-12-06): a new one almost as brass, a darkened one yellow-orange; the fittings as copper ones
         { { { { 0.88f, 0.72f, 0.38f }, 0.9f, 0.65f, 0.60f }, { { 0.62f, 0.41f, 0.15f }, 0.8f, 0.18f, 0.15f }, { { 0.13f, 0.10f, 0.06f }, 0.5f, 0.08f, 0.05f }, { { 0.40f, 0.44f, 0.30f }, 0.3f, 0.10f, 0.10f } },
           { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } } };
     bool loaded { false };
@@ -447,14 +447,14 @@ Metals() {
     return table;
 }
 
-// numer słowa z tabeli; -1, gdy go w niej nie ma
+// number of a word of the table; -1 when it isn't there
 int
 word_index( std::map<std::string, int, std::less<>> const &Words, std::string const &Word ) {
     auto const found { Words.find( Word ) };
     return ( found != Words.end() ? found->second : -1 );
 }
 
-// jeden wiersz data/traction_materials.txt, już bez komentarza
+// a single line of data/traction_materials.txt, already without its comment
 void
 read_metal( std::string const &Line, int const Linenumber ) {
     std::istringstream stream { Line };
@@ -462,7 +462,7 @@ read_metal( std::string const &Line, int const Linenumber ) {
     std::string metal;
     std::string part;
     std::string state;
-    if( !( stream >> metal ) ) { return; } // pusty wiersz
+    if( !( stream >> metal ) ) { return; } // empty line
     catenary_metal value {};
     stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
     static std::map<std::string, int, std::less<>> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
@@ -481,7 +481,7 @@ read_metal( std::string const &Line, int const Linenumber ) {
     Metals().look[ metalindex ][ partindex ][ stateindex ] = value;
 }
 
-// czyta data/traction_materials.txt, o ile jest. wiersz: <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> r g b metaliczność połysk odbicie
+// reads data/traction_materials.txt if it exists. line: <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> r g b metalness gloss reflection
 void
 load_metals() {
 
@@ -501,8 +501,8 @@ load_metals() {
 
 namespace {
 
-// stan z wpisu przęsła (nowa, przejściowa, czarna, zaśniedziała): bit 0 zaśniedziała, bit 1 przejściowa, bit 2 czarna; zaśniedziała ma
-// pierwszeństwo, potem czarna
+// state of the entry of the span (new, used, black, tarnished): bit 0 tarnished, bit 1 used, bit 2 black; tarnished has
+// precedence, then black
 int
 metal_state( TTraction const &Traction ) {
     if( ( Traction.DamageFlag & 1 ) != 0 ) { return 3; }
@@ -519,7 +519,7 @@ catenary_bronze_metal( TTraction const &Traction ) {
     return Metals().look[ 2 ][ 0 ][ metal_state( Traction ) ];
 }
 
-// wygląd przewodów albo osprzętu przęsła o podanym materiale i stanie z wpisu scenerii
+// look of the wires or of the fittings of a span with the given material and state from the entry of the scenery
 catenary_metal const &
 catenary_span_metal( TTraction const &Traction, bool const Fitting ) {
 
@@ -529,7 +529,7 @@ catenary_span_metal( TTraction const &Traction, bool const Fitting ) {
 
 namespace {
 
-// naciąg z dopisku "tension" (daN): przęsło liczone z kopią typu
+// tension of the word "tension" (daN): the span is computed with a copy of the type
 void
 use_own_tension( catenary_span &Span, double const Messenger, double const Contact ) {
     if( false == ( Messenger > 0.0 || Contact > 0.0 ) ) { return; }
@@ -539,7 +539,7 @@ use_own_tension( catenary_span &Span, double const Messenger, double const Conta
     Span.definition = Span.own.get();
 }
 
-// część rozpiętości przedzielonej odciągami: wieszaki tablicy całej rozpiętości, które wypadają na tym przęśle
+// part of a distance divided by pull-offs: those droppers of the table of the whole distance which are on this span
 void
 hang_pulled( catenary_span &Span, double const *Pull, double const Length ) {
     Span.pulled = true;
@@ -560,11 +560,11 @@ hang_pulled( catenary_span &Span, double const *Pull, double const Length ) {
 
 } // namespace
 
-// przypisuje przęsłu typ sieci z dopisku "type" i dobiera rozstaw wieszaków
+// gives a span the type of the catenary of the word "type" and chooses the spacing of the droppers
 void
 catenary_span_assign( TTraction &Traction, std::string const &Symbol, double const Messenger, double const Contact, catenary_span_extras const &Extra ) {
 
-    // przęsło wczytane od nowa (edytor, catenary_span_reload): bank brył przechodzi na nowy opis, bryły zrobią się od nowa
+    // span loaded again (editor, catenary_span_reload): the bank of the solids goes to the new description, the solids will be made anew
     solid_bank bank;
     if( Traction.m_catenaryspan ) {
         give_back_solid( *Traction.m_catenaryspan, true );
@@ -592,10 +592,10 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
         registry.on_error = []( std::string const &Message ) { ErrorLog( Message ); };
     }
     span->definition = registry.find( Symbol );
-    if( span->definition == nullptr ) { return; } // brak typu został już zgłoszony, przęsło rysuje się po staremu
+    if( span->definition == nullptr ) { return; } // the missing type was already reported, the span is drawn in the old way
     use_own_tension( *span, Messenger, Contact );
-    // odstęp wieszaków 0 w scenerii oznacza odcinek bez wieszaków (do kotwienia albo urządzenia naprężającego):
-    // rysowane są same liny i przewody w liczbie wg typu, a rozstaw wieszaków zostaje pusty
+    // a distance of the droppers of 0 in the scenery means a section without droppers (to an anchoring or a tensioning device):
+    // only the messenger and the contact wires are drawn, as many as the type has, and the spacing of the droppers stays empty
     if( Traction.iNumSections == 0 ) { return; }
     auto const length { std::hypot( Traction.SceneryPoint( 1 ).x - Traction.SceneryPoint( 0 ).x, Traction.SceneryPoint( 1 ).z - Traction.SceneryPoint( 0 ).z ) };
     if( Extra.pull != nullptr && Extra.pull[ 1 ] > length + 0.01 ) {
@@ -605,8 +605,8 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     span->hangergaps = registry.hanger_gaps( span->definition->hanger_table, length );
 }
 
-// wygląd liny stalowej: nowa - ocynk lekko zmatowiały (jak dotąd); przejściowa - szara, matowa; stara - ciemna z rudym nalotem;
-// skrajna - zardzewiała (kolory NA OKO, użytkownik 2026-12-19: lina w urządzeniach nie starzała się przy sieci old / extreme)
+// look of a steel rope: new - zinc gone slightly matt (as so far); used - grey, matt; old - dark with a rusty coating;
+// extreme - rusted (colours BY EYE, user 2026-12-19: the rope in the devices didn't get old with an old / extreme catenary)
 catenary_metal const &
 catenary_rope_metal( std::size_t const Look ) {
     static std::array<catenary_metal, kRopeLooks> const looks { {
@@ -615,18 +615,18 @@ catenary_rope_metal( std::size_t const Look ) {
     return looks[ std::min( Look, kRopeLooks - 1 ) ];
 }
 
-// wygląd lin AFL (aluminium na rdzeniu stalowym, zmatowiałe: szarość jaśniejsza i bardziej matowa niż ocynk)
+// look of the AFL wires (aluminium on a steel core, gone matt: a grey lighter and more matt than zinc)
 catenary_metal const &
 catenary_alu_metal( std::size_t const Bucket ) {
     static catenary_metal const alu { { 0.62f, 0.63f, 0.64f }, 0.7f, 0.25f, 0.15f };
     if( Bucket == 0 || Bucket >= kAluStates ) { return alu; }
     if( false == Metals().loaded ) { load_metals(); }
-    // stan lin sekcji 0..3 (nowe, przejściowe, czarne, zaśniedziałe) -> stan drutów w tabeli (nowa, przejściowa, czarna, zaśniedziała)
+    // state of the wires of a section 0..3 (new, used, black, tarnished) -> state of the wires in the table (new, used, black, tarnished)
     return Metals().look[ 1 ][ 0 ][ Bucket - 1 ];
 }
 
-// farba tablic numerowych (BN-69/9317-75: tło jaskrawożółte, cyfry czarne); połysk wg stanu słupa (użytkownik 2026-12-17: nowa
-// błyszczy, na przejściowym matowa, na starych pośrodku - odmalowywana). Farba, nie metal: metaliczność zero
+// paint of the number plates (BN-69/9317-75: bright yellow background, black digits); gloss by the state of the mast (user 2026-12-17: a new one
+// is glossy, matt on a used one, in between on old ones - repainted). Paint, not metal: metalness zero
 catenary_metal const &
 catenary_paint_look( std::size_t const Bucket ) {
     static std::array<catenary_metal, kPaintLooks> const looks { {
@@ -640,7 +640,7 @@ catenary_solid_material() {
     return SolidMaterial().handle;
 }
 
-// symbol typu sieci przypisany przęsłu; pusty gdy brak
+// symbol of the type of the catenary given to the span; empty when there is none
 std::string
 catenary_span_symbol( TTraction const &Traction ) {
     return ( Traction.m_catenaryspan ? Traction.m_catenaryspan->symbol : std::string() );
@@ -652,7 +652,7 @@ catenary_span_code( TTraction const &Traction ) {
     return ( type != nullptr ? type->type.code : -1 );
 }
 
-// odcinki przęsła policzone wg typu sieci; false gdy przęsło ma być narysowane po staremu
+// sections of a span computed by the type of the catenary; false when the span is to be drawn in the old way
 bool
 catenary_span_lines( TTraction const &Traction, gfx::vertex_array &Vertices ) {
 
@@ -665,7 +665,7 @@ catenary_span_lines( TTraction const &Traction, gfx::vertex_array &Vertices ) {
         Vertices.emplace_back( vertex( Traction, element.from ) );
         Vertices.emplace_back( vertex( Traction, element.to ) );
     }
-    // linki wysięgników (Cu 9811, stalowe 4490) z daleka, jak druty: odcinek od końca do końca
+    // cords of cantilevers (Cu 9811, steel 4490) from afar, as wires: a section from end to end
     for( std::size_t k = 0; k + 1 < extra.size(); k += 2 ) {
         Vertices.emplace_back( vertex( Traction, extra[ k ] ) );
         Vertices.emplace_back( vertex( Traction, extra[ k + 1 ] ) );
@@ -674,7 +674,7 @@ catenary_span_lines( TTraction const &Traction, gfx::vertex_array &Vertices ) {
 }
 
 namespace {
-// przewód jezdny profilowany przy tej odległości kamery; Now - czy jest taki teraz (wraca do sześciokąta dopiero z zapasem)
+// contact wire with its section at this distance of the camera; Now - whether it has it now (it goes back to a hexagon only with a margin)
 bool
 profile_wanted( bool const Now, double const Distance ) {
     if( false == CatenarySettings.profiled_wire ) { return false; }
@@ -682,10 +682,10 @@ profile_wanted( bool const Now, double const Distance ) {
     return Now ? Distance <= range * 1.25 + 2.0 : Distance < range;
 }
 
-// uchwyt wieszaka na przewodzie jezdnym (5420 = BN-65/9317-11, Jan 2026-12-04: wykonanie 05 na każdy przewód); przewód wzdłuż X modelu
+// clamp of a dropper on the contact wire (5420 = BN-65/9317-11, Jan, 2026-12-04: version 05 for every wire); the wire along X of the model
 std::string const kWireClampModel { "siec_trakcyjna/components/5420-05.t3d" };
 
-// uchwyt wieszaka na linie (KUCA 5440, Cu): wykonanie wg przekroju liny - 2 L25, 3 L35, 6 L95, 7 L120, 8 L150, 9 L185 (najbliższy)
+// clamp of a dropper on the messenger wire (KUCA 5440, Cu): version by the section of the wire - 2 L25, 3 L35, 6 L95, 7 L120, 8 L150, 9 L185 (the nearest one)
 std::string
 rope_clamp_model( catenary::wire_data const &Rope ) {
     std::array<std::pair<double, int>, 6> constexpr variants { { { 25.0, 2 }, { 35.0, 3 }, { 95.0, 6 }, { 120.0, 7 }, { 150.0, 8 }, { 185.0, 9 } } };
@@ -697,10 +697,10 @@ rope_clamp_model( catenary::wire_data const &Rope ) {
     return std::format( "siec_trakcyjna/components/5440-0{}.t3d", best.second );
 }
 
-// zacisk linki Y na linie nośnej (KUCA 5520-16/17/18, CuNi2Si; Jan 2026-12-04): wykonanie wg liny nośnej - L25-95, L25-120, L25-150.
-// Model: lina nośna wzdłuż X modelu od zera do "wire_1", linka Y pod nią od "y_start" do "y_end" (+X - w stronę podwieszenia).
-// Starsza sieć (Old: przęsło czarne albo zaśniedziałe; Jan 2026-12-05): dawne zaciski 5520-6/7/8 z kart 23-0587 / 0588, linka Y w nich
-// od "wire_2_start" do "wire_2_end" (wykonania po liny jak w KUCA - ZAŁOŻENIE)
+// clamp of the Y rope on the messenger wire (KUCA 5520-16/17/18, CuNi2Si; Jan, 2026-12-04): version by the messenger wire - L25-95, L25-120, L25-150.
+// Model: the messenger wire along X of the model from zero to "wire_1", the Y rope under it from "y_start" to "y_end" (+X - towards the suspension).
+// An older catenary (Old: a black or tarnished span; Jan, 2026-12-05): the old clamps 5520-6/7/8 of the cards 23-0587 / 0588, the Y rope in them
+// from "wire_2_start" to "wire_2_end" (versions by the wires as in KUCA - an ASSUMPTION)
 std::string
 y_clamp_model( catenary::wire_data const &Rope, bool const Old ) {
     auto const area { Rope.area > 0.0 ? Rope.area * 1e6 : 120.0 };
@@ -712,27 +712,27 @@ y_clamp_model( catenary::wire_data const &Rope, bool const Old ) {
     return std::string( "siec_trakcyjna/components/" ) + ( Old ? older : fresh )[ variant ] + ".t3d";
 }
 
-// uchwyt odległościowy przewodów jezdnych (5310 = BN-79/9317-21): przewody wzdłuż X modelu, "wire_1" / "wire_2" po bokach (rozstaw 8 cm
-// z modelu), zero w połowie między nimi w osi przewodów
+// spacer clamp of the contact wires (5310 = BN-79/9317-21): the wires along X of the model, "wire_1" / "wire_2" at its sides (spacing of 8 cm
+// of the model), zero halfway between them on the axis of the wires
 std::string const kSpacerModel { "siec_trakcyjna/components/5310-01.t3d" };
 std::string const kThimbleModel { "siec_trakcyjna/components/6301-01.t3d" };
 std::string const kCrimpModel { "siec_trakcyjna/components/6311-01.t3d" };
-// zacisk łączący dwie liny nośne (5430, wykonanie 07 - L120): zero w osi górnej liny, "wire" - oś dolnej (5 cm niżej); lina wzdłuż Y
+// clamp which joins two messenger wires (5430, version 07 - L120): zero on the axis of the upper one, "wire" - axis of the lower one (5 cm lower); the wire along Y
 std::string const kLinkClampModel { "siec_trakcyjna/components/5430-07.t3d" };
-// zacisk ogranicznika na skrzyżowaniu (5380 = BN-68/9317-43, karta 0561): zero w osi dolnego przewodu, "wire" - oś odcinka
-// przewodu nad nim; przewód wzdłuż X modelu
+// clamp of the limiter at a crossing (5380 = BN-68/9317-43, card 0561): zero on the axis of the lower contact wire, "wire" - axis of the section
+// of wire above it; the contact wire along X of the model
 std::string const kLimiterClampModel { "siec_trakcyjna/components/5380-01.t3d" };
 
-// miejsce części, której przewód biegnie wzdłuż X modelu (5520, 5310, 5380): "wzdłuż" części = góra × kierunek przewodu Toward, wtedy
-// X modelu wypada w Toward
+// place of a part whose wire goes along X of the model (5520, 5310, 5380): "along" of the part = up × direction of the wire Toward, then
+// X of the model goes in Toward
 catenary_fitting_place
 place_along_x( glm::dvec3 const &Position, glm::dvec3 const &Toward ) {
     return { Position, glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, glm::dvec3 { Toward.x, 0.0, Toward.z } ) };
 }
 
-double constexpr kCrimpGap { 0.015 };       // m - od czubka wkładki do złączki
-double constexpr kCrimpLength { 0.020 };    // m - złączka 6311 w modelu
-double constexpr kThimbleTail { 0.06 };     // m - kutasik za złączką
+double constexpr kCrimpGap { 0.015 };       // m - from the tip of the insert to the sleeve
+double constexpr kCrimpLength { 0.020 };    // m - the sleeve 6311 in the model
+double constexpr kThimbleTail { 0.06 };     // m - the tail beyond the sleeve
 
 } // namespace
 
@@ -745,7 +745,7 @@ catenary_thimble_path( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3
     auto const at = [ &Eye, &Side, &back ]( double const A, double const B ) { return Eye + Side * A + back * B; };
     auto const strand { Rope * 1.05 };
     auto const crimp { catenary_crimp_at( Tip ) };
-    // styczne od czubka (+-strand, -Tip) do okręgu Bend wokół ucha: po prawej kąt alpha + acos( Bend / rho ), po lewej lustro
+    // tangents from the tip (+-strand, -Tip) to the circle Bend around the eye: on the right the angle alpha + acos( Bend / rho ), its mirror image on the left
     auto const rho { std::hypot( strand, Tip ) };
     auto const alpha { std::atan2( -Tip, strand ) };
     auto const right { alpha + std::acos( std::min( 1.0, Bend / rho ) ) };
@@ -766,13 +766,13 @@ catenary_thimble_path( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3
 
 namespace {
 
-// części jednego modelu w przęśle
+// parts of a single model in a span
 struct fitting_batch {
     std::string model;
     std::vector<catenary_fitting_place> places;
 };
 
-// punkt w układzie części (x w poprzek = góra × wzdłuż, y w górę, z wzdłuż) w miejscu Place
+// point in the axes of a part (x across = up × along, y up, z along) at the place Place
 glm::dvec3
 fitting_point( catenary_fitting_place const &Place, glm::dvec3 const &Local ) {
     auto const up { glm::normalize( Place.up ) };
@@ -788,16 +788,16 @@ same_point( catenary::vec3 const &A, glm::dvec3 const &B ) {
     return std::abs( A.x - B.x ) < 1e-6 && std::abs( A.y - B.y ) < 1e-6 && std::abs( A.z - B.z ) < 1e-6;
 }
 
-// stan zbierania części z modeli w jednym przęśle
+// state of the collecting of the parts from models in a single span
 struct hanger_eye {
-    glm::dvec3 at;      // środek otworu ucha uchwytu wieszaka
-    glm::dvec3 along;   // kierunek przewodu / liny w uchwycie
+    glm::dvec3 at;      // middle of the hole of the eye of the clamp of a dropper
+    glm::dvec3 along;   // direction of the contact / messenger wire in the clamp
 };
 
 struct clamp_taking {
     catenary::span_geometry &geometry;
     catenary::network_definition const &definition;
-    bool old { false };     // starsza sieć: dawne zaciski linki Y
+    bool old { false };     // older catenary: the old clamps of the Y rope
     std::vector<fitting_batch> batches;
     std::map<std::string, glm::dvec3, std::less<>> points;
     std::vector<hanger_eye> eyes {};
@@ -824,9 +824,9 @@ struct clamp_taking {
             return;
         }
     }
-    // linka Y przy zacisku 5520 (Jan 2026-12-04: przesunięty sam koniec łamał linkę, gdy ostatni odcinek był krótszy niż zacisk): punkty
-    // linki bliżej zacisku niż jego "y_end" (w kierunku podwieszenia Toward, do 1 m od zacisku) wypadają, odcinek, który przez tę granicę
-    // przechodzi, kończy się w "y_end"
+    // Y rope at the clamp 5520 (Jan, 2026-12-04: moving its end alone broke the line of the rope when the last section was shorter than the clamp): the points
+    // of the rope nearer to the clamp than its "y_end" (in the direction of the suspension Toward, up to 1 m from the clamp) are dropped, the section which crosses this
+    // limit ends at "y_end"
     void trim_y( glm::dvec3 const &Clamp, glm::dvec3 const &Toward, glm::dvec3 const &End ) {
         glm::dvec3 way { Toward.x, 0.0, Toward.z };
         if( glm::length( way ) < 1e-9 ) { return; }
@@ -845,21 +845,21 @@ struct clamp_taking {
             else if( inside( element.from ) ) { element.from = end; }
         }
     }
-    // wieszak kończy się przy tym punkcie linki Y
+    // a dropper ends at this point of the Y rope
     bool near_hanger( catenary::vec3 const &P ) const {
         return std::ranges::any_of( geometry.elements, [ &P ]( catenary::span_element const &Element ) {
             if( Element.kind != catenary::element_kind::hanger ) { return false; }
             auto const close = [ &P ]( catenary::vec3 const &Q ) { return std::hypot( Q.x - P.x, Q.z - P.z ) < 0.1 && std::abs( Q.y - P.y ) < 0.15; };
             return close( Element.from ) || close( Element.to ); } );
     }
-    // odcinki linki Y od zacisku do pierwszego wieszaka na niej
+    // sections of the Y rope from the clamp to the first dropper on it
     struct y_chain {
-        std::vector<std::size_t> elements;   // w kolejności od zacisku
-        glm::dvec3 target;                   // drugi koniec ostatniego z nich
-        bool towardclamp { false };          // linka biegnie w stronę zacisku (koniec "to" w End)
+        std::vector<std::size_t> elements;   // in the order from the clamp
+        glm::dvec3 target;                   // other end of the last of them
+        bool towardclamp { false };          // the rope goes towards the clamp (its end "to" at End)
         bool found { false };
     };
-    // następny odcinek linki Y z końcem w punkcie At; liczba elementów, gdy nie ma
+    // the next section of the Y rope with an end at the point At; the number of the elements when there is none
     std::size_t next_y( std::vector<std::size_t> const &Chain, glm::dvec3 const &At ) const {
         for( std::size_t index = 0; index < geometry.elements.size(); ++index ) {
             auto const &element { geometry.elements[ index ] };
@@ -887,17 +887,17 @@ struct clamp_taking {
         }
         return chain;
     }
-    // linka Y wychodzi z zacisku pod jego kątem (Jan 2026-12-04, 01:22: szła w górę i łamała się w dół do pierwszego wieszaka): odcinki od
-    // końca End do pierwszego wieszaka na lince (najwyżej 4 m; bez wieszaka - pierwszy punkt dalej niż 1,5 m) zastąpione prostą do
-    // wieszaka z łagodnym wyjściem z kierunku Exit (y_start -> y_end zacisku)
+    // the Y rope leaves the clamp at the angle of the clamp (Jan, 2026-12-04, 01:22: it went up and then broke down to the first dropper): the sections from
+    // the end End to the first dropper on the rope (at most 4 m; without a dropper - the first point further than 1.5 m) replaced with a straight line to
+    // the dropper which leaves the direction Exit smoothly (y_start -> y_end of the clamp)
     void bend_y( glm::dvec3 const &End, glm::dvec3 const &Exit ) {
         using catenary::element_kind;
         auto chain { y_chain_from( End ) };
         if( false == chain.found || glm::length( Exit ) < 1e-9 ) { return; }
         auto const target { chain.target };
         auto const chord { glm::length( target - End ) };
-        // linka między zaciskiem a wieszakiem nic nie niesie - prosta; tylko przy zacisku łagodnie przechodzi z jego kierunku w prostą
-        // (łuk Béziera End -> Q -> R, Q na kierunku zacisku, R na prostej Q -> wieszak)
+        // the rope between the clamp and the dropper carries nothing - it is straight; only at the clamp it goes smoothly from its direction into the straight line
+        // (Bézier arc End -> Q -> R, Q on the direction of the clamp, R on the line Q -> dropper)
         auto const bend { std::min( 0.25, chord / 3.0 ) };
         auto const q { End + glm::normalize( Exit ) * bend };
         auto const r { q + glm::normalize( target - q ) * bend };
@@ -914,19 +914,19 @@ struct clamp_taking {
         for( std::size_t index = 1; index < curve.size(); ++index ) {
             catenary::vec3 const from { curve[ index - 1 ].x, curve[ index - 1 ].y, curve[ index - 1 ].z };
             catenary::vec3 const to { curve[ index ].x, curve[ index ].y, curve[ index ].z };
-            // kierunek odcinków jak przed zmianą
+            // the direction of the sections as before the change
             if( chain.towardclamp ) { geometry.elements.emplace_back( to, from, element_kind::y_rope ); }
             else { geometry.elements.emplace_back( from, to, element_kind::y_rope ); }
         }
     }
-    // uchwyt wieszaka (5420 na przewodzie, 5440 na linie): wieszak kończy się w uchu
+    // clamp of a dropper (5420 on the contact wire, 5440 on the messenger wire): the dropper ends in its eye
     bool hanger_clamp( catenary::span_fitting const &Fitting ) {
         auto const wire { Fitting.kind == catenary::fitting_kind::wire_clamp };
         auto const &rope { Fitting.on_y ? definition.y_wire : definition.messenger_wire };
         auto const model { wire ? kWireClampModel : rope_clamp_model( rope ) };
         glm::dvec3 eye;
         if( false == point( model, "eye", eye ) ) { return false; }
-        // przewód / lina wzdłuż X modelu (Jan 2026-12-04: z Y stały obrócone o 90°)
+        // contact / messenger wire along X of the model (Jan, 2026-12-04: with Y they stood turned by 90°)
         auto const place { place_along_x( glm::dvec3 { Fitting.position.x, Fitting.position.y, Fitting.position.z }, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } ) };
         add( model, place );
         auto const at { fitting_point( place, eye ) };
@@ -934,13 +934,13 @@ struct clamp_taking {
         eyes.emplace_back( at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
         return true;
     }
-    // kausze wieszaków (Jan 2026-12-04, "co z chomątówkami dla przęseł i wieszaków"): wieszak między dwoma uchami uchwytów obiega na
-    // każdym końcu kauszę 6301-01 założoną na pręt ucha (kausza w płaszczyźnie przewodu i wieszaka, sworzeń w poprzek przewodu), przechodzi przez złączkę 6311 i kończy się kutasikiem. Środek kauszy w pręcie ucha: kEyeBar od środka otworu
-    // w stronę wieszaka (ZAŁOŻENIE, z wymiarów ucha w modelach)
+    // thimbles of the droppers (Jan, 2026-12-04, "what about the thimbles for spans and droppers"): a dropper between two eyes of the clamps goes at each
+    // end around a thimble 6301-01 put on the bar of the eye (the thimble in the plane of the wire and the dropper, the pin across the wire), passes through a sleeve 6311 and ends with a tail. The middle of the thimble in the bar of the eye: kEyeBar from the middle of the hole
+    // towards the dropper (an ASSUMPTION, from the dimensions of the eye in the models)
     void hanger_thimbles() {
         using catenary::element_kind;
         double constexpr eyebar { 0.0055 };
-        double constexpr rope { 0.00205 };      // linka wieszaka 10 mm2 (ok. 4,1 mm)
+        double constexpr rope { 0.00205 };      // cord of a dropper 10 mm2 (about 4.1 mm)
         auto const tip { kCatenaryThimbleSmallTip };
         auto const bend { kCatenaryThimbleSmallBend };
         auto const eye_at = [ this ]( catenary::vec3 const &P, glm::dvec3 &Along ) {
@@ -961,7 +961,7 @@ struct clamp_taking {
             if( length < 2.0 * ( catenary_crimp_at( tip ) + 0.07 ) + 0.05 ) { return false; }
             auto const into { ( to - from ) / length };
             auto const end = [ & ]( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3 const &Along ) {
-                // wkładka w płaszczyźnie przewodu i wieszaka, sworzeń w poprzek przewodu (Jan 2026-12-04: były obrócone o 90°)
+                // insert in the plane of the wire and the dropper, the pin across the wire (Jan, 2026-12-04: they were turned by 90°)
                 auto const side { glm::normalize( Along - Into * glm::dot( Along, Into ) ) };
                 auto const pin { glm::normalize( glm::cross( side, Into ) ) };
                 auto const center { Eye + Into * eyebar };
@@ -979,27 +979,27 @@ struct clamp_taking {
             return true; } );
         geometry.elements.insert( geometry.elements.end(), dressed.begin(), dressed.end() );
     }
-    // model zacisku linki Y z miejscami, w których linka z niego wychodzi
+    // model of the clamp of the Y rope with the places where the rope leaves it
     struct y_clamp_part {
         std::string model;
         glm::dvec3 yend;
         glm::dvec3 ystart;
-        bool flip { false };    // model obrócony: wyjście linki leży przy jego zerze
+        bool flip { false };    // model turned: the rope leaves it at its zero
     };
-    // dawny zacisk z punktami "wire_2_start" / "wire_2_end" (model obrócony o 180° względem nowych): linka Y wychodzi z niższego
-    // końca otworu - ten w stronę podwieszenia (model obrócony, gdy leży przy zerze)
+    // old clamp with the points "wire_2_start" / "wire_2_end" (the model turned by 180° relative to the new ones): the Y rope leaves the lower
+    // end of the hole - the one towards the suspension (the model is turned when it lies at zero)
     bool old_y_clamp( y_clamp_part &Part ) {
         glm::dvec3 a;
         glm::dvec3 b;
         if( false == point( Part.model, "wire_2_start", a ) || false == point( Part.model, "wire_2_end", b ) || false == ( glm::length( a - b ) > 1e-6 ) ) { return false; }
         Part.yend = a.y < b.y ? a : b;
         Part.ystart = a.y < b.y ? b : a;
-        Part.flip = glm::dot( Part.yend - Part.ystart, glm::dvec3 { -1.0, 0.0, 0.0 } ) < 0.0;   // X modelu (silnik: -x)
+        Part.flip = glm::dot( Part.yend - Part.ystart, glm::dvec3 { -1.0, 0.0, 0.0 } ) < 0.0;   // X of the model (engine: -x)
         return true;
     }
     bool find_y_clamp( y_clamp_part &Part ) {
         Part.model = y_clamp_model( definition.messenger_wire, old );
-        // dawny zacisk opisany jak nowe ("y_start" / "y_end", Jan 2026-12-06 przerabia modele) - jak nowe
+        // old clamp described as the new ones ("y_start" / "y_end", Jan, 2026-12-06 is changing the models) - as the new ones
         auto const described { old && point( Part.model, "y_end", Part.yend ) };
         if( old && false == described && false == old_y_clamp( Part ) ) { Part.model = y_clamp_model( definition.messenger_wire, false ); }
         if( described || Part.model == y_clamp_model( definition.messenger_wire, false ) ) {
@@ -1008,38 +1008,38 @@ struct clamp_taking {
         }
         return true;
     }
-    // zacisk linki Y (5520): +X modelu w stronę podwieszenia (przy początku przęsła -along, przy końcu +along); linka Y od podwieszenia
-    // kończy się w "y_end". Tylko przy jednej linie nośnej (przy dwóch linka Y przechodzi w dolną linę)
+    // clamp of the Y rope (5520): +X of the model towards the suspension (-along at the start of the span, +along at its end); the Y rope from the suspension
+    // ends at "y_end". Only with a single messenger wire (with two the Y rope goes over into the lower one)
     bool y_clamp( catenary::span_fitting const &Fitting ) {
         if( definition.type.messenger_count > 1 ) { return false; }
         y_clamp_part part;
         if( false == find_y_clamp( part ) ) { return false; }
         glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
         glm::dvec3 const along { Fitting.along.x, 0.0, Fitting.along.z };
-        // przy którym końcu przęsła: linka Y kończy się tu ("to") - przy początku, zaczyna ("from") - przy końcu
+        // at which end of the span: the Y rope ends here ("to") - at the start, begins ("from") - at the end
         auto const atstart { std::ranges::any_of(geometry.elements, [ &position ]( catenary::span_element const &Element ) {
             return Element.kind == catenary::element_kind::y_rope && same_point( Element.to, position ); } ) };
         auto const toward { atstart ? along * -1.0 : along };
-        // X modelu (silnik: -x) w stronę podwieszenia: "wzdłuż" części = góra × kierunek do podwieszenia
-        // dawny zacisk z wyjściem linki przy zerze - X od podwieszenia
+        // X of the model (engine: -x) towards the suspension: "along" of the part = up × direction to the suspension
+        // an old clamp whose rope leaves it at zero - X away from the suspension
         auto const place { place_along_x( position, part.flip ? toward * -1.0 : toward ) };
         add( part.model, place );
         auto const exit { fitting_point( place, part.yend ) };
         trim_y( position, toward, exit );
-        // kierunek wyjścia z zacisku; bez "y_start" (albo w tym samym miejscu) - poziomo w stronę podwieszenia
+        // direction in which the rope leaves the clamp; without "y_start" (or at the same place) - horizontal towards the suspension
         auto direction { exit - fitting_point( place, part.ystart ) };
         if( glm::length( direction ) < 1e-6 ) { direction = toward; }
         bend_y( exit, direction );
         return true;
     }
-    // uchwyt odległościowy (5310): w miejscu bryły zastępczej (w połowie między przewodami)
+    // spacer clamp (5310): in the place of the placeholder solid (halfway between the wires)
     bool spacer( catenary::span_fitting const &Fitting ) {
         if( glm::dvec3 side; false == point( kSpacerModel, "wire_1", side ) ) { return false; }
         add( kSpacerModel, place_along_x( glm::dvec3 { Fitting.position.x, Fitting.position.y, Fitting.position.z }, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } ) );
         return true;
     }
-    // zacisk łączący dwie liny (5430): zero w osi górnej liny (bryła zastępcza była w połowie między linami); łącznik między linami
-    // w tym miejscu znika - zacisk go zastępuje
+    // clamp which joins two messenger wires (5430): zero on the axis of the upper one (the placeholder solid was halfway between them); the link between the messenger wires
+    // disappears at this place - the clamp replaces it
     bool link_clamp( catenary::span_fitting const &Fitting ) {
         if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
         auto const stack { definition.type.messenger_stack };
@@ -1051,9 +1051,9 @@ struct clamp_taking {
     }
 };
 
-// części, które rysują modele (Jan 2026-12-04): uchwyty wieszaków na przewodzie 5420, na linie nośnej i lince Y 5440 wg przekroju,
-// zaciski linki Y 5520 wg liny nośnej. Zdjęte z brył zastępczych przęsła; końce wieszaków i linek Y przeniesione do punktów części.
-// Część, której modelu nie ma, zostaje bryłą zastępczą
+// parts drawn by models (Jan, 2026-12-04): clamps of the droppers on the contact wire 5420, on the messenger wire and the Y rope 5440 by the section,
+// clamps of the Y rope 5520 by the messenger wire. Taken out of the placeholder solids of the span; the ends of the droppers and of the Y ropes moved to the points of the parts.
+// A part without a model stays a placeholder solid
 std::vector<fitting_batch>
 take_clamps( catenary::span_geometry &Geometry, catenary::network_definition const &Definition, bool const Old ) {
     clamp_taking taking { Geometry, Definition, Old, {}, {}, {} };
@@ -1077,45 +1077,45 @@ take_clamps( catenary::span_geometry &Geometry, catenary::network_definition con
     return taking.batches;
 }
 
-// LOD osprzętu z modeli przy tej odległości kamery od przęsła (Jan 2026-12-04; drobnica: LOD0-3), z zapasem 2 m przy zmianie, żeby
-// bryły nie składały się od nowa na granicy; Now - obecny (-1 - żaden)
+// LOD of the fittings from models at this distance of the camera from the span (Jan, 2026-12-04; small things: LOD0-3), with a margin of 2 m at a change, so that
+// the solids aren't put together again at the limit; Now - the present one (-1 - none)
 int
 fitting_lod( int const Now, double const Distance ) {
     std::array<double, 3> constexpr limits { 12.0, 30.0, 70.0 };
     auto lod { 0 };
     while( lod < 3 && Distance >= limits[ static_cast<std::size_t>( lod ) ] ) { ++lod; }
     if( Now < 0 || Now == lod ) { return lod; }
-    // zostaje przy obecnym, dopóki odległość jest w jego przedziale poszerzonym o 2 m
+    // stays with the present one as long as the distance is in its range widened by 2 m
     auto const low { Now == 0 ? 0.0 : limits[ static_cast<std::size_t>( Now - 1 ) ] - 2.0 };
     auto const high { Now == 3 ? 1e9 : limits[ static_cast<std::size_t>( Now ) ] + 2.0 };
     return ( Distance >= low && Distance < high ) ? Now : lod;
 }
 
-// wytarcie przewodu jezdnego od pantografów wg stanu przęsła (ZAŁOŻENIE, na oko): czarne (dużo jeżdżone) 2,5 mm, przejściowe 1,2 mm,
-// zaśniedziałe (mało jeżdżone) 0,6 mm, nowe 0,3 mm (świeży pasek po pierwszych przejazdach)
+// wear of the contact wire by pantographs by the state of the span (an ASSUMPTION, by eye): black (much traffic) 2.5 mm, used 1.2 mm,
+// tarnished (little traffic) 0.6 mm, new 0.3 mm (a fresh strip after the first trains)
 double
 contact_wear( TTraction const &Traction ) {
-    // zaśniedziała ma pierwszeństwo jak w catenary_span_metal (patyna - tam pantografy nie jeżdżą)
+    // tarnished has precedence as in catenary_span_metal (patina - pantographs don't run there)
     if( ( Traction.DamageFlag & 1 ) != 0 ) { return 0.0006; }
     if( ( Traction.DamageFlag & 4 ) != 0 ) { return 0.0025; }
     if( ( Traction.DamageFlag & 2 ) != 0 ) { return 0.0012; }
     return 0.0003;
 }
 
-// odległość kamery od przęsła, po uwzględnieniu przybliżenia
+// distance of the camera from the span, with the zoom taken into account
 double
 camera_distance( TTraction const &Traction, glm::dvec3 const &Camera ) {
-    // odległość kamery od odcinka łączącego końce przewodu jezdnego
+    // distance of the camera from the section which joins the ends of the contact wire
     auto const axis { Traction.pPoint2 - Traction.pPoint1 };
     auto const lengthsquared { glm::dot( axis, axis ) };
     auto const t { lengthsquared > 0.0 ? std::clamp( glm::dot( Camera - Traction.pPoint1, axis ) / lengthsquared, 0.0, 1.0 ) : 0.0 };
-    // przybliżenie kamery i rozdzielczość skracają odległość tak samo, jak przy doborze szczegółowości reszty scenerii
+    // the zoom of the camera and the resolution shorten the distance in the same way as with the choice of the detail of the rest of the scenery
     return
         glm::length( Camera - ( Traction.pPoint1 + axis * t ) )
         / ( std::max( 0.01, static_cast<double>( Global.ZoomFactor ) ) * std::sqrt( std::max( 0.01, static_cast<double>( Global.fDistanceFactor ) ) ) );
 }
 
-// lina nośna stalowa: osobno, w grupie lin stalowych (bryły dołączone); krzemobrązowa w swojej
+// steel messenger wire: separate, in the group of the steel ropes (attached solids); a silicon bronze one in its own
 void
 build_messenger( catenary::network_definition const &Definition, catenary::contact_profile const &Profile, catenary::span_geometry &Geometry,
     std::vector<catenary::solid_vertex> &Steel, std::vector<catenary::solid_vertex> &Bronze ) {
@@ -1129,12 +1129,12 @@ build_messenger( catenary::network_definition const &Definition, catenary::conta
     catenary::build_solid( Definition, messenger, metal == catenary::rope_metal::steel ? Steel : Bronze, none, Profile );
 }
 
-// ogranicznik na skrzyżowaniu nad rozjazdem (33-0561): przewody dwóch łańcuchów krzyżują się w planie bliżej niż 3 cm w pionie.
-// Które przęsło jest dolne (szlakowe - ogranicznik na nim), decyduje raz cały odcinek obu łańcuchów wokół skrzyżowania (to przęsło
-// z sąsiednimi i przęsła drugiego łańcucha z sąsiednimi): suma różnic wysokości we wszystkich przejściach - nie każde przejście
-// osobno, bo przewód rozjazdowy w "V" (przechodzi nad szlakowymi i po chwili wraca, użytkownik 2026-11-16) w jednym przejściu
-// wypadał niżej i ogranicznik przeskakiwał na niego. Przejścia na tym samym dolnym przewodzie - jeden ogranicznik od pierwszego do
-// ostatniego; rysuje go przęsło, w którym leży jego środek (ogranicznik może sięgać przez koniec przęsła)
+// limiter at a crossing over a switch (33-0561): the wires of two chains cross in the plan nearer than 3 cm vertically.
+// Which span is the lower one (of the main track - the limiter is on it) is decided once by the whole section of both chains around the crossing (this span
+// with its neighbours and the spans of the other chain with theirs): the sum of the differences of the heights at all the crossings - not each crossing
+// separately, as the wire of the diverging track in a "V" (it passes over those of the main track and soon comes back, user 2026-11-16) was lower at one crossing
+// and the limiter jumped onto it. Crossings on the same lower wire - a single limiter from the first to
+// the last one; it is drawn by the span where its middle lies (the limiter may reach over the end of the span)
 class crossing_limiters {
 public:
     crossing_limiters( TTraction &Traction, catenary::span_geometry const &Geometry, catenary::contact_profile const &Profile, int const Lod,
@@ -1147,7 +1147,7 @@ public:
         add_mine( traction.hvNext[ 0 ] );
         add_mine( traction.hvNext[ 1 ] );
         find_others();
-        // podział na ciągłe odcinki (przęsła połączone końcami) - każdy odcinek drugiego łańcucha osobno
+        // division into continuous sections (spans joined by their ends) - each section of the other chain separately
         std::vector<bool> used( others.size(), false );
         for( std::size_t start = 0; start < others.size(); ++start ) {
             if( used[ start ] ) { continue; }
@@ -1156,7 +1156,7 @@ public:
     }
 
 private:
-    // przęsło tego łańcucha z jego geometrią
+    // span of this chain with its geometry
     void add_mine( TTraction *Span ) {
         if( Span == nullptr || definition( *Span ) == nullptr || is_mine( Span ) ) { return; }
         catenary::span_geometry built;
@@ -1169,7 +1169,7 @@ private:
         if( Span == nullptr || is_mine( Span ) || definition( *Span ) == nullptr ) { return; }
         if( std::ranges::find(others, Span ) == others.end() ) { others.push_back( Span ); }
     }
-    // przęsła innych łańcuchów przy tym odcinku, z sąsiednimi
+    // spans of other chains at this section, with their neighbours
     void find_others() {
         for( auto const &[ ownspan, ownshape ] : mine ) {
             for( auto *other : catenary_crossing_hook()( *ownspan ) ) {
@@ -1179,7 +1179,7 @@ private:
         }
     }
     static bool joined( TTraction const *a, TTraction const *b ) { return a->hvNext[ 0 ] == b || a->hvNext[ 1 ] == b || b->hvNext[ 0 ] == a || b->hvNext[ 1 ] == a; }
-    // numery przęseł połączonych z Start, które nie należą jeszcze do żadnego odcinka
+    // numbers of the spans joined with Start which don't belong to any section yet
     std::vector<std::size_t> connected( std::size_t const Start, std::vector<bool> &Used ) const {
         std::vector part { Start };
         Used[ Start ] = true;
@@ -1194,7 +1194,7 @@ private:
         }
         return part;
     }
-    // ograniczniki na przejściach z jednym odcinkiem drugiego łańcucha
+    // limiters at the crossings with a single section of the other chain
     void place_over( std::vector<std::size_t> const &Part ) {
         std::vector<catenary::crossing_raw> points;
         std::vector<TTraction const *> owners;
@@ -1207,7 +1207,7 @@ private:
             }
         }
         if( points.empty() ) { return; }
-        // dolne jest to przęsło, gdy drugi łańcuch idzie średnio wyżej (remis - rozstrzyga nazwa, żeby oba łańcuchy zgodziły się)
+        // this span is the lower one when the other chain goes higher on average (a tie - decided by the name, so that both chains agree)
         auto sum { 0.0 };
         for( auto const &point : points ) { sum += point.gap; }
         if( auto const lower { sum > 1e-6 || ( std::abs( sum ) <= 1e-6 && traction.m_name < others[ Part.front() ]->m_name ) }; false == lower ) { return; }
@@ -1217,7 +1217,7 @@ private:
             if( owners[ nearest_point( crossing, points ) ] == &traction ) { place_limiter( crossing ); }
         }
     }
-    // środek ogranicznika - w którym przęśle tego łańcucha (najbliższy punkt przejścia)
+    // middle of the limiter - in which span of this chain (the nearest point of the crossing)
     static std::size_t nearest_point( catenary::crossing_point const &Crossing, std::vector<catenary::crossing_raw> const &Points ) {
         auto const &a { Crossing.position };
         auto const &b { Crossing.spread ? Crossing.last : Crossing.position };
@@ -1231,12 +1231,12 @@ private:
         }
         return nearest;
     }
-    // punkt górnego przewodu w modelu: "wire" albo "wire_1" (Jan 2026-12-04)
+    // point of the upper wire in the model: "wire" or "wire_1" (Jan, 2026-12-04)
     static bool limiter_point( glm::dvec3 &Wire ) {
         return CatenaryFittings.point( kLimiterClampModel, "wire", Wire ) && ( Wire.y > 0.0 || ( CatenaryFittings.point( kLimiterClampModel, "wire_1", Wire ) && Wire.y > 0.0 ) );
     }
     void place_limiter( catenary::crossing_point const &Crossing ) {
-        // zaciski 5380 z modelu (Jan 2026-12-04): miejsca do bryły z teksturą, odcinek nad dolnym przewodem wg punktu "wire" zacisku
+        // clamps 5380 from the model (Jan, 2026-12-04): places for the textured solid, the section above the lower wire by the point "wire" of the clamp
         glm::dvec3 limiterwire;
         if( lod < 0 || CatenaryFittings.point == nullptr || false == limiter_point( limiterwire ) ) {
             catenary::build_crossing_limiter( Crossing, radius, wires, fittings, nullptr, 0.0, &profile );
@@ -1263,7 +1263,7 @@ private:
     std::vector<TTraction *> others;
 };
 
-// bank brył przęsła: z puli, gdy jest w niej wolny, albo nowy
+// bank of the solids of a span: from the pool, when there is a free one, or a new one
 void
 take_solid_bank( catenary_span &Span ) {
     if( Span.solidbank.handle != null_handle ) { return; }
@@ -1276,7 +1276,7 @@ take_solid_bank( catenary_span &Span ) {
     }
 }
 
-// bryła osprzętu z modeli, z teksturą
+// solid of the fittings from models, textured
 void
 fill_textured( TTraction const &Traction, std::vector<fitting_batch> const &Clamps, int const Lod, catenary_span &Span ) {
     if( Clamps.empty() ) { return; }
@@ -1298,7 +1298,7 @@ any_solid( catenary_solid const &Solid ) {
 
 } // namespace
 
-// bryły przęsła do oglądania z bliska; tworzone, gdy kamera jest blisko przęsła, i zwalniane, gdy się oddali
+// solids of a span to be seen from near; made when the camera is near the span and released when it goes away
 catenary_solid
 catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
 
@@ -1308,14 +1308,14 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     if( true == world_geometry::current_body().curved() ) { return {}; }
     auto &span { *Traction.m_catenaryspan };
     auto const distance { camera_distance( Traction, Camera ) };
-    // bryły powstają w zasięgu z ustawień i są zwalniane z zapasem, żeby nie migały na granicy
+    // the solids are made within the range of the settings and released with a margin, so that they don't flicker at the limit
     auto const loaddistance { static_cast<double>( CatenarySettings.solid_range ) };
     auto const releasedistance { loaddistance * 1.25 + 10.0 };
 
-    // przewód profilowany (Jan 2026-12-03, "gfx.catenary.profiled_wire" w eu07.ini): z bliska, dalej sześciokąt; z zapasem przy zmianie
+    // contact wire with its section (Jan, 2026-12-03, "gfx.catenary.profiled_wire" in eu07.ini): from near, a hexagon further away; with a margin at a change
     auto const profiled { profile_wanted( span.solidprofiled, distance ) };
-    // osprzęt z modeli (uchwyty wieszaków): LOD wg odległości; -1, gdy modeli nie ma (bryły zastępcze). Źródło modeli rejestruje się
-    // przy pierwszej bryle (w exe world/catenary_fittings.cpp, w testach atrapa)
+    // fittings from models (clamps of the droppers): LOD by the distance; -1 without models (placeholder solids). The source of the models registers itself
+    // with the first solid (world/catenary_fittings.cpp in the exe, a mock in the tests)
     static bool const registered { []() { catenary_fittings_register(); return true; }() };
     static_cast<void>( registered );
     auto const modelled { CatenaryFittings.build != nullptr && CatenaryFittings.material != nullptr && CatenaryFittings.material( Traction.DamageFlag ) > 0 };
@@ -1324,7 +1324,7 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     if( span.solidloaded ) {
         auto const away { distance > releasedistance || loaddistance <= 0.0 };
         if( false == away && profiled == span.solidprofiled && lod == span.solidlod ) { return span.solid; }
-        // kamera daleko: zwolnienie pamięci, linie wystarczą; inny przewód jezdny: bryły od nowa
+        // camera far away: the memory is freed, the lines are enough; another kind of the contact wire: the solids anew
         release_solid( span.solid );
         span.solid = {};
         span.solidloaded = false;
@@ -1336,9 +1336,9 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     if( false == build( Traction, geometry ) ) { return {}; }
     std::vector<catenary::solid_vertex> wires;
     std::vector<catenary::solid_vertex> fittings;
-    // uchwyty wieszaków z modelu: z listy brył zastępczych, wieszak kończy się w uchu uchwytu (Jan 2026-12-04)
+    // clamps of the droppers from a model: off the list of the placeholder solids, the dropper ends in the eye of the clamp (Jan, 2026-12-04)
     std::vector<fitting_batch> clamps;
-    // starsza sieć (czarna, zaśniedziała): dawne zaciski linki Y
+    // older catenary (black, tarnished): the old clamps of the Y rope
     if( lod >= 0 ) { clamps = take_clamps( geometry, *definition( Traction ), ( Traction.DamageFlag & ( 1 | 4 ) ) != 0 ); }
     catenary::contact_profile profile;
     profile.profiled = profiled;
@@ -1349,8 +1349,8 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     catenary::build_solid( *definition( Traction ), geometry, wires, fittings, profile );
     span.solidprofiled = profiled;
     span.solidlod = lod;
-    // bez drutów (sieć rozebrana albo w budowie - nosiciel z przewodami w przerwie) zostają bryły dołączone: linki wysięgników z kauszami,
-    // uszynienia, przewody wzmacniające (Jan 2026-12-06: w sieci w budowie linek z chomątami nie było wcale)
+    // without the wires (catenary dismantled or under construction - a carrier with its wires in the gap) the attached solids remain: cords of cantilevers with thimbles,
+    // earthing, reinforcing feeders (Jan, 2026-12-06: with a catenary under construction there were no cords with thimbles at all)
     if( auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
                               || std::ranges::any_of( span.attached, []( auto const &Bucket ) { return false == Bucket.empty(); } )
                               || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } )
@@ -1376,15 +1376,15 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     for( std::size_t bucket = 0; bucket < kPaintLooks; ++bucket ) {
         span.solid.paint[ bucket ] = fill_chunk( bank, chunks.paint[ bucket ], vertices( Traction, span.attached_paint[ bucket ] ) );
     }
-    // przęsło bez drutów (nosiciel sieci w budowie / rozebranej - całe w przerwie): same bryły dołączone (linki wysięgników, liny
-    // uszynienia); bez tego linki były tylko liniami (Jan 2026-12-05)
+    // span without wires (carrier of a catenary under construction / dismantled - all of it in the gap): the attached solids alone (cords of cantilevers, wires
+    // of the earthing); without it the cords were only lines (Jan, 2026-12-05)
     span.solidloaded = any_solid( span.solid );
     return ( span.solidloaded ? span.solid : catenary_solid() );
 }
 
 namespace {
 
-// bryły przęsła zwolnione; zrobią się od nowa, gdy kamera podejdzie
+// the solids of a span released; they will be made anew when the camera comes near
 void
 drop_solid( TTraction const &Traction ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
@@ -1397,9 +1397,9 @@ drop_solid( TTraction const &Traction ) {
 
 } // namespace
 
-// przęsło po zmianie sąsiadów (przęsło obok zrobione albo usunięte w edytorze): linie liczone od nowa, bryły do zrobienia
-// od nowa. kształt przęsła zależy od sąsiadów (wspólne linki Y), a linie powstają raz, przy tworzeniu geometrii sekcji,
-// i bryły też są trzymane, dopóki kamera jest blisko – bez tego zostawały policzone dla poprzednich sąsiadów
+// span after a change of its neighbours (a span next to it made or removed in the editor): the lines computed anew, the solids to be made
+// anew. the shape of a span depends on its neighbours (common Y ropes), and the lines are made once, with the geometry of the section,
+// and the solids are kept too as long as the camera is near – without this they remained as computed for the former neighbours
 void
 catenary_span_refresh( TTraction &Traction ) {
     drop_solid( Traction );
@@ -1410,14 +1410,14 @@ catenary_span_refresh( TTraction &Traction ) {
     GfxRenderer->Replace( vertices, userdata, Traction.m_geometry, GL_LINES );
 }
 
-// zwalnia linie i bryły usuwanego przęsła
+// releases the lines and the solids of a span being removed
 void
 catenary_span_release( TTraction &Traction ) {
     if( Traction.m_catenaryspan ) { give_back_solid( *Traction.m_catenaryspan, false ); }
     release( Traction.m_geometry );
 }
 
-// bryła spoza przęsła rysowana razem z nim (lina kotwienia); zrobi się przy następnym podejściu kamery
+// solid from outside of the span drawn along with it (rope of an anchoring); it will be made when the camera comes near next time
 bool
 catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
     std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
@@ -1428,7 +1428,7 @@ catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::soli
     Traction.m_catenaryspan->attached_copper = Copper;
     Traction.m_catenaryspan->attached_alu = Alu;
     Traction.m_catenaryspan->attached_paint = Paint;
-    // linki z daleka: linie przęsła od nowa, gdy się zmieniły (powstają raz, przy tworzeniu geometrii)
+    // cords from afar: the lines of the span anew when they changed (they are made once, with the geometry)
     auto &lines { Traction.m_catenaryspan->attached_lines };
     if( auto const same { lines.size() == Lines.size() && std::equal( lines.begin(), lines.end(), Lines.begin(), []( catenary::vec3 const &A, catenary::vec3 const &B ) {
         return A.x == B.x && A.y == B.y && A.z == B.z; } ) }; false == same ) {
@@ -1442,7 +1442,7 @@ catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::soli
     return ( Traction.m_catenaryspan->definition != nullptr );
 }
 
-// przerwy na izolator sekcyjny (dopisek "gap"); linie i bryły zrobią się od nowa przy tworzeniu geometrii
+// gaps for a section insulator (the word "gap"); the lines and the solids will be made anew with the geometry
 void
 catenary_span_gaps( TTraction const &Traction, double const *Contact, double const *Messenger ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
@@ -1454,7 +1454,7 @@ catenary_span_gaps( TTraction const &Traction, double const *Contact, double con
     }
 }
 
-// słupy bez Y na końcach przęsła (dopisek "noy"); linie i bryły zrobią się od nowa przy tworzeniu geometrii
+// masts without Y at the ends of the span (the word "noy"); the lines and the solids will be made anew with the geometry
 void
 catenary_span_no_y( TTraction const &Traction, bool const Start, bool const End ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
@@ -1488,7 +1488,7 @@ catenary_span_messenger_solid( TTraction const &Traction, double const Lift, boo
     if( definition( Traction ) == nullptr ) { return false; }
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry, false ) ) { return false; }
-    // ZAŁOŻENIE: kształt liny jak z przewodami (bez nich zwisałaby trochę mniej) - na oko wystarcza
+    // ASSUMPTION: the shape of the messenger wire as with the contact wires (without them it would sag a little less) - good enough by eye
     catenary::span_geometry kept;
     for( auto element : geometry.elements ) {
         using enum catenary::element_kind;
@@ -1511,7 +1511,7 @@ catenary_span_messenger_solid( TTraction const &Traction, double const Lift, boo
     return true;
 }
 
-// punkt liny nośnej albo osi przewodów jezdnych w odległości Along w planie od pierwszego końca (średnia z przewodów, które tam są)
+// point of the messenger wire or of the axis of the contact wires at the distance Along in the plan from the first end (the mean of the wires which are there)
 bool
 catenary_span_point( TTraction const &Traction, double const Along, bool const Messenger, glm::dvec3 &Point, int const Index ) {
     if( definition( Traction ) == nullptr ) { return false; }
@@ -1520,7 +1520,7 @@ catenary_span_point( TTraction const &Traction, double const Along, bool const M
     auto const kind { Messenger ? catenary::element_kind::messenger : catenary::element_kind::contact };
     std::array<double, 3> sum { 0.0, 0.0, 0.0 };
     int count { 0 };
-    int skip { std::max( 0, Index ) };  // przewody / liny w kolejności z przęsła (liny: górna, potem dolna)
+    int skip { std::max( 0, Index ) };  // contact / messenger wires in the order of the span (messenger wires: the upper one, then the lower one)
     for( auto const &element : geometry.elements ) {
         if( element.kind != kind ) { continue; }
         auto const a { plan_along( Traction, element.from ) };
@@ -1532,7 +1532,7 @@ catenary_span_point( TTraction const &Traction, double const Along, bool const M
         sum[ 1 ] += element.from.y + ( element.to.y - element.from.y ) * t;
         sum[ 2 ] += element.from.z + ( element.to.z - element.from.z ) * t;
         ++count;
-        // lina nośna albo wskazany przewód: tylko ten, o który pytano
+        // messenger wire or the chosen contact wire: only the one asked for
         if( Messenger || Index >= 0 ) { break; }
     }
     if( count == 0 ) { return false; }
