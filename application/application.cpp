@@ -1182,6 +1182,8 @@ void eu07_application::exit()
 	step("the physics logs");
 	// what is kept of them, the black box's written last
 	PhysicsLogs.stop();
+	step("the saved game being written");
+	simulation::snapshot::finish_saving();
 	step("the modes");
 	for (auto &mode : m_modes)
 		mode.reset();
