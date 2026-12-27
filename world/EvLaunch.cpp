@@ -110,7 +110,12 @@ std::string activation_time_token( int Hour, int Minute ) {
 
 bool TEventLauncher::Load(cParser *parser)
 { // wczytanie wyzwalacza zdarzeń
-    auto const definition { launcher_words::Read( *parser ) };
+    Load( launcher_words::Read( *parser ) );
+    return true;
+}
+
+void TEventLauncher::Load( launcher_words::Definition const &definition )
+{
     dRadius = definition.radius; // promień działania
     if (dRadius > 0.0)
         dRadius *= dRadius; // do kwadratu, pod warunkiem, że nie jest ujemne
@@ -130,7 +135,6 @@ bool TEventLauncher::Load(cParser *parser)
     }
 
     set_activation_time();
-    return true;
 }
 
 // the memory cell, the text and the values the launcher checks before it's set off

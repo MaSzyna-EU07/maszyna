@@ -993,8 +993,7 @@ void vulkan14_renderer::initParticles()
 	host.slot = [this]() { return m_context->slot; };
 	host.value = [this]() { return m_context->timelinevalue + 1; };
 	host.completed = [this]() { return m_context->completed(); };
-	scene.particles.init(device, ctx.pipelines, ctx.shaders, scene.pass_layout, ctx.memory, ctx.uploads, ctx.deletions, ctx.ring, ctx.device.caps().limits.minUniformBufferOffsetAlignment, frames,
-	                     std::move(host));
+	scene.particles.init({device, ctx.pipelines, ctx.shaders, scene.pass_layout, ctx.memory, ctx.uploads, ctx.deletions, ctx.ring, ctx.device.caps().limits.minUniformBufferOffsetAlignment}, frames, std::move(host));
 }
 
 bool vulkan14_renderer::scene_callbacks::waterTexture(context &ctx, texture_handle const Texture, VkImageView &View, VkSampler &Sampler)
@@ -1031,8 +1030,7 @@ bool vulkan14_renderer::initWindscreenWater(std::string &Reason)
 	host.texture = [this](texture_handle const Texture, VkImageView &View, VkSampler &Sampler) {
 		return scene_callbacks::waterTexture(*m_context, Texture, View, Sampler);
 	};
-	if (false == scene.water.init(device, ctx.pipelines, ctx.shaders, scene.pass_layout, ctx.memory, ctx.uploads, ctx.deletions, ctx.ring, ctx.device.caps().limits.minUniformBufferOffsetAlignment,
-	                              std::move(host)))
+	if (false == scene.water.init({device, ctx.pipelines, ctx.shaders, scene.pass_layout, ctx.memory, ctx.uploads, ctx.deletions, ctx.ring, ctx.device.caps().limits.minUniformBufferOffsetAlignment}, std::move(host)))
 	{
 		Reason = "no storage of the water on the windscreens";
 		return false;
@@ -2846,9 +2844,7 @@ namespace
 {
 
 vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const> const &Vertex, std::shared_ptr<vk14::shader_code const> const &Fragment, vk14::vertex_kind const Vertices,
-                                        VkPipelineLayout const Layout, VkPrimitiveTopology const Primitiveclass, vk14::blend_mode const Blend, std::array<VkFormat, 2> const &Colour,
-                                        std::uint32_t const Colours, VkFormat const Depth, VkSampleCountFlagBits const Samples, std::uint32_t const Viewmask, std::uint32_t const Settings,
-                                        std::string const &Name)
+                                        VkPipelineLayout const Layout, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State, std::string const &Name)
 {
 	vk14::pipeline_desc desc;
 	desc.stages = {Vertex, Fragment};
@@ -2859,14 +2855,15 @@ vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const>
 		auto &attributes{desc.vertices.attributes};
 		std::erase_if(attributes, [&read](VkVertexInputAttributeDescription const &Attribute) { return std::ranges::find(read, Attribute.location) == read.end(); });
 	}
-	desc.topology = Primitiveclass;
-	desc.blending = Blend;
-	desc.colour_formats.assign(Colour.begin(), Colour.begin() + Colours);
-	desc.depth_format = Depth;
-	desc.samples = Samples;
-	desc.view_mask = Viewmask;
-	desc.specialization = {Settings & 1u, (Settings >> 1) & 1u, (Settings >> 2) & 1u, (Settings >> 3) & 1u, (Settings >> 4) & 1u, (Settings >> 5) & 1u,
-	                       (Settings >> 6) & 1u, (Settings >> 7) & 1u, (Settings >> 8) & 1u, (Settings >> 9) & 1u};
+	desc.topology = State.primitive;
+	desc.blending = State.blend;
+	desc.colour_formats.assign(Targets.colour.begin(), Targets.colour.begin() + Targets.colours);
+	desc.depth_format = Targets.depth;
+	desc.samples = Targets.samples;
+	desc.view_mask = Targets.view_mask;
+	auto const settings{State.settings};
+	desc.specialization = {settings & 1u, (settings >> 1) & 1u, (settings >> 2) & 1u, (settings >> 3) & 1u, (settings >> 4) & 1u, (settings >> 5) & 1u,
+	                       (settings >> 6) & 1u, (settings >> 7) & 1u, (settings >> 8) & 1u, (settings >> 9) & 1u};
 	desc.name = Name;
 	if (gfx::IsGuardedFragment(Fragment->name))
 		desc.guard = vk14::PipelineGuard::driverCrash;
@@ -2942,7 +2939,7 @@ bool pipeline_record_valid(vk14::scene_pipeline_record const &Record, std::uint3
 	};
 	return (Vertices <= static_cast<std::uint32_t>(vk14::vertex_kind::scene_compact)) && (Topology <= static_cast<std::uint32_t>(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)) &&
 	       (Record.blending <= static_cast<std::uint32_t>(vk14::blend_mode::no_colour)) && format(Record.colour[0]) && format(Record.colour[1]) && format(Record.depth) &&
-	       std::has_single_bit(Record.samples) && (Record.samples <= 8) && (Record.view_mask <= 0x3fu) && (Record.settings < 64u);
+	       std::has_single_bit(Record.samples) && (Record.samples <= 8) && (Record.view_mask <= 0x3fu) && (Record.settings < 1024u);
 }
 
 // the number of pipelines the list keeps; the oldest go
@@ -3081,7 +3078,7 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 		if (auto const found{scene_pipeline_made(Program, key, pipeline, pending)}; false == found)
 		{
 			// a shader writing the velocity without its target is reported by the validation layer
-			auto const single{(false == motion) && (Targets.colours > 0)};
+			vk14::scene_pipeline_state const state{Blend, primitiveclass, settings, (false == motion) && (Targets.colours > 0)};
 			auto const asynchronous{(draw.async || (m_main != nullptr)) && Global.gfx_vulkan_asyncresources && ctx.background.running()};
 			if (asynchronous && pending)
 			{
@@ -3089,14 +3086,14 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 				return false;
 			}
 			// made ahead (the list of the last session), or made for another program of the same shaders: taken at once
-			if (asynchronous && (false == ctx.find_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, pipeline)))
+			if (asynchronous && (false == ctx.find_scene_pipeline(Program, Targets, state, pipeline)))
 			{
-				ctx.queue_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, key);
+				ctx.queue_scene_pipeline(Program, Targets, state, key);
 				return false;
 			}
 			if (false == asynchronous)
 			{
-				pipeline = ctx.make_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single);
+				pipeline = ctx.make_scene_pipeline(Program, Targets, state);
 			}
 			std::scoped_lock lock(Program.mutex);
 			Program.pipelines.emplace(key, pipeline);
@@ -3164,17 +3161,15 @@ std::shared_ptr<vk14::shader_code const> vulkan14_renderer::context::scene_fragm
 	return fragment;
 }
 
-VkPipeline vulkan14_renderer::context::make_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, VkPrimitiveTopology const Primitiveclass,
-                                                 std::uint32_t const Settings, bool const Single)
+VkPipeline vulkan14_renderer::context::make_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State)
 {
 	auto &ctx{*this};
-	auto const fragment{scene_fragment(Program, Single, true)};
+	auto const fragment{scene_fragment(Program, State.single, true)};
 	if ((Program.vertex == nullptr) || (fragment == nullptr))
 	{
 		return VK_NULL_HANDLE;
 	}
-	auto const desc{scene_pipeline_desc(Program.vertex, fragment, Program.vertices, ctx.scene.scene_layout, Primitiveclass, Blend, Targets.colour, Targets.colours, Targets.depth, Targets.samples,
-	                                    Targets.view_mask, Settings, Program.name)};
+	auto const desc{scene_pipeline_desc(Program.vertex, fragment, Program.vertices, ctx.scene.scene_layout, Targets, State, Program.name)};
 	auto const pipeline{ctx.pipelines.get(desc)};
 	if (pipeline != VK_NULL_HANDLE)
 	{
@@ -3185,14 +3180,14 @@ VkPipeline vulkan14_renderer::context::make_scene_pipeline(vk14::scene_program &
 		record.fragment = fragment->name;
 		record.fragment_defines = fragment->defines;
 		record.vertices = Program.vertices;
-		record.topology = Primitiveclass;
-		record.blending = static_cast<std::uint32_t>(Blend);
+		record.topology = State.primitive;
+		record.blending = static_cast<std::uint32_t>(State.blend);
 		record.colour = Targets.colour;
 		record.colours = Targets.colours;
 		record.depth = Targets.depth;
 		record.samples = static_cast<std::uint32_t>(Targets.samples);
 		record.view_mask = Targets.view_mask;
-		record.settings = Settings;
+		record.settings = State.settings;
 		record.name = Program.name;
 		auto line{record.line()};
 		std::scoped_lock lock(ctx.warm_mutex);
@@ -3204,22 +3199,19 @@ VkPipeline vulkan14_renderer::context::make_scene_pipeline(vk14::scene_program &
 	return pipeline;
 }
 
-bool vulkan14_renderer::context::find_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, VkPrimitiveTopology const Primitiveclass,
-                                            std::uint32_t const Settings, bool const Single, VkPipeline &Pipeline)
+bool vulkan14_renderer::context::find_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State, VkPipeline &Pipeline)
 {
 	auto &ctx{*this};
-	auto const fragment{scene_fragment(Program, Single, false)};
+	auto const fragment{scene_fragment(Program, State.single, false)};
 	if ((Program.vertex == nullptr) || (fragment == nullptr))
 	{
 		return false;
 	}
-	return ctx.pipelines.find(scene_pipeline_desc(Program.vertex, fragment, Program.vertices, ctx.scene.scene_layout, Primitiveclass, Blend, Targets.colour, Targets.colours, Targets.depth,
-	                                              Targets.samples, Targets.view_mask, Settings, Program.name),
-	                          Pipeline);
+	return ctx.pipelines.find(scene_pipeline_desc(Program.vertex, fragment, Program.vertices, ctx.scene.scene_layout, Targets, State, Program.name), Pipeline);
 }
 
-void vulkan14_renderer::context::queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, VkPrimitiveTopology const Primitiveclass,
-                                             std::uint32_t const Settings, bool const Single, std::uint64_t const Key, bool const Late)
+void vulkan14_renderer::context::queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State,
+                                                      std::uint64_t const Key, bool const Late)
 {
 	auto &ctx{*this};
 	{
@@ -3235,8 +3227,8 @@ void vulkan14_renderer::context::queue_scene_pipeline(vk14::scene_program &Progr
 		++ctx.pipelines_late;
 	}
 	// the program and the renderer outlive the background threads (stopped first when the scene goes)
-	ctx.background.add([this, program = &Program, targets = Targets, Blend, Primitiveclass, Settings, Single, Key]() {
-		auto const pipeline{make_scene_pipeline(*program, targets, Blend, Primitiveclass, Settings, Single)};
+	ctx.background.add([this, program = &Program, targets = Targets, state = State, Key]() {
+		auto const pipeline{make_scene_pipeline(*program, targets, state)};
 		std::scoped_lock lock(program->mutex);
 		program->pipelines.emplace(Key, pipeline);
 		program->pending.erase(Key);
@@ -3308,7 +3300,7 @@ std::pair<std::size_t, std::size_t> vulkan14_renderer::Prewarm_Shaders(double co
 			auto const &pipeline{ctx.prewarm[ctx.prewarm_next]};
 			if (false == has_scene_pipeline(*pipeline.program, pipeline.key))
 			{
-				ctx.queue_scene_pipeline(*pipeline.program, pipeline.targets, pipeline.blend, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, pipeline.settings, pipeline.single, pipeline.key, false);
+				ctx.queue_scene_pipeline(*pipeline.program, pipeline.targets, {pipeline.blend, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, pipeline.settings, pipeline.single}, pipeline.key, false);
 			}
 		}
 	}
@@ -3323,7 +3315,7 @@ std::pair<std::size_t, std::size_t> vulkan14_renderer::Prewarm_Shaders(double co
 			{
 				continue;
 			}
-			auto const made{ctx.make_scene_pipeline(*pipeline.program, pipeline.targets, pipeline.blend, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, pipeline.settings, pipeline.single)};
+			auto const made{ctx.make_scene_pipeline(*pipeline.program, pipeline.targets, {pipeline.blend, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, pipeline.settings, pipeline.single})};
 			std::scoped_lock lock(pipeline.program->mutex);
 			pipeline.program->pipelines.emplace(pipeline.key, made);
 		}
@@ -3392,8 +3384,9 @@ void vulkan14_renderer::context::warm_scene_pipelines()
 			    {
 				    auto const vertex{ctx.shaders.get(record.vertex, record.vertex_defines)};
 				    auto const fragment{ctx.shaders.get(record.fragment, record.fragment_defines)};
-				    ctx.pipelines.get(scene_pipeline_desc(vertex, fragment, record.vertices, layout, record.topology, static_cast<vk14::blend_mode>(record.blending), record.colour, record.colours,
-				                                          record.depth, static_cast<VkSampleCountFlagBits>(record.samples), record.view_mask, record.settings, record.name));
+				    ctx.pipelines.get(scene_pipeline_desc(vertex, fragment, record.vertices, layout,
+				                                          {record.colour, record.colours, record.depth, static_cast<VkSampleCountFlagBits>(record.samples), record.view_mask},
+				                                          {static_cast<vk14::blend_mode>(record.blending), record.topology, record.settings}, record.name));
 				    ++ctx.warm_made;
 			    }
 			    catch (gfx::shader_exception const &Exception)

@@ -217,7 +217,8 @@ std::string NotedName(std::string_view file);
 // the bytes of the template of the file (as the parser names it: in the folder of the sceneries) from its definition, when a record
 // read named it (of a definition of records, the text of its records; false where they can't be read); the definitions of the templates it includes are noted then. the records read naming other definitions of the same
 // template are an error in the log, once for the template, and the first one read is used. Path: the file of a definition as it is on
-// the disk. Read: the definition read, where the caller wants it
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *read = nullptr);
+// the disk. Read: the definition read, where the caller wants it. Text: false where the caller only asks whether it's there, so that
+// the text of a definition of records isn't made
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *read = nullptr, bool text = true);
 
 } // namespace world_source_prefab

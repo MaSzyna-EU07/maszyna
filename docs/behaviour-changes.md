@@ -101,6 +101,10 @@ existing data.
   `config` block of a scenery no longer changes `fmradio.stations`, `sceneryfile` and `multiplelogs`, which only eu07.ini
   sets. Notices: authors of private sceneries which name files elsewhere on the disk. Needs: such files copied into the
   folder of the game.
+- **A link of a scenario opens a document or a web page.** The buttons of the built-in launcher made of the lines `//$f` open
+  a document from the folder of the simulator (pdf, html, txt, a picture, a text or a spreadsheet of an office), found in any
+  case of its name, or an address with `http://` or `https://`. Anything else isn't opened, with a line in the log
+  (`Bad link: "..."`). Notices: authors of scenarios whose link names a file of another kind. Needs: nothing.
 - **A scenery load in play keeps what it reads until it ends, `file.loadcache`** (#1183; on by default). Before, only
   test runs did. The files the parser reads of up to 1 MiB (templates, the `.fiz` and `.mmd` of the vehicles) are read
   once for all their uses, and whether a file of `dynamic/`, `sounds/`, `models/` or `textures/` exists is answered by
@@ -447,6 +451,15 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
+- **The commands of a network session keep to their ranges.** An obstacle is deleted from the map only if it was put in from the
+  map, the weather, the clock and the moves of a consist take the values the windows of the game offer, or a little beyond them,
+  and frames sent faster than the connection takes them come whole and in their order. Commands of the clients above what one
+  frame can take wait for the next frames. An address of `network.server` or
+  `network.client` which isn't a number of an address and a port stops the start with a text which says so. Notices: players of
+  networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
+- **A WebAssembly screen has the limits of a Lua one.** Its memory goes up to 128 MB, and the image functions and the files read in
+  one call have a limit as well (docs/script_screens_doc.md). A module over them is switched off, with the reason in the log.
+  Notices: authors of WebAssembly screens. Needs: nothing.
 - **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
   version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
   the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
