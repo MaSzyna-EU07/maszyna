@@ -118,6 +118,9 @@ existing data.
   (`remotetimetable.port` in eu07.ini), which goes on until the simulator closes; with the window never opened nothing
   listens. See `docs/phone-timetable.md`. Notices: whoever opens the window; the firewall may ask. Needs:
   `lang/phone_pl.po` in the `lang` folder of the game for the Polish texts, English without it.
+- **The window of the transcripts opens on the right side of the screen.** Before, it opened in the same place as the scenario and
+  the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
+  windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
 - **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
   default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
   cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the

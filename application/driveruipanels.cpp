@@ -2441,6 +2441,10 @@ transcripts_panel::render() {
         | ImGuiWindowFlags_NoCollapse
         | ( size.x > 0 ? ImGuiWindowFlags_NoResize : 0 );
 
+    // the first time the window opens it goes to the right side: left to itself it would lie on the scenario and the driving aid, which open
+    // in the same place, and the lines would show one through another. from then on it's where the player keeps it (imgui.ini)
+    auto const *viewport { ImGui::GetMainViewport() };
+    ImGui::SetNextWindowPos( ImVec2( viewport->WorkPos.x + viewport->WorkSize.x - 60.f, viewport->WorkPos.y + 60.f ), ImGuiCond_FirstUseEver, ImVec2( 1.f, 0.f ) );
     if( size.x > 0 ) {
         ImGui::SetNextWindowSize( ImVec2S( size.x, size.y ) );
     }
