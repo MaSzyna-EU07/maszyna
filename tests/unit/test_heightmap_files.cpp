@@ -37,12 +37,13 @@ std::string content(std::string const &Path) {
 
 std::vector<glm::dvec2> const square{{0.0, 0.0}, {10.0, 0.0}, {10.0, 10.5}, {0.0, 10.0}};
 
-manifest loaded(test::scratch_folder const &Folder, std::string_view const Text) {
+// Unread: what the description is told to have lost, empty for one read whole
+manifest loaded(test::scratch_folder const &Folder, std::string_view const Text, std::string_view const Unread = {}) {
 	manifest read;
 	std::string error;
 	auto const done{heightmap::load_manifest(Folder.write("terrain.yaml", Text), read, &error)};
-	CHECK(done);
-	CHECK(error == "");
+	CHECK(done == Unread.empty());
+	CHECK(error == Unread);
 	return read;
 }
 
@@ -56,9 +57,12 @@ manifest again(test::scratch_folder const &Folder, manifest const &Manifest) {
 	return read;
 }
 
-std::vector<surface_patch> patchesOf(test::scratch_folder const &Folder, std::string_view const Text) {
+std::vector<surface_patch> patchesOf(test::scratch_folder const &Folder, std::string_view const Text, std::string_view const Unread = {}) {
 	std::vector<surface_patch> patches;
-	CHECK(heightmap::load_patches(Folder.write("patches.txt", Text), patches));
+	std::string error;
+	auto const done{heightmap::load_patches(Folder.write("patches.txt", Text), patches, &error)};
+	CHECK(done == Unread.empty());
+	CHECK(error == Unread);
 	return patches;
 }
 
@@ -150,7 +154,7 @@ TEST_CASE("terrain description: an empty one has the defaults") {
 	CHECK(read.patches_file == "");
 }
 
-TEST_CASE("terrain description: the values are kept within what they can be, the entries of no use left out") {
+TEST_CASE("terrain description: the values are kept within what they can be, the entries of no use left out and told of") {
 	test::scratch_folder const folder{"terrain_limits"};
 	auto const read{loaded(folder, R"(spacing: 1.4
 layers:
@@ -172,7 +176,7 @@ modifiers:
 grass:
   - {name: odd, base: [2, -1, 0.5], tip: [1, 1], height: 0, variation: 3, width: 0, density: -5, bend: -1, seasonal: 7,
      archetype: tree, head_length: 5, head_width: 5, head_droop: 5, awns: 5, translucency: 5, sheen: 5, reach: 5000}
-)")};
+)", "entry 3 of \"layers\" isn't whole")};
 	CHECK(read.spacing == 1.f);
 
 	REQUIRE(read.layers.size() == 2);
@@ -425,7 +429,7 @@ TEST_CASE("terrain surfaces: the lines of their file") {
 	                                     "too few fields\tsand\t4\t30\t0.1\t1\n"
 	                                     "two points\tsand\t4\t30\t0.1\t1\t0 0 5 0\n"
 	                                     "painted\t\t-4\t0\t0\t1\tpaint\t-2\t0.5\t0.1\t0 0 5 0 5 5\n"
-	                                     "surface\tsand\t0\t0\t0\t1\tsurface\t1\t0\t4\t0 0 5 0 5 5\tcurve\t-7\ttram=24\n")};
+	                                     "surface\tsand\t0\t0\t0\t1\tsurface\t1\t0\t4\t0 0 5 0 5 5\tcurve\t-7\ttram=24\n", "line 3 of patches.txt isn't a whole patch")};
 	REQUIRE(patches.size() == 3);
 	CHECK(patches[0].name == "old");
 	CHECK(patches[0].material == "sand");
@@ -449,7 +453,7 @@ TEST_CASE("terrain surfaces: the lines of their file") {
 
 	// added to those there; a file which isn't there gives none
 	std::vector<surface_patch> kept(1);
-	CHECK(heightmap::load_patches(folder.path("patches.txt"), kept));
+	CHECK_FALSE(heightmap::load_patches(folder.path("patches.txt"), kept));
 	CHECK(kept.size() == 4);
 	CHECK_FALSE(heightmap::load_patches(folder.path("none.txt"), kept));
 	CHECK(kept.size() == 4);
