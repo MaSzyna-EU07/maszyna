@@ -784,8 +784,7 @@ std::unique_ptr<gl::program> opengl46_renderer::make_shader(std::string const &v
 {
 	gl::shader vert(v);
 	gl::shader frag(f);
-	auto *prog = new gl::program({vert, frag});
-	return std::unique_ptr<gl::program>(prog);
+	return std::make_unique<gl::program>(std::vector<std::reference_wrapper<gl::shader const>>{vert, frag});
 }
 
 bool opengl46_renderer::Render()
@@ -3526,23 +3525,24 @@ std::shared_ptr<gfx::shader_program> opengl46_renderer::Fetch_Shader(const std::
 	if (auto it = m_shaders.find(name); it == m_shaders.end())
 	{
 		gl::shader fragment("mat_" + name + ".frag");
-		gl::program *program{nullptr};
+		std::shared_ptr<gl::program> program;
+		using shader_list = std::vector<std::reference_wrapper<gl::shader const>>;
 		// a material can move its vertices in a vertex shader of its own, mat_<name>.vert (people animated by textures,
 		// mat_vat.vert), the others take the common one
 		if (std::filesystem::exists(gfx::shader_source_dir(gfx::shader_api::opengl46) + "mat_" + name + ".vert"))
 		{
 			gl::shader vertex("mat_" + name + ".vert");
-			program = new gl::program({fragment, vertex});
-			m_ownvertexprograms.insert(program);
+			program = std::make_shared<gl::program>(shader_list{fragment, vertex});
+			m_ownvertexprograms.insert(program.get());
 		}
 		else
 		{
-			program = new gl::program({fragment, *m_vertex_shader.get()});
+			program = std::make_shared<gl::program>(shader_list{fragment, *m_vertex_shader});
 		}
-		m_shaders.try_emplace(name, std::shared_ptr<gl::program>(program));
+		m_shaders.try_emplace(name, program);
 		// the variant for the multi draws of the instances, made now rather than when the instances first come into view
 		if ((Global.gfx_gpucull == 1) && Global.gfx_gpucull_multidraw)
-			Multidraw_Program(program);
+			Multidraw_Program(program.get());
 	}
 
 	return m_shaders[name];

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotscenario.h"
 #include "utilities/Globals.h"
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
@@ -221,8 +222,16 @@ std::vector<saved_game> saved_games()
 		}
 		if (false == file.ends_with(extension) || false == entry->is_regular_file(error))
 			continue;
-		if (auto game{read_saved_game(file)}; game.has_value())
-			games.emplace_back(std::move(*game));
+		try
+		{
+			if (auto game{read_saved_game(file)}; game.has_value())
+				games.emplace_back(std::move(*game));
+		}
+		catch (std::system_error const &)
+		{
+			// a damaged file can name a scenery the system has no name for; the others are listed
+			ErrorLog(std::format("saved games: \"{}\" can't be read", file));
+		}
 	}
 	std::ranges::stable_sort(games, std::ranges::greater{}, &saved_game::saved);
 	return games;
@@ -232,7 +241,7 @@ std::string delete_saved_game(saved_game const &Game)
 {
 	std::filesystem::path const path{Game.file};
 	std::error_code error;
-	if (false == Game.file.ends_with(extension) || false == std::filesystem::equivalent(path.parent_path(), saved_games_folder(), error) || error)
+	if (false == Game.file.ends_with(extension) || std::filesystem::is_directory(path, error) || false == std::filesystem::equivalent(path.parent_path(), saved_games_folder(), error) || error)
 		return std::format("\"{}\" isn't a file of the saved games", Game.file);
 	std::filesystem::remove(path, error);
 	if (error)
