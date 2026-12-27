@@ -4845,7 +4845,7 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
 
     if( Instance->Model() != nullptr ) {
         for( auto const &[ sourcename, offset ] : Instance->Model()->smoke_sources() ) {
-            Particles.insert(
+            particles().insert(
                 sourcename,
                 Instance,
                 offset );
@@ -6349,7 +6349,7 @@ state_serializer::AddVehicle( TDynamicObject &Vehicle, std::function<std::string
     auto *vehicle { &Vehicle };
     if( vehicle->mdModel != nullptr ) {
         for( auto const &smokesource : vehicle->mdModel->smoke_sources() ) {
-            Particles.insert(
+            particles().insert(
                 smokesource.first,
                 vehicle,
                 smokesource.second );

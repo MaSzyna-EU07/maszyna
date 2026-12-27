@@ -2590,7 +2590,7 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
-	simulation::Particles.snow_wake_moved();
+	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
 	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
 	apply_each(Document, "signal", summary, apply_signal);

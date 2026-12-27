@@ -25,9 +25,13 @@ road_table Roads; // NOSONAR(cpp:S5421)
 memory_table Memory; // NOSONAR(cpp:S5421)
 vehicle_table Vehicles; // NOSONAR(cpp:S5421)
 roadpoint_table Roadpoints; // NOSONAR(cpp:S5421)
-particle_manager Particles; // NOSONAR(cpp:S5421)
 scene::basic_region *Region{nullptr}; // NOSONAR(cpp:S5421)
 TTrain *Train{nullptr}; // NOSONAR(cpp:S5421)
+
+particle_manager &particles() {
+	static particle_manager instance;
+	return instance;
+}
 
 } // namespace simulation
 
