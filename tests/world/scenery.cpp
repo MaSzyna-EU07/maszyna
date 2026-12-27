@@ -181,6 +181,7 @@ void basic_event::deserialize(cParser &, scene::scratch_data &) { /* never read 
 void basic_event::setTargets(std::vector<std::string> const &) { /* never read here */ }
 void basic_event::run() { /* never run here */ }
 void basic_event::export_as_text(std::ostream &) const { /* never written here */ }
+std::vector<std::string> basic_event::target_names() const { return {}; }
 void basic_event::LeadRepeatedName(bool const Lead) { leadsName = Lead; }
 bool basic_event::is_instant() const { return false; }
 void basic_event::send_command(TController &) { /* sends none */ }
