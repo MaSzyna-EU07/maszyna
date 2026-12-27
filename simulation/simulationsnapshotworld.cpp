@@ -1298,7 +1298,7 @@ std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_con
 	auto const *state{std::as_const(Vehicles).flank_state()};
 	if (state == nullptr)
 		return result;
-	for (auto const &[pair, contact] : state->contacts)
+	for (auto const &[pair, contact] : state->contacts())
 	{
 		result[pair.first].emplace_back(
 		    vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2);
@@ -1598,7 +1598,7 @@ void restore_contact(flank_zones::contact &contact, flank_contact const &kept, b
 // puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
 int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
-	auto &contacts{Vehicles.flank_state().contacts};
+	auto &contacts{Vehicles.flank_state().contacts()};
 	std::unordered_map<TDynamicObject const *, std::size_t> places;
 	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
 		places.emplace(Vehicles.sequence()[place], place);
@@ -1636,7 +1636,7 @@ void apply_flank_contacts(document const &Document, vehicle_set const &Left, app
 	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
 	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
 		return;
-	auto &contacts{Vehicles.flank_state().contacts};
+	auto &contacts{Vehicles.flank_state().contacts()};
 	contacts.clear();
 	auto const dropped{restore_flank_contacts(saved, Left)};
 	if (false == contacts.empty())
@@ -1840,7 +1840,8 @@ TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicOb
 
 // the drivers of the snapshot, in the vehicles it has them in. the vehicles Left keep the drivers the scenery gave them
 // the drivers of the snapshot, one by one, in the vehicles Taken; returns the number of those which had no vehicle or no driver to become
-int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken)
+int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken,
+                        TDynamicObject const *Player)
 {
 	auto missing{0};
 	for (auto const *entry : Entries)
@@ -1861,6 +1862,10 @@ int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set 
 		{
 			if (auto *spare{spare_driver(vehicle, Taken)}; spare != nullptr)
 				spare->MoveTo(vehicle);
+			// the player may be in a cab the scenery has nobody in, with the AI driving from another one. made only as they get in, their
+			// driver would take the train over from it
+			else if (vehicle == Player)
+				vehicle->create_controller("p", true);
 		}
 		if (vehicle->Mechanik == nullptr)
 		{
@@ -1903,7 +1908,9 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 	std::unordered_set<TDynamicObject const *> taken;
 	for (auto const *entry : entries)
 		taken.emplace(find_vehicle(entry->name));
-	if (auto const missing{load_driver_entries(entries, Left, Summary, taken)}; missing != 0)
+	auto const players{Document.of("player")};
+	auto const *player{players.empty() ? nullptr : find_vehicle(players.front()->name)};
+	if (auto const missing{load_driver_entries(entries, Left, Summary, taken, player)}; missing != 0)
 		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
 	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew
@@ -1951,6 +1958,13 @@ void capture_player(document &Document)
 std::optional<record> &awaited_player()
 {
 	static std::optional<record> instance;
+	return instance;
+}
+
+// the vehicle of the player of the snapshot loaded when the AI drove it, until the player gets into a cab (take_ai_driver()); empty: none
+std::string &ai_driven()
+{
+	static std::string instance;
 	return instance;
 }
 
@@ -2460,14 +2474,14 @@ void tell(written_file const &Written)
 		last = next_saving();
 		WriteLog(std::format("snapshot: \"{}\" written in the background in {:.0f} ms, {} entries", Written.file, Written.milliseconds, Written.entries));
 		if (is_autosave(Written.file))
-			ui::Transcripts.AddLine(STR("Game saved"), 0.f, 3.f, false);
+			ui::Transcripts().AddLine(STR("Game saved"), 0.f, 3.f, false);
 		else
-			ui::Transcripts.AddLine(STR("Game saved: ") + Written.file, 0.f, 10.f, false);
+			ui::Transcripts().AddLine(STR("Game saved: ") + Written.file, 0.f, 10.f, false);
 		return;
 	}
 	ErrorLog(std::format("snapshot: {}", Written.error));
 	if (false == told)
-		ui::Transcripts.AddLine(STR("The game couldn't be saved. The file errors.txt tells why."), 0.f, 10.f, false);
+		ui::Transcripts().AddLine(STR("The game couldn't be saved. The file errors.txt tells why."), 0.f, 10.f, false);
 }
 
 } // namespace
@@ -2602,8 +2616,13 @@ apply_summary apply(document const &Document, bool const Force)
 	// after the last track made or let go of with its region: either has the crossings looked for anew, with nothing found at them yet
 	apply_each(Document, "crossinglook", summary, apply_crossing_look);
 	awaited_player().reset();
+	ai_driven().clear();
 	if (auto const players{Document.of("player")}; false == players.empty())
+	{
 		awaited_player() = *players.front();
+		if (driven_by_ai(Document, players.front()->name))
+			ai_driven() = players.front()->name;
+	}
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
 	// the values of the file which weren't taken
@@ -2801,6 +2820,15 @@ void cab_made(TTrain &Cab)
 	player.reset();
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));
+}
+
+bool take_ai_driver(std::string_view const Vehicle)
+{
+	auto const driven{std::exchange(ai_driven(), {})};
+	if (driven.empty() || driven != Vehicle)
+		return false;
+	WriteLog(std::format("snapshot: the AI goes on driving \"{}\"", driven));
+	return true;
 }
 
 namespace {
@@ -3002,6 +3030,9 @@ void start()
 {
 	auto &schedule{requested()};
 	auto loaded{false};
+	// what a snapshot loaded before in this run left for a cab the player never got into isn't for this one
+	awaited_player().reset();
+	ai_driven().clear();
 	if (schedule.pending.has_value())
 	{
 		auto const document{std::move(*schedule.pending)};

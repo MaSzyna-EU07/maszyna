@@ -309,7 +309,7 @@ bool driver_mode::update()
 #ifdef _WIN32
 		Console::Update(); // to i tak trzeba wywoływać
 #endif
-		ui::Transcripts.Update(); // obiekt obsługujący stenogramy dźwięków na ekranie
+		ui::Transcripts().Update(); // obiekt obsługujący stenogramy dźwięków na ekranie
 		m_userinterface->update();
 		// decelerate camera
 		Camera.Velocity *= 0.65;
@@ -719,7 +719,9 @@ void driver_mode::update_simulation(double const deltatime)
 			Global.local_start_vehicle = change_train;
 			simulation::Train = train;
 			InOutKey();
-			m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
+			// the player takes the train over, unless the AI drove it in the saved game just loaded
+			if (false == simulation::snapshot::take_ai_driver(train->name()))
+				m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
 			change_train.clear();
 		}
 	}
@@ -1279,7 +1281,7 @@ void driver_mode::OnKeyDown(int cKey)
 		if (DebugModeFlag && Global.ClockLocked)
 		{
 			// the live weather keeps the clock of the system (weather.live.locktime)
-			ui::Transcripts.AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
+			ui::Transcripts().AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
 		}
 		else if (DebugModeFlag)
 		{

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class TDynamicObject;
@@ -116,6 +117,9 @@ void start();
 // called when the cab of a vehicle the player enters was made: the first one of the vehicle they were in when the snapshot loaded was
 // taken gets its lights and its radio as they were. they enter it in the first frame, after the snapshot is put over the scenery
 void cab_made(TTrain &Cab);
+// called when the player gets into the cab of the vehicle: whether the AI goes on driving it, as it did when the snapshot loaded was
+// taken. only for the first cab the player gets into after that
+bool take_ai_driver(std::string_view Vehicle);
 // called at the end of each frame of the simulation: writes the snapshots due
 void update();
 // with physics.fixedstep: while held, update() writes nothing, for the frames of the simulation of a drawn frame but its end

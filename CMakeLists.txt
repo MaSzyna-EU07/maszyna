@@ -262,6 +262,7 @@ set(SOURCES
 "vehicle/Button.cpp"
 "vehicle/Camera.cpp"
 "vehicle/ai/banking.cpp"
+"vehicle/ai/changevehicle.cpp"
 "vehicle/ai/consist.cpp"
 "vehicle/ai/controls.cpp"
 "vehicle/ai/doors.cpp"

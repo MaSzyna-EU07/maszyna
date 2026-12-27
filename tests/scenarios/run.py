@@ -39,6 +39,7 @@ import struct
 import subprocess
 import sys
 import time
+import traceback
 from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -521,10 +522,15 @@ def read_blackbox(path: Path | None) -> Blackbox | None:
 FATAL_LOG_LINES = ("Bad vehicle:", "Bad trainset:")
 # wall seconds from start to the first physicslog row before giving up. "Scenario loading
 # time" in the log is not the end of loading (the trainsets after FirstInit still follow),
-# and with several simulators loading at once the first rows took well over 15 s
-STARTUP_TIMEOUT = 120.0
+# and with several simulators loading at once the first rows took well over 15 s, and over 100 s on a computer
+# compiling at the same time. --startup-timeout changes it
+STARTUP_TIMEOUT = 300.0
 # wall seconds past a case's timeout before the runner kills a simulator that didn't end itself
 KILL_GRACE = 30.0
+# wall seconds a killed simulator gets to be gone: until then it holds its log and its other files
+KILL_WAIT = 60.0
+# wall seconds a file still held by another process is tried again before giving up
+MOVE_RETRY = 30.0
 
 
 @dataclass
@@ -538,9 +544,39 @@ class RunResult:
     blackbox: Path | None = None
 
 
+def end_simulator(proc: subprocess.Popen) -> bool:
+    """Closes a simulator that still runs and waits until it's gone; False when it doesn't go."""
+    if proc.poll() is not None:
+        return True
+    proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(timeout=KILL_WAIT)
+        except subprocess.TimeoutExpired:
+            return False
+    return True
+
+
+def move_file(source: Path, target: Path) -> Path:
+    """shutil.move(), tried again for a while when the file is held by another process: a simulator just killed, or
+    an antivirus reading a new file."""
+    give_up = time.monotonic() + MOVE_RETRY
+    while True:
+        try:
+            return Path(shutil.move(source, target))
+        except PermissionError:
+            if time.monotonic() >= give_up:
+                raise
+            time.sleep(0.5)
+
+
 def run_simulator(exe: Path, game_dir: Path, scenery: str, ini: Path, physicslog: Path,
                   duration: float | None, timeout: float, watch: bool, say, expect_rows: bool = True,
-                  no_assets: bool = False, extra_args: tuple[str, ...] = ()) -> RunResult:
+                  no_assets: bool = False, extra_args: tuple[str, ...] = (),
+                  startup_timeout: float = STARTUP_TIMEOUT) -> RunResult:
     """Runs the simulator on the scenery. In test mode it quits by itself and the exit code
     is the result; with watch it runs in a window and gets closed after `duration`.
     extra_args are added to the command line of the test mode (the snapshots to load and take)."""
@@ -595,16 +631,13 @@ def run_simulator(exe: Path, game_dir: Path, scenery: str, ini: Path, physicslog
                 if fatal:
                     result.failure = "vehicle failed to load: " + " | ".join(fatal)
                     break
-                if wall > STARTUP_TIMEOUT:
-                    result.failure = f"no physicslog rows after {STARTUP_TIMEOUT:.0f}s"
+                if wall > startup_timeout:
+                    result.failure = (f"the simulation didn't start: no physicslog rows after {startup_timeout:.0f}s "
+                                      "(--startup-timeout)")
                     break
     finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        if not end_simulator(proc):
+            say(f"  note  the simulator (process {proc.pid}) is still there {KILL_WAIT:.0f}s after it was killed")
         result.wall_seconds = time.monotonic() - started
         stdout.seek(0)
         result.verdict = next((line.strip() for line in stdout.read().decode(errors="replace").splitlines()
@@ -1179,6 +1212,23 @@ def check_moves(box, vehicle, min_speed, direction="front"):
     return True, f"{vehicle} runs {direction} end leading: {min_speed} km/h at t={first.time:.1f}s, up to {sign * fastest.speed:.1f} km/h"
 
 
+def check_no_jumps(box, vehicle, max_jump=5.0):
+    """The vehicle is never farther from the place it had in the state before than its speed takes it, by more than
+    `max_jump` metres: a track laid somewhere else than the ones it joins carries the vehicle off and back."""
+    states, why = _vehicle_states(box, vehicle)
+    if states is None:
+        return False, why
+    if len(states) < 2:
+        return False, f"the black box has a single state of {vehicle}"
+    worst = (-math.inf, None, None)
+    for before, after in zip(states, states[1:]):
+        way = max(abs(before.speed), abs(after.speed)) / 3.6 * (after.time - before.time)
+        worst = max(worst, (math.dist(before.position, after.position) - way, before.time, after.time))
+    jump, start, end = worst
+    detail = f"{vehicle} moves at most {jump:.1f} m more than its speed takes it, t={start:.1f}-{end:.1f}s"
+    return jump <= max_jump, detail + ("" if jump <= max_jump else f": over {max_jump} m")
+
+
 def check_leaves_track(box, vehicle, cause=None, min_offset=None, max_offset=None, min_distance=None, max_distance=None,
                        lying=None):
     """The vehicle leaves the track (physics.derailment new) and comes to rest off it: what derailed it, how far from
@@ -1435,6 +1485,7 @@ BLACKBOX_CHECKS = {
     "driver_changes": check_driver_changes,
     "stops_driverless": check_stops_driverless,
     "moves": check_moves,
+    "no_jumps": check_no_jumps,
     "on_track": check_on_track,
 }
 
@@ -1495,11 +1546,17 @@ def load_case(name: str) -> dict:
 
 
 def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool, say, seed: str | None = None,
-             no_assets: bool = False) -> str:
+             no_assets: bool = False, startup_timeout: float = STARTUP_TIMEOUT) -> str:
     """Runs the case and returns PASS or FAIL; for a case marked `xfail` (a known, reported bug) XFAIL
-    when it fails as expected, and XPASS when it passes, which means the mark has to go."""
-    case = load_case(name)
-    ok = _run_case(name, case, exe, game_dir, timespeed, watch, say, seed, no_assets)
+    when it fails as expected, and XPASS when it passes, which means the mark has to go. A run that breaks off
+    with an exception is a FAIL of this case, marked `xfail` or not, and the others go on."""
+    try:
+        case = load_case(name)
+        ok = _run_case(name, case, exe, game_dir, timespeed, watch, say, seed, no_assets, startup_timeout)
+    except Exception as error:
+        say(f"  FAIL  the case broke off: {type(error).__name__}: {error}")
+        say("".join(f"        {line}\n" for line in traceback.format_exc().splitlines()).rstrip("\n"))
+        return "FAIL"
     if "xfail" not in case or watch:
         return "PASS" if ok else "FAIL"
     if ok:
@@ -1662,7 +1719,7 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
         result = run_simulator(exe, game_dir, scenery, inis[index - 1], physicslog, duration,
                                float(case.get("timeout", 600)), False, say, expect_rows=False, extra_args=extra)
         for kind, path in result.logs.items():
-            shutil.move(path, out / f"{kind}_{index}.txt")
+            move_file(path, out / f"{kind}_{index}.txt")
         if result.blackbox:
             result.blackbox.unlink(missing_ok=True)
         got = EXIT_RESULTS.get(result.exit_code) if result.exit_code is not None else None
@@ -1713,7 +1770,7 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
 
 
 def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float, watch: bool, say,
-              seed: str | None = None, no_assets: bool = False) -> bool:
+              seed: str | None = None, no_assets: bool = False, startup_timeout: float = STARTUP_TIMEOUT) -> bool:
     say(f"\n=== {name}: {case.get('description', '')}")
     out = OUT_DIR / name
     shutil.rmtree(out, ignore_errors=True)
@@ -1756,7 +1813,8 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
         scenery = build_scenery(case, game_dir, name, vehicle)
         result = run_simulator(exe, game_dir, scenery, ini, physicslog,
                                duration, float(case.get("timeout", 600)), watch, say,
-                               expect_rows=with_physicslog and not own_vehicle, no_assets=no_assets)
+                               expect_rows=with_physicslog and not own_vehicle, no_assets=no_assets,
+                               startup_timeout=startup_timeout)
         WALL_TIMES[name] = result.wall_seconds
     finally:
         # the case's own files go from the game dir also when the run is broken off (ctrl+c)
@@ -1770,12 +1828,12 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
 
     # the logs are ours alone (named after the case scenery), move them out of the game dir
     for kind, path in result.logs.items():
-        shutil.move(path, out / f"{kind}.txt")
+        move_file(path, out / f"{kind}.txt")
     if physicslog.exists():
-        shutil.move(physicslog, out / physicslog.name)
+        move_file(physicslog, out / physicslog.name)
     # other trains of the case with a driver, named <something>_<vehicle>, log too
     for other in physicslog.parent.glob(f"*_{vehicle}.dat"):
-        shutil.move(other, out / other.name)
+        move_file(other, out / other.name)
     # on a mission of the base scenery every train with a driver logs under its own name, the road vehicles
     # too (250 files and 740 MB after 900 s of Wrzosy): the ones written in this run are removed, nothing
     # checks them (so such a case can't share the game dir with another run at the time: main() runs it
@@ -1789,7 +1847,7 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
                 say(f"  left {other.name} in the game dir: {error}")
     # the black box is named after the case scenery too
     if result.blackbox:
-        result.blackbox = Path(shutil.move(result.blackbox, out / f"{vehicle}.blackbox"))
+        result.blackbox = move_file(result.blackbox, out / f"{vehicle}.blackbox")
 
     ok = True
     sim_t = result.rows[-1][COL_TIME] if result.rows else 0.0
@@ -1811,6 +1869,8 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
         watchdog = ", from the real time watchdog" if got == WALL_TIMEOUT else ""
         say(f"  {'PASS' if passed else 'FAIL'}  exit code {describe_exit(result.exit_code)}{watchdog}, expected {expect}")
         ok &= passed
+        if got == WALL_TIMEOUT and not passed and with_physicslog and not result.rows:
+            result.failure = result.failure or "the simulation didn't start before the time of the case was up"
     # a run cut short (the real time watchdog, an error, a crash, or closed by us) could have been writing
     # the scenery's geometry cache. the simulator writes it through <name>.sbt.tmp and turns down a cut-short
     # one, but older builds wrote it in place and checked only its header, so the next runs would read a
@@ -1883,6 +1943,10 @@ def main() -> int:
                          "read for the layout of their parts only and there is no terrain. The cases marked "
                          "needs_models are skipped, and the road vehicles are left out but for the cases which "
                          "ask for them (test.roadtraffic yes in their ini)")
+    ap.add_argument("--startup-timeout", type=float, default=STARTUP_TIMEOUT, metavar="SECONDS",
+                    help="real time from the start of the simulator to the first row of the physicslog, the loading, "
+                         "before a case fails as one that didn't start (default %(default).0f); the case's own "
+                         "timeout still counts")
     args = ap.parse_args()
     if args.no_assets and args.watch:
         sys.exit("--no-assets is a switch of the test mode, it can't go with --watch")
@@ -1930,7 +1994,8 @@ def main() -> int:
         def say(line, progress=False):
             print(line, flush=True)
         for n in names:
-            results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed, args.no_assets)
+            results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed, args.no_assets,
+                                  args.startup_timeout)
     else:
         # a case on a mission of the base scenery removes the physicslogs written while it ran, so it runs
         # alone, after the others
@@ -1946,7 +2011,8 @@ def main() -> int:
             def say(line, progress=False):
                 if not progress:
                     lines.append(line)
-            status = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed, args.no_assets)
+            status = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed, args.no_assets,
+                              args.startup_timeout)
             return n, status, lines
         if slow_limit is not None and sum(bool(load_case(n).get("slow")) for n in together) > slow_limit:
             print(f"at most {slow_limit} slow cases at once, each takes up to 2.4 GB (pass -j to lift the limit)")
@@ -1955,7 +2021,8 @@ def main() -> int:
             results[n] = status
         for n in alone:
             results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch,
-                                  lambda line, progress=False: print(line, flush=True), args.seed, args.no_assets)
+                                  lambda line, progress=False: print(line, flush=True), args.seed, args.no_assets,
+                                  args.startup_timeout)
 
     print(f"\n=== summary ({time.monotonic() - started:.0f}s)")
     for n in listed:

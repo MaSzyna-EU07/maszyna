@@ -140,12 +140,15 @@ std::vector<trees::variant> classicModelVariants(std::string const &Model, cPars
 	trees::pool_settings const settings;
 	auto const texture{Parser.getToken<std::string>()};
 	auto scale{1.f};
-	for (auto token{Parser.getToken<std::string>()}; (false == token.empty()) && (token != "endmodel"); token = Parser.getToken<std::string>())
+	auto token{Parser.getToken<std::string>()};
+	while ((false == token.empty()) && (token != "endmodel"))
 	{
-		if (token != "scale")
-			continue;
-		Parser.getToken<std::string>(); // x
-		scale = Parser.getToken<float>();
+		if (token == "scale")
+		{
+			Parser.getToken<std::string>(); // x
+			scale = Parser.getToken<float>();
+		}
+		token = Parser.getToken<std::string>();
 	}
 	auto const tree{trees::ClassicModelTree(Model, texture, scale, 0.0, 0.0, settings)};
 	std::vector<trees::variant> variants;
@@ -179,7 +182,8 @@ std::vector<Growth> missingVariants(std::string const &Scenery, std::string cons
 	std::set<std::string, std::less<>> seen;
 	std::vector<Growth> missing;
 	// to the first empty token, as the load reads it: a file which can't be read gives none
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>())
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty())
 	{
 		if (Global.treegenxClassicModels && (token == "tree.t3d" || token == "tree_small.t3d"))
 		{
@@ -188,6 +192,7 @@ std::vector<Growth> missingVariants(std::string const &Scenery, std::string cons
 		}
 		else if (auto const variant{trees::is_tree(token) ? trees::parse_variant(token) : std::nullopt}; variant.has_value())
 			noteMissing(*variant, Folder, seen, missing);
+		token = parser.getToken<std::string>();
 	}
 	return missing;
 }

@@ -42,12 +42,16 @@ void uart_status::reset_stats() {
     packets_received = 0;
 }
 
-uart_status UartStatus;
+uart_status &UartStatus()
+{
+    static uart_status status;
+    return status;
+}
 
 uart_input::uart_input()
 {
     conf = Global.uart_conf;
-    uart_status *status = &UartStatus;
+    uart_status *status = &UartStatus();
 
     status->enabled = conf.enable;
     status->port_name = conf.port;
@@ -71,7 +75,7 @@ uart_input::uart_input()
 }
 
 void uart_input::find_ports() {
-    uart_status *status = &UartStatus;
+    uart_status *status = &UartStatus();
 
     struct sp_port **ports;
     if (sp_list_ports(&ports) == SP_OK) {
@@ -98,7 +102,7 @@ void uart_input::find_ports() {
 
 bool uart_input::setup_port()
 {
-    uart_status *status = &UartStatus;
+    uart_status *status = &UartStatus();
 
     if(!port) {
         find_ports();
@@ -189,7 +193,7 @@ void uart_input::close_port()
 int uart_input::write( std::span<std::uint8_t const> const Bytes )
 {
     // ten bits a byte, with those of its start and its end. zero would be to wait for ever, and the game with it
-    auto const needed{Bytes.size() * 10 * 1000 / static_cast<std::size_t>(std::max(UartStatus.baud, 1))};
+    auto const needed{Bytes.size() * 10 * 1000 / static_cast<std::size_t>(std::max(UartStatus().baud, 1))};
     return static_cast<int>(sp_blocking_write(port, Bytes.data(), Bytes.size(), static_cast<unsigned int>(needed) + 250));
 }
 
@@ -365,7 +369,7 @@ int joined(std::uint8_t const Low, std::uint8_t const High)
 
 void uart_input::poll()
 {
-	uart_status *status = &UartStatus;
+	uart_status *status = &UartStatus();
 	auto const now = std::chrono::high_resolution_clock::now();
 
 	applySelection(*status);
@@ -452,10 +456,10 @@ bool uart_input::receive()
 		return false;
 	}
 
-	UartStatus.is_synced = std::ranges::all_of(std::span{received}.first<4>(), [](std::uint8_t const Byte) { return Byte == 0xEF; });
+	UartStatus().is_synced = std::ranges::all_of(std::span{received}.first<4>(), [](std::uint8_t const Byte) { return Byte == 0xEF; });
 	if (conf.debug)
-		WriteLog(UartStatus.is_synced ? "uart: sync ok" : "uart: bad sync");
-	if (false == UartStatus.is_synced)
+		WriteLog(UartStatus().is_synced ? "uart: sync ok" : "uart: bad sync");
+	if (false == UartStatus().is_synced)
 	{
 		synchronize();
 		return false;
@@ -463,7 +467,7 @@ bool uart_input::receive()
 
 	std::array<uint8_t, 16> buffer;
 	std::ranges::copy(std::span{received}.last<16>(), buffer.begin());
-	UartStatus.packets_received++;
+	UartStatus().packets_received++;
 
 	if (conf.debug)
 	{
@@ -718,7 +722,7 @@ void uart_input::sendState(TTrain const &Train)
 		}
 		else
 		{
-			ErrorLog("uart: '" + UartStatus.port_name + "' doesn't take the state of the train, it's tried again from time to time");
+			ErrorLog("uart: '" + UartStatus().port_name + "' doesn't take the state of the train, it's tried again from time to time");
 		}
 		output_stalled = true;
 		last_stall = std::chrono::high_resolution_clock::now();
@@ -727,11 +731,11 @@ void uart_input::sendState(TTrain const &Train)
 	}
 	if (output_stalled)
 	{
-		WriteLog("uart: '" + UartStatus.port_name + "' takes the state of the train again");
+		WriteLog("uart: '" + UartStatus().port_name + "' takes the state of the train again");
 		output_stalled = false;
 		output_wait = conf.stallwait;
 	}
-	UartStatus.packets_sent++;
+	UartStatus().packets_sent++;
 
 	data_pending = true;
 }

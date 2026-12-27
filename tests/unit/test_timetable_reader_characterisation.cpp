@@ -6,9 +6,9 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <exception>
 #include <format>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -100,7 +100,7 @@ std::string readAndDump(std::string const &text) {
 	std::string result;
 	try {
 		result = std::format("error {}\n", Mtable::read_timetable(input, data));
-	} catch (std::exception const &) {
+	} catch (std::logic_error const &) {
 		result = "threw\n";
 	}
 	result += std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}\n", printable(data.TrainName), printable(data.TrainCategory), printable(data.TrainLabel),
@@ -402,7 +402,7 @@ read_result readTimetable(std::string const &text) {
 	test::log_capture const capture;
 	try {
 		result.error = Mtable::read_timetable(input, result.data);
-	} catch (std::exception const &) {
+	} catch (std::logic_error const &) {
 		result.threw = true;
 	}
 	return result;

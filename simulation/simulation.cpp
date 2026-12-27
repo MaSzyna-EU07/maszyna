@@ -116,44 +116,28 @@ state_manager::export_as_text( std::string const &Scenariofile ) const {
     return m_serializer.export_as_text( Scenariofile );
 }
 
+namespace {
+
+// a memory cell of the simulation itself, for the events and the scripts of the scenery
+void insert_simulation_cell( std::string const &Name ) {
+
+    auto *cell { std::make_unique<TMemCell>( scene::node_data { 0, -1, Name, "memcell" } ).release() };
+    simulation::Memory.insert( cell );
+    simulation::Region->insert( cell );
+}
+
+} // namespace
+
 void
 state_manager::init_scripting_interface() const {
 
     // create scenario data memory cells
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.weather",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.time",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.date",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        // the weather as a report: text a weather report (METAR) or entries of the weather section, value1 the time of the
-        // change in seconds. holds the report of the weather it goes to
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.metar",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
+    insert_simulation_cell( "__simulation.weather" );
+    insert_simulation_cell( "__simulation.time" );
+    insert_simulation_cell( "__simulation.date" );
+    // the weather as a report: text a weather report (METAR) or entries of the weather section, value1 the time of the
+    // change in seconds. holds the report of the weather it goes to
+    insert_simulation_cell( "__simulation.metar" );
     // the cell a test scenery reports its result to
     simulation::test().init_result_cell();
 }
