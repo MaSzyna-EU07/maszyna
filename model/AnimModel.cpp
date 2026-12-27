@@ -356,7 +356,10 @@ void report_unread_model( std::string &Name, bool const Terrain ) {
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
-    // an instance given another model (a power pole made anew) keeps none of the lights and variants of the one before
+    // an instance given another model (a power pole made anew) keeps none of the clips, lights and variants of the one before
+    m_clips.clear();
+    m_channels.clear();
+    m_autoplaystarted = false;
     LightsOn = {};
     LightsOff = {};
     sm_winter_variant = nullptr;
@@ -1079,6 +1082,7 @@ void TAnimModel::apply_clips() {
     auto *root { pModel->GetSMRoot() };
     auto const count { pModel->submodel_count() };
     for( auto const &playing : m_clips ) {
+        if( playing.clip >= clips.size() ) { continue; }
         auto const &clip { clips[ playing.clip ] };
         auto const time { animation::clip_time( clip, playing.held.value_or( ( now - playing.start ) * playing.speed ) ) };
         for( auto const &node : clip.nodes ) {

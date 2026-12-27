@@ -27,6 +27,13 @@ existing data.
 - **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over** (#1176), and `errors.txt` tells of it. The first
   number is the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake
   in the entry. Needs: nothing.
+- **`inactivepause yes` works again, and without the entry it is off** (#1460). The game pauses when the player
+  goes to another program and goes on when they return; a pause the player made stays. It had not worked outside of a network
+  game since September 2025. Going to another window of the game (an extra view, a screen of the cab, a panel taken out) isn't
+  leaving it, and a game left while the scenery loads starts paused. A network game is paused for everyone when the host
+  leaves it, as before, and not when a player who joined does. Without the entry in eu07.ini the setting was on, and is off now.
+  Notices: whoever has `inactivepause yes`; hosts of a network game without the entry, whose game no longer pauses. Needs:
+  `inactivepause yes` in eu07.ini for the pause; the eu07.ini of the package has `no`.
 - **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new). A side view from the model with a
   transparent background, a 32-bit `.bmp` 120 pixels high (`-height`) in the scale of the ones drawn by hand, saved in
   `textures/mini` (`-output`). Without options every miniature the `textures.txt` files name and which isn't there yet;
@@ -376,6 +383,9 @@ existing data.
   knocked out (the converter overload relay of the EP05) the first press puts the lever off, the second closes the
   breaker. Applies to every cab with a lone two-state `main_sw`: e6act, ep03, ep05, et21, et22-2000, eu05, wmb10 (list
   from the review; the cab files are in the SVN and were not checked here). Notices: whoever expects one press.
+- **`driverNangle:`, `driverNpos:` and `driverNsitpos:` of a `.mmd` go in any order** (eu07/maszyna#646), still right behind
+  the dimensions of the cab. Out of the order angle, position, sitting position the later ones were left out. Notices:
+  vehicle authors; the vehicles of the game keep the order. Needs: nothing.
 - **A `main_off_bt` declared `type: toggle` is the bistable hold coil lever of the ET22 and EP09** (#268): off opens the
   breaker and keeps it from closing, back on only feeds the coil. Cabs keep a push button unless their `.mmd` says
   `toggle`.
@@ -700,8 +710,9 @@ existing data.
   speed limits, memory cells, lights, visibility, launcher timers) is kept; when a vehicle comes near again the region
   loads anew from the logic cache, gets that state back, and its `onstart` events don't run again. A region is kept,
   with the reason in the log, while anything outside it points at it: a vehicle or a driver's scan on its tracks, an
-  event in the queue, an outside event, launcher, track or wire referring to it, a moving track, an isolated section
-  shared with outside tracks. Nothing is let go of while a Lua script of the scenery runs. The log gets the lines
+  event in the queue, an outside event, launcher, track or wire referring to it, an outside model whose movement ends
+  with its event, a moving track, a lane of a road, an isolated section shared with outside tracks. Nothing
+  is let go of while a Lua script of the scenery runs. The log gets the lines
   `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
   synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
 - **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,
@@ -755,9 +766,19 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
+- **The game saves itself every five minutes of play**, and when it's left, to `autosave_1.snapshot`, `autosave_2.snapshot` and
+  `autosave_3.snapshot` in the folder of the saved games: the oldest of the three is written over, whatever scenery it's from. The
+  games the player saves are never touched. It doesn't when the player has no vehicle or its train is off the rails, in the editor, with
+  `--test` or `--snapshot-at`, on a computer joined to a network game, and on the way out of a game played for less than a minute. Notices: players;
+  the list of the saved games. Needs: nothing; `autosave <minutes>` in eu07.ini sets another time, `autosave 0` turns it off.
+- **The window of the pause saves the game and opens the list of the saved games** ("Save the game", "Load a game"). A scenery loads
+  once in a run, so for another game the simulator closes and starts again with the list, after a question which can save the game
+  first. A game which couldn't be saved then isn't left. On a computer joined to a network game both are off, and
+  [Ctrl]+[Shift]+[F9] saves on the server only; before, each of the computers wrote a file. Notices: players. Needs: nothing.
 - **Saving a game no longer holds the picture until the file is written.** The state is taken between two frames, and the file is
-  put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The log
-  says how long both took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.
+  put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The time
+  the taking of the state holds the game for isn't made up for: the train goes on from where it was. The log says how long both
+  took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.
   `--snapshot-at` waits for the file as before. Notices: players who save on large sceneries. Needs: nothing.
 - **A saved game loads after small changes of the scenery.** Until now a track, an event, a memory cell or a vehicle more or
   less refused it. A snapshot now also keeps where each track it names stands and which events it names, and what it needs is

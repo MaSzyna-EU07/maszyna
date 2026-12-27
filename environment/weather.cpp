@@ -887,9 +887,18 @@ bool read_precipitation_code(std::string_view const Code, float const Strength, 
 		Reading.intensity = std::max(Reading.intensity, Strength * (Code == "DZ" ? 0.4f : 1.f));
 		return true;
 	}
-	if (Code == "SN" || Code == "SG" || Code == "PL" || Code == "IC" || Code == "GS" || Code == "GR")
+	if (Code == "SN" || Code == "SG" || Code == "IC")
 	{
 		Reading.precipitation = snow;
+		Reading.intensity = std::max(Reading.intensity, Strength);
+		return true;
+	}
+	if (Code == "GR" || Code == "GS" || Code == "PL")
+	{
+		// the hail and the ice pellets fall in a summer storm as well: they don't make it a snowfall. With the rain or the snow of the
+		// same report they are that, alone the temperature tells
+		if (Reading.precipitation == none)
+			Reading.precipitation = automatic;
 		Reading.intensity = std::max(Reading.intensity, Strength);
 		return true;
 	}

@@ -82,7 +82,7 @@ Template Describe(std::string const &Name, std::string const &Text);
 // the name of the other include of a left and right pair ("/l-" and "/p-", "/l+" and "/p+"); empty when it isn't one of a pair
 std::string MirrorName(std::string_view Name);
 // the include whose file isn't there, made of the other one of the pair: its pole on the other side
-Template Mirrored(Template Other, std::string const &Name);
+Template Mirrored(Template Other, std::string_view Name);
 // a file of the old catenary's poles
 bool IsPoleInclude(std::string_view Name);
 

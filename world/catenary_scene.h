@@ -135,6 +135,8 @@ std::string const &catenary_scene_target();
 void catenary_scene_target( std::string_view File );
 void catenary_scene_target_request( std::string_view File );
 std::string catenary_scene_target_take();
+// the name under which the scenery has the file already, a catenary file or a layer; letter case, slashes and "./" apart. A new one: as it is
+std::string catenary_scene_file_name( std::string const &Wanted );
 struct catenary_move_result {
     std::size_t suspensions { 0 };
     std::size_t chains { 0 };
@@ -319,9 +321,10 @@ catenary_anchor_pole catenary_anchor_pole_state( std::size_t Index );
 std::size_t catenary_anchor_parts( std::size_t Index );
 // wynik solvera ostatniego złożenia (b, s, ciężary, naciągi, uwagi); nullptr gdy usunięte
 catenary::tensioner_result const *catenary_anchor_result( std::size_t Index );
+using catenary_anchor_outline = std::array<std::array<double, 3>, 4>;
 // obrys złożonego urządzenia dla edytora (współrzędne scenerii): czoło słupa i oś rolki ruchomej na wysokości rolek, góra i spód
 // kolumny ciężarów; false gdy usunięte albo niezłożone
-bool catenary_anchor_shape( std::size_t Index, double ( &Shape )[ 4 ][ 3 ] );
+bool catenary_anchor_shape( std::size_t Index, catenary_anchor_outline &Shape );
 // karty urządzeń kotwienia do wyboru (bez odmian dla typów sieci, np. 0461-2x2): nazwa, kotwienie stałe, rolki szeregowe
 struct catenary_anchor_card {
     std::string card;

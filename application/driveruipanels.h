@@ -130,11 +130,9 @@ private:
     void update_section_uart( std::vector<text_line> &Output ) const;
 #endif
 #ifdef WITH_HARDWARE_PROTOCOL_V2
-    void update_section_hardware( std::vector<text_line> &Output );
+    void update_section_hardware( std::vector<text_line> &Output ) const;
     // interactive part of the hardware section: connect, disconnect, diagnostics
     void render_section_hardware();
-    // message box a controller asked the simulator to show; rendered as its own window
-    void render_hardware_prompt();
 #endif
     // section update helpers
     std::string update_vehicle_coupler( VehicleEnd const Side );
