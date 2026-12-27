@@ -147,7 +147,11 @@ bool glidePose(double const Frame)
 
 } // namespace
 
-simulation::RavenFlocks simulation::Ravens;
+simulation::RavenFlocks &simulation::Ravens()
+{
+	static simulation::RavenFlocks instance;
+	return instance;
+}
 
 void simulation::RavenFlocks::Clear()
 {

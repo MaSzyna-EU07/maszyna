@@ -655,6 +655,13 @@ existing data.
   the trains. One too near to stop (it would need more than 6 m/s²) goes on over it. Before, the traffic drove on under
   the trains, which the road collisions make wrecks of. Notices: cars queue at the crossings before the trains; with
   `monitor` they drive on as before. Needs: nothing; `physics.collisions.road.yield no` brings back the earlier behaviour.
+- **Cars of the AI see the road they turn into at a crossroads** (#1458). They looked for the
+  vehicles ahead and for a closed level crossing along the first path of the crossroads, whichever way they went: a car
+  which turned off drove into the side of a train at a level crossing just behind the turn, or into the vehicles standing
+  there, and one which went straight on slowed down for those it was never to meet. On the crossroads itself a vehicle on
+  another way counts by the end the two ways have in common. Notices: cars queue behind a turn, and no longer slow down for
+  the road they pass by; the traffic of a scenery with crossroads (`track cross`) runs otherwise than before. Trains: no
+  change. Needs: nothing.
 - **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
   <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
   and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`

@@ -462,10 +462,11 @@ bool editor_mode::change_slip_template(TTrack const &Part, int const Index)
 	if (std::string status; false == slip_again_at(throughs, shape, pair, point, status))
 		return undo(status);
 	tool.keep_slip = record.name;
-	auto const steps{m_history.size()};
+	// the last step, not their number: a full history drops one for each it takes
+	auto const step{history_state().first};
 	auto const laid{insert_double_slip(editor_track::find_straight(*throughs[0], m_straights.tolerance), point, shape, 0)};
 	tool.keep_slip.clear();
-	if (false == laid || m_history.size() == steps)
+	if (false == laid || history_state().first == step)
 		return undo(m_straights.status.empty() ? format(STR_C("%s doesn't fit where the tracks cross"), template_name(shape).c_str()) : m_straights.status);
 	join_last_steps();
 	records_to_history();

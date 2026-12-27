@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 namespace scene
@@ -33,6 +34,15 @@ template <typename Step_> void forget_node(std::vector<Step_> &Steps, scene::bas
 				copy.model = nullptr;
 		std::erase_if(step.infra, [Node](auto const &State) { return State.saved.node == Node; });
 	}
+}
+
+// whether one step was made since the one of this serial was the last (0: there was none). Told by the steps, not by their number, which
+// stays the same once the history is full. The serials grow with each step made; a history of a single step has dropped the one before
+template <typename Step_> bool one_since(std::vector<Step_> const &Steps, std::uint64_t const Serial)
+{
+	if (Steps.empty())
+		return false;
+	return Steps.size() == 1 ? Steps.back().serial > Serial : Steps[Steps.size() - 2].serial == Serial;
 }
 
 } // namespace history_steps

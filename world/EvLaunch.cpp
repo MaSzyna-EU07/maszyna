@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/EvLaunch.h"
+#include "scene/exactplaces.h"
 #include "world/launcherwords.h"
 #include <format>
 
@@ -283,10 +284,10 @@ TEventLauncher::export_as_text_( std::ostream &Output ) const {
     // header
     Output << "eventlauncher ";
     // location
-    Output
-        << location().x << ' '
-        << location().y << ' '
-        << location().z << ' ';
+    {
+        scene::exact_places const exact { Output };
+        Output << location().x << ' ' << location().y << ' ' << location().z << ' ';
+    }
     // activation radius
     Output
         << ( dRadius > 0 ? std::sqrt( dRadius ) : dRadius ) << ' ';

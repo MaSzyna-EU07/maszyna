@@ -57,7 +57,11 @@ bool moths_fly()
 
 } // namespace
 
-gfx::moths gfx::Moths;
+gfx::moths &gfx::Moths()
+{
+	static gfx::moths instance;
+	return instance;
+}
 
 // a light point of the frame: the lamp met for the first time within the range is decided on, and gets a swarm if it's chosen
 void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Camera, unsigned int const Framestamp, double const Range)

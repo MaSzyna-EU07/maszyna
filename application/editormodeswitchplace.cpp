@@ -373,10 +373,11 @@ void editor_mode::finish_switch_placement()
 	}
 	if (problem.has_value())
 		flash_switch_problem(*problem);
-	auto const steps{m_history.size()};
+	// the last step, not their number: a full history drops one for each it takes
+	auto const step{history_state().first};
 	// laid elsewhere than it was dragged to: told with what it's laid of
 	auto const moved = [&]() {
-		if (false == problem.has_value() || m_history.size() == steps)
+		if (false == problem.has_value() || history_state().first == step)
 			return;
 		tool.status += (tool.status.empty() ? "" : "\n") + problem->text;
 		ui()->set_status(tool.status, true);

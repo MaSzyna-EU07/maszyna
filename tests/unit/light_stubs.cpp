@@ -156,7 +156,11 @@ catenary_arcing::settings const &catenary_arcing::parameters()
 namespace gfx
 {
 
-moths Moths; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+moths &Moths()
+{
+	static moths instance;
+	return instance;
+}
 void moths::reset() { test::light_calls().emplace_back("moths forgotten"); } // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
 void moths::update(std::vector<local_lights::light> const &Lights, glm::dvec3 const &, unsigned int const Framestamp) // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
 {

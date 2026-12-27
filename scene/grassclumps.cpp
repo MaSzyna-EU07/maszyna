@@ -22,7 +22,11 @@ http://mozilla.org/MPL/2.0/.
 namespace scene
 {
 
-ClassicGrassClumps GrassClumps;
+ClassicGrassClumps &GrassClumps()
+{
+	static ClassicGrassClumps instance;
+	return instance;
+}
 
 namespace
 {

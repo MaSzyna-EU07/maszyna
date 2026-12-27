@@ -831,8 +831,8 @@ bool opengl46_renderer::Render()
 			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
 			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
 			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weather.fog_range(), vr != nullptr)};
-			simulation::Particles.snow_sight(wakeview.sight.range);
-			m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			simulation::particles().snow_sight(wakeview.sight.range);
+			m_snowwake.Update(simulation::particles().snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
 			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params(), wakeview.clearBox);
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
 		}
@@ -2138,7 +2138,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// the depth drawn so far, which the particles of the gpu fade in front of
 		m_particlesoft =
 			( Global.gfx_particles_soft > 0.f )
-			&& ( ( Global.Smoke && Global.gfx_smoke_gpu && ( false == simulation::Particles.sequence().empty() ) ) || ( Global.gfx_precipitation_gpu && ( Global.Overcast > 1.f ) ) )
+			&& ( ( Global.Smoke && Global.gfx_smoke_gpu && ( false == simulation::particles().sequence().empty() ) ) || ( Global.gfx_precipitation_gpu && ( Global.Overcast > 1.f ) ) )
 			&& Setup_Particles_Depth( vp );
 
 		// particles
@@ -5888,7 +5888,7 @@ void opengl46_renderer::modelviewOfDraws(glm::mat4 const &modelview)
 // the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the moths of the atlas fx/butterflies
 void opengl46_renderer::renderMoths(glm::mat4 const &future)
 {
-	auto const &swarms{gfx::Moths.Swarms()};
+	auto const &swarms{gfx::Moths().Swarms()};
 	if (swarms.empty())
 	{
 		return;
@@ -5982,12 +5982,12 @@ void opengl46_renderer::Render_particles()
 	// the smoke of the gpu, when its programs could be made; otherwise the particle manager simulates it on the cpu. a switch
 	// takes effect from the next update of the manager
 	auto const gpu{Global.gfx_smoke_gpu && m_gpuparticles.smoke_available()};
-	simulation::Particles.gpu(gpu);
+	simulation::particles().gpu(gpu);
 	if (gpu)
 	{
 		if (Global.Smoke)
 		{
-			m_gpuparticles.simulate_smoke(simulation::Particles, m_renderpass.pass_camera.position());
+			m_gpuparticles.simulate_smoke(simulation::particles(), m_renderpass.pass_camera.position());
 			m_renderpass.draw_stats.particles = static_cast<int>(m_gpuparticles.render_smoke(Particles_View()));
 		}
 		return;
@@ -6110,16 +6110,16 @@ void opengl46_renderer::Render_precipitation()
 
 void opengl46_renderer::Render_editor_overlay()
 {
-	if (false == EditorModeFlag || EditorOverlay.batches.empty())
+	if (false == EditorModeFlag || EditorOverlay().batches.empty())
 		return;
 	glDebug("Render_editor_overlay");
 
-	if (m_editor_overlay_revision != EditorOverlay.revision)
+	if (m_editor_overlay_revision != EditorOverlay().revision)
 	{
-		m_editor_overlay_revision = EditorOverlay.revision;
+		m_editor_overlay_revision = EditorOverlay().revision;
 		if (m_editor_overlay_bank == null_handle)
 			m_editor_overlay_bank = Create_Bank();
-		auto const &batches{EditorOverlay.batches};
+		auto const &batches{EditorOverlay().batches};
 		for (std::size_t i = 0; i < batches.size(); ++i)
 		{
 			gfx::vertex_array vertices;
@@ -6138,7 +6138,7 @@ void opengl46_renderer::Render_editor_overlay()
 	}
 
 	::glPushMatrix();
-	auto const origin{EditorOverlay.origin - m_renderpass.pass_camera.position()};
+	auto const origin{EditorOverlay().origin - m_renderpass.pass_camera.position()};
 	::glTranslated(origin.x, origin.y, origin.z);
 	::glDisable(GL_CULL_FACE);
 	::glDepthMask(GL_FALSE);
@@ -6146,7 +6146,7 @@ void opengl46_renderer::Render_editor_overlay()
 	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
 	model_ubs.param[1] = glm::vec4(0.f);
 	model_ubs.param[2] = glm::vec4(0.f);
-	auto const &batches{EditorOverlay.batches};
+	auto const &batches{EditorOverlay().batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{
 		if (batches[i].points.empty() || m_editor_overlay_geometry[i] == null_handle)

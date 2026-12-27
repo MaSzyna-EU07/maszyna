@@ -41,7 +41,7 @@ opengl46_particles::update( opengl_camera const &Camera ) {
 	// NOTE: arranged by distance to camera: over the cap on the particles of a view the nearest ones are drawn
 	std::multimap<float, smoke_source const &> sources;
 
-	for( auto const &source : simulation::Particles.sequence() ) {
+	for( auto const &source : simulation::particles().sequence() ) {
 		if( false == Camera.visible( source.area() ) ) { continue; }
 		// NOTE: the distance is negative when the camera is inside the source's bounding area
 		sources.emplace(

@@ -510,6 +510,10 @@ glm::dvec3 LoadPoint(cParser &Input);
 // extracts a group of tokens from provided data stream
 std::string deserialize_random_set(cParser &Input, char const *Break = "\n\r\t ;");
 
+// extracts a group of tokens from provided data stream, returns all of them, first the one deserialize_random_set() picks.
+// it draws from the shared run seed the same way, so either may read a set without a change to what is drawn after it
+std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Break = "\n\r\t ;");
+
 // extracts a group of tokens from provided data stream, returns all of them.
 // a single token, not enclosed in "[]", is returned as one element sequence
 std::vector<std::string> deserialize_set(cParser &Input, char const *Break = "\n\r\t ;");

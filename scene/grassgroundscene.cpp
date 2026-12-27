@@ -33,7 +33,11 @@ http://mozilla.org/MPL/2.0/.
 namespace scene
 {
 
-ClassicGrassGround GrassGround;
+ClassicGrassGround &GrassGround()
+{
+	static ClassicGrassGround instance;
+	return instance;
+}
 
 namespace
 {

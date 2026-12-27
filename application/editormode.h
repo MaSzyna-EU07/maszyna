@@ -986,6 +986,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::optional<std::uint64_t> m_saved_edits;
 	std::optional<std::pair<std::uint64_t, std::size_t>> m_saved_state;
 	std::pair<std::uint64_t, std::size_t> history_state() const;
+	// whether one step was made since the one of this serial was the last (history_steps::one_since())
+	bool one_step_since(std::uint64_t Serial) const;
 	void watch_history() const;
 	void mark_saved();
 	bool unsaved() const;
@@ -3199,14 +3201,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			glm::dvec3 location{0.0}; // of the signal, which follows a dragged track without a new step of the history
 			gauge_tool::gauge_hit hit;
 		} gauge;
-		// the signal the gizmo has taken: as it stood then, the frame of its models, the size of the history before the step of the
-		// gizmo and the directives of its indicators
+		// the signal the gizmo has taken: as it stood then, the frame of its models, the serial of the last step of the
+		// history before the one of the gizmo and the directives of its indicators
 		struct
 		{
 			scene::instance_handle instance{0};
 			signal_standing from;
 			glm::dmat3 frame{1.0};
-			std::size_t history{0};
+			std::uint64_t history{0};
 			std::vector<std::pair<scene::instance_handle, std::string>> directives;
 		} gizmo;
 		std::string status;

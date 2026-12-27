@@ -100,6 +100,6 @@ class ClassicGrassGround
 	std::string season; // the time of the year shown the chunks were made for
 };
 
-extern ClassicGrassGround GrassGround;
+ClassicGrassGround &GrassGround();
 
 } // namespace scene
