@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "physics/bufferstop.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "world/Track.h"
 #include "world/bufferstops.h"
 
@@ -98,8 +98,8 @@ bool TDynamicObject::HasTrackEndNotice() const {
 
 void TDynamicObject::FindTrackEnds() {
 
-	auto const active{simulation::Paths.buffer_stops() > 0 && Global.buffer_stops != global_settings::bufferstop_mode::off &&
-	                  Global.collisions != global_settings::collision_model::old && TestFlag(physics->CategoryFlag, 1) &&
+	auto const active{simulation::Paths.buffer_stops() > 0 && Global.buffer_stops != GlobalSimulation::bufferstop_mode::off &&
+	                  Global.collisions != GlobalSimulation::collision_model::old && TestFlag(physics->CategoryFlag, 1) &&
 	                  false == physics->DamageFlag.HasAll(VehicleDamage::derailed) && RaTrackGet() != nullptr};
 	for (auto const end : VehicleEnds) {
 		auto &contact{physics->TrackEnds[end]};

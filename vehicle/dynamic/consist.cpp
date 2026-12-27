@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -38,7 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -446,7 +447,7 @@ TDynamicObject::FindClosedCrossing( int const Direction, double const Range ) co
     // behave as before
     if( false == Global.collisionsRoadYield
      || false == Global.collisionsRoad
-     || Global.collisions != global_settings::collision_model::physical ) {
+     || Global.collisions != GlobalSimulation::collision_model::physical ) {
         return std::nullopt;
     }
     auto const *zones { simulation::Vehicles.CrossingZones() };

@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Train.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "world/RailJoints.h"

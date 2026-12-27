@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/scenarioloaderuilayer.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "rendering/renderer.h"
 #include "utilities/translation.h"
 #include "application/uifonts.h"

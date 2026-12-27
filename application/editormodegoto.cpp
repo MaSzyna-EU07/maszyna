@@ -11,13 +11,14 @@ http://mozilla.org/MPL/2.0/.
 // and the places of the camera kept next to the scenery (<scenery>.kamery)
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormodegoto.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorPlaces.hpp"
+#include "editor/editorTerrainStreamer.hpp"
 #include "environment/georeference.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 
@@ -25,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <fstream>
+#include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -83,36 +86,32 @@ std::string camerasFile()
 
 } // namespace
 
-void editor_mode::go_to_plan(glm::dvec2 const &Plan)
+void GoToWindow::goToPlan(glm::dvec2 const &Plan)
 {
-	glm::dvec3 target{Plan.x, Camera.Pos.y, Plan.y};
+	glm::dvec3 target{Plan.x, view.camera_position().y, Plan.y};
 	double ground{0.0};
-	auto const known{m_streamer.height_at(Plan.x, Plan.y, ground)};
+	auto const known{streamer.height_at(Plan.x, Plan.y, ground)};
 	if (known)
 		target.y = ground;
 	if (Global.EditorOrtho || false == known)
 	{
 		// the top view, or no ground there to look down at: the camera only moves over
-		m_focus_active = false;
-		Camera.Pos.x = target.x;
-		Camera.Pos.z = target.z;
-		Camera.Velocity = glm::dvec3{0.0};
-		Global.pCamera = Camera;
+		view.place_camera({target.x, view.camera_position().y, target.z}, view.camera_angle());
 		return;
 	}
 	// from the side the camera looks from, down at the point
-	auto const yaw{static_cast<double>(Camera.Angle.y)};
+	auto const yaw{static_cast<double>(view.camera_angle().y)};
 	auto const pitch{glm::radians(35.0)};
 	glm::dvec3 const look{-std::sin(yaw) * std::cos(pitch), -std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
-	fly_to(target, look, 150.0);
+	view.fly_to(target, look, 150.0);
 }
 
-void editor_mode::read_camera_places()
+void GoToWindow::readPlaces()
 {
-	if (m_camera_places_of == Global.SceneryFile)
+	if (placesOf == Global.SceneryFile)
 		return;
-	m_camera_places_of = Global.SceneryFile;
-	m_camera_places.clear();
+	placesOf = Global.SceneryFile;
+	places.clear();
 	// a place a line: x y z pitch yaw roll name
 	std::ifstream file{camerasFile()};
 	std::string line;
@@ -121,28 +120,28 @@ void editor_mode::read_camera_places()
 		if (line.empty() || line[0] == '#')
 			continue;
 		std::istringstream words{line};
-		camera_place place;
+		CameraPlace place;
 		if (false == static_cast<bool>(words >> place.position.x >> place.position.y >> place.position.z >> place.angle.x >> place.angle.y >> place.angle.z))
 			continue;
 		std::getline(words >> std::ws, place.name);
 		if (place.name.ends_with('\r'))
 			place.name.pop_back();
-		m_camera_places.push_back(std::move(place));
+		places.push_back(std::move(place));
 	}
 }
 
-void editor_mode::write_camera_places() const
+void GoToWindow::writePlaces() const
 {
 	std::ofstream file{camerasFile(), std::ios::trunc};
 	file << "# the places of the camera kept in the editor (Map, Go to): x y z pitch yaw roll name\n";
-	for (auto const &place : m_camera_places)
+	for (auto const &place : places)
 		file << std::format("{:.2f} {:.2f} {:.2f} {:.5f} {:.5f} {:.5f} ", place.position.x, place.position.y, place.position.z, place.angle.x, place.angle.y, place.angle.z)
 		     << place.name << '\n';
 	if (false == static_cast<bool>(file))
 		WriteLog("Editor: can't write the places of the camera next to the scenery", logtype::generic);
 }
 
-void editor_mode::render_go_to_map(std::optional<glm::dvec2> const &Origin)
+void GoToWindow::renderMap(std::optional<glm::dvec2> const &Origin)
 {
 	if (false == Origin.has_value())
 	{
@@ -153,121 +152,117 @@ void editor_mode::render_go_to_map(std::optional<glm::dvec2> const &Origin)
 	auto const width{ImGui::GetContentRegionAvail().x};
 	auto const height{std::round(std::min(width * 0.8f, ImGui::GetFontSize() * 20.0f))};
 	ImGui::BeginChild("##gotomap", ImVec2(width, height), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	m_goto_map.render({width, height});
+	map.render({width, height});
 	ImGui::EndChild();
 	map_credit();
 	if (false == Origin.has_value())
 		return;
-	glm::dvec2 const camera{Origin->x - Camera.Pos.x, Origin->y + Camera.Pos.z};
+	glm::dvec2 const camera{Origin->x - view.camera_position().x, Origin->y + view.camera_position().z};
 	if (ImGui::Button(STR_C("Show the camera##goto")))
 	{
-		m_goto_map.pick(camera);
-		m_goto_map.show(camera, 8.0);
+		map.pick(camera);
+		map.show(camera, 8.0);
 	}
-	if (m_goto_map.picked())
+	if (map.picked())
 	{
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Go to the point clicked")))
-			go_to_plan(planOf(*Origin, m_goto_map.point()));
+			goToPlan(planOf(*Origin, map.point()));
 	}
 	auto const degrees{editor_geo::to_degrees(camera)};
 	ImGui::TextDisabled(STR_C("Camera: %.5f N, %.5f E (X %.0f, Y %.0f in PUWG 1992)"), degrees.x, degrees.y, camera.y, camera.x);
 }
 
-void editor_mode::render_go_to_towns(std::optional<glm::dvec2> const &Origin)
+void GoToWindow::renderTowns(std::optional<glm::dvec2> const &Origin)
 {
 	// a build which can't ask a server has the map and the places of the camera alone
 	if (false == editor_places::search::available())
 		return;
-	m_goto_towns.update();
+	towns.update();
 	auto const button{STR("Search##goto")};
 	ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(button.c_str(), nullptr, true).x - ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::GetStyle().ItemSpacing.x));
-	auto const entered{ImGui::InputTextWithHint("##gotosearch", STR_C("Find a town or village..."), m_goto_query.data(), m_goto_query.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
+	auto const entered{ImGui::InputTextWithHint("##gotosearch", STR_C("Find a town or village..."), query.data(), query.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	item_tooltip(STR_C("The name written in full, with its Polish letters, searched on Enter or with the button: not as it's typed"));
 	ImGui::SameLine();
-	ImGui::BeginDisabled(m_goto_towns.busy());
+	ImGui::BeginDisabled(towns.busy());
 	if (ImGui::Button(button.c_str()) || entered)
 	{
-		m_goto_towns.ask(m_goto_query.data());
-		m_goto_found = std::numeric_limits<std::size_t>::max();
+		towns.ask(query.data());
+		chosenTown = std::numeric_limits<std::size_t>::max();
 	}
 	ImGui::EndDisabled();
-	auto const &found{m_goto_towns.found()};
-	if (m_goto_towns.busy())
+	auto const &found{towns.found()};
+	if (towns.busy())
 		ImGui::TextDisabled("%s", STR_C("Searching..."));
-	else if (m_goto_towns.failed())
+	else if (towns.failed())
 		ImGui::TextWrapped("%s", STR_C("The search isn't available now: the geocoding service of GUGiK didn't answer"));
-	else if (found.empty() && false == m_goto_towns.query().empty())
+	else if (found.empty() && false == towns.query().empty())
 		ImGui::TextWrapped("%s", STR_C("No town or village of that name. The name must be written in full, with its Polish letters"));
 	if (auto const rows{std::min(6.0f, static_cast<float>(found.size()) + 0.4f)}; false == found.empty() && ImGui::BeginListBox("##gotofound", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing())))
 	{
-		render_go_to_found(Origin);
+		renderFound(Origin);
 		ImGui::EndListBox();
 	}
 	std::optional<glm::dvec2> point;
-	if (m_goto_found < found.size())
-		point = eastNorth(found[m_goto_found]);
+	if (chosenTown < found.size())
+		point = eastNorth(found[chosenTown]);
 	auto const chosen{point.has_value() && Origin.has_value()};
 	ImGui::BeginDisabled(false == chosen);
 	if (main_button(STR_C("Go to the place found"), ImVec2(-FLT_MIN, tall_button_height())) && chosen)
-		go_to_plan(planOf(*Origin, *point));
+		goToPlan(planOf(*Origin, *point));
 	ImGui::EndDisabled();
 	credit_line(STR("Towns and villages: GUGiK, Uniwersalna Usługa Geokodowania"));
 }
 
-void editor_mode::render_go_to_found(std::optional<glm::dvec2> const &Origin)
+void GoToWindow::renderFound(std::optional<glm::dvec2> const &Origin)
 {
-	auto const &found{m_goto_towns.found()};
+	auto const &found{towns.found()};
 	for (std::size_t i = 0; i < found.size(); ++i)
 	{
 		auto const &entry{found[i]};
 		auto const label{std::format("{}, {}##{}", entry.name, entry.where, i)};
 		auto const point{eastNorth(entry)};
-		if (ImGui::Selectable(label.c_str(), i == m_goto_found))
+		if (ImGui::Selectable(label.c_str(), i == chosenTown))
 		{
-			m_goto_found = i;
+			chosenTown = i;
 			if (point.has_value())
 			{
-				m_goto_map.pick(*point);
-				m_goto_map.show(*point, 8.0);
+				map.pick(*point);
+				map.show(*point, 8.0);
 			}
 		}
 		if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) && Origin.has_value() && point.has_value())
-			go_to_plan(planOf(*Origin, *point));
+			goToPlan(planOf(*Origin, *point));
 	}
 }
 
-void editor_mode::render_camera_places()
+void GoToWindow::renderPlaces()
 {
-	read_camera_places();
+	readPlaces();
 	ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Add the camera")).x - ImGui::GetStyle().FramePadding.x * 4.0f));
-	auto const named{ImGui::InputTextWithHint("##placename", STR_C("Name of the place..."), m_camera_place_name.data(), m_camera_place_name.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
+	auto const named{ImGui::InputTextWithHint("##placename", STR_C("Name of the place..."), placeName.data(), placeName.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Add the camera")) || named)
 	{
-		camera_place place;
-		place.position = Camera.Pos;
-		place.angle = glm::dvec3{Camera.Angle};
-		place.name = m_camera_place_name[0] != '\0' ? std::string{m_camera_place_name.data()} : std::format("{} {}", STR("place"), m_camera_places.size() + 1);
-		m_camera_places.push_back(std::move(place));
-		m_camera_place_name[0] = '\0';
-		write_camera_places();
+		CameraPlace place;
+		place.position = view.camera_position();
+		place.angle = glm::dvec3{view.camera_angle()};
+		place.name = placeName[0] != '\0' ? std::string{placeName.data()} : std::format("{} {}", STR("place"), places.size() + 1);
+		places.push_back(std::move(place));
+		placeName[0] = '\0';
+		writePlaces();
 	}
 	item_tooltip(STR_C("Keeps where the camera stands and where it looks; kept next to the scenery, in <scenery>.kamery"));
-	if (m_camera_places.empty())
+	if (places.empty())
 		ImGui::TextDisabled("%s", STR_C("None kept yet"));
 	std::optional<std::size_t> removed;
-	for (std::size_t i = 0; i < m_camera_places.size(); ++i)
+	for (std::size_t i = 0; i < places.size(); ++i)
 	{
-		auto const &place{m_camera_places[i]};
+		auto const &place{places[i]};
 		ImGui::PushID(static_cast<int>(i));
 		if (ImGui::Button(STR_C("Jump##place")))
 		{
-			m_focus_active = false;
-			Camera.Pos = place.position;
-			Camera.Angle = glm::vec3{place.angle};
-			Camera.Velocity = glm::dvec3{0.0};
-			Global.pCamera = Camera;
+			view.place_camera(place.position, glm::vec3{place.angle});
 		}
 		ImGui::SameLine();
 		ImGui::TextUnformatted(place.name.c_str());
@@ -281,25 +276,25 @@ void editor_mode::render_camera_places()
 	}
 	if (removed.has_value())
 	{
-		m_camera_places.erase(m_camera_places.begin() + static_cast<std::ptrdiff_t>(*removed));
-		write_camera_places();
+		places.erase(places.begin() + static_cast<std::ptrdiff_t>(*removed));
+		writePlaces();
 	}
 }
 
-void editor_mode::render_go_to_window()
+void GoToWindow::render_windows()
 {
-	if (false == m_goto_open)
+	if (false == shown)
 		return;
 	ImGui::SetNextWindowSize(ImVec2(420.0f, 640.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin(STR_C("Go to###goto"), &m_goto_open))
+	if (ImGui::Begin(STR_C("Go to###goto"), &shown))
 	{
 		auto const origin{originEastNorth()};
 		if (ImGui::CollapsingHeader(STR_C("Map##goto"), ImGuiTreeNodeFlags_DefaultOpen))
-			render_go_to_map(origin);
+			renderMap(origin);
 		if (ImGui::CollapsingHeader(STR_C("Towns and villages##goto"), ImGuiTreeNodeFlags_DefaultOpen))
-			render_go_to_towns(origin);
+			renderTowns(origin);
 		if (ImGui::CollapsingHeader(STR_C("Places of the camera##goto"), ImGuiTreeNodeFlags_DefaultOpen))
-			render_camera_places();
+			renderPlaces();
 	}
 	ImGui::End();
 }

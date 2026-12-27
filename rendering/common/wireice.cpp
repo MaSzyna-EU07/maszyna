@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "environment/snowcover.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 
 namespace gfx
 {

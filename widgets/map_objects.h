@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "world/Event.h"
 #include "scene/scene.h"
 #include "world/MemCell.h"

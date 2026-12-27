@@ -6,7 +6,7 @@
 #include "scene/sn_utils.h"
 #include "utilities/Timer.h"
 #include "application/application.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 #include <cmath>
 #include <format>

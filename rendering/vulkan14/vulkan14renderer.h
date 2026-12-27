@@ -22,8 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrybank.h"
 #include "rendering/light.h"
 #include "rendering/lightarray.h"
-#include "utilities/Globals.h"
 #include "utilities/functionref.h"
+#include "utilities/globalgraphics.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/glassinsects.h"
 #include "rendering/common/scenewalk.h"
@@ -922,7 +922,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	struct settingsBeforeVr
 	{
 		bool renderthread;
-		global_settings::antialiasing_mode antialiasing;
+		GlobalGraphics::antialiasing_mode antialiasing;
 		bool shadergamma;
 	};
 	std::optional<settingsBeforeVr> beforeVr;

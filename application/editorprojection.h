@@ -9,13 +9,17 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "application/editormode.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "imgui/imgui.h"
 #include "imgui/ImGuizmo.h"
 
+#include <cmath>
 #include <limits>
+
+// the projection of the camera of the editor, editor_mode::projection_matrix(): asked for here, so that the tools drawing over the view
+// take neither editormode.h nor its changes
+glm::mat4 EditorProjection(float const Aspect);
 
 namespace overlay_color
 {
@@ -37,7 +41,7 @@ class screen_projection
 		m_size = io.DisplaySize;
 		m_camera = GfxRenderer->Camera_Position();
 		float const aspect = m_size.y > 0.0f ? m_size.x / m_size.y : 1.0f;
-		m_viewprojection = editor_mode::projection_matrix(aspect) * GfxRenderer->Camera_View_Matrix();
+		m_viewprojection = EditorProjection(aspect) * GfxRenderer->Camera_View_Matrix();
 	}
 
 	glm::vec4 clip(glm::dvec3 const &Point) const
@@ -124,18 +128,18 @@ struct gizmo_frame
 	gizmo_frame()
 	{
 		ImGuizmo::BeginFrame();
-		ImGuizmo::SetOrthographic(Global.EditorOrtho);
+		ImGuizmo::SetOrthographic(GetGlobalSession().EditorOrtho);
 		ImGuiIO const &io = ImGui::GetIO();
 		ImGuizmo::SetRect(0.0f, 0.0f, io.DisplaySize.x, io.DisplaySize.y);
 		view = GfxRenderer->Camera_View_Matrix();
 		camera = GfxRenderer->Camera_Position();
-		projection = editor_mode::projection_matrix(io.DisplaySize.y > 0.0f ? io.DisplaySize.x / io.DisplaySize.y : 1.0f);
+		projection = EditorProjection(io.DisplaySize.y > 0.0f ? io.DisplaySize.x / io.DisplaySize.y : 1.0f);
 	}
 	// moves the gizmo, placed at the point given in world space, with snapping to the step when ctrl is held
 	bool manipulate(ImGuizmo::OPERATION const Operation, glm::mat4 &Gizmo, float const Snap, glm::mat4 *Delta = nullptr, ImGuizmo::MODE const Mode = ImGuizmo::WORLD) const
 	{
 		glm::vec3 snapvalue(Snap);
-		float const *snap = Global.ctrlState && Snap > 0.0f ? &snapvalue.x : nullptr;
+		float const *snap = GetGlobalSession().ctrlState && Snap > 0.0f ? &snapvalue.x : nullptr;
 		drawn = ImGui::GetFrameCount();
 		return ImGuizmo::Manipulate(&view[0][0], &projection[0][0], Operation, Mode, &Gizmo[0][0], Delta != nullptr ? &(*Delta)[0][0] : nullptr, snap);
 	}

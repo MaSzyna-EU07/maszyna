@@ -9,11 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 // The catenary tool of the editor (sieć trakcyjna): its state and workings. The editor (editormode.h) holds it behind a
 // pointer and calls it through a few fixed hooks, so a change here rebuilds only editormodecatenary.cpp, not the files
-// which include editormode.h. The tool is a friend of editor_mode and reaches the editor through `e`.
+// which include editormode.h; nor does a change of editormode.h rebuild it: the tool reaches the editor through its services (`e`,
+// application/editortool.h). The hooks are in application/editormodehooks.cpp.
 
 #pragma once
 
-#include "application/editormode.h"
+#include "application/editortool.h"
+#include "editor/editorCommands.hpp"
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
 #include "world/catenary_conversion.h"
@@ -53,10 +55,10 @@ struct catenary_overlap; // world/catenary_scene.h
 
 struct catenary_editor
 {
-	explicit catenary_editor(editor_mode &Editor) : e{Editor} {}
-	editor_mode &e;
-	using track_intent = editor_mode::track_intent;
-	using key_hint = editor_mode::key_hint;
+	explicit catenary_editor(editor_services &Editor) : e{Editor} {}
+	editor_services &e;
+	using track_intent = TrackIntent;
+	using key_hint = KeyHint;
 	// what a catenary intent (track_intent::kind::catenary) is about, in its detail
 	enum class intent_detail { place, select, chain, gantry, mast, anchor, power, insulator, disconnector };
 	static bool is_intent(track_intent const &Intent, intent_detail const Detail)

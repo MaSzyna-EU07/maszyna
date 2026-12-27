@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 #include "input/eventkeys.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"

@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "world/catenary_scene.h"
 #include "world/catenary_suspension.h"

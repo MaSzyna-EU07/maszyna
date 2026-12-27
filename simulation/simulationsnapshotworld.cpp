@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
+#include "rendering/particles.h"
 #include "simulation/simulationautosave.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationsnapshotcab.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationsnapshotwriter.h"
+#include "simulation/simulationstateserializer.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "simulation/yearday.h"
@@ -392,7 +394,7 @@ void capture_weather(document &Document)
 
 	auto const &weather{Environment.weather()};
 	auto const now{weather.state()};
-	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != global_settings::weather_mode::scenery, Global.physics_weather.enabled)};
+	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != GlobalSimulation::weather_mode::scenery, Global.physics_weather.enabled)};
 	if (sky)
 		set_sky(Document.add("weatherstate", "sky"), now.sky);
 	if (snow)
@@ -2833,7 +2835,7 @@ bool take_ai_driver(std::string_view const Vehicle)
 
 namespace {
 
-// the pause of the player (command pausetoggle), global_settings::iPause
+// the pause of the player (command pausetoggle), GlobalSimulation::iPause
 constexpr int player_pause{2};
 
 // has the scenery load with the day of the year of the snapshot rather than the one of the settings: the trees made for a season

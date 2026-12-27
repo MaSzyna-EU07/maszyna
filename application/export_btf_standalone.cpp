@@ -1,7 +1,7 @@
 #include "stdafx.h"
 
 #include "scene/sceneterrain.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 
 // converts text terrain file to binary format. returns: 0 on success, 1 otherwise
