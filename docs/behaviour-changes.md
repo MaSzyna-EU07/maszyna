@@ -143,6 +143,20 @@ existing data.
   stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
   at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,
   or a signal ahead lets it go. Notices: scripts; an event of a scenery never sends `ShuntVelocity`. Needs: nothing.
+- **A shunting driver whom the signal ahead lets go doesn't turn round for one behind them** (#1336). With a farther
+  signal at stop, the AI took its way ahead for closed and turned to a signal behind it which let it go; there it found
+  the same the other way, and turned there and back every 4 s for good, e.g. told to couple to vehicles past a shunting
+  signal. It now goes on up to that farther signal. Where vehicles just past the signal ahead leave it no way to go, it
+  turns round as before, and no longer turns back at once for the vehicles now behind it. Notices: engines shunting
+  between two signals which both let them go. Needs: nothing.
+- **The W4 of a stop doesn't hold an engine told to shunt there** (#1337). A driver told `Shunt` by a command while
+  standing at the W4 of the next stop of their timetable was made one of a train again at once, and waited for the
+  departure; so was an engine which had left its coaches elsewhere at the station and came by the W4 on its way round
+  them. Now that W4 doesn't count for a driver told to shunt at it or to leave vehicles (`Shunt x 0`) until they drive a
+  train again, by `Shunt -3 ...` or a main signal; at the W4 they then wait for the departure as before, and so they do at
+  the W4 of the next stations, also one they come to by a shunting signal. A whole train on its way to its first station
+  by shunting still becomes a train at the W4 there, and the last station of a timetable is as before. Notices: sceneries
+  and scripts which give `Shunt` to a train with a timetable at its stop, without `@` there. Needs: nothing.
 - **The AI's wagon inspector sets G/P/R by Cw-1 par. 18-19 and cuts out the brake of wagons without G in a G train**
   (#282 and its review commits). A cut-out skipped on the run is done once the train stands. `ai.brakesetting.cw1 no`
   in eu07.ini restores the earlier behaviour (default yes). Notices: another brake setting of formed freight and
@@ -526,6 +540,14 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the timetable an event gave, the date and the grip of the rails.** A train given a timetable of a folder
+  (`Timetable:folder/name`) while the scenery ran had none after loading, and now has it with the shift of its hours. The sun and
+  the trees are those of the day of the save, also with the clocks changed since, the grip set by an event of the kind `friction`
+  comes back, and an AI driver charging the brakes before it starts goes on with that. The grip is the one of the save also when
+  no event set it: another `friction` in eu07.ini works on the games started anew, not on those saved before the change. A car
+  near a level crossing notices the train at the moment it would have without the loading, not up to a second off it. Games
+  saved before have the sun and the trees of their day too, and otherwise load as they did.
+  Notices: players who load saved games. Needs: nothing.
 - **A snapshot of the simulation keeps which couplers broke.** Before, a vehicle loaded had the damage and yet the driving aid
   (F1) didn't offer the repair which takes it off, and an automatic coupler torn off caught again. Snapshots taken before load
   as they did. Notices: players who load snapshots. Needs: nothing.
@@ -670,7 +692,7 @@ existing data.
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
   all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
-  The format of the snapshots is of version 4. Older ones load as before, with a line in the log, and one of a newer version
+  The format of the snapshots is of version 5. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
   precipitation with the change under way, the snow, the state of the rails, the ice on the water and the tracks the trains
@@ -688,6 +710,26 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
+- **A saved game loads after small changes of the scenery.** Until now a track, an event, a memory cell or a vehicle more or
+  less refused it. A snapshot now also keeps where each track it names stands and which events it names, and what it needs is
+  looked for in the scenery: a track where it stood (within 1 cm, of the same kind and length, a switch with both its ways),
+  the vehicles and the events by their names. When all of it is there, the game goes on, and what is new in the scenery is as
+  at its start, but new events which run by themselves at the start (`onstart`, a negative delay) don't run; a window tells the player who loaded it from the list. When a track isn't there or two stand in its place, a
+  vehicle or an event is gone, a vehicle is of another type now, or a new vehicle stands where a train of the saved game does, it is refused as before and the
+  log says why. **A track moved under a train now refuses the snapshot** also when nothing else has changed; before, the train
+  was put on the moved track. Snapshots taken before, and those taken with `world.regions yes`, are still refused after any
+  such change. Notices: players who load saved games, authors of sceneries. Needs: nothing.
+- **A damaged saved game is read more carefully.** A number of a snapshot which isn't finite isn't taken, nor is a list with one in
+  it: what it stands for stays as the scenery has it, and the log names the value. A vehicle whose saved place isn't made of
+  numbers stays where the scenery put it, the state of a driver and what a vehicle does (its speed, its forces, the position of
+  the driver's brake valve) are taken within the ranges the game reaches, a driver said to couple with no vehicle given looks for it again, a region of the logic with numbers its things can't have is left out, a timetable is
+  looked for in the folder of the game only, for the sceneries too, and a file above 128 MB isn't read. Files the game wrote
+  load as before. Notices: players who load saved games. Needs: nothing.
+- **A snapshot of the simulation keeps where the things without a name stand** which it names by their places in the
+  scenery ("#12"): tracks, models, wires, power sources and launchers. A model added to a scenery or taken out of it
+  doesn't refuse a snapshot, but moved those places, and the lights, the moved parts or the hiding of one model could go
+  to another. Such a model is now found where it stood; if none or more than one is there, its entry is left out and the
+  log tells so. Snapshots taken before load as they did. Notices: players who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the scenario and the trainsets it was started with.** Without `-s`,
   `--load-snapshot` loads that scenario, with the trainsets chosen in the launcher of the game. When the file of the
   scenario isn't what it was, which is so for each copy `$<scenario>.scn` after another start from Starter.exe or

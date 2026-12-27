@@ -12,8 +12,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <format>
+#include <string>
 #include <string_view>
 
+#include "utilities/Logs.h"
 #include "utilities/parser.h"
 
 namespace sweep_reading {
@@ -35,10 +38,15 @@ constexpr std::array<FlagProperty, 6> flag_properties{{
     {"platform", &Statement::platform, true},
 }};
 
-// the number of the anchor, the origin for a name there isn't
-int anchorNumber(std::array<std::string_view, 5> const &names, std::string_view const name) {
+// the number of the anchor read next, the origin for a name there isn't
+int readAnchor(std::array<std::string_view, 5> const &names, cParser &input) {
+	auto const name{input.getToken<std::string>()};
 	auto const found{std::ranges::find(names, name)};
-	return found != names.end() ? static_cast<int>(found - names.begin()) : 0;
+	if (found == names.end()) {
+		ErrorLog(std::format(R"(Bad sweep: unknown anchor "{}" in file "{}" (line {}), the origin is taken)", name, input.Name(), input.Line()));
+		return 0;
+	}
+	return static_cast<int>(found - names.begin());
 }
 
 
@@ -60,8 +68,8 @@ bool readModelProperty(cParser &input, std::string_view const property, Statemen
 	else if (property == "parameters")
 		readParameters(input, output.parameters);
 	else if (property == "anchor") {
-		output.sideAnchor = anchorNumber(SideAnchors, input.getToken<std::string>());
-		output.heightAnchor = anchorNumber(HeightAnchors, input.getToken<std::string>());
+		output.sideAnchor = readAnchor(SideAnchors, input);
+		output.heightAnchor = readAnchor(HeightAnchors, input);
 	}
 	else if (property == "point") {
 		input.getTokens(3);

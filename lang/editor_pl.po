@@ -4469,8 +4469,8 @@ msgstr "Przęsła jako linie między słupami; zaznaczony łańcuch rysuje się 
 msgid "Red over the limit of the catalogue (with the checks on), green within it; off: all of one colour"
 msgstr "Czerwone ponad granicą z katalogu (przy włączonym sprawdzaniu), zielone w granicy; wyłączone: wszystkie w jednym kolorze"
 
-msgid "The length of each span with its limit and the radius, at its middle"
-msgstr "Długość każdego przęsła z granicą i promieniem, w jego połowie"
+msgid "The length of each span with its limit, the slope of the wire against the track and the radius, at its middle"
+msgstr "Długość każdego przęsła z granicą, pochyleniem drutu względem toru i promieniem, w jego połowie"
 
 msgid "The poles of the selected chain with remarks of Iet-107 ringed"
 msgstr "Słupy zaznaczonego łańcucha z uwagami Iet-107 w kółkach"
@@ -16303,8 +16303,26 @@ msgstr "W katalogu nie ma wysięgnika samej liny (129x, 1002-1015)"
 msgid "Messenger holder %s (card %d execution %d) %.2f m higher on pole %s: the messenger of the chain goes through it; the mounts may stand above the top of the pole"
 msgstr "Uchwyt liny %s (karta %d wykonanie %d) %.2f m wyżej na słupie %s: lina nośna łańcucha idzie przez niego; mocowania mogą wystawać ponad słup"
 
-msgid "Messenger holder higher"
-msgstr "Uchwyt liny wyżej"
+msgid "Separate messenger holder higher"
+msgstr "Osobny uchwyt liny nośnej wyżej"
+
+msgid "A messenger only cantilever (129x, 1002-1015) on the pole of this pull-off: the pole holds the messenger, the pull-off only the contact wires. In a chain the messenger is as high over the contact wire as at the cantilevers next to it"
+msgstr "Wysięgnik samej liny (129x, 1002-1015) na słupie tego odciągu: słup trzyma linę nośną, odciąg tylko przewody jezdne. W łańcuchu lina jest na takiej wysokości nad przewodem jak przy sąsiednich wysięgnikach"
+
+msgid "How high over the contact wire the holder has the messenger"
+msgstr "Jak wysoko nad przewodem jezdnym uchwyt trzyma linę nośną"
+
+msgid "Messenger holder %s (card %d execution %d) on the pole of %s, in no chain yet"
+msgstr "Uchwyt liny %s (karta %d wykonanie %d) na słupie wysięgnika %s, jeszcze poza łańcuchem"
+
+msgid "Contact wires:"
+msgstr "Przewody jezdne:"
+
+msgid "For how many contact wires the cantilever is taken; in a chain its network says it"
+msgstr "Na ile przewodów jezdnych dobierany jest wysięgnik; w łańcuchu decyduje jego sieć"
+
+msgid "Messenger holder %s (card %d execution %d) over the pull-off %s: the messenger of the chain is held on this pole, %.2f m over the contact wire"
+msgstr "Uchwyt liny %s (karta %d wykonanie %d) nad odciągiem %s: lina nośna łańcucha trzymana na tym słupie, %.2f m nad przewodem"
 
 msgid "A messenger only cantilever (129x, 1002-1015) on this pole, that much higher than the messenger here: the messenger of this chain goes through it (also where this one held it for others), this one can hold another chain. The poles are too short for it: its mounts may stand above the top of the pole"
 msgstr "Wysięgnik samej liny (129x, 1002-1015) na tym słupie, o tyle wyżej niż lina tutaj: lina nośna tego łańcucha idzie przez niego (także tam, gdzie ten trzymał ją dla innych), a ten może trzymać inny łańcuch. Słupy są na to za niskie: jego mocowania mogą wystawać ponad słup"
@@ -16514,9 +16532,6 @@ msgstr "żywiczny"
 
 msgid "ceramic"
 msgstr "ceramiczny"
-
-msgid "Power source after it"
-msgstr "Zasilacz za nim"
 
 msgid "Expert mode"
 msgstr "Tryb ekspert"
@@ -16788,8 +16803,8 @@ msgstr "Miejsce izolatora sekcyjnego w przęśle, od tego słupa wzdłuż przewo
 msgid "in the middle"
 msgstr "w połowie"
 
-msgid "A section insulator in the span after this pole, in its middle or where set below: the spans after it can take another power source (another section). Placeholder shapes until the models are made"
-msgstr "Izolator sekcyjny w przęśle za tym słupem, w połowie albo tam, gdzie ustawiono niżej: przęsła za nim mogą mieć inny zasilacz (inną sekcję). Bryły zastępcze do czasu modeli"
+msgid "A section insulator in the span after this pole, in its middle or where set below"
+msgstr "Izolator sekcyjny w przęśle za tym słupem, w połowie albo tam, gdzie ustawiono niżej"
 
 msgid "%.2f m"
 msgstr "%.2f m"
@@ -17289,14 +17304,14 @@ msgstr "Rzadkie (znane jedno: zwis na Wrocławiu Brochowie): drugi wysięgnik do
 msgid "Section insulators"
 msgstr "Izolatory sekcyjne"
 
-msgid "The section insulators in the spans, with the power sources before and after them; LMB on the insulator selects it"
-msgstr "Izolatory sekcyjne w przęsłach, z zasilaczami przed nimi i za nimi; LPM na izolatorze go zaznacza"
+msgid "The section insulators in the spans; LMB on the insulator selects it"
+msgstr "Izolatory sekcyjne w przęsłach; LPM na izolatorze go zaznacza"
 
 msgid "A part of the earthing: its pole is selected on the Earthing page, the holder on it below"
 msgstr "Część uszynienia: jej słup jest zaznaczony na stronie Uszynienie, uchwyt na nim niżej"
 
-msgid "A section insulator: the pole before it is selected, the insulator and its power source are in its chain settings"
-msgstr "Izolator sekcyjny: zaznaczony jest słup przed nim, izolator i jego zasilacz są w ustawieniach łańcucha"
+msgid "A section insulator: the pole before it is selected, the insulator is in its chain settings"
+msgstr "Izolator sekcyjny: zaznaczony jest słup przed nim, izolator jest w ustawieniach łańcucha"
 
 msgid "To the other end"
 msgstr "Na drugi koniec"
@@ -17436,15 +17451,6 @@ msgstr "Zasilacz %s usunięty: łańcuchy, które go biorą, zostają z jego naz
 msgid "%s, after %s (%s)"
 msgstr "%s, za %s (%s)"
 
-msgid "Before"
-msgstr "Przed"
-
-msgid "Before: %s"
-msgstr "Przed: %s"
-
-msgid "After"
-msgstr "Za"
-
 msgid "No section insulators yet (set on the poles page, in the chain of the pole before it)"
 msgstr "Jeszcze żadnego izolatora sekcyjnego (ustawia się na stronie słupów, w łańcuchu słupa przed nim)"
 
@@ -17457,8 +17463,8 @@ msgstr "Klik: nowy zasilacz tutaj (Esc przerywa)"
 msgid "Power"
 msgstr "Zasilanie"
 
-msgid "Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"
-msgstr "Zasilacze (podstacje, kabiny sekcyjne) stawiane na mapie, izolatory sekcyjne z zasilaczami przed nimi i za nimi"
+msgid "Substations and section cabins placed on the map, the section insulators and the disconnectors"
+msgstr "Podstacje i kabiny sekcyjne stawiane na mapie, izolatory sekcyjne i odłączniki"
 
 msgid "Corrections from the ground"
 msgstr "Korekty z terenu"
@@ -17613,8 +17619,8 @@ msgstr "uszyniony"
 msgid "No."
 msgstr "Nr"
 
-msgid "The number from the sectioning plan (Glowacki: 10/20/30/40 feeder, 101/102 at the supply limits, 6, 16... with an earthing contact). Enter takes it"
-msgstr "Numer z planu sekcjonowania (Głowacki: 10/20/30/40 zasilaczowe, 101/102 na granicach zasilania, 6, 16... ze stykiem uszyniającym). Enter zatwierdza"
+msgid "The number from the sectioning plan. Feeders: 10 and 40 on the side of the lower kilometres, 30 and 20 of the higher (10/30 odd track, 20/40 even); 101 (odd) and 102 (even) at the supply limits; 6, 16... with an earthing contact. Enter takes it"
+msgstr "Numer z planu sekcjonowania. Zasilaczowe: 10 i 40 od strony niższego kilometra, 30 i 20 od wyższego (10/30 tor nieparzysty, 20/40 parzysty); 101 (nieparzysty) i 102 (parzysty) na granicach zasilania; 6, 16... ze stykiem uszyniającym. Enter zatwierdza"
 
 msgid "Closed: both sides connected. Open: a break. Earthed: a break and the side \"to\" shorted to the rails - on a live section the breakers of its power source trip"
 msgstr "Zamknięty: obie strony połączone. Otwarty: przerwa. Uszyniony: przerwa, a strona \"to\" zwarta z szynami - na sekcji pod napięciem wybija wyłącznik jej zasilacza"
@@ -17979,8 +17985,8 @@ msgstr "Bez uchwytu"
 msgid "No holder on this pole: the rope goes from the holder of the pole before to the next one, to this pole only the connection 13-0885. Not at the ends of the section"
 msgstr "Bez uchwytu na tym słupie: lina idzie od uchwytu poprzedniego słupu do następnego, do tego słupa tylko przyłącze 13-0885. Nie na końcach sekcji"
 
-msgid "The number of the feeder (Glowacki: 10/30 odd track, 20/40 even, 60-90 station groups); Enter takes it"
-msgstr "Numer zasilacza (Głowacki: 10/30 tor nieparzysty, 20/40 parzysty, 60–90 grupy stacyjne); Enter zatwierdza"
+msgid "The number of the feeder: odd track 10 on the side of the lower kilometres, 30 of the higher; even track 40 of the lower, 20 of the higher; 60-90 station groups. Enter takes it"
+msgstr "Numer zasilacza: tor nieparzysty 10 od strony niższego kilometra, 30 od wyższego; tor parzysty 40 od niższego, 20 od wyższego; 60–90 grupy stacyjne. Enter zatwierdza"
 
 msgid "(nearest span)"
 msgstr "(najbliższe przęsło)"
@@ -26703,6 +26709,9 @@ msgstr "Zmiana podstacji"
 msgid "A pole changed"
 msgstr "Zmiana słupa"
 
+msgid "The pole higher / lower"
+msgstr "Słup wyżej / niżej"
+
 msgid "%zu remarks on this chain"
 msgstr "Uwag w tym łańcuchu: %zu"
 
@@ -27227,6 +27236,15 @@ msgstr "Nie można wczytać zapisu"
 msgid "The scenery has changed since this game was saved, so it can't be loaded."
 msgstr "Sceneria zmieniła się od czasu tego zapisu i nie można go wczytać."
 
+msgid "The scenery has changed"
+msgstr "Sceneria zmieniła się"
+
+msgid "The saved game is loaded, though the scenery has changed since it was made. What is new in it is as at the start of the scenario."
+msgstr "Zapis wczytano, choć sceneria zmieniła się od czasu jego utworzenia. Nowe elementy są w stanie z początku scenariusza."
+
+msgid "Go on"
+msgstr "Graj dalej"
+
 msgid "Start the scenario from the beginning"
 msgstr "Zacznij scenariusz od początku"
 
@@ -27267,6 +27285,75 @@ msgstr "Wróć do okna"
 
 msgid "Close the simulator"
 msgstr "Zamknij symulator"
+
+msgid "odd track: the line from the station, at the entry"
+msgstr "tor nieparzysty: szlak od stacji, na wjeździe"
+
+msgid "even track: the line from the station, at the entry"
+msgstr "tor parzysty: szlak od stacji, na wjeździe"
+
+msgid "odd track: the line from the station, at the exit"
+msgstr "tor nieparzysty: szlak od stacji, na wyjeździe"
+
+msgid "even track: the line from the station, at the exit"
+msgstr "tor parzysty: szlak od stacji, na wyjeździe"
+
+msgid "between the odd and the even track"
+msgstr "między torem nieparzystym a parzystym"
+
+msgid "earthing of the catenary"
+msgstr "uszynienie sieci"
+
+msgid "odd main track into parts"
+msgstr "podział głównego toru nieparzystego"
+
+msgid "even main track into parts"
+msgstr "podział głównego toru parzystego"
+
+msgid "groups of station tracks, where no other fits"
+msgstr "grupy torów stacyjnych, gdy nic innego nie pasuje"
+
+msgid "odd track by a substation or a section cabin"
+msgstr "tor nieparzysty przy podstacji albo kabinie sekcyjnej"
+
+msgid "even track by a substation or a section cabin"
+msgstr "tor parzysty przy podstacji albo kabinie sekcyjnej"
+
+msgid "earthing, tracks to a shed"
+msgstr "uszynienie, tory do hali"
+
+msgid "side tracks from the odd main track"
+msgstr "tory boczne od głównego nieparzystego"
+
+msgid "side tracks from the even main track"
+msgstr "tory boczne od głównego parzystego"
+
+msgid "feeder: odd track, lower kilometres"
+msgstr "zasilacz: tor nieparzysty, od niższego kilometra"
+
+msgid "feeder: even track, higher kilometres"
+msgstr "zasilacz: tor parzysty, od wyższego kilometra"
+
+msgid "feeder: odd track, higher kilometres"
+msgstr "zasilacz: tor nieparzysty, od wyższego kilometra"
+
+msgid "feeder: even track, lower kilometres"
+msgstr "zasilacz: tor parzysty, od niższego kilometra"
+
+msgid "feeder: tracks to a shed"
+msgstr "zasilacz: tory do hali"
+
+msgid "feeder: odd station tracks"
+msgstr "zasilacz: nieparzyste tory stacyjne"
+
+msgid "feeder: even station tracks"
+msgstr "zasilacz: parzyste tory stacyjne"
+
+msgid "feeder: other station tracks"
+msgstr "zasilacz: inne tory stacyjne"
+
+msgid "The numbers of the sectioning plan with what they mean; any other one can be typed in"
+msgstr "Numery z planu sekcjonowania z objaśnieniem; każdy inny można wpisać"
 
 # the hints of the driver
 

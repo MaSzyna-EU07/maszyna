@@ -4110,6 +4110,11 @@ state_serializer::LoadFirstInit( scene::scratch_data &Scratchpad ) {
 }
 
 void state_serializer::init_time() {
+	// the scenery of a saved game is moved in time as it was then, whatever the clock of the system and the settings say now
+	if( auto const offset { simulation::snapshot::requested_time_offset() }; offset.has_value() ) {
+		Global.ScenarioTimeOffset = *offset;
+		return;
+	}
 	auto const &time = simulation::Time.data();
 	// the live weather is the weather of now: the clock of the scenario goes by the one of the system too
 	if( ( true == Global.ScenarioTimeCurrent ) || live_weather::active() ) {
@@ -5553,6 +5558,10 @@ state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scra
 				}
 			}
 			include_binary_terrain(file, Scratchpad, Input != nullptr && Input->replaying());
+		}
+		else if (false == file.ends_with(".sbt"))
+		{
+			ErrorLog("Bad scenario: the terrain file \"" + file + "\" named in file \"" + (Input != nullptr ? Input->Name() : std::string{}) + "\" isn't a .txtf, .btf or .sbt one, it's left out");
 		}
 	}
 	return followups;

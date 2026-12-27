@@ -1010,6 +1010,8 @@ public:
     // the vehicle's part of a simulation snapshot (simulation/simulationsnapshotvehicle.cpp): its place, consist, physics and
     // what else it keeps, written to an entry of the snapshot
     void snapshot_save( simulation::snapshot::record &Entry ) const;
+    // what the vehicle is, for a snapshot: the folder and the name of its definition, "dynamic/pkp/sm42_v1/6d"
+    std::string snapshot_type() const;
     // puts the vehicle where the entry has it, or takes it out of the simulation if it was gone by then. returns: false if it can't be done
     // (a track which isn't there, or a place more than a metre from the one in the world the entry gives); the vehicle stays where the scenery put it then
     bool snapshot_place( simulation::snapshot::record const &Entry );
@@ -1523,6 +1525,18 @@ public:
     // again at most once a second of the simulation, for the drivers of the cars, which are updated one after another
     bool
         CrossingClosed( LevelCrossing const &Crossing ) const;
+    // for a simulation snapshot: what CrossingClosed() found and still goes by, at the crossing with that point. without it a
+    // driver of the loaded simulation looks at another moment than the one of the run which went on, and stops or goes later
+    struct CrossingFinding {
+        glm::dvec3 point { 0.0 };
+        double checkedAt { 0.0 }; // [s] by Timer::GetTime()
+        bool closed { false };
+    };
+    std::vector<CrossingFinding>
+        CrossingFindings() const;
+    // returns: false if no crossing is there
+    bool
+        RestoreCrossingFinding( CrossingFinding const &Finding );
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
     void
         restart_draws() { m_drawframe = 0; }
@@ -1708,6 +1722,8 @@ private:
     // physics.collisions.road: the road vehicles and the trains meet at the level crossings, the road vehicles at the junctions
     // (vehicle/roadcontact.h): looked at only for a vehicle moving with an axle on a track of a crossing zone
     // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
+    void
+        makeRoadZones();
     void
         updateRoadContacts( double const deltaTime );
     // the vehicle and those on the tracks of the zones it is in, added to pairs: the pairs of updateRoadContacts()

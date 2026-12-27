@@ -3212,6 +3212,10 @@ bool junction_node::import_surface_property(node_entries::Entry const &Entry, st
 	{
 		auto const &colour{wordAt(Entry, 0)};
 		m_state.markings = (colour == "white" ? road_node::marking_colour::white : colour == "orange" ? road_node::marking_colour::orange : road_node::marking_colour::none);
+		if (colour != "white" && colour != "orange" && colour != "none")
+		{
+			ErrorLog("Bad junction: unknown colour of markings \"" + colour + "\" defined for " + Label);
+		}
 	}
 	else if (token == "side")
 	{
@@ -3250,6 +3254,10 @@ bool junction_node::import_surface_property(node_entries::Entry const &Entry, st
 		// median <gap|painted|island> <material>
 		auto const &type{wordAt(Entry, 0)};
 		m_state.median = (type == "gap" ? road_node::median_type::gap : type == "island" ? road_node::median_type::island : road_node::median_type::painted);
+		if (type != "gap" && type != "island" && type != "painted")
+		{
+			ErrorLog("Bad junction: unknown kind of median \"" + type + "\" defined for " + Label);
+		}
 		m_state.medianmaterial = fileAt(Entry, 1);
 	}
 	else if (token == "velocity")
