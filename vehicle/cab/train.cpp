@@ -831,6 +831,14 @@ void seatDriver(TDynamicObject &Vehicle)
 		Vehicle.Controller = Humandriver;
 	}
 }
+
+// whether the AI drives the train the vehicle is in from another cab. the player walking through such a train leaves it the cab it
+// drives from: the one they come to may face the other way, and taken over it would turn the motors of the whole train round
+bool isDrivenElsewhere(TDynamicObject const &Vehicle)
+{
+	auto const *driver{Vehicle.ctOwner};
+	return driver != nullptr && driver != Vehicle.Mechanik && driver->AIControllFlag();
+}
 } // namespace
 
 void TTrain::MoveToVehicle(TDynamicObject *target)
@@ -850,7 +858,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			leaveManualCab(*this, target);
 
 			target_train->Occupied()->brakes.pipeLimiterPressure = target_train->Occupied()->brakePipe.Pressure();
-			target_train->Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
+			target_train->Occupied()->CabActivisationAuto(false == isDrivenElsewhere(*target_train->Dynamic())); // załączenie rozrządu (wirtualne kabiny)
 			seatDriver(*target_train->Dynamic());
 		}
 		else
@@ -891,7 +899,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			seatDriver(*Dynamic());
 
 			Occupied()->brakes.pipeLimiterPressure = Occupied()->brakePipe.Pressure();
-			Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
+			Occupied()->CabActivisationAuto(false == isDrivenElsewhere(*Dynamic())); // załączenie rozrządu (wirtualne kabiny)
 		}
 		else
 		{
