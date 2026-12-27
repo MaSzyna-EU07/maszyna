@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include "editor/editorSettings.hpp"
+#include "world/catenary_chain_edit.h"
 #include "world/catenary_layout.h"
 #include "world/catenary_overlap.h"
 #include "world/catenary_network.h"
@@ -495,17 +496,66 @@ void middle_guys(std::size_t const Chain, std::string const &Middle, int const G
 	}
 }
 
-// the chain the other way round: what is at its ends (the anchors, the holders of the middle anchor's rope) changes ends with the list
-void reverse_chain(catenary::chain &Chain)
+// the suspension of that name in the file
+catenary::suspension const *suspension_of(std::string_view const File, std::string_view const Name)
 {
-	std::ranges::reverse(Chain.suspensions);
-	std::swap(Chain.anchor_start, Chain.anchor_end);
-	std::swap(Chain.anchor_start_contact, Chain.anchor_end_contact);
-	std::swap(Chain.middle_heights[0], Chain.middle_heights[1]);
-	std::swap(Chain.middle_ground[0], Chain.middle_ground[1]);
-	std::swap(Chain.isolated[0], Chain.isolated[1]);
-	std::swap(Chain.isolated_at[0], Chain.isolated_at[1]);
-	std::swap(Chain.isolated_hidden[0], Chain.isolated_hidden[1]);
+	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+		if (auto const *data{catenary_scene_get(index)}; data != nullptr && data->name == Name && catenary_scene_file_of(index) == File)
+			return data;
+	return nullptr;
+}
+
+// where the wires of the suspensions of the chain are, in plan; none: one of them has no points of its own
+std::vector<glm::dvec2> chain_plan(std::string_view const File, catenary::chain const &Chain)
+{
+	std::vector<glm::dvec2> points;
+	for (auto const &name : Chain.suspensions)
+	{
+		auto const *data{suspension_of(File, name)};
+		if (data == nullptr || false == data->has_at)
+			return {};
+		points.emplace_back(data->at[0], data->at[2]);
+	}
+	return points;
+}
+
+// the chain the other way round, with what stands in its spans
+void reverse_chain(std::string_view const File, catenary::chain &Chain)
+{
+	auto const points{chain_plan(File, Chain)};
+	std::vector<double> lengths;
+	for (std::size_t k = 1; k < points.size(); ++k)
+		lengths.push_back(glm::length(points[k] - points[k - 1]));
+	catenary::reverse_chain(Chain, lengths);
+}
+
+// how far the point is from the wires of the chain, in plan
+double plan_distance(std::span<glm::dvec2 const> const Points, glm::dvec2 const &Point)
+{
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t k = 1; k < Points.size(); ++k)
+	{
+		auto const along{Points[k] - Points[k - 1]};
+		auto const length2{glm::dot(along, along)};
+		auto const part{length2 > 1e-9 ? std::clamp(glm::dot(Point - Points[k - 1], along) / length2, 0.0, 1.0) : 0.0};
+		nearest = std::min(nearest, glm::length(Point - (Points[k - 1] + along * part)));
+	}
+	return nearest;
+}
+
+// the place of the connection in plan; none: its span has no points
+std::optional<glm::dvec2> connection_place(std::string_view const File, catenary::chain const &Chain, catenary::chain::connection const &Connection)
+{
+	auto const position{catenary::chain_position(Chain, Connection.after)};
+	auto const points{chain_plan(File, Chain)};
+	if (position + 1 >= points.size())
+		return std::nullopt;
+	auto const along{points[position + 1] - points[position]};
+	auto const length{glm::length(along)};
+	if (length < 1e-6)
+		return std::nullopt;
+	auto const from{Connection.at < 0.0 ? catenary::kConnectionFromPole : Connection.at};
+	return points[position] + along * std::min(from / length, 1.0);
 }
 
 // the new entries can go into the file: a scenery file (layer), a catenary file the scenery includes already, or a new one
@@ -517,7 +567,15 @@ bool file_takes_entries(std::string const &File)
 	auto const files{catenary_scene_files()};
 	auto const fresh{catenary_scene_new_files()};
 	auto const included{std::ranges::find(files, File) != files.end() && std::ranges::find(fresh, File) == fresh.end()};
-	return included || catenary_file_name_valid(File);
+	return included || (catenary_file_name_valid(File) && false == catenary_scene_file_foreign(File));
+}
+
+// why the file takes no entries (file_takes_entries)
+std::string file_refusal(std::string const &File)
+{
+	if (catenary_file_name_valid(File))
+		return STR("This file is on the disk, but the scenery doesn't include it: it would be written over");
+	return STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
 }
 
 } // namespace
@@ -5455,7 +5513,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 	}
 	if (false == inserting && false == file_takes_entries(file))
 	{
-		tool.status = STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
+		tool.status = file_refusal(file);
 		return;
 	}
 	data.name = catenary_pole_name(file, inserting ? insert.chain : -1, inserting ? insert.after + 1 : 0);
@@ -7050,6 +7108,21 @@ std::string catenary_editor::catenary_connect_named(std::size_t const Index, std
 	return data.name;
 }
 
+namespace
+{
+// what stands in the spans to the anchors and can't stay there once pole Pa of First is joined with pole Pb of Second
+// (catenary_connect_join): a chain turned round has no entry for a fitting before its first pole
+std::size_t fittings_lost(catenary::chain const *First, std::size_t const Pa, catenary::chain const *Second, std::size_t const Pb)
+{
+	std::size_t lost{0};
+	if (First != nullptr && (Second != nullptr || (Pa == 0 && First->suspensions.size() > 1)))
+		lost += catenary::loose_fittings(*First, false);
+	if (First != nullptr && Second != nullptr)
+		lost += catenary::loose_fittings(*Second, Pb == 0 && false == Second->anchor_end.empty());
+	return lost;
+}
+} // namespace
+
 // the chain the span ends up in: From's chain with From last then To (and To's chain from To on), or From put before To on To's
 // chain, or a new chain of the two. returns its index
 int catenary_editor::catenary_connect_join(connect_ends const &Ends)
@@ -7065,32 +7138,20 @@ int catenary_editor::catenary_connect_join(connect_ends const &Ends)
 	if (chaina != nullptr)
 	{
 		// From's chain with From last, then To (and To's chain from To on)
-		auto changed{*chaina};
-		if (pa == 0 && changed.suspensions.size() > 1)
-			reverse_chain(changed);
+		auto const first{*chaina}; // a copy: the disconnectors follow from the chain as it was before the update below
+		auto const second{chainb != nullptr ? *chainb : catenary::chain{}};
+		auto const turned{pa == 0 && first.suspensions.size() > 1};
+		auto changed{first};
+		if (turned)
+			reverse_chain(Ends.file, changed);
+		std::string joined;
 		if (chainb != nullptr)
 		{
-			auto other{*chainb};
+			auto other{second};
+			joined = other.name;
 			if (pb != 0)
-				reverse_chain(other);
-			changed.suspensions.insert(changed.suspensions.end(), other.suspensions.begin(), other.suspensions.end());
-			changed.second_net.insert(changed.second_net.end(), other.second_net.begin(), other.second_net.end());
-			changed.messenger_from.insert(changed.messenger_from.end(), other.messenger_from.begin(), other.messenger_from.end());
-			// the joined ends are inside the chain now: it ends where To's chain ended, with what that end had
-			changed.anchor_end = other.anchor_end;
-			changed.anchor_end_contact = other.anchor_end_contact;
-			changed.isolated[1] = other.isolated[1];
-			changed.isolated_at[1] = other.isolated_at[1];
-			changed.isolated_hidden[1] = other.isolated_hidden[1];
-			if (changed.middle.empty() && false == other.middle.empty())
-			{
-				changed.middle = other.middle;
-				changed.middle_device = other.middle_device;
-				std::ranges::copy(other.middle_heights, std::begin(changed.middle_heights));
-				changed.middle_dismantled = other.middle_dismantled;
-				changed.middle_ground = other.middle_ground;
-				changed.middle_skin = other.middle_skin;
-			}
+				reverse_chain(Ends.file, other);
+			catenary::append_chain(changed, other);
 			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
 			catenary_chain_remove(static_cast<std::size_t>(cb));
 		}
@@ -7098,18 +7159,27 @@ int catenary_editor::catenary_connect_join(connect_ends const &Ends)
 			changed.suspensions.push_back(Ends.nameb);
 		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(ca), std::nullopt, *chaina, false);
 		catenary_chain_update(static_cast<std::size_t>(ca), changed);
+		if (false == joined.empty())
+		{
+			catenary_disconnectors_repoint(Ends.file, joined, changed.name, nullptr);
+			catenary_connections_repoint(Ends.file, joined, changed.name, nullptr);
+			catenary_disconnectors_follow(Ends.file, changed.name, second, pb != 0);
+		}
+		catenary_disconnectors_follow(Ends.file, changed.name, first, turned);
 		result = ca;
 	}
 	else if (chainb != nullptr)
 	{
 		// From before To on To's chain
-		auto changed{*chainb};
+		auto const second{*chainb}; // a copy, as above
+		auto changed{second};
 		if (pb == 0)
 			changed.suspensions.insert(changed.suspensions.begin(), Ends.namea);
 		else
 			changed.suspensions.push_back(Ends.namea);
 		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
 		catenary_chain_update(static_cast<std::size_t>(cb), changed);
+		catenary_disconnectors_follow(Ends.file, changed.name, second, false);
 		result = cb;
 	}
 	else
@@ -7126,6 +7196,99 @@ int catenary_editor::catenary_connect_join(connect_ends const &Ends)
 		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(result), std::nullopt, std::nullopt, false);
 	}
 	return result;
+}
+
+void catenary_editor::catenary_disconnectors_repoint(std::string_view const File, std::string_view const Old, std::string_view const New, catenary::chain const *const OnNew)
+{
+	auto &tool{m_catenary};
+	auto const moved = [OnNew](std::string const &Point) { return OnNew == nullptr || catenary::chain_position(*OnNew, Point) < OnNew->suspensions.size(); };
+	for (std::size_t index = 0; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *before{catenary_disconnector_get(index)};
+		if (before == nullptr || catenary_disconnector_file(index) != File)
+			continue;
+		auto data{*before};
+		if (data.from_chain == Old && moved(data.from_point))
+			data.from_chain = New;
+		if (data.to_chain == Old && moved(data.to_point))
+			data.to_chain = New;
+		if (data.from_chain == before->from_chain && data.to_chain == before->to_chain)
+			continue;
+		catenary_change change;
+		change.group = tool.group;
+		change.disconnector = true;
+		change.index = index;
+		change.disconnector_before = *before;
+		tool.undo.push_back(change);
+		catenary_disconnector_update(index, data);
+	}
+}
+
+// the leads of the disconnectors on the points of Before, a chain which is (a part of) the chain Name now, stay in the spans they were in
+void catenary_editor::catenary_disconnectors_follow(std::string_view const File, std::string_view const Name, catenary::chain const &Before, bool const Reversed)
+{
+	auto &tool{m_catenary};
+	auto const follow = [&](std::string const &Chain, std::string const &Point, double &At) {
+		if (Chain == Name)
+			At = catenary::lead_distance(Before, Point, At, Reversed);
+	};
+	for (std::size_t index = 0; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *before{catenary_disconnector_get(index)};
+		if (before == nullptr || catenary_disconnector_file(index) != File)
+			continue;
+		auto data{*before};
+		follow(data.from_chain, data.from_point, data.from_at);
+		follow(data.to_chain, data.to_point, data.to_at);
+		if (data.from_at == before->from_at && data.to_at == before->to_at)
+			continue;
+		catenary_change change;
+		change.group = tool.group;
+		change.disconnector = true;
+		change.index = index;
+		change.disconnector_before = *before;
+		tool.undo.push_back(change);
+		catenary_disconnector_update(index, data);
+	}
+}
+
+void catenary_editor::catenary_connections_repoint(std::string_view const File, std::string_view const Old, std::string_view const New, catenary::chain const *const OnNew)
+{
+	auto &tool{m_catenary};
+	auto const newplan{OnNew != nullptr ? chain_plan(File, *OnNew) : std::vector<glm::dvec2>{}};
+	// what is left under the old name of a chain cut in two
+	std::vector<glm::dvec2> oldplan;
+	for (std::size_t index = 0; OnNew != nullptr && index < catenary_chain_size(); ++index)
+		if (auto const *chain{catenary_chain_get(index)}; chain != nullptr && chain->name == Old && catenary_chain_file(index) == File)
+			oldplan = chain_plan(File, *chain);
+	// a connection says no pole of the other chain, it goes to the wires next to it
+	auto const moved = [&](catenary::chain const &Chain, catenary::chain::connection const &Connection) {
+		if (Connection.other != Old || catenary::connects_feeder(Connection))
+			return false;
+		if (OnNew == nullptr)
+			return true;
+		auto const place{connection_place(File, Chain, Connection)};
+		return place.has_value() && plan_distance(newplan, *place) < plan_distance(oldplan, *place);
+	};
+	for (std::size_t index = 0; index < catenary_chain_size(); ++index)
+	{
+		auto const *before{catenary_chain_get(index)};
+		if (before == nullptr || before->connections.empty() || catenary_chain_file(index) != File)
+			continue;
+		auto data{*before};
+		auto touched{false};
+		for (auto &connection : data.connections)
+		{
+			if (false == moved(*before, connection))
+				continue;
+			connection.other = New;
+			touched = true;
+		}
+		if (false == touched)
+			continue;
+		tool.undo.emplace_back(tool.group, true, index, std::nullopt, *before, false);
+		catenary_chain_update(index, data);
+	}
 }
 
 // the poles taken on their second network
@@ -7216,6 +7379,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	ends.file = file;
 	ends.namea = catenary_connect_named(from, file);
 	ends.nameb = catenary_connect_named(To, file);
+	auto const lost{fittings_lost(chaina, pa, chainb, pb)};
 	auto const result{catenary_connect_join(ends)};
 	catenary_connect_second_net(result, secondfrom, secondto, ends);
 	tool.chain_selected = result;
@@ -7224,6 +7388,8 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	tool.selected = static_cast<int>(To);
 	tool.probed = false;
 	tool.status = format(STR_C("Span %s - %s hung; LMB the next pole, or stop with the button"), ends.namea.c_str(), ends.nameb.c_str());
+	if (lost > 0)
+		tool.status += ". " + format(STR_C("Section insulators and connections removed with the spans to the anchors: %d"), static_cast<int>(lost));
 }
 
 namespace
@@ -7578,7 +7744,7 @@ void catenary_editor::catenary_press_mast()
 	std::string const file{tool.file};
 	if (false == file_takes_entries(file))
 	{
-		tool.status = STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
+		tool.status = file_refusal(file);
 		return;
 	}
 	gantry.name = catenary_scene_new_gantry_name(file);
@@ -7853,41 +8019,6 @@ void catenary_editor::catenary_chain_take(std::size_t const Chain)
 		tool.take_network(static_cast<int>(found - tool.networks.begin()));
 }
 
-namespace
-{
-// one part of a chain cut at a span: its poles From..To (To not in it), what it keeps going with its poles; Start - the part at the
-// start of the chain
-catenary::chain chain_part(catenary::chain const &Before, std::size_t const From, std::size_t const To, bool const Start)
-{
-	auto const &list{Before.suspensions};
-	catenary::chain result{Before};
-	result.suspensions.assign(list.begin() + static_cast<std::ptrdiff_t>(From), list.begin() + static_cast<std::ptrdiff_t>(To));
-	auto const has = [&result](std::string const &Name) { return std::ranges::find(result.suspensions, Name) != result.suspensions.end(); };
-	if (Start)
-	{
-		result.anchor_end.clear();
-		result.anchor_end_contact.clear();
-	}
-	else
-	{
-		result.anchor_start.clear();
-		result.anchor_start_contact.clear();
-	}
-	if (false == has(result.middle))
-		result.middle.clear();
-	auto &pairs{result.messenger_from};
-	std::erase_if(pairs, [&has](auto const &Pair) { return false == has(Pair.first); });
-	auto &nets{result.second_net};
-	std::erase_if(nets, [&has](std::string const &Name) { return false == has(Name); });
-	// a section insulator stays in a span of this part (not after its last pole)
-	auto &insulators{result.insulators};
-	std::erase_if(insulators, [&has, &result](auto const &Insulator) { return false == has(Insulator.after) || Insulator.after == result.suspensions.back(); });
-	if (false == result.parallel.empty() && result.suspensions.size() < 2)
-		result.parallel.clear();
-	return result;
-}
-} // namespace
-
 void catenary_editor::catenary_span_remove(std::size_t const Chain, std::size_t const Span)
 {
 	auto &tool{m_catenary};
@@ -7898,8 +8029,8 @@ void catenary_editor::catenary_span_remove(std::size_t const Chain, std::size_t 
 	auto const &list{before.suspensions};
 	auto const file{catenary_chain_file(Chain)};
 	// the two parts: up to the pole of the span, from the pole after it; what each keeps goes with its poles
-	auto first{chain_part(before, 0, Span + 1, true)};
-	auto second{chain_part(before, Span + 1, list.size(), false)};
+	auto first{catenary::chain_part(before, 0, Span + 1, true)};
+	auto second{catenary::chain_part(before, Span + 1, list.size(), false)};
 	++tool.group;
 	tool.undo.emplace_back(tool.group, true, Chain, std::nullopt, before, false);
 	if (false == first.too_short())
@@ -7910,6 +8041,8 @@ void catenary_editor::catenary_span_remove(std::size_t const Chain, std::size_t 
 			second.name = catenary_scene_new_chain_name(file);
 			auto const added{catenary_chain_add(file, second)};
 			tool.undo.emplace_back(tool.group, true, added, std::nullopt, std::nullopt, false);
+			catenary_disconnectors_repoint(file, before.name, second.name, &second);
+			catenary_connections_repoint(file, before.name, second.name, &second);
 		}
 	}
 	else if (false == second.too_short())
@@ -9616,6 +9749,11 @@ void catenary_editor::catenary_power_place(glm::dvec3 const &Point)
 		tool.status = STR("No catenary file: the substation would have nowhere to be written");
 		return;
 	}
+	if (false == file_takes_entries(tool.file))
+	{
+		tool.status = file_refusal(tool.file);
+		return;
+	}
 	catenary::substation station;
 	station.cabin = tool.power_cabin;
 	station.name = catenary_scene_new_substation_name(tool.file, tool.power_cabin);
@@ -10464,8 +10602,7 @@ std::string feeder_of_disconnector(std::string_view const File, std::string_view
 // whether the cable of the disconnector Index can go to the disconnector Other: one with a cable, not of a feeder nor of a third one
 bool disconnector_cable_free(std::size_t const Index, std::size_t const Other)
 {
-	auto const *item{catenary_disconnector_get(Other)};
-	if (item == nullptr || Other == Index || item->to_chain != "cable" || false == feeder_of_disconnector(catenary_disconnector_file(Other), item->name).empty())
+	if (auto const *item{catenary_disconnector_get(Other)}; item == nullptr || Other == Index || item->to_chain != "cable" || false == feeder_of_disconnector(catenary_disconnector_file(Other), item->name).empty())
 		return false;
 	auto const taken{catenary_disconnector_cable_end(Other)};
 	return taken >= catenary_disconnector_size() || taken == Index;
@@ -14484,8 +14621,8 @@ void catenary_editor::catenary_move_to_file(std::size_t const index)
 	catenary_forget_history();
 	tool.last = -1;
 	tool.chain = -1;
-	tool.status = format(STR_C("Moved to %s: poles %d, chains %d, anchors %d, gantries %d, earthing %d; renamed %d (Ctrl+Z doesn't take it back, move them back instead)"), target.c_str(),
-		static_cast<int>(done.suspensions), static_cast<int>(done.chains), static_cast<int>(done.anchors), static_cast<int>(done.gantries), static_cast<int>(done.earthings), static_cast<int>(done.renamed));
+	tool.status = format(STR_C("Moved to %s: poles %d, chains %d, anchors %d, gantries %d, earthing %d, disconnectors %d; renamed %d (Ctrl+Z doesn't take it back, move them back instead)"), target.c_str(),
+		static_cast<int>(done.suspensions), static_cast<int>(done.chains), static_cast<int>(done.anchors), static_cast<int>(done.gantries), static_cast<int>(done.earthings), static_cast<int>(done.disconnectors), static_cast<int>(done.renamed));
 }
 
 // the files the chain can go to (all but its own) in a combo
@@ -14506,7 +14643,7 @@ void catenary_editor::render_move_file_combo(std::string_view const source)
 }
 
 // the selected pole moves to another catenary file with everything tied to it by names: its chains with their poles, anchors,
-// gantries with anchors on their legs, earthing (a span hung into a wrong file)
+// gantries with anchors on their legs, earthing, disconnectors and the chains connected to them (a span hung into a wrong file)
 void catenary_editor::render_catenary_move_ui()
 {
 	auto &tool{m_catenary};
@@ -14528,6 +14665,8 @@ void catenary_editor::render_catenary_move_ui()
 	item_tooltip("The catenary file the chain goes to");
 	ImGui::PopItemWidth();
 	auto const plan{catenary_scene_move(index, tool.move_file, false)};
+	if (plan.on_disk)
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("This file is on the disk, but the scenery doesn't include it: it would be written over"));
 	if (plan.total() == 0)
 		ImGui::BeginDisabled();
 	if (ImGui::Button(STR_C("Move the chain to this file")))
@@ -14536,8 +14675,8 @@ void catenary_editor::render_catenary_move_ui()
 		ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("%s", plan.total() == 0 ? STR_C("Give another file than the one of the pole")
-			: format(STR_C("Goes along: poles %d, chains %d, anchors %d, gantries %d, earthing %d (all tied to the pole by names in its file). Names taken in the target file get a suffix (%d). Ctrl+Z doesn't take it back"),
-				static_cast<int>(plan.suspensions), static_cast<int>(plan.chains), static_cast<int>(plan.anchors), static_cast<int>(plan.gantries), static_cast<int>(plan.earthings), static_cast<int>(plan.renamed)).c_str());
+			: format(STR_C("Goes along: poles %d, chains %d, anchors %d, gantries %d, earthing %d, disconnectors %d (all tied to the pole by names in its file). Names taken in the target file get a suffix (%d). Ctrl+Z doesn't take it back"),
+				static_cast<int>(plan.suspensions), static_cast<int>(plan.chains), static_cast<int>(plan.anchors), static_cast<int>(plan.gantries), static_cast<int>(plan.earthings), static_cast<int>(plan.disconnectors), static_cast<int>(plan.renamed)).c_str());
 	ImGui::TreePop();
 }
 
@@ -14990,7 +15129,7 @@ void catenary_editor::render_cantilever_file_section()
 			ImGui::SetTooltip("%s", STR_C("The catenary file follows the active layer again"));
 	}
 	if (tool.file[0] != '\0' && false == file_takes_entries(tool.file))
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it"));
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", file_refusal(tool.file).c_str());
 	// where it ends up: straight in the file of a layer, or a catenary file of its own and the layer whose file includes it
 	render_cantilever_file_target();
 	render_catenary_chain_state();
