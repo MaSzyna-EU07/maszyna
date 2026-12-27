@@ -149,7 +149,9 @@ trial comes first: the same commit in two worktrees, and the hit rate in the sec
   layer which has what it uses. 205 of the 296 files which took `Globals.h` take a lower one now. The state of the session, read by
   most files, hardly ever changes, while the settings that keep coming are read by a few: of the files compiled again for `Globals.h`
   since 10 December, more than half wouldn't have been.
-- **What it comes to:** of the files the 626 merges into `staging` since 10 December compiled again, 19 % wouldn't have been; the
+- **`utilities.h` and `scene.h` without `parser.h` (done):** `utilities.h` took it for one template, `deserialize_map()`, which is in
+  `parser.h` now. A change of the parser reaches about half of the files it did, 517 before.
+- **What it comes to:** of the files the 626 merges into `staging` since 10 December compiled again, 23 % wouldn't have been; the
   merge in the middle compiles 90 files of the game rather than 151. Worked out from the includes and the history, not from builds.
 - **Check:** the number of files rebuilt after touching the header, before and after.
 

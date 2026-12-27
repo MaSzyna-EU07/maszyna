@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console/Console.h"
 #include "scripting/PyInt.h"
 #include "utilities/Timer.h"
+#include "utilities/parser.h"
 #include "vao.h"
 
 #include <array>

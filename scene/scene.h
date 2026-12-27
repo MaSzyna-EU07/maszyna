@@ -27,7 +27,6 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 
 #include "utilities/Classes.h"
-#include "utilities/parser.h"
 #include "rendering/geometrybank.h"
 #include "scene/scenenode.h"
 #include "scene/shapeblocks.h"

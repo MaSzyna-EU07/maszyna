@@ -10,13 +10,14 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "stdafx.h"
-#include "utilities/parser.h"
 
 #include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <system_error>
 #include <optional>
+
+class cParser;
 
 /*rozne takie duperele do operacji na stringach w paszczalu, pewnie w delfi sa lepsze*/
 /*konwersja zmiennych na stringi, funkcje matematyczne, logiczne, lancuchowe, I/O etc*/
@@ -504,7 +505,7 @@ template <typename VecType_> typename VecType_::value_type nearest_segment_point
 	return c1 / c2;
 }
 
-glm::dvec3 LoadPoint(class cParser &Input);
+glm::dvec3 LoadPoint(cParser &Input);
 
 // extracts a group of tokens from provided data stream
 std::string deserialize_random_set(cParser &Input, char const *Break = "\n\r\t ;");
@@ -516,19 +517,6 @@ std::vector<std::string> deserialize_set(cParser &Input, char const *Break = "\n
 // returns hash of provided string, combined with provided seed. FNV-1a, picked for having
 // identical result regardless of platform and standard library, unlike std::hash
 std::uint32_t hash_string(std::string const &String, std::uint32_t const Seed = 0);
-
-// extracts a group of <key, value> pairs from provided data stream
-// NOTE: expects no more than single pair per line
-template <typename MapType_> void deserialize_map(MapType_ &Map, cParser &Input)
-{
-
-	while (Input.ok() && !Input.eof())
-	{
-		auto const key{Input.getToken<typename MapType_::key_type>(false)};
-		auto const value{Input.getToken<typename MapType_::mapped_type>(false, "\n")};
-		Map.emplace(key, value);
-	}
-}
 
 namespace threading
 {

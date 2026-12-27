@@ -30,6 +30,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "world/mtable.h"
 #include "scene/sn_utils.h"
 #include "utilities/wholefile.h"
+#include "utilities/parser.h"
 #include "application/modelview.h"
 
 #include <algorithm>

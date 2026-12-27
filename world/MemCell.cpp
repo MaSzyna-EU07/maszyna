@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "world/Event.h"
 #include "utilities/Logs.h"
+#include "utilities/parser.h"
 
 //---------------------------------------------------------------------------
 
