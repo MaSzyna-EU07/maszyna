@@ -1,12 +1,12 @@
 {
-  "description": "The light turns yellow 10.9 s from the start, 34 m before the line for a car at 26 km/h, which can stop. It stands at the line through the red light, though braking brings it ever closer to the line, and drives on at the next green one.",
+  "description": "The light turns yellow 2 s from the start, about 50 m before the line for a car at 36 km/h, which can stop. It stands at the line through the red light, though braking brings it ever closer to the line, and drives on at the next green one.",
   "base_scenery": "td.scn",
   "time": "10:35",
   "fragment": "td_road_lights.scn",
   "vars": {
-    "control": "lights 16.9 stopline 1 stopline 2 stopline 3 stopline 4",
+    "control": "lights 45.090 stopline 1 stopline 2 stopline 3 stopline 4",
     "trainsets": [
-      "trainset none autotest_road_a:f1 60.0 40.0",
+      "trainset none autotest_road_a:f1 120.0 40.0",
       "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
       "endtrainset"
     ]
@@ -23,12 +23,12 @@
       "moving_speed": 20,
       "stop_speed": 0.5,
       "hold": 3,
-      "min_distance": 118,
-      "max_distance": 131
+      "min_distance": 58,
+      "max_distance": 71
     },
     {
       "type": "distance",
-      "min": 200
+      "min": 100
     }
   ]
 }

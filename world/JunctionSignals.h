@@ -86,7 +86,7 @@ bool TooCloseToStop(double Distance, double Speed);
 class Watch
 {
   public:
-	// another vehicle is the first one now
+	// another vehicle is the first one now. it was told of the yellow light behind the one before it, so it isn't let go on
 	void NewVehicle();
 	// Elapsed [s] since the last look, the vehicle Distance [m] short of the line, going at Speed [m/s]. Waited: it stood on the line
 	// through the green light, for the others to pass

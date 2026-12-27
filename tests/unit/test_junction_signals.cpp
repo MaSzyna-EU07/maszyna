@@ -212,12 +212,12 @@ struct Drive {
 	double crossing{-1.0}; // [s] after the light turned yellow
 };
 
-// a car which brakes evenly to the line when it's held and keeps its speed otherwise. the yellow light, then the red one for 20 s
+// a car which brakes evenly to the line when it's held and keeps its speed otherwise. the yellow light, then the red one for a minute
 Drive driveAtYellow(double distance, double speed) {
 	constexpr double step{0.2};
 	junction_signals::Watch light;
 	light.Look(Aspect::green, step, distance, speed, false);
-	for (int tick = 0; tick < 115; ++tick) {
+	for (int tick = 0; tick < 300; ++tick) {
 		auto const time{tick * step};
 		light.Look(time < junction_signals::yellowTime ? Aspect::yellow : Aspect::red, step, distance, speed, false);
 		if (light.Closed()) {

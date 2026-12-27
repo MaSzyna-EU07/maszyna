@@ -4382,6 +4382,15 @@ bool isBlocked(std::vector<junction_node::arm_data> const &arms, std::vector<jun
 	return blocked;
 }
 
+// tells the drivers on the lane whether to stop. one going on after its green light is over goes on alone: the ones behind it are to stop
+void giveOrder(junction_node::gate_data &gate, bool const blocked, bool const signs)
+{
+	using sign_kind = road_order::sign_kind;
+	auto const shown{signs ? sign_kind::signs : sign_kind::none};
+	auto const alone{false == blocked && gate.light.Passing()};
+	gate.order->give(blocked || alone ? 0.0 : -1.0, gate.light.Closed() ? sign_kind::lights : shown, alone ? gate.first : nullptr);
+}
+
 // the lanes are gone through from the ones with the right of way, and among these from the one waiting the longest
 std::vector<std::size_t> gateOrder(std::vector<junction_node::arm_data> const &arms, std::vector<junction_node::gate_data> const &gates)
 {
@@ -4479,7 +4488,8 @@ void junction_node::update(double const Deltatime)
 
 	auto const &arms{lights && false == night ? m_lightarms : m_state.arms};
 	// a junction without the signs shown keeps the short halt it had before there were any
-	auto const standing{m_state.control == traffic_control::none ? 0.0 : sign_stop};
+	auto const signs{m_state.control != traffic_control::none};
+	auto const standing{signs ? sign_stop : 0.0};
 	for (auto const index : gateOrder(arms, m_gates))
 	{
 		auto &gate{m_gates[index]};
@@ -4488,13 +4498,13 @@ void junction_node::update(double const Deltatime)
 			// nobody to tell anything, or too far to be bothered by the others. a fast one has to know of the red light from farther off
 			gate.blocked = false;
 			gate.committed = false;
-			gate.order->m_velocity = (gate.light.Closed() ? 0.0 : -1.0);
+			giveOrder(gate, gate.light.Closed(), signs);
 			continue;
 		}
 		auto const blocked{isBlocked(arms, m_gates, index, standing)};
 		commitGate(gate, blocked, elapsed);
 		gate.blocked = blocked;
-		gate.order->m_velocity = (blocked ? 0.0 : -1.0);
+		giveOrder(gate, blocked, signs);
 	}
 }
 

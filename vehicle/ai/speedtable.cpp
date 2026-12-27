@@ -979,6 +979,38 @@ bool TController::tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex
     return false;
 }
 
+namespace {
+
+// the order of a level crossing or a junction the point is of; none if it's of anything else
+road_order const *
+road_order_of( TSpeedPos const &point ) {
+    return typeid( *point.evEvent ) == typeid( road_order ) ? static_cast<road_order const *>( point.evEvent ) : nullptr;
+}
+
+bool
+is_order_of_lights( TSpeedPos const &point ) {
+    auto const *order { road_order_of( point ) };
+    return order != nullptr && order->sign() == road_order::sign_kind::lights;
+}
+
+} // namespace
+
+// how far ahead the car has to stop at the signs or the lights of a junction [m]
+std::optional<double>
+TController::closed_junction_ahead() const {
+    std::optional<double> nearest;
+    for( auto const &point : sSpeedTable ) {
+        if( false == point.flags.HasAll( SpeedPointFlag::enabled | SpeedPointFlag::event )
+         || point.fDist < 0.0 || point.fVelNext != 0.0 ) {
+            continue;
+        }
+        if( auto const *order { road_order_of( point ) }; order != nullptr && order->sign() != road_order::sign_kind::none ) {
+            nearest = std::min( nearest.value_or( point.fDist ), point.fDist );
+        }
+    }
+    return nearest;
+}
+
 // an event ahead of the head of the train. returns true when the event is done with
 bool TController::tableUpdateEventAhead( TSpeedPos &point, int const pointIndex ) {
     // bail out early for signals which activate when passed
@@ -998,7 +1030,9 @@ bool TController::tableUpdateEventAhead( TSpeedPos &point, int const pointIndex 
     if( point.IsProperSemaphor( OrderCurrentGet() ) ) {
         // special rule for cars: ignore stop signals at distance too short to come to a stop
         // as trying to stop in such situation is likely to place the car on train tracks
+        // the traffic lights of a junction are left out: they've told already the ones too close to go on. one a bit too fast stops past the line
         if( is_car()
+         && false == is_order_of_lights( point )
          && point.fVelNext != -1.0
          && point.fVelNext < 1.0
          && point.fDist < -0.5 + std::min(fBrakeDist * 0.2, occupied->Vel * 0.2) ) {
@@ -1368,6 +1402,12 @@ void TController::tableUpdateEventCommand( double &velocity, TCommandType &comma
 
 bool
 TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPos &Point, double &Signaldistance, int const Pointindex ) {
+
+    if( auto const *order { road_order_of( Point ) }; order != nullptr && order->exempts( pVehicle ) ) {
+        // too close to stop as the light turned yellow, it goes on; the order is for the ones behind it
+        Point.fVelNext = -1.0;
+        Velocity = -1.0;
+    }
 
     if( Point.flags.HasAll(SpeedPointFlag::signalAreaEnd) ) {
         // not a signal: it neither sends a command nor counts as the end of a speed limit in the scan
