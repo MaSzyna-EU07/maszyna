@@ -8,7 +8,9 @@ file is a proposal for the day it gets one; `tests/unit/test_gama111ed.cpp` read
 The presentation of the maker (PESA, 22 slides, 14 December 2015). Used of it: slides 5, 10, 12 to 16 and 18 (the layout, the
 technical data), 19 (the tractive force from the catenary and the resistance of the train; the curves are vectors, read as such)
 and 20 (the same from the genset, a raster of 0.34 kN and 0.026 km/h a pixel). **No physics file of the game was a source.**
-Each line of the `.fiz` says where its numbers come from; what is marked Z is assumed.
+The one exception to the presentation is the brake: what it doesn't give of the air brake and the spring brake is taken over
+from the BR 285 (`docs/br285_v1/br285.fiz` of the branch feat/br285-physics), an assumption.
+The comment over each line of the `.fiz` says where its numbers come from; what is marked Z is assumed.
 
 The slides disagree with themselves here and there. The 5600 kW of slide 18 are the four motors of 1400 kW; the chart of slide
 19 gives 5262 kW at the wheels, and the file follows the chart. "7 %" for a train of 3200 t (slide 15) can only be 7 per mille.
@@ -27,6 +29,8 @@ The force is measured with the speed held and the wheels kept from slipping: 300
 
 - `GensetVmax=40` (`Power:`), the end of the curve of slide 20: no traction over that speed on the genset. New, see
   `physics/components/tractioncut.h`.
+- `GensetHeating=Yes` (`Power:`): the heating of the train takes its power of the 370 kW before the traction does. New.
+- `GensetTakeover=Yes` (`AI:`): the AI goes on with the genset by itself where the wire gives no voltage. New.
 - The rest of the genset (`GensetPower`, ...) and of the drive is as any vehicle's.
 
 On the genset the heating is served before the traction, so the 170 kW hold with the heating off.
