@@ -401,7 +401,8 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
             // jesli jest kolejny odcinek toru
             track = walk.Track();
             direction = walk.Direction();
-            auto const path { track->eType == tt_Switch ? entry_path( track, from, direction > 0 ? 0 : 1 ) : walk.Way() };
+            auto const entry { direction > 0 ? 0 : 1 };
+            auto const path { track->eType == tt_Switch ? entry_path( track, from, entry ) : walk.Way() };
             foundobject = ABuFindObject(foundcoupler, distance, track, direction, mycoupler, InLine, path ); // przejrzenie pojazdów tego toru
         }
     } // Koniec szukania najbliższego toru z jakimś obiektem.
@@ -489,15 +490,13 @@ TDynamicObject::FindClosedCrossing( int const Direction, double const Range ) co
         if( auto const result { nearestClosedCrossing( *zones, *track, direction, ahead ) }; result.has_value() ) {
             return result;
         }
-        if( covered >= Range ) {
+        if( covered >= Range || false == walk.Next( wished ) ) {
             break;
         }
-        track = walk.Next( wished ) ? walk.Track() : nullptr;
-        if( track != nullptr ) {
-            direction = walk.Direction();
-            beyond = ( walk.Crossed() && walk.Way() == 0 ) ? std::optional { covered } : std::nullopt;
-            covered += walk.Length();
-        }
+        track = walk.Track();
+        direction = walk.Direction();
+        beyond = ( walk.Crossed() && walk.Way() == 0 ) ? std::optional { covered } : std::nullopt;
+        covered += walk.Length();
     }
     return std::nullopt;
 }

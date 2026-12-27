@@ -8,6 +8,7 @@
 #include "world/TrkFoll.h"
 #include "world/crossways.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <format>
 #include <optional>
@@ -86,6 +87,67 @@ std::string tracks_of(TrackWalk Walk)
 	return text;
 }
 
+// the codes of the ways through a crossroads which start at the end From
+std::vector<int> ways_from(int const Roads, int const From)
+{
+	std::vector<int> ways;
+	for (auto way = -cross_ways::Count(Roads); way <= cross_ways::Count(Roads); ++way)
+	{
+		if (way != 0 && cross_ways::End(Roads, -way) == From)
+		{
+			ways.push_back(way);
+		}
+	}
+	return ways;
+}
+
+// a real axle goes over the crossroads from the road of the End by the Way, and the walk has to get where it got
+void check_against_axle(int const Roads, int const End, int const Way)
+{
+	CAPTURE(Roads);
+	CAPTURE(End);
+	CAPTURE(Way);
+	test::reset_engine();
+	Crossing const place{Roads};
+	Car car{"car"};
+	test::wish_way(car, Way);
+	auto &axle{car.object().Axle0};
+	auto const away{Crossing::leads_away(End)};
+	axle.Init(place.roads[End], &car.object(), away ? -1.0 : 1.0);
+	// 5 m short of the crossing, and over it: no way of it is longer than 17 m
+	REQUIRE(axle.Move(away ? -5.0 : 35.0, false));
+	REQUIRE(axle.Move(30.0, false));
+
+	// the way told the other way round, as one come by is, leads to the same road
+	for (auto const wish : {Way, -Way})
+	{
+		auto walk{place.from(End)};
+		REQUIRE(walk.Next([wish](TTrack const &) { return wish; }));
+		CHECK(walk.Track() == place.crossing);
+		CHECK(walk.Way() == Way);
+		REQUIRE(walk.Next([wish](TTrack const &) { return wish; }));
+		CHECK(walk.Track() == axle.GetTrack());
+		CHECK(walk.Direction() == (axle.GetDirection() > 0.0 ? 1 : -1));
+	}
+}
+
+// the walk along the rails makes the very steps of NextTrack(), to the end of the line
+void check_against_next_track(TTrack const &Track, int const Direction)
+{
+	TrackWalk walk{&Track, Direction, 0};
+	TTrack const *next{&Track};
+	auto going{Direction};
+	while (next != nullptr)
+	{
+		next = vehicle_dynamic::NextTrack(next, going);
+		CHECK(walk.Next([](TTrack const &) { return 0; }) == (next != nullptr));
+		CHECK(walk.Track() == next);
+		CHECK(walk.Direction() == going);
+		CHECK(walk.Way() == 0);
+		CHECK_FALSE(walk.Crossed());
+	}
+}
+
 } // namespace
 
 TEST_CASE("track walk: a vehicle ahead is found on the road turned into, and not on the ones passed by") {
@@ -149,37 +211,9 @@ TEST_CASE("track walk: it goes where the axles of the vehicle go, from every roa
 	{
 		for (auto end = 0; end < roads; ++end)
 		{
-			for (auto way = -cross_ways::Count(roads); way <= cross_ways::Count(roads); ++way)
+			for (auto const way : ways_from(roads, end))
 			{
-				if (way == 0 || cross_ways::End(roads, -way) != end)
-				{
-					continue;
-				}
-				CAPTURE(roads);
-				CAPTURE(end);
-				CAPTURE(way);
-				test::reset_engine();
-				Crossing const place{roads};
-				Car car{"car"};
-				test::wish_way(car, way);
-				auto &axle{car.object().Axle0};
-				auto const away{Crossing::leads_away(end)};
-				axle.Init(place.roads[end], &car.object(), away ? -1.0 : 1.0);
-				// 5 m short of the crossing, and over it: no way of it is longer than 17 m
-				REQUIRE(axle.Move(away ? -5.0 : 35.0, false));
-				REQUIRE(axle.Move(30.0, false));
-
-				// the way told the other way round, as one come by is, leads to the same road
-				for (auto const wish : {way, -way})
-				{
-					auto walk{place.from(end)};
-					REQUIRE(walk.Next([wish](TTrack const &) { return wish; }));
-					CHECK(walk.Track() == place.crossing);
-					CHECK(walk.Way() == way);
-					REQUIRE(walk.Next([wish](TTrack const &) { return wish; }));
-					CHECK(walk.Track() == axle.GetTrack());
-					CHECK(walk.Direction() == (axle.GetDirection() > 0.0 ? 1 : -1));
-				}
+				check_against_axle(roads, end, way);
 			}
 		}
 	}
@@ -252,21 +286,8 @@ TEST_CASE("track walk: along the rails it goes from track to track as before, by
 		test::set_switch(points, state);
 		for (auto const &track : railway.tracks())
 		{
-			for (auto const direction : {1, -1})
-			{
-				TrackWalk walk{track.get(), direction, 0};
-				TTrack const *next{track.get()};
-				auto going{direction};
-				while (next != nullptr)
-				{
-					next = vehicle_dynamic::NextTrack(next, going);
-					CHECK(walk.Next([](TTrack const &) { return 0; }) == (next != nullptr));
-					CHECK(walk.Track() == next);
-					CHECK(walk.Direction() == going);
-					CHECK(walk.Way() == 0);
-					CHECK_FALSE(walk.Crossed());
-				}
-			}
+			check_against_next_track(*track, 1);
+			check_against_next_track(*track, -1);
 		}
 	}
 	CHECK(test::take_journal().empty());
@@ -306,12 +327,9 @@ TEST_CASE("crossroads: every end is reached from every other one by one way, and
 		{
 			for (auto to = 0; to < roads; ++to)
 			{
-				auto ways{0};
-				for (auto way = -cross_ways::Count(roads); way <= cross_ways::Count(roads); ++way)
-				{
-					ways += (way != 0 && cross_ways::End(roads, -way) == from && cross_ways::End(roads, way) == to ? 1 : 0);
-				}
-				CHECK(ways == (from == to ? 0 : 1));
+				auto const ways{ways_from(roads, from)};
+				auto const reach = [roads, to](int const Way) { return cross_ways::End(roads, Way) == to; };
+				CHECK(std::ranges::count_if(ways, reach) == (from == to ? 0 : 1));
 			}
 		}
 	}
