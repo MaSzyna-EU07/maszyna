@@ -33,6 +33,10 @@ existing data.
 - **The crash report names the vehicle the player took last** (#1362), not the one of the start. When the memory runs
   out, a window says so. The report of a model opened from Explorer lands in `crashdumps` of the game folder. Notices:
   whoever sends reports. Needs: nothing.
+- **A scenario started from the list of the launcher has all of its vehicles** (#1416). Left out were those whose skin
+  isn't in the `textures.txt` of their type (the SU46 of `calkowo_v2_osobb_jar_noc`) and those of a type with a dot in
+  its name (`9-107.4`, in 25 scenarios). Couplings written below zero (`-63`) keep their meaning. Notices: players who
+  start from the launcher. Needs: nothing.
 - **F9 and F10 work on the list of scenarios of the launcher** (#1361), which took these keys for itself.
   [Ctrl]+[Delete], which empties a trainset, closes the window of its vehicle as well. Notices: players who start from
   the launcher. Needs: nothing.
