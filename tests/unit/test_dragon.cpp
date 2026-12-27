@@ -40,7 +40,7 @@ double braking(HeldLocomotive &Rig, double const Speed) {
 TEST_CASE("Dragon: the tractive effort of the E6ACT") {
 	HeldLocomotive rig{definition::source(e6act)};
 	// D1 p. 10, read off
-	for (auto const &[speed, force] : {point{5, 366.2}, point{20, 343.3}, point{40, 312.8}, point{60, 282.4}, point{80, 220.1}, point{100, 176.1}, point{120, 146.8}}) {
+	for (auto const &[speed, force] : {point{5, 366.20}, point{20, 343.31}, point{40, 312.89}, point{60, 282.45}, point{80, 220.15}, point{100, 176.03}, point{120, 146.78}}) {
 		CAPTURE(speed);
 		CHECK(traction(rig, speed) == doctest::Approx(force).epsilon(0.01));
 	}
@@ -48,8 +48,8 @@ TEST_CASE("Dragon: the tractive effort of the E6ACT") {
 
 TEST_CASE("Dragon: the tractive effort of the E6MST") {
 	HeldLocomotive rig{definition::source(e6mst)};
-	// D2 p. 33, the short-time curve, read off
-	for (auto const &[speed, force] : {point{5, 405.8}, point{20, 393.4}, point{40, 376.8}, point{60, 287.6}, point{80, 215.7}, point{100, 170.5}, point{120, 138.4}}) {
+	// D2 p. 33, read off: the short-time curve, which ends at 48 km/h, and the continuous one from 60 km/h up
+	for (auto const &[speed, force] : {point{5, 406.01}, point{20, 393.09}, point{40, 376.99}, point{60, 288.04}, point{80, 215.75}, point{100, 170.46}, point{120, 138.45}}) {
 		CAPTURE(speed);
 		CHECK(traction(rig, speed) == doctest::Approx(force).epsilon(0.01));
 	}
@@ -57,8 +57,9 @@ TEST_CASE("Dragon: the tractive effort of the E6MST") {
 
 TEST_CASE("Dragon: the electrodynamic brake of the E6MST, with all its inverters and with half") {
 	HeldLocomotive rig{definition::source(e6mst)};
-	// D2 p. 34, read off: 154.6 kN up to 60 km/h, 150 kN in the text (p. 210); half the drive gives half of it
-	for (auto const &[speed, force] : {point{20, 150.0}, point{60, 150.0}, point{70, 147.2}, point{80, 139.7}, point{90, 132.3}, point{100, 124.9}, point{110, 117.4}, point{120, 110.0}}) {
+	// D2 p. 34, read off from 70 km/h up; under it the 150 kN of the text (p. 210), the curve has 154.6 kN there. half the drive
+	// gives half of it
+	for (auto const &[speed, force] : {point{20, 150.0}, point{60, 150.0}, point{70, 147.48}, point{80, 139.66}, point{90, 132.34}, point{100, 124.76}, point{110, 117.54}, point{120, 110.32}}) {
 		CAPTURE(speed);
 		rig.keep_inverters(6);
 		CHECK(braking(rig, speed) == doctest::Approx(force).epsilon(0.01));
@@ -97,6 +98,39 @@ TEST_CASE("Dragon: the limit brings the whole braking of the E6MST down to that 
 	rig.hold(60.0, 40.0);
 	CHECK(-rig.force() == doctest::Approx(150.0).epsilon(0.01));
 	CHECK(cab.brakes.cylinderPressure < 0.1);
+}
+
+TEST_CASE("Dragon: the limit of the E6MST leaves a braking under it as it is, with inverters out too") {
+	// the pipe let down to about 4.2 bar and held: less than 102 kN asked for
+	auto const partial{[](int const Inverters, bool const Limit) {
+		test::reseed_random();
+		HeldLocomotive rig{definition::source(e6mst)};
+		auto &cab{rig.cab()};
+		// the overcharge of the first release first
+		rig.hold(40.0, 120.0);
+		rig.keep_inverters(Inverters);
+		if (Limit) {
+			rig.press(2);
+		}
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+		for (int step = 0; step < 1000 && cab.brakePipe.Pressure() > 4.3; ++step) {
+			rig.hold(40.0, test::heldStep);
+		}
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_MB));
+		rig.hold(40.0, 40.0);
+		return std::pair{-rig.force(), cab.brakes.cylinderPressure};
+	}};
+	for (auto const inverters : {6, 3}) {
+		CAPTURE(inverters);
+		auto const [plainforce, plaincylinders]{partial(inverters, false)};
+		auto const [force, cylinders]{partial(inverters, true)};
+		MESSAGE(inverters, " inverters: ", plainforce, " kN and ", plaincylinders, " bar");
+		REQUIRE(plainforce > 20.0);
+		REQUIRE(plainforce < 100.0);
+		CHECK(force == doctest::Approx(plainforce).epsilon(0.001));
+		CHECK(cylinders == doctest::Approx(plaincylinders).epsilon(0.001));
+		CHECK((plaincylinders > 0.3) == (inverters == 3));
+	}
 }
 
 TEST_CASE("Dragon: the E6MST pulls steadily far from the substation") {
@@ -244,4 +278,54 @@ TEST_CASE("Dragon: the compressors of the E6MST") {
 	rig.hold(0.0, 240.0);
 	REQUIRE_FALSE(cab.air.compressor.IsRunning());
 	CHECK_FALSE(start(7.9));
+}
+
+TEST_CASE("Dragon: a braking by the vigilance device empties the brake pipe, and holds off the drive of the E6MST until it's filled") {
+	for (auto const &[text, locks] : {std::pair{e6act, false}, std::pair{e6mst, true}}) {
+		CAPTURE(text);
+		HeldLocomotive rig{definition::source(text)};
+		auto &cab{rig.cab()};
+		// the handle stays in the running position: the pipe isn't fed while it empties (D1 p. 46, D2 p. 377)
+		cab.SetRadioStopFlag(true);
+		rig.hold(40.0, 20.0);
+		CHECK(cab.brakePipe.Pressure() < 0.1);
+		CHECK(rig.force() == doctest::Approx(0.0));
+		// the cause gone, the handle at hold: nothing fills the pipe, and the E6MST is locked until the running position has it at
+		// 4.5 bar (D2 p. 379, 382); D1 says nothing of that
+		cab.SetRadioStopFlag(false);
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_MB));
+		rig.hold(0.0, 20.0);
+		CHECK(cab.brakePipe.Pressure() < 0.1);
+		CHECK(cab.brakes.pipeLock.locked == locks);
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_RP));
+		for (int step = 0; step < 6000 && cab.brakePipe.Pressure() < 4.4; ++step) {
+			CHECK(cab.brakes.pipeLock.locked == locks);
+			rig.hold(0.0, test::heldStep);
+		}
+		rig.hold(0.0, 30.0);
+		CHECK_FALSE(cab.brakes.pipeLock.locked);
+		CHECK(cab.brakePipe.Pressure() > 4.9);
+	}
+}
+
+TEST_CASE("Dragon: the current the AI sands from is over that of the full force") {
+	// Circuit ImaxHi: the AI sands over 3/4 of it, so with the wheels gripping it doesn't (vehicle/ai/situation.cpp)
+	for (auto const *text : {e6act, e6mst}) {
+		CAPTURE(text);
+		HeldLocomotive rig{definition::source(text)};
+		rig.full_power();
+		auto most{0.0};
+		for (auto const speed : {0.0, 5.0, 45.0, 60.0, 120.0}) {
+			rig.hold(speed, 8.0);
+			most = std::max(most, std::abs(rig.cab().Im));
+		}
+		rig.lever(1.0);
+		for (auto const speed : {20.0, 60.0, 120.0}) {
+			rig.hold(speed, 8.0);
+			most = std::max(most, std::abs(rig.cab().Im));
+		}
+		MESSAGE("the most current: ", most, " A");
+		CHECK(rig.cab().ImaxHi() > 0);
+		CHECK(most < 0.75 * rig.cab().ImaxHi());
+	}
 }

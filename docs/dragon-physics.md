@@ -17,7 +17,7 @@ each group of numbers where it comes from: the text (t), read off a curve (c), w
 | Engine `EDInverterLoss=Proportional` | with inverters out the electrodynamic brake goes on with the working ones | assumed: each axle has its own inverter (D1 p. 9), the curve isn't given | D2 p. 34: half the drive gives half the curve |
 | `EDFList:` ... `END-EDF` | the most force of the electrodynamic brake by the speed | none: 150 kN and 5000 kW (D1 p. 9, 31) | D2 p. 34 |
 | Engine `EDLimitPN`, Brake `UBB3=64` | the limit of the electrodynamic brake to the force of the air brake, switched by the driver | none | 102 kN, D2 p. 190 |
-| Engine `EDEmergencyOff` | an emergency braking goes by the air alone | D1 p. 46; the 3.0 bar assumed | assumed: D2 doesn't say it |
+| Engine `EDEmergencyOff` | an emergency braking goes by the air alone | D1 p. 46; the 3.0 bar assumed | assumed: D2 p. 215 has only the line breaker opened, by the valves on the desk |
 | `PvsU:` ... `END-PVU` | the power by the voltage of the line | not known | D2 p. 363 |
 | Cntrl `OMPAuto`, `BPFillRate` | the overcharge after a braking, the rate of the release | not known | 0.2 bar; 3.5 to 4.9 bar in 5 s, D2 p. 110 |
 | Brake `MinCP2` | the second compressor | two compressors, but not when the second one starts | 7.5 bar, D2 p. 113 |
@@ -30,9 +30,9 @@ each group of numbers where it comes from: the text (t), read off a curve (c), w
 - `EDFList:` is a limit besides `Fh` and `Ph`, not in their place: the lever and the blending ask for a share of `Fh`. The
   E6MST's curve starts at 154.6 kN and its text gives 150 kN, so the text comes first under 66 km/h.
 - `EDLimitPN` is of the whole vehicle. With half of the inverters out the others give their half of the curve, up to it.
-  With the limit on, a full braking by the train brake is 102 kN of the motors and no air besides. A lighter one asks the
-  motors for as much as without the limit (assumed: D2 speaks of the most force only). The cab has
-  no lamp for it yet, a press is written to the log.
+  With the limit on, a full braking by the train brake is 102 kN of the motors and no air besides. One asking for less is
+  as without the limit, with inverters out too (assumed: D2 speaks of the most force only). That it is off at the start is
+  assumed as well. The cab has no lamp for it yet, a press is written to the log.
 - The overcharge of `OMPAuto` comes in when the handle is back at 4.9 bar, and a braking lets it out by 0.03 bar/s, so that
   a full braking after a short release ends at the same pressure as any other; the first seconds of it may be weaker.
 - Vehicles in multiple keep their own limit: the button works in the vehicle with the driver.
@@ -44,11 +44,21 @@ each group of numbers where it comes from: the text (t), read off a curve (c), w
 - `EDEmergencyOff` tells an emergency braking by the pressure of the brake pipe. A full service braking of the E6MST
   leaves 3.4 bar in it (1.6 bar down, D2 p. 109), and `MHZ_K5P` does the same, so 3.0 bar is between the two.
 
+- With `AutoSand=No` the sand is the driver's: the button's, or the AI's, which stays on until the AI takes it off. The AI also
+  sands over 3/4 of `ImaxHi` of `Circuit:`, so both files have it over the current of the full force (assumed).
+- An emergency braking empties the brake pipe in both, whatever starts it (D1 p. 46, D2 p. 377-378), so the handle doesn't
+  feed the pipe meanwhile (`EmergencyCutsOffHandle`), and a cab switched off starts one (`InactiveCabFlag`, D1 p. 46, D2
+  p. 215). After it the E6MST fills the pipe from the running or the filling position only, and its drive is held off until the
+  pipe has 4.5 bar (D2 p. 379, 382: `LPOff`, `HandlePipeUnlockPos`; `LPOn` is assumed). D1 says nothing of that, so the
+  E6ACT has no such lock.
+
 ## What isn't there
 
-The force of the E6MST for a short time and for long (410 kN is the short-time curve; how long it may last isn't given),
-the regulator of the wheel slip, the blending by bogie with fewer than two motors working on one (D2 p. 211), the
-regeneration into the line and its limits, and the 25 kV AC system. The full service braking of the E6ACT to
-3.5 bar (D1 p. 46): `MHZ_K5P` goes to 3.4 bar with every vehicle. The leading E6ACT
-with its electrodynamic brake in order has the cylinders cut off, and no air comes to them (D1 p. 46); the game blends, and lets
-the air in when the motors give less, at a low speed or with inverters out.
+The force of the E6MST for a short time and for long (410 kN is the short-time curve; how long it may last isn't given), the
+regulator of the wheel slip, the blending by bogie with fewer than two motors working on one (D2 p. 211), the limit of the
+current from the line the driver sets, 1000 to 2500 A (D2 p. 182), and the 25 kV AC system. The electrodynamic brake gives
+its energy back to the line, as every drive of the game does, while D2 p. 193 has that switched off in Poland. The valves on
+the desk of the E6MST don't open the line breaker nor lower the pantographs (D2 p. 215), and its drive isn't held off under
+6 bar in the main reservoir (D2 p. 379). The full service braking of the E6ACT to 3.5 bar (D1 p. 46): `MHZ_K5P` goes to 3.4
+bar with every vehicle. The leading E6ACT with its electrodynamic brake in order has the cylinders cut off, and no air comes
+to them (D1 p. 46); the game blends, and lets the air in when the motors give less, at a low speed or with inverters out.
