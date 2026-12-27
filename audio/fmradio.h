@@ -124,10 +124,14 @@ class fm_radio
 	bool m_stationsloaded{false};
 	radio_stream m_stream;
 	bool m_active{false}; // the receiver is switched on
-	int m_station{-1}; // station the stream is connected with
-	int m_candidate{-1}; // station at the current position of the tuning knob
-	double m_candidatetime{0.0}; // time the knob has spent at the candidate station
-	double m_lingertime{0.0}; // time since the knob has left the station the stream is connected with
+	struct tuning_state
+	{
+		int station{-1}; // station the stream is connected with
+		int candidate{-1}; // station at the current position of the tuning knob
+		double candidatetime{0.0}; // time the knob has spent at the candidate station
+		double lingertime{0.0}; // time since the knob has left the station the stream is connected with
+	};
+	tuning_state m_tuned;
 	bool m_buffering{true}; // station audio is held until there's enough data to keep it going
 	float m_reception{0.f}; // current quality of the station audio, 0-1
 	float m_carrier{0.f}; // current strength of the station signal, 0-1
@@ -135,18 +139,31 @@ class fm_radio
 	int m_thumpposition{-1}; // progress of the sound made when the receiver locks on a station or loses it, in samples. negative if the sound isn't playing
 	double m_inputphase{0.0}; // sample rate conversion, position between two most recent samples of station audio
 	std::array<std::int16_t, 2> m_inputsamples{0, 0}; // sample rate conversion, two most recent samples of station audio
-	fmradio_type m_speakertype{fmradio_type::cheap};
-	std::vector<biquad> m_speaker; // filters simulating the speaker and the case
-	float m_speakerdrive{1.f}; // signal level at the input of the simulated amplifier
-	float m_speakergain{1.f}; // make-up gain
+	struct speaker_state
+	{
+		fmradio_type type{fmradio_type::cheap};
+		std::vector<biquad> filters; // filters simulating the speaker and the case
+		float drive{1.f}; // signal level at the input of the simulated amplifier
+		float gain{1.f}; // make-up gain
+	};
+	speaker_state m_speaker;
 	std::uint32_t m_noisestate{0x2545f491}; // state of the noise generator
-	bool m_emitterfailed{false}; // helper, prevents flooding the log with the same error
-	ALuint m_source{audio::null_resource};
-	std::vector<ALuint> m_buffers; // all sound buffers owned by the receiver
-	std::vector<ALuint> m_sparebuffers; // sound buffers which aren't queued for playback
-	std::vector<std::int16_t> m_chunk; // helper, staging area for audio data
-	std::vector<std::int16_t> m_input; // helper, staging area for audio data
-	std::vector<float> m_mix; // helper, staging area for audio data
+	struct emitter_state
+	{
+		bool failed{false}; // helper, prevents flooding the log with the same error
+		ALuint source{audio::null_resource};
+		std::vector<ALuint> buffers; // all sound buffers owned by the receiver
+		std::vector<ALuint> sparebuffers; // sound buffers which aren't queued for playback
+	};
+	emitter_state m_emitter;
+	// helper, staging area for audio data
+	struct staging_area
+	{
+		std::vector<std::int16_t> chunk;
+		std::vector<std::int16_t> input;
+		std::vector<float> mix;
+	};
+	staging_area m_staging;
 };
 
 } // namespace audio

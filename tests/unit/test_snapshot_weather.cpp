@@ -199,10 +199,10 @@ TEST_CASE("snapshot: the snow cleared off a track and the wheels over it come ba
 {
 	track_snow const snow{0.05, 0.07, 12.5, 88.25, 431.6};
 	track_wheels const wheels{-1.0, 12.5, 88.25, 431.6};
-	auto const both{through_text([&](snapshot::record &Entry) { snapshot::set_passages(Entry, snow, wheels); })};
+	auto const both{through_text([&snow, &wheels](snapshot::record &Entry) { snapshot::set_passages(Entry, snow, wheels); })};
 	CHECK(snapshot::read_track_snow(both) == snow);
 	CHECK(snapshot::read_track_wheels(both) == wheels);
-	auto const one{through_text([&](snapshot::record &Entry) { snapshot::set_passages(Entry, track_snow{}, wheels); })};
+	auto const one{through_text([&wheels](snapshot::record &Entry) { snapshot::set_passages(Entry, track_snow{}, wheels); })};
 	CHECK_FALSE(snapshot::read_track_snow(one).has_value());
 	CHECK(snapshot::read_track_wheels(one) == wheels);
 	CHECK(snapshot::take_refusals().empty());
