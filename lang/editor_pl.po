@@ -25883,9 +25883,6 @@ msgstr "kabel zasilacza"
 msgid "Cable to"
 msgstr "Kabel do"
 
-msgid "a feeder"
-msgstr "zasilacza"
-
 msgid "cable to %s"
 msgstr "kabel do %s"
 

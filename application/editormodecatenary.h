@@ -971,6 +971,7 @@ struct catenary_editor
 	std::size_t disconnector_add(std::string const &File, catenary::disconnector const &Data);
 	void disconnector_remove(std::size_t Index);
 	void disconnector_cable_release(std::size_t Index);
+	void disconnector_feeder_set(std::string_view File, std::string_view Name, std::string_view Feeder);
 	void substation_change(std::size_t Index, catenary::substation const &Data);
 	std::size_t substation_add(std::string const &File, catenary::substation const &Data);
 	void substation_remove(std::size_t Index);
