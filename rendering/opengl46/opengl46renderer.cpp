@@ -6748,6 +6748,16 @@ bool opengl46_renderer::Preview_Targets(glm::ivec2 const Size)
 	{
 		return true;
 	}
+	// a texture doesn't delete its gl object by itself: every vehicle of another length would leave its targets on the card
+	for (auto *texture : {m_preview.hdr_tex.get(), m_preview.ldr_tex.get()})
+	{
+		if (texture != nullptr)
+		{
+			texture->destroy();
+		}
+	}
+	// the deleted names can be given to new textures
+	opengl_texture::reset_unit_cache();
 	m_preview = preview_targets();
 
 	m_preview.hdr_tex = std::make_unique<opengl_texture>();
