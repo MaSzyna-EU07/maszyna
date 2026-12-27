@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 
 // the part of a simulation snapshot kept by a vehicle of the scenery: where its axles are on the tracks, which way it
@@ -323,7 +324,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	Entry.get("exchangeplatforms", exchange.platforms);
 	Entry.get("exchangetime", exchange.time);
 	Entry.get("raillength", dRailLength, -1.0, 1e6);
-	if (auto const joints{snapshot::text_numbers(Entry.text("railjoints"))}; joints.size() == 2 * m_axlesounds.size())
+	if (auto const joints{Entry.numbers("railjoints")}; joints.size() == 2 * m_axlesounds.size())
 	{
 		for (std::size_t index{0}; index < m_axlesounds.size(); ++index)
 		{
@@ -332,7 +333,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 		}
 	}
 	Entry.get("sectionlights", SectionLightsActive);
-	if (auto const levels{snapshot::text_numbers(Entry.text("sectionlightlevels"))}; levels.size() == Sections.size())
+	if (auto const levels{Entry.numbers("sectionlightlevels")}; levels.size() == Sections.size())
 	{
 		for (std::size_t index{0}; index < levels.size(); ++index)
 			Sections[index].light_level = static_cast<float>(levels[index]);
@@ -358,8 +359,10 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	{
 		Entry.get("offtracktime", m_offtracktotal);
 		Entry.get("offtracklog", m_offtracklogdue);
-		Entry.get("offtrackaxles", m_offtrackaxles);
-		if (auto const from{snapshot::text_numbers(Entry.text("offtrackfrom"))}; from.size() == 3)
+		// a move still to be made along the track, by its axles one track after another
+		constexpr decltype(m_offtrackaxles) most_move{1000};
+		Entry.get("offtrackaxles", m_offtrackaxles, -most_move, most_move);
+		if (auto const from{Entry.numbers("offtrackfrom")}; from.size() == 3)
 			m_offtrackfrom = {from[0], from[1], from[2]};
 		else
 			m_offtrackfrom = physics->OffTrack.current().position;
@@ -391,6 +394,13 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	load_buffer_stop_hits(Entry, *physics);
 }
 
+std::string TDynamicObject::snapshot_type() const
+{
+	auto type{ToLower(asBaseDir + rTypeName)};
+	replace_slashes(type);
+	return type;
+}
+
 void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
 {
 	if (false == bEnabled)
@@ -399,6 +409,7 @@ void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
 		Entry.set("removed", true);
 		return;
 	}
+	Entry.set("type", snapshot_type());
 	// place
 	save_axle(Entry, 0, Axle0);
 	save_axle(Entry, 1, Axle1);
@@ -455,8 +466,13 @@ bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
 		// a vehicle off the track: its axles go along the track beside it, its body is where its motion on the ground has it
 		if (Entry.has("offtrack"))
 		{
-			if (physics->OffTrack.state(snapshot::text_numbers(Entry.text("offtrack"))) && physics->OffTrack.active())
+			// faster than any vehicle goes [m/s] isn't a motion to go on with
+			constexpr double most_speed{1000.0};
+			if (auto motion{physics->OffTrack}; motion.state(Entry.numbers("offtrack")) && motion.active() && std::abs(motion.speed()) <= most_speed)
+			{
+				physics->OffTrack = motion;
 				place_off_track();
+			}
 			else
 				Entry.refuse("offtrack", "it isn't the motion of a vehicle off the track");
 		}

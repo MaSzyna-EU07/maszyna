@@ -1819,7 +1819,10 @@ void editor_mode::prepare_scene()
 {
     // the catenary follows a change of the air temperature a piece at a time, the nearest to the camera first
     if (simulation::is_ready)
+    {
         catenary_scene_frame(Global.pCamera.Pos);
+        TTrack::update_rail_joints(Global.pCamera.Pos);
+    }
     // bindings are matched with the objects by their locations, before anything gets moved
     if (false == m_bindings_loaded && simulation::is_ready)
         infra_load();

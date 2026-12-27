@@ -1,0 +1,26 @@
+{
+  "description": "A line of tracks without names with an SM42 running along it at 60 s, a launcher without a name counting ticks and an event in the queue. The scenery changes after the snapshot is taken: a track with a buffer stop which no vehicle met is moved by a metre. It is of no matter to the snapshot, which has to load.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_changed_scenery.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 60,
+    "until": 180,
+    "changes": [
+      {
+        "replace": "1320.4 0.2 736.111  0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n1320.4 0.2 836.111  0.0",
+        "with": "1321.4 0.2 736.111  0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n1321.4 0.2 836.111  0.0"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "0 left out"
+    }
+  ],
+  "timeout": 600
+}
