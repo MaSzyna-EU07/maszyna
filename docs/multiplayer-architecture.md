@@ -23,7 +23,7 @@ Any other option stops the server with a message. SIGINT, SIGTERM or Ctrl+C ends
 
 Options of the game and of the panel, all of them needing `--ip`:
 
-- `--ip <address>`: also `ws://address` or `wss://address`. An address without a scheme is `wss://`, but `ws://` for this machine.
+- `--ip <address>`: also `ws://address` or `wss://address`. An address without a scheme is `wss://`, but `ws://` for this machine. So a server in the local network with no proxy in front of it needs the scheme: `--ip ws://192.168.0.10 --port 42400`.
 - `--port <port>`, `--login <login>`.
 - `--pass-file <file>`: the password is its first line. The variable `EU07_MP_PASS` does the same. There is no option with the password itself, as other programs can read the command line.
 - `--insecure-ws`: agrees to a connection without encryption to another machine; without it the player has to tick it on the screen.

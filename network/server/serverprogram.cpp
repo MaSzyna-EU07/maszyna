@@ -104,8 +104,13 @@ bool addAdminOfEnvironment(AccountStore &store)
 void tellHowToConnect(ServerOptions const &options, std::string const &setupCode)
 {
 	bool const everywhere{options.interfaceAddress == "0.0.0.0" || options.interfaceAddress == "::"};
-	auto const address{everywhere ? std::string{"<address of this machine>"} : options.interfaceAddress};
 	bool const local{false == everywhere && is_loopback_host(options.interfaceAddress)};
+	auto address{everywhere ? std::string{"<address of this machine>"} : options.interfaceAddress};
+	if (false == local)
+	{
+		// without a scheme the game takes another machine for one with TLS, which this server leaves to a proxy
+		address = std::format("ws://{}", address.find(':') != std::string::npos ? std::format("[{}]", address) : address);
+	}
 	log(std::format("listening on {} port {}, the accounts are in {}", options.interfaceAddress, options.port, std::filesystem::absolute(options.data).string()));
 	log(std::format("players: eu07 --ip {} --port {}", address, options.port));
 	log(std::format("administrators: eu07 --ip {} --port {} --admin", address, options.port));

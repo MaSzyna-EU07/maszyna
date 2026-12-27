@@ -246,8 +246,8 @@ msgstr "Na tej scenerii jest już zbyt wiele pojazdów graczy."
 msgid "Administration of the server"
 msgstr "Administracja serwera"
 
-msgid "Server: {}:{}"
-msgstr "Serwer: {}:{}"
+msgid "Server: {}{}:{}"
+msgstr "Serwer: {}{}:{}"
 
 msgid "Login"
 msgstr "Login"

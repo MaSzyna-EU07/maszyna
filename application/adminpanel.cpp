@@ -139,7 +139,7 @@ void adminpanel_ui::renderLogin()
 {
 	bool const connecting{client.Current() == network::AdminClient::State::connecting};
 	text(STR("Administration of the server"));
-	text(network::FormatText(STRN("Server: {}:{}"), Global.multiplayer.host, Global.multiplayer.port));
+	text(network::FormatText(STRN("Server: {}{}:{}"), Global.multiplayer.use_tls ? "wss://" : "ws://", Global.multiplayer.host, Global.multiplayer.port));
 	ImGui::Separator();
 	ImGui::BeginDisabled(connecting);
 	bool const wanted{renderLoginFields()};

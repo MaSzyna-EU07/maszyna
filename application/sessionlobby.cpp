@@ -194,7 +194,7 @@ void sessionlobby_ui::render_()
 void sessionlobby_ui::renderAccount()
 {
 	auto const &settings{Global.multiplayer};
-	ImGui::TextUnformatted(network::FormatText(STRN("Server: {}:{}"), settings.host, settings.port).c_str());
+	ImGui::TextUnformatted(network::FormatText(STRN("Server: {}{}:{}"), settings.use_tls ? "wss://" : "ws://", settings.host, settings.port).c_str());
 	float const width{ImGui::GetFontSize() * 18.0f};
 	ImGui::SetNextItemWidth(width);
 	login.Draw("##login", STR_C("Login"));
