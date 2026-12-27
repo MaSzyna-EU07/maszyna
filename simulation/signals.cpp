@@ -83,7 +83,7 @@ bool SignalTable::Add(world_source_signal::PlacedSignal Placed)
 		if (auto const green{signalling::ReadAlias("s2", *system, Placed.definition.head)}; green.has_value())
 			network->Ask(name, green->request, Timer::GetTime());
 	}
-	m_signals.try_emplace(name, Entry{std::move(Placed), system, network.get()});
+	m_signals.try_emplace(name, std::move(Placed), system, network.get());
 	return true;
 }
 
@@ -113,6 +113,18 @@ std::string_view SignalTable::ReadingSuffix(std::string_view const Name) const
 	if (cell.empty())
 		return {};
 	return cell == "_sem_mem" ? "_sem_info" : "_sem_distinfo";
+}
+
+std::optional<SignalTable::Told> SignalTable::ToldBy(std::string_view const Cell, signalling::SignalCell const &Held) const
+{
+	auto const suffix{Cell.rfind("_sem_")};
+	if (m_signals.empty() || suffix == std::string_view::npos)
+		return std::nullopt;
+	auto const name{Cell.substr(0, suffix)};
+	auto const *signal{find(name)};
+	if (signal == nullptr || CellSuffix(name) != Cell.substr(suffix) || signal->network->Cell(name) != Held)
+		return std::nullopt;
+	return Told{*signal->network->IndicationOf(name), signal->placed.definition.head};
 }
 
 bool SignalTable::AskByAlias(std::string_view const Name, std::string_view const Event)
@@ -300,7 +312,7 @@ SignalEvent::SignalEvent(std::string Signal, std::string Alias) : m_signal{std::
 void SignalEvent::run_()
 {
 	if (false == Signals.AskByAlias(m_signal, m_alias))
-		ErrorLog(std::format("Bad event: \"{}\", the signal \"{}\" can't show that aspect now", m_name, m_signal));
+		ErrorLog(std::format(R"(Bad event: "{}", the signal "{}" can't show that aspect now)", m_name, m_signal));
 }
 
 } // namespace simulation

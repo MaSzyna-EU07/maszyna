@@ -138,7 +138,8 @@ TEST_CASE("track bed joint: a ramp runs over several short pieces and no further
 	CHECK(strip.size() == 60);
 	for (auto const &vertex : strip)
 	{
-		auto const design{std::abs(vertex.texture.x) > 2.1f ? -0.5f : (vertex.texture.x == 0.f ? 0.01f : 0.f)};
+		auto const middle{vertex.texture.x == 0.f ? 0.01f : 0.f};
+		auto const design{std::abs(vertex.texture.x) > 2.1f ? -0.5f : middle};
 		auto const lift{0.5 * std::max(0.0, 1.0 - vertex.position.z / ramp.length)};
 		CHECK(vertex.position.y == doctest::Approx(design + lift).epsilon(0.001));
 	}

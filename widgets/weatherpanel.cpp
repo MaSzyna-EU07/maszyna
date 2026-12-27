@@ -192,7 +192,8 @@ void ui::snow_controls(snow_cover &Snow, glm::vec2 const &Wind)
 		// the drifts made by the wind blowing now, as long as it blows
 		Snow.set(depth, drift, glm::length(Wind) > 0.5f ? Wind : Snow.drift_wind(), fresh);
 	}
-	ImGui::SliderFloat("time of the snow, x##snowtime", &Snow.time_scale, 0.f, 600.f, "%.0f", ImGuiSliderFlags_Logarithmic);
+	if (auto scale{Snow.time_scale()}; ImGui::SliderFloat("time of the snow, x##snowtime", &scale, 0.f, 600.f, "%.0f", ImGuiSliderFlags_Logarithmic))
+		Snow.set_time_scale(scale);
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("the snow falls, drifts and melts this many times faster than the simulation goes");
 	auto const &driftwind{Snow.drift_wind()};

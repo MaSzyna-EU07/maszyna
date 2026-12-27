@@ -51,7 +51,7 @@ std::filesystem::path user_config_path(const std::string &filename);
 // %LOCALAPPDATA%\MaSzyna\cache, ~/Library/Caches/MaSzyna, $XDG_CACHE_HOME/MaSzyna or ~/.cache/MaSzyna; empty as user_config_path
 std::filesystem::path user_cache_path(const std::string &filename);
 
-// TODO: Shouldn't this be in globals?
+// GE#671: Shouldn't this be in globals?
 namespace paths
 {
 inline constexpr const char *scenery = "scenery/";
@@ -114,7 +114,6 @@ std::uint32_t seed_of(std::string const &Text);
 // an empty text, else seed_of() it, 0 included
 std::optional<std::uint32_t> seed_given(std::string const &Text);
 
-std::string generate_uuid_v4();
 double LocalRandom(double a, double b);
 
 inline double Random()
@@ -137,12 +136,6 @@ inline double LocalRandom(double b)
 	return LocalRandom(0.0, b);
 }
 
-inline double BorlandTime()
-{
-	auto const secondsSinceEpoch{std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
-	return static_cast<double>(secondsSinceEpoch) / (24.0 * 60 * 60);
-}
-
 std::string Now();
 
 double CompareTime(double t1h, double t1m, double t2h, double t2m);
@@ -161,8 +154,6 @@ bool ClearFlag(int &Flag, int const Value);
 
 bool FuzzyLogic(double Test, double Threshold, double Probability);
 /*jesli Test>Threshold to losowanie*/
-bool FuzzyLogicAI(double Test, double Threshold, double Probability);
-/*to samo ale zawsze niezaleznie od DebugFlag*/
 
 /*operacje na stringach*/
 std::vector<std::string> Split(std::string_view s, char delim);
@@ -195,9 +186,11 @@ int stol_def(const std::string &str, const int &DefaultValue);
 std::string ToLower(std::string const &text);
 std::string ToUpper(std::string const &text);
 
-// replaces polish letters with basic ascii
+// replaces the polish letters of windows-1250 with basic ascii, everything else stays: the letters of other languages and
+// the control characters too. the names of the stations are compared by it
 void win1250_to_ascii(std::string &Input);
-// TODO: unify with win1250_to_ascii()
+// the same table for the whole upper half of the code page, the signs and the letters of other languages included.
+// control characters become spaces and, when asked, underscores too
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces = false);
 
 // windows-1250 (ansi) text as utf-8: every character of the code page, the five bytes it has none for as question marks
@@ -350,9 +343,6 @@ std::pair<std::string, std::string> DataFileExists(std::vector<std::string> cons
 bool DataPathAllowed(std::string_view Path);
 bool DataPathAllowed(std::string_view Folder, std::string_view Name);
 
-// returns time of last modification for specified file
-std::time_t last_modified(std::string const &Filename);
-
 // thread-safe replacements for std::localtime and std::gmtime, which hand out a pointer to shared static storage
 std::tm local_tm(std::time_t Time);
 std::tm utc_tm(std::time_t Time);
@@ -379,7 +369,8 @@ std::ptrdiff_t len_common_prefix(std::string_view a, std::string_view b);
 bool contains(std::string_view const String, std::string_view Substring);
 bool contains(std::string_view const String, char Character);
 
-// TODO: Ideally unique_ptr should be used instead of this (not safe) inline functions
+// GE#671: for the owners which still hold a plain pointer other code reads too (the region, the submodels of a model, the physics and the
+// driver of a vehicle): it's left null once the object is gone. anything new is owned by a std::unique_ptr or a container
 template <typename T> inline void SafeDelete(T* &Pointer)
 {
 	delete Pointer;

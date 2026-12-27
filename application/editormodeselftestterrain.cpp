@@ -235,7 +235,7 @@ void find_sides(glm::dvec3 const &position, glm::dvec2 const &along, std::vector
 }
 
 // the route found between the tracks against the design, put after the others
-void add_route_text(TTrack *track, TTrack *other, auto const &entry, std::string &routes)
+void add_route_text(TTrack *track, TTrack const *other, auto const &entry, std::string &routes)
 {
 	editor_track::route route;
 	if (std::string error; false == editor_track::find_route(track, other, route, error))

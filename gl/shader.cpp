@@ -41,7 +41,7 @@ GLenum shader_type(gfx::shader_stage const Stage)
 
 gfx::shader_source preprocess(std::string const &Name, std::string const &Defines, bool const Allowmissing)
 {
-    return gfx::preprocess_shader(gfx::shader_api::opengl46, Name, Defines, gl::glsl_common + gl::glsl_settings_defines(), Allowmissing);
+    return gfx::preprocess_shader(gfx::shader_api::opengl46, Name, Defines, gl::glsl_common() + gl::glsl_settings_defines(), Allowmissing);
 }
 
 // the files of the sources named by their numbers, for the messages of the compiler (#line <line> <number>)

@@ -77,7 +77,7 @@ class local_lights
 	// when it's farther), for the frame about to be drawn. it sets the state of the
 	// shared models of the instances and vehicles it goes through, as the render does before it draws each of them.
 	// Geometry: the geometry the models were loaded to, for the bounds of compartments and cabs; Framestamp: the number of the frame
-	void gather(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp);
+	void gather(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp);
 	// forgets the lights and everything kept about the scene, which is about to be replaced (a scenery being loaded)
 	void reset();
 	// a node of the scene is about to go: the lists of the lit instances of the cells, which may hold it, are made anew when the
@@ -107,7 +107,7 @@ class local_lights
 		return m_cablampon ? m_cablampvehicle : nullptr;
 	}
 	// the box of the cab model Cab (model space): its middle and half its size; false when the model has no geometry
-	bool cab_bounds(TModel3d *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent);
+	bool cab_bounds(TModel3d const *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent);
 	// counts of the last pass which wrote the lights to the light buffer: placed, and left out for the lack of room
 	void placed(std::uint32_t const Placed, std::uint32_t const Dropped)
 	{
@@ -155,7 +155,7 @@ class local_lights
 	void gather_section(scene::basic_section &Section, glm::dvec3 const &Camera, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
 	void gather_instance(TAnimModel *Instance, glm::dvec3 const &Camera, float const Brightness, unsigned int const Framestamp);
 	// the lights of the frame, unordered: what gather() collects with the clustered lights on
-	void gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
+	void gather_lights(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
 	void gather_vehicles(glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Range, float const Darkness);
 	// the arcs at the pantographs (physics.weather.arcs) within the range
 	void gather_pantograph_arcs(glm::dvec3 const &Camera, float const Range);
@@ -163,7 +163,7 @@ class local_lights
 	// the parts of gather_vehicle(): the light points of the models of the vehicle, and its lit compartments
 	void gather_vehicle_points(TDynamicObject *Vehicle, glm::dvec3 const &Camera, float const Brightness);
 	void gather_compartments(TDynamicObject const *Vehicle, gfx::geometrybank_manager const &Geometry, float const Brightness);
-	void add_compartment(TDynamicObject const *Vehicle, TSubModel *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry);
+	void add_compartment(TDynamicObject const *Vehicle, TSubModel const *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry);
 	void gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Freespotbrightness, float const Compartmentbrightness);
 	void gather_cab_lights(gfx::geometrybank_manager const &Geometry);
 	// the flashlight of the player, when it's on (Global.flashlight), added by gather()

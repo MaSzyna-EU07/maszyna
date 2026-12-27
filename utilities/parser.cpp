@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <atomic>
 #include <format>
+#include <iterator>
 #include <unordered_map>
 #include <utility>
 
@@ -69,6 +70,13 @@ std::atomic<cParser::stored_file_reader> &storedFiles()
 {
 	static std::atomic<cParser::stored_file_reader> reader{nullptr};
 	return reader;
+}
+
+// its check (cParser::StoredThere()), set with it
+std::atomic<cParser::stored_file_check> &storedChecks()
+{
+	static std::atomic<cParser::stored_file_check> check{nullptr};
+	return check;
 }
 
 bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
@@ -256,8 +264,9 @@ bool cParser::ReadingAhead()
 	return reading_ahead();
 }
 
-void cParser::ReadStoredFiles(stored_file_reader const Reader)
+void cParser::ReadStoredFiles(stored_file_reader const Reader, stored_file_check const Check)
 {
+	storedChecks() = Check;
 	storedFiles() = Reader;
 }
 
@@ -265,6 +274,14 @@ bool cParser::ReadStored(std::string const &Name, std::string &Bytes)
 {
 	auto const stored{storedFiles().load()};
 	return stored != nullptr && stored(Name, Bytes);
+}
+
+bool cParser::StoredThere(std::string const &Name)
+{
+	if (auto const check{storedChecks().load()}; check != nullptr)
+		return check(Name);
+	std::string bytes;
+	return ReadStored(Name, bytes);
 }
 
 // destructor
@@ -634,7 +651,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		}
 
 		pos = insertPos + repl.size(); // continue after inserted text
-		if (cut) break;
+		if (cut) return;
 	}
 }
 
@@ -763,9 +780,9 @@ bool cParser::includeAllowed(std::string_view const includefile) const {
 	// the folder of the scenery, which is the code's and may be anywhere (in the tests an absolute one). the names are read in
 	// lowercase, the folder may have capitals
 	std::string_view const scenery{Global.asCurrentSceneryPath};
-	auto const inscenery{false == scenery.empty() && includefile.size() >= scenery.size() &&
-	                     std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, toLowerChar, toLowerChar)};
-	if (mPath.empty() && inscenery)
+	if (auto const inscenery{false == scenery.empty() && includefile.size() >= scenery.size() &&
+	                         std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, toLowerChar, toLowerChar)};
+	    mPath.empty() && inscenery)
 	{
 		return DataPathAllowed(scenery, includefile.substr(scenery.size()));
 	}
@@ -784,7 +801,7 @@ bool cParser::includeTaken(std::string_view const includefile) {
 	{
 		if (false == std::exchange(mIncludes->deepTold, true))
 		{
-			ErrorLog(std::format("Bad include: \"{}\" is included {} files deep in \"{}\", it isn't opened. does a file include itself?", includefile, mIncludeDepth, mName));
+			ErrorLog(std::format(R"(Bad include: "{}" is included {} files deep in "{}", it isn't opened. does a file include itself?)", includefile, mIncludeDepth, mName));
 		}
 		return false;
 	}
@@ -875,6 +892,7 @@ bool cParser::substituteInclude(std::string includefile)
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
 	mIncludeParser->mIncludes = mIncludes;
 	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
+	mIncludeParser->mRunPlaces = std::move(substitute->places);
 	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
 	mIncludeParser->mRewrite = mRewrite;
 	mIncludeParser->autoclear(m_autoclear);
@@ -898,6 +916,7 @@ bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower,
 	// token-mode include: token == "include"
 	if (expandIncludes && token == "include") {
 		mIncludeBegin = mTokenBegin;
+		mIncludeLine = mLine;
 		std::string includefile;
 		if (allowRandomIncludes)
 			includefile = deserialize_random_set(*this);
@@ -1328,13 +1347,61 @@ std::size_t cParser::Line() const
 	}
 }
 
+namespace
+{
+
+// the place of the line of the text of a package by the places of its runs (cParser::Place())
+std::string packagePlace(std::string const &Package, std::vector<include_substitute::run_place> const &Places, std::size_t const Line)
+{
+	// the last run which starts on the line or before
+	auto const after{std::ranges::upper_bound(Places, Line, std::ranges::less{}, &include_substitute::run_place::line)};
+	if (after == Places.begin())
+	{
+		return std::format(R"(file "{}" (line {}))", Package, Line);
+	}
+	auto const &run{*std::prev(after)};
+	auto const line{run.regionLine + (Line - run.line)};
+	if (run.file.empty())
+	{
+		return std::format(R"(file "{}/{}" (line {}))", Package, run.region, line);
+	}
+	return std::format(R"(file "{}" in "{}/{}" (line {}))", run.file, Package, run.region, line);
+}
+
+} // namespace
+
+std::string cParser::Place(std::size_t const Line) const
+{
+	// the innermost parser, and the innermost of those on the way to it which read the text of a package
+	auto const *inner{this};
+	cParser const *package{mRunPlaces.empty() ? nullptr : this};
+	while (inner->m_replay == nullptr && inner->mIncludeParser)
+	{
+		inner = inner->mIncludeParser.get();
+		if (false == inner->mRunPlaces.empty())
+		{
+			package = inner;
+		}
+	}
+	if (package == nullptr)
+	{
+		return std::format(R"(file "{}" (line {}))", Name(), Line);
+	}
+	if (package == inner)
+	{
+		return packagePlace(package->mName, package->mRunPlaces, Line);
+	}
+	return std::format(R"(file "{}" (line {}), included from {})", inner->fullName(), Line, packagePlace(package->mName, package->mRunPlaces, package->mIncludeLine));
+}
+
 int cParser::LineMain() const
 {
 	if (m_replay != nullptr)
 	{
 		return replayState().line_main;
 	}
-	return mIncludeParser ? -1 : static_cast<int>(mLine);
+	// the text of a package (its runs placed) isn't the scenario: no line of it is one of the scenario's
+	return (mIncludeParser || false == mRunPlaces.empty()) ? -1 : static_cast<int>(mLine);
 }
 
 std::streamoff cParser::TokenBegin() const

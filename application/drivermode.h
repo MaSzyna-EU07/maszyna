@@ -23,6 +23,9 @@ http://mozilla.org/MPL/2.0/.
 #ifdef WITH_UART
 #include "utilities/uart.h"
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+#include "hardware/hardware_manager.h"
+#endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
 #endif
@@ -96,6 +99,9 @@ private:
 #ifdef WITH_UART
         std::unique_ptr<uart_input> uart;
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+        std::unique_ptr<hardware::hardware_manager> hardware;
+#endif
 #ifdef WITH_ZMQ
         std::unique_ptr<zmq_input> zmq;
 #endif
@@ -111,12 +117,27 @@ private:
 
 // methods
     void update_camera( const double Deltatime );
+    // the camera turned level: towards the vehicle controlled or the nearest one when it's free
+    void resetCamera( TDynamicObject const *Controlled );
+    // the regular camera moved by the keys, within the cab when it's there
+    void moveCamera();
+    // the camera put at the mirror of the cab, at the shaking vehicle it's bound to
+    void placeMirrorView( TDynamicObject const &Controlled );
+    void placeOwnerView();
     double shake_fraction() const;
     // handles vehicle change flag
     void OnKeyDown( int cKey );
+    void use_free_camera( int const i );
+    void enter_nearest_vehicle();
+    void change_vehicle();
+    void note_camera() const;
+    void update_tooltip();
+    void show_control_tooltip( TTrain const &Train );
     void InOutKey();
     void CabView();
     void ExternalView();
+    // the camera bound to the vehicle as it was last in this view, or by default at the offset, turned by the yaw in degrees
+    void bindCamera( TDynamicObject *Owner, glm::vec3 const &Offset, double const Yaw );
     void DistantView( bool const Near = false );
     // whether the camera shows one of the views of consist_views now
     bool consist_view_active() const;
@@ -130,7 +151,6 @@ private:
 
 // members
     drivermode_input m_input;
-    std::array<basic_event *, 10> KeyEvents { nullptr }; // eventy wyzwalane z klawiaury
     TCamera Camera;
     TCamera DebugCamera;
     int m_externalviewmode { view::consistfront }; // selected external view mode
@@ -148,6 +168,7 @@ private:
 	[[no_unique_address]] command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
+	TDynamicObject const *m_reportedvehicle { nullptr }; // the vehicle the crash report was told of, only compared
 	bool m_cursorcentred { false }; // the cursor was put at (0, 0) after its last position, so the next one is a move from there
     audio::rail_singing_effect m_railsinging; // the rail by the listener hissing with the trains coming along it
 };

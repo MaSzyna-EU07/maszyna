@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -111,7 +112,7 @@ bool blank(char const *Text)
 
 std::string now_text()
 {
-	std::tm const local{local_tm(std::time(nullptr))};
+	std::tm const local{local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()))};
 	return std::format("{:04}-{:02}-{:02} {:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min);
 }
 
@@ -237,11 +238,10 @@ bool move_to_bin(std::vector<fs::path> const &Files, std::string &Error)
 	std::error_code error;
 	fs::create_directories(trash / "files", error);
 	fs::create_directories(trash / "info", error);
-	auto const now{std::time(nullptr)};
+	auto const now{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())};
 	std::tm local{};
 	localtime_r(&now, &local);
-	std::array<char, 32> stamp{};
-	std::strftime(stamp.data(), stamp.size(), "%Y-%m-%dT%H:%M:%S", &local);
+	auto const stamp{std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec)};
 	std::vector<std::pair<fs::path, fs::path>> moved;
 	for (auto const &file : Files)
 	{
@@ -255,7 +255,7 @@ bool move_to_bin(std::vector<fs::path> const &Files, std::string &Error)
 		}
 		// the .trashinfo first, as the specification has it: it takes the name in the trash
 		auto const info{trash / "info" / (target.filename().string() + ".trashinfo")};
-		std::ofstream{info} << "[Trash Info]\nPath=" << trash_path(fs::absolute(file, error)) << "\nDeletionDate=" << stamp.data() << "\n";
+		std::ofstream{info} << "[Trash Info]\nPath=" << trash_path(fs::absolute(file, error)) << "\nDeletionDate=" << stamp << "\n";
 		fs::rename(file, target, error);
 		if (error)
 		{
@@ -641,8 +641,9 @@ void editor_mode::open_scenery_scan()
 		{
 			name = entry->path().filename().string();
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
+			// the name can't be put in the characters of the system
 			continue;
 		}
 		std::error_code status;
@@ -685,6 +686,13 @@ void editor_mode::open_scenery_chosen()
 		ui()->set_status(STR_C("The editor couldn't be started again"), true);
 }
 
+void editor_mode::ask_open_scenery()
+{
+	m_openscenery_asked = true;
+	// no search left from the last time: the scenery chosen as the window opens is among those listed
+	m_openscenery_search.fill('\0');
+}
+
 void editor_mode::render_open_scenery_popup()
 {
 	if (m_openscenery_asked)
@@ -709,7 +717,17 @@ void editor_mode::render_open_scenery_popup()
 	ImGui::SetNextItemWidth(300.0f);
 	if (ImGui::IsWindowAppearing())
 		ImGui::SetKeyboardFocusHere();
-	ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search.data(), m_openscenery_search.size());
+	// the scenery chosen is one of those shown: with the one chosen left out, the first found takes its place, and Enter opens it
+	if (ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search.data(), m_openscenery_search.size()))
+	{
+		auto const found = [search = lower(m_openscenery_search.data())](std::string const &Name) { return lower(Name).find(search) != std::string::npos; };
+		if (false == found(m_openscenery_choice))
+		{
+			auto const first{std::ranges::find_if(m_openscenery_list, found)};
+			m_openscenery_choice = first != m_openscenery_list.end() ? *first : std::string{};
+			m_openscenery.error.clear();
+		}
+	}
 	auto const footer{ImGui::GetFrameHeightWithSpacing() + (m_openscenery.error.empty() ? 0.0f : ImGui::GetTextLineHeightWithSpacing()) + ImGui::GetStyle().ItemSpacing.y};
 	auto const height{std::max(ImGui::GetTextLineHeightWithSpacing() * 6.0f, ImGui::GetContentRegionAvail().y - footer)};
 	render_open_scenery_list(lower(m_openscenery_search.data()), height);

@@ -392,6 +392,69 @@ void ui::scenerywizard_panel::go_to_town(editor_places::place const &Place)
 	m_town_listed = false;
 }
 
+// the sizes of the square around the centre
+void ui::scenerywizard_panel::render_square_sides()
+{
+	for (auto const side : sides)
+	{
+		if (side != sides.front())
+			ImGui::SameLine();
+		if (ImGui::RadioButton(format(STR_C("%d x %d km##side"), side, side).c_str(), m_side == side))
+		{
+			m_side = side;
+			if (m_map.picked())
+				show_range();
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip(STR_C("%d km from edge to edge, the centre of the scenery in its middle, %.1f km from each edge"), side, side * 0.5);
+	}
+}
+
+// the area drawn on the map: its corners, and the buttons which end the drawing
+void ui::scenerywizard_panel::render_drawing()
+{
+	if (m_drawing)
+	{
+		ImGui::Text(STR_C("%zu corners"), m_drawn.size());
+		ImGui::BeginDisabled(m_drawn.size() < 3);
+		if (ImGui::Button(STR_C("Done")))
+			stop_drawing(true);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(m_drawn.empty());
+		if (ImGui::Button(STR_C("Undo the corner")))
+			m_drawn.pop_back();
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Cancel")))
+			stop_drawing(false);
+		ImGui::TextDisabled("%s", STR_C("Enter: done, Backspace: undo the corner, Esc: cancel"));
+	}
+	else if (ImGui::Button(STR_C("Draw again")))
+		start_drawing();
+}
+
+// how large the range is, and what is wrong with it
+void ui::scenerywizard_panel::render_range_told() const
+{
+	auto const area{range()};
+	if (area.empty())
+		return;
+	auto const squareKilometres{geometry::polygon_area(area) / 1.0e6};
+	auto const tiles{geometry::squares_in(area, editor_orthophoto::tile_size).size()};
+	ImGui::TextDisabled(STR_C("About %.1f sq km, %zu photos of 256 x 256 m"), squareKilometres, tiles);
+	// while it's drawn the area isn't whole yet: what it holds is told once it's done
+	if (m_drawing)
+		return;
+	if (geometry::polygon_crosses_itself(area))
+		wrapped(error_colour, STR("The edges of the area cross each other: draw it again, clicking the corners in turn around it"));
+	if (m_map.picked() && false == geometry::point_in_polygon(area, m_map.point()))
+		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
+	if (squareKilometres > large_range)
+		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
+	wrapped_disabled(STR("It can be changed later in the editor: Map > Orthophoto settings... > Download area"));
+}
+
 void ui::scenerywizard_panel::render_range()
 {
 	ImGui::SeparatorText(STR_C("3. Range of the aerial photos"));
@@ -412,19 +475,7 @@ void ui::scenerywizard_panel::render_range()
 	if (m_shape == range_shape::square)
 	{
 		ImGui::Indent();
-		for (auto const side : sides)
-		{
-			if (side != sides.front())
-				ImGui::SameLine();
-			if (ImGui::RadioButton(format(STR_C("%d x %d km##side"), side, side).c_str(), m_side == side))
-			{
-				m_side = side;
-				if (m_map.picked())
-					show_range();
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip(STR_C("%d km from edge to edge, the centre of the scenery in its middle, %.1f km from each edge"), side, side * 0.5);
-		}
+		render_square_sides();
 		ImGui::Unindent();
 	}
 	if (ImGui::RadioButton(STR_C("My own area, drawn on the map"), m_shape == range_shape::drawn) && m_shape != range_shape::drawn)
@@ -439,45 +490,12 @@ void ui::scenerywizard_panel::render_range()
 	if (m_shape == range_shape::drawn)
 	{
 		ImGui::Indent();
-		if (m_drawing)
-		{
-			ImGui::Text(STR_C("%zu corners"), m_drawn.size());
-			ImGui::BeginDisabled(m_drawn.size() < 3);
-			if (ImGui::Button(STR_C("Done")))
-				stop_drawing(true);
-			ImGui::EndDisabled();
-			ImGui::SameLine();
-			ImGui::BeginDisabled(m_drawn.empty());
-			if (ImGui::Button(STR_C("Undo the corner")))
-				m_drawn.pop_back();
-			ImGui::EndDisabled();
-			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Cancel")))
-				stop_drawing(false);
-			ImGui::TextDisabled("%s", STR_C("Enter: done, Backspace: undo the corner, Esc: cancel"));
-		}
-		else if (ImGui::Button(STR_C("Draw again")))
-			start_drawing();
+		render_drawing();
 		ImGui::Unindent();
 	}
 	ImGui::EndDisabled();
 
-	auto const area{range()};
-	if (area.empty())
-		return;
-	auto const squareKilometres{geometry::polygon_area(area) / 1.0e6};
-	auto const tiles{geometry::squares_in(area, editor_orthophoto::tile_size).size()};
-	ImGui::TextDisabled(STR_C("About %.1f sq km, %zu photos of 256 x 256 m"), squareKilometres, tiles);
-	// while it's drawn the area isn't whole yet: what it holds is told once it's done
-	if (m_drawing)
-		return;
-	if (geometry::polygon_crosses_itself(area))
-		wrapped(error_colour, STR("The edges of the area cross each other: draw it again, clicking the corners in turn around it"));
-	if (m_map.picked() && false == geometry::point_in_polygon(area, m_map.point()))
-		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
-	if (squareKilometres > large_range)
-		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
-	wrapped_disabled(STR("It can be changed later in the editor: Map > Orthophoto settings... > Download area"));
+	render_range_told();
 }
 
 bool ui::scenerywizard_panel::create_scenery()

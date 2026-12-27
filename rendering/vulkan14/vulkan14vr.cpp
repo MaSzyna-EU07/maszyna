@@ -160,7 +160,7 @@ bool vulkan14_renderer::vrWindowView(viewport_config const &Viewport, VkExtent2D
 		return false;
 	}
 	auto const view{vrBackend->WindowView(static_cast<float>(Extent.width) / static_cast<float>(Extent.height))};
-	for (glm::length_t column = 0; column < view.length(); ++column)
+	for (glm::length_t column = 0; column < glm::mat3::length(); ++column)
 	{
 		Constants.data[static_cast<std::size_t>(column)] = glm::vec4{view[column], 0.f};
 	}

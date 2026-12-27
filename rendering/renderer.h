@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <utility>
 
+#include "rendering/common/loadingcanvas.h"
 #include "rendering/common/stringmap.h"
 #include "rendering/geometrybank.h"
 #include "simulation/memoryreport.h"
@@ -105,6 +106,11 @@ public:
     // what the renderer keeps in memory, for the memory report (simulation/memoryreport.h): nothing where it doesn't count it
     virtual memory_report Memory_Report() const { return {}; }
     virtual void SwapBuffers() = 0;
+    // the main window lent to a thread which draws the loading screen in it (gfx::loading_canvas), until the canvas goes: the
+    // frames of the renderer aren't shown meanwhile. main thread, between two frames. returns: nothing where it can't be
+    virtual auto Lend_Window() -> std::unique_ptr<gfx::loading_canvas> { return nullptr; }
+    // glfwMakeContextCurrent(), for a window of the renderer which may be lent
+    virtual void Make_Current( GLFWwindow * /*Window*/ ) { /* no contexts by default */ }
     virtual auto Framerate() -> float = 0;
     // geometry methods
     // NOTE: hands-on geometry management is exposed as a temporary measure; ultimately all visualization data should be generated/handled automatically by the renderer itself
@@ -245,8 +251,12 @@ public:
     // a texture the scene has never drawn taken out of the gfx card and the memory, read again when it's used: the image of a
     // texture picker scrolled past. backends which keep their textures otherwise leave it
     virtual void Unload_Texture( texture_handle const Texture ) { /* nothing to do by default */ }
-    // the same for all the textures of a material, those of its variants with them
+    // the same for a texture which was drawn, by a tool which draws one thing after another and doesn't come back to them
+    virtual void Release_Texture( texture_handle const Texture ) { /* nothing to do by default */ }
+    // as Unload_Texture() for all the textures of a material, those of its variants with them
     void Unload_Material( material_handle const Material );
+    // as Release_Texture() for all the textures of a material; one of the replaceable skins or none is left alone
+    void Release_Material( material_handle const Material );
     // utility methods
     virtual void Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> const & Callback ) = 0;
     virtual void Pick_Node_Callback( std::function<void( scene::basic_node * )> const & Callback ) = 0;
@@ -298,6 +308,11 @@ public:
     // seen in perspective from the front, side and above and filling the image less Margin pixels at each edge.
     // Image receives rgb rows, top row first. returns false if the backend can't make previews or there's nothing to draw
     virtual auto Render_Preview( TAnimModel *Instance, int const Size, int const Margin, bool const Shadows, std::vector<std::uint8_t> &Image ) -> bool { return false; }
+    // draws a vehicle standing on a level track from its left side, its front to the left, into an image Height pixels high and as
+    // wide as the vehicle is long (vehicle_mini::MakeFrame()), on a transparent background. ToScale: in the common scale of the
+    // miniatures of rail vehicles. Image receives rgba rows, bottom row first. returns false if the backend can't make them or
+    // there's nothing to draw
+    virtual auto Render_Mini( TDynamicObject *Vehicle, int const Height, bool const ToScale, glm::ivec2 &Size, std::vector<std::uint8_t> &Image ) -> bool { return false; }
     // runs the post-processing of the script screens (image:led_post, image:resize) on the gpu. nullptr when the backend
     // can't; the screens then do it on the cpu
     virtual auto Screen_post_processor() -> script_screens::post_processor * { return nullptr; }
@@ -330,10 +345,6 @@ struct gfx_backend_desc
 class gfx_renderer_factory
 {
 public:
-    using create_method = gfx_backend_desc::create_method;
-
-    // a backend with no window of its own to care about (e.g. "null")
-    bool register_backend(const std::string &backend, create_method func);
     bool register_backend(const std::string &backend, gfx_backend_desc const &desc);
     // the description of the backend registered by the name, null if there's none (e.g. not built in)
     gfx_backend_desc const *backend(const std::string &name) const;
@@ -343,7 +354,6 @@ public:
 
 private:
     gfx::string_map<gfx_backend_desc> backends;
-    static gfx_renderer_factory *instance;
 };
 
 class imgui_renderer

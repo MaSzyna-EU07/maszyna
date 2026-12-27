@@ -38,7 +38,8 @@ std::string memory_size_string(VkDeviceSize Bytes);
 bool verify_result(VkResult Result, char const *Call, std::source_location const &Place = std::source_location::current());
 
 // whether VK_EXT_debug_utils is on (set by vk14::instance): the names of the objects and the labels of the passes
-extern bool debug_utils_enabled;
+bool debug_utils_enabled();
+void enable_debug_utils(bool Enabled);
 // the 64 bit value of a handle, for the names of the objects
 template <typename Handle_> std::uint64_t handle_value(Handle_ Handle)
 {

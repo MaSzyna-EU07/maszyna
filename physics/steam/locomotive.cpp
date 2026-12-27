@@ -110,7 +110,7 @@ locomotive_output locomotive::step(double const Deltatime, double const Omega, l
 	fire.feed_heating = water.warming;
 	fire.nozzle_flow = water.steam_left;
 	fire.nozzle_velocity = engine_result.nozzle_velocity;
-	fire.nozzle_volume = engine_result.exhaust_volume;
+	fire.nozzle_volume = engine_result.exhaust.volume;
 	fire.blower = Controls.blower;
 	fire.dampers = Controls.ashpan_dampers;
 	fire.door = Controls.firehole_door;
@@ -170,9 +170,9 @@ locomotive_output locomotive::step(double const Deltatime, double const Omega, l
 	output.superheater_metal_temperature = boiler.superheater_temperature - kelvin;
 	output.chest_pressure = (engine_result.chest_pressure - ambient.pressure) * to_bar;
 	output.steam_temperature = engine_result.chest_temperature - kelvin;
-	output.exhaust_pressure = (engine_result.exhaust_pressure - ambient.pressure) * to_bar;
-	output.exhaust_temperature = engine_result.exhaust_temperature - kelvin;
-	output.exhaust_dryness = engine_result.exhaust_dryness;
+	output.exhaust_pressure = (engine_result.exhaust.pressure - ambient.pressure) * to_bar;
+	output.exhaust_temperature = engine_result.exhaust.temperature - kelvin;
+	output.exhaust_dryness = engine_result.exhaust.dryness;
 	output.nozzle_flow = engine_result.nozzle_flow;
 	output.nozzle_velocity = engine_result.nozzle_velocity;
 	output.cocks_flow = engine_result.cocks_flow;

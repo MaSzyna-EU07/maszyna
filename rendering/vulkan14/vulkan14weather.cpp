@@ -245,14 +245,23 @@ void vulkan14_renderer::destroy_weather()
 namespace
 {
 
-// an image of the weather made anew: the old one goes once the gpu is done with the frames which used it (Value). Shared: made by the
+// where the images of the weather come from and go to: the value is the one of the timeline the gpu reaches when it's done with the
+// frames made so far
+struct image_source
+{
+	vk14::allocator const &memory;
+	vk14::deletion_queue &deletions;
+	std::uint64_t value;
+};
+
+// an image of the weather made anew: the old one goes once the gpu is done with the frames which used it. Shared: made by the
 // passes of the weather on the compute queue (the async compute of M6)
-std::shared_ptr<vk14::image> weather_image(vk14::allocator const &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::shared_ptr<vk14::image> &Image, VkImageType const Type, VkFormat const Format, glm::ivec3 const &Size, char const *Name,
+std::shared_ptr<vk14::image> weather_image(image_source const &Source, std::shared_ptr<vk14::image> &Image, VkImageType const Type, VkFormat const Format, glm::ivec3 const &Size, char const *Name,
                                            bool const Shared = false)
 {
 	if (Image)
 	{
-		Deletions.push(Value, [old = std::move(Image)]() { /* keeps the image alive until the deletion queue runs it */ });
+		Source.deletions.push(Source.value, [old = std::move(Image)]() { /* keeps the image alive until the deletion queue runs it */ });
 	}
 	vk14::image_desc desc;
 	desc.type = Type;
@@ -262,7 +271,7 @@ std::shared_ptr<vk14::image> weather_image(vk14::allocator const &Memory, vk14::
 	desc.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 	desc.shared = Shared;
 	Image = std::make_shared<vk14::image>();
-	if (false == Image->create(Memory, desc, Name))
+	if (false == Image->create(Source.memory, desc, Name))
 	{
 		Image.reset();
 	}
@@ -404,7 +413,7 @@ void vulkan14_renderer::update_weather()
 		if (weather.shadow_size != Global.gfx_clouds_shadows_size)
 		{
 			weather.shadow_size = Global.gfx_clouds_shadows_size;
-			weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), weather.shadow_map, VK_IMAGE_TYPE_2D, VK_FORMAT_R16_SFLOAT, glm::ivec3{weather.shadow_size, weather.shadow_size, 1}, "cloud shadow map", true);
+			weather_image({ctx.memory, ctx.deletions, ctx.uploads.current_value()}, weather.shadow_map, VK_IMAGE_TYPE_2D, VK_FORMAT_R16_SFLOAT, glm::ivec3{weather.shadow_size, weather.shadow_size, 1}, "cloud shadow map", true);
 			if (weather.shadow_map)
 			{
 				// read before it's first drawn (the pass sets hold it)
@@ -459,7 +468,7 @@ void vulkan14_renderer::update_weather()
 		if ((weather.panorama_size != level.panorama) || (false == bool(weather.panorama)))
 		{
 			weather.panorama_size = level.panorama;
-			weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), weather.panorama, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{weather.panorama_size, 1}, "clouds panorama", true);
+			weather_image({ctx.memory, ctx.deletions, ctx.uploads.current_value()}, weather.panorama, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{weather.panorama_size, 1}, "clouds panorama", true);
 			m_weatherstate.panorama_resized();
 		}
 		if (weather.panorama)
@@ -513,11 +522,11 @@ template <class Context> void ensure_cloud_images(Context &ctx, vk14::weather_re
 	if (state.clouds_drawn() && ((cloudsize != weather.view_size) || (false == bool(weather.clouds_color))))
 	{
 		weather.view_size = cloudsize;
-		weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), weather.clouds_color, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds colour");
-		weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), weather.clouds_depth, VK_IMAGE_TYPE_2D, VK_FORMAT_R32_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds depth");
+		weather_image({ctx.memory, ctx.deletions, ctx.uploads.current_value()}, weather.clouds_color, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds colour");
+		weather_image({ctx.memory, ctx.deletions, ctx.uploads.current_value()}, weather.clouds_depth, VK_IMAGE_TYPE_2D, VK_FORMAT_R32_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds depth");
 		for (auto &history : weather.clouds_history)
 		{
-			weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), history, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds history");
+			weather_image({ctx.memory, ctx.deletions, ctx.uploads.current_value()}, history, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds history");
 		}
 		state.previous_clouds.valid = false;
 	}
@@ -531,10 +540,10 @@ template <class Context> void ensure_fog_images(Context &ctx, vk14::weather_reso
 		weather.fog_grid = level.fog_grid;
 		for (auto &scattering : weather.fog_scattering)
 		{
-			weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scattering, VK_IMAGE_TYPE_3D, VK_FORMAT_R16G16B16A16_SFLOAT, weather.fog_grid, "fog scattering");
+			weather_image({ctx.memory, ctx.deletions, ctx.uploads.current_value()}, scattering, VK_IMAGE_TYPE_3D, VK_FORMAT_R16G16B16A16_SFLOAT, weather.fog_grid, "fog scattering");
 		}
 		// one slice more: the fog through the whole volume without the clouds, which the sky takes (fog_integrate.comp)
-		weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), weather.fog_integrated, VK_IMAGE_TYPE_3D, VK_FORMAT_R16G16B16A16_SFLOAT, weather.fog_grid + glm::ivec3{0, 0, 1}, "fog volume");
+		weather_image({ctx.memory, ctx.deletions, ctx.uploads.current_value()}, weather.fog_integrated, VK_IMAGE_TYPE_3D, VK_FORMAT_R16G16B16A16_SFLOAT, weather.fog_grid + glm::ivec3{0, 0, 1}, "fog volume");
 		if (weather.fog_integrated)
 		{
 			// the pass sets hold it

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <istream>
 #include <chrono>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include "utilities/winheaders.h"
@@ -101,6 +102,24 @@ struct texture_source : public ITexture {
     virtual void
         unload_object() {
             release(); }
+    std::shared_ptr<void>
+        keep() override {
+            auto held { keeper.lock() };
+            if( held == nullptr ) {
+                held = std::make_shared<char>();
+                keeper = held;
+            }
+            // the generated ones have no file to be read from again
+            drawninto = ( ( type != "make:" ) && ( type != "internalsrc:" ) );
+            return held; }
+    // not to be released as unused: static, or kept by someone (keep())
+    bool
+        kept() const {
+            return ( is_static || ( false == keeper.expired() ) ); }
+    // whether the data is to be read from the file again after the release now made, instead of kept: the texture is streamed, or was
+    // drawn into, and the size and the format it has now aren't those of the data read from the file
+    bool
+        read_again();
     // another thread of the renderer works on the texture (makes its object from the data, which it reads too): what it holds isn't for
     // the other threads to read until it's done
     virtual bool
@@ -122,6 +141,9 @@ struct texture_source : public ITexture {
 
 // methods
     void make_request();
+    // reads the file by the loader of its type. returns: false for a type no loader reads
+    bool load_file();
+    void warn_of_size() const;
     void load_DDS();
     void load_KTX2();
     void load_TEX();
@@ -143,6 +165,8 @@ struct texture_source : public ITexture {
     std::shared_ptr<texture_request> request; // data being read by a worker thread
     bool reload_on_use = false; // the data was dropped along with the gl texture of a far texture, it's read again when the texture is needed
     bool is_static = false; // is excluded from garbage collection
+    std::weak_ptr<void> keeper; // held by those who keep the texture made (keep())
+    bool drawninto = false; // was kept for an image drawn into it since it was read from its file
     bool is_rendertarget = false; // is used as postfx rendertarget, without loaded data
     bool is_texstub = false; // for make_from_memory internal_src: functionality
     // only what the file says of the texture is read (its size, format and alpha), not its data: the null renderer makes no texture.
@@ -235,6 +259,13 @@ struct opengl_texture : public texture_source {
 
 // methods
     void set_filtering() const;
+    void set_wrapping() const;
+    // the gl object bound, without an image, for the renderer to draw to
+    void make_rendertarget();
+    // the data uploaded to the gl object bound
+    void upload_data();
+    // the format opengl keeps the data in, from the one it's given in and the one the material wants
+    GLint upload_format();
 
 // members
     int samples = 1;
@@ -256,7 +287,12 @@ protected:
 class texture_bank {
 
 public:
-    explicit texture_bank( std::function<texture_source *()> Make );
+    // makes an empty texture of the renderer, which the bank owns
+    using texture_maker = std::function<std::unique_ptr<texture_source>()>;
+
+    explicit texture_bank( texture_maker Make );
+    texture_bank( texture_bank const & ) = delete;
+    texture_bank &operator=( texture_bank const & ) = delete;
     virtual ~texture_bank();
 
     // creates texture object out of data stored in specified file
@@ -281,9 +317,10 @@ public:
     void
         release_unneeded();
     // takes a texture the scene has never drawn out of both the gfx card and the memory, e.g. the image of a picker scrolled
-    // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep
+    // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep,
+    // unless Drawn is set
     void
-        unload( texture_handle const Texture );
+        unload( texture_handle const Texture, bool const Drawn = false );
     // debug performance string
     std::string
         info() const;
@@ -316,7 +353,7 @@ protected:
 private:
 // types:
     using texturetimepoint_pair = std::pair<
-        texture_source *,
+        std::unique_ptr<texture_source>,
         resource_timestamp >;
 
     using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
@@ -336,7 +373,7 @@ private:
         delete_textures();
 
 // members:
-    std::function<texture_source *()> m_make;
+    texture_maker m_make;
     texture_handle const npos { 0 }; // should be -1, but the rest of the code uses -1 for something else
     texturetimepointpair_sequence m_textures;
     resource_index m_texturemappings;
@@ -370,10 +407,11 @@ protected:
         released() override;
 };
 
-// reduces provided data image to half of original size, using basic 2x2 average
+// reduces provided data image to half of original size, using basic 2x2 average. Width and Height: the even part of the image which is
+// reduced; Rowlength: the texels of a whole row of the data, one more than Width for an image of an odd width
 template <typename Colortype_>
 void
-downsample( std::size_t const Width, std::size_t const Height, unsigned char *Imagedata ) {
+downsample( std::size_t const Width, std::size_t const Height, std::size_t const Rowlength, unsigned char *Imagedata ) {
 
     auto *destination = reinterpret_cast<Colortype_*>( Imagedata );
     auto *sampler = reinterpret_cast<Colortype_*>( Imagedata );
@@ -390,17 +428,17 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
             accumulator = *(sampler + 1);
             accumulator /= 4;
             color += accumulator;
-            accumulator = *(sampler + Width);
+            accumulator = *(sampler + Rowlength);
             accumulator /= 4;
             color += accumulator;
-            accumulator = *(sampler + Width + 1);
+            accumulator = *(sampler + Rowlength + 1);
             accumulator /= 4;
             color += accumulator;
 
             *destination++ = color;
             sampler += 2;
         }
-        sampler += Width; // column movement advances us down another row
+        sampler += 2 * Rowlength - Width; // the rest of this row and the whole next one, averaged already
     }
 }
 

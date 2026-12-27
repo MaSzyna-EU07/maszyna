@@ -35,6 +35,10 @@ void locale::init()
 	if (std::fstream editor("lang/editor_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); editor.is_open())
 		while (parse_translation(editor));
 
+	// and those of the window and the page of the timetable on a phone
+	if (std::fstream phone("lang/phone_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); phone.is_open())
+		while (parse_translation(phone));
+
 	WriteLog(std::format("translation: {} strings and {} plural strings loaded", strings(), plural_strings()));
 }
 
@@ -80,7 +84,7 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "brakeprofile_sw:", STRN("brake acting speed") },
 	    { "brakeprofileg_sw:", STRN("brake acting speed: cargo") },
 	    { "brakeprofiler_sw:", STRN("brake acting speed: rapid") },
-	    { "brakeopmode_sw", STRN("brake operation mode") },
+	    { "brakeopmode_sw:", STRN("brake operation mode") },
 	    { "maxcurrent_sw:", STRN("motor overload relay threshold") },
 	    { "emergencymotors_sw:", STRN("running on part of the motors") },
 	    { "emergencyexcitation_sw:", STRN("emergency excitation") },
@@ -134,7 +138,7 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "doorallon_sw:", STRN("all doors (open)") },
 	    { "dooralloff_sw:", STRN("all doors (close)") },
 	    { "doorstep_sw:", STRN("doorstep") },
-	    { "doormode_sw", STRN("door control mode") },
+	    { "doormode_sw:", STRN("door control mode") },
 	    { "departure_signal_bt:", STRN("departure signal") },
 	    { "upperlight_sw:", STRN("upper headlight") },
 	    { "leftlight_sw:", STRN("left headlight") },

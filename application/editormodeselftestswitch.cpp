@@ -58,8 +58,7 @@ void add_blade_gaps(std::string &text, TTrack const *track)
 		auto const &shape{track->blade(path)};
 		auto const gap = [&shape](double const At) {
 			auto const &gauge{shape.gauge};
-			auto const next{std::ranges::find_if(gauge, [At](glm::dvec2 const &Sample) { return Sample.x >= At; })};
-			if (next != gauge.end())
+			if (auto const next{std::ranges::find_if(gauge, [At](glm::dvec2 const &Sample) { return Sample.x >= At; })}; next != gauge.end())
 				return next->y;
 			return gauge.empty() ? -1.0 : gauge.back().y;
 		};
@@ -938,7 +937,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_drives(std::string_vie
 	{
 		std::string name;
 		words >> name;
-		auto *track{simulation::Paths.find(name)};
+		auto const *track{simulation::Paths.find(name)};
 		auto const done{track != nullptr && flip_switch_drive(*track)};
 		WriteLog("SELFTEST driveflip " + name + ": " + (done ? "done " : "failed ") + m_switch.status);
 		return selftest_result::handled;
@@ -948,7 +947,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_drives(std::string_vie
 		std::string name;
 		int family{-1};
 		words >> name >> family;
-		auto *track{simulation::Paths.find(name)};
+		auto const *track{simulation::Paths.find(name)};
 		auto const done{track != nullptr && (command == "driveput" ? place_switch_drive(*track) : replace_switch_drive(*track, family, false))};
 		WriteLog("SELFTEST " + std::string{command} + " " + name + ": " + (done ? "done " : "failed ") + m_switch.status);
 		return selftest_result::handled;

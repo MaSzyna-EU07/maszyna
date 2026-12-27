@@ -359,7 +359,7 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		    {"Main", CompressorSupply::mainCircuit},
 		    // the default: powered by the converter, switched by hand
 		    {"Converter", CompressorSupply::converter},
-		    {"Engine", CompressorSupply::engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
+		    {"Engine", CompressorSupply::engine}, // equivalent of Main
 		    {"Coupler1", CompressorSupply::frontUnitConverter}, // włączana w silnikowym EZT z przodu
 		    {"Coupler2", CompressorSupply::rearUnitConverter} // włączana w silnikowym EZT z tyłu
 		};
@@ -1246,9 +1246,12 @@ void physics::Vehicle::LoadFIZ_Engine(std::string const &Input)
 		{
 			ErrorLog("Wrong transmition definition: " + transmission);
 		}
-
-		Transmision.NToothM = std::atoi(ratios[0].c_str()); // ToothM to pierwszy czyli 18
-		Transmision.NToothW = std::atoi(ratios[1].c_str()); // ToothW to drugi parametr czyli 79
+		// without both numbers of teeth the transmission stays 1:1
+		if (ratios.size() > 1)
+		{
+			Transmision.NToothM = std::atoi(ratios[0].c_str()); // ToothM to pierwszy czyli 18
+			Transmision.NToothW = std::atoi(ratios[1].c_str()); // ToothW to drugi parametr czyli 79
+		}
 
 		if (Transmision.NToothM > 0)
 			Transmision.Ratio = static_cast<double>(Transmision.NToothW) / Transmision.NToothM;
@@ -1845,11 +1848,13 @@ void physics::Vehicle::LoadFIZ_DList(std::string const &Input)
 void physics::Vehicle::LoadFIZ_FFList(std::string const &Input)
 {
 	extract_value(FFListSize, "Size", Input, "");
+	FFListSize = size_within(FFListSize, 0, static_cast<int>(std::size(FFlist)), "ffList Size", TypeName);
 }
 
 void physics::Vehicle::LoadFIZ_FFEDList(std::string const &Input)
 {
 	extract_value(FFEDListSize, "Size", Input, "");
+	FFEDListSize = size_within(FFEDListSize, 0, static_cast<int>(std::size(FFEDlist)), "ffBrakeList Size", TypeName);
 }
 
 void physics::Vehicle::LoadFIZ_WiperList(std::string const &Input)

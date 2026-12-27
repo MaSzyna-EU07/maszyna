@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <format>
 #include <ranges>
 #include <string_view>
@@ -28,6 +27,12 @@ glm::mat4 matrixOf(XrPosef const &Pose)
 {
     auto const rotation{glm::mat4_cast(glm::quat{Pose.orientation.w, Pose.orientation.x, Pose.orientation.y, Pose.orientation.z})};
     return glm::translate(glm::mat4{1.f}, glm::vec3{Pose.position.x, Pose.position.y, Pose.position.z}) * rotation;
+}
+
+// Text into a field of a structure of OpenXR, cut to what it takes
+template <std::size_t Size_> void putText(char (&Field)[Size_], std::string_view const Text)
+{
+    Field[Text.copy(Field, Size_ - 1)] = '\0';
 }
 
 bool finite(XrPosef const &Pose)
@@ -136,7 +141,7 @@ bool vr_openxr::createInstance()
         ErrorLog("openxr: no runtime is set as the active one on this computer");
         return false;
     }
-    std::vector<XrExtensionProperties> available(count, XrExtensionProperties{XR_TYPE_EXTENSION_PROPERTIES});
+    std::vector available(count, XrExtensionProperties{XR_TYPE_EXTENSION_PROPERTIES});
     if (false == check(xrEnumerateInstanceExtensionProperties(nullptr, count, &count, available.data()), "the list of extensions"))
         return false;
 
@@ -158,8 +163,8 @@ bool vr_openxr::createInstance()
     handSource = handTracking && enable(XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME);
 
     XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};
-    std::strcpy(info.applicationInfo.applicationName, "MaSzyna");
-    std::strcpy(info.applicationInfo.engineName, "eu07");
+    putText(info.applicationInfo.applicationName, "MaSzyna");
+    putText(info.applicationInfo.engineName, "eu07");
     info.applicationInfo.apiVersion = XR_API_VERSION_1_0;
     info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
     info.enabledExtensionNames = extensions.data();
@@ -199,15 +204,15 @@ bool vr_openxr::createActions()
     std::array const hands{controllers[0].hand, controllers[1].hand};
 
     XrActionSetCreateInfo setinfo{XR_TYPE_ACTION_SET_CREATE_INFO};
-    std::strcpy(setinfo.actionSetName, "main");
-    std::strcpy(setinfo.localizedActionSetName, "Main");
+    putText(setinfo.actionSetName, "main");
+    putText(setinfo.localizedActionSetName, "Main");
     if (false == check(xrCreateActionSet(instance, &setinfo, &actionSet), "the set of actions"))
         return false;
 
     auto const make = [this, &hands](char const *Name, char const *Description, XrActionType const Type, XrAction &Action) {
         XrActionCreateInfo info{XR_TYPE_ACTION_CREATE_INFO};
-        std::strcpy(info.actionName, Name);
-        std::strcpy(info.localizedActionName, Description);
+        putText(info.actionName, Name);
+        putText(info.localizedActionName, Description);
         info.actionType = Type;
         info.countSubactionPaths = static_cast<std::uint32_t>(hands.size());
         info.subactionPaths = hands.data();
@@ -421,7 +426,7 @@ bool vr_openxr::createSwapchain(eye_state &Eye, std::int64_t const Format) const
 #ifdef XR_USE_GRAPHICS_API_VULKAN
     if (usesVulkan)
     {
-        std::vector<XrSwapchainImageVulkanKHR> images(count, XrSwapchainImageVulkanKHR{XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
+        std::vector images(count, XrSwapchainImageVulkanKHR{XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
         if (false == check(xrEnumerateSwapchainImages(Eye.swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader *>(images.data())), "the images of an eye"))
             return false;
         for (auto const &image : images)
@@ -446,10 +451,10 @@ glm::ivec2 vr_openxr::get_target_size()
 
 glm::mat3 vr_openxr::WindowView(float const Aspect)
 {
-    auto const &view{views[eye_left]};
+    auto const &view{views[static_cast<std::size_t>(eye_left)]};
     if (false == windowKnowsEye)
     {
-        window.Eye({std::tan(view.fov.angleLeft), std::tan(view.fov.angleDown), std::tan(view.fov.angleRight), std::tan(view.fov.angleUp)}, eyes[eye_left].hiddenTriangles);
+        window.Eye({std::tan(view.fov.angleLeft), std::tan(view.fov.angleDown), std::tan(view.fov.angleRight), std::tan(view.fov.angleUp)}, eyes[static_cast<std::size_t>(eye_left)].hiddenTriangles);
         // the headset may not have told yet how wide the eyes see
         windowKnowsEye = viewsLocated;
     }
@@ -461,7 +466,7 @@ glm::mat3 vr_openxr::WindowView(float const Aspect)
 
 viewport_proj_config vr_openxr::get_proj_config(eye_e const Eye)
 {
-    auto const &view{views[Eye]};
+    auto const &view{views[static_cast<std::size_t>(Eye)]};
     // the eye in the axes of the head
     auto const eye{glm::inverse(headPose) * matrixOf(view.pose)};
     auto const left{std::tan(view.fov.angleLeft)};
@@ -483,7 +488,7 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
     if (ask == nullptr)
         return nullptr;
     XrVisibilityMaskKHR mask{XR_TYPE_VISIBILITY_MASK_KHR};
-    if ((false == check(ask(session, stereo, Eye, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye")) || (mask.indexCountOutput == 0))
+    if ((false == check(ask(session, stereo, static_cast<std::uint32_t>(Eye), XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye")) || (mask.indexCountOutput == 0))
         return nullptr;
     std::vector<XrVector2f> points(mask.vertexCountOutput);
     std::vector<std::uint32_t> indices(mask.indexCountOutput);
@@ -491,16 +496,16 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
     mask.vertices = points.data();
     mask.indexCapacityInput = mask.indexCountOutput;
     mask.indices = indices.data();
-    if (false == check(ask(session, stereo, Eye, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye"))
+    if (false == check(ask(session, stereo, static_cast<std::uint32_t>(Eye), XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye"))
         return nullptr;
 
     // the points are on the plane a metre ahead of the eye, the renderers take them in the image: from 0 to 1, from the left and up
-    auto const &fov{views[Eye].fov};
+    auto const &fov{views[static_cast<std::size_t>(Eye)].fov};
     glm::vec2 const low{std::tan(fov.angleLeft), std::tan(fov.angleDown)};
     glm::vec2 const high{std::tan(fov.angleRight), std::tan(fov.angleUp)};
     gfx::vertex_array vertices;
     vertices.reserve(indices.size());
-    auto &triangles{eyes[Eye].hiddenTriangles};
+    auto &triangles{eyes[static_cast<std::size_t>(Eye)].hiddenTriangles};
     for (auto const index : indices)
     {
         auto const &place{triangles.emplace_back((glm::vec2{points[index].x, points[index].y} - low) / (high - low))};
@@ -515,7 +520,7 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
 
 TModel3d *vr_openxr::get_hiddenarea_mesh(eye_e const Eye)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     // made once the headset told how wide the eyes see
     if (visibilityMask && viewsLocated && (false == eye.hiddenAreaMade))
     {
@@ -591,9 +596,9 @@ void vr_openxr::locateViews()
     located.fill(XrView{XR_TYPE_VIEW});
     std::uint32_t count{0};
     XrSpaceLocation headlocation{XR_TYPE_SPACE_LOCATION};
-    constexpr XrViewStateFlags valid{XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT};
     // without the tracking the views stay where they were
-    if (XR_FAILED(xrLocateViews(session, &info, &state, 2, &count, located.data())) || ((state.viewStateFlags & valid) != valid) ||
+    if (constexpr XrViewStateFlags valid{XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT};
+        XR_FAILED(xrLocateViews(session, &info, &state, 2, &count, located.data())) || ((state.viewStateFlags & valid) != valid) ||
         XR_FAILED(xrLocateSpace(head, world, frame.predictedDisplayTime, &headlocation)) || (false == tracks(headlocation)) || (false == std::ranges::all_of(located, sees)))
         return;
     views = located;
@@ -974,7 +979,7 @@ bool vr_openxr::acquireImage(eye_state &Eye) const
 
 void vr_openxr::submit(eye_e const Eye, unsigned int const Framebuffer)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     if (false == acquireImage(eye))
         return;
     GLuint target{0};
@@ -987,7 +992,7 @@ void vr_openxr::submit(eye_e const Eye, unsigned int const Framebuffer)
 
 std::uint64_t vr_openxr::VulkanTarget(eye_e const Eye)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     return acquireImage(eye) ? eye.images[eye.image] : 0;
 }
 
@@ -1036,8 +1041,7 @@ std::vector<TModel3d *> vr_openxr::get_render_models()
             continue;
         // the hand is enough to see where it is: the pointer shows only while the trigger is pulled or a bare hand aims, before a control is
         // pressed, and not at a lever. without a hand drawn it's all there is
-        constexpr float aiming{0.05f};
-        if (controller.tracked && ((false == controller.held.tracked) || (((controller.trigger > aiming) || controller.aims) && (false == controller.atCab.atLever))))
+        if (constexpr float aiming{0.05f}; controller.tracked && ((false == controller.held.tracked) || (((controller.trigger > aiming) || controller.aims) && (false == controller.atCab.atLever))))
             models.push_back(controller.pointer.get());
         if (controller.held.tracked && (controller.model != nullptr))
             models.push_back(controller.model->Model());

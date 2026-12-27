@@ -190,7 +190,7 @@ TEST_CASE("a signal launches the event of the disc it tells for what it shows, a
 	SignalTable signals{written};
 	REQUIRE(signals.Add(placed("a", "0 0 0 0 kind main lamps zpcpb stripes z traits shunting lefttrack tells disc tells rep tells none tells lost")));
 	using Events = std::vector<std::string>;
-	auto const told{[&](std::string_view const Event) {
+	auto const told{[&written, &signals](std::string_view const Event) {
 		written.launched.clear();
 		CHECK(signals.AskByAlias("a", Event));
 		return written.launched;
@@ -235,6 +235,25 @@ TEST_CASE("a warning disc passes on to its repeater what it announces") {
 		CHECK(signals.AskByAlias("d", event));
 		CHECK(written.launched == std::vector<std::string>{launched});
 	}
+}
+
+TEST_CASE("the cell of a signal tells its indication only while it holds what the signal wrote") {
+	Written written;
+	SignalTable signals{written};
+	REQUIRE(signals.Add(placed("a", "0 0 0 0 kind main lamps zpcpb aspect Sz cell SetVelocity 20 0")));
+	CHECK(signals.AskByAlias("a", "s10"));
+	auto const told{signals.ToldBy("a_sem_mem", {"SetVelocity", 40.0, -1.0})};
+	REQUIRE(told.has_value());
+	CHECK(told->indication.scope == signalling::Scope::untilSwitchesCleared);
+	CHECK(told->head.lamps == "zpcpb");
+	// an event of the scenery wrote another speed to it
+	CHECK_FALSE(signals.ToldBy("a_sem_mem", {"SetVelocity", 60.0, -1.0}).has_value());
+	CHECK_FALSE(signals.ToldBy("a_sem_distmem", {"SetVelocity", 40.0, -1.0}).has_value());
+	CHECK_FALSE(signals.ToldBy("b_sem_mem", {"SetVelocity", 40.0, -1.0}).has_value());
+	CHECK_FALSE(signals.ToldBy("a", {"SetVelocity", 40.0, -1.0}).has_value());
+	// the speed the signal writes in its own way is its own too
+	CHECK(signals.AskByAlias("a", "sz1"));
+	CHECK(signals.ToldBy("a_sem_mem", {"SetVelocity", 20.0, 0.0}).has_value());
 }
 
 TEST_CASE("the aspects a statement describes which its signal never shows are told") {

@@ -88,8 +88,7 @@ void physics::Vehicle::PantPressureSwitchTrip()
 	else
 	{
 		// specialized variant for EMU -- pwr system disables converter and heating,
-		// and prevents their activation until pressure switch is set again
-		// TODO: separate 'heating allowed' from actual heating flag, so we can disable it here without messing up heating toggle
+		// and prevents their activation until pressure switch is set again; for the heating the lock does both, see HeatingCheck()
 		ConverterSwitch(false, range_t::unit);
 	}
 }
@@ -101,7 +100,6 @@ void physics::Vehicle::UpdateBatteryVoltage(double dt)
 	{
 
 		// HACK: allow to draw power also from adjacent converter, applicable for EMUs
-		// TODO: expand power cables system to include low voltage power transfers
 		// HACK: emulate low voltage generator powered directly by the diesel engine
 		auto const converteractive{lowVoltage.Is110vAvailable() || (EngineType == DieselElectric && true == lineBreaker.IsClosed()) || (EngineType == DieselEngine && true == lineBreaker.IsClosed())};
 
@@ -110,7 +108,7 @@ void physics::Vehicle::UpdateBatteryVoltage(double dt)
 	}
 	else
 	{
-		// TODO: check and implement proper way to handle this for diesel engines
+		// GE#595: check and implement proper way to handle this for diesel engines
 		lowVoltage.KeepBatteryCharged();
 	}
 };
@@ -219,7 +217,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 
 	//    if( MainsInitTime == 0.0 ) { return; }
 
-	// TBD, TODO: move voltage calculation to separate method and use also in power coupler state calculation?
+	// TBD, GE#635: move voltage calculation to separate method and use also in power coupler state calculation?
 	auto localvoltage{0.0};
 	switch (EnginePowerSource.SourceType)
 	{
@@ -361,7 +359,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 		{
 			localvoltage = lowVoltage.config.nominalBatteryVoltage;
 		}
-		// TBD, TODO: reduce by current draw?
+		// TBD, GE#635: reduce by current draw?
 		PowerCircuits[1].first = localvoltage;
 		break;
 	}
@@ -372,7 +370,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 		{
 			localvoltage = lowVoltage.BatteryVoltage();
 		}
-		// TBD, TODO: reduce by current draw?
+		// TBD, GE#635: reduce by current draw?
 		PowerCircuits[0].first = localvoltage;
 		break;
 	}
@@ -542,19 +540,19 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 {
 
 	// update heating devices
-	// TBD, TODO: move this to a separate method?
+	// TBD, GE#619: move this to a separate method?
 	if (HeatingPowerSource.SourceType == TPowerSource::Generator && HeatingPowerSource.EngineGenerator.engine_revolutions != nullptr && HeatingPowerSource.EngineGenerator.revolutions_max > 0)
 	{
 
 		auto &generator{HeatingPowerSource.EngineGenerator};
-		// TBD, TODO: engine-generator transmission
+		// TBD, GE#619: engine-generator transmission
 		generator.revolutions = *generator.engine_revolutions;
 
 		auto const absrevolutions{std::abs(generator.revolutions)};
 		auto heatingvoltage{0.0};
 		if (trainHeating.IsAllowed())
 		{
-			// TODO: add support for desired voltage selector
+			// GE#619: add support for desired voltage selector
 			heatingvoltage = absrevolutions < generator.revolutions_min ?
 			                     generator.voltage_min * absrevolutions / generator.revolutions_min :
 			                     std::lerp(generator.voltage_min, generator.voltage_max,
@@ -564,7 +562,8 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 
 	// quick check first to avoid unnecessary calls...
-	if (false == trainHeating.IsAllowed())
+	// (the pressure switch of the pantographs of a multiple unit locks the heating with the converter, the switch of the heating stays as it was)
+	if (false == trainHeating.IsAllowed() || pantographAir.IsPressureLockActive())
 	{
 		trainHeating.SetOn(false);
 		return;
@@ -590,7 +589,7 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	{
 		if (HeatingPowerSource.PowerType == TPowerType::ElectricPower)
 		{
-			// TBD, TODO: limit input voltage to heating coupling type?
+			// TBD, GE#619: limit input voltage to heating coupling type?
 			voltage = GetTrainsetHighVoltage();
 		}
 		break;
@@ -813,11 +812,11 @@ void physics::Vehicle::LightsCheck(double const /*Timestep*/)
 	auto &light{CompartmentLights};
 
 	light.is_active =
-	    // TODO: bind properly power source when ld is in place
+	    // GE#611: bind properly power source when ld is in place
 	    (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) // power source
 	    && false == light.is_disabled && (true == light.is_active || (light.start_type == start_t::manual ? light.is_enabled : true));
 
-	// TODO: bind properly power source when ld is in place
+	// GE#611: bind properly power source when ld is in place
 	auto supply{0.0f};
 	if (lowVoltage.Is110vAvailable())
 		supply = 1.0f;
@@ -923,6 +922,16 @@ bool physics::Vehicle::MainSwitch(bool const State, range_t const Notify)
 
 void physics::Vehicle::MainSwitch_(bool const State)
 {
+	if (false == State && (diesel.startupRequested || diesel.ignitionRequested))
+	{
+		// an engine being started runs only once the oil pressure is up: stopped before that, it doesn't start, and the pumps
+		// the start has put on go off
+		diesel.startupRequested = false;
+		diesel.ignitionRequested = false;
+		OilPump.is_active &= OilPump.is_enabled;
+		WaterPump.is_active &= WaterPump.is_enabled;
+		FuelPump.is_active &= FuelPump.is_enabled;
+	}
 
 	if (lineBreaker.IsClosed() == State || MainCtrlPosNo == 0)
 	{
@@ -1000,7 +1009,6 @@ bool physics::Vehicle::MainSwitchCheck() const
 	using enum TEngineType;
 
 	// prevent the switch from working if there's no power
-	// TODO: consider whether it makes sense for diesel engines and such
 	bool powerisavailable{Drive().MainsPowerAvailable(*this)};
 	if (GensetSelected())
 	{
@@ -1307,7 +1315,7 @@ bool physics::Vehicle::DropAllPantographs(bool const State, range_t const Notify
 // *************************************************************************************************
 double physics::Vehicle::GetTrainsetVoltage(CouplingSet const couplings) const
 { // ABu: funkcja zwracajaca napiecie dla calego skladu, przydatna dla EZT
-	// TBD, TODO: call once per vehicle update, return cached results?
+	// TBD, GE#635: call once per vehicle update, return cached results?
 	ByEnd<double> voltages{0.0, 0.0};
 	for (auto const end : VehicleEnds)
 	{

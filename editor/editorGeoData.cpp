@@ -1113,7 +1113,7 @@ bool Query(std::string const &Path, std::string_view const Kind, Box const &With
 	return true;
 }
 
-bool ReadZip(std::span<std::uint8_t const> const Zip, std::function<bool(std::string const &Name)> const &Wanted, EntrySink const &Sink, std::string &Error, std::function<bool()> const &Stopped)
+bool ReadZip(std::span<std::uint8_t const> const Zip, function_ref<bool(std::string const &Name)> const Wanted, EntrySink const Sink, std::string &Error, std::function<bool()> const &Stopped)
 {
 	auto const end{directoryEnd(Zip)};
 	if (false == end.has_value())

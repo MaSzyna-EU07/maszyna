@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
+#include <numbers>
 
 #include <glm/glm.hpp>
 
@@ -22,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 namespace track_bed {
 
 std::size_t constexpr ringSize { 5 }; // points of the cross-section of the ballast
-double constexpr rampSlope { 0.57735026918962576 }; // tangent of the 30 degrees the ramp goes up or down at
+double constexpr rampSlope { std::numbers::inv_sqrt3 }; // tangent of the 30 degrees the ramp goes up or down at
 
 // the cross-section of the ballast at an end of a track: across (to the left, looking from p1 to p2) and up
 using Section = std::array<glm::vec2, ringSize>;

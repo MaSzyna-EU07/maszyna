@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/application.h"
+#include "application/discordpresence.h"
 #include "application/drivermode.h"
 #include "application/framebuffersize.h"
 #include "application/editormode.h"
@@ -56,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <set>
 #include <span>
@@ -107,6 +109,18 @@ void default_texture_streaming()
 }
 
 #ifdef _WIN32
+// a window nothing was drawn in yet shows white, and the first frame comes only once the renderer, the sound and the data are ready
+void paintWindowBlack(HWND const window)
+{
+	auto *const context{::GetDC(window)};
+	if (context == nullptr)
+		return;
+	RECT area{};
+	::GetClientRect(window, &area);
+	::FillRect(context, &area, static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH)));
+	::ReleaseDC(window, context);
+}
+
 // windows wakes a sleeping thread of a process which didn't ask for a finer timer in steps of up to ~15.6 ms.
 // the wait of fpslimit sleeps, so a 10 ms frame slot of fpslimit 100 ended ~15.6 ms later, the pacer made it up
 // with no wait in the next frame, and the frames came in turns long and short: with vsync on, shown for one or
@@ -148,6 +162,8 @@ void write_performance_log()
 	static int slow{0};
 	static int stalled{0};
 	static int frames{0};
+	// the frames by their time in whole milliseconds, for the share of the slow ones over a drive (the writes summed)
+	static std::map<int, int> bytime;
 	auto const now{std::chrono::steady_clock::now()};
 	auto const frame{std::chrono::duration<double, std::milli>(now - last).count()};
 	last = now;
@@ -155,12 +171,29 @@ void write_performance_log()
 	slow += (frame > 25.0 ? 1 : 0);
 	stalled += (frame > 50.0 ? 1 : 0);
 	++frames;
+	++bytime[static_cast<int>(frame)];
+	// a frame held long: at once, what of it took the time, which the averages of the next write would hide
+	if (frame > 200.0)
+	{
+		std::ofstream held{"perf.txt", started ? std::ios::app : std::ios::trunc};
+		started = true;
+		auto const &parts{Timer::subsystem};
+		auto const took{[](Timer::stopwatch const &Part) { return Part.last().count() / 1000.0; }};
+		held << std::format("held frame {:.0f} ms at {:.1f} s, camera {:.1f} {:.1f} {:.1f}: render {:.1f} ms (colour {:.1f}, shadows {:.1f}, reflections {:.1f}, gui {:.1f}, animate {:.1f}, swap {:.1f}), simulation {:.1f} ms\n",
+		    frame, Timer::GetTime(), Global.pCamera.Pos.x, Global.pCamera.Pos.y, Global.pCamera.Pos.z, took(parts.gfx_total), took(parts.gfx_color), took(parts.gfx_shadows), took(parts.gfx_reflections),
+		    took(parts.gfx_gui), took(parts.gfx_animate), took(parts.gfx_swap), took(parts.sim_total));
+	}
 	if (now < next)
 		return;
 	next = now + std::chrono::milliseconds(static_cast<long long>(Global.debug_perflog * 1000.f));
 	std::ofstream out{"perf.txt", started ? std::ios::app : std::ios::trunc};
 	started = true;
 	out << std::format("==== {:.1f} s, {} frames, the longest {:.1f} ms, {} over 25 ms, {} over 50 ms\n", Timer::GetTime(), frames, longest, slow, stalled);
+	out << "frames by their time [ms: frames]:";
+	for (auto const &[milliseconds, count] : bytime)
+		out << std::format(" {}:{}", milliseconds, count);
+	out << "\n";
+	bytime.clear();
 	longest = 0.0;
 	slow = 0;
 	stalled = 0;
@@ -196,10 +229,16 @@ extern WNDPROC BaseWindowProc;
 
 // user input callbacks
 
-void focus_callback(GLFWwindow *, int focus)
+void focus_callback(GLFWwindow *window, int focus)
 {
 	ui_layer::focus_callback(focus);
-	Application.on_focus_change(focus != 0);
+	Application.on_focus_change(window, focus != 0);
+}
+
+// the other windows: the extra views and the screens of the cab. the ones of the panels have the callback of the ui
+void child_focus_callback(GLFWwindow *window, int focus)
+{
+	Application.on_focus_change(window, focus != 0);
 }
 
 // the close button of the window, Alt+F4: the mode may keep the window open to ask first
@@ -477,7 +516,11 @@ void eu07_application::DiscordRPCService()
 	static DiscordRichPresence discord_rpc;
 	memset(&discord_rpc, 0, sizeof(discord_rpc));
 	discord_rpc.startTimestamp = static_cast<int64_t>(now_c);
-	discord_rpc.largeImageText = "MaSzyna";
+	discord_presence_texts texts;
+	auto const update{[&texts]() {
+		texts.show(discord_rpc);
+		Discord_UpdatePresence(&discord_rpc);
+	}};
 
 	// run loop
 	while (!glfwWindowShouldClose(m_windows.front()) && !m_modestack.empty() && !Global.applicationQuitOrder)
@@ -487,12 +530,11 @@ void eu07_application::DiscordRPCService()
 		{
 			// in launcher mode
 
-			discord_rpc.state = Translations.lookup_c("In main menu");
-			discord_rpc.details = Translations.lookup_c("Browsing scenarios...");
-			discord_rpc.largeImageKey = "";
-			discord_rpc.largeImageText = "MaSzyna";
+			texts.state = Translations.lookup_s("In main menu");
+			texts.details = Translations.lookup_s("Browsing scenarios...");
+			texts.large_image_key.clear();
 			// RPC upload
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 
 			std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 			continue;
@@ -509,14 +551,12 @@ void eu07_application::DiscordRPCService()
 			}
 
 			// realworld timestamp from datetime
-			static std::string state = Translations.lookup_s("Scenery: ") + rpcScnName;
-			discord_rpc.state = state.c_str();
-			discord_rpc.details = Translations.lookup_c("Loading scenery...");
-			discord_rpc.largeImageKey = "logo";
-			discord_rpc.largeImageText = "MaSzyna";
+			texts.state = Translations.lookup_s("Scenery: ") + rpcScnName;
+			texts.details = Translations.lookup_s("Loading scenery...");
+			texts.large_image_key = "logo";
 
 			// RPC upload
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 
 			std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 			continue;
@@ -532,34 +572,31 @@ void eu07_application::DiscordRPCService()
 		// Discord RPC updater
 		if (simulation::is_ready)
 		{
-			std::string PlayerVehicle;
 			if (simulation::Train != nullptr)
 			{
-				PlayerVehicle = simulation::Train->name();
+				std::string PlayerVehicle = simulation::Train->name();
 				// make to upper
 				for (auto &c : PlayerVehicle)
 					c = static_cast<char>(toupper(c));
 
-				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
-				discord_rpc.details = PlayerVehicle.c_str();
+				texts.details = Translations.lookup_s("Driving: ") + PlayerVehicle;
 
 				auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
-					discord_rpc.smallImageKey = "driving";
-					std::string smallText = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
-					discord_rpc.smallImageText = smallText.c_str();
+					texts.small_image_key = "driving";
+					texts.small_image_text = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
 				}
 				else
 				{
 					// krecimy postoj
-					discord_rpc.smallImageKey = "halt";
-					discord_rpc.smallImageText = Translations.lookup_c("Stopped");
+					texts.small_image_key = "halt";
+					texts.small_image_text = Translations.lookup_s("Stopped");
 				}
 			}
 
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 	}
@@ -585,6 +622,7 @@ int eu07_application::init(int Argc, char *Argv[])
 		}
 		std::error_code error;
 		std::filesystem::current_path(model_view::GameFolder(), error);
+		crashdump::UseCurrentFolder();
 	}
 	// a test run is known before anything is logged: whoever started it reads its result on the standard output,
 	// which the log isn't written to then (eu07/maszyna#541)
@@ -834,7 +872,8 @@ void eu07_application::queue_quit(bool direct)
 {
 	if (hold_quit())
 		return;
-	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
+	// a player who joined a network game ends only their own: the game of the others is the host's (input/commandrights.h)
+	if (direct || is_client() || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
 		return;
@@ -879,6 +918,7 @@ int eu07_application::run()
 			glfwPollEvents();
 			nextpoll = std::chrono::steady_clock::now() + std::chrono::milliseconds{50};
 		}
+		update_focus_pause();
 
 		if (m_headtrack)
 			m_headtrack->update();
@@ -985,18 +1025,12 @@ int eu07_application::run()
 				}
 			}
 
-			if (!loop_remaining)
+			if (is_client())
 			{
-				// loop break forced by counter
-				auto received = static_cast<float>(m_network->client->get_frame_counter());
-				auto awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
-
-				// TODO: don't meddle with mode progresbar
-				m_modes[m_modestack.top()]->set_progress(100.0f * (received - awaiting) / received);
-			}
-			else
-			{
-				m_modes[m_modestack.top()]->set_progress(0.0f, 0.0f);
+				auto const received{static_cast<std::size_t>(m_network->client->get_frame_counter())};
+				auto const waiting{static_cast<std::size_t>(m_network->client->get_awaiting_frames())};
+				// the loop broken by its counter, with the frames of the server still coming one after another
+				m_catchup.update(received - waiting, waiting, loop_remaining == 0);
 			}
 		}
 		else
@@ -1136,6 +1170,9 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// first, as the scenery and the player are all there yet
+	step("the saved game");
+	simulation::snapshot::autosave_at_exit(CurrentMode() == mode::driver && false == is_client());
 	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
 	log_memory_report("as the program closes");
 	if (scene::basic_section::StreamsShapes())
@@ -1220,7 +1257,10 @@ void eu07_application::render_ui()
 		return;
 	}
 
-	m_modes[m_modestack.top()]->render_ui();
+	auto const &shown{shownMode()};
+	if (auto const &loader{m_modes[mode::scenarioloader]}; loader != nullptr && &shown != loader.get() && simulation::is_ready)
+		static_cast<scenarioloader_mode const &>(*loader).fade_out();
+	shown.render_ui();
 }
 
 void eu07_application::begin_ui_frame()
@@ -1233,7 +1273,40 @@ void eu07_application::begin_ui_frame()
 		return;
 	}
 
-	m_modes[m_modestack.top()]->begin_ui_frame();
+	shownMode().begin_ui_frame();
+}
+
+application_mode const &eu07_application::shownMode() const
+{
+	// the first frames of the driver mode bring the player into the vehicle and its cab, and the renderer draws nothing but black
+	// until that's done: the loading screen stays over them
+	auto const &loader{m_modes[mode::scenarioloader]};
+	auto const active{m_modestack.top()};
+	if ((active == mode::driver || active == mode::editor) && false == simulation::is_ready && loader != nullptr)
+		return *loader;
+	return *m_modes[active];
+}
+
+void eu07_application::KeepLoadingScreen()
+{
+	if (Global.test.enabled || m_modestack.empty() || m_modestack.top() != mode::scenarioloader)
+		return;
+	if (std::chrono::steady_clock::now() - m_loadingframe < std::chrono::milliseconds{100})
+		return;
+	if (static_cast<scenarioloader_mode const &>(*m_modes[mode::scenarioloader]).keep_screen())
+	{
+		glfwPollEvents();
+		m_loadingframe = std::chrono::steady_clock::now();
+		return;
+	}
+	// the rest of the frame of the main loop the loading runs in, then the start of the next one, which the main loop goes on with
+	if (false == GfxRenderer->Render())
+		return;
+	GfxRenderer->SwapBuffers();
+	GfxRenderer->Frame_Start();
+	glfwPollEvents();
+	begin_ui_frame();
+	m_loadingframe = std::chrono::steady_clock::now();
 }
 
 bool eu07_application::pop_mode()
@@ -1383,12 +1456,21 @@ void eu07_application::on_char(unsigned int c)
 		return;
 }
 
-void eu07_application::on_focus_change(bool focus)
+void eu07_application::on_focus_change(GLFWwindow const *Window, bool const Focus)
 {
-	if (Global.bInactivePause && m_network.has_value() && !m_network->client)
-	{ // jeśli ma być pauzowanie okna w tle
-		command_relay relay;
-		relay.post(user_command::focuspauseset, focus ? 1.0 : 0.0, 0.0, GLFW_PRESS, 0);
+	m_focuspause.focus(Window, Focus);
+}
+
+void eu07_application::update_focus_pause()
+{
+	// a player who joined a network game doesn't stop it for the others by leaving their own window
+	auto const enabled{Global.bInactivePause && false == is_client()};
+	// the commands given outside of the simulation (the launcher, the loading, the editor) are dropped
+	auto const listening{m_modes[m_modestack.top()]->is_command_processor()};
+	if (auto const pause{m_focuspause.update(enabled, listening)}; pause.has_value())
+	{
+		command_relay const relay;
+		relay.post(user_command::focuspauseset, *pause ? 0.0 : 1.0, 0.0, GLFW_PRESS, 0);
 	}
 }
 
@@ -1436,6 +1518,8 @@ GLFWwindow *eu07_application::window(int const Windowindex, bool visible, int wi
 	auto *childwindow = glfwCreateWindow(width, height, "eu07window", monitor, share_ctx ? m_windows.front() : nullptr);
 	if (!childwindow)
 		return nullptr;
+
+	glfwSetWindowFocusCallback(childwindow, child_focus_callback);
 
 	if (keep_ownership)
 		m_windows.emplace_back(childwindow);
@@ -1648,8 +1732,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
 	Global.test.reuse_segments = testcommandline.reuse_segments;
 	Global.test.world_source_only = testcommandline.world_source_only;
-	if (Global.test.build_caches)
-		Global.test.arguments.assign(Argv + 1, Argv + Argc);
+	Global.test.arguments.assign(Argv + 1, Argv + Argc);
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1665,11 +1748,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
 	if (fs::path const iniPath = user_config_path("eu07.ini"); (false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
 	{
-		Global.LoadIniFile(iniPath.string());
+		Global.ini_main = iniPath.string();
+		Global.LoadIniFile(Global.ini_main);
 	}
 	else
 	{
-		Global.LoadIniFile("eu07.ini");
+		Global.LoadIniFile(Global.ini_main);
 	}
 	if (Global.debug_memorystats)
 	{
@@ -1777,6 +1861,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with their values
 			i += simulation::snapshot::option_value_count(token);
 		}
+		else if (token == "--saved-games")
+		{
+			Global.launcher_saved_games = true;
+		}
 		else if (token == "-crashtest")
 		{
 			// a crash made on purpose, to try the crash report on a build as people get it: -crashtest <kind> [startup|afterload]
@@ -1823,6 +1911,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-vr]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
+			          << " [--saved-games]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
 			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
@@ -1836,10 +1925,13 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.vr = true;
 		Global.FinalizeConfig();
 	}
-	if (editwithoutscenery && false == sceneryfromcommandline)
+	// the list of the saved games is in the launcher, which a scenery named in eu07.ini would load instead of
+	if ((editwithoutscenery || Global.launcher_saved_games) && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();
 
 	simulation::snapshot::request(snapshotcommandline);
+	// the scenario as it was, with the trainsets chosen then; one given with -s stays
+	simulation::snapshot::put_back_requested_scenario(sceneryfromcommandline || Global.editor_session);
 	// the scenery of a snapshot loads the way it did when the snapshot was taken only with the seed it had then
 	if (auto const seed{simulation::snapshot::requested_seed()}; seed.has_value() && false == seedfromcommandline)
 	{
@@ -2162,6 +2254,7 @@ int eu07_application::create_main_window()
 #ifdef _WIN32
 	// setup wrapper for base glfw window proc, to handle copydata messages
 	Hwnd = glfwGetWin32Window(mainwindow);
+	paintWindowBlack(Hwnd);
 	// commands sent by other programs are input from outside, which a test doesn't take
 	if (false == Global.test.enabled)
 		BaseWindowProc = (WNDPROC)::SetWindowLongPtr(Hwnd, GWLP_WNDPROC, (LONG_PTR)WndProc);
@@ -2197,6 +2290,9 @@ void eu07_application::init_callbacks()
 	glfwSetWindowSizeCallback(window, window_resize_callback);
 	glfwSetFramebufferSizeCallback(window, framebuffer_resize_callback);
 	glfwSetWindowFocusCallback(window, focus_callback);
+	// it may have got the focus when it was made, before the callback was there
+	if (glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0)
+		on_focus_change(window, true);
 	glfwSetCursorEnterCallback(window, cursor_enter_callback);
 	glfwSetWindowCloseCallback(window, close_callback);
 	if (Global.test.enabled)
@@ -2336,10 +2432,10 @@ bool eu07_application::init_network()
 	else
 	{
 		// we're simulation master
-		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
 		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
-		// clock, which around midnight isn't the one of UTC
+		// clock, which around midnight isn't the one of UTC. a client of a network game gets this reading and takes it as it
+		// is, whatever its own time zone, as the clock of the scenery has to be the same on every machine (eu07/maszyna#713)
 		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}

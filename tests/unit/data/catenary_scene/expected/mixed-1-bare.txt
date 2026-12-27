@@ -374,14 +374,14 @@ suspension # a2 parts # swing # owner # dismantled # second true # # # net chain
 suspension # a3 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 3 0 0 3 2 1 0
 kinds of lines gone 22
 ==== some removed
-# # # :: 24 -66514.424 3830.563 -6313.592
+# # # :: 24 -66514.424 3831.191 -6313.592
 # # # # vis type SKB70-C gap contact # # gap messenger # # :: 4 1.6 0 12 0.16 -4 193.011 -4 193.011
 chain # l1 members # # # # middle false # # connectors # connections # solids # :: 1 0 0 1 4 3 0 0 0 0 2388
 chain # l2 members # middle false # # connectors # connections # solids # :: 1 1 3 0 0 0 0 108
-copper # at # # # :: 3 2376 -8258.961 498.96 -769.8
+copper # at # # # :: 3 2376 -8258.96 499.092 -769.805
 grounded false shortening # warnings :: 2 0.101
-lines # at # # # :: 3 10 -8258.875 498.95 -770.205
-node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel :: 2 240 10 0 0 0 0 0 155.875 -132.464
+lines # at # # # :: 3 10 -8258.875 499.029 -770.205
+node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel :: 2 240 10 0 0 0 0 0 155.875 -101.421
 node # # none model # # # # slupy/1311-01.t3d fundamenty_lane_1 angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -15.081 0 160.414
 part of # # # :: 199 411 934 0
 pole a2 '! no pole' beam false # # :: 1 0 0
@@ -406,7 +406,7 @@ node -1 0 kab substation cabin at -2964.595 160.414 -266.859 outlet x1 partner z
 node -1 0 a0_2 suspension scheme 162 5 at -2763.328 165.778 -264.824 rope -2763.352 167.074 -264.712 pole 1701 -2764.207 160.414 -260.713 spread -2764.661 160.414 -260.810 turn_by_hand 17.30 pole_lift -0.837 guy 281.05 6.101 -0.098 35 0 1 dismantled looted endsuspension
 node 1000 0 a1 suspension scheme 1134 1 at -2808.093 165.778 -274.185 rope -2808.110 167.492 -274.106 pole 1901-01 -2808.883 160.414 -271.725 spread -2809.038 160.414 -271.458 stay_gap 0.338 rope_shift 0.005 endsuspension
 node 1200 5 a3 suspension scheme 1204 2 at -2903.948 165.878 -294.615 rope -2903.944 167.103 -294.633 pole 1701-02 -2904.550 160.414 -291.798 spread 0.000 0.000 0.000 stay_shift -0.289 dismantled_turn -8.6 dismantled_tilt 14.1 endsuspension
-node 1000 5 p0 suspension scheme 313 1 at -2831.815 165.778 -279.375 rope -2831.815 166.198 -279.375 pole 1611-11 -2832.651 160.414 -275.463 endsuspension
+node 1000 5 p0 suspension scheme 313 1 at -2831.815 165.778 -279.375 rope -2831.815 166.512 -279.375 pole 1611-11 -2832.651 160.414 -275.463 endsuspension
 node -1 0 a0 suspension scheme 162 5 at -2703.328 165.778 -264.824 rope -2703.352 167.074 -264.712 pole 1701 -2704.207 160.414 -260.713 spread -2764.661 160.414 -260.810 turn_by_hand 17.30 pole_lift -0.837 guy 281.05 6.101 -0.098 35 0 1 dismantled looted endsuspension
 node -1 0 l1 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type SKB70-C hangers 0.4 4 3 0.04 anchor_start k0 anchor_start_contact k0c dismantled wires insulator a0_2 resin zz suspensions a0_2 a1 p0 a3 endchain
 node -1 0 l2 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type SKB70-C hangers 0.4 4 3 0.04 anchor_start k2 dismantled looted second_net a3 suspensions a3 endchain

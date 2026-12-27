@@ -11,10 +11,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
+
+#include "utilities/functionref.h"
 
 namespace scene
 {
@@ -39,7 +40,7 @@ class terrain_file
   public:
 	// types
 	// receives a triangle of a terrain file: name of its material, the vertices in the world
-	using triangle_visitor = std::function<void(std::string const &Material, std::array<glm::dvec3, 3> const &Triangle)>;
+	using triangle_visitor = function_ref<void(std::string const &Material, std::array<glm::dvec3, 3> const &Triangle)>;
 	// what a scenery is left with for a terrain file it refers to
 	enum class state
 	{
@@ -67,7 +68,7 @@ class terrain_file
 	static std::uint16_t reference_of(std::string const &File);
 	// goes through the triangles of the terrain file of specified reference, read from the text file if it's there,
 	// otherwise from the binary one. returns: true on success, Message describing what was read or the failure
-	static bool read_triangles(terrain_reference const &Reference, triangle_visitor const &Visit, std::string *Message = nullptr, bool *Text = nullptr);
+	static bool read_triangles(terrain_reference const &Reference, triangle_visitor Visit, std::string *Message = nullptr, bool *Text = nullptr);
 
   private:
 	// converts provided content of a text terrain file to binary format and stores it in specified file. returns: true on success, false otherwise

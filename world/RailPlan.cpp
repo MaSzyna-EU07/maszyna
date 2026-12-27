@@ -18,7 +18,7 @@ namespace {
 // a wing rail ending right beside a check rail of the rail it runs along goes on in its place up to the far end of it, past the end of the wing
 std::vector<glm::dvec2> wing_extension( TTrack const &Track, track_rails::check_rail_set const &Checks, track_rails::rail_crossing const &Crossing, double const Toward, double const Slope ) {
 
-    auto &partner { *Crossing.track };
+    auto const &partner { *Crossing.track };
     auto const partnerdirection { Crossing.aligned ? -Toward : Toward };
     std::vector<glm::dvec2> knots;
     auto const partnerchecks { &partner == &Track ? Checks : rail_checks( partner ) };

@@ -185,50 +185,58 @@ glm::dvec3 quarter_turn(body const &Body, glm::dvec3 const &Point, glm::dvec3 co
 
 namespace {
 
-thread_local view const *t_view{nullptr};
+// the view of the thread, nullptr without one
+view const *&thread_view() {
+	thread_local constinit view const *made{nullptr};
+	return made;
+}
 
 } // namespace
 
 view const *current_view() {
-	return t_view;
+	return thread_view();
 }
 
 view_scope::view_scope(glm::dvec3 const &Origin) {
 	auto const &body{current_body()};
-	if (!body.curved() || t_view != nullptr)
+	if (!body.curved() || thread_view() != nullptr)
 		return;
 	m_view = {Origin, local_frame(body, Origin)};
-	t_view = &m_view;
+	thread_view() = &m_view;
 	m_active = true;
 }
 
 view_scope::~view_scope() {
 	if (m_active)
-		t_view = nullptr;
+		thread_view() = nullptr;
 }
 
 glm::dvec3 viewed_point(glm::dvec3 const &Point) {
-	if (t_view == nullptr)
+	auto const *seen{thread_view()};
+	if (seen == nullptr)
 		return Point;
-	return t_view->origin + t_view->frame * (Point - t_view->origin);
+	return seen->origin + seen->frame * (Point - seen->origin);
 }
 
 glm::dvec3 viewed_vector(glm::dvec3 const &Vector) {
-	if (t_view == nullptr)
+	auto const *seen{thread_view()};
+	if (seen == nullptr)
 		return Vector;
-	return t_view->frame * Vector;
+	return seen->frame * Vector;
 }
 
 glm::dvec3 world_point(glm::dvec3 const &Point) {
-	if (t_view == nullptr)
+	auto const *seen{thread_view()};
+	if (seen == nullptr)
 		return Point;
-	return t_view->origin + glm::transpose(t_view->frame) * (Point - t_view->origin);
+	return seen->origin + glm::transpose(seen->frame) * (Point - seen->origin);
 }
 
 glm::dvec3 world_vector(glm::dvec3 const &Vector) {
-	if (t_view == nullptr)
+	auto const *seen{thread_view()};
+	if (seen == nullptr)
 		return Vector;
-	return glm::transpose(t_view->frame) * Vector;
+	return glm::transpose(seen->frame) * Vector;
 }
 
 namespace {
@@ -323,7 +331,7 @@ glm::dmat3 PlanAxes(glm::dvec3 const &Point) {
 }
 
 bool curved_here() {
-	return t_view == nullptr && current_body().curved();
+	return thread_view() == nullptr && current_body().curved();
 }
 
 void raise(glm::dvec3 &Point, double const Height) {

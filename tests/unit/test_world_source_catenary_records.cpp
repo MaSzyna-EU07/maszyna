@@ -169,8 +169,8 @@ catenary::chain fullChain() {
 	line.insulators = {catenary::chain::section_insulator{"s_2", "ceramic", "", 10.5, "siec/izolator", "iz_1"},
 	                   catenary::chain::section_insulator{"s_3", "resin", "Pt_2", -1.0, "", ""}};
 	line.connections = {catenary::chain::connection{"s_2", "0642", "c_2", 3.25}, catenary::chain::connection{"s_3", "0652", "c_3", -1.0}};
-	line.holds = {catenary::chain::wire_hold{true, {1.5, 7.25, 30.0}, "s_2", "siec/mocowanie", 90.0}, catenary::chain::wire_hold{false, {1.25, 5.5, 31.0}, "", "", 0.0}};
 	line.free_wires = {{"s_3", true}, {"s_4", false}};
+	line.pairs = {catenary::chain::wire_pair{2, true, "s_3"}, catenary::chain::wire_pair{1, false, "s_2"}};
 	line.suspensions = {"s_1", "s_2", "s_3", "s_4"};
 	return line;
 }
@@ -226,6 +226,7 @@ catenary::anchor fullAnchor() {
 	line.file = "kotwienia.txt";
 	line.shift = 1.5;
 	line.safety_up = true;
+	line.limiter = "contact";
 	line.number = catenary::pole_number{7, 1, true};
 	line.foundation_lift = -0.5;
 	return line;
@@ -370,7 +371,7 @@ TEST_CASE("the keys #1050 added to the reader of the catenary become fields of t
 	CHECK(false == refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 sign2 we1 back endsuspension").empty());
 }
 
-TEST_CASE("a chain kept as a record of the layout 1 is read without the clamps of its wires") {
+TEST_CASE("a chain kept as a record of the layout 1 is read without the wires let go of and the pairs") {
 	auto const record{made(CatenaryType(), "node -1 0 c_1 chain power pwr suspensions s_1 s_2 endchain")};
 	world_source_binary::FieldWriter written;
 	world_source_record::Write(written, record);
@@ -380,11 +381,11 @@ TEST_CASE("a chain kept as a record of the layout 1 is read without the clamps o
 	auto const form{reader.U32()};
 	std::string const lead{reader.Text()};
 	std::string values{reader.Text()};
-	// the empty lists of the clamps and of the suspensions gone past, ahead of the suspensions (there, and two names)
+	// the two absent lists, ahead of the suspensions (there, and two names)
 	using namespace std::string_view_literals;
-	auto const lists{values.rfind("\0\0\0\0\0\0\0\0\1\2\0\0\0"sv)};
+	auto const lists{values.rfind("\0\0\1\2\0\0\0"sv)};
 	REQUIRE(lists != std::string::npos);
-	values.erase(lists, 8);
+	values.erase(lists, 2);
 	world_source_binary::FieldWriter older;
 	older.U32(type);
 	older.U32(1);
@@ -395,7 +396,7 @@ TEST_CASE("a chain kept as a record of the layout 1 is read without the clamps o
 	world_source_record::Record read;
 	CHECK(world_source_record::Read(olderReader, read) == "");
 	CHECK(olderReader.Done());
-	CHECK(read == record);
+	CHECK(world_source_record::Statement(read) == world_source_record::Statement(record));
 }
 
 TEST_CASE("an entry of the catenary stays text where its record wouldn't be read as it is") {
@@ -475,8 +476,7 @@ TEST_CASE("every key the reader of the catenary takes of an entry is one its rec
 			catenary::suspension_file file;
 			std::vector<std::string> errors;
 			catenary::parse_suspensions(tokensOf(std::format("node -1 0 n {} {} 1 1 1 1 1 1 1 1 end{}", kind, word, kind)), "test", file, errors, false);
-			auto const unexpected{std::format("unexpected token \"{}\"", word)};
-			if (std::ranges::any_of(errors, [&unexpected](std::string const &error) { return error.find(unexpected) != std::string::npos; }))
+			if (auto const unexpected{std::format("unexpected token \"{}\"", word)}; std::ranges::any_of(errors, [&unexpected](std::string_view const error) { return error.find(unexpected) != std::string_view::npos; }))
 				continue;
 			INFO(kind, " ", word);
 			CHECK(std::ranges::find(keys, std::string_view{word}) != keys.end());

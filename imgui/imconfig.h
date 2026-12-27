@@ -14,6 +14,12 @@
 
 #pragma once
 
+//---- MaSzyna: each thread has a context of its own, the loading screen is drawn by one besides the main one. the pointer is defined
+// in imgui.cpp
+struct ImGuiContext;
+extern thread_local ImGuiContext* GImGuiOfThread;
+#define GImGui GImGuiOfThread
+
 //---- Define assertion handler. Defaults to calling assert().
 // If your macro uses multiple statements, make sure is enclosed in a 'do { .. } while (0)' block so it can be used as a single statement.
 //#define IM_ASSERT(_EXPR)  MyAssert(_EXPR)

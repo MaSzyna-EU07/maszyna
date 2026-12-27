@@ -302,23 +302,31 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 	}
 }
 
+// what a profile is evened out to: its steepest grade, the radius of a crest and of a dip
+struct evened_to
+{
+	double grade;
+	double crest;
+	double sag;
+};
+
 // evened out between two nodes, which stay where they are: the grade no steeper than set, the bend of the profile no sharper
 // than the radius of a crest (bending down) or a dip (bending up), and as near the heights it had as that lets it.
 // The heights and the grades of the nodes between come out of it. returns: the grade it was evened out with, the one set or
 // the mean one the two nodes need between them (road_grade::allow())
-road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t const First, std::size_t const Last, double const Grade, double const Crest, double const Sag,
+road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t const First, std::size_t const Last, evened_to const &To,
                     std::vector<double> &Heights, std::vector<double> &Grades)
 {
 	std::vector<double> runs;
 	std::vector<double> heights;
 	sample_between(Profile, First, Last, runs, heights);
 	if (runs.size() < 3)
-		return {Grade, false};
+		return {To.grade, false};
 	auto const from{Profile.runs[First]};
 	auto const to{Profile.runs[Last]};
 	auto const length{to - from};
 	if (length < 1.0)
-		return {Grade, false};
+		return {To.grade, false};
 	auto const count{static_cast<std::size_t>(std::ceil(length / 2.0)) + 1};
 	auto const ds{length / static_cast<double>(count - 1)};
 	std::vector<double> design(count);
@@ -334,8 +342,8 @@ road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t con
 	design.back() = Heights[Last];
 	// the ends stay where they are: further apart in height than the grade set lets them be, they get the mean grade between
 	// them, or what is over would all end up in the first couple of metres of the stretch
-	auto const grade{road_grade::allow(Grade, design.back() - design.front(), length)};
-	design = road_grade::even_out(design, ds, {grade.grade, Crest, Sag});
+	auto const grade{road_grade::allow(To.grade, design.back() - design.front(), length)};
+	design = road_grade::even_out(design, ds, {grade.grade, To.crest, To.sag});
 	auto const height_at = [&](double const S) {
 		auto const x{std::clamp((S - from) / ds, 0.0, static_cast<double>(count - 1))};
 		auto const i{std::min(static_cast<std::size_t>(x), count - 2)};
@@ -605,7 +613,7 @@ void editor_mode::road_profile_smooth()
 	auto heights{profile.heights};
 	auto grades{profile.grades};
 	auto const grade{std::clamp(static_cast<double>(tool.maxgrade), 0.1, 30.0) / 100.0};
-	auto const used{smooth_between(profile, 0, heights.size() - 1, grade, std::max(50.0, static_cast<double>(tool.crest)), std::max(50.0, static_cast<double>(tool.sag)), heights, grades)};
+	auto const used{smooth_between(profile, 0, heights.size() - 1, {grade, std::max(50.0, static_cast<double>(tool.crest)), std::max(50.0, static_cast<double>(tool.sag))}, heights, grades)};
 	// the ends meet the neighbours as they did: their grades kept, or the road gets a kink there; a free end takes the evened grade
 	if (end_joined(profile, 0))
 		grades.front() = profile.grades.front();
@@ -787,7 +795,7 @@ operation_result even_out(operation_context const &Context, float const MaxGrade
 	if (last == first)
 		return {{}, STR_C("Select two nodes at least: what's between them is evened out")};
 	auto const grade{std::clamp(static_cast<double>(MaxGrade), 0.1, 30.0) / 100.0};
-	auto const used{smooth_between(Context.profile, first, last, grade, std::max(50.0, static_cast<double>(Crest)), std::max(50.0, static_cast<double>(Sag)), Context.heights, grades)};
+	auto const used{smooth_between(Context.profile, first, last, {grade, std::max(50.0, static_cast<double>(Crest)), std::max(50.0, static_cast<double>(Sag))}, Context.heights, grades)};
 	if (first == 0 && end_joined(Context.profile, 0))
 		grades.front() = Context.profile.grades.front();
 	if (last + 1 == grades.size() && end_joined(Context.profile, grades.size() - 1))

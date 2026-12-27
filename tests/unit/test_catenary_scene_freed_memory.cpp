@@ -27,14 +27,14 @@
 namespace {
 
 // the scene of the entries, all of it as text
-std::string sceneOf(std::string const &entries) {
+std::string sceneOf(std::string const &entries, test::catenary_world::fittings const fittings = test::catenary_world::fittings::none) {
 	auto const catalogue{std::string{EU07_UNIT_TESTS_DATA} + "/catenary_scene/catalogue/"};
 	catenary_scene_data(catalogue);
 	catenary::types().directory(catalogue);
 	catenary::types().on_error = [](std::string const &message) { ErrorLog(message); };
 	auto const traction{Global.bLoadTraction};
 	Global.bLoadTraction = true;
-	test::catenary_world::session const session{test::catenary_world::fittings::none};
+	test::catenary_world::session const session{fittings};
 	std::string scene;
 	{
 		test::freed_memory_filled const filled;
@@ -123,4 +123,14 @@ TEST_CASE("catenary scene: the back and the leads of a lightning arrester, with 
 	}
 	// the leads are solids of the span: the points of a lead from a wrong place are far away. The voltage and the current are the largest
 	CHECK(largestIn(scene) < 4000.0);
+}
+
+TEST_CASE("catenary scene: the clamp of an arrester lead is a model from the loading of the scenery on") {
+	auto const scene{sceneOf("node 1000 0 t0 suspension scheme 1115 1 at 30 5.5 10 rope 30 7.2 10 pole 1701-01 33.1 0 10 arrester 0 endsuspension\n"
+		"node 1000 0 t1 suspension scheme 1115 1 at 30 5.5 60 rope 30 7.2 60 pole 1701-01 33.1 0 60 endsuspension\n"
+		"node 1000 0 c chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions t0 t1 endchain\n",
+		test::catenary_world::fittings::registered)};
+	CAPTURE(scene);
+	// the messenger is 120 mm2: 5570-02
+	CHECK(linesWith(scene, "/5570-02.t3d") == 1);
 }

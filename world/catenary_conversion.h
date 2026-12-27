@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -137,7 +138,7 @@ struct Result {
 
 // the prefix of the names as the script made it: the name of the scenery file without "$" and the extension, letters and digits only,
 // at most 8, and "_"
-std::string PrefixOf(std::string const &Root);
+std::string PrefixOf(std::string_view Root);
 // the cards for a cantilever: the silver tube ones or the old ones of tee sections (Tube), for one contact wire, for a wire led off to an
 // anchor (Lead: no arms), on a curve, with the arms towards the pole; a rope low over the wire (Rope, m) has cards of its own
 std::vector<int> CardsOf(bool Tube, bool Single, bool Lead, bool Curve, bool Toward, double Rope);

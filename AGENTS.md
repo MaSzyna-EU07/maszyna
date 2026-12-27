@@ -252,7 +252,7 @@ the checkout (such as `build`), so each worktree builds its own sources.
 
 The code and the game data live apart. The assets (sceneries, vehicles with their `.fiz` and `.mmd`, models, textures, sounds,
 timetables, most of `lang` and the shipped `eu07.ini`) are in a separate SVN repository, `https://svn.eu07.pl/pctga`. It needs an
-account; there is no anonymous checkout. Of `lang/`, only `editor_pl.po` is in this repository. Players install and
+account; there is no anonymous checkout. Of `lang/`, only `editor_pl.po` and `phone_pl.po` are in this repository. Players install and
 launch the game through Steam, GOG and the like, and run new builds on the data they already have.
 
 The official starter is StarterNG (`https://github.com/MaSzyna-EU07/StarterNG`), a separate repository; the older

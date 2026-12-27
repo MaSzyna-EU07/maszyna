@@ -2689,17 +2689,18 @@ namespace
 double nearest_skew(double const Relative, double &Angle)
 {
 	double ratio{0.0};
+	// the ways along the axis, with the sides of it
+	std::array<std::pair<double, double>, 4> const ways{{{0.0, -1.0}, {0.0, 1.0}, {glm::pi<double>(), -1.0}, {glm::pi<double>(), 1.0}}};
 	for (auto const n : kSkewRatios)
-		for (auto const base : {0.0, glm::pi<double>()})
-			for (auto const side : {-1.0, 1.0})
+		for (auto const &[base, side] : ways)
+		{
+			auto const candidate{base + side * std::atan(1.0 / n)};
+			if (std::abs(std::remainder(Relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(Relative - Angle, 2.0 * glm::pi<double>())))
 			{
-				auto const candidate{base + side * std::atan(1.0 / n)};
-				if (std::abs(std::remainder(Relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(Relative - Angle, 2.0 * glm::pi<double>())))
-				{
-					Angle = candidate;
-					ratio = n;
-				}
+				Angle = candidate;
+				ratio = n;
 			}
+		}
 	return ratio;
 }
 

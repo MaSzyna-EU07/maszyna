@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -202,7 +203,8 @@ constexpr std::array suspension_fields{
     Optional(Grouping("cord band", cord_band_members, "the cord goes to a band on the strut")),
     Optional(Naming("pull from", "suspension", "of a pull-off without a pole: the one on the next track its rope comes from")),
     Optional(Grouping("sign", sign_members, "the indicator on its pole")),
-    Optional(Grouping("sign2", sign2_members, "a second indicator on its pole, facing the other way"))};
+    Optional(Grouping("sign2", sign2_members, "a second indicator on its pole, facing the other way")),
+    Since(flagField("clamp only", "the wires at its points with no cantilever"), 2)};
 
 constexpr std::array suspension_keys{
     Key{"support", 3, Shape::value},        Key{"scheme", 4, Shape::group},          Key{"messenger", 5, Shape::names},
@@ -219,7 +221,8 @@ constexpr std::array suspension_keys{
     Key{"dismantled_insulators", 35, Shape::value}, Key{"dismantled_turn", 36, Shape::value}, Key{"dismantled_tilt", 37, Shape::value},
     Key{"stay_gap", 38, Shape::value},      Key{"arms_spread", 39, Shape::value},    Key{"rope_shift", 40, Shape::value},
     Key{"cord_shift", 41, Shape::value},    Key{"stay_hole", 42, Shape::value},      Key{"cord_band", 43, Shape::group},
-    Key{"pull_from", 44, Shape::value},     Key{"sign", 45, Shape::sign},            Key{"sign2", 46, Shape::sign}};
+    Key{"pull_from", 44, Shape::value},     Key{"sign", 45, Shape::sign},            Key{"sign2", 46, Shape::sign},
+    Key{"clamp_only", 47, Shape::flag}};
 
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the chains
@@ -249,15 +252,9 @@ constexpr std::array<std::string_view, 1> connection_tags{"at"};
 constexpr std::array connection_members{Naming("after", "suspension", "the suspension it is after"), Choosing("card", connection_cards, "the card of the connection"),
                                         Naming("other", "chain", "the chain it connects to"), realField("at", "m", "from the suspension")};
 constexpr std::array<std::string_view, 2> chain_wire_words{"contact", "messenger"};
-constexpr std::array<std::string_view, 3> hold_tags{"on", "model", "turn"};
-constexpr std::array hold_members{Choosing("wire", chain_wire_words, "the wire it holds"),
-                                  Measured(MakeField("x", FieldKind::real, "the wire in it"), "m"),
-                                  Measured(MakeField("y", FieldKind::real, "the wire in it"), "m"),
-                                  Measured(MakeField("z", FieldKind::real, "the wire in it"), "m"),
-                                  Optional(Naming("on", "suspension", "the suspension whose pole it goes with")),
-                                  textField("model", "the model of its mount"),
-                                  realField("turn", "deg", "the mount turned about the vertical")};
 constexpr std::array free_members{Naming("suspension", "suspension", "the suspension the wire goes past"), Choosing("wire", chain_wire_words, "the wire it doesn't hold")};
+constexpr std::array pair_members{Ranged(MakeField("number", FieldKind::integer, "the pair which goes on, 1 or 2"), 1., 2.),
+                                  Choosing("end", end_words, "the end of the chain"), Naming("from", "suspension", "the suspension it goes on alone from")};
 
 constexpr std::array chain_fields{
     range_max,
@@ -291,8 +288,8 @@ constexpr std::array chain_fields{
     Listed(Grouping("shared", shared_members, "the suspensions shared with another chain")),
     Listed(Grouping("insulators", insulator_members, "the section insulators")),
     Listed(Grouping("connections", connection_members, "the connections to other chains")),
-    Since(2, Listed(Grouping("holds", hold_members, "the clamps of its wires off the suspensions"))),
-    Since(2, Listed(Grouping("free", free_members, "the suspensions a wire of it goes past"))),
+    Since(Listed(Grouping("free", free_members, "the suspensions a wire of it goes past")), 2),
+    Since(Listed(Grouping("pairs", pair_members, "where only one of its two pairs of wires goes on to an end of it")), 2),
     Optional(Listed(Naming("suspensions", "suspension", "its suspensions, in their order")))};
 
 constexpr std::array chain_keys{
@@ -306,7 +303,7 @@ constexpr std::array chain_keys{
     Key{"middle_ground", 24, Shape::ground}, Key{"messenger_from", 25, Shape::repeated}, Key{"second_net", 26, Shape::each},
     Key{"isolated", 27, Shape::tagged, 1, isolated_tags}, Key{"shared", 28, Shape::repeated},
     Key{"insulator", 29, Shape::tagged, 3, insulator_tags}, Key{"connection", 30, Shape::tagged, 3, connection_tags},
-    Key{"hold", 31, Shape::tagged, 4, hold_tags}, Key{"free", 32, Shape::repeated},
+    Key{"free", 31, Shape::repeated}, Key{"pair", 32, Shape::repeated},
     Key{"suspensions", 33, Shape::names}};
 
 // ------------------------------------------------------------------------------------------------------------------------------------
@@ -345,6 +342,7 @@ constexpr std::array<std::string_view, 4> anchor_insulator_words{"new", "old", "
 constexpr std::array<std::string_view, 2> guide_words{"new", "old"};
 constexpr std::array<std::string_view, 3> weight_words{"guide", "scattered", "scrapped"};
 constexpr std::array<std::string_view, 2> safety_words{"up", "down"};
+constexpr std::array<std::string_view, 3> device_words{"messenger", "contact", "both"};
 
 constexpr std::array anchor_fields{
     range_max,
@@ -377,7 +375,8 @@ constexpr std::array anchor_fields{
     pole_number,
     guys,
     foundation,
-    foundation_lift};
+    foundation_lift,
+    Since(Optional(Choosing("limiter", device_words, "the devices with the safety device of two arms")), 2)};
 
 constexpr std::array anchor_keys{
     Key{"device", 3, Shape::value},     Key{"network", 4, Shape::value},     Key{"pole", 5, Shape::group},           Key{"on", 6, Shape::value},
@@ -387,7 +386,7 @@ constexpr std::array anchor_keys{
     Key{"insulators", 19, Shape::value}, Key{"guide", 20, Shape::value},     Key{"safety", 21, Shape::value},        Key{"dismantled", 22, Shape::value},
     Key{"dismantled_weights", 23, Shape::value}, Key{"dismantled_lift", 24, Shape::value}, Key{"skin", 25, Shape::value},
     Key{"pole_lift", 26, Shape::value}, Key{"number", 27, Shape::tagged, 2, pole_number_tags}, Key{"guy", 28, Shape::repeated},
-    Key{"foundation", 29, Shape::group}, Key{"foundation_lift", 30, Shape::value}};
+    Key{"foundation", 29, Shape::group}, Key{"foundation_lift", 30, Shape::value}, Key{"limiter", 31, Shape::value}};
 
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the earthings
@@ -495,11 +494,12 @@ std::string const missing{"a value is missing"};
 // a value of a field of one word, as the game reads it: a choice only of its very words, as the reader compares them
 std::optional<Scalar> scalarOf(Field const &field, std::string const &word) {
 	switch (field.kind) {
-	case FieldKind::real:
+	using enum FieldKind;
+	case real:
 		return Scalar{world_source_record::ReadReal(word)};
-	case FieldKind::integer:
+	case integer:
 		return Scalar{world_source_record::ReadInteger(word)};
-	case FieldKind::choice: {
+	case choice: {
 		auto const found{std::ranges::find(field.choices, std::string_view{word})};
 		if (found == field.choices.end())
 			return std::nullopt;
@@ -541,7 +541,7 @@ public:
 	// the key of the word, nullptr for a word which isn't one
 	Key const *KeyOf(std::string_view const word) const {
 		auto const found{std::ranges::find(m_kind.keys, word, &Key::word)};
-		return found == m_kind.keys.end() ? nullptr : &*found;
+		return found == m_kind.keys.end() ? nullptr : std::to_address(found);
 	}
 
 private:
@@ -681,6 +681,7 @@ std::string readKey(Reader &reader, Key const &key, Field const &field, Value &v
 		value = Value{true, {}, {Group{}}, {}};
 		return readMembers(reader, field.Group(), value.groups.front());
 	case Shape::repeated:
+		value.present = true;
 		return readMembers(reader, field.Group(), value.groups.emplace_back());
 	case Shape::names:
 		value = Value{};
@@ -703,7 +704,8 @@ std::string readKey(Reader &reader, Key const &key, Field const &field, Value &v
 }
 
 bool repeatable(Shape const shape) {
-	return shape == Shape::repeated || shape == Shape::each || shape == Shape::tagged || shape == Shape::mast;
+	using enum Shape;
+	return shape == repeated || shape == each || shape == tagged || shape == mast;
 }
 
 // the words of the field of the key
@@ -745,6 +747,38 @@ void signWords(Key const &key, std::span<Field const> const members, Value const
 	}
 }
 
+// the mast of a gantry with its values, or the tip of a semi-gantry
+void mastWords(Value const &value, std::vector<std::string> &words) {
+	for (auto const &group : value.groups) {
+		words.emplace_back(group[0].present ? "mast" : "tip");
+		if (group[0].present)
+			words.push_back(world_source_record::Word(group[0].items.front()));
+		for (std::size_t member = 1; member < mast_members.size(); ++member)
+			words.push_back(world_source_record::Word(group[member].items.front()));
+	}
+}
+
+// the heights of the ground of both sides, each after their number
+void groundWords(Key const &key, Value const &value, std::vector<std::string> &words) {
+	if (false == value.present)
+		return;
+	words.emplace_back(key.word);
+	for (auto const &side : value.groups.front()) {
+		words.push_back(world_source_record::Word(static_cast<std::int64_t>(side.items.size())));
+		for (auto const &height : side.items)
+			words.push_back(world_source_record::Word(height));
+	}
+}
+
+// the names of a list after its key
+void nameWords(Key const &key, Value const &value, std::vector<std::string> &words) {
+	if (false == value.present)
+		return;
+	words.emplace_back(key.word);
+	for (auto const &item : value.items)
+		words.push_back(world_source_record::Word(item));
+}
+
 void keyWords(Key const &key, Field const &field, Value const &value, std::vector<std::string> &words) {
 	switch (key.shape) {
 	case Shape::flag:
@@ -776,34 +810,17 @@ void keyWords(Key const &key, Field const &field, Value const &value, std::vecto
 		}
 		return;
 	case Shape::names:
-		if (value.present) {
-			words.emplace_back(key.word);
-			for (auto const &item : value.items)
-				words.push_back(world_source_record::Word(item));
-		}
+		nameWords(key, value, words);
 		return;
 	case Shape::tagged:
 		for (auto const &group : value.groups)
 			taggedWords(key, field, group, words);
 		return;
 	case Shape::mast:
-		for (auto const &group : value.groups) {
-			words.emplace_back(group[0].present ? "mast" : "tip");
-			if (group[0].present)
-				words.push_back(world_source_record::Word(group[0].items.front()));
-			for (std::size_t member = 1; member < mast_members.size(); ++member)
-				words.push_back(world_source_record::Word(group[member].items.front()));
-		}
+		mastWords(value, words);
 		return;
 	case Shape::ground:
-		if (value.present) {
-			words.emplace_back(key.word);
-			for (auto const &side : value.groups.front()) {
-				words.push_back(world_source_record::Word(static_cast<std::int64_t>(side.items.size())));
-				for (auto const &height : side.items)
-					words.push_back(world_source_record::Word(height));
-			}
-		}
+		groundWords(key, value, words);
 		return;
 	case Shape::sign:
 		if (value.present)

@@ -132,7 +132,7 @@ std::vector<gauge_line> scenery_lines(gauge::choice const &Choice)
 {
 	std::vector<gauge_line> lines;
 	std::unordered_set<TTrack const *> visited;
-	auto const seen{[&](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
+	auto const seen{[&visited](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
 	auto const checked{[&Choice](TTrack const *Track) { return Track != nullptr && editor_track::is_supported(*Track) && outline_of(Choice, *Track) != nullptr; }};
 	for (auto *track : simulation::Paths.sequence())
 	{
@@ -307,6 +307,13 @@ glm::dmat4 placement(TAnimModel const &Instance)
 	return glm::scale(matrix, glm::dvec3(Instance.Scale()));
 }
 
+// a corner of a triangle in the world; without indices the vertices are the corners in their order
+glm::dvec3 world_corner(glm::dmat4 const &Matrix, gfx::vertex_array const &Vertices, gfx::index_array const &Indices, std::size_t const Index)
+{
+	auto const &vertex{Vertices[Indices.empty() ? Index : Indices[Index]]};
+	return glm::dvec3(Matrix * glm::dvec4(glm::dvec3(vertex.position), 1.0));
+}
+
 // calls the visitor with the world corners of the visible triangles of the submodel, its siblings and children
 template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4 const &Matrix, Visitor const &Visit)
 {
@@ -321,15 +328,9 @@ template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4
 		{
 			auto const &vertices{GfxRenderer->Vertices(submodel->m_geometry.handle)};
 			auto const &indices{GfxRenderer->Indices(submodel->m_geometry.handle)};
-			auto const corner{[&matrix, &vertices](std::size_t const Index) { return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertices[Index].position), 1.0)); }};
 			auto const count{indices.empty() ? vertices.size() : indices.size()};
 			for (std::size_t i = 0; i + 2 < count; i += 3)
-			{
-				if (indices.empty())
-					Visit(corner(i), corner(i + 1), corner(i + 2));
-				else
-					Visit(corner(indices[i]), corner(indices[i + 1]), corner(indices[i + 2]));
-			}
+				Visit(world_corner(matrix, vertices, indices, i), world_corner(matrix, vertices, indices, i + 1), world_corner(matrix, vertices, indices, i + 2));
 		}
 		visit_triangles(submodel->ChildGet(), matrix, Visit);
 	}

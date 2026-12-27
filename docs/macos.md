@@ -152,8 +152,8 @@ chooses it in the starter: Settings → Controls → "MacBook layout" (StarterNG
 as `startercfg/eu07_input-keyboard-macbook.ini`; keep the two the same). The starter saves it as the profile's
 `eu07_input-keyboard.ini` with the other bindings, so it takes the place of bindings of one's own; "Restore defaults" brings
 the standard ones back. Without the preset nothing changes. What it moves (`tests/unit/test_keyboard_macbook.cpp` checks that no
-two commands share a key, and that it takes none of those the game handles itself, such as Shift+digit for the events of the
-scenery and Ctrl+digit for the cameras of the free fly mode):
+two commands share a key, and that it takes none of those the game handles itself, such as Ctrl+digit for the cameras of the
+free fly mode; Shift+digit is left to the events of the scenery):
 
 | Command | Keypad and others | MacBook |
 |---|---|---|

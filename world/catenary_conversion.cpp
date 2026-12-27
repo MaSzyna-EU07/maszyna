@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/catenary_conversion.h"
 
+#include "utilities/transparenthash.h"
 #include "world/catenary_cantilever.h"
 #include "world/catenary_conversion_include.h"
 
@@ -327,7 +328,7 @@ class Problems {
 
   private:
 	std::vector<std::pair<std::string, int>> m_items;
-	std::unordered_map<std::string, std::size_t> m_index;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> m_index;
 };
 
 class Scenery {
@@ -447,8 +448,9 @@ std::size_t Scenery::step(Walk &State, std::size_t const Index)
 	if (word == "origin" && Index + 3 < count)
 	{
 		auto const &top{State.offsets.back()};
-		State.offsets.push_back(Point{top[0] + number(tokens[Index + 1].text).value_or(0.0), top[1] + number(tokens[Index + 2].text).value_or(0.0),
-		    top[2] + number(tokens[Index + 3].text).value_or(0.0)});
+		Point const moved{top[0] + number(tokens[Index + 1].text).value_or(0.0), top[1] + number(tokens[Index + 2].text).value_or(0.0),
+		    top[2] + number(tokens[Index + 3].text).value_or(0.0)};
+		State.offsets.push_back(moved);
 		return Index + 4;
 	}
 	if (word == "endorigin")
@@ -522,7 +524,7 @@ void Scenery::include(Walk const &State, std::vector<std::string> const &Args, s
 			return;
 		}
 		if (found->role != Role::none) // not a part of the catenary: a plate, a tower
-			poles.push_back(PoleInclude{State.file, Begin, End, found, std::move(params), State.offsets.back()});
+			poles.emplace_back(State.file, Begin, End, found, std::move(params), State.offsets.back());
 		return;
 	}
 	if (false == (key.ends_with(".scm") || key.ends_with(".scn") || key.ends_with(".ctr") || key.ends_with(".inc")))
@@ -984,7 +986,7 @@ class Converter {
 	std::vector<std::string> doubtsOf(Path const &chain) const;
 	std::string networkOf(Path const &Chain) const;
 	std::string makeAnchor(Path const &Chain, Key const &Joint, std::size_t Position, std::string const &Network, double Distance);
-	std::string addAnchor(Placed const &Held, std::string const &Network, Point const &Toward, double Distance, double Rail);
+	std::string addAnchor(Placed const &Held, std::string_view Network, Point const &Toward, double Distance, double Rail);
 	void hangAnchors();
 	std::string anchorOnLeg(AnchorEntry &Entry, Mount const &On) const;
 	std::string anchorOnPole(AnchorEntry &Entry, Suspension &On);
@@ -1208,7 +1210,7 @@ void Converter::placeIncludes()
 			doubt(index, std::format("pole include without its position: {}", s.poles[index].info->name));
 			continue;
 		}
-		placed.push_back(Placed{index, *where});
+		placed.emplace_back(index, *where);
 	}
 }
 
@@ -1276,8 +1278,9 @@ void Converter::findHolders()
 	Grid<std::size_t> poleGrid{10.0};
 	for (std::size_t index = 0; index < placed.size(); ++index)
 	{
+		using enum Role;
 		auto const role{s.poles[placed[index].pole].info->role};
-		if (role == Role::pole || role == Role::drop || role == Role::anchor || role == Role::second)
+		if (role == pole || role == drop || role == anchor || role == second)
 			poleGrid.add(placed[index].where.origin[0], placed[index].where.origin[2], index);
 	}
 	std::vector<std::tuple<double, std::size_t, std::size_t>> pairs;
@@ -1301,7 +1304,8 @@ Path Converter::walk(Key const &Start, std::size_t const First, std::unordered_s
 	result.joints.push_back(Start);
 	auto key{Start};
 	auto span{First};
-	while (true)
+	auto goesOn{true};
+	while (goesOn)
 	{
 		Seen.insert(span);
 		result.spans.push_back(span);
@@ -1309,12 +1313,10 @@ Path Converter::walk(Key const &Start, std::size_t const First, std::unordered_s
 		key = a == key ? b : a;
 		result.joints.push_back(key);
 		auto const &meeting{joints.at(key)};
-		if (meeting.size() != 2 || key == Start)
-			break;
 		auto const next{std::ranges::find_if(meeting, [span](auto const &Item) { return Item.first != span; })};
-		if (next == meeting.end() || Seen.contains(next->first))
-			break;
-		span = next->first;
+		goesOn = meeting.size() == 2 && key != Start && next != meeting.end() && false == Seen.contains(next->first);
+		if (goesOn)
+			span = next->first;
 	}
 	return result;
 }
@@ -1329,17 +1331,17 @@ std::vector<Path> Converter::wholeChains()
 		auto const &items{joints.at(key)};
 		if (items.size() == 2)
 			continue;
-		for (auto const &item : items)
-			if (false == seen.contains(item.first))
-				chains.push_back(walk(key, item.first, seen));
+		for (auto const &[place, spansThere] : items)
+			if (false == seen.contains(place))
+				chains.push_back(walk(key, place, seen));
 	}
 	for (auto const &key : jointOrder)
 	{
-		for (auto const &item : joints.at(key))
+		for (auto const &[place, end] : joints.at(key))
 		{
-			if (seen.contains(item.first))
+			if (seen.contains(place))
 				continue;
-			auto loop{walk(key, item.first, seen)};
+			auto loop{walk(key, place, seen)};
 			// a closed loop (no anchors in it) becomes two chains meeting at two suspensions
 			auto const half{loop.spans.size() / 2};
 			if (half < 1)
@@ -1363,8 +1365,8 @@ std::vector<double> Converter::legsOf(Gantry const &Item) const
 	if (Item.half || false == Item.single.empty())
 		return {0.0};
 	std::vector<double> result;
-	for (auto const &part : Item.parts)
-		result.push_back(part.first);
+	for (auto const &[from, to] : Item.parts)
+		result.push_back(from);
 	if (false == Item.parts.empty())
 		result.push_back(Item.width);
 	return result;
@@ -1506,8 +1508,7 @@ Bare Converter::bareJoint(Key const &Joint) const
 		auto const sign{d[0] * row.u[0] + d[1] * row.u[1] >= 0.0 ? 1.0 : -1.0};
 		row.u = {row.u[0] + sign * d[0], row.u[1] + sign * d[1]};
 	}
-	auto const length{std::hypot(row.u[0], row.u[1])};
-	if (length > 0.0)
+	if (auto const length{std::hypot(row.u[0], row.u[1])}; length > 0.0)
 		row.u = {row.u[0] / length, row.u[1] / length};
 	row.tracks = across(row.wire, row.u, kTrackReach);
 	row.rail = row.wire[1] - kWireHeight;
@@ -1611,7 +1612,7 @@ std::size_t Converter::addMade(Template const &Info, Where const &At)
 	pole.offset = At.origin;
 	pole.made = true;
 	s.poles.push_back(std::move(pole));
-	placed.push_back(Placed{s.poles.size() - 1, At});
+	placed.emplace_back(s.poles.size() - 1, At);
 	return placed.size() - 1;
 }
 
@@ -1695,8 +1696,8 @@ std::optional<double> Converter::poleOffset(Bare const &Row, double const Least)
 			auto const offset{side * step * 0.1};
 			auto const clear{nearest(offset, tracks)};
 			auto const at{leftOf(Row, offset)};
-			auto const taken{[&at](Point const &Other) { return distanceH(at, Other) < 1.0; }};
-			if (clear < kPoleClear || onRoad(at[0], at[1], at[2]) || std::ranges::any_of(occupied.around(at[0], at[2], 1.0), taken))
+			if (auto const taken{[&at](Point const &Other) { return distanceH(at, Other) < 1.0; }};
+			    clear < kPoleClear || onRoad(at[0], at[1], at[2]) || std::ranges::any_of(occupied.around(at[0], at[2], 1.0), taken))
 				continue;
 			auto const cost{std::abs(std::abs(offset) - 2.55) + std::max(0.0, 2.5 - clear) * 2.0};
 			if (false == best.has_value() || cost < best->first)
@@ -1708,8 +1709,7 @@ std::optional<double> Converter::poleOffset(Bare const &Row, double const Least)
 
 void Converter::supportGroup(std::vector<Bare> const &Group)
 {
-	auto const cramped{std::ranges::any_of(Group, [this](Bare const &Row) { return false == poleOffset(Row).has_value(); })};
-	if ((Group.size() >= 3 || cramped) && makeGantryOver(Group))
+	if (auto const cramped{std::ranges::any_of(Group, [this](Bare const &Row) { return false == poleOffset(Row).has_value(); })}; (Group.size() >= 3 || cramped) && makeGantryOver(Group))
 		return;
 	for (auto const &row : Group)
 	{
@@ -1897,11 +1897,11 @@ std::vector<Path> Converter::runs(Path const &Chain)
 // "160" have them); the old ones of tee sections C120-2C
 std::string Converter::networkOf(Path const &Chain) const
 {
-	auto const oneContact{[this](std::size_t const Index) {
+	auto const withOneContact{std::ranges::count_if(Chain.spans, [this](std::size_t const Index) {
 		auto const &hangers{s.spans[Index].hangers};
 		return hangers.size() > 2 && number(hangers[2]) == 2.0; // the wires with the messenger one
-	}};
-	if (static_cast<std::size_t>(std::ranges::count_if(Chain.spans, oneContact)) * 2 > Chain.spans.size())
+	})};
+	if (static_cast<std::size_t>(withOneContact) * 2 > Chain.spans.size())
 		return std::string{kOneContact};
 	std::size_t tubes{0};
 	std::size_t held{0};
@@ -1939,7 +1939,7 @@ std::string Converter::makeAnchor(Path const &Chain, Key const &Joint, std::size
 }
 
 // an anchor; its entry is written by hangAnchors(), once the poles that are there have theirs
-std::string Converter::addAnchor(Placed const &Held, std::string const &Network, Point const &Toward, double const Distance, double const Rail)
+std::string Converter::addAnchor(Placed const &Held, std::string_view const Network, Point const &Toward, double const Distance, double const Rail)
 {
 	AnchorEntry entry;
 	entry.name = std::format("{}k{}", settings.prefix, anchors.size() + 1);
@@ -1964,8 +1964,7 @@ std::string Converter::guy(std::size_t const Pole, Point const &P, Point const &
 	auto const dx{P[0] - Toward[0]};
 	auto const dz{P[2] - Toward[2]};
 	auto const gap{std::hypot(dx, dz)};
-	auto const length{gap > 0.0 ? gap : 1.0};
-	if (clearance(P[0] + dx / length * kGuy, P[2] + dz / length * kGuy, P[1]) < kAnchorClear)
+	if (auto const length{gap > 0.0 ? gap : 1.0}; clearance(P[0] + dx / length * kGuy, P[2] + dz / length * kGuy, P[1]) < kAnchorClear)
 	{
 		doubt(Pole, "guy of an anchor pole left out: its foot would stand in a track");
 		return {};
@@ -2047,8 +2046,7 @@ void Converter::hangAnchors()
 	{
 		std::string support;
 		std::string guys;
-		auto const *mount{entry.mount.has_value() ? &mounts[*entry.mount] : nullptr};
-		if (mount != nullptr && mount->role == Role::leg && false == gantries[mount->gantry].name.empty())
+		if (auto const *mount{entry.mount.has_value() ? &mounts[*entry.mount] : nullptr}; mount != nullptr && mount->role == Role::leg && false == gantries[mount->gantry].name.empty())
 			support = anchorOnLeg(entry, *mount);
 		else if (auto const held{mount == nullptr ? byPole.end() : byPole.find(mount->pole)}; held != byPole.end())
 			support = anchorOnPole(entry, suspensions[held->second]);
@@ -2101,7 +2099,7 @@ std::string Converter::hangersOf(Path const &Chain) const
 			text += (item > 0 ? " " : "") + hangers[item];
 		auto found{std::ranges::find(counted, text, &std::pair<std::string, int>::first)};
 		if (found == counted.end())
-			found = counted.insert(counted.end(), {text, 0});
+			found = counted.emplace(counted.end(), text, 0);
 		++found->second;
 	}
 	return std::ranges::max_element(counted, std::less<>{}, &std::pair<std::string, int>::second)->first;
@@ -2211,7 +2209,7 @@ std::optional<ChainEntry> Converter::makeChain(std::string const &Name, Path con
 	auto chainDoubts{doubtsOf(Chain)};
 	for (auto const &item : chainDoubts)
 		problems.add(item);
-	chainRecords.push_back(ChainRecord{Name, spans[Chain.spans.front()].power, Chain.joints, Chain.spans.front(), std::move(chainDoubts)});
+	chainRecords.emplace_back(Name, spans[Chain.spans.front()].power, Chain.joints, Chain.spans.front(), std::move(chainDoubts));
 	return ChainEntry{text, tail + " endchain", chainRecords.size() - 1};
 }
 
@@ -2292,8 +2290,7 @@ std::optional<std::pair<int, int>> Converter::cardFor(std::size_t const Pole, Su
 	if (choice == nullptr || choice->card <= 0)
 		return pick(Card);
 	std::pair const card{choice->card, choice->execution > 0 ? choice->execution : Made.execution};
-	auto const scheme{std::ranges::find_if(c.schemes, [&card](Scheme const &S) { return S.card == card.first && S.execution == card.second; })};
-	if (scheme == c.schemes.end())
+	if (auto const scheme{std::ranges::find_if(c.schemes, [&card](Scheme const &S) { return S.card == card.first && S.execution == card.second; })}; scheme == c.schemes.end())
 		doubt(Pole, std::format("card chosen by hand not in the catalogue: {} / {}", card.first, card.second));
 	else if (false == (scheme->reachMin <= Made.reach && Made.reach < scheme->reachMax))
 		doubt(Pole, std::format("card chosen by hand for A = {:.2f} m outside its band {:.2f} - {:.2f} m", Made.reach, scheme->reachMin, scheme->reachMax));
@@ -2469,8 +2466,7 @@ std::optional<std::string> Converter::beamFor(double const Length) const
 {
 	auto const mast{c.masts.find("3113")};
 	auto const offsets{mast == c.masts.end() ? 0.0 : mast->second.offset * 2};
-	auto const beam{std::format("E{}", static_cast<long long>(std::nearbyint((Length + 0.20 - offsets) * 10)))};
-	if (c.beams.contains(beam) && Length <= kMaxBeam + 0.05)
+	if (auto const beam{std::format("E{}", static_cast<long long>(std::nearbyint((Length + 0.20 - offsets) * 10)))}; c.beams.contains(beam) && Length <= kMaxBeam + 0.05)
 		return beam;
 	return std::nullopt;
 }
@@ -2491,7 +2487,7 @@ std::optional<std::vector<std::pair<double, double>>> Converter::split(Gantry co
 			continue;
 		if (Roads && onRoad(Item.a[0] + (Item.b[0] - Item.a[0]) * t, Item.bottom - 8.10, Item.a[1] + (Item.b[1] - Item.a[1]) * t))
 			continue;
-		options.emplace_back(std::abs(leg - (T0 + T1) / 2) + std::max(0.0, 3.0 - clear) * 4.0, leg);
+		options.emplace_back(std::abs(leg - std::midpoint(T0, T1)) + std::max(0.0, 3.0 - clear) * 4.0, leg);
 	}
 	std::ranges::sort(options);
 	for (auto const &[cost, leg] : options | std::views::take(60))
@@ -2583,10 +2579,9 @@ void Converter::finishGantry(Gantry &Item, double const RailHead)
 	auto const &[x0, z0]{Item.a};
 	auto const &[x1, z1]{Item.b};
 	auto const &info{*s.poles[placed[Item.placed].pole].info};
-	Item.mast = station((x0 + x1) / 2, (z0 + z1) / 2) ? "3112" : "3113";
+	Item.mast = station(std::midpoint(x0, x1), std::midpoint(z0, z1)) ? "3112" : "3113";
 	auto const high{info.beamHeight > kHighBeam};
-	auto const found{c.masts.find(Item.mast)};
-	if (found != c.masts.end())
+	if (auto const found{c.masts.find(Item.mast)}; found != c.masts.end())
 		Item.bottom = RailHead + (high ? found->second.high : found->second.low);
 	std::string_view const level{high ? "high" : "low"};
 	for (std::size_t index = 0; index < Item.parts.size(); ++index)
@@ -2826,7 +2821,7 @@ void Converter::dropBindings()
 	std::set<Source> gone;
 	for (auto const &[file, spans] : removed)
 		for (auto const &[begin, end] : spans)
-			gone.insert(Source{file, begin});
+			gone.emplace(file, begin);
 	std::unordered_set<Key, KeyHash> includes;
 	for (auto const &item : placed)
 		if (auto const &pole{s.poles[item.pole]}; gone.contains(Source{pole.file, pole.begin}))
@@ -2838,8 +2833,8 @@ void Converter::dropBindings()
 		auto const &offset{s.baseOffsets[file]};
 		for (auto const &[begin, end] : bindingLines(source.has_value() ? std::string_view{source->data} : std::string_view{}))
 		{
-			auto const bound{boundTo(std::string_view{source->data}.substr(begin + kBinding.size(), end - begin - kBinding.size()))};
-			if (false == bound.has_value() || false == among(bound->first ? wires : includes, bound->second.first + offset[0], bound->second.second + offset[2]))
+			if (auto const bound{boundTo(std::string_view{source->data}.substr(begin + kBinding.size(), end - begin - kBinding.size()))};
+			    false == bound.has_value() || false == among(bound->first ? wires : includes, bound->second.first + offset[0], bound->second.second + offset[2]))
 				continue;
 			spans.emplace_back(begin, end);
 			++count;
@@ -2909,7 +2904,7 @@ void Converter::loneAnchor(std::size_t const Index)
 	auto const &info{*s.poles[held.pole].info};
 	auto const [dx, dz]{rotateY(0.0, info.wire.has_value() ? 30.0 : -30.0, held.where.turn)};
 	auto const &at{held.where.origin};
-	addAnchor(held, std::string{info.tube ? kTubeNetworkApart : kTeeNetwork}, Point{at[0] + dx, at[1], at[2] + dz}, 400.0, at[1] - kWireHeight);
+	addAnchor(held, info.tube ? kTubeNetworkApart : kTeeNetwork, Point{at[0] + dx, at[1], at[2] + dz}, 400.0, at[1] - kWireHeight);
 	doubt(held.pole, std::format("anchor with no wire at it converted: {}", info.name));
 }
 
@@ -3145,7 +3140,7 @@ FileReader FolderReader(std::string const &Folder)
 {
 	// the names compared and given back as UTF-8: a name the code page can't hold doesn't throw
 	return [root = std::filesystem::path{Folder}](std::string const &Relative) -> std::optional<SceneryFile> {
-		auto const utf8{[](std::u8string const &Text) { return std::string{Text.begin(), Text.end()}; }};
+		auto const utf8{[](std::u8string_view const Text) { return std::string{Text.begin(), Text.end()}; }};
 		auto path{root / Relative};
 		if (std::error_code error; false == std::filesystem::exists(path, error))
 		{
@@ -3177,10 +3172,10 @@ std::vector<int> CardsOf(bool const Tube, bool const Single, bool const Lead, bo
 	return cards;
 }
 
-std::string PrefixOf(std::string const &Root)
+std::string PrefixOf(std::string_view const Root)
 {
 	auto const slash{Root.find_last_of("/\\")};
-	auto stem{Root.substr(slash == std::string::npos ? 0 : slash + 1)};
+	std::string stem{Root.substr(slash == std::string_view::npos ? 0 : slash + 1)};
 	if (auto const dot{stem.rfind('.')}; dot != std::string::npos && dot > 0)
 		stem.resize(dot);
 	auto const first{stem.find_first_not_of('$')};
@@ -3196,9 +3191,9 @@ Catalogue CatalogueOf(cantilever_catalog const &Source)
 {
 	Catalogue result;
 	for (auto const &[key, scheme] : Source.schemes())
-		result.schemes.push_back(Scheme{key.first, key.second, scheme.reach_min, scheme.reach_max, scheme.mount_strut});
+		result.schemes.emplace_back(key.first, key.second, scheme.reach_min, scheme.reach_max, scheme.mount_strut);
 	for (auto const &[name, pole] : Source.poles())
-		result.poles.try_emplace(name, PoleSize{pole.top, pole.length > 0.0 ? pole.length : 1.0, pole.depth_top, pole.depth_base});
+		result.poles.try_emplace(name, pole.top, pole.length > 0.0 ? pole.length : 1.0, pole.depth_top, pole.depth_base);
 	for (auto const &[name, beam] : Source.beams())
 	{
 		if (beam.span <= 0.0)
@@ -3209,7 +3204,7 @@ Catalogue CatalogueOf(cantilever_catalog const &Source)
 			result.beams.try_emplace(name, beam.span);
 	}
 	for (auto const &[name, mast] : Source.masts())
-		result.masts.try_emplace(name, MastSize{mast.mount_low, mast.mount_high, mast.offset});
+		result.masts.try_emplace(name, mast.mount_low, mast.mount_high, mast.offset);
 	return result;
 }
 
@@ -3231,7 +3226,7 @@ Result Convert(std::string const &Root, Catalogue const &Sizes, FileReader const
 	result.problems = scenery.problems.sorted();
 	for (auto const &[file, spans] : converter.removed)
 		for (auto const &[begin, end] : spans)
-			result.removed.push_back(Removal{file, begin, end});
+			result.removed.emplace_back(file, begin, end);
 	result.files = scenery.files.size();
 	result.spans = scenery.spans.size();
 	result.poles = static_cast<std::size_t>(std::ranges::count(scenery.poles, false, &PoleInclude::made));

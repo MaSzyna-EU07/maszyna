@@ -132,7 +132,8 @@ class AirCompressor
 	// the pressures of the occupied cab, where they follow it
 	void SelectCab(int const Cab)
 	{
-		if (false == config.cabDependent)
+		// with the fault set the pressures stay out of reach; they follow the cab again once it's gone
+		if (false == config.cabDependent || IsFaulty())
 		{
 			return;
 		}
@@ -148,6 +149,8 @@ class AirCompressor
 		}
 	}
 
+	// whether SetFault() moved the pressures out of reach
+	bool IsFaulty() const { return config.minPressure < 0.0 || config.maxPressure < 0.0; }
 	// the fault the scenery can set (the damage events): its pressures moved out of reach, so it never starts; and back
 	void SetFault(bool const State)
 	{
@@ -352,7 +355,7 @@ class AirSupply
 	// the step of the reservoir and its compressor: the leaks, then the compressor, which fills it
 	CompressorStep Update(CompressorInputs const &Inputs, double const dt)
 	{
-		compressedVolume = std::max(0.0, compressedVolume - dt * config.leakRate * 0.1); // nieszczelności: 0.001=1l/s
+		compressedVolume = std::max(0.0, compressedVolume - dt * config.leakRate * 0.1); // leaks: 0.001=1l/s
 		mainReservoirPressure = compressedVolume / config.mainReservoirVolume;
 		return compressor.Update(Inputs, compressedVolume, mainReservoirPressure, dt);
 	}

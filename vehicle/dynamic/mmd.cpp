@@ -54,6 +54,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/driverfigure.h"
+#include "vehicle/pantographsounds.h"
 #include "vehicle/continuousload.h"
 #include "rendering/renderer.h"
 #include "editor/editorTerrainStreamer.hpp"
@@ -109,6 +110,178 @@ void read_driver_position(cParser &Parser, std::string_view const Token, std::ar
 	else {
 		cab.position = position;
 	}
+}
+
+// reads a sound of all the doors, the mirrors or the like; every one of them keeps its own offset
+template <typename Place>
+void deserialize_place_sound( cParser &parser, TDynamicObject const *owner, std::vector<Place> &places, sound_source Place::*const kind ) {
+
+    sound_source soundtemplate { sound_placement::general };
+    soundtemplate.deserialize( parser, sound_type::single );
+    soundtemplate.owner( owner );
+    for( auto &place : places ) {
+        // apply configuration to all defined places, but preserve their individual offsets
+        auto &sound { place.*kind };
+        auto const soundoffset { sound.offset() };
+        sound = soundtemplate;
+        sound.offset( soundoffset );
+    }
+}
+
+// reads a sound of the couplers, the same at both ends of the vehicle
+template <typename End>
+void deserialize_coupler_sound( cParser &parser, TDynamicObject const *owner, ByEnd<End> &ends, sound_source End::*const kind ) {
+
+    sound_source soundtemplate { sound_placement::external };
+    soundtemplate.deserialize( parser, sound_type::single );
+    soundtemplate.owner( owner );
+    for( auto &end : ends ) {
+        end.*kind = soundtemplate;
+    }
+}
+
+// gives the sound read from the file to all the motors or the blowers of the vehicle
+void spread_motor_sound( std::vector<sound_source> &sounds, sound_source const &soundtemplate ) {
+
+    for( auto &sound : sounds ) {
+        // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual sources
+        auto soundoffset { soundtemplate.offset() };
+        soundoffset.z = sound.offset().z;
+        sound = soundtemplate;
+        sound.offset( soundoffset );
+        // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
+        sound.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
+    }
+}
+
+// gives the sound read from the file to the motors defined, or makes the one source of it
+void assign_motor_sound( std::vector<sound_source> &motors, sound_source const &soundtemplate ) {
+
+    if( true == motors.empty() ) {
+        // fallback for cases without specified motor locations, convert sound template to a single sound source
+        motors.emplace_back( soundtemplate );
+    }
+    else {
+        // apply configuration to all defined motors
+        spread_motor_sound( motors, soundtemplate );
+    }
+}
+
+// the default sample for a sound the .mmd file left out
+void assign_default_sound( sound_source &sound, TDynamicObject const *owner, std::string const &sample, int const parameters = 0 ) {
+
+    if( true == sound.empty() ) {
+        sound.deserialize( sample, sound_type::single, parameters );
+        sound.owner( owner );
+    }
+}
+
+// reads the name of a cab model into the token; returns the mask of the cab, 0 when it has no model
+int read_cab_model( cParser &parser, std::string &token, int const cab ) {
+
+    parser.getTokens(); parser >> token;
+    return token != "none" ? cab : 0;
+}
+
+// the sound of the powertrain read with no parameters under the given keyword of the internaldata: section, nullptr for any other keyword
+template <typename PowertrainSounds>
+sound_source * plain_powertrain_sound( PowertrainSounds &sounds, std::string_view const token ) {
+
+    if( token == "ignition:" ) {
+        // odpalanie silnika
+        return &sounds.engine_ignition;
+    }
+    if( token == "shutdown:" ) { return &sounds.engine_shutdown; }
+    if( token == "linebreakerclose:" ) { return &sounds.linebreaker_close; }
+    if( token == "linebreakeropen:" ) { return &sounds.linebreaker_open; }
+    if( token == "relay:" ) {
+        // styczniki itp:
+        return &sounds.motor_relay;
+    }
+    if( token == "shuntfield:" ) {
+        // styczniki itp:
+        return &sounds.motor_shuntfield;
+    }
+    if( token == "wejscie_na_bezoporow:" ) {
+        // hunter-111211: wydzielenie wejscia na bezoporowa i na drugi uklad do pliku
+        return &sounds.dsbWejscie_na_bezoporow;
+    }
+    if( token == "wejscie_na_drugi_uklad:" ) { return &sounds.motor_parallel; }
+    return nullptr;
+}
+
+// the soundproofing of the cab, for every place of a sound and every place of the listener
+template <typename Table>
+void read_cab_soundproofing( cParser &parser, Table &table ) {
+
+    for( auto &soundproofingtable : table ) {
+        for( auto &soundproofingelement : soundproofingtable ) {
+            auto const value { parser.getToken<float>( false ) };
+            if( value != -1.f ) {
+                soundproofingelement = std::sqrt( std::clamp( value, 0.f, 1.f ) );
+            }
+        }
+    }
+}
+
+// custom soundproofing of the announcements in format [ p1, p2, p3, p4, p5, p6 ]
+std::array<float, 6> read_announcement_soundproofing( cParser &parser ) {
+
+    parser.getTokens( 6, false, "\n\r\t ,;[]" );
+    std::array<float, 6> soundproofing;
+    parser
+        >> soundproofing[ 0 ]
+        >> soundproofing[ 1 ]
+        >> soundproofing[ 2 ]
+        >> soundproofing[ 3 ]
+        >> soundproofing[ 4 ]
+        >> soundproofing[ 5 ];
+    for( auto & soundproofingelement : soundproofing ) {
+        if( soundproofingelement != -1.f ) {
+            soundproofingelement = std::sqrt( std::clamp( soundproofingelement, 0.f, 1.f ) );
+        }
+    }
+    return soundproofing;
+}
+
+// sets the custom soundproofing, if any, to the announcements without their own one
+template <typename Announcements>
+void soundproof_announcements( Announcements &announcements, std::optional<std::array<float, 6>> const &soundproofing ) {
+
+    if( soundproofing ) {
+        for( auto &announcement : announcements ) {
+            if( !announcement.soundproofing() ) {
+                announcement.soundproofing() = soundproofing;
+            }
+        }
+    }
+}
+
+// which wheels each of the axles turns with, by the arrangement of the axles of the vehicle (1'Bo and the like): the driving
+// ones, or the trailing ones before or behind them
+void assign_axle_angles( std::vector<TAnim> &axles, int const count, std::string const &arrangement ) {
+
+    auto i { 0 }; // numer osi
+    unsigned int j { 1 }; // kolejny znak
+    auto k { 0 }; // ile osi danego typu
+    auto m { 0 }; // która średnica
+    while (i < count &&
+           j <= arrangement.length())
+    { // wersja ze wskaźnikami jest bardziej elastyczna na nietypowe układy
+        if (k >= 'A' && k <= 'J') // 10 chyba maksimum?
+        {
+            axles[i++].dWheelAngle = 1; // obrót osi napędzających
+            --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
+            m = 2; // następujące toczne będą miały inną średnicę
+        }
+        else if (k >= '1' && k <= '9')
+        {
+            axles[i++].dWheelAngle = m; // obrót osi tocznych
+            --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
+        }
+        else
+            k = arrangement[j++]; // pobranie kolejnego znaku
+    }
 }
 
 } // namespace
@@ -287,79 +460,125 @@ void TDynamicObject::loadModelsKeyword( cParser &parser, std::string &token, std
     loadModelsMirrorWiperKeyword( parser, token, asAnimName );
 }
 
+// the counts of the animations of each kind, which make the table of the animations; only the first ones count
+void TDynamicObject::loadAnimationCounts( cParser &parser ) {
+    // Ra: ustawienie ilości poszczególnych animacji - musi być jako pierwsze, inaczej ilości będą domyślne
+    if( false == pAnimations.empty() ) {
+        return;
+    }
+
+    // jeśli nie ma jeszcze tabeli animacji, można odczytać nowe ilości
+    int co = 0;
+    iAnimations = 0;
+    int ile;
+    do
+    { // kolejne liczby to ilość animacj, -1 to znacznik końca
+        ile = -1;
+        parser.getTokens( 1, false );
+        parser >> ile; // ilość danego typu animacji
+        if (ile >= 0)
+        {
+            iAnimType[co] = ile; // zapamiętanie
+            iAnimations += ile; // ogólna ilość animacji
+        }
+        else {
+            iAnimType[co] = 0;
+        }
+        ++co;
+    } while ( ile >= 0 && co < ANIM_TYPES ); //-1 to znacznik końca
+
+    pAnimations.resize( iAnimations );
+    int k = 0;
+    int sm = 0;
+    for (int j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
+        for (int i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
+        {
+            if (j == ANIM_PANTS // zliczamy poprzednie animacje
+             && !pants
+             && iAnimType[ANIM_PANTS]) // o ile jakieś pantografy są (a domyślnie są)
+                pants = &pAnimations[k]; // zapamiętanie na potrzeby wyszukania submodeli
+            if (j == ANIM_WIPERS
+             && !wipers
+             && iAnimType[ANIM_WIPERS])
+                wipers = &pAnimations[k];
+            pAnimations[k].iShift = sm; // przesunięcie do przydzielenia wskaźnika
+            sm += pAnimations[k++].TypeSet(j, *physics); // ustawienie typu animacji i zliczanie tablicowanych submodeli
+        }
+    if (sm) // o ile są bardziej złożone animacje
+    {
+        pAnimated.assign( sm, nullptr ); // tabela na animowane submodele
+        for (k = 0; k < iAnimations; ++k)
+            pAnimations[k].smElement = pAnimated.data() + pAnimations[k].iShift; // przydzielenie wskaźnika do tabelki
+    }
+}
+
+// the low poly interior seen from the outside
+void TDynamicObject::loadLowPolyInterior( cParser &parser ) {
+    // ABu: wnetrze lowpoly
+    parser.getTokens();
+    parser >> asModel;
+
+    replace_slashes( asModel );
+    erase_leading_slashes( asModel );
+    asModel = asBaseDir + asModel; // McZapkie-200702 - dynamics maja swoje modele w dynamic/basedir
+    Global.asCurrentTexturePath = asBaseDir; // biezaca sciezka do tekstur to dynamic/...
+    // a test run without the assets needs of the interior the names and places of its parts only: the
+    // compartments, the driver figures, the doors. the geometry is drawn and nothing else
+    {
+        // cleared again however GetModel() leaves, a throw included
+        struct layout_only_request {
+            explicit layout_only_request( bool const Request ) { g_model_layout_only_request = Request; }
+            ~layout_only_request() { g_model_layout_only_request = false; }
+            layout_only_request( layout_only_request const & ) = delete;
+            layout_only_request &operator=( layout_only_request const & ) = delete;
+        };
+        layout_only_request const request { Global.test.skip_assets() };
+        mdLowPolyInt = TModelsManager::GetModel(asModel, true);
+    }
+}
+
+// the models attached to the main body
+void TDynamicObject::loadAttachments( cParser &parser, std::string &token ) {
+    // additional 3d models attached to main body
+    // content provided as a series of values together enclosed in "{}"
+    // each value is a name of additional 3d model
+    // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
+    // TBD: reconsider something more yaml-compliant and/or ability to define offset and rotation
+    while( (token = deserialize_random_set(parser)) != ""
+        && token != "}" ) {
+        if( token == "{" ) { continue; }
+        replace_slashes( token );
+        Global.asCurrentTexturePath = asBaseDir; // biezaca sciezka do tekstur to dynamic/...
+        auto *attachmentmodel { TModelsManager::GetModel( asBaseDir + token, true ) };
+        if( attachmentmodel != nullptr ) {
+            mdAttachments.emplace_back( attachmentmodel );
+        }
+    }
+}
+
+// the models of the loads used in place of the default ones
+void TDynamicObject::loadLoadModels( cParser &parser, std::string &token ) {
+    // default load visualization models overrides
+    // content provided as "key: value" pairs together enclosed in "{}"
+    // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
+    while( (token = parser.getToken<std::string>()) != ""
+        && token != "}" ) {
+        if( token.back() == ':' ) {
+            auto loadmodel { deserialize_random_set( parser ) };
+            replace_slashes( loadmodel );
+            LoadModelOverrides.try_emplace( token.erase( token.size() - 1 ), loadmodel );
+        }
+    }
+}
+
 // the animation counts, the other models, the loads and the knobs in the models: section; false when the token is none of them
 bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
 				if( token == "animations:" ) {
-					// Ra: ustawienie ilości poszczególnych animacji - musi być jako pierwsze, inaczej ilości będą domyślne
-                    if( true == pAnimations.empty() )
-                    { // jeśli nie ma jeszcze tabeli animacji, można odczytać nowe ilości
-                        int co = 0;
-                        iAnimations = 0;
-                        int ile;
-                        do
-                        { // kolejne liczby to ilość animacj, -1 to znacznik końca
-                            ile = -1;
-							parser.getTokens( 1, false );
-                            parser >> ile; // ilość danego typu animacji
-                            if (ile >= 0)
-                            {
-                                iAnimType[co] = ile; // zapamiętanie
-                                iAnimations += ile; // ogólna ilość animacji
-                            }
-                            else {
-                                iAnimType[co] = 0;
-                            }
-                            ++co;
-                        } while ( ile >= 0 && co < ANIM_TYPES ); //-1 to znacznik końca
-
-                        pAnimations.resize( iAnimations );
-                        int k = 0;
-                        int sm = 0;
-                        for (int j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
-                            for (int i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
-                            {
-                                if (j == ANIM_PANTS // zliczamy poprzednie animacje
-                                 && !pants
-                                 && iAnimType[ANIM_PANTS]) // o ile jakieś pantografy są (a domyślnie są)
-                                    pants = &pAnimations[k]; // zapamiętanie na potrzeby wyszukania submodeli
-								if (j == ANIM_WIPERS
-								 && !wipers
-								 && iAnimType[ANIM_WIPERS])
-									wipers = &pAnimations[k];
-                                pAnimations[k].iShift = sm; // przesunięcie do przydzielenia wskaźnika
-								sm += pAnimations[k++].TypeSet(j, *physics); // ustawienie typu animacji i zliczanie tablicowanych submodeli
-							}
-                        if (sm) // o ile są bardziej złożone animacje
-                        {
-                            pAnimated = new TSubModel *[sm]; // tabela na animowane submodele
-                            for (k = 0; k < iAnimations; ++k)
-                                pAnimations[k].smElement = pAnimated + pAnimations[k].iShift; // przydzielenie wskaźnika do tabelki
-                        }
-                    }
+                    loadAnimationCounts( parser );
                 }
 
                 else if(token == "lowpolyinterior:") {
-					// ABu: wnetrze lowpoly
-					parser.getTokens();
-					parser >> asModel;
-
-                    replace_slashes( asModel );
-                    erase_leading_slashes( asModel );
-                    asModel = asBaseDir + asModel; // McZapkie-200702 - dynamics maja swoje modele w dynamic/basedir
-                    Global.asCurrentTexturePath = asBaseDir; // biezaca sciezka do tekstur to dynamic/...
-                    // a test run without the assets needs of the interior the names and places of its parts only: the
-                    // compartments, the driver figures, the doors. the geometry is drawn and nothing else
-                    {
-                        // cleared again however GetModel() leaves, a throw included
-                        struct layout_only_request {
-                            explicit layout_only_request( bool const Request ) { g_model_layout_only_request = Request; }
-                            ~layout_only_request() { g_model_layout_only_request = false; }
-                            layout_only_request( layout_only_request const & ) = delete;
-                            layout_only_request &operator=( layout_only_request const & ) = delete;
-                        };
-                        layout_only_request const request { Global.test.skip_assets() };
-                        mdLowPolyInt = TModelsManager::GetModel(asModel, true);
-                    }
+                    loadLowPolyInterior( parser );
                 }
 
                 else if(token == "coupleradapter:") {
@@ -374,35 +593,11 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                 }
 
                 else if(token == "attachments:") {
-					// additional 3d models attached to main body
-                    // content provided as a series of values together enclosed in "{}"
-                    // each value is a name of additional 3d model
-                    // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
-                    // TBD: reconsider something more yaml-compliant and/or ability to define offset and rotation
-                    while( (token = deserialize_random_set(parser)) != ""
-                        && token != "}" ) {
-                        if( token == "{" ) { continue; }
-                        replace_slashes( token );
-                        Global.asCurrentTexturePath = asBaseDir; // biezaca sciezka do tekstur to dynamic/...
-                        auto *attachmentmodel { TModelsManager::GetModel( asBaseDir + token, true ) };
-                        if( attachmentmodel != nullptr ) {
-                            mdAttachments.emplace_back( attachmentmodel );
-                        }
-                    }
+                    loadAttachments( parser, token );
                 }
 
                 else if(token == "loads:") {
-					// default load visualization models overrides
-                    // content provided as "key: value" pairs together enclosed in "{}"
-                    // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
-                    while( (token = parser.getToken<std::string>()) != ""
-                        && token != "}" ) {
-                        if( token.back() == ':' ) {
-                            auto loadmodel { deserialize_random_set( parser ) };
-                            replace_slashes( loadmodel );
-                            LoadModelOverrides.try_emplace( token.erase( token.size() - 1 ), loadmodel );
-                        }
-                    }
+                    loadLoadModels( parser, token );
                 }
 
 				else if( token == "brakemode:" ) {
@@ -430,12 +625,8 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
 bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
                 if (token == "animwheelprefix:") {
 					// prefiks kręcących się kół
-                    int i;
-                    int k;
-                    int m;
-					unsigned int j;
 					parser.getTokens( 1, false ); parser >> token;
-                    for (i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // liczba osi
+                    for (int i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // liczba osi
                     { // McZapkie-050402: wyszukiwanie kol o nazwie str*
                         asAnimName = std::format("{}{}", token, i + 1);
                         pAnimations[i].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
@@ -448,38 +639,135 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                         }
                     }
                     // Ra: ustawianie indeksów osi
-                    for (i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // ilość osi (zabezpieczenie przed błędami w CHK)
+                    for (int i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // ilość osi (zabezpieczenie przed błędami w CHK)
                         pAnimations[i].dWheelAngle = 1; // domyślnie wskaźnik na napędzające
-                    i = 0;
-                    j = 1;
-                    k = 0;
-                    m = 0; // numer osi; kolejny znak; ile osi danego typu; która średnica
                     if (physics->WheelDiameterL != physics->WheelDiameter() ||
                         physics->WheelDiameterT != physics->WheelDiameter())
                     { // obsługa różnych średnic, o ile występują
-                        while (i < iAnimType[ANIM_WHEELS] &&
-                               j <= physics->AxleArangement.length())
-                        { // wersja ze wskaźnikami jest bardziej elastyczna na nietypowe układy
-                            if (k >= 'A' && k <= 'J') // 10 chyba maksimum?
-                            {
-                                pAnimations[i++].dWheelAngle = 1; // obrót osi napędzających
-                                --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
-                                m = 2; // następujące toczne będą miały inną średnicę
-                            }
-                            else if (k >= '1' && k <= '9')
-                            {
-                                pAnimations[i++].dWheelAngle = m; // obrót osi tocznych
-                                --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
-                            }
-                            else
-                                k = physics->AxleArangement[j++]; // pobranie kolejnego znaku
-                        }
+                        assign_axle_angles( pAnimations, iAnimType[ANIM_WHEELS], physics->AxleArangement );
                     }
                 }
                 else {
                     return false;
                 }
                 return true;
+}
+
+// the measures of a pantograph read from its model, sm: its first lower arm
+void TDynamicObject::measurePantograph( TSubModel *sm, TAnimPant &Pantograph ) const {
+    float4x4 m; // macierz do wyliczenia pozycji i wektora ruchu pantografu
+    sm->ParentMatrix(&m); // pobranie macierzy transformacji
+    // m(3)[1]=m[3][1]+0.054; //w górę o wysokość ślizgu (na razie tak)
+    Pantograph.vPos.z = m[3][0]; // przesunięcie w bok (asymetria)
+    Pantograph.vPos.y = m[3][1]; // przesunięcie w górę odczytane z modelu
+    sm = sm->ChildGet();
+    if (sm == nullptr)
+        return;
+    // jeśli ma potomny, można policzyć długość (odległość potomnego od osi obrotu)
+    m = float4x4(*sm->GetMatrix()); // wystarczyłby wskaźnik, nie trzeba kopiować
+    // może trzeba: pobrać macierz dolnego ramienia, wyzerować przesunięcie, przemnożyć przez macierz górnego
+    Pantograph.fHoriz = -fabs(m[3][1]);
+    Pantograph.fLenL1 = hypot(m[3][1], m[3][2]); // po osi OX nie potrzeba
+    Pantograph.fAngleL0 = atan2(fabs(m[3][2]), fabs(m[3][1]));
+    Pantograph.fAngleL = Pantograph.fAngleL0; // początkowy kąt dolnego ramienia
+    sm = sm->ChildGet();
+    if (sm == nullptr)
+        return;
+    // jeśli dalej jest ślizg, można policzyć długość górnego ramienia
+    m = float4x4(*sm->GetMatrix()); // wystarczyłby wskaźnik,
+    // nie trzeba kopiować trzeba by uwzględnić macierz dolnego ramienia, żeby uzyskać kąt do poziomu...
+    Pantograph.fHoriz += fabs(m(3)[1]); // różnica długości rzutów ramion na
+    // płaszczyznę podstawy (jedna dodatnia, druga ujemna)
+    Pantograph.fLenU1 = hypot( m[3][1], m[3][2] ); // po osi OX nie potrzeba
+    // Pantograph.pantu=acos((1.22*cos(Pantograph.fAngleL)+0.535)/1.755); //górne ramię
+    // Pantograph.fAngleU0=acos((1.176289*cos(Pantograph.fAngleL)+0.54555075)/1.724482197); //górne ramię
+    Pantograph.fAngleU0 = atan2( fabs(m[3][2]), fabs(m[3][1]) ); // początkowy kąt górnego ramienia, odczytany z modelu
+    Pantograph.fAngleU = Pantograph.fAngleU0; // początkowy kąt
+    // Ra: ze względu na to, że niektóre modele pantografów są zrąbane, ich mierzenie ma obecnie ograniczony sens
+    sm->ParentMatrix(&m); // pobranie macierzy transformacji pivota ślizgu względem wstawienia pojazdu
+    float det = Det(m);
+    if (std::fabs(det - 1.0) < 0.001) // dopuszczamy 1 promil błędu na skalowaniu ślizgu
+    { // skalowanie jest w normie, można pobrać wymiary z modelu
+        Pantograph.fHeight = sm->MaxY(m); // przeliczenie maksimum wysokości wierzchołków względem macierzy
+        Pantograph.fHeight -= m[3][1]; // odjęcie wysokości pivota ślizgu
+        Pantograph.vPos.x = m[3][2]; // przy okazji odczytać z modelu pozycję w długości
+    }
+    else
+    { // gdy ktoś przesadził ze skalowaniem
+        Pantograph.fHeight = 0.0; // niech będzie odczyt z pantfactors:
+        ErrorLog(
+            std::format( "Bad model: {}, scale of {} is {:f}%", asModel, sm->pName, 100.0 * det ),
+            logtype::model );
+    }
+}
+
+// the first lower arms of the pantographs, which give the measures of the pantographs as well
+void TDynamicObject::loadFirstLowerArms( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
+    // prefiks ramion dolnych 1
+    parser.getTokens(); parser >> token;
+    if( pants == nullptr ) {
+        return;
+    }
+
+    for (int i = 0; i < iAnimType[ANIM_PANTS]; i++)
+    { // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
+        asAnimName = std::format("{}{}", token, i + 1);
+        auto *arm { GetSubmodelFromName( mdModel, asAnimName ) };
+        pants[i].smElement[0] = arm; // jak NULL, to nie będzie animowany
+        if (arm)
+        { // w EP09 wywalało się tu z powodu NULL
+            arm->WillBeAnimated();
+            measurePantograph( arm, *pants[i].fParamPants );
+        }
+        else {
+            // brak ramienia
+            pants[ i ].fParamPants->fHeight = 0.0; // niech będzie odczyt z pantfactors:
+            ErrorLog( "Bad model: " + asFileName + " - missed submodel " + asAnimName, logtype::model );
+        }
+    }
+}
+
+// the place of a pantograph whose first lower arm didn't give one, from its second lower arm
+static void place_by_second_arm( TAnimPant &Pantograph, TSubModel const *sm ) {
+    float4x4 m; // macierz do wyliczenia pozycji i wektora ruchu pantografu
+    // jeśli pierwsze ramię nie ustawiło tej wartości, próbować drugim
+    //!!!! docelowo zrobić niezależną animację ramion z każdej strony
+    m = float4x4(
+        *sm->GetMatrix()); // skopiowanie, bo będziemy mnożyć
+    m( 3 )[ 1 ] =
+        static_cast<float>( m[ 3 ][ 1 ] + 0.054 ); // w górę o wysokość ślizgu (na razie tak)
+    while( sm->Parent ) {
+        if( sm->Parent->GetMatrix() )
+            m = *sm->Parent->GetMatrix() * m;
+        sm = sm->Parent;
+    }
+    Pantograph.vPos.z = m[3][0]; // przesunięcie w bok (asymetria)
+    Pantograph.vPos.y = m[3][1]; // przesunięcie w górę odczytane z modelu
+}
+
+// the second lower arms of the pantographs
+void TDynamicObject::loadSecondLowerArms( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
+    // prefiks ramion dolnych 2
+    parser.getTokens(); parser >> token;
+    if( pants == nullptr ) {
+        return;
+    }
+
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
+        // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
+        asAnimName = std::format("{}{}", token, i + 1);
+        auto *arm { GetSubmodelFromName( mdModel, asAnimName ) };
+        pants[ i ].smElement[ 1 ] = arm; // jak NULL, to nie będzie animowany
+        if( arm == nullptr ) {
+            ErrorLog( "Bad model: " + asFileName + " - missed submodel " + asAnimName, logtype::model ); // brak ramienia
+            continue;
+        }
+        // w EP09 wywalało się tu z powodu NULL
+        arm->WillBeAnimated();
+        if( pants[ i ].fParamPants->vPos.y == 0.0 ) {
+            place_by_second_arm( *pants[ i ].fParamPants, arm );
+        }
+    }
 }
 
 // the lower arms of the pantographs in the models: section; false when the token is none of them
@@ -489,102 +777,11 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                 }
                 // Pantografy - Winger 160204
 				else if( token == "animpantrd1prefix:" ) {
-                // prefiks ramion dolnych 1
-					parser.getTokens(); parser >> token;
-                    float4x4 m; // macierz do wyliczenia pozycji i wektora ruchu pantografu
-                    TSubModel *sm;
-                    if (pants)
-                        for (int i = 0; i < iAnimType[ANIM_PANTS]; i++)
-                        { // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-                            asAnimName = std::format("{}{}", token, i + 1);
-                            sm = GetSubmodelFromName( mdModel, asAnimName );
-                            pants[i].smElement[0] = sm; // jak NULL, to nie będzie animowany
-                            if (sm)
-                            { // w EP09 wywalało się tu z powodu NULL
-                                sm->WillBeAnimated();
-                                sm->ParentMatrix(&m); // pobranie macierzy transformacji
-                                // m(3)[1]=m[3][1]+0.054; //w górę o wysokość ślizgu (na razie tak)
-                                pants[i].fParamPants->vPos.z = m[3][0]; // przesunięcie w bok (asymetria)
-                                pants[i].fParamPants->vPos.y = m[3][1]; // przesunięcie w górę odczytane z modelu
-                                if ((sm = pants[i].smElement[0]->ChildGet()) != nullptr)
-                                { // jeśli ma potomny, można policzyć długość (odległość potomnego od osi obrotu)
-                                    m = float4x4(*sm->GetMatrix()); // wystarczyłby wskaźnik, nie trzeba kopiować
-                                    // może trzeba: pobrać macierz dolnego ramienia, wyzerować przesunięcie, przemnożyć przez macierz górnego
-                                    pants[i].fParamPants->fHoriz = -fabs(m[3][1]);
-                                    pants[i].fParamPants->fLenL1 = hypot(m[3][1], m[3][2]); // po osi OX nie potrzeba
-                                    pants[i].fParamPants->fAngleL0 = atan2(fabs(m[3][2]), fabs(m[3][1]));
-                                    pants[i].fParamPants->fAngleL = pants[i].fParamPants->fAngleL0; // początkowy kąt dolnego ramienia
-                                    if ((sm = sm->ChildGet()) != nullptr)
-                                    { // jeśli dalej jest ślizg, można policzyć długość górnego ramienia
-                                        m = float4x4(*sm->GetMatrix()); // wystarczyłby wskaźnik,
-                                        // nie trzeba kopiować trzeba by uwzględnić macierz dolnego ramienia, żeby uzyskać kąt do poziomu...
-                                        pants[i].fParamPants->fHoriz += fabs(m(3)[1]); // różnica długości rzutów ramion na
-                                        // płaszczyznę podstawy (jedna dodatnia, druga ujemna)
-                                        pants[i].fParamPants->fLenU1 = hypot( m[3][1], m[3][2] ); // po osi OX nie potrzeba
-                                        // pants[i].fParamPants->pantu=acos((1.22*cos(pants[i].fParamPants->fAngleL)+0.535)/1.755); //górne ramię
-                                        // pants[i].fParamPants->fAngleU0=acos((1.176289*cos(pants[i].fParamPants->fAngleL)+0.54555075)/1.724482197); //górne ramię
-                                        pants[i].fParamPants->fAngleU0 = atan2( fabs(m[3][2]), fabs(m[3][1]) ); // początkowy kąt górnego ramienia, odczytany z modelu
-                                        pants[i].fParamPants->fAngleU = pants[i].fParamPants->fAngleU0; // początkowy kąt
-                                        // Ra: ze względu na to, że niektóre modele pantografów są zrąbane, ich mierzenie ma obecnie ograniczony sens
-                                        sm->ParentMatrix(&m); // pobranie macierzy transformacji pivota ślizgu względem wstawienia pojazdu
-                                        float det = Det(m);
-                                        if (std::fabs(det - 1.0) < 0.001) // dopuszczamy 1 promil błędu na skalowaniu ślizgu
-                                        { // skalowanie jest w normie, można pobrać wymiary z modelu
-                                            pants[i].fParamPants->fHeight = sm->MaxY(m); // przeliczenie maksimum wysokości wierzchołków względem macierzy
-                                            pants[i].fParamPants->fHeight -= m[3][1]; // odjęcie wysokości pivota ślizgu
-                                            pants[i].fParamPants->vPos.x = m[3][2]; // przy okazji odczytać z modelu pozycję w długości
-                                        }
-                                        else
-                                        { // gdy ktoś przesadził ze skalowaniem
-                                            pants[i].fParamPants->fHeight = 0.0; // niech będzie odczyt z pantfactors:
-                                            ErrorLog(
-                                                std::format( "Bad model: {}, scale of {} is {:f}%", asModel, sm->pName, 100.0 * det ),
-                                                logtype::model );
-                                        }
-                                    }
-                                }
-                            }
-                            else {
-                                // brak ramienia
-                                pants[ i ].fParamPants->fHeight = 0.0; // niech będzie odczyt z pantfactors:
-                                ErrorLog( "Bad model: " + asFileName + " - missed submodel " + asAnimName, logtype::model );
-                            }
-                        }
+                    loadFirstLowerArms( parser, token, asAnimName, asFileName );
                 }
 
 				else if( token == "animpantrd2prefix:" ) {
-                // prefiks ramion dolnych 2
-					parser.getTokens(); parser >> token;
-                    float4x4 m; // macierz do wyliczenia pozycji i wektora ruchu pantografu
-                    TSubModel *sm;
-					if( pants ) {
-						for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
-                            // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-							asAnimName = std::format("{}{}", token, i + 1);
-                            sm = GetSubmodelFromName( mdModel, asAnimName );
-							pants[ i ].smElement[ 1 ] = sm; // jak NULL, to nie będzie animowany
-							if( sm ) { // w EP09 wywalało się tu z powodu NULL
-                                sm->WillBeAnimated();
-								if( pants[ i ].fParamPants->vPos.y == 0.0 ) {
-                                    // jeśli pierwsze ramię nie ustawiło tej wartości, próbować drugim
-                                    //!!!! docelowo zrobić niezależną animację ramion z każdej strony
-                                    m = float4x4(
-                                        *sm->GetMatrix()); // skopiowanie, bo będziemy mnożyć
-									m( 3 )[ 1 ] =
-										static_cast<float>( m[ 3 ][ 1 ] + 0.054 ); // w górę o wysokość ślizgu (na razie tak)
-									while( sm->Parent ) {
-										if( sm->Parent->GetMatrix() )
-                                            m = *sm->Parent->GetMatrix() * m;
-                                        sm = sm->Parent;
-                                    }
-									pants[ i ].fParamPants->vPos.z = m[3][0]; // przesunięcie w bok (asymetria)
-									pants[ i ].fParamPants->vPos.y = m[3][1]; // przesunięcie w górę odczytane z modelu
-                                }
-                            }
-                            else
-								ErrorLog( "Bad model: " + asFileName + " - missed submodel " + asAnimName, logtype::model ); // brak ramienia
-						}
-                    }
+                    loadSecondLowerArms( parser, token, asAnimName, asFileName );
                 }
 
                 else {
@@ -630,126 +827,127 @@ bool TDynamicObject::loadModelsPantographClipKeyword( cParser &parser, std::stri
     return true;
 }
 
+// the submodels of a part of the pantographs, which are called Prefix with the number of the pantograph after it
+void TDynamicObject::findPantographParts( int const Part, std::string_view const Prefix, std::string &asAnimName, std::string const &asFileName ) {
+    if( pants == nullptr ) {
+        return;
+    }
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
+        // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
+        asAnimName = std::format("{}{}", Prefix, i + 1);
+        pants[ i ].smElement[ Part ] = GetSubmodelFromName( mdModel, asAnimName );
+        if( pants[ i ].smElement[ Part ] ) {
+            pants[ i ].smElement[ Part ]->WillBeAnimated();
+        }
+        else {
+            ErrorLog( "Bad model: " + asFileName + " - missed submodel " + asAnimName, logtype::model ); // brak ramienia
+        }
+    }
+}
+
+// the pantographs which have a shoe get their animation
+void TDynamicObject::bindPantographs() {
+    if( pants == nullptr ) {
+        return;
+    }
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
+        if( pants[ i ].smElement[ 4 ] ) {
+            pants[ i ].yUpdate = std::bind_front( &TDynamicObject::UpdatePant, this );
+            pants[ i ].fMaxDist = 300 * 300; // nie podnosić w większej odległości
+            pants[ i ].iNumber = i;
+        }
+    }
+}
+
+// the factors of the pantographs: their places and the heights of their shoes, for models which could not be measured
+void TDynamicObject::loadPantographFactors( cParser &parser ) {
+    // Winger 010304:
+    // parametry pantografow
+    double pant1x { 0.0 };
+    double pant2x { 0.0 };
+    double pant1h { 0.0 };
+    double pant2h { 0.0 };
+    parser.getTokens( 4, false );
+    parser
+        >> pant1x
+        >> pant2x
+        >> pant1h // wysokość pierwszego ślizgu
+        >> pant2h;// wysokość drugiego ślizgu
+    if( pant1h > 0.5 ) {
+        pant1h = pant2h; // tu może być zbyt duża wartość
+    }
+    if (pant1x < 0 &&
+        pant2x > 0) // pierwsza powinna być dodatnia, a druga ujemna
+    {
+        pant1x = -pant1x;
+        pant2x = -pant2x;
+    }
+    if( pants == nullptr ) {
+        return;
+    }
+
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; ++i ) {
+        // przepisanie współczynników do pantografów (na razie nie będzie lepiej)
+        auto &pantograph { *pants[i].fParamPants };
+
+        pantograph.fAngleL = pantograph.fAngleL0; // początkowy kąt dolnego ramienia
+        pantograph.fAngleU = pantograph.fAngleU0; // początkowy kąt
+        // pants[i].fParamPants->PantWys=1.22*sin(pants[i].fParamPants->fAngleL)+1.755*sin(pants[i].fParamPants->fAngleU);
+        // //wysokość początkowa
+        // pants[i].fParamPants->PantWys=1.176289*sin(pants[i].fParamPants->fAngleL)+1.724482197*sin(pants[i].fParamPants->fAngleU);
+        // //wysokość początkowa
+        if( pantograph.fHeight == 0.0 ) // gdy jest nieprawdopodobna wartość (np. nie znaleziony ślizg)
+        { // gdy pomiary modelu nie udały się, odczyt podanych parametrów z MMD
+            pantograph.vPos.x =
+                i & 1 ?
+                    pant2x :
+                    pant1x;
+            pantograph.fHeight =
+                i & 1 ?
+                    pant2h :
+                    pant1h; // wysokość ślizgu jest zapisana w MMD
+        }
+        pantograph.PantWys =
+            pantograph.fLenL1 * sin( pantograph.fAngleL ) +
+            pantograph.fLenU1 * sin( pantograph.fAngleU ) +
+            pantograph.fHeight; // wysokość początkowa
+        // pants[i].fParamPants->vPos.y=panty-panth-pants[i].fParamPants->PantWys; //np. 4.429-0.097=4.332=~4.335
+        if( pantograph.vPos.y == 0.0 ) {
+            // crude fallback, place the pantograph(s) atop of the vehicle-sized box
+            pantograph.vPos.y = physics->Dim.H - pantograph.fHeight - pantograph.PantWys;
+        }
+        pantograph.PantTraction = pantograph.PantWys;
+        // połowa szerokości ślizgu; jest w "Power: CSW="
+        pantograph.fWidth = 0.5 * physics->EnginePowerSource.CollectorParameters.CSW;
+
+        // create sound emitters for the pantograph
+        m_pantographsounds.emplace_back();
+    }
+}
+
 // the upper arms and the shoes of the pantographs and their factors in the models: section; false when the token is none of them
 bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
 				if( token == "animpantrg1prefix:" ) {
-                 // prefiks ramion górnych 1
-					parser.getTokens(); parser >> token;
-                    if( pants ) {
-                        for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
-                            // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-                            asAnimName = std::format("{}{}", token, i + 1);
-                            pants[ i ].smElement[ 2 ] = GetSubmodelFromName( mdModel, asAnimName );
-                            if( pants[ i ].smElement[ 2 ] ) {
-                                pants[ i ].smElement[ 2 ]->WillBeAnimated();
-                            }
-                            else {
-                                ErrorLog( "Bad model: " + asFileName + " - missed submodel " + asAnimName, logtype::model ); // brak ramienia
-                            }
-                        }
-                    }
+                    // prefiks ramion górnych 1
+                    parser.getTokens(); parser >> token;
+                    findPantographParts( 2, token, asAnimName, asFileName );
                 }
 
 				else if( token == "animpantrg2prefix:" ) {
-                 // prefiks ramion górnych 2
+                    // prefiks ramion górnych 2
                     parser.getTokens(); parser >> token;
-                    if( pants ) {
-                        for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
-                            // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-                            asAnimName = std::format("{}{}", token, i + 1);
-                            pants[ i ].smElement[ 3 ] = GetSubmodelFromName( mdModel, asAnimName );
-                            if( pants[ i ].smElement[ 3 ] ) {
-                                pants[ i ].smElement[ 3 ]->WillBeAnimated();
-                            }
-                            else {
-                                ErrorLog( "Bad model: " + asFileName + " - missed submodel " + asAnimName, logtype::model ); // brak ramienia
-                            }
-                        }
-                    }
+                    findPantographParts( 3, token, asAnimName, asFileName );
                 }
 
 				else if( token == "animpantslprefix:" ) {
-                 // prefiks ślizgaczy
-					parser.getTokens(); parser >> token;
-                    if( pants ) {
-                        for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
-                            // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-                            asAnimName = std::format("{}{}", token, i + 1);
-                            pants[ i ].smElement[ 4 ] = GetSubmodelFromName( mdModel, asAnimName );
-                            if( pants[ i ].smElement[ 4 ] ) {
-                                pants[ i ].smElement[ 4 ]->WillBeAnimated();
-                                pants[ i ].yUpdate = std::bind_front( &TDynamicObject::UpdatePant, this );
-                                pants[ i ].fMaxDist = 300 * 300; // nie podnosić w większej odległości
-                                pants[ i ].iNumber = i;
-                            }
-                            else {
-                                ErrorLog( "Bad model: " + asFileName + " - missed submodel " + asAnimName, logtype::model ); // brak ramienia
-                            }
-                        }
-                    }
+                    // prefiks ślizgaczy
+                    parser.getTokens(); parser >> token;
+                    findPantographParts( 4, token, asAnimName, asFileName );
+                    bindPantographs();
                 }
 
 				else if( token == "pantfactors:" ) {
-                 // Winger 010304:
-                    // parametry pantografow
-					double pant1x;
-					double pant2x;
-					double pant1h;
-					double pant2h;
-					parser.getTokens( 4, false );
-					parser
-						>> pant1x
-						>> pant2x
-						>> pant1h // wysokość pierwszego ślizgu
-						>> pant2h;// wysokość drugiego ślizgu
-					if( pant1h > 0.5 ) {
-                        pant1h = pant2h; // tu może być zbyt duża wartość
-					}
-                    if (pant1x < 0 &&
-                        pant2x > 0) // pierwsza powinna być dodatnia, a druga ujemna
-                    {
-                        pant1x = -pant1x;
-                        pant2x = -pant2x;
-                    }
-                    if( pants ) {
-                        for( int i = 0; i < iAnimType[ ANIM_PANTS ]; ++i ) {
-                            // przepisanie współczynników do pantografów (na razie nie będzie lepiej)
-                            auto &pantograph { *pants[i].fParamPants };
-
-                            pantograph.fAngleL = pantograph.fAngleL0; // początkowy kąt dolnego ramienia
-                            pantograph.fAngleU = pantograph.fAngleU0; // początkowy kąt
-                            // pants[i].fParamPants->PantWys=1.22*sin(pants[i].fParamPants->fAngleL)+1.755*sin(pants[i].fParamPants->fAngleU);
-                            // //wysokość początkowa
-                            // pants[i].fParamPants->PantWys=1.176289*sin(pants[i].fParamPants->fAngleL)+1.724482197*sin(pants[i].fParamPants->fAngleU);
-                            // //wysokość początkowa
-                            if( pantograph.fHeight == 0.0 ) // gdy jest nieprawdopodobna wartość (np. nie znaleziony ślizg)
-                            { // gdy pomiary modelu nie udały się, odczyt podanych parametrów z MMD
-                                pantograph.vPos.x =
-                                    i & 1 ?
-                                        pant2x :
-                                        pant1x;
-                                pantograph.fHeight =
-                                    i & 1 ?
-                                        pant2h :
-                                        pant1h; // wysokość ślizgu jest zapisana w MMD
-                            }
-                            pantograph.PantWys =
-                                pantograph.fLenL1 * sin( pantograph.fAngleL ) +
-                                pantograph.fLenU1 * sin( pantograph.fAngleU ) +
-                                pantograph.fHeight; // wysokość początkowa
-                            // pants[i].fParamPants->vPos.y=panty-panth-pants[i].fParamPants->PantWys; //np. 4.429-0.097=4.332=~4.335
-                            if( pantograph.vPos.y == 0.0 ) {
-                                // crude fallback, place the pantograph(s) atop of the vehicle-sized box
-                                pantograph.vPos.y = physics->Dim.H - pantograph.fHeight - pantograph.PantWys;
-                            }
-                            pantograph.PantTraction = pantograph.PantWys;
-                            // połowa szerokości ślizgu; jest w "Power: CSW="
-                            pantograph.fWidth = 0.5 * physics->EnginePowerSource.CollectorParameters.CSW;
-
-                            // create sound emitters for the pantograph
-                            m_pantographsounds.emplace_back();
-                        }
-                    }
+                    loadPantographFactors( parser );
                 }
 
                 else {
@@ -854,88 +1052,103 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
                 return true;
 }
 
+// the wings of the doors
+void TDynamicObject::loadAnimatedDoors( cParser &parser, std::string &token, std::string &asAnimName ) {
+    // nazwa animowanych drzwi
+    int i;
+    int j;
+    parser.getTokens(1, false); parser >> token;
+    for (i = 0, j = 0; i < ANIM_DOORS; ++i)
+        j += iAnimType[i]; // zliczanie wcześniejszych animacji
+    for (i = 0; i < iAnimType[ANIM_DOORS]; ++i) // liczba drzwi
+    { // NBMX wrzesien 2003: wyszukiwanie drzwi o nazwie str*
+      // ustalenie submodelu
+        asAnimName = std::format("{}{}", token, i + 1);
+        pAnimations[ i + j ].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
+        if (pAnimations[i + j].smAnimated)
+        {
+            pAnimations[i + j].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
+            pAnimations[i + j].iNumber = i + 1; // parzyste działają inaczej niż nieparzyste
+            bind_door_animation( pAnimations[ i + j ] ); // od razu zapinamy potrzebny typ animacji
+            pAnimations[i + j].fMaxDist = 300 * 300; // drzwi to z daleka widać
+        }
+    }
+}
+
+// the animation of one wing of the doors
+void TDynamicObject::loadDoorWing( cParser &parser, std::string const &asFileName ) {
+    // own kind of animation of one door wing, in place of the one of the .fiz (eu07/maszyna#70):
+    // animdoor: <wing number> { type: <Shift|Rotate|Fold|Plug> range: <shift or angle> rangeout: <plug shift out> }
+    // the keys left out keep the values of the .fiz. the wing still follows the door of its side
+    door_wings::wing_spec spec {
+        0,
+        physics->Doors.type,
+        physics->Doors.range,
+        physics->Doors.range_out };
+    auto error { door_wings::read_spec( parser, spec ) };
+    if( error.empty()
+     && ( spec.number < 1 || spec.number > iAnimType[ ANIM_DOORS ] ) ) {
+        error = std::format("no door wing {} among the door animations", spec.number);
+    }
+    if( false == error.empty() ) {
+        ErrorLog( "Bad model: " + asFileName + " - animdoor: " + error, logtype::model );
+    }
+    else {
+        door_wings::store( m_doorwings, spec );
+        // a wing animdoorprefix has found already gets the new kind of animation now; the ones it
+        // finds later get it then
+        auto const index { static_cast<std::size_t>( std::accumulate( std::begin( iAnimType ), std::begin( iAnimType ) + ANIM_DOORS, 0 ) + spec.number - 1 ) };
+        if( index < pAnimations.size() && pAnimations[ index ].yUpdate ) {
+            bind_door_animation( pAnimations[ index ] );
+        }
+    }
+}
+
+// the steps of the doors
+void TDynamicObject::loadAnimatedDoorSteps( cParser &parser, std::string &token, std::string &asAnimName ) {
+    // animated doorstep submodel name prefix
+    int i;
+    int j;
+    parser.getTokens(1, false); parser >> token;
+    for (i = 0, j = 0; i < ANIM_DOORSTEPS; ++i)
+        j += iAnimType[i]; // zliczanie wcześniejszych animacji
+    for (i = 0; i < iAnimType[ANIM_DOORSTEPS]; ++i) // liczba drzwi
+    { // NBMX wrzesien 2003: wyszukiwanie drzwi o nazwie str*
+      // ustalenie submodelu
+        asAnimName = std::format("{}{}", token, i + 1);
+        pAnimations[i + j].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
+        if (pAnimations[i + j].smAnimated)
+        {
+            pAnimations[i + j].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
+            switch( physics->Doors.step_type )
+            { // od razu zapinamy potrzebny typ animacji
+            case 1: // shift
+                pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformTranslate, this );
+                break;
+            case 2: // rotate
+                pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformRotate, this );
+                break;
+            default:
+                break;
+            }
+            pAnimations[i + j].iNumber = i + 1; // parzyste działają inaczej niż nieparzyste
+            pAnimations[i + j].fMaxDist = 150 * 150; // drzwi to z daleka widać
+        }
+    }
+}
+
 // the doors and the door steps in the models: section; false when the token is none of them
 bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
 				if( token == "animdoorprefix:" ) {
-                    // nazwa animowanych drzwi
-					int i;
-					int j;
-					parser.getTokens(1, false); parser >> token;
-                    for (i = 0, j = 0; i < ANIM_DOORS; ++i)
-                        j += iAnimType[i]; // zliczanie wcześniejszych animacji
-                    for (i = 0; i < iAnimType[ANIM_DOORS]; ++i) // liczba drzwi
-                    { // NBMX wrzesien 2003: wyszukiwanie drzwi o nazwie str*
-                      // ustalenie submodelu
-                        asAnimName = std::format("{}{}", token, i + 1);
-                        pAnimations[ i + j ].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
-                        if (pAnimations[i + j].smAnimated)
-                        {
-                            pAnimations[i + j].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
-                            pAnimations[i + j].iNumber = i + 1; // parzyste działają inaczej niż nieparzyste
-                            bind_door_animation( pAnimations[ i + j ] ); // od razu zapinamy potrzebny typ animacji
-                            pAnimations[i + j].fMaxDist = 300 * 300; // drzwi to z daleka widać
-                        }
-                    }
+                    loadAnimatedDoors( parser, token, asAnimName );
                 }
 
                 else if( token == "animdoor:" ) {
-                    // own kind of animation of one door wing, in place of the one of the .fiz (eu07/maszyna#70):
-                    // animdoor: <wing number> { type: <Shift|Rotate|Fold|Plug> range: <shift or angle> rangeout: <plug shift out> }
-                    // the keys left out keep the values of the .fiz. the wing still follows the door of its side
-                    door_wings::wing_spec spec {
-                        0,
-                        physics->Doors.type,
-                        physics->Doors.range,
-                        physics->Doors.range_out };
-                    auto error { door_wings::read_spec( parser, spec ) };
-                    if( error.empty()
-                     && ( spec.number < 1 || spec.number > iAnimType[ ANIM_DOORS ] ) ) {
-                        error = std::format("no door wing {} among the door animations", spec.number);
-                    }
-                    if( false == error.empty() ) {
-                        ErrorLog( "Bad model: " + asFileName + " - animdoor: " + error, logtype::model );
-                    }
-                    else {
-                        door_wings::store( m_doorwings, spec );
-                        // a wing animdoorprefix has found already gets the new kind of animation now; the ones it
-                        // finds later get it then
-                        auto const index { static_cast<std::size_t>( std::accumulate( std::begin( iAnimType ), std::begin( iAnimType ) + ANIM_DOORS, 0 ) + spec.number - 1 ) };
-                        if( index < pAnimations.size() && pAnimations[ index ].yUpdate ) {
-                            bind_door_animation( pAnimations[ index ] );
-                        }
-                    }
+                    loadDoorWing( parser, asFileName );
                 }
 
                 else if( token == "animstepprefix:" ) {
-                    // animated doorstep submodel name prefix
-					int i;
-					int j;
-					parser.getTokens(1, false); parser >> token;
-                    for (i = 0, j = 0; i < ANIM_DOORSTEPS; ++i)
-                        j += iAnimType[i]; // zliczanie wcześniejszych animacji
-                    for (i = 0; i < iAnimType[ANIM_DOORSTEPS]; ++i) // liczba drzwi
-                    { // NBMX wrzesien 2003: wyszukiwanie drzwi o nazwie str*
-                      // ustalenie submodelu
-                        asAnimName = std::format("{}{}", token, i + 1);
-                        pAnimations[i + j].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
-                        if (pAnimations[i + j].smAnimated)
-                        {
-                            pAnimations[i + j].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
-                            switch( physics->Doors.step_type )
-                            { // od razu zapinamy potrzebny typ animacji
-                            case 1: // shift
-								pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformTranslate, this );
-                                break;
-                            case 2: // rotate
-								pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformRotate, this );
-                                break;
-							default:
-								break;
-							}
-                            pAnimations[i + j].iNumber = i + 1; // parzyste działają inaczej niż nieparzyste
-                            pAnimations[i + j].fMaxDist = 150 * 150; // drzwi to z daleka widać
-                        }
-                    }
+                    loadAnimatedDoorSteps( parser, token, asAnimName );
                 }
 
                 else {
@@ -1168,24 +1381,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     motortemplate.m_amplitudefactor /= amplitudedivisor;
                     motortemplate.owner( this );
 
-                    auto &motors { m_powertrainsounds.motors };
-
-                    if( true == motors.empty() ) {
-                        // fallback for cases without specified motor locations, convert sound template to a single sound source
-                        motors.emplace_back( motortemplate );
-                    }
-                    else {
-                        // apply configuration to all defined motors
-                        for( auto &motor : motors ) {
-                            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual motors
-                            auto motoroffset { motortemplate.offset() };
-                            motoroffset.z = motor.offset().z;
-                            motor = motortemplate;
-                            motor.offset( motoroffset );
-                            // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            motor.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
-                        }
-                    }
+                    assign_motor_sound( m_powertrainsounds.motors, motortemplate );
                 }
 
                 else if( token == "tractionacmotor:" && physics->Power > 0 ) {
@@ -1194,24 +1390,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     motortemplate.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     motortemplate.owner( this );
 
-                    auto &motors { m_powertrainsounds.acmotors };
-
-                    if( true == motors.empty() ) {
-                        // fallback for cases without specified motor locations, convert sound template to a single sound source
-                        motors.emplace_back( motortemplate );
-                    }
-                    else {
-                        // apply configuration to all defined motors
-                        for( auto &motor : motors ) {
-                            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual motors
-                            auto motoroffset { motortemplate.offset() };
-                            motoroffset.z = motor.offset().z;
-                            motor = motortemplate;
-                            motor.offset( motoroffset );
-                            // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            motor.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
-                        }
-                    }
+                    assign_motor_sound( m_powertrainsounds.acmotors, motortemplate );
                 }
 
                 else if( token == "motorblower:" ) {
@@ -1230,15 +1409,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     }
                     else {
                         // apply configuration to all defined motor blowers
-                        for( auto &blower : m_powertrainsounds.motorblowers ) {
-                            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual blowers
-                            auto bloweroffset { blowertemplate.offset() };
-                            bloweroffset.z = blower.offset().z;
-                            blower = blowertemplate;
-                            blower.offset( bloweroffset );
-                            // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            blower.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
-                        }
+                        spread_motor_sound( m_powertrainsounds.motorblowers, blowertemplate );
                     }
                 }
 
@@ -1505,100 +1676,35 @@ bool TDynamicObject::loadSoundsDoorKeyword( cParser &parser, std::string_view to
                 }
 
 				else if( token == "dooropen:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.rsDoorOpen.offset() };
-                        door.rsDoorOpen = soundtemplate;
-                        door.rsDoorOpen.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::rsDoorOpen );
                 }
 
 				else if( token == "doorclose:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.rsDoorClose.offset() };
-                        door.rsDoorClose = soundtemplate;
-                        door.rsDoorClose.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::rsDoorClose );
                 }
 
                 else if( token == "doorlock:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.lock.offset() };
-                        door.lock = soundtemplate;
-                        door.lock.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::lock );
                 }
 
 				else if( token == "doorunlock:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.unlock.offset() };
-                        door.unlock = soundtemplate;
-                        door.unlock.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::unlock );
                 }
 
                 else if( token == "doorstepopen:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.step_open.offset() };
-                        door.step_open = soundtemplate;
-                        door.step_open.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::step_open );
                 }
 
                 else if( token == "mirroropen:" || token == "mirrorclose:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &mirror : m_mirrorsounds ) {
-                        // apply configuration to all defined mirrors, but preserve their individual offsets
-                        auto &sound { token == "mirroropen:" ? mirror.unfold : mirror.fold };
-                        auto const mirroroffset { sound.offset() };
-                        sound = soundtemplate;
-                        sound.offset( mirroroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_mirrorsounds, token == "mirroropen:" ? &mirror_sounds::unfold : &mirror_sounds::fold );
                 }
 
                 else if( token == "doorstepclose:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.step_close.offset() };
-                        door.step_close = soundtemplate;
-                        door.step_close.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::step_close );
                 }
 
                 else if( token == "doorpermit:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.permit_granted.offset() };
-                        door.permit_granted = soundtemplate;
-                        door.permit_granted.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::permit_granted );
                 }
 
                 else {
@@ -1686,65 +1792,157 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
 
 // the announcements of the passenger information system in the sounds: section
 void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string &token ) {
-                if(token == "announcements:") {
-					// announcement sounds
-                    // content provided as "key: value" pairs together enclosed in "{}"
-                    // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
-                    std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
-                        { "near_stop:", announcement_t::approaching },
-                        { "stop:", announcement_t::current },
-                        { "next_stop:", announcement_t::next },
-                        { "destination:", announcement_t::destination },
-                        { "chime:", announcement_t::chime } };
-                    while( (token = parser.getToken<std::string>()) != ""
-                        && token != "}" ) {
-                        if( token.back() == ':' ) {
+    if( token != "announcements:" ) { return; }
 
-                            if( token == "soundproofing:" ) {
-                                // custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
-                                parser.getTokens( 6, false, "\n\r\t ,;[]" );
-                                std::array<float, 6> soundproofing;
-                                parser
-                                    >> soundproofing[ 0 ]
-                                    >> soundproofing[ 1 ]
-                                    >> soundproofing[ 2 ]
-                                    >> soundproofing[ 3 ]
-                                    >> soundproofing[ 4 ]
-                                    >> soundproofing[ 5 ];
-                                for( auto & soundproofingelement : soundproofing ) {
-                                    if( soundproofingelement != -1.f ) {
-                                        soundproofingelement = std::sqrt( std::clamp( soundproofingelement, 0.f, 1.f ) );
-                                    }
-                                }
-                                m_pasystem.soundproofing = soundproofing;
-                                continue;
-                            }
+    using enum announcement_t;
+    // announcement sounds
+    // content provided as "key: value" pairs together enclosed in "{}"
+    // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
+    std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
+        { "near_stop:", approaching },
+        { "stop:", current },
+        { "next_stop:", next },
+        { "destination:", destination },
+        { "chime:", chime } };
+    while( (token = parser.getToken<std::string>()) != ""
+        && token != "}" ) {
+        if( token.back() == ':' ) {
 
-                            auto const lookup { announcements.find( token ) };
-                            auto const announcementtype { (
-                                lookup != announcements.end() ?
-                                    lookup->second :
-                                    announcement_t::idle ) };
-                            // NOTE: we retrieve key value for all keys, not just recognized ones
-                            if( announcementtype == announcement_t::idle ) {
-                                token = parser.getToken<std::string>();
-                                continue;
-                            }
-                            sound_source soundtemplate { sound_placement::engine }; // NOTE: sound range gets filled by pa system
-                            soundtemplate.deserialize( parser, sound_type::single );
-                            soundtemplate.owner( this );
-                            m_pasystem.announcements[ static_cast<int>( announcementtype ) ] = soundtemplate;
-                        }
-                    }
-                    // set provided custom soundproofing to assigned sounds (for sounds without their own custom soundproofing)
-                    if( m_pasystem.soundproofing ) {
-                        for( auto &announcement : m_pasystem.announcements ) {
-                            if( !announcement.soundproofing() ) {
-                                announcement.soundproofing() = m_pasystem.soundproofing;
-                            }
-                        }
-                    }
-                }
+            if( token == "soundproofing:" ) {
+                // custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
+                m_pasystem.soundproofing = read_announcement_soundproofing( parser );
+                continue;
+            }
+
+            auto const lookup { announcements.find( token ) };
+            auto const announcementtype { (
+                lookup != announcements.end() ?
+                    lookup->second :
+                    idle ) };
+            // NOTE: we retrieve key value for all keys, not just recognized ones
+            if( announcementtype == idle ) {
+                token = parser.getToken<std::string>();
+                continue;
+            }
+            sound_source soundtemplate { sound_placement::engine }; // NOTE: sound range gets filled by pa system
+            soundtemplate.deserialize( parser, sound_type::single );
+            soundtemplate.owner( this );
+            m_pasystem.announcements[ static_cast<int>( announcementtype ) ] = soundtemplate;
+        }
+    }
+    // set provided custom soundproofing to assigned sounds (for sounds without their own custom soundproofing)
+    soundproof_announcements( m_pasystem.announcements, m_pasystem.soundproofing );
+}
+
+// the places of the doors in the locations: section
+void TDynamicObject::loadDoorLocations( cParser &parser, std::string &token ) {
+    // a list of pairs: offset along vehicle's z-axis and sides on which the door is present; followed with "end"
+    while( (token = parser.getToken<std::string>()) != ""
+        && token != "end" ) {
+        // vehicle faces +Z in 'its' space, for door locations negative value means ahead of centre
+        auto const offset { std::atof( token.c_str() ) * -1.f };
+        // recognized side specifications are "right", "left" and "both"
+        auto const sides { parser.getToken<std::string>() };
+        // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
+        door_sounds door;
+        // add entries to the list:
+        if( sides == "both"
+         || sides == "left" ) {
+            // left...
+            auto const location { glm::vec3 { physics->Dim.W * 0.5f, physics->Dim.H * 0.5f, offset } };
+            door.placement = VehicleSide::left;
+            door.rsDoorClose.offset( location );
+            door.rsDoorOpen.offset( location );
+            door.lock.offset( location );
+            door.unlock.offset( location );
+            door.step_close.offset( location );
+            door.step_open.offset( location );
+            door.permit_granted.offset( location );
+            m_doorsounds.emplace_back( door );
+        }
+        if( sides == "both"
+         || sides == "right" ) {
+            // ...and right
+            auto const location { glm::vec3 { physics->Dim.W * -0.5f, 2.f, offset } };
+            door.placement = VehicleSide::right;
+            door.rsDoorClose.offset( location );
+            door.rsDoorOpen.offset( location );
+            door.lock.offset( location );
+            door.unlock.offset( location );
+            door.step_close.offset( location );
+            door.step_open.offset( location );
+            door.permit_granted.offset( location );
+            m_doorsounds.emplace_back( door );
+        }
+        m_doorspeakers.emplace_back(
+            doorspeaker_sounds {
+                { 0.f, 3.f, offset },
+                {} } );
+    }
+}
+
+// the places of the mirrors in the locations: section
+void TDynamicObject::loadMirrorLocations( cParser &parser, std::string &token ) {
+    // a list of offsets along vehicle's z-axis of the mirror pairs, one at each cab; followed with "end"
+    while( (token = parser.getToken<std::string>()) != ""
+        && token != "end" ) {
+        using enum VehicleSide;
+        // vehicle faces +Z in 'its' space, as for the doors negative value means ahead of centre
+        auto const offset { std::atof( token.c_str() ) * -1.f };
+        mirror_sounds mirror;
+        mirror.end = offset >= 0.f ? VehicleEnd::front : VehicleEnd::rear;
+        for( auto const mirrorside : { left, right } ) {
+            auto const location { glm::vec3 {
+                physics->Dim.W * ( mirrorside == left ? 0.5f : -0.5f ),
+                physics->Dim.H * 0.5f,
+                offset } };
+            mirror.placement = mirrorside;
+            mirror.unfold.offset( location );
+            mirror.fold.offset( location );
+            m_mirrorsounds.emplace_back( mirror );
+        }
+    }
+}
+
+// the places of the traction motors in the locations: section
+void TDynamicObject::loadMotorLocations( cParser &parser, std::string &token ) {
+    // a list of offsets along vehicle's z-axis; followed with "end"
+    while( (token = parser.getToken<std::string>()) != ""
+        && token != "end" ) {
+        using enum sound_placement;
+        // vehicle faces +Z in 'its' space, for motor locations negative value means ahead of centre
+        auto const offset { std::atof( token.c_str() ) * -1.f };
+        // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
+        sound_source motor { external }; // generic traction motor sounds
+        sound_source acmotor { external }; // inverter-specific traction motor sounds
+        sound_source motorblower { engine }; // associated motor blowers
+        // add entry to the list
+        auto const location { glm::vec3 { 0.f, 0.f, offset } };
+        motor.offset( location );
+        m_powertrainsounds.motors.emplace_back( motor );
+        acmotor.offset( location );
+        m_powertrainsounds.acmotors.emplace_back( acmotor );
+        motorblower.offset( location );
+        m_powertrainsounds.motorblowers.emplace_back( motorblower );
+    }
+}
+
+// the places of the bogies in the locations: section
+void TDynamicObject::loadBogieLocations( cParser &parser, std::string &token ) {
+    // a list of offsets along vehicle's z-axis; followed with "end"
+    while( (token = parser.getToken<std::string>()) != ""
+        && token != "end" ) {
+        // vehicle faces +Z in 'its' space, for bogie locations negative value means ahead of centre
+        auto const offset { std::atof( token.c_str() ) * -1.f };
+        // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
+        sound_source bogienoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
+        // add entry to the list
+        auto const location { glm::vec3 { 0.f, 0.f, offset } };
+        bogienoise.offset( location );
+#ifdef EU07_SOUND_BOGIESOUNDS
+        m_bogiesounds.emplace_back( bogienoise );
+#endif
+    }
 }
 
 // the locations: section of the .mmd file: the places of the doors, the mirrors, the motors and the bogies for their sounds
@@ -1754,110 +1952,19 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                 parser.getTokens(); parser >> token;
 
                 if( token == "doors:" ) {
-                    // a list of pairs: offset along vehicle's z-axis and sides on which the door is present; followed with "end"
-                    while( (token = parser.getToken<std::string>()) != ""
-                        && token != "end" ) {
-                        // vehicle faces +Z in 'its' space, for door locations negative value means ahead of centre
-                        auto const offset { std::atof( token.c_str() ) * -1.f };
-                        // recognized side specifications are "right", "left" and "both"
-                        auto const sides { parser.getToken<std::string>() };
-                        // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
-                        door_sounds door;
-                        // add entries to the list:
-                        if( sides == "both"
-                         || sides == "left" ) {
-                            // left...
-                            auto const location { glm::vec3 { physics->Dim.W * 0.5f, physics->Dim.H * 0.5f, offset } };
-                            door.placement = VehicleSide::left;
-                            door.rsDoorClose.offset( location );
-                            door.rsDoorOpen.offset( location );
-                            door.lock.offset( location );
-                            door.unlock.offset( location );
-                            door.step_close.offset( location );
-                            door.step_open.offset( location );
-                            door.permit_granted.offset( location );
-                            m_doorsounds.emplace_back( door );
-                        }
-                        if( sides == "both"
-                         || sides == "right" ) {
-                            // ...and right
-                            auto const location { glm::vec3 { physics->Dim.W * -0.5f, 2.f, offset } };
-                            door.placement = VehicleSide::right;
-                            door.rsDoorClose.offset( location );
-                            door.rsDoorOpen.offset( location );
-                            door.lock.offset( location );
-                            door.unlock.offset( location );
-                            door.step_close.offset( location );
-                            door.step_open.offset( location );
-                            door.permit_granted.offset( location );
-                            m_doorsounds.emplace_back( door );
-                        }
-                        m_doorspeakers.emplace_back(
-                            doorspeaker_sounds {
-                                { 0.f, 3.f, offset },
-                                {} } );
-                    }
+                    loadDoorLocations( parser, token );
                 }
 
                 else if( token == "mirrors:" ) {
-                    // a list of offsets along vehicle's z-axis of the mirror pairs, one at each cab; followed with "end"
-                    while( (token = parser.getToken<std::string>()) != ""
-                        && token != "end" ) {
-                        using enum VehicleSide;
-                        // vehicle faces +Z in 'its' space, as for the doors negative value means ahead of centre
-                        auto const offset { std::atof( token.c_str() ) * -1.f };
-                        mirror_sounds mirror;
-                        mirror.end = offset >= 0.f ? VehicleEnd::front : VehicleEnd::rear;
-                        for( auto const mirrorside : { left, right } ) {
-                            auto const location { glm::vec3 {
-                                physics->Dim.W * ( mirrorside == left ? 0.5f : -0.5f ),
-                                physics->Dim.H * 0.5f,
-                                offset } };
-                            mirror.placement = mirrorside;
-                            mirror.unfold.offset( location );
-                            mirror.fold.offset( location );
-                            m_mirrorsounds.emplace_back( mirror );
-                        }
-                    }
+                    loadMirrorLocations( parser, token );
                 }
 
                 else if( token == "tractionmotors:" ) {
-                    // a list of offsets along vehicle's z-axis; followed with "end"
-                    while( (token = parser.getToken<std::string>()) != ""
-                        && token != "end" ) {
-                        using enum sound_placement;
-                        // vehicle faces +Z in 'its' space, for motor locations negative value means ahead of centre
-                        auto const offset { std::atof( token.c_str() ) * -1.f };
-                        // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
-                        sound_source motor { external }; // generic traction motor sounds
-                        sound_source acmotor { external }; // inverter-specific traction motor sounds
-                        sound_source motorblower { engine }; // associated motor blowers
-                        // add entry to the list
-                        auto const location { glm::vec3 { 0.f, 0.f, offset } };
-                        motor.offset( location );
-                        m_powertrainsounds.motors.emplace_back( motor );
-                        acmotor.offset( location );
-                        m_powertrainsounds.acmotors.emplace_back( acmotor );
-                        motorblower.offset( location );
-                        m_powertrainsounds.motorblowers.emplace_back( motorblower );
-                    }
+                    loadMotorLocations( parser, token );
                 }
 
                 else if( token == "bogies:" ) {
-                    // a list of offsets along vehicle's z-axis; followed with "end"
-                    while( (token = parser.getToken<std::string>()) != ""
-                        && token != "end" ) {
-                        // vehicle faces +Z in 'its' space, for bogie locations negative value means ahead of centre
-                        auto const offset { std::atof( token.c_str() ) * -1.f };
-                        // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
-                        sound_source bogienoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-                        // add entry to the list
-                        auto const location { glm::vec3 { 0.f, 0.f, offset } };
-                        bogienoise.offset( location );
-#ifdef EU07_SOUND_BOGIESOUNDS
-                        m_bogiesounds.emplace_back( bogienoise );
-#endif
-                    }
+                    loadBogieLocations( parser, token );
                 }
 
             } while( token != ""
@@ -1889,27 +1996,20 @@ void TDynamicObject::loadInternalDataKeyword( cParser &parser, std::string &toke
 // the cab models and the sounds of the engine and its devices in the internaldata: section; false when the token is none of them
 bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string &token, std::array<driver_figure::cab_place, 2> &cabplaces ) {
                 if( token == "cab0model:" ) {
-                    parser.getTokens(); parser >> token;
-                    if( token != "none" ) { iCabs |= 0x2; }
+                    iCabs |= read_cab_model( parser, token, 0x2 );
                 }
                 else if( token == "cab1model:" ) {
-                    parser.getTokens(); parser >> token;
-                    if( token != "none" ) { iCabs |= 0x1; }
+                    iCabs |= read_cab_model( parser, token, 0x1 );
                     cabplaces[ 0 ].model = token;
                 }
                 else if( token == "cab2model:" ) {
-                    parser.getTokens(); parser >> token;
-                    if( token != "none" ) { iCabs |= 0x4; }
+                    iCabs |= read_cab_model( parser, token, 0x4 );
                     cabplaces[ 1 ].model = token;
                 }
                 // engine sounds
-                else if( token == "ignition:" ) {
-                    // odpalanie silnika
-                    m_powertrainsounds.engine_ignition.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.engine_ignition.owner( this );
-                } else if (token == "shutdown:") {
-                    m_powertrainsounds.engine_shutdown.deserialize(parser, sound_type::single);
-                    m_powertrainsounds.engine_shutdown.owner(this);
+                else if( auto *sound { plain_powertrain_sound( m_powertrainsounds, token ) }; sound != nullptr ) {
+                    sound->deserialize( parser, sound_type::single );
+                    sound->owner( this );
 				} else if( token == "engageslippery:" ) {
                     // tarcie tarcz sprzegla:
                     m_powertrainsounds.rsEngageSlippery.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency );
@@ -1939,29 +2039,6 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
 					m_powertrainsounds.retarder.deserialize(parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency);
 					m_powertrainsounds.retarder.owner(this);
 				}
-				else if( token == "linebreakerclose:" ) {
-                    m_powertrainsounds.linebreaker_close.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.linebreaker_close.owner( this );
-                }
-                else if( token == "linebreakeropen:" ) {
-                    m_powertrainsounds.linebreaker_open.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.linebreaker_open.owner( this );
-                }
-                else if( token == "relay:" ) {
-                    // styczniki itp:
-                    m_powertrainsounds.motor_relay.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.motor_relay.owner( this );
-                }
-                else if( token == "shuntfield:" ) {
-                    // styczniki itp:
-                    m_powertrainsounds.motor_shuntfield.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.motor_shuntfield.owner( this );
-                }
-                else if( token == "wejscie_na_bezoporow:" ) {
-                    // hunter-111211: wydzielenie wejscia na bezoporowa i na drugi uklad do pliku
-                    m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.dsbWejscie_na_bezoporow.owner( this );
-                }
                 // przekazniki od kierunku jazdy
                 else if (token == "directionrelay_d:") {
                     // przekaznik od kierunku jazdy do przodu
@@ -1979,10 +2056,6 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
 					sDirectionRelayN.deserialize(parser, sound_type::single);
 					sDirectionRelayN.owner(this);
 				}
-                else if( token == "wejscie_na_drugi_uklad:" ) {
-                    m_powertrainsounds.motor_parallel.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.motor_parallel.owner( this );
-                }
                 else if( token == "pneumaticrelay:" ) {
                     // wylaczniki pneumatyczne:
                     dsbPneumaticRelay.deserialize( parser, sound_type::single );
@@ -2005,111 +2078,51 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
 bool TDynamicObject::loadInternalDataCouplerKeyword( cParser &parser, std::string_view token ) {
                 // coupler sounds
                 if( token == "couplerattach:" ) {
-                    sound_source soundtemplate { sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_coupler = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_coupler );
                 }
                 else if( token == "brakehoseattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate { sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_brakehose = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_brakehose );
                 }
                 else if( token == "mainhoseattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_mainhose = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_mainhose );
                 }
                 else if( token == "controlattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_control = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_control );
                 }
                 else if( token == "gangwayattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_gangway = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_gangway );
                 }
                 else if( token == "heatingattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_heating = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_heating );
                 }
                 else if( token == "couplerdetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate { sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_coupler = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_coupler );
                 }
                 else if( token == "brakehosedetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate { sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_brakehose = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_brakehose );
                 }
                 else if( token == "mainhosedetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_mainhose = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_mainhose );
                 }
                 else if( token == "controldetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_control = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_control );
                 }
                 else if( token == "gangwaydetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_gangway = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_gangway );
                 }
                 else if( token == "heatingdetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_heating = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_heating );
                 }
                 else {
                     return false;
@@ -2228,14 +2241,7 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
                 }
 
                 else if( token == "soundproofing:" ) {
-                    for( auto &soundproofingtable : m_soundproofing ) {
-                        for( auto &soundproofingelement : soundproofingtable ) {
-                            auto const value { parser.getToken<float>( false ) };
-                            if( value != -1.f ) {
-                                soundproofingelement = std::sqrt( std::clamp( value, 0.f, 1.f ) );
-                            }
-                        }
-                    }
+                    read_cab_soundproofing( parser, m_soundproofing );
                 }
 
                 else if( token == "jointcabs:" ) {
@@ -2304,54 +2310,26 @@ void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std
 void TDynamicObject::assignDefaultMMediaSounds() {
     // assign default samples to sound emitters which weren't included in the config file
     if( TestFlag( physics->CategoryFlag, 1 ) ) {
-        using enum sound_type;
         // rail vehicles:
         // engine
         if( physics->Power > 0 ) {
-            if( true == m_powertrainsounds.dsbWejscie_na_bezoporow.empty() ) {
-                // hunter-111211: domyslne, gdy brak
-                m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( "wejscie_na_bezoporow", single );
-                m_powertrainsounds.dsbWejscie_na_bezoporow.owner( this );
-            }
-            if( true == m_powertrainsounds.motor_parallel.empty() ) {
-                m_powertrainsounds.motor_parallel.deserialize( "wescie_na_drugi_uklad", single );
-                m_powertrainsounds.motor_parallel.owner( this );
-            }
+            // hunter-111211: domyslne, gdy brak
+            assign_default_sound( m_powertrainsounds.dsbWejscie_na_bezoporow, this, "wejscie_na_bezoporow" );
+            assign_default_sound( m_powertrainsounds.motor_parallel, this, "wescie_na_drugi_uklad" );
         }
         // braking sounds
-        if( true == rsUnbrake.empty() ) {
-            rsUnbrake.deserialize( "[1007]estluz", single );
-            rsUnbrake.owner( this );
-        }
+        assign_default_sound( rsUnbrake, this, "[1007]estluz" );
         // couplers
         for( auto &couplersounds : m_couplersounds ) {
-            if( true == couplersounds.attach_coupler.empty() ) {
-                couplersounds.attach_coupler.deserialize( "couplerattach_default", single );
-                couplersounds.attach_coupler.owner( this );
-            }
-            if( true == couplersounds.detach_coupler.empty() ) {
-                couplersounds.detach_coupler.deserialize( "couplerdetach_default", single );
-                couplersounds.detach_coupler.owner( this );
-            }
-            if( true == couplersounds.dsbCouplerStretch.empty() ) {
-                couplersounds.dsbCouplerStretch.deserialize( "couplerstretch_default", single );
-                couplersounds.dsbCouplerStretch.owner( this );
-            }
-            if( true == couplersounds.dsbBufferClamp.empty() ) {
-                couplersounds.dsbBufferClamp.deserialize( "bufferclamp_default", single );
-                couplersounds.dsbBufferClamp.owner( this );
-            }
+            assign_default_sound( couplersounds.attach_coupler, this, "couplerattach_default" );
+            assign_default_sound( couplersounds.detach_coupler, this, "couplerdetach_default" );
+            assign_default_sound( couplersounds.dsbCouplerStretch, this, "couplerstretch_default" );
+            assign_default_sound( couplersounds.dsbBufferClamp, this, "bufferclamp_default" );
         }
         // other sounds
-        if( true == m_wheelflat.empty() ) {
-            m_wheelflat.deserialize( "lomotpodkucia 0.23 0.0", single, sound_parameters::frequency );
-            m_wheelflat.owner( this );
-        }
-        if( true == rscurve.empty() ) {
-            // hunter-111211: domyslne, gdy brak
-            rscurve.deserialize( "curve", single );
-            rscurve.owner( this );
-        }
+        assign_default_sound( m_wheelflat, this, "lomotpodkucia 0.23 0.0", sound_parameters::frequency );
+        // hunter-111211: domyslne, gdy brak
+        assign_default_sound( rscurve, this, "curve" );
     }
 }
 
@@ -2391,13 +2369,18 @@ void TDynamicObject::positionMMediaSoundEmitters() {
 
     // pantographs
     if( pants != nullptr ) {
+        // whether the model has the pantograph: its strip, or the clip in place of the parts. the arms alone don't make one: the first
+        // pantograph of some cars has only the lower ones
+        auto const shown = []( TAnim const &Pantograph ) {
+            return Pantograph.smElement[ 4 ] != nullptr || Pantograph.fParamPants->clip.has_value(); };
+        auto const anyshown { std::any_of( pants, pants + iAnimType[ ANIM_PANTS ], shown ) };
         std::size_t pantographindex { 0 };
         for( auto &pantographsounds : m_pantographsounds ) {
-            auto const pantographoffset {
-                glm::vec3(
-                    0.f,
-                    pants[ pantographindex ].fParamPants->vPos.y,
-                    -pants[ pantographindex ].fParamPants->vPos.x ) };
+            auto const &pantograph { pants[ pantographindex ] };
+            auto const pantographoffset { pantograph_sound::offset( pantograph.fParamPants->vPos ) };
+            if( pantograph_sound::heard( shown( pantograph ), anyshown ) ) {
+                pantographsounds.heard_at = PantographEnd( static_cast<int>( pantographindex ) );
+            }
             pantographsounds.sPantUp.offset( pantographoffset );
             pantographsounds.sPantDown.offset( pantographoffset );
             if( pantographsounds.arc.empty() ) {

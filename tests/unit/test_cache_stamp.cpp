@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -34,7 +35,7 @@ SaveEdit edit(SaveEditKind const Kind, std::string Text, instance_handle const I
 }
 
 // the templates of the scenery, by their names
-cache_stamp::TemplateReader templates(std::map<std::string, std::string, std::less<>> const &Files) {
+std::function<std::optional<std::string>(std::string_view)> templates(std::map<std::string, std::string, std::less<>> const &Files) {
 	return [&Files](std::string_view const File) -> std::optional<std::string> {
 		if (auto const found{Files.find(File)}; found != Files.end())
 			return found->second;

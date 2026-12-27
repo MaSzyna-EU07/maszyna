@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/geometrybank.h"
 #include "rendering/grasskind.h"
+#include "utilities/functionref.h"
 
 // heightmap terrain: the ground of a scenery as a grid of square chunks of heights, kept in the folder
 // terrain/<name>/ of the simulator: a description of the terrain (terrain.yaml) and pack files (.tch, terrain chunks)
@@ -367,9 +368,14 @@ struct SlopeProbe
 // the probe and interpolated as its ground is, where the probe gives them; where it doesn't, the slope at the offset itself, the
 // natural shape anywhere between the gentlest and the steepest it lets be
 double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
-                      std::function<std::optional<SlopeProbe>(double)> const &Probe);
-bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);
+                      function_ref<std::optional<SlopeProbe>(double)> Probe);
+// false when the file can't be read or a line of it isn't a whole patch, Error then tells which: Patches has all which can be drawn
+bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches, std::string *Error = nullptr);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);
+// the name for a file of the patches no file in the folder has: patches.txt, or patches_2.txt and so on
+std::string UnusedPatchesFile(std::filesystem::path const &Folder);
+// false also when only the file of the patches or some of the entries can't be read, Error then tells the first of them: Manifest has
+// all the rest, but mustn't be written over the file
 bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::string *Error = nullptr);
 bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, std::string *Error = nullptr);
 

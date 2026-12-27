@@ -875,7 +875,7 @@ glm::dvec3 place_vertex(glm::dvec3 Position, glm::vec3 const &Rotation, glm::dve
 }
 
 // a node of the text: the triangles of it go to the visitor, anything else is skipped to its end
-void visit_node_triangles(cParser &Input, terrain_file::triangle_visitor const &Visit, glm::vec3 const &Rotation, glm::dvec3 const &Offset, std::size_t &Count)
+void visit_node_triangles(cParser &Input, terrain_file::triangle_visitor const Visit, glm::vec3 const &Rotation, glm::dvec3 const &Offset, std::size_t &Count)
 {
 	node_data nodedata;
 	Input.getTokens(4);
@@ -903,7 +903,7 @@ void visit_node_triangles(cParser &Input, terrain_file::triangle_visitor const &
 	}
 }
 
-bool read_text_triangles(std::string const &Text, terrain_reference const &Reference, terrain_file::triangle_visitor const &Visit, std::string &Message)
+bool read_text_triangles(std::string const &Text, terrain_reference const &Reference, terrain_file::triangle_visitor const Visit, std::string &Message)
 {
 	conversion_scope scope;
 	std::stack<glm::dvec3> offsets;
@@ -960,7 +960,7 @@ bool read_materials(std::istream &Input, std::uint32_t const Count, std::vector<
 }
 
 // goes through the triangles of a single shape. returns: true on success, false if the data is damaged
-bool visit_shape(data_reader &Reader, std::vector<std::string> const &Materials, glm::dvec3 const &Centre, terrain_file::triangle_visitor const &Visit, std::size_t &Count)
+bool visit_shape(data_reader &Reader, std::vector<std::string> const &Materials, glm::dvec3 const &Centre, terrain_file::triangle_visitor const Visit, std::size_t &Count)
 {
 	auto const materialindex{Reader.get<std::uint32_t>()};
 	// cell, ranges, colours, centre and radius
@@ -986,7 +986,7 @@ bool visit_shape(data_reader &Reader, std::vector<std::string> const &Materials,
 }
 
 // goes through the triangles of the section with specified index. returns: true on success, false if the data is damaged
-bool visit_section(data_reader Reader, std::uint32_t const Sectionindex, std::vector<std::string> const &Materials, terrain_file::triangle_visitor const &Visit, std::size_t &Count)
+bool visit_section(data_reader Reader, std::uint32_t const Sectionindex, std::vector<std::string> const &Materials, terrain_file::triangle_visitor const Visit, std::size_t &Count)
 {
 	// the vertices are relative to the centre of their section, see attach()
 	auto const column{static_cast<int>(Sectionindex % EU07_REGIONSIDESECTIONCOUNT)};
@@ -1009,7 +1009,7 @@ bool visit_section(data_reader Reader, std::uint32_t const Sectionindex, std::ve
 	return Reader.good();
 }
 
-bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle_visitor const &Visit, std::string &Message)
+bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle_visitor const Visit, std::string &Message)
 {
 	std::string content;
 	if (false == read_file(Binaryfile, content))
@@ -1058,7 +1058,7 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 
 } // namespace
 
-bool terrain_file::read_triangles(terrain_reference const &Reference, triangle_visitor const &Visit, std::string *Message, bool *Text)
+bool terrain_file::read_triangles(terrain_reference const &Reference, triangle_visitor const Visit, std::string *Message, bool *Text)
 {
 	auto const textfile{Global.asCurrentSceneryPath + Reference.file + ".txtf"};
 	auto const binaryfile{Global.asCurrentSceneryPath + Reference.file + binary_terrain_extension()};

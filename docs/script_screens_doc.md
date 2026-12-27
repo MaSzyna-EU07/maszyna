@@ -213,7 +213,10 @@ Imports, module `eu07` (keys and texts are a pointer and a length in bytes, in t
 target may overlap. They are what makes LED boards fast enough: in the interpreter the same filters take some 30
 times longer.
 
-The module gets 64 KiB of stack and no heap from the host: it manages its own memory.
+The module gets 64 KiB of stack and no heap from the host: it manages its own memory, of at most 128 MB, as a Lua script. A module
+which starts with more isn't loaded; `memory.grow` over it returns -1. `led_post`, `resize_lanczos` and `file_read` don't count as
+instructions, but have a limit of their own in one call: about 1000 led boards of 200 x 150 with the glow, or 20 000 small files. The call
+which goes over it ends, and the screen is switched off.
 
 ### Building a module
 
@@ -284,6 +287,12 @@ keeps the timetable they had. A snapshot keeps the text and the shift of such a 
 tell which way a vehicle standing within one circuit faces. It gives `nil` at the end of the tracks, on a loop, or past 1000
 pieces of track without another circuit.
 
+`eu07.events.dynobj_getcabs(vehicle)` tells the driver's cabs of a vehicle, as its `.mmd` defines them
+(`cab1definition:`, `cab2definition:`): whether it has one at its front end and at its rear end, and the end of the cab its
+driver sits in, `0` front or `1` rear, or `nil` for a vehicle without a driver and for a driver in the middle cab. These are the
+cabs modelled for the player, not the directions the vehicle can be driven in: a single-desk locomotive may define its one cab
+only, and the AI still drives it both ways.
+
 A script reads the consist of a vehicle with `eu07.events.dynobj_getcoupler(vehicle, end)`: for the end `0` (front) or `1`
 (rear) it gives the vehicle coupled to that end, the end of that vehicle facing it, and what the coupling joins, as the bits
 of the couplings of the scenery (`1` coupler, `2` brake pipe, `4` control, `8` high voltage, `16` gangway, `32` main
@@ -294,9 +303,15 @@ vehicles of the consist in their order.
 couplers, and `dynobj_getenginetype(vehicle)` the kind of its drive by the word of the `.fiz` (`ElectricSeriesMotor`,
 `DieselEngine`... and `None` for a vehicle without one; `DieselElectric` also for the older word `DumbDE`). The kind of drive
 alone doesn't tell whether the vehicle needs the overhead line: one fed from a battery or a cable has an electric motor too.
+`dynobj_getvelocity(vehicle)` gives the speed of the vehicle in km/h, never below zero whichever way it goes, e.g. to tell a
+train standing at a station from one still braking there.
 
 `eu07.events.isolated_getlength(name)` gives the length of the isolated circuit of that name in metres: the sum of the lengths of
 the pieces of track in it, e.g. to tell whether a train fits on a station track. It gives `nil` when no track is in that circuit.
+
+`eu07.events.model_settexture_n(name, index, texture)` puts a texture on the model of that name in the scenery, in place of its
+replaceable skin of that index (`1` to `4`), as an event of type `texture` does, but with a texture the script works out when it runs,
+e.g. for a departure board. The texture is given as in the scenery, a `make:` one too. A missing model goes to the error log.
 
 Instead of `io`, a scenery script reads and writes files through `eu07`, as the Lua screens read theirs:
 
@@ -336,5 +351,5 @@ again:
 Only `eu07.ini` turns it on: a `config` block of a scenery doesn't (the log says the key was ignored). Nor does it set
 the other keys that would take a scenery out of its sandbox or reach the computer: `execonexit`, `extcam.cmd`,
 `extcam.rec`, `screenshotsdir`, `snapshotsdir`, `network.server`, `network.client`, `zmq.address`, `motiontelemetry`, `uart`,
-`feedbackmode`, `feedbackport`, nor does it switch on `python.enabled`, `luascreens.enabled` or `wasm.enabled` when
+`feedbackmode`, `feedbackport`, `remotetimetable.port`, nor does it switch on `python.enabled`, `luascreens.enabled` or `wasm.enabled` when
 `eu07.ini` has them off. A scenery may still switch those three off, or `lua.fulllibraries` off, as it always could.

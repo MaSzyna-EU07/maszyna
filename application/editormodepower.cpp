@@ -325,9 +325,10 @@ powerpole_node *power_editor::create_pole(powerline::PoleEntry const &Entry)
 	{
 		data.name = std::format("powerpole_{}", ++counter);
 	} while (simulation::PowerPoles.find(data.name) != nullptr || simulation::Instances.find(data.name) != nullptr);
-	auto *pole{new powerpole_node(data)};
-	pole->Define(Entry);
-	pole->mark_dirty();
+	auto made{std::make_unique<powerpole_node>(data)};
+	made->Define(Entry);
+	made->mark_dirty();
+	auto *pole{made.release()};
 	simulation::PowerPoles.insert(pole);
 	pole->Show();
 	m_undo.push_back({.group = m_group, .pole = pole, .created = true});
@@ -345,9 +346,10 @@ powerline_node *power_editor::create_line(powerline::LineDefinition const &Line)
 	{
 		data.name = std::format("powerline_{}", ++counter);
 	} while (simulation::PowerLines.find(data.name) != nullptr);
-	auto *line{new powerline_node(data)};
-	line->Define(Line);
-	line->mark_dirty();
+	auto made{std::make_unique<powerline_node>(data)};
+	made->Define(Line);
+	made->mark_dirty();
+	auto *line{made.release()};
 	simulation::PowerLines.insert(line);
 	line->Show(Global.AirTemperature);
 	m_undo.push_back({.group = m_group, .line = line, .created = true});
@@ -2113,7 +2115,7 @@ bool editor_mode::power_command(editor_commands::command const Id)
 
 int editor_mode::power_page() const
 {
-	return m_power_editor ? static_cast<int>(m_power_editor->m_page) : 0;
+	return m_power_editor ? static_cast<int>(m_power_editor->chosen_page()) : 0;
 }
 
 void editor_mode::power_choose_page(int const Page)
@@ -2123,7 +2125,7 @@ void editor_mode::power_choose_page(int const Page)
 
 int editor_mode::power_tool_index() const
 {
-	return m_power_editor ? static_cast<int>(m_power_editor->m_tool) : static_cast<int>(power_editor::tool::pole);
+	return m_power_editor ? static_cast<int>(m_power_editor->chosen_tool()) : static_cast<int>(power_editor::tool::pole);
 }
 
 void editor_mode::power_choose_tool(int const Tool)

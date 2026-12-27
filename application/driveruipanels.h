@@ -26,9 +26,15 @@ public:
     {}
 
     void update() override;
+    void render() override;
     void render_contents() override;
 
 private:
+// methods
+    // what the expanded panel adds to the line of the throttle, and to that of the alerter
+    std::string speed_details( TDynamicObject const &Vehicle, TController const &Owner );
+    std::string stop_details( TController const &Owner );
+    ImVec2 repair_size() const;
 // members
     std::array<char, 256> m_buffer;
     // the broken coupler next to the camera, which the panel offers to repair: the vehicle and its end
@@ -50,6 +56,8 @@ private:
     // the color the table shows the station the train makes for, or stands at, with
     glm::vec4 stationColor( TController const &Owner, TDynamicObject const &Vehicle ) const;
     void renderCard();
+    void add_consist_lines( TController const &Owner );
+    void add_station_lines( TController const &Owner, TDynamicObject const &Vehicle, int Station );
     // members
     std::array<char, 256> m_buffer;
     std::vector<text_line> m_tablelines;
@@ -99,7 +107,16 @@ private:
 // methods
     // generate and send section data to provided output
     void update_section_vehicle( std::vector<text_line> &Output );
+    void add_vehicle_state( std::vector<text_line> &Output );
+    void add_vehicle_devices( std::vector<text_line> &Output );
+    void add_vehicle_controllers( std::vector<text_line> &Output );
+    void add_vehicle_brakes( std::vector<text_line> &Output );
+    void add_vehicle_motion( std::vector<text_line> &Output );
+    void add_vehicle_power( std::vector<text_line> &Output );
     void update_section_engine( std::vector<text_line> &Output ) const;
+    void add_inverter_lines( std::vector<text_line> &Output ) const;
+    void add_genset_lines( std::vector<text_line> &Output ) const;
+    void add_diesel_lines( std::vector<text_line> &Output ) const;
     void update_section_ai( std::vector<text_line> &Output ) const;
     void update_section_scantable( std::vector<text_line> &Output ) const;
     void update_section_scenario( std::vector<text_line> &Output ) const;
@@ -111,6 +128,11 @@ private:
     void update_section_coupler( std::vector<text_line> &Output );
 #ifdef WITH_UART
     void update_section_uart( std::vector<text_line> &Output ) const;
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    void update_section_hardware( std::vector<text_line> &Output ) const;
+    // interactive part of the hardware section: connect, disconnect, diagnostics
+    void render_section_hardware();
 #endif
     // section update helpers
     std::string update_vehicle_coupler( VehicleEnd const Side );
@@ -148,6 +170,15 @@ private:
     };
     coupler_pick m_coupler;
     bool m_couplerbothends { true }; // changes to the parameters apply to the end of the other vehicle of the pair too
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    std::vector<text_line> m_hardwarelines;
+    // debug panel state for the hardware protocol section
+    std::vector<int> m_hardwarefunction; // selected diagnostic function, per link
+    std::vector<char const *> m_hardwareports; // port names for the combo, valid for one frame
+    std::vector<std::string> m_hardwareportnames;
+    int m_hardwareport { -1 };
+    int m_hardwarebaud { 4 }; // 115200
+#endif
 
 	double last_time = std::numeric_limits<double>::quiet_NaN();
 

@@ -269,14 +269,14 @@ void opengl46_local_shadows::bind() const
 
 void opengl46_local_shadows::gpu_begin_cab(std::size_t const Slot)
 {
-	if (Slot == m_cabdraws.front())
+	if (Slot == cab_draws().front())
 		m_timer.begin();
 	set_layer(static_cast<int>(Slot) * 6);
 	// the near plane of the light, which the shading reads the map with (weights())
-	set_near(m_cabslots[Slot].nearplane);
-	setup_drawing(m_framebuffer, m_size);
+	set_near(cab(Slot).nearplane);
+	setup_drawing(m_framebuffer, cab_size());
 	float const farthest{0.f};
-	glClearTexSubImage(m_texture, 0, 0, 0, static_cast<GLint>(Slot) * 6, m_size, m_size, 6, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
+	glClearTexSubImage(m_texture, 0, 0, 0, static_cast<GLint>(Slot) * 6, cab_size(), cab_size(), 6, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
 }
 
 void opengl46_local_shadows::gpu_end_cab()
@@ -284,7 +284,7 @@ void opengl46_local_shadows::gpu_end_cab()
 	glEnable(GL_CULL_FACE);
 	gl::framebuffer::unbind();
 	set_layer(0);
-	if (m_cabdrawing == m_cabdraws.back())
+	if (cab_drawing() == cab_draws().back())
 		m_timer.end();
 }
 
@@ -293,17 +293,17 @@ void opengl46_local_shadows::gpu_begin_lamp(int const Scenerycube, int const Wor
 	if (Vehicles)
 	{
 		// the vehicles go over the scenery
-		glCopyImageSubData(m_lampstexture, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, Scenerycube * 6, m_lampstexture, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, Workingcube * 6, m_lampssize, m_lampssize, 6);
+		glCopyImageSubData(m_lampstexture, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, Scenerycube * 6, m_lampstexture, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, Workingcube * 6, lamps_size(), lamps_size(), 6);
 	}
 	else
 	{
 		float const farthest{0.f};
-		glClearTexSubImage(m_lampstexture, 0, 0, 0, Scenerycube * 6, m_lampssize, m_lampssize, 6, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
+		glClearTexSubImage(m_lampstexture, 0, 0, 0, Scenerycube * 6, lamps_size(), lamps_size(), 6, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
 	}
 	set_layer((Vehicles ? Workingcube : Scenerycube) * 6);
 	// the near plane of the lamp, which the shading reads the map with (lamp_weights())
-	set_near(m_lampnear);
-	setup_drawing(m_lampsframebuffer, m_lampssize);
+	set_near(lamp_nearplane());
+	setup_drawing(m_lampsframebuffer, lamps_size());
 }
 
 void opengl46_local_shadows::gpu_end_lamp()
@@ -326,7 +326,7 @@ void opengl46_local_shadows::gpu_begin_headlight(std::size_t const Slot)
 	gl::framebuffer::unbind();
 	glNamedFramebufferTextureLayer(m_headlightsframebuffer, GL_DEPTH_ATTACHMENT, m_headlightstexture, 0, static_cast<GLint>(Slot));
 	glBindFramebuffer(GL_FRAMEBUFFER, m_headlightsframebuffer);
-	glViewport(0, 0, m_headlightssize, m_headlightssize);
+	glViewport(0, 0, headlights_size(), headlights_size());
 	float const farthest{0.f};
 	glClearNamedFramebufferfv(m_headlightsframebuffer, GL_DEPTH, 0, &farthest);
 	glDisable(GL_BLEND);

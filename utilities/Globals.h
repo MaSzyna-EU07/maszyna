@@ -21,12 +21,16 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #ifdef WITH_UART
 #include "utilities/uartconfig.h"
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+#include "hardware/hardware_config.h"
 #endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
@@ -36,6 +40,12 @@ http://mozilla.org/MPL/2.0/.
 enum class config_source {
 	ini, // eu07.ini, and the file given with -ini
 	scenery // a config block of a scenery (.scn, .inc), read as it loads
+};
+
+// a setting of a config block of a scenery as its record holds it (world_source_scenario::ConfigType()): its key and the values after it
+struct config_setting {
+	std::string key;
+	std::vector<std::string> values;
 };
 
 // a viewport besides the main one (extra_viewports), named by the renderers
@@ -117,6 +127,7 @@ struct global_settings {
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
     // eu07 -model: the file of the model shown alone in the editor, whole, with / between the folders
     std::string model_view;
+    bool launcher_saved_games{ false }; // --saved-games: the launcher opens with the list of the saved games
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
     bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
@@ -156,12 +167,15 @@ struct global_settings {
         bool reuse_segments{ false };
         // --world-source-only: with --build-caches, the pass of a run with world.terrain which writes the packages of the source only
         bool world_source_only{ false };
-        // the command line of a run of --build-caches (after the program), which its pass writing the packages is started with
+        // the command line (after the program), which the pass of --build-caches writing the packages is started with, and the game which
+        // goes back to the list of the saved games
         std::vector<std::string> arguments;
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
     std::vector<std::string> ini_files;
+    // eu07.ini the settings came from: the one of the player's profile, or of the game folder if there is none
+    std::string ini_main{ "eu07.ini" };
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan
@@ -226,6 +240,14 @@ struct global_settings {
     // (world/worldsourceprefabrecords.h); the objects are the same as of the text. on by default; off: the parser puts the values
     // into the text of the template, as before, and the values for none of an edited definition aren't used
     bool world_prefab_records{ true };
+    // world.load.records: a scenario of version 8 is loaded straight from its records, their fields put into the objects with no text
+    // made of them (world/worldload.h); the objects are the same as of the text. on by default; off: each record is made into its
+    // statement and read by the parser, as before
+    bool world_load_records{ true };
+    // world.load.tiles: with world.load.records, the tiles of the surroundings of a scenario of version 8 (surroundings/<tile>.eu07) are
+    // read and made only around the camera, as it moves (simulation/scenerychunks.h). on by default; off: they're made with their
+    // package at the start, as the rest of it
+    bool world_load_tiles{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
@@ -381,12 +403,14 @@ struct global_settings {
     float ScenarioTimeOverride{ std::numeric_limits<float>::quiet_NaN() }; // requested scenario start time
     float ScenarioTimeOffset{ 0.f }; // time shift (in hours) applied to train timetables
     bool ScenarioTimeCurrent{ false }; // automatic time shift to match scenario time with local clock
-    bool bInactivePause{ true }; // automatyczna pauza, gdy okno nieaktywne
+    bool bInactivePause{ false }; // inactivepause: the simulation stops while no window of the game has the focus
     bool bRollFix{ true }; // czy wykonać przeliczanie przechyłki
     bool bJoinEvents{ false }; // czy grupować eventy o tych samych nazwach
     int iHiddenEvents{ 1 }; // czy łączyć eventy z torami poprzez nazwę toru
     bool AITrainman{ true }; // virtual assistant performing consist coupling/decoupling and other maintenance tasks
     bool DriverFigureFollowsDirection{ true }; // driverfigure.followsdirection: the player's lowpoly driver figure in a single desk vehicle faces the selected direction, no: the occupied cab as before eu07/maszyna#535
+    bool AISignalScope{ true }; // ai.signalscope: the AI keeps to the speed of a signal written as a statement as far as its aspect says, no: as to any other signal
+    bool AIPowerlessAhead{ true }; // ai.powerlessahead: the AI shuts off the current before a section run without power, no: once on it
     bool AIBrakeSettingCw1{ true }; // ai.brakesetting.cw1: the AI wagon inspector sets the brakes (G/P/R/Mg) by the instruction Cw-1, no: as before eu07/maszyna#350
     // ui
     int PythonScreenUpdateRate{ 200 }; // delay between python-based screen updates, in milliseconds
@@ -532,6 +556,7 @@ struct global_settings {
     float fMouseYScale{ 0.2f };
     int iFeedbackMode{ 1 }; // tryb pracy informacji zwrotnej
     int iFeedbackPort{ 0 }; // dodatkowy adres dla informacji zwrotnych
+    int remoteTimetablePort{ 7424 }; // port of the timetable served to phones and tablets ("Phone / tablet" window); taken ones are skipped upwards
     bool InputGamepad{ true }; // whether gamepad support is enabled
     bool InputMouse{ true }; // whether control pick mode can be activated
     bool ConsistViews{ true }; // whether [Shift]+[F4] goes on to the orbit, shunting, coupling and trackside views of the train (eu07/maszyna#551)
@@ -564,6 +589,10 @@ struct global_settings {
         {"dynamicbrake", &uart_conf.dynamicenable},
     };
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    // hardware protocol v2; independent of the legacy uart link above, both may run at the same time
+    hardware::config hardware_conf;
+#endif
 #ifdef WITH_ZMQ
     std::string zmq_address;
 #endif
@@ -576,6 +605,7 @@ struct global_settings {
 	motiontelemetry::conf_t motiontelemetry_conf;
 	std::string screenshot_dir;
 	std::string snapshot_dir{"snapshots"}; // where the snapshotsave command writes the simulation snapshots
+	int autosave_minutes{5}; // autosave: the game saves itself each that many minutes of play and when it's left, 0 for never
 	bool loading_log = false;
 	bool dds_upper_origin = false;
     bool captureonstart = true;
@@ -829,6 +859,7 @@ struct global_settings {
     // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
     // the world, on the tops and the windward sides); false: none, as before
     bool gfx_catenary_snow = false;
+    bool gfx_rail_joints = true; // the gaps and the fishplates of jointed track drawn (world/RailJoints.h), the wheels clattering over them
     // gfx.catenary.far_supports: the poles, gantries and beams of the catenary whose models have phases of detail change them twice as
     // far, and the last one is seen to 2000 m rather than 500 m. off by default: the existing sceneries look and run as they did
     bool gfx_catenary_far_supports = false;
@@ -1202,6 +1233,10 @@ struct global_settings {
 	// the keys of eu07.ini. Source: where they come from, eu07.ini or a config block of a scenery, which doesn't change
 	// the settings only eu07.ini sets (utilities/inionlysettings.h)
 	void ConfigParse(cParser &parser, config_source Source = config_source::ini);
+	// the settings of a config block of a scenery from its record, each key read from the words after it as ConfigParse() reads it
+	void ConfigParseScenery(std::span<config_setting const> Settings);
+	// the key read from the words of the parser after it, by the parser of its group; false for a key none reads
+	bool ConfigParseKey(cParser &Parser, std::string const &Token);
 	bool ConfigParseGeneral(cParser& Parser, std::string_view token);
 	bool ConfigParseAudio(cParser& Parser, std::string_view token);
 	bool ConfigParseAudioDevice(cParser& Parser, std::string_view token);

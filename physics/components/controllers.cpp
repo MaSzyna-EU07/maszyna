@@ -209,7 +209,6 @@ bool physics::Vehicle::DecMainCtrl(int CtrlSpeed)
 		return false;
 	}
 	bool OK = false;
-	// TBD, TODO: replace with mainctrlpowerpos() check?
 	if (mainCtrlPos > 0)
 	{
 		if (trainType != train_type::et22 || scndCtrlPos == 0) // Ra: ET22 blokuje nastawnik przy boczniku

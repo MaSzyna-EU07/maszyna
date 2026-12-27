@@ -25,12 +25,32 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <ranges>
 #include <source_location>
+#include <span>
 #if defined(__APPLE__)
 #include <pthread/qos.h>
 #endif
 
 namespace
 {
+
+// the queues, which the thread of the loading screen uses as well (vulkan14loading.cpp)
+VkResult submitTo(vk14::device const &device, VkQueue const queue, std::span<VkSubmitInfo2 const> const submits)
+{
+	std::scoped_lock const lock{device.queue_mutex()};
+	return vkQueueSubmit2(queue, static_cast<std::uint32_t>(submits.size()), submits.data(), VK_NULL_HANDLE);
+}
+
+VkResult presentTo(vk14::device const &device, VkPresentInfoKHR const &info)
+{
+	std::scoped_lock const lock{device.queue_mutex()};
+	return vkQueuePresentKHR(device.graphics_queue(), &info);
+}
+
+void waitForDevice(vk14::device const &device)
+{
+	std::scoped_lock const lock{device.queue_mutex()};
+	vkDeviceWaitIdle(device.handle());
+}
 
 // the colour the windows are cleared to once a scenery is loaded, until the scenery is drawn (stage D3 of the plan): the initial
 // background of the opengl renderer (srgb). before that the windows are black, as with the opengl renderer
@@ -352,7 +372,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		compute.signalSemaphoreInfoCount = 1;
 		compute.pSignalSemaphoreInfos = &signal;
 		auto constexpr here{std::source_location::current()};
-		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", here))
+		if (auto const result{submitTo(device, device.compute_queue(), {&compute, 1})}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", here))
 		{
 			// a failed submit leaves the semaphores as they were: the frame is left out, unless the device is lost
 			if (result == VK_ERROR_DEVICE_LOST)
@@ -463,7 +483,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
 	auto constexpr here{std::source_location::current()};
-	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", here))
+	if (auto const result{submitTo(device, device.graphics_queue(), std::span{submits}.first(count))}; false == vk14::verify_result(result, "vkQueueSubmit2", here))
 	{
 		if (result == VK_ERROR_DEVICE_LOST)
 		{
@@ -515,7 +535,7 @@ bool vulkan14_renderer::context::skip_frame(render_job &Job, bool const Compute,
 	empty.pCommandBufferInfos = &uploadbuffer;
 	empty.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	empty.pSignalSemaphoreInfos = Job.signals.data();
-	if (false == VK14_VERIFY(vkQueueSubmit2(device.graphics_queue(), 1, &empty, VK_NULL_HANDLE)))
+	if (false == VK14_VERIFY(submitTo(device, device.graphics_queue(), {&empty, 1})))
 	{
 		Failure = What;
 		return false;
@@ -571,7 +591,7 @@ bool vulkan14_renderer::context::presentGenerated(vk14::swapchain *Main, std::ui
 		info.swapchainCount = 1;
 		info.pSwapchains = &swapchain;
 		info.pImageIndices = &image;
-		auto const result{vkQueuePresentKHR(device.graphics_queue(), &info)};
+		auto const result{presentTo(device, info)};
 		Main->presented(result);
 		if ((result == VK_SUCCESS) || (result == VK_SUBOPTIMAL_KHR))
 		{
@@ -632,7 +652,7 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	{
 		main->latency_marker(Id, VK_LATENCY_MARKER_PRESENT_START_NV);
 	}
-	auto const result{vkQueuePresentKHR(device.graphics_queue(), &info)};
+	auto const result{presentTo(device, info)};
 	if (lowlatency)
 	{
 		main->latency_marker(Id, VK_LATENCY_MARKER_PRESENT_END_NV);
@@ -820,7 +840,7 @@ bool vulkan14_renderer::context::create_core(std::uint32_t const Frames, std::st
 	resources.pending = &pending;
 	resources.background = (Global.gfx_vulkan_asyncresources ? &background : nullptr);
 	resources.raytracing = device.raytracing_enabled();
-	textures = std::make_unique<texture_bank>([this]() -> texture_source * { return new vk14::vulkan14_texture(resources); });
+	textures = std::make_unique<texture_bank>([this]() { return std::make_unique<vk14::vulkan14_texture>(resources); });
 	return imgui.create(resources, shaders, pipelines, ring, Reason);
 }
 
@@ -860,7 +880,7 @@ void vulkan14_renderer::context::destroy()
 	if (handle != VK_NULL_HANDLE)
 	{
 		// the end of the renderer, not a frame: everything on the gpu has to be done
-		vkDeviceWaitIdle(handle);
+		waitForDevice(device);
 	}
 	acquired.clear();
 	windows.clear();
@@ -1106,6 +1126,59 @@ void vulkan14_renderer::startFsr()
 	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 }
 
+namespace
+{
+
+// the upscaler asked for in the settings: what it needs of the instance, or taa where this build is without it
+void settleUpscaler(vk14::instance_config &Config)
+{
+	// dlss (gfx.antialiasing dlss): the extensions ngx needs go into the instance and the device; where it can't be had, taa
+	if (Global.gfx_dlss() && (false == vk14::dlss::compiled()))
+	{
+		vk14::log_info("gfx.antialiasing dlss: this build is without the dlss sdk (WITH_DLSS), using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
+	if (Global.gfx_dlss())
+	{
+		vk14::dlss::instance_extensions(Config.wanted_extensions);
+	}
+	else if ((Global.gfx_framegeneration > 1) && (false == Global.GfxMetalfx()))
+	{
+#ifdef __APPLE__
+		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing metalfx on macOS, the frames aren't generated");
+#else
+		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
+#endif
+	}
+	Config.metalDevice = Global.GfxMetalfx();
+	// fsr (gfx.antialiasing fsr): without the sdk taa, before the device is made with the features fsr needs
+	if (Global.GfxFsr() && (false == vk14::Fsr::Compiled()))
+	{
+		vk14::log_info("gfx.antialiasing fsr: this build is without the fsr sdk (WITH_FSR), using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
+}
+
+} // namespace
+
+// the swapchain of the main window. returns: whether it is there, with the reason if it isn't
+bool vulkan14_renderer::startMainWindow(GLFWwindow *Window, std::uint32_t const Framesinflight, std::string &Reason)
+{
+	auto &ctx{*m_context};
+	auto mainwindow{std::make_unique<vk14::swapchain>()};
+	// the frame generation needs an image of the swapchain for each frame it makes, and reflex with it (the guide of the frame
+	// generation; the latency the frames shown later add is taken back by it)
+	mainwindow->set_generated(m_generated);
+	mainwindow->set_low_latency(std::max(Global.gfx_reflex, m_generated > 0 ? 1 : 0));
+	auto const ok{mainwindow->create(ctx.instance, ctx.device, Window, "main window", Framesinflight, Reason)};
+	if (ok && (Global.gfx_reflex > 0) && ctx.device.low_latency_enabled() && (false == mainwindow->low_latency()) && (mainwindow->handle() != VK_NULL_HANDLE))
+	{
+		vk14::log_info("gfx.reflex: the driver didn't turn it on for the main window");
+	}
+	ctx.windows.emplace_back(std::move(mainwindow));
+	return ok;
+}
+
 bool vulkan14_renderer::Init(GLFWwindow *Window)
 {
 	m_contextstore = std::make_unique<context>();
@@ -1123,31 +1196,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		std::ranges::copy(vrBackend->VulkanInstanceExtensions(), std::back_inserter(config.wanted_extensions));
 	}
 
-	// dlss (gfx.antialiasing dlss): the extensions ngx needs go into the instance and the device; where it can't be had, taa
-	if (Global.gfx_dlss() && (false == vk14::dlss::compiled()))
-	{
-		vk14::log_info("gfx.antialiasing dlss: this build is without the dlss sdk (WITH_DLSS), using taa");
-		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
-	}
-	if (Global.gfx_dlss())
-	{
-		vk14::dlss::instance_extensions(config.wanted_extensions);
-	}
-	else if ((Global.gfx_framegeneration > 1) && (false == Global.GfxMetalfx()))
-	{
-#ifdef __APPLE__
-		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing metalfx on macOS, the frames aren't generated");
-#else
-		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
-#endif
-	}
-	config.metalDevice = Global.GfxMetalfx();
-	// fsr (gfx.antialiasing fsr): without the sdk taa, before the device is made with the features fsr needs
-	if (Global.GfxFsr() && (false == vk14::Fsr::Compiled()))
-	{
-		vk14::log_info("gfx.antialiasing fsr: this build is without the fsr sdk (WITH_FSR), using taa");
-		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
-	}
+	settleUpscaler(config);
 
 	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
 	auto ok{ctx.instance.create(config, reason)};
@@ -1201,20 +1250,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		startFsr();
 	}
 	ok = ok && ctx.create_frames(framesinflight, reason) && ctx.create_core(framesinflight, reason);
-	if (ok)
-	{
-		auto mainwindow{std::make_unique<vk14::swapchain>()};
-		// the frame generation needs an image of the swapchain for each frame it makes, and reflex with it (the guide of the frame
-		// generation; the latency the frames shown later add is taken back by it)
-		mainwindow->set_generated(m_generated);
-		mainwindow->set_low_latency(std::max(Global.gfx_reflex, m_generated > 0 ? 1 : 0));
-		ok = mainwindow->create(ctx.instance, ctx.device, Window, "main window", framesinflight, reason);
-		if (ok && (Global.gfx_reflex > 0) && ctx.device.low_latency_enabled() && (false == mainwindow->low_latency()) && (mainwindow->handle() != VK_NULL_HANDLE))
-		{
-			vk14::log_info("gfx.reflex: the driver didn't turn it on for the main window");
-		}
-		ctx.windows.emplace_back(std::move(mainwindow));
-	}
+	ok = ok && startMainWindow(Window, framesinflight, reason);
 	if (false == ok)
 	{
 		vk14::log_error("the renderer can't start: " + reason);
@@ -1353,7 +1389,7 @@ void vulkan14_renderer::RemoveTextureWindow(GLFWwindow const *Window)
 	{
 		report_device_lost(failure);
 	}
-	vkDeviceWaitIdle(ctx.device.handle());
+	waitForDevice(ctx.device);
 	auto const removed{static_cast<std::size_t>(index - ctx.windows.begin())};
 	ctx.windows.erase(index);
 	// the windows of the extra viewports after it move down
@@ -1383,7 +1419,7 @@ void vulkan14_renderer::Shutdown()
 	{
 		// the end of the renderer, not a frame: everything on the gpu has to be done, the frame of the render thread with it
 		m_context->stop_render_thread();
-		vkDeviceWaitIdle(m_context->device.handle());
+		waitForDevice(m_context->device);
 	}
 	// the images of the headset are of the device, they go before it
 	vrBackend.reset();
@@ -1644,21 +1680,21 @@ void vulkan14_renderer::update_info()
 	auto const &caps{ctx.device.caps()};
 	auto const generated{m_generated > 0 ? std::format(", generated and presented {}", ctx.generated_presented.load()) : std::string{}};
 	auto const waited{ctx.render_threaded() ? std::format(", on the render thread; waited for it: {} ms", to_string(ctx.render_wait, 2)) : std::string{}};
-	m_infotimes = std::format("vulkan {}: {} ({})\nframes: {}, in flight {}{}\n", vk14::version_string(caps.api_version), caps.device_name, caps.driver_name, ctx.framecount, ctx.frames.size(), generated) +
-	              std::format("mainloop total: {} ms, frame cpu: {} ms, ui: {} ms, present: {} ms\n", to_string(Timer::subsystem.mainloop_total.average(), 2), to_string(Timer::subsystem.gfx_total.average(), 2),
-	                          to_string(Timer::subsystem.gfx_gui.average(), 2), to_string(Timer::subsystem.gfx_swap.average(), 2)) +
-	              std::format("command buffers recorded: {} ms, {} calls in {} chunks, {}{}{}\ngpu frame parts:\n{}", to_string(ctx.record_time, 2), ctx.record_calls.load(), ctx.record_chunks.load(), ctx.record_threads.load(),
-	                          ctx.record_threads == 1 ? " thread" : " threads", waited, ctx.passes.info());
+	m_infotimes = std::format("vulkan {}: {} ({})\nframes: {}, in flight {}{}\n", vk14::version_string(caps.api_version), caps.device_name, caps.driver_name, ctx.framecount, ctx.frames.size(), generated);
+	m_infotimes += std::format("mainloop total: {} ms, frame cpu: {} ms, ui: {} ms, present: {} ms\n", to_string(Timer::subsystem.mainloop_total.average(), 2), to_string(Timer::subsystem.gfx_total.average(), 2),
+	                           to_string(Timer::subsystem.gfx_gui.average(), 2), to_string(Timer::subsystem.gfx_swap.average(), 2));
+	m_infotimes += std::format("command buffers recorded: {} ms, {} calls in {} chunks, {}{}{}\ngpu frame parts:\n{}", to_string(ctx.record_time, 2), ctx.record_calls.load(), ctx.record_chunks.load(), ctx.record_threads.load(),
+	                           ctx.record_threads == 1 ? " thread" : " threads", waited, ctx.passes.info());
 	VkDeviceSize usage{0};
 	VkDeviceSize budget{0};
 	ctx.memory.budget(usage, budget);
-	m_infostats = std::format("device memory: {} of {}{}\n{}", vk14::memory_size_string(usage), vk14::memory_size_string(budget), ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)", memoryUsesInfo(ctx.memory)) +
-	              std::format("images: {}, uploaded {}, waiting for the gpu to be deleted: {}\n{}", ctx.images.size(), vk14::memory_size_string(ctx.uploads.uploaded()), ctx.deletions.size(),
-	                          ctx.textures ? ctx.textures->info() + "\n" : std::string{}) +
-	              std::format("{}\n{}\n{}", ctx.shaders.info(), ctx.pipelines.info(), background_info()) +
-	              std::format("frame ring: {} of {}, of the draws: {} of {}, of the instances: {} of {}\n", vk14::memory_size_string(ctx.ring.used()), vk14::memory_size_string(ctx.ring.capacity()),
-	                          vk14::memory_size_string(ctx.scene.draws.ring.used()), vk14::memory_size_string(ctx.scene.draws.ring.capacity()), vk14::memory_size_string(ctx.scene.instances.ring.used()),
-	                          vk14::memory_size_string(ctx.scene.instances.ring.capacity()));
+	m_infostats = std::format("device memory: {} of {}{}\n{}", vk14::memory_size_string(usage), vk14::memory_size_string(budget), ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)", memoryUsesInfo(ctx.memory));
+	m_infostats += std::format("images: {}, uploaded {}, waiting for the gpu to be deleted: {}\n{}", ctx.images.size(), vk14::memory_size_string(ctx.uploads.uploaded()), ctx.deletions.size(),
+	                           ctx.textures ? ctx.textures->info() + "\n" : std::string{});
+	m_infostats += std::format("{}\n{}\n{}", ctx.shaders.info(), ctx.pipelines.info(), background_info());
+	m_infostats += std::format("frame ring: {} of {}, of the draws: {} of {}, of the instances: {} of {}\n", vk14::memory_size_string(ctx.ring.used()), vk14::memory_size_string(ctx.ring.capacity()),
+	                           vk14::memory_size_string(ctx.scene.draws.ring.used()), vk14::memory_size_string(ctx.scene.draws.ring.capacity()), vk14::memory_size_string(ctx.scene.instances.ring.used()),
+	                           vk14::memory_size_string(ctx.scene.instances.ring.capacity()));
 	if (auto const full{ctx.scene.draws.full.load() + ctx.scene.instances.full.load()}; full > 0)
 	{
 		m_infostats += std::format("draws left out of full rings: {}\n", full);

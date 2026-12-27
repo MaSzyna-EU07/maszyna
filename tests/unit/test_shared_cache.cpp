@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
@@ -47,7 +48,7 @@ void writeShapes( std::ostream &output, std::uint32_t const variant, std::uint64
     }
 }
 
-shared_cache::Writer shapes( std::uint32_t const variant ) {
+std::function<void( std::ostream & )> shapes( std::uint32_t const variant ) {
     return [ variant ]( std::ostream &output ) { writeShapes( output, variant, 0 ); };
 }
 

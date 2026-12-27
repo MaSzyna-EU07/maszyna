@@ -85,7 +85,7 @@ std::string shapeMaker( std::string const &Text ) {
 }
 
 // the reason the edit refuses the re-stamp; empty when it doesn't
-std::string editRefusal( SaveEdit const &Edit, TemplateReader const &ReadTemplate ) {
+std::string editRefusal( SaveEdit const &Edit, TemplateReader const ReadTemplate ) {
 
     switch( Edit.kind ) {
         case SaveEditKind::shape: {
@@ -199,7 +199,7 @@ std::string writeCopy( std::filesystem::path const &File, std::uint64_t const So
 
 } // namespace
 
-std::string Refusal( std::span<SaveEdit const> const Edits, TemplateReader const &ReadTemplate ) {
+std::string Refusal( std::span<SaveEdit const> const Edits, TemplateReader const ReadTemplate ) {
 
     if( true == Edits.empty() ) { return "the save listed no edits"; }
     for( auto const &edit : Edits ) {
@@ -240,7 +240,7 @@ TiedResult RestampTied( TiedFiles const &Files, std::uint64_t const Oldsource, s
     return result;
 }
 
-AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const> const Edits, TemplateReader const &ReadTemplate ) {
+AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const> const Edits, TemplateReader const ReadTemplate ) {
 
     AfterPatch result;
     if( false == Caches.shapes ) { return result; }

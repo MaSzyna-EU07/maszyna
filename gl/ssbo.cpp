@@ -38,14 +38,14 @@ void gl::ssbo::resize(GLsizeiptr size)
 	create(size);
 }
 
-void gl::ssbo::update(const void *data, GLintptr offset, GLsizeiptr size) const
+void gl::ssbo::update_bytes(std::span<std::byte const> data, GLintptr offset) const
 {
-	glNamedBufferSubData(Handle(), offset, size, data);
+	glNamedBufferSubData(Handle(), offset, static_cast<GLsizeiptr>(data.size()), data.data());
 }
 
-void gl::ssbo::download(void *data, GLintptr offset, GLsizeiptr size) const
+void gl::ssbo::download_bytes(std::span<std::byte> data, GLintptr offset) const
 {
-	glGetNamedBufferSubData(Handle(), offset, size, data);
+	glGetNamedBufferSubData(Handle(), offset, static_cast<GLsizeiptr>(data.size()), data.data());
 }
 
 void gl::memory_barrier(GLbitfield barriers)

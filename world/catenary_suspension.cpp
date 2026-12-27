@@ -30,7 +30,7 @@ std::string trim( std::string_view Text ) {
     return std::string( Text.substr( first, last - first + 1 ) );
 }
 
-// ścieżka modelu w postaci do porównań: małe litery, ukośniki w jedną stronę
+// path of a model in the form for comparisons: lower case, the slashes one way
 std::string normalize_path( std::string Path ) {
     std::ranges::transform( Path, Path.begin(), []( unsigned char const Character ) { return static_cast<char>( Character == '\\' ? '/' : std::tolower( Character ) ); } );
     return Path;
@@ -38,13 +38,13 @@ std::string normalize_path( std::string Path ) {
 
 std::string_view constexpr guy_error { "\"guy\" needs six values: direction in degrees, distance in metres (2 to 15), foundation height in metres (-3 to 3), load 22 or 35, insulated 0 or 1, point on the pole 0 to 4; a pole takes up to 4 guys" };
 
-// słowa kluczowe wewnątrz wpisu podwieszenia
+// keywords inside the entry of a suspension
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "foundation_lift", "number", "endsuspension" };
+    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "clamp_only", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "foundation_lift", "number", "endsuspension" };
     return keywords.contains( Token );
 }
 
-// czytanie pliku sieci: słowa, miejsce w nich i lista błędów
+// reading of the file of the catenary: the words, the place in them and the list of the errors
 struct entry_reader {
     std::vector<std::string> const &tokens;
     std::string const &source;
@@ -55,19 +55,19 @@ struct entry_reader {
     void report( std::string const &Entry, std::string const &Reason ) const {
         errors.push_back( "Bad catenary file \"" + source + "\"" + ( Entry.empty() ? "" : ", suspension \"" + Entry + "\"" ) + ": " + Reason );
     }
-    // wartości słowa kluczowego: kolejne słowa do następnego słowa kluczowego
+    // values of a keyword: the consecutive words up to the next keyword
     std::vector<std::string> values() {
         std::vector<std::string> list;
         while( index < count && false == is_keyword( tokens[ index ] ) && tokens[ index ] != "node" ) { list.push_back( tokens[ index++ ] ); }
         return list;
     }
-    // do Most kolejnych słów, przed końcem wpisu End albo następnym wpisem
+    // up to Most consecutive words, before the end End of the entry or the next entry
     std::vector<std::string> take( std::size_t const Most, std::string_view const End ) {
         std::vector<std::string> list;
         while( index < count && list.size() < Most && tokens[ index ] != End && tokens[ index ] != "node" ) { list.push_back( tokens[ index++ ] ); }
         return list;
     }
-    // następne słowo treści wpisu do Key; false na końcu wpisu (End: Closed) i przed następnym wpisem, który zostaje do czytania
+    // the next word of the content of the entry to Key; false at the end of the entry (End: Closed) and before the next entry, which is left to be read
     bool next_key( std::string_view const End, std::string &Key, bool &Closed ) {
         if( index >= count ) { return false; }
         Key = tokens[ index++ ];
@@ -77,14 +77,14 @@ struct entry_reader {
     }
 };
 
-// słowo kluczowe treści wpisu i to, co czyta jego wartości
+// keyword of the content of an entry and what reads its values
 template <typename Reader>
 struct key_reader {
     std::string_view name;
     void ( *read )( Reader & );
 };
 
-// wartości słowa Key według tabeli; false dla słowa spoza niej
+// values of the word Key by the table; false for a word which isn't in it
 template <typename Reader, std::size_t Size>
 bool read_listed_key( std::array<key_reader<Reader>, Size> const &Keys, std::string const &Key, Reader &Context ) {
     auto const found { std::ranges::find( Keys, std::string_view { Key }, &key_reader<Reader>::name ) };
@@ -93,7 +93,7 @@ bool read_listed_key( std::array<key_reader<Reader>, Size> const &Keys, std::str
     return true;
 }
 
-// łańcuch: słowo kluczowe z wartościami do endchain
+// chain: keywords with values up to endchain
 struct chain_reader {
     entry_reader &reader;
     chain &line;
@@ -112,7 +112,7 @@ struct chain_reader {
         std::string text;
         if( one( text ) && false == to_number( text, Value ) ) { fail( "\"" + key + "\" needs a number" ); }
     }
-    // słowo Word za wartościami: pominięte i true, jeśli jest
+    // the word Word after the values: skipped and true if it is there
     bool optional( std::string_view const Word ) {
         if( reader.index < reader.count && reader.tokens[ reader.index ] == Word ) { ++reader.index; return true; }
         return false;
@@ -155,7 +155,7 @@ void chain_middle_height( chain_reader &Chain ) {
     Chain.number( Chain.line.middle_heights[ 1 ] );
 }
 
-// jedna strona middle_ground: false przy złej liczbie próbek (dalsze strony nie są czytane); Ok = false też przy złej wysokości
+// one side of middle_ground: false with a wrong number of samples (the further sides are not read); Ok = false with a wrong height too
 bool middle_ground_side( chain_reader &Chain, std::vector<double> &Side, bool &Ok ) {
     Side.clear();
     double count { 0.0 };
@@ -171,7 +171,7 @@ bool middle_ground_side( chain_reader &Chain, std::vector<double> &Side, bool &O
 }
 
 void chain_middle_ground( chain_reader &Chain ) {
-    // dla każdej strony: liczba próbek i wysokości (nad główką szyny, do 10 m)
+    // for each side: the number of samples and the heights (over the rail head, up to 10 m)
     auto ok { true };
     for( auto &side : Chain.line.middle_ground ) {
         if( false == middle_ground_side( Chain, side, ok ) ) { break; }
@@ -214,29 +214,23 @@ void chain_messenger_from( chain_reader &Chain ) {
     if( Chain.one( listed ) && Chain.one( holder ) ) { Chain.line.messenger_from.emplace_back( listed, holder ); }
 }
 
-// lina nośna (true) albo przewody jezdne; false zwracane przy innym słowie
-bool chain_wire( chain_reader &Chain, bool &Messenger ) {
-    std::string wire;
-    if( false == Chain.one( wire ) ) { return false; }
-    Messenger = wire == "messenger";
-    if( Messenger || wire == "contact" ) { return true; }
-    Chain.fail( std::format( R"("{}" takes messenger or contact, not "{}")", Chain.key, wire ) );
-    return false;
-}
-
-void chain_hold( chain_reader &Chain ) {
-    chain::wire_hold hold;
-    if( false == chain_wire( Chain, hold.messenger ) ) { return; }
-    for( auto &coordinate : hold.at ) { Chain.number( coordinate ); }
-    if( Chain.optional( "on" ) ) { Chain.one( hold.on ); }
-    if( Chain.optional( "model" ) ) { Chain.one( hold.model ); }
-    if( Chain.optional( "turn" ) ) { Chain.number( hold.turn ); }
-    Chain.line.holds.push_back( hold );
-}
-
 void chain_free( chain_reader &Chain ) {
     std::string listed;
-    if( bool messenger { false }; Chain.one( listed ) && chain_wire( Chain, messenger ) ) { Chain.line.free_wires.emplace_back( listed, messenger ); }
+    std::string wire;
+    if( false == Chain.one( listed ) || false == Chain.one( wire ) ) { return; }
+    if( wire != "messenger" && wire != "contact" ) { Chain.fail( std::format( R"("free" takes messenger or contact, not "{}")", wire ) ); return; }
+    Chain.line.free_wires.emplace_back( listed, wire == "messenger" );
+}
+
+void chain_pair( chain_reader &Chain ) {
+    chain::wire_pair pair;
+    std::string number;
+    std::string side;
+    if( false == Chain.one( number ) || false == Chain.one( side ) || false == Chain.one( pair.from ) ) { return; }
+    if( ( number != "1" && number != "2" ) || ( side != "start" && side != "end" ) ) { Chain.fail( R"("pair" takes 1 or 2, start or end and a suspension)" ); return; }
+    pair.number = number == "2" ? 2 : 1;
+    pair.end = side == "end";
+    Chain.line.pairs.push_back( pair );
 }
 
 void chain_insulator( chain_reader &Chain ) {
@@ -253,8 +247,8 @@ void chain_insulator( chain_reader &Chain ) {
 
 bool is_chain_key( std::string const &Token );
 
-// nazwy do końca wpisu. Łańcuch bez zasilacza jest błędny, więc dopóki go nie było, słowo kluczowe kończy listę: "power" może stać za nią.
-// Gdy zasilacz już jest, każde słowo to nazwa, choćby brzmiała jak słowo kluczowe
+// names up to the end of the entry. A chain without a power supply is wrong, so as long as there was none a keyword ends the list: "power" may stand after it.
+// Once there is a power supply each word is a name, even if it sounds like a keyword
 void chain_suspensions( chain_reader &Chain ) {
     auto &reader { Chain.reader };
     while( reader.index < reader.count && reader.tokens[ reader.index ] != "endchain" && reader.tokens[ reader.index ] != "node" ) {
@@ -290,8 +284,8 @@ constexpr auto kChainKeys { std::to_array<key_reader<chain_reader>>( {
     { "second_net", chain_second_net },
     { "connection", chain_connection },
     { "messenger_from", chain_messenger_from },
-    { "hold", chain_hold },
     { "free", chain_free },
+    { "pair", chain_pair },
     { "insulator", chain_insulator },
     { "hangers", []( chain_reader &Chain ) { for( auto &value : Chain.line.hangers ) { Chain.number( value ); } } },
     { "suspensions", chain_suspensions },
@@ -302,7 +296,7 @@ bool is_chain_key( std::string const &Token ) {
 }
 
 void parse_chain( entry_reader &Reader, suspension const &Entry, bool Good, suspension_file &Output ) {
-    // łańcuch: słowa kluczowe z wartościami do endchain
+    // chain: keywords with values up to endchain
     chain line;
     line.name = ( Entry.name == "none" ? std::string() : Entry.name );
     line.range_max = Entry.range_max;
@@ -318,17 +312,16 @@ void parse_chain( entry_reader &Reader, suspension const &Entry, bool Good, susp
     if( Good ) { Output.chains.push_back( line ); }
 }
 
-// "number <km> <kolejny> [manual]": dwie wartości i słowo manual, gdy stoi zaraz za nimi
+// "number <km> <consecutive> [manual]": two values and the word manual when it stands right after them
 template <typename Reader>
 void read_pole_number( Reader &Context, pole_number &Number ) {
     std::vector<std::string> list;
     for( int k = 0; k < 2; ++k ) { list.push_back( Context.one() ); }
-    auto &reader { Context.reader };
-    if( reader.index < reader.count && reader.tokens[ reader.index ] == "manual" ) { list.push_back( reader.tokens[ reader.index++ ] ); }
-    if( false == parse_pole_number( list, Number ) ) { Context.fail( "\"number\" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally \"manual\"" ); }
+    if( auto &reader { Context.reader }; reader.index < reader.count && reader.tokens[ reader.index ] == "manual" ) { list.push_back( reader.tokens[ reader.index++ ] ); }
+    if( false == parse_pole_number( list, Number ) ) { Context.fail( R"("number" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally "manual")" ); }
 }
 
-// bramka: słowa kluczowe z wartościami do endgantry
+// portal: keywords with values up to endgantry
 struct gantry_reader {
     entry_reader &reader;
     gantry &line;
@@ -346,7 +339,7 @@ struct gantry_reader {
     }
 };
 
-// false: treść bramki dalej nie jest czytana
+// false: the content of the portal isn't read further
 bool gantry_mast( gantry_reader &Gantry ) {
     if( Gantry.masts >= 2 ) { Gantry.fail( "a gantry has two masts" ); return false; }
     Gantry.line.masts[ Gantry.masts ] = Gantry.one();
@@ -357,9 +350,9 @@ bool gantry_mast( gantry_reader &Gantry ) {
     return true;
 }
 
-// false: treść bramki dalej nie jest czytana
+// false: the content of the portal isn't read further
 bool gantry_tip( gantry_reader &Gantry ) {
-    // pojedynczy element dźwigara na jednym słupie: koniec wspornika zamiast drugiego słupa
+    // single element of a beam on a single mast: the end of the cantilever beam in place of the second mast
     if( Gantry.masts != 1 ) { Gantry.fail( "\"tip\" goes after the one mast of a single beam element" ); return false; }
     Gantry.line.masts[ 1 ].clear();
     for( auto &coordinate : Gantry.line.points[ 1 ] ) {
@@ -370,7 +363,7 @@ bool gantry_tip( gantry_reader &Gantry ) {
 }
 
 void gantry_guy( gantry_reader &Gantry ) {
-    // odciąg nogi: numer słupa i sześć liczb jak w podwieszeniu
+    // stay of a leg: the number of the mast and six numbers as in a suspension
     auto const which { Gantry.one() };
     auto const list { Gantry.reader.take( 6, "endgantry" ) };
     auto mast { -1 };
@@ -381,7 +374,7 @@ void gantry_guy( gantry_reader &Gantry ) {
     else { Gantry.fail( "\"guy\" of a gantry needs the mast (1 or 2) and then six values: direction in degrees, distance in metres (2 to 15), foundation height in metres (-3 to 3), load 22 or 35, insulated 0 or 1, point on the pole 0 to 4; a mast takes up to 4 guys" ); }
 }
 
-// false: treść bramki dalej nie jest czytana
+// false: the content of the portal isn't read further
 bool gantry_key( gantry_reader &Gantry ) {
     if( auto const &key { Gantry.key }; key == "beam" ) { Gantry.line.beam = Gantry.one(); }
     else if( key == "level" ) { Gantry.line.high = ( Gantry.one() == "high" ); }
@@ -411,7 +404,7 @@ void parse_gantry( entry_reader &Reader, suspension const &Entry, bool Good, sus
     if( Good ) { Output.gantries.push_back( line ); }
 }
 
-// odłącznik: słowa kluczowe z wartościami do enddisconnector
+// disconnector: keywords with values up to enddisconnector
 struct disconnector_reader {
     entry_reader &reader;
     disconnector &line;
@@ -479,7 +472,7 @@ void parse_disconnector( entry_reader &Reader, suspension const &Entry, bool Goo
     if( Good ) { Output.disconnectors.push_back( line ); }
 }
 
-// podstacja: słowa kluczowe z wartościami do endsubstation
+// substation: keywords with values up to endsubstation
 struct substation_reader {
     entry_reader &reader;
     substation &line;
@@ -499,7 +492,7 @@ struct substation_reader {
     }
 };
 
-// nastawa wyłącznika wyjścia (trip, reclose, lockout, repeat); false przy złej liczbie
+// setting of the breaker of an outlet (trip, reclose, lockout, repeat); false with a wrong number
 bool outlet_setting( substation_reader &Substation, substation_outlet &Outlet, std::string const &Item ) {
     ++Substation.reader.index;
     double value { 0.0 };
@@ -511,7 +504,7 @@ bool outlet_setting( substation_reader &Substation, substation_outlet &Outlet, s
     return true;
 }
 
-// false: koniec opisu wyjścia
+// false: the end of the description of the outlet
 bool outlet_item( substation_reader &Substation, substation_outlet &Outlet ) {
     auto &reader { Substation.reader };
     auto const &item { reader.tokens[ reader.index ] };
@@ -557,7 +550,7 @@ void parse_substation( entry_reader &Reader, suspension const &Entry, bool Good,
     if( Good ) { Output.substations.push_back( line ); }
 }
 
-// uziemienie: słowa kluczowe z wartościami do endearthing
+// earthing: keywords with values up to endearthing
 struct earthing_reader {
     entry_reader &reader;
     earthing &line;
@@ -586,7 +579,7 @@ void earthing_poles( earthing_reader &Earthing ) {
     while( reader.index < reader.count && tokens[ reader.index ] != "endearthing" && tokens[ reader.index ] != "node" && tokens[ reader.index ] != "skin" && tokens[ reader.index ] != "holder" && tokens[ reader.index ] != "line" && tokens[ reader.index ] != "wires" ) { Earthing.line.poles.push_back( tokens[ reader.index++ ] ); }
 }
 
-// znaczniki uchwytu bez wartości
+// flags of a holder without values
 constexpr std::array<std::pair<std::string_view, bool earthing_holder::*>, 6> kHolderFlags { {
     { "arm", &earthing_holder::arm },
     { "long", &earthing_holder::longer },
@@ -596,7 +589,7 @@ constexpr std::array<std::pair<std::string_view, bool earthing_holder::*>, 6> kH
     { "new", &earthing_holder::fresh },
 } };
 
-// liczba za słowem Flag uchwytu (Clamped: do -1..1); zła - komunikat, wartość bez zmian
+// number after the word Flag of a holder (Clamped: to -1..1); a wrong one - a message, the value unchanged
 void holder_number( earthing_reader &Earthing, earthing_holder const &Holder, std::string const &Flag, double &Value, bool const Clamped ) {
     auto &reader { Earthing.reader };
     try {
@@ -608,7 +601,7 @@ void holder_number( earthing_reader &Earthing, earthing_holder const &Holder, st
     reader.index += 2;
 }
 
-// słowo z wartością za nim (do Value); false, jeśli to nie Name albo wartości brak
+// word with a value after it (to Value); false if it isn't Name or the value is missing
 bool holder_text( entry_reader &Reader, std::string const &Flag, std::string_view const Name, std::string &Value ) {
     if( Flag != Name || Reader.index + 1 >= Reader.count ) { return false; }
     Value = Reader.tokens[ Reader.index + 1 ];
@@ -616,7 +609,7 @@ bool holder_text( entry_reader &Reader, std::string const &Flag, std::string_vie
     return true;
 }
 
-// false: to słowo nie należy do uchwytu, jego opis się kończy
+// false: this word doesn't belong to the holder, its description ends
 bool holder_item( earthing_reader &Earthing, earthing_holder &Holder ) {
     auto &reader { Earthing.reader };
     auto const &flag { reader.tokens[ reader.index ] };
@@ -644,7 +637,7 @@ void earthing_holder_entry( earthing_reader &Earthing ) {
     while( reader.index < reader.count ) {
         if( false == holder_item( Earthing, holder ) ) { break; }
     }
-    // sekcja: słupy znane dopiero po wczytaniu łańcuchów, nie sprawdzane tutaj
+    // section: the masts are known only after the chains are loaded, not checked here
     if( line.poles.empty() || std::ranges::find( line.poles, holder.pole ) != line.poles.end() ) { line.set_holder( holder ); }
     else { reader.report( line.name, "holder of pole \"" + holder.pole + "\", which isn't on the earthing" ); }
 }
@@ -682,7 +675,7 @@ void parse_earthing( entry_reader &Reader, suspension const &Entry, bool Good, s
     if( Good ) { Output.earthings.push_back( line ); }
 }
 
-// kotwienie: słowa kluczowe z wartościami do endanchor
+// anchoring: keywords with values up to endanchor
 struct anchor_reader {
     entry_reader &reader;
     anchor &line;
@@ -813,6 +806,12 @@ constexpr auto kAnchorKeys { std::to_array<key_reader<anchor_reader>>( {
         Anchor.line.safety_up = ( value == "up" );
         if( value != "up" && value != "down" ) { Anchor.fail( "\"safety\" takes up or down: the way the arms 4600 of the device go" ); }
     } },
+    { "limiter", []( anchor_reader &Anchor ) {
+        Anchor.line.limiter = Anchor.one();
+        if( Anchor.line.limiter != "messenger" && Anchor.line.limiter != "contact" && Anchor.line.limiter != "both" ) {
+            Anchor.fail( "\"limiter\" takes messenger, contact or both: the devices with the safety device 4600 of two arms" );
+        }
+    } },
     { "dismantled", anchor_dismantled },
     { "dismantled_weights", anchor_dismantled_weights },
     { "dismantled_lift", anchor_dismantled_lift },
@@ -839,7 +838,7 @@ void parse_anchor( entry_reader &Reader, suspension const &Entry, bool Good, sus
     if( Good ) { Output.anchors.push_back( line ); }
 }
 
-// podwieszenie: słowa kluczowe z wartościami do endsuspension
+// suspension: keywords with values up to endsuspension
 struct suspension_reader {
     entry_reader &reader;
     suspension &entry;
@@ -853,19 +852,19 @@ struct suspension_reader {
     }
 };
 
-// jedna nazwa (węzła, tekstury); inna liczba wartości - komunikat
+// a single name (of a node, of a texture); another number of values - a message
 void suspension_name( suspension_reader &Suspension, std::string &Value, std::string const &Reason ) {
     if( Suspension.list.size() == 1 ) { Value = Suspension.list.front(); }
     else { Suspension.fail( Reason ); }
 }
 
-// znacznik bez wartości
+// flag without a value
 void suspension_flag( suspension_reader &Suspension, bool &Flag, std::string const &Reason ) {
     if( Suspension.list.empty() ) { Flag = true; }
     else { Suspension.fail( Reason ); }
 }
 
-// jedna liczba, którą Valid przyjmuje; inaczej komunikat i Fallback
+// a single number accepted by Valid; otherwise a message and Fallback
 template<typename Validator>
 bool suspension_number( suspension_reader &Suspension, double &Value, Validator const &Valid, std::string const &Reason, double const Fallback ) {
     if( Suspension.list.size() == 1 && to_number( Suspension.list[ 0 ], Value ) && Valid( Value ) ) { return true; }
@@ -959,7 +958,7 @@ void suspension_sign( suspension_reader &Suspension ) {
     else { Suspension.reader.report( entry.name, R"("sign" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant, "back" and "above")" ); entry.sign.clear(); Suspension.good = false; }
 }
 
-// drugi wskaźnik: jak "sign", bez "back" (lico zawsze w drugą stronę niż pierwszego)
+// second sign: as "sign", without "back" (its face always the other way than of the first one)
 void suspension_sign2( suspension_reader &Suspension ) {
     auto &entry { Suspension.entry };
     auto const &list { Suspension.list };
@@ -967,13 +966,15 @@ void suspension_sign2( suspension_reader &Suspension ) {
     auto good_sign { kind != nullptr && list.size() <= 3 };
     entry.sign2_skin = 1;
     entry.sign2_above = false;
-    for( std::size_t k = 1; good_sign && k < list.size(); ++k ) {
+    std::size_t k { 1 };
+    while( good_sign && k < list.size() ) {
         if( list[ k ] == "above" && false == entry.sign2_above ) { entry.sign2_above = true; }
         else if( k == 1 && list[ k ].size() == 1 && list[ k ][ 0 ] >= '1' && list[ k ][ 0 ] - '0' <= sign_skins( *kind ) ) { entry.sign2_skin = list[ k ][ 0 ] - '0'; }
         else { good_sign = false; }
+        ++k;
     }
     if( good_sign ) { entry.sign2 = list[ 0 ]; }
-    else { Suspension.reader.report( entry.name, "\"sign2\" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant and \"above\"" ); entry.sign2.clear(); Suspension.good = false; }
+    else { Suspension.reader.report( entry.name, R"("sign2" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant and "above")" ); entry.sign2.clear(); Suspension.good = false; }
 }
 
 void suspension_arrester_lead_at( suspension_reader &Suspension ) {
@@ -1047,6 +1048,7 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
     { "shared_pole", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.shared_pole, "\"shared_pole\" takes no values" ); } },
     { "above_pole", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.above_pole, "\"above_pole\" takes no values" ); } },
     { "no_y", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.no_y, "\"no_y\" takes no values" ); } },
+    { "clamp_only", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.clamp_only, "\"clamp_only\" takes no values" ); } },
     { "arrester", suspension_arrester },
     { "dismantled", suspension_dismantled },
     { "dismantled_steady", suspension_dismantled_steady },
@@ -1062,7 +1064,7 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
     { "pole_lift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.pole_lift, []( double const Value ) { return std::abs( Value ) <= kPoleLiftMax; }, "\"pole_lift\" needs one number of metres, up to 3: the pole raised (+) or lowered (-) against the rail head", 0.0 ); } },
     { "foundation", suspension_foundation },
     { "foundation_lift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.foundation_lift, []( double const Value ) { return std::abs( Value ) <= kPoleLiftMax; }, "\"foundation_lift\" needs one number of metres, up to 3: the cast foundation raised (+) or lowered (-) against the pole", 0.0 ); } },
-    { "number", []( suspension_reader &Suspension ) { if( false == parse_pole_number( Suspension.list, Suspension.entry.number ) ) { Suspension.fail( "\"number\" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally \"manual\"" ); } } },
+    { "number", []( suspension_reader &Suspension ) { if( false == parse_pole_number( Suspension.list, Suspension.entry.number ) ) { Suspension.fail( R"("number" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally "manual")" ); } } },
     { "guy", suspension_guy },
     { "pull_from", []( suspension_reader &Suspension ) { suspension_name( Suspension, Suspension.entry.pull_from, "\"pull_from\" needs exactly one name: the pull-off on the next track this one goes on from" ); } },
     { "stay_shift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.stay_shift, []( double const Value ) { return std::abs( Value ) <= 2.5 + 1e-9; }, "\"stay_shift\" needs one number from -2.5 to 2.5: the top mount moved up (+) or down (-), metres", 0.0 ); } },
@@ -1079,9 +1081,13 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
     { "pole", suspension_pole },
 } ) };
 
-// wpis z punktami podanymi wprost: konstrukcja i przęsła nie są potrzebne, ale punkty muszą być w komplecie
+// entry with its points given directly: the support and the spans are not needed, but the points have to be complete
 void check_explicit_points( suspension_reader &Suspension ) {
     auto const &entry { Suspension.entry };
+    if( entry.clamp_only ) {
+        if( false == entry.has_at || entry.has_attach || entry.has_pole || entry.card != 0 ) { Suspension.fail( R"("clamp_only" needs "at", without "attach", "pole" and "scheme")" ); }
+        return;
+    }
     if( false == entry.has_at || false == ( entry.has_attach || entry.has_pole ) ) { Suspension.fail( R"(explicit points need "at" and either "attach" or "pole")" ); }
     if( entry.has_attach && entry.has_pole ) { Suspension.fail( R"("attach" and "pole" can't be used together)" ); }
     if( entry.card == 0 ) { Suspension.fail( "explicit points need a \"scheme\"" ); }
@@ -1092,7 +1098,7 @@ void check_explicit_points( suspension_reader &Suspension ) {
 
 void check_suspension( suspension_reader &Suspension, std::set<std::string, std::less<>> &Names ) {
     auto &entry { Suspension.entry };
-    if( entry.has_at || entry.has_attach || entry.has_rope || entry.has_pole ) { check_explicit_points( Suspension ); }
+    if( entry.has_at || entry.has_attach || entry.has_rope || entry.has_pole || entry.clamp_only ) { check_explicit_points( Suspension ); }
     else {
         if( entry.support.empty() ) { Suspension.fail( "missing \"support\"" ); }
         if( entry.messenger.empty() && entry.contact.empty() ) { Suspension.fail( R"(no spans listed under "messenger" or "contact")" ); }
@@ -1103,7 +1109,7 @@ void check_suspension( suspension_reader &Suspension, std::set<std::string, std:
 }
 
 void parse_suspension( entry_reader &Reader, suspension &Entry, bool Good, std::set<std::string, std::less<>> &Names, suspension_file &Output ) {
-    // treść wpisu do endsuspension; bez endsuspension ten wpis przepada, a następny czytany jest normalnie
+    // content of an entry up to endsuspension; without endsuspension this entry is lost, and the next one is read as usual
     suspension_reader context { Reader, Entry, Good };
     bool closed { false };
     while( Reader.next_key( "endsuspension", context.key, closed ) ) {
@@ -1119,7 +1125,7 @@ void parse_suspension( entry_reader &Reader, suspension &Entry, bool Good, std::
     if( Good ) { Output.entries.push_back( Entry ); }
 }
 
-// wpis "node <zasięg> <zasięg> <nazwa> <rodzaj> ...", czytany za słowem node
+// entry "node <range> <range> <name> <kind> ...", read after the word node
 void parse_node( entry_reader &Reader, std::set<std::string, std::less<>> &Names, suspension_file &Output ) {
     auto const &tokens { Reader.tokens };
     auto const index { Reader.index };
@@ -1136,7 +1142,7 @@ void parse_node( entry_reader &Reader, std::set<std::string, std::less<>> &Names
     else if( type == "earthing" ) { parse_earthing( Reader, entry, good, Output ); }
     else if( type == "anchor" ) { parse_anchor( Reader, entry, good, Output ); }
     else if( type != "suspension" ) {
-        // inny rodzaj wpisu: jeden komunikat i pominięcie całej jego treści, do następnego wpisu
+        // another kind of entry: a single message and all of its content skipped, up to the next entry
         Reader.report( entry.name, "node type \"" + type + "\" isn't supported in a catenary file" );
         while( Reader.index < Reader.count && tokens[ Reader.index ] != "node" ) { ++Reader.index; }
     }
@@ -1152,7 +1158,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
     while( reader.index < reader.count ) {
         auto const &token { Tokens[ reader.index++ ] };
         if( token == "skin" ) {
-            // domyślna tekstura dla całego pliku
+            // default texture for the whole file
             if( reader.index < reader.count ) { Output.skin = Tokens[ reader.index++ ]; }
             else { reader.report( "", "\"skin\" without a texture name" ); }
             continue;
@@ -1167,7 +1173,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
     if( References ) { check_chain_references( Output, Source, Errors ); }
 }
 
-// łańcuchy wskazują podwieszenia z tego samego pliku: brakujące nazwy to błąd całego łańcucha
+// the chains name suspensions of the same file: missing names are an error of the whole chain
 void check_chain_references( suspension_file &File, std::string const &Source, std::vector<std::string> &Errors ) {
     for( auto chain { File.chains.begin() }; chain != File.chains.end(); ) {
         std::string missing;
@@ -1182,7 +1188,7 @@ void check_chain_references( suspension_file &File, std::string const &Source, s
 
 namespace {
 
-// liczba z Precision cyframi po kropce
+// number with Precision digits after the point
 std::string fixed_number( double const Value, int const Precision ) {
     std::ostringstream stream;
     stream.imbue( std::locale::classic() );
@@ -1192,7 +1198,7 @@ std::string fixed_number( double const Value, int const Precision ) {
     return stream.str();
 }
 
-// liczba w domyślnej postaci strumienia, z kropką
+// number in the default form of a stream, with a point
 std::string plain_number( double const Value ) {
     std::ostringstream stream;
     stream.imbue( std::locale::classic() );
@@ -1204,7 +1210,7 @@ std::string fixed_point( double const *Point ) { return fixed_number( Point[ 0 ]
 
 std::string joined_names( std::vector<std::string> const &Names ) { std::string list; for( auto const &name : Names ) { list += " " + name; } return list; }
 
-// konstrukcja podwieszenia: wspornik, karta, przęsła, izolatory, części i tekstury
+// structure of a suspension: support, card, spans, insulators, parts and textures
 std::string written_suspension_parts( suspension const &Entry ) {
     std::string text;
     if( false == Entry.support.empty() ) { text += " support " + Entry.support; }
@@ -1218,7 +1224,7 @@ std::string written_suspension_parts( suspension const &Entry ) {
     return text;
 }
 
-// punkty podane wprost, słup i jego odmiany
+// points given directly, the mast and its variants
 std::string written_suspension_points( suspension const &Entry ) {
     std::string text;
     if( Entry.has_at ) { text += " at " + fixed_point( Entry.at ); }
@@ -1233,7 +1239,7 @@ std::string written_suspension_points( suspension const &Entry ) {
     return text;
 }
 
-// przesunięcia mocowań, obrót, pochylenie i podniesienie słupa
+// shifts of the mountings, rotation, lean and lift of the mast
 std::string written_suspension_shifts( suspension const &Entry ) {
     std::string text;
     if( Entry.stay_shift != 0.0 ) { text += " stay_shift " + fixed_number( Entry.stay_shift, 3 ); }
@@ -1253,7 +1259,7 @@ std::string written_suspension_arrester( suspension const &Entry ) {
     return text;
 }
 
-// stan rozbiórki
+// state of the dismantling
 std::string written_suspension_dismantled( suspension const &Entry ) {
     std::string text;
     if( Entry.dismantled >= 0 ) { text += std::string( " dismantled " ) + dismantled_name( Entry.dismantled ); }
@@ -1268,7 +1274,7 @@ std::string written_suspension_dismantled( suspension const &Entry ) {
     return text;
 }
 
-// dopasowanie części wysięgnika, następny odciąg i wskaźnik
+// adjustment of the parts of the cantilever, the next stay and the sign
 std::string written_suspension_fitting( suspension const &Entry ) {
     std::string text;
     if( Entry.stay_gap != 0.0 ) { text += " stay_gap " + fixed_number( Entry.stay_gap, 3 ); }
@@ -1306,6 +1312,7 @@ std::string write_suspension( suspension const &Entry ) {
     text += written_suspension_arrester( Entry );
     text += written_suspension_dismantled( Entry );
     text += written_suspension_fitting( Entry );
+    if( Entry.clamp_only ) { text += " clamp_only"; }
     return text + " endsuspension";
 }
 
@@ -1318,7 +1325,7 @@ std::string const &messenger_holder( chain const &Chain, std::string const &List
 
 namespace {
 
-// kotwienie środkowe łańcucha: urządzenie, wysokości, stan, tekstura i grunt pod pozostałą liną
+// midpoint anchoring of a chain: device, heights, state, texture and the ground under the remaining rope
 std::string written_chain_middle( chain const &Entry ) {
     if( Entry.middle.empty() ) { return {}; }
     std::string text { " middle " + Entry.middle + ( Entry.middle_device != "0406" ? " middle_device " + Entry.middle_device : std::string() ) };
@@ -1334,7 +1341,7 @@ std::string written_chain_middle( chain const &Entry ) {
     return text;
 }
 
-// odcinki izolowane na końcach łańcucha
+// insulated sections at the ends of a chain
 std::string written_chain_isolated( chain const &Entry ) {
     std::string text;
     for( auto const end : { 0, 1 } ) {
@@ -1357,16 +1364,10 @@ std::string written_chain_insulators( chain const &Entry ) {
     return text;
 }
 
-std::string written_chain_holds( chain const &Entry ) {
+std::string written_chain_wires( chain const &Entry ) {
     std::string text;
-    for( auto const &hold : Entry.holds ) {
-        text += hold.messenger ? " hold messenger" : " hold contact";
-        for( auto const coordinate : hold.at ) { text += " " + plain_number( std::round( coordinate * 1000.0 ) / 1000.0 ); }
-        if( false == hold.on.empty() ) { text += " on " + hold.on; }
-        if( false == hold.model.empty() ) { text += " model " + hold.model; }
-        if( hold.turn != 0.0 ) { text += " turn " + plain_number( hold.turn ); }
-    }
     for( auto const &[ listed, messenger ] : Entry.free_wires ) { text += std::format( " free {} {}", listed, messenger ? "messenger" : "contact" ); }
+    for( auto const &pair : Entry.pairs ) { text += std::format( " pair {} {} {}", pair.number, pair.end ? "end" : "start", pair.from ); }
     return text;
 }
 
@@ -1402,7 +1403,7 @@ std::string write_chain( chain const &Entry ) {
     for( auto const &[ name, on ] : Entry.shared ) { text += std::format( " shared {}{}", name, on ? " on" : " off" ); }
     text += written_chain_insulators( Entry );
     text += written_chain_connections( Entry );
-    text += written_chain_holds( Entry );
+    text += written_chain_wires( Entry );
     text += " suspensions";
     for( auto const &name : Entry.suspensions ) { text += " " + name; }
     return text + " endchain";
@@ -1499,7 +1500,7 @@ std::string write_substation( substation const &Entry ) {
 
 namespace {
 
-// ustawienia uchwytu uszynienia inne niż domyślne
+// settings of a holder of the earthing other than the default ones
 std::string written_holder( earthing_holder const &Holder ) {
     std::string text { " holder " + Holder.pole };
     if( Holder.arm ) { text += " arm"; }
@@ -1557,10 +1558,10 @@ std::string write_gantry( gantry const &Entry ) {
     if( Entry.reversed ) { text += " reversed"; }
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     for( int mast = 0; mast < 2; ++mast ) {
-        // pojedynczy element dźwigara: zamiast drugiego słupa koniec wspornika
+        // single element of a beam: the end of the cantilever beam in place of the second mast
         text += ( Entry.masts[ mast ].empty() ? std::string( " tip" ) : " mast " + Entry.masts[ mast ] ) + " " + number( Entry.points[ mast ][ 0 ], 3 ) + " " + number( Entry.points[ mast ][ 1 ], 3 ) + " " + number( Entry.points[ mast ][ 2 ], 3 );
     }
-    // odciągi nóg: " guy <h> ..." z write_guys z numerem słupa wstawionym za słowem
+    // stays of the legs: " guy <h> ..." from write_guys with the number of the mast put after the word
     for( int mast = 0; mast < 2; ++mast ) {
         if( Entry.masts[ mast ].empty() ) { continue; }
         for( auto const &guy : Entry.guys[ static_cast<std::size_t>( mast ) ] ) {
@@ -1613,6 +1614,7 @@ std::string write_anchor( anchor const &Entry ) {
     text += write_guys( Entry.guys );
     text += write_foundation( Entry.foundation_variant, Entry.foundation_skin );
     if( Entry.foundation_lift != 0.0 ) { text += " foundation_lift " + number( Entry.foundation_lift, 3 ); }
+    if( false == Entry.limiter.empty() ) { text += " limiter " + Entry.limiter; }
     return text + " endanchor";
 }
 
@@ -1624,7 +1626,7 @@ double support_data::half_width( double const Height ) const {
 
 namespace {
 
-// "support <ścieżka modelu> {"; false, jeśli wiersz tak się nie zaczyna
+// "support <path of the model> {"; false if the line doesn't begin so
 bool support_opening( std::string const &Line, std::string &Model ) {
     std::istringstream stream { Line };
     std::string keyword;
@@ -1634,14 +1636,14 @@ bool support_opening( std::string const &Line, std::string &Model ) {
     return true;
 }
 
-// co brakuje zamkniętemu wpisowi wspornika; pusty - nic
+// what a closed entry of a support lacks; empty - nothing
 std::string support_problem( std::string const &Model, support_data const &Data ) {
     if( Data.type.empty() ) { return "support \"" + Model + R"(" has no "type")"; }
     if( Data.height <= 0.0 || Data.width_base <= 0.0 || Data.width_top <= 0.0 ) { return "support \"" + Model + "\" needs positive height, width_base and width_top"; }
     return {};
 }
 
-// "<klucz>: <wartość>" wpisu wspornika; zwraca komunikat błędu, pusty - wartość przyjęta
+// "<key>: <value>" of an entry of a support; returns the message of an error, empty - the value accepted
 std::string support_value( std::string const &Key, std::string const &Value, support_data &Data ) {
     if( Key == "type" ) { Data.type = Value; return {}; }
     if( Key != "height" && Key != "width_base" && Key != "width_top" ) { return "unknown key \"" + Key + "\""; }
@@ -1673,7 +1675,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
         line = trim( line );
         if( line.empty() ) { continue; }
         if( false == inside ) {
-            // support <ścieżka modelu> {
+            // support <path of the model> {
             if( false == support_opening( line, model ) ) { report( "expected: support <model path> {" ); continue; }
             data = support_data();
             inside = true;
@@ -1710,9 +1712,6 @@ shift_suspensions( suspension_file &File, double const *Offset, double const Sig
     for( auto &anchor : File.anchors ) { shift( anchor.pole ); shift( anchor.toward.data() ); }
     for( auto &gantry : File.gantries ) { shift( gantry.points[ 0 ] ); shift( gantry.points[ 1 ] ); }
     for( auto &station : File.substations ) { shift( station.at ); }
-    for( auto &line : File.chains ) {
-        for( auto &hold : line.holds ) { shift( hold.at.data() ); }
-    }
 }
 
 bool parse_pole_number( std::vector<std::string> const &List, pole_number &Number ) {

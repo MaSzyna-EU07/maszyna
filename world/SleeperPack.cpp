@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <system_error>
 
 // the models of sleepers and timbers found among the files of a folder, by their names; apart from the models drawn, so the
 // unit tests can look through a folder of their own
@@ -42,7 +43,7 @@ void add_pack_model( std::filesystem::directory_entry const &Entry, std::filesys
         }
         name = ToLower( fs::relative( Entry.path(), Root, Error ).replace_extension().generic_string() );
     }
-    catch( std::exception const & ) {
+    catch( std::system_error const & ) {
         return;
     }
     if( Error || name.empty() ) {

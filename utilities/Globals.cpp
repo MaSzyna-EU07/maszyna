@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include "simulation/simulation.h"
+#include "simulation/scenariovalues.h"
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Driver.h"
 #include "vehicle/snowwake.h"
@@ -30,17 +31,31 @@ http://mozilla.org/MPL/2.0/.
 #include "vao.h"
 
 #include <array>
+#include <chrono>
 #include <format>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
+
+namespace
+{
+// the day of the year of today, by the clock of the system: 1 for the first of January
+int yearDayToday()
+{
+	return local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())).tm_yday + 1;
+}
+} // namespace
 
 void global_settings::LoadIniFile(std::string const &asFileName)
 {
-	// initialize season data in case the main config file doesn't
-	std::tm const tm = local_tm(std::time(nullptr));
+	// initialize season data in case the main config file doesn't. a file read on top of it (-ini) leaves the day it gave
+	if (fMoveLight == 0.f)
+	{
+		std::tm const tm = local_tm(std::time(nullptr));
 
-	fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
-	simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+		fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
+		simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+	}
 
 	cParser parser(asFileName, cParser::buffer_FILE);
 	ConfigParse(parser);
@@ -70,7 +85,11 @@ std::optional<int> year_day_of(std::string_view const Date)
 		day = std::stoi(std::string{Date.substr(0, dot)});
 		month = std::stoi(std::string{Date.substr(dot + 1)});
 	}
-	catch (std::exception const &)
+	catch (std::invalid_argument const &)
+	{
+		return std::nullopt; // no number
+	}
+	catch (std::out_of_range const &)
 	{
 		return std::nullopt;
 	}
@@ -410,6 +429,14 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, std::string_view const
     if (token == "snapshotsdir")
     {
         ParseOne(Parser, snapshot_dir, 1);
+        return true;
+    }
+
+    if (token == "autosave")
+    {
+        // minutes of play between the saves the game makes by itself, 0 for none
+        constexpr auto day{24 * 60};
+        ParseOneClamped(Parser, autosave_minutes, 0, day, 1);
         return true;
     }
 
@@ -1084,9 +1111,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
 
         if (fMoveLight == 0.f)
         {
-            std::tm const tm = local_tm(std::time(nullptr));
-
-            fMoveLight = static_cast<float>(tm.tm_yday + 1);
+            fMoveLight = static_cast<float>(yearDayToday());
         }
 
         simulation::Environment.compute_season(static_cast<int>(fMoveLight));
@@ -1101,7 +1126,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         if (auto const yearday{year_day_of(date)}; yearday.has_value())
         {
             ScenarioDate = date;
-            fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(local_tm(std::time(nullptr)).tm_yday + 1));
+            fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(yearDayToday()));
             simulation::Environment.compute_season(static_cast<int>(fMoveLight));
         }
         else
@@ -1383,6 +1408,16 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         ParseOne(Parser, world_prefab_records, 1, false);
         return true;
     }
+    if (token == "world.load.records")
+    {
+        ParseOne(Parser, world_load_records, 1, false);
+        return true;
+    }
+    if (token == "world.load.tiles")
+    {
+        ParseOne(Parser, world_load_tiles, 1, false);
+        return true;
+    }
     if (token == "world.terrain")
     {
         ParseOne(Parser, world_terrain, 1, false);
@@ -1524,6 +1559,18 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
+    if (token == "ai.signalscope")
+    {
+        ParseOne(Parser, AISignalScope, 1, false);
+        return true;
+    }
+
+    if (token == "ai.powerlessahead")
+    {
+        ParseOne(Parser, AIPowerlessAhead, 1, false);
+        return true;
+    }
+
     if (token == "ai.trainman")
     {
         ParseOne(Parser, AITrainman, 1, false);
@@ -1544,9 +1591,10 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
 
     if (token == "pause")
     {
-        std::string value;
+        // any of the words for yes, as in the other entries
+        bool value{false};
         ParseOne(Parser, value);
-        iPause |= value == "yes" ? 1 : 0;
+        iPause |= value ? 1 : 0;
         return true;
     }
 
@@ -1976,6 +2024,12 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
         return true;
     }
 
+    if (token == "remotetimetable.port")
+    {
+        ParseOne(Parser, remoteTimetablePort, 1, false);
+        return true;
+    }
+
     if (token == "multiplayer")
     {
         ParseOne(Parser, iMultiplayer, 1, false);
@@ -2097,6 +2151,76 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
     }
 #endif
 
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    // hardware protocol v2 (uart v2). the legacy uart entries above keep working unchanged, both
+    // protocols may be used at the same time as long as they don't share a port
+    if (token == "uart2")
+    {
+        Parser.getTokens(2, false);
+        hardware::serial_link_config link;
+        Parser >> link.port
+               >> link.baud;
+        if (false == link.port.empty())
+        {
+            hardware_conf.serial_links.emplace_back(link);
+        }
+        return true;
+    }
+
+    if (token == "uart2framesize")
+    {
+        auto framesize = static_cast<int>(hardware_conf.frame_size);
+        ParseOneClamped(Parser, framesize, static_cast<int>(hardware::protocol_frame_size_min), static_cast<int>(hardware::protocol_frame_size_max));
+        hardware_conf.frame_size = static_cast<std::size_t>(framesize);
+        return true;
+    }
+
+    if (token == "uart2heartbeat")
+    {
+        ParseOneClamped(Parser, hardware_conf.heartbeat_interval_ms, 50, 10000);
+        return true;
+    }
+
+    if (token == "uart2timeout")
+    {
+        ParseOneClamped(Parser, hardware_conf.heartbeat_timeout_count, 2, 100);
+        return true;
+    }
+
+    if (token == "uart2ratelimit")
+    {
+        // a limit below 1 would refuse every frame, the greeting of the device included
+        ParseOneClamped(Parser, hardware_conf.max_frames_per_second, 1, 1000000);
+        ParseOneClamped(Parser, hardware_conf.max_payload_bytes_per_second, 1024, 1000000000);
+        ParseOneClamped(Parser, hardware_conf.max_commands_per_second, 1, 1000000);
+        return true;
+    }
+
+    if (token == "uart2pollinterval")
+    {
+        ParseOneClamped(Parser, hardware_conf.poll_interval_ms, 1, 100);
+        return true;
+    }
+
+    if (token == "uart2reconnect")
+    {
+        ParseOneClamped(Parser, hardware_conf.reconnect_interval, 0.1f, 60.0f);
+        return true;
+    }
+
+    if (token == "uart2debug")
+    {
+        ParseOne(Parser, hardware_conf.debug, 1);
+        return true;
+    }
+
+    if (token == "uart2debugframes")
+    {
+        ParseOne(Parser, hardware_conf.debug_frames, 1);
+        return true;
+    }
+#endif
+
 #ifdef WITH_ZMQ
     if (token == "zmq.address")
     {
@@ -2129,6 +2253,130 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
     return false;
 }
 
+namespace
+{
+
+// the value of "debuglog"
+int writeLogLevel(std::string const &value)
+{
+    if (value == "yes")
+        return 3;
+    if (value == "no")
+        return 0;
+    return stol_def(value, 3);
+}
+
+// the number of a row of the calibration, a wrong one is the last one
+int calibrationRow(cParser& parser, int const last)
+{
+    parser.getTokens(1, false);
+
+    int row = 0;
+    parser >> row;
+
+    if (row < 0 || row > last)
+        row = last;
+
+    return row;
+}
+
+// the keys of the console connected to the computer: the calibration of its inputs and outputs, and its PWM outputs
+bool parseConsoleHardware(global_settings& settings, cParser& parser, std::string_view const token)
+{
+    if (token == "calibratein")
+    {
+        int const in = calibrationRow(parser, 5);
+
+        parser.getTokens(4, false);
+        parser >> settings.fCalibrateIn[in][0]
+               >> settings.fCalibrateIn[in][1]
+               >> settings.fCalibrateIn[in][2]
+               >> settings.fCalibrateIn[in][3];
+
+        settings.fCalibrateIn[in][4] = 0.0;
+        settings.fCalibrateIn[in][5] = 0.0;
+        return true;
+    }
+
+    if (token == "calibrate5din")
+    {
+        int const in = calibrationRow(parser, 5);
+
+        parser.getTokens(6, false);
+        parser >> settings.fCalibrateIn[in][0]
+               >> settings.fCalibrateIn[in][1]
+               >> settings.fCalibrateIn[in][2]
+               >> settings.fCalibrateIn[in][3]
+               >> settings.fCalibrateIn[in][4]
+               >> settings.fCalibrateIn[in][5];
+        return true;
+    }
+
+    if (token == "calibrateout")
+    {
+        int const out = calibrationRow(parser, 6);
+
+        parser.getTokens(4, false);
+        parser >> settings.fCalibrateOut[out][0]
+               >> settings.fCalibrateOut[out][1]
+               >> settings.fCalibrateOut[out][2]
+               >> settings.fCalibrateOut[out][3];
+
+        settings.fCalibrateOut[out][4] = 0.0;
+        settings.fCalibrateOut[out][5] = 0.0;
+        return true;
+    }
+
+    if (token == "calibrate5dout")
+    {
+        int const out = calibrationRow(parser, 6);
+
+        parser.getTokens(6, false);
+        parser >> settings.fCalibrateOut[out][0]
+               >> settings.fCalibrateOut[out][1]
+               >> settings.fCalibrateOut[out][2]
+               >> settings.fCalibrateOut[out][3]
+               >> settings.fCalibrateOut[out][4]
+               >> settings.fCalibrateOut[out][5];
+        return true;
+    }
+
+    if (token == "calibrateoutmaxvalues")
+    {
+        parser.getTokens(7, false);
+        parser >> settings.fCalibrateOutMax[0]
+               >> settings.fCalibrateOutMax[1]
+               >> settings.fCalibrateOutMax[2]
+               >> settings.fCalibrateOutMax[3]
+               >> settings.fCalibrateOutMax[4]
+               >> settings.fCalibrateOutMax[5]
+               >> settings.fCalibrateOutMax[6];
+        return true;
+    }
+
+    if (token == "calibrateoutdebuginfo")
+    {
+        ParseOne(parser, settings.iCalibrateOutDebugInfo, 1, false);
+        return true;
+    }
+
+    if (token == "pwm")
+    {
+        parser.getTokens(2, false);
+
+        int pwm_out = 0;
+        int pwm_no = 0;
+        parser >> pwm_out >> pwm_no;
+
+        if (false == set_pwm_channel(settings.iPoKeysPWM, pwm_out, pwm_no))
+            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(settings.iPoKeysPWM) - 1));
+        return true;
+    }
+
+    return false;
+}
+} // namespace
+
 bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const token)
 {
     if (token == "debugmode")
@@ -2153,14 +2401,7 @@ bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const t
     {
         std::string value;
         ParseOne(Parser, value);
-
-        if (value == "yes")
-            iWriteLogEnabled = 3;
-        else if (value == "no")
-            iWriteLogEnabled = 0;
-        else
-            iWriteLogEnabled = stol_def(value, 3);
-
+        iWriteLogEnabled = writeLogLevel(value);
         return true;
     }
 
@@ -2238,129 +2479,27 @@ bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const t
         return true;
     }
 
-    if (token == "calibratein")
-    {
-        Parser.getTokens(1, false);
-
-        int in = 0;
-        Parser >> in;
-
-        if (in < 0 || in > 5)
-            in = 5;
-
-        Parser.getTokens(4, false);
-        Parser >> fCalibrateIn[in][0]
-               >> fCalibrateIn[in][1]
-               >> fCalibrateIn[in][2]
-               >> fCalibrateIn[in][3];
-
-        fCalibrateIn[in][4] = 0.0;
-        fCalibrateIn[in][5] = 0.0;
-        return true;
-    }
-
-    if (token == "calibrate5din")
-    {
-        Parser.getTokens(1, false);
-
-        int in = 0;
-        Parser >> in;
-
-        if (in < 0 || in > 5)
-            in = 5;
-
-        Parser.getTokens(6, false);
-        Parser >> fCalibrateIn[in][0]
-               >> fCalibrateIn[in][1]
-               >> fCalibrateIn[in][2]
-               >> fCalibrateIn[in][3]
-               >> fCalibrateIn[in][4]
-               >> fCalibrateIn[in][5];
-        return true;
-    }
-
-    if (token == "calibrateout")
-    {
-        Parser.getTokens(1, false);
-
-        int out = 0;
-        Parser >> out;
-
-        if (out < 0 || out > 6)
-            out = 6;
-
-        Parser.getTokens(4, false);
-        Parser >> fCalibrateOut[out][0]
-               >> fCalibrateOut[out][1]
-               >> fCalibrateOut[out][2]
-               >> fCalibrateOut[out][3];
-
-        fCalibrateOut[out][4] = 0.0;
-        fCalibrateOut[out][5] = 0.0;
-        return true;
-    }
-
-    if (token == "calibrate5dout")
-    {
-        Parser.getTokens(1, false);
-
-        int out = 0;
-        Parser >> out;
-
-        if (out < 0 || out > 6)
-            out = 6;
-
-        Parser.getTokens(6, false);
-        Parser >> fCalibrateOut[out][0]
-               >> fCalibrateOut[out][1]
-               >> fCalibrateOut[out][2]
-               >> fCalibrateOut[out][3]
-               >> fCalibrateOut[out][4]
-               >> fCalibrateOut[out][5];
-        return true;
-    }
-
-    if (token == "calibrateoutmaxvalues")
-    {
-        Parser.getTokens(7, false);
-        Parser >> fCalibrateOutMax[0]
-               >> fCalibrateOutMax[1]
-               >> fCalibrateOutMax[2]
-               >> fCalibrateOutMax[3]
-               >> fCalibrateOutMax[4]
-               >> fCalibrateOutMax[5]
-               >> fCalibrateOutMax[6];
-        return true;
-    }
-
-    if (token == "calibrateoutdebuginfo")
-    {
-        ParseOne(Parser, iCalibrateOutDebugInfo, 1, false);
-        return true;
-    }
-
-    if (token == "pwm")
-    {
-        Parser.getTokens(2, false);
-
-        int pwm_out = 0;
-        int pwm_no = 0;
-        Parser >> pwm_out >> pwm_no;
-
-        if (false == set_pwm_channel(iPoKeysPWM, pwm_out, pwm_no))
-            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(iPoKeysPWM) - 1));
-        return true;
-    }
-
-    return false;
+    return parseConsoleHardware(*this, Parser, token);
 }
 
-void global_settings::ConfigParse(cParser& Parser, config_source const Source)
+namespace
 {
-    // what a scenery doesn't change, kept before its keys are read
-    std::optional<ini_only_settings> const inionly{Source == config_source::scenery ? std::make_optional<ini_only_settings>(*this) : std::nullopt};
-    std::string token;
+// puts back what a config block of a scenery doesn't change, and logs the keys it gave of them
+void restoreIniOnly(global_settings &Settings, std::optional<ini_only_settings> const &IniOnly)
+{
+    if (false == IniOnly.has_value())
+        return;
+    // put back before FinalizeConfig() acts on them (feedbackmode)
+    for (auto const key : IniOnly->restore(Settings))
+    {
+        ErrorLog("scenery config: \"" + std::string(key) + "\" is read from eu07.ini only, ignored");
+    }
+}
 
+// the keys of the parser up to its end or endconfig, each read from the words after it
+void parseKeys(global_settings &Settings, cParser &Parser)
+{
+    std::string token;
     do
     {
         token.clear();
@@ -2370,66 +2509,40 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (token.empty() || token == "endconfig")
             break;
 
-        if (ConfigParse_gfx(Parser, token))
-            continue;
-
-        if (ConfigParse_gfx_lamps(Parser, token))
-            continue;
-
-        if (ConfigParse_ravens(Parser, token))
-            continue;
-
-        if (ConfigParse_sparrows(Parser, token))
-            continue;
-
-        if (ConfigParseGeneral(Parser, token))
-            continue;
-
-        if (ConfigParseAudio(Parser, token))
-            continue;
-
-        if (ConfigParseGraphics(Parser, token))
-            continue;
-
-        if (ConfigParseInput(Parser, token))
-            continue;
-
-        if (ConfigParseSimulation(Parser, token))
-            continue;
-
-        if (ConfigParseUI(Parser, token))
-            continue;
-
-        if (ConfigParsePython(Parser, token))
-            continue;
-
-        if (ConfigParseScriptScreens(Parser, token))
-            continue;
-
-        if (ConfigParseNetwork(Parser, token))
-            continue;
-
-        if (ConfigParseHardware(Parser, token))
-            continue;
-
-        if (ConfigParseDebug(Parser, token))
-            continue;
-
-        if (ConfigParseTest(Parser, token))
-            continue;
-
+        static_cast<void>(Settings.ConfigParseKey(Parser, token));
     } while (true);
+}
+} // namespace
 
-    if (inionly.has_value())
-    {
-        // put back before FinalizeConfig() acts on them (feedbackmode)
-        for (auto const key : inionly->restore(*this))
-        {
-            ErrorLog("scenery config: \"" + std::string(key) + "\" is read from eu07.ini only, ignored");
-        }
-    }
-
+void global_settings::ConfigParse(cParser& Parser, config_source const Source)
+{
+    // what a scenery doesn't change, kept before its keys are read
+    std::optional<ini_only_settings> const inionly{Source == config_source::scenery ? std::make_optional<ini_only_settings>(*this) : std::nullopt};
+    parseKeys(*this, Parser);
+    restoreIniOnly(*this, inionly);
     FinalizeConfig();
+}
+
+void global_settings::ConfigParseScenery(std::span<config_setting const> const Settings)
+{
+    std::optional<ini_only_settings> const inionly{std::in_place, *this};
+    // the keys and their values in their order, the words of the block: a key reads the words after it whichever setting of the record
+    // holds them, as it reads them in the block
+    auto const words{scenario_values::ConfigText(Settings)};
+    cParser parser{words, cParser::buffer_TEXT};
+    parseKeys(*this, parser);
+    restoreIniOnly(*this, inionly);
+    FinalizeConfig();
+}
+
+bool global_settings::ConfigParseKey(cParser &Parser, std::string const &token)
+{
+    return ConfigParse_gfx(Parser, token) || ConfigParse_gfx_lamps(Parser, token) || ConfigParse_ravens(Parser, token) ||
+           ConfigParse_sparrows(Parser, token) || ConfigParseGeneral(Parser, token) || ConfigParseAudio(Parser, token) ||
+           ConfigParseGraphics(Parser, token) || ConfigParseInput(Parser, token) || ConfigParseSimulation(Parser, token) ||
+           ConfigParseUI(Parser, token) || ConfigParsePython(Parser, token) || ConfigParseScriptScreens(Parser, token) ||
+           ConfigParseNetwork(Parser, token) || ConfigParseHardware(Parser, token) || ConfigParseDebug(Parser, token) ||
+           ConfigParseTest(Parser, token);
 }
 
 bool
@@ -2771,6 +2884,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_particles_soft;
         gfx_particles_soft = std::clamp(gfx_particles_soft, 0.f, 4.f);
+    }
+    else if (Token == "gfx.railjoints")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_rail_joints;
     }
     else if (Token == "gfx.catenary.snow")
     {
@@ -3471,10 +3589,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.sleepheld", physics_sleepheld );
     export_as_text( Output, "physics.snow", physics_snow );
     for( auto const &parameter : weather_physics::bool_parameters ) {
-        export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
+        export_as_text( Output, parameter.key, physics_weather.*parameter.member );
     }
     for( auto const &parameter : weather_physics::float_parameters ) {
-        export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
+        export_as_text( Output, parameter.key, physics_weather.*parameter.member );
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
@@ -3519,6 +3637,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "feedbackmode", iFeedbackMode );
     export_as_text( Output, "feedbackport", iFeedbackPort );
     export_as_text( Output, "multiplayer", iMultiplayer );
+    export_as_text( Output, "remotetimetable.port", remoteTimetablePort );
 	export_as_text( Output, "isolatedtrainnumber", bIsolatedTrainName);
     if( motiontelemetry_conf.enable ) {
         Output
@@ -3564,6 +3683,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "scenario.weather.temperature", AirTemperature );
     export_as_text( Output, "physics.trackbuckling", std::string{ trackBucklingName( track_buckling ) } );
     export_as_text( Output, "ai.trainman", AITrainman );
+    export_as_text( Output, "ai.signalscope", AISignalScope );
+    export_as_text( Output, "ai.powerlessahead", AIPowerlessAhead );
     export_as_text( Output, "driverfigure.followsdirection", DriverFigureFollowsDirection );
     export_as_text( Output, "controlcoupling.enginecheck", control_coupling_engine_check );
     std::string couplerphysics { coupler_physics ? "yes" : "no" };
@@ -3632,6 +3753,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.prefab.records", world_prefab_records );
+    export_as_text( Output, "world.load.records", world_load_records );
+    export_as_text( Output, "world.load.tiles", world_load_tiles );
     export_as_text( Output, "world.terrain", world_terrain );
     export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );
@@ -3779,6 +3902,25 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "uartdebug", uart_conf.debug );
     export_as_text( Output, "uartmainpercentage", uart_conf.mainpercentage );
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    if( false == hardware_conf.serial_links.empty() ) {
+        for( auto const &link : hardware_conf.serial_links ) {
+            Output << "uart2 " << link.port << " " << link.baud << "\n";
+        }
+        export_as_text( Output, "uart2framesize", hardware_conf.frame_size );
+        export_as_text( Output, "uart2heartbeat", hardware_conf.heartbeat_interval_ms );
+        export_as_text( Output, "uart2timeout", hardware_conf.heartbeat_timeout_count );
+        Output
+            << "uart2ratelimit "
+            << hardware_conf.max_frames_per_second << " "
+            << hardware_conf.max_payload_bytes_per_second << " "
+            << hardware_conf.max_commands_per_second << "\n";
+        export_as_text( Output, "uart2pollinterval", hardware_conf.poll_interval_ms );
+        export_as_text( Output, "uart2reconnect", hardware_conf.reconnect_interval );
+        export_as_text( Output, "uart2debug", hardware_conf.debug );
+        export_as_text( Output, "uart2debugframes", hardware_conf.debug_frames );
+    }
+#endif
 #ifdef WITH_ZMQ
     export_as_text( Output, "zmq.address", zmq_address );
 #endif
@@ -3861,6 +4003,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
     export_as_text( Output, "gfx.catenary.snow", gfx_catenary_snow );
+    export_as_text( Output, "gfx.railjoints", gfx_rail_joints );
     export_as_text( Output, "gfx.catenary.far_supports", gfx_catenary_far_supports );
     export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
     export_as_text( Output, "gfx.catenary.pole_numbers", CatenarySettings.pole_numbers );
@@ -4061,6 +4204,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << network_client->first << " " << network_client->second << "\n";
     }
     export_as_text( Output, "execonexit", exec_on_exit );
+    export_as_text( Output, "autosave", autosave_minutes );
     export_as_text( Output, "snapshotsdir", snapshot_dir );
     export_as_text( Output, "screenshotsdir", screenshot_dir );
 }

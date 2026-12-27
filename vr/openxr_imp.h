@@ -132,7 +132,7 @@ private:
     XrSession session{XR_NULL_HANDLE};
     XrSpace world{XR_NULL_HANDLE}; // where the headset was at the start (or was centred to), standing or sitting
     XrSpace head{XR_NULL_HANDLE};
-    bool openglEnabled{false};
+    [[maybe_unused]] bool openglEnabled{false}; // read only where the game is built with opengl
     bool vulkanEnabled{false};
     bool visibilityMask{false};
     bool handTracking{false};

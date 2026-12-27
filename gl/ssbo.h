@@ -1,8 +1,11 @@
 #pragma once
 
+#include <cstddef>
+#include <span>
 #include <type_traits>
 
 #include "object.h"
+#include "utilities/bytes.h"
 
 namespace gl
 {
@@ -28,16 +31,25 @@ namespace gl
 			return m_size;
 		}
 
-		void update(const void *data, GLintptr offset, GLsizeiptr size) const;
+		// size: in bytes, it may be less than the size of what data points to
+		template <typename T> void update(const T *data, GLintptr offset, GLsizeiptr size) const
+		{
+			update_bytes(bytes_of(data, static_cast<std::size_t>(size)), offset);
+		}
 		template <typename T> void update(const T &data, GLintptr offset = 0)
 		{
 			static_assert(std::is_trivially_copyable_v<T>, "ssbo data must be trivially copyable");
 			update(&data, offset, sizeof(data));
 		}
 		// synchronous read back, waits for the gpu; for debug data, not for per-frame use
-		void download(void *data, GLintptr offset, GLsizeiptr size) const;
+		template <typename T> void download(T *data, GLintptr offset, GLsizeiptr size) const
+		{
+			download_bytes(writable_bytes_of(data, static_cast<std::size_t>(size)), offset);
+		}
 
 	  private:
+		void update_bytes(std::span<std::byte const> data, GLintptr offset) const;
+		void download_bytes(std::span<std::byte> data, GLintptr offset) const;
 		void create(GLsizeiptr size);
 
 		GLuint m_index;

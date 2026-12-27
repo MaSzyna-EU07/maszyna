@@ -2257,7 +2257,7 @@ void editor_mode::track_spread_apply(TTrack &Start)
 	if (in_track_set(&Start))
 	{
 		std::unordered_set<TTrack const *> const out(taken.begin(), taken.end());
-		std::erase_if(m_track_set, [&](TTrack const *Track) { return out.contains(Track); });
+		std::erase_if(m_track_set, [&out](TTrack const *Track) { return out.contains(Track); });
 	}
 	else
 		for (auto *track : taken)

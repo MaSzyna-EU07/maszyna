@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "physics/vehicle.h"
 #include "application/editordirectcache.h"
+#include "application/editorhistorynodes.h"
 #include "application/editorprojection.h"
 
 #include "application/application.h"
@@ -55,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/glmHelpers.h"
 #include "simulation/simulation.h"
+#include "simulation/scenerychunks.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "widgets/weatherpanel.h"
@@ -116,6 +118,9 @@ namespace
     class frame_steps
     {
       public:
+        frame_steps() = default;
+        frame_steps(frame_steps const &) = delete;
+        frame_steps &operator=(frame_steps const &) = delete;
         void step(char const *Name)
         {
             auto const now{std::chrono::steady_clock::now()};
@@ -361,42 +366,51 @@ namespace
         glm::dmat4 matrix{0.0};
         std::uint64_t used{0}; // number of the last question it served
     };
-    std::unordered_map<std::uint64_t, ground_record> ground_shapes; // by the geometry of the shape
-    std::unordered_map<TAnimModel const *, ground_record> ground_models;
-    std::uint64_t ground_question{0};
-    std::size_t ground_held{0}; // triangles in the meshes
+    // the meshes of the ground kept for the next questions
+    struct ground_mesh_store
+    {
+        std::unordered_map<std::uint64_t, ground_record> shapes; // by the geometry of the shape
+        std::unordered_map<TAnimModel const *, ground_record> models;
+        std::uint64_t question{0};
+        std::size_t held{0}; // triangles in the meshes
+    };
+    ground_mesh_store &ground_meshes()
+    {
+        static ground_mesh_store store;
+        return store;
+    }
     std::size_t constexpr ground_limit = 8000000; // triangles kept; some 400 MB with the grids
     std::size_t constexpr ground_small = 256; // triangles; anything smaller is quicker to go through than to look up
 
     // lets go of the meshes left alone the longest, once there's too much of them
     void trim_ground_meshes()
     {
-        if (ground_held <= ground_limit)
+        if (ground_meshes().held <= ground_limit)
             return;
         std::vector<std::uint64_t> ages;
-        for (auto const &[key, record] : ground_shapes)
+        for (auto const &[key, record] : ground_meshes().shapes)
             ages.emplace_back(record.used);
-        for (auto const &[key, record] : ground_models)
+        for (auto const &[key, record] : ground_meshes().models)
             ages.emplace_back(record.used);
         std::ranges::sort(ages);
         // the older half goes, except for what the current question needed
-        auto const threshold = std::min(ages[ages.size() / 2], ground_question - 1);
-        for (auto record = ground_shapes.begin(); record != ground_shapes.end();)
+        auto const threshold = std::min(ages[ages.size() / 2], ground_meshes().question - 1);
+        for (auto record = ground_meshes().shapes.begin(); record != ground_meshes().shapes.end();)
         {
             if (record->second.used <= threshold)
             {
-                ground_held -= record->second.mesh.size();
-                record = ground_shapes.erase(record);
+                ground_meshes().held -= record->second.mesh.size();
+                record = ground_meshes().shapes.erase(record);
             }
             else
                 ++record;
         }
-        for (auto record = ground_models.begin(); record != ground_models.end();)
+        for (auto record = ground_meshes().models.begin(); record != ground_meshes().models.end();)
         {
             if (record->second.used <= threshold)
             {
-                ground_held -= record->second.mesh.size();
-                record = ground_models.erase(record);
+                ground_meshes().held -= record->second.mesh.size();
+                record = ground_meshes().models.erase(record);
             }
             else
                 ++record;
@@ -406,9 +420,9 @@ namespace
     // forgets the meshes of the shapes, whose geometry can be changed in place (terrain being sculpted)
     void forget_ground_shapes()
     {
-        for (auto const &[key, record] : ground_shapes)
-            ground_held -= record.mesh.size();
-        ground_shapes.clear();
+        for (auto const &[key, record] : ground_meshes().shapes)
+            ground_meshes().held -= record.mesh.size();
+        ground_meshes().shapes.clear();
     }
 
     // the shape has a bounding area, which lies out of the XZ rectangle
@@ -447,18 +461,18 @@ namespace
     // a large shape is sorted once, and asked for what's in the rectangle from then on
     void collect_large_shape(scene::shape_node::shapenode_data const &data, gfx::vertex_array const &verts, gfx::index_array const &indices, std::size_t const Count, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<world_triangle> &Out)
     {
-        auto &record = ground_shapes[(static_cast<std::uint64_t>(data.geometry.bank) << 32) | data.geometry.chunk];
+        auto &record = ground_meshes().shapes[(static_cast<std::uint64_t>(data.geometry.bank) << 32) | data.geometry.chunk];
         if (record.mesh.size() == 0 || record.vertices != verts.size() || record.indices != indices.size() || record.origin != data.origin)
         {
             auto triangles{geometry_triangles(verts, indices, Count)};
-            ground_held -= record.mesh.size();
+            ground_meshes().held -= record.mesh.size();
             record.mesh.assign(std::move(triangles), data.origin);
-            ground_held += record.mesh.size();
+            ground_meshes().held += record.mesh.size();
             record.vertices = verts.size();
             record.indices = indices.size();
             record.origin = data.origin;
         }
-        record.used = ground_question;
+        record.used = ground_meshes().question;
         record.mesh.collect(Min, Max, Out);
     }
 
@@ -517,7 +531,7 @@ namespace
             return;
         // the model is gone through once, and asked for what's in the rectangle from then on, for as long as it stays put
         auto const matrix = instance_matrix(Instance);
-        auto &record = ground_models[&Instance];
+        auto &record = ground_meshes().models[&Instance];
         if (record.model != Instance.Model() || record.matrix != matrix)
         {
             std::vector<world_triangle> modeltriangles;
@@ -530,14 +544,14 @@ namespace
                 ground_mesh::triangle const triangle{glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)};
                 triangles.push_back(triangle);
             }
-            ground_held -= record.mesh.size();
+            ground_meshes().held -= record.mesh.size();
             record.mesh.assign(std::move(triangles), origin);
-            ground_held += record.mesh.size();
+            ground_meshes().held += record.mesh.size();
             // a model which isn't loaded yet has nothing to show for itself, and is looked at again the next time
             record.model = (record.mesh.size() > 0 ? Instance.Model() : nullptr);
             record.matrix = matrix;
         }
-        record.used = ground_question;
+        record.used = ground_meshes().question;
         record.mesh.collect(Min, Max, Out);
     }
 
@@ -562,7 +576,7 @@ namespace
                                  bool const Heightmap = true)
     {
         auto const started = std::chrono::steady_clock::now();
-        ++ground_question;
+        ++ground_meshes().question;
         glm::dvec2 const center = (Min + Max) * 0.5;
         auto const radius = static_cast<float>(glm::length(Max - Min) * 0.5);
         auto const sections = simulation::Region->sections(glm::dvec3(center.x, 0.0, center.y), radius); // copy, the result is a scratchpad
@@ -580,7 +594,7 @@ namespace
         // going through the scenery is the one thing here which can take long enough to be felt; when it does it's worth knowing
         auto const elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
         if (elapsed > 250.0)
-            WriteLog(std::format("editor: gathering the ground took {} ms, for {} triangles; {} are kept for the next time", static_cast<int>(elapsed), Out.size(), ground_held));
+            WriteLog(std::format("editor: gathering the ground took {} ms, for {} triangles; {} are kept for the next time", static_cast<int>(elapsed), Out.size(), ground_meshes().held));
     }
 
     // ground kept for the road tools, which ask about the same places frame after frame. it's gathered a tile at a time:
@@ -594,8 +608,17 @@ namespace
     double constexpr ground_tile_size = 256.0;
     double constexpr ground_tile_lifetime = 30.0; // older tiles are gathered again when asked for, to catch up with the scenery
     std::size_t constexpr ground_tile_limit = 96;
-    std::map<std::pair<int, int>, ground_tile> ground_tiles;
-    int ground_tile_frame{-1}; // frame the last tile was gathered in without being told to
+    // the tiles of the ground gathered so far
+    struct ground_tile_store
+    {
+        std::map<std::pair<int, int>, ground_tile> tiles;
+        int frame{-1}; // frame the last tile was gathered in without being told to
+    };
+    ground_tile_store &tiles_of_ground()
+    {
+        static ground_tile_store store;
+        return store;
+    }
 
     // scenery file name without path and extension
     std::string scenery_stem()
@@ -688,7 +711,7 @@ editor_mode::editor_mode() {
 	ui()->set_drive_action([this]() { drive_nearest_vehicle(); });
 	ui()->set_export_scn_action([]() { return nullptr != dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store()); }, [this]() { exportScn(); });
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
-	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
+	ui()->set_open_scenery([this]() { ask_open_scenery(); });
 	ui()->OnModelChange([this](TAnimModel &Model, std::string_view const Name) {
 		push_snapshot(&Model, EditorSnapshot::Action::Properties);
 		m_history.back().node_name = Name;
@@ -751,9 +774,9 @@ namespace
 // there, with one tile gathered each frame
 ground_tile &ground_tile_at(std::pair<int, int> const &key, bool const Fresh, double const now, int const frame)
 {
-    auto &tile = ground_tiles[key];
+    auto &tile = tiles_of_ground().tiles[key];
     bool const missing = (tile.grid == nullptr);
-    if (bool const stale = missing || now < tile.gathered || now - tile.gathered > ground_tile_lifetime; stale && (Fresh ? missing : ground_tile_frame != frame))
+    if (bool const stale = missing || now < tile.gathered || now - tile.gathered > ground_tile_lifetime; stale && (Fresh ? missing : tiles_of_ground().frame != frame))
     {
         glm::dvec2 const tilemin{key.first * ground_tile_size, key.second * ground_tile_size};
         glm::dvec2 const tilemax{tilemin + glm::dvec2{ground_tile_size}};
@@ -763,7 +786,7 @@ ground_tile &ground_tile_at(std::pair<int, int> const &key, bool const Fresh, do
         tile.grid = std::make_unique<triangle_grid>(std::move(triangles), tilemin, tilemax);
         tile.gathered = now;
         if (false == Fresh)
-            ground_tile_frame = frame;
+            tiles_of_ground().frame = frame;
     }
     tile.used = frame;
     return tile;
@@ -788,15 +811,15 @@ void raise_to_terrains(std::span<editor_terrain *const> const terrains, glm::dve
 // the tiles left alone the longest go once there are too many
 void trim_ground_tiles(int const frame)
 {
-    while (ground_tiles.size() > ground_tile_limit)
+    while (tiles_of_ground().tiles.size() > ground_tile_limit)
     {
-        auto oldest = ground_tiles.begin();
-        for (auto tile = ground_tiles.begin(); tile != ground_tiles.end(); ++tile)
+        auto oldest = tiles_of_ground().tiles.begin();
+        for (auto tile = tiles_of_ground().tiles.begin(); tile != tiles_of_ground().tiles.end(); ++tile)
             if (tile->second.used < oldest->second.used)
                 oldest = tile;
         if (oldest->second.used == frame)
             break;
-        ground_tiles.erase(oldest);
+        tiles_of_ground().tiles.erase(oldest);
     }
 }
 
@@ -1046,25 +1069,8 @@ void editor_mode::nullify_history_pointers(scene::basic_node *node)
     for (auto *tool : m_tools)
         tool->forget(node);
 
-    auto const followed = [node](infra::object_state const &State) { return State.saved.node == node; };
-    for (auto &s : m_history)
-    {
-        if (s.node_ptr == node)
-            s.node_ptr = nullptr;
-        for (auto &copy : s.copies)
-        {
-            if (copy.model == node)
-                copy.model = nullptr;
-        }
-        std::erase_if(s.infra, followed);
-    }
-
-    for (auto &s : g_redo)
-    {
-        if (s.node_ptr == node)
-            s.node_ptr = nullptr;
-        std::erase_if(s.infra, followed);
-    }
+    history_steps::forget_node(m_history, node);
+    history_steps::forget_node(g_redo, node);
 
     // deleted nodes drop out of the selection and their group
     std::erase(m_selection, node);
@@ -1243,6 +1249,9 @@ void editor_mode::undo_one()
     struct restored
     {
         bool &flag;
+        explicit restored(bool &Flag) : flag(Flag) {}
+        restored(restored const &) = delete;
+        restored &operator=(restored const &) = delete;
         ~restored() { flag = false; }
     };
     restored const restoring{m_nmt_state.restoring};
@@ -1415,6 +1424,9 @@ void editor_mode::redo_one()
     struct restored
     {
         bool &flag;
+        explicit restored(bool &Flag) : flag(Flag) {}
+        restored(restored const &) = delete;
+        restored &operator=(restored const &) = delete;
         ~restored() { flag = false; }
     };
     restored const restoring{m_nmt_state.restoring};
@@ -1792,7 +1804,10 @@ void editor_mode::prepare_scene()
 {
     // the catenary follows a change of the air temperature a piece at a time, the nearest to the camera first
     if (simulation::is_ready)
+    {
         catenary_scene_frame(Global.pCamera.Pos);
+        TTrack::update_rail_joints(Global.pCamera.Pos);
+    }
     // bindings are matched with the objects by their locations, before anything gets moved
     if (false == m_bindings_loaded && simulation::is_ready)
         infra_load();
@@ -2476,7 +2491,7 @@ void editor_mode::render_terrain_outline_tools()
         m_terrain_status = cut ? std::string(STR_C("Hole cut in the outlined area")) : std::string(STR_C("Nothing cut: no chunk under the outline"));
         if (cut)
         {
-            ground_tiles.clear();
+            tiles_of_ground().tiles.clear();
             forget_ground_shapes();
         }
     }
@@ -2489,7 +2504,7 @@ void editor_mode::render_terrain_outline_tools()
         m_terrain_status = closed ? std::string(STR_C("Hole closed in the outlined area")) : std::string(STR_C("No hole under the outline"));
         if (closed)
         {
-            ground_tiles.clear();
+            tiles_of_ground().tiles.clear();
             forget_ground_shapes();
         }
     }
@@ -2685,13 +2700,13 @@ void editor_mode::render_terrain_modifiers_panel()
     if (baked)
     {
         m_streamer.bake_modifier(*baked);
-        ground_tiles.clear();
+        tiles_of_ground().tiles.clear();
         forget_ground_shapes();
     }
     if (removed)
     {
         m_streamer.remove_modifier(*removed);
-        ground_tiles.clear();
+        tiles_of_ground().tiles.clear();
         forget_ground_shapes();
     }
     render_natural_slopes_ui();
@@ -2699,6 +2714,8 @@ void editor_mode::render_terrain_modifiers_panel()
 
 void editor_mode::render_terrain_files_panel()
 {
+    if (false == m_streamer.description_error().empty())
+        ImGui::TextWrapped(STR_C("The description of the terrain couldn't be read: %s. Changes of the terrain won't be saved: repair the file and load the scenery again"), m_streamer.description_error().c_str());
     auto const files{format(STR_C("Folder: %s"), m_streamer.directory().c_str()) + "\n" + format(STR_C("Chunks in memory: %zu%s"), m_streamer.resident(), m_streamer.modified() ? STR_C(", changes not saved yet") : "")};
     auto const drawing{ImGui::CollapsingHeader(STR_C("Drawing and files"))};
     if (ImGui::IsItemHovered())
@@ -3230,7 +3247,7 @@ void editor_mode::render_orthophoto_height(orthophoto_edit &Edit)
         if (ImGui::Button(STR_C("Refit")))
         {
             // the ground was edited: what's kept of it has to go as well
-            ground_tiles.clear();
+            tiles_of_ground().tiles.clear();
             forget_ground_shapes();
             m_orthophoto.refit();
             for (auto const &layer : m_wms)
@@ -3459,17 +3476,17 @@ void editor_mode::draw_ortho_compass() const
 
 void editor_mode::forget_ground()
 {
-    ground_tiles.clear();
+    tiles_of_ground().tiles.clear();
     forget_ground_shapes();
 }
 
 void editor_mode::forget_ground_in(glm::dvec2 const &Min, glm::dvec2 const &Max)
 {
-    for (auto tile{ground_tiles.begin()}; tile != ground_tiles.end();)
+    for (auto tile{tiles_of_ground().tiles.begin()}; tile != tiles_of_ground().tiles.end();)
     {
         glm::dvec2 const low{tile->first.first * ground_tile_size, tile->first.second * ground_tile_size};
         if (low.x <= Max.x && low.x + ground_tile_size >= Min.x && low.y <= Max.y && low.y + ground_tile_size >= Min.y)
-            tile = ground_tiles.erase(tile);
+            tile = tiles_of_ground().tiles.erase(tile);
         else
             ++tile;
     }
@@ -3538,7 +3555,7 @@ bool editor_mode::add_chunk_from_ground(heightmap::chunk_key const &Key, float c
     }, Layer);
     if (added)
     {
-        ground_tiles.clear();
+        tiles_of_ground().tiles.clear();
         forget_ground_shapes();
     }
     return added;
@@ -3591,7 +3608,7 @@ void editor_mode::click_terrain_chunk(glm::dvec3 const &world, bool const Shift)
         if (m_streamer.exists(key))
         {
             m_streamer.remove_chunk(key.first, key.second);
-            ground_tiles.clear();
+            tiles_of_ground().tiles.clear();
             forget_ground_shapes();
             m_terrain_status = format(STR_C("Chunk %d,%d removed"), key.first, key.second);
         }
@@ -3698,7 +3715,7 @@ namespace
     std::size_t drop_terrain_shapes(std::set<std::uint16_t> const &Files, std::set<material_handle> const &Materials)
     {
         std::size_t dropped = 0;
-        auto const dropping = [&](scene::shape_node const &Shape) {
+        auto const dropping = [&Files, &Materials, &dropped](scene::shape_node const &Shape) {
             auto const &data = Shape.data();
             bool const drop = Files.contains(data.terrainfile) && Materials.contains(data.material);
             dropped += drop ? 1 : 0;
@@ -4027,6 +4044,7 @@ struct editor_mode::save_pass
     std::map<scene::layer_handle, std::vector<std::string>> statements;
     std::vector<std::string> trailing;
     bool terrainadded{false};
+    std::string terrainrefused; // why the terrain is left out of the save
     bool controls{false};
     bool noses{false};
     std::size_t placed{0};
@@ -4133,7 +4151,12 @@ bool editor_mode::save_heightmap(save_pass &Pass, std::string &Error)
     if (false == m_streamer.active())
         return true;
     if (false == m_streamer.save(&Error))
-        return false;
+    {
+        if (false == m_streamer.save_refused())
+            return false;
+        Pass.terrainrefused = std::move(Error);
+        return true;
+    }
     if (false == scene::Layers.terrain_directive())
     {
         auto const directive{"heightmap_terrain " + m_streamer.name() + " endheightmap_terrain"};
@@ -4196,7 +4219,9 @@ void editor_mode::settle_saved(save_pass const &Pass, scene::save_result const &
         catenary_scene_file_saved(file);
     catenary_saved();
     journal_saved(result.files, result.previous);
-    mark_saved();
+    // with the terrain left out there's still something to save, the editor asks before it's closed
+    if (Pass.terrainrefused.empty())
+        mark_saved();
     if (Pass.controls)
         m_turntable_included = true;
     if (Pass.noses)
@@ -4209,6 +4234,15 @@ void editor_mode::settle_saved(save_pass const &Pass, scene::save_result const &
         scene::Layers.terrain_directive(true);
     for (auto const &file : Pass.catenarynew)
         catenary_scene_file_included(file);
+}
+
+void editor_mode::tell_saved(save_pass const &Pass, scene::save_result const &result)
+{
+    WriteLog("Editor: " + result.message, logtype::generic);
+    if (result.success && false == Pass.terrainrefused.empty())
+        ui()->set_status(format(STR_C("The scenery is saved, the changes of its terrain aren't: %s. Repair the file and load the scenery again. With the file moved away the terrain is saved anew, without the layers, waters, embankments and grass described in it"), Pass.terrainrefused.c_str()), true);
+    else
+        ui()->set_status(result.message, false == result.success);
 }
 
 bool editor_mode::save()
@@ -4276,14 +4310,15 @@ bool editor_mode::save()
         WriteLog("Editor: " + result.message, logtype::generic);
         return false;
     }
-    ui()->set_status(result.message, false == result.success);
-    WriteLog("Editor: " + result.message, logtype::generic);
+    tell_saved(pass, result);
+    // what closes the editor or takes the scenery as saved after this one doesn't, with the terrain left out
+    auto const saved{result.success && pass.terrainrefused.empty()};
     WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
     // a scenario stored only loads from its packages and its stored scenario as saved, with no caches: nothing to compile
     if (false == result.success || Global.SceneryFile.empty()
         || world_source::StoredOnly(Global.asCurrentSceneryPath, Global.SceneryFile, [](std::string const &path) { return FileOnDisk(path); }))
     {
-        return result.success;
+        return saved;
     }
     if (false == result.packages.empty())
     {
@@ -4298,7 +4333,7 @@ bool editor_mode::save()
         if (false == direct.complete)
             sourceCompile.Start(Global.SceneryFile);
     }
-    return result.success;
+    return saved;
 }
 
 void editor_mode::toggle_include(scene::instance_handle const Instance)
@@ -4587,6 +4622,13 @@ bool editor_mode::drive_nearest_vehicle()
 
 void editor_mode::export_scenery()
 {
+    // the models of the tiles of the surroundings streamed around the camera are made only near it and go into no table: the export would
+    // leave them out
+    if (simulation::StreamedTiles() != 0)
+    {
+        ui()->set_status(STR("The scenery isn't exported: the models of its surroundings are streamed around the camera (world.load.tiles). Load it in the editor to export it"), true);
+        return;
+    }
     // hiding a layer clears the visibility flag of its nodes, and the flag is a part of exported node data.
     // show the hidden layers for the duration of the export, so the files get the visibility defined in the scenery
     auto const hiddenlayers = scene::Layers.hidden();
@@ -4704,7 +4746,7 @@ void editor_mode::handle_terrain_brush(double Deltatime)
     if (shaped)
     {
         // what the road tools know about the ground is no longer true
-        ground_tiles.clear();
+        tiles_of_ground().tiles.clear();
         forget_ground_shapes();
     }
 }
@@ -4895,7 +4937,7 @@ void editor_mode::remove_selected_chunks()
     m_terrain_selection.clear();
     if (removed > 0)
     {
-        ground_tiles.clear();
+        tiles_of_ground().tiles.clear();
         forget_ground_shapes();
     }
     m_terrain_status = format(STR_P("%zu chunk removed, Ctrl+Z brings it back", "%zu chunks removed, Ctrl+Z brings them back", removed), removed);
@@ -4913,7 +4955,7 @@ void editor_mode::convert_selected_chunks()
             ++converted;
     if (converted > 0)
     {
-        ground_tiles.clear();
+        tiles_of_ground().tiles.clear();
         forget_ground_shapes();
     }
     m_terrain_status = format(STR_C("Chunks converted to %s: %zu of %zu"), spacing_label(m_terrain_convert_spacing), converted, m_terrain_selection.size());
@@ -4972,7 +5014,7 @@ void editor_mode::capture_terrain()
         Height = static_cast<float>(y);
         return true;
     });
-    ground_tiles.clear();
+    tiles_of_ground().tiles.clear();
     forget_ground_shapes();
 
     // remove the original instance (recorded as a deletion so it can be undone)
@@ -9104,6 +9146,10 @@ void editor_mode::enter()
     m_orthophoto.area_paused(m_area_paused);
     m_nmt.prefetch_paused(m_area_paused);
 
+    // before anything is changed: the save won't write over such a terrain
+    if (m_streamer.active() && m_streamer.save_refused())
+        ui()->set_status(format(STR_C("The description of the terrain couldn't be read: %s. Changes of the terrain won't be saved: repair the file and load the scenery again"), m_streamer.description_error().c_str()), true);
+
     Application.set_cursor(GLFW_CURSOR_NORMAL);
 }
 
@@ -9174,6 +9220,7 @@ void editor_mode::exit()
 
     // drop selection so a stale/dangling node pointer isn't used on the next editor session
     m_node = nullptr;
+    m_selection.clear();
     select_include(0);
     m_gizmo_using = false;
     ui()->set_node(nullptr);
