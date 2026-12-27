@@ -285,6 +285,61 @@ TEST_CASE("consist braking: the ED brake handed over stays so with the ED brake 
 	CHECK_FALSE(unit.cab().brakes.blending.edFading);
 }
 
+TEST_CASE("consist braking: the ED brake handed over by time gives nothing under Vh0, however slow the handing over") {
+	elf unit;
+	REQUIRE(unit.ready);
+	put_on_rails(unit);
+	unit.step(12.0); // the air of the train brake let out, which keeps the ED brake off
+	unit.cab().brakes.blending.edFadeRate = 0.01;
+	for (auto *car : unit.cars) {
+		car->inductionMotor.braking.offSpeed = 5.0;
+		car->inductionMotor.braking.fullSpeed = 8.0;
+	}
+	unit.cab().SetMainCtrlPos(0);
+	auto const force_at = [&unit](double const Speed) {
+		for (auto count{0}; count < 500; ++count) {
+			for (auto *car : unit.cars) {
+				car->SetSpeedForTest(Speed);
+			}
+			unit.step(0.005);
+		}
+		return -std::min(unit.cab().inductionMotor.state.maxForce, 0.0);
+	};
+	force_at(30.0);
+	CHECK(force_at(5.1) > 40.0); // hardly any of it handed over yet
+	CHECK(unit.cab().brakes.blending.edFading);
+	CHECK(force_at(4.9) < 0.001);
+	CHECK(unit.cab().brakes.blending.edFading);
+	CHECK(unit.cab().brakes.cylinderPressure > 0.5); // the EP brake gives all of it
+}
+
+TEST_CASE("consist braking: a vehicle the blending no longer reaches has its ED brake fade with the speed again") {
+	elf unit;
+	REQUIRE(unit.ready);
+	put_on_rails(unit);
+	unit.step(12.0); // the air of the train brake let out, which keeps the ED brake off
+	unit.cab().brakes.blending.edFadeRate = 0.01;
+	unit.cab().SetMainCtrlPos(0);
+	auto const hold = [&unit](double const Speed, auto &&Step) {
+		for (auto count{0}; count < 500; ++count) {
+			for (auto *car : unit.cars) {
+				car->SetSpeedForTest(Speed);
+			}
+			Step();
+		}
+	};
+	auto const blended = [&unit]() { unit.step(0.005); };
+	hold(30.0, blended);
+	hold(4.0, blended);
+	auto &last{*unit.cars.back()};
+	REQUIRE(last.brakes.blending.edFading);
+	auto const full{-last.inductionMotor.state.maxForce};
+	REQUIRE(full > 40.0);
+	hold(4.0, [&unit]() { unit.unit.step(unit.line, 0.01); }); // 5 s without the blending
+	CHECK_FALSE(last.brakes.blending.edFading);
+	CHECK(-last.inductionMotor.state.maxForce == doctest::Approx(full * 2.0 / 3.0).epsilon(0.02)); // of Vh0 2 to Vh1 5
+}
+
 namespace {
 
 // the Elf held by its holding brake on a grade of 20 per mille against it, then power demanded for 20 s, each motor car
@@ -331,6 +386,41 @@ TEST_CASE("consist braking: the holding brake waits for the motors to hold the c
 	hill_start const starting{1.1, 75.0};
 	CHECK(starting.back > -0.02);
 	CHECK(starting.position > 20.0);
+}
+
+TEST_CASE("consist braking: the pull of the grade is the one on the whole train, the vehicles turned round and the hauled ones too") {
+	using enum VehicleEnd;
+	test::vehicle lead{definition::fiz("elf_v1/21we-a"), 0.0, "lead", 1};
+	test::vehicle hauled{definition::fiz("4e_v1/4e")}; // the heavier one
+	REQUIRE(hauled->TotalMassxg > lead->TotalMassxg);
+	lead->DirAbsolute = 1;
+	lead->brakes.holding.releaseForce = 1.1;
+	REQUIRE(hauled->DirAbsolute == 0);
+	auto const holds = [&](double const Lead, double const Hauled) {
+		lead->RunningShape.dHtrack = Lead;
+		hauled->RunningShape.dHtrack = Hauled;
+		return physics::ConsistBrakeBlending::HoldsGrade(lead.physics());
+	};
+	CHECK_FALSE(holds(-0.02, 0.0)); // uphill, and no force of the motors
+	CHECK(holds(0.02, 0.0));
+	CHECK(holds(0.02, -0.02)); // not coupled yet
+	auto const couple = [&](VehicleEnd const End) {
+		lead->Attach(rear, End, &hauled.physics(), Coupling::coupler, true, false);
+		hauled->Attach(End, rear, &lead.physics(), Coupling::coupler, true, false);
+	};
+	couple(front); // the same way round: the same sign of the grade
+	CHECK_FALSE(holds(0.0, -0.02));
+	CHECK_FALSE(holds(0.02, -0.02));
+	CHECK(holds(-0.02, 0.04));
+	lead->Dettach(rear);
+	REQUIRE(lead->Couplers[rear].CouplingFlag.Empty());
+	hauled->Dettach(front);
+	couple(rear); // the other way round
+	CHECK_FALSE(holds(0.0, 0.02));
+	CHECK(holds(0.0, -0.02));
+	// no key, no waiting
+	lead->brakes.holding.releaseForce = 0.0;
+	CHECK(holds(-0.02, 0.02));
 }
 
 TEST_CASE("consist braking: the holding brake comes in under its speed and is off over twice of it") {

@@ -1632,6 +1632,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.traction.maxCurrent, "Imax", Input, "");
 	extract_value(inductionMotor.braking.cylinderPressureGain, "abed", Input, "");
 	extract_value(inductionMotor.braking.maxEpDeceleration, "edep", Input, "");
+	extract_value(inductionMotor.braking.losses, "EDLosses", Input, "");
 	extract_value(inductionMotor.logForce, "eimclf", Input, "");
 	extract_value(inductionMotor.inverterCount, "InvNo", Input, "");
 	extract_value(inductionMotor.inverterControlCouplings, "InvCtrCplFlag", Input, "");

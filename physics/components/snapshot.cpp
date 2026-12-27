@@ -321,6 +321,7 @@ struct physics::Vehicle::snapshot_members
 		// the ED brake of a unit handed over to the EP one before a stop
 		Visit("mededfadetime", V.brakes.blending.edFadeTime);
 		Visit("mededfadeforce", V.brakes.blending.edFadeForce);
+		Visit("mededfadingage", V.brakes.blending.edFadingAge);
 		// how long power has been asked for, which lets the holding brake of a unit go after its delay
 		Visit("stopbrakereleasetimer", V.brakes.holding.releaseTimer);
 	}

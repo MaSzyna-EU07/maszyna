@@ -1695,6 +1695,9 @@ class Vehicle
 	void SpeedControlByPosition(double dt);
 	void InductionMotorBrakeBlending(double ActiveInverters, double &PosRatio, double &tmp);
 	double EDShare(double Demand, double SpeedRamp) const;
+	bool ElectrodynamicLosses() const;
+	double GearEfficiency() const;
+	void TakeElectrodynamicLosses();
 	void InductionMotorDynamicBrakeFlag();
 	double InductionMotorBrakeRatio(double ActiveInverters, double edBCP);
 	void InductionMotorDrive(double dt);

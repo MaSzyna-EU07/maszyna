@@ -48,6 +48,22 @@ struct BrakeBlending
 	double edFadeTime = -1; // how long the ED brake has been handed over [s], negative when it isn't
 	double edFadeForce = 0; // the force of the ED brake of the consist as the handing over started [N]
 	bool edFading = false; // the ED brake of the vehicle fades with the time and not with the speed, as the lead vehicle has it
+	double edFadingAge = 0; // how long ago the lead vehicle said so [s]
+
+	// what the lead vehicle has the ED brake of this one do, in each of its steps
+	void SetFading(bool const Fading)
+	{
+		edFading = Fading;
+		edFadingAge = 0;
+	}
+	// a vehicle no lead one has reached for a second (its control coupling gone, say) has its ED brake fade with the speed again
+	void AgeFading(double const Dt)
+	{
+		if (edFading && (edFadingAge += Dt) > 1.0)
+		{
+			edFading = false;
+		}
+	}
 };
 
 // the electrodynamic brake of a DC unit and the EP brake beside it (the DCEMUED section of the .fiz)
@@ -68,8 +84,8 @@ struct HoldingBrake
 	double releaseTimer = 0.0; // how long power has been demanded without a break [s]
 	// HoldingSpeed: it comes in below this speed and is off again above twice of it [km/h]
 	double speed = 0.5;
-	// HoldingRelease: it lets go only once the motors of the unit give this many times the force the grade pulls the unit
-	// back with; 0 lets it go whatever they give
+	// HoldingRelease: it lets go only once the motors of the train give this many times the force the grade pulls the whole
+	// of it back with; 0 lets it go whatever they give
 	double releaseForce = 0.0;
 };
 

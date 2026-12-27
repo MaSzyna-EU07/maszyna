@@ -48,12 +48,29 @@ definition traxx() { return definition::fiz("e186_v2/eu47"); }
 
 } // namespace
 
-TEST_CASE("induction brake: less energy goes back to the line than the wheels give") {
+TEST_CASE("induction brake: without EDLosses the current of the braking comes from the formula of the driving") {
+	for (auto const *type : {"e186_v2/eu47", "e6act_v2/e6acta", "vectron_v1/wariant_7w"}) {
+		for (auto const gear : {1.0, 0.9}) {
+			CAPTURE(type);
+			CAPTURE(gear);
+			braking_car braked{definition::fiz(type).set("Engine", "TransEff", gear), 60.0};
+			REQUIRE(braked.ready);
+			REQUIRE(braked.returned_power() > 0.0);
+			auto const &drive{braked.car->inductionMotor};
+			auto const &state{drive.state};
+			// to the bit
+			CHECK(state.lineCurrent == state.torqueCurrent * braked.car->NPoweredAxles() * drive.inverterRatio * state.voltage / (braked.car->EngineVoltage - drive.converter.voltageDrop) + drive.converter.noLoadCurrent);
+			CHECK(state.efficiency == state.mechanicalPower / state.electricalPower);
+		}
+	}
+}
+
+TEST_CASE("induction brake: with EDLosses less energy goes back to the line than the wheels give") {
 	for (auto const *type : {"e186_v2/eu47", "e6act_v2/e6acta", "vectron_v1/wariant_7w"}) {
 		for (auto const speed : {40.0, 60.0, 90.0, 120.0}) {
 			CAPTURE(type);
 			CAPTURE(speed);
-			braking_car braked{definition::fiz(type), speed};
+			braking_car braked{definition::fiz(type).set("Engine", "EDLosses", "Yes"), speed};
 			REQUIRE(braked.ready);
 			REQUIRE(braked.wheel_power() > 100.0);
 			// the losses of the motors of these are some 4% of what the wheels give, and those of their slip
@@ -66,12 +83,12 @@ TEST_CASE("induction brake: less energy goes back to the line than the wheels gi
 	}
 }
 
-TEST_CASE("induction brake: the gear's losses help the brake, so the wheels get the whole force of the definition") {
+TEST_CASE("induction brake: with EDLosses the gear's losses help the brake, so the wheels get the whole force of the definition") {
 	for (auto const speed : {40.0, 140.0}) {
 		// under the force limit (Fh) and under the power limit (Ph)
 		CAPTURE(speed);
-		braking_car lossless{traxx(), speed};
-		braking_car geared{traxx().set("Engine", "TransEff", 0.9), speed};
+		braking_car lossless{traxx().set("Engine", "EDLosses", "Yes"), speed};
+		braking_car geared{traxx().set("Engine", "EDLosses", "Yes").set("Engine", "TransEff", 0.9), speed};
 		REQUIRE(lossless.ready);
 		REQUIRE(geared.ready);
 		CHECK(std::abs(geared.car->Ft()) == doctest::Approx(std::abs(lossless.car->Ft())).epsilon(0.002));
@@ -100,4 +117,5 @@ TEST_CASE("induction brake: driving, the gear's losses still come off the force 
 	auto const lossless{pull(traxx())};
 	REQUIRE(lossless > 10000.0);
 	CHECK(pull(traxx().set("Engine", "TransEff", 0.9)) == doctest::Approx(0.9 * lossless).epsilon(0.002));
+	CHECK(pull(traxx().set("Engine", "TransEff", 0.9).set("Engine", "EDLosses", "Yes")) == pull(traxx().set("Engine", "TransEff", 0.9)));
 }

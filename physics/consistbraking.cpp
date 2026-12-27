@@ -39,8 +39,6 @@ struct physics::ConsistBrakeBlending::Step {
     double FzadED { 0.0 };
     double FzadPN { 0.0 };
     float nPrzekrF { 0.f };
-    double tractive { 0.0 }; // the force of the motors on the wheels, the way the vehicles are set to go [N]
-    double rollback { 0.0 }; // the force the grade pulls the consist back with, against that way [N]; negative, on
     double fadeSpeed { 0.0 }; // the most of the speeds the ED brakes of the consist give their full force above [km/h]
     double wantedED { 0.0 }; // what the demand leaves to the ED brakes, before their delays and the handing over [N]
     bool fading { false }; // the ED brake is handed over by time
@@ -133,8 +131,6 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
                 1000; // chwilowo realizowane ED -> do pneumatyki
         Frj += std::max(vehicle->inductionMotor.state.maxForce, 0.0) *
             1000;// chwilowo realizowany napęd -> do utrzymującego
-        state.tractive += vehicle->Ft() * vehicle->DirAbsolute;
-        state.rollback -= vehicle->TotalMassxg * vehicle->RunningShape.dHtrack * vehicle->DirAbsolute;
         state.masa += vehicle->TotalMass();
         state.osie += vehicle->NAxles();
     }
@@ -195,9 +191,9 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         state.Fzad = std::min(state.LBR * state.FmaxED, state.FfulED);
     }
     // the holding brake lets go once power has been demanded for its delay (SBDReleaseDelay, none by default)
-    // and the motors hold the consist on the grade, where it has to wait for that (HoldingRelease)
+    // and the motors hold the train on the grade, where it has to wait for that (HoldingRelease)
     auto const demanded { Lead.UpdateStopBrakeRelease( state.eimic, dt1 ) };
-    auto const holdingbrakereleased { demanded && HoldsGrade( state, Lead ) };
+    auto const holdingbrakereleased { demanded && HoldsGrade( Lead ) };
     if (Lead.ShuntMode && false == holdingbrakereleased || state.doorisopen)
     {
         auto const sbd { ( Lead.brakes.spring.isActive && Lead.brakes.spring.releasesParking ? 0.0 : Lead.brakes.holding.deceleration ) };
@@ -205,10 +201,36 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
     }
 }
 
-bool physics::ConsistBrakeBlending::HoldsGrade(Step const &state, Vehicle const &Lead)
+bool physics::ConsistBrakeBlending::HoldsGrade(Vehicle const &Lead)
 {
     auto const release { Lead.brakes.holding.releaseForce };
-    return release <= 0.0 || state.tractive >= release * state.rollback;
+    if( release <= 0.0 ) {
+        return true;
+    }
+    // all of the train, a vehicle hauled among it too. one prepared for hauling has no direction of its own, so the way each
+    // stands comes from the couplers, from the lead vehicle on
+    auto tractive { Lead.Ft() * Lead.DirAbsolute }; // the force of the motors on the wheels, the way the train is to go [N]
+    auto rollback { -Lead.TotalMassxg * Lead.RunningShape.dHtrack * Lead.DirAbsolute }; // what the grade pulls it back with [N]
+    for( auto const end : { VehicleEnd::front, VehicleEnd::rear } ) {
+        auto const *vehicle { &Lead };
+        auto way { Lead.DirAbsolute };
+        auto ahead { end }; // the end of the vehicle the next one is at
+        while( vehicle->Couplers[ ahead ].CouplingFlag.HasAny( Coupling::coupler ) && vehicle->Couplers[ ahead ].Connected != nullptr ) {
+            auto const &coupler { vehicle->Couplers[ ahead ] };
+            auto const joined { coupler.ConnectedEnd() };
+            vehicle = coupler.Connected;
+            if( vehicle == &Lead ) {
+                return tractive >= release * rollback; // a ring, all of it counted
+            }
+            if( joined == ahead ) {
+                way = -way; // turned the other way round
+            }
+            tractive += vehicle->Ft() * way;
+            rollback -= vehicle->TotalMassxg * vehicle->RunningShape.dHtrack * way;
+            ahead = joined == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front;
+        }
+    }
+    return tractive >= release * rollback;
 }
 
 // the log of the braking of the consist opened, once it brakes while moving
@@ -340,7 +362,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
         PrzekrF[i] = false;
         FzED[i] = static_cast<float>(state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0);
         vehicle->SetAnPos(Lead.ScndS && false == state.fading ? state.LBR : FzED[i]);
-        vehicle->brakes.blending.edFading = state.fading;
+        vehicle->brakes.blending.SetFading( state.fading );
         FzEP[ i ] = static_cast<float>( state.FzadPN * vehicle->NAxles() ) / static_cast<float>( state.osie );
         ++i;
         vehicle->ShuntMode = Lead.ShuntMode;
