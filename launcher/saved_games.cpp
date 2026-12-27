@@ -135,6 +135,8 @@ bool back_to_list()
 	auto arguments{Global.test.arguments};
 	if (std::ranges::find(arguments, option) == arguments.end())
 		arguments.emplace_back(option);
+	// the list of the other one is read as it starts
+	simulation::snapshot::finish_saving();
 	std::string error;
 	auto const started{StartSelf(arguments, false, error)};
 	if (false == started.has_value())

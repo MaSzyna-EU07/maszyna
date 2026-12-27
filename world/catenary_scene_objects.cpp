@@ -100,7 +100,7 @@ void
 catenary_part_delete( TAnimModel *Model ) {
 
     if( Model == nullptr ) { return; }
-    simulation::State.delete_model( Model );
+    simulation::State.delete_unreferenced_model( Model );
 }
 
 // przęsła obok zmienionego: linie od nowa. Dwa przęsła w każdą stronę – kształt przęsła (zwis, połówka linki Y) zależy od sąsiada,

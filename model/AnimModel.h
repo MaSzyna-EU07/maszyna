@@ -15,9 +15,11 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
+#include <limits>
+#include <memory>
 #include <optional>
-
 #include <string_view>
 #include <vector>
 #include "utilities/Classes.h"
@@ -129,6 +131,40 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     // moves on from there as that one would have, to the event at its end
     part_motion Motion() const;
     void Motion(part_motion const &Motion);
+};
+
+class TAnimModel;
+
+// the instances whose parts events animate or whose skins they change: a model puts itself on the list the first time that happens and
+// leaves it as it's deleted, so a saved game needn't go through all the models of the scenery, some three million in the largest.
+// the list has no storage of its own, as the models of the scenery are deleted at the very end of the program
+class altered_model {
+
+public:
+	explicit altered_model(TAnimModel const *Model) : m_model{Model}, m_next{s_first}
+	{
+		if (m_next != nullptr)
+			m_next->m_previous = this;
+		s_first = this;
+	}
+	~altered_model()
+	{
+		if (m_next != nullptr)
+			m_next->m_previous = m_previous;
+		(m_previous != nullptr ? m_previous->m_next : s_first) = m_next;
+	}
+	altered_model(altered_model const &) = delete;
+	altered_model &operator=(altered_model const &) = delete;
+
+	static altered_model const *first() { return s_first; }
+	altered_model const *next() const { return m_next; }
+	TAnimModel const *model() const { return m_model; }
+
+private:
+	inline static altered_model *s_first{nullptr};
+	TAnimModel const *m_model;
+	altered_model *m_previous{nullptr};
+	altered_model *m_next;
 };
 
 // opakowanie modelu, określające stan egzemplarza
@@ -322,6 +358,14 @@ public:
     bool m_texturesprefetched { false }; // the renderer had the data of its textures read ahead (gfx.textures.streaming)
     material_data m_materialdata;
     std::array<bool, 4> m_skinschanged {}; // see SkinChanged()
+    // where the instance was put in the table of them, see instance_table::place_of()
+    static constexpr std::uint32_t no_place { std::numeric_limits<std::uint32_t>::max() };
+    std::uint32_t m_tableplace { no_place };
+    // puts the instance on the list of those changed since they were read (altered_model)
+    void mark_altered() {
+        if( m_altered == nullptr ) {
+            m_altered = std::make_unique<altered_model>( this ); } }
+    std::unique_ptr<altered_model> m_altered;
     part_poses editorPoses; // see EditorPoses()
 
     std::string asText; // tekst dla wyświetlacza znakowego
@@ -400,6 +444,20 @@ public:
 
 class instance_table : public basic_table<TAnimModel> {
 
+public:
+	bool insert(TAnimModel *Item)
+	{
+		Item->m_tableplace = static_cast<std::uint32_t>(m_items.size());
+		return basic_table::insert(Item);
+	}
+	// they would leave the instance without its place
+	bool insert(TAnimModel *Item, std::string Name) = delete;
+	bool insert_unborn(TAnimModel *Item) = delete;
+	// the place of the instance in the table, or the size of the table for one which isn't there. the instances keep it themselves: a
+	// map of all of them would take over a hundred megabytes in the largest sceneries
+	std::size_t place_of(TAnimModel const *Item);
+	// the instances of the table whose parts events animate or whose skins they changed, in the order of the table
+	std::vector<TAnimModel const *> altered();
 };
 
 //---------------------------------------------------------------------------
