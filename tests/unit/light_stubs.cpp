@@ -49,6 +49,10 @@ vehicle_table Vehicles; // NOSONAR(cpp:S5421) the engine's extern global, declar
 TTrackFollower::~TTrackFollower() = default;
 TAnim::~TAnim() = default;
 TDynamicObject::~TDynamicObject() = default; // for the table of the vehicles; the tests take theirs out of it, they are no objects
+TDimension const &TDynamicObject::Dimensions() const { // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+	static TDimension const size{3.0, 15.0, 4.5};
+	return size;
+}
 double TDynamicObject::radius() const { return 10.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 double TDynamicObject::GetVelocity() const { return 0.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 float TDynamicObject::CompartmentLightIntensity() const { return 0.5f; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
