@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -30,6 +31,19 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
+
+// the name of the file; none when it can't be put in the characters of the system
+std::optional<std::string> nameOf(std::filesystem::path const &File)
+{
+	try
+	{
+		return File.filename().string();
+	}
+	catch (std::system_error const &)
+	{
+		return std::nullopt;
+	}
+}
 
 std::string lowered(std::string Text)
 {
@@ -48,15 +62,8 @@ std::filesystem::path scenery_file(std::filesystem::path const &Name)
 	auto const wanted{lowered(path.filename().string())};
 	for (std::filesystem::directory_iterator entry{folder, error}, end; entry != end; entry.increment(error))
 	{
-		try
-		{
-			if (lowered(entry->path().filename().string()) == wanted)
-				return entry->path();
-		}
-		catch (std::system_error const &)
-		{
-			// the name can't be put in the characters of the system, so it isn't the one looked for: on to the next entry
-		}
+		if (auto const name{nameOf(entry->path())}; name.has_value() && lowered(*name) == wanted)
+			return entry->path();
 	}
 	return path;
 }
