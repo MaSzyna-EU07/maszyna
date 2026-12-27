@@ -243,7 +243,7 @@ public:
 	void LoadEndTrainset( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	void LoadTime( scenario_values::Time const &Values, scene::scratch_data &Scratchpad );
 	void LoadFirstInit( scene::scratch_data &Scratchpad );
-	void LoadLua( scenario_values::Lua const &Values ) const;
+	void LoadLua( scenario_values::Lua const &Values );
 	TDynamicObject * MakeVehicle( scenario_values::Vehicle const &Values, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::function<std::string()> const &Place );
 	void AddVehicle( TDynamicObject &Vehicle, std::function<std::string()> const &Place ) const;
 	// the name of a node as the loader keeps it: none is no name
@@ -366,6 +366,12 @@ private:
     // with world.load.records: makes the packages the includes of the scenario stand for from their records, ahead of the statement read
     // after their include, a slice of the time of a step at a time. returns: whether they are made
     bool make_packages( deserializer_state &State );
+    // at FirstInit, ahead of what looks for the models by their names: makes the models left to the streaming which more refers to than
+    // the index of the scenario knew, and leaves what else only shows of the regions of the packages to it (add_shows())
+    void make_referred_models( std::string const &Scenariofile );
+    // the models of the names looked for which lie in the tiles of the surroundings, as nothing referred to them when the scenario was
+    // compiled: made at the start, their tiles leaving them out
+    void make_surroundings_models( std::string const &Scenariofile );
     // binds the functions of the keywords of the statements to the parser and the scratchpad of the state
     void bind_statements( deserializer_state &State );
     // the statement the keyword begins
@@ -544,6 +550,9 @@ private:
     bool made_again() const { return m_tilemade != nullptr && m_tilemade->again; }
     // while the packages are made from their records: the instances whose model and skin the next ones take (make_packages())
     std::unordered_map<std::string, TAnimModel const *> *m_modeltwins { nullptr };
+    // till FirstInit: the regions of the logic whose models the streaming makes later, and the Lua scripts the scenario ran
+    std::vector<std::unique_ptr<world_load::ReadRegion>> m_leftregions;
+    std::vector<std::string> m_luafiles;
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
     struct region_source {
