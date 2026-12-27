@@ -597,6 +597,7 @@ int eu07_application::init(int Argc, char *Argv[])
 		}
 		std::error_code error;
 		std::filesystem::current_path(model_view::GameFolder(), error);
+		crashdump::UseCurrentFolder();
 	}
 	// a test run is known before anything is logged: whoever started it reads its result on the standard output,
 	// which the log isn't written to then (eu07/maszyna#541)
