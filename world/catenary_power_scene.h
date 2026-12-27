@@ -44,12 +44,11 @@ struct catenary_power_feeder {
     int trips { 0 };               // wyłączenia z rzędu
 };
 bool catenary_power_feeder_state( std::string const &Name, catenary_power_feeder &State );
-// podgląd obwodów w edytorze (użytkownik 2026-11-30): część obwodu (wyspa), do której należy przęsło w miejscu Point (rzut na
-// przęsło; przęsło z izolatorem sekcyjnym ma dwie). Numer to skrót nazwy zasilacza części (circuit::island_feed): nie zmienia się,
-// gdy obwód dzieli się gdzie indziej, ale nie znaczy sam przez się "połączone": dwie części zasilane z jednej podstacji (np. z
-// obu stron, z otwartym odłącznikiem sekcyjnym między nimi) łączy jej szyna, więc mają ten sam numer, choć wzdłuż toru są
-// rozcięte. -1 - bez zasilacza (odpięte, za otwartym odłącznikiem, poza obwodem). Earthed: w tej części jest zwarcie z szynami
-// (odłącznik uszyniony)
+// the circuit seen in the editor: the number of the section the span belongs to at the place Point (its projection on the span; a span
+// with a section insulator is in two). A section is what the spans, the connections and the closed disconnectors join, up to the
+// busbars of the substations and the cabins (catenary_power::mapping::section); its number comes from the feeder the current comes in
+// by, so the feeders of one substation differ, and it doesn't change when the circuit is divided somewhere else. -1: no supply (behind an open
+// disconnector, out of the circuit). Earthed: a short to the rails there (an earthed disconnector)
 int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, bool &Earthed );
 // tryb uproszczony (użytkownik 2026-11-30): przęsło łańcucha bez podstacji / kabiny i bez zasilacza scenerii, niepołączone z takimi -
 // ma napięcie nominalne łańcucha, bez obwodu (odłączniki, izolatory i wyłączniki nic nie robią)

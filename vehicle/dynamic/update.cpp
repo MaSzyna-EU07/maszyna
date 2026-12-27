@@ -885,7 +885,7 @@ void TDynamicObject::drawFromWire( TAnimPant &Pantograph, bool const front, doub
     }
     // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
     if( lastvoltage == 0.0 && false == broken && powered ) {
-        playPantographContactSounds( front );
+        playPantographContactSounds( front ? VehicleEnd::front : VehicleEnd::rear );
     }
 }
 
@@ -920,12 +920,11 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
     ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) * fPantCurrent * dt1 / 3600000.0;
 }
 
-// the sounds of the pantographs in the front or the rear half of the vehicle coming up to the wire
-void TDynamicObject::playPantographContactSounds( bool const Front )
+// the sounds of the pantographs of the given end coming up to the wire
+void TDynamicObject::playPantographContactSounds( VehicleEnd const End )
 {
     for( auto &pantograph : m_pantographsounds ) {
-        auto const place { pantograph.sPantUp.offset().z };
-        if( Front ? place > 0 : place < 0 ) {
+        if( pantograph.heard_at == End ) {
             pantograph.sPantUp.play( sound_flags::exclusive );
         }
     }
@@ -1051,21 +1050,15 @@ bool TDynamicObject::pantographArmsDriven() const
         && ( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() );
 }
 
-namespace {
-
-// the sounds of the pantographs dropping in the half of the vehicle, chosen by the offset along the vehicle
-template <typename Sounds, typename Half>
-void play_pantograph_drops( Sounds &sounds, Half const inHalf ) {
-
-    for( auto &pantograph : sounds ) {
-        if( inHalf( pantograph.sPantDown.offset().z ) ) {
-            // limit to pantographs located in the given half of the vehicle
+// the sounds of the pantographs of the given end dropping
+void TDynamicObject::playPantographDropSounds( VehicleEnd const End )
+{
+    for( auto &pantograph : m_pantographsounds ) {
+        if( pantograph.heard_at == End ) {
             pantograph.sPantDown.play( sound_flags::exclusive );
         }
     }
 }
-
-} // namespace
 
 // the sound of the pantographs dropping, at the end whose pantograph went down
 void TDynamicObject::playPantographDropSounds()
@@ -1079,7 +1072,7 @@ void TDynamicObject::playPantographDropSounds()
         }
         else {
             // pantograph dropping
-            play_pantograph_drops( m_pantographsounds, []( float const offset ) { return offset > 0; } );
+            playPantographDropSounds( front );
         }
         m_pantographsoundstate[ front ] = physics->pantographs[ front ].is_active;
     }
@@ -1090,7 +1083,7 @@ void TDynamicObject::playPantographDropSounds()
         }
         else {
             // pantograph dropping
-            play_pantograph_drops( m_pantographsounds, []( float const offset ) { return offset < 0; } );
+            playPantographDropSounds( rear );
         }
         m_pantographsoundstate[ rear ] = physics->pantographs[ rear ].is_active;
     }
@@ -1292,7 +1285,7 @@ void TDynamicObject::RadioStop()
         if( false == Mechanik->AIControllFlag()
          && simulation::Train != nullptr
          && simulation::Train->Dynamic() == this ) {
-            ui::Transcripts.AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
+            ui::Transcripts().AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
         }
     }
 };

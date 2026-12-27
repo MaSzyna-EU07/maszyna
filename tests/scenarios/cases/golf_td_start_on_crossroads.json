@@ -1,0 +1,25 @@
+{
+  "description": "a car with an AI driver starts at 20 km/h on the crossroads of golf_td_turn_to_signal, on the way out of the road from the side, and stops at the signal at stop 120 m from the middle. The AI looks at the road ahead from the crossroads, with no road before them to tell where the car came from: the game used to close there.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_turn_signal.scn",
+  "vars": {
+    "car": "road\\golf none golf",
+    "start": "autotest_road_a 206.0 20.0"
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 60,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 10,
+      "stop_speed": 0.5,
+      "hold": 10,
+      "min_distance": 90,
+      "max_distance": 118
+    }
+  ]
+}

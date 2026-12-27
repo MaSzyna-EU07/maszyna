@@ -25,6 +25,8 @@ class celestial_body
 	void setTemperature(float Temperature);
 	// sets surface pressure in milibars
 	void setPressure(float Pressure);
+	// takes the time zone from the clock of the simulation
+	void init_time_zone();
 
   protected:
 	struct celestialbody
@@ -56,8 +58,6 @@ class celestial_body
 
 	celestialbody &elements() { return m_body; }
 	celestialbody const &elements() const { return m_body; }
-	// takes the time zone from the clock of the simulation
-	void init_time_zone();
 	// the days the orbital elements count from, at the current time; sets the universal time of the observer as well
 	double day_number();
 	// the hour angle and the elevation with no correction, from the declination and the right ascension

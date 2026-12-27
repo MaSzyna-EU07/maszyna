@@ -1,0 +1,25 @@
+{
+  "description": "A junction of roads with a colour of markings and a kind of median there aren't: the log has to tell of both, with the name of the junction, as it does of those of a road, and of none of the junction beside it.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_junction_unknown_words.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 5,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Bad junction: unknown colour of markings \"whtie\" defined for junction \"autotest_junction_bad\""
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bad junction: unknown kind of median \"isalnd\" defined for junction \"autotest_junction_bad\""
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad junction: .*autotest_junction_good"
+    }
+  ]
+}

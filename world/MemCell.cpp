@@ -107,7 +107,12 @@ TCommandType TMemCell::CommandCheck()
 
 bool TMemCell::Load(cParser *parser)
 {
-    auto const words { ReadMemCellWords( *parser ) };
+    Load( ReadMemCellWords( *parser ) );
+    return true;
+}
+
+void TMemCell::Load( MemCellWords const &words )
+{
     m_area.center = words.center;
     szText = words.text;
     fValue1 = words.value1;
@@ -117,7 +122,6 @@ bool TMemCell::Load(cParser *parser)
     if (false == words.ended)
         Error("endmemcell statement missing");
     CommandCheck();
-    return true;
 }
 
 void TMemCell::PutCommand( TController *Mech, glm::dvec3 const *Loc ) const

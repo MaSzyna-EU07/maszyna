@@ -132,7 +132,8 @@ class AirCompressor
 	// the pressures of the occupied cab, where they follow it
 	void SelectCab(int const Cab)
 	{
-		if (false == config.cabDependent)
+		// with the fault set the pressures stay out of reach; they follow the cab again once it's gone
+		if (false == config.cabDependent || IsFaulty())
 		{
 			return;
 		}
@@ -148,6 +149,8 @@ class AirCompressor
 		}
 	}
 
+	// whether SetFault() moved the pressures out of reach
+	bool IsFaulty() const { return config.minPressure < 0.0 || config.maxPressure < 0.0; }
 	// the fault the scenery can set (the damage events): its pressures moved out of reach, so it never starts; and back
 	void SetFault(bool const State)
 	{
