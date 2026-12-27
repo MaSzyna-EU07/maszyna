@@ -54,6 +54,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/driverfigure.h"
+#include "vehicle/pantographsounds.h"
 #include "vehicle/continuousload.h"
 #include "rendering/renderer.h"
 #include "editor/editorTerrainStreamer.hpp"
@@ -505,7 +506,7 @@ void TDynamicObject::loadAnimationCounts( cParser &parser ) {
         }
     if (sm) // o ile są bardziej złożone animacje
     {
-        pAnimated = new TSubModel *[sm]; // tabela na animowane submodele
+        pAnimated = new TSubModel *[sm]{}; // tabela na animowane submodele
         for (k = 0; k < iAnimations; ++k)
             pAnimations[k].smElement = pAnimated + pAnimations[k].iShift; // przydzielenie wskaźnika do tabelki
     }
@@ -2367,13 +2368,17 @@ void TDynamicObject::positionMMediaSoundEmitters() {
 
     // pantographs
     if( pants != nullptr ) {
+        // whether the model has the pantograph: its arms, or the clip in their place
+        auto const shown = []( TAnim const &Pantograph ) {
+            return Pantograph.smElement[ 0 ] != nullptr || Pantograph.fParamPants->clip.has_value(); };
+        auto const anyshown { std::any_of( pants, pants + iAnimType[ ANIM_PANTS ], shown ) };
         std::size_t pantographindex { 0 };
         for( auto &pantographsounds : m_pantographsounds ) {
-            auto const pantographoffset {
-                glm::vec3(
-                    0.f,
-                    pants[ pantographindex ].fParamPants->vPos.y,
-                    -pants[ pantographindex ].fParamPants->vPos.x ) };
+            auto const &pantograph { pants[ pantographindex ] };
+            auto const pantographoffset { pantograph_sound::offset( pantograph.fParamPants->vPos ) };
+            if( pantograph_sound::heard( shown( pantograph ), anyshown ) ) {
+                pantographsounds.heard_at = PantographEnd( static_cast<int>( pantographindex ) );
+            }
             pantographsounds.sPantUp.offset( pantographoffset );
             pantographsounds.sPantDown.offset( pantographoffset );
             if( pantographsounds.arc.empty() ) {

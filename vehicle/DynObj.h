@@ -432,6 +432,8 @@ private:
         sound_source sPantDown { sound_placement::external };
         // the crackle of an arc at a break of the contact ("pantographarc:" of the .mmd, else made by the simulator)
         sound_source arc { sound_placement::external, 250.f };
+        // the end whose pantograph it sounds for, by the number of it and not by its place; none for one the model doesn't have
+        std::optional<VehicleEnd> heard_at;
     };
 
     struct door_sounds {
@@ -998,9 +1000,10 @@ private:
     void updatePantograph( int i, int activepantographs, double fPantCurrent, double &fCurrent, double dt1 );
     void drawFromWire( TAnimPant &Pantograph, bool const front, double const fPantCurrent, double &fCurrent );
     void updatePantographVoltage( int i, TAnimPant *p, double PantDiff, bool icebreak, double fPantCurrent, double &fCurrent, double dt1 );
-    void playPantographContactSounds( bool Front );
+    void playPantographContactSounds( VehicleEnd End );
     void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
     void playPantographDropSounds();
+    void playPantographDropSounds( VehicleEnd End );
     void updateWipers( double dt1 );
     void updateMirrors( double dt1 );
 public:
