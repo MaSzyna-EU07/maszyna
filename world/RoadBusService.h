@@ -96,8 +96,6 @@ class service
 	double m_pause{0.0}; // s the bus waits before it's let out again, 0 until it fails to go
 };
 
-} // class TDynamicObject;
-
-namespace road_busstop
+} // namespace road_busstop
 
 //---------------------------------------------------------------------------

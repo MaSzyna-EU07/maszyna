@@ -370,7 +370,7 @@ TEST_CASE("road bus bay: a bus stands for its time with the doors open, then wai
 	CHECK(service.lane() == road_busstop::traffic::stopped);
 	// on its way out nobody comes by, and the next one waits for its own time
 	int const next{0};
-	sight = {&next, true, true, true, true, true, false};
+	sight = {reinterpret_cast<TDynamicObject const *>(&next), true, true, true, true, true, false};
 	run(30.0);
 	CHECK_FALSE(service.released());
 	CHECK(service.lane() == road_busstop::traffic::stopped);
