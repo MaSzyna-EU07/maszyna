@@ -212,6 +212,8 @@ struct source_input {
     source parameters;                  // name, voltage, resistance, breaker (node doesn't matter)
     std::array<double, 3> location {};
     bool section { false };             // sectioning cabin (the entry "section"): a busbar without a source
+    bool each_part { false };           // without connections: a cable to each part of the line with its name, not to the nearest one only
+                                        // (a power source of the scenery, which feeds all the chains naming it)
     // connections (disconnectors with a cable): the feeder enters the line only there. Without connections: by a cable in one place, to the end
     // of a span with its name nearest to the feeder; a sectioning cabin without connections: in each part of the line with its name (it joins the lines of the tracks)
     std::vector<feed_input> feeds;
@@ -259,8 +261,9 @@ struct mapping {
 //   (as in the old network); different feeders: a gap (a section insulator, an insulated overlap span);
 // - the spans of a common run with the same feeder are connected by the ends less than 3 m apart (jumpers 0640 at the crossing masts),
 //   and when none are that near (the masts of the chains are shifted against each other), by the nearest pair of ends;
-// - a feeder is connected by a cable to the nearest end of a span with its name, in each part of the line which has such ends;
-//   a sectioning cabin likewise, but its busbar has no source: it joins the parts (the lines of both tracks);
+// - a feeder without connections is connected by a cable to the nearest end of a span with its name; one of the scenery (each_part) in
+//   each part of the line which has such ends, a sectioning cabin likewise, but its busbar has no source: it joins the parts (the lines
+//   of both tracks);
 // - resistance of a span: the wires + the track (rails) over the length of the span.
 // Previous: state of the breakers of the old circuit (by name), so that rebuilding it during a run doesn't clear it
 // PreviousBreakers: state of the breakers of the outlets of the old circuit (by name)
