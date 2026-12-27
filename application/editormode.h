@@ -1397,6 +1397,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::array<char, 64> m_openscenery_search{};
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
+	void ask_open_scenery();
 	void render_open_scenery_popup();
 	// File / Open scenery shows of the scenery chosen its description and the changelog of its versions, read only, with going back
 	// to a version and the deletion asked about. File / Save version saves and makes a version: a time stamp and a text of what
@@ -3171,6 +3172,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void rails_count();
 	rails_settings m_rails;
 	rail_data::stretch_settings m_rails_cut; // the settings the stretches were made with
+	std::optional<glm::dvec2> m_rails_origin; // the origin of the scenery the lines were placed by
 	rail_data::dataset m_rails_data;
 	std::vector<rails_line> m_rails_lines;
 	std::vector<rails_plan> m_rails_plans;

@@ -11,11 +11,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include "hardware/protocol/protocol_defs.h"
 #include "input/command.h"
+#include "utilities/transparenthash.h"
 
 // command namespace of the hardware api
 // the list is generated from simulation::Commands_descriptions, with hardware metadata added on top,
@@ -53,7 +55,7 @@ public:
 	static command_registry const &instance();
 
 	std::vector<command_descriptor> const &entries() const { return m_entries; }
-	command_descriptor const *find( std::string const &Name ) const;
+	command_descriptor const *find( std::string_view const Name ) const;
 
 private:
 // methods
@@ -61,7 +63,7 @@ private:
 
 // members
 	std::vector<command_descriptor> m_entries;
-	std::unordered_map<std::string, std::size_t> m_index;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> m_index;
 };
 
 } // namespace hardware
