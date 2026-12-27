@@ -33,6 +33,7 @@ http:
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/TrackPoint.h"
+#include "world/TrackSleepers.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
@@ -47,6 +48,7 @@ http:
 #include <format>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <span>
 #include <string_view>
@@ -1445,6 +1447,12 @@ struct turnout_scale
 	ImVec2 screen(glm::dvec2 const &Point) const { return ImVec2(left + static_cast<float>(Point.x) * scale, base + static_cast<float>(Point.y) * scale); }
 };
 
+// the colour of the diverging tracks on the plan, read on the light panels too
+ImU32 diverging_colour()
+{
+	return ImGui::GetColorU32(ui_style::Ink(ImVec4(1.0f, 0.82f, 0.24f, 1.0f)));
+}
+
 // the diverging tracks first, the main ones over them
 void draw_turnout_lines(ImDrawList *list, std::vector<std::vector<glm::dvec2>> const &lines, turnout_scale const &place)
 {
@@ -1456,8 +1464,23 @@ void draw_turnout_lines(ImDrawList *list, std::vector<std::vector<glm::dvec2>> c
 			std::vector<ImVec2> drawn;
 			for (auto const &point : line)
 				drawn.push_back(place.screen(point));
-			list->AddPolyline(drawn.data(), static_cast<int>(drawn.size()), main ? IM_COL32(235, 235, 235, 255) : IM_COL32(255, 210, 60, 255), 0, 2.0f);
+			list->AddPolyline(drawn.data(), static_cast<int>(drawn.size()), main ? ImGui::GetColorU32(ImGuiCol_Text) : diverging_colour(), 0, 2.0f);
 		}
+}
+
+// the number of a switch in a circle, as on its row of the panel and in the view
+void draw_switch_number(ImDrawList *list, ImVec2 const &centre, std::size_t const number, bool const lit)
+{
+	auto const text{std::to_string(number)};
+	auto const size{ImGui::CalcTextSize(text.c_str())};
+	list->AddCircleFilled(centre, std::round(ImGui::GetFontSize() * 0.62f), lit ? IM_COL32(255, 210, 60, 255) : IM_COL32(52, 98, 216, 255));
+	list->AddText(ImVec2(std::round(centre.x - size.x * 0.5f), std::round(centre.y - size.y * 0.5f)), lit ? IM_COL32(20, 20, 20, 255) : IM_COL32(255, 255, 255, 255), text.c_str());
+}
+
+// the timbers of a scenery object by the name of its file alone, the way to it is in the tooltip
+std::string timber_label(std::string const &Model)
+{
+	return Model.empty() ? std::string{STR_C("As in eu07.ini")} : Model.substr(Model.find_last_of('/') + 1);
 }
 } // namespace
 
@@ -1497,14 +1520,14 @@ void editor_mode::draw_turnout_plan(turnout_view const &view, std::string const 
 		auto const text{format("1:%.1f", 1.0 / std::tan(angle))};
 		auto const size{ImGui::CalcTextSize(text.c_str())};
 		auto const at{place.screen(glm::dvec2{far_along, offset})};
-		list->AddText(ImVec2(std::round(at.x - size.x - 2.0f), std::round(offset > 0.0 ? at.y - size.y - 1.0f : at.y + 1.0f)), IM_COL32(255, 210, 60, 255), text.c_str());
+		list->AddText(ImVec2(std::round(at.x - size.x - 2.0f), std::round(offset > 0.0 ? at.y - size.y - 1.0f : at.y + 1.0f)), diverging_colour(), text.c_str());
 	}
 	if (diverging.radius > 0.0f)
 	{
 		auto const text{format("R %.0f", static_cast<double>(diverging.radius))};
 		auto const size{ImGui::CalcTextSize(text.c_str())};
 		auto const at{place.screen(glm::dvec2{far_along * 0.45, offset * 0.25})};
-		list->AddText(ImVec2(std::round(at.x - size.x * 0.5f), std::round(offset > 0.0 ? at.y + 3.0f : at.y - size.y - 3.0f)), IM_COL32(255, 210, 60, 200), text.c_str());
+		list->AddText(ImVec2(std::round(at.x - size.x * 0.5f), std::round(offset > 0.0 ? at.y + 3.0f : at.y - size.y - 3.0f)), diverging_colour(), text.c_str());
 	}
 	auto const text{format("%.2f m", far_along)};
 	auto const size{ImGui::CalcTextSize(text.c_str())};
@@ -1557,12 +1580,10 @@ void editor_mode::render_standing_drive(TTrack &Switch, switch_drive const &driv
 		flip_switch_drive(Switch);
 }
 
-// the drive of the switch, or one to put by it; Named: with the name of the switch, of the two of a double one
-void editor_mode::render_turnout_drive(TTrack &Switch, bool const Named)
+// the drive of the switch, or one to put by it
+void editor_mode::render_turnout_drive(TTrack &Switch)
 {
 	ImGui::PushID(&Switch);
-	if (Named)
-		ImGui::TextUnformatted(Switch.name().c_str());
 	if (false == EditorIncludes.scanned())
 		ImGui::TextDisabled("%s", STR_C("Looking for the templates..."));
 	else if (auto const drive{find_switch_drive(Switch, false)})
@@ -1577,6 +1598,216 @@ void editor_mode::render_turnout_drive(TTrack &Switch, bool const Named)
 			place_switch_drive(Switch);
 	}
 	ImGui::PopID();
+}
+
+void editor_mode::render_switch_equipment(TTrack &Track)
+{
+	auto const slip{slip_of(Track)};
+	auto const set{double_of(Track)};
+	std::vector<TTrack *> switches;
+	std::vector<TTrack *> parts;
+	if (slip.has_value())
+	{
+		switches = slip->switches;
+		parts = slip->parts;
+	}
+	else if (set.has_value())
+	{
+		switches = {set->first, set->second};
+		parts = {set->first, set->link, set->second};
+	}
+	else if (Track.eType == tt_Switch)
+		switches = parts = {&Track};
+	else if (false == Track.m_crossings.empty())
+	{
+		// a crossing has no drive, only the timbers, of both its tracks
+		parts = {&Track};
+		for (auto *other : Track.m_crossings)
+			if (other != nullptr && false == other->m_editorremoved)
+				parts.push_back(other);
+	}
+	else
+		return;
+	auto const open{switches.empty() ? ImGui::CollapsingHeader(STR_C("Timbers##switchequipment"), ImGuiTreeNodeFlags_DefaultOpen) : ImGui::CollapsingHeader(STR_C("Drive and timbers##switchequipment"), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("The drives which throw the switches, each by its switch, and the model of the timbers under them");
+	if (false == open)
+		return;
+	ImGui::PushID("switchequipment");
+	if (switches.size() > 1)
+	{
+		render_equipment_plan(parts, switches);
+		render_equipment_drives(switches);
+	}
+	else if (switches.size() == 1)
+		render_turnout_drive(*switches.front());
+	render_equipment_timbers(parts);
+	ImGui::PopID();
+}
+
+// the slip or the double switch in plan, drawn wider across than it is, with the numbers of its switches at their blades
+void editor_mode::render_equipment_plan(std::vector<TTrack *> const &Parts, std::vector<TTrack *> const &Switches) const
+{
+	auto const &first{Switches.front()->m_paths.front()};
+	auto const origin{first.points[segment_data::point::start]};
+	auto const chord{plan_of(first.points[segment_data::point::end] - origin)};
+	if (glm::length(chord) < 1e-3)
+		return;
+	auto const axis{glm::normalize(chord)};
+	glm::dvec2 const normal{-axis.y, axis.x};
+	auto shape{turnout_lines_of(Parts, origin, axis, normal)};
+	glm::dvec2 low{0.0};
+	glm::dvec2 high{0.0};
+	for (auto const &line : shape.lines)
+		for (auto const &point : line)
+		{
+			low = glm::min(low, point);
+			high = glm::max(high, point);
+		}
+	auto const font{ImGui::GetFontSize()};
+	auto const width{ImGui::GetContentRegionAvail().x};
+	auto const height{std::round(font * 6.0f)};
+	auto const top{ImGui::GetCursorScreenPos()};
+	ImGui::Dummy(ImVec2(width, height));
+	auto *list{ImGui::GetWindowDrawList()};
+	list->AddRectFilled(top, ImVec2(top.x + width, top.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.35f));
+	// the numbers beside the tracks have room at the edges
+	auto const pad{std::round(font * 1.4f)};
+	auto const scale{(width - 2.0 * pad) / std::max(1.0, high.x - low.x)};
+	auto const stretch{std::clamp((height - 2.0 * pad) / (std::max(0.5, high.y - low.y) * scale), 1.0, 4.0)};
+	auto const middle{0.5 * (low.y + high.y)};
+	for (auto &line : shape.lines)
+		for (auto &point : line)
+			point.y = (point.y - middle) * stretch;
+	turnout_scale const place{top.x + pad - static_cast<float>(low.x * scale), top.y + 0.5f * height, static_cast<float>(scale)};
+	draw_turnout_lines(list, shape.lines, place);
+	for (std::size_t i = 0; i < Switches.size(); ++i)
+	{
+		auto const relative{plan_of(Switches[i]->m_paths.front().points[segment_data::point::start] - origin)};
+		glm::dvec2 const blades{glm::dot(relative, axis), (glm::dot(relative, normal) - middle) * stretch};
+		auto const at{place.screen(blades)};
+		list->AddCircleFilled(at, 3.0f, IM_COL32(230, 80, 230, 255));
+		auto const beside{std::round(font * (blades.y < 0.0 ? -0.95f : 0.95f))};
+		draw_switch_number(list, ImVec2(at.x, at.y + beside), i + 1, Switches[i] == selected_track());
+	}
+}
+
+// the drive of each switch of the set under its number and name; one for all of them first
+void editor_mode::render_equipment_drives(std::vector<TTrack *> const &Switches)
+{
+	scan_switch_drives(false);
+	auto const &families{m_switch.drives};
+	if (EditorIncludes.scanned() && false == families.empty() && begin_fields("##alldrives", 0.4f))
+	{
+		std::vector<int> standing;
+		for (auto const *track : Switches)
+		{
+			auto const drive{find_switch_drive(*track, false)};
+			standing.push_back(drive.has_value() ? drive->family : -2);
+		}
+		auto const same{std::ranges::all_of(standing, [&standing](int const Family) { return Family == standing.front(); })};
+		auto const known{same && standing.front() >= 0 && standing.front() < static_cast<int>(families.size())};
+		auto label{std::string{STR_C("different")}};
+		if (known)
+			label = families[standing.front()].name;
+		else if (same)
+			label = STR_C("choose...");
+		field_row("Drives of all##switchequipment");
+		if (ImGui::BeginCombo("##alldrives", label.c_str()))
+		{
+			for (int i = 0; i < static_cast<int>(families.size()); ++i)
+				if (ImGui::Selectable(families[i].name.c_str(), known && standing.front() == i))
+					set_switch_drives(Switches, i);
+			ImGui::EndCombo();
+		}
+		item_tooltip("Puts this drive by every switch of the set, in place of the ones standing there, in one step of the undo");
+		ImGui::EndTable();
+	}
+	for (std::size_t i = 0; i < Switches.size(); ++i)
+	{
+		auto &track{*Switches[i]};
+		auto const selected{&track == selected_track()};
+		ImGui::PushID(&track);
+		ImGui::Separator();
+		auto const at{ImGui::GetCursorScreenPos()};
+		auto const room{std::round(ImGui::GetFontSize() * 1.8f)};
+		if (ImGui::Selectable("##switch", selected, 0, ImVec2(0.0f, ImGui::GetFrameHeight())) && false == selected)
+			select_track(&track);
+		if (ImGui::IsItemHovered())
+		{
+			m_equipment_hovered = &track;
+			m_equipment_frame = ImGui::GetFrameCount();
+			ImGui::SetTooltip("%s", STR_C("Lights the switch up in the view, a click selects it"));
+		}
+		auto *list{ImGui::GetWindowDrawList()};
+		draw_switch_number(list, ImVec2(at.x + room * 0.5f, at.y + ImGui::GetFrameHeight() * 0.5f), i + 1, selected);
+		list->AddText(ImVec2(at.x + room, at.y + ImGui::GetStyle().FramePadding.y), ImGui::GetColorU32(ImGuiCol_Text), track.name().c_str());
+		ImGui::PopID();
+		render_turnout_drive(track);
+	}
+	ImGui::Separator();
+}
+
+void editor_mode::set_switch_drives(std::vector<TTrack *> const &Switches, int const Family)
+{
+	// the choice for the next switch laid isn't changed by it
+	auto const chosen{m_switch.drive};
+	auto done{0};
+	std::string refusals;
+	for (auto const *track : Switches)
+	{
+		auto const standing{find_switch_drive(*track)};
+		if (standing.has_value() && standing->family == Family)
+			continue;
+		m_switch.drive = Family;
+		if (standing.has_value() ? replace_switch_drive(*track, Family, false) : place_switch_drive(*track))
+		{
+			if (done > 0)
+				join_last_steps();
+			++done;
+		}
+		else
+			refusals += (refusals.empty() ? "" : "\n") + track->name() + ": " + m_switch.status;
+	}
+	m_switch.drive = chosen;
+	m_switch.status = refusals.empty() ? format(STR_P("Drive set at %d switch", "Drive set at %d switches", static_cast<long long>(done)), done) : refused(refusals);
+	ui()->set_status(m_switch.status, false == refusals.empty());
+}
+
+// the model of the timbers under the tracks of the set which cross or part, the same for all of them
+void editor_mode::render_equipment_timbers(std::vector<TTrack *> const &Tracks)
+{
+	std::vector<TTrack *> tracks;
+	std::ranges::copy_if(Tracks, std::back_inserter(tracks), [](TTrack const *Track) { return Track->eType == tt_Switch || false == Track->m_crossings.empty(); });
+	if (tracks.empty() || false == begin_fields("##timbers", 0.4f))
+		return;
+	auto const &model{tracks.front()->m_timber_model_name};
+	auto const same{std::ranges::all_of(tracks, [&model](TTrack const *Track) { return Track->m_timber_model_name == model; })};
+	std::optional<std::string> picked;
+	field_row("Timbers##switchequipmentfield");
+	if (ImGui::BeginCombo("##timbers", same ? timber_label(model).c_str() : STR_C("different")))
+	{
+		if (ImGui::Selectable(timber_label({}).c_str(), same && model.empty()))
+			picked = std::string{};
+		for (auto const &choice : track_sleepers::pack_models())
+			if (choice.timber && ImGui::Selectable(timber_label(choice.name).c_str(), same && model == choice.name))
+				picked = choice.name;
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s\n%s", STR_C("The model of the timbers under the whole switch, slip or crossing. The tracks behind it with sleeper models of their own go on with its timbers where their sleepers would meet"), model.c_str());
+	ImGui::EndTable();
+	if (std::ranges::none_of(track_sleepers::pack_models(), [](track_sleepers::pack_model const &Model) { return Model.timber; }))
+		ImGui::TextDisabled("%s", STR_C("No timber models in the scenery data"));
+	else if (same && model.empty() && Global.Sleepers3D.empty())
+		ImGui::TextDisabled("%s", STR_C("eu07.ini sets no timbers: choose a model to lay them"));
+	if (picked.has_value() && (false == same || *picked != model))
+		tracks_apply(tracks, [&picked](TTrack &Track) {
+			if (Track.m_timber_model_name == *picked)
+				return false;
+			Track.m_timber_model_name = *picked;
+			Track.m_timber_skin_name.clear();
+			return true;
+		}, true, "Timber model");
 }
 
 // the rails of the switch cut at its frog, and its movable nose
@@ -1808,9 +2039,7 @@ void editor_mode::render_turnout_ui()
 		if (angle > 1e-6)
 			ImGui::Text(STR_C("Angle 1:%.2f (%.4f deg), R in the entry %.0f m"), 1.0 / std::tan(angle), glm::degrees(angle), diverging.radius);
 	}
-	render_turnout_drive(*track, set.has_value());
-	if (set.has_value())
-		render_turnout_drive(*set->second, true);
+	render_switch_equipment(*track);
 	render_turnout_frogs(track);
 	if (false == m_switch.status.empty())
 		editor_flow::message_line(m_switch.status, m_switch.status == m_switch.refusal ? editor_flow::kRefused : ImGui::GetStyleColorVec4(ImGuiCol_Text));
@@ -2175,6 +2404,7 @@ void editor_mode::render_path_ui()
 	// the template of a switch, a slip or a crossing, another one picked in place
 	if (geometry)
 		render_switch_template(*track, true);
+	render_switch_equipment(*track);
 	std::vector const tracks{track};
 	render_track_select_tools(tracks);
 	render_track_geometry(tracks);
@@ -3471,9 +3701,33 @@ void editor_mode::draw_slip_selected(screen_projection const &projection, ImDraw
 	if (selected == nullptr || m_switch.slide.active)
 		return;
 	if (auto const slip{slip_of(*selected)})
+	{
 		for (auto const *part : slip->parts)
 			for (auto const &path : part->m_paths)
 				draw_path_line(projection, drawlist, path, overlay_color::highlight);
+		draw_switch_numbers(projection, drawlist, slip->switches);
+	}
+	else if (auto const set{double_of(*selected)})
+		draw_switch_numbers(projection, drawlist, {set->first, set->second});
+}
+
+// the numbers of the switches of the set at their blades, as the panel lists them, the one under the mouse there lit up
+void editor_mode::draw_switch_numbers(screen_projection const &projection, ImDrawList *drawlist, std::vector<TTrack *> const &Switches) const
+{
+	if (m_track_tab != track_tab::path && m_track_tab != track_tab::turnout)
+		return;
+	auto const *hovered{ImGui::GetFrameCount() - m_equipment_frame <= 1 ? m_equipment_hovered : nullptr};
+	for (std::size_t i = 0; i < Switches.size(); ++i)
+	{
+		auto const *track{Switches[i]};
+		if (track == hovered)
+			for (auto const &path : track->m_paths)
+				draw_path_line(projection, drawlist, path, overlay_color::marked);
+		// beside the start of its blades, where its drive goes
+		auto const spot{editor_track::drive_spot_of(*track)};
+		if (ImVec2 at; projection.project(spot.has_value() ? spot->location : track->m_paths.front().points[segment_data::point::start], at))
+			draw_switch_number(drawlist, at, i + 1, track == hovered || track == selected_track());
+	}
 }
 
 // where the path under the cursor would be split

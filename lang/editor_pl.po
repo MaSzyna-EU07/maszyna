@@ -36718,3 +36718,45 @@ msgstr "Plan ułożonej linii: LPM na prostej przeciąga jej końce albo środek
 
 msgid "the road can't be changed: "
 msgstr "nie da się zmienić drogi: "
+
+msgid "Drive and timbers##switchequipment"
+msgstr "Napęd i podrozjazdnice##switchequipment"
+
+msgid "Timbers##switchequipment"
+msgstr "Podrozjazdnice##switchequipment"
+
+msgid "The drives which throw the switches, each by its switch, and the model of the timbers under them"
+msgstr "Napędy przestawiające zwrotnice, każdy przy swojej, i model podrozjazdnic pod nimi"
+
+msgid "Drives of all##switchequipment"
+msgstr "Wszystkie napędy##switchequipment"
+
+msgid "Puts this drive by every switch of the set, in place of the ones standing there, in one step of the undo"
+msgstr "Stawia ten napęd przy każdej zwrotnicy zestawu w miejsce obecnych, w jednym kroku cofania"
+
+msgid "Lights the switch up in the view, a click selects it"
+msgstr "Podświetla zwrotnicę w widoku, kliknięcie ją zaznacza"
+
+msgid "Timbers##switchequipmentfield"
+msgstr "Podrozjazdnice##switchequipmentfield"
+
+msgid "The model of the timbers under the whole switch, slip or crossing. The tracks behind it with sleeper models of their own go on with its timbers where their sleepers would meet"
+msgstr "Model podrozjazdnic pod całym rozjazdem lub skrzyżowaniem. Tory za nim, które mają własny model podkładów, leżą na tych samych podrozjazdnicach tam, gdzie ich podkłady by się nałożyły"
+
+msgid "No timber models in the scenery data"
+msgstr "W danych scenerii nie ma modeli podrozjazdnic"
+
+msgid "eu07.ini sets no timbers: choose a model to lay them"
+msgstr "eu07.ini nie ustawia podrozjazdnic: wybierz model, żeby je ułożyć"
+
+msgid "different"
+msgstr "różne"
+
+msgid "choose..."
+msgstr "wybierz..."
+
+msgid "Drive set at %d switch"
+msgid_plural "Drive set at %d switches"
+msgstr[0] "Napęd ustawiony przy %d zwrotnicy"
+msgstr[1] "Napęd ustawiony przy %d zwrotnicach"
+msgstr[2] "Napęd ustawiony przy %d zwrotnicach"

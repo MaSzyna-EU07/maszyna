@@ -3991,6 +3991,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int frame{-1};
 		int revision{-1}; // of the drives scanned
 		std::size_t instances{0};
+		std::size_t steps{0}; // of the history
 	};
 	std::optional<drives_standing> m_drives_standing; // emptied when an include changes
 	std::string missing_drive_variant(int const Family, bool const Rightswitch, bool const Driveright) const;
@@ -4677,7 +4678,17 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct turnout_view;
 	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
 	void render_standing_drive(TTrack &Switch, switch_drive const &drive);
-	void render_turnout_drive(TTrack &Switch, bool const Named);
+	void render_turnout_drive(TTrack &Switch);
+	// the drives and the timbers of the switch, the double switch, the slip or the crossing the track is part of, all in one place
+	void render_switch_equipment(TTrack &Track);
+	void render_equipment_plan(std::vector<TTrack *> const &Parts, std::vector<TTrack *> const &Switches) const;
+	void render_equipment_drives(std::vector<TTrack *> const &Switches);
+	void render_equipment_timbers(std::vector<TTrack *> const &Tracks);
+	// a drive of the family put by each of the switches, in place of the one it has, in one step of the undo
+	void set_switch_drives(std::vector<TTrack *> const &Switches, int const Family);
+	void draw_switch_numbers(screen_projection const &projection, ImDrawList *drawlist, std::vector<TTrack *> const &Switches) const;
+	TTrack const *m_equipment_hovered{nullptr}; // the switch whose row of the panel the mouse is over
+	int m_equipment_frame{-1}; // the frame it was over it
 	void render_turnout_frogs(TTrack *track);
 	void flip_double_turnout(turnout_view const &view);
 	void flip_turnout(turnout_view const &view);

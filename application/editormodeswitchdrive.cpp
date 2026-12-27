@@ -329,7 +329,9 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 	scan_switch_drives(Wait);
 	auto &kept{m_drives_standing};
 	auto const instances{static_cast<std::size_t>(scene::Layers.instance_count())};
-	if (kept.has_value() && kept->frame == ImGui::GetFrameCount() && kept->revision == tool.drives_revision && kept->instances == instances &&
+	// a panel shows them on every frame: read anew twice a second there, or as soon as anything was edited
+	auto const fresh{kept.has_value() && (kept->frame == ImGui::GetFrameCount() || (false == Wait && ImGui::GetFrameCount() - kept->frame < 30 && kept->steps == m_history.size()))};
+	if (fresh && kept->revision == tool.drives_revision && kept->instances == instances &&
 	    std::ranges::none_of(kept->by_switch, [](auto const &Drive) {
 		    auto const &included{scene::Layers.instance(Drive.second.standing.instance)};
 		    return included.removed || included.dead;
@@ -340,6 +342,7 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 	kept->frame = ImGui::GetFrameCount();
 	kept->revision = tool.drives_revision;
 	kept->instances = instances;
+	kept->steps = m_history.size();
 	for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 	{
 		auto const variant{variants.find(standing.file)};
@@ -348,8 +351,8 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 		for (auto const &suffix : drive_switches(standing.file, variants))
 		{
 			// a drive described for the editor goes before one of Rainsted set to the same switch, which the editor kept beside it
-			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), standing, family, index)};
-			if (false == fresh && entry->second.family < 0 && family >= 0)
+			auto const [entry, first]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), standing, family, index)};
+			if (false == first && entry->second.family < 0 && family >= 0)
 				entry->second = switch_drive{standing, family, index};
 		}
 	}
