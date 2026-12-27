@@ -213,3 +213,30 @@ TEST_CASE("compressor: it needs a converter unless the main circuit or the engin
 		CHECK(compressor_vehicle(0.0, power)->air.compressor.NeedsConverter());
 	}
 }
+
+TEST_CASE("compressor: a fault holds also where the pressures follow the occupied cab") {
+	auto definition{definition::load("wagon")};
+	definition.set("Brake", "Vv", 1.0).set("Brake", "MinCP", 6.5).set("Brake", "MaxCP", 8.0).set("Brake", "MinCP_B", 7.0).set("Brake", "MaxCP_B", 9.0);
+	definition.set("Brake", "CompressorSpeed", 0.01).set("Brake", "CompressorPower", "Main").set("Cntrl", "CompressorStart", "Automatic");
+	vehicle vehicle{definition};
+	auto &compressor{vehicle->air.compressor};
+	REQUIRE(compressor.config.cabDependent);
+	compressor.SelectCab(1);
+	REQUIRE(compressor.config.maxPressure == doctest::Approx(8.0));
+
+	compressor.SetFault(true);
+	for (auto const cab : {1, 0, -1}) {
+		CAPTURE(cab);
+		compressor.SelectCab(cab);
+		CHECK(compressor.IsFaulty());
+		CHECK(compressor.config.minPressure < 0.0);
+		CHECK(compressor.config.maxPressure < 0.0);
+	}
+
+	// repaired, it works at the pressures of the cab again
+	compressor.SetFault(false);
+	CHECK_FALSE(compressor.IsFaulty());
+	compressor.SelectCab(-1);
+	CHECK(compressor.config.minPressure == doctest::Approx(7.0));
+	CHECK(compressor.config.maxPressure == doctest::Approx(9.0));
+}

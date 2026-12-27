@@ -101,6 +101,24 @@ struct texture_source : public ITexture {
     virtual void
         unload_object() {
             release(); }
+    std::shared_ptr<void>
+        keep() override {
+            auto held { keeper.lock() };
+            if( held == nullptr ) {
+                held = std::make_shared<char>();
+                keeper = held;
+            }
+            // the generated ones have no file to be read from again
+            drawninto = ( ( type != "make:" ) && ( type != "internalsrc:" ) );
+            return held; }
+    // not to be released as unused: static, or kept by someone (keep())
+    bool
+        kept() const {
+            return ( is_static || ( false == keeper.expired() ) ); }
+    // whether the data is to be read from the file again after the release now made, instead of kept: the texture is streamed, or was
+    // drawn into, and the size and the format it has now aren't those of the data read from the file
+    bool
+        read_again();
     // another thread of the renderer works on the texture (makes its object from the data, which it reads too): what it holds isn't for
     // the other threads to read until it's done
     virtual bool
@@ -146,6 +164,8 @@ struct texture_source : public ITexture {
     std::shared_ptr<texture_request> request; // data being read by a worker thread
     bool reload_on_use = false; // the data was dropped along with the gl texture of a far texture, it's read again when the texture is needed
     bool is_static = false; // is excluded from garbage collection
+    std::weak_ptr<void> keeper; // held by those who keep the texture made (keep())
+    bool drawninto = false; // was kept for an image drawn into it since it was read from its file
     bool is_rendertarget = false; // is used as postfx rendertarget, without loaded data
     bool is_texstub = false; // for make_from_memory internal_src: functionality
     // only what the file says of the texture is read (its size, format and alpha), not its data: the null renderer makes no texture.
@@ -293,9 +313,10 @@ public:
     void
         release_unneeded();
     // takes a texture the scene has never drawn out of both the gfx card and the memory, e.g. the image of a picker scrolled
-    // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep
+    // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep,
+    // unless Drawn is set
     void
-        unload( texture_handle const Texture );
+        unload( texture_handle const Texture, bool const Drawn = false );
     // debug performance string
     std::string
         info() const;

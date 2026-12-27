@@ -9,6 +9,7 @@
 #include "vehicle/Driver.h"
 #include "model/AnimModel.h"
 #include "application/application.h"
+#include "application/hostonly.h"
 #include "vehicle/DynObj.h"
 #include "world/worldgeometry.h"
 #include "simulation/scenerystations.h"
@@ -780,6 +781,8 @@ ui::semaphore_window::semaphore_window(ui_panel &panel, std::shared_ptr<map::sem
 
 void ui::semaphore_window::render_content()
 {
+	host_only const hostonly;
+	hostonly.line();
 	for (auto &model : m_sem->models)
 	{
 		ImGui::PushID(model);
@@ -849,6 +852,8 @@ ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launc
 
 void ui::launcher_window::render_content()
 {
+	host_only const hostonly;
+	hostonly.line();
 	ImGui::TextUnformatted(data_name_to_utf8(m_switch->name).c_str());
 
 	const std::string &open_label =
@@ -889,6 +894,9 @@ void ui::track_switch_window::render_content()
     ImGui::TextUnformatted(data_name_to_utf8(m_switch->name).c_str());
 
     highlight.clear();
+
+    host_only const hostonly;
+    hostonly.line();
 
     std::array<std::string, 4> names = { "ac", "ad", "bc", "bd" };
 
@@ -935,6 +943,8 @@ void ui::obstacle_insert_window::render_content()
 		return;
 	}
 
+	host_only const hostonly;
+	hostonly.line();
 	ImGui::TextUnformatted(STR_C("Insert obstacle:"));
 	for (auto const &[entryFirst, entrySecond] : m_obstacles)
 	{
@@ -967,6 +977,8 @@ ui::obstacle_remove_window::obstacle_remove_window(ui_panel &panel, std::shared_
 
 void ui::obstacle_remove_window::render_content()
 {
+	host_only const hostonly;
+	hostonly.line();
 	if (ImGui::Button(STR_C("Delete obstacle"))) {
 		m_relay.post(user_command::deletemodel, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(), &m_obstacle->model_name);
 
@@ -1010,6 +1022,8 @@ void drawCommandCombo(std::array<char, 128> &Buffer)
 
 void ui::vehicle_click_window::render_content()
 {
+	host_only const hostonly;
+	hostonly.line();
 	ImGui::TextUnformatted(STR_C("Light signal:"));
 
 	if (ImGui::Button(STR_C("none"))) {

@@ -90,11 +90,16 @@ void limitUnconfirmed(asio::ip::tcp::socket &socket, std::chrono::seconds const 
 // what the sessions share. the thread of the server alone touches it, but for the atomics and what handover guards
 struct Hub
 {
-	std::string page;
-	std::string timetable{"{}"};
-	std::string state{"{}"};
-	std::string screens{"[]"};
-	std::string fullNote{R"("full")"};
+	// what every device is told alike
+	struct Texts
+	{
+		std::string page;
+		std::string timetable{"{}"};
+		std::string state{"{}"};
+		std::string screens{"[]"};
+		std::string fullNote{R"("full")"};
+	};
+	Texts texts;
 	// the last image of a screen as a jpeg, and its number among all of them
 	struct Frame
 	{
@@ -309,9 +314,9 @@ class Session : public std::enable_shared_from_this<Session>
 		if (false == hub.secrets.token.empty() && valueOf(query, "t") != hub.secrets.token)
 			Send(responseOf("403 Forbidden", "text/plain; charset=utf-8", "scan the QR code shown by the simulator"));
 		else if (path == "/" || path == "/rozklad" || path == "/ekran")
-			Send(responseOf("200 OK", "text/html; charset=utf-8", hub.page));
+			Send(responseOf("200 OK", "text/html; charset=utf-8", hub.texts.page));
 		else if (path == "/api/timetable.json")
-			Send(responseOf("200 OK", hub.secrets.key.empty() ? "application/json; charset=utf-8" : "text/plain", hub.Text(std::format(R"({{"timetable":{},"state":{}}})", hub.timetable, hub.state))));
+			Send(responseOf("200 OK", hub.secrets.key.empty() ? "application/json; charset=utf-8" : "text/plain", hub.Text(std::format(R"({{"timetable":{},"state":{}}})", hub.texts.timetable, hub.texts.state))));
 		else if (path == "/events")
 			stream(screenNumber(valueOf(query, "screen")), valueOf(query, "me").substr(0, longestName));
 		else if (path == "/touch")
@@ -370,7 +375,7 @@ class Session : public std::enable_shared_from_this<Session>
 			// the page is told, with the texts of its buttons and the screens to pick from, then the connection closes; it asks again
 			// after a while
 			Send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\nretry: 5000\n\n" +
-			     hub.Event("timetable", hub.timetable) + hub.Event("screens", hub.screens) + hub.Event("full", hub.fullNote));
+			     hub.Event("timetable", hub.texts.timetable) + hub.Event("screens", hub.texts.screens) + hub.Event("full", hub.texts.fullNote));
 			return;
 		}
 		screen = watchedScreen;
@@ -384,9 +389,9 @@ class Session : public std::enable_shared_from_this<Session>
 		Send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\n"
 		     "X-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 2000\n\n");
 		Send(hub.Event("seat", std::format(R"("{}")", seat)));
-		Send(hub.Event("timetable", hub.timetable));
-		Send(hub.Event("state", hub.state));
-		Send(hub.Event("screens", hub.screens));
+		Send(hub.Event("timetable", hub.texts.timetable));
+		Send(hub.Event("state", hub.texts.state));
+		Send(hub.Event("screens", hub.texts.screens));
 		if (screen >= 0 && false == hub.frames[screen].jpeg.empty())
 			Send(hub.Event("frame", frameNote(screen, hub.frames[screen].serial)));
 		watchForClose();
@@ -599,7 +604,7 @@ PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::stri
 	impl->hub.secrets = std::move(secrets);
 	impl->hub.times = times;
 	auto const address{localOnly ? asio::ip::address_v4::loopback() : asio::ip::address_v4::any()};
-	impl->hub.page = std::move(page);
+	impl->hub.texts.page = std::move(page);
 	auto listening{false};
 	auto attempt{0};
 	while (attempt < attempts && false == listening && port + attempt <= 0xFFFF)
@@ -660,36 +665,36 @@ std::vector<std::string> const &PhoneServer::Rejected() const
 void PhoneServer::PublishTimetable(std::string json)
 {
 	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable {
-		if (text == state->hub.timetable)
+		if (text == state->hub.texts.timetable)
 			return;
-		state->hub.timetable = std::move(text);
-		state->hub.Broadcast(state->hub.Event("timetable", state->hub.timetable));
+		state->hub.texts.timetable = std::move(text);
+		state->hub.Broadcast(state->hub.Event("timetable", state->hub.texts.timetable));
 	});
 }
 
 void PhoneServer::PublishState(std::string json)
 {
 	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable {
-		if (text == state->hub.state)
+		if (text == state->hub.texts.state)
 			return;
-		state->hub.state = std::move(text);
-		state->hub.Broadcast(state->hub.Event("state", state->hub.state));
+		state->hub.texts.state = std::move(text);
+		state->hub.Broadcast(state->hub.Event("state", state->hub.texts.state));
 	});
 }
 
 void PhoneServer::PublishFullNote(std::string json)
 {
-	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable { state->hub.fullNote = std::move(text); });
+	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable { state->hub.texts.fullNote = std::move(text); });
 }
 
 void PhoneServer::PublishScreens(std::vector<std::string> const &names)
 {
 	auto list{nlohmann::json(names).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)};
 	asio::post(impl->context, [state = impl.get(), text = std::move(list)]() mutable {
-		if (text == state->hub.screens)
+		if (text == state->hub.texts.screens)
 			return;
-		state->hub.screens = std::move(text);
-		state->hub.Broadcast(state->hub.Event("screens", state->hub.screens));
+		state->hub.texts.screens = std::move(text);
+		state->hub.Broadcast(state->hub.Event("screens", state->hub.texts.screens));
 	});
 }
 
