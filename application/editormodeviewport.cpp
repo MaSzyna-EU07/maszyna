@@ -285,7 +285,7 @@ void editor_mode::geotools_tools(std::vector<tool_button> &Buttons)
 	                     [this]() { choose_geotools_page(insert); });
 	Buttons.emplace_back(icon::field_photos, STR_C("Field photos"), nullptr, STR_C("The photos taken with a phone along the line, as pins where they were taken"), m_geotools_page == photos,
 	                     [this]() { choose_geotools_page(photos); });
-	Buttons.emplace_back(icon::green_strips, STR_C("Green strips"), nullptr, STR_C("The textures of the ground and the 3D grass along a line, in zones from the edge of the track bed"), m_geotools_page == verge,
+	Buttons.emplace_back(icon::green_strips, STR_C("Green strips"), nullptr, STR_C("The textures of the ground, the 3D grass and the bushes along a line, in zones from the edge of the track bed"), m_geotools_page == verge,
 	                     [this]() { choose_geotools_page(verge); });
 }
 

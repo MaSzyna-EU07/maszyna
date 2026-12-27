@@ -28,7 +28,6 @@ double constexpr leastSpacing{0.25}; // m
 double constexpr mostMetres{1000.0}; // of a width, a noise or a spacing
 
 // the channels of the noise (heightmap::natural_noise), apart from those of the slopes (1 to 3)
-int constexpr endChannel{20};
 int constexpr borderChannel{30}; // and on, one for each border
 int constexpr clumpChannel{130}; // and on, one for each zone
 
@@ -172,8 +171,6 @@ bool InSight(std::vector<Sight> const &sights, glm::dvec2 const &place, double c
 Strip::Strip(track_bed::Axis const &line, std::vector<track_bed::Axis> const &beds, Section const &section, std::vector<Zone> zones, std::uint32_t const seed)
     : m_section{section}, m_zones{std::move(zones)}, m_seed{seed}
 {
-	m_section.noise = bounded(m_section.noise, 0.0, mostMetres);
-	m_section.noiseScale = bounded(m_section.noiseScale, 0.5, mostMetres);
 	m_section.across = bounded(m_section.across, 0.0, mostMetres);
 	double border{0.0};
 	for (auto &zone : m_zones)
@@ -187,9 +184,23 @@ Strip::Strip(track_bed::Axis const &line, std::vector<track_bed::Axis> const &be
 	if (line.Size() < 2)
 		return;
 	m_length = line.station.back();
+	findBounds(line);
 	add(line, true);
 	for (auto const &axis : beds)
 		add(axis, false);
+}
+
+void Strip::findBounds(track_bed::Axis const &line)
+{
+	m_low = glm::dvec2{std::numeric_limits<double>::max()};
+	m_high = -m_low;
+	for (std::size_t k = 0; k + 1 < line.Size(); ++k)
+	{
+		if (line.station[k + 1] < m_section.from || line.station[k] > m_section.to)
+			continue;
+		m_low = glm::min(m_low, glm::min(line.points[k], line.points[k + 1]) - m_section.across);
+		m_high = glm::max(m_high, glm::max(line.points[k], line.points[k + 1]) + m_section.across);
+	}
 }
 
 void Strip::add(track_bed::Axis const &axis, bool const measure)
@@ -210,6 +221,9 @@ void Strip::add(track_bed::Axis const &axis, bool const measure)
 		auto const reach{measure ? m_section.across : m_reach + std::max(segment.halfFrom, segment.halfTo)};
 		auto const low{glm::min(segment.from, segment.to) - reach};
 		auto const high{glm::max(segment.from, segment.to) + reach};
+		// no place of the strip lies outside its rectangle, so nothing is the nearest to one there
+		if (low.x > m_high.x || low.y > m_high.y || high.x < m_low.x || high.y < m_low.y)
+			continue;
 		for (auto z = cellOf(low.y, lookupCell); z <= cellOf(high.y, lookupCell); ++z)
 			for (auto x = cellOf(low.x, lookupCell); x <= cellOf(high.x, lookupCell); ++x)
 				m_cells[cellKey(x, z)].push_back(m_segments.size());
@@ -247,8 +261,7 @@ std::optional<Spot> Strip::At(glm::dvec2 const &place) const
 	}
 	if (beyond || nearest > m_section.across || spot.outside <= 0.0 || spot.outside > m_reach || false == m_section.sides[spot.side])
 		return std::nullopt;
-	auto const station{spot.station + (m_section.noise > 0.0 ? m_section.noise * heightmap::natural_noise(place.x, place.y, m_section.noiseScale, endChannel) : 0.0)};
-	if ((m_section.from > 0.0 && station < m_section.from) || (m_section.to < m_length && station >= m_section.to))
+	if ((m_section.from > 0.0 && spot.station < m_section.from) || (m_section.to < m_length && spot.station >= m_section.to))
 		return std::nullopt;
 	return spot;
 }
@@ -279,7 +292,11 @@ std::vector<double> Strip::Shares(glm::dvec2 const &place) const
 
 double Strip::Growth(std::size_t const zone, glm::dvec2 const &place) const
 {
-	auto const shares{Shares(place)};
+	return Growth(zone, place, Shares(place));
+}
+
+double Strip::Growth(std::size_t const zone, glm::dvec2 const &place, std::vector<double> const &shares) const
+{
 	if (zone >= shares.size() || shares[zone] <= 0.0)
 		return 0.0;
 	auto const &about{m_zones[zone]};

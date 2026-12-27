@@ -26,23 +26,23 @@ namespace verge_line
 
 double constexpr axisStep{5.0}; // m between the points of the axes
 
-inline glm::dvec2 planOf(glm::dvec3 const &point)
+inline glm::dvec2 PlanOf(glm::dvec3 const &point)
 {
 	return {point.x, point.z};
 }
 
-inline std::vector<glm::dvec2> pointsAlong(TTrack const &track, std::size_t const path)
+inline std::vector<glm::dvec2> PointsAlong(TTrack const &track, std::size_t const path)
 {
 	geometry::bezier const curve{track.m_paths[path]};
 	auto const steps{std::max(1, static_cast<int>(std::ceil(curve.plan_length() / axisStep)))};
 	std::vector<glm::dvec2> points;
 	for (int i = 0; i <= steps; ++i)
-		points.push_back(planOf(curve.point(static_cast<double>(i) / steps)));
+		points.push_back(PlanOf(curve.point(static_cast<double>(i) / steps)));
 	return points;
 }
 
 // the way a line of points ends
-inline glm::dvec2 endWay(std::vector<glm::dvec2> const &points)
+inline glm::dvec2 EndWay(std::vector<glm::dvec2> const &points)
 {
 	auto const way{points.back() - points[points.size() - 2]};
 	auto const length{glm::length(way)};
@@ -50,15 +50,15 @@ inline glm::dvec2 endWay(std::vector<glm::dvec2> const &points)
 }
 
 // the path of the track which goes on straightest from the end of the points, turned to start there; empty for none
-inline std::vector<glm::dvec2> pathOnward(TTrack const &track, std::vector<glm::dvec2> const &points)
+inline std::vector<glm::dvec2> PathOnward(TTrack const &track, std::vector<glm::dvec2> const &points)
 {
 	double constexpr joined{0.5}; // m between the ends of two tracks which meet
-	auto const way{endWay(points)};
+	auto const way{EndWay(points)};
 	std::vector<glm::dvec2> best;
 	auto straightest{0.5};
 	for (std::size_t path = 0; path < track.m_paths.size(); ++path)
 	{
-		auto next{pointsAlong(track, path)};
+		auto next{PointsAlong(track, path)};
 		if (glm::distance(next.back(), points.back()) < glm::distance(next.front(), points.back()))
 			std::ranges::reverse(next);
 		if (glm::distance(next.front(), points.back()) > joined)
@@ -74,7 +74,7 @@ inline std::vector<glm::dvec2> pathOnward(TTrack const &track, std::vector<glm::
 }
 
 // the points carried on over the tracks joined to the last one, straight on through the switches
-inline void walkOn(TTrack const *track, std::vector<glm::dvec2> &points, double const most)
+inline void WalkOn(TTrack const *track, std::vector<glm::dvec2> &points, double const most)
 {
 	std::set<TTrack const *> passed{track};
 	auto length{0.0};
@@ -86,7 +86,7 @@ inline void walkOn(TTrack const *track, std::vector<glm::dvec2> &points, double 
 		{
 			if (joined == nullptr || joined->m_editorremoved || passed.contains(joined))
 				continue;
-			if (auto path{pathOnward(*joined, points)}; false == path.empty())
+			if (auto path{PathOnward(*joined, points)}; false == path.empty())
 			{
 				onward = joined;
 				next = std::move(path);
@@ -104,7 +104,7 @@ inline void walkOn(TTrack const *track, std::vector<glm::dvec2> &points, double 
 	}
 }
 
-inline track_bed::Axis measuredAxis(std::vector<glm::dvec2> const &points)
+inline track_bed::Axis MeasuredAxis(std::vector<glm::dvec2> const &points)
 {
 	std::vector<track_bed::AxisPoint> made;
 	for (auto const &point : points)
@@ -123,6 +123,13 @@ class NearLine
 				m_cells.insert({cellOf(point.x) + around % 3 - 1, cellOf(point.y) + around / 3 - 1});
 	}
 	bool Holds(glm::dvec2 const &place) const { return m_cells.contains({cellOf(place.x), cellOf(place.y)}); }
+	// whether any of the rectangle is
+	bool Meets(glm::dvec2 const &low, glm::dvec2 const &high) const
+	{
+		return std::ranges::any_of(m_cells, [&low, &high](std::pair<int, int> const &cell) {
+			return cell.first >= cellOf(low.x) && cell.first <= cellOf(high.x) && cell.second >= cellOf(low.y) && cell.second <= cellOf(high.y);
+		});
+	}
 
   private:
 	static int cellOf(double const value) { return static_cast<int>(std::floor(value / 200.0)); } // the farthest a strip reaches across, and a bed beyond

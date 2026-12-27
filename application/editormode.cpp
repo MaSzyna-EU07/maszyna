@@ -2000,6 +2000,7 @@ bool editor_mode::update()
     m_photos.render_windows();
     m_verge.SetOpen(m_geotools_open && m_geotools_page == geotools_page::verge);
     m_verge.render_windows();
+    verge_book(); // read with the terrain, while its palette is still the one the files were written with
     m_mapimport.Show(m_geotools_open && m_geotools_page == geotools_page::insert);
     m_mapimport.update();
     m_mapimport.render_windows();
@@ -6259,8 +6260,7 @@ std::size_t editor_mode::place_fill_plants(fill_store::area const &Area, scene::
         auto const &location{Area.outline[i]};
         if (plant.gone || standing.contains(name) || false == simulation::Region->point_inside(location))
             continue;
-        auto const pick{std::min(Area.templates.size() - 1, static_cast<std::size_t>(plant.pick * static_cast<double>(Area.templates.size())))};
-        auto *model{simulation::State.create_model(Area.templates[pick], name, location, Layer)};
+        auto *model{simulation::State.create_model(Area.templates[std::min(plant.model, Area.templates.size() - 1)], name, location, Layer)};
         if (model == nullptr)
             continue;
         pose_fill_model(model, Area, 360.0 * plant.turn, plant.size);

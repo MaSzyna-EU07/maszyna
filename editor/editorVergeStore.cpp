@@ -28,6 +28,7 @@ namespace fs = std::filesystem;
 std::array<char const *, 3> constexpr grassNames{"left", "away", "grown"};
 char const *const stripsFile{"verge.yaml"};
 char const *const memoryFile{"verge.mem"};
+int constexpr fileVersion{1};
 
 void write(YAML::Emitter &out, VergeCover const &cover)
 {
@@ -43,8 +44,6 @@ void write(YAML::Emitter &out, VergeCover const &cover)
 	put("density", shape.density);
 	put("spacing", shape.spacing);
 	put("material", cover.material);
-	put("size", cover.size);
-	put("rotation", cover.rotation);
 	put("grass", std::string{grassNames[static_cast<std::size_t>(cover.grass)]});
 	put("grass_kind", cover.grassKind);
 	put("fullness", cover.fullness);
@@ -90,8 +89,6 @@ VergeCover readCover(YAML::Node const &from)
 	read(from, "density", shape.density);
 	read(from, "spacing", shape.spacing);
 	read(from, "material", cover.material);
-	read(from, "size", cover.size);
-	read(from, "rotation", cover.rotation);
 	std::string grass;
 	read(from, "grass", grass);
 	if (auto const named{std::ranges::find(grassNames, grass)}; named != grassNames.end())
@@ -142,6 +139,7 @@ VergeStrip readStrip(YAML::Node const &from)
 	strip.covers = readCovers(from["zones"]);
 	strip.room = readRoom(from["room"]);
 	read(from, "plants", strip.plants);
+	read(from, "lost", strip.lost);
 	return strip;
 }
 
@@ -166,6 +164,30 @@ template <typename Bytes_> std::optional<std::string> writeFile(fs::path const &
 	std::error_code ignored;
 	fs::remove(temporary, ignored);
 	return "can't write " + file.string();
+}
+
+std::optional<std::string> removeFile(fs::path const &file)
+{
+	std::error_code fault;
+	fs::remove(file, fault);
+	return static_cast<bool>(fault) ? std::optional{"can't remove " + file.string()} : std::nullopt;
+}
+
+// the file, if it's there, under a name no other one has
+std::optional<std::string> putAside(fs::path const &file)
+{
+	std::error_code fault;
+	if (false == fs::exists(file, fault))
+		return std::nullopt;
+	auto aside{file};
+	aside += ".old";
+	for (int number = 2; fs::exists(aside, fault); ++number)
+	{
+		aside = file;
+		aside += std::format(".old{}", number);
+	}
+	fs::rename(file, aside, fault);
+	return static_cast<bool>(fault) ? std::optional{"can't rename " + file.string()} : std::nullopt;
 }
 
 template <typename Bytes_> Bytes_ readFile(fs::path const &file)
@@ -202,6 +224,46 @@ void VergeBook::Remove(std::string_view const id)
 	std::erase_if(strips, [id](VergeStrip const &strip) { return strip.id == id; });
 }
 
+std::vector<verge::ChunkMemory const *> VergeBook::OthersOn(std::string_view const id, heightmap::chunk_key const &key) const
+{
+	std::vector<verge::ChunkMemory const *> others;
+	for (auto const &strip : strips)
+	{
+		if (strip.id == id || strip.memory == nullptr)
+			continue;
+		if (auto const there{strip.memory->find(key)}; there != strip.memory->end())
+			others.push_back(&there->second);
+	}
+	return others;
+}
+
+void VergeBook::HandDown(std::string_view const id, verge::Memory const &gone, verge::Memory const &still)
+{
+	verge::ChunkMemory const nothing;
+	for (auto &strip : strips)
+	{
+		if (strip.id == id || strip.memory == nullptr)
+			continue;
+		std::shared_ptr<verge::Memory> changed; // the book before keeps the old one
+		for (auto const &[key, known] : gone)
+		{
+			auto const there{strip.memory->find(key)};
+			if (there == strip.memory->end())
+				continue;
+			auto const left{still.find(key)};
+			auto memory{there->second};
+			verge::HandDown(memory, known, left != still.end() ? left->second : nothing);
+			if (memory == there->second)
+				continue;
+			if (changed == nullptr)
+				changed = std::make_shared<verge::Memory>(*strip.memory);
+			(*changed)[key] = std::move(memory);
+		}
+		if (changed != nullptr)
+			strip.memory = std::move(changed);
+	}
+}
+
 namespace verge
 {
 
@@ -210,7 +272,7 @@ std::string WriteStrips(VergeBook const &book)
 	YAML::Emitter out;
 	out.SetDoublePrecision(12);
 	out << YAML::Comment("the green strips laid in the editor (GeoTools); the simulation doesn't read this file");
-	out << YAML::BeginMap << YAML::Key << "version" << YAML::Value << 1 << YAML::Key << "strips" << YAML::Value << YAML::BeginSeq;
+	out << YAML::BeginMap << YAML::Key << "version" << YAML::Value << fileVersion << YAML::Key << "strips" << YAML::Value << YAML::BeginSeq;
 	for (auto const &strip : book.strips)
 	{
 		out << YAML::BeginMap;
@@ -222,6 +284,8 @@ std::string WriteStrips(VergeBook const &book)
 		out << YAML::Key << "room" << YAML::Value;
 		write(out, strip.room);
 		out << YAML::Key << "plants" << YAML::Value << YAML::Flow << strip.plants;
+		if (strip.lost > 0)
+			out << YAML::Key << "lost" << YAML::Value << strip.lost;
 		out << YAML::Key << "zones" << YAML::Value;
 		write(out, strip.covers, false);
 		out << YAML::EndMap;
@@ -236,6 +300,9 @@ std::optional<VergeBook> ReadStrips(std::string const &text)
 	{
 		auto const document{YAML::Load(text)};
 		if (false == document.IsMap() || false == document["strips"].IsSequence())
+			return std::nullopt;
+		// one of a newer version may hold what would be lost when it's written again
+		if (auto const version{document["version"]}; version && version.as<int>() > fileVersion)
 			return std::nullopt;
 		VergeBook book;
 		std::ranges::transform(document["strips"], std::back_inserter(book.strips), readStrip);
@@ -277,22 +344,24 @@ std::optional<VergeRecipe> ReadRecipe(std::string const &text)
 	}
 }
 
-std::optional<std::string> SaveBook(fs::path const &folder, VergeBook const &book, Palette const &palette)
+std::optional<std::string> SaveBook(fs::path const &folder, VergeBook const &book, Palette const &palette, bool const aside)
 {
+	if (aside)
+		for (auto const *name : {stripsFile, memoryFile})
+			if (auto error{putAside(folder / name)})
+				return error;
 	if (book.strips.empty())
 	{
-		std::error_code ignored;
-		fs::remove(folder / stripsFile, ignored);
-		fs::remove(folder / memoryFile, ignored);
-		return std::nullopt;
+		auto error{removeFile(folder / stripsFile)};
+		return error.has_value() ? error : removeFile(folder / memoryFile);
 	}
-	std::map<std::string, Memory> memories;
+	std::map<std::string, Memory const *> memories;
 	for (auto const &strip : book.strips)
 		if (strip.memory != nullptr)
-			memories.try_emplace(strip.id, *strip.memory);
+			memories.try_emplace(strip.id, strip.memory.get());
 	auto const bytes{WriteMemories(memories, palette)};
 	if (bytes.empty())
-		return "can't pack the memory of the green strips";
+		return "the memory of the green strips is too large to be written: remove some of them";
 	if (auto error{writeFile(folder / memoryFile, bytes)})
 		return error;
 	return writeFile(folder / stripsFile, WriteStrips(book));
@@ -315,9 +384,18 @@ VergeBook LoadBook(fs::path const &folder, Palette const &palette, std::string &
 		trouble = std::string{memoryFile} + " can't be read: what was changed by hand isn't told from what the strips made";
 		return std::move(*book);
 	}
+	std::size_t lost{0};
 	for (auto &strip : book->strips)
-		if (auto found{memories->find(strip.id)}; found != memories->end())
-			strip.memory = std::make_shared<Memory const>(std::move(found->second));
+	{
+		auto const found{memories->find(strip.id)};
+		if (found == memories->end())
+			continue;
+		strip.memory = std::make_shared<Memory const>(std::move(found->second.memory));
+		strip.lost += found->second.lost;
+		lost += found->second.lost;
+	}
+	if (lost > 0)
+		trouble = std::format("{}: on {} chunks it isn't known what the ground was before the strips", memoryFile, lost);
 	return std::move(*book);
 }
 

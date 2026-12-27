@@ -48,12 +48,11 @@ struct VergeCover
 	};
 	verge::Zone shape;
 	std::string material; // empty: the ground keeps the texture it has
-	float size{0.0f}; // m the texture repeats at, 0: as the material has it
-	float rotation{0.0f}; // degrees
 	Grass grass{Grass::left};
 	std::string grassKind; // its name in the grass palette or among the presets
 	double fullness{1.0}; // of the grass, 0 to 1
 	Models models;
+	bool Plants() const { return shape.density > 0.0 && models.source != 0; }
 	bool operator==(VergeCover const &) const = default;
 };
 
@@ -89,6 +88,7 @@ struct VergeStrip
 	VergeRoom room;
 	std::vector<std::string> plants; // the areas of models (fill_store) of the zones, empty for a zone without
 	std::shared_ptr<verge::Memory const> memory; // of the ground; none when it isn't known
+	std::size_t lost{0}; // chunks it isn't known of any more
 };
 
 // the strips of a scenery; a changed one is a new book, so the history keeps the old one as it was
@@ -101,6 +101,10 @@ struct VergeBook
 	// replaces the strip of the same id, or adds it
 	void Put(VergeStrip strip);
 	void Remove(std::string_view id);
+	// what the other strips remember of the chunk
+	std::vector<verge::ChunkMemory const *> OthersOn(std::string_view id, heightmap::chunk_key const &key) const;
+	// the strips laid over the one of the id remember the ground from before it, where it was taken back (verge::HandDown)
+	void HandDown(std::string_view id, verge::Memory const &gone, verge::Memory const &still);
 };
 
 namespace verge
@@ -114,8 +118,9 @@ std::string WriteRecipe(VergeRecipe const &recipe);
 std::optional<VergeRecipe> ReadRecipe(std::string const &text);
 
 // the files in the folder of the terrain. Written under other names and renamed, so a write broken off leaves the old ones whole;
-// with no strips they're removed. returns the error, if there was one
-std::optional<std::string> SaveBook(std::filesystem::path const &folder, VergeBook const &book, Palette const &palette);
+// with no strips they're removed. aside: the ones there couldn't be read whole and are kept under other names. returns the error, if
+// there was one
+std::optional<std::string> SaveBook(std::filesystem::path const &folder, VergeBook const &book, Palette const &palette, bool aside = false);
 // trouble: what was wrong with a file which is there and can't be read
 VergeBook LoadBook(std::filesystem::path const &folder, Palette const &palette, std::string &trouble);
 

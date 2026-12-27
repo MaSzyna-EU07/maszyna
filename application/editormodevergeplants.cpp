@@ -46,14 +46,14 @@ using Models = std::unordered_map<std::string, TAnimModel *>; // by their names
 // the way the trains come to the signal by the path of its track, from the signal back
 std::vector<glm::dvec2> wayBack(standing_signal const &signal, std::size_t const path, double const wanted)
 {
-	auto points{pointsAlong(*signal.track, path)};
+	auto points{PointsAlong(*signal.track, path)};
 	if (signal.facing > 0)
 		std::ranges::reverse(points);
-	auto const nearest{std::ranges::min_element(points, {}, [&signal](glm::dvec2 const &point) { return glm::distance(point, planOf(signal.position)); })};
+	auto const nearest{std::ranges::min_element(points, {}, [&signal](glm::dvec2 const &point) { return glm::distance(point, PlanOf(signal.position)); })};
 	// two points at least, for the way they lead
 	auto const first{std::min<std::ptrdiff_t>(nearest - points.begin(), std::ssize(points) - 2)};
 	points.erase(points.begin(), points.begin() + first);
-	walkOn(signal.track, points, wanted);
+	WalkOn(signal.track, points, wanted);
 	return points;
 }
 
@@ -63,13 +63,13 @@ std::vector<verge::Sight> sightsOf(std::vector<standing_signal> const &signals, 
 	std::vector<verge::Sight> sights;
 	for (auto const &signal : signals)
 	{
-		if (signal.track == nullptr || signal.facing == 0 || (nearby != nullptr && false == nearby->Holds(planOf(signal.position))))
+		if (signal.track == nullptr || signal.facing == 0 || (nearby != nullptr && false == nearby->Holds(PlanOf(signal.position))))
 			continue;
 		auto const wanted{verge::SightWanted(signal.kind)};
-		verge::Sight sight{.signal = planOf(signal.position)};
+		verge::Sight sight{.signal = PlanOf(signal.position)};
 		for (std::size_t path = 0; path < signal.track->m_paths.size(); ++path)
 		{
-			auto const way{measuredAxis(wayBack(signal, path, wanted))};
+			auto const way{MeasuredAxis(wayBack(signal, path, wanted))};
 			for (double station = 0.0; station <= std::min(wanted, way.Size() > 0 ? way.station.back() : 0.0); station += eyeStep) // NOSONAR: a double, the places needn't be exact
 				sight.eyes.push_back(verge::PointAt(way, station));
 		}
@@ -92,41 +92,34 @@ struct Nearness
 	}
 };
 
-// whether the model isn't as it was planted: moved, turned or scaled by hand since
-bool changedByHand(TAnimModel const &model, fill_store::area const &area, std::size_t const index)
-{
-	auto const &plant{area.plants[index]};
-	auto const angles{model.Angles()};
-	auto const scale{model.Scale()};
-	auto const scaled{area.scale_min != 1.0f || area.scale_max != 1.0f};
-	auto const off = [&plant](float const value) { return std::abs(value - plant.scale) > 0.005f; };
-	return glm::distance(model.location(), area.outline[index]) > 0.05 || std::abs(std::remainder(angles.y - plant.yaw, 360.0f)) > 0.5f || std::abs(angles.x) + std::abs(angles.z) > 0.5f || off(scale.x) ||
-	       (scaled && (off(scale.y) || off(scale.z)));
-}
-
 // the area with only its models changed or removed by hand left in it; byHand: their places, with the m round them where nothing new
 // is planted
 fill_store::area onlyByHand(fill_store::area area, Models const &standing, std::vector<std::pair<glm::dvec2, double>> &byHand)
 {
-	std::vector<glm::dvec3> outline;
-	std::vector<fill_store::plant> plants;
-	for (std::size_t i = 0; i < area.plants.size(); ++i)
+	auto const pose = [&area, &standing](std::size_t const number) -> std::optional<fill_store::Pose> {
+		auto const model{standing.find(fill_store::model_name(area.id, number))};
+		if (model == standing.end())
+			return std::nullopt;
+		return fill_store::Pose{model->second->location(), model->second->Angles(), model->second->Scale()};
+	};
+	auto left{fill_store::ChangedByHand(area.outline, area.plants, area.scale_min != 1.0f || area.scale_max != 1.0f, pose)};
+	auto const spacing{static_cast<double>(area.spacing)};
+	for (std::size_t i = 0; i < left.plants.size(); ++i)
 	{
-		auto plant{area.plants[i]};
-		auto const model{standing.find(fill_store::model_name(area.id, plant.number))};
-		plant.gone = model == standing.end();
-		if (false == plant.gone && false == changedByHand(*model->second, area, i))
-			continue;
-		auto const spacing{static_cast<double>(area.spacing)};
-		byHand.emplace_back(planOf(area.outline[i]), std::max(0.25, 0.5 * spacing));
-		if (false == plant.gone)
-			byHand.emplace_back(planOf(model->second->location()), std::max(0.25, spacing));
-		outline.push_back(area.outline[i]);
-		plants.push_back(plant);
+		byHand.emplace_back(PlanOf(left.outline[i]), std::max(0.25, 0.5 * spacing));
+		if (auto const stands{pose(left.plants[i].number)})
+			byHand.emplace_back(PlanOf(stands->position), std::max(0.25, spacing));
 	}
-	area.outline = std::move(outline);
-	area.plants = std::move(plants);
+	area.outline = std::move(left.outline);
+	area.plants = std::move(left.plants);
 	return area;
+}
+
+// the area of the strip; none when it isn't there any more, or the id is one of another area by now
+fill_store::area const *areaOf(std::string const &strip, std::string const &id)
+{
+	auto const *known{id.empty() ? nullptr : fill_store::find(id)};
+	return known != nullptr && known->strip == strip ? known : nullptr;
 }
 
 // how each model just planted stands, to tell later whether it was changed; those which couldn't be put are left out
@@ -168,7 +161,7 @@ VergeTool::Taken editor_mode::verge_too_near(VergeTool::Line const &Line, VergeR
 {
 	auto nearness{std::make_shared<Nearness>()};
 	NearLine const nearby{Line.axis};
-	auto const away = [&nearby](glm::dvec3 const &Point) { return false == nearby.Holds(planOf(Point)); };
+	auto const away = [&nearby](glm::dvec3 const &Point) { return false == nearby.Holds(PlanOf(Point)); };
 	nearness->rails.gather(1, pointStep, away);
 	nearness->roads.gather(2, pointStep, away);
 	// the nearest point may lie half a step along the track from the place
@@ -236,7 +229,7 @@ fill_store::area editor_mode::verge_clear_plants(std::string const &Id, bool con
 	return left;
 }
 
-std::size_t editor_mode::verge_add_plants(fill_store::area &Area, std::vector<verge::Plant> const &Plants, std::size_t const Most)
+std::size_t editor_mode::verge_add_plants(fill_store::area &Area, std::vector<verge::Plant> const &Plants, std::size_t const Drawn)
 {
 	std::size_t number{0};
 	for (auto const &plant : Area.plants)
@@ -245,14 +238,12 @@ std::size_t editor_mode::verge_add_plants(fill_store::area &Area, std::vector<ve
 	for (auto const &plant : Plants)
 	{
 		double height{0.0};
-		if (Area.plants.size() - from >= Most)
-			break;
 		if (false == m_streamer.height_at(plant.at.x, plant.at.y, height, true))
 			continue;
 		Area.outline.emplace_back(plant.at.x, height, plant.at.y);
 		auto &added{Area.plants.emplace_back()};
 		added.number = number++;
-		added.pick = plant.pick;
+		added.model = std::min(static_cast<std::size_t>(plant.pick * static_cast<double>(Drawn)), std::max<std::size_t>(Drawn, 1) - 1);
 		added.turn = plant.turn;
 		added.size = plant.size;
 	}
@@ -263,7 +254,7 @@ std::size_t editor_mode::verge_add_plants(fill_store::area &Area, std::vector<ve
 	return Area.plants.size() - from;
 }
 
-std::size_t editor_mode::verge_plant(verge_planting const &Order, std::vector<std::string> &Areas)
+editor_mode::verge_planted editor_mode::verge_plant(verge_planting const &Order, std::vector<std::string> &Areas)
 {
 	struct Zone
 	{
@@ -273,17 +264,17 @@ std::size_t editor_mode::verge_plant(verge_planting const &Order, std::vector<st
 	};
 	std::vector<Zone> zones(std::max(Areas.size(), Order.covers.size()));
 	std::vector<std::pair<glm::dvec2, double>> byHand;
-	std::size_t left{0};
+	verge_planted result{.most = mostPlants};
 	// first the models as they were planted are taken away in all the zones, so what was changed by hand in one counts in the others
 	for (std::size_t i = 0; i < Areas.size(); ++i)
 	{
-		auto const *known{Areas[i].empty() ? nullptr : fill_store::find(Areas[i])};
+		auto const *known{areaOf(Order.strip, Areas[i])};
 		if (known == nullptr)
 			continue;
 		zones[i].before = *known;
 		zones[i].models = fill_models_now(known->id);
 		zones[i].after = verge_clear_plants(Areas[i], Order.keep, byHand);
-		left += zones[i].after.plants.size();
+		result.left += zones[i].after.plants.size();
 	}
 	auto const free = [&byHand](glm::dvec2 const &Place) { return std::ranges::none_of(byHand, [&Place](auto const &By) { return glm::distance(By.first, Place) < By.second; }); };
 	Areas.assign(zones.size(), {});
@@ -292,21 +283,28 @@ std::size_t editor_mode::verge_plant(verge_planting const &Order, std::vector<st
 	{
 		auto &[before, area, models]{zones[i]};
 		std::vector<verge::Plant> plants;
-		if (i < Order.covers.size() && verge_dress(area, Order.covers[i]))
+		auto const drawn{i < Order.covers.size() ? verge_dress(area, Order.covers[i]) : 0};
+		if (drawn > 0)
 			std::ranges::copy_if(Order.plants, std::back_inserter(plants), [i, &free](verge::Plant const &Plant) { return Plant.zone == i && free(Plant.at); });
+		if (plants.size() > room)
+		{
+			result.skipped += plants.size() - room;
+			plants.resize(room);
+		}
 		if (false == before.has_value() && plants.empty())
 			continue;
 		if (false == before.has_value())
 		{
 			area.id = fill_store::next_id();
+			area.strip = Order.strip;
 			area.label = format(STR_C("%s, zone %zu"), Order.label.c_str(), i + 1);
 			area.layer = scene::Layers.active();
 			area.at_point = 1;
 			area.models_as_ground = false;
 		}
-		room -= verge_add_plants(area, plants, room);
+		room -= verge_add_plants(area, plants, drawn);
 		auto const id{area.id};
-		area.objects = static_cast<std::size_t>(std::ranges::count(area.plants, false, &fill_store::plant::gone));
+		area.objects = static_cast<std::size_t>(std::ranges::count(area.plants, false, &fill_store::Plant::gone));
 		std::optional<fill_store::area> after;
 		if (area.plants.empty())
 			fill_store::forget(id);
@@ -322,22 +320,23 @@ std::size_t editor_mode::verge_plant(verge_planting const &Order, std::vector<st
 		m_history.back().joined = true;
 		m_history.back().fill->laid = fill_models_now(id);
 	}
-	return left;
+	return result;
 }
 
-bool editor_mode::verge_dress(fill_store::area &Area, VergeCover const &Cover) const
+std::size_t editor_mode::verge_dress(fill_store::area &Area, VergeCover const &Cover) const
 {
-	auto templates{verge_templates(Cover.models)};
+	auto const templates{verge_templates(Cover.models)};
 	if (templates.empty() || Cover.shape.density <= 0.0)
-		return false;
-	Area.templates = std::move(templates);
+		return 0;
+	// the models changed by hand, all the area has left by now, stay the ones they are
+	fill_store::ChangeTemplates(Area.templates, Area.plants, templates);
 	Area.set_kind = Cover.models.source;
 	Area.set_id = verge_set(Cover.models).id;
 	Area.density = static_cast<float>(Cover.shape.density * 100.0); // to the hectare
 	Area.spacing = static_cast<float>(Cover.shape.spacing);
 	Area.scale_min = std::max(0.01f, std::min(Cover.models.scaleLeast, Cover.models.scaleMost));
 	Area.scale_max = std::max(0.01f, std::max(Cover.models.scaleLeast, Cover.models.scaleMost));
-	return true;
+	return templates.size();
 }
 
 std::string editor_mode::verge_check(std::string const &Id)
@@ -348,11 +347,12 @@ std::string editor_mode::verge_check(std::string const &Id)
 		return "no strip " + Id;
 	track_bed::Axis places;
 	for (auto const &area : strip->plants)
-		for (auto const *model : fill_area_models(area))
-			places.points.push_back(planOf(model->location()));
+		if (areaOf(Id, area) != nullptr)
+			for (auto const *model : fill_area_models(area))
+				places.points.push_back(PlanOf(model->location()));
 	// told anew from the tracks themselves, with their points closer than those it was planted by
 	NearLine const nearby{places};
-	auto const away = [&nearby](glm::dvec3 const &Point) { return false == nearby.Holds(planOf(Point)); };
+	auto const away = [&nearby](glm::dvec3 const &Point) { return false == nearby.Holds(PlanOf(Point)); };
 	track_points rails;
 	track_points roads;
 	rails.gather(1, 0.25, away);

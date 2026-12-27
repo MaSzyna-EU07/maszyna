@@ -31,7 +31,7 @@ namespace
 {
 
 std::string_view constexpr fileMark{"EU07VERGE1"};
-std::size_t constexpr mostBytes{std::size_t{1} << 31U}; // of a memory unpacked: a larger one is a broken file
+std::size_t constexpr mostBytes{std::size_t{1} << 31U}; // of a memory unpacked: a larger one isn't written, and read it's a broken file
 int constexpr mostSamples{4096}; // along the side of a chunk
 int constexpr packLevel{3};
 
@@ -53,6 +53,7 @@ struct SheetBack
 	Sheet sheet;
 	Kept kept;
 	bool full{false};
+	bool unknown{false};
 };
 
 struct PutBackOrder
@@ -62,7 +63,14 @@ struct PutBackOrder
 	std::function<bool(glm::dvec2 const &)> const &taken;
 	bool keep;
 	bool whole; // the shares of a sample add up to the whole ground
+	std::vector<Trace const *> others; // of the other strips
 };
+
+// whether the sample is as another strip made it
+bool madeByOther(Sheet const &now, std::size_t const sample, std::vector<Trace const *> const &others)
+{
+	return std::ranges::any_of(others, [&now, sample](Trace const *other) { return false == other->before.SameAt(other->made, sample) && now.SameAt(other->made, sample); });
+}
 
 // the samples to go back to what was there before the strip; the others changed since are kept
 std::vector<std::size_t> samplesBack(Sheet const &now, Trace const &trace, PutBackOrder const &order, Kept &kept)
@@ -72,11 +80,16 @@ std::vector<std::size_t> samplesBack(Sheet const &now, Trace const &trace, PutBa
 	{
 		if (trace.before.SameAt(trace.made, sample))
 			continue;
-		auto const changed{false == now.SameAt(trace.made, sample)};
-		if (false == changed || (false == order.keep && false == order.taken(placeOf(order.corner, now.samples, sample))))
+		if (now.SameAt(trace.made, sample))
+		{
+			back.push_back(sample);
+			continue;
+		}
+		auto const own{false == madeByOther(now, sample, order.others) && false == order.taken(placeOf(order.corner, now.samples, sample))};
+		if (own && false == order.keep)
 			back.push_back(sample);
 		else
-			kept.Keep(sample);
+			kept.Keep(sample, own);
 	}
 	return back;
 }
@@ -148,7 +161,10 @@ SheetBack putBack(Sheet const &now, Trace const &trace, PutBackOrder const &orde
 	SheetBack result{now, {order.corner, now.samples}};
 	// with the samples laid out in another way since, nothing can be told of them
 	if (trace.made.samples != now.samples && trace.before.samples != now.samples)
+	{
+		result.unknown = trace.made.samples > 0 || trace.before.samples > 0;
 		return result;
+	}
 	auto const back{samplesBack(now, trace, order, result.kept)};
 	for (auto const sample : back)
 		result.sheet.Clear(sample);
@@ -210,6 +226,29 @@ Trace remembered(Sheet const &from, Sheet const &to, Trace const &old, Kept cons
 	dropEmpty(trace.before);
 	dropEmpty(trace.made);
 	return trace;
+}
+
+void handDown(Trace &over, Trace const &gone, Trace const &still)
+{
+	auto const samples{std::max(over.before.samples, over.made.samples)};
+	if (samples == 0 || samples != std::max(gone.before.samples, gone.made.samples))
+		return;
+	// one with nothing in it has no samples, and is about to get some
+	over.before.samples = samples;
+	over.made.samples = samples;
+	for (std::size_t sample = 0; sample < over.made.Count(); ++sample)
+	{
+		auto const covered{false == gone.before.SameAt(gone.made, sample) && false == over.before.SameAt(over.made, sample) && over.before.SameAt(gone.made, sample)};
+		if (false == covered || (still.before.SameAt(gone.before, sample) && still.made.SameAt(gone.made, sample)))
+			continue;
+		over.before.Copy(gone.before, sample);
+		if (false == over.before.SameAt(over.made, sample))
+			continue;
+		over.before.Clear(sample);
+		over.made.Clear(sample);
+	}
+	dropEmpty(over.before);
+	dropEmpty(over.made);
 }
 
 // the slots of the chunk filled from the sheet, in the order of the slots it had, the new ones after them
@@ -375,10 +414,19 @@ bool move(Sheet &sheet, Moved const &moved)
 	return true;
 }
 
-Memory takeMemory(Reader &reader, Moved const &paint, Moved const &grass)
+// whether the two sheets can be of one place: with as many samples, where both have any
+bool sound(Trace const &trace)
+{
+	auto const none = [](Sheet const &sheet) { return sheet.samples == 0; };
+	if ((none(trace.before) && false == trace.before.of.empty()) || (none(trace.made) && false == trace.made.of.empty()))
+		return false;
+	return none(trace.before) || none(trace.made) || trace.before.samples == trace.made.samples;
+}
+
+MemoryRead takeMemory(Reader &reader, Moved const &paint, Moved const &grass)
 {
 	std::int64_t constexpr farthest{1000000};
-	Memory memory;
+	MemoryRead read;
 	auto const count{reader.Count()};
 	for (std::size_t i = 0; i < count && reader.Sound(); ++i)
 	{
@@ -389,10 +437,12 @@ Memory takeMemory(Reader &reader, Moved const &paint, Moved const &grass)
 		chunk.paint.made = reader.TakeSheet();
 		chunk.grass.before = reader.TakeSheet();
 		chunk.grass.made = reader.TakeSheet();
-		if (reader.Sound() && move(chunk.paint.before, paint) && move(chunk.paint.made, paint) && move(chunk.grass.before, grass) && move(chunk.grass.made, grass))
-			memory.try_emplace({x, z}, std::move(chunk));
+		if (sound(chunk.paint) && sound(chunk.grass) && move(chunk.paint.before, paint) && move(chunk.paint.made, paint) && move(chunk.grass.before, grass) && move(chunk.grass.made, grass))
+			read.memory.try_emplace({x, z}, std::move(chunk));
+		else
+			++read.lost;
 	}
-	return memory;
+	return read;
 }
 
 std::optional<std::vector<std::uint8_t>> unpacked(std::vector<std::uint8_t> const &bytes)
@@ -478,7 +528,7 @@ bool ChunkMemory::Empty() const
 	return paint.before.of.empty() && paint.made.of.empty() && grass.before.of.empty() && grass.made.of.empty();
 }
 
-void Kept::Keep(std::size_t const sample)
+void Kept::Keep(std::size_t const sample, bool const byHand)
 {
 	if (m_at.empty())
 		m_at.resize(static_cast<std::size_t>(m_samples + 1) * (m_samples + 1), false);
@@ -486,6 +536,7 @@ void Kept::Keep(std::size_t const sample)
 		return;
 	m_at[sample] = true;
 	++m_count;
+	m_byHand += byHand ? 1 : 0;
 }
 
 bool Kept::Holds(double const x, double const z) const
@@ -498,27 +549,39 @@ bool Kept::Holds(double const x, double const z) const
 	return m_at[static_cast<std::size_t>(iz) * (static_cast<std::size_t>(m_samples) + 1) + static_cast<std::size_t>(ix)];
 }
 
-TakenBack TakeBack(heightmap::chunk_data const &now, ChunkMemory const &memory, std::function<bool(glm::dvec2 const &)> const &taken, bool const keep)
+TakenBack TakeBack(heightmap::chunk_data const &now, ChunkMemory const &memory, std::function<bool(glm::dvec2 const &)> const &taken, bool const keep, std::vector<ChunkMemory const *> const &others)
 {
 	TakenBack result;
 	result.data = std::make_shared<heightmap::chunk_data>(now);
 	if (memory.Empty())
 		return result;
-	auto paint{putBack(PaintOf(now), memory.paint, {now.corner(), heightmap::max_chunk_layers, taken, keep, true})};
-	auto grass{putBack(GrassOf(now), memory.grass, {now.corner(), heightmap::max_chunk_grass, taken, keep, false})};
+	std::vector<Trace const *> paints;
+	std::vector<Trace const *> grasses;
+	std::ranges::transform(others, std::back_inserter(paints), [](ChunkMemory const *other) { return &other->paint; });
+	std::ranges::transform(others, std::back_inserter(grasses), [](ChunkMemory const *other) { return &other->grass; });
+	auto paint{putBack(PaintOf(now), memory.paint, {now.corner(), heightmap::max_chunk_layers, taken, keep, true, std::move(paints)})};
+	auto grass{putBack(GrassOf(now), memory.grass, {now.corner(), heightmap::max_chunk_grass, taken, keep, false, std::move(grasses)})};
 	setPaint(*result.data, std::move(paint.sheet));
 	setGrass(*result.data, std::move(grass.sheet));
 	result.paint = std::move(paint.kept);
 	result.grass = std::move(grass.kept);
-	result.full = paint.full || grass.full;
+	result.full = paint.full;
+	result.grassFull = grass.full;
+	result.unknown = paint.unknown || grass.unknown;
 	return result;
 }
 
 ChunkMemory Remembered(TakenBack const &start, heightmap::chunk_data const &laid, ChunkMemory const &old, std::function<bool(glm::dvec2 const &)> const &taken)
 {
 	auto const corner{laid.corner()};
-	return {remembered(PaintOf(*start.data), PaintOf(laid), old.paint, start.paint, {corner, heightmap::max_chunk_layers, taken, true, true}),
-	        remembered(GrassOf(*start.data), GrassOf(laid), old.grass, start.grass, {corner, heightmap::max_chunk_grass, taken, true, false})};
+	return {remembered(PaintOf(*start.data), PaintOf(laid), old.paint, start.paint, {corner, heightmap::max_chunk_layers, taken, true, true, {}}),
+	        remembered(GrassOf(*start.data), GrassOf(laid), old.grass, start.grass, {corner, heightmap::max_chunk_grass, taken, true, false, {}})};
+}
+
+void HandDown(ChunkMemory &over, ChunkMemory const &gone, ChunkMemory const &still)
+{
+	handDown(over.paint, gone.paint, still.paint);
+	handDown(over.grass, gone.grass, still.grass);
 }
 
 Palette PaletteOf(heightmap::manifest const &manifest)
@@ -529,7 +592,7 @@ Palette PaletteOf(heightmap::manifest const &manifest)
 	return palette;
 }
 
-std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory> const &memories, Palette const &palette)
+std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory const *> const &memories, Palette const &palette)
 {
 	Writer writer;
 	putNames(writer, palette.paint);
@@ -538,8 +601,8 @@ std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory> const &mem
 	for (auto const &[id, memory] : memories)
 	{
 		writer.Text(id);
-		writer.Number(std::ssize(memory));
-		for (auto const &[key, chunk] : memory)
+		writer.Number(std::ssize(*memory));
+		for (auto const &[key, chunk] : *memory)
 		{
 			writer.Number(key.first);
 			writer.Number(key.second);
@@ -548,6 +611,8 @@ std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory> const &mem
 		}
 	}
 	auto const &plain{writer.Bytes()};
+	if (plain.size() > mostBytes)
+		return {};
 	std::vector<std::uint8_t> bytes(fileMark.begin(), fileMark.end());
 	bytes.resize(fileMark.size() + ZSTD_compressBound(plain.size()));
 	auto const packed{ZSTD_compress(bytes.data() + fileMark.size(), bytes.size() - fileMark.size(), plain.data(), plain.size(), packLevel)};
@@ -557,7 +622,7 @@ std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory> const &mem
 	return bytes;
 }
 
-std::optional<std::map<std::string, Memory>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette)
+std::optional<std::map<std::string, MemoryRead>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette)
 {
 	auto const plain{unpacked(bytes)};
 	if (false == plain.has_value())
@@ -565,7 +630,7 @@ std::optional<std::map<std::string, Memory>> ReadMemories(std::vector<std::uint8
 	Reader reader{*plain};
 	auto const paint{takeNames(reader, palette.paint)};
 	auto const grass{takeNames(reader, palette.grass)};
-	std::map<std::string, Memory> memories;
+	std::map<std::string, MemoryRead> memories;
 	auto const count{reader.Count()};
 	for (std::size_t i = 0; i < count && reader.Sound(); ++i)
 	{

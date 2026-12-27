@@ -1134,7 +1134,7 @@ existing data.
   The edge of an embankment, a cutting or a ditch, the fire breaks in the woods and the sight at level crossings aren't worked out.
   Laid only by its button, one step of the undo. Strips laid can be opened, laid again or removed: the ground goes back to what it
   was before them, and what was changed by hand since stays (the ground painted, the models moved, turned, scaled or removed),
-  unless that is turned off. For that the strips are kept beside the terrain in `terrain/<name>/verge.yaml` and `verge.mem`, which
+  unless that is turned off. Where two strips lie over each other, removing one leaves the other. For that the strips are kept beside the terrain in `terrain/<name>/verge.yaml` and `verge.mem`, which
   only the editor reads and which aren't there without strips; the models are areas of the area fill with a line `plants` in their
   file, which an older version passes over. Without the two files the strips are only ground and models like any other.
   Notices: scenery authors. Needs: a scenery with a heightmap.

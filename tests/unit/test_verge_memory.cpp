@@ -154,6 +154,7 @@ TEST_CASE("verge memory: the ground painted by hand stays, however many times th
 	}
 	auto const kept{verge::TakeBack(laid.chunk, laid.memory, nowhere, true)};
 	CHECK(kept.paint.Count() == 1);
+	CHECK(kept.paint.ByHand() == 1);
 	CHECK(kept.paint.At(6));
 	CHECK(textureAt(*kept.data, 5) == 0);
 	CHECK(textureAt(*kept.data, 6) == 2);
@@ -167,6 +168,8 @@ TEST_CASE("verge memory: the ground painted by hand stays, however many times th
 		auto const field = [](glm::dvec2 const &) { return true; };
 		auto const over{verge::TakeBack(laid.chunk, laid.memory, field, false)};
 		CHECK(textureAt(*over.data, 6) == 2);
+		CHECK(over.paint.At(6));
+		CHECK(over.paint.ByHand() == 0);
 		auto const memory{verge::Remembered(over, *over.data, laid.memory, field)};
 		CHECK(memory.Empty());
 	}
@@ -209,6 +212,7 @@ TEST_CASE("verge memory: with no room for a texture there was before, another on
 	auto const back{verge::TakeBack(laid.chunk, laid.memory, nowhere, true)};
 	CHECK(back.full);
 	CHECK(back.paint.Count() == byHand.size());
+	CHECK_FALSE(back.grassFull);
 	auto const sheet{verge::PaintOf(*back.data)};
 	CHECK(sheet.of.size() == heightmap::max_chunk_layers);
 	CHECK_FALSE(sheet.of.contains(1)); // nothing of the strip is left
@@ -242,27 +246,75 @@ TEST_CASE("verge memory: with all the room taken by hand, the ground of the stri
 	CHECK(textureAt(*back.data, 40) == 1);
 }
 
+TEST_CASE("verge memory: of two strips one over the other either can go first, and nothing of them is left")
+{
+	std::vector<std::size_t> const lower{0, 1, 2, 3, 4, 5};
+	std::vector<std::size_t> const upper{4, 5, 6, 7};
+	auto const first{lay(ground(), {}, lower)};
+	// the second one has a texture of its own and leaves the grass
+	auto chunk{first.chunk};
+	paint(chunk, upper, 2);
+	auto const start{verge::TakeBack(first.chunk, {}, nowhere, true)};
+	VergeBook book;
+	verge::Memory one;
+	verge::Memory two;
+	one.try_emplace({0, 0}, first.memory);
+	two.try_emplace({0, 0}, verge::Remembered(start, chunk, {}, nowhere));
+	book.Put({.id = "one", .memory = std::make_shared<verge::Memory const>(one)});
+	book.Put({.id = "two", .memory = std::make_shared<verge::Memory const>(two)});
+	for (auto const keep : {true, false})
+	{
+		CAPTURE(keep);
+		for (auto const &[gone, stays] : {std::pair{"one", "two"}, std::pair{"two", "one"}})
+		{
+			CAPTURE(gone);
+			auto left{book};
+			auto const known{*left.Find(gone)->memory};
+			auto const back{verge::TakeBack(chunk, known.at({0, 0}), nowhere, keep, left.OthersOn(gone, {0, 0}))};
+			CHECK(back.paint.ByHand() == 0);
+			CHECK(textureAt(*back.data, 5) == (stays == std::string{"two"} ? 2 : 1)); // the other one is whole
+			left.HandDown(gone, known, {});
+			left.Remove(gone);
+			auto const all{verge::TakeBack(*back.data, left.Find(stays)->memory->at({0, 0}), nowhere, keep)};
+			CHECK(all.paint.ByHand() == 0);
+			CHECK(sameGround(*all.data, ground()));
+		}
+	}
+	// laid again the lower one leaves the upper one, and still knows its own ground under it
+	auto again{book};
+	again.HandDown("one", one, one);
+	CHECK(*again.Find("two")->memory == two);
+}
+
 TEST_CASE("verge memory: written and read, with a palette in another order")
 {
-	std::map<std::string, verge::Memory> memories;
-	memories["verge1"].try_emplace({-3, 4}, lay(ground(), {}, {5, 6}).memory);
-	auto const bytes{verge::WriteMemories(memories, {{"old", "new"}, {"lawn"}})};
+	verge::Memory memory;
+	memory.try_emplace({-3, 4}, lay(ground(), {}, {5, 6}).memory);
+	auto const bytes{verge::WriteMemories({{"verge1", &memory}}, {{"old", "new"}, {"lawn"}})};
 	REQUIRE_FALSE(bytes.empty());
 
 	auto const same{verge::ReadMemories(bytes, {{"old", "new"}, {"lawn"}})};
 	REQUIRE(same.has_value());
-	CHECK(*same == memories);
+	CHECK(same->at("verge1") == verge::MemoryRead{memory, 0});
 
 	auto const turned{verge::ReadMemories(bytes, {{"new", "other", "old"}, {"x", "lawn"}})};
 	REQUIRE(turned.has_value());
-	auto const &chunk{turned->at("verge1").at({-3, 4})};
+	auto const &chunk{turned->at("verge1").memory.at({-3, 4})};
 	CHECK(chunk.paint.before.of.contains(2));
 	CHECK(chunk.paint.made.of.contains(0));
 	CHECK(chunk.grass.before.of.contains(1));
 
 	auto const lost{verge::ReadMemories(bytes, {{"old"}, {"lawn"}})};
 	REQUIRE(lost.has_value());
-	CHECK(lost->at("verge1").empty());
+	CHECK(lost->at("verge1").memory.empty());
+	CHECK(lost->at("verge1").lost == 1);
+
+	// sheets of one chunk with other numbers of samples can only be of a broken file
+	auto odd{memory};
+	odd.begin()->second.paint.before = {.samples = 2, .of = {{0, std::vector<std::uint8_t>(9, 255)}}};
+	auto const uneven{verge::ReadMemories(verge::WriteMemories({{"verge1", &odd}}, {{"old", "new"}, {"lawn"}}), {{"old", "new"}, {"lawn"}})};
+	REQUIRE(uneven.has_value());
+	CHECK(uneven->at("verge1").lost == 1);
 
 	auto broken{bytes};
 	broken.resize(broken.size() / 2);
@@ -344,6 +396,37 @@ TEST_CASE("verge store: the files of a terrain")
 	std::ofstream{folder / "verge.mem", std::ios::binary | std::ios::trunc} << "broken";
 	CHECK(verge::LoadBook(folder, palette, trouble).strips.size() == 1);
 	CHECK_FALSE(trouble.empty());
+
+	SUBCASE("a texture changed in the palette is written with it, and lost only without that")
+	{
+		verge::Palette const changed{{"old", "new 5.00 0.00"}, {"lawn"}};
+		CHECK_FALSE(verge::SaveBook(folder, book, palette).has_value());
+		trouble.clear();
+		auto const without{verge::LoadBook(folder, changed, trouble)};
+		CHECK_FALSE(trouble.empty());
+		REQUIRE(without.strips.size() == 1);
+		CHECK(without.strips.front().lost == 1);
+		trouble.clear();
+		CHECK_FALSE(verge::SaveBook(folder, book, changed).has_value());
+		auto const with{verge::LoadBook(folder, changed, trouble)};
+		CHECK(trouble.empty());
+		REQUIRE(with.strips.front().memory != nullptr);
+		CHECK(*with.strips.front().memory == memory);
+		// what was lost stays known as lost
+		CHECK_FALSE(verge::SaveBook(folder, without, changed).has_value());
+		CHECK(verge::LoadBook(folder, changed, trouble).strips.front().lost == 1);
+	}
+	SUBCASE("files which couldn't be read are kept under other names")
+	{
+		std::ofstream{folder / "verge.yaml", std::ios::binary | std::ios::trunc} << "version: 2\nstrips: []\n";
+		trouble.clear();
+		CHECK(verge::LoadBook(folder, palette, trouble).strips.empty());
+		CHECK_FALSE(trouble.empty());
+		CHECK_FALSE(verge::SaveBook(folder, book, palette, true).has_value());
+		CHECK_FALSE(verge::SaveBook(folder, book, palette, true).has_value());
+		for (auto const *name : {"verge.yaml", "verge.yaml.old", "verge.yaml.old2", "verge.mem", "verge.mem.old", "verge.mem.old2"})
+			CHECK(fs::remove(folder / name));
+	}
 
 	CHECK_FALSE(verge::SaveBook(folder, {}, palette).has_value());
 	CHECK(fs::is_empty(folder));

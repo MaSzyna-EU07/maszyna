@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace fill_store
 {
@@ -49,8 +50,8 @@ bool &storeLoaded()
 //   clear <m from the tracks and the roads>, only where some is kept; an older version passes it over
 //   rows <count> <index of a point of the outline>..., only of rows of models: where each of them starts
 //   points <count>, only of models at each point of the outline: how many
-//   plants <count> <number pick turn size yaw scale gone>..., only of models whose places are given one by one: the one at each
-//     point of the outline
+//   plants <green strip> <count> <number template turn size yaw scale gone>..., only of models whose places are given one by one:
+//     the one at each point of the outline
 //   outline <count> <x y z>...
 //   template <node template to the end of the line>
 //   end
@@ -92,12 +93,7 @@ void mark(scene::layer_handle const Layer)
 		if (entry.at_point > 0)
 			lines.push_back(std::format("points {}", entry.at_point));
 		if (false == entry.plants.empty())
-		{
-			auto plants{std::format("plants {}", entry.plants.size())};
-			for (auto const &plant : entry.plants)
-				plants += std::format(" {} {:.6f} {:.6f} {:.6f} {:.3f} {:.4f} {}", plant.number, plant.pick, plant.turn, plant.size, plant.yaw, plant.scale, plant.gone ? 1 : 0);
-			lines.push_back(std::move(plants));
-		}
+			lines.push_back("plants " + WritePlants(entry.strip, entry.plants));
 		auto outline{format("outline %zu", entry.outline.size())};
 		for (auto const &point : entry.outline)
 		{
@@ -160,11 +156,9 @@ struct AreaReader
 
 	void readPlants(std::istringstream &line)
 	{
-		std::size_t count{0};
-		line >> count;
-		fill_store::plant plant;
-		while (entry.plants.size() < count && line >> plant.number >> plant.pick >> plant.turn >> plant.size >> plant.yaw >> plant.scale >> plant.gone)
-			entry.plants.push_back(plant);
+		auto read{ReadPlants(line)};
+		entry.strip = std::move(read.strip);
+		entry.plants = std::move(read.plants);
 	}
 
 	void readOutline(std::istringstream &line)
@@ -194,7 +188,10 @@ struct AreaReader
 	{
 		open = false;
 		if (entry.plants.size() != entry.outline.size())
+		{
 			entry.plants.clear();
+			entry.strip.clear();
+		}
 		if (entry.outline.size() >= LeastPoints(entry))
 			storedAreas().push_back(std::move(entry));
 	}

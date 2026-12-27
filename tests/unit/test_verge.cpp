@@ -202,28 +202,25 @@ TEST_CASE("verge: the axis between two tracks only measures, and a place too far
 	CHECK_FALSE(verge::Strip(line, {}, section, {zoneOf(20.0, 0.0)}, 7).At({25.0, 6.0}).has_value()); // as over a bridge
 }
 
-TEST_CASE("verge: a section takes its part of the line and its side, two which meet share the wandering border")
+TEST_CASE("verge: a section takes its part of the line and its side, two which meet leave no gap")
 {
 	auto const line{straight(200.0)};
 	verge::Section first;
 	first.to = 100.0;
-	first.noise = 5.0;
 	first.sides = {true, false};
 	auto second{first};
 	second.from = 100.0;
 	second.to = 200.0;
 	verge::Strip const before{line, {line}, first, {zoneOf(10.0, 0.0)}, 1};
 	verge::Strip const after{line, {line}, second, {zoneOf(10.0, 0.0)}, 2};
-	bool wandered{false};
 	for (int i = 0; i < 4000; ++i)
 	{
 		glm::dvec2 const place{0.02 + i * 0.05, halfWidth + 0.05 + (i % 89) * 0.1};
 		auto const inFirst{before.At(place).has_value()};
 		CHECK(inFirst != after.At(place).has_value()); // no gap, nothing twice
-		wandered = wandered || inFirst != (place.x < 100.0);
+		CHECK(inFirst == (place.x < 100.0));
 		CHECK_FALSE(before.At({place.x, -place.y}).has_value());
 	}
-	CHECK(wandered);
 }
 
 TEST_CASE("verge: the models keep their spacing and their density, and stay in their zone")
@@ -346,4 +343,31 @@ TEST_CASE("verge: a model stands in sight of a signal only off the lines from th
 	CHECK_FALSE(verge::InSight({}, {50.0, 2.5}, 1.5));
 	CHECK(verge::SightWanted("main") > verge::SightWanted("warning"));
 	CHECK(verge::SightWanted("warning") > verge::SightWanted("shunt"));
+}
+
+TEST_CASE("verge: a section of a line which comes back beside itself is told from the rest of the line")
+{
+	// there and back 20 m apart, and a tail far away
+	auto const line{axisOf({{0.0, 0.0}, {200.0, 0.0}, {200.0, 20.0}, {0.0, 20.0}, {-3000.0, 20.0}})};
+	auto section{wholeOf(line)};
+	section.from = 50.0;
+	section.to = 150.0;
+	verge::Strip const strip{line, {line}, section, {zoneOf(30.0, 0.0)}, 7};
+	CHECK(strip.At({100.0, -6.0}).has_value());
+	CHECK(strip.At({100.0, 6.0}).has_value()); // nearer the way there
+	CHECK_FALSE(strip.At({100.0, 14.0}).has_value()); // nearer the way back, which isn't of the section
+	CHECK_FALSE(strip.At({100.0, 26.0}).has_value());
+	CHECK_FALSE(strip.At({-2000.0, 26.0}).has_value());
+}
+
+TEST_CASE("verge: the growth is the same with the shares worked out before")
+{
+	auto zone{zoneOf(20.0, 2.0)};
+	zone.clumps = 0.7;
+	auto const strip{stripOf(straight(100.0), {zoneOf(2.0, 1.0), zone})};
+	for (int i = 0; i < 200; ++i)
+	{
+		glm::dvec2 const place{1.0 + i * 0.4, halfWidth + 0.1 * i};
+		CHECK(strip.Growth(1, place) == strip.Growth(1, place, strip.Shares(place)));
+	}
 }

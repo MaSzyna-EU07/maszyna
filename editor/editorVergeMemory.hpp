@@ -69,10 +69,12 @@ class Kept
   public:
 	Kept() = default;
 	Kept(glm::dvec2 const &corner, int samples) : m_corner{corner}, m_samples{samples} {}
-	void Keep(std::size_t sample);
+	// byHand: whether it's told as changed by hand, not only left
+	void Keep(std::size_t sample, bool byHand = true);
 	bool At(std::size_t sample) const { return sample < m_at.size() && m_at[sample]; }
 	bool Holds(double x, double z) const;
 	std::size_t Count() const { return m_count; }
+	std::size_t ByHand() const { return m_byHand; }
 	int Samples() const { return m_samples; }
 
   private:
@@ -80,35 +82,50 @@ class Kept
 	int m_samples{0};
 	std::vector<bool> m_at; // empty: none
 	std::size_t m_count{0};
+	std::size_t m_byHand{0};
 };
 
 // a chunk with what a strip made taken back from it
 struct TakenBack
 {
 	std::shared_ptr<heightmap::chunk_data> data;
-	Kept paint; // changed by hand since, left as found
+	Kept paint; // changed since, left as found
 	Kept grass;
-	// there wasn't room for all the textures or the grass there was before beside those put there since: another texture of the
-	// chunk stands in for the ones left out, and that grass is gone
+	// there wasn't room for all the textures there were before beside those put there since: another one of the chunk stands in for
+	// the ones left out
 	bool full{false};
+	bool grassFull{false}; // the same of the grass: the kinds left out are gone
+	bool unknown{false}; // the samples are laid out in another way since: they're left as they are
 };
-// taken: where a field, a road or water lies now. There the ground isn't put back once it was changed, and isn't told as kept.
-// keep: whether the samples changed by hand are left; without it all of them go back to what was there before the strip
-TakenBack TakeBack(heightmap::chunk_data const &now, ChunkMemory const &memory, std::function<bool(glm::dvec2 const &)> const &taken, bool keep);
+// taken: where a field, a road or water lies now. There the ground isn't put back once it was changed, and isn't told as changed by
+// hand. keep: whether the samples changed by hand are left; without it all of them go back to what was there before the strip.
+// others: of the other strips on the chunk; what one of them made over this one is left as well, and isn't told as changed by hand
+TakenBack TakeBack(heightmap::chunk_data const &now, ChunkMemory const &memory, std::function<bool(glm::dvec2 const &)> const &taken, bool keep, std::vector<ChunkMemory const *> const &others = {});
 // what to remember of the chunk laid: start as TakeBack() gave it, laid as it is now. Of the samples kept the old memory stays, so
 // they're told as changed by hand the next time too; but not where the place is taken now
 ChunkMemory Remembered(TakenBack const &start, heightmap::chunk_data const &laid, ChunkMemory const &old, std::function<bool(glm::dvec2 const &)> const &taken);
+
+// Where a strip was laid over another one, it remembers what that one made as the ground there was before. Once the other one is
+// taken back there, it's the ground from before both: gone is what the other one remembered, still what it remembers now
+void HandDown(ChunkMemory &over, ChunkMemory const &gone, ChunkMemory const &still);
 
 // the palette of the terrain by names, so a memory is read right with a palette in another order
 struct Palette
 {
 	std::vector<std::string> paint;
 	std::vector<std::string> grass;
+	bool operator==(Palette const &) const = default;
 };
 Palette PaletteOf(heightmap::manifest const &manifest);
-// the memories of the strips by their ids, as the bytes of a file and back; none for bytes which aren't one. A chunk with a texture
-// the palette doesn't have any more is left out
-std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory> const &memories, Palette const &palette);
-std::optional<std::map<std::string, Memory>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette);
+// the memories of the strips by their ids, as the bytes of a file; empty when there's too much of it to be read again
+std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory const *> const &memories, Palette const &palette);
+struct MemoryRead
+{
+	Memory memory;
+	std::size_t lost{0}; // chunks left out: with a texture or a grass the palette doesn't have any more, or broken
+	bool operator==(MemoryRead const &) const = default;
+};
+// none for bytes which aren't such a file
+std::optional<std::map<std::string, MemoryRead>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette);
 
 } // namespace verge

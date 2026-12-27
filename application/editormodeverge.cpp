@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "utilities/utilities.h"
 #include "imgui/imgui.h"
 
 #include <algorithm>
@@ -158,6 +159,7 @@ void VergeTool::forgetOther()
 void VergeTool::start(Line Of)
 {
 	m_line = std::move(Of);
+	m_seed = static_cast<std::uint32_t>(LocalRandom(0.0, 4294967295.0));
 	m_beds = m_editor.beds(*m_line);
 	m_taken = m_editor.taken(*m_line);
 	m_status.clear();
@@ -206,6 +208,7 @@ void VergeTool::open(VergeStrip const &Strip)
 	m_strip = Strip.id;
 	m_covers = Strip.covers;
 	m_room = Strip.room;
+	m_seed = Strip.seed;
 	m_section.from = stationOf(Strip.from);
 	m_section.to = stationOf(Strip.to);
 	m_section.sides = Strip.sides;
@@ -222,24 +225,29 @@ void VergeTool::open(VergeStrip const &Strip)
 
 void VergeTool::lay()
 {
-	auto laid{m_editor.lay({*m_line, m_section, m_covers, m_room, m_strip, m_keep})};
+	auto laid{m_editor.lay({*m_line, m_section, m_covers, m_room, m_seed, m_strip, m_keep})};
 	if (false == laid.id.empty())
 		m_strip = std::move(laid.id);
 	m_status = std::move(laid.status);
+	m_previewDue = true;
 	WriteLog("Editor: green strips - " + m_status);
+}
+
+bool VergeTool::plants() const
+{
+	return std::ranges::any_of(m_covers, &VergeCover::Plants);
 }
 
 // reading the templates can take a minute from a cold disk, too long for the window to stand still
 bool VergeTool::waitsForSignals() const
 {
-	auto const planted{std::ranges::any_of(m_covers, [](VergeCover const &Cover) { return Cover.shape.density > 0.0 && Cover.models.source != 0; })};
-	return planted && m_room.signals && false == m_editor.signalsRead();
+	return plants() && m_room.signals && false == m_editor.signalsRead();
 }
 
 void VergeTool::remove(std::string const &Id)
 {
 	m_status = m_editor.remove(Id, m_keep);
-	if (m_strip == Id)
+	if (m_strip == Id && m_editor.book()->Find(Id) == nullptr)
 		m_strip.clear();
 	WriteLog("Editor: green strips - " + m_status);
 }
@@ -275,6 +283,8 @@ void VergeTool::RenderPage()
 	if (false == m_strip.empty() && m_editor.book()->Find(m_strip) == nullptr)
 		m_strip.clear();
 	ImGui::TextWrapped("%s", STR_C("The textures of the ground, the 3D grass and the bushes along a line, in zones side by side from the edge of the track bed. Fields, roads, water and other tracks are left as they are"));
+	if (m_editor.broken())
+		ImGui::TextWrapped("%s", STR_C("The green strips of this terrain couldn't be read whole, the log says what is wrong. Saving the scenery keeps the files as they are under other names"));
 	if (ImGui::Button(STR_C("Take the line by the camera"), ImVec2(-FLT_MIN, 0.0f)))
 		takeLine();
 	renderStrips();
@@ -441,6 +451,9 @@ void VergeTool::renderZone(std::size_t const Index)
 	renderGround(cover);
 	renderPlants(cover);
 	renderModels(cover);
+	// the grass which grows and the models stand in the same clumps
+	if (cover.grass == VergeCover::Grass::grown || cover.Plants())
+		changed |= renderClumps(cover);
 	m_previewDue = m_previewDue || changed;
 }
 
@@ -486,11 +499,20 @@ void VergeTool::renderPlants(VergeCover &Cover) const
 		return;
 	if (auto percent{Cover.fullness * 100.0}; sliderOf(STR_C("Fullness##verge"), percent, 1.0, 100.0, "%.0f%%"))
 		Cover.fullness = percent / 100.0;
+}
+
+bool VergeTool::renderClumps(VergeCover &Cover)
+{
+	auto changed{false};
 	if (auto percent{Cover.shape.clumps * 100.0}; sliderOf(STR_C("Clumps##verge"), percent, 0.0, 100.0, "%.0f%%"))
+	{
 		Cover.shape.clumps = percent / 100.0;
-	item_tooltip("0%: the grass grows evenly, 100%: down to nothing between the clumps");
+		changed = true;
+	}
+	item_tooltip("0%: the grass and the models stand evenly, 100%: down to nothing between the clumps");
 	if (Cover.shape.clumps > 0.0)
-		sliderOf(STR_C("Size of the clumps##verge"), Cover.shape.clumpScale, 0.5, 30.0, "%.1f m");
+		changed |= sliderOf(STR_C("Size of the clumps##verge"), Cover.shape.clumpScale, 0.5, 30.0, "%.1f m");
+	return changed;
 }
 
 void VergeTool::renderModels(VergeCover &Cover)
@@ -531,10 +553,7 @@ void VergeTool::makePreview()
 	m_previewOf = {camera.x, camera.z};
 	m_previewDue = false;
 	m_dots.clear();
-	auto const book{m_editor.book()};
-	auto const *laid{book->Find(m_strip)};
-	auto const seed{laid != nullptr ? laid->seed : 0U};
-	verge::Strip const strip{m_line->axis, m_beds, m_section, shapesOf(m_covers), seed};
+	verge::Strip const strip{m_line->axis, m_beds, m_section, shapesOf(m_covers), m_seed};
 	auto const across{static_cast<int>(2.0 * previewReach / previewStep)};
 	// on a grid of the world, so the dots stay where they are as the camera goes
 	auto const low{glm::floor((m_previewOf - previewReach) / previewStep) * previewStep};
@@ -554,7 +573,7 @@ void VergeTool::makePreview()
 		auto const alpha{static_cast<ImU32>(60.0 + 160.0 * *most)};
 		m_dots.emplace_back(glm::dvec3{at.x, *height + 0.05, at.y}, (colour & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT));
 	}
-	if (std::ranges::any_of(m_covers, [](VergeCover const &Cover) { return Cover.shape.density > 0.0 && Cover.models.source != 0; }))
+	if (plants())
 		previewModels(strip, low);
 }
 

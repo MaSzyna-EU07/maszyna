@@ -34632,8 +34632,8 @@ msgstr "Gęstość##verge"
 msgid "Clumps##verge"
 msgstr "Kępy##verge"
 
-msgid "0%: the grass grows evenly, 100%: down to nothing between the clumps"
-msgstr "0%: trawa rośnie równo, 100%: między kępami nie ma jej wcale"
+msgid "0%: the grass and the models stand evenly, 100%: down to nothing between the clumps"
+msgstr "0%: trawa i modele stoją równo, 100%: między kępami nie ma ich wcale"
 
 msgid "Size of the clumps##verge"
 msgstr "Wielkość kęp##verge"
@@ -34647,8 +34647,29 @@ msgstr "Wzdłuż toru %s"
 msgid "The scenery has no terrain to lay the strips on"
 msgstr "Sceneria nie ma terenu, na którym można ułożyć pasy"
 
-msgid "Nothing changed: no terrain along the section, or it's laid so already"
-msgstr "Nic się nie zmieniło: wzdłuż odcinka nie ma terenu albo pasy już tak leżą"
+msgid "There's no terrain along the section"
+msgstr "Wzdłuż odcinka nie ma terenu"
+
+msgid "Nothing was laid: the zones have nothing to put there, or the ground is so already"
+msgstr "Nic nie ułożono: strefy nie mają tam czego położyć albo grunt już tak wygląda"
+
+msgid "%zu models weren't planted: a strip has %zu at most"
+msgstr "Nie posadzono %zu modeli: pas ma ich najwyżej %zu"
+
+msgid "There's no kind of grass %s here: the grass of its zone is left as it was"
+msgstr "Nie ma tu rodzaju trawy %s: trawa w tej strefie zostaje taka, jaka była"
+
+msgid "On %zu chunks it isn't known any more what the ground was before the strips: it's left as it is there"
+msgstr "Na %zu kaflach nie wiadomo już, jaki grunt był przed pasami: zostaje tam taki, jaki jest"
+
+msgid "The models of the strips removed. What the ground was before them isn't known any more, so it's left as it is. Ctrl+Z brings them back"
+msgstr "Modele pasów usunięte. Nie wiadomo już, jaki grunt był przed nimi, więc zostaje taki, jaki jest. Ctrl+Z je przywraca"
+
+msgid "The green strips of this terrain couldn't be read whole, the log says what is wrong. Saving the scenery keeps the files as they are under other names"
+msgstr "Pasów zieleni tego terenu nie dało się odczytać w całości, szczegóły są w logu. Zapis scenerii zachowa te pliki pod innymi nazwami"
+
+msgid "The textures of the ground, the 3D grass and the bushes along a line, in zones from the edge of the track bed"
+msgstr "Tekstury gruntu, trawa 3D i krzaki wzdłuż linii, w strefach od krawędzi torowiska"
 
 msgid "On %zu chunks there was no room for a texture: a chunk holds 8 of them"
 msgstr "Na %zu kaflach zabrakło miejsca na teksturę: kafel mieści ich 8"

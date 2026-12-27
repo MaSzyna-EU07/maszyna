@@ -5152,7 +5152,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the green strips along the lines (application/editormodevergeground.cpp)
 	VergeTool::Host verge_host();
 	std::vector<track_bed::Axis> verge_beds(VergeTool::Line const &Line) const;
-	VergeTool::Taken verge_taken(VergeTool::Line const &Line) const;
+	VergeTool::Taken verge_taken(track_bed::Axis const &Along) const;
 	VergeTool::Taken verge_too_near(VergeTool::Line const &Line, VergeRoom const &Room);
 	VergeTool::Laid verge_lay(VergeTool::Order const &Order);
 	std::string verge_remove(std::string const &Id, bool Keep);
@@ -5163,26 +5163,36 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// after it are joined to it, so all of it is taken back at once
 	void verge_ground_step(std::shared_ptr<VergeBook const> Before);
 	// the models of the strip laid again, zone by zone: those moved, turned or scaled by hand stay, and none comes back where one was
-	// removed. Areas: those of the models by the zones, before and after; returns how many changed by hand were left
+	// removed. Areas: those of the models by the zones, before and after
 	struct verge_planting
 	{
+		std::string strip; // its id: only its own areas are touched
 		std::vector<VergeCover> covers;
 		std::vector<verge::Plant> plants;
 		std::string label;
 		bool keep{true};
 	};
-	std::size_t verge_plant(verge_planting const &Order, std::vector<std::string> &Areas);
+	struct verge_planted
+	{
+		std::size_t left{0}; // changed by hand and left so
+		std::size_t skipped{0}; // over the most a strip has
+		std::size_t most{0};
+	};
+	verge_planted verge_plant(verge_planting const &Order, std::vector<std::string> &Areas);
 	// the parts of it: the models of an area taken away but for those changed by hand, whose places go to ByHand with the m round them
-	// where nothing new is planted; the plants added to the area; the area given the models of the zone, false where it has none
+	// where nothing new is planted; the plants added to the area, each one of the first Drawn of its templates; the area given the
+	// models of the zone, which come first among its templates: returns how many
 	fill_store::area verge_clear_plants(std::string const &Id, bool Keep, std::vector<std::pair<glm::dvec2, double>> &ByHand);
-	std::size_t verge_add_plants(fill_store::area &Area, std::vector<verge::Plant> const &Plants, std::size_t Most);
-	bool verge_dress(fill_store::area &Area, VergeCover const &Cover) const;
+	std::size_t verge_add_plants(fill_store::area &Area, std::vector<verge::Plant> const &Plants, std::size_t Drawn);
+	std::size_t verge_dress(fill_store::area &Area, VergeCover const &Cover) const;
 	std::vector<std::string> verge_templates(VergeCover::Models const &Models) const;
 	model_set_ref verge_set(VergeCover::Models const &Models) const;
 	std::string verge_check(std::string const &Id);
 	std::shared_ptr<VergeBook const> m_vergeBook{std::make_shared<VergeBook const>()};
 	std::shared_ptr<VergeBook const> m_vergeSaved; // as it's in the files
 	std::string m_vergeOf; // the folder of the terrain it was read from
+	verge::Palette m_vergePalette; // of the terrain, as the files were written with
+	bool m_vergeBroken{false}; // the files couldn't be read whole
 	std::string verge_describe(glm::dvec2 const &Plan);
 	VergeTool m_verge{verge_host()};
 	MapImport::Host map_import_host();

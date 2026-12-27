@@ -39,6 +39,7 @@ class VergeTool final : public editor_tool
 		verge::Section section;
 		std::vector<VergeCover> covers;
 		VergeRoom room;
+		std::uint32_t seed{0}; // of the places of the models
 		std::string id; // of the strip laid again, empty: a new one
 		bool keep{true}; // what was changed by hand since it was laid
 	};
@@ -64,6 +65,7 @@ class VergeTool final : public editor_tool
 		std::function<std::size_t(VergeCover::Models const &)> modelsOf; // how many there are in the set
 		std::function<bool(std::string const &Material)> textureThere;
 		std::function<std::shared_ptr<VergeBook const>()> book; // the strips laid in the scenery
+		std::function<bool()> broken; // the files of the strips are there and couldn't be read whole
 		std::function<Laid(Order const &)> lay;
 		std::function<std::string(std::string const &Id, bool Keep)> remove; // returns what came of it, to be shown
 		std::function<std::string(std::string const &Id)> check; // how the models of the strip stand, for the self-test
@@ -91,6 +93,7 @@ class VergeTool final : public editor_tool
 	void start(Line Of); // the beds, the places taken and the preview of the line
 	void lay();
 	void remove(std::string const &Id);
+	bool plants() const; // whether any zone has models
 	bool waitsForSignals() const;
 	void apply(VergeRecipe const &Recipe);
 	void keepRecipe();
@@ -105,6 +108,7 @@ class VergeTool final : public editor_tool
 	void renderZone(std::size_t Index);
 	void renderGround(VergeCover &Cover) const;
 	void renderPlants(VergeCover &Cover) const;
+	static bool renderClumps(VergeCover &Cover);
 	void renderModels(VergeCover &Cover);
 	void renderRoom();
 	void makePreview();
@@ -121,6 +125,7 @@ class VergeTool final : public editor_tool
 	verge::Section m_section;
 	std::vector<VergeCover> m_covers;
 	VergeRoom m_room;
+	std::uint32_t m_seed{0}; // of the models, the same in the preview and laid
 	bool m_keep{true};
 	std::string m_recipeName;
 	std::string m_status;

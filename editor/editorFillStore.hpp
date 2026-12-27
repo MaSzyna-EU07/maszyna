@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "editor/editorFillPlants.hpp"
 #include "scene/scenelayers.h"
 
 // areas filled with models in the editor, kept in the scenery files as "//$u" comment lines: the outline, the models and the
@@ -22,21 +23,6 @@ http://mozilla.org/MPL/2.0/.
 // models of an area are named after it, <id>_<number>, which is how they're found again in a scenery loaded later
 namespace fill_store
 {
-
-// a model of an area whose places are given one by one (the green strips), not drawn when it's filled
-struct plant
-{
-	std::size_t number{0}; // in the name of its model
-	// 0 to 1: which of the templates it is, its turn, its size between the least and the most scale of the area
-	double pick{0.0};
-	double turn{0.0};
-	double size{0.0};
-	// as it was planted, to tell the one moved, turned or scaled by hand; the height is the one of its point of the outline
-	float yaw{0.0f};
-	float scale{1.0f};
-	bool gone{false}; // removed by hand: no model, only its place is remembered
-	bool operator==(plant const &) const = default;
-};
 
 struct area
 {
@@ -46,7 +32,8 @@ struct area
 	std::vector<glm::dvec3> outline; // world space, in the order it was clicked
 	std::vector<std::size_t> rows; // rows of models the spacing apart rather than an area: the point of the outline each of them starts at
 	int at_point{0}; // models at each point of the outline rather than in an area, the spacing apart; 0: an area or rows
-	std::vector<plant> plants; // of an area of points: one for each point of the outline; empty: they're drawn from the seed
+	std::vector<Plant> plants; // of an area of points: one for each point of the outline; empty: they're drawn from the seed
+	std::string strip; // the green strip the plants are of; an id of an area may be given again, so the strip tells its own by this
 	std::vector<std::string> templates; // the node templates the models were drawn from
 	int set_kind{0}; // the model set the templates came from (model_set_ref): 0 the list of the tool, 1 a user set, 2 a node bank group
 	int set_id{-1};

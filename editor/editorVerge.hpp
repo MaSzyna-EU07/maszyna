@@ -54,10 +54,6 @@ struct Section
 	double from{0.0};
 	double to{0.0};
 	std::array<bool, 2> sides{true, true}; // the right and the left, looking the way the axis runs
-	// m the ends of the strip wander along the line by at most: two strips which meet at a station with the same noise share the
-	// border there, with no gap between them
-	double noise{0.0};
-	double noiseScale{4.0};
 	double across{40.0}; // m from the axis at most, so the strip doesn't follow a track which leaves the line
 };
 
@@ -123,6 +119,8 @@ class Strip
 	std::vector<double> Shares(glm::dvec2 const &place) const;
 	// how thick the plants of the zone grow at the place, 0 to 1: its share there, thinned out between the clumps
 	double Growth(std::size_t zone, glm::dvec2 const &place) const;
+	// the same with the shares at the place known already
+	double Growth(std::size_t zone, glm::dvec2 const &place, std::vector<double> const &shares) const;
 	// the models within the rectangle (x, z; its low edges belong to it, the high ones don't), those of one zone no nearer each
 	// other than its spacing
 	std::vector<Plant> Plants(glm::dvec2 const &low, glm::dvec2 const &high) const;
@@ -148,6 +146,7 @@ class Strip
 		double rank{1.0}; // drawn for it: it stands where the share of the places taken is over it, unless a lower one is too near
 	};
 
+	void findBounds(track_bed::Axis const &line);
 	void add(track_bed::Axis const &axis, bool measure);
 	std::uint64_t draw(std::size_t zone, std::int64_t x, std::int64_t z, int number) const;
 	Candidate candidateOf(std::size_t zone, std::int64_t x, std::int64_t z, int number) const;
@@ -162,6 +161,9 @@ class Strip
 	std::uint32_t m_seed;
 	double m_reach{0.0};
 	double m_length{0.0}; // of the axis
+	// the rectangle the strip lies in, by the part of the axis the section takes
+	glm::dvec2 m_low{0.0};
+	glm::dvec2 m_high{0.0};
 	std::vector<Segment> m_segments;
 	std::unordered_map<std::uint64_t, std::vector<std::size_t>> m_cells; // the segments which reach into a square
 };
