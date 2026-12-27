@@ -523,6 +523,7 @@ set(SOURCES
 "application/editormodefields.cpp"
 "application/editormodetrackbed_cut.cpp"
 "application/editormodeterrainchunks.cpp"
+"application/editormodeterraintools.cpp"
 "application/editormodegrasspath.cpp"
 "application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"

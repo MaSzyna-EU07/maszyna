@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -1424,7 +1425,7 @@ char const *editor_mode::nmt_area_reason() const
 		return "other work with the model";
 	// a stroke of the terrain brush keeps its step of the history open to its end: closed around a chunk, its undo would lose the
 	// part brushed before
-	if (terrain_brush() && mouseHold)
+	if (terrainTool->IsBrush() && mouseHold)
 		return "a stroke of the terrain brush";
 	return "";
 }

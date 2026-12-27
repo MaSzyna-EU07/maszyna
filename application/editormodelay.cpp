@@ -2960,7 +2960,7 @@ void editor_mode::render_lay_texture(int const Kind, char const *Label, std::str
 		ImGui::EndCombo();
 	}
 	item_tooltip(Kind == 0 ? "Texture of the rails.\nA material dragged from the texture browser can be dropped here" : "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here");
-	if (std::string dropped; material_drop(dropped))
+	if (std::string dropped; MaterialDrop(dropped))
 		Value = dropped;
 	ImGui::PopID();
 }

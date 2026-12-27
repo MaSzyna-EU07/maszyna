@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormoderails.h"
 #include "application/editormoderoad.h"
 #include "application/editormodeterrainchunks.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormodetracknames.h"
 
 #include "application/application.h"
@@ -664,6 +665,7 @@ editor_mode::editor_mode() {
 	terrainChunks = std::make_unique<TerrainChunkList>(view);
 	trackNames = std::make_unique<TrackNameList>(workspace);
 	modelViewer = std::make_unique<ModelViewer>(workspace);
+	terrainTool = std::make_unique<TerrainTool>(static_cast<editor_services &>(*this), static_cast<editor_terrain_host &>(*this), *terrainChunks);
 	roadTool = std::make_unique<RoadTool>(static_cast<editor_services &>(*this), static_cast<editor_road_history &>(*this));
 	m_userinterface = std::make_shared<editor_ui>();
 	// the area fill settings live in the node bank window, in the tab of the fill mode
@@ -1105,7 +1107,7 @@ void editor_mode::terrain_history_step()
         return;
     if (m_streamer.recording())
     {
-        if (terrain_brush() && mouseHold && false == m_history_busy)
+        if (terrainTool->IsBrush() && mouseHold && false == m_history_busy)
             return; // the stroke goes on
         auto change{m_streamer.end_change()};
         if (false == change.empty())
@@ -1134,8 +1136,7 @@ void editor_mode::restore_terrain(EditorSnapshot &Snapshot)
     auto opposite{m_streamer.restore(*Snapshot.terrain)};
     Snapshot.terrain = std::make_shared<terrain_streamer::change const>(std::move(opposite));
     forget_ground();
-    m_water_selected = -1;
-    m_water_material_of = -1;
+    terrainTool->ForgetWater();
 }
 
 void editor_mode::undo_last()
@@ -1672,12 +1673,12 @@ void editor_mode::retire_models()
 void editor_mode::draw_terrain_aids(double const Deltatime)
 {
     // the brush of the terrain works while the left mouse button is held
-    if (terrain_brush() && mouseHold)
-        handle_terrain_brush(Deltatime);
+    if (terrainTool->IsBrush() && mouseHold)
+        terrainTool->Brush(Deltatime);
     else
-        m_terrain_stroke = false;
+        terrainTool->EndStroke();
     if (m_terrain_open)
-        draw_terrain_overlay();
+        terrainTool->draw_overlay();
     // the trees of TreeGenX shown, its outline and its brush, whatever the field of work
     draw_treegenx_overlay(ImGui::GetBackgroundDrawList());
     // the area, the lines of the railway map and the tracks designed from them, while its window is open
@@ -2099,69 +2100,6 @@ void editor_mode::render_settings()
     ImGui::End();
 }
 
-namespace
-{
-    // point spacings offered for the chunks, as the user reads them
-    char const *spacing_label(float const Spacing)
-    {
-        if (Spacing < 0.75f)
-        {
-            return "0.5 m";
-        }
-        if (Spacing < 1.5f)
-        {
-            return "1 m";
-        }
-        if (Spacing < 3.f)
-        {
-            return "2 m";
-        }
-        return "5 m";
-    }
-
-    bool spacing_combo(char const *Label, float &Spacing)
-    {
-        bool changed = false;
-        ImGui::SetNextItemWidth(120.0f);
-        if (ImGui::BeginCombo(Label, spacing_label(Spacing)))
-        {
-            for (auto const spacing : heightmap::spacings)
-                if (ImGui::Selectable(spacing_label(spacing), spacing == Spacing))
-                {
-                    Spacing = spacing;
-                    changed = true;
-                }
-            ImGui::EndCombo();
-        }
-        return changed;
-    }
-
-    // the kinds of the grass palette as a combo, the chosen one by its index; true when another one is chosen
-    bool grass_kind_combo(char const *Label, int &Kind, std::vector<heightmap::grass_def> const &Kinds)
-    {
-        if (Kinds.empty())
-            return false;
-        Kind = std::clamp(Kind, 0, static_cast<int>(Kinds.size()) - 1);
-        auto chosen{false};
-        ImGui::SetNextItemWidth(160.0f);
-        if (false == ImGui::BeginCombo(Label, Kinds[Kind].name.c_str()))
-            return false;
-        for (int i = 0; i < static_cast<int>(Kinds.size()); ++i)
-        {
-            ImGui::PushID(i);
-            if (ImGui::Selectable(Kinds[i].name.c_str(), i == Kind))
-            {
-                Kind = i;
-                chosen = true;
-            }
-            ImGui::PopID();
-        }
-        ImGui::EndCombo();
-        return chosen;
-    }
-
-} // namespace
-
 void editor_mode::render_terrain_ui()
 {
     if (false == m_streamer.active())
@@ -2188,810 +2126,7 @@ void editor_mode::render_terrain_ui()
     if (model)
         render_nmt_ui();
 
-    // the tools are chosen in the toolbar, here are the settings of the one chosen and nothing of the others
-    render_terrain_tool_panel();
-
-    // what the tools share: the modifiers the tracks make, the drawing and the files
-    render_terrain_modifiers_panel();
-    render_terrain_files_panel();
-    if (false == m_terrain_status.empty())
-        ImGui::TextWrapped("%s", m_terrain_status.c_str());
-}
-
-void editor_mode::render_terrain_tool_panel()
-{
-    using enum terrain_tool;
-    switch (m_terrain_tool)
-    {
-    case none:
-        ImGui::TextWrapped("%s", STR_C("Select: LMB picks the models, as in the surroundings. The settings of a terrain tool show here once it's chosen in the toolbar."));
-        break;
-    case chunks:
-        render_terrain_chunks_panel();
-        break;
-    case spacing:
-        render_terrain_spacing_panel();
-        break;
-    case paint:
-        render_terrain_brush_panel();
-        render_terrain_materials_panel();
-        break;
-    case grass:
-        render_terrain_brush_panel();
-        ImGui::SeparatorText(STR_C("Grass"));
-        render_grass_path_ui();
-        render_grass_ui();
-        break;
-    case holes:
-        render_terrain_brush_panel();
-        ImGui::SeparatorText(STR_C("Holes"));
-        ImGui::TextWrapped("%s", STR_C("Openings in the ground for the portals of tunnels, cuttings under bridges and the like. "
-                                       "With the Holes tool LMB cuts the ground under the brush and Shift+LMB closes it; "
-                                       "the brush stays on the ground also over an opening. An area outlined with the Fill tool can be cut or closed in the Fill section."));
-        ImGui::TextDisabled("%s", STR_C("The holes follow the ground every metre (every grid point of finer chunks), whatever the drawn grid"));
-        break;
-    case fill:
-        // the material of the fill is chosen in the palette
-        render_terrain_materials_panel();
-        render_terrain_fill_panel();
-        break;
-    case fields:
-        // the material of the field is chosen in the palette
-        render_terrain_materials_panel();
-        ImGui::SeparatorText(STR_C("Fields"));
-        render_fields_ui();
-        break;
-    case water:
-        render_terrain_water_panel();
-        break;
-    default:
-        // sculpt, smooth, level, restore: the brush alone
-        render_terrain_brush_panel();
-        break;
-    }
-}
-
-void editor_mode::render_terrain_chunks_panel()
-{
-    ImGui::SeparatorText(STR_C("Chunks"));
-    if (spacing_combo(STR_C("Point spacing of new chunks##Point spacing"), m_terrain_spacing))
-        m_streamer.default_spacing(m_terrain_spacing);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Spacing of the grid points of the chunks made.\n"
-                                "A chunk is 250 x 250 m; finer grids take more memory and time to draw."));
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::InputFloat(STR_C("Base height (m)"), &m_terrain_baseheight, 0.0f, 0.0f, "%.2f");
-    item_tooltip("Height in metres of a chunk made where there's no ground under it at all; a chunk with ground under a part of it carries the nearest ground on level instead");
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::InputInt(STR_C("Chunks along a side"), &m_terrain_add_count);
-    m_terrain_add_count = std::clamp(m_terrain_add_count, 1, 8);
-    item_tooltip("Chunks along each side of the square Add around the camera makes, 1 to 8: 3 makes 3 x 3 chunks of 250 m around the chunk under the camera");
-    ImGui::SameLine();
-    if (ImGui::Button(STR_C("Add around the camera")))
-        add_chunks_around(m_terrain_add_count);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Makes the chunks missing around the camera, shaped as the ground under them"));
-    if (ImGui::Button(STR_C("List of the chunks...")))
-        terrainChunks->Open();
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("All the chunks of the terrain with the files they're kept in and their triangles;\n"
-                                "a double click on a chunk takes the camera to it"));
-    render_terrain_conversion();
-    if (dynamic_cast<TAnimModel *>(m_node) != nullptr)
-    {
-        if (ImGui::Button(STR_C("Capture the selected model as terrain")))
-            capture_terrain();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("The chunks under the model take its shape, and the model is removed"));
-    }
-}
-
-void editor_mode::render_terrain_spacing_panel()
-{
-    ImGui::SeparatorText(STR_C("Chunk resolution"));
-    // chunks removed since are no longer selected
-    for (auto it = m_terrain_selection.begin(); it != m_terrain_selection.end();)
-        it = m_streamer.exists(*it) ? std::next(it) : m_terrain_selection.erase(it);
-    if (m_terrain_selection.empty())
-    {
-        ImGui::TextWrapped("%s", STR_C("No chunk selected. With the Point spacing tool LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away."));
-        return;
-    }
-    bool coarser = false;
-    std::size_t points = 0;
-    std::size_t after = 0;
-    int const cells = heightmap::cells_for(m_terrain_convert_spacing);
-    ImGui::BeginChild("##chunkselection", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * std::min<float>(6.0f, static_cast<float>(m_terrain_selection.size()) + 0.5f)), true);
-    for (auto const &key : m_terrain_selection)
-    {
-        auto const centre = heightmap::chunk_corner(key) + glm::dvec2{heightmap::chunk_size * 0.5};
-        auto const *chunk = m_streamer.terrain_at(centre.x, centre.y);
-        if (chunk == nullptr)
-        {
-            ImGui::TextDisabled(STR_C("%d,%d: not loaded"), key.first, key.second);
-            continue;
-        }
-        auto const &data = chunk->data();
-        coarser |= cells < data.cells;
-        points += static_cast<std::size_t>(data.side()) * data.side();
-        after += static_cast<std::size_t>(cells + 1) * (cells + 1);
-        auto const paint = data.paint > 0 ? format(STR_C(", paint every %.2f m"), heightmap::chunk_size / data.paint) : std::string(STR_C(", one material"));
-        auto const touchups = data.adjust.empty() ? std::string() : std::string(STR_C(", touch-ups"));
-        ImGui::Text("%d,%d: %s%s%s", key.first, key.second, spacing_label(static_cast<float>(data.spacing())), paint.c_str(), touchups.c_str());
-    }
-    ImGui::EndChild();
-    spacing_combo(STR_C("Convert to"), m_terrain_convert_spacing);
-    item_tooltip("The point spacing the selected chunks get: the distance between the points of their grid, in metres");
-    ImGui::SameLine();
-    if (ImGui::Button(STR_C("Convert")))
-        convert_selected_chunks();
-    item_tooltip("Gives the selected chunks the point spacing chosen beside it; Ctrl+Z takes it back");
-    ImGui::SameLine();
-    if (ImGui::Button(STR_C("Clear the selection")))
-        m_terrain_selection.clear();
-    item_tooltip("No chunk selected any more; the chunks themselves stay as they are");
-    if (ImGui::Button(STR_C("Remove the selected (Del)")))
-        remove_selected_chunks();
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Takes the selected chunks out of the terrain of the scenery, and out of its files on save; Ctrl+Z brings them back"));
-    ImGui::Checkbox(STR_C("Paint every 0.5 m with 0.5 m spacing"), &m_terrain_convert_paint);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Chunks converted to 0.5 m get their paint samples every 0.5 m as well (every metre otherwise),\n"
-                                "so the materials can be painted as finely as the ground is shaped"));
-    if (points > 0)
-        ImGui::TextDisabled(STR_C("Grid points: %zu -> %zu"), points, after);
-    if (coarser)
-        ImGui::TextWrapped("%s", STR_C("A coarser grid can't hold the shapes smaller than its spacing: they're averaged out. "
-                                       "The edges of the chunks keep their heights, so the neighbours still meet them. Ctrl+Z takes it back."));
-}
-
-void editor_mode::render_terrain_brush_panel()
-{
-    terrain_brush_sync();
-    ImGui::SeparatorText(STR_C("Brush"));
-    auto const holes{m_terrain_tool == terrain_tool::holes};
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::DragFloat(STR_C("Radius (m)"), &m_terrain_brush_radius, 0.25f, 0.5f, 500.0f, "%.1f");
-    m_terrain_brush_radius = std::max(0.5f, m_terrain_brush_radius);
-    bool edited{ImGui::IsItemDeactivatedAfterEdit()};
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("[ and ]: smaller and larger. Each tool keeps a brush of its own"));
-    // a hole is cut or not: the strength means nothing to it
-    if (false == holes)
-    {
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Strength"), &m_terrain_brush_strength, 0.05f, 0.05f, 50.0f, m_terrain_tool == terrain_tool::sculpt ? "%.2f m/s" : "%.2f");
-        m_terrain_brush_strength = std::max(0.05f, m_terrain_brush_strength);
-        edited |= ImGui::IsItemDeactivatedAfterEdit();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Sculpting: metres per second at the middle of the brush; smoothing, levelling, painting and restoring: how fast they work.\nShift+[ and Shift+]: weaker and stronger. Each tool keeps a brush of its own"));
-    }
-    if (edited)
-        terrain_brush_sync(true);
-    if (m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level)
-    {
-        if (auto touchup = m_streamer.touch_up(); ImGui::Checkbox(STR_C("Touch up over the tracks"), &touchup))
-            m_streamer.touch_up(touchup);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("On: the brush shapes the terrain as it's seen, also where the tracks (modifiers) shape it;\n"
-                                    "the changes there are kept as touch-ups over the modifiers, and stay when the track changes.\n"
-                                    "The Restore tool takes them back.\n"
-                                    "Off: the brush shapes only the ground under the modifiers, the tracks keep their formation and slopes."));
-    }
-    if (m_terrain_tool != terrain_tool::level)
-        return;
-    ImGui::SeparatorText(STR_C("Target height"));
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::DragFloat(STR_C("Target height (m)"), &m_terrain_target, 0.05f, -1000.0f, 5000.0f, "%.2f");
-    item_tooltip("The height in metres the brush leads the ground to, as the heights of the scenery go; drawn as a ring at the brush with the difference from the ground");
-    ImGui::SameLine();
-    if (ImGui::Button(m_terrain_picking ? STR_C("Click in the view...") : STR_C("Pick")))
-        m_terrain_picking = false == m_terrain_picking;
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("The next click takes the height of whatever is under the cursor: terrain, a track, a model.\nCtrl+LMB does the same at any time"));
-    std::array modes{STR_C("Raise and lower"), STR_C("Only raise"), STR_C("Only lower")};
-    ImGui::SetNextItemWidth(160.0f);
-    ImGui::Combo("##levelmode", &m_terrain_level_mode, modes.data(), static_cast<int>(modes.size()));
-    item_tooltip("Which ground the brush changes: all of it, only the ground lower than the target height (raised to it), or only the ground higher than it (lowered to it)");
-    ImGui::Checkbox(STR_C("Target where the stroke starts"), &m_terrain_target_from_stroke);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Each stroke takes the height of the terrain under the cursor where it starts as its target,\nand drags it along: the ground stroked over is levelled with that point"));
-}
-
-void editor_mode::render_terrain_material_rows()
-{
-    auto const &layers{m_streamer.manifest().layers};
-    for (std::size_t i = 0; i < layers.size(); ++i)
-    {
-        auto label{layers[i].size > 0.f ? format("%zu: %s (%.1f m)", i, layers[i].material.c_str(), layers[i].size) : format("%zu: %s", i, layers[i].material.c_str())};
-        if (layers[i].rotation != 0.f)
-            label += format(STR_C(", turned %.0f°"), layers[i].rotation);
-        if (ImGui::Selectable(label.c_str(), static_cast<int>(i) == m_terrain_layer))
-            m_terrain_layer = static_cast<int>(i);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("New chunks are covered with the first material. A texture dragged from the browser onto an entry of the palette takes its place"));
-        // a material dropped on an entry takes its place, on every chunk painted with it
-        std::string dropped;
-        if (material_drop(dropped))
-            m_streamer.layer_material(static_cast<std::uint16_t>(i), dropped);
-    }
-}
-
-void editor_mode::render_terrain_material_fields()
-{
-    auto const &layers{m_streamer.manifest().layers};
-    // the values are kept while dragged and given to the palette once the dragging ends;
-    // read back from the palette every frame, the release would hand it the old value
-    if (false == m_terrain_layer_size_dragged)
-        m_terrain_layer_size = layers[m_terrain_layer].size;
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::DragFloat(STR_C("Repeats every (m)"), &m_terrain_layer_size, 0.1f, 0.0f, 200.0f, "%.1f");
-    m_terrain_layer_size_dragged = ImGui::IsItemActive();
-    if (ImGui::IsItemDeactivatedAfterEdit())
-        m_streamer.layer_size(static_cast<std::uint16_t>(m_terrain_layer), m_terrain_layer_size);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Metres the textures of the chosen material repeat at; 0: as the material gives it, or 8 m"));
-    if (false == m_terrain_layer_rotation_dragged)
-        m_terrain_layer_rotation = layers[m_terrain_layer].rotation;
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat(STR_C("Turned by (deg)"), &m_terrain_layer_rotation, -180.0f, 180.0f, "%.0f");
-    m_terrain_layer_rotation_dragged = ImGui::IsItemActive();
-    if (ImGui::IsItemDeactivatedAfterEdit())
-        m_streamer.layer_rotation(static_cast<std::uint16_t>(m_terrain_layer), m_terrain_layer_rotation);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Angle the textures of the chosen material are turned by, on every chunk painted with it.\n"
-                                "Ctrl+click to type it. To have the material turned in one place only, fill it there with an angle of its own."));
-}
-
-void editor_mode::render_terrain_materials_panel()
-{
-    ImGui::SeparatorText(STR_C("Materials"));
-    auto const &layers{m_streamer.manifest().layers};
-    m_terrain_layer = std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1);
-    render_terrain_material_rows();
-    if (false == layers.empty())
-        render_terrain_material_fields();
-    texture_field(STR_C("Material"), 160.0f, m_terrain_material.data(), m_terrain_material.size(), terrain_texture_offer(nullptr));
-    item_tooltip("A texture or a material to add to the palette: chosen from the list, or dragged from the texture browser");
-    ImGui::SameLine();
-    if (ImGui::Button(STR_C("Add to the palette")) && m_terrain_material[0] != '\0')
-        m_terrain_layer = m_streamer.layer(m_terrain_material.data(), m_terrain_material_size);
-    item_tooltip("Puts the material beside it in the palette and chooses it; one the palette has already is only chosen");
-    ImGui::TextDisabled("%s", STR_C("A chunk holds up to 8 materials"));
-}
-
-void editor_mode::render_terrain_fill_panel()
-{
-    ImGui::SeparatorText(STR_C("Fill"));
-    auto const &layers{m_streamer.manifest().layers};
-    if (false == layers.empty())
-    {
-        auto const &chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
-        ImGui::Text(STR_C("Material: %s (chosen in the palette above)"), chosen.material.c_str());
-    }
-    ImGui::Text(STR_C("Outline: %zu points"), m_paint_outline.size());
-    item_tooltip("LMB adds a point of the outline, Shift+LMB takes the last one back; from the third point on it's closed");
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::DragFloat(STR_C("Edge blur (m)"), &m_paint_feather, 0.1f, 0.0f, 100.0f, m_paint_feather > 0.0f ? "%.1f" : STR_C("sharp"));
-    m_paint_feather = std::max(0.0f, m_paint_feather);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Metres across the outline the material blends in over, half of them inside the area.\n"
-                                "0: a sharp edge, as sharp as the paint samples go: every metre, or every 0.5 m in chunks converted to 0.5 m with fine paint"));
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat(STR_C("Texture turned by (deg)"), &m_paint_rotation, -180.0f, 180.0f, "%.0f");
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("The area gets the material turned by this angle: an entry of the palette with the material at that angle\n"
-                                "is used, or added. Ctrl+click to type it"));
-    ImGui::BeginDisabled(m_paint_outline.size() < 3 || layers.empty());
-    if (ImGui::Button(STR_C("Fill the area")))
-        fill_terrain_area();
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", STR_C("Paints the material chosen in the palette within the outline, which is used up then; it takes an outline of 3 points at least"));
-    ImGui::SameLine();
-    if (ImGui::Button(STR_C("Clear the outline##fill")))
-    {
-        m_paint_outline.clear();
-        m_patch_reoutline.clear();
-    }
-    item_tooltip("Drops all the points of the outline");
-    render_terrain_outline_tools();
-}
-
-void editor_mode::render_terrain_outline_tools()
-{
-    // the outline of the fill for the holes and the grass
-    std::vector<glm::dvec2> outline;
-    for (auto const &point : m_paint_outline)
-        outline.emplace_back(point.x, point.z);
-    ImGui::SeparatorText(STR_C("Hole within the outline"));
-    ImGui::BeginDisabled(outline.size() < 3);
-    if (ImGui::Button(STR_C("Cut a hole")))
-    {
-        auto const cut = m_streamer.cut(outline, true);
-        m_terrain_status = cut ? std::string(STR_C("Hole cut in the outlined area")) : std::string(STR_C("Nothing cut: no chunk under the outline"));
-        if (cut)
-        {
-            tiles_of_ground().tiles.clear();
-            forget_ground_shapes();
-        }
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Cuts the ground within the outline away, e.g. for the portal of a tunnel"));
-    ImGui::SameLine();
-    if (ImGui::Button(STR_C("Close the hole")))
-    {
-        auto const closed = m_streamer.cut(outline, false);
-        m_terrain_status = closed ? std::string(STR_C("Hole closed in the outlined area")) : std::string(STR_C("No hole under the outline"));
-        if (closed)
-        {
-            tiles_of_ground().tiles.clear();
-            forget_ground_shapes();
-        }
-    }
-    item_tooltip("Closes the holes within the outline cut by hand; the holes under the fields stay, a field is closed by giving it back to the terrain");
-    ImGui::EndDisabled();
-
-    ImGui::SeparatorText(STR_C("Grass within the outline"));
-    auto const &grasskinds = m_streamer.grass_kinds();
-    if (false == grasskinds.empty())
-    {
-        grass_kind_combo(STR_C("Kind of grass##fill"), m_grass_kind, grasskinds);
-        item_tooltip("The kind of the grass palette grown within the outline, the one the Grass tool grows as well");
-    }
-    ImGui::BeginDisabled(outline.size() < 3);
-    ImGui::BeginDisabled(grasskinds.empty());
-    if (ImGui::Button(STR_C("Grow grass")))
-    {
-        auto const kind = static_cast<std::uint16_t>(std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(grasskinds.size()) - 1)));
-        m_terrain_status = m_streamer.grass(outline, kind, false) ? format(STR_C("Grass grown: %s"), grasskinds[kind].name.c_str())
-                                                                : std::string(STR_C("Nothing grown: no chunk under the outline, or no room for another kind of grass"));
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", STR_C("Grows the kind of grass chosen above within the outline; the grass palette is made with the Grass tool"));
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button(STR_C("Clear the grass")))
-        m_terrain_status = m_streamer.grass(outline, 0, true) ? std::string(STR_C("Grass taken away from the outlined area")) : std::string(STR_C("No grass under the outline"));
-    item_tooltip("Takes all the grass away within the outline, whatever its kind");
-    ImGui::EndDisabled();
-}
-
-void editor_mode::render_terrain_water_panel()
-{
-    ImGui::SeparatorText(STR_C("Water"));
-    ImGui::Text(STR_C("Outline: %zu points"), m_water_points.size());
-    item_tooltip("LMB adds a point of the shore, Shift+LMB takes the last one back");
-    ImGui::SetNextItemWidth(120.0f);
-    if (ImGui::DragFloat(STR_C("Level (m)"), &m_water_level, 0.01f, -1000.0f, 5000.0f, "%.2f"))
-        m_water_level_edited = true;
-    item_tooltip("Height of the surface of the new water in metres, as the heights of the scenery go; the lowest point of the shore clicked, unless changed here");
-    texture_field(STR_C("Material##water"), 160.0f, m_water_material.data(), m_water_material.size(), terrain_texture_offer(STR_C("The default water material")));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(STR_C("The default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
-    ImGui::BeginDisabled(m_water_points.size() < 3);
-    if (ImGui::Button(STR_C("Make the water")))
-    {
-        auto water{m_streamer.water()};
-        heightmap::water_body body;
-        body.name = format("water %zu", water.size() + 1);
-        body.level = m_water_level;
-        body.material = m_water_material.data();
-        for (auto const &point : m_water_points)
-            body.outline.emplace_back(point.x, point.z);
-        water.push_back(std::move(body));
-        m_streamer.water(std::move(water));
-        m_water_selected = static_cast<int>(m_streamer.water().size()) - 1;
-        m_water_points.clear();
-        m_water_level_edited = false;
-    }
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", STR_C("A body of water within the outline at the level above, put on the list below; it takes an outline of 3 points at least"));
-    ImGui::SameLine();
-    if (ImGui::Button(STR_C("Clear the outline")))
-    {
-        m_water_points.clear();
-        m_water_level_edited = false;
-    }
-    item_tooltip("Drops all the points of the outline; the level is taken from the shore again");
-    render_terrain_water_list();
-}
-
-bool editor_mode::render_chosen_water()
-{
-    auto const &water{m_streamer.water()};
-    // the level is changed in the water once the dragging ends
-    if (false == m_water_level_dragged)
-        m_water_selected_level = static_cast<float>(water[m_water_selected].level);
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::DragFloat(STR_C("Level of the chosen (m)"), &m_water_selected_level, 0.01f, -1000.0f, 5000.0f, "%.2f");
-    m_water_level_dragged = ImGui::IsItemActive();
-    if (ImGui::IsItemDeactivatedAfterEdit())
-    {
-        auto changed{water};
-        changed[m_water_selected].level = m_water_selected_level;
-        m_streamer.water(std::move(changed));
-    }
-    item_tooltip("Height of the surface of the chosen water in metres, as the heights of the scenery go; changed once the dragging ends");
-    // the material and the repeat of its texture, changed once the field is left (or a texture dropped on it)
-    if (m_water_material_of != m_water_selected)
-    {
-        *std::format_to_n(m_water_selected_material.data(), std::ssize(m_water_selected_material) - 1, "{}", water[m_water_selected].material).out = '\0';
-        m_water_selected_size = water[m_water_selected].size;
-        m_water_material_of = m_water_selected;
-    }
-    bool retexture = false;
-    retexture |= texture_field(STR_C("Material of the chosen"), 160.0f, m_water_selected_material.data(), m_water_selected_material.size(), terrain_texture_offer(STR_C("The default water material")));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(STR_C("Chosen from the textures, or dragged from the texture browser.\nThe default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::DragFloat(STR_C("Texture repeats every (m)##water"), &m_water_selected_size, 0.1f, 0.0f, 500.0f, "%.1f");
-    m_water_selected_size = std::max(0.0f, m_water_selected_size);
-    retexture |= ImGui::IsItemDeactivatedAfterEdit();
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Metres the texture of the water repeats at; 0: as the material gives it, or 8 m"));
-    if (retexture)
-    {
-        auto changed{water};
-        changed[m_water_selected].material = m_water_selected_material.data();
-        changed[m_water_selected].size = m_water_selected_size;
-        m_streamer.water(std::move(changed));
-    }
-    auto const removed{ImGui::Button(STR_C("Remove the chosen water"))};
-    item_tooltip("Takes the chosen body of water out of the terrain");
-    return removed;
-}
-
-void editor_mode::render_terrain_water_list()
-{
-    auto const &water{m_streamer.water()};
-    if (false == water.empty())
-        ImGui::SeparatorText(STR_C("Bodies of water"));
-    std::optional<std::size_t> removed;
-    std::optional<std::pair<std::size_t, std::string>> dropped;
-    for (std::size_t i = 0; i < water.size(); ++i)
-    {
-        ImGui::PushID(static_cast<int>(i));
-        if (auto const material = water[i].material.empty() ? std::string(STR_C("default material")) : water[i].material;
-            ImGui::Selectable(format(STR_C("%s, %.2f m, %zu points, %s"), water[i].name.c_str(), water[i].level, water[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_water_selected))
-            m_water_selected = static_cast<int>(i);
-        item_tooltip("Chooses this water, its level and material are changed below; a texture dragged from the browser onto it becomes its material");
-        // a texture dropped on an entry becomes the material of that water
-        if (std::string name; material_drop(name))
-            dropped = std::make_pair(i, name);
-        ImGui::PopID();
-    }
-    if (dropped)
-    {
-        auto changed{water};
-        changed[dropped->first].material = dropped->second;
-        m_streamer.water(std::move(changed));
-        m_water_selected = static_cast<int>(dropped->first);
-        m_water_material_of = -1;
-    }
-    if (m_water_selected >= 0 && m_water_selected < static_cast<int>(water.size()) && render_chosen_water())
-        removed = static_cast<std::size_t>(m_water_selected);
-    if (removed.has_value())
-    {
-        auto changed{water};
-        changed.erase(changed.begin() + *removed);
-        m_streamer.water(std::move(changed));
-        m_water_selected = -1;
-        m_water_material_of = -1;
-    }
-    // the material of the bodies of water which don't name their own
-    auto defaultmaterial{m_streamer.manifest().water_material};
-    auto const redefault{texture_field(STR_C("Default water material"), 160.0f, defaultmaterial, terrain_texture_offer(nullptr))};
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Material of the bodies of water which don't name their own"));
-    if (redefault)
-        m_streamer.water_material(defaultmaterial);
-}
-
-void editor_mode::render_terrain_modifiers_panel()
-{
-    auto const open{ImGui::CollapsingHeader(STR_C("Modifiers"))};
-    item_tooltip("The shapes the tracks give the terrain: their formation, embankments and cuttings, made by the vertical profile of the tracks");
-    if (false == open)
-        return;
-    auto const &modifiers{m_streamer.modifiers()};
-    if (modifiers.empty())
-        ImGui::TextWrapped("%s", STR_C("None. The vertical profile of the tracks makes them: the terrain follows the formation and the slopes of the route."));
-    std::optional<std::string> removed;
-    std::optional<std::string> baked;
-    for (auto const &modifier : modifiers)
-    {
-        ImGui::PushID(modifier.name.c_str());
-        ImGui::TextUnformatted(format(STR_C("%s, %zu points"), modifier.name.c_str(), modifier.points.size()).c_str());
-        ImGui::SameLine();
-        if (ImGui::SmallButton(STR_C("Bake")))
-            baked = modifier.name;
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("The ground keeps the shape the modifier gives it, and the modifier is removed:\n"
-                                    "from then on the terrain there is shaped by hand like anywhere else, and no longer follows the track"));
-        ImGui::SameLine();
-        if (ImGui::SmallButton(STR_C("Remove")))
-            removed = modifier.name;
-        item_tooltip("Takes the modifier away: the ground there goes back to its shape under it, without the formation and the slopes of the track");
-        ImGui::PopID();
-    }
-    if (auto const touchups = m_streamer.touched_up(); touchups > 0)
-        ImGui::TextDisabled(STR_C("Touch-ups over the modifiers: %zu points (of the chunks in memory)"), touchups);
-    if (baked)
-    {
-        m_streamer.bake_modifier(*baked);
-        tiles_of_ground().tiles.clear();
-        forget_ground_shapes();
-    }
-    if (removed)
-    {
-        m_streamer.remove_modifier(*removed);
-        tiles_of_ground().tiles.clear();
-        forget_ground_shapes();
-    }
-    render_natural_slopes_ui();
-}
-
-void editor_mode::render_terrain_files_panel()
-{
-    if (false == m_streamer.description_error().empty())
-        ImGui::TextWrapped(STR_C("The description of the terrain couldn't be read: %s. Changes of the terrain won't be saved: repair the file and load the scenery again"), m_streamer.description_error().c_str());
-    auto const files{format(STR_C("Folder: %s"), m_streamer.directory().c_str()) + "\n" + format(STR_C("Chunks in memory: %zu%s"), m_streamer.resident(), m_streamer.modified() ? STR_C(", changes not saved yet") : "")};
-    auto const drawing{ImGui::CollapsingHeader(STR_C("Drawing and files"))};
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", files.c_str());
-    if (false == drawing)
-        return;
-    ImGui::TextDisabled("%s", files.c_str());
-    auto detail{m_streamer.detail()};
-    ImGui::SetNextItemWidth(160.0f);
-    if (ImGui::SliderFloat(STR_C("Detail"), &detail, 30.0f, 400.0f, "%.0f"))
-        m_streamer.detail(detail);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("How far the full grid of the chunks reaches: metres of distance per metre of the drawn grid. Further away the grid is coarser"));
-    if (bool compress{m_streamer.manifest().compress}; ImGui::Checkbox(STR_C("Compress the files (zstd)"), &compress))
-        m_streamer.compress(compress);
-    item_tooltip("The files of the chunks written packed with zstd, smaller on the disk, from the next save on; packed and plain files are both read");
-    ImGui::TextDisabled("%s", STR_C("The terrain is written with the scenery (Ctrl+S)."));
-}
-
-struct editor_mode::terrain_pen
-{
-    terrain_streamer const &streamer;
-    screen_projection projection;
-    ImDrawList *drawlist{ImGui::GetBackgroundDrawList()};
-
-    explicit terrain_pen(terrain_streamer const &Streamer) : streamer(Streamer) {}
-
-    double ground(double const X, double const Z, double const Fallback) const
-    {
-        double height;
-        return streamer.height_at(X, Z, height) ? height : Fallback;
-    }
-    void polyline(std::span<glm::dvec3 const> const Points, ImU32 const Color, bool const Closed, float const Thickness) const
-    {
-        auto const count = Points.size();
-        for (std::size_t i = 0; i + (Closed ? 0 : 1) < count; ++i)
-        {
-            ImVec2 from;
-            ImVec2 to;
-            if (projection.project(Points[i], from) && projection.project(Points[(i + 1) % count], to))
-                drawlist->AddLine(from, to, Color, Thickness);
-        }
-    }
-    void dots(std::span<glm::dvec3 const> const Points, ImU32 const Color) const
-    {
-        for (auto const &point : Points)
-        {
-            ImVec2 dot;
-            if (projection.project(point, dot))
-                drawlist->AddCircleFilled(dot, 4.0f, Color);
-        }
-    }
-    // outline of a chunk, laid over the ground
-    void chunk_outline(heightmap::chunk_key const &Key, double const Fallback, ImU32 const Color, float const Thickness) const
-    {
-        auto const low = heightmap::chunk_corner(Key);
-        std::vector<glm::dvec3> square;
-        auto const edge = [this, &square, Fallback](glm::dvec2 const &From, glm::dvec2 const &To) {
-            for (int i = 0; i < 25; ++i)
-            {
-                auto const point = From + (To - From) * (i / 25.0);
-                square.emplace_back(point.x, ground(point.x, point.y, Fallback) + 0.2, point.y);
-            }
-        };
-        auto const size = heightmap::chunk_size;
-        edge(low, low + glm::dvec2{size, 0.0});
-        edge(low + glm::dvec2{size, 0.0}, low + glm::dvec2{size});
-        edge(low + glm::dvec2{size}, low + glm::dvec2{0.0, size});
-        edge(low + glm::dvec2{0.0, size}, low);
-        polyline(square, Color, true, Thickness);
-    }
-};
-
-ImU32 editor_mode::terrain_brush_colour(terrain_tool const Tool)
-{
-    using enum terrain_tool;
-    switch (Tool)
-    {
-    case paint:
-        return IM_COL32(120, 230, 120, 220);
-    case grass:
-        return IM_COL32(170, 255, 90, 220);
-    case holes:
-        return IM_COL32(255, 90, 90, 230);
-    case smooth:
-        return IM_COL32(120, 200, 255, 220);
-    case restore:
-        return IM_COL32(230, 120, 230, 220);
-    default:
-        return IM_COL32(255, 180, 80, 220);
-    }
-}
-
-void editor_mode::draw_terrain_level(terrain_pen const &Pen, std::span<glm::dvec3 const> const circle, glm::dvec3 const &circleCentre) const
-{
-    // the target: the rim of the brush at its height, joined with the ground, and the height by the cursor
-    auto const target = static_cast<double>(m_terrain_target);
-    std::vector<glm::dvec3> level;
-    for (auto const &point : circle)
-        level.emplace_back(point.x, target, point.z);
-    ImU32 const levelcolor = IM_COL32(255, 230, 90, 230);
-    Pen.polyline(level, levelcolor, true, 1.5f);
-    for (std::size_t i = 0; i < circle.size(); i += circle.size() / 8)
-    {
-        ImVec2 from;
-        ImVec2 to;
-        if (Pen.projection.project(circle[i], from) && Pen.projection.project(level[i], to))
-            Pen.drawlist->AddLine(from, to, IM_COL32(255, 230, 90, 120), 1.0f);
-    }
-    ImVec2 label;
-    if (Pen.projection.project(glm::dvec3{circleCentre.x, target, circleCentre.z}, label))
-    {
-        double groundHeight{circleCentre.y};
-        m_streamer.height_at(circleCentre.x, circleCentre.z, groundHeight);
-        auto const text = format("%.2f m (%+.2f)", target, target - groundHeight);
-        Pen.drawlist->AddText(ImVec2(label.x + 12.0f, label.y - 8.0f), levelcolor, text.c_str());
-    }
-}
-
-void editor_mode::draw_terrain_brush(terrain_pen const &Pen, glm::dvec3 const &circleCentre) const
-{
-    std::vector<glm::dvec3> circle;
-    for (int i = 0; i < 64; ++i)
-    {
-        auto const angle = i * 2.0 * std::numbers::pi / 64.0;
-        auto const x = circleCentre.x + std::cos(angle) * m_terrain_brush_radius;
-        auto const z = circleCentre.z + std::sin(angle) * m_terrain_brush_radius;
-        circle.emplace_back(x, Pen.ground(x, z, circleCentre.y) + 0.1, z);
-    }
-    Pen.polyline(circle, terrain_brush_colour(m_terrain_tool), true, 2.0f);
-    if (m_terrain_tool == terrain_tool::level)
-        draw_terrain_level(Pen, circle, circleCentre);
-}
-
-void editor_mode::draw_terrain_chunk_label(terrain_pen const &Pen, glm::dvec3 const &cursor, heightmap::chunk_key const &key) const
-{
-    ImVec2 label;
-    if (false == Pen.projection.project(cursor, label))
-        return;
-    auto const *chunk = m_streamer.terrain_at(cursor.x, cursor.z);
-    if (chunk == nullptr)
-        return;
-    auto const &data = chunk->data();
-    auto text = std::string(spacing_label(static_cast<float>(data.spacing())));
-    if (m_terrain_tool == terrain_tool::spacing)
-    {
-        if (data.paint > 0)
-            text += format(STR_C(", paint every %.2f m"), heightmap::chunk_size / data.paint);
-        if (m_terrain_selection.contains(key))
-            text += STR(" (selected)");
-    }
-    Pen.drawlist->AddText(ImVec2(label.x + 14.0f, label.y - 14.0f), IM_COL32(255, 255, 255, 230), text.c_str());
-}
-
-void editor_mode::draw_terrain_chunks(terrain_pen const &Pen, glm::dvec3 const &cursor, bool const hovering) const
-{
-    using enum terrain_tool;
-    if (m_terrain_tool == spacing)
-        for (auto const &key : m_terrain_selection)
-            Pen.chunk_outline(key, cursor.y, IM_COL32(90, 220, 255, 230), 3.0f);
-    // the chunk chosen in the list of the chunks
-    if (auto const chosen{terrainChunks->Chosen()}; chosen.has_value())
-        Pen.chunk_outline(*chosen, cursor.y, IM_COL32(255, 150, 40, 230), 3.0f);
-    if ((m_terrain_tool == chunks || m_terrain_tool == spacing) && hovering)
-    {
-        auto const key = heightmap::chunk_at(cursor.x, cursor.z);
-        auto const exists = m_streamer.exists(key);
-        Pen.chunk_outline(key, cursor.y, exists ? IM_COL32(255, 255, 255, 200) : IM_COL32(255, 230, 90, 200), 2.0f);
-        if (exists)
-            draw_terrain_chunk_label(Pen, cursor, key);
-    }
-}
-
-void editor_mode::draw_terrain_water(terrain_pen const &Pen) const
-{
-    // the bodies of water, and the one being outlined
-    auto const &water = m_streamer.water();
-    for (std::size_t i = 0; i < water.size(); ++i)
-    {
-        std::vector<glm::dvec3> outline;
-        for (auto const &point : water[i].outline)
-            outline.emplace_back(point.x, water[i].level, point.y);
-        Pen.polyline(outline, static_cast<int>(i) == m_water_selected ? IM_COL32(120, 200, 255, 255) : IM_COL32(60, 120, 220, 160), true, static_cast<int>(i) == m_water_selected ? 2.5f : 1.5f);
-    }
-}
-
-void editor_mode::draw_paint_outline(terrain_pen const &Pen) const
-{
-    if ((m_terrain_tool != terrain_tool::fill && m_terrain_tool != terrain_tool::fields) || m_paint_outline.empty())
-        return;
-    // laid over the ground, the edges followed every few metres
-    std::vector<glm::dvec3> outline;
-    auto const closed = m_paint_outline.size() >= 3;
-    for (std::size_t i = 0; i + (closed ? 0 : 1) < m_paint_outline.size(); ++i)
-    {
-        auto const &from = m_paint_outline[i];
-        auto const &to = m_paint_outline[(i + 1) % m_paint_outline.size()];
-        auto const steps = std::clamp(static_cast<int>(glm::distance(glm::dvec2{from.x, from.z}, glm::dvec2{to.x, to.z}) / 4.0), 1, 200);
-        for (int k = 0; k < steps; ++k)
-        {
-            auto const point = from + (to - from) * (static_cast<double>(k) / steps);
-            outline.emplace_back(point.x, Pen.ground(point.x, point.z, point.y) + 0.15, point.z);
-        }
-    }
-    if (false == closed)
-        outline.push_back(m_paint_outline.back() + glm::dvec3{0.0, 0.15, 0.0});
-    Pen.polyline(outline, IM_COL32(250, 200, 90, 255), false, 2.0f);
-    for (auto const &point : m_paint_outline)
-    {
-        ImVec2 dot;
-        if (Pen.projection.project(point + glm::dvec3{0.0, 0.15, 0.0}, dot))
-            Pen.drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(250, 200, 90, 255));
-    }
-}
-
-void editor_mode::draw_grass_path(terrain_pen const &Pen) const
-{
-    if (false == grass_on_path() || m_grass_path_points.empty())
-        return;
-    std::vector<glm::dvec3> path;
-    for (auto const &point : m_grass_path_points)
-        path.emplace_back(point.x, Pen.ground(point.x, point.z, point.y) + 0.15, point.z);
-    Pen.polyline(path, IM_COL32(170, 255, 90, 255), false, 2.0f);
-    Pen.dots(path, IM_COL32(170, 255, 90, 255));
-}
-
-void editor_mode::draw_water_outline(terrain_pen const &Pen) const
-{
-    if (m_terrain_tool != terrain_tool::water || m_water_points.empty())
-        return;
-    std::vector<glm::dvec3> outline;
-    for (auto const &point : m_water_points)
-        outline.emplace_back(point.x, m_water_level, point.z);
-    Pen.polyline(outline, IM_COL32(120, 220, 255, 255), m_water_points.size() >= 3, 2.0f);
-    Pen.dots(outline, IM_COL32(120, 220, 255, 255));
-}
-
-void editor_mode::draw_terrain_overlay()
-{
-    if (false == m_streamer.active())
-        return;
-    terrain_pen const pen{m_streamer};
-    // the cursor where a click would put the point: the ground along the ray through the cursor in this frame
-    glm::dvec3 cursor{Camera.Pos};
-    bool const hovering = false == ImGui::GetIO().WantCaptureMouse && cursor_on_ground(cursor);
-
-    // the brush aimed at the ground itself along the ray through the cursor
-    glm::dvec3 brushcentre = cursor;
-    if (bool const onground = false == ImGui::GetIO().WantCaptureMouse && terrain_cursor(brushcentre); terrain_brush() && onground)
-        draw_terrain_brush(pen, brushcentre);
-    draw_terrain_chunks(pen, cursor, hovering);
-    draw_terrain_water(pen);
-    draw_paint_outline(pen);
-    draw_grass_path(pen);
-    draw_water_outline(pen);
+    terrainTool->render_options();
 }
 
 void editor_mode::load_orthophoto_settings()
@@ -3580,154 +2715,6 @@ bool editor_mode::add_chunk_from_ground(heightmap::chunk_key const &Key, float c
         forget_ground_shapes();
     }
     return added;
-}
-
-void editor_mode::add_chunks_around(int const Count)
-{
-    if (false == ensure_terrain())
-        return;
-    auto const [centrex, centrez] = heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z);
-    auto const first = -(Count - 1) / 2;
-    int made = 0;
-    for (int dz = 0; dz < Count; ++dz)
-        for (int dx = 0; dx < Count; ++dx)
-            if (add_chunk_from_ground({centrex + first + dx, centrez + first + dz}, m_terrain_spacing))
-                ++made;
-    m_terrain_status = format(STR_C("%d chunks made"), made);
-}
-
-namespace
-{
-    // the neighbour of the chunk by its edge nearest to the point
-    heightmap::chunk_key nearest_neighbour(heightmap::chunk_key const &key, glm::dvec3 const &world)
-    {
-        auto target = key;
-        auto const low = heightmap::chunk_corner(key);
-        double const west = world.x - low.x;
-        double const east = heightmap::chunk_size - west;
-        double const south = world.z - low.y;
-        double const north = heightmap::chunk_size - south;
-        if (double const nearest = std::min({west, east, south, north}); nearest == west)
-            --target.first;
-        else if (nearest == east)
-            ++target.first;
-        else if (nearest == south)
-            --target.second;
-        else
-            ++target.second;
-        return target;
-    }
-} // namespace
-
-void editor_mode::click_terrain_chunk(glm::dvec3 const &world, bool const Shift)
-{
-    if (false == ensure_terrain())
-        return;
-    auto const key = heightmap::chunk_at(world.x, world.z);
-    if (Shift)
-    {
-        if (m_streamer.exists(key))
-        {
-            m_streamer.remove_chunk(key.first, key.second);
-            tiles_of_ground().tiles.clear();
-            forget_ground_shapes();
-            m_terrain_status = format(STR_C("Chunk %d,%d removed"), key.first, key.second);
-        }
-        return;
-    }
-    // a click on a chunk adds the neighbour by the nearest edge, a click outside fills the clicked place
-    auto const target = m_streamer.exists(key) ? nearest_neighbour(key, world) : key;
-    m_terrain_status = add_chunk_from_ground(target, m_terrain_spacing) ? format(STR_C("Chunk %d,%d made"), target.first, target.second) : std::string(STR_C("There's a chunk there already"));
-}
-
-void editor_mode::click_terrain_spacing(glm::dvec3 const &world)
-{
-    // a click selects the chunk, Ctrl adds it to the selection or takes it away
-    auto const key = heightmap::chunk_at(world.x, world.z);
-    if (false == m_streamer.exists(key))
-    {
-        if (false == Global.ctrlState)
-            m_terrain_selection.clear();
-        return;
-    }
-    if (false == Global.ctrlState)
-        m_terrain_selection = {key};
-    else if (m_terrain_selection.erase(key) == 0)
-        m_terrain_selection.insert(key);
-    m_terrain_status = format(STR_C("Chunks selected: %zu"), m_terrain_selection.size());
-}
-
-void editor_mode::click_terrain_outline(glm::dvec3 const &world, bool const Shift)
-{
-    // the field from the cadastre: the parcel under the click, Shift adds the next one or takes one away
-    if (m_terrain_tool == terrain_tool::fields && m_parcel_click)
-    {
-        parcel_fetch(world, {}, Shift);
-        return;
-    }
-    if (Shift)
-    {
-        if (false == m_paint_outline.empty())
-            m_paint_outline.pop_back();
-        return;
-    }
-    m_paint_outline.push_back(placement_on_ground(world));
-}
-
-void editor_mode::click_grass_path(glm::dvec3 const &world, bool const Shift)
-{
-    // the path of the 3D grass: a point of it, Shift takes the last one back
-    if (Shift)
-    {
-        if (false == m_grass_path_points.empty())
-            m_grass_path_points.pop_back();
-        return;
-    }
-    m_grass_path_points.push_back(placement_on_ground(world));
-}
-
-void editor_mode::click_terrain_water(glm::dvec3 const &world, bool const Shift)
-{
-    if (Shift)
-    {
-        if (false == m_water_points.empty())
-            m_water_points.pop_back();
-        return;
-    }
-    auto const point = placement_on_ground(world);
-    // the water reaches the lowest point of its shore, unless given by hand
-    if (false == m_water_level_edited)
-        m_water_level = m_water_points.empty() ? static_cast<float>(point.y) : std::min(m_water_level, static_cast<float>(point.y));
-    m_water_points.push_back(point);
-}
-
-void editor_mode::handle_terrain_click(bool const Shift)
-{
-    using enum terrain_tool;
-    glm::dvec3 world;
-    if (false == cursor_on_ground(world))
-        return; // nothing under the cursor
-    switch (m_terrain_tool)
-    {
-    case chunks:
-        click_terrain_chunk(world, Shift);
-        break;
-    case spacing:
-        click_terrain_spacing(world);
-        break;
-    case fill:
-    case fields:
-        click_terrain_outline(world, Shift);
-        break;
-    case grass:
-        click_grass_path(world, Shift);
-        break;
-    case water:
-        click_terrain_water(world, Shift);
-        break;
-    default:
-        break;
-    }
 }
 
 namespace
@@ -4680,101 +3667,9 @@ bool editor_mode::exportScn()
     return true;
 }
 
-void editor_mode::terrain_brush_sync(bool const Store)
-{
-    auto const index = [](terrain_tool const Tool) { return static_cast<int>(Tool); };
-    if (m_terrain_tool != m_terrain_brush_of)
-    {
-        // the brush of the tool left is kept, the one of the tool chosen is taken; a tool not set up yet takes over the brush as it is
-        if (m_terrain_brush_of != terrain_tool::none)
-            EditorSettings.terrain_brush(index(m_terrain_brush_of), m_terrain_brush_radius, m_terrain_brush_strength);
-        float radius;
-        if (float strength; m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
-        {
-            m_terrain_brush_radius = std::clamp(radius, 0.5f, 500.0f);
-            m_terrain_brush_strength = std::clamp(strength, 0.05f, 50.0f);
-        }
-        if (m_terrain_brush_of != terrain_tool::none)
-            EditorSettings.save();
-        m_terrain_brush_of = m_terrain_tool;
-        return;
-    }
-    if (Store && m_terrain_tool != terrain_tool::none)
-    {
-        EditorSettings.terrain_brush(index(m_terrain_tool), m_terrain_brush_radius, m_terrain_brush_strength);
-        EditorSettings.save();
-    }
-}
-
-void editor_mode::handle_terrain_brush(double Deltatime)
-{
-    terrain_brush_sync();
-    // the ground itself along the ray through the cursor in this frame
-    glm::dvec3 world;
-    if (false == terrain_cursor(world))
-        return;
-    // only when the cursor is over the terrain
-    if (terrain_at(world.x, world.z) == nullptr)
-        return;
-
-    double const rate = m_terrain_brush_strength * Deltatime;
-    bool shaped = false;
-    switch (m_terrain_tool)
-    {
-    case terrain_tool::sculpt:
-        shaped = m_streamer.sculpt(world.x, world.z, m_terrain_brush_radius, Global.shiftState ? -rate : rate);
-        break;
-    case terrain_tool::smooth:
-        shaped = m_streamer.smooth(world.x, world.z, m_terrain_brush_radius, std::min(1.0, rate * 0.5));
-        break;
-    case terrain_tool::level:
-    {
-        if (false == m_terrain_stroke && m_terrain_target_from_stroke)
-        {
-            double height;
-            if (m_streamer.height_at(world.x, world.z, height))
-                m_terrain_target = static_cast<float>(height);
-        }
-        m_terrain_stroke = true;
-        shaped = m_streamer.level(world.x, world.z, m_terrain_brush_radius, m_terrain_target, std::min(1.0, rate * 0.5), m_terrain_level_mode);
-        break;
-    }
-    case terrain_tool::paint:
-        m_streamer.paint(world.x, world.z, m_terrain_brush_radius, std::min(1.0, rate * 0.25), Global.shiftState ? std::uint16_t{0} : static_cast<std::uint16_t>(m_terrain_layer));
-        break;
-    case terrain_tool::restore:
-        shaped = m_streamer.restore_stitching(world.x, world.z, m_terrain_brush_radius, std::min(1.0, rate * 0.5));
-        break;
-    case terrain_tool::holes:
-        // the ground there is no longer ground for the tools which ask about it
-        shaped = m_streamer.cut(world.x, world.z, m_terrain_brush_radius, false == Global.shiftState);
-        break;
-    case terrain_tool::grass:
-    {
-        if (m_streamer.grass_kinds().empty() && false == Global.shiftState)
-        {
-            // the first kind of the presets, so the brush grows something
-            m_streamer.add_grass_kind(heightmap::grass_presets().front());
-            m_grass_kind = 0;
-        }
-        m_grass_kind = std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(m_streamer.grass_kinds().size()) - 1));
-        m_streamer.grass(world.x, world.z, m_terrain_brush_radius, std::min(1.0, rate * 0.25), static_cast<std::uint16_t>(m_grass_kind), Global.shiftState);
-        break;
-    }
-    default:
-        break;
-    }
-    if (shaped)
-    {
-        // what the road tools know about the ground is no longer true
-        tiles_of_ground().tiles.clear();
-        forget_ground_shapes();
-    }
-}
-
 bool editor_mode::cursor_on_ground(glm::dvec3 &World)
 {
-    if (m_streamer.active() && terrain_cursor(World))
+    if (m_streamer.active() && terrainTool->Cursor(World))
         return true;
     // no terrain under the ray: the depth read back under the cursor, as before, where it hit anything
     if (false == GfxRenderer->Mouse_Hit())
@@ -4783,213 +3678,9 @@ bool editor_mode::cursor_on_ground(glm::dvec3 &World)
     return true;
 }
 
-bool editor_mode::terrain_cursor(glm::dvec3 &World) const
+bool editor_mode::can_capture_terrain() const
 {
-    // along the ray through the cursor as it is in this frame: the depth read back lags a frame behind
-    ImGuiIO const &io = ImGui::GetIO();
-    if (io.DisplaySize.x <= 0.0f || io.DisplaySize.y <= 0.0f)
-        return false;
-    auto const inverse = glm::inverse(editor_mode::projection_matrix(io.DisplaySize.x / io.DisplaySize.y) * GfxRenderer->Camera_View_Matrix());
-    glm::vec2 const ndc{io.MousePos.x / io.DisplaySize.x * 2.0f - 1.0f, 1.0f - io.MousePos.y / io.DisplaySize.y * 2.0f};
-    // two points of the ray, whatever the depth range of the projection
-    auto const point = [&](float const Depth) {
-        auto const clip = inverse * glm::vec4(ndc, Depth, 1.0f);
-        return glm::dvec3{glm::vec3{clip} / clip.w};
-    };
-    auto const direction = point(0.5f) - point(0.0f);
-    if (glm::length(direction) < 1e-9)
-        return false;
-    // the top view sees from 10 km behind the plane of the camera (the near plane of its projection): the ray starts there,
-    // so the ground higher than the camera is met too
-    auto const back{Global.EditorOrtho ? 10000.0 : 0.0};
-    auto const along{glm::normalize(direction)};
-    return m_streamer.raycast(GfxRenderer->Camera_Position() + point(0.0f) - along * back, along, 5000.0 + back, World);
-}
-
-void editor_mode::render_grass_kinds()
-{
-    auto const &kinds = m_streamer.grass_kinds();
-    for (std::size_t i = 0; i < kinds.size(); ++i)
-    {
-        ImGui::PushID(static_cast<int>(i));
-        // a swatch of the colours of the kind, from the root to the tip
-        auto *drawlist = ImGui::GetWindowDrawList();
-        auto const corner = ImGui::GetCursorScreenPos();
-        auto const height = ImGui::GetTextLineHeight();
-        auto const colour = [](glm::vec3 const &Colour) { return ImGui::ColorConvertFloat4ToU32(ImVec4(Colour.r, Colour.g, Colour.b, 1.0f)); };
-        drawlist->AddRectFilledMultiColor(corner, ImVec2(corner.x + height, corner.y + height), colour(kinds[i].tip), colour(kinds[i].tip), colour(kinds[i].base), colour(kinds[i].base));
-        ImGui::Dummy(ImVec2(height, height));
-        ImGui::SameLine();
-        if (ImGui::Selectable(format(STR_C("%zu: %s, %.2f m, %.0f blades/m2"), i, kinds[i].name.c_str(), kinds[i].height, kinds[i].density).c_str(), static_cast<int>(i) == m_grass_kind))
-            m_grass_kind = static_cast<int>(i);
-        item_tooltip("Chooses the kind the brush grows: its height and its blades on a square metre; it's changed below");
-        ImGui::PopID();
-    }
-}
-
-void editor_mode::render_grass_kind_edit()
-{
-    auto const &kinds = m_streamer.grass_kinds();
-    // the chosen kind, given to the palette once a field is left
-    if (m_grass_edit_of != m_grass_kind || false == m_grass_edit_active)
-    {
-        m_grass_edit = kinds[m_grass_kind];
-        m_grass_edit_of = m_grass_kind;
-    }
-    auto &kind = m_grass_edit;
-    bool changed = false;
-    bool active = false;
-    auto const field = [&changed, &active](bool const Edited) {
-        changed |= ImGui::IsItemDeactivatedAfterEdit() || (Edited && false == ImGui::IsItemActive());
-        active |= ImGui::IsItemActive();
-    };
-    std::array<char, 64> name;
-    *std::format_to_n(name.data(), std::ssize(name) - 1, "{}", kind.name).out = '\0';
-    ImGui::SetNextItemWidth(160.0f);
-    if (ImGui::InputText(STR_C("Name##grass"), name.data(), name.size()))
-        kind.name = name.data();
-    field(false);
-    item_tooltip("The name of the chosen kind, as the lists show it");
-    ImGui::SetNextItemWidth(200.0f);
-    field(ImGui::ColorEdit3(STR_C("Root colour"), &kind.base.r, ImGuiColorEditFlags_NoInputs));
-    item_tooltip("Colour of the blades at the root; they pass into the tip colour towards the top");
-    ImGui::SameLine();
-    field(ImGui::ColorEdit3(STR_C("Tip colour"), &kind.tip.r, ImGuiColorEditFlags_NoInputs));
-    item_tooltip("Colour of the tips of the blades, fresh; dried out they take the colour of Dried out");
-    ImGui::SetNextItemWidth(120.0f);
-    field(ImGui::DragFloat(STR_C("Height (m)##grass"), &kind.height, 0.005f, 0.02f, 2.0f, "%.2f"));
-    item_tooltip("Height of an average blade in metres, 0.02 to 2");
-    ImGui::SetNextItemWidth(120.0f);
-    field(ImGui::SliderFloat(STR_C("Height varies by"), &kind.variation, 0.0f, 1.0f, "%.2f"));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Share of the height the blades differ by, either way"));
-    ImGui::SetNextItemWidth(120.0f);
-    field(ImGui::DragFloat(STR_C("Blade width (m)"), &kind.width, 0.0002f, 0.002f, 0.05f, "%.3f m"));
-    item_tooltip("Width of a blade at its root in metres, 0.002 to 0.05 (2 mm to 5 cm)");
-    ImGui::SetNextItemWidth(120.0f);
-    field(ImGui::DragFloat(STR_C("Density (blades/m2)"), &kind.density, 0.5f, 1.0f, 300.0f, "%.0f"));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Blades on a square metre painted fully. The renderer draws fewer further away, and wider;\n"
-                                      "gfx.grass.distance, gfx.grass.fadedistance and gfx.grass.density in eu07.ini set how far and how many"));
-    ImGui::SetNextItemWidth(120.0f);
-    field(ImGui::SliderFloat(STR_C("Lean"), &kind.bend, 0.0f, 1.0f, "%.2f"));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("How far the tips of the blades lean over, share of their height; the wind adds to it"));
-    ImGui::SetNextItemWidth(200.0f);
-    field(ImGui::ColorEdit3(STR_C("Dried out"), &kind.dry.r, ImGuiColorEditFlags_NoInputs));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Colour the tips take as the grass dries out, in late summer, autumn and winter"));
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(120.0f);
-    field(ImGui::SliderFloat(STR_C("Follows the seasons"), &kind.seasonal, 0.0f, 1.0f, "%.2f"));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("How much the colour and the height change through the year with the date of the scenario:\n"
-                                      "dry and low in winter, greening up in spring, fresh in May, drying out from August.\n"
-                                      "0: the same all year (e.g. a watered lawn), 1: fully"));
-    m_grass_edit_active = active;
-    if (changed)
-    {
-        kind.height = std::max(0.02f, kind.height);
-        kind.width = std::max(0.002f, kind.width);
-        kind.density = std::max(1.0f, kind.density);
-        m_streamer.grass_kind(static_cast<std::uint16_t>(m_grass_kind), kind);
-    }
-}
-
-void editor_mode::render_grass_ui()
-{
-    auto const &kinds = m_streamer.grass_kinds();
-    if (kinds.empty())
-        ImGui::TextWrapped("%s", STR_C("No kinds of grass yet. Add one of the presets below; the first stroke of the brush adds a meadow."));
-    m_grass_kind = std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(kinds.size()) - 1));
-    render_grass_kinds();
-    if (false == kinds.empty())
-        render_grass_kind_edit();
-    // the presets, added to the palette
-    ImGui::TextUnformatted(STR_C("Add:"));
-    for (auto const &preset : heightmap::grass_presets())
-    {
-        ImGui::SameLine();
-        if (ImGui::SmallButton(STR(preset.name.c_str()).c_str()))
-        {
-            m_grass_kind = m_streamer.add_grass_kind(preset);
-            m_grass_edit_of = -1;
-        }
-        item_tooltip("Adds this kind to the grass palette, with its colours and sizes, and chooses it");
-    }
-    ImGui::TextDisabled("%s", STR_C("A chunk holds up to 4 kinds of grass. LMB grows the chosen kind, Shift+LMB takes all grass away"));
-    if (false == Global.gfx_grass)
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", STR_C("The grass isn't drawn: gfx.grass is off"));
-}
-
-void editor_mode::fill_terrain_area()
-{
-    auto const &layers = m_streamer.manifest().layers;
-    if (m_paint_outline.size() < 3 || layers.empty())
-        return;
-    auto const chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
-    // the material turned by its own angle is another entry of the palette
-    auto const rotation = static_cast<float>(std::remainder(static_cast<double>(m_paint_rotation), 360.0));
-    auto const layer = chosen.rotation == rotation ? static_cast<std::uint16_t>(std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1))
-                                                   : m_streamer.layer(chosen.material, chosen.size, rotation);
-    std::vector<glm::dvec2> outline;
-    for (auto const &point : m_paint_outline)
-        outline.emplace_back(point.x, point.z);
-    auto const filled = m_streamer.fill(outline, m_paint_feather, layer);
-    m_terrain_status = filled ? format(STR_C("Area filled with %s"), chosen.material.c_str()) : std::string(STR_C("Nothing filled: no chunk under the outline, or no room for another material"));
-    if (filled)
-    {
-        // the outline used up: the field picked with "Outline it again" doesn't take the next outline drawn
-        m_paint_outline.clear();
-        m_patch_reoutline.clear();
-    }
-}
-
-void editor_mode::remove_selected_chunks()
-{
-    // one step of the history, as the terrain changed in a frame goes
-    std::size_t removed{0};
-    for (auto const &key : m_terrain_selection)
-        if (m_streamer.exists(key))
-        {
-            m_streamer.remove_chunk(key.first, key.second);
-            ++removed;
-        }
-    m_terrain_selection.clear();
-    if (removed > 0)
-    {
-        tiles_of_ground().tiles.clear();
-        forget_ground_shapes();
-    }
-    m_terrain_status = format(STR_P("%zu chunk removed, Ctrl+Z brings it back", "%zu chunks removed, Ctrl+Z brings them back", removed), removed);
-}
-
-void editor_mode::convert_selected_chunks()
-{
-    // with 0.5 m spacing the paint can be as fine, the other spacings keep a sample per metre
-    int paint{0};
-    if (m_terrain_convert_paint)
-        paint = m_terrain_convert_spacing < 0.75f ? heightmap::default_paint_samples * 2 : heightmap::default_paint_samples;
-    std::size_t converted = 0;
-    for (auto const &[keyFirst, keySecond] : m_terrain_selection)
-        if (m_streamer.spacing(keyFirst, keySecond, m_terrain_convert_spacing, paint))
-            ++converted;
-    if (converted > 0)
-    {
-        tiles_of_ground().tiles.clear();
-        forget_ground_shapes();
-    }
-    m_terrain_status = format(STR_C("Chunks converted to %s: %zu of %zu"), spacing_label(m_terrain_convert_spacing), converted, m_terrain_selection.size());
-}
-
-bool editor_mode::pick_terrain_target()
-{
-    glm::dvec3 world;
-    if (false == cursor_on_ground(world))
-        return false; // nothing under the cursor
-    m_terrain_target = static_cast<float>(world.y);
-    m_terrain_status = format(STR_C("Target height: %.2f m"), m_terrain_target);
-    return true;
+    return dynamic_cast<TAnimModel *>(m_node) != nullptr;
 }
 
 void editor_mode::capture_terrain()
@@ -5799,29 +4490,9 @@ void editor_mode::terrain_workspace(bool const Open)
         power_leave();
     }
     if (false == Open)
-        m_terrain_tool = terrain_tool::none;
+        terrainTool->PutAway();
     else if (m_streamer.active())
         m_terrain_spacing = m_streamer.manifest().spacing;
-}
-
-editor_mode::texture_offer editor_mode::terrain_texture_offer(char const *None)
-{
-    return {STR_C("In the palette and on the water of this terrain:"),
-            [this]() {
-                std::vector<texture_use> list;
-                auto const add = [&](std::string const &Name, char const *Note) {
-                    if (Name.empty() || Name == "none" || std::ranges::any_of(list, [&](texture_use const &Use) { return Use.name == Name; }))
-                        return;
-                    list.emplace_back(null_handle, Name, 0, Note);
-                };
-                for (auto const &layer : m_streamer.manifest().layers)
-                    add(layer.material, STR_C("In the palette of the terrain"));
-                add(m_streamer.manifest().water_material, STR_C("The default water material"));
-                for (auto const &body : m_streamer.water())
-                    add(body.material, STR_C("On a body of water"));
-                return list;
-            },
-            None, ""};
 }
 
 void editor_mode::render_terrain_tool_options()
@@ -8494,7 +7165,7 @@ void editor_mode::render_gizmo_options()
     }
     if (!enabled)
         return;
-    if (terrain_brush() || terrain_clicking())
+    if (terrainTool->IsBrush() || terrainTool->IsClicking())
     {
         ImGui::TextDisabled("%s", STR_C("Suspended while editing terrain"));
         return;
@@ -8533,7 +7204,7 @@ bool editor_mode::render_tool_gizmo()
 
     // the transform gizmo is suppressed while editing terrain, so the brush/chunk tool owns the mouse; the window of an EU07M
     // model shows the gizmo of a node of the model instead
-    if (!gizmo_shown() || terrain_brush() || terrain_clicking() || ui()->model_gizmo_shown())
+    if (!gizmo_shown() || terrainTool->IsBrush() || terrainTool->IsClicking() || ui()->model_gizmo_shown())
     {
         m_gizmo_using = false;
         m_track_gizmo_using = false;
@@ -9378,23 +8049,6 @@ bool editor_mode::ride_key(int const Key, int const Action, int const Mods)
     return false;
 }
 
-bool editor_mode::terrain_brush_key(int const Key, int const Action, int const Mods)
-{
-    if (false == m_terrain_open || false == terrain_brush() || (Key != GLFW_KEY_LEFT_BRACKET && Key != GLFW_KEY_RIGHT_BRACKET) || (Action != GLFW_PRESS && Action != GLFW_REPEAT) ||
-        (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) != 0 || ImGui::GetIO().WantTextInput)
-        return false;
-    terrain_brush_sync();
-    auto const factor{Key == GLFW_KEY_RIGHT_BRACKET ? 1.1f : 1.f / 1.1f};
-    if (Mods & GLFW_MOD_SHIFT)
-        m_terrain_brush_strength = std::clamp(m_terrain_brush_strength * factor, 0.05f, 50.0f);
-    else
-        m_terrain_brush_radius = std::clamp(m_terrain_brush_radius * factor, 0.5f, 500.0f);
-    m_terrain_status = format(STR_C("Brush: radius %.1f m, strength %.2f"), m_terrain_brush_radius, m_terrain_brush_strength);
-    if (Action == GLFW_PRESS)
-        terrain_brush_sync(true);
-    return true;
-}
-
 bool editor_mode::models_key(int const Key, int const Action)
 {
     // in the field of work of the models the changes of the model are taken back first, then those of the scenery (a model put in or
@@ -9410,7 +8064,7 @@ bool editor_mode::models_key(int const Key, int const Action)
         return true;
     }
     // a light of the model; the scenery isn't changed there
-    if (Key == GLFW_KEY_DELETE && is_press(Action) && m_models_open && false == (m_terrain_open && false == m_terrain_selection.empty()))
+    if (Key == GLFW_KEY_DELETE && is_press(Action) && m_models_open && false == (m_terrain_open && terrainTool->HasSelection()))
     {
         ui()->model_panel().remove_selected();
         return true;
@@ -9424,7 +8078,7 @@ bool editor_mode::tool_key(int const Key, int const Action, int const Mods)
         return true;
 
     // the brush of the terrain: [ ] the radius, Shift+[ ] the strength, a tenth at a time
-    if (terrain_brush_key(Key, Action, Mods))
+    if (m_terrain_open && terrainTool->BrushKey(Key, Action, Mods))
         return true;
 
     // the power lines take Enter and Esc to end the line being hung
@@ -9459,9 +8113,9 @@ bool editor_mode::escape_outline()
         return true;
     }
     // the path of the 3D grass being clicked given up, unless a field of text is being typed in
-    if (grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
+    if (terrainTool->HasGrassPath() && false == ImGui::GetIO().WantTextInput)
     {
-        m_grass_path_points.clear();
+        terrainTool->ClearGrassPath();
         return true;
     }
     // area fill: the outline dropped, an area picked up for a change left as it was
@@ -9564,8 +8218,8 @@ void editor_mode::backspace_key(int const Action)
     if (brush_on_line() && false == m_brush_line.empty())
         m_brush_line.pop_back();
     // the path of the 3D grass: the last point taken back, unless a field of text is being typed in
-    if (grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
-        m_grass_path_points.pop_back();
+    if (terrainTool->HasGrassPath() && false == ImGui::GetIO().WantTextInput)
+        terrainTool->DropGrassPoint();
     if (ui()->mode() == nodebank_panel::TRACK && m_lay.active && !m_lay.points.empty())
         lay_back();
     if (m_route.trace.active && route_active() && !m_route.trace.points.empty())
@@ -9598,8 +8252,8 @@ void editor_mode::enter_key(int const Action)
     if (brush_on_line() && false == m_brush_line.empty())
         brush_line_finish();
     // the 3D grass grown along the path clicked, Shift+Enter: taken away
-    if (grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
-        grow_grass_along(Global.shiftState);
+    if (terrainTool->HasGrassPath() && false == ImGui::GetIO().WantTextInput)
+        terrainTool->GrowGrassAlong(Global.shiftState);
     if (m_route.trace.active && route_active())
         route_trace_end(true);
 }
@@ -9717,10 +8371,10 @@ bool editor_mode::tool_takes_left(int const Action)
 bool editor_mode::terrain_takes_left(int const Action)
 {
     // Alt+LMB with the ground texture or the 3D grass picks what's under the cursor instead of painting
-    if (Global.altState && (m_terrain_tool == terrain_tool::paint || m_terrain_tool == terrain_tool::grass))
+    if (Global.altState && (terrainTool->Chosen() == TerrainTool::ToolKind::paint || terrainTool->Chosen() == TerrainTool::ToolKind::grass))
     {
         if (is_press(Action))
-            pick_terrain_under_cursor();
+            terrainTool->PickUnderCursor();
         mouseHold = false;
         return true;
     }
@@ -9734,15 +8388,15 @@ bool editor_mode::terrain_takes_left(int const Action)
     }
 
     // the chunk, spacing and water tools of the terrain work on a click (Shift: the other way round)
-    if (terrain_clicking())
+    if (terrainTool->IsClicking())
     {
         if (is_press(Action))
-            handle_terrain_click(Global.shiftState);
+            terrainTool->Click(Global.shiftState);
         return true;
     }
 
     // with a brush of the terrain the left button works the brush instead of picking nodes
-    if (terrain_brush())
+    if (terrainTool->IsBrush())
     {
         terrain_brush_left(Action);
         return true;
@@ -9752,11 +8406,8 @@ bool editor_mode::terrain_takes_left(int const Action)
 
 void editor_mode::terrain_brush_left(int const Action)
 {
-    if (m_terrain_tool == terrain_tool::level && is_press(Action) && (Global.ctrlState || m_terrain_picking))
+    if (is_press(Action) && terrainTool->PickTarget())
     {
-        // a click which picks the target height doesn't level anything
-        pick_terrain_target();
-        m_terrain_picking = false;
         mouseHold = false;
         return;
     }

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormoderoad.h"
 #include "application/editormoderails.h"
 #include "application/editoruilayer.h"
@@ -408,16 +409,12 @@ void editor_mode::roadTools(std::vector<tool_button> &Buttons)
 
 void editor_mode::terrainTools(std::vector<tool_button> &Buttons)
 {
+	using terrain_tool = TerrainTool::ToolKind;
 	// what the left button does on the terrain
-	// another tool than the fields: the field picked with "Outline it again" no longer waits for its outline, which the fill can use up
 	auto const choose = [this](terrain_tool const Tool) {
-		return [this, Tool]() {
-			if (Tool != terrain_tool::fields)
-				m_patch_reoutline.clear();
-			m_terrain_tool = Tool;
-		};
+		return [this, Tool]() { terrainTool->Choose(Tool); };
 	};
-	auto const chosen = [this](terrain_tool const Tool) { return m_terrain_tool == Tool; };
+	auto const chosen = [this](terrain_tool const Tool) { return terrainTool->Chosen() == Tool; };
 	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB picks the models, as in the surroundings"), chosen(terrain_tool::none), choose(terrain_tool::none));
 	Buttons.emplace_back(icon::sculpt, STR_C("Sculpt"), nullptr, STR_C("LMB raises the terrain under the brush, Shift+LMB lowers it"), chosen(terrain_tool::sculpt), choose(terrain_tool::sculpt));
 	Buttons.emplace_back(icon::smooth, STR_C("Smooth"), nullptr, STR_C("LMB evens the terrain out under the brush"), chosen(terrain_tool::smooth), choose(terrain_tool::smooth));
@@ -440,7 +437,7 @@ void editor_mode::terrainTools(std::vector<tool_button> &Buttons)
 	auto const orthophoto{m_orthophoto.enabled()};
 	Buttons.emplace_back(icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
 	                   [this, orthophoto]() { choose_orthophoto(false == orthophoto); }, true);
-	auto const advanced{m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::restore || orthophoto_settings_open()};
+	auto const advanced{chosen(terrain_tool::spacing) || chosen(terrain_tool::restore) || orthophoto_settings_open()};
 	Buttons.emplace_back(icon::more, terrain_tools_more() ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more(),
 	                   []() { terrain_tools_more() = false == terrain_tools_more(); }, true);
 	if (false == terrain_tools_more() && false == advanced)

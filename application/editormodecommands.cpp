@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormoderoad.h"
 #include "application/editormodetracknames.h"
 #include "application/editormodepower.h"
@@ -275,8 +276,8 @@ void editor_mode::redo_command()
 void editor_mode::delete_command()
 {
 	// the chunks of the terrain selected, where the terrain is the field of work; else what's selected in the scenery
-	if (m_terrain_open && false == m_terrain_selection.empty())
-		remove_selected_chunks();
+	if (m_terrain_open && terrainTool->HasSelection())
+		terrainTool->RemoveSelected();
 	else
 		delete_selected();
 }

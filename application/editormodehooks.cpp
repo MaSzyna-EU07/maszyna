@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormodecatenary.h"
 #include "application/editormodepower.h"
 #include "application/editormoderoad.h"
@@ -289,5 +290,5 @@ void editor_mode::remove_models(std::vector<TAnimModel *> const &Models)
 
 void editor_mode::shape_naturally(heightmap::modifier &Modifier) const
 {
-	Modifier.natural = m_natural;
+	Modifier.natural = terrainTool->NaturalShape();
 }

@@ -417,6 +417,8 @@ class editor_textures
 	// a field of a texture: its image and its name, a click opens the picker, a material of the texture browser can be dropped on it.
 	// returns: true when another one was chosen, in Value
 	virtual bool texture_field(char const *Label, float const Width, std::string &Value, TextureOffer const &Offer) = 0;
+	// the same, for a name kept in a buffer
+	virtual bool texture_field(char const *Label, float const Width, char *Buffer, std::size_t const Size, TextureOffer const &Offer) = 0;
 
   protected:
 	~editor_textures() = default;

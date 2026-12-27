@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "editor/editorTrackBed.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
@@ -1094,7 +1095,7 @@ editor_mode::selftest_result editor_mode::selftest_track_bed_cut()
 	std::multiset<std::string, std::less<>> before;
 	for (auto const &patch : m_streamer.patches())
 		before.insert(pieceKey(patch));
-	cut_track_bed();
+	terrainTool->CutTrackBed();
 	// each piece the cut made or changed, with the extent of its outline, to see how far out its slope was found; the pieces
 	// of earlier cuts that it left as they were are not logged
 	for (auto const &patch : m_streamer.patches())
@@ -1144,18 +1145,20 @@ editor_mode::selftest_result editor_mode::selftest_terrain_modifiers(std::string
 	if (command == "terrainfill")
 	{
 		int layer{0};
-		words >> layer >> m_paint_feather >> m_paint_rotation;
-		m_terrain_layer = layer;
-		m_paint_outline.clear();
+		float feather{0.f};
+		float rotation{0.f};
+		words >> layer >> feather >> rotation;
+		std::vector<glm::dvec3> outline;
 		double x;
 		double z;
 		while (words >> x >> z)
-			m_paint_outline.emplace_back(x, 0.0, z);
-		fill_terrain_area();
+			outline.emplace_back(x, 0.0, z);
+		terrainTool->SetFill(layer, feather, rotation, std::move(outline));
+		terrainTool->FillArea();
 		std::string palette;
 		for (auto const &entry : m_streamer.manifest().layers)
 			palette += format(" [%s %.1f m %.0f deg]", entry.material.c_str(), entry.size, entry.rotation);
-		WriteLog("SELFTEST terrainfill: " + m_terrain_status + ", palette" + palette);
+		WriteLog("SELFTEST terrainfill: " + terrainTool->Status() + ", palette" + palette);
 		return selftest_result::handled;
 	}
 	if (command == "terrainturn")
@@ -1242,18 +1245,15 @@ editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string_
 		int cz{0};
 		std::string add;
 		words >> cx >> cz >> add;
-		if (add != "add")
-			m_terrain_selection.clear();
-		if (m_streamer.exists({cx, cz}))
-			m_terrain_selection.insert({cx, cz});
-		WriteLog(format("SELFTEST terrainselect: %zu selected", m_terrain_selection.size()));
+		terrainTool->Select({cx, cz}, add == "add");
+		WriteLog(format("SELFTEST terrainselect: %zu selected", terrainTool->SelectedCount()));
 		return selftest_result::handled;
 	}
 	if (command == "terrainremove")
 	{
 		// the chunks selected taken out, as the button of the chunk panel and Del do
-		remove_selected_chunks();
-		WriteLog("SELFTEST terrainremove: " + m_terrain_status);
+		terrainTool->RemoveSelected();
+		WriteLog("SELFTEST terrainremove: " + terrainTool->Status());
 		return selftest_result::handled;
 	}
 	if (command == "terrainresolution")
@@ -1261,10 +1261,9 @@ editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string_
 		float spacing{1.f};
 		int paint{1};
 		words >> spacing >> paint;
-		m_terrain_convert_spacing = heightmap::valid_spacing(spacing);
-		m_terrain_convert_paint = paint != 0;
-		convert_selected_chunks();
-		WriteLog("SELFTEST terrainresolution: " + m_terrain_status);
+		terrainTool->SetConversion(spacing, paint != 0);
+		terrainTool->ConvertSelected();
+		WriteLog("SELFTEST terrainresolution: " + terrainTool->Status());
 		return selftest_result::handled;
 	}
 	if (command == "terrainwater" || command == "terrainwaterdefault")
@@ -1275,8 +1274,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string_
 		float spacing{m_terrain_spacing};
 		words >> count >> spacing;
 		m_terrain_spacing = heightmap::valid_spacing(spacing);
-		add_chunks_around(std::clamp(count, 1, 8));
-		WriteLog("SELFTEST terrainadd: " + m_terrain_status);
+		terrainTool->AddChunksAround(std::clamp(count, 1, 8));
+		WriteLog("SELFTEST terrainadd: " + terrainTool->Status());
 		return selftest_result::handled;
 	}
 	if (command == "terraincut")
@@ -1317,7 +1316,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_areas(std::string_vie
 		std::getline(words >> std::ws, name);
 		for (auto const &preset : heightmap::grass_presets())
 			if (preset.name == name)
-				m_grass_kind = m_streamer.add_grass_kind(preset);
+				terrainTool->ChooseGrassKind(m_streamer.add_grass_kind(preset));
 		WriteLog(format("SELFTEST terraingrasskind %s: %zu kinds", name.c_str(), m_streamer.grass_kinds().size()));
 		return selftest_result::handled;
 	}
@@ -1709,15 +1708,17 @@ editor_mode::selftest_result editor_mode::selftest_terrain_reports(std::string_v
 		// by the name of the tool, in the order of terrain_tool; none for a name it hasn't
 		static std::array<std::string_view, 13> const names{"none", "chunks", "sculpt", "smooth", "level", "paint", "spacing", "water", "restore", "fill", "holes", "grass", "fields"};
 		auto const found{std::ranges::find(names, name)};
-		m_terrain_tool = found != names.end() ? static_cast<terrain_tool>(found - names.begin()) : terrain_tool::none;
-		m_terrain_brush_radius = 3.0f;
+		terrainTool->PutAway();
+		if (found != names.end())
+			terrainTool->Choose(static_cast<TerrainTool::ToolKind>(found - names.begin()));
+		terrainTool->SetBrushRadius(3.0f);
 		WriteLog("SELFTEST terraintool " + name);
 		return selftest_result::handled;
 	}
 	if (command == "terraincursor")
 	{
 		glm::dvec3 world;
-		auto const found{terrain_cursor(world)};
+		auto const found{terrainTool->Cursor(world)};
 		WriteLog(format("SELFTEST terraincursor: %s %.2f %.2f %.2f", found ? "ground" : "none", world.x, world.y, world.z));
 		return selftest_result::handled;
 	}
