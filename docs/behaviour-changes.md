@@ -1265,6 +1265,12 @@ existing data.
   everyone, on such tracks; those a scenery gives 25 or 30 for the sound, though they are welded, get joints too. Needs: the
   model `models/tory/elementy/lubek_60e1_sruby.t3d` in the SVN, a fishplate with its bolts; without it plainer ones made by the
   code are drawn.
+- **The blades of grass no longer stand in rows** (#1475). Each blade of the grass of the heightmap terrain, and of the grass
+  `gfx.grass.classic` and `gfx.grass.ground` draw in the other sceneries, has another place than before. They stood in
+  straight rows, seen best on lawns from some 20 m on; now they are scattered. The crops of the fields take their places the
+  same way. How many blades are drawn, how far, and their shapes and colours are as they were. With `gfx.grass.light yes`
+  the furrows 25 cm apart stay, as its tufts make them. Notices: everyone, in the look of the grass. Needs: nothing; there is
+  no switch, as it's a fix.
 
 ## Editor
 
