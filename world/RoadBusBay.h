@@ -158,6 +158,7 @@ constexpr double shortest_drive{10.0};
 constexpr double shortest_stand{10.0};
 constexpr double shallowest_stand{2.5};
 constexpr double lane_left{1.0}; // of the lane before a way and past it
+constexpr double lane_between{20.0}; // of the lane between two ways: a bus coming out of a bay can stop there, ahead of the next one which is taken
 // the ways through the bays of a piece, by the lanes and in the order of the traffic of each. there's none through a bay which is
 // too small, reaches past an end of the piece or is too close to the bay before it. Lanes: how many the piece has, Backward: how many
 // of these go against the axis, Length: of the axis

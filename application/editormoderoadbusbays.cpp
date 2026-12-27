@@ -376,8 +376,8 @@ editor_mode::shelter_place editor_mode::road_busbay_place(road_node const &Road,
 	return place;
 }
 
-// true if the bays of the selected piece can be changed; tells why where they can't
-bool editor_mode::road_busbays_changeable()
+// true if what's built along the selected piece, its bays and bridges, can be changed; tells why where they can't
+bool editor_mode::road_restyle_allowed()
 {
 	auto &tool{m_roadtool};
 	if (tool.selected == nullptr)
@@ -442,7 +442,7 @@ bool editor_mode::road_busbay_try(road_busbay::entry Bay, bool const Forbuses)
 
 void editor_mode::road_busbay_add(bool const Onleft)
 {
-	if (false == road_busbays_changeable())
+	if (false == road_restyle_allowed())
 		return;
 	auto &tool{m_roadtool};
 	auto const &road{tool.selected->definition()};
@@ -459,7 +459,7 @@ void editor_mode::road_busbay_add(bool const Onleft)
 
 void editor_mode::road_busbay_change(std::size_t const Index, road_busbay::entry Bay)
 {
-	if (false == road_busbays_changeable())
+	if (false == road_restyle_allowed())
 		return;
 	auto &tool{m_roadtool};
 	auto &road{*tool.selected};
@@ -511,7 +511,7 @@ void editor_mode::road_busbay_change(std::size_t const Index, road_busbay::entry
 
 void editor_mode::road_busbay_remove(std::size_t const Index)
 {
-	if (false == road_busbays_changeable())
+	if (false == road_restyle_allowed())
 		return;
 	auto bays{m_roadtool.selected->definition().busbays};
 	auto *model{road_busbay_model(bays[Index])};
@@ -529,7 +529,7 @@ void editor_mode::road_busbay_remove(std::size_t const Index)
 // gives a bay a shelter in place of the one it has. File: of the model, under models/, without the extension; empty for none
 void editor_mode::road_busbay_shelter(std::size_t const Index, std::string const &File)
 {
-	if (false == road_busbays_changeable())
+	if (false == road_restyle_allowed())
 		return;
 	auto &tool{m_roadtool};
 	// a name in a line of the scenery ends at a space

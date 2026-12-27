@@ -44,7 +44,7 @@ class road_order : public basic_event
 		return m_location;
 	}
 	// members
-	double m_velocity{-1.0}; // 0: stop, -1: no limit
+	double m_velocity{-1.0}; // km/h, up to the place of the order. 0: stop there, -1: no limit
 	glm::dvec3 m_location{0.0};
 
   private:

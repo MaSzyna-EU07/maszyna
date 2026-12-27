@@ -103,9 +103,9 @@ class editor_road
 	// with its shelter; what's beside that road counts too. Shelter: how far from the edge of the bay the shelter gets, 0 without one.
 	// nullptr if there's none
 	static road_node const *beside_busbay(road_node const &Road, road_busbay::entry const &Bay, double Shelter);
-	// replaces definitions of the pieces which differ from the present ones in nothing the lanes are made of (the barriers, the bays for the buses),
-	// and makes their geometry anew. the lanes, what they're joined with and what holds on to them are left alone
-	// the lanes are made anew after all where the ways of the buses through the bays change, see moves_bus_paths()
+	// replaces definitions of the pieces which differ from the present ones in nothing the lanes are made of (the barriers, the bridges),
+	// and makes their geometry anew. the lanes, what they're joined with and what holds on to them are left alone. a change of the bays
+	// is made this way too: the lanes are made anew then, but only where the ways of the buses change, see moves_bus_paths()
 	static void apply_look(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
 	// replaces definitions of the junctions, and makes their geometry and the ways through them anew
 	static void apply(std::vector<std::pair<junction_node *, junction_node::state>> const &Changes);

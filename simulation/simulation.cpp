@@ -858,8 +858,9 @@ bool state_manager::rename_model(TAnimModel *model, std::string const &name) con
 	model->m_name = (name == "none" ? std::string{} : name);
 	// the shelter of a bay for the buses is found by its name. a road on a locked layer keeps what it has
 	if (false == before.empty() && before != "none") {
+		auto const isshelter = [&before](road_busbay::entry const &Bay) { return Bay.shelter == before; };
 		for (auto *road : Roads.sequence()) {
-			if (road != nullptr && scene::Layers.editable(road)) {
+			if (road != nullptr && std::ranges::any_of(road->definition().busbays, isshelter) && scene::Layers.editable(road)) {
 				road->rename_shelter(before, model->m_name);
 			}
 		}

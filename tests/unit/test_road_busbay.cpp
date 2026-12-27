@@ -326,6 +326,12 @@ TEST_CASE("road bus bay: there's no way through a bay which is too small, off th
 	CHECK(count({usual(side::right, 60.f)}, 0, 0) == 0);
 	// both bays beside the only lane: the bus can't be in two of them
 	CHECK(count({usual(side::right, 60.f), usual(side::left, 62.f)}, 1, 0) == 1);
+	// one bay after another: a bus can stop between them
+	auto const first{usual(side::right, 60.f)};
+	auto const taken{first.start + first.length + first.end};
+	auto const after = [&first, taken](float const Left) { return road_busbay::ways({first, usual(side::right, 60.f + taken + Left)}, 2, 1, 300.0).size(); };
+	CHECK(after(19.f) == 1);
+	CHECK(after(21.f) == 2);
 }
 
 TEST_CASE("road bus bay: a bus stands for its time with the doors open, then waits for a gap") {
@@ -410,7 +416,7 @@ TEST_CASE("road bus bay: the traffic slows down for a bus which waits for long, 
 	CHECK(stopped < 6000 / 8);
 }
 
-TEST_CASE("road bus bays: a bay is made shorter for the buses on a short piece")
+TEST_CASE("road bus bay: a bay is made shorter for the buses on a short piece")
 {
 	road_busbay::entry const bay;
 	CHECK(road_busbay::shortened(bay, 100.0) == bay);

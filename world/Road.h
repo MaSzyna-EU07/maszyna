@@ -75,7 +75,7 @@ class owned_shapes
 // texangle <degrees>: the image of the surface laid flat over the world and turned by that much, not along the road (left out: along the road),
 // rough <metres up and down> <metres a wave>: an uneven road, such as a dirt one (left out: even),
 // barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>: a safety barrier, see world/RoadBarrier.h; can be repeated,
-// busbay <side>:<at>:<start>:<length>:<end>:<depth>:<gap>:<shelter>[:nostop]: a bay for the buses, see world/RoadBusBay.h; can be repeated
+// busbay <side>:<at>:<start>:<length>:<end>:<depth>:<gap>:<shelter>[:nostop]: a bay for the buses, see world/RoadBusBay.h; can be repeated,
 // bridge <from>:<to>:<kind>:<spans>:<depth>:<start>:<middle>:<end>:<railing>:<material>: a bridge the road goes over, see world/RoadBridge.h; can be repeated
 class road_node : public scene::basic_node
 {

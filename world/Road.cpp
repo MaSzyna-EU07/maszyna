@@ -5976,9 +5976,10 @@ float road_node::radius_() const
 		reach = std::max(reach, barrier.offset + 2.0 - m_state.kerbwidth - std::max(m_state.sides[0].width, m_state.sides[1].width));
 	}
 	auto aside{0.0};
-	for (auto const &bay : m_state.busbays)
+	// the ones of the other pieces which reach over to this one too
+	for (auto const &bay : bays())
 	{
-		aside = std::max(aside, static_cast<double>(bay.depth));
+		aside = std::max(aside, bay.depth);
 	}
 	reach += aside;
 	return static_cast<float>(0.5 * m_state.length() + 0.5 * std::max(m_state.span(0.0), m_state.span(1.0)) + m_state.kerbwidth + std::max(m_state.sides[0].width, m_state.sides[1].width) + reach);

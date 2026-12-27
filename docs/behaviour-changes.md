@@ -356,20 +356,22 @@ existing data.
   without the key are driven as before. Needs: nothing.
 - **The buses driven by the AI stop in the bays.** They turn off the lane into each bay on their way, stand there for 60 s, with the
   doors on that side open until 3 s before the end, and come back once there's a gap in the traffic. After 8 s without one the
-  vehicles behind slow down to 20 km/h, and after 25 s they stop ahead of the bay and let the bus in. They also stand while a bus
-  let out is on its way back to the lane. The others pass a bus in the bay by without slowing down; one whose rear sticks out of the bay stops
-  them. A second bus stands behind the first and has its own 60 s once it's the first; one there's no room for waits
-  on the lane ahead of the bay, and the traffic behind it with it. A bus which was let out and doesn't go for 10 s gives the lane back
-  to the traffic, and is let out again after 30 s, then after twice as long each time. A bus is a road vehicle with the new optional key
-  `PublicTransport=Yes` in `Param.` of its `.fiz`; without the key, a road vehicle for 15 passengers or more; with
-  `PublicTransport=No` it passes the bays by. The key changes nothing in how the vehicle drives. The paths into a bay and out of it
-  are made by the game from the bay, they aren't saved, and they go away with the bay. A bay can be closed to the buses in the
-  panel ("The buses stop here", `:nostop` at the end of the entry). There's no way into a bay which reaches over to the next piece
-  of the road, lies on a piece which gains or loses lanes, is less than 2.5 m deep, or has less than 10 m to stop or to drive in or
-  out. A lane with such a bay is cut into several paths: only the part before the first bay keeps the name of the lane. A bus a
-  person drives isn't led into the bays, and one taken over in a bay is left to them: its doors
-  aren't touched, and the lane isn't held for it as it stands there. It takes its place in the bay, though: the buses there's no room for
-  behind it wait on the lane until it goes. On its way out of the bay it stops the traffic like any other bus, for as long as it's there. The time a bus has stood isn't kept in a saved game, it starts anew. Notices: nobody with a
+  vehicles behind slow down to 20 km/h until they're past the bus, and after 25 s they stop ahead of the bay and let the bus in.
+  They also stand while a bus let out is on its way back to the lane. The others pass a bus in the bay by without slowing down; one
+  whose rear sticks out of the bay stops them. A second bus stands behind the first and has its own 60 s once it's the first; one
+  there's no room for waits on the lane ahead of the bay, and the traffic behind it with it. A bus which was let out and doesn't go
+  for 10 s gives the lane back to the traffic, and is let out again after 30 s, then after twice as long each time. A bus is a road
+  vehicle with the new optional key `PublicTransport=Yes` in `Param.` of its `.fiz`; without the key, a road vehicle for 15
+  passengers or more; with `PublicTransport=No` it passes the bays by. The key changes nothing in how the vehicle drives. The paths
+  into a bay and out of it are made by the game from the bay, they aren't saved, and they go away with the bay. A bay can be closed
+  to the buses in the panel ("The buses stop here", `:nostop` at the end of the entry). There's no way into a bay which reaches over
+  to the next piece of the road, lies on a piece which gains or loses lanes, is less than 2.5 m deep, has less than 10 m to stop or
+  to drive in or out, or comes less than 20 m of the lane after the one before. A lane with such a bay is cut into several paths:
+  only the part before the first bay keeps the name of the lane. A bus a person drives isn't led into the bays, and one taken over
+  in a bay is left to them: its doors aren't touched, and the lane isn't held for it as it stands there. It takes its place in the
+  bay, though: the buses there's no room for behind it wait on the lane until it goes, and the cars from a spawn point behind them
+  are taken off the road after 15 s, like any which stand for no reason. On its way out of the bay it stops the traffic like any
+  other bus, for as long as it's there. The time a bus has stood isn't kept in a saved game, it starts anew. Notices: nobody with a
   scenery without bays. Needs: nothing; the key can be added to the buses in the SVN at any time.
 
 ## Cab controls

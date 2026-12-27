@@ -231,7 +231,7 @@ std::vector<way> ways(std::vector<entry> const &Entries, std::size_t const Lanes
 	kept.reserve(result.size());
 	for (auto const &item : result)
 	{
-		if (before != nullptr && before->lane == item.lane && (item.along ? item.stations[0] - before->stations[3] : before->stations[3] - item.stations[0]) < lane_left)
+		if (before != nullptr && before->lane == item.lane && (item.along ? item.stations[0] - before->stations[3] : before->stations[3] - item.stations[0]) < lane_between)
 			continue;
 		before = &kept.emplace_back(item);
 	}

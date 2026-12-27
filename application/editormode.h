@@ -5423,7 +5423,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_busbay_remove(std::size_t Index);
 	void road_busbay_shelter(std::size_t Index, std::string const &File);
 	void road_busbay_shelter_back(std::size_t Index);
-	bool road_busbays_changeable();
+	bool road_restyle_allowed();
 	bool road_busbays_apply(std::vector<road_busbay::entry> const &Bays);
 	struct shelter_place
 	{

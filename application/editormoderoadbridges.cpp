@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <functional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -143,19 +144,33 @@ void add_roads(under_road &Under, road_node const &Road)
 	}
 }
 
+void add_path(under_road &Under, std::string const &Name, TSegment const &Path)
+{
+	auto const length{Path.GetLength()};
+	if (false == Under.within_reach(Path.FastGetPoint(0.5), length))
+		return;
+	auto const steps{std::clamp(static_cast<int>(std::ceil(length)), 1, 5000)};
+	for (int idx = 0; idx <= steps; ++idx)
+		Under.add(Name, true, {Path.FastGetPoint(static_cast<double>(idx) / steps), rail_room});
+}
+
 void add_tracks(under_road &Under)
 {
 	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->CurrentSegment() == nullptr)
 			continue;
-		auto const segment{track->CurrentSegment()};
-		auto const length{segment->GetLength()};
-		if (false == Under.within_reach(segment->FastGetPoint(0.5), length))
+		if (track->eType != tt_Switch || track->SwitchExtension == nullptr)
+		{
+			add_path(Under, track->name(), *track->CurrentSegment());
 			continue;
-		auto const steps{std::clamp(static_cast<int>(std::ceil(length)), 1, 5000)};
-		for (int idx = 0; idx <= steps; ++idx)
-			Under.add(track->name(), true, {segment->FastGetPoint(static_cast<double>(idx) / steps), rail_room});
+		}
+		// both ways of a switch, whichever it's set to
+		for (auto const &path : track->SwitchExtension->Segments | std::views::take(2))
+		{
+			if (path != nullptr)
+				add_path(Under, track->name(), *path);
+		}
 	}
 }
 
@@ -358,7 +373,7 @@ void editor_mode::road_bridge_feet(road_node const &Road, road_bridge::entry &Br
 // terrain isn't shaped to the road then, so the ground is what it is without it
 void editor_mode::road_bridges_edit(std::function<bool(std::vector<road_bridge::entry> &)> const &Change)
 {
-	if (false == road_busbays_changeable())
+	if (false == road_restyle_allowed())
 		return;
 	auto &tool{m_roadtool};
 	auto *road{tool.selected};
@@ -385,10 +400,15 @@ void editor_mode::road_bridges_edit(std::function<bool(std::vector<road_bridge::
 	editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state>>{{road, state}});
 	push_road_snapshot(std::move(record));
 	tool.settings.bridges = road->definition().bridges;
-	// shaping the terrain says what it did, which isn't what was asked for
+	// shaping the terrain says what it did, which comes after what was asked for
+	std::string shaped;
 	if (led)
+	{
 		road_lead_selected();
-	tool.status = said;
+		if (tool.status != said)
+			shaped = "\n" + tool.status;
+	}
+	tool.status = said + shaped;
 	history_join_since(before);
 }
 
