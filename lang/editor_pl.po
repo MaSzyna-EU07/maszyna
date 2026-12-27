@@ -18144,8 +18144,8 @@ msgstr "Słup musi być w łańcuchu: odłącznik idzie od jego łańcucha do ka
 msgid "The substations and section cabins of the catenary (the Power page), and the power sources of old sceneries"
 msgstr "Podstacje i kabiny sekcyjne sieci (strona Zasilanie) oraz zasilacze starych scenerii"
 
-msgid "The spans connected with each other in the circuit (connections, disconnectors closed) with power in one colour; without power grey, earthed dark red. Chains without a substation: amber, the nominal voltage of the chain with no circuit (0 V - grey)"
-msgstr "Przęsła połączone ze sobą w obwodzie (łączniki, zamknięte odłączniki) pod napięciem w jednym kolorze; bez zasilania szare, uszynione ciemnoczerwone. Łańcuchy bez podstacji: bursztynowe, napięcie nominalne łańcucha bez obwodu (0 V - szare)"
+msgid "The spans connected with each other in the circuit (connections, disconnectors closed) with power in one colour, another one for each feeder of a substation; without power grey, earthed dark red. Chains without a substation: amber, the nominal voltage of the chain with no circuit (0 V - grey)"
+msgstr "Przęsła połączone ze sobą w obwodzie (łączniki, zamknięte odłączniki) pod napięciem w jednym kolorze, każdy odpływ podstacji innym; bez zasilania szare, uszynione ciemnoczerwone. Łańcuchy bez podstacji: bursztynowe, napięcie nominalne łańcucha bez obwodu (0 V - szare)"
 
 msgid "Pole up / down against the rail heads (m)"
 msgstr "Słup wyżej / niżej względem główki szyny (m)"

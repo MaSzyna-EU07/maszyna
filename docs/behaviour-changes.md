@@ -1209,6 +1209,10 @@ existing data.
   suspension `number`, `sign2`, `foundation_lift`; in an anchor `file`, `shift`, `number`, `foundation_lift`, `safety`; in a
   gantry `reversed`, `number`, the beam `none`. The release logs an error for them. A catenary saved without these features is
   read by it as before. Notices: authors who give such a scenery to players of the release. Needs: the next release.
+- **"Span colours by the circuit" has a colour for each feeder of a substation** (this branch, `siec-kolory-odplywow`). All that one substation
+  fed was in one colour, so the two sides of an open disconnector between its feeders looked connected. A section up to the busbars of the
+  substations and the cabins has the colour of the feeder its current comes in by now, as on the sectioning diagrams. Notices:
+  authors of catenary. Needs: nothing.
 - **Renaming a chain, a disconnector, a substation, or the poles after their chain clears the undo and the redo of the
   catenary** (#1050): their steps have the old names. Notices: authors of catenary. Needs: nothing.
 - **A shortcut with two modifiers no longer switches the input language of Windows, in the editor and in the game**
