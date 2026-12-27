@@ -29,6 +29,7 @@ struct Target
 	void *surface{nullptr}; // of egl
 	unsigned long drawable{0}; // of glx
 #endif
+	bool operator==(Target const &) const = default;
 };
 
 // the functions of the system which put a context together with a window, those glfw uses itself: found by the main thread, used by the
@@ -284,4 +285,19 @@ void gl46::MakeContextCurrent(GLFWwindow *const Window)
 		surfaces().Bind(lent().own, lent().spare);
 	else
 		glfwMakeContextCurrent(Window);
+}
+
+bool gl46::IsCurrent(GLFWwindow const *const Window)
+{
+	auto const &state{lent()};
+	if (state.window == nullptr)
+		return glfwGetCurrentContext() == Window;
+	auto const current{surfaces().Current()};
+	if (IsLent(Window))
+	{
+		auto bound{state.spare};
+		bound.context = state.own.context;
+		return current == bound;
+	}
+	return current.context != state.own.context && glfwGetCurrentContext() == Window;
 }

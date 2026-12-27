@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "world/worldload.h"
 
 // settings ---------------------------------------------------------------------------------------
 
@@ -181,4 +182,15 @@ std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {
 // the bounds of the lod bands of a model (model/Model3d.cpp), which the culling of the instances asks for: the tests have no models
 std::vector<float> const &TModel3d::lod_bounds() {
 	return m_lodbounds;
+}
+
+// the text way of a load from records (world/worldload.h) needs the serializer, which the tests don't have
+void world_load::MakeText(Context &, std::string const &, Origin const &) {}
+void world_load::TemplateGroup(bool) {}
+// and so do the readers of the types: every record goes the text way, but for those of a test which gives readers of its own
+namespace test {
+world_load::Reader (*readerOf)(std::uint32_t){nullptr}; // NOSONAR(cpp:S5421) set by the test which gives readers of its own
+} // namespace test
+world_load::Reader world_load::ReaderOf(std::uint32_t const Tag) {
+	return test::readerOf != nullptr ? test::readerOf(Tag) : nullptr;
 }

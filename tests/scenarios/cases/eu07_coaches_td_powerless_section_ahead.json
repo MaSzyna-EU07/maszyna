@@ -1,0 +1,45 @@
+{
+  "description": "Two tracks with `overhead 0`, some 190 m, on the way out of Stacja1 (the place between We8 and We9): the AI winds the controller back before the head of the train gets there, not once the pantograph is on it, runs through, and takes power again past it.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_timetable.scn",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "track_events": {
+    "tdo_n194": "overhead 0",
+    "tdo_n157": "overhead 0"
+  },
+  "duration": 200,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "traction",
+      "from_distance": 560,
+      "to_distance": 580,
+      "reaches": 20
+    },
+    {
+      "type": "traction",
+      "from_distance": 620,
+      "to_distance": 850,
+      "at_most": 1
+    },
+    {
+      "type": "traction",
+      "from_distance": 880,
+      "to_distance": 980,
+      "reaches": 3
+    }
+  ]
+}

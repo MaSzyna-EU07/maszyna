@@ -56,7 +56,7 @@ class editor_track
 		material_handle material1{0};
 		material_handle material2{0};
 		material_handle material3{0};
-		std::array<std::string, 2> unloadedMaterials;
+		std::array<std::string, 3> materialNames;
 		bool frogs{false};
 		bool movablenose{false};
 		double bladeheel{0.0};

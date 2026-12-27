@@ -1113,7 +1113,7 @@ void editor_mode::reshape_design(double const Radius)
 	}
 }
 
-void editor_mode::straight_reshape(editor_track::straight const &Line, double const From, double const To, std::function<glm::dvec3(glm::dvec3 const &)> const &Tail, double const Radius)
+void editor_mode::straight_reshape(editor_track::straight const &Line, double const From, double const To, function_ref<glm::dvec3(glm::dvec3 const &)> const Tail, double const Radius)
 {
 	auto &state{m_straights};
 	state.status.clear();
@@ -1308,7 +1308,7 @@ void editor_mode::toggle_straight_set(TTrack &Track)
 	if (line.tracks.empty())
 		return;
 	if (in_straight_set(line))
-		std::erase_if(state.set, [&](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&](TTrack const *Other) { return std::ranges::find(Member.tracks, Other) != Member.tracks.end(); }); });
+		std::erase_if(state.set, [&line](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&Member](TTrack const *Other) { return std::ranges::find(Member.tracks, Other) != Member.tracks.end(); }); });
 	else
 		state.set.push_back(line);
 	m_node = &Track;

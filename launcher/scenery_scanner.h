@@ -18,6 +18,9 @@ struct dynamic_desc {
 
 	std::shared_ptr<ui::vehicle_desc> vehicle;
 	std::shared_ptr<ui::skin_set> skin;
+	// the folder, the skin and the .mmd as the scenario file has them, for a vehicle whose skin the bank doesn't know; none for one put
+	// in by the player
+	std::string written;
 };
 
 struct trainset_desc {
@@ -33,7 +36,14 @@ struct trainset_desc {
 	bool reversed { false };
 
 	std::vector<dynamic_desc> vehicles;
+
+	// the task of the driver, its section of the scenario file as written there (scenario_index::Trainset): it's of the trainset, not of
+	// its vehicles, so it stays when they are changed
+	std::string assignment;
 };
+
+// the trainset as the game reads it in place of the one of the scenario file (global_settings::trainset_overrides)
+std::string trainset_statement(trainset_desc const &Trainset);
 
 struct scenery_desc {
 	std::filesystem::path path;

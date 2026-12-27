@@ -390,7 +390,7 @@ bool Masks::rebuild(CabMasks &cab, TDynamicObject const &vehicle) const
 	return prepare(cab, vehicle, channelsOf(vehicle)) || shown;
 }
 
-Masks::CabMasks &Masks::add(TDynamicObject const &vehicle, void const *model)
+Masks::CabMasks &Masks::add(TDynamicObject const &vehicle, TModel3d const *model)
 {
 	while (cabs.size() >= keptCabs)
 	{
@@ -428,7 +428,7 @@ bool Masks::hideSeen()
 	return hidden;
 }
 
-bool Masks::recall(TDynamicObject const &vehicle, void const *model)
+bool Masks::recall(TDynamicObject const &vehicle, TModel3d const *model)
 {
 	// the masks of another vehicle forgotten
 	std::erase_if(cabs, [this, &vehicle](std::unique_ptr<CabMasks> const &held) {
@@ -463,7 +463,7 @@ bool Masks::Update(TDynamicObject const *vehicle)
 {
 	if (false == bool(materialAccess))
 		return false;
-	auto const *model{(vehicle != nullptr) ? static_cast<void const *>(vehicle->mdKabina) : nullptr};
+	auto const *model{(vehicle != nullptr) ? vehicle->mdKabina : nullptr};
 	// the masks worked out meanwhile go into their textures, of the cabs not seen too
 	auto changed{collectHeld()};
 	if ((vehicle == nullptr) || (model == nullptr))

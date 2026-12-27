@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
 #include "application/framebuffersize.h"
+#include "application/hostonly.h"
 #include "application/uifonts.h"
 #include "application/application.h"
 #include "application/editormode.h"
@@ -191,11 +192,22 @@ namespace
 // window creation of the glfw backend, wrapped to give the new windows the key callback of the simulator
 void (*imgui_create_window)(ImGuiViewport *Viewport){nullptr};
 
+// a panel in its own window belongs to the application like the main window: going to it isn't leaving the game
+void viewport_focus_callback(GLFWwindow *Window, int Focused)
+{
+	ImGui_ImplGlfw_WindowFocusCallback(Window, Focused);
+	Application.on_focus_change(Window, Focused != 0);
+}
+
 void create_viewport_window(ImGuiViewport *Viewport)
 {
 	imgui_create_window(Viewport);
 	if (Viewport->PlatformHandle != nullptr)
-		glfwSetKeyCallback(static_cast<GLFWwindow *>(Viewport->PlatformHandle), ui_layer::viewport_key_callback);
+	{
+		auto *const window{static_cast<GLFWwindow *>(Viewport->PlatformHandle)};
+		glfwSetKeyCallback(window, ui_layer::viewport_key_callback);
+		glfwSetWindowFocusCallback(window, viewport_focus_callback);
+	}
 #ifdef _WIN32
 	if (Viewport->PlatformHandleRaw != nullptr)
 		::SetWindowLongPtr(static_cast<HWND>(Viewport->PlatformHandleRaw), GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(ImGui::GetMainViewport()->PlatformHandleRaw));
@@ -740,10 +752,14 @@ void ui_layer::render_menu_contents()
 {
 	if (ImGui::BeginMenu(STR_C("General")))
 	{
-		if (bool flag = DebugModeFlag; ImGui::MenuItem(STR_C("Debug mode"), nullptr, &flag))
 		{
-			command_relay relay;
-			relay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
+			ui::host_only const hostonly;
+			if (bool flag = DebugModeFlag; ImGui::MenuItem(STR_C("Debug mode"), nullptr, &flag))
+			{
+				command_relay relay;
+				relay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
+			}
+			hostonly.tooltip();
 		}
 		editor_description(STR_C("Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."));
 		ImGui::MenuItem(STR_C("Quit"), "F10", &m_quit_active);

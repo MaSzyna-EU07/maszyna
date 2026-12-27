@@ -267,6 +267,12 @@ void itemproperties_panel::describeTrack(TTrack const &Track)
 	text_lines.emplace_back(trackEvents(Track), Global.UITextColor);
 }
 
+void itemproperties_panel::describeMemCell(TMemCell const &Cell)
+{
+	text_lines.emplace_back(format(STR_C("Data: [%s] [%.2f] [%.2f]"), Cell.Text().c_str(), Cell.Value1(), Cell.Value2()), Global.UITextColor);
+	text_lines.emplace_back(format(STR_C("Track: %s"), (Cell.asTrackName.empty() ? std::string{STR_C("(none)")} : data_name_to_utf8(Cell.asTrackName)).c_str()), Global.UITextColor);
+}
+
 void itemproperties_panel::update(scene::basic_node *Node)
 {
 	m_node = Node;
@@ -304,21 +310,12 @@ void itemproperties_panel::update(scene::basic_node *Node)
 	text_lines.emplace_back(textline, Global.UITextColor);
 
 	// subclass-specific data
-	// TBD, TODO: specialized data dump method in each node subclass, or data imports in the panel for provided subclass pointer?
 	if (typeid(*node) == typeid(TAnimModel))
 		describeModel(*static_cast<TAnimModel const *>(node));
 	else if (typeid(*node) == typeid(TTrack))
 		describeTrack(*static_cast<TTrack const *>(node));
 	else if (typeid(*node) == typeid(TMemCell))
-	{
-
-		auto const *subnode = static_cast<TMemCell const *>(node);
-
-		textline = format(STR_C("Data: [%s] [%.2f] [%.2f]"), subnode->Text().c_str(), subnode->Value1(), subnode->Value2());
-		text_lines.emplace_back(textline, Global.UITextColor);
-		textline = format(STR_C("Track: %s"), (subnode->asTrackName.empty() ? std::string{STR_C("(none)")} : data_name_to_utf8(subnode->asTrackName)).c_str());
-		text_lines.emplace_back(textline, Global.UITextColor);
-	}
+		describeMemCell(*static_cast<TMemCell const *>(node));
 
 	update_group();
 }
@@ -1250,7 +1247,7 @@ std::vector<nodebank_panel::bank_group> nodebank_panel::listed_groups(std::strin
 	return groups;
 }
 
-void nodebank_panel::render_groups(std::vector<bank_group> const &Groups, std::string const &Filter)
+void nodebank_panel::render_groups(std::vector<bank_group> const &Groups, std::string_view const Filter)
 {
 	auto const searching{false == Filter.empty()};
 	for (int index = 0; index < static_cast<int>(Groups.size()); ++index)
@@ -1336,8 +1333,8 @@ void nodebank_panel::render_panes(bool const Previews)
 	std::string const ungrouped{STR_C("(ungrouped)")};
 	auto const searchfilter{std::string(m_nodesearch.data())};
 	auto const categories{listed_groups(ungrouped, searchfilter)};
-	auto const templates{Global.editor_session};
-	if (m_category >= static_cast<int>(categories.size()) || (m_category == scenery_templates && false == templates) || m_category < scenery_templates)
+	if (auto const templates{Global.editor_session};
+	    m_category >= static_cast<int>(categories.size()) || (m_category == scenery_templates && false == templates) || m_category < scenery_templates)
 	{
 		m_category = 0;
 	}
@@ -2059,7 +2056,7 @@ char const *parameter_unit(std::string_view const Role)
 
 // the field of the value of a parameter: a number dragged for the roles which are one, else a text. returns: whether the value was
 // changed, a text once its field is left
-bool include_value_field(std::string const &Label, std::string const &Role, std::string &Value)
+bool include_value_field(std::string const &Label, std::string_view const Role, std::string &Value)
 {
 	char *end{nullptr};
 	auto number{std::strtod(Value.c_str(), &end)};
@@ -2236,8 +2233,8 @@ void layers_panel::report(std::string_view const Status, bool const Error)
 void layers_panel::render_merge_button(bool const Selected, bool const Removed)
 {
 	// the scenario file is what holds the scenery together, it stays where it is
-	auto const mergeable{Selected && false == Removed && (scene::Layers.layer(m_selected).created || false == scene::Layers.layer(m_selected).sites.empty())};
-	if (false == action_button(STR_C("Merge into..."), mergeable, Selected && false == Removed ? STR("The scenario file can't be merged into another layer") : STR("Select a layer first")))
+	if (auto const mergeable{Selected && false == Removed && (scene::Layers.layer(m_selected).created || false == scene::Layers.layer(m_selected).sites.empty())};
+	    false == action_button(STR_C("Merge into..."), mergeable, Selected && false == Removed ? STR("The scenario file can't be merged into another layer") : STR("Select a layer first")))
 	{
 		return;
 	}
@@ -2511,7 +2508,7 @@ void layers_panel::render_catenary_files(scene::layer_handle const Handle)
 			continue;
 		}
 		auto const istarget{file == catenary_scene_target()};
-		auto filelabel{std::string(2 * scene::Layers.depth(Handle) + 6, ' ') + STR_C("catenary:") + " " + Bezogonkow(file) + " (" + std::to_string(catenary_scene_file_entries(file)) + ")"};
+		auto filelabel{std::format("{:{}}{} {} ({})", "", 2 * scene::Layers.depth(Handle) + 6, STR_C("catenary:"), Bezogonkow(file), catenary_scene_file_entries(file))};
 		if (catenary_scene_file_changed(file))
 		{
 			filelabel += " *";

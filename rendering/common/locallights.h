@@ -77,7 +77,7 @@ class local_lights
 	// when it's farther), for the frame about to be drawn. it sets the state of the
 	// shared models of the instances and vehicles it goes through, as the render does before it draws each of them.
 	// Geometry: the geometry the models were loaded to, for the bounds of compartments and cabs; Framestamp: the number of the frame
-	void gather(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp);
+	void gather(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp);
 	// forgets the lights and everything kept about the scene, which is about to be replaced (a scenery being loaded)
 	void reset();
 	// a node of the scene is about to go: the lists of the lit instances of the cells, which may hold it, are made anew when the
@@ -155,7 +155,7 @@ class local_lights
 	void gather_section(scene::basic_section &Section, glm::dvec3 const &Camera, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
 	void gather_instance(TAnimModel *Instance, glm::dvec3 const &Camera, float const Brightness, unsigned int const Framestamp);
 	// the lights of the frame, unordered: what gather() collects with the clustered lights on
-	void gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
+	void gather_lights(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
 	void gather_vehicles(glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Range, float const Darkness);
 	// the arcs at the pantographs (physics.weather.arcs) within the range
 	void gather_pantograph_arcs(glm::dvec3 const &Camera, float const Range);

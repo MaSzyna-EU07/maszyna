@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "audio/sound.h"
+#include "audio/soundrecordings.h"
 #include "audio/soundvariants.h"
 #include "utilities/parser.h"
 #include "utilities/datanumber.h"
@@ -67,6 +68,7 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     // a definition read again (a key given twice in the .mmd, the last one wins) starts without the inside variant of the
     // one before, in either form: its own inside: block, if it has one, is the only variant
     m_variants.clear();
+    m_recordings.clear();
     if( Input.peek() == "{" ) {
         // block type config
         while( true == deserialize_mapping( Input, Chunkrange ) ) {
@@ -74,80 +76,16 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
         }
 
         if( false == m_soundchunks.empty() ) {
-            // arrange loaded sound chunks in requested order
-            std::ranges::sort(
-                m_soundchunks, []( soundchunk_pair const &Left, soundchunk_pair const &Right ) {
-                    return Left.second.threshold < Right.second.threshold; } );
-            // calculate and cache full range points for each chunk, including crossfade sections:
-            // on the far end the crossfade section extends to the threshold point of the next chunk...
-            for( std::size_t idx = 0; idx < m_soundchunks.size() - 1; ++idx ) {
-                m_soundchunks[ idx ].second.fadeout = static_cast<float>(m_soundchunks[ idx + 1 ].second.threshold);
-            }
-            //  ...and on the other end from the threshold point back into the range of previous chunk
-            m_soundchunks.front().second.fadein = static_cast<float>(std::max( 0, m_soundchunks.front().second.threshold ));
-            for( std::size_t idx = 1; idx < m_soundchunks.size(); ++idx ) {
-                auto const previouschunkwidth { m_soundchunks[ idx ].second.threshold - m_soundchunks[ idx - 1 ].second.threshold };
-                m_soundchunks[ idx ].second.fadein = static_cast<float>(m_soundchunks[ idx ].second.threshold) - 0.01f * static_cast<float>(m_crossfaderange) * static_cast<float>(previouschunkwidth);
-            }
-            m_soundchunks.back().second.fadeout = static_cast<float>(std::max( Chunkrange, m_soundchunks.back().second.threshold ));
-//            m_soundchunks.back().second.fadeout = m_soundchunks.back().second.threshold;
-            // test if the chunk table contains any actual samples while at it
-            for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
-                if( chunkbuffer.buffer != null_handle ) {
-                    m_soundchunksempty = false;
-                    break;
-                }
-            }
+            arrange_chunks( Chunkrange );
         }
     }
     else {
-        // legacy type config
-
-        // set the parser to preserve retrieved tokens, so we don't need to mess with separately passing the initial read
-        Input.autoclear( false );
-
-        switch( Legacytype ) {
-            case sound_type::single: {
-                // single sample only
-                m_sounds[ main ].buffer = audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) );
-                break;
-            }
-            case sound_type::multipart: {
-                // three samples: start, middle, stop
-                for( auto &sound : m_sounds ) {
-                    sound.buffer = audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) );
-                }
-                break;
-            }
-            default: {
-                break;
-            }
-        }
-
-        if (Legacyparameters & sound_parameters::range && Input.getTokens( 1, false )) {
-            Input >> m_range;
-        }
-        if (Legacyparameters & sound_parameters::amplitude && Input.getTokens( 2, false )) {
-            Input
-                >> m_amplitudefactor
-                >> m_amplitudeoffset;
-        }
-        if (Legacyparameters & sound_parameters::frequency && Input.getTokens( 2, false )) {
-            Input
-                >> m_frequencyfactor
-                >> m_frequencyoffset;
-        }
+        deserialize_legacy( Input, Legacytype, Legacyparameters );
     }
     // restore parser behaviour
     Input.autoclear( inputautoclear );
 
-    // catch and correct oddball cases with the same sample assigned as all parts of multipart sound
-    if( m_sounds[ begin ].buffer == m_sounds[ main ].buffer ) {
-        m_sounds[ begin ].buffer = null_handle;
-    }
-    if( m_sounds[ end ].buffer == m_sounds[ main ].buffer ) {
-        m_sounds[ end ].buffer = null_handle;
-    }
+    dropRepeatedParts();
 
     if( false == m_variants.empty()
      && m_variants.front().is_combined() != is_combined() ) {
@@ -160,6 +98,97 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     }
 
     return *this;
+}
+
+// puts the loaded sound chunks in order of their thresholds, with the ranges they're heard in
+void
+sound_source::arrange_chunks( int const Chunkrange ) {
+
+    // arrange loaded sound chunks in requested order
+    std::ranges::sort(
+        m_soundchunks, []( soundchunk_pair const &Left, soundchunk_pair const &Right ) {
+            return Left.second.threshold < Right.second.threshold; } );
+    // calculate and cache full range points for each chunk, including crossfade sections:
+    // on the far end the crossfade section extends to the threshold point of the next chunk...
+    for( std::size_t idx = 0; idx < m_soundchunks.size() - 1; ++idx ) {
+        m_soundchunks[ idx ].second.fadeout = static_cast<float>(m_soundchunks[ idx + 1 ].second.threshold);
+    }
+    //  ...and on the other end from the threshold point back into the range of previous chunk
+    m_soundchunks.front().second.fadein = static_cast<float>(std::max( 0, m_soundchunks.front().second.threshold ));
+    for( std::size_t idx = 1; idx < m_soundchunks.size(); ++idx ) {
+        auto const previouschunkwidth { m_soundchunks[ idx ].second.threshold - m_soundchunks[ idx - 1 ].second.threshold };
+        m_soundchunks[ idx ].second.fadein = static_cast<float>(m_soundchunks[ idx ].second.threshold) - 0.01f * static_cast<float>(m_crossfaderange) * static_cast<float>(previouschunkwidth);
+    }
+    m_soundchunks.back().second.fadeout = static_cast<float>(std::max( Chunkrange, m_soundchunks.back().second.threshold ));
+//    m_soundchunks.back().second.fadeout = m_soundchunks.back().second.threshold;
+    // test if the chunk table contains any actual samples while at it
+    for( auto const &[chunkbuffer, chunkdata] : m_soundchunks ) {
+        if( chunkbuffer.buffer != null_handle ) {
+            m_soundchunksempty = false;
+            break;
+        }
+    }
+}
+
+// reads the samples of a sound written without a block, and the parameters which follow them
+void
+sound_source::deserialize_legacy( cParser &Input, sound_type const Legacytype, int const Legacyparameters ) {
+
+    // set the parser to preserve retrieved tokens, so we don't need to mess with separately passing the initial read
+    Input.autoclear( false );
+
+    switch( Legacytype ) {
+        case sound_type::single: {
+            // single sample only
+            deserialize_main( Input );
+            break;
+        }
+        case sound_type::multipart: {
+            // three samples: start, middle, stop
+            for( auto &sound : m_sounds ) {
+                sound.buffer = audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) );
+            }
+            break;
+        }
+        default: {
+            break;
+        }
+    }
+
+    if (Legacyparameters & sound_parameters::range && Input.getTokens( 1, false )) {
+        Input >> m_range;
+    }
+    if (Legacyparameters & sound_parameters::amplitude && Input.getTokens( 2, false )) {
+        Input
+            >> m_amplitudefactor
+            >> m_amplitudeoffset;
+    }
+    if (Legacyparameters & sound_parameters::frequency && Input.getTokens( 2, false )) {
+        Input
+            >> m_frequencyfactor
+            >> m_frequencyoffset;
+    }
+}
+
+sound_source &
+sound_source::LoadSingle( std::string const &File ) {
+
+    m_variants.clear();
+    m_sounds[ main ].buffer = audio::renderer.fetch_buffer( File );
+    dropRepeatedParts();
+    return *this;
+}
+
+void
+sound_source::dropRepeatedParts() {
+
+    // catch and correct oddball cases with the same sample assigned as all parts of multipart sound
+    if( m_sounds[ begin ].buffer == m_sounds[ main ].buffer ) {
+        m_sounds[ begin ].buffer = null_handle;
+    }
+    if( m_sounds[ end ].buffer == m_sounds[ main ].buffer ) {
+        m_sounds[ end ].buffer = null_handle;
+    }
 }
 
 namespace {
@@ -200,7 +229,7 @@ sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
 
     // if not block end then the key is followed by assigned value or sub-block
     if( key == "soundmain:" ) {
-        sound( sound_id::main ).buffer = audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) );
+        deserialize_main( Input );
     }
     else if( key == "soundset:" ) {
         deserialize_soundset( Input );
@@ -374,9 +403,44 @@ sound_source::deserialize_variant( cParser &Input, int const Chunkrange ) {
     m_variants.emplace_back( variant );
 }
 
+// imports the main sound: a single recording, or a set of them. all recordings of a set are loaded, as each playing draws one
+void
+sound_source::deserialize_main( cParser &Input ) {
+
+    m_recordings.clear();
+    for( auto const &file : deserialize_shuffled_set( Input, "\n\r\t ,;" ) ) {
+        m_recordings.emplace_back( audio::renderer.fetch_buffer( file ) );
+    }
+    // a file which isn't there would silence the playing it's drawn for
+    std::erase( m_recordings, null_handle );
+    // the first is the one drawn for the load, or the next one there is
+    sound( sound_id::main ).buffer = m_recordings.empty() ? null_handle : m_recordings.front();
+    if( m_recordings.size() < 2 ) {
+        // nothing to draw from
+        m_recordings.clear();
+    }
+}
+
+// draws the recording for a new playing of the main sound from its set
+void
+sound_source::draw_recording() {
+
+    if( false == sound_recordings::drawn_anew(
+            m_recordings.size(),
+            TestFlag( m_flags, sound_flags::looping ),
+            sound( sound_id::begin ).buffer != null_handle ) ) {
+        return;
+    }
+    // not the shared run seed: what the player hears has no say in what the simulation draws
+    sound( sound_id::main ).buffer = m_recordings[ sound_recordings::index( m_recordings.size(), LocalRandom() ) ];
+}
+
 // imports values for initial, main and ending sounds from provided data stream
 void
 sound_source::deserialize_soundset( cParser &Input ) {
+
+    // the three parts belong together, the set stays as drawn
+    m_recordings.clear();
 
     auto const soundset { deserialize_random_set( Input, "\n\r\t ,;" ) };
     // split retrieved set
@@ -433,6 +497,7 @@ sound_source &
 sound_source::copy_sounds( sound_source const &Source ) {
 
     m_sounds = Source.m_sounds;
+    m_recordings = Source.m_recordings;
     m_soundchunks = Source.m_soundchunks;
     m_soundchunksempty = Source.m_soundchunksempty;
     // the playback counters of the provided source aren't copied, see play_counter
@@ -587,6 +652,7 @@ sound_source::play_basic() {
 
     if( false == is_definition_playing() ) {
         // dispatch appropriate sound
+        draw_recording();
         if( true == m_playbeginning
          && sound(sound_id::begin).buffer != null_handle) {
             std::vector sounds { sound_id::begin, sound_id::main };
@@ -601,6 +667,7 @@ sound_source::play_basic() {
         // for single part non-looping samples we allow spawning multiple instances, if not prevented by set flags
         if( (m_flags & (sound_flags::exclusive | sound_flags::looping)) == 0
          && sound(sound_id::begin).buffer == null_handle) {
+            draw_recording();
             insert( sound_id::main );
         }
     }
@@ -1160,6 +1227,13 @@ sound_source::has_bookends() const {
     return sound(sound_id::begin).buffer != null_handle && sound(sound_id::end).buffer != null_handle;
 }
 
+// returns true if the source has a sound of its own for the end
+bool
+sound_source::has_end() const {
+
+    return sound(sound_id::end).buffer != null_handle;
+}
+
 // returns location of the sound source in simulation region space
 glm::dvec3
 sound_source::location() const {
@@ -1206,6 +1280,7 @@ void
 sound_source::main_buffer( audio::buffer_handle const Buffer ) {
 
     sound( sound_id::main ).buffer = Buffer;
+    m_recordings.clear();
 }
 
 void
@@ -1217,7 +1292,7 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
      && sound(Sound).playing.value() == 1 ) {
         auto const &buffer { audio::renderer.buffer( sound( Sound ).buffer ) };
         if( false == buffer.caption.empty() ) {
-            ui::Transcripts.Add( buffer.caption );
+            ui::Transcripts().Add( buffer.caption );
         }
     }
     if( sound( Sound ).playing.value() < 0 ) {

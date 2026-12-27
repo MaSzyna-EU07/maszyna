@@ -202,4 +202,6 @@ class editor_road
 	template <class Change_>
 	static void refresh(std::vector<road_node *> const &Roads, std::vector<junction_node *> const &Junctions, Change_ Change);
 	static std::vector<road_node *> neighbours(road_node const &Road);
+	// takes down the paths made for the joints of the roads and junctions listed and of those next to them, and adds these to the ones done already
+	static void take_down_joints(std::vector<road_node *> const &Roads, std::vector<junction_node *> const &Junctions, std::vector<road_node *> &Affected, std::vector<junction_node *> &Crossings);
 };

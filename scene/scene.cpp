@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sharedcache.h"
 #include "scene/grassclumps.h"
 #include "scene/grassground.h"
+#include "scene/ownednodes.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
@@ -48,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -55,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <stdexcept>
 #include <set>
+#include <tuple>
 
 namespace scene {
 
@@ -512,6 +515,22 @@ basic_cell::insert( TTraction *Traction ) {
     enclose_area( Traction );
 }
 
+namespace {
+
+// the bucket of the instances an instance goes with: of its model and its skins
+basic_cell::instance_bucket_key
+bucket_key_of( TAnimModel const &Instance ) {
+
+    basic_cell::instance_bucket_key key;
+    key.pModel = Instance.Model();
+    if( auto const *mat = Instance.Material(); mat != nullptr ) {
+        for( int i = 0; i < 5; ++i ) { key.skins[i] = mat->replacable_skins[i]; }
+    }
+    return key;
+}
+
+} // namespace
+
 // adds provided model instance to the cell
 void
 basic_cell::insert( TAnimModel *Instance ) {
@@ -542,12 +561,7 @@ basic_cell::insert( TAnimModel *Instance ) {
         // instances of the same pModel with different replacable skins land in
         // different buckets and render via separate (correct) instanced draws.
         if( Instance->m_instanceable && Instance->Model() != nullptr ) {
-            instance_bucket_key key;
-            key.pModel = Instance->Model();
-            if( auto const *mat = Instance->Material(); mat != nullptr ) {
-                for( int i = 0; i < 5; ++i ) { key.skins[i] = mat->replacable_skins[i]; }
-            }
-            auto &bucket { m_instancebuckets_opaque[ key ] };
+            auto &bucket { m_instancebuckets_opaque[ bucket_key_of( *Instance ) ] };
             bucket.instances.emplace_back( Instance );
             bucket.cache->records.clear();
         }
@@ -876,6 +890,75 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
     return true;
 }
 
+namespace {
+
+// lets go of the geometry of a shape or lines let go of (owned_nodes::Drop())
+void
+eraseGeometry( gfx::geometry_handle const &Geometry ) {
+
+    GfxRenderer->Erase( Geometry );
+}
+
+// the geometry of the nodes which have none yet made in the Bank
+template <class Node_>
+void
+makeLateNodes( std::vector<Node_> &Nodes, gfx::geometrybank_handle const &Bank ) {
+
+    for( auto &node : Nodes ) {
+        if( node.data().geometry == null_handle && false == node.data().vertices.empty() ) {
+            node.create_geometry( Bank );
+        }
+    }
+}
+
+// whether a shape of a cell may merge into the Target: the same ranges, close to each other (basic_cell::insert())
+bool
+cellShapesJoin( shape_node::shapenode_data const &Target, shape_node::shapenode_data const &Shape ) {
+
+    return Shape.rangesquared_min == Target.rangesquared_min
+        && Shape.rangesquared_max == Target.rangesquared_max
+        && shape_spill::MergeReach( Shape.area.center, Target.area.center );
+}
+
+// whether lines of a cell may merge into the Target: the same ranges, within 10 m (basic_cell::insert())
+bool
+cellLinesJoin( lines_node::linesnode_data const &Target, lines_node::linesnode_data const &Lines ) {
+
+    return Lines.rangesquared_min == Target.rangesquared_min
+        && Lines.rangesquared_max == Target.rangesquared_max
+        && glm::length2( Lines.area.center - Target.area.center ) < sq( 10.0 );
+}
+
+} // namespace
+
+std::size_t
+basic_cell::DropOwned( std::uint32_t const Owner ) {
+
+    return owned_nodes::Drop( m_shapesopaque, Owner, eraseGeometry ) + owned_nodes::Drop( m_shapestranslucent, Owner, eraseGeometry )
+         + owned_nodes::Drop( m_lines, Owner, eraseGeometry );
+}
+
+void
+basic_cell::Adopt( std::uint32_t const From, std::uint32_t const To ) {
+
+    owned_nodes::Adopt( m_shapesopaque, From, To, cellShapesJoin );
+    owned_nodes::Adopt( m_shapestranslucent, From, To, cellShapesJoin );
+    owned_nodes::Adopt( m_lines, From, To, cellLinesJoin );
+}
+
+void
+basic_cell::MakeLateGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
+
+    // the shapes are made first, the lines last (MakeGeometry())
+    if( made.shapes || made.all ) {
+        makeLateNodes( m_shapesopaque, shapeBank );
+        makeLateNodes( m_shapestranslucent, shapeBank );
+    }
+    if( made.all ) {
+        makeLateNodes( m_lines, Bank );
+    }
+}
+
 bool
 basic_cell::PathMade( TTrack const &Path ) const {
 
@@ -962,7 +1045,7 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 	for (auto const *path : m_paths) {
 		glm::dvec3 ep = path->get_nearest_point(pos);
 
-		float dist2 = static_cast<float>(glm::distance2(ep, pos));
+		auto const dist2 = static_cast<float>(glm::distance2(ep, pos));
 		if (dist2 < minDistance) {
 			point = ep;
 			minDistance = dist2;
@@ -1402,6 +1485,36 @@ basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadlin
         }
     }
     return cellsMade == m_cells.size();
+}
+
+std::size_t
+basic_section::DropOwned( std::uint32_t const Owner ) {
+
+    auto dropped { owned_nodes::Drop( m_shapes, Owner, eraseGeometry ) };
+    for( auto &cell : m_cells ) {
+        dropped += cell.DropOwned( Owner );
+    }
+    return dropped;
+}
+
+void
+basic_section::Adopt( std::uint32_t const From, std::uint32_t const To ) {
+
+    // the large shapes of the section merge into any they can (insert())
+    owned_nodes::Adopt( m_shapes, From, To, []( shape_node::shapenode_data const &, shape_node::shapenode_data const & ) { return true; } );
+    for( auto &cell : m_cells ) {
+        cell.Adopt( From, To );
+    }
+}
+
+void
+basic_section::MakeLateGeometry() {
+
+    if( false == m_geometrycreated ) { return; }
+    makeLateNodes( m_shapes, ShapeBank() );
+    for( std::size_t index = 0; index < cellsMade; ++index ) {
+        m_cells[ index ].MakeLateGeometry( m_geometrybank, ShapeBank() );
+    }
 }
 
 void
@@ -2332,7 +2445,7 @@ basic_region::~basic_region() {
     GrassClumps.Clear();
     GrassGround.Clear();
 
-    for( auto const &[ key, section ] : m_sections ) { delete section; }
+    m_sections.clear();
     // no section waits on a damaged file any more, and the next start writes it anew
     for( auto const &file : damaged_region_files() ) {
         remove_damaged_region_file( file );
@@ -2344,7 +2457,7 @@ basic_section *
 basic_region::find_section( section_key const Key ) const {
 
     auto const found { m_sections.find( Key ) };
-    return found != m_sections.end() ? found->second : nullptr;
+    return found != m_sections.end() ? found->second.get() : nullptr;
 }
 
 // potentially activates event handler with the same name as provided node, and within handler activation range
@@ -2546,8 +2659,8 @@ basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile )
         auto const key { classic_section_key( sectionindex ) };
         auto &target { m_sections[ key ] };
         if( target == nullptr ) {
-            target = section.release();
-            index_section( key, target );
+            target = std::move( section );
+            index_section( key, target.get() );
         }
         else {
             target->merge( std::move( *section ) );
@@ -2598,7 +2711,7 @@ makeShapeBlock( std::span<shape_node *const> const Shapes, MaterialNames &Names,
 // read apart and go on waiting, so their vertices aren't kept for the rest of the session; the others (which hold shapes of their
 // own already) have their waiting geometry loaded for it. returns: whether it was written
 bool
-writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+writeShapeBlocks( std::map<section_key, std::unique_ptr<basic_section>> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
 
     auto const start { std::chrono::steady_clock::now() };
     std::vector<std::pair<world_geometry::tile_id, shape_blocks::SectionBlock>> blocks;
@@ -2609,7 +2722,7 @@ writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::s
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) ) { continue; }
         basic_section apart;
-        auto *source { section };
+        auto *source { section.get() };
         if( section->ReadDeferredGeometry( apart ) ) {
             source = &apart;
         }
@@ -3025,7 +3138,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     for( auto const &[ key, section ] : m_sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
-        sections.emplace_back( *tile, section );
+        sections.emplace_back( *tile, section.get() );
         table.emplace_back( *tile, section->area().radius );
     }
     MaterialNumbers materials;
@@ -3211,13 +3324,13 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         // world.planet: a section of the plane of the scenery goes onto the body whole (scene/placedblocks.h)
         auto const flat { sections_on_tiles() && ( key.face == world_geometry::plane_face ) };
         if( target == nullptr ) {
-            target = new basic_section();
+            target = std::make_unique<basic_section>();
             if( flat ) {
                 target->KeepFlat();
             }
             target->center( section_center( key ) );
             if( false == flat ) {
-                index_section( key, target );
+                index_section( key, target.get() );
             }
         }
         if( flat ) {
@@ -3232,7 +3345,7 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         basic_section::note_radius( target->m_area.radius );
         if( streams ) {
             auto shapes { std::make_shared<basic_section::StreamedShapes>() };
-            shapes->section = target;
+            shapes->section = target.get();
             shapes->source = basic_section::ShapeBlockSource { Reader, tile, true, target->BodyFrame() };
             shapes->job = std::make_shared<StreamedShapesJob>( shapes, shapes->source );
             target->streamedShapes = std::move( shapes );
@@ -3278,9 +3391,9 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
         auto const key { classic_section_key( sectionindex ) };
         auto &target { m_sections[ key ] };
         if( target == nullptr ) {
-            target = new basic_section();
+            target = std::make_unique<basic_section>();
             target->center( section_center( key ) );
-            index_section( key, target );
+            index_section( key, target.get() );
         }
         target->defer( region_block { file, dataoffset, datasize, Ownfile }, area );
         ++deferred;
@@ -3371,19 +3484,22 @@ std::vector<std::string> switchtrackbedtextures {
     "zwrotl65r1200pods-new",
     "zwrotp65r1200pods-new" };
 
+namespace {
+
+// whether the shape has a blacklisted texture, part of old switch trackbed
+bool
+old_switch_trackbed( shape_node const &Shape ) {
+
+    auto const materialname { GfxRenderer->Material( Shape.data().material )->GetName() };
+    return std::ranges::any_of( switchtrackbedtextures, [ &materialname ]( std::string const &Texture ) { return contains( materialname, Texture ); } );
+}
+
+} // namespace
+
 void
 basic_region::insert( shape_node const &Shape, scratch_data &Scratchpad, bool const Transform ) {
 
-    if( Global.CreateSwitchTrackbeds ) {
-
-        auto const materialname{GfxRenderer->Material(Shape.data().material)->GetName()};
-        for( auto const &switchtrackbedtexture : switchtrackbedtextures ) {
-            if( contains( materialname, switchtrackbedtexture ) ) {
-                // geometry with blacklisted texture, part of old switch trackbed; ignore it
-                return;
-            }
-        }
-    }
+    if( Global.CreateSwitchTrackbeds && old_switch_trackbed( Shape ) ) { return; }
     // shape might need to be split into smaller pieces, so we create list of nodes instead of just single one
     // using deque so we can do single pass iterating and addding generated pieces without invalidating anything
     std::deque<shape_node> shapes { Shape };
@@ -3431,32 +3547,40 @@ basic_region::insert( shape_node const &Shape, scratch_data &Scratchpad, bool co
     }
     // move the data into appropriate section(s)
     for( auto &piece : shapes ) {
-        // with the potential splitting done we can calculate each chunk's bounding radius
-		piece.invalidate_radius();
-        // a shape kept flat is where the placement puts it, for the region of its statement
-        note_insert( flat ? world_geometry::scenery_point( piece.m_data.area.center ) : piece.m_data.area.center );
-        if( point_inside( piece.m_data.area.center ) ) {
-            // NOTE: nodes placed outside of region boundaries are discarded
-            if( shapesLeftOut ) {
-                // only where it went was wanted (LeaveShapesOut())
-                continue;
-            }
-            auto &target { flat ? flatSection( piece.m_data.area.center ) : section( piece.m_data.area.center ) };
-            if( shapeSpill == nullptr ) {
-                target.insert( piece );
-            }
-            else {
-                SpillShape( piece, target );
-            }
-        }
-        else {
-            ErrorLog(
-                "Bad scenario: shape node" + (
-                    piece.m_name.empty() ?
-                        "" :
-                        " \"" + piece.m_name + "\"" )
-                + " placed in location outside region bounds (" + to_string( piece.m_data.area.center ) + ")" );
-        }
+        insert_piece( piece, flat );
+    }
+}
+
+void
+basic_region::insert_piece( shape_node &Piece, bool const Flat ) {
+
+    // with the potential splitting done we can calculate each chunk's bounding radius
+    Piece.invalidate_radius();
+    // a shape kept flat is where the placement puts it, for the region of its statement
+    auto const &center { Piece.m_data.area.center };
+    note_insert( Flat ? world_geometry::scenery_point( center ) : center );
+    if( false == point_inside( center ) ) {
+        // NOTE: nodes placed outside of region boundaries are discarded
+        ErrorLog(
+            "Bad scenario: shape node" + (
+                Piece.m_name.empty() ?
+                    "" :
+                    " \"" + Piece.m_name + "\"" )
+            + " placed in location outside region bounds (" + to_string( center ) + ")" );
+        return;
+    }
+    if( shapesLeftOut ) {
+        // only where it went was wanted (LeaveShapesOut())
+        return;
+    }
+    auto &target { Flat ? flatSection( center ) : section( center ) };
+    if( shapeSpill == nullptr ) {
+        Piece.Owner( shapeOwner );
+        noteOwned( target );
+        target.insert( Piece );
+    }
+    else {
+        SpillShape( Piece, target );
     }
 }
 
@@ -3468,6 +3592,58 @@ basic_region::SpillShape( shape_node &Shape, basic_section &Section ) {
         // a full disk: the shapes spilled so far go back into their sections, and the rest goes there as it comes
         ErrorLog( std::format( "Bad file: the spill \"{}\" can't be written, the shapes are held in their sections while the scenery loads", shapeSpill->Path().string() ) );
         RestoreSpilledShapes();
+    }
+}
+
+void
+basic_region::AdoptShapes( std::uint32_t const From, std::uint32_t const To ) {
+
+    auto const found { ownedSections.find( From ) };
+    if( found == ownedSections.end() ) { return; }
+    auto const sections { std::move( found->second ) };
+    ownedSections.erase( found );
+    for( auto *section : sections ) {
+        section->Adopt( From, To );
+        if( To == 0 ) {
+            section->MakeLateGeometry();
+            continue;
+        }
+        if( auto &owned { ownedSections[ To ] }; std::ranges::find( owned, section ) == owned.end() ) {
+            owned.push_back( section );
+        }
+    }
+}
+
+void
+basic_region::MakeOwnedGeometry( std::uint32_t const Owner ) {
+
+    if( auto const found { ownedSections.find( Owner ) }; found != ownedSections.end() ) {
+        for( auto *section : found->second ) {
+            section->MakeLateGeometry();
+        }
+    }
+}
+
+std::size_t
+basic_region::DropShapes( std::uint32_t const Owner ) {
+
+    auto const found { ownedSections.find( Owner ) };
+    if( found == ownedSections.end() ) { return 0; }
+    std::size_t dropped { 0 };
+    for( auto *section : found->second ) {
+        dropped += section->DropOwned( Owner );
+    }
+    ownedSections.erase( found );
+    return dropped;
+}
+
+void
+basic_region::noteOwned( basic_section &Section ) {
+
+    if( shapeOwner == 0 ) { return; }
+    ++ownedInserted;
+    if( auto &owned { ownedSections[ shapeOwner ] }; std::ranges::find( owned, &Section ) == owned.end() ) {
+        owned.push_back( &Section );
     }
 }
 
@@ -3505,7 +3681,10 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     note_insert( Lines.m_data.area.center );
     if( point_inside( Lines.m_data.area.center ) ) {
         // NOTE: nodes placed outside of region boundaries are discarded
-        section( Lines.m_data.area.center ).insert( Lines );
+        auto &target { section( Lines.m_data.area.center ) };
+        Lines.Owner( shapeOwner );
+        noteOwned( target );
+        target.insert( Lines );
     }
     else {
         ErrorLog(
@@ -3600,6 +3779,72 @@ basic_region::find_traction( glm::dvec3 const &Point, TTraction const *Other, in
         }
     }
     return { tractionnearest, endpointnearest };
+}
+
+namespace {
+
+// the place of the middle of a cell in centimetres, to find the cell a reach names
+std::tuple<long long, long long, long long> centreKey( glm::dvec3 const &Centre ) {
+
+    return { std::llround( Centre.x * 100.0 ), std::llround( Centre.y * 100.0 ), std::llround( Centre.z * 100.0 ) };
+}
+
+} // namespace
+
+std::vector<basic_cell *>
+basic_section::TractionEndCells() {
+
+    std::vector<basic_cell *> cells;
+    for( auto &cell : m_cells ) {
+        if( cell.holds_traction_end() ) { cells.push_back( &cell ); }
+    }
+    return cells;
+}
+
+void
+basic_section::RaiseCellReach( basic_cell &Cell, float const Radius ) {
+
+    Cell.reach( Radius );
+    m_area.radius = std::max(
+        m_area.radius,
+        static_cast<float>( glm::length( m_area.center - Cell.area().center ) + Cell.area().radius ) );
+    note_radius( m_area.radius );
+}
+
+std::vector<basic_region::cell_reach>
+basic_region::TractionCellReach() {
+
+    std::vector<cell_reach> reach;
+    for( auto const &section : m_sections | std::views::values ) {
+        if( section == nullptr ) { continue; }
+        for( auto const *cell : section->TractionEndCells() ) {
+            reach.emplace_back( cell->area().center, cell->area().radius );
+        }
+    }
+    return reach;
+}
+
+std::size_t
+basic_region::RaiseCellReach( std::span<cell_reach const> const Reach ) {
+
+    std::map<std::tuple<long long, long long, long long>, std::pair<basic_section *, basic_cell *>> cells;
+    for( auto const &section : m_sections | std::views::values ) {
+        if( section == nullptr ) { continue; }
+        for( auto *cell : section->TractionEndCells() ) {
+            cells.try_emplace( centreKey( cell->area().center ), section.get(), cell );
+        }
+    }
+    std::size_t refused { 0 };
+    for( auto const &reach : Reach ) {
+        auto const found { traction_reach::Sane( reach ) ? cells.find( centreKey( reach.centre ) ) : cells.end() };
+        if( found == cells.end() ) {
+            ++refused;
+            continue;
+        }
+        auto const &[ section, cell ] { found->second };
+        section->RaiseCellReach( *cell, reach.radius );
+    }
+    return refused;
 }
 
 // finds sections inside specified sphere. returns: list of sections
@@ -3699,11 +3944,11 @@ basic_region::RouteAhead( TDynamicObject *Vehicle ) {
 namespace {
 
 // the sections within the radius of the point put on the list, each section looked at once
-void take_sections_near( std::map<section_key, basic_section *> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
+void take_sections_near( std::map<section_key, std::unique_ptr<basic_section>> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
 
     for( auto const &[ key, section ] : All ) {
         if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
-            Sections.emplace_back( section );
+            Sections.emplace_back( section.get() );
         }
     }
 }
@@ -3781,6 +4026,62 @@ basic_region::point_inside( glm::dvec3 const &Location ) const {
     return Location.x > -regionboundary && Location.x < regionboundary && Location.z > -regionboundary && Location.z < regionboundary;
 }
 
+namespace {
+
+// the lines of the grid of the sections around a triangle
+struct grid_square {
+    double x0;
+    double x1;
+    double z0;
+    double z1;
+};
+
+bool
+within_square( std::vector<world_vertex> const &Triangle, grid_square const &Square ) {
+
+    return std::ranges::all_of( Triangle, [ &Square ]( world_vertex const &Vertex ) {
+        return Vertex.position.x >= Square.x0 && Vertex.position.x <= Square.x1
+            && Vertex.position.z >= Square.z0 && Vertex.position.z <= Square.z1; } );
+}
+
+// the side of the triangle a line of the grid cuts the deepest: 0=AB, 1=BC, 2=CA; +4=podział po OZ; +8 na x1/z1. -1 where none cuts it
+int
+side_to_divide( std::vector<world_vertex> const &Triangle, grid_square const &Square ) {
+
+    int divide { -1 };
+    double min { 0.0 };
+    auto const consider = [ &Triangle, &divide, &min ]( int const Axis, double const Line, int const Code ) {
+        for( int side = 0; side < 3; ++side ) {
+            // jeśli przechodzi przez oś, iloczyn będzie ujemny
+            auto const mul { ( Triangle[ side ].position[ Axis ] - Line ) * ( Triangle[ ( side + 1 ) % 3 ].position[ Axis ] - Line ) };
+            if( mul < min ) {
+                min = mul;
+                divide = Code + side;
+            }
+        }
+    };
+    consider( 0, Square.x0, 0 ); // na wschodzie
+    consider( 0, Square.x1, 8 ); // na zachodzie
+    consider( 2, Square.z0, 4 ); // na południu
+    consider( 2, Square.z1, 12 ); // na północy
+    return divide;
+}
+
+// puts the point where the line of the grid told by Divide (side_to_divide()) cuts the side. the point may be the end of the side itself
+void
+cut_side( world_vertex &Point, world_vertex const &Begin, world_vertex const &End, int const Divide, grid_square const &Square ) {
+
+    auto const further { ( Divide & 8 ) != 0 };
+    if( Divide & 4 ) {
+        Point.set_from_z( Begin, End, further ? Square.z1 : Square.z0 );
+    }
+    else {
+        Point.set_from_x( Begin, End, further ? Square.x1 : Square.x0 );
+    }
+}
+
+} // namespace
+
 // trims provided shape to fit into a section, adds trimmed part at the end of provided list
 // NOTE: legacy function. TBD, TODO: clean it up?
 bool
@@ -3796,100 +4097,20 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
     }
 
     auto const margin { 200.0 };
-    auto x0 = EU07_SECTIONSIZE * std::floor( 0.001 * Shape.m_data.area.center.x ) - margin;
-    auto x1 = x0 + EU07_SECTIONSIZE + margin * 2;
-    auto z0 = EU07_SECTIONSIZE * std::floor( 0.001 * Shape.m_data.area.center.z ) - margin;
-    auto z1 = z0 + EU07_SECTIONSIZE + margin * 2;
-
-    if( Shape.m_data.vertices[0].position.x >= x0 && Shape.m_data.vertices[0].position.x <= x1
-     && Shape.m_data.vertices[0].position.z >= z0 && Shape.m_data.vertices[0].position.z <= z1
-     && Shape.m_data.vertices[1].position.x >= x0 && Shape.m_data.vertices[1].position.x <= x1
-     && Shape.m_data.vertices[1].position.z >= z0 && Shape.m_data.vertices[1].position.z <= z1
-     && Shape.m_data.vertices[2].position.x >= x0 && Shape.m_data.vertices[2].position.x <= x1
-     && Shape.m_data.vertices[2].position.z >= z0 && Shape.m_data.vertices[2].position.z <= z1 ) {
+    auto const west { EU07_SECTIONSIZE * std::floor( 0.001 * Shape.m_data.area.center.x ) - margin };
+    auto const south { EU07_SECTIONSIZE * std::floor( 0.001 * Shape.m_data.area.center.z ) - margin };
+    grid_square square { west, west + EU07_SECTIONSIZE + margin * 2, south, south + EU07_SECTIONSIZE + margin * 2 };
+    if( within_square( Shape.m_data.vertices, square ) ) {
         // trójkąt wystający mniej niż 200m z kw. kilometrowego jest do przyjęcia
         return false;
     }
     // Ra: przerobić na dzielenie na 2 trójkąty, podział w przecięciu z siatką kilometrową
     // Ra: i z rekurencją będzie dzielić trzy trójkąty, jeśli będzie taka potrzeba
-    int divide { -1 }; // bok do podzielenia: 0=AB, 1=BC, 2=CA; +4=podział po OZ; +8 na x1/z1
-    double min { 0.0 };
-    double mul; // jeśli przechodzi przez oś, iloczyn będzie ujemny
-    x0 += margin;
-    x1 -= margin; // przestawienie na siatkę
-    z0 += margin;
-    z1 -= margin;
-    // AB na wschodzie
-    mul = ( Shape.m_data.vertices[ 0 ].position.x - x0 ) * ( Shape.m_data.vertices[ 1 ].position.x - x0 );
-    if( mul < min ) {
-        min = mul;
-        divide = 0;
-    }
-    // BC na wschodzie
-    mul = ( Shape.m_data.vertices[ 1 ].position.x - x0 ) * ( Shape.m_data.vertices[ 2 ].position.x - x0 );
-    if( mul < min ) {
-        min = mul;
-        divide = 1;
-    }
-    // CA na wschodzie
-    mul = ( Shape.m_data.vertices[ 2 ].position.x - x0 ) * ( Shape.m_data.vertices[ 0 ].position.x - x0 );
-    if( mul < min ) {
-        min = mul;
-        divide = 2;
-    }
-    // AB na zachodzie
-    mul = ( Shape.m_data.vertices[ 0 ].position.x - x1 ) * ( Shape.m_data.vertices[ 1 ].position.x - x1 );
-    if( mul < min ) {
-        min = mul;
-        divide = 8;
-    }
-    // BC na zachodzie
-    mul = ( Shape.m_data.vertices[ 1 ].position.x - x1 ) * ( Shape.m_data.vertices[ 2 ].position.x - x1 );
-    if( mul < min ) {
-        min = mul;
-        divide = 9;
-    }
-    // CA na zachodzie
-    mul = ( Shape.m_data.vertices[ 2 ].position.x - x1 ) * ( Shape.m_data.vertices[ 0 ].position.x - x1 );
-    if( mul < min ) {
-        min = mul;
-        divide = 10;
-    }
-    // AB na południu
-    mul = ( Shape.m_data.vertices[ 0 ].position.z - z0 ) * ( Shape.m_data.vertices[ 1 ].position.z - z0 );
-    if( mul < min ) {
-        min = mul;
-        divide = 4;
-    }
-    // BC na południu
-    mul = ( Shape.m_data.vertices[ 1 ].position.z - z0 ) * ( Shape.m_data.vertices[ 2 ].position.z - z0 );
-    if( mul < min ) {
-        min = mul;
-        divide = 5;
-    }
-    // CA na południu
-    mul = ( Shape.m_data.vertices[ 2 ].position.z - z0 ) * ( Shape.m_data.vertices[ 0 ].position.z - z0 );
-    if( mul < min ) {
-        min = mul;
-        divide = 6;
-    }
-    // AB na północy
-    mul = ( Shape.m_data.vertices[ 0 ].position.z - z1 ) * ( Shape.m_data.vertices[ 1 ].position.z - z1 );
-    if( mul < min ) {
-        min = mul;
-        divide = 12;
-    }
-    // BC na północy
-    mul = ( Shape.m_data.vertices[ 1 ].position.z - z1 ) * ( Shape.m_data.vertices[ 2 ].position.z - z1 );
-    if( mul < min ) {
-        min = mul;
-        divide = 13;
-    }
-    // CA na północy
-    mul = (Shape.m_data.vertices[2].position.z - z1) * (Shape.m_data.vertices[0].position.z - z1);
-    if( mul < min ) {
-        divide = 14;
-    }
+    square.x0 += margin;
+    square.x1 -= margin; // przestawienie na siatkę
+    square.z0 += margin;
+    square.z1 -= margin;
+    auto const divide { side_to_divide( Shape.m_data.vertices, square ) };
 
     // tworzymy jeden dodatkowy trójkąt, dzieląc jeden bok na przecięciu siatki kilometrowej
     Shapes.emplace_back( Shape ); // copy current shape
@@ -3901,18 +4122,7 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
             // podział AB (0-1) -> ADC i DBC
             newshape.m_data.vertices[ 2 ] = Shape.m_data.vertices[ 2 ]; // wierzchołek C jest wspólny
             newshape.m_data.vertices[ 1 ] = Shape.m_data.vertices[ 1 ]; // wierzchołek B przechodzi do nowego
-            if( divide & 4 ) {
-                Shape.m_data.vertices[ 1 ].set_from_z(
-                    Shape.m_data.vertices[ 0 ],
-                    Shape.m_data.vertices[ 1 ],
-                    divide & 8 ? z1 : z0 );
-            }
-            else {
-                Shape.m_data.vertices[ 1 ].set_from_x(
-                    Shape.m_data.vertices[ 0 ],
-                    Shape.m_data.vertices[ 1 ],
-                    divide & 8 ? x1 : x0 );
-            }
+            cut_side( Shape.m_data.vertices[ 1 ], Shape.m_data.vertices[ 0 ], Shape.m_data.vertices[ 1 ], divide, square );
             newshape.m_data.vertices[ 0 ] = Shape.m_data.vertices[ 1 ]; // wierzchołek D jest wspólny
             break;
         }
@@ -3920,18 +4130,7 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
             // podział BC (1-2) -> ABD i ADC
             newshape.m_data.vertices[ 0 ] = Shape.m_data.vertices[ 0 ]; // wierzchołek A jest wspólny
             newshape.m_data.vertices[ 2 ] = Shape.m_data.vertices[ 2 ]; // wierzchołek C przechodzi do nowego
-            if( divide & 4 ) {
-                Shape.m_data.vertices[ 2 ].set_from_z(
-                    Shape.m_data.vertices[ 1 ],
-                    Shape.m_data.vertices[ 2 ],
-                    divide & 8 ? z1 : z0 );
-            }
-            else {
-                Shape.m_data.vertices[ 2 ].set_from_x(
-                    Shape.m_data.vertices[ 1 ],
-                    Shape.m_data.vertices[ 2 ],
-                    divide & 8 ? x1 : x0 );
-            }
+            cut_side( Shape.m_data.vertices[ 2 ], Shape.m_data.vertices[ 1 ], Shape.m_data.vertices[ 2 ], divide, square );
             newshape.m_data.vertices[ 1 ] = Shape.m_data.vertices[ 2 ]; // wierzchołek D jest wspólny
             break;
         }
@@ -3939,18 +4138,7 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
             // podział CA (2-0) -> ABD i DBC
             newshape.m_data.vertices[ 1 ] = Shape.m_data.vertices[ 1 ]; // wierzchołek B jest wspólny
             newshape.m_data.vertices[ 2 ] = Shape.m_data.vertices[ 2 ]; // wierzchołek C przechodzi do nowego
-            if( divide & 4 ) {
-                Shape.m_data.vertices[ 2 ].set_from_z(
-                    Shape.m_data.vertices[ 2 ],
-                    Shape.m_data.vertices[ 0 ],
-                    divide & 8 ? z1 : z0 );
-            }
-            else {
-                Shape.m_data.vertices[ 2 ].set_from_x(
-                    Shape.m_data.vertices[ 2 ],
-                    Shape.m_data.vertices[ 0 ],
-                    divide & 8 ? x1 : x0 );
-            }
+            cut_side( Shape.m_data.vertices[ 2 ], Shape.m_data.vertices[ 2 ], Shape.m_data.vertices[ 0 ], divide, square );
             newshape.m_data.vertices[ 0 ] = Shape.m_data.vertices[ 2 ]; // wierzchołek D jest wspólny
             break;
         }
@@ -3980,10 +4168,10 @@ basic_region::section( glm::dvec3 const &Location ) {
 
     if( section == nullptr ) {
         // there's no guarantee the section exists at this point, so check and if needed, create it
-        section = new basic_section();
+        section = std::make_unique<basic_section>();
         // assign center of the section. NOTE: the column and the row before the clamp, as it always was
         section->center( section_center( located ) );
-        index_section( key, section );
+        index_section( key, section.get() );
     }
 
     return *section;
@@ -3995,7 +4183,7 @@ basic_region::flatSection( glm::dvec3 const &Location ) {
     auto const key { plane_section_key( Location ) };
     auto &section { m_sections[ key ] };
     if( section == nullptr ) {
-        section = new basic_section();
+        section = std::make_unique<basic_section>();
         section->KeepFlat();
         section->center( section_center( key ) );
     }

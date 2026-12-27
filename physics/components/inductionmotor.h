@@ -110,7 +110,7 @@ struct InductionMotor
 	InductionMotorConverter converter;
 	InductionMotorTraction traction;
 	InductionMotorBraking braking;
-	std::map<double, double> maxPowerTable; /*tablica mocy maksymalnej od predkosci*/
+	std::map<double, double> maxPowerTable; /*maximum power by the speed*/
 	int inverterCount = 0; // number of inverters
 	double inverterRatio = 0.0;
 	int inverterControlCouplings = 4; // the couplings needed to control the inverters, the number of InvCtrCplFlag of the .fiz
@@ -118,7 +118,7 @@ struct InductionMotor
 
 	// the state
 	InductionMotorState state;
-	double forceShare = 0; /*realizowany procent dostepnej sily rozruchu/hamowania*/
+	double forceShare = 0; /*share of the available traction/braking force in use*/
 	double inverterFrequency{0.0}; // current frequency of power inverters
 	std::vector<Inverter> inverters; // all inverters
 

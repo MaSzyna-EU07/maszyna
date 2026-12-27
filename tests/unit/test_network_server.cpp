@@ -43,7 +43,7 @@ class test_server : public network::server {
 class test_client : public network::client {
   public:
 	// a try to connect, with the frames before the next one
-	void try_once(std::function<void(std::shared_ptr<network::connection> const &)> const &Server) {
+	template <typename Server_> void try_once(Server_ const &Server) {
 		auto const tries{m_tries};
 		while (m_tries == tries)
 			update();
@@ -79,7 +79,7 @@ network::client_hello hello(std::int32_t const Version = 3) {
 network::request_command commands() {
 	network::request_command message;
 	command_data command{};
-	command.command = user_command::quitsimulation;
+	command.command = user_command::hornlowactivate;
 	message.commands[0].push_back(command);
 	return message;
 }
@@ -158,6 +158,100 @@ TEST_CASE("network server: a command with a parameter which isn't a finite numbe
 	auto const taken{server.pop_commands()};
 	REQUIRE(taken.size() == 1);
 	CHECK(taken.at(0).size() == 2);
+}
+
+TEST_CASE("network server: a command which is the host's isn't taken from a client, the others of the message are") {
+	ready_to_load const ready;
+	test_server server;
+	auto const peer{std::make_shared<test_connection>()};
+	server.receive(peer, hello());
+
+	auto message{commands()};
+	auto const good{message.commands.at(0).front()};
+	for (auto const given : {user_command::setweather, user_command::setdatetime, user_command::timejump, user_command::queueevent, user_command::debugtoggle, user_command::quitsimulation, user_command::viewturn}) {
+		auto wrong{good};
+		wrong.command = given;
+		message.commands[0].push_back(wrong);
+		// alone for its recipient
+		message.commands[7].push_back(wrong);
+	}
+	for (auto const given : {user_command::pausetoggle, user_command::entervehicle, user_command::trainbrakefullservice}) {
+		auto taken{good};
+		taken.command = given;
+		message.commands[0].push_back(taken);
+	}
+
+	server.receive(peer, message);
+	// the client stays, also when it asks again
+	server.receive(peer, message);
+	CHECK(peer->accepted());
+	auto const taken{server.pop_commands()};
+	REQUIRE(taken.size() == 1);
+	REQUIRE(taken.at(0).size() == 8);
+	CHECK(taken.at(0)[0].command == user_command::hornlowactivate);
+	CHECK(taken.at(0)[1].command == user_command::pausetoggle);
+	CHECK(taken.at(0)[2].command == user_command::entervehicle);
+	CHECK(taken.at(0)[3].command == user_command::trainbrakefullservice);
+}
+
+// commands with a text of the length given, for a recipient of their own
+network::request_command long_commands(std::uint32_t const Recipient, std::size_t const Length) {
+	network::request_command message;
+	command_data command{};
+	command.command = user_command::entervehicle;
+	command.payload = std::string(Length, 'x');
+	message.commands[Recipient].push_back(command);
+	return message;
+}
+
+TEST_CASE("network server: more commands than a frame can take wait for the next ones, in their order") {
+	ready_to_load const ready;
+	test_server server;
+	auto const peer{std::make_shared<test_connection>()};
+	server.receive(peer, hello());
+	auto const other{std::make_shared<test_connection>()};
+	server.receive(other, hello());
+
+	for (std::uint32_t message{0}; message < 10; ++message)
+		server.receive(message % 2 == 0 ? peer : other, long_commands(message, 25'000));
+
+	std::uint32_t next{0};
+	for (auto frame{0}; frame < 5; ++frame) {
+		network::frame_info sent;
+		sent.commands = server.pop_commands();
+		CHECK(sent.commands.size() == 2);
+		for (auto count{sent.commands.size()}; count > 0; --count)
+			CHECK(sent.commands.contains(next++));
+		std::ostringstream stream;
+		network::serialize_message(sent, stream);
+		CHECK(stream.str().size() < 100'000);
+	}
+	CHECK(server.pop_commands().empty());
+	CHECK(peer->accepted());
+}
+
+TEST_CASE("network server: commands which no frame can take, or beyond what may wait, are passed over") {
+	ready_to_load const ready;
+	test_server server;
+	auto const peer{std::make_shared<test_connection>()};
+	server.receive(peer, hello());
+
+	server.receive(peer, long_commands(1, network::MAX_FRAME_COMMANDS));
+	CHECK(server.pop_commands().empty());
+	// those after them are taken
+	server.receive(peer, commands());
+	CHECK(server.pop_commands().size() == 1);
+
+	for (std::uint32_t message{0}; message < 100; ++message)
+		server.receive(peer, long_commands(message, 50'000));
+	std::size_t taken{0};
+	for (auto frame{0}; frame < 200; ++frame)
+		taken += server.pop_commands().size();
+	CHECK(taken == 19);
+	CHECK(peer->accepted());
+	// once they are out there is room again
+	server.receive(peer, commands());
+	CHECK(server.pop_commands().size() == 1);
 }
 
 TEST_CASE("network server: a peer refused is heard no more") {
@@ -239,7 +333,7 @@ TEST_CASE("network client: a server which answers the hello doesn't refuse, nor 
 
 	network::server_hello answer;
 	answer.seed = Global.random_seed;
-	client.try_once([&](std::shared_ptr<network::connection> const &Connection) {
+	client.try_once([&client, &answer](std::shared_ptr<network::connection> const &Connection) {
 		Connection->connected();
 		client.receive(answer);
 		CHECK_FALSE(client.is_refused());
@@ -248,7 +342,7 @@ TEST_CASE("network client: a server which answers the hello doesn't refuse, nor 
 	CHECK_FALSE(client.is_refused());
 
 	for (auto tries{0}; tries < 5; ++tries)
-		client.try_once([&](std::shared_ptr<network::connection> const &Connection) {
+		client.try_once([&client, &answer](std::shared_ptr<network::connection> const &Connection) {
 			Connection->connected();
 			client.receive(answer);
 			Connection->disconnect();

@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <unordered_map>
@@ -1028,7 +1029,7 @@ std::vector<found_template> find_templates(std::filesystem::path const &Root, st
 		{
 			name = ToLower(file->path().lexically_relative(Root).generic_string());
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			// the name can't be expressed in the encoding the scenery files use, so nothing can include the file anyway
 			continue;

@@ -33,6 +33,8 @@ class TrackPoint : public scene::basic_node
 	explicit TrackPoint(scene::node_data const &Nodedata);
 	// restores the point from its scenery entry, after the keyword of the node, up to and including the closing statement
 	void ImportFrom(cParser &Input, glm::dvec3 const &Offset);
+	// the point of its definition as read (ReadTrackPoint()), from the text or from its record alike, with what couldn't be read
+	void ImportFrom(TrackPointDefinition Definition, std::vector<std::string> const &Problems, glm::dvec3 const &Offset);
 	TrackPointDefinition const &Definition() const { return definition; }
 	// replaces what the point is. what it lies on stays: it's up to the caller to bind it again and show its model
 	void Define(TrackPointDefinition const &Definition);

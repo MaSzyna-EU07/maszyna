@@ -638,33 +638,6 @@ void TController::sync_consist_reversers() {
     }
 }
 
-void TController::MoveTo(TDynamicObject *to)
-{ // przesunięcie AI do innego pojazdu (przy zmianie kabiny)
-    if( to->Mechanik != nullptr
-     && to->Mechanik != this ) {
-        // ai controller thunderdome, there can be only one
-        if( to->Mechanik->aiControlled ) {
-            if( to->Mechanik->primary() ) {
-                // take over boss duties
-                primary( true );
-            }
-            SafeDelete( to->Mechanik );
-        }
-        else {
-            // can't quite delete a human
-            if( aiControlled ) {
-                delete this;
-            }
-            return;
-        }
-    }
-    pVehicle->Mechanik = nullptr;
-    pVehicle = to;
-    ControllingSet(); // utworzenie połączenia do sterowanego pojazdu
-    pVehicle->Mechanik = this;
-
-};
-
 void TController::ControllingSet()
 { // znajduje człon do sterowania w EZT będzie to silnikowy
     // problematyczne jest sterowanie z członu biernego, dlatego damy AI silnikowy
@@ -762,10 +735,15 @@ TController::determine_consist_state() {
         }
         if( wasready ) {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
-            if( bp >= 0.4 && (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
+            if( (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
 			    && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->brakePipe.Pressure() - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
-			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.Pressure() + 0.12 ) { // wg UIC określone sztywno na 0.04
+			    && brake_releaser::holds_overcharged( {
+			        .cylinder_pressure = bp,
+			        .electrodynamic_pressure = vehicle->brakes.distributor->GetEDBCP(),
+			        .pipe_pressure = vehicle->brakePipe.Pressure(),
+			        .valve_pressure = occupied->brakes.driverValve->GetRP(),
+			        .control_pressure = vehicle->brakes.distributor->GetCRP(),
+			        .electrodynamic_brake = vehicle->brakes.electrodynamic.on } ) ) {
 				// za dużo w zbiorniku
 				// indywidualne luzowanko
 				vehicle->BrakeReleaser(1);

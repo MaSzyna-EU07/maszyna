@@ -20,8 +20,10 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/linebreaker.h"
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
+#include "vehicle/heatingswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/cabdefinitions.h"
+#include "vehicle/driverplace.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
 #include "simulation/simulation.h"
@@ -299,8 +301,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 
 	// jeśli znaleziony wpis kabiny
 	Cabine[cabindex].Load(parser);
-	// NOTE: the position and angle definitions depend on strict entry order
-	// TODO: refactor into more flexible arrangement
 	parser.getTokens();
 	parser >> token;
 	loadDriverPlace(parser, token, cabindex);
@@ -319,7 +319,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		loadCabKeyword(parser, token, cabindex);
 		// btLampkaUnknown`"unknown",mdKabina,false);
 	} while (token != ""
-	         // TODO: enable full per-cab deserialization when/if .mmd files get proper per-cab switch configuration
+	         // GE#646: enable full per-cab deserialization when/if .mmd files get proper per-cab switch configuration
 	         //               && ( token != "cab1definition:" )
 	         //               && ( token != "cab2definition:" )
 	         && token != "cab0definition:");
@@ -342,45 +342,19 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	return true;
 }
 
-// the view angle and the places of the driver, each optional; leaves the first token behind them
+// the view angle and the places of the driver; leaves the first token behind them
 void TTrain::loadDriverPlace(cParser &parser, std::string &token, int const cabindex)
 {
-	if (token == std::format("driver{}angle:", cabindex))
+	// what the .mmd doesn't give stays as it was
+	auto const place{read_driver_place(parser, token, cabindex)};
+	if (place.angle)
 	{
-		// camera view angle
-		parser.getTokens(2, false);
-		// angle is specified in degrees but internally stored in radians
-		glm::vec2 viewangle;
-		parser >> viewangle.y // yaw first, then pitch
-		    >> viewangle.x;
-		pMechViewAngle = glm::radians(viewangle);
-
+		pMechViewAngle = *place.angle;
 		Global.pCamera.Angle.x = pMechViewAngle.x;
 		Global.pCamera.Angle.y = pMechViewAngle.y;
-
-		parser.getTokens();
-		parser >> token;
 	}
-	if (token == std::format("driver{}pos:", cabindex))
-	{
-		// pozycja poczatkowa maszynisty
-		parser.getTokens(3, false);
-		parser >> pMechOffset.x >> pMechOffset.y >> pMechOffset.z;
-		pMechSittingPosition = pMechOffset;
-
-		parser.getTokens();
-		parser >> token;
-	}
-	// ABu: pozycja siedzaca mechanika
-	if (token == std::format("driver{}sitpos:", cabindex))
-	{
-		// ABu 180404 pozycja siedzaca maszynisty
-		parser.getTokens(3, false);
-		parser >> pMechSittingPosition.x >> pMechSittingPosition.y >> pMechSittingPosition.z;
-
-		parser.getTokens();
-		parser >> token;
-	}
+	pMechOffset = place.position.value_or(pMechOffset);
+	pMechSittingPosition = place.sitting.value_or(pMechSittingPosition);
 }
 
 void TTrain::loadCabKeyword(cParser &parser, std::string &token, int const cabindex)
@@ -496,12 +470,12 @@ void TTrain::loadPythonScreen(cParser &parser)
 		tex->make_stub();
 	}
 
-	tex->create(true); // make the surface static so it doesn't get destroyed by garbage
-	                   // collector if the user spends long time outside cab
-	// TBD, TODO: keep texture handles around, so we can undo the static switch when the
-	// user changes cabs?
 	auto rt = std::make_shared<python_rt>();
 	rt->shared_tex = tex;
+	// the surface isn't released if the user spends long time outside the cab, only after the cab is gone and the last task
+	// drawing into it is done
+	rt->kept_texture = tex->keep();
+	tex->create();
 
 	// record renderer and material binding for future update requests
 	m_screens.emplace_back(screen);
@@ -612,6 +586,10 @@ void TTrain::placeCabSounds(int const cabindex)
 	    {dsbBuzzer, btLampkaCzuwaka.model_offset()},
 	    {dsbBuzzerShp, btLampkaCzuwaka.model_offset()},
 	    {dsbSlipAlarm, caboffset},
+	    {etcsInfoSound, caboffset},
+	    {etcsOverspeedSound, caboffset},
+	    {etcsWarningSound, caboffset},
+	    {etcsClickSound, caboffset},
 	    {m_distancecounterclear, btLampkaCzuwaka.model_offset()},
 	    {m_rainsound, caboffset},
 	    {m_radiostop, m_radiosound.offset()},
@@ -670,7 +648,7 @@ void TTrain::clear_cab_controls()
 	// Jeśli ustawiamy nową wartość dla PoKeys wolna jest 15
 
 	// other cab controls
-	// TODO: arrange in more readable manner, and eventually refactor
+	// GE#626: arrange in more readable manner, and eventually refactor
 	ggJointCtrl.Clear();
 	ggMainCtrl.Clear();
 	ggMainCtrlAct.Clear();
@@ -1053,7 +1031,7 @@ void TTrain::set_cab_controls(int const Cab)
 	setInverterControls();
 
 	// we reset all indicators, as they're set during the update pass
-	// TODO: when cleaning up break setting indicator state into a separate function, so we can reuse it
+	// GE#626: when cleaning up break setting indicator state into a separate function, so we can reuse it
 }
 
 void TTrain::setLineBreakerControls()
@@ -1219,8 +1197,9 @@ void TTrain::setLightControls(int const Cab)
 void TTrain::setDoorControls()
 {
 	// doors permits
-	auto const &leftdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]};
-	auto const &rightdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]};
+	using enum VehicleSide;
+	auto const &leftdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? left : right]};
+	auto const &rightdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? right : left]};
 	if (false == ggDoorLeftPermitButton.is_push())
 	{
 		ggDoorLeftPermitButton.PutValue(onOffPosition(leftdoor.open_permit));
@@ -1247,7 +1226,7 @@ void TTrain::setHeatingAndBrakeControls()
 	// heating
 	if (false == ggTrainHeatingButton.is_push() && false == occupied->trainHeating.config.switchImpulse)
 	{
-		ggTrainHeatingButton.PutValue(onOffPosition(controlled->trainHeating.IsOn()));
+		ggTrainHeatingButton.PutValue(onOffPosition(heating_switch::shown_on(controlled->trainHeating)));
 	}
 	// brake acting time
 	if (ggBrakeProfileCtrl.SubModel != nullptr)
@@ -1319,18 +1298,20 @@ void TTrain::setPumpControls()
 
 void TTrain::setMotorFanControls()
 {
+	using enum TGaugeType;
+	using enum VehicleEnd;
 	// traction motor fans
-	if (ggMotorBlowersFrontButton.type() != TGaugeType::push)
+	if (ggMotorBlowersFrontButton.type() != push)
 	{
-		ggMotorBlowersFrontButton.PutValue(onOffPosition(controlled->MotorBlowers[VehicleEnd::front].is_enabled));
+		ggMotorBlowersFrontButton.PutValue(onOffPosition(controlled->MotorBlowers[front].is_enabled));
 	}
-	if (ggMotorBlowersRearButton.type() != TGaugeType::push)
+	if (ggMotorBlowersRearButton.type() != push)
 	{
-		ggMotorBlowersRearButton.PutValue(onOffPosition(controlled->MotorBlowers[VehicleEnd::rear].is_enabled));
+		ggMotorBlowersRearButton.PutValue(onOffPosition(controlled->MotorBlowers[rear].is_enabled));
 	}
-	if (ggMotorBlowersAllOffButton.type() != TGaugeType::push)
+	if (ggMotorBlowersAllOffButton.type() != push)
 	{
-		ggMotorBlowersAllOffButton.PutValue(onOffPosition(controlled->MotorBlowers[VehicleEnd::front].is_disabled || controlled->MotorBlowers[VehicleEnd::rear].is_disabled));
+		ggMotorBlowersAllOffButton.PutValue(onOffPosition(controlled->MotorBlowers[front].is_disabled || controlled->MotorBlowers[rear].is_disabled));
 	}
 }
 
@@ -1348,7 +1329,7 @@ void TTrain::setInverterControls()
 }
 
 // initializes a button matching provided label. returns: true if the label was found, false otherwise
-// TODO: refactor the cabin controls into some sensible structure
+// GE#626: refactor the cabin controls into some sensible structure
 bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int const Cabindex)
 {
 
@@ -1481,7 +1462,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 			return true;
 		}
 	}
-	// TODO: move viable dedicated lights to the automatic light array
+	// GE#626: move viable dedicated lights to the automatic light array
 	std::unordered_map<std::string, bool const *, transparent_string_hash, std::equal_to<>> const autolights = {
 	    {"i-doors:", &m_doors},
 	    {"i-doorpermit_left:", &m_doorspermitleft},
@@ -1546,7 +1527,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 }
 
 // initializes a gauge matching provided label. returns: true if the label was found, false otherwise
-// TODO: refactor the cabin controls into some sensible structure
+// GE#626: refactor the cabin controls into some sensible structure
 bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex)
 {
 	return initializeMappedGauge(Parser, Label) ||
@@ -1798,8 +1779,8 @@ bool TTrain::initializeMappedGauge(cParser &Parser, std::string const &Label)
 // dedicated gauges with state-driven optional submodel
 bool TTrain::initializeStateGauge(cParser &Parser, std::string const &Label)
 {
-	// TODO: move viable gauges here
-	// TODO: convert dedicated gauges to auto-allocated ones, replace dedicated references in command handlers to mapper lookups
+	// GE#626: move viable gauges here
+	// GE#626: convert dedicated gauges to auto-allocated ones, replace dedicated references in command handlers to mapper lookups
 	std::unordered_map<std::string, std::tuple<TGauge &, bool const *>, transparent_string_hash, std::equal_to<>> const stategauges = {
 	    {"tempomat_sw:", {ggScndCtrlButton, &occupied->SpeedCtrlUnit.IsActive}},
 	    {"tempomatoff_sw:", {ggScndCtrlOffButton, &occupied->SpeedCtrlUnit.IsActive}},
@@ -1841,7 +1822,7 @@ bool TTrain::initializeStateGauge(cParser &Parser, std::string const &Label)
 
 bool TTrain::initializeBoolGauge(cParser &Parser, std::string const &Label, int const Cabindex)
 {
-	// TODO: move viable dedicated gauges to the automatic array
+	// GE#626: move viable dedicated gauges to the automatic array
 	std::unordered_map<std::string, bool const *, transparent_string_hash, std::equal_to<>> const autoboolgauges = {
 	    {"doormode_sw:", &occupied->Doors.remote_only},
 	    {"coolingfans_sw:", &controlled->RVentForceOn()},
@@ -1873,7 +1854,7 @@ bool TTrain::initializeBoolGauge(cParser &Parser, std::string const &Label, int 
 
 bool TTrain::initializeIntGauge(cParser &Parser, std::string const &Label, int const Cabindex)
 {
-	// TODO: move viable dedicated gauges to the automatic array
+	// GE#626: move viable dedicated gauges to the automatic array
 	std::unordered_map<std::string, int const *, transparent_string_hash, std::equal_to<>> const autointgauges = {
 	    {"manualbrake:", &occupied->brakes.HandBrakePosition()},
 	    {"pantselect_sw:", &occupied->pantographCircuit.presets.second[cab_to_end()]},
