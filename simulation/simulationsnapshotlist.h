@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,6 +47,10 @@ std::vector<saved_game> saved_games();
 // deletes the file of the saved game and nothing else; one which isn't a snapshot in the folder of the saved games is left alone.
 // returns: what went wrong, empty if nothing did
 std::string delete_saved_game(saved_game const &Game);
+
+// what the game is started again with for the list of the saved games, from what it was started with: the scenery with its vehicle, its
+// seed and its snapshots stay behind, the settings files and the headset go along
+std::vector<std::string> list_arguments(std::span<std::string const> Arguments);
 
 // the files a scenario includes or takes its terrain from, as it names them, with '/' between the folders. those with a part drawn at
 // random or given by a parameter are left out

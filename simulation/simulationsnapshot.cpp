@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshot.h"
 
 #include "physics/bufferstop.h"
+#include "utilities/functionref.h"
 #include "utilities/parser.h"
 
 #include <algorithm>
@@ -1008,7 +1009,7 @@ std::optional<region_release::region_state::cell> read_cell(record const &Entry,
 	return region_release::region_state::cell{Entry.text(std::format("cell{}text", Index)), value[0], value[1], value[2] != 0.0, value[3] != 0.0};
 }
 
-void write_model(record &Entry, std::size_t const Index, region_release::region_state::model const &Model, std::function<std::string(int)> const &Skinname)
+void write_model(record &Entry, std::size_t const Index, region_release::region_state::model const &Model, function_ref<std::string(int)> const Skinname)
 {
 	std::vector<double> lights;
 	std::vector<bool> lit;
@@ -1050,7 +1051,7 @@ std::optional<region_release::region_state::pose> read_pose(record const &Entry,
 	                                           glm::dvec3{value[4], value[5], value[6]}};
 }
 
-std::optional<region_release::region_state::model> read_model(record const &Entry, std::size_t const Index, std::function<int(std::string const &)> const &Skinhandle)
+std::optional<region_release::region_state::model> read_model(record const &Entry, std::size_t const Index, function_ref<int(std::string const &)> const Skinhandle)
 {
 	region_release::region_state::model model;
 	auto const lit{text_flags(Entry.text(std::format("model{}lit", Index)))};
@@ -1078,7 +1079,7 @@ std::optional<region_release::region_state::model> read_model(record const &Entr
 
 } // namespace
 
-void write_region_state(record &Entry, region_release::region_state const &State, std::function<std::string(int)> const &Skinname)
+void write_region_state(record &Entry, region_release::region_state const &State, function_ref<std::string(int)> const Skinname)
 {
 	Entry.set("tracks", State.tracks.size());
 	for (std::size_t index = 0; index < State.tracks.size(); ++index)
@@ -1108,7 +1109,7 @@ void write_region_state(record &Entry, region_release::region_state const &State
 	Entry.set_numbers("launchers", State.launchers);
 }
 
-std::optional<region_release::region_state> read_region_state(record const &Entry, std::function<int(std::string const &)> const &Skinhandle)
+std::optional<region_release::region_state> read_region_state(record const &Entry, function_ref<int(std::string const &)> const Skinhandle)
 {
 	region_release::region_state state;
 	auto const tracks{read_count(Entry, "tracks")};

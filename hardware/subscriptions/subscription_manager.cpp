@@ -35,7 +35,7 @@ error_code subscription_manager::subscribe( std::uint16_t const Handle, std::siz
 
 	auto const period = std::clamp<std::uint16_t>( ( PeriodMilliseconds > 0 ? PeriodMilliseconds : subscription_period_min_ms ), subscription_period_min_ms, subscription_period_max_ms ) * 0.001;
 
-	auto entry = std::find_if( m_entries.begin(), m_entries.end(), [ Handle ]( subscription_entry const &Entry ) { return Entry.handle == Handle; } );
+	auto entry = std::ranges::find( m_entries, Handle, &subscription_entry::handle );
 	if( entry == m_entries.end() )
 	{
 		if( m_entries.size() >= subscriptions_max )
@@ -60,7 +60,7 @@ error_code subscription_manager::subscribe( std::uint16_t const Handle, std::siz
 
 bool subscription_manager::unsubscribe( std::uint16_t const Handle )
 {
-	auto const entry = std::find_if( m_entries.begin(), m_entries.end(), [ Handle ]( subscription_entry const &Entry ) { return Entry.handle == Handle; } );
+	auto const entry = std::ranges::find( m_entries, Handle, &subscription_entry::handle );
 	if( entry == m_entries.end() )
 	{
 		return false;

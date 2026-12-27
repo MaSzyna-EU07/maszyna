@@ -261,7 +261,7 @@ void vulkan14_renderer::draw_debug_headlights()
 	ImGui::SliderFloat("intensity", &conf.intensity, 0.0f, 10.0f);
 }
 
-void vulkan14_renderer::draw_debug_light_clusters()
+void vulkan14_renderer::draw_debug_light_clusters() const
 {
 	auto const &scene{m_context->scene};
 	ImGui::Checkbox("clustered lights (off: the first dynamiclights headlights)", &Global.gfx_lights_clustered);

@@ -707,13 +707,14 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
     for( auto &axle : m_axlesounds ) {
         // the joint at an end of a switch is there whatever the track beside it has for the sound
         auto const atswitchend { axle_passed_switch_end( axle ) };
-        auto const atjoint { counted && dRailLength > 0.0 && axle_passed_joint( axle, dDOMoveLen, directioninconsist ) };
-        if( ( atswitchend || atjoint )
+        if( auto const atjoint { counted && dRailLength > 0.0 && axle_passed_joint( axle, dDOMoveLen, directioninconsist ) };
+            ( atswitchend || atjoint )
          && physics->Vel > 0.1 ) {
             // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
             auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
             // louder over a wider gap between the rails under the axle
-            auto const gapvolume { axle.atjoints ? ( axle.offset >= 0.0 ? Axle0 : Axle1 ).GetTrack()->joint_clatter() : 1.0 };
+            auto const &follower { axle.offset >= 0.0 ? Axle0 : Axle1 };
+            auto const gapvolume { axle.atjoints ? follower.GetTrack()->joint_clatter() : 1.0 };
             axle.clatter
                 .pitch( static_cast<float>( frequency ) )
                 .gain( static_cast<float>( volume * gapvolume ) )

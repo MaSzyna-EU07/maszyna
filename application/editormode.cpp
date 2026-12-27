@@ -711,7 +711,7 @@ editor_mode::editor_mode() {
 	ui()->set_drive_action([this]() { drive_nearest_vehicle(); });
 	ui()->set_export_scn_action([]() { return nullptr != dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store()); }, [this]() { exportScn(); });
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
-	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
+	ui()->set_open_scenery([this]() { ask_open_scenery(); });
 	ui()->OnModelChange([this](TAnimModel &Model, std::string_view const Name) {
 		push_snapshot(&Model, EditorSnapshot::Action::Properties);
 		m_history.back().node_name = Name;
