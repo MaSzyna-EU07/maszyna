@@ -1074,6 +1074,14 @@ TEST_CASE("driver hints: the force of the ep brake is to be held while it brakes
 		CHECK(panel.waiting() == 0);
 		panel.cue(brakingforcelap, 0.f);
 		CHECK(panel.waiting() == 0);
+		// braked with the pipe: held where the handle is, the position which holds the ep brake would let it go
+		panel.brakedByConsist(true);
+		for (auto const position : {bh_MB, bh_FB, bh_EB}) {
+			CAPTURE(position);
+			cab.brakes.SetHandlePositionSmooth(valve.GetPos(position));
+			panel.cue(brakingforcelap, 0.f);
+			CHECK(panel.waiting() == 0);
+		}
 	}
 	for (auto const *name : {"eu07", "impuls"}) {
 		CAPTURE(name);

@@ -348,6 +348,10 @@ isEpBrakeHeld( CueContext const &cue, float ) {
         // the force is set by the angle of the handle, or held with a button
         return true;
     }
+    if( cue.occupied->brakes.HandlePositionSmooth() >= valve->GetPos( bh_MB ) - 0.5 ) {
+        // the train is braked with the pipe: the position which holds the ep brake would fill it and let the brake go
+        return true;
+    }
     auto const isBraking { cue.consist.isBraked || cue.occupied->EpForce > 0.0 };
     return false == isBraking || isHandleAt( cue, bh_EPN );
 }
