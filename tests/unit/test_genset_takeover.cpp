@@ -184,6 +184,7 @@ TEST_CASE("genset takeover: the genset it has taken is its own after a player to
 		driver.Leave(true);
 		CHECK(driver.HasTaken());
 		CHECK(driver.HeatingOff());
+		CHECK_FALSE(driver.HeatingDue());
 		CHECK(driver.KeepsPantographsDown());
 		auto live{on_genset};
 		live.wire = true;
@@ -195,6 +196,14 @@ TEST_CASE("genset takeover: the genset it has taken is its own after a player to
 		driver.Leave(true);
 		CHECK_FALSE(driver.HasTaken());
 		CHECK_FALSE(driver.HeatingOff());
+		// it's for the driver to switch on when it's back
+		CHECK(driver.HeatingDue());
+		simulation::snapshot::record entry{"driver", "test"};
+		genset_takeover::save(entry, driver);
+		Driver again;
+		genset_takeover::load(entry, again);
+		CHECK(again.HeatingDue());
+		CHECK_FALSE(again.HeatingOff());
 	}
 }
 
@@ -293,6 +302,7 @@ TEST_CASE("genset takeover: a snapshot keeps what the driver did by itself") {
 	simulation::snapshot::record empty{"driver", "test"};
 	genset_takeover::save(empty, Driver{});
 	CHECK_FALSE(empty.has("gensettaken"));
+	CHECK_FALSE(empty.has("gensetheatingdue"));
 	CHECK_FALSE(empty.has("gensetheatingoff"));
 	genset_takeover::load(empty, again);
 	CHECK_FALSE(again.HasTaken());

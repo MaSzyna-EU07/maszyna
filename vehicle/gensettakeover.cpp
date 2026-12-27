@@ -26,6 +26,7 @@ void Driver::GaveBack() {
 
 void Driver::Leave(bool const Selected) {
 	Restore(taken && Selected);
+	heatingDue = heatingDue || (heatingOff && false == Selected);
 	heatingOff = heatingOff && Selected;
 }
 
@@ -113,15 +114,21 @@ void save(simulation::snapshot::record &Entry, Driver const &Driver) {
 	if (Driver.HeatingOff()) {
 		Entry.set("gensetheatingoff", true);
 	}
+	if (Driver.HeatingDue()) {
+		Entry.set("gensetheatingdue", true);
+	}
 }
 
 void load(simulation::snapshot::record const &Entry, Driver &Driver) {
 	auto taken{false};
 	auto heatingoff{false};
+	auto heatingdue{false};
 	Entry.get("gensettaken", taken);
 	Entry.get("gensetheatingoff", heatingoff);
+	Entry.get("gensetheatingdue", heatingdue);
 	Driver.Restore(taken);
 	Driver.SetHeatingOff(heatingoff);
+	Driver.SetHeatingDue(heatingdue);
 }
 
 } // namespace genset_takeover

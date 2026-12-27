@@ -277,6 +277,11 @@ TController::control_pantographs() {
         // whether to start one selected by somebody else is up to PrepareEngine(), which knows how long the vehicle waits
         control_heating_on_genset();
     }
+    if( aiControlled && iEngineActive && m_gensettakeover.HeatingDue() ) {
+        // left off by a player who took the vehicle off the genset
+        m_gensettakeover.SetHeatingDue( false );
+        control_train_heating();
+    }
 
     if( false == pantographUnit->pantographAir.config.autoValve
      && occupied->mainPipe.Pressure() > 4.3 ) {

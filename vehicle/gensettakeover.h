@@ -74,6 +74,10 @@ public:
 	// the driver has switched the heating off, as it left the traction too little of the genset
 	bool HeatingOff() const { return heatingOff; }
 	void SetHeatingOff(bool const Off) { heatingOff = Off; }
+	// a player has taken the vehicle off the genset with the heating off: that of the engine is theirs to switch on, and the
+	// driver's again once it's back at the controls
+	bool HeatingDue() const { return heatingDue; }
+	void SetHeatingDue(bool const Due) { heatingDue = Due; }
 
 private:
 	bool probing() const { return probeStart.has_value() && false == probeFailed; }
@@ -81,6 +85,7 @@ private:
 
 	bool taken{false};
 	bool heatingOff{false};
+	bool heatingDue{false};
 	std::optional<double> stallStart; // when it began to wait for the voltage
 	std::optional<double> probeStart; // when the pantographs were raised to a wire over the standing vehicle
 	bool probeFailed{false}; // and found no voltage
