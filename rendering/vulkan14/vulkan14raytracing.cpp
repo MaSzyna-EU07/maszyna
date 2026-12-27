@@ -136,8 +136,8 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	m_device = &Device;
 	m_memory = &Memory;
 	m_deletions = &Deletions;
-	m_scratchalignment = Device.caps().scratch_alignment;
-	m_texturecount = std::min<std::uint32_t>(Device.caps().max_indexed_textures, 16384);
+	m_scratchalignment = Device.caps().rays.scratch_alignment;
+	m_texturecount = std::min<std::uint32_t>(Device.caps().rays.max_indexed_textures, 16384);
 	auto const handle{Device.handle()};
 
 	// the structure, the records, the layers of the terrain (written once a chunk of it is met) and the textures, the last binding as
