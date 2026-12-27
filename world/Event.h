@@ -107,6 +107,8 @@ public:
     void LoadHead( Head const &Read );
     void LoadOptions( std::span<Option const> Read );
     std::vector<scene::basic_node *> target_nodes() const;
+    // a node which is about to be destroyed isn't a target any more: the event runs without it, as with a target not found
+    void forget( scene::basic_node const *Node );
     // the names the event refers to as its statement gives them, before init() resolves them: its targets, and what each kind adds
     // (the events a multiple sets off, the cell a copyvalues copies from)
     virtual
@@ -1179,6 +1181,9 @@ public:
 	// takes every event out of the queue
 	void
 	    clear_queue();
+	// no event points to the node any more, which is about to be destroyed (a model deleted in the editor)
+	void
+	    forget( scene::basic_node const *Node ) const;
 	// puts the event in the queue to run at the given time (Timer::GetTime()), with none of its delays added:
 	// for an event taken from a saved queue. returns: false if the event is in the queue already
 	bool

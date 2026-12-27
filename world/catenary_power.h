@@ -234,6 +234,7 @@ struct link_input {
     int b { -1 };
     int b_end { 0 };
     int state { 0 };
+    double resistance { 0.0 };          // Ω, of a cable between the ends, on top of the contacts (a closed one)
 };
 
 struct mapping {
