@@ -402,7 +402,7 @@ struct global_settings {
     float ScenarioTimeOverride{ std::numeric_limits<float>::quiet_NaN() }; // requested scenario start time
     float ScenarioTimeOffset{ 0.f }; // time shift (in hours) applied to train timetables
     bool ScenarioTimeCurrent{ false }; // automatic time shift to match scenario time with local clock
-    bool bInactivePause{ true }; // automatyczna pauza, gdy okno nieaktywne
+    bool bInactivePause{ false }; // inactivepause: the simulation stops while no window of the game has the focus
     bool bRollFix{ true }; // czy wykonać przeliczanie przechyłki
     bool bJoinEvents{ false }; // czy grupować eventy o tych samych nazwach
     int iHiddenEvents{ 1 }; // czy łączyć eventy z torami poprzez nazwę toru
@@ -604,6 +604,7 @@ struct global_settings {
 	motiontelemetry::conf_t motiontelemetry_conf;
 	std::string screenshot_dir;
 	std::string snapshot_dir{"snapshots"}; // where the snapshotsave command writes the simulation snapshots
+	int autosave_minutes{5}; // autosave: the game saves itself each that many minutes of play and when it's left, 0 for never
 	bool loading_log = false;
 	bool dds_upper_origin = false;
     bool captureonstart = true;

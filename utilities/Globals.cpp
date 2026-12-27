@@ -31,9 +31,20 @@ http://mozilla.org/MPL/2.0/.
 #include "vao.h"
 
 #include <array>
+#include <chrono>
 #include <format>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
+
+namespace
+{
+// the day of the year of today, by the clock of the system: 1 for the first of January
+int yearDayToday()
+{
+	return local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())).tm_yday + 1;
+}
+} // namespace
 
 void global_settings::LoadIniFile(std::string const &asFileName)
 {
@@ -74,7 +85,11 @@ std::optional<int> year_day_of(std::string_view const Date)
 		day = std::stoi(std::string{Date.substr(0, dot)});
 		month = std::stoi(std::string{Date.substr(dot + 1)});
 	}
-	catch (std::exception const &)
+	catch (std::invalid_argument const &)
+	{
+		return std::nullopt; // no number
+	}
+	catch (std::out_of_range const &)
 	{
 		return std::nullopt;
 	}
@@ -414,6 +429,14 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, std::string_view const
     if (token == "snapshotsdir")
     {
         ParseOne(Parser, snapshot_dir, 1);
+        return true;
+    }
+
+    if (token == "autosave")
+    {
+        // minutes of play between the saves the game makes by itself, 0 for none
+        constexpr auto day{24 * 60};
+        ParseOneClamped(Parser, autosave_minutes, 0, day, 1);
         return true;
     }
 
@@ -1088,9 +1111,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
 
         if (fMoveLight == 0.f)
         {
-            std::tm const tm = local_tm(std::time(nullptr));
-
-            fMoveLight = static_cast<float>(tm.tm_yday + 1);
+            fMoveLight = static_cast<float>(yearDayToday());
         }
 
         simulation::Environment.compute_season(static_cast<int>(fMoveLight));
@@ -1105,7 +1126,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         if (auto const yearday{year_day_of(date)}; yearday.has_value())
         {
             ScenarioDate = date;
-            fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(local_tm(std::time(nullptr)).tm_yday + 1));
+            fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(yearDayToday()));
             simulation::Environment.compute_season(static_cast<int>(fMoveLight));
         }
         else
@@ -2141,7 +2162,7 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
 
     if (token == "uart2framesize")
     {
-        int framesize = static_cast<int>(hardware_conf.frame_size);
+        auto framesize = static_cast<int>(hardware_conf.frame_size);
         ParseOneClamped(Parser, framesize, static_cast<int>(hardware::protocol_frame_size_min), static_cast<int>(hardware::protocol_frame_size_max));
         hardware_conf.frame_size = static_cast<std::size_t>(framesize);
         return true;
@@ -4189,6 +4210,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << network_client->first << " " << network_client->second << "\n";
     }
     export_as_text( Output, "execonexit", exec_on_exit );
+    export_as_text( Output, "autosave", autosave_minutes );
     export_as_text( Output, "snapshotsdir", snapshot_dir );
     export_as_text( Output, "screenshotsdir", screenshot_dir );
 }

@@ -82,13 +82,15 @@ bool ui::scenerylist_panel::on_key(int key, int /*action*/)
 	if (!is_open)
 		return false;
 
-	auto it = keyboard_input::keytonamemap.find(key);
-	if (it == keyboard_input::keytonamemap.end())
+	// any other key is left to the interface: F9 shows the log, F10 asks to quit
+	if (key != GLFW_KEY_DELETE || false == Global.ctrlState || selected_trainset == nullptr)
 		return false;
 
-	if (Global.ctrlState && it->second == "delete" && selected_trainset != nullptr)
-		purge_selected_trainset();
+	// in a text field the keys delete a word of it
+	if (ImGui::GetIO().WantTextInput)
+		return false;
 
+	purge_selected_trainset();
 	return true;
 }
 
@@ -261,7 +263,7 @@ void ui::scenerylist_panel::draw_summary_tooltip(const dynamic_desc &dyn_desc) c
 {
 	if (dyn_desc.vehicle && dyn_desc.skin)
 	{
-		std::string name = (dyn_desc.vehicle->path.parent_path() / dyn_desc.vehicle->path.stem()).string();
+		std::string name = dyn_desc.vehicle->path.string();
 		std::string skin = dyn_desc.skin->skin;
 		ImGui::Text(STR_C("ID: %s"), dyn_desc.name.c_str());
 		ImGui::NewLine();
@@ -408,6 +410,8 @@ void ui::scenerylist_panel::drop_moved_vehicle(trainset_desc &trainset, int cons
 
 void ui::scenerylist_panel::purge_selected_trainset()
 {
+	// a popup open edits one of the vehicles, by a reference to it
+	popups.clear();
 	selected_trainset->vehicles.clear();
 }
 
@@ -426,7 +430,7 @@ void ui::dynamic_edit_popup::render_content()
 
 	if (dynamic.vehicle && dynamic.skin)
 	{
-		std::string name = (dynamic.vehicle->path.parent_path() / dynamic.vehicle->path.stem()).string();
+		std::string name = dynamic.vehicle->path.string();
 
 		ImGui::Text(STR_C("Type: %s"), name.c_str());
 

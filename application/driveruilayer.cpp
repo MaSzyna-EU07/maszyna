@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Globals.h"
 #include "application/application.h"
-#include "launcher/saved_games.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "utilities/translation.h"
 #include "simulation/simulation.h"
@@ -262,6 +261,7 @@ void driver_ui::update()
 		set_cursor(ispaused);
 	}
 	m_paused = ispaused;
+	simulation::snapshot::poll_saving();
 
 	ui_layer::update();
 }
@@ -308,10 +308,11 @@ void driver_ui::render_()
 	ImGui::SetNextWindowSize(ImVec2(-1, -1));
 	if (ImGui::BeginPopupModal(popupheader, nullptr, 0))
 	{
-		if (ImGui::Button(STR_C("Resume"), ImVec2(150, 0)) || ImGui::IsKeyReleased(ImGuiKey_Escape))
+		if (ImGui::Button(STR_C("Resume"), ImVec2(150, 0)) || (false == m_pausesaving.asking() && ImGui::IsKeyReleased(ImGuiKey_Escape)))
 		{
 			m_relay.post(user_command::pausetoggle, 0.0, 0.0, GLFW_RELEASE, 0);
 		}
+		m_pausesaving.draw(150.f);
 		if (ImGui::Button(STR_C("Quit"), ImVec2(150, 0)))
 		{
 			Application.queue_quit(false);

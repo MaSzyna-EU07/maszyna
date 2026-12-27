@@ -270,7 +270,6 @@ public:
         material_handle destination_off { null_handle }; // blank destination sign
         std::string background; // potential default background texture override
         std::string script; // potential python script used to generate texture data
-        int update_rate { 0 }; // -1: per stop, 0: none, >0: fps // TBD, TODO: implement?
         std::string instancing; // potential method to generate more than one texture per timetable
         std::string parameters; // potential extra parameters supplied by mmd file
         script_screens::screen_config lua; // potential Lua sign (luadestinationsign:), used in place of the python one while the Lua screens are on
@@ -320,7 +319,7 @@ public:
 private:
     int iAnimations { 0 }; // liczba obiektów animujących
     std::vector<TAnim> pAnimations;
-    TSubModel ** pAnimated { nullptr }; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
+    std::vector<TSubModel *> pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     std::array<double, 3> dWheelAngle; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
     void UpdateAxle(TAnim *pAnim); // animacja osi
     void UpdateDoorTranslate(TAnim const *pAnim) const; // animacja drzwi - przesuw
@@ -432,6 +431,8 @@ private:
         sound_source sPantDown { sound_placement::external };
         // the crackle of an arc at a break of the contact ("pantographarc:" of the .mmd, else made by the simulator)
         sound_source arc { sound_placement::external, 250.f };
+        // the end whose pantograph it sounds for, by the number of it and not by its place; none for one the model doesn't have
+        std::optional<VehicleEnd> heard_at;
     };
 
     struct door_sounds {
@@ -864,7 +865,7 @@ private:
     // calculates time needed to complete current load change, using previously specified platforms
     float LoadExchangeTime() const;
     // calculates current load exchange factor, where 1 = nominal rate, higher = faster
-    float LoadExchangeSpeed() const; // TODO: make private when cleaning up
+    float LoadExchangeSpeed() const;
     void LoadUpdate();
     void update_load_sections();
     void update_load_visibility();
@@ -998,9 +999,10 @@ private:
     void updatePantograph( int i, int activepantographs, double fPantCurrent, double &fCurrent, double dt1 );
     void drawFromWire( TAnimPant &Pantograph, bool const front, double const fPantCurrent, double &fCurrent );
     void updatePantographVoltage( int i, TAnimPant *p, double PantDiff, bool icebreak, double fPantCurrent, double &fCurrent, double dt1 );
-    void playPantographContactSounds( bool Front );
+    void playPantographContactSounds( VehicleEnd End );
     void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
     void playPantographDropSounds();
+    void playPantographDropSounds( VehicleEnd End );
     void updateWipers( double dt1 );
     void updateMirrors( double dt1 );
 public:

@@ -401,7 +401,10 @@ bool terrain_streamer::open(std::string const &Name)
 	if (std::error_code ec; std::filesystem::exists(manifestpath, ec))
 	{
 		if (std::string error; false == heightmap::load_manifest(manifestpath, m_manifest, &error))
+		{
+			m_manifesterror = error.empty() ? "unknown error" : error;
 			ErrorLog("Bad file: heightmap terrain description \"" + manifestpath + "\": " + error, logtype::file);
+		}
 	}
 	else if (false == std::filesystem::exists(m_directory, ec))
 		WriteLog("Heightmap terrain \"" + m_directory + "\" has no files yet", logtype::generic);
@@ -433,6 +436,7 @@ void terrain_streamer::close()
 	m_active = false;
 	m_name.clear();
 	m_directory.clear();
+	m_manifesterror.clear();
 	m_placement.reset();
 	if (GfxRenderer)
 		GfxRenderer->Terrain_Grass({}, {});
@@ -462,6 +466,7 @@ void terrain_streamer::reset()
 	m_active = false;
 	m_name.clear();
 	m_directory.clear();
+	m_manifesterror.clear();
 	m_placement.reset();
 	m_hascamera = false;
 	if (GfxRenderer)
@@ -2763,6 +2768,15 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 	return opposite;
 }
 
+bool terrain_streamer::save_refused() const
+{
+	if (m_manifesterror.empty())
+		return false;
+	// moved away by the user, nothing is lost with the terrain written anew
+	std::error_code ec;
+	return std::filesystem::exists(FileOnDisk(m_directory + "terrain.yaml"), ec) || (false == m_manifest.patches_file.empty() && std::filesystem::exists(FileOnDisk(m_directory + m_manifest.patches_file), ec));
+}
+
 bool terrain_streamer::save(std::string *Error)
 {
 	if (false == m_active)
@@ -2777,9 +2791,21 @@ bool terrain_streamer::save(std::string *Error)
 	// written over as it's named on the disk, not joined by a second one next to it
 	if (auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")}; m_manifestchanged || modified() || false == std::filesystem::exists(manifestpath, ec))
 	{
+		if (save_refused())
+			return fail("the description \"" + manifestpath + "\" couldn't be read when the scenery was loaded (" + m_manifesterror + "), so it isn't written over");
+		// the description moved away may have named patches.txt, which is still here: the new one doesn't take its place
+		auto const kept{false == m_manifesterror.empty() && m_manifest.patches_file.empty() && std::filesystem::exists(FileOnDisk(m_directory + "patches.txt"), ec)};
+		if (kept)
+			m_manifest.patches_file = heightmap::UnusedPatchesFile(m_directory);
 		if (std::string error; false == heightmap::save_manifest(manifestpath, m_manifest, &error))
+		{
+			// what's written of it so far isn't taken for a file of the terrain at the next save
+			if (kept)
+				m_manifest.patches_file.clear();
 			return fail(error);
+		}
 		m_manifestchanged = false;
+		m_manifesterror.clear();
 	}
 
 	// the packs holding changed chunks are written whole

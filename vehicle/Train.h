@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
 #include "vehicle/cablever.h"
+#include "vehicle/controlparts.h"
 #include "vehicle/cabstate.h"
 #include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
@@ -62,8 +63,7 @@ private:
 };
 
 class control_mapper {
-    using submodelstring_map = std::unordered_map< TSubModel const *, std::string>;
-    submodelstring_map m_controlnames;
+    control_parts::controls<TSubModel> m_controls;
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
     std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
@@ -75,6 +75,7 @@ public:
         clear();
     void
         insert( TGauge const &Gauge, std::string const &Label );
+    // the name of the control the submodel is, or is a part of
     std::string
         find( TSubModel const *Control ) const;
     bool
@@ -171,6 +172,7 @@ class TTrain {
     struct script_screen_entry {
         script_screens::screen_config config;
         dictionary_source parameters; // the config's parameters, pre-processed
+        std::shared_ptr<void> kept_texture; // keeps the surface made as long as the cab is loaded (ITexture::keep())
         std::shared_ptr<script_screen> screen;
         std::shared_ptr<std::vector<glm::vec2>> touch_list;
     };
@@ -834,6 +836,7 @@ public: // reszta może by?publiczna
     TGauge ggRearRightEndLightButton;
 
     TGauge ggIgnitionKey;
+    bool ignitionKeyByItself{false}; // the key turned after the engine, not by the player (vehicle/ignitionkey.h)
 
     TGauge ggCompressorButton;
     TGauge ggCompressorLocalButton; // controls only compressor of its own unit (et42-specific)

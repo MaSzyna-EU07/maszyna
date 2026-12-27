@@ -578,7 +578,7 @@ void remove_deer(TAnimModel *Model)
 {
 	if (Model != nullptr)
 	{
-		simulation::State.delete_model(Model);
+		simulation::State.delete_unreferenced_model(Model);
 		++scene::node_state_version;
 	}
 }

@@ -448,6 +448,47 @@ void draw_schematic(switch_design::design const &Entry, switch_design::shape con
 	ImGui::EndChild();
 }
 
+// the name, with a number after it if a template of the catalogue or an own one has it already: the switch tool finds the template by
+// its name
+std::string freeName(std::vector<switch_design::design> const &Own, std::string const &Name)
+{
+	auto const catalogue{switch_design::catalogue()};
+	auto const taken = [&Own, &catalogue](std::string const &Wanted) {
+		auto const named = [&Wanted](switch_design::design const &Entry) { return Entry.name == Wanted; };
+		return std::ranges::any_of(catalogue, named) || std::ranges::any_of(Own, named);
+	};
+	auto result{Name};
+	auto number{2};
+	while (taken(result))
+	{
+		result = std::format("{} {}", Name, number);
+		++number;
+	}
+	return result;
+}
+
+// the name of a new template, the first number not taken
+std::string newName(std::vector<switch_design::design> const &Own)
+{
+	auto number{Own.size() + 1};
+	auto result{format("%s %zu", STR_C("Switch"), number)};
+	while (freeName(Own, result) != result)
+	{
+		++number;
+		result = format("%s %zu", STR_C("Switch"), number);
+	}
+	return result;
+}
+
+// the name typed for the template at the place, one which no other has
+std::string typedName(std::vector<switch_design::design> Own, std::size_t const Index)
+{
+	auto name{Own[Index].name};
+	Own.erase(Own.begin() + static_cast<std::ptrdiff_t>(Index));
+	// as the file gives it back: it keeps a space as '_', and a template with no name isn't read
+	std::ranges::replace(name, '_', ' ');
+	return name.empty() ? newName(Own) : freeName(Own, name);
+}
 } // namespace
 
 void editor_mode::switch_designs_load()
@@ -457,7 +498,16 @@ void editor_mode::switch_designs_load()
 		return;
 	designer.loaded = true;
 	designer.catalogue = switch_design::catalogue();
-	designer.own = switch_design::own();
+	// the ones saved under one name get names of their own, kept by the next save
+	for (auto &entry : switch_design::own())
+	{
+		if (auto const name{freeName(designer.own, entry.name)}; name != entry.name)
+		{
+			entry.name = name;
+			designer.dirty = true;
+		}
+		designer.own.push_back(entry);
+	}
 }
 
 void editor_mode::switch_templates_refresh(std::string const &Arm)
@@ -555,7 +605,7 @@ void editor_mode::switch_designer_finish()
 		return;
 	}
 	auto entry{designer.measured};
-	entry.name = format("%s %zu", STR_C("Switch"), designer.own.size() + 1);
+	entry.name = newName(designer.own);
 	designer.own.push_back(entry);
 	designer.from_catalogue = false;
 	designer.selected = static_cast<int>(designer.own.size()) - 1;
@@ -681,8 +731,8 @@ bool designInput(char const *Label, char const *Id, double &Value, char const *F
 	return ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
 }
 
-// the name and the type of the template; true when one of them changed
-bool editNameAndType(switch_design::design &Entry)
+// the name and the type of the template; true when one of them changed. Named: the typing of the name is over
+bool editNameAndType(switch_design::design &Entry, bool &Named)
 {
 	if (false == begin_fields("##designfields", 0.5f))
 		return false;
@@ -695,6 +745,7 @@ bool editNameAndType(switch_design::design &Entry)
 		Entry.name = name.data();
 		changed = true;
 	}
+	Named = ImGui::IsItemDeactivatedAfterEdit();
 	item_tooltip("The name of the template, as the switch tool lists it");
 	std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
 	std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
@@ -922,7 +973,7 @@ void editor_mode::renderTemplateList()
 	{
 		switch_design::design entry;
 		entry.own = true;
-		entry.name = format("%s %zu", STR_C("Switch"), designer.own.size() + 1);
+		entry.name = newName(designer.own);
 		auto const angle{std::atan(1.0 / 9.0)};
 		entry.parts = {{190.0 * angle, 190.0, 190.0}, {6.0, 0.0, 0.0}};
 		designer.own.push_back(entry);
@@ -1005,7 +1056,7 @@ bool editor_mode::copyCatalogueTemplate(switch_design::design const &Entry)
 	auto copy{Entry};
 	copy.own = true;
 	copy.note.clear();
-	copy.name = switch_name_translated(copy.name) + STR(" (copy)");
+	copy.name = freeName(designer.own, switch_name_translated(copy.name) + STR(" (copy)"));
 	designer.own.push_back(copy);
 	designer.from_catalogue = false;
 	designer.selected = static_cast<int>(designer.own.size()) - 1;
@@ -1190,9 +1241,12 @@ void editor_mode::renderTemplateEditor()
 	}
 	if (false == editable)
 		ImGui::BeginDisabled();
-	changed |= editNameAndType(entry);
+	bool named{false};
+	changed |= editNameAndType(entry, named);
 	if (false == editable)
 		ImGui::EndDisabled();
+	else if (named)
+		entry.name = typedName(designer.own, static_cast<std::size_t>(designer.selected));
 
 	renderTemplateDrawing(entry);
 
