@@ -3172,6 +3172,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void rails_count();
 	rails_settings m_rails;
 	rail_data::stretch_settings m_rails_cut; // the settings the stretches were made with
+	std::optional<glm::dvec2> m_rails_origin; // the origin of the scenery the lines were placed by
 	rail_data::dataset m_rails_data;
 	std::vector<rails_line> m_rails_lines;
 	std::vector<rails_plan> m_rails_plans;
