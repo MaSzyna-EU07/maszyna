@@ -72,9 +72,12 @@ vec3 water_wave_normal(vec2 uv, vec2 flow, float distance)
 // the water between the surface and what is behind it in the depth of the opaque scene drawn before the colour, metres: x along
 // the ray of the view, y straight down (from the angle the view meets the surface at). negative where it isn't known: the frame
 // has no such depth (it's there with the contact shadows, the screen space reflections or the ambient occlusion in the light of
-// the surfaces, only in the colour pass of the main view), or it doesn't hold what is behind the surface
+// the surfaces, only in the colour pass of the main view), or it doesn't hold what is behind the surface: a water drawn opaque
+// (opacity above 0, the blended draws have 0 or less) is in that depth itself
 vec2 water_thickness(vec3 geonormal)
 {
+	if (opacity > 0.0)
+		return vec2(-1.0);
 	if ((contact_shadow_params.x <= 0.0) && (ssr_params.x <= 0.0) && (ao_params.x <= 0.0))
 		return vec2(-1.0);
 	// the perspective with the far plane at infinity and the reverse z, a depth d is a surface n / d away along the axis of the view
