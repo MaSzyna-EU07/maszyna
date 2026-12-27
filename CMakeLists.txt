@@ -398,6 +398,8 @@ set(SOURCES
 "application/drivermode.cpp"
 "simulation/renderposes.cpp"
 "application/consistviews.cpp"
+"application/drivinglesson.cpp"
+"application/drivinglessonoverlay.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
 "application/timetablecardview.cpp"

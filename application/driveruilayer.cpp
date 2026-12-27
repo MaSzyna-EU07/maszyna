@@ -326,6 +326,7 @@ void driver_ui::render_()
 	}
 
 	render_catching_up();
+	m_lesson.render();
 
 	if (Global.desync != 0.0f)
 	{

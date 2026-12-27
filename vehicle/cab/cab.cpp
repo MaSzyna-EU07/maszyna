@@ -62,6 +62,17 @@ void control_mapper::insert(TGauge const &Gauge, std::string const &Label)
 	{
 		m_gauges.emplace_back(Label, &Gauge);
 	}
+	if (Gauge.SubModel != nullptr)
+	{
+		m_places.insert_or_assign(Label, Gauge.model_offset());
+	}
+}
+
+std::optional<glm::vec3> control_mapper::place(std::string_view const Label) const
+{
+
+	auto const lookup = m_places.find(Label);
+	return lookup != m_places.end() ? std::optional<glm::vec3>{lookup->second} : std::nullopt;
 }
 
 void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)

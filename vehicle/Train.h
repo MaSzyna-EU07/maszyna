@@ -67,6 +67,7 @@ class control_mapper {
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
     std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
+    std::unordered_map<std::string, glm::vec3, transparent_string_hash, std::equal_to<>> m_places; // the controls, the gauges and the lamps, in the space of the cab model
     // the submodels of the control and of its duplicates
     void
         insertNames( TGauge const &Gauge, std::string const &Label );
@@ -82,6 +83,12 @@ public:
     std::vector<std::pair<std::string, TGauge const *>> const &
         gauges() const {
             return m_gauges; }
+    // remembers where an element of the cab is, the first one of its name
+    void
+        place( std::string const &Label, glm::vec3 const &Offset ) {
+            m_places.try_emplace( Label, Offset ); }
+    std::optional<glm::vec3>
+        place( std::string_view Label ) const;
 };
 
 class TTrain {
@@ -199,6 +206,9 @@ class TTrain {
     // the controls of the cab with their labels, each once: its copies are its mirrors()
     std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
         return m_controlmapper.gauges(); }
+    // where an element of the present cab is in the space of its model, by its name in the .mmd: a control, a gauge or a lamp
+    std::optional<glm::vec3> ElementOffset( std::string_view const Label ) const {
+        return m_controlmapper.place( Label ); }
     // the levers of the cab a hand can take (vr)
     std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1

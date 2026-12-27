@@ -1,0 +1,207 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "application/drivinglesson.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+#include <nlohmann/json.hpp>
+
+namespace driving_lesson
+{
+
+namespace
+{
+
+// a mistake in the file, told to its author
+std::optional<step> parse_step(nlohmann::json const &Entry, std::string &Error)
+{
+	if (false == Entry.is_object() || false == Entry.contains("text") || false == Entry["text"].is_object() || Entry["text"].empty())
+	{
+		Error = "no text";
+		return std::nullopt;
+	}
+	step result;
+	for (auto const &[language, text] : Entry["text"].items())
+		result.texts.try_emplace(language, text.get<std::string>());
+	result.command = Entry.value("command", std::string{});
+	result.control = Entry.value("control", std::string{});
+	result.once = Entry.value("once", false);
+
+	auto const done{Entry.value("done", nlohmann::json::object())};
+	result.done.hint = done.value("hint", std::string{});
+	result.done.parameter = done.value("parameter", 0.f);
+	result.done.measure = done.value("measure", std::string{});
+	if (done.contains("min"))
+		result.done.least = done["min"].get<float>();
+	if (done.contains("max"))
+		result.done.most = done["max"].get<float>();
+	if (result.done.hint.empty() == result.done.measure.empty())
+	{
+		Error = R"("done" needs either "hint" or "measure")";
+		return std::nullopt;
+	}
+	if (false == result.done.measure.empty() && false == result.done.least.has_value() && false == result.done.most.has_value())
+	{
+		Error = R"("measure" needs "min" or "max")";
+		return std::nullopt;
+	}
+	return result;
+}
+
+} // namespace
+
+std::optional<lesson> parse(std::string const &Text, std::string &Error)
+{
+	try
+	{
+		// a mark of the encoding, which some editors leave at the start, isn't a part of the file
+		auto const start{Text.starts_with("\xEF\xBB\xBF") ? Text.begin() + 3 : Text.begin()};
+		auto const file{nlohmann::json::parse(start, Text.end(), nullptr, true, true)};
+		if (false == file.is_object() || false == file.contains("steps") || false == file["steps"].is_array() || file["steps"].empty())
+		{
+			Error = "no steps";
+			return std::nullopt;
+		}
+		lesson result;
+		for (auto const &entry : file["steps"])
+		{
+			std::string error;
+			auto parsed{parse_step(entry, error)};
+			if (false == parsed.has_value())
+			{
+				Error = std::format("step {}: {}", result.steps.size() + 1, error);
+				return std::nullopt;
+			}
+			result.steps.emplace_back(std::move(*parsed));
+		}
+		return result;
+	}
+	catch (nlohmann::json::exception const &e)
+	{
+		Error = e.what();
+		return std::nullopt;
+	}
+}
+
+std::string file_name(std::string_view const Scenario)
+{
+	auto const dot{Scenario.rfind('.')};
+	auto const folder{Scenario.find_last_of("/\\")};
+	auto const cut{dot != std::string_view::npos && (folder == std::string_view::npos || dot > folder)};
+	return std::string{cut ? Scenario.substr(0, dot) : Scenario} + ".lesson.json";
+}
+
+std::string text(step const &Step, std::string_view const Language)
+{
+	for (auto const language : {Language, std::string_view{"en"}})
+	{
+		if (auto const found{Step.texts.find(language)}; found != Step.texts.end())
+			return found->second;
+	}
+	return Step.texts.empty() ? std::string{} : Step.texts.begin()->second;
+}
+
+bool in_range(condition const &Condition, float const Value)
+{
+	return (false == Condition.least.has_value() || Value >= *Condition.least) && (false == Condition.most.has_value() || Value <= *Condition.most);
+}
+
+progress::progress(std::vector<bool> Once) : m_once{std::move(Once)}, m_kept(m_once.size(), false) {}
+
+std::size_t progress::first_open(std::vector<bool> const &Met) const
+{
+	for (std::size_t index{0}; index < m_once.size(); ++index)
+	{
+		if (false == m_kept[index] && (index >= Met.size() || false == Met[index]))
+			return index;
+	}
+	return m_once.size();
+}
+
+void progress::update(std::vector<bool> const &Met, double const Deltatime)
+{
+	if (finished())
+		return;
+	auto const moved_to = [&](std::size_t const Index) {
+		m_current = Index;
+		m_settle = 0.0;
+		for (std::size_t index{0}; index < Index; ++index)
+			m_kept[index] = m_kept[index] || m_once[index];
+	};
+	if (false == m_started)
+	{
+		m_started = true;
+		moved_to(first_open(Met));
+		return;
+	}
+	if (ticked())
+	{
+		m_tick -= Deltatime;
+		// the step may have come undone meanwhile: the lesson stays at it then
+		if (false == ticked())
+			moved_to(first_open(Met));
+		return;
+	}
+	auto const target{first_open(Met)};
+	if (target == m_current)
+	{
+		m_settle = 0.0;
+		return;
+	}
+	m_settle += Deltatime;
+	if (target < m_current && m_settle >= undoneTime)
+	{
+		moved_to(target);
+	}
+	else if (target > m_current && m_settle >= settleTime)
+	{
+		m_settle = 0.0;
+		m_tick = tickTime;
+	}
+}
+
+pointer place(glm::vec3 const &Point, float const Fov, glm::vec2 const &Screen, float const Margin)
+{
+	auto constexpr nearest{0.05f};
+	auto const half{Screen * 0.5f};
+	auto const focal{half.y / std::tan(Fov * 0.5f)}; // pixels to a unit of the tangent
+	auto const inner{glm::max(half - glm::vec2{Margin}, glm::vec2{1.f})};
+	auto const depth{-Point.z};
+
+	pointer result;
+	glm::vec2 offset;
+	if (depth > nearest)
+	{
+		offset = glm::vec2{Point.x, -Point.y} * (focal / depth);
+		result.scale = focal / depth;
+		if (std::abs(offset.x) <= inner.x && std::abs(offset.y) <= inner.y)
+		{
+			result.visible = true;
+			result.position = half + offset;
+			return result;
+		}
+	}
+	else
+	{
+		// behind the back: the head is turned to the side the element is nearer from
+		auto const length{std::max(glm::length(Point), nearest)};
+		offset = glm::vec2{Point.x < 0.f ? -inner.x : inner.x, -Point.y / length * inner.y};
+	}
+	auto const length{glm::length(offset)};
+	result.direction = length > 0.f ? offset / length : glm::vec2{1.f, 0.f};
+	auto const reach{std::min(inner.x / std::max(std::abs(result.direction.x), 1e-4f), inner.y / std::max(std::abs(result.direction.y), 1e-4f))};
+	result.position = half + result.direction * reach;
+	return result;
+}
+
+} // namespace driving_lesson
