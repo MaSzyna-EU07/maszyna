@@ -29,8 +29,8 @@ namespace unreferred_names {
 // which join a name to what follows it
 void CountWords(std::string_view Text, std::unordered_map<std::string_view, std::size_t> &Counts);
 
-// whether the test takes a word of the text, in lower case, the words split as CountWords() splits them
-bool AnyWord(std::string_view Text, std::function<bool(std::string_view)> const &Test);
+// whether the test takes the name of a model instance of the text (node <range> <range> <name> model), in lower case; no other word
+bool AnyModel(std::string_view Text, std::function<bool(std::string_view)> const &Test);
 
 // what Lua scripts may name a node by: their words, split as CountWords() splits them, and their string literals of two characters or
 // more, of which a name may be built. a quote in a comment opens no literal, and one not closed on its line is none

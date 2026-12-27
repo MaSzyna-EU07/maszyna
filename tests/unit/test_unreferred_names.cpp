@@ -53,11 +53,23 @@ TEST_CASE("unreferred names: the models Lua gives a skin to are known by a liter
 	CHECK(built.SkinsBuiltNames());
 }
 
-TEST_CASE("unreferred names: a word of a text is given to the test in lower case, whole") {
-	auto const lamp{[](std::string_view const word) { return word == "lampa1"; }};
-	CHECK(unreferred_names::AnyWord("node 1 0 Lampa1 model 0 0 0 0 a.t3d none endmodel", lamp));
-	CHECK_FALSE(unreferred_names::AnyWord("node 1 0 lampa12 model 0 0 0 0 a.t3d none endmodel", lamp));
-	CHECK_FALSE(unreferred_names::AnyWord("", lamp));
+TEST_CASE("unreferred names: only the names of the models of a text are given to the test, in lower case") {
+	auto const lamp{[](std::string_view const name) { return name == "lampa1"; }};
+	CHECK(unreferred_names::AnyModel("node 1 0 Lampa1 model 0 0 0 0 a.t3d none endmodel", lamp));
+	CHECK(unreferred_names::AnyModel("node;1;0;// model\n\"lampa1\" /* its\nname */ model 0 0 0 0 a.t3d none endmodel", lamp));
+	CHECK_FALSE(unreferred_names::AnyModel("node 1 0 lampa12 model 0 0 0 0 a.t3d none endmodel", lamp));
+	CHECK_FALSE(unreferred_names::AnyModel("node 1 0 none model 0 0 0 0 lampa1 lampa1 endmodel // node 1 0 lampa1 model", lamp));
+	CHECK_FALSE(unreferred_names::AnyModel("", lamp));
+
+	// a script which builds a name, with literals and words any statement has
+	unreferred_names::ScriptNames lua;
+	lua.Add("model_settexture_n(\"lampa\" .. n, 1, 'none')\nx = 0 - 1\nlocal node, model = nil");
+	REQUIRE(lua.SkinsBuiltNames());
+	auto const built{[&lua](std::string_view const name) { return lua.Name(name); }};
+	CHECK_FALSE(unreferred_names::AnyModel("node -1 0 tree_7 model 1 0 0 0 tree.t3d none endmodel\ninclude tree.inc none 1 0 end\n", built));
+	CHECK(unreferred_names::AnyModel("node -1 0 tree_7 model 1 0 0 0 tree.t3d none endmodel\nnode -1 0 lampa7 model 1 0 0 0 a.t3d none endmodel\n", built));
+	// a model with no name has none to be built
+	CHECK_FALSE(unreferred_names::AnyModel("node -1 0 none model 1 0 0 0 tree.t3d none endmodel", built));
 }
 
 TEST_CASE("unreferred names: a quote in a Lua comment opens no literal, and one left open ends with its line") {

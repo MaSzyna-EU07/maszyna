@@ -1158,7 +1158,7 @@ FoundTile searchTile(std::size_t const file, std::string const &package, std::st
 	auto models{false};
 	eachStatement(*region, [&found, &models, &wanted](Statement const &statement) {
 		models = models || MakesModel(statement, wanted);
-		found.text = found.text || unreferred_names::AnyWord(statement.Words(), wanted);
+		found.text = found.text || unreferred_names::AnyModel(statement.Words(), wanted);
 	});
 	// one which can't be read is told of as it's streamed. a tile to be made whole is read again, with the instances of the prefabs the
 	// search passes over

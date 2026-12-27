@@ -2186,7 +2186,8 @@ that line end is inside its words.
   the compile is in the tiles of the surroundings, and in no index: when an event, a signal, a support of the catenary, a new turntable
   or a Lua script (`model_settexture_n`) names a model the load hasn't, the files of the tiles are read through for it, on threads, and
   the model is made at the start, its tile leaving it out as it is streamed (`make_surroundings_models()`). With every name found no
-  tile is read. A name which is nowhere has them read at each load, until the reference is mended.
+  tile is read. A name which is nowhere has them read at each load, until the reference is mended, and so has a script which builds the
+  name it gives to `model_settexture_n`, or keeps it in a variable, as what it names isn't known ahead.
   In the text form a name is a line `name <kind> <region> <streamed> <name>`, which the text a starter reads leaves out. It holds no statement and no text of a file: the stored scenario and the stored files
   hold those as records, and `eu07 -scenario-index` puts them back into the text a starter reads. A file of the text form, written before, is read too
   (`scenario_index::Decode()`). A starter gets the text form from `eu07 -scenario-index <scenery folder> <scenario> <file>`; StarterNG
