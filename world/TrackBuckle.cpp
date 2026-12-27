@@ -25,9 +25,11 @@ namespace {
 double constexpr check_interval { 60.0 };
 // what the buckling by the heat keeps between the updates
 struct HeatState {
-    // the tracks the temperature can buckle, found at the first check
+    // the tracks the temperature can buckle, found at the first check and again once the tracks of the scenery change
     std::vector<TTrack *> sites;
     bool sitesFound { false };
+    // how many tracks the scenery had then: a region loaded during the game (world.regions) brings more
+    std::size_t trackCount { 0 };
     double clock { 0.0 };
     // the tracks to buckle under a train, done with the next update rather than amid the moves of the vehicles
     std::vector<TTrack *> due;
@@ -179,8 +181,10 @@ void TTrack::update_buckling( double const Deltatime ) {
         return;
     }
     auto &heat { heating() };
-    if( false == heat.sitesFound ) {
+    if( auto const count { simulation::Paths.sequence().size() }; false == heat.sitesFound || count != heat.trackCount ) {
         heat.sitesFound = true;
+        heat.trackCount = count;
+        heat.sites.clear();
         for( auto *track : simulation::Paths.sequence() ) {
             if( track != nullptr && track->buckles_by_heat() ) {
                 heat.sites.push_back( track );

@@ -1289,9 +1289,10 @@ TrackPoint *AtpTool::create(TrackPointDefinition const &Definition)
 	data.range_max = -1.0;
 	data.layer = scene::Layers.active(); // null_handle unless the scenery was opened for editing
 	data.name = pointName(Definition.system);
-	auto *point{new TrackPoint(data)};
-	point->Define(Definition);
-	point->mark_dirty();
+	auto made{std::make_unique<TrackPoint>(data)};
+	made->Define(Definition);
+	made->mark_dirty();
+	auto *point{made.release()};
 	simulation::TrackPoints.insert(point);
 	scene::Layers.count(point->layer(), scene::layer_item::track);
 	point->Bind();

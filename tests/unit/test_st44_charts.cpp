@@ -96,7 +96,7 @@ void make_stand(test::vehicle &Loco) {
 // the generator on a resistor: no shunting, no slip relays
 void on_resistor(test::vehicle &Loco) {
 	Loco->ShuntResistanceForTest().config.pickUp = {1e9, 1e9};
-	circuit_for_test(Loco.physics()).CircuitForTest().config.slipRelayVoltage = 0.0;
+	circuit_for_test(Loco.physics()).CircuitForTest().config.slipRelay.voltage = 0.0;
 	Loco->WheelsetsForTest().config.dry.mu0 = 5.0;
 }
 

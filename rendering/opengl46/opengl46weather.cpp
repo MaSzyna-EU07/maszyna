@@ -434,11 +434,10 @@ void opengl46_weather::draw_stars(glm::mat4 const &View, float const Sunangle, d
 	glProgramUniformMatrix4fv(m_stars_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(toworld));
 	glProgramUniformMatrix4fv(m_stars_program->Handle(), 1, 1, GL_FALSE, glm::value_ptr(toview));
 	glProgramUniform4fv(m_stars_program->Handle(), 2, 1, glm::value_ptr(params));
-	glEnable(GL_PROGRAM_POINT_SIZE);
+	// the size of the points comes from the program, as for all of the renderer (GL_PROGRAM_POINT_SIZE, on since init_viewport())
 	glBlendFunc(GL_ONE, GL_ONE);
 	m_stars_vao->bind();
 	glDrawArrays(GL_POINTS, 0, m_stars_count);
-	glDisable(GL_PROGRAM_POINT_SIZE);
 	gl::vao::unbind();
 }
 

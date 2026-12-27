@@ -52,7 +52,8 @@ struct registry
 	std::unordered_map<std::uint64_t, entry> live;
 	// the last ones let go, the oldest first
 	std::deque<entry> freed;
-} g_registry; // no static of a function: the resources let go at the end of the program are noted as well
+};
+registry g_registry; // no static of a function: the resources let go at the end of the program are noted as well
 std::size_t constexpr freed_kept{16384};
 
 void add(std::uint64_t const Handle, entry &&Entry)
