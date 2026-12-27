@@ -249,20 +249,34 @@ outlet_map collect_outlets( name_map<bool> &used ) {
     return outletof;
 }
 
-// the feeders whose disconnector isn't in the file of their substation: they give no current, so the log says it
-void report_lost_disconnectors() {
-    std::unordered_set<std::string> listed;
+// the disconnector Name a feeder of a substation in the file File goes through: the one of that file, otherwise the first of another
+// one, as with the cables between them; catenary_disconnector_size() - none
+std::size_t disconnector_of_feeder( std::string const &Name, std::string const &File ) {
+    auto found { catenary_disconnector_size() };
     for( std::size_t index = 0; index < catenary_disconnector_size(); ++index ) {
-        if( auto const *item { catenary_disconnector_get( index ) }; item != nullptr ) { listed.insert( catenary_disconnector_file( index ) + '\n' + item->name ); }
+        if( auto const *item { catenary_disconnector_get( index ) }; item == nullptr || item->name != Name ) { continue; }
+        if( catenary_disconnector_file( index ) == File ) { return index; }
+        found = std::min( found, index );
     }
+    return found;
+}
+
+// the disconnectors the feeders go through. A feeder with a disconnector which isn't there gives no current, so the log says it
+std::unordered_set<std::size_t> feeder_disconnectors() {
+    std::unordered_set<std::size_t> taken;
     for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
         auto const *station { catenary_substation_get( index ) };
         if( station == nullptr ) { continue; }
         for( auto const &outlet : station->outlets ) {
-            if( outlet.disconnector.empty() || listed.contains( catenary_substation_file( index ) + '\n' + outlet.disconnector ) ) { continue; }
+            if( outlet.disconnector.empty() ) { continue; }
+            if( auto const found { disconnector_of_feeder( outlet.disconnector, catenary_substation_file( index ) ) }; found < catenary_disconnector_size() ) {
+                taken.insert( found );
+                continue;
+            }
             ErrorLog( "Bad catenary: feeder \"" + station->name + "." + outlet.name + "\" goes through disconnector \"" + outlet.disconnector + "\", which isn't there" );
         }
     }
+    return taken;
 }
 
 // zasilacz wpisany w scenerię
@@ -377,13 +391,13 @@ void add_cable( std::size_t const A, std::size_t const B, span_numbers const &in
 }
 
 // a disconnector with a cable: of the feeder which points at it, to another disconnector, or of the power source of its span
-void add_cable_or_feed( std::size_t const item, span_numbers const &index, outlet_map const &outletof, feed_map &feeds, std::vector<catenary_power::link_input> &links ) {
+void add_cable_or_feed( std::size_t const item, span_numbers const &index, outlet_map const &outletof, std::unordered_set<std::size_t> const &taken, feed_map &feeds, std::vector<catenary_power::link_input> &links ) {
     auto const &data { *catenary_disconnector_get( item ) };
     if( data.to_point == "-" && catenary_disconnector_cable_end( item ) >= catenary_disconnector_size() ) {
         add_feed( item, data, index, outletof, feeds );
         return;
     }
-    if( outletof.contains( data.name ) ) {
+    if( taken.contains( item ) ) {
         ErrorLog( "Bad catenary: a feeder goes through disconnector \"" + data.name + "\", its cable can't go to another disconnector as well" );
         add_feed( item, data, index, outletof, feeds );
         return;
@@ -394,7 +408,7 @@ void add_cable_or_feed( std::size_t const item, span_numbers const &index, outle
         return;
     }
     // once for the two of them; one of a feeder has been reported above
-    if( item < other && false == outletof.contains( catenary_disconnector_get( other )->name ) ) { add_cable( item, other, index, links ); }
+    if( item < other && false == taken.contains( other ) ) { add_cable( item, other, index, links ); }
 }
 
 // łączniki 0642 / 0648 (z innym łańcuchem) i 0650 / 0652 (przez linię 3 kV): zawsze zamknięte
@@ -444,7 +458,7 @@ void rebuild() {
     name_map<bool> used;
     for( auto const &input : inputs ) { used.try_emplace( input.power, true ); }
     auto const outletof { collect_outlets( used ) };
-    report_lost_disconnectors();
+    auto const taken { feeder_disconnectors() };
     auto sources { collect_sources( used ) };
     // odłączniki: punkty łańcuchów jako końce przęseł; z kablem zasilacza - przyłącze zasilacza przęsła po stronie "od"
     std::vector<catenary_power::link_input> links;
@@ -453,7 +467,7 @@ void rebuild() {
     for( std::size_t item = 0; item < catenary_disconnector_size(); ++item ) {
         auto const *data { catenary_disconnector_get( item ) };
         if( data == nullptr ) { continue; }
-        if( data->to_chain == "cable" ) { add_cable_or_feed( item, index, outletof, feeds, links ); }
+        if( data->to_chain == "cable" ) { add_cable_or_feed( item, index, outletof, taken, feeds, links ); }
         else { add_disconnector( item, *data, index, links ); }
     }
     add_connections( index, links );

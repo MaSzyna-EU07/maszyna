@@ -9787,7 +9787,20 @@ struct substation_place
 	bool toggled{false};
 };
 
-// odłącznik odpływu: lista z odłącznikami z kablem zasilacza pliku File; true - zmiana (w Changed)
+std::string feeder_of_disconnector(std::string_view const File, std::string_view const Name);
+
+// what a disconnector with a cable serves already: the feeder ("substation.feeder") which goes through it or the disconnector at the other
+// end of its cable; empty - it's free
+std::string disconnector_taken_by(std::size_t const Index)
+{
+	if (auto const feeder{feeder_of_disconnector(catenary_disconnector_file(Index), catenary_disconnector_get(Index)->name)}; false == feeder.empty())
+		return feeder;
+	auto const *other{catenary_disconnector_get(catenary_disconnector_cable_end(Index))};
+	return other != nullptr ? other->name : std::string{};
+}
+
+// odłącznik odpływu: lista z odłącznikami z kablem zasilacza pliku File, zajęte przez inny odpływ albo kabel wyszarzone; true - zmiana
+// (w Changed)
 bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string_view const File, catenary::substation_outlet &Changed)
 {
 	auto changed{false};
@@ -9804,7 +9817,10 @@ bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string_vi
 			auto const *item{catenary_disconnector_get(k)};
 			if (item == nullptr || item->to_chain != "cable" || catenary_disconnector_file(k) != File)
 				continue;
-			if (ImGui::Selectable(item->name.c_str(), item->name == Outlet.disconnector))
+			auto const chosen{item->name == Outlet.disconnector};
+			auto const taken{chosen ? std::string{} : disconnector_taken_by(k)};
+			auto const label{taken.empty() ? item->name : item->name + " (" + taken + ")"};
+			if (ImGui::Selectable(label.c_str(), chosen, taken.empty() ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled))
 			{
 				Changed.disconnector = item->name;
 				changed = true;
@@ -9823,11 +9839,18 @@ bool outlet_on_selected_pole(catenary_editor &Editor, int const Selected, catena
 	auto changed{false};
 	if (ImGui::SmallButton(STR_C("On the selected pole")))
 	{
-		std::string status;
+		auto &status{Editor.m_catenary.status};
 		if (auto const made{feeder_disconnector_at(Editor, static_cast<std::size_t>(Selected), status)}; false == made.empty())
 		{
-			Changed.disconnector = made;
-			changed = true;
+			// one standing there already may serve another feeder or a cable
+			auto const index{disconnector_index(made)};
+			if (auto const taken{made == Changed.disconnector || index < 0 ? std::string{} : disconnector_taken_by(static_cast<std::size_t>(index))}; false == taken.empty())
+				status = format(STR_C("Disconnector %s on this pole is taken already: %s"), made.c_str(), taken.c_str());
+			else
+			{
+				Changed.disconnector = made;
+				changed = true;
+			}
 		}
 	}
 	if (ImGui::IsItemHovered())

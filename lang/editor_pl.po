@@ -17988,6 +17988,9 @@ msgstr "Numer zasilacza: tor nieparzysty 10 od strony niższego kilometra, 30 od
 msgid "(nearest span)"
 msgstr "(najbliższe przęsło)"
 
+msgid "Disconnector %s on this pole is taken already: %s"
+msgstr "Odłącznik %s na tym słupie jest już zajęty: %s"
+
 msgid "The disconnector with the feeder cable through which this feeder goes into the catenary; none - one cable to the nearest span of the substation"
 msgstr "Odłącznik z kablem zasilacza, przez który ten odpływ wchodzi w sieć; brak – jeden kabel do najbliższego przęsła podstacji"
 
