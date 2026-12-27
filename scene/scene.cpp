@@ -3821,7 +3821,7 @@ basic_region::RaiseCellReach( std::span<cell_reach const> const Reach ) {
             ++refused;
             continue;
         }
-        auto &[ section, cell ] { found->second };
+        auto const &[ section, cell ] { found->second };
         section->RaiseCellReach( *cell, reach.radius );
     }
     return refused;

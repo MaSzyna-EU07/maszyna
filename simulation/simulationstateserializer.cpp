@@ -1497,12 +1497,12 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
     }
     WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, {} names of the logic)", file, index.trainsets.size(), index.names.size() ) );
     // beside it, the reach of the cells of the catenary, for a load which streams the surroundings (world/tractionreach.h)
-    auto const reachfile { FileOnDiskToWrite( traction_reach::FileName( Global.asCurrentSceneryPath, scenario ) ) };
+    std::filesystem::path const reachfile { FileOnDiskToWrite( traction_reach::FileName( Global.asCurrentSceneryPath, scenario ) ) };
     if( auto const failure { traction_reach::Write( reachfile, Loading.scratchpad.tractionreach ) }; false == failure.empty() ) {
         ErrorLog( std::format( "Bad world source: the reach of the cells of the catenary: {}", failure ) );
         return;
     }
-    WriteLog( std::format( R"(World source: the reach of the cells of the catenary written: "{}", {} cells)", reachfile, Loading.scratchpad.tractionreach.size() ) );
+    WriteLog( std::format( R"(World source: the reach of the cells of the catenary written: "{}", {} cells)", reachfile.string(), Loading.scratchpad.tractionreach.size() ) );
 }
 
 // a load which streams the surroundings: the cells of the catenary made to reach as far as the load of the text had them, from the file
