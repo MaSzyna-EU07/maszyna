@@ -11,8 +11,6 @@
 #include "world/catenary_scene.h"
 
 #include <cstddef>
-#include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -289,12 +287,8 @@ TEST_CASE("catenary scene: a chain doesn't go to a file which the scenery doesn'
 	test::catenary_world::session const session{test::catenary_world::fittings::none};
 	load(line, "net.txt");
 	catenary_scene_resolve();
-	auto const folder{std::filesystem::temp_directory_path() / "eu07_catenary_scene_move"};
-	std::filesystem::create_directories(folder);
-	std::ofstream{folder / "foreign.txt"} << "// of another scenery\n";
-	std::ofstream{folder / "empty.txt"} << "// all of it moved out\n";
 	auto const scenery{Global.asCurrentSceneryPath};
-	Global.asCurrentSceneryPath = folder.generic_string() + "/";
+	Global.asCurrentSceneryPath = std::string{EU07_UNIT_TESTS_DATA} + "/catenary_scene_move/";
 
 	// included by the scenery, though it has no entries
 	catenary_scene_load("empty.txt");
@@ -305,7 +299,6 @@ TEST_CASE("catenary scene: a chain doesn't go to a file which the scenery doesn'
 	auto const moved{catenary_scene_move(0, "new.txt", true)};
 
 	Global.asCurrentSceneryPath = scenery;
-	std::filesystem::remove_all(folder);
 	CHECK(refused.on_disk);
 	CHECK(refused.total() == 0);
 	CHECK_FALSE(moved.on_disk);

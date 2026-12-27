@@ -12590,8 +12590,7 @@ catenary_scene_load( std::string const &filename, double const *Offset ) {
         // the scenery includes it all the same: the editor may put entries into it. Not into one which is there and can't be read, the save
         // would write over what nobody saw
         auto const path { Global.asCurrentSceneryPath + filename };
-        std::error_code error;
-        if( std::filesystem::exists( path, error ) && false == std::ifstream { path }.is_open() ) { return; }
+        if( std::error_code error; std::filesystem::exists( path, error ) && false == std::ifstream { path }.is_open() ) { return; }
         known_files().layers.try_emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
         if( file_named( filename ) == nullptr ) {
             scene_file known;
@@ -13939,8 +13938,7 @@ bool
 fed_from( std::size_t const Index, std::string const &Station ) {
     auto const supplies { [ station = lower_case( Station ) ]( std::string const &Power ) { return lower_case( Power ) == station; } };
     TTraction *span { nullptr };
-    int end { 0 };
-    if( catenary_disconnector_feed( Index, span, end ) ) { return supplies( span->asPowerSupplyName ); }
+    if( int end { 0 }; catenary_disconnector_feed( Index, span, end ) ) { return supplies( span->asPowerSupplyName ); }
     auto const &item { Disconnectors[ Index ] };
     return std::ranges::any_of( Chains, [ & ]( scene_chain const &Chain ) {
         return false == Chain.removed && Chain.file == item.file && Chain.data.name == item.data.from_chain
@@ -13968,7 +13966,7 @@ outlet_means( scene_substation const &Station, std::string_view const Name, std:
 
 // the outlets of the substations, in whichever file they are, follow the new name of the disconnector they mean
 void
-repoint_outlets( std::size_t const Index, std::string const &Name ) {
+repoint_outlets( std::size_t const Index, std::string_view const Name ) {
     auto const old { Disconnectors[ Index ].data.name };
     for( std::size_t index = 0; index < Substations.size(); ++index ) {
         auto const &station { Substations[ index ] };
@@ -13986,7 +13984,7 @@ repoint_outlets( std::size_t const Index, std::string const &Name ) {
 
 // the disconnectors whose cable is written to go to this one, in whichever file they are, follow its new name
 void
-repoint_cables( std::size_t const Index, std::string const &Name ) {
+repoint_cables( std::size_t const Index, std::string_view const Name ) {
     for( std::size_t other = 0; other < Disconnectors.size(); ++other ) {
         if( cable_named( other ) != Index ) { continue; }
         auto data { Disconnectors[ other ].data };
@@ -15307,10 +15305,8 @@ cable_claimant( std::size_t const Index ) {
 bool
 catenary_disconnector_rename( std::size_t const Index, std::string const &Name ) {
     if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed || Name.empty() || Name == "none" || Name.find_first_of( " \t;\"" ) != std::string::npos ) { return false; }
-    auto const old { Disconnectors[ Index ].data.name };
-    if( Name == old ) { return true; }
-    auto const &file { Disconnectors[ Index ].file };
-    if( std::ranges::any_of( Disconnectors, [ &file, &Name ]( scene_disconnector const &Other ) { return false == Other.removed && Other.file == file && Other.data.name == Name; } ) ) {
+    if( Name == Disconnectors[ Index ].data.name ) { return true; }
+    if( auto const &file { Disconnectors[ Index ].file }; std::ranges::any_of( Disconnectors, [ &file, &Name ]( scene_disconnector const &Other ) { return false == Other.removed && Other.file == file && Other.data.name == Name; } ) ) {
         return false;
     }
     repoint_outlets( Index, Name );

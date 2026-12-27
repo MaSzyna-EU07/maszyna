@@ -7134,7 +7134,7 @@ int catenary_editor::catenary_connect_join(connect_ends const &Ends)
 	if (chaina != nullptr)
 	{
 		// From's chain with From last, then To (and To's chain from To on)
-		auto const first{*chaina};
+		auto const first{*chaina}; // a copy: the disconnectors follow from the chain as it was before the update below
 		auto const second{chainb != nullptr ? *chainb : catenary::chain{}};
 		auto const turned{pa == 0 && first.suspensions.size() > 1};
 		auto changed{first};
