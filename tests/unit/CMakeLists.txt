@@ -86,6 +86,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
 	# and the table of the commands of the editor, its keys and icons
 	"${CMAKE_SOURCE_DIR}/editor/editorCommands.cpp"
+	# and the lists the user makes in it: the presets of the tracks and the sets of models (test_editor_lists.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorTrackPresets.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorModelSets.cpp"
 	# and the description and the journal of the saves the editor keeps beside a scenery
 	"${CMAKE_SOURCE_DIR}/editor/sceneryJournal.cpp"
 	# and the files of a scenery its version control keeps
@@ -141,6 +144,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the weather made of the climate of a place
 	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
+	# and the place of the sun and the moon on the sky (test_celestial_body.cpp)
+	"${CMAKE_SOURCE_DIR}/environment/celestialbody.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
 	# the lines a thread records rather than logs, for another thread to log in their place (test_log_recording.cpp)
 	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
@@ -222,6 +227,11 @@ add_executable(${UNIT_TESTS_NAME}
 	# the planes of the view frustum far from the zero of the world (test_frustum.cpp), with the matrix stack they read
 	"${CMAKE_SOURCE_DIR}/rendering/frustum.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/openglmatrixstack.cpp"
+	# and the camera of the renderers, the cascades of the sun shadows fitted to its view and the temporal anti-aliasing (test_shadowfit.cpp,
+	# test_temporalaa.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/openglcamera.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadowfit.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/temporalaa.cpp"
 	# the hints for the driver and what the AI does for them (test_driver_hints_characterisation.cpp), with the rest of the driver stood in for
 	"${CMAKE_SOURCE_DIR}/application/driverhints.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys

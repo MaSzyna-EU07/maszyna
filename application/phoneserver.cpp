@@ -601,12 +601,14 @@ PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::stri
 	auto const address{localOnly ? asio::ip::address_v4::loopback() : asio::ip::address_v4::any()};
 	impl->hub.page = std::move(page);
 	auto listening{false};
-	for (auto attempt{0}; attempt < attempts && false == listening && port + attempt <= 0xFFFF; ++attempt)
+	auto attempt{0};
+	while (attempt < attempts && false == listening && port + attempt <= 0xFFFF)
 	{
 		auto reason{listenOn(impl->acceptor, address, static_cast<std::uint16_t>(port + attempt))};
 		listening = reason.empty();
 		if (false == listening)
 			impl->rejected.push_back(std::move(reason));
+		++attempt;
 	}
 	if (false == listening)
 	{

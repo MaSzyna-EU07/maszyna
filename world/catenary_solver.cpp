@@ -323,6 +323,34 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
     return span_solver( Type, Input ).solve( Samplestep );
 }
 
+namespace {
+
+double shortest_hanger( span_result const &Span ) { return std::ranges::min( Span.hangers, {}, &hanger::length ).length; }
+
+} // namespace
+
+span_result SolveSpanAbove( network_type const &Type, span_input const &Input, double const Samplestep ) {
+
+    auto result { solve_span( Type, Input, Samplestep ) };
+    auto const start { Input.height_start >= 0.0 ? Input.height_start : Type.structure_height };
+    auto const end { Input.height_end >= 0.0 ? Input.height_end : Type.structure_height };
+    auto const needed { std::min( kShortestHanger, 0.5 * ( std::min( start, end ) - Type.messenger_stack ) ) };
+    if( needed <= 0.0 || shortest_hanger( result ) >= needed ) { return result; }
+    // najmniejszy mnożnik naciągu, przy którym wieszaki się mieszczą
+    auto type { Type };
+    auto low { 1.0 };
+    auto high { 32.0 };
+    for( int step = 0; step < 16; ++step ) {
+        auto const middle { 0.5 * ( low + high ) };
+        type.messenger_tension = Type.messenger_tension * middle;
+        type.y_tension = Type.y_tension * middle;
+        ( shortest_hanger( solve_span( type, Input, Samplestep ) ) >= needed ? high : low ) = middle;
+    }
+    type.messenger_tension = Type.messenger_tension * high;
+    type.y_tension = Type.y_tension * high;
+    return solve_span( type, Input, Samplestep );
+}
+
 span_result solve_free_span( network_type const &Type, double const Length, double const Heightstart, double const Heightend, double const Samplestep ) {
 
     if( Length <= 0.0 ) { throw std::invalid_argument( "span length must be positive" ); }

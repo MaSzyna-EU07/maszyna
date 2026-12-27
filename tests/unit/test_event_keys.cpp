@@ -29,7 +29,7 @@ std::vector<user_command> const &event_commands() {
 std::string posted(int const Key, int const Action, bool const Paused, std::string const &Has) {
 	std::string text;
 	input::press_event_key(
-	    Key, Action, Paused, [&Has](std::string const &Name) { return Name == Has ? &Has : nullptr; },
+	    Key, Action, Paused, [&Has](std::string_view const Name) { return Name == Has ? &Has : nullptr; },
 	    [&text](user_command const Command, double const Param1, double const Param2, int const Sent, std::uint16_t const Recipient, glm::vec3 const &Position, std::string const *Payload) {
 		    text += std::format("{} {} {} {} {} {} {};", simulation::Commands_descriptions[static_cast<std::size_t>(Command)].name, Param1, Param2, Sent == GLFW_PRESS ? "press" : "other", Recipient,
 		                        Position == glm::vec3{0.f} ? "here" : "elsewhere", *Payload);
@@ -108,12 +108,14 @@ TEST_CASE("network: the commands keep the numbers of the version of the protocol
 
 	auto const &commands{simulation::Commands_descriptions};
 	std::size_t number{0};
-	for (std::string name; std::getline(kept, name); ++number) {
+	std::string name;
+	while (std::getline(kept, name)) {
 		if (name.ends_with('\r'))
 			name.pop_back(); // of the checkout
 		CAPTURE(number);
 		REQUIRE(number < commands.size());
 		REQUIRE(commands[number].name == name);
+		++number;
 	}
 	CHECK(number > 0);
 	// the ones added later, which a game of the same version may not know: it drops the connection which sends them

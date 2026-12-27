@@ -669,9 +669,9 @@ void target_maker::makeBloom(VkFormat const Bloomformat) const
 	auto const sizes{gfx::exposure_settings::bloom_sizes(static_cast<int>(targets.output_extent.width), static_cast<int>(targets.output_extent.height))};
 	auto bloomok{true};
 	// after a level which can't be made no other is
-	for (std::size_t level = 0; level < sizes.size(); ++level)
+	for (auto const &size : sizes)
 	{
-		bloomok = bloomok && makeLevel(targets.bloom_down, sizes[level], Bloomformat, "bloom down");
+		bloomok = bloomok && makeLevel(targets.bloom_down, size, Bloomformat, "bloom down");
 	}
 	for (std::size_t level = 0; level + 1 < sizes.size(); ++level)
 	{
@@ -1986,19 +1986,20 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	pass_view view;
 	Config.viewport_camera.position() = Global.pCamera.Pos;
 
+	using enum rendermode;
 	switch (Mode)
 	{
-	case rendermode::color:
+	case color:
 		setupColourView(Viewport, Config, view, Znear, Zfar, Ignoredebug);
 		break;
-	case rendermode::shadows:
+	case shadows:
 		setupShadowView(Config, view, Znear, Zfar);
 		break;
-	case rendermode::pickcontrols:
-	case rendermode::pickscenery:
+	case pickcontrols:
+	case pickscenery:
 		setupPickView(Viewport, Config, view, Mode);
 		break;
-	case rendermode::reflections:
+	case reflections:
 		setupReflectionView(Config, view);
 		break;
 	default:
@@ -3514,7 +3515,7 @@ void vulkan14_renderer::render_reflection_face(viewport_config &Viewport)
 // the blocks the pass set is bound with
 void vulkan14_renderer::bindDrawState()
 {
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	if (draw.set_dirty)
 	{
 		bind_pass_set();

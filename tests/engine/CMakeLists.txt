@@ -23,6 +23,10 @@ add_executable(${ENGINE_TESTS_NAME}
 if(WITH_UART)
 	target_sources(${ENGINE_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/utilities/uart.cpp")
 endif()
+# the load of a vehicle, for test_load_model_change.cpp, and the load lying on a row of wagons, which it needs
+target_sources(${ENGINE_TESTS_NAME} PRIVATE
+	"${CMAKE_SOURCE_DIR}/vehicle/continuousload.cpp"
+	"${CMAKE_SOURCE_DIR}/vehicle/dynamic/load.cpp")
 if(WITH_HARDWARE_PROTOCOL_V2)
 	target_sources(${ENGINE_TESTS_NAME} PRIVATE
 		"${CMAKE_SOURCE_DIR}/hardware/hardware_manager.cpp"
