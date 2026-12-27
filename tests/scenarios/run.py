@@ -1634,11 +1634,14 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
     at, until = float(spec["at"]), float(spec["until"])
     vehicle = case.get("vehicle", f"autotest_{name}")
     scenery = build_scenery(case, game_dir, name, vehicle)
-    ini = out / "autotest.ini"
     # nothing but the snapshots is written: no physicslogs, no models converted in the game dir
     settings = ["convertmodels 0", *case.get("ini", []), *([f"randomseed {seed}"] if seed else [])]
-    ini.write_text(TEST_INI.format(timespeed=1.0, physicslog="no") + "".join(line + "\n" for line in settings),
-                   encoding="ascii")
+    inis = []
+    # the settings of one of the runs only, for a game saved with other ones than it's loaded with
+    for file, own in (("autotest.ini", spec.get("ini", [])), ("autotest_load.ini", spec.get("load_ini", []))):
+        inis.append(out / file)
+        inis[-1].write_text(TEST_INI.format(timespeed=1.0, physicslog="no")
+                            + "".join(line + "\n" for line in (*settings, *own)), encoding="ascii")
     physicslog = game_dir / "physicslog" / f"{vehicle}.dat"
     files = {key: out / f"{key}.snapshot" for key in ("first", "reference", "resaved", "continued")}
     runs = (
@@ -1656,8 +1659,8 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
             change_scenery(name, game_dir / "scenery" / scenery, spec.get("changes", []), vehicle)
             if refused:
                 expect = "error"
-        result = run_simulator(exe, game_dir, scenery, ini, physicslog, duration, float(case.get("timeout", 600)),
-                               False, say, expect_rows=False, extra_args=extra)
+        result = run_simulator(exe, game_dir, scenery, inis[index - 1], physicslog, duration,
+                               float(case.get("timeout", 600)), False, say, expect_rows=False, extra_args=extra)
         for kind, path in result.logs.items():
             shutil.move(path, out / f"{kind}_{index}.txt")
         if result.blackbox:

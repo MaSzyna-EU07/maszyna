@@ -76,6 +76,9 @@ void put_back_requested_scenario(bool Named);
 // the seed the snapshot to be loaded was taken with, if there's one to load and it tells: the scenery loads the same
 // way again only with the seed it was loaded with then
 std::optional<std::uint32_t> requested_seed();
+// the hours the timetables and the launchers of the scenery were moved by when the snapshot to be loaded was taken, if it tells: they
+// have to be moved by the same now, the clock being put back to the time of the snapshot
+std::optional<float> requested_time_offset();
 // the vehicle the player was in when the snapshot to be loaded was taken, if it tells
 std::string requested_player_vehicle();
 // whether the snapshot to be loaded was taken in a session which loaded the logic of the scenery whole, so this one has to as well

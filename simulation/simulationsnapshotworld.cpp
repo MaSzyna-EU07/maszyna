@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
+#include "simulation/yearday.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
@@ -320,6 +321,8 @@ void capture_header(document &Document)
 	auto &header{Document.add("snapshot", std::to_string(format_version))};
 	header.set("scenery", Global.SceneryFile);
 	header.set("seed", Global.random_seed);
+	// the hours the timetables and the launchers of the scenery were moved by, as it loaded
+	header.set("timeoffset", Global.ScenarioTimeOffset);
 	header.set("timer", Timer::GetTime());
 	// how many models came into the scenery. it isn't a part of the fingerprint: a model more or less doesn't refuse the snapshot, it
 	// says whether the places of the models without a name are what they were (model_finder)
@@ -351,7 +354,7 @@ bool apply_time(record const &Entry)
 	if (constexpr std::array<WORD, 13> days{0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 	    false == Entry.get("day", time.wDay, WORD{1}, days[time.wMonth]) && Entry.has("day"))
 		return false;
-	if (time.wMonth == 2 && time.wDay == 29 && false == ((time.wYear % 4 == 0 && time.wYear % 100 != 0) || time.wYear % 400 == 0))
+	if (time.wMonth == 2 && time.wDay == 29 && false == calendar::leap_year(time.wYear))
 	{
 		Entry.refuse("day", "the year isn't a leap one");
 		return false;
@@ -364,6 +367,7 @@ bool apply_time(record const &Entry)
 	    (false == Entry.get("milliseconds", milliseconds, 0.0, 999.999999) && Entry.has("milliseconds")))
 		return false;
 	Time.restore(time, milliseconds);
+	Environment.take_time_zone();
 	// the season goes by the date, and the weather by the season
 	Environment.compute_season(Time.year_day());
 	return true;
@@ -373,6 +377,8 @@ void capture_weather(document &Document)
 {
 	auto &entry{Document.add("weather", "now")};
 	entry.set("overcast", Global.Overcast).set("fog", Global.fFogEnd).set("temperature", Global.AirTemperature);
+	// the grip of the whole scenery, which an event can change (friction_event)
+	entry.set("friction", Global.fFriction);
 	// the wind: it changes now and then, by numbers drawn at random
 	std::vector<double> wind;
 	for (auto const value : Environment.wind_state())
@@ -399,6 +405,7 @@ void apply_weather(record const &Entry)
 	Entry.get("overcast", Global.Overcast, 0.f, 10.f);
 	Entry.get("fog", Global.fFogEnd, 0.f, big);
 	Entry.get("temperature", Global.AirTemperature, -100.f, 100.f);
+	Entry.get("friction", Global.fFriction, 0.f, 100.f);
 	Environment.compute_weather();
 	auto state{Environment.wind_state()};
 	if (auto const wind{Entry.numbers("wind")}; wind.size() == state.size())
@@ -825,6 +832,31 @@ bool apply_crossing(record const &Entry)
 		return false;
 	track->Segment = track->SwitchExtension->Segments[index];
 	return true;
+}
+
+// what the drivers of the cars found at the level crossings in the last second, and go by until they look again. each by the
+// point of the crossing and not by its tracks: a track named has to be there for the snapshot to be loaded, and this is little
+void capture_crossing_looks(document &Document)
+{
+	auto index{0};
+	for (auto const &finding : Vehicles.CrossingFindings())
+	{
+		Document.add("crossinglook", std::to_string(++index))
+		    .set("x", finding.point.x)
+		    .set("y", finding.point.y)
+		    .set("z", finding.point.z)
+		    .set("at", finding.checkedAt)
+		    .set("closed", finding.closed ? 1 : 0);
+	}
+}
+
+bool apply_crossing_look(record const &Entry)
+{
+	vehicle_table::CrossingFinding finding;
+	if (false == (Entry.get("x", finding.point.x) && Entry.get("y", finding.point.y) && Entry.get("z", finding.point.z) && Entry.get("at", finding.checkedAt, 0.0, Timer::GetTime())))
+		return false;
+	finding.closed = (Entry.value("closed", 0, 0, 1) == 1);
+	return Vehicles.RestoreCrossingFinding(finding);
 }
 
 // the tracks made on the run, each by the track of the scenery it was made at and the end of it. they come back in
@@ -2267,6 +2299,7 @@ struct schedule {
 	bool player{false}; // the one to load was picked by the player in the launcher (request_saved_game())
 	bool refused{false}; // and it wasn't put over its scenery, which the player is to be told
 	bool changed{false}; // and it was, though the scenery has changed, which they're to be told too
+	std::optional<float> movelight; // the day of the year of the settings, while the scenery loads with the one of the snapshot
 };
 
 schedule &requested()
@@ -2370,6 +2403,7 @@ document capture()
 	capture_passages(result);
 	capture_buffer_stops(result);
 	capture_crossings(result);
+	capture_crossing_looks(result);
 	capture_made_tracks(result);
 	capture_power(result);
 	capture_events(result);
@@ -2397,8 +2431,12 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_summary summary;
 	// the things found for this snapshot are of no use to anything after it
 	struct forget_changes {
+		forget_changes() = default;
 		~forget_changes() { changed().reset(); }
-	} const forgetting;
+		forget_changes(forget_changes const &) = delete;
+		forget_changes &operator=(forget_changes const &) = delete;
+	};
+	forget_changes const forgetting;
 	auto const *header{Document.header()};
 	if (header == nullptr)
 	{
@@ -2466,6 +2504,8 @@ apply_summary apply(document const &Document, bool const Force)
 	// with world.regions, a snapshot of a session loaded by regions: the regions it had let go of go again
 	if (header->has("regions") && State.late_regions().has_value())
 		apply_regions(Document, summary);
+	// after the last track made or let go of with its region: either has the crossings looked for anew, with nothing found at them yet
+	apply_each(Document, "crossinglook", summary, apply_crossing_look);
 	awaited_player().reset();
 	if (auto const players{Document.of("player")}; false == players.empty())
 		awaited_player() = *players.front();
@@ -2546,6 +2586,23 @@ namespace {
 // the pause of the player (command pausetoggle), global_settings::iPause
 constexpr int player_pause{2};
 
+// has the scenery load with the day of the year of the snapshot rather than the one of the settings: the trees made for a season
+// (TreeGenX) take it as they load, long before the clock is put back. a day the scenery sets itself still goes first
+void take_date(document const &Document)
+{
+	auto const times{Document.of("time")};
+	if (times.empty())
+		return;
+	auto const month{times.front()->value("month", 0, 1, 12)};
+	auto const day{times.front()->value("day", 0, 1, 31)};
+	if (month == 0 || day == 0)
+		return;
+	if (auto &kept{requested().movelight}; false == kept.has_value())
+		kept = Global.fMoveLight;
+	Global.fMoveLight = static_cast<float>(calendar::day_of_date({day, month}, calendar::leap_year(times.front()->value("year", 1, 1, 9999))));
+	Environment.compute_season(static_cast<int>(Global.fMoveLight));
+}
+
 // the settings the scenario of the snapshot is to load with. returns: what went wrong, empty if nothing did
 std::string take_settings(document const &Document)
 {
@@ -2570,6 +2627,7 @@ std::string take_settings(document const &Document)
 	}
 	// nothing was drawn for the scenario yet, so it loads with the numbers it had then
 	Global.random_engine.seed(Global.random_seed);
+	take_date(Document);
 	auto const players{Document.of("player")};
 	Global.local_start_vehicle = players.empty() ? std::string{"ghostview"} : ToLower(players.front()->name);
 	return {};
@@ -2611,6 +2669,12 @@ void forget_saved_game()
 	schedule.requests.load.clear();
 	schedule.pending.reset();
 	Global.trainset_overrides.clear();
+	if (schedule.movelight.has_value())
+	{
+		Global.fMoveLight = *schedule.movelight;
+		schedule.movelight.reset();
+		Environment.compute_season(static_cast<int>(Global.fMoveLight));
+	}
 }
 
 bool saved_game_refused()
@@ -2634,6 +2698,8 @@ void put_back_requested_scenario(bool const Named)
 {
 	auto const *pending{accepted_pending()};
 	auto const scenario{pending != nullptr ? read_scenario(*pending) : std::nullopt};
+	if (pending != nullptr)
+		take_date(*pending);
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));
 	// without a scenery the launcher opens, and nothing would load the snapshot and tell what's wrong with it
@@ -2665,6 +2731,17 @@ std::optional<std::uint32_t> requested_seed()
 	auto const *header{pending != nullptr ? pending->header() : nullptr};
 	if (std::uint32_t seed{0}; header != nullptr && header->get("seed", seed))
 		return seed;
+	return std::nullopt;
+}
+
+std::optional<float> requested_time_offset()
+{
+	// more hours than any scenario is moved by: the clock and the timetables take what is left of whole days
+	constexpr auto most{1000.f};
+	auto const *pending{accepted_pending()};
+	auto const *header{pending != nullptr ? pending->header() : nullptr};
+	if (auto offset{0.f}; header != nullptr && header->get("timeoffset", offset, -most, most))
+		return offset;
 	return std::nullopt;
 }
 
