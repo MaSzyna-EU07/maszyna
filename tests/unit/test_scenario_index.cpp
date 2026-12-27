@@ -369,8 +369,10 @@ TEST_CASE("the index of a scenario leaves the assignments to its files") {
 	REQUIRE(scenario_index::Make("test.scn", read, {}, nullptr, index).empty());
 	REQUIRE(index.trainsets.size() == 1);
 	CHECK(index.trainsets[0].assignment.empty());
-	// the trainset ends with its last line, not at the assignment
-	CHECK(index.trainsets[0].lastLine == std::ranges::count(text, '\n'));
+	// the trainset goes on past the assignment: it's longer than one without it by the lines of the section
+	auto const without{scenario_index::ReadText(trainsetWith("", "", ""), "test.scn")};
+	REQUIRE(without.trainsets.size() == 1);
+	CHECK(index.trainsets[0].lastLine == without.trainsets[0].lastLine + std::ranges::count(assignment + "\n", '\n'));
 	scenario_index::Index back;
 	REQUIRE(scenario_index::Decode(scenario_index::Bytes(index), back).empty());
 	CHECK(back == index);
