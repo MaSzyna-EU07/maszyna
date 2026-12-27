@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <utility>
 
+#include "utilities/Classes.h"
 #include "utilities/parser.h"
 #include "rendering/geometrybank.h"
 #include "scene/scenenode.h"
@@ -34,10 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/routeprefetch.h"
 #include "scene/sectiongrid.h"
 #include "scene/nodeends.h"
-#include "world/Track.h"
-#include "world/Traction.h"
 #include "world/tractionreach.h"
-#include "audio/sound.h"
 #include "input/command.h"
 #include "utilities/utilities.h"
 #include "utilities/detachedcache.h"
@@ -45,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 
 class opengl46_renderer;
+struct map_colored_paths; // world/Segment.h
 
 namespace ai_wire {
 struct pantograph_place;
@@ -1177,7 +1176,7 @@ public:
     static bool
         works_outside( TMemCell const & ) { return true; }
     static bool
-        works_outside( sound_source const &Sound ) { return Sound.range() <= 0.f; }
+        works_outside( sound_source const &Sound );
     // tells the log of a node placed outside the boundaries of the region, once however often it's moved there (the animals are, at
     // each frame), and of the first few alone
     void

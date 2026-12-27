@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/globalsession.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "simulation/simulationtime.h"
 #include "simulation/signals.h"
 #include "world/Event.h"
