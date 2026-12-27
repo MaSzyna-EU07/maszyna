@@ -24,11 +24,12 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 
 namespace
 {
 
-double const kSamePoint{0.25}; // ends of two pieces this close are taken for joined
+double const kSamePoint{road_node::joint}; // ends of two pieces this close are taken for joined
 double const kPieceLength{50.0}; // longest piece the planner makes
 double const kPieceTurn{glm::radians(30.0)}; // largest turn of a single piece
 // the shortest road, the tightest bend and the sharpest angle between roads go by what the road is made of: road_limits_for()
@@ -153,11 +154,31 @@ std::vector<road_barrier::entry> barriers_of_part(road_node::state const &State,
 	return road_barrier::part(State.barriers, lengths.back(), station_at(lengths, From), station_at(lengths, To));
 }
 
+// the bays for the buses of a part of a piece, the same way
+std::vector<road_busbay::entry> busbays_of_part(road_node::state const &State, double const From, double const To)
+{
+	if (State.busbays.empty())
+		return {};
+	auto const lengths{stations(State)};
+	return road_busbay::part(State.busbays, lengths.back(), station_at(lengths, From), station_at(lengths, To));
+}
+
+// and the bridges
+std::vector<road_bridge::entry> bridges_of_part(road_node::state const &State, double const From, double const To)
+{
+	if (State.bridges.empty())
+		return {};
+	auto const lengths{stations(State)};
+	return road_bridge::part(State.bridges, lengths.back(), station_at(lengths, From), station_at(lengths, To));
+}
+
 // definition of a part of a piece, between two values of the curve parameter of its axis
 road_node::state part(road_node::state const &State, double const From, double const To)
 {
 	auto result{State};
 	result.barriers = barriers_of_part(State, From, To);
+	result.busbays = busbays_of_part(State, From, To);
+	result.bridges = bridges_of_part(State, From, To);
 	result.axis = subpath(State.axis, From, To);
 	result.taper = {static_cast<float>(State.scale(From)), static_cast<float>(State.scale(To))};
 	if (State.divided())
@@ -520,6 +541,10 @@ road_node::state flipped(road_node::state const &State)
 	}
 	if (false == State.barriers.empty())
 		result.barriers = road_barrier::flipped(State.barriers, State.length());
+	if (false == State.busbays.empty())
+		result.busbays = road_busbay::flipped(State.busbays, State.length());
+	if (false == State.bridges.empty())
+		result.bridges = road_bridge::flipped(State.bridges, State.length());
 	return result;
 }
 
@@ -719,6 +744,40 @@ void add_barrier_dependents(std::vector<road_node *> &Dependents, std::vector<ro
 	}
 }
 
+// adds the pieces whose bridges can meet the ones of the listed pieces: where one goes on from a piece to the next there are no abutments
+void add_bridge_dependents(std::vector<road_node *> &Dependents, std::vector<road_node *> const &Roads)
+{
+	for (auto *other : simulation::Roads.sequence())
+	{
+		if (other == nullptr || other->m_editorremoved || other->definition().bridges.empty())
+			continue;
+		if (std::ranges::any_of(Roads, [other](road_node const *Road) { return ends_within(*Road, *other, kSamePoint); }))
+			add_unique(Dependents, other);
+	}
+}
+
+// adds the pieces a bay for the buses lies along, if it belongs to one of the listed pieces or lies along one of them: where
+// it's widened depends on how the pieces are joined, so the lot is found before a change and again after it
+void add_busbay_dependents(std::vector<road_node *> &Dependents, std::vector<road_node *> const &Roads)
+{
+	for (auto *owner : simulation::Roads.sequence())
+	{
+		if (owner == nullptr || owner->m_editorremoved || owner->definition().busbays.empty())
+			continue;
+		auto const pieces{owner->bay_pieces()};
+		// a listed piece which only meets the road of the bay counts as well: a bay doesn't go on past a place three pieces meet at
+		auto const met = [&Roads](road_node const *Road) {
+			return std::ranges::any_of(Roads, [Road](road_node const *Listed) { return Listed == Road || ends_within(*Listed, *Road, kSamePoint); });
+		};
+		if (false == met(owner) && std::ranges::none_of(pieces, met))
+			continue;
+		add_unique(Dependents, owner);
+		for (auto *road : simulation::Roads.sequence())
+			if (std::ranges::find(pieces, road) != pieces.end())
+				add_unique(Dependents, road);
+	}
+}
+
 // makes geometry of the listed pieces anew, save for the ones which are being made anew anyway
 void reshow(std::vector<road_node *> const &Dependents, std::vector<road_node *> const &Except)
 {
@@ -761,8 +820,26 @@ bool editor_road::can_restyle(road_node const &Road, std::string *Reason)
 	return reason.empty();
 }
 
+bool editor_road::moves_bus_paths(road_node const &Road, road_node::state const &State)
+{
+	return Road.definition().bay_ways() != State.bay_ways();
+}
+
 void editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state>> const &Changes)
 {
+	// a change of the bays the buses drive into takes other paths, so the lanes are made anew with it
+	if (std::ranges::any_of(Changes, [](std::pair<road_node *, road_node::state> const &Change) { return false == Change.first->m_editorremoved && moves_bus_paths(*Change.first, Change.second); }))
+	{
+		std::vector<std::pair<road_node *, road_node::state>> changes;
+		for (auto const &[road, state] : Changes)
+		{
+			if (road->m_editorremoved)
+				continue;
+			changes.emplace_back(road, state).second.axis = road->definition().axis;
+		}
+		apply(changes);
+		return;
+	}
 	std::vector<road_node *> roads;
 	for (auto const &[road, look] : Changes)
 		if (false == road->m_editorremoved)
@@ -772,6 +849,8 @@ void editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state
 	// the neighbours are gathered by where the pieces are, which the change doesn't touch
 	std::vector<road_node *> dependents{roads};
 	add_barrier_dependents(dependents, roads);
+	add_busbay_dependents(dependents, roads);
+	add_bridge_dependents(dependents, roads);
 	for (auto const &[changeFirst, changeSecond] : Changes)
 	{
 		if (changeFirst->m_editorremoved)
@@ -783,6 +862,7 @@ void editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state
 		changeFirst->define(state);
 		changeFirst->mark_dirty();
 	}
+	add_busbay_dependents(dependents, roads);
 	reshow(dependents, {});
 }
 
@@ -889,6 +969,8 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 	// pieces which keep their definitions, but whose barriers go on to the changed ones or end at them
 	std::vector<road_node *> dependents;
 	add_barrier_dependents(dependents, Roads);
+	add_busbay_dependents(dependents, Roads);
+	add_bridge_dependents(dependents, Roads);
 	take_down_joints(Roads, Junctions, affected, crossings);
 	for (auto *road : Roads)
 	{
@@ -903,6 +985,8 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 	// the change could have moved things next to other ones
 	take_down_joints(Roads, Junctions, affected, crossings);
 	add_barrier_dependents(dependents, Roads);
+	add_busbay_dependents(dependents, Roads);
+	add_bridge_dependents(dependents, Roads);
 	join_changed(Roads, Junctions, affected, crossings);
 	// a barrier ends short of a junction, so the pieces a junction was attached to or taken from count as well
 	for (auto *road : affected)
@@ -1190,7 +1274,10 @@ bool editor_road::nearest_lane(glm::dvec3 const &Point, double const Reach, glm:
 			continue;
 		if (nowhereNear(*road, Point, Reach))
 			continue;
-		for (auto const *lane : road->tracks())
+		std::vector<TTrack const *> lanes{road->tracks().begin(), road->tracks().end()};
+		// where the buses turn off into a bay the lane goes on over a fork
+		std::ranges::copy_if(road->links(), std::back_inserter(lanes), [](TTrack const *Link) { return Link != nullptr && Link->m_busroute != 0; });
+		for (auto const *lane : lanes)
 		{
 			if (lane == nullptr || lane->m_paths.empty())
 				continue;
@@ -1399,6 +1486,10 @@ bool editor_road::dissolve(glm::dvec3 const &Joint, record &Record, std::string 
 	// the barriers of the two stand along the one
 	if (false == before.barriers.empty() || false == after.barriers.empty())
 		merged.barriers = road_barrier::joined(before.barriers, lengthbefore, after.barriers, merged.length());
+	if (false == before.busbays.empty() || false == after.busbays.empty())
+		merged.busbays = road_busbay::joined(before.busbays, lengthbefore, after.busbays, merged.length());
+	if (false == before.bridges.empty() || false == after.bridges.empty())
+		merged.bridges = road_bridge::joined(before.bridges, lengthbefore, after.bridges, std::max(0.0, merged.length() - lengthbefore));
 	remember(Record, kept.road);
 	remove(std::vector<road_node *>{dropped.road});
 	Record.roads_removed.emplace_back(dropped.road);
@@ -1466,6 +1557,11 @@ road_node *editor_road::split(road_node &Road, double const T)
 	// each part keeps the barriers which stand along it
 	first.barriers = barriers_of_part(Road.definition(), 0.0, T);
 	second.barriers = barriers_of_part(Road.definition(), T, 1.0);
+	// and the bays for the buses whose middles are at it
+	first.busbays = busbays_of_part(Road.definition(), 0.0, T);
+	second.busbays = busbays_of_part(Road.definition(), T, 1.0);
+	first.bridges = bridges_of_part(Road.definition(), 0.0, T);
+	second.bridges = bridges_of_part(Road.definition(), T, 1.0);
 	apply(std::vector<std::pair<road_node *, road_node::state>>{{&Road, first}});
 	auto const created{create(std::vector<road_node::state>{second})};
 	return created.empty() ? nullptr : created.front();
@@ -1497,6 +1593,99 @@ double editor_road::nearest_parameter(road_node::state const &State, glm::dvec3 
 	return nearest_on(curve_points(State.axis), Point);
 }
 
+namespace
+{
+
+// how far the surface of a road goes past its lanes on the side of a point, along the bays for the buses. T: where by the axis the point is
+double busbay_beside(road_node const &Road, glm::dvec3 const &Point, double const T)
+{
+	auto const bays{Road.bays()};
+	if (bays.empty())
+		return 0.0;
+	auto const &state{Road.definition()};
+	auto const tangent{state.tangent(T)};
+	auto const offset{Point - state.point(T)};
+	return road_busbay::push(bays, offset.x * tangent.z - offset.z * tangent.x > 0.0, station_at(stations(state), T));
+}
+
+// true if the point is on the road or on what's built beside it
+bool on_road(road_node const &Road, glm::dvec3 const &Point)
+{
+	auto const &state{Road.definition()};
+	auto const t{editor_road::nearest_parameter(state, Point)};
+	auto const offset{Point - state.point(t)};
+	auto const tangent{state.tangent(t)};
+	auto const onleft{offset.x * tangent.z - offset.z * tangent.x > 0.0};
+	// roads passing over or under the point don't count
+	return std::abs(offset.y) < 3.0 && std::hypot(offset.x, offset.z) < 0.5 * state.span(t) + state.lining_width(onleft) + busbay_beside(Road, Point, t);
+}
+
+// the points of the outer edge of what's along a bay for the buses, on one of the pieces it reaches over
+void add_bay_edge(std::vector<glm::dvec3> &Points, road_node::state const &State, road_busbay::span const &Span, double const Shelter)
+{
+	auto const length{State.length()};
+	auto const from{std::max(0.0, Span.from)};
+	auto const to{std::min(length, Span.to())};
+	if (to <= from)
+		return;
+	auto const built{State.lining_width(Span.onleft)};
+	auto const steps{static_cast<int>(std::ceil((to - from) / 2.0))};
+	for (int idx = 0; idx <= steps; ++idx)
+	{
+		auto const station{from + (to - from) * idx / steps};
+		auto const push{road_busbay::push({Span}, Span.onleft, station)};
+		auto const beyond{push > Span.depth - 0.01 ? std::max(built, Shelter) : built};
+		glm::dvec3 outwards;
+		Points.emplace_back(State.beside(station, (Span.onleft ? 1.0 : -1.0) * (0.5 * State.span(station / length) + push + beyond), outwards));
+	}
+}
+
+} // namespace
+
+road_node const *editor_road::beside_busbay(road_node const &Road, road_busbay::entry const &Bay, double const Shelter)
+{
+	auto const places{Road.bay_spans(Bay)};
+	std::vector<glm::dvec3> edge;
+	for (auto const &[piece, span] : places)
+		add_bay_edge(edge, piece->definition(), span, Shelter);
+	glm::dvec3 outwards;
+	auto const middle{Road.definition().beside(Bay.at, 0.0, outwards)};
+	for (auto const *other : simulation::Roads.sequence())
+	{
+		if (other == nullptr || other->m_editorremoved)
+			continue;
+		auto const &state{other->definition()};
+		// the axis is no longer than the lines joining its points: the pieces which are nowhere near are told by that
+		auto const points{curve_points(state.axis)};
+		auto const reach{0.5 * (glm::distance(points[0], points[1]) + glm::distance(points[1], points[2]) + glm::distance(points[2], points[3]))};
+		if (glm::distance(other->location(), middle) > reach + road_busbay::reach + 60.0)
+			continue;
+		// the road of the bay itself, and the pieces it goes on to past the bay
+		if (std::ranges::any_of(places, [other](auto const &Place) { return Place.first == other || ends_within(*Place.first, *other, kSamePoint); }))
+			continue;
+		if (std::ranges::any_of(edge, [other](glm::dvec3 const &Point) { return on_road(*other, Point); }))
+			return other;
+	}
+	return nullptr;
+}
+
+road_node const *editor_road::occupying(glm::dvec3 const &Point, road_node const &Except)
+{
+	for (auto const *road : simulation::Roads.sequence())
+	{
+		if (road == nullptr || road == &Except || road->m_editorremoved || nowhereNear(*road, Point, road_busbay::deepest + 10.0))
+			continue;
+		if (on_road(*road, Point))
+			return road;
+	}
+	return nullptr;
+}
+
+double editor_road::station(road_node::state const &State, double const T)
+{
+	return station_at(stations(State), T);
+}
+
 road_node *editor_road::nearest(glm::dvec3 const &Point, double const Margin)
 {
 	road_node *result{nullptr};
@@ -1509,12 +1698,15 @@ road_node *editor_road::nearest(glm::dvec3 const &Point, double const Margin)
 		auto const reach{0.5 * std::max(state.span(0.0), state.span(1.0)) + std::max(state.sides[0].width, state.sides[1].width) + Margin};
 		// the axis is no longer than the lines joining its points, which is good enough to tell the road is nowhere near
 		auto const points{curve_points(state.axis)};
-		if (glm::distance(road->location(), Point) > 0.5 * (glm::distance(points[0], points[1]) + glm::distance(points[1], points[2]) + glm::distance(points[2], points[3])) + reach + 10.0)
+		if (glm::distance(road->location(), Point) > 0.5 * (glm::distance(points[0], points[1]) + glm::distance(points[1], points[2]) + glm::distance(points[2], points[3])) + reach + road_busbay::deepest + 10.0)
 			continue;
-		auto const position{curve_point(points, nearest_parameter(state, Point))};
+		auto const parameter{nearest_parameter(state, Point)};
+		auto const position{curve_point(points, parameter)};
 		auto const distance{glm::distance(glm::dvec2{position.x, position.z}, glm::dvec2{Point.x, Point.z})};
 		// roads passing over or under the point don't count
-		if (distance > reach || std::abs(position.y - Point.y) > 3.0)
+		if (distance > reach + road_busbay::deepest || std::abs(position.y - Point.y) > 3.0)
+			continue;
+		if (distance > reach && distance > reach + busbay_beside(*road, Point, parameter))
 			continue;
 		if (distance < best)
 		{
@@ -2418,6 +2610,8 @@ std::vector<road_node::state> editor_road::roundabout(glm::dvec3 const &Centre, 
 	layout.roundabout = true;
 	// barriers are put along a road which is there, they aren't a part of what the next roads get
 	layout.barriers.clear();
+	layout.busbays.clear();
+	layout.bridges.clear();
 	layout.normalize();
 	auto const halfwidth{0.5 * layout.width()};
 	if (Radius - halfwidth < 1.0)

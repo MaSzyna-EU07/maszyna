@@ -256,6 +256,7 @@ public:
     std::array<std::array<std::vector<glm::dvec2>, 2>, 2> m_railguards; // the guard rails inside its rails at the crossings at wide angles, from and to along the path, as its geometry was made
     scene::basic_node *m_road { nullptr }; // road or road junction which generated this path. such path is one-way, and isn't saved nor edited on its own
     std::array<float, 3> m_routeweights { 0.f, 0.f, 0.f }; // odds of each route through a crossroads being picked by a driver, by the number of the route. all zero: even odds
+    int m_busroute { 0 }; // of a fork of a lane beside a bay for the buses: the number of the route into the bay, which only the buses take. 0: not such a fork
 	int iterate_stamp = 0;
 
     // sleepermodel optional parameter -------------------------------------------------

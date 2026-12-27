@@ -272,6 +272,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void redo_last();
 	// a single step of the history, see undo_last()
 	void undo_one();
+	// true if the step on the end of the history gives a road other ways for the buses while it has vehicles on it; says so in the panel
+	bool bus_paths_in_use(std::vector<EditorSnapshot> const &Steps, bool const Undo);
 	void drop_step(std::size_t const Step);
 	std::string refused(std::string Text);
 	void redo_one();
@@ -409,6 +411,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// more models selected at once, in the surroundings: m_node is the one the gizmo is on, the others are in m_selection.
 	// Shift+LMB adds a model or takes it out; a model of a group stands for the whole group
 	std::vector<scene::basic_node *> m_selection;
+	std::vector<scene::basic_node *> m_touched; // what the step being taken back or done again has changed so far, without the nodes it deleted
 	std::vector<scene::basic_node *> selected_nodes() const; // m_node first
 	std::vector<scene::basic_node *> selection_with_groups() const; // and the other models of their groups
 	void select_node(scene::basic_node *Node, bool const Additive);
@@ -4652,6 +4655,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_scene_model_pose(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_scene_weather(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_scene_model_parts(std::string_view const command, std::istringstream &words);
+	void selftest_busbay(std::istringstream &words);
+	void selftest_roadbridge(std::istringstream &words);
+	void selftest_roadsign(std::istringstream &words);
 	selftest_result selftest_scene_selection(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_scene_selection_keys(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_scene_include(std::string_view const command, std::istringstream &words);
@@ -5250,7 +5256,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_start_off(glm::dvec3 const &Ground);
 	void road_click_start(glm::dvec3 const &Ground);
 	void road_click_build();
-	void road_bank_side(road_node::state &State, int const Side) const;
+	void road_bank_side(road_node::state &State, int const Side, std::vector<road_busbay::span> const &Bays) const;
 	bool render_road_end_lanes(road_node::state const &State, std::array<int, 2> &Counts);
 	bool render_road_lane_counts(road_node::state &State);
 	bool render_road_surface_type(road_node::state &State);
@@ -5368,6 +5374,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the modifiers a road shapes the terrain with, in parts where a stretch is left alone
 	void road_modifiers(road_node const &Road, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks);
 	// the terrain led to the selected road alone
+	bool road_unlead_selected();
 	void road_lead_selected();
 	// the models whose names begin with any of the prefixes taken away in a step of the history, the holes of them closed; how many
 	std::size_t structures_remove(std::vector<std::string> const &prefixes, std::string const &Folder);
@@ -5402,6 +5409,108 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_apply();
 	void render_road_barriers();
 	void road_barriers_apply(std::vector<road_barrier::entry> const &Barriers);
+	// the bays for the buses along the selected piece, with the models of their shelters, in editormoderoadbusbays.cpp
+	void render_road_busbays();
+	void render_road_busbay(std::size_t Index);
+	void render_road_busbay_fields(std::size_t Index, road_busbay::entry &Bay);
+	void render_road_busbay_warnings(road_busbay::entry const &Bay);
+	std::vector<std::string> road_busbay_look(road_node const &Road, road_busbay::entry const &Bay) const;
+	bool road_busbay_try(road_busbay::entry Bay, bool const Forbuses);
+	bool render_road_busbay_shape(road_busbay::entry &Bay, road_node::state const &Road);
+	void render_road_busbay_shelter(std::size_t Index, road_busbay::entry const &Bay);
+	void road_busbay_add(bool Onleft);
+	void road_busbay_change(std::size_t Index, road_busbay::entry Bay);
+	void road_busbay_remove(std::size_t Index);
+	void road_busbay_shelter(std::size_t Index, std::string const &File);
+	void road_busbay_shelter_back(std::size_t Index);
+	bool road_busbays_changeable();
+	bool road_busbays_apply(std::vector<road_busbay::entry> const &Bays);
+	struct shelter_place
+	{
+		glm::dvec3 position{0.0};
+		double angle{0.0}; // the front of the shelter to the road
+	};
+	shelter_place road_busbay_place(road_node const &Road, road_busbay::entry const &Bay) const;
+	TAnimModel *road_busbay_model(road_busbay::entry const &Bay) const;
+	std::string m_busbay_model; // file of a shelter typed in
+	// the bridges of the selected piece, in editormoderoadbridges.cpp
+	void render_road_bridges();
+	void render_road_bridge(std::size_t Index);
+	bool render_road_bridge_fields(road_bridge::entry &Bridge);
+	std::vector<std::string> road_bridge_notes(road_bridge::entry const &Bridge);
+	std::vector<std::string> road_bridge_look(road_node const &Road, road_bridge::entry const &Bridge) const;
+	void road_bridge_feet(road_node const &Road, road_bridge::entry &Bridge) const;
+	void road_bridges_edit(std::function<bool(std::vector<road_bridge::entry> &)> const &Change);
+	void road_bridge_add();
+	road_bridge::entry road_bridge_fresh(road_node const &Road, std::pair<double, double> Under) const;
+	void road_bridge_change(std::size_t Index, road_bridge::entry const &Bridge);
+	void road_bridge_fit(std::size_t Index);
+	void road_bridge_remove(std::size_t Index);
+	// what the panel says of the bridges, or of the bays, of the selected piece, looked up once a second: the roads and the tracks aren't
+	// gone through with every frame
+	template <typename Entry_>
+	struct panel_notes
+	{
+		road_node const *road{nullptr};
+		double until{0.0};
+		std::vector<std::pair<Entry_, std::vector<std::string>>> entries;
+
+		template <typename Look_>
+		std::vector<std::string> lines(road_node const &Road, Entry_ const &Entry, double const Now, Look_ const &Look)
+		{
+			if (road != &Road || Now > until)
+			{
+				road = &Road;
+				until = Now + 1.0;
+				entries.clear();
+			}
+			for (auto const &[entry, known] : entries)
+			{
+				if (entry == Entry)
+					return known;
+			}
+			return entries.emplace_back(Entry, Look(Road, Entry)).second;
+		}
+	};
+	panel_notes<road_bridge::entry> m_bridge_notes;
+	panel_notes<road_busbay::entry> m_busbay_notes;
+	// the road signs beside the selected piece, in editormoderoadsigns.cpp
+	struct placed_sign
+	{
+		TAnimModel *model{nullptr};
+		std::string code;
+		bool onleft{false};
+		float at{0.f}; // m along the axis of the piece
+	};
+	shelter_place road_sign_place(road_node const &Road, bool Onleft, double Station) const;
+	std::vector<placed_sign> road_signs() const;
+	bool road_sign_combo(char const *Label, std::string &Code);
+	void render_road_signs();
+	bool render_road_sign(placed_sign const &Sign);
+	bool road_sign_changeable(placed_sign const &Sign);
+	std::string road_sign_issue(double Station, glm::dvec3 const &Position) const;
+	TAnimModel *road_sign_create(std::string const &Code, glm::dvec3 const &Position, glm::vec3 const &Angles);
+	void road_sign_add(std::string const &Code, bool Onleft, double Station);
+	void road_sign_replace(placed_sign const &Sign, std::string const &Code);
+	void road_sign_move(placed_sign const &Sign, bool Onleft, double Station);
+	void road_sign_turn(placed_sign const &Sign);
+	struct sign_choice
+	{
+		std::vector<std::string> codes; // of the signs in the game data
+		bool searched{false};
+		std::string code{"a-7"}; // the next sign put, and where
+		float at{10.f};
+	};
+	sign_choice m_signs;
+	// the signs the panel lists, looked up once a second and after each change made in it
+	struct sign_list
+	{
+		road_node const *road{nullptr};
+		double until{0.0};
+		std::vector<placed_sign> signs;
+	};
+	sign_list m_sign_list;
+	std::vector<placed_sign> const &road_signs_listed();
 	bool road_delete();
 	bool road_split();
 	void road_cancel();

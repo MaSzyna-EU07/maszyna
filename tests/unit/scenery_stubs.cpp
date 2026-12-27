@@ -143,6 +143,7 @@ void TTrack::MovedUp1(float const) { /* no track to move */ } // NOSONAR(cpp:S58
 path_table::~path_table() = default;
 
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
+road_node::~road_node() = default;
 void road_node::define(state const &State) { m_state = State; }
 float road_node::radius_() const { return 0.f; }
 void road_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }

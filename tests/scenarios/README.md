@@ -890,6 +890,10 @@ of the road, and the car has to stop before the crossroads. In `golf_td_signal_b
 `td_road_signal_behind_crossroads.scn`) the car runs away from the crossroads and the signal is on the road before them, behind
 the car: it has to keep its speed.
 
+`berliet_td_bus_bay_queue` (fragment `td_bus_bay.scn`): two buses and a queue at a bay beside a road with room for one bus. The first
+bus stands in the bay for 60 s and goes on, the second waits for it on the lane, and the cars of a spawn point held up behind it
+stay on the road, though they stand there longer than the 15 s after which such a car is taken off.
+
 `golf_td_turn_to_signal` (fragment `td_road_turn_signal.scn`): a Golf turns out of a road from the side at crossroads whose main
 road is 40 m long, on a way of about 23 m, and has to stop at the signal at stop past them. The AI used to measure the crossroads
 by the way the last vehicle over them took, so the car stopped 11 m past the signal.

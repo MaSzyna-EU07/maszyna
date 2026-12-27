@@ -42,6 +42,19 @@ char const *track_type_name(TTrack const &Track);
 // crossing left out where its type says it
 std::string switch_name_translated(std::string Title);
 
+// what the status says of something the editor can't change
+inline std::string cannot_change(std::string const &Name, std::string const &Reason)
+{
+	return format(STR_C("\"%s\" can't be changed: %s"), Name.c_str(), STR(Reason).c_str());
+}
+
+// a number typed in, with buttons for a step. taken when confirmed unless Flags tell otherwise, so what it's for isn't made anew with each digit
+inline bool number_field(char const *Label, float &Value, float const Step, char const *Format, ImGuiInputTextFlags const Flags = ImGuiInputTextFlags_EnterReturnsTrue)
+{
+	ImGui::SetNextItemWidth(120.0f);
+	return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, Flags);
+}
+
 inline float tall_button_height()
 {
 	return std::round(ImGui::GetFrameHeight() * 1.3f);

@@ -110,6 +110,20 @@ bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amoun
 	return true;
 }
 
+bool physics::Vehicle::IsPublicTransport() const
+{
+	if (CategoryFlag != 2)
+	{
+		return false;
+	}
+	if (publicTransport.has_value())
+	{
+		return *publicTransport;
+	}
+	constexpr float fewestPassengers{15.f}; // a car or a van takes fewer
+	return maxLoad >= fewestPassengers && std::ranges::any_of(LoadAttributes, [](load_attributes const &Load) { return ToLower(Load.name).starts_with("passenger"); });
+}
+
 // a step of the exchange of the load: so much taken out, the mass with it
 void physics::Vehicle::UnloadStep(float const Amount)
 {

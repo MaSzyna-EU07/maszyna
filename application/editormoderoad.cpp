@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 
 #include "imgui/imgui.h"
+#include "model/AnimModel.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -170,6 +171,7 @@ ImU32 const kForwardColor{IM_COL32(70, 230, 110, 230)};
 ImU32 const kBackwardColor{IM_COL32(255, 170, 50, 230)};
 ImU32 const kTurnColor{IM_COL32(210, 210, 210, 150)};
 ImU32 const kWayColor{IM_COL32(120, 200, 255, 170)};
+ImU32 const kBusColor{IM_COL32(200, 130, 255, 230)}; // of the ways only the buses take
 ImU32 const kPointColor{IM_COL32(255, 255, 255, 200)};
 ImU32 const kSelectedColor{IM_COL32(40, 220, 255, 230)};
 ImU32 const kPreviewColor{IM_COL32(255, 210, 60, 255)};
@@ -210,11 +212,6 @@ char const *point_label(roadpoint_node::kind_type const Kind)
 	case crosswalk: return STR_C("pedestrian crossing");
 	default: return STR_C("level crossing");
 	}
-}
-
-std::string cannot_change(std::string const &Name, std::string const &Reason)
-{
-	return format(STR_C("\"%s\" can't be changed: %s"), Name.c_str(), STR(Reason).c_str());
 }
 
 // gathers new definitions for the pieces which meet or end at provided points.
@@ -614,13 +611,6 @@ namespace
 {
 
 ImVec4 const kFaultColor{1.0f, 0.6f, 0.3f, 1.0f};
-
-// a number typed in, with buttons for a step. taken when confirmed unless Flags tell otherwise, so what it's for isn't made anew with each digit
-bool number_field(char const *Label, float &Value, float const Step, char const *Format, ImGuiInputTextFlags const Flags = ImGuiInputTextFlags_EnterReturnsTrue)
-{
-	ImGui::SetNextItemWidth(120.0f);
-	return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, Flags);
-}
 
 // draws controls for the memory cell of a level crossing. returns: true if another one was named
 bool crossing_memcell_layout(roadpoint_node::state &State, roadpoint_node const *Point)
@@ -1835,6 +1825,8 @@ std::vector<road_node::state> spread_layout(std::span<segment_data const> Pieces
 		state.missing = {};
 		// barriers are put along a road which is there; the ones of the piece the layout was taken from stay with that piece
 		state.barriers.clear();
+		state.busbays.clear();
+		state.bridges.clear();
 		auto const from{along(index)};
 		auto const to{along(index + 1)};
 		auto const &median{Settings.median};
@@ -1980,6 +1972,9 @@ void editor_mode::road_apply()
 	auto const before{tool.selected->definition()};
 	// the barriers of a piece are changed on their own, see road_barriers_apply()
 	tool.settings.barriers = before.barriers;
+	// and so are its bays for the buses, see road_busbays_apply()
+	tool.settings.busbays = before.busbays;
+	tool.settings.bridges = before.bridges;
 	for (auto *road : pieces)
 	{
 		if (std::string reason; false == editor_road::can_edit(*road, &reason))
@@ -2059,11 +2054,26 @@ bool editor_mode::road_delete()
 		tool.status = format(STR_C("Can't delete: %s"), STR(reason).c_str());
 		return true;
 	}
+	// the shelters of its bays go with it, in the same step
+	auto const &bays{road->definition().busbays};
+	auto const before{history_room(bays.size() + 1)};
 	editor_road::remove(std::vector<road_node *>{road});
 	record.roads_removed.emplace_back(road);
 	push_road_snapshot(std::move(record));
+	auto locked{false};
+	for (auto const &bay : bays)
+	{
+		auto *model{road_busbay_model(bay)};
+		if (model == nullptr)
+			continue;
+		if (scene::Layers.editable(model))
+			delete_model(model, false);
+		else
+			locked = true;
+	}
+	history_join_since(before);
 	tool.selected = nullptr;
-	tool.status = format(STR_C("\"%s\" deleted, Ctrl+Z brings it back"), road->name().c_str());
+	tool.status = format(locked ? STR_C("\"%s\" deleted, but a shelter of its bus bays is on a locked layer and stays") : STR_C("\"%s\" deleted, Ctrl+Z brings it back"), road->name().c_str());
 	return true;
 }
 
@@ -2167,21 +2177,21 @@ void editor_mode::junction_bank_to_ground(junction_node &Junction)
 	}
 }
 
-// leads the banks of a side (0: left, 1: right) of a piece with specified layout to the ground beside it
-void editor_mode::road_bank_side(road_node::state &State, int const Side) const
+// leads the banks of a side (0: left, 1: right) of a piece with specified layout, and the bays for the buses along it, to the ground beside it
+void editor_mode::road_bank_side(road_node::state &State, int const Side, std::vector<road_busbay::span> const &Bays) const
 {
 	auto const &data{State.sides[Side]};
 	auto const sided{data.type != road_node::side_type::none && data.width > 0.f};
 	for (int end = 0; end < 2; ++end)
 	{
 		auto const t{static_cast<double>(end)};
-		// where the bank starts: past the roadway, the kerb and whatever lies beside it
+		// where the bank starts: past the roadway, a bay for the buses there, the kerb and whatever lies beside it
 		auto const tangent{State.tangent(t)};
 		glm::dvec3 across{tangent.z, 0.0, -tangent.x};
 		if (glm::length(across) < 1e-9)
 			continue;
 		across = glm::normalize(across) * (Side == 0 ? 1.0 : -1.0);
-		auto edge{State.point(t) + across * (0.5 * State.span(t) + (State.kerbs[Side] ? State.kerbwidth : 0.f) + (sided ? data.width : 0.f))};
+		auto edge{State.point(t) + across * (0.5 * State.span(t) + road_busbay::push(Bays, Side == 0, end == 0 ? 0.0 : State.length()) + (State.kerbs[Side] ? State.kerbwidth : 0.f) + (sided ? data.width : 0.f))};
 		if (sided && data.type == road_node::side_type::sidewalk)
 			edge.y += State.kerbheight;
 		auto const [width, drop]{bank_reach(edge, across)};
@@ -2211,8 +2221,9 @@ void editor_mode::road_bank_to_ground()
 	for (auto *road : pieces)
 	{
 		auto state{road->definition()};
+		auto const bays{road->bays()};
 		for (int side = 0; side < 2; ++side)
-			road_bank_side(state, side);
+			road_bank_side(state, side, bays);
 		changes.emplace_back(road, state);
 	}
 	editor_road::record record;
@@ -2500,6 +2511,27 @@ void editor_mode::push_road_snapshot(editor_road::record Record)
 	g_redo.clear();
 }
 
+bool editor_mode::bus_paths_in_use(std::vector<EditorSnapshot> const &Steps, bool const Undo)
+{
+	for (auto step{Steps.rbegin()}; step != Steps.rend(); ++step)
+	{
+		// of the steps made together the ones done again have the mark of it from the second on, the ones taken back up to the last but one
+		if (false == Undo && step != Steps.rbegin() && false == step->joined)
+			break;
+		for (auto const &[road, state] : step->roads.roads)
+		{
+			if (std::string reason; step->roads.look_only && editor_road::moves_bus_paths(*road, state) && false == editor_road::can_edit(*road, &reason))
+			{
+				m_roadtool.status = cannot_change(road->name(), reason);
+				return true;
+			}
+		}
+		if (Undo && false == step->joined)
+			break;
+	}
+	return false;
+}
+
 void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo)
 {
 	auto const &record{Snapshot.roads};
@@ -2529,7 +2561,7 @@ void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vec
 		editor_road::remove(record.junctions_removed);
 		editor_road::remove(record.points_removed);
 	}
-	// a change of what stands along the roads goes back the way it was made, with the lanes left alone
+	// a change of what stands along the roads goes back the way it was made, with the lanes left alone but where the ways of the buses change
 	if (record.look_only)
 		editor_road::apply_look(record.roads);
 	else
@@ -3570,7 +3602,12 @@ void editor_mode::render_road_piece_selection()
 	ImGui::Separator();
 	if (tool.selected != nullptr && render_road_layout(tool.settings))
 		road_apply();
+	// what's put up along the road, each kind under a header of its own
+	ImGui::SeparatorText(STR_C("Structures and equipment"));
+	render_road_signs();
+	render_road_busbays();
 	render_road_barriers();
+	render_road_bridges();
 }
 
 // what the select tool of the roads picked, in the inspector
@@ -3692,16 +3729,29 @@ void editor_mode::road_overlay::draw_road_lanes(road_node const &Road, double co
 {
 	// a lane of a piece which gains or loses lanes is a path at each end of the piece; the ways between these are drawn below
 	auto const lanecount{Road.definition().lanes.size()};
+	auto const parts{Road.lane_parts()};
 	for (std::size_t slot = 0; slot < 2 * lanecount; ++slot)
 		draw_road_lane(Road, slot, Distance);
+	// everybody but the buses goes straight on along these
+	auto const against{static_cast<std::size_t>(Road.definition().backward)};
+	for (auto const &[lane, path] : parts)
+		drawpath(path, lane >= against ? kForwardColor : kBackwardColor, 2.0f, is_curved(path) ? pieces(path, Road.location()) : 1);
 	for (auto const *turn : Road.turns())
 	{
 		if (turn != nullptr && false == turn->m_paths.empty() && Distance < 300.0)
 			drawpath(turn->m_paths.front(), kTurnColor, 1.5f, 8);
 	}
-	// ways from the lanes at one end to the lanes at the other
+	// ways from the lanes at one end to the lanes at the other, or the ones of the buses through the bays
+	auto const buses{false == parts.empty()};
 	for (auto const &way : Road.ways())
-		drawpath(way, kWayColor, 1.5f, pieces(way, Road.location()));
+		drawpath(way, buses ? kBusColor : kWayColor, 1.5f, pieces(way, Road.location()));
+	if (false == buses || Distance > 300.0)
+		return;
+	for (auto const &way : Road.definition().bay_ways())
+	{
+		if (ImVec2 screen; projection.project(path_point(Road.definition().bay_path(way, 1), 0.5), screen))
+			drawlist->AddText(ImVec2(screen.x + 6.0f, screen.y - 8.0f), kBusColor, "BUS");
+	}
 }
 
 void editor_mode::road_overlay::draw_lanes()

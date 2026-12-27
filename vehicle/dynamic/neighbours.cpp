@@ -336,6 +336,84 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
     return foundobject;
 }
 
+bool
+TDynamicObject::TakesBay( TTrack const &Fork ) const {
+
+    if( LeadingAxle().GetTrack() == &Fork ) {
+        return std::abs( LeadingAxle().GetCrossWay() ) == Fork.m_busroute;
+    }
+    auto const *driver { Mechanik != nullptr ? Mechanik : ctOwner };
+    return driver != nullptr && std::abs( driver->CrossRoute( &Fork ) ) == Fork.m_busroute;
+}
+
+TDynamicObject::ForkPlace
+TDynamicObject::PlaceOnFork( TTrackFollower const &Axle, TTrack const &Fork ) {
+
+    auto const way { static_cast<std::size_t>( std::max( 1, std::abs( Axle.GetCrossWay() ) ) - 1 ) };
+    auto const &segment { *Fork.SwitchExtension->Segments[ way ] };
+    auto const length { segment.GetLength() };
+    auto const &start { Fork.m_paths.front().points[ segment_data::point::start ] };
+    auto const against { glm::distance( segment.FastGetPoint_0(), start ) > glm::distance( segment.FastGetPoint_1(), start ) };
+    return {
+        against ? length - Axle.GetTranslation() : Axle.GetTranslation(),
+        length,
+        against ? -Axle.GetDirection() : Axle.GetDirection() };
+}
+
+bool
+TDynamicObject::ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int const Coupler, double const Width ) const {
+
+    constexpr double margin { 0.2 }; // m between the sides of the two
+    auto const &segment { *Fork.SwitchExtension->Segments[ Way ] };
+    auto const end { GetPosition() + glm::dvec3{ VectorFront() } * ( Coupler == 0 ? 0.5 : -0.5 ) * physics->Dim.L };
+    auto const nearest { segment.FastGetPoint( segment.find_nearest_point( end ) ) };
+    return glm::distance( glm::dvec2{ end.x, end.z }, glm::dvec2{ nearest.x, nearest.z } ) > 0.5 * ( Width + physics->Dim.W ) + margin;
+}
+
+TDynamicObject *
+TDynamicObject::FindOnFork( int &Foundcoupler, double &Distance, TTrack const &Fork, bool const Intobay, int const Direction, int const Mycoupler ) const {
+
+    auto const &extension { *Fork.SwitchExtension };
+    auto const wayindex { static_cast<std::size_t>( Intobay ? Fork.m_busroute - 1 : 0 ) };
+    auto const &way { *extension.Segments[ wayindex ] };
+    auto const onfork { LeadingAxle().GetTrack() == &Fork };
+    auto const origin { onfork ? PlaceOnFork( LeadingAxle(), Fork ).along : ( Direction > 0 ? 0.0 : way.GetLength() ) };
+    auto nearest { onfork ? ( Direction > 0 ? way.GetLength() - origin : origin ) : way.GetLength() };
+    TDynamicObject *found { nullptr };
+    auto const consider = [ this, &Fork, &Foundcoupler, &nearest, &found, origin, wayindex, Direction, Mycoupler ]( TDynamicObject *Other, TTrackFollower const &Axle ) {
+        if( Other == this ) {
+            return;
+        }
+        auto const place { PlaceOnFork( Axle, Fork ) };
+        auto const distance { ( place.along - origin ) * Direction };
+        auto const coupler { NumberOf( place.direction * Direction > 0.0 ? VehicleEnd::rear : VehicleEnd::front ) };
+        if( distance <= 0.0 || distance >= nearest || passOnRoad( *physics, *Other->physics, coupler != Mycoupler ) ) {
+            return;
+        }
+        // one on the other way is passed by where the two are far enough apart
+        if( static_cast<std::size_t>( std::max( 1, std::abs( Axle.GetCrossWay() ) ) - 1 ) != wayindex && Other->ClearOfForkWay( Fork, wayindex, coupler, physics->Dim.W ) ) {
+            return;
+        }
+        found = Other;
+        Foundcoupler = coupler;
+        nearest = distance;
+    };
+    for( auto *other : Fork.Dynamics ) {
+        consider( other, other->LeadingAxle() );
+    }
+    if( Direction > 0 ) {
+        // the ones which took the other way, but have their rear on the fork still
+        auto const *otherway { Intobay ? extension.pNexts[ 0 ] : extension.pPrevs[ 1 ] };
+        for( auto *other : otherway->Dynamics ) {
+            if( other->TrailingAxle().GetTrack() == &Fork ) {
+                consider( other, other->TrailingAxle() );
+            }
+        }
+    }
+    Distance += nearest;
+    return found;
+}
+
 int
 TDynamicObject::path_on( TTrack const *Switch ) const {
 

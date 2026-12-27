@@ -94,6 +94,12 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 		}
 	}
 
+	publicTransport.reset();
+	if (auto stops{false}; extract_value(stops, "PublicTransport", line, ""))
+	{
+		publicTransport = stops;
+	}
+
 	{
 		std::map<std::string, train_type, std::less<>> types{
 		    {"pseudodiesel", train_type::pseudodiesel},

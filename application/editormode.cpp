@@ -1089,6 +1089,7 @@ void editor_mode::nullify_history_pointers(scene::basic_node *node)
 
     // deleted nodes drop out of the selection and their group
     std::erase(m_selection, node);
+    std::erase(m_touched, node);
     scene::Groups.remove(node);
 
     // an array no longer follows its settings once the model it was made of is gone
@@ -1150,25 +1151,25 @@ void editor_mode::undo_last()
     terrain_history_step();
     m_history_busy = false;
     // with nothing to take back the history is as it was: those who watch it see no change
-    if (m_history.empty())
+    if (m_history.empty() || bus_paths_in_use(m_history, true))
         return;
     ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // the changes made together are taken back together, and their models are the selection again
-    std::vector<scene::basic_node *> touched;
+    m_touched.clear();
     while (false == m_history.empty())
     {
         auto const joined{m_history.back().joined};
         undo_one();
-        if (m_node != nullptr && std::ranges::find(touched, m_node) == touched.end())
-            touched.push_back(m_node);
+        if (m_node != nullptr && std::ranges::find(m_touched, m_node) == m_touched.end())
+            m_touched.push_back(m_node);
         if (false == joined)
             break;
     }
-    if (touched.size() > 1)
+    if (m_touched.size() > 1)
     {
         // the one with the gizmo was recorded first, so it's taken back last
-        m_node = touched.back();
-        m_selection.assign(touched.begin(), touched.end() - 1);
+        m_node = m_touched.back();
+        m_selection.assign(m_touched.begin(), m_touched.end() - 1);
         ui()->set_node(m_node);
     }
 }
@@ -1338,6 +1339,8 @@ void editor_mode::undo_one()
     current.joined = snap.joined;
     current.node_name = snap.node_name;
     current.node_ptr = target;
+    current.uuid = snap.uuid;
+    current.serialized = snap.serialized; // an added model is made of it again
     current.layer = target->layer();
     current.position = target->location();
     if (auto const *model = dynamic_cast<TAnimModel *>(target))
@@ -1386,21 +1389,21 @@ void editor_mode::redo_last()
     // Ctrl+Y with the brush still held: the stroke is over and the dabs stop, its step stays as it is
     end_brush_stroke();
     // with nothing to do again the history is as it was: those who watch it see no change
-    if (g_redo.empty())
+    if (g_redo.empty() || bus_paths_in_use(g_redo, false))
         return;
     ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // the first of the changes made together is on the top, the others follow it
-    std::vector<scene::basic_node *> touched;
+    m_touched.clear();
     do
     {
         redo_one();
-        if (m_node != nullptr && std::ranges::find(touched, m_node) == touched.end())
-            touched.push_back(m_node);
+        if (m_node != nullptr && std::ranges::find(m_touched, m_node) == m_touched.end())
+            m_touched.push_back(m_node);
     } while (false == g_redo.empty() && g_redo.back().joined);
-    if (touched.size() > 1)
+    if (m_touched.size() > 1)
     {
-        m_node = touched.front();
-        m_selection.assign(touched.begin() + 1, touched.end());
+        m_node = m_touched.front();
+        m_selection.assign(m_touched.begin() + 1, m_touched.end());
         ui()->set_node(m_node);
     }
 }
@@ -1488,6 +1491,9 @@ void editor_mode::redo_one()
     hist.joined = snap.joined;
     hist.node_name = snap.node_name;
     hist.node_ptr = target;
+    hist.uuid = snap.uuid;
+    hist.serialized = snap.serialized;
+    hist.layer = snap.layer;
 
     if (target)
     {
@@ -1497,7 +1503,6 @@ void editor_mode::redo_one()
             hist.rotation = model->Angles();
             hist.scale = model->Scale();
         }
-        hist.uuid = snap.uuid;
     }
     m_history.push_back(std::move(hist));
 
@@ -1511,6 +1516,7 @@ void editor_mode::redo_one()
             scene::basic_editor::scale(created, snap.scale);
             m_node = created;
             m_node->uuid = snap.uuid;
+            add_to_hierarchy(created);
             ui()->set_node(m_node);
             if (!m_history.empty())
                 m_history.back().node_ptr = created;

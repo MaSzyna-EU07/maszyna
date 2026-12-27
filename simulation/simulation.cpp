@@ -265,6 +265,7 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     // road junctions, level crossings and the points road vehicles appear at; ahead of the vehicles, so the drivers act on what these decide
     Timer::subsystem.sim_roads.start();
     simulation::Junctions.update( totaltime );
+    simulation::Roads.update( totaltime );
     simulation::Roadpoints.update( totaltime );
     Timer::subsystem.sim_roads.stop();
     simulation::Vehicles.update( Deltatime, Iterationcount );
@@ -859,10 +860,19 @@ void state_manager::delete_model(TAnimModel *model) const {
 }
 
 bool state_manager::rename_model(TAnimModel *model, std::string const &name) const {
+	auto const before{model != nullptr ? model->name() : std::string{}};
 	if (model == nullptr || false == Instances.rename(model, name)) {
 		return false;
 	}
 	model->m_name = (name == "none" ? std::string{} : name);
+	// the shelter of a bay for the buses is found by its name. a road on a locked layer keeps what it has
+	if (false == before.empty() && before != "none") {
+		for (auto *road : Roads.sequence()) {
+			if (road != nullptr && scene::Layers.editable(road)) {
+				road->rename_shelter(before, model->m_name);
+			}
+		}
+	}
 	scene::Layers.renamed(model);
 	return true;
 }

@@ -206,6 +206,12 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadLayout.cpp"
 	# and the safety barriers along the roads
 	"${CMAKE_SOURCE_DIR}/world/RoadBarrier.cpp"
+	# and the bays for the buses beside them
+	"${CMAKE_SOURCE_DIR}/world/RoadBusBay.cpp"
+	"${CMAKE_SOURCE_DIR}/world/RoadBusService.cpp"
+	# and the bridges under them, and which model a road sign stands on
+	"${CMAKE_SOURCE_DIR}/world/RoadBridge.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadSign.cpp"
 	# and how finely an uneven road and the stripes of its median are put down
 	"${CMAKE_SOURCE_DIR}/world/RoadRough.cpp"
 	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)

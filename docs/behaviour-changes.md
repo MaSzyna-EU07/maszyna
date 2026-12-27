@@ -339,6 +339,20 @@ existing data.
   position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
   Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
   without the key are driven as before. Needs: nothing.
+- **The buses driven by the AI stop in the bays.** They turn off the lane into each bay on their way, stand there for 60 s with the
+  doors on that side open, and come back once there's a gap in the traffic. After 8 s without one the vehicles behind slow down to
+  20 km/h and let the bus in. The others pass a bus in the bay by without slowing down; one whose rear sticks out of the bay stops
+  them. A second bus stands behind the first and has its own 60 s once it's the first; one there's no room for waits
+  on the lane ahead of the bay, and the traffic behind it with it. A bus which was let out and doesn't go for 10 s gives the lane back
+  to the traffic, and is let out again after 30 s, then after twice as long each time. A bus is a road vehicle with the new optional key
+  `PublicTransport=Yes` in `Param.` of its `.fiz`; without the key, a road vehicle for 15 passengers or more; with
+  `PublicTransport=No` it passes the bays by. The key changes nothing in how the vehicle drives. The paths into a bay and out of it
+  are made by the game from the bay, they aren't saved, and they go away with the bay. A bay can be closed to the buses in the
+  panel ("The buses stop here", `:nostop` at the end of the entry). There's no way into a bay which reaches over to the next piece
+  of the road, lies on a piece which gains or loses lanes, is less than 2.5 m deep, or has less than 10 m to stop or to drive in or
+  out. A lane with such a bay is cut into several paths: only the part before the first bay keeps the name of the lane. A bus a
+  person drives isn't led into the bays, and one taken over in a bay is left to them: its doors and the lane aren't touched. The time a bus has stood isn't kept in a saved game, it starts anew. Notices: nobody with a
+  scenery without bays. Needs: nothing; the key can be added to the buses in the SVN at any time.
 
 ## Cab controls
 
@@ -1162,6 +1176,33 @@ existing data.
 
 ## Editor
 
+- **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
+  left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
+  the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and
+  the line along the edge is dashed there. The editor keeps a bay 15 m from a junction and clear of other bays and of other roads
+  with their sidewalks, and puts the shelter behind the sidewalk; a bay longer than the piece goes on along the pieces next to it. A new bay is made
+  shorter to fit on a short piece where it can, as the buses stop only in a bay which lies on one piece (see AI). A bay can have a shelter: `miejskie/wiata_szyby`,
+  `miejskie/wiata_blaszana` or any other model, put in as an ordinary model of the scenery; it goes with
+  the bay when that is changed or removed, not when the points of the road are moved. A junction put in later cuts a bay off
+  where it cuts the road, and a shelter whose bay it takes out stays. Pedestrian and level crossings and bridges are as wide as
+  the lanes, also along a bay. Notices: authors who add a bay; a scenery with one shows no bay in an older release, which
+  logs two unknown properties for each. Needs: nothing, the models are in the game data.
+- **Undo and redo of models.** A model put back by them keeps its identifier and layer, and is in the scene hierarchy again; also one
+  added, taken back and added again. Undo and redo refuse to change the paths of the buses under vehicles. Notices: authors. Needs:
+  nothing.
+- **Bridges carrying a road.** In F4 Roads a selected piece has a section "Bridges", under "Structures and equipment" with the
+  signs, the bus bays and the barriers. A bridge is put where a road or a track goes under the piece, or where the piece is the
+  highest over the ground: a concrete slab or steel girders, on abutments with wings and on columns between the spans, with a
+  railing or a wall. The abutments, their wings and the columns keep 3 m from the axis of a track and 1 m from the sidewalk or the
+  shoulder of a road, and the panel gives the clearance over each road and track and warns of a support which is too close. There's no bank along a bridge, and the terrain shaped to the road is let go of under it. Bridges of
+  two pieces which meet are one bridge. The supports are square to the road also where it's crossed at an angle, and they go down to
+  the ground as it was when the bridge was last changed. The traffic doesn't take notice of a bridge. Notices: authors who add
+  one; an older release shows the road without it and logs two unknown properties for each. Needs: nothing.
+- **Road signs beside a road.** The section "Road signs" of the same panel lists the signs which are in the game data
+  (`textures/znaki`, `models/znaki`) and puts one past the sidewalk, the shoulder and the barrier, facing the traffic of its side. A
+  sign is an ordinary model of the scenery, so older releases show it too, and it stays where it is when the road is moved. The
+  traffic doesn't go by the signs, only by the speed limits and the junctions set in the roads. Notices: authors who add one.
+  Needs: nothing, the signs are in the game data.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two
@@ -1282,3 +1323,6 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Engine `DEExcitation:`, `DEExcitationSettings:` ... `END-DXS`, `DEMotors:`, `Cooling:`, `CoolingModel=HeatBalance`; Engine `RelayType=4`, `ShuntResistanceOn/Off/Delay`, `PressureSwitchOff/On/Excitation`, `OilExcitationPressure`, `LoadShedding*Temperature`, `EngineOverspeedRpm`, `Starter*`, `Cranking*`, `OwnNeedsCubicPower`, `OwnNeedsLinearPower`, `OwnNeedsCompressorPower`, `OwnNeedsCompressorLightShare`; Polach `SpeedMuA/B/C`; `.mmd` `emergencyexcitation_sw:`, `coolingauto_sw:`, `watershutters_sw:`, `oilshutters_sw:`, `radiatorfan_sw:`, `i-loadoff:` | The ST44 (M62) by its book: the generator excited by the amplistat, a branch of the circuit and a current for each motor on its own wheelset, field shunting by U/I of the generator (about 38 and 54-57 km/h on position 15 instead of fixed speeds), slip relays that take the excitation off at the limit of adhesion, the pressure switch of the brake pipe taking the excitation under 3.0 bar (back over 4.5), the load taken off over 93 degrees of the water or 73 of the oil, the engine started by the generator on the battery for about 12 s, the radiators by the heat balance and, with the automatic control off, by hand from the desk. On position 15 the force is 7 and 16 % under the present file's at 12 and 16 km/h, within 6 % of it from 20 km/h up, and within 3 % of the book's fig. 1-2 from 20 km/h up (docs/st44-physics.md). With `PressureSwitchOff/On` on a vehicle that also watches its brake cylinders, the hysteresis holds only the pipe's own trip, not one by the cylinders. In `Cooling:` a radiator with no air through it (`NaturalFlow=0`, the fan and the vehicle standing) or with no conductance gives no heat. `AmplistatMin` over `AmplistatMax` is logged and both take their defaults (0.5 and 8.5). Without `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`, `DieselTorqueModel=Yes` and `DEExcitationSettings:` up to the last position all together, the log says what is missing and the vehicle runs as before. A build without these keys drives the new file by `WWList`, `MotorParamTable` and the relay speeds. | `dynamic/pkp/st44_v2/st44.fiz.inc` and `st44.mmd.inc` (the files of `docs/st44_v2/`), after a build with it is out; `lang/*.po` for the five new switches. | #769 |
 | model submodels `highbeam11_*`, `highbeam21_*` (`_on`, `_off`, `_xon`) | The upper high beam, front and rear. With a high beam position of the `DimmerList` it is lit when the upper headlamp is switched on, and `headlamp11` / `headlamp21` goes dark then, as the lower headlamps do; a vehicle without it keeps the upper headlamp lit. The model needs the upper headlamp too. | EMUs with an upper high beam (Impuls). | #1099 |
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
+| `.scn` `node ... road`: `busbay <side>:<at>:<start>:<length>:<end>:<depth>:<gap>:<shelter>[:nostop]` | A bay for the buses beside the road, can be repeated, see `world/RoadBusBay.h`. The editor writes it. | None. | |
+| `.scn` `node ... road`: `bridge ...` | A bridge carrying the road, can be repeated, see `world/RoadBridge.h`. The editor writes it. | None. | |
+| `.fiz` `Param.` `PublicTransport=Yes/No` | Whether the AI driver of a road vehicle stops in the bays for the buses. Without it: yes for one with room for 15 passengers or more. | The buses, where the number of passengers doesn't tell. | |

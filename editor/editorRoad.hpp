@@ -93,11 +93,18 @@ class editor_road
 	static std::vector<road_node *> create(std::vector<road_node::state> const &States);
 	// replaces definitions of the pieces and makes their lanes and geometry anew
 	static void apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
+	// true if the piece has other ways for the buses through its bays with the State, so a change to it can't be made with vehicles on it
+	static bool moves_bus_paths(road_node const &Road, road_node::state const &State);
 	// true if what's standing along specified piece can be changed: unlike can_edit() it doesn't mind vehicles on the road,
 	// as their lanes stay. optionally explains why it can't
 	static bool can_restyle(road_node const &Road, std::string *Reason = nullptr);
-	// replaces definitions of the pieces which differ from the present ones in nothing the lanes are made of (the barriers),
+	// the road a bay for the buses of specified piece would get into, with the kerb, the sidewalk or the shoulder beside the bay and
+	// with its shelter; what's beside that road counts too. Shelter: how far from the edge of the bay the shelter gets, 0 without one.
+	// nullptr if there's none
+	static road_node const *beside_busbay(road_node const &Road, road_busbay::entry const &Bay, double Shelter);
+	// replaces definitions of the pieces which differ from the present ones in nothing the lanes are made of (the barriers, the bays for the buses),
 	// and makes their geometry anew. the lanes, what they're joined with and what holds on to them are left alone
+	// the lanes are made anew after all where the ways of the buses through the bays change, see moves_bus_paths()
 	static void apply_look(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
 	// replaces definitions of the junctions, and makes their geometry and the ways through them anew
 	static void apply(std::vector<std::pair<junction_node *, junction_node::state>> const &Changes);
@@ -162,6 +169,10 @@ class editor_road
 	// makes the junction laid out for a branch, or gives the existing one its new arm, and cuts the roads to fit. what it does is added to Record.
 	// returns: the junction
 	static junction_node *carry_out(branch const &Branch, record &Record);
+	// another road the point is on, or on what's built beside it; nullptr if there's none
+	static road_node const *occupying(glm::dvec3 const &Point, road_node const &Except);
+	// distance from the start of the axis to the point of it for a value of the curve parameter
+	static double station(road_node::state const &State, double T);
 	// value of the curve parameter for the point of the axis nearest to specified point
 	static double nearest_parameter(road_node::state const &State, glm::dvec3 const &Point);
 	// end of a road with nothing attached, within specified distance from specified point; optionally arms of junctions too

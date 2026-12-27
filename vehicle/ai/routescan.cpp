@@ -478,7 +478,9 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     // dopiero tutaj jest ustalany kierunek segmentu na skrzyżowaniu
     // NOTE: a human driver no longer picks the route with the arrow keys, as that broke multiplayer;
     // the track draws it from its route weights for everyone
-    auto const routewanted { state.track->RouteDraw() };
+    // at a bay for the buses the ones driven by the AI turn into it, and nobody else does
+    auto const stops { state.track->m_busroute != 0 && aiControlled && pVehicle->physics->IsPublicTransport() };
+    auto const routewanted { stops ? state.track->m_busroute : state.track->RouteDraw() };
     sSpeedTable[iLast].crossRoute = signedNibble( ( static_cast<unsigned>( sSpeedTable[iLast].crossRoute ) | static_cast<unsigned>( state.track->CrossSegment(state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection,
                                                        /*
                                                                                        iRouteWanted )
