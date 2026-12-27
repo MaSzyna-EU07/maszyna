@@ -818,6 +818,12 @@ line of its own beside td.scn, at x = -3000, with no signal. The script tells it
 (`ShuntVelocity 0 0`) and 80 s after that to go on: it has to stop within some 100 m and to stand until then. Before the fix it
 drove on.
 
+`sm42_td_couple_past_shunt_signal` (fragment `td_couple_past_shunt_signal.scn`) has an SM42 on a line of its own beside td.scn,
+at x = -3000, told to couple to two coaches past a shunting signal which lets it go, with a signal at stop past them and one
+behind it which lets trains go the other way. Before the fix it turned there and back every 4 s where it stood.
+In `sm42_td_shunt_vehicles_past_signal` it is told to shunt, and the coaches stand a few metres past the shunting signal: it has
+to stop before the signal, turn round and go the other way, and not to stand there for good.
+
 `sm42_td_shunt_past_w4`, `sm42_td_shunt_at_w4`, `sm42_td_shunt_to_w4` and `sm42_td_shunt_next_w4` (fragment
 `td_shunt_w4.scn`) have an SM42 with two coaches on a line of its own beside td.scn, at x = -3000, with a timetable from the
 station whose W4 is there, minutes before the departure. Told to leave the coaches (`Shunt 0 0`) 500 m before the W4 (`past`)
@@ -892,7 +898,9 @@ the car: it has to keep its speed.
 
 `golf_td_turn_to_signal` (fragment `td_road_turn_signal.scn`): a Golf turns out of a road from the side at crossroads whose main
 road is 40 m long, on a way of about 23 m, and has to stop at the signal at stop past them. The AI used to measure the crossroads
-by the way the last vehicle over them took, so the car stopped 11 m past the signal.
+by the way the last vehicle over them took, so the car stopped 11 m past the signal. `golf_td_start_on_crossroads` starts
+the car on those crossroads, on its way out of the road from the side: the AI looks at the road ahead from there. The game used to
+close when it did.
 
 `eu07_td_hauls_dead_vectron` is the timetable run with a dead locomotive in the train: behind the EU07 a
 Vectron with nobody in it, coupled with the hook and the brake hose alone (the EU07's coupling `3`) and
