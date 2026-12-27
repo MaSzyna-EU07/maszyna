@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstddef>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -61,9 +62,9 @@ std::string Hex(std::string_view const bytes)
 	std::string result;
 	for (auto const c : bytes)
 	{
-		auto const byte{static_cast<unsigned char>(c)};
-		result += digits[byte >> 4];
-		result += digits[byte & 15];
+		auto const byte{static_cast<std::byte>(c)};
+		result += digits[std::to_integer<std::size_t>(byte >> 4)];
+		result += digits[std::to_integer<std::size_t>(byte & std::byte{15})];
 	}
 	return result;
 }

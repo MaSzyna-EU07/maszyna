@@ -922,6 +922,16 @@ bool physics::Vehicle::MainSwitch(bool const State, range_t const Notify)
 
 void physics::Vehicle::MainSwitch_(bool const State)
 {
+	if (false == State && (diesel.startupRequested || diesel.ignitionRequested))
+	{
+		// an engine being started runs only once the oil pressure is up: stopped before that, it doesn't start, and the pumps
+		// the start has put on go off
+		diesel.startupRequested = false;
+		diesel.ignitionRequested = false;
+		OilPump.is_active &= OilPump.is_enabled;
+		WaterPump.is_active &= WaterPump.is_enabled;
+		FuelPump.is_active &= FuelPump.is_enabled;
+	}
 
 	if (lineBreaker.IsClosed() == State || MainCtrlPosNo == 0)
 	{

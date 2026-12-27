@@ -337,6 +337,25 @@ isHandleAt( CueContext const &cue, int const function ) {
     return is_equal(cue.occupied->brakes.HandlePositionSmooth(), cue.occupied->brakes.driverValve->GetPos(function), 0.2);
 }
 
+// the force of the ep brake kept as it is, with the handle in the position which holds it. asked for in ordinary driving as well,
+// where there's nothing to hold
+bool
+isEpBrakeHeld( CueContext const &cue, float ) {
+
+    auto const &valve { cue.occupied->brakes.driverValve };
+    if( false == valve->TimeEP
+     || is_equal( valve->GetPos( bh_EPR ), valve->GetPos( bh_EPN ), 0.1 ) ) {
+        // the force is set by the angle of the handle, or held with a button
+        return true;
+    }
+    if( cue.occupied->brakes.HandlePositionSmooth() >= valve->GetPos( bh_MB ) - 0.5 ) {
+        // the train is braked with the pipe: the position which holds the ep brake would fill it and let the brake go
+        return true;
+    }
+    auto const isBraking { cue.consist.isBraked || cue.occupied->EpForce > 0.0 };
+    return false == isBraking || isHandleAt( cue, bh_EPN );
+}
+
 void
 unlockPipe( CueContext const &cue, float ) {
 
@@ -830,11 +849,10 @@ constexpr auto cues { std::to_array<HintCue>( {
       .act = releaseBrakes,
       .takesBackGroup = HintGroup::trainBrake,
       .isMet = []( CueContext const &cue, float ) { return cue.isReady && cue.driver.BrakesReleaseLevel() < 0.4 && isHandleAt( cue, bh_RP ); } },
-    // NOTE: this action doesn't have human component
-    // TBD, GE#629: provide one?
     { .hint = brakingforcelap,
       .act = []( CueContext const &cue, float ) { cue.lapBrake(); },
-      .takesBackGroup = HintGroup::trainBrake },
+      .takesBackGroup = HintGroup::trainBrake,
+      .isMet = isEpBrakeHeld },
     // independent brake
     { .hint = independentbrakeapply,
       .act = applyIndependentBrake,

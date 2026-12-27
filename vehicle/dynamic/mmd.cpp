@@ -54,6 +54,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/driverfigure.h"
+#include "vehicle/pantographsounds.h"
 #include "vehicle/continuousload.h"
 #include "rendering/renderer.h"
 #include "editor/editorTerrainStreamer.hpp"
@@ -1793,15 +1794,16 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
 void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string &token ) {
     if( token != "announcements:" ) { return; }
 
+    using enum announcement_t;
     // announcement sounds
     // content provided as "key: value" pairs together enclosed in "{}"
     // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
     std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
-        { "near_stop:", announcement_t::approaching },
-        { "stop:", announcement_t::current },
-        { "next_stop:", announcement_t::next },
-        { "destination:", announcement_t::destination },
-        { "chime:", announcement_t::chime } };
+        { "near_stop:", approaching },
+        { "stop:", current },
+        { "next_stop:", next },
+        { "destination:", destination },
+        { "chime:", chime } };
     while( (token = parser.getToken<std::string>()) != ""
         && token != "}" ) {
         if( token.back() == ':' ) {
@@ -1816,9 +1818,9 @@ void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string
             auto const announcementtype { (
                 lookup != announcements.end() ?
                     lookup->second :
-                    announcement_t::idle ) };
+                    idle ) };
             // NOTE: we retrieve key value for all keys, not just recognized ones
-            if( announcementtype == announcement_t::idle ) {
+            if( announcementtype == idle ) {
                 token = parser.getToken<std::string>();
                 continue;
             }
@@ -2367,13 +2369,18 @@ void TDynamicObject::positionMMediaSoundEmitters() {
 
     // pantographs
     if( pants != nullptr ) {
+        // whether the model has the pantograph: its strip, or the clip in place of the parts. the arms alone don't make one: the first
+        // pantograph of some cars has only the lower ones
+        auto const shown = []( TAnim const &Pantograph ) {
+            return Pantograph.smElement[ 4 ] != nullptr || Pantograph.fParamPants->clip.has_value(); };
+        auto const anyshown { std::any_of( pants, pants + iAnimType[ ANIM_PANTS ], shown ) };
         std::size_t pantographindex { 0 };
         for( auto &pantographsounds : m_pantographsounds ) {
-            auto const pantographoffset {
-                glm::vec3(
-                    0.f,
-                    pants[ pantographindex ].fParamPants->vPos.y,
-                    -pants[ pantographindex ].fParamPants->vPos.x ) };
+            auto const &pantograph { pants[ pantographindex ] };
+            auto const pantographoffset { pantograph_sound::offset( pantograph.fParamPants->vPos ) };
+            if( pantograph_sound::heard( shown( pantograph ), anyshown ) ) {
+                pantographsounds.heard_at = PantographEnd( static_cast<int>( pantographindex ) );
+            }
             pantographsounds.sPantUp.offset( pantographoffset );
             pantographsounds.sPantDown.offset( pantographoffset );
             if( pantographsounds.arc.empty() ) {

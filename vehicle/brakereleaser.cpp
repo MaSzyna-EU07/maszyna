@@ -70,8 +70,7 @@ bool holds_overcharged(overcharge_conditions const &State) {
 	if (State.pipe_pressure - State.valve_pressure <= -0.1) {
 		return false; // the pipe is still being filled
 	}
-	auto const excess{State.control_pressure - State.pipe_pressure};
-	if (State.cylinder_pressure >= 0.4 && excess > 0.12) { // UIC: a fixed 0.04
+	if (auto const excess{State.control_pressure - State.pipe_pressure}; State.cylinder_pressure >= 0.4 && excess > 0.12) { // UIC: a fixed 0.04
 		return true;
 	}
 	return holds_overcharged_electrodynamic(State);

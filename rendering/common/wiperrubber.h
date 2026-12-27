@@ -21,6 +21,7 @@
 // cab of the vehicle, whatever the cabs are placed at, and seen from the eye: the rubber lies on the outer glass, the glass of the
 // cab is drawn inside it, so the place a pixel of the glass shows is where the ray from the eye through it meets the rubber
 class TDynamicObject;
+class TModel3d;
 class TSubModel;
 struct opengl_material;
 namespace gfx
@@ -438,7 +439,7 @@ class Masks
 	struct CabMasks
 	{
 		TDynamicObject const *vehicle{nullptr};
-		void const *model{nullptr}; // the model of the cab
+		TModel3d const *model{nullptr}; // the model of the cab
 		std::size_t slot{0}; // which of the kept cabs it is, for the names of its textures (0 .. keptCabs - 1)
 		std::vector<MaterialLook> looks; // the materials of the model and their shaders the glasses were found with
 		std::vector<Glass> glasses;
@@ -472,13 +473,13 @@ class Masks
 	static bool collect(CabMasks &cab);
 	void forget(CabMasks &cab) const;
 	// a new kept cab for the cab model of vehicle, the oldest forgotten to make room, prepared
-	CabMasks &add(TDynamicObject const &vehicle, void const *model);
+	CabMasks &add(TDynamicObject const &vehicle, TModel3d const *model);
 	// the steps of Update(): the finished masks of the kept cabs into their textures; true when one came in for the cab seen
 	bool collectHeld() const;
 	// no cab is seen any more; true when a material of the one seen got its texture back
 	bool hideSeen();
 	// the cab of vehicle seen again where it's kept, the cabs of the other vehicles forgotten; false when it isn't kept
-	bool recall(TDynamicObject const &vehicle, void const *model);
+	bool recall(TDynamicObject const &vehicle, TModel3d const *model);
 	// the cab seen after a change of its materials or of the wipers its channels follow; true when a material got another texture
 	bool refresh(CabMasks &seen, TDynamicObject const &vehicle) const;
 

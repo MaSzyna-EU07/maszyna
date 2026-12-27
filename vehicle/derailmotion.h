@@ -379,10 +379,10 @@ public:
 	// the middle of the vehicle on the ground, under it as it stands (not moved over to the side it tipped to)
 	glm::dvec3 const &base() const { return m_position; }
 	// the speed along the heading [m/s], and the velocity of the middle, level
-	double speed() const { return m_speed; }
+	double speed() const { return m_pace.forward; }
 	glm::dvec3 velocity() const;
 	// the square of the radius of gyration about the vertical [m2]
-	double gyration() const { return m_yawgyration; }
+	double gyration() const { return m_way.yawgyration; }
 	// hit by another body: the velocity and the yaw rate change by these, the heading becomes the way it goes then
 	// (turned about where it goes rear first); the speed() after it is the one its vehicle goes on with
 	void kick(glm::dvec3 const &Velocity, double YawRate);
@@ -392,35 +392,35 @@ public:
 	// up to the friction across it going sideways
 	double friction() const;
 	// the rise of the ground per metre along the heading, for the force of the gravity along it
-	double grade() const { return m_grade; }
+	double grade() const { return m_slope.grade; }
 	// how far the body tipped over from its wheels [rad], to the left positive; 90 degrees: it lies on its side
-	double tipping() const { return m_side * m_tipping; }
+	double tipping() const { return m_tip.side * m_tip.angle; }
 	// the roll of the body against the level [rad], to the left positive: the tipping and the slope across it
 	double roll() const;
-	bool lying() const { return m_tipping >= half_turn - 1e-9; }
+	bool lying() const { return m_tip.angle >= half_turn - 1e-9; }
 	// still on its outer wheels on the rail, tipping over out of the curve
-	bool guided() const { return m_guided; }
+	bool guided() const { return m_guide.on; }
 	// the distance it went on the ground since it left the rails [m]
-	double travelled() const { return m_travelled; }
+	double travelled() const { return m_pace.travelled; }
 	// from the place it left the rails at: along the line of the track there, and across it, to the left positive [m]
 	double along() const;
 	double across() const;
 	// the speed it slides with sideways, to the left of its front positive [m/s]
-	double sideways() const { return m_lateral; }
+	double sideways() const { return m_pace.lateral; }
 	// at rest: not sliding, not tipping, on the ground
 	bool at_rest() const;
 	// the way it travels, level
-	glm::dvec3 const &heading() const { return m_front; }
+	glm::dvec3 const &heading() const { return m_way.front; }
 	// the way the front of its body faces, level
-	glm::dvec3 const &axis() const { return m_axis; }
+	glm::dvec3 const &axis() const { return m_way.axis; }
 	// the angle [rad] its body is turned by off the line of the track where it left the rails, to the left positive
 	double yaw() const;
 	// how fast it turns [rad/s], to the left positive
-	double yaw_rate() const { return m_yawrate; }
+	double yaw_rate() const { return m_way.yawrate; }
 	// how many times the heading was turned about, the body having turned more than a right angle off the way it
 	// goes: the heading stays within a right angle of the front of the body, so the speed along the heading (of
 	// physics::Vehicle, of its couplers at its ends) goes with the body; the speed changes its sign with each
-	int reversals() const { return m_reversals; }
+	int reversals() const { return m_way.reversals; }
 	cause reason() const { return m_reason; }
 	// the vehicle the motion was begun with
 	vehicle_shape const &shape() const { return m_shape; }
@@ -477,23 +477,29 @@ private:
 	bool m_active{false};
 	cause m_reason{cause::off_rails};
 	vehicle_shape m_shape;
-	// the geometry of the tipping: half the spacing of the wheels, the height the lateral force leans the body at,
-	// the distance of the centre of gravity from the wheels it tips about, the angle it tips over past, and the
-	// square of the radius of gyration about them
-	double m_pivot{0.75};
-	double m_lever{1.8};
-	double m_reach{1.9};
-	double m_tipangle{0.4};
-	double m_gyration{5.0};
+	struct lean_geometry {
+		// the geometry of the tipping: half the spacing of the wheels, the height the lateral force leans the body at,
+		// the distance of the centre of gravity from the wheels it tips about, the angle it tips over past, and the
+		// square of the radius of gyration about them
+		double pivot{0.75};
+		double lever{1.8};
+		double reach{1.9};
+		double angle{0.4};
+		double gyration{5.0};
+	};
+	lean_geometry m_lean;
 
 	glm::dvec3 m_position{0.0}; // of the middle of the vehicle on the ground (at its base)
-	glm::dvec3 m_front{0.0, 0.0, 1.0}; // the heading, level
-	glm::dvec3 m_axis{0.0, 0.0, 1.0}; // the front of the body, level
-	double m_yawrate{0.0}; // [rad/s]
-	double m_yawgyration{30.0}; // the square of the radius of gyration of the body about its vertical axis [m2]
+	struct way_state {
+		glm::dvec3 front{0.0, 0.0, 1.0}; // the heading, level
+		glm::dvec3 axis{0.0, 0.0, 1.0}; // the front of the body, level
+		double yawrate{0.0}; // [rad/s]
+		double yawgyration{30.0}; // the square of the radius of gyration of the body about its vertical axis [m2]
+		int reversals{0};
+	};
+	way_state m_way;
 	scatter m_scatter;
 	double m_time{0.0}; // since it left the rails [s]
-	int m_reversals{0};
 	double m_trip{0.0}; // the load across of the friction of the body going askew [m/s2], the way it slides
 	// the forces of the couplings through the step: the force, and where it acts, along the body and across it
 	struct end_load {
@@ -502,28 +508,43 @@ private:
 		double across{0.0};
 	};
 	std::array<end_load, 2> m_ends{};
-	glm::dvec3 m_origin{0.0}; // where it left the rails
-	glm::dvec3 m_line{0.0, 0.0, 1.0}; // the direction of the track there, level
-	double m_fallspeed{0.0}; // [m/s], downwards negative
+	struct start_line {
+		glm::dvec3 origin{0.0}; // where it left the rails
+		glm::dvec3 line{0.0, 0.0, 1.0}; // the direction of the track there, level
+	};
+	start_line m_start;
+	struct pace_state {
+		double forward{0.0};
+		double lateral{0.0}; // [m/s], to the left positive
+		double fall{0.0}; // [m/s], downwards negative
+		double travelled{0.0};
+	};
+	pace_state m_pace;
 	// on the ground, not falling. it leaves the rails above the top of the ballast, and drops onto it
 	bool m_grounded{false};
 	bool firm{true}; // the ground under it is firm (ground::Firm()), found anew at each step; in the snapshot, friction() reads it
-	double m_lateral{0.0}; // [m/s], to the left positive
-	double m_grade{0.0}; // along the heading
-	double m_pitch{0.0}; // along the body
-	double m_cross{0.0};
-	int m_side{0}; // the side it tips to: 1 left, -1 right, 0 upright
-	double m_tipping{0.0}; // [rad]
-	double m_tiprate{0.0}; // [rad/s]
-	// overturning in the curve: the lateral acceleration of the curve at the speed it derailed at, which goes with the
-	// square of the speed, the side out of the curve, and how long it has been tipping
-	bool m_guided{false};
-	double m_guideacceleration{0.0};
-	double m_guidespeed{0.0};
-	int m_outward{0};
-	double m_guidetime{0.0};
-	double m_speed{0.0};
-	double m_travelled{0.0};
+	struct slope_state {
+		double grade{0.0}; // along the heading
+		double pitch{0.0}; // along the body
+		double cross{0.0};
+	};
+	slope_state m_slope;
+	struct tip_state {
+		int side{0}; // the side it tips to: 1 left, -1 right, 0 upright
+		double angle{0.0}; // [rad]
+		double rate{0.0}; // [rad/s]
+	};
+	tip_state m_tip;
+	struct guide_state {
+		// overturning in the curve: the lateral acceleration of the curve at the speed it derailed at, which goes with the
+		// square of the speed, the side out of the curve, and how long it has been tipping
+		bool on{false};
+		double acceleration{0.0};
+		double speed{0.0};
+		int outward{0};
+		double time{0.0};
+	};
+	guide_state m_guide;
 	pose m_pose;
 };
 

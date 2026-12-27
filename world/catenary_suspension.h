@@ -529,6 +529,8 @@ struct disconnector {
     std::string from_point;
     std::string to_chain;
     std::string to_point;                   // "to cable -": the cable of the power supply (cards 0655/0656, the old one 0617) - a cord down the mast
+                                            // "to cable <disconnector>": the cable goes to that other disconnector with a cable, not to a
+                                            // feeder (a bypass cable, e.g. of a side line fed from the track beside it); enough in one of the two
     // set of the disconnector on a mast (cards 83-0661...0677, user 2026-11-22: placeholders in place of models for now): card, mast (the suspension
     // on whose mast it stands; empty - from_point), height of the terminals over the rail head (negative - over the top of the mast). Without a card - as before
     // only the mark in the editor. Connections of the cords by the cards 0641 (between sections), 0643/0644 (along a portal), 0655 (cable)

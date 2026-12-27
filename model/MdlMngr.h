@@ -32,6 +32,10 @@ public:
         memory_count submodels;
     };
     static memory_data memory();
+    // lets go of the geometry of every model and of the textures of their materials, for a tool which draws one vehicle after another:
+    // a model asked for again is loaded anew. nothing which uses a model may be left. what remains of the models are their submodels,
+    // as the renderer knows the models it has seen by their addresses
+    static void release();
     // checks whether specified file exists. returns name of the located file, or empty string.
     static std::string find_on_disk( std::string const &Name );
     // the same, with modelformat given (Ng3d), for a thread which mustn't read the settings while the load may change them

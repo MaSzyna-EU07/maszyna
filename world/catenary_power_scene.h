@@ -44,12 +44,11 @@ struct catenary_power_feeder {
     int trips { 0 };               // consecutive trips
 };
 bool catenary_power_feeder_state( std::string const &Name, catenary_power_feeder &State );
-// preview of the circuits in the editor (user 2026-11-30): the part of the circuit (island) which the span belongs to at the place Point (projected onto
-// the span; a span with a section insulator has two). The number is a hash of the name of the power supply of the part (circuit::island_feed): it doesn't change
-// when the circuit is divided elsewhere, but by itself it doesn't mean "connected": two parts supplied from a single substation (e.g. from
-// both sides, with an open section disconnector between them) are joined by its busbar, so they have the same number, although along the track they are
-// cut apart. -1 - without a power supply (disconnected, behind an open disconnector, outside the circuit). Earthed: there is a short to the rails in this part
-// (an earthed disconnector)
+// the circuit seen in the editor: the number of the section the span belongs to at the place Point (its projection on the span; a span
+// with a section insulator is in two). A section is what the spans, the connections and the closed disconnectors join, up to the
+// busbars of the substations and the cabins (catenary_power::mapping::section); its number comes from the feeder the current comes in
+// by, so the feeders of one substation differ, and it doesn't change when the circuit is divided somewhere else. -1: no supply (behind an open
+// disconnector, out of the circuit). Earthed: a short to the rails there (an earthed disconnector)
 int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, bool &Earthed );
 // simple mode (user 2026-11-30): a span of a chain without a substation / cabin and without a power supply of the scenery, not connected with such ones -
 // it has the nominal voltage of the chain, without a circuit (disconnectors, insulators and breakers do nothing)

@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <numeric>
 #include <iterator>
@@ -50,6 +51,9 @@ struct power_state {
     // simple mode (user 2026-11-30): spans of chains without a real power supply (no substation / cabin of the new catenary nor
     // a power supply written in the scenery), not connected with such ones; they have the nominal voltage of the chain (0 - a track without current), disconnectors do nothing
     std::unordered_set<TTraction const *> basic;
+    // spans of the chains which do have a substation, a section cabin or a power source of the scenery, or a connection to such ones, but
+    // are cut off from it (an open disconnector, a feeder with none): no voltage, rather than the nominal one of the chain
+    std::unordered_set<TTraction const *> cut;
     name_map<int> sources;              // name of a power supply -> source of the circuit
     std::vector<double> pending;                               // load reported since the last step, by branches
     std::vector<double> pending_b;                             // its part which falls to the end b of the branch
@@ -96,6 +100,19 @@ bool substation_named( std::string_view const Name, catenary::substation const *
         }
     }
     return false;
+}
+
+bool same_name( std::string_view const A, std::string_view const B ) {
+    return std::ranges::equal( A, B, []( unsigned char const Left, unsigned char const Right ) { return std::tolower( Left ) == std::tolower( Right ); } );
+}
+
+// the power source of a span under the name its substation is written with: the spans are read in lower case, the substations as they are
+std::string source_name( std::string const &Name ) {
+    if( catenary::substation const *station { nullptr }; substation_named( Name, station ) ) { return Name; }
+    for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
+        if( auto const *item { catenary_substation_get( index ) }; item != nullptr && same_name( item->name, Name ) ) { return item->name; }
+    }
+    return Name;
 }
 
 // power supply of the circuit from a substation of the new catenary: a rectifier without a breaker of its own (the outlets protect it), a cabin - a busbar without a source
@@ -205,7 +222,7 @@ std::vector<TTraction *> collect_spans() {
 // span as a branch of the circuit
 catenary_power::span_input span_branch( TTraction const &span, span_numbers const &index, span_numbers const &owners ) {
     catenary_power::span_input input;
-    input.power = span.asPowerSupplyName;
+    input.power = source_name( span.asPowerSupplyName );
     input.chain = number_of( owners, &span );
     copy_point( span.SceneryPoint( 0 ), input.ends[ 0 ] );
     copy_point( span.SceneryPoint( 1 ), input.ends[ 1 ] );
@@ -249,6 +266,36 @@ outlet_map collect_outlets( name_map<bool> &used ) {
     return outletof;
 }
 
+// the disconnector Name a feeder of a substation in the file File goes through: the one of that file, otherwise the first of another
+// one, as with the cables between them; catenary_disconnector_size() - none
+std::size_t disconnector_of_feeder( std::string const &Name, std::string const &File ) {
+    auto found { catenary_disconnector_size() };
+    for( std::size_t index = 0; index < catenary_disconnector_size(); ++index ) {
+        if( auto const *item { catenary_disconnector_get( index ) }; item == nullptr || item->name != Name ) { continue; }
+        if( catenary_disconnector_file( index ) == File ) { return index; }
+        found = std::min( found, index );
+    }
+    return found;
+}
+
+// the disconnectors the feeders go through. A feeder with a disconnector which isn't there gives no current, so the log says it
+std::unordered_set<std::size_t> feeder_disconnectors() {
+    std::unordered_set<std::size_t> taken;
+    for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
+        auto const *station { catenary_substation_get( index ) };
+        if( station == nullptr ) { continue; }
+        for( auto const &outlet : station->outlets ) {
+            if( outlet.disconnector.empty() ) { continue; }
+            if( auto const found { disconnector_of_feeder( outlet.disconnector, catenary_substation_file( index ) ) }; found < catenary_disconnector_size() ) {
+                taken.insert( found );
+                continue;
+            }
+            ErrorLog( "Bad catenary: feeder \"" + station->name + "." + outlet.name + "\" goes through disconnector \"" + outlet.disconnector + "\", which isn't there" );
+        }
+    }
+    return taken;
+}
+
 // power supply written in the scenery
 bool scenery_input( std::string const &name, catenary_power::source_input &item ) {
     // made up by the simulator for a name without a power supply: the chains with it are in the simple mode, it doesn't supply the circuit
@@ -263,6 +310,7 @@ bool scenery_input( std::string const &name, catenary_power::source_input &item 
     item.parameters.slow_timeout = source->slow_fuse_timeout();
     item.parameters.recuperation = source->recuperation();
     item.section = source->bSection;
+    item.each_part = true;
     copy_point( source->location(), item.location );
     return true;
 }
@@ -293,7 +341,7 @@ void add_feed( std::size_t const item, catenary::disconnector const &data, span_
     if( found == index.end() ) { return; }
     // outlet of a substation which names it; without one - the power supply of the span, right from the busbar
     auto const outlet { outletof.find( data.name ) };
-    auto const &owner { outlet != outletof.end() ? outlet->second.first : from->asPowerSupplyName };
+    auto const owner { outlet != outletof.end() ? outlet->second.first : source_name( from->asPowerSupplyName ) };
     feeds[ owner ].push_back( catenary_power::feed_input { found->second, fromend, data.state, outlet != outletof.end() ? outlet->second.second : -1 } );
 }
 
@@ -325,6 +373,62 @@ void add_disconnector( std::size_t const item, catenary::disconnector const &dat
     links.push_back( link );
 }
 
+// the end of a span a disconnector with a cable stands at, and the wire there
+struct cable_end {
+    int span { -1 };
+    int end { 0 };
+    std::array<double, 3> place {};
+};
+
+bool cable_end_of( std::size_t const Item, catenary::disconnector const &Data, span_numbers const &Index, cable_end &End ) {
+    TTraction *span { nullptr };
+    if( false == catenary_disconnector_feed( Item, span, End.end ) || false == catenary_disconnector_point( Item, End.place.data() ) ) {
+        ErrorLog( "Bad catenary: disconnector \"" + Data.name + "\" points at a chain or a suspension which isn't there" );
+        return false;
+    }
+    End.span = number_of( Index, span );
+    return End.span >= 0;
+}
+
+// a feeder cable: two aluminium cables of 500 mm² side by side (the technical design of the Przymłynie substation, 2023)
+double constexpr kFeederCableSection { 1000.0 };
+
+// a cable between two disconnectors: the catenary at one of them feeds that at the other while both are closed; an earthed one is
+// a break and shorts its own side to the rails, as one with the cable of a feeder
+void add_cable( std::size_t const A, std::size_t const B, span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
+    auto const &first { *catenary_disconnector_get( A ) };
+    auto const &second { *catenary_disconnector_get( B ) };
+    cable_end a;
+    cable_end b;
+    if( false == cable_end_of( A, first, index, a ) || false == cable_end_of( B, second, index, b ) ) { return; }
+    auto const length { std::hypot( b.place[ 0 ] - a.place[ 0 ], b.place[ 2 ] - a.place[ 2 ] ) };
+    auto const resistance { length * catenary_power::current_settings().aluminium / kFeederCableSection };
+    links.push_back( { first.name + "-" + second.name, a.span, a.end, b.span, b.end, ( first.state == 0 && second.state == 0 ) ? 0 : 1, resistance } );
+    if( first.state == 2 ) { links.push_back( { first.name, b.span, b.end, a.span, a.end, 2 } ); }
+    if( second.state == 2 ) { links.push_back( { second.name, a.span, a.end, b.span, b.end, 2 } ); }
+}
+
+// a disconnector with a cable: of the feeder which points at it, to another disconnector, or of the power source of its span
+void add_cable_or_feed( std::size_t const item, span_numbers const &index, outlet_map const &outletof, std::unordered_set<std::size_t> const &taken, feed_map &feeds, std::vector<catenary_power::link_input> &links ) {
+    auto const &data { *catenary_disconnector_get( item ) };
+    if( data.to_point == "-" && catenary_disconnector_cable_end( item ) >= catenary_disconnector_size() ) {
+        add_feed( item, data, index, outletof, feeds );
+        return;
+    }
+    if( taken.contains( item ) ) {
+        ErrorLog( "Bad catenary: a feeder goes through disconnector \"" + data.name + "\", its cable can't go to another disconnector as well" );
+        add_feed( item, data, index, outletof, feeds );
+        return;
+    }
+    auto const other { catenary_disconnector_cable_end( item ) };
+    if( other >= catenary_disconnector_size() ) {
+        ErrorLog( "Bad catenary: the cable of disconnector \"" + data.name + "\" goes to \"" + data.to_point + "\", which isn't a disconnector with a free end of a cable" );
+        return;
+    }
+    // once for the two of them; one of a feeder has been reported above
+    if( item < other && false == taken.contains( other ) ) { add_cable( item, other, index, links ); }
+}
+
 // links 0642 / 0648 (with another chain) and 0650 / 0652 (through a 3 kV line): always closed
 void add_connections( span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
     for( auto const &connection : catenary_connection_links() ) {
@@ -345,7 +449,10 @@ void add_connections( span_numbers const &index, std::vector<catenary_power::lin
 std::size_t keep_numbers( std::vector<TTraction *> const &spans ) {
     std::size_t kept { 0 };
     for( std::size_t item = 0; item < spans.size(); ++item ) {
-        if( State().map.branch[ item ] < 0 && State().map.branch_after[ item ] < 0 ) { continue; }
+        if( State().map.branch[ item ] < 0 && State().map.branch_after[ item ] < 0 ) {
+            if( false == State().basic.contains( spans[ item ] ) ) { State().cut.insert( spans[ item ] ); }
+            continue;
+        }
         State().spans.emplace( spans[ item ], item );
         ++kept;
     }
@@ -357,6 +464,7 @@ std::size_t keep_numbers( std::vector<TTraction *> const &spans ) {
 
 void rebuild() {
     State().spans.clear();
+    State().cut.clear();
     State().sources.clear();
     State().dirty = false;
     auto const spans { collect_spans() };
@@ -372,6 +480,7 @@ void rebuild() {
     name_map<bool> used;
     for( auto const &input : inputs ) { used.try_emplace( input.power, true ); }
     auto const outletof { collect_outlets( used ) };
+    auto const taken { feeder_disconnectors() };
     auto sources { collect_sources( used ) };
     // disconnectors: points of the chains as the ends of spans; with a cable of a power supply - connection of the power supply of the span on the side "from"
     std::vector<catenary_power::link_input> links;
@@ -380,7 +489,7 @@ void rebuild() {
     for( std::size_t item = 0; item < catenary_disconnector_size(); ++item ) {
         auto const *data { catenary_disconnector_get( item ) };
         if( data == nullptr ) { continue; }
-        if( data->to_chain == "cable" ) { add_feed( item, *data, index, outletof, feeds ); }
+        if( data->to_chain == "cable" ) { add_cable_or_feed( item, index, outletof, taken, feeds, links ); }
         else { add_disconnector( item, *data, index, links ); }
     }
     add_connections( index, links );
@@ -393,8 +502,8 @@ void rebuild() {
     catenary_power::build( inputs, sources, State().map, previous, links, breakers );
     auto const kept { keep_numbers( spans ) };
     if( false == spans.empty() ) {
-        WriteLog( std::format( "Catenary power: {} of {} spans in the circuit, {} nodes, {} feeders, {} spans without a substation (nominal voltage of the chain)",
-            kept, spans.size(), State().map.network.nodes(), State().map.network.sources().size(), State().basic.size() ) );
+        WriteLog( std::format( "Catenary power: {} of {} spans in the circuit, {} nodes, {} feeders, {} spans without a substation (nominal voltage of the chain), {} cut off from theirs (no voltage)",
+            kept, spans.size(), State().map.network.nodes(), State().map.network.sources().size(), State().basic.size(), State().cut.size() ) );
     }
 }
 
@@ -422,6 +531,7 @@ void catenary_power_changed() {
     State().dirty = true;
     // the spans may have disappeared: no pointers to them until it is rebuilt
     State().spans.clear();
+    State().cut.clear();
     State().basic.clear();
 }
 
@@ -472,6 +582,10 @@ bool catenary_power_voltage( TTraction const &Span, double const Current, double
         Voltage = Span.NominalVoltage;
         return true;
     }
+    if( State().cut.contains( &Span ) ) {
+        Voltage = 0.0;
+        return true;
+    }
     auto const found { State().spans.find( &Span ) };
     if( found == State().spans.end() ) { return false; }
     int branch { -1 };
@@ -488,7 +602,7 @@ bool catenary_power_voltage( TTraction const &Span, double const Current, double
 }
 
 bool catenary_power_feeder_state( std::string const &Name, catenary_power_feeder &Feeder ) {
-    auto const found { State().sources.find( Name ) };
+    auto const found { State().sources.find( source_name( Name ) ) };
     if( found == State().sources.end() ) { return false; }
     auto const &item { State().map.network.sources()[ found->second ] };
     Feeder.current = item.current;
@@ -522,16 +636,17 @@ int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, 
      || branch >= static_cast<int>( circuit.branches().size() ) ) { return -1; }
     auto const node { circuit.branches()[ branch ].a };
     Earthed = circuit.island_earthed( node );
-    // number from the power supply of the island, not from the order of the islands (user 2026-12-13: a track disconnected with a disconnector changed the colours of half
-    // of the scenery): FNV-1a of its name
-    auto const feed { circuit.island_feed( node ) };
-    if( feed.empty() ) { return -1; }
+    // number from the feeder of the section, not from the order of the islands (user 2026-12-13: a track disconnected with a disconnector changed
+    // the colours of half of the scenery): FNV-1a of the name of the substation and the number of the feeder
+    if( circuit.island_feed( node ).empty() || State().map.section[ node ] < 0 ) { return -1; }
+    auto const &feed { State().map.feeds[ State().map.section[ node ] ] };
     std::uint32_t hash { 2166136261u };
-    for( auto const letter : feed ) {
+    for( auto const letter : feed.source ) {
         hash ^= static_cast<unsigned char>( letter );
         hash *= 16777619u;
     }
-    return static_cast<int>( hash & 0x7fffffffu );
+    // the outlets of a substation: consecutive numbers, which the editor paints in hues far from each other
+    return static_cast<int>( ( hash & 0x3fffffffu ) + static_cast<std::uint32_t>( feed.outlet + 1 ) );
 }
 
 bool catenary_power_outlet_state( std::string_view const Name, catenary_power_outlet &Outlet ) {
