@@ -2180,6 +2180,9 @@ that line end is inside its words.
   the statement that made it (uint64, 0 for one of the whole package) and the name, one entry a name of a kind (of a repeated
   name the item the tables find by it, with its own region), so that a load by regions finds what an event names rather than binding regions by names ahead; each list with a uint32
   count ahead, the numbers of the launcher as float32. Layout 1 is read too, with no names; an index the editor writes has none.
+  The mark of the streaming is what the last compile knew, and a package, a definition or a script may have been edited since: at
+  `FirstInit` the load asks the rule of the compile again of what it has read (`make_referred_models()`), and the marked models which
+  something else refers to by then, or which another model shares its name with, are made at the start.
   In the text form a name is a line `name <kind> <region> <streamed> <name>`, which the text a starter reads leaves out. It holds no statement and no text of a file: the stored scenario and the stored files
   hold those as records, and `eu07 -scenario-index` puts them back into the text a starter reads. A file of the text form, written before, is read too
   (`scenario_index::Decode()`). A starter gets the text form from `eu07 -scenario-index <scenery folder> <scenario> <file>`; StarterNG

@@ -204,6 +204,17 @@ void SignalTable::LightMissing()
 	}
 }
 
+std::vector<std::string> SignalTable::Models() const
+{
+	std::vector<std::string> models;
+	for (auto const &[name, signal] : m_signals)
+	{
+		for (auto const &model : signal.placed.models)
+			models.push_back(model.instance);
+	}
+	return models;
+}
+
 std::vector<std::pair<std::string, std::string>> SignalTable::Missing() const
 {
 	std::vector<std::pair<std::string, std::string>> missing;

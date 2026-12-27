@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -247,6 +248,65 @@ TEST_CASE("the names of the models the streaming makes later are known till the 
 	CHECK_FALSE(world_load::Streamed(""));
 	world_load::StreamNames({});
 	CHECK_FALSE(world_load::Streamed("semafor_a"));
+}
+
+namespace {
+
+// a model of the name (none: of no name), or a statement which places those after it
+class named_statement final : public world_load::Statement {
+public:
+	explicit named_statement(std::string Name, bool const Placing = false) : Statement{{}}, name{std::move(Name)}, placing{Placing} {}
+
+	void Make(world_load::Context &) override {}
+	bool Shows() const override { return false == placing && (name.empty() || world_load::Streamed(name)); }
+	bool Places() const override { return placing; }
+	std::string_view ModelName() const override { return placing ? std::string_view{} : std::string_view{name}; }
+	std::string const &Label() const { return name; }
+
+private:
+	std::string name;
+	bool placing;
+};
+
+// a region of a run for each list of names; a name beginning with '*' places
+std::unique_ptr<world_load::ReadRegion> regionOf(std::vector<std::vector<std::string>> const &runs) {
+	auto region{std::make_unique<world_load::ReadRegion>()};
+	for (auto const &names : runs) {
+		auto &run{region->runs.emplace_back()};
+		for (auto const &name : names)
+			run.statements.push_back(std::make_unique<named_statement>(name, name.starts_with('*')));
+	}
+	return region;
+}
+
+} // namespace
+
+TEST_CASE("a model left to the streaming which more refers to than the index knew is made at the start, with what places it") {
+	world_load::StreamNames({"lampa_a", "lampa_b", "lampa_c", "gone"});
+	std::vector<std::unique_ptr<world_load::ReadRegion>> regions;
+	regions.push_back(regionOf({{"*origin", "lampa_a", "", "logic", "*endorigin"}, {"*rotate", "lampa_b", "lampa_c"}, {"*scale", "lampa_c"}}));
+	regions.push_back(regionOf({{"*origin", "lampa_b", ""}}));
+
+	auto const left{world_load::ModelsLeft(regions)};
+	CHECK(left.names == std::set<std::string, std::less<>>{"lampa_a", "lampa_b", "lampa_c"});
+	CHECK(left.repeated == std::set<std::string, std::less<>>{"lampa_b", "lampa_c"});
+
+	std::vector<std::string> const referred{"lampa_a", "lampa_c"};
+	world_load::KeepFromStreaming(referred);
+	CHECK_FALSE(world_load::Streamed("lampa_a"));
+	CHECK(world_load::Streamed("lampa_b"));
+	CHECK_FALSE(world_load::Streamed("lampa_c"));
+	// the streaming leaves out what the start made
+	CHECK_FALSE(regions.front()->runs.front().statements[1]->Shows());
+
+	std::string made;
+	auto const begin{[&made]() { made += "| "; }};
+	auto const make{[&made](world_load::Statement const &statement) { made += dynamic_cast<named_statement const &>(statement).Label() + ' '; }};
+	for (auto const &region : regions)
+		world_load::VisitModels(*region, referred, begin, make);
+	CHECK(made == "| *origin lampa_a *endorigin | *rotate lampa_c | *scale lampa_c ");
+	static_cast<void>(world_load::TakeCensus());
+	world_load::StreamNames({});
 }
 
 namespace test {

@@ -594,6 +594,7 @@ public:
 		Load.serializer.MakeModel(model, Load.scratchpad, [this]() { return Where().Text(); });
 	}
 	bool Shows() const override { return model.node.name.empty() || Streamed(model.node.name); }
+	std::string_view ModelName() const override { return model.node.name; }
 
 private:
 	simulation::state_serializer::model_record model;

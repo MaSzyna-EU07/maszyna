@@ -1069,6 +1069,49 @@ bool Streamed(std::string_view const Name) {
 	return std::ranges::binary_search(streamedNames(), Name, std::less<>{});
 }
 
+void KeepFromStreaming(std::span<std::string const> const Names) {
+	std::erase_if(streamedNames(), [Names](std::string const &name) { return std::ranges::binary_search(Names, name); });
+}
+
+namespace {
+
+// calls Visit with each statement of the region
+void eachStatement(ReadRegion const &region, std::function<void(Statement &)> const &visit) {
+	for (auto const &run : region.runs) {
+		for (auto const &statement : run.statements)
+			visit(*statement);
+	}
+}
+
+} // namespace
+
+LeftModels ModelsLeft(std::span<std::unique_ptr<ReadRegion> const> const Regions) {
+	LeftModels left;
+	auto const note{[&left](Statement const &statement) {
+		if (auto const name{statement.ModelName()}; false == name.empty() && Streamed(name) && false == left.names.emplace(name).second)
+			left.repeated.emplace(name);
+	}};
+	for (auto const &region : Regions)
+		eachStatement(*region, note);
+	return left;
+}
+
+void VisitModels(ReadRegion const &Region, std::span<std::string const> const Names, std::function<void()> const &Begin, std::function<void(Statement &)> const &Make) {
+	auto const named{[Names](Statement const &statement) { return false == statement.ModelName().empty() && std::ranges::binary_search(Names, statement.ModelName(), std::less<>{}); }};
+	for (auto const &run : Region.runs) {
+		if (std::ranges::none_of(run.statements, [&named](std::unique_ptr<Statement> const &statement) { return named(*statement); }))
+			continue;
+		Begin();
+		for (auto const &statement : run.statements) {
+			if (named(*statement))
+				Count(*statement);
+			else if (false == statement->Places())
+				continue;
+			Make(*statement);
+		}
+	}
+}
+
 void Log(Census const &Done) {
 	std::size_t text{0};
 	for (auto const &[name, count] : Done.text)

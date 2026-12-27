@@ -77,6 +77,8 @@ class SignalTable
 	// lights the models which weren't there when their signal last lit them: they may have come with a region of the logic. what else
 	// the signals write, and the models lit already, stay as the scenery has them
 	void LightMissing();
+	// the models the signals light
+	std::vector<std::string> Models() const;
 	// the models the signals name which weren't there, each after its signal
 	std::vector<std::pair<std::string, std::string>> Missing() const;
 	// the signals the statements tell which have no event of a warning disc or a repeater, each after the signal which tells it

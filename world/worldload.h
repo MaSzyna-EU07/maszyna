@@ -13,9 +13,11 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -171,6 +173,8 @@ public:
 	// the statement places the ones after it (origin, rotate, scale and their ends): made with the logic and with what only shows alike, as
 	// each needs the place it gives
 	virtual bool Places() const { return false; }
+	// the name of the model instance it makes; empty for one with none, and for the statements of the other types
+	virtual std::string_view ModelName() const { return {}; }
 	// where the statement is, for the log
 	Origin const &Where() const { return where; }
 	// the tag of the type of its record (world_source_record::Type::tag), for the census; 0 for a text of a run
@@ -302,6 +306,18 @@ void Log(Census const &Done);
 // doesn't stream; on the main thread
 void StreamNames(std::vector<std::string> Names);
 bool Streamed(std::string_view Name);
+// the models of the names, in their order, are made at the start after all
+void KeepFromStreaming(std::span<std::string const> Names);
+
+// the models whose statements the regions hold and leave to the streaming by their names, and those of them more than one statement makes
+struct LeftModels {
+	std::set<std::string, std::less<>> names;
+	std::set<std::string, std::less<>> repeated;
+};
+LeftModels ModelsLeft(std::span<std::unique_ptr<ReadRegion> const> Regions);
+// gives Make the statements of the region which make the models of the names (in their order), counted in the census, and those which
+// place them, in the order of its runs; Begin is called as each run begins. of a region with none of the models, nothing
+void VisitModels(ReadRegion const &Region, std::span<std::string const> Names, std::function<void()> const &Begin, std::function<void(Statement &)> const &Make);
 
 // the float the parser reads of the word written for the double (world_source_record::Word()): the float nearest to the double, but
 // where the double is right between two floats, the one the word reads as
