@@ -6,6 +6,7 @@
 #include "world/worldsource.h"
 
 #include <algorithm>
+#include <format>
 #include <sstream>
 #include <system_error>
 
@@ -23,6 +24,37 @@ std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::st
 }
 
 } // namespace
+
+std::string trainset_statement(trainset_desc const &Trainset)
+{
+	std::string set = "trainset ";
+	set += Trainset.name + " ";
+	set += Trainset.track + " ";
+	set += std::format("{:f} ", Trainset.offset);
+	set += std::format("{:f}{}", Trainset.velocity, Trainset.reversed ? " reversed\n" : "\n");
+	for (const auto &veh : Trainset.vehicles) {
+		if (!veh.skin) {
+			ErrorLog("trainset contains invalid vehicle " + veh.name);
+			continue;
+		}
+
+		set += "node -1 0 " + veh.name + " dynamic ";
+		set += veh.vehicle->path.parent_path().generic_string() + " ";
+		set += veh.skin->skin + " ";
+		set += veh.vehicle->path.stem().generic_string() + " ";
+		set += std::format("{:f} {} ", veh.offset, veh.drivertype);
+		set += std::to_string(veh.coupling);
+		if (veh.params.size() > 0)
+			set += "." + veh.params;
+		set += std::format(" {} ", veh.loadcount);
+		if (veh.loadcount > 0)
+			set += veh.loadtype + " ";
+		set += "enddynamic\n";
+	}
+	set += Trainset.assignment;
+	set += "endtrainset\n";
+	return set;
+}
 
 scenery_scanner::scenery_scanner(ui::vehicles_bank &bank)
     : bank(bank)
@@ -117,6 +149,7 @@ void scenery_scanner::addTrainset(scenario_index::Trainset const &read)
 	trainset.offset = read.offset;
 	trainset.velocity = read.velocity;
 	trainset.reversed = read.reversed;
+	trainset.assignment = read.assignment;
 	if (false == read.description.empty())
 		trainset.description = data_text_to_utf8(read.description);
 

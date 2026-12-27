@@ -2,12 +2,15 @@
 #include "doctest.h"
 #include "scratch.h"
 #include "launcher/scenery_scanner.h"
+#include "utilities/parser.h"
 #include "world/scenarioindex.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -249,4 +252,133 @@ TEST_CASE("the file of the index is read back, a later key passed over and a new
 	CHECK(scenario_index::Parse("version\t2\nscenario\ttest.scn\n", later) == "the index is of version 2, newer than this build reads (1)");
 	CHECK_FALSE(scenario_index::Parse("version\t1\ntext\tmaps/a.scm\t100\nshort\n", later).empty());
 	CHECK_FALSE(scenario_index::Read(folder.path("none.scenario.eu07"), later).empty());
+}
+
+namespace {
+
+// the task of the driver in two languages, with a quote mark, two lines and what would be a keyword outside of the quotes in it, and the
+// letters of the code page of the data (0xB3, a Polish l with a stroke)
+std::string const assignment{"assignment\n"
+                             "pl \"Zg\xB3o\x9C \\\"gotowy\\\" do endtrainset\n\n1. [D] Kierunek\" // by the player\n"
+                             "en \"Report \\\"ready\\\"\"\n"
+                             "endassignment"};
+
+std::string trainsetWith(std::string const &beforeVehicles, std::string const &amongVehicles, std::string const &afterVehicles) {
+	return "trainset none Start 1 0\n" + beforeVehicles + "node -1 0 Loco dynamic pkp/303e loco.dds 303e 0.0 headdriver 3 0 enddynamic\n" + amongVehicles +
+	       "node -1 0 Car dynamic pkp/wagon car wagon 0.0 nobody 0 0 enddynamic\n" + afterVehicles + "endtrainset\n";
+}
+
+// the texts of the assignment of the trainset by their languages, read as the loader of the scenery reads them
+// (state_serializer::deserialize_assignment())
+std::map<std::string, std::string, std::less<>> assignmentTexts(std::string const &trainset) {
+	std::map<std::string, std::string, std::less<>> texts;
+	cParser parser{trainset, cParser::buffer_TEXT};
+	for (auto token{parser.getToken<std::string>()}; false == token.empty() && token != "endtrainset"; token = parser.getToken<std::string>()) {
+		if (token != "assignment")
+			continue;
+		for (auto language{parser.getToken<std::string>()}; false == language.empty() && language != "endassignment"; language = parser.getToken<std::string>())
+			texts.try_emplace(language, parser.getToken<std::string>());
+	}
+	return texts;
+}
+
+std::shared_ptr<ui::vehicle_desc> vehicleWithSkin(ui::vehicles_bank &bank, std::string const &path, std::string const &name) {
+	auto vehicle{std::make_shared<ui::vehicle_desc>()};
+	vehicle->path = std::filesystem::path{path};
+	auto skin{std::make_shared<ui::skin_set>()};
+	skin->vehicle = vehicle;
+	skin->skin = name;
+	vehicle->matching_skinsets.push_back(skin);
+	bank.vehicles.try_emplace(vehicle->path, vehicle);
+	return vehicle;
+}
+
+// the scenario the launcher reads of the text
+scenery_desc scannedScenario(ui::vehicles_bank &bank, std::string const &text) {
+	test::scratch_folder const folder{"scenario_index_assignment"};
+	folder.write("scenery/test.scn", text);
+	scenery_scanner scanner{bank};
+	WorkingFolder const working{folder.root()};
+	scanner.scan();
+	REQUIRE(scanner.scenarios.size() == 1);
+	return scanner.scenarios.front();
+}
+
+} // namespace
+
+TEST_CASE("the launcher gives the game the assignment of a trainset in every language, wherever it stands in it") {
+	ui::vehicles_bank bank;
+	vehicleWithSkin(bank, "pkp/303e/303e", "loco");
+	vehicleWithSkin(bank, "pkp/wagon/wagon", "car");
+
+	auto const section{assignment + "\n"};
+	for (auto const &trainset : {trainsetWith(section, "", ""), trainsetWith("", section, ""), trainsetWith("", "", section)}) {
+		CAPTURE(trainset);
+		auto const written{assignmentTexts(trainset)};
+		REQUIRE(written.size() == 2);
+		CHECK(written.at("en") == "Report \"ready\"");
+
+		// the one after it is read as well, and has no assignment
+		auto const scenario{scannedScenario(bank, trainset + trainsetWith("", "", ""))};
+		REQUIRE(scenario.trainsets.size() == 2);
+		auto const &scanned{scenario.trainsets[0]};
+		REQUIRE(scanned.vehicles.size() == 2);
+		CHECK(scanned.vehicles[1].name == "Car");
+		CHECK(scenario.trainsets[1].vehicles.size() == 2);
+		CHECK(scenario.trainsets[1].assignment.empty());
+		CHECK(trainset_statement(scenario.trainsets[1]).find("assignment") == std::string::npos);
+
+		auto const statement{trainset_statement(scanned)};
+		CHECK(assignmentTexts(statement) == written);
+		CHECK(statement.ends_with("endassignment\nendtrainset\n"));
+		// the rest of the trainset is what it was, and what the launcher gives reads back the same
+		auto const again{scenario_index::ReadText(statement, "test.scn")};
+		REQUIRE(again.trainsets.size() == 1);
+		CHECK(again.trainsets[0].track == "start");
+		CHECK(again.trainsets[0].vehicles.size() == 2);
+		CHECK(again.trainsets[0].assignment == section);
+	}
+}
+
+TEST_CASE("the assignment stays with a trainset whose vehicles the player changed in the launcher") {
+	ui::vehicles_bank bank;
+	vehicleWithSkin(bank, "pkp/303e/303e", "loco");
+	vehicleWithSkin(bank, "pkp/wagon/wagon", "car");
+	auto const text{trainsetWith("", "", assignment + "\n")};
+	auto scenario{scannedScenario(bank, text)};
+	REQUIRE(scenario.trainsets.size() == 1);
+	auto &trainset{scenario.trainsets[0]};
+	REQUIRE(trainset.vehicles.size() == 2);
+
+	trainset.vehicles.pop_back();
+	trainset.vehicles[0].name = "Other";
+	trainset.reversed = true;
+	auto const statement{trainset_statement(trainset)};
+	CHECK(statement.find("node -1 0 Other dynamic") != std::string::npos);
+	CHECK(statement.find("Car") == std::string::npos);
+	CHECK(assignmentTexts(statement) == assignmentTexts(text));
+}
+
+TEST_CASE("the index of a scenario leaves the assignments to its files") {
+	auto const text{trainsetWith("", "", assignment + "\n")};
+	auto const read{[&text](std::string const &, std::string &bytes) {
+		bytes = text;
+		return true;
+	}};
+	scenario_index::Index index;
+	REQUIRE(scenario_index::Make("test.scn", read, {}, nullptr, index).empty());
+	REQUIRE(index.trainsets.size() == 1);
+	CHECK(index.trainsets[0].assignment.empty());
+	// the trainset goes on past the assignment: it's longer than one without it by the lines of the section
+	auto const without{scenario_index::ReadText(trainsetWith("", "", ""), "test.scn")};
+	REQUIRE(without.trainsets.size() == 1);
+	CHECK(index.trainsets[0].lastLine == without.trainsets[0].lastLine + std::ranges::count(assignment + "\n", '\n'));
+	scenario_index::Index back;
+	REQUIRE(scenario_index::Decode(scenario_index::Bytes(index), back).empty());
+	CHECK(back == index);
+
+	// a section the file ends in isn't kept
+	auto const broken{scenario_index::ReadText("trainset none Start 1 0\nassignment\npl \"Text\"\n", "test.scn")};
+	REQUIRE(broken.trainsets.size() == 1);
+	CHECK(broken.trainsets[0].assignment.empty());
 }
