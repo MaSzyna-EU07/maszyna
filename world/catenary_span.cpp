@@ -717,7 +717,8 @@ y_clamp_model( catenary::wire_data const &Rope, bool const Old ) {
 std::string const kSpacerModel { "siec_trakcyjna/components/5310-01.t3d" };
 std::string const kThimbleModel { "siec_trakcyjna/components/6301-01.t3d" };
 std::string const kCrimpModel { "siec_trakcyjna/components/6311-01.t3d" };
-// zacisk łączący dwie liny nośne (5430, wykonanie 07 - L120): zero w osi górnej liny, "wire" - oś dolnej (5 cm niżej); lina wzdłuż Y
+// zacisk łączący dwie liny nośne (5430, wykonanie 07 - L120): zero w osi górnej liny, "wire" - oś dolnej (5 cm niżej); lina wzdłuż X
+// modelu (Jan 2026-12-27: z Y stał obrócony o 90°)
 std::string const kLinkClampModel { "siec_trakcyjna/components/5430-07.t3d" };
 // zacisk ogranicznika na skrzyżowaniu (5380 = BN-68/9317-43, karta 0561): zero w osi dolnego przewodu, "wire" - oś odcinka
 // przewodu nad nim; przewód wzdłuż X modelu
@@ -1009,9 +1010,10 @@ struct clamp_taking {
         return true;
     }
     // zacisk linki Y (5520): +X modelu w stronę podwieszenia (przy początku przęsła -along, przy końcu +along); linka Y od podwieszenia
-    // kończy się w "y_end". Tylko przy jednej linie nośnej (przy dwóch linka Y przechodzi w dolną linę)
+    // kończy się w "y_end". Przy dwóch linach nośnych linka Y przechodzi w dolną linę, więc jest tu zacisk obu lin (5430; ZAŁOŻENIE do
+    // czasu znalezienia właściwego, Jan 2026-12-27)
     bool y_clamp( catenary::span_fitting const &Fitting ) {
-        if( definition.type.messenger_count > 1 ) { return false; }
+        if( definition.type.messenger_count > 1 ) { return rope_pair_clamp( Fitting, definition.type.y_junction_drop ); }
         y_clamp_part part;
         if( false == find_y_clamp( part ) ) { return false; }
         glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
@@ -1038,13 +1040,25 @@ struct clamp_taking {
         add( kSpacerModel, place_along_x( glm::dvec3 { Fitting.position.x, Fitting.position.y, Fitting.position.z }, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } ) );
         return true;
     }
+    // model 5430, gdy górna lina jest o Up nad miejscem zacisku
+    bool rope_pair_clamp( catenary::span_fitting const &Fitting, double const Up ) {
+        if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
+        glm::dvec3 const top { Fitting.position.x, Fitting.position.y + Up, Fitting.position.z };
+        add( kLinkClampModel, place_along_x( top, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } ) );
+        return true;
+    }
     // zacisk łączący dwie liny (5430): zero w osi górnej liny (bryła zastępcza była w połowie między linami); łącznik między linami
     // w tym miejscu znika - zacisk go zastępuje
     bool link_clamp( catenary::span_fitting const &Fitting ) {
-        if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
         auto const stack { definition.type.messenger_stack };
+        // obok uchwytu wieszaka (5440), nie w nim: 5430 ma 3,5 cm długości, 5440 2,4 cm (ZAŁOŻENIE, Jan 2026-12-27)
+        double constexpr aside { 0.04 };
+        auto beside { Fitting };
+        beside.position.x += aside * Fitting.along.x;
+        beside.position.y += aside * Fitting.along.y;
+        beside.position.z += aside * Fitting.along.z;
+        if( false == rope_pair_clamp( beside, 0.5 * stack ) ) { return false; }
         glm::dvec3 const top { Fitting.position.x, Fitting.position.y + 0.5 * stack, Fitting.position.z };
-        add( kLinkClampModel, catenary_fitting_place { top, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } } );
         std::erase_if( geometry.elements, [ &top, stack ]( catenary::span_element const &Element ) {
             return Element.kind == catenary::element_kind::link && same_point( Element.to, top ) && std::abs( Element.to.y - Element.from.y - stack ) < 1e-6; } );
         return true;

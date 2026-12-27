@@ -6528,7 +6528,8 @@ bool catenary_editor::catenary_overlap_compose(catenary::overlap_card const &car
 	auto const stagger{hold.stagger_at(spot.radius, card.stagger)};
 	auto const toward{((hold.toward.value_or(both ? Net == 0 : role == catenary::overlap_role::lift) != tool.overlap_swap) != inside) != (stagger < 0.0)};
 	auto const lift{role == catenary::overlap_role::lift ? card.lift : 0.0};
-	auto const *family{catenary_scene_structures().family(hold.family.empty() && both ? "120x" : hold.family)};
+	auto const &own{inside && false == hold.family_inside.empty() ? hold.family_inside : hold.family};
+	auto const *family{catenary_scene_structures().family(own.empty() && both ? "120x" : own)};
 	tool.catalog_group = family != nullptr ? family->group : "t_tube_swing";
 	tool.catalog_family = family != nullptr ? family->id : std::string{};
 	tool.catalog_card = 0;

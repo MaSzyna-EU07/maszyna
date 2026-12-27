@@ -195,6 +195,7 @@ private:
         if( key == "rope_anchor" ) { Net.rope_anchor = true; return true; }
         if( Index >= words.size() ) { return false; }
         if( key == "family" ) { Net.family = words[ Index++ ]; return true; }
+        if( key == "family_inside" ) { Net.family_inside = words[ Index++ ]; return true; }
         if( key == "curve" ) { return read_curve( Net, Index ); }
         double value { 0.0 };
         if( false == number_at( Index++, value ) ) { return false; }

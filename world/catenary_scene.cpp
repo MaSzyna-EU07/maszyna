@@ -2117,7 +2117,7 @@ job_mounts( cantilever_job &Job ) {
     // a zaczep ukośnika razem z nim tam, gdzie schemat trzyma je w stałym odstępie (karty z trzema zaczepami)
     auto const raise { input.messenger.z - scheme->height };
     input.stay_mount = { reach, scheme->mount_stay + raise };
-    input.strut_mount = { reach, scheme->mount_strut + ( scheme->steady_mounted ? raise : 0.0 ) };
+    input.strut_mount = { reach, scheme->mount_strut + ( scheme->strut_follows() ? raise : 0.0 ) };
     input.steady_mount = { reach, scheme->mount_steady };
     // odciąg bez słupa (dalej od odciągu na sąsiednim torze): lina zaczyna się w punkcie Attach, górna (podwójny) w swoim punkcie
     if( false == scheme->pulloff ) { return; }

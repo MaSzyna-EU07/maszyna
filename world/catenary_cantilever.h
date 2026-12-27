@@ -105,6 +105,9 @@ struct cantilever_scheme {
                                     // wysięgnik składa się bez ostrzeżeń (albo z najmniejszą ich liczbą), próbując od najbliższego
     double tube_prefer { 0.0 };     // podniesieniu preferowanemu (np. położeniu ze złożeń)
     std::map<std::string, std::string, std::less<>> roles; // rola -> część
+    // zaczep ukośnika idzie za liną nośną, gdy ta wisi inaczej niż w schemacie: karty z trzema zaczepami i pozioma rura samej liny
+    // (100x, 101x; Jan 2026-12-27: na słupie środkowym 13-0062-35 obie rury miały mocowania w tym samym miejscu)
+    bool strut_follows() const;
 };
 
 // ustawienia montażowe, wspólne dla wszystkich schematów

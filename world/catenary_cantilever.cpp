@@ -2990,6 +2990,10 @@ bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenge
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_result &Result );
 }
 
+bool cantilever_scheme::strut_follows() const {
+    return steady_mounted || ( mount_strut > height && false == roles.contains( "arms" ) && false == roles.contains( "contact_clamp" ) && false == roles.contains( "contact_clamp_a" ) );
+}
+
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
     double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, cantilever_result &Result ) {
     return solve_cantilever_on_pole( Catalog, Scheme, Pole, Distance, RailHead, Messenger, Overrides, cantilever_umbrella(), Result );
@@ -3230,7 +3234,7 @@ private:
     }
 
     // oś śrub mocowania ukośnika
-    double strut_bolts() const { return m_scheme.mount_strut + ( m_scheme.steady_mounted ? m_raise : 0.0 ) - m_strut->attach_z(); }
+    double strut_bolts() const { return m_scheme.mount_strut + ( m_scheme.strut_follows() ? m_raise : 0.0 ) - m_strut->attach_z(); }
     // oś śrub mocowania odciągu, najwyżej na mount_max słupa
     void place_stay_bolts() {
         m_staybolts = m_scheme.mount_stay + m_raise - m_stay->attach_z();

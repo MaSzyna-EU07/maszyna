@@ -24,7 +24,7 @@ std::vector<std::string> const fourPoles{
     "overlap 33-0068-3 networks 3 10 : four poles",
     "    z 0.21 lift 0.15 common 1.2 hk 1.70 anchor 6.70 6.70",
     "    pole A0 0.0 work anchor A network 10 hk 1.30 toward curve 1500=0.40 2000=0.33",
-    "    pole K1 22.0 - lift B family 120x hk 1.70 hk_inside 1.20 away",
+    "    pole K1 22.0 - lift B family 120x hk 1.70 hk_inside 1.20 family_inside 106x away",
     "    pole K2 35.0 lift - A family 120x hk 1.30 toward",
     "    pole A3 20.0 anchor work B network 3 hk 1.70 away rope_anchor",
     "endoverlap",
@@ -40,6 +40,7 @@ TEST_CASE("catenary overlap card: how each network hangs on a pole") {
 	REQUIRE(card.poles.size() == 4);
 	auto const &crossing{card.poles[1].hold[1]};
 	CHECK(crossing.family == "120x");
+	CHECK(crossing.family_inside == "106x");
 	CHECK(crossing.height == 1.70);
 	CHECK(crossing.height_inside == 1.20);
 	CHECK(crossing.toward == false);

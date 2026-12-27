@@ -27,6 +27,7 @@ enum class overlap_role { none, anchor, work, lift };
 // jak jedna sieć wisi na słupie (końcówka wiersza "pole" za "A" albo "B"); bez wpisów - jak w całej karcie. Starsze exe końcówki nie czyta
 struct overlap_net {
     std::string family;                 // rodzina wysięgnika z traction_catalog.txt (120x na słupach K); pusta - rurowe przechylne
+    std::string family_inside;          // na słupie wewnątrz łuku; pusta - ta sama (0078: P2 105x na zewnątrz, 106x wewnątrz)
     std::optional<double> height;       // wysokość liny nad przewodem roboczym (hk); przewód poderwany jest bliżej niej o poderwanie
     std::optional<double> height_inside; // to samo na słupie wewnątrz łuku
     std::optional<double> stagger;      // odsuw od osi toru
