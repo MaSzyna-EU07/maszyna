@@ -36,6 +36,9 @@ existing data.
 - **F9 and F10 work on the list of scenarios of the launcher** (#1361), which took these keys for itself.
   [Ctrl]+[Delete], which empties a trainset, closes the window of its vehicle as well. Notices: players who start from
   the launcher. Needs: nothing.
+- **The task of the driver stays with a scenario started from the list of the launcher** (#1412). The `assignment` of a
+  trainset was left out there, so the F3 window didn't show it. It stays when the vehicles of the trainset are changed as
+  well. Notices: players and authors of scenarios which have one; none of the current data does. Needs: nothing.
 - **The launcher lists each group of scenarios once** (#1374). A group whose files have different line ends (Windows and
   Linux ones) was listed twice, with a part of its scenarios in each. Notices: players who start from the launcher.
   Needs: nothing.
