@@ -262,6 +262,8 @@ std::string TSpeedPos::GetName() const
 {
     if( flags & SpeedPointFlag::track ) // if it is a track
         return trTrack->name();
+    else if( IsTrackEnd() )
+        return "end of " + trTrack->name();
     else if( flags & SpeedPointFlag::event ) // if it is an event
         return std::format( "{} [{}, {}]", evEvent->m_name, static_cast<int>( evEvent->input_value( 1 ) ), static_cast<int>( evEvent->input_value( 2 ) ) );
     else
@@ -336,7 +338,7 @@ bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, Driver
 void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 { // remembers a change of speed on a track
     fDist = dist; // distance to the start of the track
-    trTrack = track; // GE#637: (t) may be null and the end of the previous one won't be read :/
+    trTrack = track;
     curveLimit = -1.0;
     if (trTrack)
     {
@@ -348,15 +350,31 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
         if (trTrack->iDamageFlag & 128)
             fVelNext = 0.0; // a damaged track means a stop too
         if (flags & SpeedPointFlag::trackEnd)
-            fVelNext = trTrack->iCategoryFlag & 1 ?
-                           0.0 :
-                           20.0; // at the end of the track a train stops and a car slows down
+            fVelNext = 20.0; // the end of a road: slow down. a railway ends with an entry of its own, SetTrackEnd()
         vPos =
             flags & SpeedPointFlag::reverse ?
                 trTrack->CurrentSegment()->FastGetPoint_1() :
                 trTrack->CurrentSegment()->FastGetPoint_0();
     }
 };
+
+void TSpeedPos::SetTrackEnd( TTrack *lastTrack, double const dist, bool const reversed ) {
+    using enum SpeedPointFlag;
+    // the distance is that of the last track, as the scan goes on from there: a turntable may join the end
+    fDist = dist;
+    fPointDist = lastTrack->Length();
+    trTrack = lastTrack;
+    crossRoute = 0;
+    curveLimit = -1.0;
+    fVelNext = 0.0;
+    flags = enabled | trackEnd;
+    if( reversed ) {
+        flags |= reverse;
+    }
+    vPos = reversed ?
+        lastTrack->CurrentSegment()->FastGetPoint_0() :
+        lastTrack->CurrentSegment()->FastGetPoint_1();
+}
 
 void TSpeedPos::LimitCurve( double const Limit ) {
     curveLimit = Limit;

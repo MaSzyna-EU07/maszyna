@@ -100,7 +100,7 @@ void
 catenary_part_delete( TAnimModel *Model ) {
 
     if( Model == nullptr ) { return; }
-    simulation::State.delete_model( Model );
+    simulation::State.delete_unreferenced_model( Model );
 }
 
 // spans next to a changed one: the lines anew. Two spans on each side – the shape of a span (sag, half of the Y rope) depends on its neighbour,
