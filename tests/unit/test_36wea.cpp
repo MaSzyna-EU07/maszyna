@@ -145,6 +145,17 @@ TEST_CASE("36WEa: the tractive and the electrodynamic force on the wheels") {
 	CHECK(unit.force_at(40.0) == doctest::Approx(-100.0).epsilon(0.01));
 }
 
+TEST_CASE("36WEa: the electrodynamic brake stays with the line lifted over 3600 V") {
+	unit_36wea unit{false};
+	REQUIRE(unit.ready);
+	unit.line.voltage = 3850.0; // what a unit giving its energy back alone makes of an open line of some 3600 V
+	unit.brake();
+	CHECK(unit.force_at(40.0) == doctest::Approx(-100.0).epsilon(0.01));
+	for (auto const *car : unit.cars) {
+		CHECK((car->Power < 1.0 || car->lineBreaker.IsClosed()));
+	}
+}
+
 TEST_CASE("36WEa: from a standstill to 50 km/h") {
 	// the times of the equations of motion, on the level at 3000 V
 	for (auto const &[people, expected] : {std::pair{false, 11.4}, std::pair{true, 14.0}}) {

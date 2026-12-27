@@ -32,8 +32,8 @@ Cntrl. BrakeSystem=ElectroPneumatic BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 Local
 // 2,5 s od buczka do hamowania, 5 s od lampek (A s.72), radiostop (A s.54); czuwak 60 s (Z-20)
 Security: AwareSystem=Active,CabSignal AwareDelay=60 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 CabDependent=Yes RadioStop=Yes
 Light: Light=Generator LGeneratorEngine=ElectricSeriesMotor LMaxVoltage=24
-// 2000-3600 V (A s.9); DSA150.06 (A s.56); jeden odbierak na czlon napedny (Z-19); zakres pracy slizgacza (Z-23)
-Power: EnginePower=CurrentCollector CollectorsNo=1 PhysicalLayout=2 PantType=DSA150 MaxVoltage=3600 MinV=2000 MinH=0.4 MaxH=2.4 CSW=1.45
+// siec 2000-3600 V (A s.9), falownik do 3750 V (A s.58): MaxVoltage to jego granica, bo hamowanie ED podnosi napiecie ponad 3600 V, a WS wylacza 200 V wyzej; DSA150.06 (A s.56); jeden odbierak na czlon napedny (Z-19); zakres pracy slizgacza (Z-23)
+Power: EnginePower=CurrentCollector CollectorsNo=1 PhysicalLayout=2 PantType=DSA150 MaxVoltage=3750 MinV=2000 MinH=0.4 MaxH=2.4 CSW=1.45
 // F0 z 3073 Nm i 5,486 (A s.34), sila na wale; Pmax 800 kW (A s.58); Trans 192/35 = 5,4857; Uzmax (L); reszta W/Z-03...Z-08; Vh1 (A s.39), Vh0 (Z-30); EDLosses: Fh i Ph na kolach, straty odjete od energii oddanej
 Engine: EngineType=ElectricInductionMotor InvNo=1 Trans=35:192 TransEff=0.97 p=2 cfu=46.8 fcfu=46.8 dfic=191.8 dfmax=4 cim=14 icif=0.661 Uzmax=2340 Uzh=2340 DU=10 I0=1.8 F0=80.28 a1=0 Pmax=800 Imax=317 Fh=50 Ph=800 Vh0=2 Vh1=8 abed=0 edep=1.2 EDLosses=Yes
 // pelne hamowanie sluzbowe 1,0 m/s2 (Z-14); przejecie ED->EP jednym gradientem z wyprzedzeniem EP (A s.39, liczby Z-28)

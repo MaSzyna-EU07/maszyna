@@ -37,6 +37,9 @@ motor by TSA), Z assumed. The assumed ones, by their numbers there:
   springs of each car, 75 l, filled over 6.2 bar (p. 45).
   `SuspArea` is the opening of its valve. The springs only take air; what they use on the way isn't there.
 
+`MaxVoltage` is the 3750 V the converter takes (DTR p. 58), not the 3600 V of the line (p. 9): the ED brake lifts the line
+over 3600 V, and the main switch opens 200 V over the key, which took the ED brake away on a line without other trains.
+
 Each is off without its key, and a vehicle with none of them runs as before to the last bit; `docs/behaviour-changes.md`
 has their defaults.
 
@@ -49,6 +52,17 @@ the spring brakes alone on that grade, and the unit empty of air hauled by a loc
 
 The DTR has at least 1.0 m/s2 on average from 0 to 50 km/h (p. 9), without the load. The unit gives 1.20 empty (107 t,
 11.6 s) and 0.97 with 345 people (135 t, 14.35 s): with all the seats and the standing places taken it's 3% short.
+
+## Driven in the game
+
+The files were driven on `td.scn` by the AI, in the test mode, with the models of a variant of the game: from a stop
+to 80 km/h and the service braking to the stop, where the EP brake takes over from the ED one at 8 km/h with the
+deceleration kept; and with 345 people a stop and a start on 40 per mille, without rolling back.
+
+Hauling another unit dead, with the mechanical coupler and the brake pipe: it stops and starts again on 20 per mille without
+rolling back, and on 40 per mille with 0.57 m of it. `SBD` is for the unit's own weight, so on 40 per mille the holding brake
+doesn't hold two of them once the AI lets the train brake off. Coupled with the control wires too, the AI doesn't set off: it
+waits for the line breakers of the dead unit, with the files of the game as well.
 
 ## Not there
 
