@@ -1187,6 +1187,9 @@ existing data.
   of the Impuls family, of the Vectrons and of one EP09. Needs: nothing.
 - **The closing sound of the motor blowers plays from its beginning** (#1370). It could start at a random
   place. Notices: players in the cab. Needs: nothing.
+- **The permit to open the doors is heard only at the side it was granted for** (#1397, eu07/maszyna#647), also in a vehicle
+  turned round in the train. It was heard at both. Notices: players at the platform or in the cab of the Impuls and the
+  EN57AL. Needs: nothing.
 - **The output device can be chosen in a run** (#73). The menu at the top of the window has a new entry, Windows > Sound, with the devices of
   the system and "System default", which follows the default output of the system. The sound moves at once, and the choice
   is kept in `eu07.ini` (`sound.openal.renderer`; the default takes the key out), the rest of the file staying as it is.
