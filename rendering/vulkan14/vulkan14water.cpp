@@ -39,42 +39,41 @@ windscreen_water::~windscreen_water()
 	destroy();
 }
 
-bool windscreen_water::init(VkDevice const Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout const Passlayout, allocator &Memory, uploader &Uploads,
-                            deletion_queue &Deletions, frame_ring &Ring, VkDeviceSize const Alignment, host Host)
+bool windscreen_water::init(compute_resources const &Resources, host Host)
 {
-	m_device = Device;
-	m_pipelines = &Pipelines;
-	m_shaders = &Shaders;
-	m_passlayout = Passlayout;
-	m_memory = &Memory;
-	m_uploads = &Uploads;
-	m_deletions = &Deletions;
-	m_ring = &Ring;
-	m_alignment = std::max<VkDeviceSize>(Alignment, 16);
+	m_device = Resources.device;
+	m_pipelines = &Resources.pipelines;
+	m_shaders = &Resources.shaders;
+	m_passlayout = Resources.passlayout;
+	m_memory = &Resources.memory;
+	m_uploads = &Resources.uploads;
+	m_deletions = &Resources.deletions;
+	m_ring = &Resources.ring;
+	m_alignment = std::max<VkDeviceSize>(Resources.alignment, 16);
 	m_host = std::move(Host);
 	// the cells of the rain: the pass sets hold their buffer from the start (made later, the sets of the passes and of the cullings
 	// would have to be written anew in the middle of a frame). without it a small stand-in, which no glass reads (the glasses with
 	// rain stay dry, the rest of the simulation works on)
 	m_raincells = std::make_shared<buffer>();
-	m_raincellsfull = m_raincells->create(Memory, static_cast<VkDeviceSize>(gl::RAIN_CELLS_COUNT * 16), storage_usage, memory_kind::device, "rain cells");
+	m_raincellsfull = m_raincells->create(Resources.memory, static_cast<VkDeviceSize>(gl::RAIN_CELLS_COUNT * 16), storage_usage, memory_kind::device, "rain cells");
 	if (false == m_raincellsfull)
 	{
 		ErrorLog(std::format("rain cells: no storage of {} MiB, the glasses with rain stay dry", gl::RAIN_CELLS_COUNT * 16 / (1024 * 1024)));
 		m_raincells = std::make_shared<buffer>();
-		if (false == m_raincells->create(Memory, 65536, storage_usage, memory_kind::device, "rain cells"))
+		if (false == m_raincells->create(Resources.memory, 65536, storage_usage, memory_kind::device, "rain cells"))
 		{
 			m_raincells.reset();
 			return false;
 		}
 	}
 	m_storage = std::make_shared<buffer>();
-	m_full = m_storage->create(Memory, static_cast<VkDeviceSize>(gl::WATER_STORAGE_SIZE), storage_usage, memory_kind::device, "windscreen water");
+	m_full = m_storage->create(Resources.memory, static_cast<VkDeviceSize>(gl::WATER_STORAGE_SIZE), storage_usage, memory_kind::device, "windscreen water");
 	if (false == m_full)
 	{
 		// the pass sets need a buffer to hold: a small one, which no glass reads (none gets a slot)
 		ErrorLog(std::format("windscreen water: no storage of {} MiB, the windscreens make their water up", gl::WATER_STORAGE_SIZE / (1024 * 1024)));
 		m_storage = std::make_shared<buffer>();
-		if (false == m_storage->create(Memory, 65536, storage_usage, memory_kind::device, "windscreen water"))
+		if (false == m_storage->create(Resources.memory, 65536, storage_usage, memory_kind::device, "windscreen water"))
 		{
 			m_storage.reset();
 			return false;

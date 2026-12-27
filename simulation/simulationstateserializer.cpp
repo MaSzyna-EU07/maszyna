@@ -3028,13 +3028,13 @@ split_recorded( deserializer_state &Loading, recorded_tape const &Tape, bool con
                 Sources.push_back( name );
             }
         }
-        return world_logic_cache::split_reused( Tape.bytes, Tape.files, Tape.includes, Loading.reusedruns, Loading.reused->segments, Loading.reused->statements, Loading.statements, Segments, Tape.spillfiles );
+        return world_logic_cache::split_reused( {Tape.bytes, Tape.files, Tape.includes}, Loading.reusedruns, Loading.reused->segments, Loading.reused->statements, Loading.statements, Segments, Tape.spillfiles );
     }
     if( true == Logiccache ) {
         // the shared segments of the cache written before which are as they were (after an edit of another part of the scenery)
         // are taken over rather than made again, in the editor's compile
         auto const earlier { earlier_segments( Tape.cachefile, state_serializer::logic_cache_engine() ) };
-        return world_logic_cache::split_tape( Tape.bytes, Tape.files, Tape.includes, Loading.statements, Segments, Tape.spillfiles, &earlier );
+        return world_logic_cache::split_tape( {Tape.bytes, Tape.files, Tape.includes}, Loading.statements, Segments, Tape.spillfiles, &earlier );
     }
     return {};
 }

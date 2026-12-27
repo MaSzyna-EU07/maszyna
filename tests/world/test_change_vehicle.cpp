@@ -15,6 +15,8 @@
 
 // of the consist, which isn't linked here
 void TController::ControllingSet() { occupied = mvControlling = pVehicle->physics; }
+// of the driver, which isn't linked here either
+void TController::TakeControl(bool const Aidriver, bool const) { aiControlled = Aidriver; }
 
 namespace {
 
@@ -40,7 +42,7 @@ struct Trains
 	}
 
 	// an AI driver in the front vehicle, in charge of the whole unit. returns: the driver, for the caller to delete unless MoveTo() did
-	TController const *lead() const
+	TController *lead() const
 	{
 		auto *leader{std::make_unique<TController>(true, front, false, true).release()};
 		front->Mechanik = leader;
@@ -51,11 +53,14 @@ struct Trains
 		return leader;
 	}
 
-	struct Emptied
+	// the track of a scenery emptied before anything is made
+	static TTrack &lay_track()
 	{
-		Emptied() { test::reset_scenery(); }
-	} emptied; // before anything is made
-	TTrack &track{test::lay_path("line", test::straight_path({0.0, 0.0, 0.0}, {0.0, 0.0, 200.0}), 1)};
+		test::reset_scenery();
+		return test::lay_path("line", test::straight_path({0.0, 0.0, 0.0}, {0.0, 0.0, 200.0}), 1);
+	}
+
+	TTrack &track{lay_track()};
 	TDynamicObject *front{vehicle("front", 60.0)};
 	TDynamicObject *middle{vehicle("middle", 40.0)};
 	TDynamicObject *rear{vehicle("rear", 20.0)};
@@ -66,9 +71,32 @@ struct Trains
 
 } // namespace
 
-TEST_CASE("change of the vehicle: the train of the AI driver whose cab the player takes is in the charge of the player")
+TEST_CASE("change of the vehicle: the player who comes to the AI driver of the train goes on with that driver, its timetable and orders")
+{
+	Trains trains;
+	std::unique_ptr<TController const> const leader{trains.lead()};
+	// a vehicle left behind in the charge of the player's own driver, which is deleted
+	trains.middle->ctOwner = trains.player.get();
+
+	trains.player.release()->MoveTo(trains.front); // deletes the driver of the player
+
+	CHECK(trains.front->Mechanik == leader.get());
+	CHECK_FALSE(leader->AIControllFlag()); // the player drives
+	CHECK(leader->primary());
+	CHECK(leader->Vehicle() == trains.front);
+	CHECK(trains.rear->Mechanik == nullptr);
+	for (auto const *vehicle : {trains.front, trains.middle, trains.rear})
+	{
+		CAPTURE(vehicle->name());
+		CHECK(vehicle->ctOwner == leader.get());
+	}
+	CHECK(trains.coach->ctOwner == trains.other.get());
+}
+
+TEST_CASE("change of the vehicle: the player in charge of a train of their own keeps their driver, and gets the other train too")
 {
 	Trains const trains;
+	trains.player->primary(true);
 	trains.lead();
 
 	trains.player->MoveTo(trains.front);

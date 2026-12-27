@@ -12,6 +12,7 @@
 #include "utilities/Globals.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <format>
 #include <memory>
@@ -96,15 +97,21 @@ gfx::bank_data streamed_data(int const Vertices) {
 class Source final : public gfx::geometry_source {
   public:
 	auto load(gfx::bank_data &Data, bool const Plain, std::string & /*Error*/) const -> bool override {
-		plain = Plain;
-		++loads;
+		m_plain = Plain;
+		++m_loads;
 		Data = streamed_data(4);
 		return true;
 	}
-	auto name() const -> std::string const & override { return label; }
-	mutable int loads{0};
-	mutable bool plain{false};
-	std::string label{"a test bank"};
+	auto name() const -> std::string const & override { return m_label; }
+	// how many times the data was loaded, and whether as basic_vertex the last time
+	int loads() const { return m_loads; }
+	bool plain() const { return m_plain; }
+
+  private:
+	// a source is loaded from any thread
+	mutable std::atomic<int> m_loads{0};
+	mutable std::atomic<bool> m_plain{false};
+	std::string m_label{"a test bank"};
 };
 
 // the process-wide streamer keeps the address of a bank which got its data: let go of before the bank goes, so declared after it
@@ -512,7 +519,7 @@ TEST_CASE("geometry bank: a streamed bank is empty until it's given its data, on
 	data = streamed_data(3);
 	CHECK_FALSE(bank.supply(data));
 	CHECK(places(bank.vertices(chunk)) == std::vector{0, 1});
-	CHECK(source->loads == 0);
+	CHECK(source->loads() == 0);
 
 	bank.clear(); // the chunks of a streamed bank stay
 	CHECK(bank.type(chunk) == GL_TRIANGLES);
@@ -524,8 +531,8 @@ TEST_CASE("geometry bank: a streamed bank is empty until it's given its data, on
 	CHECK(bank.data_bytes() == 0);
 	// loaded by whoever reads it
 	CHECK(places(bank.vertices(chunk)) == std::vector{0, 1, 2, 3});
-	CHECK(source->loads == 1);
-	CHECK(source->plain); // this bank doesn't take the compact layout
+	CHECK(source->loads() == 1);
+	CHECK(source->plain()); // this bank doesn't take the compact layout
 }
 
 TEST_CASE("geometry bank: the load of the streamer counts only for the bank as it was when it was begun") {

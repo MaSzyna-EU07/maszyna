@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationsnapshotcab.h"
 
+#include <algorithm>
 #include <format>
 
 namespace simulation::snapshot {
@@ -41,6 +42,14 @@ cab_state read_cab(record const &Entry, cab_state Now)
 	if (auto dial{0.f}; Entry.get("fmdial", dial, 0.f, 100.f))
 		Now.fm_dial = dial;
 	return Now;
+}
+
+bool driven_by_ai(document const &Document, std::string_view const Vehicle)
+{
+	auto const drivers{Document.of("driver")};
+	auto const driver{std::ranges::find_if(drivers, [Vehicle](record const *Driver) { return Driver->name == Vehicle; })};
+	// not read with get(): a value which is neither is told of once, as the driver is put back
+	return driver != drivers.end() && (*driver)->text("ai") == "1";
 }
 
 } // namespace simulation::snapshot
