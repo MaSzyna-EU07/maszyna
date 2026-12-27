@@ -695,7 +695,7 @@ frame
   fill played 3
   emergency gain 0.349289
   emergency played 3
-  control stopped false
+  control gain 0.210499
   timed gain 0.143498
   timed played 3
   clock played 3
@@ -755,8 +755,8 @@ frame
   fill played 3
   emergency gain 0.830183
   emergency played 3
-  control stopped false
-  timed stopped false
+  control gain 0.095612
+  timed gain 0.087036
   clock played 3
   slip played 3
   wind pitch 0.023024
@@ -784,7 +784,7 @@ frame
   emergency played 3
   control gain 0.306065
   control played 3
-  timed stopped false
+  timed gain 0.05279
   clock played 3
   slip stopped false
   wind stopped false
@@ -807,7 +807,7 @@ frame
   fill played 3
   emergency gain 0.661487
   emergency played 3
-  control stopped false
+  control gain 0.185638
   timed gain 0.143498
   timed played 3
   clock played 3
@@ -826,8 +826,8 @@ frame
   release played 3
   fill gain 0.184795
   fill played 3
-  emergency stopped false
-  control stopped false
+  emergency gain 0.401212
+  control gain 0.112595
   timed gain 0.62579
   timed played 3
   clock played 3
@@ -851,8 +851,8 @@ frame
   release played 3
   fill gain 0.235172
   fill played 3
-  emergency stopped false
-  control stopped false
+  emergency gain 0.243347
+  control gain 0.068292
   timed gain 0.396111
   timed played 3
   clock played 3
@@ -908,8 +908,8 @@ frame
   release played 3
   fill gain 0.252806
   fill played 3
-  emergency stopped false
-  control stopped false
+  emergency gain 0.401212
+  control gain 0.082051
   timed gain 0.143498
   timed played 3
   clock played 3
@@ -936,8 +936,8 @@ frame
   release played 3
   fill gain 0.200956
   fill played 3
-  emergency stopped false
-  control stopped false
+  emergency gain 0.243347
+  control gain 0.049767
   timed gain 0.316473
   timed played 3
   clock played 3
@@ -960,8 +960,8 @@ frame
   release played 3
   fill gain 0.208698
   fill played 3
-  emergency stopped false
-  control stopped false
+  emergency gain 0.147598
+  control gain 0.030185
   timed gain 0.394956
   timed played 3
   clock played 3
@@ -985,8 +985,8 @@ frame
   release played 3
   fill gain 0.186762
   fill played 3
-  emergency stopped false
-  control stopped false
+  emergency gain 0.089523
+  control gain 0.018308
   timed gain 0.50114
   timed played 3
   clock played 3
@@ -1023,7 +1023,7 @@ frame
   fill played 3
   emergency gain 0.298899
   emergency played 3
-  control stopped false
+  control gain 0.011104
   timed gain 0.143498
   timed played 3
   clock played 3
@@ -1224,7 +1224,7 @@ frame
   local engage played 3
   fill gain 0.226239
   fill played 3
-  emergency stopped false
+  emergency gain 0.044202
   control gain 0.187688
   control played 3
   blocks pitch 2.123859
@@ -1299,7 +1299,7 @@ frame
   fill played 3
   emergency gain 0.245287
   emergency played 3
-  control stopped false
+  control gain 0.510354
   blocks stopped false
   clock played 3
   slip stopped false

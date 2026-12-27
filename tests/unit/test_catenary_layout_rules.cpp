@@ -24,7 +24,7 @@ catenary::layout_tables tables_of(std::vector<std::string> const &Tokens) {
 } // namespace
 
 TEST_CASE("catenary layout: how long a span can be") {
-	// 2 * sqrt(2 * radius * stagger)
+	// twice the square root of the radius times two staggers
 	CHECK(catenary::curve_span(800.0, 0.4) == doctest::Approx(50.5964).epsilon(1e-5));
 	CHECK(catenary::curve_span(200.0, 0.4) == doctest::Approx(25.2982).epsilon(1e-5));
 	CHECK(catenary::curve_span(0.0, 0.4) == 0.0);
@@ -130,8 +130,8 @@ TEST_CASE("catenary layout: the table of the lines") {
 	CHECK(tables.find("2", 'N', 5.0) == nullptr);
 
 	auto const wrong = [&path](std::string const &Row) { return "Bad file of the lines \"" + path + "\", row " + Row; };
-	std::vector<std::string> const expected{wrong(R"(3: "span N 0 1 YC120-2C 160")"), wrong(R"(9: "span X 0 1 C95-C 100")"), wrong(R"(10: "span N 20 21 C95-C")"),
-	                                        wrong(R"(11: "line")"), wrong(R"(12: "what is it")")};
+	std::vector const expected{wrong(R"(3: "span N 0 1 YC120-2C 160")"), wrong(R"(9: "span X 0 1 C95-C 100")"), wrong(R"(10: "span N 20 21 C95-C")"),
+	                           wrong(R"(11: "line")"), wrong(R"(12: "what is it")")};
 	CHECK(errors == expected);
 
 	CHECK_FALSE(tables.load(folder.path("missing.txt"), errors));

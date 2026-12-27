@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scenery_list.h"
+#include "launcher/scenery_link.h"
 #include "utilities/Globals.h"
 #include "imgui/imgui.h"
 #include "utilities/utilities.h"
@@ -134,25 +135,9 @@ void ui::scenerylist_panel::draw_scenery_info() const
 
 		for (auto const &[target, label] : selected_scenery->links) {
 			if (ImGui::Button(label.c_str(), ImVec2(-1, 0)))
-				open_link(target);
+				ui::open_link(target);
 		}
 	}
-}
-
-void ui::scenerylist_panel::open_link(const std::string &link) const
-{
-	std::string file = ToLower(link);
-#ifdef _WIN32
-	std::string const command{"start \"eu07_link\" \"" + file + "\""};
-#elif __linux__
-	std::string const command{"xdg-open \"" + file + "\""};
-#elif __APPLE__
-	std::string const command{"open \"" + file + "\""};
-#endif
-#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
-	if (std::system(command.c_str()) != 0)
-		ErrorLog("Can't open the link " + file);
-#endif
 }
 
 void ui::scenerylist_panel::draw_scenery_image()

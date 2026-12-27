@@ -15,7 +15,7 @@ namespace
 {
 
 // the skin of the vehicle by the name of its file, none for one the vehicle doesn't have
-std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::string const &Name)
+std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::string_view const Name)
 {
 	for (const std::shared_ptr<ui::skin_set> &vehicle_skin : Vehicle.matching_skinsets) {
 		if (vehicle_skin->skin == Name)
@@ -128,7 +128,8 @@ void scenery_scanner::scan_scn(std::filesystem::path const &path)
 	for (auto const &mark : contents.marks)
 	{
 		// the line //$<letter> <text>
-		if (mark.text.size() < 3)
+		// one with nothing after the space is left out, but in the description it's an empty line between two paragraphs
+		if (mark.text.size() < 3 && mark.text != "d ")
 			continue;
 
 		auto const text{mark.text.substr(2)};

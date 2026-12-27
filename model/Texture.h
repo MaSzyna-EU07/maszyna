@@ -267,6 +267,8 @@ class texture_bank {
 
 public:
     explicit texture_bank( std::function<texture_source *()> Make );
+    texture_bank( texture_bank const & ) = delete;
+    texture_bank &operator=( texture_bank const & ) = delete;
     virtual ~texture_bank();
 
     // creates texture object out of data stored in specified file
@@ -291,9 +293,10 @@ public:
     void
         release_unneeded();
     // takes a texture the scene has never drawn out of both the gfx card and the memory, e.g. the image of a picker scrolled
-    // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep
+    // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep,
+    // unless Drawn is set
     void
-        unload( texture_handle const Texture );
+        unload( texture_handle const Texture, bool const Drawn = false );
     // debug performance string
     std::string
         info() const;

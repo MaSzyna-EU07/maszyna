@@ -88,7 +88,7 @@ void ui::vehiclepicker_panel::typeRows()
 	}
 }
 
-bool ui::vehiclepicker_panel::groupSkins(std::string const &Group, vehicles_bank::vehicle_group const &Vehicles, std::vector<skin_set *> &Skins) const
+bool ui::vehiclepicker_panel::groupSkins(std::string_view const Group, vehicles_bank::vehicle_group const &Vehicles, std::vector<skin_set *> &Skins) const
 {
 	bool model_added = false;
 	bool const map_sel_eq = selected_group && Group == *selected_group;

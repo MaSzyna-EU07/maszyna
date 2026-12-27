@@ -71,7 +71,7 @@ TEST_CASE("terrain heights: more than 65535 steps apart are kept as the numbers 
 	CHECK(encoded({0.f, 327.675f})[0] == 0);
 	CHECK(encoded({0.f, 327.68f}) == Bytes{1, 0, 0, 0, 0, 0x0a, 0xd7, 0xa3, 0x43});
 
-	std::vector<float> const heights{-1200.123f, 0.0012f, 4000.4567f};
+	std::vector const heights{-1200.123f, 0.0012f, 4000.4567f};
 	std::vector<float> read;
 	REQUIRE(heightmap::decode_heights(encoded(heights), heights.size(), read));
 	CHECK(read == heights);
