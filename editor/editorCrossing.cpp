@@ -515,20 +515,21 @@ struct layout
 	// how high a wall or a pier at X reaches under the structure
 	double support_top(double const X, bool const Outer) const
 	{
+		using enum kind;
 		switch (k)
 		{
-		case kind::arch:
+		case arch:
 			return soffit - arch_rise();
-		case kind::slab:
+		case slab:
 			return soffit - 0.05; // the joint of the bearing pads over it
-		case kind::deck_girders:
-		case kind::through_girders:
-		case kind::truss:
+		case deck_girders:
+		case through_girders:
+		case truss:
 			return seat();
 		default:
 			if (Outer)
 				return opening_at(X < 0.0 ? -half + 1e-3 : half - 1e-3);
-			return soffit - (k == kind::frame ? 0.6 : 0.0);
+			return soffit - (k == frame ? 0.6 : 0.0);
 		}
 	}
 
@@ -1021,13 +1022,14 @@ class buried_maker
 	// a slab only where the track runs right over it, none on one deep under the embankment
 	int default_parapet(bool const Near_track) const
 	{
-		if (k == kind::arch)
+		using enum kind;
+		if (k == arch)
 			return 2;
 		if (false == Near_track)
 			return 0;
-		if (k == kind::frame)
+		if (k == frame)
 			return 2;
-		return k == kind::slab ? 1 : 0;
+		return k == slab ? 1 : 0;
 	}
 
 	// the soffit of a slab of encased beams: the bottom flanges of the rolled beams left bare, side by side across the opening

@@ -136,7 +136,8 @@ outlined outline_of(std::string const &Name, std::vector<glm::dvec3> const &Poin
 	outlined result{Name, Points.size()};
 	if (Points.empty())
 		return result;
-	result.low = result.high = Points.front();
+	result.low = Points.front();
+	result.high = Points.front();
 	for (auto const &point : Points)
 	{
 		result.middle += point / static_cast<double>(Points.size());
@@ -170,7 +171,7 @@ std::vector<outlined> outlines(crossing::result const &Made)
 	}
 	for (auto const &part : Made.mesh.parts())
 	{
-		rows.push_back(outline_of(part.name + "|" + part.material + "|" + std::to_string(part.colour.r) + "," + std::to_string(part.colour.g) + "," + std::to_string(part.colour.b) + (part.smooth ? "|smooth" : ""), part.points));
+		rows.push_back(outline_of(std::format("{}|{}|{},{},{}{}", part.name, part.material, part.colour.r, part.colour.g, part.colour.b, part.smooth ? "|smooth" : ""), part.points));
 		for (std::size_t i = 0; i + 2 < part.points.size(); i += 3)
 			rows.back().facing += glm::cross(part.points[i + 1] - part.points[i], part.points[i + 2] - part.points[i]) * 0.5;
 		std::vector<glm::dvec3> uvs;
