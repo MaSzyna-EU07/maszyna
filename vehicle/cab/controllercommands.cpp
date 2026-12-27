@@ -115,7 +115,7 @@ void TTrain::OnCommand_aidriverenable(TTrain *Train, command_data const &Command
 
 		if (true == Train->DynamicObject->Mechanik->AIControllFlag())
 		{
-			// żeby nie trzeba było rozłączać dla zresetowania
+			// so that it doesn't have to be turned off to be reset
 			Train->DynamicObject->Mechanik->TakeControl(false);
 		}
 		Train->DynamicObject->Mechanik->TakeControl(true);
@@ -579,15 +579,15 @@ void TTrain::OnCommand_distancecounteractivate(TTrain *Train, command_data const
 		// activate or start anew
 		if (Train->occupied->isDoubleClickForMeasureNeeded)
 		{
-			// handler tempomatu dla podwojnego kliku
-			if (Train->trainLengthMeasureTimer >= 0.f) // jesli zdazylismy w czasie sekundy
-				Train->m_distancecounter = 0.f; // rozpoczynamy pomiar
+			// the measurement started with a double click
+			if (Train->trainLengthMeasureTimer >= 0.f) // the second click came in time
+				Train->m_distancecounter = 0.f; // start the measurement
 			else
-				Train->trainLengthMeasureTimer = Train->occupied->DistanceCounterDoublePressPeriod; // odpalamy zegarek od nowa
+				Train->trainLengthMeasureTimer = Train->occupied->DistanceCounterDoublePressPeriod; // start the timer anew
 		}
 		else
 		{
-			// dla pojedynczego kliku
+			// a single click
 			Train->m_distancecounter = 0.f;
 		}
 	}
