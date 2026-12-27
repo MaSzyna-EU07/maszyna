@@ -2368,9 +2368,10 @@ void TDynamicObject::positionMMediaSoundEmitters() {
 
     // pantographs
     if( pants != nullptr ) {
-        // whether the model has the pantograph: its arms, or the clip in their place
+        // whether the model has the pantograph: its strip, or the clip in place of the parts. the arms alone don't make one: the first
+        // pantograph of some cars has only the lower ones
         auto const shown = []( TAnim const &Pantograph ) {
-            return Pantograph.smElement[ 0 ] != nullptr || Pantograph.fParamPants->clip.has_value(); };
+            return Pantograph.smElement[ 4 ] != nullptr || Pantograph.fParamPants->clip.has_value(); };
         auto const anyshown { std::any_of( pants, pants + iAnimType[ ANIM_PANTS ], shown ) };
         std::size_t pantographindex { 0 };
         for( auto &pantographsounds : m_pantographsounds ) {
