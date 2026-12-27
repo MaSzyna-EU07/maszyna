@@ -5,9 +5,9 @@ behave. The game already has the drive with induction motors; what it lacked for
 (`feat/dragon-physics`), each part switched on by optional keys of the `.fiz`. Without the keys a vehicle runs exactly as
 before: the unit tests and the golden traces of every vehicle of the game pass number for number.
 
-The sources: **D1**, the maintenance manual of the E6ACT (DTR 015920-3, 2013), and **D2**, the operating manual of the
+The sources: **D1**, the operating manual of the E6ACT (DTR 015920-3, volume 2, 2013), and **D2**, the operating manual of the
 E6MST (NS/E6/3761/19, 2021); the pages are those of the PDF. `docs/dragon/e6act.fiz` and `docs/dragon/e6mst.fiz` say for
-each group of numbers where it comes from: the text (t), read off a curve (c), worked out from those (w) or assumed (a).
+each number where it comes from: the text (t), read off a curve (c), worked out from those (w) or assumed (a).
 `tests/unit/test_dragon.cpp` reads those very files through the parser of the game and drives them against the curves.
 
 ## The keys
@@ -51,6 +51,17 @@ each group of numbers where it comes from: the text (t), read off a curve (c), w
   p. 215). After it the E6MST fills the pipe from the running or the filling position only, and its drive is held off until the
   pipe has 4.5 bar (D2 p. 379, 382: `LPOff`, `HandlePipeUnlockPos`; `LPOn` is assumed). D1 says nothing of that, so the
   E6ACT has no such lock.
+
+## Putting them in the SVN
+
+1. A build with the keys goes out first. An older one skips them, and the files would then run with no electrodynamic brake with
+   an inverter out, with it in an emergency braking, and, the E6MST, with its force up to 12 % over the curve.
+2. `dynamic/pkp/e6act_v2/e6acta.fiz.inc` takes `docs/dragon/e6act.fiz` whole, but keeps its own `Load:`, `ffList:` and
+   `LightsList:`. `e6acta.fiz`, `e6acta_2.fiz`, `e6acta_3.fiz`, `e6actab.fiz`, `e6actab_2.fiz`, `e6actad.fiz` and `e6actadnb.fiz`
+   include it and stay as they are, as do the `.mmd`. The electrodynamic brake then has a lever of its own
+   (`SplitEDPneumaticBrake`), which the cab doesn't show, only the keys move it.
+3. There is no E6MST in the SVN. A vehicle made for it takes `docs/dragon/e6mst.fiz`, with the three sections of its model, and
+   `universalbrake3_bt:` in its `.mmd` for the button of the limit.
 
 ## What isn't there
 
