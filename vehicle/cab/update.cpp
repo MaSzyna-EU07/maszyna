@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/genset.h"
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
+#include "vehicle/ignitionkey.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
@@ -122,11 +123,14 @@ void updateMainGearStatus(TGauge &gauge, physics::Vehicle const *controlled)
 void updateIgnitionKey(TTrain &train, float const mainRelayTimer)
 {
 	auto const *controlled{train.Controlled()};
-	if (train.ggIgnitionKey.SubModel && train.ggIgnitionKey.GetDesiredValue() == 0.0)
+	if (train.ggIgnitionKey.SubModel)
 	{
-		train.ggIgnitionKey.UpdateValue(controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested || mainRelayTimer > 0.f ||
-		                          (train.ggMainButton.SubModel != nullptr && train.ggMainButton.GetDesiredValue() > 0.95) ||
-		                          (train.ggMainOnButton.SubModel != nullptr && train.ggMainOnButton.GetDesiredValue() > 0.95));
+		auto const engineatwork{controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested || mainRelayTimer > 0.f ||
+		                        (train.ggMainButton.SubModel != nullptr && train.ggMainButton.GetDesiredValue() > 0.95) ||
+		                        (train.ggMainOnButton.SubModel != nullptr && train.ggMainOnButton.GetDesiredValue() > 0.95)};
+		auto const key{ignition_key::follow({train.ggIgnitionKey.GetDesiredValue() != 0.f, train.ignitionKeyByItself}, engineatwork)};
+		train.ggIgnitionKey.UpdateValue(key.turned ? 1.f : 0.f);
+		train.ignitionKeyByItself = key.by_itself;
 	}
 	train.ggIgnitionKey.Update();
 }
@@ -488,7 +492,7 @@ void TTrain::updateLineBreakerState(double const Deltatime)
 
 	if ((ggMainButton.SubModel != nullptr && ggMainButton.GetDesiredValue() > 0.95) ||
 	    ggMainOnButton.SubModel != nullptr && ggMainOnButton.GetDesiredValue() > 0.95 ||
-	    ggIgnitionKey.GetDesiredValue() > 0.95)
+	    ignition_key::holds_starter({ggIgnitionKey.GetDesiredValue() > 0.95, ignitionKeyByItself}))
 	{ // HACK: fallback
 		// keep track of period the line breaker button is held down, to determine when/if circuit closes
 		if (controlled->MainSwitchCheck())

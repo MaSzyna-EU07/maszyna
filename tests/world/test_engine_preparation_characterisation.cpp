@@ -102,6 +102,10 @@ class scenario_panel
 	// one go of the driver: what is cued, and what comes of it
 	std::string prepare();
 	bool is_ready() const { return m_driver->iEngineActive; }
+	// the driver of the train standing with the engine as told and told to wait, before the direction is known
+	void stand(bool IsEngineOn, int Cab);
+	int direction() const { return m_driver->iDirection; }
+	std::string const &calls() const { return m_calls; }
 	// a few seconds of the vehicles, as the devices switched on make them
 	void elapse(double Seconds);
 	// the states a train may be in, set over the ones it is made with
@@ -281,6 +285,14 @@ std::string scenario_panel::prepare()
 	auto const &driver{*m_driver};
 	return std::format("{}\n    -> {}, engine {}, reaction {}/{}, direction {}, action {}, stop {}, {}\n{}", m_calls, isready ? "ready" : "not ready", driver.iEngineActive ? "on" : "off", driver.LastReactionTime,
 	                   driver.ReactionTime, driver.iDirection, static_cast<int>(driver.eAction), static_cast<int>(driver.eStopReason), driver.drivingFlags.active ? "awake" : "asleep", test::take_journal("    "));
+}
+
+void scenario_panel::stand(bool const IsEngineOn, int const Cab)
+{
+	cab().CabActive = Cab;
+	m_driver->iEngineActive = IsEngineOn;
+	m_driver->iDirection = 0;
+	m_driver->fActionTime = -1.0;
 }
 
 void scenario_panel::elapse(double const Seconds)
@@ -514,4 +526,30 @@ TEST_CASE("the driver starts a cold train as it did")
 	text += start("engine warm", diesel, {"engine warm"});
 	text += start("SN61", diesel, {"SN61", "engine warm"});
 	test::check_golden_text("engine_preparation_starts", text);
+}
+
+TEST_CASE("the driver who gets a standing train with the engine on finds the direction, though told to wait")
+{
+	for (auto const cab : {1, -1})
+	{
+		CAPTURE(cab);
+		scenario_panel train{traction::multipleUnit, true, true};
+		train.stand(true, cab);
+
+		train.prepare();
+
+		CHECK(train.direction() == cab);
+		CHECK(train.calls() == (cab > 0 ? "mastercontrollersetreverserunlock, directionforward" : "mastercontrollersetreverserunlock, directionbackward"));
+	}
+}
+
+TEST_CASE("the driver who gets a standing train with the engine off leaves everything alone while told to wait")
+{
+	scenario_panel train{traction::multipleUnit, false, true};
+	train.stand(false, 1);
+
+	train.prepare();
+
+	CHECK(train.direction() == 0);
+	CHECK(train.calls().empty());
 }

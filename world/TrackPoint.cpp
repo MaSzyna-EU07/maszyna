@@ -132,10 +132,16 @@ TrackPoint::TrackPoint(scene::node_data const &Nodedata) : basic_node(Nodedata) 
 void TrackPoint::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
 	std::vector<std::string> problems;
-	definition = ReadTrackPoint(Input, problems);
+	auto read{ReadTrackPoint(Input, problems)};
+	ImportFrom(std::move(read), problems, Offset);
+}
+
+void TrackPoint::ImportFrom(TrackPointDefinition Definition, std::vector<std::string> const &Problems, glm::dvec3 const &Offset)
+{
+	definition = std::move(Definition);
 	// with world.planet the point goes onto the body, as the other points of the scenery do
 	definition.position = world_geometry::scenery_point(definition.position + Offset);
-	for (auto const &problem : problems)
+	for (auto const &problem : Problems)
 		ErrorLog(std::format("Bad scenario: track point \"{}\": {}", m_name, problem));
 	location(definition.position);
 }
