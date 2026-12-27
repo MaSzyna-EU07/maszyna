@@ -955,7 +955,9 @@ existing data.
   `PhRes` with all of it going to the braking resistors; in between, the brake gives what keeps the share of the resistors
   within `PhRes`. `PhRes=0` is a vehicle without resistors, whose brake fades as the line stops taking the energy.
   `RecupOff=Yes` sends nothing back, and `RecupVMax` is the voltage from which the line takes no more (`MaxVoltage`
-  before). Notices: nobody without the keys, whose vehicles brake as before. Needs: the keys.
+  before). With any of the three keys the share of the resistors grows over the last 4 % under that voltage and follows it
+  with a lag of a second, so the brake holds its force into a line whose voltage answers the current; the vehicles without
+  them keep the sudden start of the resistors at `MaxVoltage`. Notices: nobody without the keys, whose vehicles brake as before. Needs: the keys.
 - **The electrodynamic brake of induction motors by the setting of the brake delays** (feat/br189-physics). The section
   `EimEDLevel:` gives the most force of the electrodynamic brake at G, P and R, whether the train brake or the lever of the
   electrodynamic brake asks for it. The air brake fills up to that force, not to `Fh`. The blending of a unit
@@ -967,20 +969,19 @@ existing data.
   it off, and all the locomotives in multiple share it; the screens get it as `line_current_limit`, 0 for none. There's
   no command of the cab for it yet, and the AI doesn't set it. Notices: nobody without the key. Needs: the key, and a
   scenery which gives the command.
-- **The fans of the braking resistors run by the current of the resistors** (feat/br189-physics). Their condition took a
-  current [A] from a power [kW] and set the difference against `Imaxrpc`; now it's the current of the drive that doesn't
-  go back to the line. In recuperation, where the resistors take nothing, a vehicle with `Imaxrpc` doesn't start the fans:
-  before, it did from about 220 A at 3.3 kV with `Imaxrpc=500`. Under a wire that doesn't take the energy they start at
-  `Imaxrpc` itself, which is more than before: 500 A and not about 150 A at 4.3 kV. Without `Imaxrpc` they run through the
-  electrodynamic braking, as before, and now under a wire of less than 1 kV too, where they didn't in recuperation; a
-  vehicle without resistors (`PhRes=0`) has none. Notices: the sound of the fans in vehicles with `Imaxrpc` (the Vectron)
-  and in those of 600 and 750 V. Needs: nothing.
+- **The fans of the braking resistors by the current of the resistors** (feat/br189-physics). With
+  `ResistorFansByCurrent=Yes` in the `Engine:` line the fans run while the braking resistors take more current than
+  `Imaxrpc` [A] (0 without it), and a vehicle without resistors (`PhRes=0`) has none. The condition without the key stays as
+  it was, though it takes a current from a power. Notices: nobody without the key. Needs: the key.
+- **The rotating masses of a vehicle out of its weight** (feat/br189-physics). With `MredWeight=No` in the `Param.` line
+  `Mred` counts in the inertia alone, and the force of a gradient, the running resistance by the weight and the adhesion go
+  by the mass and the load. Without the key `Mred` weighs too, as before. Notices: nobody without the key. Needs: the key.
 - **Vehicles for more than one supply system** (feat/br189-physics). The sections `SupplySystem1:` .. `SupplySystem4:` of
   a vehicle with induction motors give the voltages of a system and what is different on it: the power, the current, the
   voltages of the motors, the electrodynamic brake and the winding in delta (`Delta=Yes`). The vehicle picks the system by
   the voltage of the wire while its line breaker is open; where two take the voltage, the one whose nominal voltage is
   nearer. A closed breaker keeps the system, and opens at a voltage out of its range (under it only without
-  `PantRequiresMain`, as before). `TripVoltage` in `Power:` sets the
+  `PantRequiresMain`, as before; over it at the overvoltage trip). A vehicle with other motors leaves the sections out. `TripVoltage` in `Power:` sets the
   overvoltage trip of an induction motor drive (`MaxVoltage` + 200 V before). The screens get `supply_voltage_nominal` [V],
   0 without the sections. Notices: nobody without the keys. Needs: the sections.
 
@@ -1294,6 +1295,7 @@ All optional; without the key everything is as before. The data files are in the
 | model submodels `highbeam11_*`, `highbeam21_*` (`_on`, `_off`, `_xon`) | The upper high beam, front and rear. With a high beam position of the `DimmerList` it is lit when the upper headlamp is switched on, and `headlamp11` / `headlamp21` goes dark then, as the lower headlamps do; a vehicle without it keeps the upper headlamp lit. The model needs the upper headlamp too. | EMUs with an upper high beam (Impuls). | #1099 |
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
 | `.fiz` Engine `PhRes` (kW), `RecupOff=Yes`, `RecupVMax` (V) | The power of the braking resistors of induction motors apart from `Ph`, no recuperation, and the voltage up to which the line takes the energy, see Physics and scenery. | BR 189, and other vehicles whose resistors are weaker than their recuperation. | feat/br189-physics |
+| `.fiz` Engine `ResistorFansByCurrent=Yes`; Param `MredWeight=No` | The fans of the braking resistors by the current of the resistors over `Imaxrpc`; the rotating masses left out of the weight. | BR 189. | feat/br189-physics |
 | `.fiz` `EimEDLevel:` `G`, `P`, `R` (kN) | The most force of the electrodynamic brake of induction motors by the setting of the delays; a setting without its key has `Fh`. | BR 189 (125, 125, 150). | feat/br189-physics |
 | `.fiz` Engine `LineCurrentLimit`, `LineCurrentLimitMin`, `LineCurrentReserve` (A) | The highest and the lowest setting of the limit of the line current, and what of it the auxiliaries take over `I0`. | BR 189, E6ACT. | feat/br189-physics |
 | `.fiz` `SupplySystem1:` .. `SupplySystem4:` `Volt`, `MinV`, `MaxVoltage` (needed), `TripVoltage`, `Pmax`, `Imax`, `I0`, `Uzmax`, `Uzh`, `Ph`, `PhRes`, `RecupOff`, `RecupVMax`, `LineCurrentReserve`, `Delta=Yes`; Power `TripVoltage` (V) | The supply systems of a vehicle with induction motors, each with what differs from `Power:` and `Engine:`; a key left out keeps their value, except `TripVoltage` and `RecupVMax`, which follow the `MaxVoltage` of the system. | BR 189, E6MST and other multi-system vehicles. | feat/br189-physics |

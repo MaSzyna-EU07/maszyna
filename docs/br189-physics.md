@@ -5,7 +5,8 @@ run in Poland. Its numbers come from the locomotive's own instructions: S1, (4)E
 A6Z00035888841 index B. The comments of the file give the page of each, or say that it is assumed. The unit test
 `tests/unit/test_br189.cpp` reads that very file through the parser of the game and compares it with the diagrams.
 
-All the keys below are optional and belong to any vehicle with induction motors. Without them a vehicle runs as before.
+All the keys below are optional. A vehicle without them runs as before, to the last bit:
+`tests/unit/test_induction_characterisation.cpp` keeps the runs of the other vehicles with induction motors.
 
 ## Where the braking energy goes (`Engine:`)
 
@@ -14,6 +15,15 @@ All the keys below are optional and belong to any vehicle with induction motors.
 | `PhRes` | the most power at the wheels the resistors take [kW]; `0`: there are none, and the brake gives way as the line stops taking the energy | `Ph` limits the brake whoever takes the energy |
 | `RecupOff=Yes` | nothing goes back to the line | it does |
 | `RecupVMax` | the voltage of the line from which it takes no more [V] | `MaxVoltage` of `Power:` |
+
+With any of the three the resistors take over gradually: from nothing at 96 % of that voltage to all of the energy at it,
+following the voltage with a lag of a second. The line answers the current it gets back with its voltage, and with a sudden
+start the force swung between 94 and 150 kN; now the two settle. The width and the lag are the game's, not the
+instructions'. The force at a voltage held is that of the diagrams.
+
+`ResistorFansByCurrent=Yes` runs the fans of the resistors while they take more current than `Imaxrpc`. The instructions
+give neither that current nor how long the fans run on, so the file has no `Imaxrpc` and no `BRVto`: the fans run from the
+first of the current and stop with it.
 
 A BR 189 brakes with 150 kN up to 140 km/h into a line that takes the energy, and with 2600 kW on its resistors: 94 kN at
 100 km/h (S1 p. 38-39).
@@ -36,16 +46,23 @@ scenery gives with its amperes (0 for none) and a second value of 0, sets it in 
 The screens of the cab get `line_current_limit`. The setting doesn't touch the brake nor a
 genset.
 
+## The weight (`Param.`)
+
+`MredWeight=No` leaves the rotating masses (`Mred`, 8.6 t here) out of the weight: the adhesion and the force of a gradient
+go by the 87 t of the locomotive, the inertia by 95.6 t. Without it the rotating masses weigh too, as in all the vehicles
+so far.
+
 ## Supply systems (`SupplySystem1:` to `SupplySystem4:`)
 
 A line for each system: `Volt`, `MinV` and `MaxVoltage` are needed, `TripVoltage`, `Pmax`, `Imax`, `I0`, `Uzmax`, `Uzh`,
 `Ph`, `PhRes`, `RecupOff`, `RecupVMax` and `LineCurrentReserve` take the place of the keys of `Power:` and `Engine:` while the system is
 selected; a section given again replaces the one before. `Delta=Yes` joins the motors in delta, as a BR 189 does under 1.5 kV (S1 p. 103). The system is picked by the
-voltage of the wire, up to `TripVoltage`, while the line breaker is open; a voltage out of its range opens the breaker first (with
+voltage of the wire, up to its overvoltage trip, while the line breaker is open; a voltage out of its range opens the breaker first (with
 `PantRequiresMain=Yes`, whose breaker holds without voltage, only one over the range does). The screens get
 `supply_voltage_nominal`.
 
-`TripVoltage` of `Power:` is the voltage over which the line breaker opens, 200 V over `MaxVoltage` without it.
+`TripVoltage` is the voltage over which the line breaker opens, 200 V over `MaxVoltage` without it. Under `MaxVoltage` it's
+left out, with a line in the log. A vehicle with other motors leaves the sections out too.
 
 ## The vigilance device
 
@@ -57,7 +74,8 @@ time-time Sifa does (S1 p. 191-193). The button works the other way round: press
 | what | speeds | difference |
 |---|---|---|
 | traction at 15, 25, 3 and 1.5 kV (S1 p. 38) | 10-139 km/h | under 0.5 % |
-| traction with 600 A set at 3 kV (S1 p. 281) | 20-40 km/h | under 0.1 % |
+| traction with 600 A set at 3 kV (S1 p. 281), `cim` and `LineCurrentReserve` fitted to the same diagram | 20-40 km/h | under 0.1 % |
+| the same | 15.4 km/h | 7.8 % over the diagram |
 | braking into the line (S1 p. 38) | 10-139 km/h | under 0.5 % |
 | braking on the resistors (S1 p. 39) | 10-139 km/h | under 0.6 % |
 | levels G, P, R of the basic setting, full and emergency (S2 p. 95, 99) | 60 km/h | under 0.5 % |
@@ -67,6 +85,8 @@ time-time Sifa does (S1 p. 191-193). The button works the other way round: press
 - Under 15 and 25 kV full power from 0.9 of the nominal voltage, the currents from the efficiency of 3 kV.
 - The lowest and the highest setting of the current limit (200 and 2400 A).
 - The auxiliaries: 180 kW with the drive running (`I0`), 360 kW against a set current (`LineCurrentReserve`).
+- The cylinders at R fill to 3.8 bar as S2 p. 103 says; S1 p. 74 has 3.3 bar.
+- The fans of the resistors: no `Imaxrpc` and no `BRVto` in the instructions.
 - The rotating masses (`Mred`, `AIM`) and the output of the compressor.
 - The running resistance, the brake linings and the return force of the cylinders, taken over from a BR 285 by mass.
 - The parameters of the motors that don't show in the force (`dfmax`, `icif`).
