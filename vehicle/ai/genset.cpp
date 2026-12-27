@@ -65,6 +65,11 @@ double TController::traction_min_voltage() const {
         mvControlling->EnginePowerSource.CollectorParameters.MinV;
 }
 
+bool TController::runsOnGenset() const {
+
+    return mvControlling->AIHintGensetTakeover() && mvControlling->GensetSelected();
+}
+
 // looks whether to change the source of the traction, and does it
 void TController::control_genset( ai_power::stall const Stall ) {
 

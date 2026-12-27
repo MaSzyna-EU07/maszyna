@@ -218,7 +218,7 @@ void TController::controlPantographsRaised( int const shuntPantographSetup, bool
 
 // the pantographs of a moving vehicle
 void TController::controlPantographsMoving( int const shuntPantographSetup, bool const useRegularPantographLayout ) {
-    if( runsWithoutCurrent() ) {
+    if( runsWithoutCurrent() && false == runsOnGenset() ) {
         // jeśli jazda bezprądowa albo z opuszczonym pantografem
         cue_action( driver_hint::mastercontrollersetzerospeed );
     }
@@ -694,6 +694,7 @@ TController::holdsPowerOff() const {
     return Global.AIPowerlessAhead
         && pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
         && runsWithoutCurrent()
+        && false == runsOnGenset()
         && powerless_section::Before( powerless_section::Running::coasting, 0.0, occupied->Vel ) != powerless_section::Running::usual;
 }
 

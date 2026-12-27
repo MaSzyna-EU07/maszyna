@@ -456,6 +456,9 @@ private:
     // the same for the vehicles other than those with series motors, which took power on such a section before: these too are to take
     // none, unless they go too slowly to run through it
     bool holdsPowerOff() const;
+    // the traction is fed by the genset of a vehicle whose AI may take it (AI: GensetTakeover), so a section run without power
+    // asks for nothing but the pantographs down
+    bool runsOnGenset() const;
     bool runsWithPantographsDown() const {
         return fOverhead2 > 0.0 || iOverheadDown != 0 || powerlessAhead == powerless_section::Running::lowered; }
     void control_pantographs_setup( int const Setup );
