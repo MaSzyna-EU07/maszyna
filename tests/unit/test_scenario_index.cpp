@@ -382,3 +382,67 @@ TEST_CASE("the index of a scenario leaves the assignments to its files") {
 	REQUIRE(broken.trainsets.size() == 1);
 	CHECK(broken.trainsets[0].assignment.empty());
 }
+
+TEST_CASE("the launcher gives the game a vehicle whose skin it doesn't know as the scenario has it") {
+	ui::vehicles_bank bank;
+	vehicleWithSkin(bank, "pkp/wagon/wagon", "car");
+	vehicleWithSkin(bank, "pkp/su46/303d2", "303d-011");
+	auto const scenario{scannedScenario(bank, "trainset none Start 1 0\n"
+	                                          // a skin of another type of the vehicle, no skin, and a vehicle which isn't in the bank
+	                                          "node -1 0 Loco dynamic pkp\\SU46 303d-041 303D2 0.0 headdriver 99.BR 0 enddynamic\n"
+	                                          "node -1 0 Second dynamic pkp/su46 none 303d2 0.0 nobody 3 0 enddynamic\n"
+	                                          "node -1 0 Boat dynamic river/boat none boat 0.0 passenger 3 0 enddynamic\n"
+	                                          "node -1 0 Car dynamic pkp/wagon Car.dds wagon -1 nobody 0 20 Passengers enddynamic\n"
+	                                          "endtrainset\n")};
+	REQUIRE(scenario.trainsets.size() == 1);
+	auto trainset{scenario.trainsets[0]};
+	auto const again{scenario_index::ReadText(trainset_statement(trainset), "test.scn")};
+	REQUIRE(again.trainsets.size() == 1);
+	auto const &vehicles{again.trainsets[0].vehicles};
+	REQUIRE(vehicles.size() == 4);
+
+	CHECK(vehicles[0].name == "Loco");
+	CHECK(vehicles[0].folder == "pkp\\SU46");
+	CHECK(vehicles[0].skin == "303d-041");
+	CHECK(vehicles[0].mmd == "303D2");
+	CHECK(vehicles[0].driver == "headdriver");
+	CHECK(vehicles[0].coupling == 99);
+	CHECK(vehicles[0].parameters == "BR");
+	CHECK(vehicles[1].skin == "none");
+	CHECK(vehicles[2].folder == "river/boat");
+	CHECK(vehicles[2].driver == "passenger");
+	// one of the bank goes by its names there, with its load and the way it's turned
+	CHECK(vehicles[3].skin == "car");
+	CHECK(vehicles[3].offset == -1.f);
+	CHECK(vehicles[3].loadCount == 20);
+	CHECK(vehicles[3].loadType == "passengers");
+
+	// a skin chosen by the player takes the place of the one of the file
+	trainset.vehicles[0].skin = trainset.vehicles[0].vehicle->matching_skinsets.front();
+	auto const changed{scenario_index::ReadText(trainset_statement(trainset), "test.scn")};
+	REQUIRE(changed.trainsets.size() == 1);
+	REQUIRE(changed.trainsets[0].vehicles.size() == 4);
+	CHECK(changed.trainsets[0].vehicles[0].skin == "303d-011");
+	CHECK(changed.trainsets[0].vehicles[0].folder == "pkp/su46");
+}
+
+TEST_CASE("the launcher keeps the whole name of a vehicle with a dot in it") {
+	ui::vehicles_bank bank;
+	vehicleWithSkin(bank, "cd/9-107_v1/9-107.4", "wagon");
+	auto const scenario{scannedScenario(bank, "trainset none Start 1 0\nnode -1 0 Car dynamic cd/9-107_v1 wagon 9-107.4 0.0 nobody 0 0 enddynamic\nendtrainset\n")};
+	REQUIRE(scenario.trainsets.size() == 1);
+	REQUIRE(scenario.trainsets[0].vehicles.size() == 1);
+	CHECK(scenario.trainsets[0].vehicles[0].skin != nullptr);
+	CHECK(trainset_statement(scenario.trainsets[0]).find(" dynamic cd/9-107_v1 wagon 9-107.4 ") != std::string::npos);
+}
+
+TEST_CASE("the couplings which aren't parted when shunting stay so in what the launcher gives the game") {
+	ui::vehicles_bank bank;
+	vehicleWithSkin(bank, "pkp/303e/303e", "loco");
+	auto const scenario{scannedScenario(bank, "trainset none Start 1 0\nnode -1 0 Loco dynamic pkp/303e loco 303e 0.0 headdriver -63.bg 0 enddynamic\nendtrainset\n")};
+	REQUIRE(scenario.trainsets.size() == 1);
+	REQUIRE(scenario.trainsets[0].vehicles.size() == 1);
+	// 63 and the one of not being parted, as the loader makes of -63
+	CHECK(scenario.trainsets[0].vehicles[0].coupling == 191);
+	CHECK(trainset_statement(scenario.trainsets[0]).find(" 191.bg ") != std::string::npos);
+}

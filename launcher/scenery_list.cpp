@@ -276,7 +276,7 @@ void ui::scenerylist_panel::draw_summary_tooltip(const dynamic_desc &dyn_desc) c
 {
 	if (dyn_desc.vehicle && dyn_desc.skin)
 	{
-		std::string name = (dyn_desc.vehicle->path.parent_path() / dyn_desc.vehicle->path.stem()).string();
+		std::string name = dyn_desc.vehicle->path.string();
 		std::string skin = dyn_desc.skin->skin;
 		ImGui::Text(STR_C("ID: %s"), dyn_desc.name.c_str());
 		ImGui::NewLine();
@@ -441,7 +441,7 @@ void ui::dynamic_edit_popup::render_content()
 
 	if (dynamic.vehicle && dynamic.skin)
 	{
-		std::string name = (dynamic.vehicle->path.parent_path() / dynamic.vehicle->path.stem()).string();
+		std::string name = dynamic.vehicle->path.string();
 
 		ImGui::Text(STR_C("Type: %s"), name.c_str());
 
