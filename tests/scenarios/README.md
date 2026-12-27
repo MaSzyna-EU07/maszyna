@@ -477,6 +477,10 @@ Python 3.10+, no extra packages. Options:
   numbers (`randomseed`) than the fixed one of the test mode, for a bug that shows up only
   sometimes: run the case with a few seeds. A seed repeats a run only in the test mode, see
   below.
+- `--startup-timeout SECONDS` is the real time a simulator gets for the loading, until the first
+  row of its physicslog (300 by default). A case that takes longer fails with `the simulation
+  didn't start`. Raise it on a computer busy with something else. The case's own `timeout`
+  counts the loading in and still ends the run.
 
 ### A seed alone doesn't make a run repeatable
 
@@ -523,9 +527,10 @@ For each case the runner:
    and writes the logs to `logs/log (autotest_<case>) <date>.txt` rather than the
    shared `log.txt` (`multiplelogs`),
 3. waits until the simulator quits by itself. It gives up early when the log reports
-   `Bad vehicle` / `Bad trainset`, or when the scenario has loaded and no physicslog appeared.
+   `Bad vehicle` / `Bad trainset`, or when no physicslog appeared in `--startup-timeout`.
    After the case's `timeout` of wall-clock time the simulator ends itself with the timeout code;
-   one that doesn't is killed 30 s later,
+   one that doesn't is killed 30 s later. A run that breaks off with an exception, for instance on
+   a file held by another program for over 30 s, is a `FAIL` of its case, and the others go on,
 4. compares the result from the exit code with the case's `expect`, then runs the checks on
    the physicslog, the log and the black box.
 
