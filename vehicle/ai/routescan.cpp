@@ -328,6 +328,7 @@ struct TController::RouteTraceState {
     double &currentDistance; // aktualna przeskanowana długość
     double &lastDirection;
     double &scanDistance;
+    int startRoute { 0 }; // the way through the crossroads the scan starts on, its sign the direction; 0 on any other track
 };
 
 // the scan starts anew from the track under the vehicle, after a change of the direction
@@ -343,6 +344,14 @@ void TController::traceRouteStart( RouteTraceState &state, TDynamicObject *vehic
     state.track = vehicle->GetTrack(); // odcinek, na którym stoi
     state.trackLength = vehicle->RaTranslationGet(); // pozycja na tym torze (odległość od Point1)
     state.lastDirection = vehicle->DirectionGet() * vehicle->RaDirectionGet(); // ustalenie kierunku skanowania na torze
+    if( state.track->eType == tt_Cross ) {
+        // the way through the crossroads is the one the vehicle is on, not one to pick. the crossroads keeps the way picked last,
+        // which may be of another vehicle: it's set back, as the distances below are measured along it
+        auto const &axle { vehicle->Axle0.GetTrack() == state.track ? vehicle->Axle0 : vehicle->Axle1 }; // both take the same way
+        auto const way { std::max( 1, std::abs( axle.Path() ) ) };
+        state.startRoute = ( state.lastDirection < 0.0 ? -way : way );
+        state.track->SwitchForced( way - 1, nullptr );
+    }
     if( state.lastDirection < 0.0 ) {
         // jeśli w kierunku Point2 toru
         state.trackLength = TableTrackLength( state.track ) - state.trackLength; // przeskanowana zostanie odległość do Point2
@@ -481,11 +490,12 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     // at a bay for the buses the ones driven by the AI turn into it, and nobody else does
     auto const stops { state.track->m_busroute != 0 && aiControlled && pVehicle->physics->IsPublicTransport() };
     auto const routewanted { stops ? state.track->m_busroute : state.track->RouteDraw() };
-    sSpeedTable[iLast].crossRoute = signedNibble( ( static_cast<unsigned>( sSpeedTable[iLast].crossRoute ) | static_cast<unsigned>( state.track->CrossSegment(state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection,
-                                                       /*
-                                                                                       iRouteWanted )
-                                                       */
-                                                       routewanted) ) ) & 0xf ); // ostatnie 4 bity pola flag
+    // with no track before the crossroads the scan starts on them, and the vehicle has its way already
+    auto const route {
+        tLast != nullptr ?
+            state.track->CrossSegment( state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection, routewanted ) :
+            state.startRoute };
+    sSpeedTable[iLast].crossRoute = signedNibble( ( static_cast<unsigned>( sSpeedTable[iLast].crossRoute ) | static_cast<unsigned>( route ) ) & 0xf ); // ostatnie 4 bity pola flag
     sSpeedTable[iLast].flags = sSpeedTable[iLast].flags.Without(SpeedPointFlag::reverse); // usunięcie flagi kierunku, bo może być błędna
     if (sSpeedTable[iLast].crossRoute < 0) {
         sSpeedTable[iLast].flags |= SpeedPointFlag::reverse; // ustawienie flagi kierunku na podstawie wybranego segmentu

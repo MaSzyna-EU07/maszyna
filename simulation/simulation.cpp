@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
+#include "simulation/scenerychunks.h"
 #include "vehicle/Train.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
@@ -44,25 +45,16 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_scene.h"
 #include "world/catenary_power_scene.h"
 #include "physics/vehicle.h"
+#include "input/commandbounds.h"
+#include "input/commandmodels.h"
 
 #include <cmath>
 #include <format>
 #include <memory>
 #include <optional>
+#include <string>
+#include <unordered_map>
 #include <utility>
-
-namespace {
-
-// a whole number of a parameter of a command, which may come from another machine (network.server): nothing for one which
-// isn't finite or is beyond any number the commands use
-std::optional<int> command_integer(double const Value) {
-	if (false == std::isfinite(Value) || std::abs(Value) > 1.0e9) {
-		return std::nullopt;
-	}
-	return static_cast<int>(std::round(Value));
-}
-
-} // namespace
 
 namespace simulation {
 
@@ -116,44 +108,28 @@ state_manager::export_as_text( std::string const &Scenariofile ) const {
     return m_serializer.export_as_text( Scenariofile );
 }
 
+namespace {
+
+// a memory cell of the simulation itself, for the events and the scripts of the scenery
+void insert_simulation_cell( std::string const &Name ) {
+
+    auto *cell { std::make_unique<TMemCell>( scene::node_data { 0, -1, Name, "memcell" } ).release() };
+    simulation::Memory.insert( cell );
+    simulation::Region->insert( cell );
+}
+
+} // namespace
+
 void
 state_manager::init_scripting_interface() const {
 
     // create scenario data memory cells
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.weather",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.time",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.date",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        // the weather as a report: text a weather report (METAR) or entries of the weather section, value1 the time of the
-        // change in seconds. holds the report of the weather it goes to
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.metar",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
+    insert_simulation_cell( "__simulation.weather" );
+    insert_simulation_cell( "__simulation.time" );
+    insert_simulation_cell( "__simulation.date" );
+    // the weather as a report: text a weather report (METAR) or entries of the weather section, value1 the time of the
+    // change in seconds. holds the report of the weather it goes to
+    insert_simulation_cell( "__simulation.metar" );
     // the cell a test scenery reports its result to
     simulation::test().init_result_cell();
 }
@@ -500,7 +476,7 @@ void enter_vehicle(command_data const &Command) {
 	if (!targetvehicle)
 		return;
 
-	if( auto *senderlocaltrain { Trains.find_id( static_cast<std::uint16_t>( Command.param2 ) ) };
+	if( auto *senderlocaltrain { Trains.find_id( command_bounds::Train( Command.param2 ) ) };
 	    senderlocaltrain != nullptr && false == move_player( *senderlocaltrain, targetvehicle ) ) {
 		return;
 	}
@@ -546,8 +522,8 @@ void set_datetime(command_data const &Command) {
 		WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
 		return;
 	}
-	auto const day{command_integer(Command.param1)};
-	auto const time{command_integer(Command.param2)};
+	auto const day{command_bounds::Integer(Command.param1)};
+	auto const time{command_bounds::Integer(Command.param2)};
 	if (false == day.has_value() || false == time.has_value()) {
 		return;
 	}
@@ -567,16 +543,29 @@ void set_datetime(command_data const &Command) {
 	Environment.update_moon();
 }
 
+command_models<TAnimModel> &inserted_models() {
+	static command_models<TAnimModel> models;
+	return models;
+}
+
 void insert_model(command_data const &Command) {
 	auto const [name, data]{split_payload(Command, ':')};
-	State.create_model(data, name, Command.location);
+	if (name.empty() || Instances.find(name) != nullptr) {
+		WriteLog("Model \"" + name + "\" not put in: it has no name, or one of a model which is there");
+		return;
+	}
+	auto const *model{State.create_model(data, name, Command.location)};
+	if (model == nullptr)
+		return;
+	inserted_models().put_in(name, model);
 	State.create_eventlauncher("node -1 0 launcher eventlauncher 0 0 0 0.8 none -10000.0 obstacle_collision traintriggered end", name + "_snd", Command.location);
 }
 
 void remove_model(command_data const &Command) {
-	// a model of another name, or one already deleted, isn't there
-	if (auto *model{Instances.find(Command.payload)}; model != nullptr)
-		State.delete_model(model);
+	auto *model{inserted_models().take_out(Command.payload, Instances.find(Command.payload))};
+	if (model == nullptr)
+		return;
+	State.delete_model(model);
 	if (auto *launcher{Events.FindEventlauncher(Command.payload + "_snd")}; launcher != nullptr)
 		State.delete_eventlauncher(launcher);
 }
@@ -643,14 +632,14 @@ void vehicle_command(command_data const &Command) {
 	switch (Command.command) {
 	case repaircoupler: {
 		using enum VehicleEnd;
-		vehicle->physics->repair_coupler(EndOf(command_integer(Command.param1).value_or(0)) == rear ? rear : front);
+		vehicle->physics->repair_coupler(EndOf(command_bounds::Integer(Command.param1).value_or(0)) == rear ? rear : front);
 		break;
 	}
 	case fillcompressor:
 		vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		break;
 	case dynamicmove:
-		vehicle->move_set(Command.param1);
+		vehicle->move_set(command_bounds::Move(Command.param1));
 		break;
 	case pullalarmchain:
 		vehicle->physics->AlarmChainSwitch(true);
@@ -668,13 +657,13 @@ void environment_command(command_data const &Command) {
 		set_datetime(Command);
 		break;
 	case setweather:
-		Global.fFogEnd = static_cast<float>(Command.param1);
-		Global.Overcast = static_cast<float>(Command.param2);
+		Global.fFogEnd = command_bounds::Fog(Command.param1);
+		Global.Overcast = command_bounds::Overcast(Command.param2);
 		Environment.compute_weather();
 		break;
 	case settemperature:
-		Global.AirTemperature = static_cast<float>(Command.param1);
-		Global.Overcast = static_cast<float>(Command.param2);
+		Global.AirTemperature = command_bounds::Temperature(Command.param1);
+		Global.Overcast = command_bounds::Overcast(Command.param2);
 		Environment.compute_weather();
 		catenary_scene_temperature_later(); // ciężary kotwień i wysięgniki idą za temperaturą po kawałku (catenary_scene_frame)
 		break;
@@ -687,7 +676,7 @@ void environment_command(command_data const &Command) {
 void debug_command(command_data const &Command) {
 	using enum user_command;
 	if (Command.command == timejump) {
-		Time.update(Command.param1);
+		Time.update(command_bounds::TimeJump(Command.param1));
 	}
 	else if (Command.command == timejumplarge) {
 		Time.update(20.0 * 60.0);
@@ -856,6 +845,8 @@ void state_manager::delete_model(TAnimModel *model) const {
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	scene::Layers.forget(model);
 	Region->erase(model);
+	// a named instance of a tile of the surroundings: the tile lets go of it, which the table deletes now
+	ForgetStreamed(model);
 	Instances.purge(model);
 }
 

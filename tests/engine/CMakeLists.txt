@@ -18,11 +18,17 @@ add_executable(${ENGINE_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/model/AnimModel.cpp"
 	"${CMAKE_SOURCE_DIR}/model/partposes.cpp"
+	# which instances the tiles of the surroundings keep (test_tile_instances.cpp)
+	"${CMAKE_SOURCE_DIR}/simulation/tileinstances.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/Float3d.cpp"
 	"${CMAKE_SOURCE_DIR}/vehicle/cab/sounds.cpp")
 if(WITH_UART)
 	target_sources(${ENGINE_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/utilities/uart.cpp")
 endif()
+# the load of a vehicle, for test_load_model_change.cpp, and the load lying on a row of wagons, which it needs
+target_sources(${ENGINE_TESTS_NAME} PRIVATE
+	"${CMAKE_SOURCE_DIR}/vehicle/continuousload.cpp"
+	"${CMAKE_SOURCE_DIR}/vehicle/dynamic/load.cpp")
 if(WITH_HARDWARE_PROTOCOL_V2)
 	target_sources(${ENGINE_TESTS_NAME} PRIVATE
 		"${CMAKE_SOURCE_DIR}/hardware/hardware_manager.cpp"

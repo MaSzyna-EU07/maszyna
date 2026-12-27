@@ -71,6 +71,9 @@ world_source_prefab::ParameterType InferredType(Body const &body, std::uint32_t 
 std::string Instantiate(Body const &body, std::vector<std::string> const &values);
 // the bytes of the template of the body: the records with their slots as (pN), the text as it is
 std::string TemplateBytes(Body const &body);
+// the record of a statement of a template, made with its parameters as sentinels (world_source_record::SentinelWord()), with the
+// sentinels made slots as MakeBody() makes them; false where a parameter stands where its field holds none
+bool SlotsOfRecord(world_source_record::Record &record);
 // the definition of an edited body: of its bytes, its nested templates given by the maker, with its declared parameters; the reason
 // why it can't be made otherwise
 std::string MakeEdited(Body const &body, world_source_prefab::DefinitionMaker nested, world_source_prefab::Definition &result);

@@ -507,7 +507,8 @@ TDynamicObject::FindClosedCrossing( int const Direction, double const Range ) co
 
     // a road of a hundred tracks within the range is a road of pieces shorter than any car
     constexpr int mostTracks { 100 };
-    for( auto count { 0 }; count < mostTracks && track != nullptr; ++count ) {
+    auto count { 0 };
+    while( count < mostTracks && track != nullptr ) {
         if( auto const result { nearestClosedCrossing( *zones, *track, direction, ahead ) }; result.has_value() ) {
             return result;
         }
@@ -518,6 +519,7 @@ TDynamicObject::FindClosedCrossing( int const Direction, double const Range ) co
         if( track != nullptr ) {
             covered += track->Length();
         }
+        ++count;
     }
     return std::nullopt;
 }

@@ -9,6 +9,8 @@
 
 #include <cmath>
 #include <format>
+#include <sstream>
+#include <utility>
 
 // raised when the numbers of the commands (input/command.h) or the layout of a message change
 std::uint32_t const EU07_NETWORK_VERSION = 3;
@@ -37,6 +39,15 @@ std::size_t remove_not_finite(command_queue::commands_map &Commands) {
 		removed += std::erase_if(sequence, [](command_data const &Command) { return false == finite(Command); });
 	std::erase_if(Commands, [](auto const &Entry) { return Entry.second.empty(); });
 	return removed;
+}
+
+// [bytes] what the commands take in a message
+std::size_t size_of(command_queue::commands_map const &Commands) {
+	network::request_command message;
+	message.commands = Commands;
+	std::ostringstream stream;
+	message.serialize(stream);
+	return stream.str().size();
 }
 
 } // namespace
@@ -136,9 +147,33 @@ void network::server::push_delta(const frame_info &msg)
 
 command_queue::commands_map network::server::pop_commands()
 {
-	command_queue::commands_map map(client_commands_queue);
-	client_commands_queue.clear();
+	command_queue::commands_map map;
+	std::size_t taken{0};
+	while (false == client_commands_queue.empty() && taken + client_commands_queue.front().size <= MAX_FRAME_COMMANDS) {
+		auto const &next{client_commands_queue.front()};
+		taken += next.size;
+		waiting_size -= next.size;
+		// a second message of the same frame for the same recipient adds to the first, rather than being lost (a key let go)
+		add_to_dequemap(map, next.commands);
+		client_commands_queue.pop_front();
+	}
+	if (client_commands_queue.empty())
+		passed_over = false;
 	return map;
+}
+
+void network::server::add_commands(command_queue::commands_map &&Commands)
+{
+	if (Commands.empty())
+		return;
+	auto const size{size_of(Commands)};
+	if (size > MAX_FRAME_COMMANDS || waiting_size + size > MAX_WAITING_COMMANDS) {
+		if (false == std::exchange(passed_over, true))
+			WriteLog("net: commands of a client passed over, there are more than the frames can take", logtype::net);
+		return;
+	}
+	waiting_size += size;
+	client_commands_queue.push_back({std::move(Commands), size});
 }
 
 void network::server::handle_message(std::shared_ptr<connection> conn, const message &msg)
@@ -198,8 +233,7 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 		if (remove_not_finite(commands) > 0)
 			WriteLog("net: commands of a client passed over, with a parameter which isn't a finite number", logtype::net);
 
-		// a second message of the same frame for the same recipient adds to the first, rather than being lost (a key let go)
-		add_to_dequemap(client_commands_queue, commands);
+		add_commands(std::move(commands));
 	}
 }
 

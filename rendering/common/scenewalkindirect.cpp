@@ -505,8 +505,7 @@ scene_walk::walk_record *scene_walk::keptWalks(gfx::instance_cull::draw_group co
 {
 	auto *kept{&m_walkrecords[*group.key]};
 	kept->frame = m_framestamp;
-	auto &bands{kept->bands[shadows ? 1 : 0]};
-	if (bands.size() != kept_walk_count(group))
+	if (auto &bands{kept->bands[shadows ? 1 : 0]}; bands.size() != kept_walk_count(group))
 	{
 		bands.clear();
 		bands.resize(kept_walk_count(group));
