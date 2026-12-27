@@ -898,7 +898,9 @@ the car: it has to keep its speed.
 
 `golf_td_turn_to_signal` (fragment `td_road_turn_signal.scn`): a Golf turns out of a road from the side at crossroads whose main
 road is 40 m long, on a way of about 23 m, and has to stop at the signal at stop past them. The AI used to measure the crossroads
-by the way the last vehicle over them took, so the car stopped 11 m past the signal.
+by the way the last vehicle over them took, so the car stopped 11 m past the signal. `golf_td_start_on_crossroads` starts
+the car on those crossroads, on its way out of the road from the side: the AI looks at the road ahead from there. The game used to
+close when it did.
 
 `eu07_td_hauls_dead_vectron` is the timetable run with a dead locomotive in the train: behind the EU07 a
 Vectron with nobody in it, coupled with the hook and the brake hose alone (the EU07's coupling `3`) and
