@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "dieselelectric.h"
 #include "heldlocomotive.h"
+#include "scratch.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -10,7 +11,9 @@
 // characteristics of their manuals: D1 of the E6ACT, D2 of the E6MST (docs/dragon-physics.md)
 
 using test::definition;
+using test::FizChanged;
 using test::HeldLocomotive;
+using test::scratch_folder;
 
 namespace {
 
@@ -397,5 +400,43 @@ TEST_CASE("Dragon: the train brake and an emergency braking are the same with th
 				}
 			}
 		}
+	}
+}
+
+TEST_CASE("Dragon: the AI brakes a light engine with the independent brake, by the air") {
+	// the braking after 20 s with the independent brake set to Share
+	auto const braked{[](definition const &Definition, bool const Ai, double const Share) {
+		HeldLocomotive rig{Definition};
+		rig.blended = true;
+		rig.aiDriving = Ai;
+		auto &cab{rig.cab()};
+		cab.brakes.SetIndependentPosition(Share);
+		rig.hold(40.0, 20.0);
+		auto const braking{std::pair{-rig.force(), cab.brakes.cylinderPressure}};
+		cab.brakes.SetIndependentPosition(0.0);
+		rig.hold(40.0, 30.0);
+		CHECK(cab.brakes.cylinderPressure < 0.1);
+		return braking;
+	}};
+	for (auto const *path : {e6act, e6mst}) {
+		CAPTURE(path);
+		auto const dragon{definition::source(path)};
+		auto const [halfforce, half]{braked(dragon, true, 0.5)};
+		auto const [fullforce, full]{braked(dragon, true, 1.0)};
+		MESSAGE("the AI's half: ", half, " bar, full: ", full, " bar");
+		CHECK(halfforce == doctest::Approx(0.0));
+		CHECK(fullforce == doctest::Approx(0.0));
+		CHECK(half > 0.5);
+		CHECK(half < 0.7 * full);
+		CHECK(full > 2.0);
+		// the driver's handle has three positions: the middle one holds what there is, nothing here
+		CHECK(braked(dragon, false, 0.5).second < 0.1);
+		CHECK(braked(dragon, false, 1.0).second == doctest::Approx(full).epsilon(0.1));
+		// without a lever for the motors the AI's handle asks them, as in every vehicle before
+		scratch_folder const folder{"dragon_joint_brake"};
+		auto const joint{definition::source(FizChanged(folder, path, "joint.fiz", {{"SplitEDPneumaticBrake=Yes", "SplitEDPneumaticBrake=No"}}))};
+		auto const [jointforce, jointcylinders]{braked(joint, true, 0.5)};
+		CHECK(jointforce > 20.0);
+		CHECK(jointcylinders < 0.1);
 	}
 }

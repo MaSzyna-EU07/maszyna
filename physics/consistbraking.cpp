@@ -79,7 +79,14 @@ void physics::ConsistBrakeBlending::SetControl(Step &state, Vehicle &Lead, Input
         state.eimic = -1.0;
     Lead.SendCtrlToNext(VehicleCommand::integratedController, std::max(0., state.eimic), Lead.CabActive);
     state.LBR = std::max(-state.eimic, 0.);
-    state.eim_lb = Given.aiDriving || !Lead.brakes.config.independentTraxx ? 0 : Lead.eim_localbrake;
+    if( Lead.brakes.config.independentTraxx ) {
+        // the AI asks with the handle for a share of the braking, not for its three positions. it goes to the motors, or straight to
+        // the air where they have a lever of their own (SplitEDPneumaticBrake)
+        state.eim_lb =
+            false == Given.aiDriving ? Lead.eim_localbrake :
+            Lead.brakes.electrodynamic.splitFromPneumatic ? std::clamp( Lead.brakes.IndependentPosition(), 0.0, 1.0 ) :
+            0.0;
+    }
 }
 
 // steps 1-2 of the blending: the masses and the most braking forces, pneumatic and ED, summed over the consist

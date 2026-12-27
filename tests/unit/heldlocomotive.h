@@ -80,11 +80,12 @@ public:
 	// the braking blended after each step, as the vehicle with the driver does it in the game
 	// (TDynamicObject::distributeInductionBraking())
 	bool blended{false};
+	bool aiDriving{false}; // blended as with the AI for the driver
 
 private:
 	void blend() {
 		if (blended) {
-			blending.Update(cab(), {&cab()}, {}, heldStep);
+			blending.Update(cab(), {&cab()}, {.aiDriving = aiDriving}, heldStep);
 		}
 	}
 	void acknowledge_cabsignal() {
