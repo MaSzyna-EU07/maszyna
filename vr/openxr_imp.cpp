@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "openxr_imp.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"

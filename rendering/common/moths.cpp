@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdint>
 #include <string>
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "world/worldgeometry.h"
 
 namespace

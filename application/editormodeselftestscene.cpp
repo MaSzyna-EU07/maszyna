@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorIncludeInfo.hpp"
@@ -21,7 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Train.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "world/RailJoints.h"
@@ -485,10 +486,10 @@ editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view 
 		auto tool{0};
 		words >> tool;
 		choose_work_area(work_area::roads);
-		road_choose_tool(tool);
+		roadTool->Choose(tool);
 		for (glm::dvec3 point{0.0}; words >> point.x >> point.y >> point.z;)
-			road_click_at(point);
-		WriteLog(format("SELFTEST roadtool %d: %s", m_roadtool.tool, m_roadtool.status.c_str()));
+			roadTool->ClickAt(point);
+		WriteLog(format("SELFTEST roadtool %d: %s", roadTool->Chosen(), roadTool->Status().c_str()));
 		return selftest_result::handled;
 	}
 	if (command == "mouseat")

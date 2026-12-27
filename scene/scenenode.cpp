@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/compactmesh.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "scene/sn_utils.h"
 
 #include <chrono>

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "scene/scene.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
 #include "application/framebuffersize.h"
