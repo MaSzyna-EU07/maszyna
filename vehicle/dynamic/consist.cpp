@@ -407,7 +407,7 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     auto distance { 0.0 }; // przeskanowana odleglość; odległość do zawalidrogi
     // on a switch the way of it the axle is on
     auto *foundobject { track->m_busroute != 0 ?
-        FindOnFork( foundcoupler, distance, *track, TakesBay( *track ), direction, mycoupler ) :
+        FindOnFork( foundcoupler, distance, *track, TakesBay( *track ), direction, mycoupler, InLine ) :
         ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine, track->eType == tt_Switch ? path_on( track ) : -1 ) }; // zaczynamy szukać na tym samym torze
 
     if( foundobject == nullptr ) {
@@ -433,7 +433,7 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
             // jesli jest kolejny odcinek toru
             foundobject = ( track->m_busroute != 0 ?
                 // going back it's come to from the bay or from the lane beside it
-                FindOnFork( foundcoupler, distance, *track, direction > 0 ? TakesBay( *track ) : from == track->SwitchExtension->pPrevs[ 1 ], direction, mycoupler ) :
+                FindOnFork( foundcoupler, distance, *track, direction > 0 ? TakesBay( *track ) : from == track->SwitchExtension->pPrevs[ 1 ], direction, mycoupler, InLine ) :
                 ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine, entry_path( track, from, direction > 0 ? 0 : 1 ) ) ); // przejrzenie pojazdów tego toru
         }
     } // Koniec szukania najbliższego toru z jakimś obiektem.

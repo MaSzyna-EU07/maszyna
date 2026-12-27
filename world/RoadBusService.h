@@ -11,10 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 
-// the stop of the buses in a bay beside a road (world/RoadBusBay.h): a bus stands in the bay for a set time with its doors open,
-// waits for a gap in the traffic of the lane it's to come back to, and after a while of waiting is let in by that traffic
 class TDynamicObject;
 
+// the stop of the buses in a bay beside a road (world/RoadBusBay.h): a bus stands in the bay for a set time with its doors open,
+// waits for a gap in the traffic of the lane it's to come back to, and after a while of waiting is let in by that traffic
 namespace road_busstop
 {
 

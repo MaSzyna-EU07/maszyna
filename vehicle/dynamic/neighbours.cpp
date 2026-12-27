@@ -371,7 +371,7 @@ TDynamicObject::ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int c
 }
 
 TDynamicObject *
-TDynamicObject::FindOnFork( int &Foundcoupler, double &Distance, TTrack const &Fork, bool const Intobay, int const Direction, int const Mycoupler ) const {
+TDynamicObject::FindOnFork( int &Foundcoupler, double &Distance, TTrack const &Fork, bool const Intobay, int const Direction, int const Mycoupler, bool const InLine ) const {
 
     auto const &extension { *Fork.SwitchExtension };
     auto const wayindex { static_cast<std::size_t>( Intobay ? Fork.m_busroute - 1 : 0 ) };
@@ -380,8 +380,9 @@ TDynamicObject::FindOnFork( int &Foundcoupler, double &Distance, TTrack const &F
     auto const origin { onfork ? PlaceOnFork( LeadingAxle(), Fork ).along : ( Direction > 0 ? 0.0 : way.GetLength() ) };
     auto nearest { onfork ? ( Direction > 0 ? way.GetLength() - origin : origin ) : way.GetLength() };
     TDynamicObject *found { nullptr };
-    auto const consider = [ this, &Fork, &Foundcoupler, &nearest, &found, origin, wayindex, Direction, Mycoupler ]( TDynamicObject *Other, TTrackFollower const &Axle ) {
-        if( Other == this ) {
+    auto const consider = [ this, &Fork, &Foundcoupler, &nearest, &found, origin, wayindex, Direction, Mycoupler, InLine ]( TDynamicObject *Other, TTrackFollower const &Axle ) {
+        // physics.derailment new: one of the two off the track beside the other one, they don't meet
+        if( Other == this || ( InLine && offTrackBeside( *this, *Other ) ) ) {
             return;
         }
         auto const place { PlaceOnFork( Axle, Fork ) };

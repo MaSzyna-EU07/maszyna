@@ -745,7 +745,7 @@ private:
     bool ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int const Coupler, double const Width ) const;
     // ABuFindObject() for such a fork, over the way of it into the bay or the one of the lane: Direction 1 looks the way of the
     // traffic, -1 back
-    TDynamicObject *FindOnFork( int &Foundcoupler, double &Distance, TTrack const &Fork, bool const Intobay, int const Direction, int const Mycoupler ) const;
+    TDynamicObject *FindOnFork( int &Foundcoupler, double &Distance, TTrack const &Fork, bool const Intobay, int const Direction, int const Mycoupler, bool const InLine ) const;
     // Path: on a switch, the way of it the search goes over (-1 not known, or not a switch): physics.collisions new, a vehicle
     // on the other way beside this one isn't ahead of it (vehicle/flankcontact.h)
     TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine = false, int const Path = -1 ) const;

@@ -377,19 +377,26 @@ existing data.
   They also stand while a bus let out is on its way back to the lane. The others pass a bus in the bay by without slowing down; one
   whose rear sticks out of the bay stops them. A second bus stands behind the first and has its own 60 s once it's the first; one
   there's no room for waits on the lane ahead of the bay, and the traffic behind it with it. A bus which was let out and doesn't go
-  for 10 s gives the lane back to the traffic, and is let out again after 30 s, then after twice as long each time. A bus is a road
-  vehicle with the new optional key `PublicTransport=Yes` in `Param.` of its `.fiz`; without the key, a road vehicle for 15
-  passengers or more; with `PublicTransport=No` it passes the bays by. The key changes nothing in how the vehicle drives. The paths
-  into a bay and out of it are made by the game from the bay, they aren't saved, and they go away with the bay. A bay can be closed
-  to the buses in the panel ("The buses stop here", `:nostop` at the end of the entry). There's no way into a bay which reaches over
-  to the next piece of the road, lies on a piece which gains or loses lanes, is less than 2.5 m deep, has less than 10 m to stop or
-  to drive in or out, or comes less than 20 m of the lane after the one before. A lane with such a bay is cut into several paths:
-  only the part before the first bay keeps the name of the lane. A bus a person drives isn't led into the bays, and one taken over
-  in a bay is left to them: its doors aren't touched, and the lane isn't held for it as it stands there. It takes its place in the
-  bay, though: the buses there's no room for behind it wait on the lane until it goes, and the cars from a spawn point behind them
-  are taken off the road after 15 s, like any which stand for no reason. On its way out of the bay it stops the traffic like any
-  other bus, for as long as it's there. The time a bus has stood isn't kept in a saved game, it starts anew. Notices: nobody with a
-  scenery without bays. Needs: nothing; the key can be added to the buses in the SVN at any time.
+  for 10 s gives the lane back to the traffic, and is let out again after 30 s, then after twice as long each time, up to 10
+  minutes. A bus is a road vehicle with the new optional key `PublicTransport=Yes` in `Param.` of its `.fiz`; without the key, a
+  road vehicle for 15 passengers or more; with `PublicTransport=No` it passes the bays by. The key changes nothing in how the
+  vehicle drives. The paths into a bay and out of it are made by the game from the bay, they aren't saved, and they go away with the
+  bay. A bay can be closed to the buses in the panel ("The buses stop here", `:nostop` at the end of the entry). There's no way into
+  a bay which reaches over to the next piece of the road, lies on a piece which gains or loses lanes, is less than 2.5 m deep, has
+  less than 10 m to stop or to drive in or out, or comes less than 20 m of the lane after the one before. A lane with such a bay is
+  cut into several paths: only the part before the first bay keeps the name of the lane. A bus a person drives isn't led into the
+  bays, and one taken over in a bay is left to them: its doors aren't touched, and the lane isn't held for it as it stands there. It
+  takes its place in the bay, though: the buses there's no room for behind it wait on the lane until it goes, and the cars from a
+  spawn point behind them are taken off the road after 15 s, like any which stand for no reason. On its way out of the bay it stops
+  the traffic like any other bus, for as long as it's there. A vehicle nobody drives which is left in a bay takes its place the same
+  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. The time a bus has stood isn't kept
+  in a saved game, it starts anew. Notices: nobody with a scenery without bays. Needs: nothing; the key can be added to the buses in
+  the SVN at any time.
+- **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
+  roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
+  scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
+  saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
+  Notices: whoever saves a game with road traffic. Needs: nothing.
 
 ## Cab controls
 

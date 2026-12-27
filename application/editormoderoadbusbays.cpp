@@ -253,6 +253,8 @@ std::vector<std::string> editor_mode::road_busbay_look(road_node const &road, ro
 	auto const *model{road_busbay_model(Bay)};
 	auto const file{model != nullptr ? file_of(*model) : std::string{}};
 	std::vector<std::string> warnings;
+	if (model == nullptr && Bay.shelter != "none")
+		warnings.emplace_back(STR_C("The shelter of this bay is gone: its model was deleted, or it was given a name with a colon. Pick a shelter again, or none"));
 	if (auto const excess{road.bay_excess(Bay)}; excess[0] + excess[1] > 0.01)
 		warnings.emplace_back(STR_C("It reaches past an end of the road, or it's closer than 15 m to a junction"));
 	if (auto const issue{busbay_issue(road, Bay, &Bay, file)}; false == issue.empty())
@@ -349,7 +351,7 @@ TAnimModel *editor_mode::road_busbay_model(road_busbay::entry const &Bay) const
 }
 
 // where the shelter of a bay stands: behind the middle of the bay, facing the road
-editor_mode::shelter_place editor_mode::road_busbay_place(road_node const &Road, road_busbay::entry const &Bay) const
+editor_mode::roadside_place editor_mode::road_busbay_place(road_node const &Road, road_busbay::entry const &Bay) const
 {
 	auto const &state{Road.definition()};
 	auto const onleft{Bay.where == road_busbay::side::left};
@@ -358,7 +360,7 @@ editor_mode::shelter_place editor_mode::road_busbay_place(road_node const &Road,
 	auto const length{state.length()};
 	auto const edge{0.5 * state.span(length > 0.0 ? Bay.at / length : 0.0) + Bay.depth};
 	glm::dvec3 outwards;
-	shelter_place place;
+	roadside_place place;
 	place.position = state.beside(Bay.at, direction * (edge + Bay.gap), outwards);
 	place.angle = infra::heading(glm::dvec2{-outwards.x, -outwards.z} * direction);
 	auto const &lining{state.sides[side]};

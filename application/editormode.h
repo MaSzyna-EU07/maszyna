@@ -5429,12 +5429,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_busbay_shelter_back(std::size_t Index);
 	bool road_restyle_allowed();
 	bool road_busbays_apply(std::vector<road_busbay::entry> const &Bays);
-	struct shelter_place
+	struct roadside_place
 	{
 		glm::dvec3 position{0.0};
-		double angle{0.0}; // the front of the shelter to the road
+		double angle{0.0}; // of the front of the model
 	};
-	shelter_place road_busbay_place(road_node const &Road, road_busbay::entry const &Bay) const;
+	roadside_place road_busbay_place(road_node const &Road, road_busbay::entry const &Bay) const;
 	TAnimModel *road_busbay_model(road_busbay::entry const &Bay) const;
 	std::string m_busbay_model; // file of a shelter typed in
 	// the bridges of the selected piece, in editormoderoadbridges.cpp
@@ -5486,7 +5486,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool onleft{false};
 		float at{0.f}; // m along the axis of the piece
 	};
-	shelter_place road_sign_place(road_node const &Road, bool Onleft, double Station) const;
+	roadside_place road_sign_place(road_node const &Road, bool Onleft, double Station) const;
 	std::vector<placed_sign> road_signs() const;
 	bool road_sign_combo(char const *Label, std::string &Code);
 	void render_road_signs();

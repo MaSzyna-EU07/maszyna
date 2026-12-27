@@ -1,0 +1,20 @@
+{
+  "description": "The car of golf_td_junction_way saved while it drives up to the junction, with the order of its lane in sight of its driver. The orders of a road aren't among the events of the scenery, so such a snapshot used to be refused.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_junction_way.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 6,
+    "until": 30
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "isn't in the scenery"
+    }
+  ],
+  "timeout": 600
+}

@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -113,12 +114,12 @@ std::string code_of(TAnimModel const &Model)
 } // namespace
 
 // where a sign stands: past all that's built along the road, facing the traffic of that side
-editor_mode::shelter_place editor_mode::road_sign_place(road_node const &Road, bool const Onleft, double const Station) const
+editor_mode::roadside_place editor_mode::road_sign_place(road_node const &Road, bool const Onleft, double const Station) const
 {
 	auto const &state{Road.definition()};
 	auto const length{state.length()};
 	glm::dvec3 outwards;
-	shelter_place place;
+	roadside_place place;
 	place.position = state.beside(Station, (Onleft ? 1.0 : -1.0) * (Road.reach_beside(Station, Onleft) + sign_gap), outwards);
 	auto const tangent{state.tangent(length > 0.0 ? editor_road::nearest_parameter(state, state.beside(Station, 0.0, outwards)) : 0.0)};
 	place.angle = infra::heading(glm::dvec2{tangent.x, tangent.z} * (state.goes_along(Onleft) ? -1.0 : 1.0));
@@ -187,10 +188,16 @@ bool editor_mode::road_sign_combo(char const *Label, std::string &Code)
 std::vector<editor_mode::placed_sign> const &editor_mode::road_signs_listed()
 {
 	auto &list{m_sign_list};
-	auto const &models{simulation::Instances.sequence()};
 	// a model can be gone in the meantime, with a tile of the scenery as well, which doesn't tell the editor
-	auto const gone = [&models](placed_sign const &Sign) { return std::ranges::find(models, Sign.model) == models.end(); };
-	if (auto const now{ImGui::GetTime()}; list.road != m_roadtool.selected || now > list.until || std::ranges::any_of(list.signs, gone))
+	std::unordered_set<TAnimModel const *> missing;
+	for (auto const &sign : list.signs)
+		missing.emplace(sign.model);
+	if (false == missing.empty())
+	{
+		for (auto const *model : simulation::Instances.sequence())
+			missing.erase(model);
+	}
+	if (auto const now{ImGui::GetTime()}; list.road != m_roadtool.selected || now > list.until || false == missing.empty())
 		list = {m_roadtool.selected, now + 1.0, road_signs()};
 	return list.signs;
 }

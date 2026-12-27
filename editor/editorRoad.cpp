@@ -822,7 +822,14 @@ bool editor_road::can_restyle(road_node const &Road, std::string *Reason)
 
 bool editor_road::moves_bus_paths(road_node const &Road, road_node::state const &State)
 {
-	return Road.definition().bay_ways() != State.bay_ways();
+	auto const paths = [](road_node::state const &Of) {
+		auto ways{Of.bay_ways()};
+		// the place of a bay on the list changes nothing in its paths
+		for (auto &way : ways)
+			way.bay = 0;
+		return ways;
+	};
+	return paths(Road.definition()) != paths(State);
 }
 
 void editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state>> const &Changes)

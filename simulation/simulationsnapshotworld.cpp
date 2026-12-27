@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/RoadOrder.h"
 #include "simulation/signals.h"
 #include "world/Track.h"
 #include "world/Traction.h"
@@ -2400,6 +2401,25 @@ basic_event *find_event(std::string const &Name, int const Sibling)
 		++index;
 	}
 	return found;
+}
+
+basic_event *find_road_order(std::string const &Name, glm::dvec3 const &Location)
+{
+	constexpr double reach{0.1}; // m
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr)
+			continue;
+		// the roads put their orders among the events of the second kind, as their lanes are driven from the first point to the second
+		for (auto const &[name, event] : track->m_events2)
+		{
+			if (name != Name)
+				continue;
+			if (auto const *order{dynamic_cast<road_order const *>(event)}; order != nullptr && glm::distance(order->m_location, Location) < reach)
+				return event;
+		}
+	}
+	return nullptr;
 }
 
 namespace {

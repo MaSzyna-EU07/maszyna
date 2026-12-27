@@ -35,6 +35,7 @@ constexpr double bus_gap{6.0}; // m between two buses in the bay
 constexpr double tail_room{3.0}; // m of the rear of the last one which can be short of the part of the bay for the buses
 constexpr double slowed_speed{20.0}; // km/h
 constexpr double lane_reach{160.0}; // m of the lane looked at, back from the place the bus comes back at
+constexpr int most_parts{64}; // of the lane followed back, whatever their length
 constexpr double queue_reach{250.0}; // how far back from the bay the vehicles standing on the lane are taken to wait for a bus
 constexpr double gap_time{6.0}; // s and
 constexpr double gap_room{12.0}; // m the nearest vehicle has to be away for the bus to go
@@ -122,7 +123,7 @@ bool stop::holds(TDynamicObject const &Vehicle) const
 	// NOTE: the way back is followed anew each time, as the roads before this one can be changed without it
 	auto reach{0.0};
 	auto const *lane{m_paths.beside};
-	for (int guard = 0; guard < 64 && lane != nullptr && reach < queue_reach; ++guard)
+	for (int guard = 0; guard < most_parts && lane != nullptr && reach < queue_reach; ++guard)
 	{
 		if (lane == track)
 			return true;
@@ -145,7 +146,8 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 			Sight.held = false;
 	};
 	auto reach{0.0};
-	for (auto *track{m_paths.beside}; track != nullptr && reach < lane_reach; track = part_before(*track))
+	auto *track{m_paths.beside};
+	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
 	{
 		for (auto *vehicle : track->Dynamics)
 		{
@@ -153,6 +155,7 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 				judge({reach + track->Length() - vehicle->RaTranslationGet() - front_overhang(*vehicle), std::abs(vehicle->physics->V())});
 		}
 		reach += track->Length();
+		track = part_before(*track);
 	}
 	// the ones which stand just past the bay leave no room for it either
 	auto const in_way = [Buslength](TDynamicObject const *Vehicle) {
@@ -217,7 +220,8 @@ sight stop::look() const
 TDynamicObject const *stop::next_bus(double &Left) const
 {
 	auto reach{0.0};
-	for (auto *track{m_paths.before}; track != nullptr && reach < lane_reach; track = part_before(*track))
+	auto *track{m_paths.before};
+	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
 	{
 		TDynamicObject const *next{nullptr};
 		for (auto *vehicle : track->Dynamics)
@@ -231,6 +235,7 @@ TDynamicObject const *stop::next_bus(double &Left) const
 			return next;
 		}
 		reach += track->Length();
+		track = part_before(*track);
 	}
 	return nullptr;
 }

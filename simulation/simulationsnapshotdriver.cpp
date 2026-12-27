@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "world/Event.h"
+#include "world/RoadOrder.h"
 
 #include <algorithm>
 #include <array>
@@ -69,11 +70,18 @@ std::optional<std::vector<int>> split(std::string_view Text, int const Min, int 
 	return numbers;
 }
 
-// an event under the keys "<key>" (its name) and "<key>sibling" (its place among the events sharing the name)
+// an event under the keys "<key>" (its name) and "<key>sibling" (its place among the events sharing the name). an order of a road isn't
+// among the events of the scenery: it goes under "<key>order" (its name) and "<key>place" (where it stands)
 void save_event(snapshot::record &Entry, std::string const &Key, basic_event const *Event)
 {
 	if (Event == nullptr)
 		return;
+	if (auto const *order{dynamic_cast<road_order const *>(Event)}; order != nullptr)
+	{
+		std::array const place{order->m_location.x, order->m_location.y, order->m_location.z};
+		Entry.set(Key + "order", order->m_name).set_numbers(Key + "place", place);
+		return;
+	}
 	Entry.set(Key, Event->m_name);
 	if (auto const sibling{snapshot::event_sibling(Event)}; sibling != 0)
 		Entry.set(Key + "sibling", sibling);
@@ -81,6 +89,11 @@ void save_event(snapshot::record &Entry, std::string const &Key, basic_event con
 
 basic_event *load_event(snapshot::record const &Entry, std::string const &Key)
 {
+	if (Entry.has(Key + "order"))
+	{
+		auto const place{Entry.numbers(Key + "place")};
+		return place.size() == 3 ? snapshot::find_road_order(Entry.text(Key + "order"), {place[0], place[1], place[2]}) : nullptr;
+	}
 	auto const name{Entry.text(Key)};
 	auto sibling{0};
 	if (name.empty() || (false == Entry.get(Key + "sibling", sibling, 0, most_siblings) && Entry.has(Key + "sibling")))
@@ -143,7 +156,7 @@ bool load_point(snapshot::record const &Entry, std::string const &Key, TSpeedPos
 	Point.trTrack = snapshot::find_track(Entry.text(Key + "track"));
 	Point.evEvent = load_event(Entry, Key + "event");
 	// a point whose track or event the scenery no longer has can't be told from one which had none
-	return (Point.trTrack != nullptr) == Entry.has(Key + "track") && (Point.evEvent != nullptr) == Entry.has(Key + "event");
+	return (Point.trTrack != nullptr) == Entry.has(Key + "track") && (Point.evEvent != nullptr) == (Entry.has(Key + "event") || Entry.has(Key + "eventorder"));
 }
 
 } // namespace

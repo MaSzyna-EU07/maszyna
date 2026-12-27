@@ -389,11 +389,20 @@ void editor_mode::road_bridges_edit(std::function<bool(std::vector<road_bridge::
 	}
 	auto const said{tool.status};
 	auto const before{history_room(5)};
-	auto const led{road_unlead_selected()};
+	// what only looks another way stands where it did, so the terrain and the supports stay as they are
+	auto const standing = [](road_bridge::entry const &Left, road_bridge::entry const &Right) {
+		return Left.from == Right.from && Left.to == Right.to && Left.spans == Right.spans && Left.depth == Right.depth;
+	};
+	auto const &present{road->definition().bridges};
+	auto const lookonly{wanted.bridges != present && std::ranges::equal(wanted.bridges, present, standing)};
+	auto const led{false == lookonly && road_unlead_selected()};
 	auto state{road->definition()};
 	state.bridges = wanted.bridges;
-	for (auto &bridge : state.bridges)
-		road_bridge_feet(*road, bridge);
+	if (false == lookonly)
+	{
+		for (auto &bridge : state.bridges)
+			road_bridge_feet(*road, bridge);
+	}
 	editor_road::record record;
 	record.look_only = true;
 	record.roads.emplace_back(road, road->definition());
