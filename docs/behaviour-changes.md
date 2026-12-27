@@ -545,6 +545,9 @@ existing data.
 - **A road vehicle which goes back in the middle of a junction returns to the road it came by** (#1364). It was put on
   the road at the other end of its way. With `world.planet yes` the ways through the junctions stay in their place
   (#1349). Notices: players on sceneries with road traffic. Needs: nothing.
+- **A road vehicle which starts on crossroads no longer ends the game** (#1392). The game closed when the AI driver looked
+  at the road ahead from there: at the start of a scenario with the vehicle placed on crossroads, or after a change of its
+  direction. The look goes by the way the vehicle is on. Notices: sceneries with road traffic. Needs: nothing.
 - **A radio call whose launcher names an event which doesn't exist no longer ends the game** (#1350). Notices: scenery
   authors, by the line in the log at the load as before. Needs: nothing.
 - **A scenario starts at the minute asked for** (#1350), not one before it, and its timetables and launchers go by the
