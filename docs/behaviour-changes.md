@@ -1428,6 +1428,16 @@ existing data.
   of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
   closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
   everyone who uses the editor (the keys moved). Needs: nothing.
+- **A `terrain.yaml` which couldn't be read whole isn't written over** (#1360), also when only its file of the patches
+  is missing. The editor says so as it opens and saves the scenery without the terrain; the changes of the terrain count
+  as not saved. Before, the next save of a changed terrain put a nearly empty description over the file. Notices:
+  authors with a damaged file. Needs: repair the file and load the scenery again. With the file moved away the terrain
+  is saved anew, without the layers, waters, embankments and grass described in it, and a `patches.txt` left there is
+  kept.
+- **The ground of templates and removed layers is right after a save** (#1360). The triangles of a template placed
+  didn't show in the next session, and those of one removed came back. The terrain is no longer shaped to roads removed,
+  and a field given back leaves no ruts. Notices: scenery authors. Needs: where the ground is wrong already, delete
+  `<scenery>.unbounded.sbt` and `<scenery>.sbt` once; the next load, longer than usual, makes the file again.
 - **A balise group which only announces something isn't given the authority of the signal ahead when it is moved in the
   editor** (#1358). A group of a crossing warning disc isn't bound to a main signal, and a stop marker stays one after a
   change in its panel. The SHP points are placed at both signals of a track, one for each direction. The list of the
@@ -1435,6 +1445,8 @@ existing data.
   the SHP. Needs: nothing; groups moved and stop markers changed before are worth a look.
 - **A value typed for one signal no longer goes to another** (#1358), and a signal moved beside a track of a template or
   of a locked layer keeps the track which reads it. Notices: scenery authors. Needs: nothing.
+- **The forest data asked for TreeGenX are used** (#1360), also by the menu and with the window closed, and the trees go
+  where they were asked for. Notices: whoever plants by the forest data. Needs: nothing.
 - **The number and the km of a switch can be cleared, and new or copied switch templates get a name of their own**
   (#1359). With two of one name "Place this switch" laid the first. Notices: scenery authors. Needs: nothing.
 - **One undo takes back a turntable placed, and one a track led to it** (#1359). The tools work with the history of
