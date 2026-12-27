@@ -112,7 +112,8 @@ void scenery_scanner::scan_scn(std::filesystem::path const &path)
 	for (auto const &mark : contents.marks)
 	{
 		// the line //$<letter> <text>
-		if (mark.text.size() < 3)
+		// one with nothing after the space is left out, but in the description it's an empty line between two paragraphs
+		if (mark.text.size() < 3 && mark.text != "d ")
 			continue;
 
 		auto const text{mark.text.substr(2)};
