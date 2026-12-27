@@ -1978,6 +1978,18 @@ struct NextRoad
 	float gap;
 };
 
+// where traffic lights are, of more lanes than one the inner one is for turning left, unless it was told what it's for
+void giveLeftLane(junction_node::state &Junction, std::size_t const Index)
+{
+	auto &arm{Junction.arms[Index]};
+	if (arm.incoming < 2 || false == Junction.has_left_exit(Index))
+		return;
+	if (arm.turns.empty())
+		arm.turns.emplace_back(0);
+	if (arm.turns.front() == 0)
+		arm.turns.front() = junction_node::turn_left;
+}
+
 // fits what an end of a road piece joins to the lanes of the piece
 class EndFitter
 {
@@ -2024,10 +2036,19 @@ class EndFitter
 			notes += format(STR_C("\"%s\" wasn't fitted: %s"), Junction.name().c_str(), STR(reason).c_str()) + ". ";
 			return;
 		}
+		auto const before{arm.incoming};
 		arm.incoming = arriving;
 		arm.outgoing = leaving;
 		arm.width = lanewidth;
 		arm.median = gap;
+		if (state.control == junction_node::traffic_control::lights)
+		{
+			// the only lane left isn't kept for the left turn, and one of the lanes added may be
+			if (arriving == 1 && before > 1 && false == arm.turns.empty() && arm.turns.front() == junction_node::turn_left)
+				arm.turns.clear();
+			else if (before < 2)
+				giveLeftLane(state, Index);
+		}
 		remember(record, &Junction);
 		editor_road::apply(std::vector<std::pair<junction_node *, junction_node::state>>{{&Junction, state}});
 	}
@@ -2331,18 +2352,6 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 namespace
 {
 
-// where traffic lights are, of more lanes than one the inner one is for turning left, unless it was told what it's for
-void give_left_lane(junction_node::state &Junction, std::size_t const Index)
-{
-	auto &arm{Junction.arms[Index]};
-	if (arm.incoming < 2 || false == Junction.has_left_exit(Index))
-		return;
-	if (arm.turns.empty())
-		arm.turns.emplace_back(0);
-	if (arm.turns.front() == 0)
-		arm.turns.front() = junction_node::turn_left;
-}
-
 } // namespace
 
 void editor_road::regulate(junction_node::state &Junction, junction_node::traffic_control const Control)
@@ -2367,7 +2376,7 @@ void editor_road::regulate(junction_node::state &Junction, junction_node::traffi
 		for (std::size_t index = 0; index < arms.size(); ++index)
 		{
 			arms[index].stopline = arms[index].stopline || arms[index].incoming > 0;
-			give_left_lane(Junction, index);
+			giveLeftLane(Junction, index);
 		}
 	}
 }
@@ -2429,7 +2438,14 @@ bool editor_road::branch_from(junction_node &Junction, glm::dvec2 const &Directi
 	Result.arm = Result.layout.arms.size() - 1;
 	Result.layout.normalize();
 	if (layout.control == junction_node::traffic_control::lights)
-		give_left_lane(Result.layout, Result.arm);
+	{
+		// the new road, and the ones which only now have where to turn left
+		for (std::size_t idx = 0; idx < Result.layout.arms.size(); ++idx)
+		{
+			if (idx == Result.arm || false == layout.has_left_exit(idx))
+				giveLeftLane(Result.layout, idx);
+		}
+	}
 	return true;
 }
 
@@ -2464,6 +2480,8 @@ constexpr float attachedSpeed{30.f};
 constexpr double attachedStretch{40.0};
 // a road isn't cut for the limit when less than this would be left of it [m]
 constexpr double shortestRest{20.0};
+// and what's missing of the stretch isn't made up for with the next piece when it's less than this [m]
+constexpr double shortestStretch{10.0};
 
 // lowers a speed limit, none if it isn't above 0, to the one of the roads at a junction. returns: true if it was changed
 bool slowDown(float &Velocity)
@@ -2483,60 +2501,76 @@ bool slowDown(road_node::state &State)
 	return changed;
 }
 
-// the ends of road which got attached to a junction, by what an operation made. the far ends of the pieces come first: cutting one leaves
-// the piece with its near end
-std::vector<editor_road::piece_end> newlyAttached(editor_road::record const &Record)
+// where roads got attached to a junction, by what an operation made
+std::vector<glm::dvec3> newlyAttached(editor_road::record const &Record)
 {
-	std::vector<editor_road::piece_end> result;
-	auto const add = [&result](editor_road::piece_end const &End) {
-		if (std::ranges::none_of(result, [&End](editor_road::piece_end const &Other) { return Other.road == End.road && Other.atend == End.atend; }))
-			result.emplace_back(End);
+	std::vector<glm::dvec3> result;
+	auto const add = [&result](glm::dvec3 const &Point) {
+		if (std::ranges::none_of(result, [&Point](glm::dvec3 const &Other) { return glm::distance(Point, Other) < kSamePoint; }))
+			result.emplace_back(Point);
 	};
 	for (auto const *junction : Record.junctions_created)
 	{
 		for (auto const &arm : junction->definition().arms)
-			std::ranges::for_each(editor_road::ends_at(arm.position), add);
+			add(arm.position);
 	}
-	for (auto *road : Record.roads_created)
+	for (auto const *road : Record.roads_created)
 	{
 		for (auto const atend : {false, true})
 		{
-			if (false == editor_road::arms_at(axis_end(road->definition(), atend)).empty())
-				add({road, atend});
+			if (auto const point{axis_end(road->definition(), atend)}; false == editor_road::arms_at(point).empty())
+				add(point);
 		}
 	}
-	std::ranges::stable_sort(result, std::ranges::greater{}, &editor_road::piece_end::atend);
 	return result;
 }
 
-// cuts the stretch at specified end off a piece, unless the piece is too short for that. returns: the piece with that end
-road_node *cutStretch(editor_road::piece_end const &End, editor_road::record &Record)
+// cuts the stretch of specified length at an end off a piece, unless the piece is too short for that. returns: the piece with that end
+road_node *cutStretch(editor_road::piece_end const &End, double const Stretch, editor_road::record &Record)
 {
 	auto const lengths{stations(End.road->definition())};
-	if (lengths.back() < attachedStretch + shortestRest)
+	if (lengths.back() < Stretch + shortestRest)
 		return End.road;
-	auto *rest{editor_road::split(*End.road, parameter_at(lengths, End.atend ? lengths.back() - attachedStretch : attachedStretch))};
+	auto *rest{editor_road::split(*End.road, parameter_at(lengths, End.atend ? lengths.back() - Stretch : Stretch))};
 	if (rest == nullptr)
 		return End.road;
 	Record.roads_created.emplace_back(rest);
 	return End.atend ? rest : End.road;
 }
 
+// lowers the limit of the road at specified end, for so many metres of it at the most. returns: the far end of the piece
+glm::dvec3 slowPiece(editor_road::piece_end const &End, double const Stretch, editor_road::record &Record)
+{
+	auto const farEnd{axis_end(End.road->definition(), false == End.atend)};
+	auto slowed{End.road->definition()};
+	if (false == slowDown(slowed) || false == editor_road::can_edit(*End.road, nullptr))
+		return farEnd;
+	if (std::ranges::find(Record.roads_created, End.road) == Record.roads_created.end())
+		remember(Record, End.road);
+	auto *stretch{cutStretch(End, Stretch, Record)};
+	auto state{stretch->definition()};
+	slowDown(state);
+	editor_road::apply(std::vector<std::pair<road_node *, road_node::state>>{{stretch, state}});
+	return farEnd;
+}
+
 } // namespace
 
 void editor_road::slow_attached(record &Record)
 {
-	for (auto const &end : newlyAttached(Record))
+	for (auto const &attached : newlyAttached(Record))
 	{
-		auto slowed{end.road->definition()};
-		if (false == slowDown(slowed) || false == can_edit(*end.road, nullptr))
-			continue;
-		if (std::ranges::find(Record.roads_created, end.road) == Record.roads_created.end())
-			remember(Record, end.road);
-		auto *stretch{cutStretch(end, Record)};
-		auto state{stretch->definition()};
-		slowDown(state);
-		apply(std::vector<std::pair<road_node *, road_node::state>>{{stretch, state}});
+		// a road is made of pieces, and the one at the junction may be shorter than the stretch
+		auto ends{ends_at(attached)};
+		for (auto left{attachedStretch}; left >= shortestStretch && ends.size() == 1;)
+		{
+			auto const *const piece{ends.front().road};
+			auto const length{stations(piece->definition()).back()};
+			auto const next{slowPiece(ends.front(), left, Record)};
+			left -= length;
+			ends = ends_at(next);
+			std::erase_if(ends, [piece](piece_end const &End) { return End.road == piece; });
+		}
 	}
 }
 

@@ -21,11 +21,11 @@ namespace
 {
 
 // roads are taken to face each other when they're at least this far from leaving the same way: the cosine of 135 degrees
-constexpr double facingCosine{-0.7072};
+constexpr double facingCosine{-0.7071};
 // a driver of the game takes this long to brake [s], brakes this hard [m/s²] and stops this far short of the line [m]. one told to stop
 // from closer than that overruns the line and drives on
 constexpr double reactionTime{1.0};
-constexpr double usualBraking{1.5};
+constexpr double usualBraking{2.0};
 constexpr double usualGap{2.0};
 
 // of the roads not taken yet the one which faces the given one the most

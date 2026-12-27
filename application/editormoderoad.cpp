@@ -930,7 +930,7 @@ road_node::median_type median_chosen(int const Choice)
 }
 
 // the choice of what tells the drivers at a junction who goes first. returns: true if it was changed
-bool traffic_control_choice(junction_node::traffic_control &Control)
+bool trafficControlChoice(junction_node::traffic_control &Control)
 {
 	// the entries are in the order of the stored values
 	std::array const controls{STR_C("without signs"), STR_C("with signs"), STR_C("with traffic lights")};
@@ -943,11 +943,11 @@ bool traffic_control_choice(junction_node::traffic_control &Control)
 }
 
 // the signs or the lights of a junction
-bool junction_control_layout(junction_node::state &State)
+bool junctionControlLayout(junction_node::state &State)
 {
 	bool changed{false};
 	auto control{State.control};
-	if (traffic_control_choice(control))
+	if (trafficControlChoice(control))
 	{
 		editor_road::regulate(State, control);
 		changed = true;
@@ -1282,7 +1282,7 @@ void editor_mode::render_junction_layout(junction_node &Junction)
 	auto state{Junction.definition()};
 	bool changed{false};
 
-	if (state.arms.size() > 2 && junction_control_layout(state))
+	if (state.arms.size() > 2 && junctionControlLayout(state))
 		changed = true;
 	if (junction_speed_layout(state))
 		changed = true;
@@ -3418,7 +3418,7 @@ void editor_mode::render_road_build_options()
 		item_tooltip("Stops building the road here; the pieces built so far stay");
 	}
 	// what tells the drivers who goes first at the junctions the road makes
-	traffic_control_choice(tool.crossingcontrol);
+	trafficControlChoice(tool.crossingcontrol);
 	item_tooltip("What the junctions made by the new roads get: nothing, the signs of who goes first, or the traffic lights with the stop lines");
 	// how the road is put on the ground
 	ImGui::Checkbox(STR_C("Follow the ground"), &tool.follow);

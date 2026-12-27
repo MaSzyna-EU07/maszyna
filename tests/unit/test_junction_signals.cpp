@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,14 @@ TEST_CASE("junction signals: the roads facing each other share a phase") {
 	auto const program{junction_signals::MakeProgram(arms, 20.0)};
 	CHECK(program.greens.size() == 2);
 	CHECK(program.phases == std::vector<int>{0, 1, 0, 1});
+}
+
+TEST_CASE("junction signals: roads at 135 degrees still face each other") {
+	auto const diagonal{0.5 * std::numbers::sqrt2};
+	std::array const arms{east, Arm{{-diagonal, diagonal}, 1, 1}, north};
+	auto const phases{junction_signals::MakeProgram(arms, 20.0).phases};
+	CHECK(phases[0] == phases[1]);
+	CHECK(phases[2] != phases[0]);
 }
 
 TEST_CASE("junction signals: the side road of a T junction has a phase of its own") {
@@ -240,6 +249,27 @@ TEST_CASE("junction signals: a car which brakes for the yellow light isn't let g
 	auto const close{driveAtYellow(15.0, 10.0)};
 	CHECK_FALSE(close.stopped);
 	CHECK(close.crossing <= junction_signals::yellowTime);
+}
+
+TEST_CASE("junction signals: a fast car stops for the yellow light or goes on, and the others are told of the one which goes on") {
+	for (auto const speed : std::array{14.0, 17.0, 19.0, 25.0}) {
+		for (int metres = 20; metres <= 240; metres += 5) {
+			CAPTURE(speed);
+			CAPTURE(metres);
+			auto const drive{driveAtYellow(metres, speed)};
+			CHECK(drive.stopped != junction_signals::TooCloseToStop(metres, speed));
+			junction_signals::Watch light;
+			light.Look(Aspect::yellow, 0.2, metres, speed, false);
+			CHECK(light.Passing() != light.Closed());
+			CHECK(light.Passing() == junction_signals::TooCloseToStop(metres, speed));
+			// it may still be on its way under the red light
+			light.Look(Aspect::red, 5.0, metres, speed, false);
+			CHECK(light.Passing() == junction_signals::TooCloseToStop(metres, speed));
+		}
+	}
+	junction_signals::Watch light;
+	light.Look(Aspect::green, 0.2, 20.0, 14.0, false);
+	CHECK_FALSE(light.Passing());
 }
 
 TEST_CASE("junction signals: one which waited to turn left goes behind the others, till the next roads are let in") {

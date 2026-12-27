@@ -2646,6 +2646,7 @@ double const stopline_width{0.5};
 double const stopline_inset{0.2}; // distance of a stop line from the end of its road
 double const gate_period{0.2}; // seconds between looks at the traffic around a junction
 double const gate_reach{120.0}; // how far back along the lanes leading to a junction the vehicles are looked for
+double const light_reach{250.0}; // the same with traffic lights: a vehicle at 90 km/h needs that much to stop
 double const gate_gap{6.0}; // a vehicle this many seconds from a junction starts to matter to the others, and is told about them
 double const gate_zone{15.0}; // and so does one this close, however slow it goes
 double const gate_commit{8.0}; // a vehicle let through this close to the junction is on its way, the others wait for it
@@ -3495,6 +3496,7 @@ struct ArmLanes
 
 using WayKind = junction_ways::Kind;
 
+// a road to leave the junction by
 struct ExitData
 {
 	std::size_t arm;
@@ -3935,12 +3937,13 @@ void add_joining_paths(junction_node::gate_data &gate, TTrack const *lane, TTrac
 }
 
 // lanes the vehicles heading for the junction are on: the one leading in, and the same lane of the pieces before it
-void follow_approach(junction_node::gate_data &gate)
+// Reach: how far back [m]
+void follow_approach(junction_node::gate_data &gate, double const Reach)
 {
 	gate.approach.emplace_back(gate.entry);
 	gate.wishes.emplace_back(0);
 	auto reach{glm::distance(glm::dvec3{gate.entry->CurrentSegment()->FastGetPoint_0()}, glm::dvec3{gate.entry->CurrentSegment()->FastGetPoint_1()})};
-	for (auto *lane{gate.entry}; reach < gate_reach && gate.approach.size() < 16;)
+	for (auto *lane{gate.entry}; reach < Reach && gate.approach.size() < 16;)
 	{
 		auto *previous{lane->trPrev};
 		add_joining_paths(gate, lane, previous);
@@ -4006,7 +4009,7 @@ void find_conflicts(std::vector<junction_node::gate_data> const &gates, junction
 }
 
 // the arms as the traffic lights take them
-std::vector<junction_signals::Arm> signal_arms(junction_node::state const &State)
+std::vector<junction_signals::Arm> signalArms(junction_node::state const &State)
 {
 	std::vector<junction_signals::Arm> arms;
 	arms.reserve(State.arms.size());
@@ -4036,7 +4039,7 @@ void junction_node::create_gates()
 	}
 	if (m_state.control == traffic_control::lights)
 	{
-		m_program = junction_signals::MakeProgram(signal_arms(m_state), m_state.green);
+		m_program = junction_signals::MakeProgram(signalArms(m_state), m_state.green);
 		m_lightarms = m_state.arms;
 		for (auto &arm : m_lightarms)
 		{
@@ -4048,7 +4051,7 @@ void junction_node::create_gates()
 	{
 		auto &gate{m_gates[index]};
 		gate.leftonly = m_state.left_only(gate.arm, gate.lane);
-		follow_approach(gate);
+		follow_approach(gate, m_state.control == traffic_control::lights ? light_reach : gate_reach);
 		// the order, found by the drivers a bit ahead of where the lane ends
 		if (index >= m_orders.size())
 		{
@@ -4271,6 +4274,11 @@ bool heldBy(std::vector<junction_node::arm_data> const &arms, junction_node::gat
 	{
 		return true;
 	}
+	// one which goes on after its green light is over may still be on its way when this one gets its own. two such ones go by the right of way
+	if (rival.first != nullptr && rival.light.Passing() && rival.speed >= 0.5 && false == gate.light.Passing() && clash(gate, gate.taken, other, rival.taken))
+	{
+		return true;
+	}
 	if (rival.first == nullptr || false == rival.active || false == clash(gate, gate.taken, other, rival.taken))
 	{
 		return false;
@@ -4288,15 +4296,15 @@ bool heldBy(std::vector<junction_node::arm_data> const &arms, junction_node::gat
 	return precedes(arms, rival, gate) && false == (rival.blocked && rival.speed < 0.5);
 }
 
-// true if the first vehicle of the lane has still to make its stop at the stop sign
-bool heldBySign(junction_node::gate_data &gate, junction_node::right_of_way const priority)
+// true if the first vehicle of the lane has still to make its stop at the stop sign. standing: [s] how long the stop is
+bool heldBySign(junction_node::gate_data &gate, junction_node::right_of_way const priority, double const standing)
 {
 	if (priority != junction_node::right_of_way::stop || gate.stopped)
 	{
 		return false;
 	}
 	// the stop has to be made, whatever the traffic
-	if (gate.speed < 0.3 && gate.distance < gate.halflength + 6.0 && gate.waited >= sign_stop)
+	if (gate.speed < 0.3 && gate.distance < gate.halflength + 6.0 && gate.waited >= standing)
 	{
 		gate.stopped = true;
 		return false;
@@ -4312,8 +4320,14 @@ double programTime()
 }
 
 // whether the traffic lights hold the first vehicle of the lane. Elapsed: seconds since the last look
-void watch_light(junction_node::gate_data &gate, junction_signals::Aspect const aspect, double const elapsed)
+void watchLight(junction_node::gate_data &gate, junction_signals::Aspect const aspect, double const elapsed)
 {
+	if (gate.first == nullptr)
+	{
+		// nobody to go on after the green light
+		gate.light.Look(aspect, elapsed, std::numeric_limits<double>::max(), 0.0, false);
+		return;
+	}
 	auto const distance{std::max(0.0, gate.distance - gate.halflength)};
 	// on the line, held by the traffic of the other lanes and not by the lights: to turn left it had to let the others go
 	auto const waited{gate.waited > 0.0 && gate.blocked && false == gate.light.Closed() && distance < light_line};
@@ -4352,8 +4366,8 @@ void commitGate(junction_node::gate_data &gate, bool const blocked, double const
 	}
 }
 
-// the first vehicle of the lane is to wait, for the traffic of the other lanes or at the stop sign
-bool isBlocked(std::vector<junction_node::arm_data> const &arms, std::vector<junction_node::gate_data> &gates, std::size_t const index)
+// the first vehicle of the lane is to wait, for the traffic of the other lanes or at the stop sign, for standing [s] there
+bool isBlocked(std::vector<junction_node::arm_data> const &arms, std::vector<junction_node::gate_data> &gates, std::size_t const index, double const standing)
 {
 	auto &gate{gates[index]};
 	auto blocked{gate.light.Closed()};
@@ -4361,7 +4375,7 @@ bool isBlocked(std::vector<junction_node::arm_data> const &arms, std::vector<jun
 	{
 		blocked = heldBy(arms, gate, gates[other], other);
 	}
-	if (heldBySign(gate, arms[gate.arm].priority))
+	if (heldBySign(gate, arms[gate.arm].priority, standing))
 	{
 		blocked = true;
 	}
@@ -4412,7 +4426,8 @@ void junction_node::update_lights()
 // tells the vehicles heading for the junction whether they can drive on
 void junction_node::update(double const Deltatime)
 {
-	if (m_gates.empty())
+	auto const lights{m_state.control == traffic_control::lights};
+	if (m_gates.empty() && false == lights)
 	{
 		return;
 	}
@@ -4423,11 +4438,11 @@ void junction_node::update(double const Deltatime)
 	}
 	auto const elapsed{gate_period - m_scan};
 	m_scan = gate_period;
-	auto const lights{m_state.control == traffic_control::lights};
 	// at night the signs count
 	auto const night{lights && junction_signals::AtNight(simulation::Time.data().wHour)};
 	if (lights)
 	{
+		// the lamps are lit also where no road is attached yet
 		update_lights();
 	}
 
@@ -4443,9 +4458,10 @@ void junction_node::update(double const Deltatime)
 			{
 				gate.phase = (gate.leftonly ? m_program.leftPhases : m_program.phases)[gate.arm];
 			}
-			watch_light(gate, gate.leftonly ? m_aspects[gate.arm].left : m_aspects[gate.arm].main, elapsed);
+			watchLight(gate, gate.leftonly ? m_aspects[gate.arm].left : m_aspects[gate.arm].main, elapsed);
 		}
-		traffic = traffic || watched;
+		// the lights hold also the ones too far to be looked at
+		traffic = traffic || watched || lights;
 	}
 	if (false == traffic)
 	{
@@ -4462,18 +4478,20 @@ void junction_node::update(double const Deltatime)
 	m_quiet = false;
 
 	auto const &arms{lights && false == night ? m_lightarms : m_state.arms};
+	// a junction without the signs shown keeps the short halt it had before there were any
+	auto const standing{m_state.control == traffic_control::none ? 0.0 : sign_stop};
 	for (auto const index : gateOrder(arms, m_gates))
 	{
 		auto &gate{m_gates[index]};
 		if (gate.first == nullptr || false == gate.active)
 		{
-			// nobody to tell anything, or too far to be bothered
+			// nobody to tell anything, or too far to be bothered by the others. a fast one has to know of the red light from farther off
 			gate.blocked = false;
 			gate.committed = false;
-			gate.order->m_velocity = -1.0;
+			gate.order->m_velocity = (gate.light.Closed() ? 0.0 : -1.0);
 			continue;
 		}
-		auto const blocked{isBlocked(arms, m_gates, index)};
+		auto const blocked{isBlocked(arms, m_gates, index, standing)};
 		commitGate(gate, blocked, elapsed);
 		gate.blocked = blocked;
 		gate.order->m_velocity = (blocked ? 0.0 : -1.0);
@@ -5224,7 +5242,7 @@ void junction_node::show_furniture()
 	}
 	m_furniture = junction_furniture::Show(junction_furniture::PiecesOf(m_state));
 	// the lamps before the first step of the simulation, and in the editor, where the time stands still
-	auto const program{junction_signals::MakeProgram(signal_arms(m_state), m_state.green)};
+	auto const program{junction_signals::MakeProgram(signalArms(m_state), m_state.green)};
 	auto const time{programTime()};
 	auto const night{junction_signals::AtNight(simulation::Time.data().wHour)};
 	for (auto const &piece : m_furniture)

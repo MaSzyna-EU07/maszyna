@@ -95,6 +95,11 @@ class Watch
 	{
 		return closed;
 	}
+	// it goes on, though the green light is over: the other roads wait for it, whatever their lights show
+	bool Passing() const
+	{
+		return passing;
+	}
 
   private:
 	bool closed{false};
