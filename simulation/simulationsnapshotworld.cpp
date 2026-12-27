@@ -1919,6 +1919,13 @@ std::optional<record> &awaited_player()
 	return instance;
 }
 
+// the vehicle of the player of the snapshot loaded when the AI drove it, until the player gets into a cab (take_ai_driver()); empty: none
+std::string &ai_driven()
+{
+	static std::string instance;
+	return instance;
+}
+
 // with world.regions: the regions let go of, each with what it keeps of its objects and the launches of its events kept until it loads
 // again ("released"), and the regions not loaded yet with the launches kept for them ("deferred"). a session putting the snapshot over
 // its scenery has the regions let go of loaded, and lets go of them again (apply_regions())
@@ -2467,8 +2474,13 @@ apply_summary apply(document const &Document, bool const Force)
 	if (header->has("regions") && State.late_regions().has_value())
 		apply_regions(Document, summary);
 	awaited_player().reset();
+	ai_driven().clear();
 	if (auto const players{Document.of("player")}; false == players.empty())
+	{
 		awaited_player() = *players.front();
+		if (driven_by_ai(Document, players.front()->name))
+			ai_driven() = players.front()->name;
+	}
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
 	// the values of the file which weren't taken
@@ -2539,6 +2551,15 @@ void cab_made(TTrain &Cab)
 	player.reset();
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));
+}
+
+bool take_ai_driver(std::string_view const Vehicle)
+{
+	auto const driven{std::exchange(ai_driven(), {})};
+	if (driven.empty() || driven != Vehicle)
+		return false;
+	WriteLog(std::format("snapshot: the AI goes on driving \"{}\"", driven));
+	return true;
 }
 
 namespace {
