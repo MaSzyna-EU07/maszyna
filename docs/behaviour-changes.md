@@ -627,6 +627,10 @@ existing data.
   players who shift the hours of a scenario or drive through midnight. Needs: nothing.
 - **Hail in a METAR report doesn't turn a storm into a snowfall** (#1367). `GR`, `GS` and `PL` go with the rain or the
   snow of the report, and alone with the temperature. Notices: players with the live weather in summer. Needs: nothing.
+- **Past a section insulator without a power source the wires take the source of the chain** (#1365), as the editor
+  showed it, not that of an insulator before it, and of several insulators the nearest one counts, whatever their order
+  in the file. Notices: authors of the new catenary, and players by the voltage past such an insulator, where one before
+  it names another source. Needs: nothing.
 - **With `world.regions yes` and `physics.trackbuckling auto` the heat buckles the tracks of the regions loaded later
   too** (#1351), and a released region no longer can end the game there. Notices: players with both on in hot weather.
   Needs: nothing.
@@ -1252,6 +1256,8 @@ existing data.
   which had none for that. Needs: nothing.
 - **A large texture of an odd width isn't skewed when it is reduced** (#1353) to the size limit. Notices: whoever has
   such a texture. Needs: nothing.
+- **The guys of the catenary poles stay in the ground** (#1365) when the temperature turns the cantilevers. Notices:
+  everyone near a tensioned chain on a hot or a cold day. Needs: nothing.
 - **The images of the cab screens leave the graphics card once their cab is gone** (#1399, eu07/maszyna#711), after about ten
   minutes; those of every cab visited stayed until the end of the game. Notices: players who change between vehicles with
   screens, by less video memory taken. Needs: nothing.
@@ -1428,6 +1434,8 @@ existing data.
   of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
   closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
   everyone who uses the editor (the keys moved). Needs: nothing.
+- **Fixed: catenary chains lost their fittings in the editor** (#1365). A chain joined, cut or moved to another file
+  keeps its disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
 - **A `terrain.yaml` which couldn't be read whole isn't written over** (#1360), also when only its file of the patches
   is missing. The editor says so as it opens and saves the scenery without the terrain; the changes of the terrain count
   as not saved. Before, the next save of a changed terrain put a nearly empty description over the file. Notices:
