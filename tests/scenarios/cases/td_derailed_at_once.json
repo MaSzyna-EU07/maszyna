@@ -14,11 +14,11 @@
   "checks": [
     {
       "type": "log_contains",
-      "pattern": "derailment: autotest_\\S+_spawn_1:1 derailed \\(track_type\\)"
+      "pattern": "derailment: autotest_\\S+_spawn_1:1 derailed \\(track_(type|gauge)\\)"
     },
     {
       "type": "log_contains",
-      "pattern": "derailment: autotest_\\S+_spawn_2:1 derailed \\(track_type\\)"
+      "pattern": "derailment: autotest_\\S+_spawn_2:1 derailed \\(track_(type|gauge)\\)"
     },
     {
       "type": "derails_at",

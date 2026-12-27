@@ -1,7 +1,8 @@
 // added by tests/scenarios/run.py to td.scn, whose own trainsets were removed. two roads of a single lane, 60 m up beside the
 // line, with a point of road traffic each which puts an SM42 on the road, 0 to 10 s after the start. a rail vehicle on a road
 // derails in its first step, long before the black box, which looks at the vehicles once a second, sees it there. two of them,
-// should one of the looks fall right between
+// should one of the looks fall right between. the cause is the kind of the track, or in one of some 14 cases its gauge: that
+// one is drawn, and is looked at first
 node -1 0 autotest_spawn_road_1 road
 -3000.0 60.0 0.0 0
 0 0 0
