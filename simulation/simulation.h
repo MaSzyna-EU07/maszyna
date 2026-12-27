@@ -9,14 +9,23 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "simulation/simulationstateserializer.h"
 #include "utilities/Classes.h"
+#include "scene/scenelayers.h"
 #include "world/Event.h"
 #include "rendering/particles.h"
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
 #endif
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace bufferstop {
 struct notice;
@@ -27,9 +36,22 @@ struct notice;
 
 namespace simulation {
 
+namespace region_release {
+struct region_state;
+}
+// simulation/simulationstateserializer.h. only named here: most of the program includes this header, and a change of the loader of the
+// scenery isn't to compile it all again
+class state_serializer;
+struct deserializer_state;
+struct released_region;
+
 class state_manager {
 
 public:
+// constructors
+    state_manager();
+// destructor
+    ~state_manager();
 // methods
     void
         init_scripting_interface() const;
@@ -85,16 +107,16 @@ public:
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
 	// with world.regions: loads the regions of the logic the vehicles came near
 	void
-	    update_regions( double const Deltatime ) { m_serializer.update_regions( Deltatime ); }
+	    update_regions( double const Deltatime );
 	// with world.regions: the groups of regions loaded after the start of a scenery loaded by regions, nullopt for one loaded whole
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &
-	    late_regions() const { return m_serializer.late_regions(); }
+	    late_regions() const;
 	// with world.regions: the regions of the logic let go of, with what they keep
-	std::map<std::uint64_t, state_serializer::released_region> const &
-	    released_regions() const { return m_serializer.released_regions(); }
+	std::map<std::uint64_t, released_region> const &
+	    released_regions() const;
 	// with world.regions: lets go of again the regions a snapshot had let go of (state_serializer::release_restored())
 	void
-	    release_restored( std::map<std::uint64_t, region_release::region_state> States ) { m_serializer.release_restored( std::move( States ) ); }
+	    release_restored( std::map<std::uint64_t, region_release::region_state> States );
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
@@ -130,7 +152,7 @@ private:
     void
         place_queued_trainsets();
 // members
-    state_serializer m_serializer;
+    std::unique_ptr<state_serializer> m_serializer;
     std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
         std::shared_ptr<TMemCell> weather;
@@ -172,8 +194,6 @@ extern TTrain *Train;
 
 extern uint16_t prev_train_id;
 extern bool is_ready;
-
-struct deserializer_state;
 
 } // simulation
 

@@ -194,6 +194,17 @@ struct terrain_followup {
 	std::string file;
 };
 
+// with world.regions: what a region let go of keeps: the state of its objects, their births in the tables, what they count in the
+// fingerprint of a snapshot, its statements and the isolated sections to be bound again when it loads anew
+struct released_region {
+	region_release::region_state state;
+	region_release::region_births births;
+	region_release::region_tally tally;
+	std::vector<std::size_t> statements;
+	std::vector<TIsolated *> unbound;
+	bool chunked { false };
+};
+
 class state_serializer {
 
 public:
@@ -331,16 +342,6 @@ public:
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &late_regions() const { return m_lateregions; }
 	// with world.regions: loads every region of the logic still waiting, at once. nothing for a scenery loaded whole
 	void load_waiting_regions();
-	// with world.regions: what a region let go of keeps: the state of its objects, their births in the tables, what they count in the
-	// fingerprint of a snapshot, its statements and the isolated sections to be bound again when it loads anew
-	struct released_region {
-		region_release::region_state state;
-		region_release::region_births births;
-		region_release::region_tally tally;
-		std::vector<std::size_t> statements;
-		std::vector<TIsolated *> unbound;
-		bool chunked { false };
-	};
 	// with world.regions: the regions let go of, for a snapshot
 	std::map<std::uint64_t, released_region> const &released_regions() const { return m_released; }
 	// with world.regions: lets go of again the regions a snapshot put over the scenery had let go of, with the state they kept then. a

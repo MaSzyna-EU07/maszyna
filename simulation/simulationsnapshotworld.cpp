@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationsnapshotwriter.h"
+#include "simulation/simulationstateserializer.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "simulation/yearday.h"
