@@ -291,7 +291,6 @@ struct track_property
 	char const *empty{nullptr}; // hint of an empty field
 	std::vector<char const *> choices;
 	std::function<bool(TTrack const &)> applies;
-	bool off{false}; // the feature is turned off in eu07.ini: the field is shown greyed and nothing changes it
 	std::function<std::string(TTrack const &)> get;
 	// false: the text doesn't fit the track or changes nothing, the track stays as it was
 	std::function<bool(TTrack &, std::string const &)> set;
@@ -575,24 +574,9 @@ void add_trackbed(std::vector<track_property> &list)
 void add_frogs(std::vector<track_property> &list)
 {
 	{
-		auto &property{add(list, "frogs", field::check, section::look, group::frogs, "Frog and check rails made from the rails", "Cuts the rails of the switch at its frog and lays wing rails and check rails.\nOff for a switch whose include has its own model of them")};
-		property.rebuild = true;
-		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
-		property.off = false == Global.Frogs;
-		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_frogs ? "1" : "0"}; };
-		property.set = [](TTrack const &Track, std::string_view const Text) {
-			auto const withFrogs{Text == "1"};
-			if (withFrogs == Track.SwitchExtension->m_frogs)
-				return false;
-			Track.SwitchExtension->m_frogs = withFrogs;
-			return true;
-		};
-	}
-	{
 		auto &property{add(list, "movablenose", field::check, section::look, group::frogs, "Movable nose", "The nose of the frog moves with the blades over to the wing rail of the track set, leaving no gap; the frog has no check rails")};
 		property.rebuild = true;
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
-		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_movablenose ? "1" : "0"}; };
 		property.set = [](TTrack const &Track, std::string_view const Text) {
 			auto const movable{Text == "1"};
@@ -1060,7 +1044,7 @@ std::vector<std::pair<std::string, std::string>> values_of_track(TTrack const &T
 {
 	std::vector<std::pair<std::string, std::string>> values;
 	for (auto const &property : properties())
-		if (false == property.off && property.applies(Track))
+		if (property.applies(Track))
 			values.emplace_back(property.key, property.get(Track));
 	return values;
 }
@@ -1231,7 +1215,7 @@ std::vector<TTrack *> tracks_having(track_property const &property, std::vector<
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
-		if (false == property.off && property.applies(*track))
+		if (property.applies(*track))
 			targets.push_back(track);
 		else
 			++without;
@@ -1946,7 +1930,6 @@ void editor_mode::render_property_row(std::vector<TTrack *> const &Tracks, std::
 {
 	auto const &property{properties()[i]};
 	ImGui::PushID(property.key);
-	ImGui::BeginDisabled(property.off);
 	render_property_label(Tracks, i);
 	using enum field;
 	switch (property.kind)
@@ -1957,9 +1940,6 @@ void editor_mode::render_property_row(std::vector<TTrack *> const &Tracks, std::
 	case slider: render_property_slider(Tracks, i); break;
 	default: render_property_text(Tracks, i); break;
 	}
-	ImGui::EndDisabled();
-	if (property.off && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("%s", STR_C("Turned on with frogs yes in eu07.ini"));
 	ImGui::PopID();
 	render_property_notes(i);
 }
@@ -2102,7 +2082,7 @@ std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::v
 	for (auto const &[key, value] : m_track_style.values)
 	{
 		auto const index{track_property_index(key)};
-		if (index < 0 || list[index].off)
+		if (index < 0)
 			continue;
 		auto const &property{list[index]};
 		auto const values{known ? cache.values[index] : values_of(property, Tracks)};
@@ -2152,7 +2132,7 @@ std::optional<std::size_t> editor_mode::apply_track_values(std::vector<std::pair
 			if (index < 0)
 				continue;
 			auto const &property{list[index]};
-			if (property.off || property.late != late || false == Groups[property.group])
+			if (property.late != late || false == Groups[property.group])
 				continue;
 			pasted.emplace_back(&property, value);
 			rebuild |= property.rebuild;
