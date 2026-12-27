@@ -2539,8 +2539,6 @@ std::vector<road_barrier::layout> barrier_parts(road_barrier::layout const &Whol
 	return parts;
 }
 
-// width of what's built along a side of a road past the edge of its surface, the bank left out
-
 // how far from the edge of the lanes the barriers of a part of a side get, with their posts; 0 without any
 double barrier_width(road_node::state const &Road, bool const Onleft, double const From, double const To)
 {
@@ -2721,9 +2719,14 @@ std::array<double, 2> road_node::bay_excess(road_busbay::entry const &Bay) const
 
 double road_node::reach_beside(double const Station, bool const Onleft) const
 {
+	return reach_beside(Station, Onleft, bays());
+}
+
+double road_node::reach_beside(double const Station, bool const Onleft, std::vector<road_busbay::span> const &Bays) const
+{
 	auto const length{m_state.length()};
 	auto const edge{0.5 * m_state.span(length > 0.0 ? Station / length : 0.0)};
-	auto const push{road_busbay::push(bays(), Onleft, Station)};
+	auto const push{road_busbay::push(Bays, Onleft, Station)};
 	// a barrier is broken along a bay
 	auto const barriers{push > 0.0 ? 0.0 : barrier_width(m_state, Onleft, Station - 0.01, Station + 0.01)};
 	return edge + push + std::max(m_state.lining_width(Onleft), barriers);

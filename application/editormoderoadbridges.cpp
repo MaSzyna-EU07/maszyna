@@ -128,6 +128,7 @@ void add_roads(under_road &Under, road_node const &Road)
 		auto const length{state.length()};
 		if (false == Under.within_reach(other->location(), 0.5 * length))
 			continue;
+		auto const bays{other->bays()};
 		auto const steps{std::clamp(static_cast<int>(std::ceil(length)), 1, 2000)};
 		for (int idx = 0; idx <= steps; ++idx)
 		{
@@ -137,7 +138,7 @@ void add_roads(under_road &Under, road_node const &Road)
 				continue;
 			// its sidewalks, shoulders and barriers too
 			auto const station{editor_road::station(state, t)};
-			Under.add(other->name(), false, {point, std::max(other->reach_beside(station, true), other->reach_beside(station, false)) + road_room});
+			Under.add(other->name(), false, {point, std::max(other->reach_beside(station, true, bays), other->reach_beside(station, false, bays)) + road_room});
 		}
 	}
 }

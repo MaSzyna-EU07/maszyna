@@ -61,7 +61,7 @@ class stop
 	road_order *m_laneorder{nullptr};
 	double m_line{0.0}; // m from the place the traffic of the lane is held at to the one the bus comes back at
 	service m_service;
-	bool m_served_now{false}; // there's a bus in the bay the stop deals with
+	bool m_served_now{false}; // there's a bus in the bay the stop deals with, or one on its way out
 	bool m_doors{false};
 	TDynamicObject const *m_served{nullptr}; // the bus whose doors were opened
 };

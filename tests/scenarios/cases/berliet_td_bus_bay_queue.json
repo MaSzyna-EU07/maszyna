@@ -1,5 +1,5 @@
 {
-  "description": "Two buses and a queue at a bay with room for one bus (world/RoadBusStop.h): the first bus turns into the bay, stands there for 60 s and goes on; the second waits on the lane until the first has gone, and has 60 s of its own. The cars behind it, put on the road by a spawn point, stand longer than the 15 s such a vehicle is given, on the piece of road before the one with the bay too, and stay on the road.",
+  "description": "Two buses and a queue at a bay with room for one bus (world/RoadBusStop.h): the first bus turns into the bay, stands there for 60 s and goes on; the second waits on the lane until the first has gone. The cars behind it, put on the road by a spawn point, stand longer than the 15 s such a vehicle is given, on the piece of road before the one with the bay too, and stay on the road. The stop is checked on the first bus only; the second one and the doors aren't.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_bus_bay.scn",

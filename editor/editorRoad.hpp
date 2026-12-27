@@ -62,7 +62,8 @@ class editor_road
 		std::vector<std::pair<roadpoint_node *, roadpoint_node::state>> points; // crossings and traffic points with what they were like before
 		std::vector<roadpoint_node *> points_created;
 		std::vector<roadpoint_node *> points_removed;
-		// only the looks of the pieces were changed, their lanes weren't: it's taken back the same way, with the lanes left alone
+		// only the looks of the pieces were changed, their lanes weren't: it's taken back the same way, with the lanes left alone,
+		// but for the paths of the buses when a bay changed, see apply_look()
 		bool look_only{false};
 
 		bool empty() const

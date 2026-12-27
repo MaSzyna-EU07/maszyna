@@ -335,6 +335,8 @@ class road_node : public scene::basic_node
 	// distance from the axis to the end of all that's built along that side of the road at a place along it: the kerb, the sidewalk or
 	// the shoulder and the barriers, with the bays for the buses; the bank isn't counted
 	double reach_beside(double Station, bool Onleft) const;
+	// the same with the bays() of the road given, for the one who asks about many places along it
+	double reach_beside(double Station, bool Onleft, std::vector<road_busbay::span> const &Bays) const;
 	// the bays keep their shelter when its model gets another name
 	void rename_shelter(std::string const &From, std::string const &To);
 	// generates geometry of the surface, the sides and the markings. the bays of other pieces shape it too, see bays(): after a change

@@ -217,10 +217,13 @@ double stop::taken_length() const
 {
 	auto taken{0.0};
 	for (auto const *vehicle : m_paths.stand->Dynamics)
-		taken += vehicle->physics->Dim.L + bus_gap;
+	{
+		if (vehicle != nullptr)
+			taken += vehicle->physics->Dim.L + bus_gap;
+	}
 	for (auto *vehicle : m_paths.fork->Dynamics)
 	{
-		if (heads_for_bay(*vehicle, m_paths.fork))
+		if (vehicle != nullptr && heads_for_bay(*vehicle, m_paths.fork))
 			taken += vehicle->physics->Dim.L + bus_gap;
 	}
 	return taken;
@@ -258,7 +261,7 @@ void stop::update(double const Deltatime)
 {
 	auto const sight{look()};
 	m_service.step(sight, Deltatime);
-	m_served_now = (sight.bus != nullptr);
+	m_served_now = (sight.bus != nullptr || sight.leaving);
 	m_busorder->m_velocity = (m_service.released() ? -1.0 : 0.0);
 	// a driver who's a little past the place of the order no longer goes by it
 	if (m_service.holds())

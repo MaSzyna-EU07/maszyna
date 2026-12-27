@@ -2523,6 +2523,8 @@ bool editor_mode::bus_paths_in_use(std::vector<EditorSnapshot> const &Steps, boo
 			if (std::string reason; step->roads.look_only && editor_road::moves_bus_paths(*road, state) && false == editor_road::can_edit(*road, &reason))
 			{
 				m_roadtool.status = cannot_change(road->name(), reason);
+				// the panel of the roads is there only in its own area
+				ui()->set_status(m_roadtool.status, true);
 				return true;
 			}
 		}

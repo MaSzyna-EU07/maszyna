@@ -188,7 +188,7 @@ std::vector<editor_mode::placed_sign> const &editor_mode::road_signs_listed()
 {
 	auto &list{m_sign_list};
 	auto const &models{simulation::Instances.sequence()};
-	// a model can be gone in the meantime
+	// a model can be gone in the meantime, with a tile of the scenery as well, which doesn't tell the editor
 	auto const gone = [&models](placed_sign const &Sign) { return std::ranges::find(models, Sign.model) == models.end(); };
 	if (auto const now{ImGui::GetTime()}; list.road != m_roadtool.selected || now > list.until || std::ranges::any_of(list.signs, gone))
 		list = {m_roadtool.selected, now + 1.0, road_signs()};
@@ -209,13 +209,13 @@ void editor_mode::render_road_signs()
 	m_signs.at = std::clamp(m_signs.at, 0.f, length);
 	item_tooltip("Distance from the start of the axis of the piece");
 	if (ImGui::Button(STR_C("Add on the left##roadsign")))
-		{
+	{
 		road_sign_add(m_signs.code, true, m_signs.at);
 		m_sign_list.until = 0.0;
 	}
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Add on the right##roadsign")))
-		{
+	{
 		road_sign_add(m_signs.code, false, m_signs.at);
 		m_sign_list.until = 0.0;
 	}
