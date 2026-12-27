@@ -218,7 +218,10 @@ bool physics::Vehicle::RunRelaysCommand(VehicleCommand const Command, double CVa
 	}
 	else if (Command == VehicleCommand::minCurrentSwitch)
 	{
-		OK = MinCurrentSwitch(CValue1 == 1);
+		// done also where the vehicle has the setting already or has no such switch: a command left waiting would set it
+		// back in every step
+		MinCurrentSwitch(CValue1 == 1);
+		OK = true;
 	}
 	/*test komend oddzialywujacych na tabor*/
 	else
@@ -497,7 +500,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	using enum VehicleEnd;
 	if (Command == VehicleCommand::motorBlowersFrontSwitch)
 	{
-		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type == start_t::manual || MotorBlowers[front].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[front].is_enabled = CValue1 == 1;
@@ -506,7 +509,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersFrontSwitchOff)
 	{
-		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type == start_t::manual || MotorBlowers[front].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[front].is_disabled = CValue1 == 1;
@@ -515,7 +518,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitch)
 	{
-		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type == start_t::manual || MotorBlowers[rear].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[rear].is_enabled = CValue1 == 1;
@@ -524,7 +527,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitchOff)
 	{
-		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type == start_t::manual || MotorBlowers[rear].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[rear].is_disabled = CValue1 == 1;

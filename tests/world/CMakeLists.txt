@@ -17,6 +17,7 @@ add_executable(${WORLD_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/dynamic/trackwalk.cpp"
 	"${CMAKE_SOURCE_DIR}/world/station.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/sceneterrain.cpp"
+	"${CMAKE_SOURCE_DIR}/simulation/regiontrack.cpp"
 	# how the driver starts the vehicle, with the rest of the driver stood in for (test_engine_preparation_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/ai/engine.cpp"
 	# how the driver goes over to another vehicle (test_change_vehicle.cpp)

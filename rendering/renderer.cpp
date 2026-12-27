@@ -50,6 +50,16 @@ void gfx_renderer::Unload_Material( material_handle const Material )
     }
 }
 
+void gfx_renderer::Release_Material( material_handle const Material )
+{
+    if( Material <= 0 ) {
+        return;
+    }
+    for( auto const texture : this->Material( Material )->GetAllTextures() ) {
+        Release_Texture( texture );
+    }
+}
+
 material_handle gfx_renderer::Terrain_Material( material_handle const Reuse, std::vector<gfx::terrain_layer> const &Layers, int const Samples, std::uint8_t const *Weights, glm::vec3 const &Placement, int const HoleSamples, std::uint8_t const *Holes )
 {
     // without blending the chunk gets the material which covers the most of it

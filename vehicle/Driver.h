@@ -25,10 +25,13 @@ http://mozilla.org/MPL/2.0/.
 #include "application/driverhints.h"
 #include "vehicle/uphillstart.h"
 #include "vehicle/signalscope.h"
+#include "vehicle/powerlesssection.h"
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
 #include "vehicle/ainotching.h"
+
+namespace speed_target { struct position; }
 
 auto const EU07_AI_ACCELERATION = 0.05;
 auto const EU07_AI_NOACCELERATION = -0.05;
@@ -128,7 +131,7 @@ enum class SpeedPointFlag : unsigned
     switchTrack = 0x8, // to zwrotnica
     switchState = 0x10, // stan zwrotnicy
     elapsed = 0x20, // pozycja minięta przez pojazd
-    trackEnd = 0x40, // koniec
+    trackEnd = 0x40, // koniec; without the track flag: the end of the railway, an entry of its own past the last track
     curve = 0x80, // łuk
     event = 0x100, // event
     shuntSignal = 0x200, // tarcza manewrowa
@@ -156,7 +159,7 @@ class TSpeedPos
     double fDist{ 0.0 }; // aktualna odległość (ujemna gdy minięte)
     double fVelNext{ -1.0 }; // prędkość obowiązująca od tego miejsca
     double fSectionVelocityDist{ 0.0 }; // długość ograniczenia prędkości
-    double fPointDist{ 0.0 }; // PointVelocity: o ile dalej od wpisu leży punkt, w którym czoło ma mieć fVelNext
+    double fPointDist{ 0.0 }; // PointVelocity: o ile dalej od wpisu leży punkt, w którym czoło ma mieć fVelNext; the end of the railway: the length of the last track
     SpeedPointFlags flags; // flagi typu wpisu do tabelki
     int crossRoute{ 0 }; // the segment of a crossing the route takes, -8..7, the sign the direction (in the top 4 bits of the flags before)
 	bool bMoved{ false }; // czy przesunięty (dotyczy punktu zatrzymania w peronie)
@@ -194,6 +197,11 @@ class TSpeedPos
     // Standing: the train stands, so an event found behind its head wasn't passed by it
     bool Set(basic_event *e, double d, double length, DriverOrders order = DriverOrder::waitForOrders, bool Standing = false);
     void Set(TTrack *t, double d, SpeedPointFlags f);
+    // the end of the railway past the given last track, which starts at the given distance
+    void SetTrackEnd( TTrack *lastTrack, double dist, bool reversed );
+    // the end of the railway, not the last track itself. a road ends with the flag on its last track, which stops nobody
+    bool IsTrackEnd() const {
+        return flags.HasAll( SpeedPointFlag::trackEnd ) && false == flags.HasAny( SpeedPointFlag::track ); }
     // the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its own, negative for none
     void LimitCurve( double Limit );
     std::string TableText() const;
@@ -434,6 +442,21 @@ private:
     void scan_obstacles( double const Range );
     void control_wheelslip();
     void control_pantographs();
+    // looks in the speed table for a section run without power ahead
+    void scanPowerlessSection();
+    // what the tracks under the train ask for, from its head to the last vehicle with pantographs driven from here
+    powerless_section::Running powerlessUnderTrain() const;
+    // what a track of the speed table asks for: one ahead, or one the head of the train has got to and its first axle not yet
+    powerless_section::Running powerlessAt( TSpeedPos const &Point ) const;
+    // the train is to take no current, or to run with the pantographs down: told by an event, by the track under a vehicle with
+    // pantographs, or by the section ahead
+    bool runsWithoutCurrent() const {
+        return fOverhead2 >= 0.0 || iOverheadZero != 0 || powerlessAhead != powerless_section::Running::usual; }
+    // the same for the vehicles other than those with series motors, which took power on such a section before: these too are to take
+    // none, unless they go too slowly to run through it
+    bool holdsPowerOff() const;
+    bool runsWithPantographsDown() const {
+        return fOverhead2 > 0.0 || iOverheadDown != 0 || powerlessAhead == powerless_section::Running::lowered; }
     void control_pantographs_setup( int const Setup );
     // the parts of control_pantographs()
     void raisePantographBehind( bool const useRegularPantographLayout );
@@ -563,6 +586,7 @@ public:
     void SetMedAmax( double const Deceleration ) { fMedAmax = Deceleration; }
 private:
     bool aiControlled = false; // rzeczywisty/wirtualny maszynista
+    powerless_section::Running powerlessAhead { powerless_section::Running::usual }; // as a section run without power ahead asks for already
     int iOverheadZero = 0; // suma bitowa jezdy bezprądowej, bity ustawiane przez pojazdy z podniesionymi pantografami
     int iOverheadDown = 0; // suma bitowa opuszczenia pantografów, bity ustawiane przez pojazdy z podniesionymi pantografami
     double BrakeCtrlPosition = 0.0; // intermediate position of main brake controller
@@ -767,6 +791,7 @@ private:
     // sets the limits of curveSpeedLimit() on the track points of the speed table anew, for the consist and driver it has now
     void limitCurves();
     void traceRouteNextTrack( RouteTraceState &state );
+    void traceRouteRailwayEnd( RouteTraceState const &state );
     void traceRouteEnd( RouteTraceState const &state );
     void tableRescanFrom( int const index, double const scanDistance );
     void tableCheckPassedPoint( int const index );
@@ -791,14 +816,7 @@ private:
     bool TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPos &Point, double &Signaldistance, int const Pointindex );
     // the parts of TableUpdate(), TableUpdateStopPoint() and TableUpdateEvent()
     struct TableUpdateState;
-    void tableUpdateApproach( TableUpdateState &state, bool const isPointLimit ) const;
-    void tableUpdatePointAhead( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit ) const;
-    bool tableUpdateTrackBehind( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd );
-    bool tableUpdatePointAcceleration( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit, bool const railwayTrackEnd );
-    void tableUpdateTrackEnd( TableUpdateState &state, TSpeedPos const &point ) const;
-    void tableUpdateTarget( TableUpdateState &state, TSpeedPos const &point );
-    void tableUpdateSpeedLimitEnd( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit );
-    bool tableUpdatePointSpeed( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd );
+    speed_target::position tableTargetPosition( TSpeedPos const &point, double velocity ) const;
     bool tableUpdateNextSignal( TableUpdateState const &state, TSpeedPos const &point );
     bool tableUpdatePoint( TableUpdateState &state, std::size_t const idx );
     void tableUpdateOtherStopPoint( TSpeedPos &point );

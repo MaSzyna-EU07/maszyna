@@ -1972,7 +1972,7 @@ void catenary_view_menu()
 	auto const circuits{CatenaryView.span_circuits};
 	item(STR_C("Span colours by sections"), CatenaryView.span_sections, STR_C("Each run of spans from an anchor or a section insulator to the next one in its own colour"));
 	item(STR_C("Span colours by the circuit"), CatenaryView.span_circuits,
-	     STR_C("The spans connected with each other in the circuit (connections, disconnectors closed) with power in one colour; without power grey, earthed dark red. Chains without a substation: amber, the nominal voltage of the chain with no circuit (0 V - grey)"));
+	     STR_C("The spans connected with each other in the circuit (connections, disconnectors closed) with power in one colour, another one for each feeder of a substation; without power grey, earthed dark red. Chains without a substation: amber, the nominal voltage of the chain with no circuit (0 V - grey)"));
 	if (CatenaryView.span_sections && false == sections)
 		CatenaryView.span_circuits = false;
 	if (CatenaryView.span_circuits && false == circuits)
@@ -2745,6 +2745,9 @@ void catenary_editor::catenary_file_follow()
 		else if (auto const stored{EditorSettings.catenary_file(Global.SceneryFile)}; false == stored.empty() && stored != tool.file)
 			*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", stored.c_str()).out = '\0';
 	}
+	// typed another way than the scenery has it: that file, not a second one written over it
+	if (auto const known{catenary_scene_file_name(tool.file)}; known != tool.file)
+		*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", known).out = '\0';
 	catenary_scene_target(tool.file);
 	if (tool.file[0] == '\0')
 		return;
@@ -8455,10 +8458,25 @@ std::size_t catenary_editor::disconnector_add(std::string const &File, catenary:
 	return index;
 }
 
+// the disconnector whose cable is written to go to the disconnector Index gets the cable of a feeder back
+void catenary_editor::disconnector_cable_release(std::size_t const Index)
+{
+	auto const other{catenary_disconnector_cable_end(Index)};
+	auto const *data{catenary_disconnector_get(other)};
+	if (data == nullptr || data->to_point == "-")
+		return;
+	auto changed{*data};
+	changed.to_point = "-";
+	disconnector_change(other, changed);
+}
+
 void catenary_editor::disconnector_remove(std::size_t const Index)
 {
+	disconnector_cable_release(Index);
 	if (auto const *before{catenary_disconnector_get(Index)}; before != nullptr)
 	{
+		// the feeder which goes through it doesn't keep the name of a disconnector that is gone
+		disconnector_feeder_set(catenary_disconnector_file(Index), before->name, {});
 		catenary_change change;
 		change.disconnector = true;
 		change.index = Index;
@@ -9772,7 +9790,20 @@ struct substation_place
 	bool toggled{false};
 };
 
-// odłącznik odpływu: lista z odłącznikami z kablem zasilacza pliku File; true - zmiana (w Changed)
+std::string feeder_of_disconnector(std::string_view const File, std::string_view const Name);
+
+// what a disconnector with a cable serves already: the feeder ("substation.feeder") which goes through it or the disconnector at the other
+// end of its cable; empty - it's free
+std::string disconnector_taken_by(std::size_t const Index)
+{
+	if (auto const feeder{feeder_of_disconnector(catenary_disconnector_file(Index), catenary_disconnector_get(Index)->name)}; false == feeder.empty())
+		return feeder;
+	auto const *other{catenary_disconnector_get(catenary_disconnector_cable_end(Index))};
+	return other != nullptr ? other->name : std::string{};
+}
+
+// odłącznik odpływu: lista z odłącznikami z kablem zasilacza pliku File, zajęte przez inny odpływ albo kabel wyszarzone; true - zmiana
+// (w Changed)
 bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string_view const File, catenary::substation_outlet &Changed)
 {
 	auto changed{false};
@@ -9789,7 +9820,10 @@ bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string_vi
 			auto const *item{catenary_disconnector_get(k)};
 			if (item == nullptr || item->to_chain != "cable" || catenary_disconnector_file(k) != File)
 				continue;
-			if (ImGui::Selectable(item->name.c_str(), item->name == Outlet.disconnector))
+			auto const chosen{item->name == Outlet.disconnector};
+			auto const taken{chosen ? std::string{} : disconnector_taken_by(k)};
+			auto const label{taken.empty() ? item->name : item->name + " (" + taken + ")"};
+			if (ImGui::Selectable(label.c_str(), chosen, taken.empty() ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled))
 			{
 				Changed.disconnector = item->name;
 				changed = true;
@@ -9808,11 +9842,18 @@ bool outlet_on_selected_pole(catenary_editor &Editor, int const Selected, catena
 	auto changed{false};
 	if (ImGui::SmallButton(STR_C("On the selected pole")))
 	{
-		std::string status;
+		auto &status{Editor.m_catenary.status};
 		if (auto const made{feeder_disconnector_at(Editor, static_cast<std::size_t>(Selected), status)}; false == made.empty())
 		{
-			Changed.disconnector = made;
-			changed = true;
+			// one standing there already may serve another feeder or a cable
+			auto const index{disconnector_index(made)};
+			if (auto const taken{made == Changed.disconnector || index < 0 ? std::string{} : disconnector_taken_by(static_cast<std::size_t>(index))}; false == taken.empty())
+				status = format(STR_C("Disconnector %s on this pole is taken already: %s"), made.c_str(), taken.c_str());
+			else
+			{
+				Changed.disconnector = made;
+				changed = true;
+			}
 		}
 	}
 	if (ImGui::IsItemHovered())
@@ -10389,12 +10430,152 @@ void catenary_editor::render_disconnector_cable(std::size_t const Index, catenar
 		}
 		else if (Data.to_chain == "cable")
 		{
+			disconnector_cable_release(Index);
+			disconnector_feeder_set(catenary_disconnector_file(Index), Data.name, {});
 			disconnector_back_to_chain(Index, Data, changed);
 		}
 		disconnector_change(Index, changed);
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Cards 0655/0656 (old 0617): the side \"to\" is the cable of the feeder, down the pole"));
+}
+
+namespace
+{
+// the feeder of a substation which goes into the catenary through the disconnector of this name in the file File, "substation.feeder";
+// empty - none
+std::string feeder_of_disconnector(std::string_view const File, std::string_view const Name)
+{
+	for (std::size_t k = 0; k < catenary_substation_size(); ++k)
+	{
+		auto const *station{catenary_substation_get(k)};
+		if (station == nullptr || catenary_substation_file(k) != File)
+			continue;
+		if (auto const outlet{std::ranges::find(station->outlets, Name, &catenary::substation_outlet::disconnector)}; outlet != station->outlets.end())
+			return station->name + "." + outlet->name;
+	}
+	return {};
+}
+
+// whether the cable of the disconnector Index can go to the disconnector Other: one with a cable, not of a feeder nor of a third one
+bool disconnector_cable_free(std::size_t const Index, std::size_t const Other)
+{
+	auto const *item{catenary_disconnector_get(Other)};
+	if (item == nullptr || Other == Index || item->to_chain != "cable" || false == feeder_of_disconnector(catenary_disconnector_file(Other), item->name).empty())
+		return false;
+	auto const taken{catenary_disconnector_cable_end(Other)};
+	return taken >= catenary_disconnector_size() || taken == Index;
+}
+
+// whether the file File has a disconnector of this name
+bool disconnector_listed(std::string_view const File, std::string_view const Name)
+{
+	for (std::size_t k = 0; k < catenary_disconnector_size(); ++k)
+		if (auto const *item{catenary_disconnector_get(k)}; item != nullptr && item->name == Name && catenary_disconnector_file(k) == File)
+			return true;
+	return false;
+}
+
+// a feeder in the combo; one which goes through a disconnector already can't be picked, that disconnector stands by it in brackets: it
+// would lose its supply without a word (it's let go of on the row of that disconnector). true - picked
+bool feeder_item(std::string_view const File, std::string const &Name, catenary::substation_outlet const &Outlet, bool const Chosen)
+{
+	auto const taken{false == Chosen && disconnector_listed(File, Outlet.disconnector)};
+	auto const label{taken ? Name + " (" + Outlet.disconnector + ")" : Name};
+	return ImGui::Selectable(label.c_str(), Chosen, taken ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None);
+}
+
+// the feeders of the substations of the file File in the combo; true - one picked, into Picked
+bool feeder_items(std::string_view const File, std::string_view const Chosen, std::string &Picked)
+{
+	auto picked{false};
+	for (std::size_t k = 0; k < catenary_substation_size(); ++k)
+	{
+		auto const *station{catenary_substation_get(k)};
+		if (station == nullptr || catenary_substation_file(k) != File)
+			continue;
+		for (auto const &outlet : station->outlets)
+			if (auto const name{station->name + "." + outlet.name}; feeder_item(File, name, outlet, name == Chosen))
+			{
+				Picked = name;
+				picked = true;
+			}
+	}
+	return picked;
+}
+} // namespace
+
+// the disconnector Name taken from the feeders it is the way of into the catenary, and given to the feeder Feeder ("substation.feeder", empty - none)
+void catenary_editor::disconnector_feeder_set(std::string_view const File, std::string_view const Name, std::string_view const Feeder)
+{
+	for (std::size_t k = 0; k < catenary_substation_size(); ++k)
+	{
+		auto const *station{catenary_substation_get(k)};
+		if (station == nullptr || catenary_substation_file(k) != File)
+			continue;
+		auto changed{*station};
+		auto touched{false};
+		for (auto &outlet : changed.outlets)
+		{
+			auto const wanted{station->name + "." + outlet.name == Feeder};
+			if (wanted == (outlet.disconnector == Name))
+				continue;
+			outlet.disconnector = wanted ? std::string{Name} : std::string{};
+			touched = true;
+		}
+		if (touched)
+			substation_change(k, changed);
+	}
+}
+
+// where the cable goes: to a feeder of a substation, or to another disconnector (a bypass cable), picked from those with a free end
+void catenary_editor::render_disconnector_cable_end(std::size_t const Index, catenary::disconnector const &Data)
+{
+	if (Data.to_chain != "cable")
+		return;
+	auto const file{catenary_disconnector_file(Index)};
+	auto const feeder{feeder_of_disconnector(file, Data.name)};
+	auto const end{feeder.empty() ? catenary_disconnector_cable_end(Index) : catenary_disconnector_size()};
+	auto const *other{catenary_disconnector_get(end)};
+	auto shown{feeder.empty() ? std::string{"-"} : feeder};
+	if (other != nullptr)
+		shown = other->name;
+	auto picked{end};
+	auto pickedfeeder{feeder};
+	auto changes{false};
+	ImGui::SetNextItemWidth(180.0f * Global.ui_scale);
+	if (ImGui::BeginCombo(STR_C("Cable to"), shown.c_str()))
+	{
+		if (ImGui::Selectable("-", feeder.empty() && other == nullptr))
+		{
+			picked = catenary_disconnector_size();
+			pickedfeeder.clear();
+			changes = true;
+		}
+		if (feeder_items(file, feeder, pickedfeeder))
+		{
+			picked = catenary_disconnector_size();
+			changes = true;
+		}
+		for (std::size_t k = 0; k < catenary_disconnector_size(); ++k)
+			if (disconnector_cable_free(Index, k) && ImGui::Selectable(catenary_disconnector_get(k)->name.c_str(), k == end))
+			{
+				picked = k;
+				pickedfeeder.clear();
+				changes = true;
+			}
+		ImGui::EndCombo();
+	}
+	item_tooltip("The other end of the cable: a feeder of a substation, or another disconnector with a feeder cable. Between two disconnectors the catenary at one feeds that at the other while both are closed (a bypass cable), with no breaker of its own");
+	if (false == changes || (picked == end && pickedfeeder == feeder))
+		return;
+	auto changed{Data};
+	auto const *target{catenary_disconnector_get(picked)};
+	changed.to_point = target != nullptr ? target->name : "-";
+	if (pickedfeeder != feeder)
+		disconnector_feeder_set(file, changed.name, pickedfeeder);
+	disconnector_cable_release(Index);
+	disconnector_change(Index, changed);
 }
 
 // a bridge of nothing, the leads along the span, the side of the pole
@@ -10449,7 +10630,11 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	if (chosen)
 		ImGui::SetNextItemOpen(true, ImGuiCond_Appearing);
 	auto const numbered{Data.number.empty() ? std::string{} : " (" + Data.number + ")"};
-	auto const to{Data.to_chain == "cable" ? STR("feeder cable") : Data.to_chain + "." + Data.to_point};
+	auto to{Data.to_chain + "." + Data.to_point};
+	if (auto const *other{catenary_disconnector_get(catenary_disconnector_cable_end(Index))}; other != nullptr)
+		to = format(STR_C("cable to %s"), other->name.c_str());
+	else if (Data.to_chain == "cable")
+		to = STR("feeder cable");
 	auto const open{ImGui::TreeNodeEx("##row", chosen ? ImGuiTreeNodeFlags_Selected : ImGuiTreeNodeFlags_None, "%s%s  %s  %s.%s - %s", Data.name.c_str(), numbered.c_str(),
 	                                  states[std::clamp(Data.state, 0, 2)], Data.from_chain.c_str(), Data.from_point.c_str(), to.c_str())};
 	// selected as the button is let go of, when the row opens or closes: selected on the press it was opened as the chosen one, and the
@@ -10477,6 +10662,7 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 		ImGui::PopID();
 		return;
 	}
+	render_disconnector_cable_end(Index, Data);
 	render_disconnector_placement(Index, Data);
 	render_disconnector_ends(Index, Data);
 	ImGui::TreePop();
@@ -10501,18 +10687,6 @@ void catenary_editor::render_disconnector_end(char const *Id, char const *Label,
 	ImGui::PopID();
 }
 
-// the feeders of a substation in the combo
-void catenary_editor::render_feeder_outlets(catenary::substation const &station)
-{
-	auto &item{m_catenary.new_disconnector};
-	for (auto const &outlet : station.outlets)
-	{
-		auto const name{station.name + "." + outlet.name};
-		if (ImGui::Selectable(name.c_str(), name == item.outlet))
-			item.outlet = name;
-	}
-}
-
 // the feeder of a substation of this file whose disconnector it becomes
 void catenary_editor::render_disconnector_feeder(std::string_view const file)
 {
@@ -10520,13 +10694,10 @@ void catenary_editor::render_disconnector_feeder(std::string_view const file)
 	ImGui::SetNextItemWidth(220.0f * Global.ui_scale);
 	if (ImGui::BeginCombo(STR_C("Feeder"), item.outlet.empty() ? "-" : item.outlet.c_str()))
 	{
-		for (std::size_t k = 0; k < catenary_substation_size(); ++k)
-		{
-			auto const *station{catenary_substation_get(k)};
-			if (station == nullptr || catenary_substation_file(k) != file)
-				continue;
-			render_feeder_outlets(*station);
-		}
+		// none: the feeder, or another disconnector, can be picked on its row later
+		if (ImGui::Selectable("-", item.outlet.empty()))
+			m_catenary.new_disconnector.outlet.clear();
+		feeder_items(file, {}, m_catenary.new_disconnector.outlet);
 		ImGui::EndCombo();
 	}
 }
@@ -10569,8 +10740,9 @@ void catenary_editor::catenary_disconnector_make(std::string const &file, bool c
 	tool.status = format(item.feeder ? STR_C("Disconnector %s with the feeder cable, closed") : STR_C("Disconnector %s between the chains, open"), made.name.c_str());
 	if (across)
 		tool.status = format(STR_C("Disconnector %s across the section insulator at %s, closed"), made.name.c_str(), made.from_point.c_str());
-	// the feeder takes it as its way into the catenary
+	// the feeder takes it as its way into the catenary; the next one doesn't take the same feeder
 	catenary_feeder_link(file, made.name);
+	tool.new_disconnector.outlet.clear();
 }
 
 // a new disconnector (the user 2026-12-13: placing them had to be simpler): a feeder one, from a chain to the cable of a feeder of a
@@ -14289,7 +14461,7 @@ bool catenary_editor::catenary_pull_next(TTrack &Track, int const Path)
 void catenary_editor::catenary_move_to_file(std::size_t const index)
 {
 	auto &tool{m_catenary};
-	std::string const target{tool.move_file};
+	auto const target{catenary_scene_file_name(tool.move_file)};
 	// the file of a layer takes the entries straight, another one is a catenary file of its own included by the active layer
 	auto const active{scene::Layers.active()};
 	if (catenary_layer_of(target) != 0)

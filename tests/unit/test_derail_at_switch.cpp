@@ -21,7 +21,7 @@ namespace {
 // how many of the lines hold the text
 auto told(test::log_capture const &Log, std::string_view const Text) {
 	auto const lines{Log.lines()};
-	return std::ranges::count_if(lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::count_if(lines, [Text](std::string_view const Line) { return Line.find(Text) != std::string_view::npos; });
 }
 
 } // namespace

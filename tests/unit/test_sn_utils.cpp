@@ -7,6 +7,7 @@
 #include "scene/sn_utils.h"
 
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <sstream>
@@ -16,19 +17,14 @@
 namespace {
 
 // what the function writes
-template <typename Value_> std::string written(void (*Write)(std::ostream &, Value_), Value_ const Value) {
-	std::ostringstream stream;
-	Write(stream, Value);
-	return stream.str();
-}
-template <typename Value_> std::string written(void (*Write)(std::ostream &, Value_ const &), Value_ const &Value) {
+template <typename Value_> std::string written(std::invocable<std::ostream &, Value_ const &> auto const &Write, Value_ const &Value) {
 	std::ostringstream stream;
 	Write(stream, Value);
 	return stream.str();
 }
 
 // what the function reads from the bytes
-template <typename Value_> Value_ taken(Value_ (*Read)(std::istream &), std::string_view const Bytes) {
+auto taken(std::invocable<std::istream &> auto const &Read, std::string_view const Bytes) {
 	std::istringstream stream{std::string{Bytes}};
 	return Read(stream);
 }
