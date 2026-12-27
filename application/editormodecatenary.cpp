@@ -567,7 +567,15 @@ bool file_takes_entries(std::string const &File)
 	auto const files{catenary_scene_files()};
 	auto const fresh{catenary_scene_new_files()};
 	auto const included{std::ranges::find(files, File) != files.end() && std::ranges::find(fresh, File) == fresh.end()};
-	return included || catenary_file_name_valid(File);
+	return included || (catenary_file_name_valid(File) && false == catenary_scene_file_foreign(File));
+}
+
+// why the file takes no entries (file_takes_entries)
+std::string file_refusal(std::string const &File)
+{
+	if (catenary_file_name_valid(File))
+		return STR("This file is on the disk, but the scenery doesn't include it: it would be written over");
+	return STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
 }
 
 } // namespace
@@ -5501,7 +5509,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 	}
 	if (false == inserting && false == file_takes_entries(file))
 	{
-		tool.status = STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
+		tool.status = file_refusal(file);
 		return;
 	}
 	data.name = catenary_pole_name(file, inserting ? insert.chain : -1, inserting ? insert.after + 1 : 0);
@@ -7732,7 +7740,7 @@ void catenary_editor::catenary_press_mast()
 	std::string const file{tool.file};
 	if (false == file_takes_entries(file))
 	{
-		tool.status = STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
+		tool.status = file_refusal(file);
 		return;
 	}
 	gantry.name = catenary_scene_new_gantry_name(file);
@@ -9720,6 +9728,11 @@ void catenary_editor::catenary_power_place(glm::dvec3 const &Point)
 	if (tool.file[0] == '\0')
 	{
 		tool.status = STR("No catenary file: the substation would have nowhere to be written");
+		return;
+	}
+	if (false == file_takes_entries(tool.file))
+	{
+		tool.status = file_refusal(tool.file);
 		return;
 	}
 	catenary::substation station;
@@ -14937,7 +14950,7 @@ void catenary_editor::render_cantilever_file_section()
 			ImGui::SetTooltip("%s", STR_C("The catenary file follows the active layer again"));
 	}
 	if (tool.file[0] != '\0' && false == file_takes_entries(tool.file))
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it"));
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", file_refusal(tool.file).c_str());
 	// where it ends up: straight in the file of a layer, or a catenary file of its own and the layer whose file includes it
 	render_cantilever_file_target();
 	render_catenary_chain_state();

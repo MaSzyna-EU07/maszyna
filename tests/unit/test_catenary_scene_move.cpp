@@ -177,6 +177,70 @@ TEST_CASE("catenary scene: the outlet of a substation follows its disconnector t
 	}
 }
 
+namespace {
+
+// a chain of two poles in another file, with its feeder disconnector "sw"
+constexpr std::string_view feeder{
+	"node 1000 0 v0 suspension scheme 1115 1 at 100 5.5 0 rope 100 7.2 0 pole 1665 103.1 0 0 endsuspension\n"
+	"node 1000 0 v1 suspension scheme 1115 1 at 100 5.5 50 rope 100 7.2 50 pole 1665 103.1 0 50 endsuspension\n"
+	"node 1000 0 e chain power zas2 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions v0 v1 endchain\n"
+	"node 1000 0 sw disconnector number 3 state closed from e v0 to cable - enddisconnector\n"};
+
+} // namespace
+
+TEST_CASE("catenary scene: an outlet means the disconnector on a chain of its substation, not another one which came to its file") {
+	catalogue const read;
+	test::catenary_world::session const session{test::catenary_world::fittings::none};
+	load(line, "net.txt");
+	load(feeder, "third.txt");
+	catenary_scene_resolve();
+	REQUIRE(catenary_disconnector_size() == 3);
+	auto const outlet = [] { return catenary_substation_get(0)->outlets.front().disconnector; };
+	// "sw" of zas1 leaves the file of zas1, then the one of zas2 comes there under the name left free
+	CHECK(catenary_scene_move(0, "other.txt", true).renamed == 0);
+	CHECK(catenary_scene_move(6, "net.txt", true).renamed == 0);
+	CHECK(catenary_disconnector_file(2) == "net.txt");
+
+	SUBCASE("the other one given a new name") {
+		CHECK(catenary_disconnector_rename(2, "swb"));
+		CHECK(outlet() == "sw");
+	}
+	SUBCASE("its own given a new name") {
+		CHECK(catenary_disconnector_rename(0, "swa"));
+		CHECK(outlet() == "swa");
+	}
+}
+
+TEST_CASE("catenary scene: an outlet doesn't mean a disconnector between two chains") {
+	catalogue const read;
+	test::catenary_world::session const session{test::catenary_world::fittings::none};
+	load(line, "net.txt");
+	catenary_scene_resolve();
+	CHECK(catenary_scene_move(0, "other.txt", true).disconnectors == 2);
+	load("node 1000 0 w0 suspension scheme 1115 1 at 200 5.5 0 rope 200 7.2 0 pole 1665 203.1 0 0 endsuspension\n"
+	     "node 1000 0 w1 suspension scheme 1115 1 at 200 5.5 50 rope 200 7.2 50 pole 1665 203.1 0 50 endsuspension\n"
+	     "node 1000 0 g chain power ZAS1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions w0 w1 endchain\n"
+	     "node 1000 0 sw disconnector number 4 state open from g w0 to g w1 enddisconnector\n",
+	     "net.txt");
+	catenary_scene_resolve();
+	REQUIRE(catenary_disconnector_size() == 3);
+
+	CHECK(catenary_disconnector_rename(2, "swb"));
+	CHECK(catenary_substation_get(0)->outlets.front().disconnector == "sw");
+	CHECK(catenary_disconnector_rename(0, "swa"));
+	CHECK(catenary_substation_get(0)->outlets.front().disconnector == "swa");
+}
+
+TEST_CASE("catenary scene: a substation is the first entry of a new file") {
+	catalogue const read;
+	test::catenary_world::session const session{test::catenary_world::fittings::none};
+	catenary::substation station;
+	station.name = "zas1";
+	catenary_substation_add("power.txt", station);
+	CHECK(catenary_scene_new_files() == std::vector<std::string>{"power.txt"});
+	CHECK(catenary_scene_file_changed("power.txt"));
+}
+
 TEST_CASE("catenary scene: a file the scenery has, written another way, is the same file") {
 	catalogue const read;
 	test::catenary_world::session const session{test::catenary_world::fittings::none};
@@ -202,9 +266,15 @@ TEST_CASE("catenary scene: a chain doesn't go to a file which the scenery doesn'
 	auto const folder{std::filesystem::temp_directory_path() / "eu07_catenary_scene_move"};
 	std::filesystem::create_directories(folder);
 	std::ofstream{folder / "foreign.txt"} << "// of another scenery\n";
+	std::ofstream{folder / "empty.txt"} << "// all of it moved out\n";
 	auto const scenery{Global.asCurrentSceneryPath};
 	Global.asCurrentSceneryPath = folder.generic_string() + "/";
 
+	// included by the scenery, though it has no entries
+	catenary_scene_load("empty.txt");
+	CHECK_FALSE(catenary_scene_file_foreign("empty.txt"));
+	CHECK_FALSE(catenary_scene_file_foreign("new.txt"));
+	CHECK(catenary_scene_file_foreign("foreign.txt"));
 	auto const refused{catenary_scene_move(0, "foreign.txt", true)};
 	auto const moved{catenary_scene_move(0, "new.txt", true)};
 

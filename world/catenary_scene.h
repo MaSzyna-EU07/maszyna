@@ -137,6 +137,8 @@ void catenary_scene_target_request( std::string_view File );
 std::string catenary_scene_target_take();
 // the name under which the scenery has the file already, a catenary file or a layer; letter case, slashes and "./" apart. A new one: as it is
 std::string catenary_scene_file_name( std::string const &Wanted );
+// a file the scenery doesn't include, but the disk (or the world source) has it: entries put into it would be written over what it holds
+bool catenary_scene_file_foreign( std::string const &File );
 struct catenary_move_result {
     std::size_t suspensions { 0 };
     std::size_t chains { 0 };

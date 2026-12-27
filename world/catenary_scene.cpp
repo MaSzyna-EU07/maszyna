@@ -12587,6 +12587,15 @@ catenary_scene_load( std::string const &filename, double const *Offset ) {
     }
     if( tokens.empty() ) {
         ErrorLog( "Bad scenario: catenary file \"" + filename + "\" is missing or empty" );
+        // the scenery includes it all the same: the editor may put entries into it
+        known_files().layers.try_emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
+        if( file_named( filename ) == nullptr ) {
+            scene_file known;
+            known.name = filename;
+            if( Offset != nullptr ) { std::copy( Offset, Offset + 3, known.origin.begin() ); }
+            known.header = catenary_file_header( filename );
+            known_files().list.emplace_back( known );
+        }
         return;
     }
     catenary::suspension_file file;
@@ -13142,11 +13151,9 @@ mark_changed( std::string const &File ) {
     if( auto *file { file_named( File ) }; file != nullptr ) { file->changed = true; }
 }
 
-} // namespace
-
-std::size_t
-catenary_scene_add( std::string const &File, catenary::suspension const &Data ) {
-
+// a file the scenery doesn't have yet, for the first entry put into it
+void
+make_file( std::string const &File ) {
     if( file_named( File ) == nullptr ) {
         scene_file created;
         created.name = File;
@@ -13154,6 +13161,14 @@ catenary_scene_add( std::string const &File, catenary::suspension const &Data ) 
         created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
         known_files().list.emplace_back( created );
     }
+}
+
+} // namespace
+
+std::size_t
+catenary_scene_add( std::string const &File, catenary::suspension const &Data ) {
+
+    make_file( File );
     scene_suspension suspension;
     suspension.data = Data;
     // nowy wpis bez numeru słupa (zrobiony z ustawień innego miał jego numer): numer daje numerowanie albo ręczny wpis
@@ -13907,28 +13922,37 @@ move_disconnector( scene_disconnector &Item, linked_renames const &Renames, std:
     Item.file = File;
 }
 
-// the disconnector is on a chain supplied from the substation, the whole or a section of it
+// the span the feeder cable of the disconnector goes to is supplied from the substation, or without that span its chain, the whole or a
+// section of it. The names of the substations without regard to case, as the electrical network takes them
 bool
-fed_from( scene_disconnector const &Item, std::string const &Station ) {
+fed_from( std::size_t const Index, std::string const &Station ) {
+    auto const supplies { [ station = lower_case( Station ) ]( std::string const &Power ) { return lower_case( Power ) == station; } };
+    TTraction *span { nullptr };
+    int end { 0 };
+    if( catenary_disconnector_feed( Index, span, end ) ) { return supplies( span->asPowerSupplyName ); }
+    auto const &item { Disconnectors[ Index ] };
     return std::ranges::any_of( Chains, [ & ]( scene_chain const &Chain ) {
-        return false == Chain.removed && Chain.file == Item.file && disconnector_on( Item.data, Chain.data.name )
-            && ( Chain.data.power == Station || std::ranges::any_of( Chain.data.insulators, [ &Station ]( auto const &Insulator ) { return Insulator.power == Station; } ) ); } );
+        return false == Chain.removed && Chain.file == item.file && Chain.data.name == item.data.from_chain
+            && ( supplies( Chain.data.power ) || std::ranges::any_of( Chain.data.insulators, [ &supplies ]( auto const &Insulator ) { return supplies( Insulator.power ); } ) ); } );
 }
 
-// an outlet of the substation naming a disconnector means this one: the one in the file of the substation, and without one there that of
-// another file, as the electrical network looks for it by the name alone. Of more such ones that on a chain supplied from the substation
+// how well the disconnector fits an outlet of the substation naming it: on a chain supplied from it, then in its file
+int
+outlet_fit( scene_substation const &Station, std::size_t const Index ) {
+    return ( fed_from( Index, Station.data.name ) ? 2 : 0 ) + ( Disconnectors[ Index ].file == Station.file ? 1 : 0 );
+}
+
+// an outlet of the substation naming a disconnector means this one. The electrical network looks for it by the name alone, in all the
+// files, among those with a feeder cable; of more such ones the best fitting, and this one where they fit alike
 bool
 outlet_means( scene_substation const &Station, std::string_view const Name, std::size_t const Index ) {
-    auto const &item { Disconnectors[ Index ] };
-    if( item.data.name != Name ) { return false; }
-    if( item.file == Station.file ) { return true; }
-    auto rival { false };
-    for( auto const &other : Disconnectors ) {
-        if( other.removed || &other == &item || other.data.name != Name ) { continue; }
-        if( other.file == Station.file ) { return false; }
-        rival = rival || fed_from( other, Station.data.name );
+    auto const feeder { [ Name ]( scene_disconnector const &Item ) { return false == Item.removed && Item.data.name == Name && Item.data.to_chain == "cable"; } };
+    if( false == feeder( Disconnectors[ Index ] ) ) { return false; }
+    auto const fit { outlet_fit( Station, Index ) };
+    for( std::size_t other = 0; other < Disconnectors.size(); ++other ) {
+        if( other != Index && feeder( Disconnectors[ other ] ) && outlet_fit( Station, other ) > fit ) { return false; }
     }
-    return false == rival || fed_from( item, Station.data.name );
+    return true;
 }
 
 // the outlets of the substations, in whichever file they are, follow the new name of the disconnector they mean
@@ -14012,9 +14036,10 @@ same_file_key( std::string const &Name ) {
 
 std::string stored_only_file( std::string const &Path );
 
-// a file the scenery doesn't have, but the disk (or the world source) does: another scenery may use it
+} // namespace
+
 bool
-foreign_file( std::string const &File ) {
+catenary_scene_file_foreign( std::string const &File ) {
     if( file_named( File ) != nullptr ) { return false; }
     for( std::size_t layer = 1; layer <= scene::Layers.size(); ++layer ) {
         auto const handle { static_cast<scene::layer_handle>( layer ) };
@@ -14024,8 +14049,6 @@ foreign_file( std::string const &File ) {
     std::error_code error;
     return std::filesystem::exists( path, error ) || false == stored_only_file( path ).empty();
 }
-
-} // namespace
 
 std::string
 catenary_scene_file_name( std::string const &Wanted ) {
@@ -14047,7 +14070,7 @@ catenary_scene_move( std::size_t const Index, std::string const &Wanted, bool co
     // two spellings of one file would be two files here, written one over the other
     auto const File { catenary_scene_file_name( Wanted ) };
     if( Index >= Suspensions.size() || Suspensions[ Index ].removed || File.empty() || Suspensions[ Index ].file == File ) { return result; }
-    if( foreign_file( File ) ) {
+    if( catenary_scene_file_foreign( File ) ) {
         result.on_disk = true;
         return result;
     }
@@ -14061,13 +14084,7 @@ catenary_scene_move( std::size_t const Index, std::string const &Wanted, bool co
     result.disconnectors = entries.disconnectors.size();
     result.renamed = renames.count;
     if( false == Apply ) { return result; }
-    if( file_named( File ) == nullptr ) {
-        scene_file created;
-        created.name = File;
-        created.created = true;
-        created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
-        known_files().list.emplace_back( created );
-    }
+    make_file( File );
     auto const poles { anchor_poles( entries ) };
     move_entries( entries, renames, File );
     auto const repointed { repoint_anchors( poles, renames, File ) };
@@ -14946,6 +14963,7 @@ std::string catenary_substation_file( std::size_t const Index ) { return ( Index
 
 std::size_t
 catenary_substation_add( std::string const &File, catenary::substation const &Data ) {
+    make_file( File );
     Substations.emplace_back( Data, File, false );
     mark_changed( File );
     ++disconnector_state().generation;
@@ -15583,13 +15601,7 @@ reassemble_gantry_neighbours( std::size_t const Index, catenary::gantry const &B
 
 std::size_t
 catenary_gantry_add( std::string const &File, catenary::gantry const &Data ) {
-    if( file_named( File ) == nullptr ) {
-        scene_file created;
-        created.name = File;
-        created.created = true;
-        created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
-        known_files().list.emplace_back( created );
-    }
+    make_file( File );
     scene_gantry gantry;
     gantry.data = Data;
     gantry.data.number = {};
