@@ -27,7 +27,7 @@ using Handles = std::vector<layer_handle>;
 // a scenery of a few files in a folder of its own, the files themselves missing unless a test writes them
 class LayersOfTest {
   public:
-	LayersOfTest() { Global.asCurrentSceneryPath = folder.path(); }
+	LayersOfTest() { Global.asCurrentSceneryPath = m_folder.path(); }
 	~LayersOfTest() { Global.asCurrentSceneryPath = m_path; }
 	LayersOfTest(LayersOfTest const &) = delete;
 	LayersOfTest &operator=(LayersOfTest const &) = delete;
@@ -35,22 +35,23 @@ class LayersOfTest {
 	// a file included by the one open now, left open
 	layer_handle include(std::string const &Name, bool const Parameters = false, bool const Fixed = false) {
 		m_offset += 20;
-		return layers.open(Name, scene::include_site{null_handle, {m_offset, m_offset + 10}, Parameters, Fixed});
+		return m_layers.open(Name, scene::include_site{null_handle, {m_offset, m_offset + 10}, Parameters, Fixed});
 	}
 	// the same, closed again
 	layer_handle file(std::string const &Name, bool const Parameters = false, bool const Fixed = false) {
 		auto const handle{include(Name, Parameters, Fixed)};
-		layers.close();
+		m_layers.close();
 		return handle;
 	}
+
+	test::scratch_folder const &folder() const { return m_folder; }
+	scene::node_layers &layers() { return m_layers; }
 
   private:
 	std::string m_path{Global.asCurrentSceneryPath};
 	std::streamoff m_offset{0};
-
-  public:
-	test::scratch_folder folder{"layer_rules"};
-	scene::node_layers layers;
+	test::scratch_folder m_folder{"layer_rules"};
+	scene::node_layers m_layers;
 };
 
 std::string whyNotWritable(scene::node_layers const &Layers, layer_handle const Layer) {
@@ -98,7 +99,7 @@ std::string const ofTemplate{"it's a part of an include template (.inc)"};
 
 TEST_CASE("scenery layers: the file includes stand under one another, also once merged") {
 	LayersOfTest scenery;
-	auto &layers{scenery.layers};
+	auto &layers{scenery.layers()};
 	auto const root{layers.open("root.scn")};
 	auto const outer{scenery.include("outer.scm")};
 	auto const inner{scenery.include("inner.scm")};
@@ -132,7 +133,7 @@ TEST_CASE("scenery layers: the file includes stand under one another, also once 
 
 TEST_CASE("scenery layers: a file which can't be written back isn't edited nor given anything") {
 	LayersOfTest scenery;
-	auto &layers{scenery.layers};
+	auto &layers{scenery.layers()};
 	auto const root{layers.open("root.scn")};
 	auto const plain{scenery.file("plain.scm")};
 	auto const twice{scenery.file("twice.scm")};
@@ -182,7 +183,7 @@ TEST_CASE("scenery layers: a file which can't be written back isn't edited nor g
 
 TEST_CASE("scenery layers: why a node can't be edited") {
 	LayersOfTest scenery;
-	auto &layers{scenery.layers};
+	auto &layers{scenery.layers()};
 	auto const root{layers.open("root.scn")};
 	auto const parameters{scenery.file("parameters.scm", true)};
 	layers.close();
@@ -211,7 +212,7 @@ TEST_CASE("scenery layers: why a node can't be edited") {
 
 TEST_CASE("scenery layers: which of them can be removed") {
 	LayersOfTest scenery;
-	auto &layers{scenery.layers};
+	auto &layers{scenery.layers()};
 	layers.UseStore(std::make_shared<OneFileStore>("stored.scm"));
 	auto const root{layers.open("root.scn")};
 	auto const plain{scenery.file("plain.scm")};
@@ -246,7 +247,7 @@ TEST_CASE("scenery layers: which of them can be removed") {
 
 TEST_CASE("scenery layers: all of them shown again but the removed ones, with what they include") {
 	LayersOfTest scenery;
-	auto &layers{scenery.layers};
+	auto &layers{scenery.layers()};
 	auto const root{layers.open("root.scn")};
 	auto const outer{scenery.include("outer.scm")};
 	auto const inner{scenery.file("inner.scm")};
@@ -271,7 +272,7 @@ TEST_CASE("scenery layers: all of them shown again but the removed ones, with wh
 
 TEST_CASE("scenery layers: which includes of templates can be removed") {
 	LayersOfTest scenery;
-	auto &layers{scenery.layers};
+	auto &layers{scenery.layers()};
 	layers.open("root.scn");
 	auto const plain{scenery.include("plain.scm")};
 	layers.instance_begin("tree.inc", {100, 120});
@@ -303,7 +304,7 @@ TEST_CASE("scenery layers: which includes of templates can be removed") {
 
 TEST_CASE("scenery layers: the comment lines of the editor in their files, not those of other tools") {
 	LayersOfTest scenery;
-	auto &layers{scenery.layers};
+	auto &layers{scenery.layers()};
 	std::string const text{"//$n A title\r\n"
 	                       "//$p 1 2\r\n"
 	                       "  //$p\t3 4 \r\n"
@@ -320,8 +321,8 @@ TEST_CASE("scenery layers: the comment lines of the editor in their files, not t
 	                       "//$a old.scn\r\n"
 	                       "//$f a.txt\r\n"
 	                       "//$n gradeline 9"};
-	scenery.folder.write("root.scn", text);
-	scenery.folder.write("marked.scm", "//$p 6\n");
+	scenery.folder().write("root.scn", text);
+	scenery.folder().write("marked.scm", "//$p 6\n");
 	auto const root{layers.open("root.scn")};
 	auto const marked{scenery.file("marked.scm")};
 	auto const missing{scenery.file("missing.scm")};
@@ -359,7 +360,7 @@ TEST_CASE("scenery layers: the comment lines of the editor in their files, not t
 
 TEST_CASE("scenery layers: the comment lines of a file held by a package") {
 	LayersOfTest scenery;
-	auto &layers{scenery.layers};
+	auto &layers{scenery.layers()};
 	layers.UseStore(std::make_shared<OneFileStore>("stored.scm"));
 	layers.open("root.scn");
 	auto const stored{scenery.file("stored.scm")};

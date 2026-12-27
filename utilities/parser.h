@@ -81,6 +81,8 @@ class cParser //: public std::stringstream
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
     explicit cParser( parser_tape::reader &Tape );
+    cParser( cParser const & ) = delete;
+    cParser &operator=( cParser const & ) = delete;
     // asks the substitution at each include directive of this file (not of the files it includes) whether to read another text in
     // place of the run of includes from there on
     void substituteIncludes( include_substitution Substitution ) { mSubstitution = std::move( Substitution ); }

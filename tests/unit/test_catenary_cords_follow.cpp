@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <format>
+#include <functional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -29,7 +30,7 @@ std::string chainOf(std::string const &name, std::string const &card, double con
 		text += std::format("node 1000 0 {0}{1} suspension scheme {2} at {3} 5.5 {4} rope {3} 7.2 {4} pole 1665 {5} 0 {4} endsuspension\n", name, pole, card, x, pole * 60, x + 3.1);
 		members += std::format(" {}{}", name, pole);
 	}
-	return text + std::format("node -1 0 {} chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C {} suspensions{} endchain\n", name, rest, members);
+	return std::format("{}node -1 0 {} chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C {} suspensions{} endchain\n", text, name, rest, members);
 }
 
 void load(std::string const &entries) {
@@ -46,8 +47,8 @@ void load(std::string const &entries) {
 }
 
 // everything that stands, whatever the order it was put up in
-std::multiset<std::string> standing() {
-	std::multiset<std::string> lines;
+std::multiset<std::string, std::less<>> standing() {
+	std::multiset<std::string, std::less<>> lines;
 	std::istringstream dump{test::catenary_world::dump(true)};
 	for (std::string line; std::getline(dump, line);) {
 		lines.insert(line);
