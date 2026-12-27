@@ -613,7 +613,7 @@ void ray_tracing::retire(bottom const &Structure, std::uint64_t const Value)
 }
 
 // the triangles of a strip or a fan as indices; none: no memory for them
-std::shared_ptr<buffer> ray_tracing::make_indices(std::uint32_t const Primitives, bool const Strip)
+std::shared_ptr<buffer> ray_tracing::make_indices(std::uint32_t const Primitives, bool const Strip) const
 {
 	auto const bytes{sizeof(std::uint32_t) * 3 * static_cast<VkDeviceSize>(Primitives)};
 	auto generated{std::make_shared<buffer>()};

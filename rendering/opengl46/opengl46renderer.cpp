@@ -7418,7 +7418,7 @@ TDynamicObject *opengl46_renderer::Cab_Probe_Vehicle() const
 
 void opengl46_renderer::Render_cab_probe()
 {
-	auto *vehicle{Cab_Probe_Vehicle()};
+	TDynamicObject const *vehicle{Cab_Probe_Vehicle()};
 	glm::vec3 center{0.f};
 	glm::vec3 extent{0.f};
 	if ((vehicle != nullptr) && (false == m_locallights.cab_bounds(vehicle->mdKabina, m_geometry, center, extent)))

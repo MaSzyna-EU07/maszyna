@@ -1527,31 +1527,32 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		// the train is past it, or went another way
 		return true;
 	}
+	using enum boar_state;
 	switch (Animal.state)
 	{
-	case boar_state::alarmed:
+	case alarmed:
 		if (Now >= Animal.time)
 		{
 			showBoar(Animal, boar_clip::startle, Animal.clip, Startframe, Animal.time);
-			Animal.state = boar_state::startled;
+			Animal.state = startled;
 		}
 		break;
-	case boar_state::startled:
+	case startled:
 		if (Now >= Animal.time + Boarstartletime)
 		{
 			Animal.time += Boarstartletime;
 			Animal.look = look_index(Animal.heading, Front - boar_at(*Animal.model), Boarlooks);
 			showBoar(Animal, boar_clip::start, Animal.look, Startframe, Animal.time);
 			Animal.moved = Now;
-			Animal.state = boar_state::starting;
+			Animal.state = starting;
 		}
 		break;
-	case boar_state::starting:
+	case starting:
 		set_off(Herd, Animal, Now);
 		break;
-	case boar_state::running:
+	case running:
 		return gallop(Herd, Animal, distance, Speed, Now);
-	case boar_state::veering:
+	case veering:
 		veer_off(Animal, Now);
 		break;
 	default:
