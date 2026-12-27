@@ -49,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -56,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <stdexcept>
 #include <set>
+#include <tuple>
 
 namespace scene {
 
@@ -3777,6 +3779,72 @@ basic_region::find_traction( glm::dvec3 const &Point, TTraction const *Other, in
         }
     }
     return { tractionnearest, endpointnearest };
+}
+
+namespace {
+
+// the place of the middle of a cell in centimetres, to find the cell a reach names
+std::tuple<long long, long long, long long> centreKey( glm::dvec3 const &Centre ) {
+
+    return { std::llround( Centre.x * 100.0 ), std::llround( Centre.y * 100.0 ), std::llround( Centre.z * 100.0 ) };
+}
+
+} // namespace
+
+std::vector<basic_cell *>
+basic_section::TractionEndCells() {
+
+    std::vector<basic_cell *> cells;
+    for( auto &cell : m_cells ) {
+        if( cell.holds_traction_end() ) { cells.push_back( &cell ); }
+    }
+    return cells;
+}
+
+void
+basic_section::RaiseCellReach( basic_cell &Cell, float const Radius ) {
+
+    Cell.reach( Radius );
+    m_area.radius = std::max(
+        m_area.radius,
+        static_cast<float>( glm::length( m_area.center - Cell.area().center ) + Cell.area().radius ) );
+    note_radius( m_area.radius );
+}
+
+std::vector<basic_region::cell_reach>
+basic_region::TractionCellReach() {
+
+    std::vector<cell_reach> reach;
+    for( auto *section : m_sections | std::views::values ) {
+        if( section == nullptr ) { continue; }
+        for( auto const *cell : section->TractionEndCells() ) {
+            reach.emplace_back( cell->area().center, cell->area().radius );
+        }
+    }
+    return reach;
+}
+
+std::size_t
+basic_region::RaiseCellReach( std::span<cell_reach const> const Reach ) {
+
+    std::map<std::tuple<long long, long long, long long>, std::pair<basic_section *, basic_cell *>> cells;
+    for( auto *section : m_sections | std::views::values ) {
+        if( section == nullptr ) { continue; }
+        for( auto *cell : section->TractionEndCells() ) {
+            cells.try_emplace( centreKey( cell->area().center ), section, cell );
+        }
+    }
+    std::size_t refused { 0 };
+    for( auto const &reach : Reach ) {
+        auto const found { traction_reach::Sane( reach ) ? cells.find( centreKey( reach.centre ) ) : cells.end() };
+        if( found == cells.end() ) {
+            ++refused;
+            continue;
+        }
+        auto &[ section, cell ] { found->second };
+        section->RaiseCellReach( *cell, reach.radius );
+    }
+    return refused;
 }
 
 // finds sections inside specified sphere. returns: list of sections

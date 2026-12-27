@@ -1973,6 +1973,37 @@ reads of the scenario file and of the file of consists, read back from its text 
 statements and the file of consists as written, a file gone keeps its trainsets from the index before, and a newer version is
 refused.
 
+**The reach of the cells of the catenary** (27.12.2026). The old catenary joins the end of a section to a span of the next one
+(`connect_section_end()` in `world/Traction.cpp`) through `basic_region::find_traction()`, which looks only in the cells whose area
+reaches the end. The area of a cell grows with every node put into it, the models and the shapes too, so what the catenary is joined
+to depends on how far the models in the cells reach when `InitTraction()` runs. A load which streams the surroundings
+(`world.load.tiles`) has made only the models around the camera by then, so without more it would join some ends otherwise than the
+load of the text: on baltyk_km 143 spans got another resistance to their power source, and the pantograph of et21-20 another voltage.
+The load which makes the packages therefore writes `scenery/source/<scenario>.reach.eu07` beside the index of the scenario
+(`world/tractionreach.h`): a file of the binary form of the kind `ESTR` whose fields are a uint32 layout (1), a uint32 count and, for
+each cell with an end of a traction piece registered in it, its middle as three float64 and the radius of its area as a float32, as
+the load of the text has them just before it joins the catenary. A load which streams the surroundings reads it before it joins the
+catenary and makes each cell named by its middle reach at least that far, and the area of its section enclose it, as a node put into
+the cell does (`basic_region::RaiseCellReach()`); the cells then reach exactly as far as in the text, as what they hold is a part of
+what the text put into them. A reader refuses a newer layout, a file of another kind, broken fields and a value no load writes (a
+number not finite, a radius negative or over 100 000 km; the cells of baltyk_km reach up to 2957 km in the text, from what they
+hold), and passes over a cell whose middle is of no cell with an end of a traction
+piece here, with one line in the log. Without the file, a load which streams logs one line and joins the catenary as the models made
+so far let it, as before.
+
+A file of its own rather than a field of the index or of the packages, so that a build which reads version 8 reads the packages and
+the index as before and doesn't look at it. The editor and eu07-package don't write it: an edit of the catenary or of the models
+near it keeps the file as the last compile wrote it, and until the next compile a load which streams joins the catenary by those
+radii, which may then differ from what the edited text would give; a cell whose middle no longer holds an end of a traction piece is
+passed over. A compile writes it anew. Only the search of `connect_section_end()` reads the reach: the farther area changes nothing
+else a load of the text wouldn't have, since the text's cells reach at least as far.
+
+Check: unit tests (`test_traction_reach.cpp`: the cells back bit for bit, a file of a newer layout, of another kind, cut short, with
+bytes over or with a value no load writes refused; `tests/world/test_traction_reach_region.cpp`: an end whose partner lies in a cell
+reached only through a long track in it, found in the region of the text, not found without the track, found once the reach of the
+text is raised, and a reach of no cell or not sane refused), and the physics logs of the vehicles from the packages with the tiles
+against the text on baltyk_km, td, tomaszewo_test01 and l053_poranek.
+
 **Records** (version 7 of the package, 22.12.2026). The target of E3 is a world format with no text in it: every statement the game
 reads is kept as typed fields, not as the words of its statement. A package of version 6 still holds most of a run as text, and
 only the uses of the templates as instance records. Version 7 adds the records: a statement of a type of records is kept in a

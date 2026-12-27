@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <deque>
 #include <array>
+#include <span>
 #include <stack>
 #include <string_view>
 #include <unordered_set>
@@ -33,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/nodeends.h"
 #include "world/Track.h"
 #include "world/Traction.h"
+#include "world/tractionreach.h"
 #include "audio/sound.h"
 #include "input/command.h"
 #include "utilities/utilities.h"
@@ -175,6 +177,9 @@ struct scratch_data {
 
     bool initialized { false };
 	bool time_initialized { false };
+    // the reach of the cells of the catenary as the load of the text had it when it joined the catenary, for the packages it makes
+    // (world/tractionreach.h); none of a load which streams the surroundings
+    std::vector<traction_reach::Cell> tractionreach;
 };
 
 // the turn, the scale and the origin which hold where a point of the scenery is read applied to it, before it goes into the world
@@ -331,6 +336,14 @@ public:
     // registers provided traction piece in the lookup directory of the cell
     void
         register_end( TTraction *Traction );
+    // whether an end of a traction piece is registered in the cell, which find_traction() then looks at
+    bool
+        holds_traction_end() const {
+            return false == m_directories.traction.empty(); }
+    // makes the area of the cell reach at least as far from its middle as given (basic_region::RaiseCellReach())
+    void
+        reach( float const Radius ) {
+            m_area.radius = std::max( m_area.radius, Radius ); }
     void
         erase( TTrack *Path );
     void
@@ -808,6 +821,12 @@ public:
     bounding_area const &
         area() const {
             return m_area; }
+    // the cells with an end of a traction piece registered in them (basic_region::TractionCellReach())
+    std::vector<basic_cell *>
+        TractionEndCells();
+    // makes the area of the cell reach at least as far as given, and the area of the section enclose it, as a node put in the cell does
+    void
+        RaiseCellReach( basic_cell &Cell, float Radius );
     // the largest radius any section has reached, the reach the lookup of the sections near a point on the tiles of a curved body adds
     // to the radius it looks in
     static
@@ -981,6 +1000,18 @@ public:
     // finds a traction piece located nearest to specified point, sharing section with specified other piece and powered in specified direction. returns: located traction piece
     std::tuple<TTraction *, int>
         find_traction( glm::dvec3 const &Point, TTraction const *Other, int const Currentdirection );
+    // the reach of a cell with an end of a traction piece in it: its middle and the radius of its area. find_traction() above looks for the
+    // partner of the end of a section only in the cells whose area reaches the end, and the area grows with every node put in the cell, the
+    // models and the shapes too, so the catenary is joined by what else the cells hold when InitTraction() runs
+    using cell_reach = traction_reach::Cell;
+    // the reach of the cells with an end of a traction piece in them, in the order of their sections and cells
+    std::vector<cell_reach>
+        TractionCellReach();
+    // makes the area of each cell named by its middle reach at least as far as given (the reach of a load with every node of the
+    // scenery in it, TractionCellReach()). returns how many are refused: no cell with an end of a traction piece and that middle here, or
+    // a radius which is not finite, negative or larger than any cell gets
+    std::size_t
+        RaiseCellReach( std::span<cell_reach const> Reach );
     // finds sections inside specified sphere. returns: list of sections
     std::vector<basic_section *> const &
         sections( glm::dvec3 const &Point, float const Radius );
