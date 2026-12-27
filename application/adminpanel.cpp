@@ -332,9 +332,9 @@ void adminpanel_ui::renderChat(Room const &Shown) const
 // the whole map into the window
 void adminpanel_ui::fitMap(ImVec2 const &Size)
 {
-	constexpr auto far{std::numeric_limits<double>::max()};
-	glm::dvec2 least{far};
-	glm::dvec2 most{-far};
+	constexpr auto furthest{std::numeric_limits<double>::max()};
+	glm::dvec2 least{furthest};
+	glm::dvec2 most{-furthest};
 	for (auto const &segment : client.Map().segments)
 	{
 		for (auto const &end : {glm::dvec2{segment.x, segment.y}, glm::dvec2{segment.z, segment.w}})

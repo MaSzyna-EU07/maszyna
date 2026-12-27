@@ -30,7 +30,7 @@ constexpr std::uint16_t protocolError{1002};
 constexpr std::uint16_t wrongKind{1003};
 constexpr std::uint16_t tooBig{1009};
 
-std::string small(std::string_view const text)
+std::string lowered(std::string_view const text)
 {
 	std::string out{text};
 	std::ranges::transform(out, out.begin(), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
@@ -68,17 +68,17 @@ Headers readHeaders(std::string_view request)
 	while (false == request.empty())
 	{
 		auto value{takeUntil(request, "\r\n")};
-		auto const name{small(takeUntil(value, ":"))};
+		auto const name{lowered(takeUntil(value, ":"))};
 		value = trimmed(value);
 		headers.host = headers.host || name == "host";
 		headers.origin = headers.origin || name == "origin";
 		if (name == "upgrade")
 		{
-			headers.upgrade = small(value);
+			headers.upgrade = lowered(value);
 		}
 		else if (name == "connection")
 		{
-			headers.connection += small(value) + ',';
+			headers.connection += lowered(value) + ',';
 		}
 		else if (name == "sec-websocket-version")
 		{
