@@ -9,6 +9,7 @@
 #include "vehicle.h"
 
 #include "physics/brakes.h"
+#include "physics/consistbraking.h"
 
 namespace test {
 
@@ -29,6 +30,7 @@ public:
 		    driving(loco), Speed, Seconds,
 		    [this, &Each](double) {
 			    acknowledge_cabsignal();
+			    blend();
 			    if (Each) {
 				    Each();
 			    }
@@ -44,6 +46,7 @@ public:
 				cab().SecuritySystemReset();
 			}
 			loco.step({0.15, Gradient, catenary_3kv}, heldStep);
+			blend();
 		}
 	}
 	// the lever of the electrodynamic brake
@@ -74,13 +77,22 @@ public:
 	double force() { return cab().Ft() * 0.001; }
 
 	vehicle loco;
+	// the braking blended after each step, as the vehicle with the driver does it in the game
+	// (TDynamicObject::distributeInductionBraking())
+	bool blended{false};
 
 private:
+	void blend() {
+		if (blended) {
+			blending.Update(cab(), {&cab()}, {}, heldStep);
+		}
+	}
 	void acknowledge_cabsignal() {
 		if (cab().SecuritySystem.is_cabsignal_blinking() && cab().SecuritySystem.has_separate_acknowledge()) {
 			cab().SecuritySystem.cabsignal_reset();
 		}
 	}
+	physics::ConsistBrakeBlending blending;
 };
 
 } // namespace test

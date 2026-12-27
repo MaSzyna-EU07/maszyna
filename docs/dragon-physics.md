@@ -33,6 +33,9 @@ each number where it comes from: the text (t), read off a curve (c), worked out 
   With the limit on, a full braking by the train brake is 102 kN of the motors and no air besides. One asking for less is
   as without the limit, with inverters out too (assumed: D2 speaks of the most force only). That it is off at the start is
   assumed as well. The cab has no lamp for it yet, a press is written to the log.
+- The lever of the electrodynamic brake asks for a share of the full service braking (about 102 kN), as with every induction motor
+  drive of the game. The motors give their 150 kN, or the 102 kN of the limit, and no air comes; with half of the inverters out
+  they give 75 kN and the air about 1 bar, and with all of them out the air brakes alone, up to 2.9 bar.
 - The overcharge of `OMPAuto` comes in when the handle is back at 4.9 bar, and a braking lets it out by 0.03 bar/s, so that
   a full braking after a short release ends at the same pressure as any other; the first seconds of it may be weaker.
 - Vehicles in multiple keep their own limit: the button works in the vehicle with the driver.

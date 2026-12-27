@@ -329,3 +329,73 @@ TEST_CASE("Dragon: the current the AI sands from is over that of the full force"
 		CHECK(most < 0.75 * rig.cab().ImaxHi());
 	}
 }
+
+TEST_CASE("Dragon: the lever of the electrodynamic brake as the game blends it") {
+	// the game asks for the lever's share of the full service braking, about 102 kN, and the air gives what the motors don't
+	for (auto const *path : {e6act, e6mst}) {
+		CAPTURE(path);
+		HeldLocomotive rig{definition::source(path)};
+		rig.blended = true;
+		auto const &cylinders{rig.cab().brakes.cylinderPressure};
+		auto const brake{[&rig](int const Inverters) {
+			rig.keep_inverters(Inverters);
+			rig.lever(1.0);
+			rig.hold(60.0, 40.0);
+			return -rig.force();
+		}};
+		CHECK(brake(6) == doctest::Approx(150.0).epsilon(0.01));
+		CHECK(cylinders < 0.1);
+		CHECK(brake(3) == doctest::Approx(75.0).epsilon(0.01));
+		MESSAGE("half of the inverters: ", cylinders, " bar");
+		CHECK(75.0 + 102.0 * cylinders / 2.9 == doctest::Approx(102.0).epsilon(0.1));
+		CHECK(brake(0) == doctest::Approx(0.0));
+		CHECK(cylinders == doctest::Approx(2.9).epsilon(0.03));
+		// the limit, which only the E6MST has: the air adds nothing to the 102 kN
+		rig.press(2);
+		CHECK(brake(6) == doctest::Approx(path == e6mst ? 102.0 : 150.0).epsilon(0.01));
+		CHECK(cylinders < 0.1);
+		// under Vh0 the lever asks for nothing, of the air neither
+		rig.hold(3.0, 20.0);
+		CHECK(rig.force() == doctest::Approx(0.0));
+		CHECK(cylinders < 0.1);
+		rig.lever(0.0);
+		rig.hold(60.0, 20.0);
+		CHECK(rig.force() == doctest::Approx(0.0));
+		CHECK(cylinders < 0.1);
+	}
+}
+
+TEST_CASE("Dragon: the train brake and an emergency braking are the same with the blending of the game") {
+	auto const braked{[](char const *Path, int const Inverters, bool const Limit, int const Position, bool const Blended) {
+		test::reseed_random();
+		HeldLocomotive rig{definition::source(Path)};
+		rig.blended = Blended;
+		auto &cab{rig.cab()};
+		rig.hold(60.0, 120.0);
+		rig.keep_inverters(Inverters);
+		if (Limit) {
+			rig.press(2);
+		}
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(Position));
+		rig.hold(60.0, 40.0);
+		return std::pair{-rig.force(), cab.brakes.cylinderPressure};
+	}};
+	for (auto const *path : {e6act, e6mst}) {
+		for (auto const inverters : {6, 3}) {
+			for (auto const limit : {false, true}) {
+				for (auto const position : {bh_FB, bh_EB}) {
+					CAPTURE(path);
+					CAPTURE(inverters);
+					CAPTURE(limit);
+					CAPTURE(position);
+					auto const [force, cylinders]{braked(path, inverters, limit, position, false)};
+					auto const [blendedforce, blendedcylinders]{braked(path, inverters, limit, position, true)};
+					CHECK(blendedforce == doctest::Approx(force).epsilon(0.001));
+					CHECK(blendedcylinders == doctest::Approx(cylinders).epsilon(0.001));
+					// an emergency braking by the air alone
+					CHECK((blendedforce < 1.0) == (position == bh_EB));
+				}
+			}
+		}
+	}
+}
