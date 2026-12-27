@@ -2074,7 +2074,7 @@ texture_bank::mark_as_needed( texture_handle const Texture, bool const Near ) {
 }
 
 void
-texture_bank::unload( texture_handle const Texture ) {
+texture_bank::unload( texture_handle const Texture, bool const Drawn ) {
 
     if( ( Texture <= 0 )
      || ( Texture >= static_cast<texture_handle>( m_textures.size() ) ) ) {
@@ -2082,7 +2082,7 @@ texture_bank::unload( texture_handle const Texture ) {
     }
     auto const &[ source, timestamp ] { m_textures[ Texture ] };
     auto &texture { *source };
-    if( ( timestamp != resource_timestamp() )
+    if( ( ( false == Drawn ) && ( timestamp != resource_timestamp() ) )
      || ( true == texture.busy() ) // another thread of the renderer makes it
      || ( ( true == texture.resident() ) && ( texture.get_id() == 0 ) ) // failed to load
      || ( true == texture.is_static )
