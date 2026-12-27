@@ -228,6 +228,7 @@ class sky_occlusion
 		std::vector<float> surface; // four per texel, gpu_upload_surface()
 		std::vector<track_ref> trackrefs; // a texel between the rails: its track and the place on it, for the snow on it
 		double milliseconds{0.0};
+		bool occludes{false}; // a texel holds something back: not all of them are neutral
 	};
 	enum class slot_state
 	{
@@ -242,6 +243,7 @@ class sky_occlusion
 		slot_state state{slot_state::empty};
 		std::uint64_t signature{0};
 		bool regather{false}; // the scenery of the tile changed: gathered again, the old result kept until the new one comes
+		bool occludes{false}; // tile_result::occludes of what the maps hold
 	};
 
 	void start(int const Level);

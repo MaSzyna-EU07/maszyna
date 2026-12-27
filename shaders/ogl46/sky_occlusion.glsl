@@ -39,7 +39,8 @@ bool sky_occlusion_texels(vec2 world, out vec2 uv, out vec4 weights, out float f
 // the surface (a wall reads the ground in front of it, not the roof above it). both are turned into the axes of the maps first
 vec2 sky_occlusion_world(vec3 world, vec3 worldnormal)
 {
-	if (sky_occlusion_origin.w <= 0.0)
+	// (center.z 0: nothing in the maps holds the light back)
+	if ((sky_occlusion_origin.w <= 0.0) || (sky_occlusion_center.z <= 0.0))
 		return vec2(1.0);
 	world = mat3(sky_occlusion_frame) * world;
 	worldnormal = mat3(sky_occlusion_frame) * worldnormal;
@@ -80,7 +81,8 @@ vec2 sky_occlusion_world(vec3 world, vec3 worldnormal)
 // the sky. World: its offset from the camera along the world axes, turned into the axes of the maps first
 float sky_occlusion_cover(vec3 world)
 {
-	if (sky_occlusion_origin.w <= 0.0)
+	// (center.z 0: nothing in the maps holds the light back)
+	if ((sky_occlusion_origin.w <= 0.0) || (sky_occlusion_center.z <= 0.0))
 		return 0.0;
 	world = mat3(sky_occlusion_frame) * world;
 	vec2 uv;

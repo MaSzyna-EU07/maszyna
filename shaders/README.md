@@ -37,7 +37,8 @@ source, compile the binaries again (or delete them): a binary older than its sou
   binding, every loose uniform an explicit location: SPIR-V has no names to link by. The locations of the inputs and outputs
   of `ogl46/` are one table for all the shaders (a name has the same location everywhere), see `ogl46/common.glsl`.
 * The settings of the game (`SHADOWMAP_ENABLED`, `ENVMAP_ENABLED`, `MOTIONBLUR_ENABLED`, `POSTFX_ENABLED`,
-  `EXTRAEFFECTS_ENABLED`, `OUTPUT_GAMMA`) are `const bool` (specialization constants in the binaries, `ogl46/settings.glsl`):
+  `EXTRAEFFECTS_ENABLED`, `OUTPUT_GAMMA`, and the four of `gfx.shading`: `SCREEN_EFFECTS_ENABLED`, `SKY_OCCLUSION_ENABLED`,
+  `LAMP_DETAIL_ENABLED`, `SIMPLE_SHADING`) are `const bool` (specialization constants in the binaries, `ogl46/settings.glsl`):
   use them in `if`, not in `#if`.
 * A material shader names its textures and parameters with `#pragma texture(name, unit, components)` and
   `#pragma param(name, location, offset, size, default)`; a `.mat` file sets them as `texture_<name>:` and `param_<name>:`.

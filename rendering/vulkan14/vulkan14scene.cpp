@@ -2865,7 +2865,8 @@ vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const>
 	desc.depth_format = Depth;
 	desc.samples = Samples;
 	desc.view_mask = Viewmask;
-	desc.specialization = {Settings & 1u, (Settings >> 1) & 1u, (Settings >> 2) & 1u, (Settings >> 3) & 1u, (Settings >> 4) & 1u, (Settings >> 5) & 1u};
+	desc.specialization = {Settings & 1u, (Settings >> 1) & 1u, (Settings >> 2) & 1u, (Settings >> 3) & 1u, (Settings >> 4) & 1u, (Settings >> 5) & 1u,
+	                       (Settings >> 6) & 1u, (Settings >> 7) & 1u, (Settings >> 8) & 1u, (Settings >> 9) & 1u};
 	desc.name = Name;
 	if (gfx::IsGuardedFragment(Fragment->name))
 		desc.guard = vk14::PipelineGuard::driverCrash;
@@ -3022,7 +3023,9 @@ namespace
 std::uint32_t scene_pipeline_settings(vk14::target_formats const &Targets)
 {
 	auto const motion{Targets.colours > 1};
-	return (Global.gfx_shadergamma ? 1u : 0u) | (Global.gfx_shadowmap_enabled ? 2u : 0u) | (Global.gfx_envmap_enabled ? 4u : 0u) | (motion ? 8u : 0u) | 16u | (Global.gfx_extraeffects ? 32u : 0u);
+	return (Global.gfx_shadergamma ? 1u : 0u) | (Global.gfx_shadowmap_enabled ? 2u : 0u) | (Global.gfx_envmap_enabled ? 4u : 0u) | (motion ? 8u : 0u) | 16u | (Global.gfx_extraeffects ? 32u : 0u) |
+	       (Global.ShadesScreenEffects() ? 64u : 0u) | (Global.ShadesSkyOcclusion() ? 128u : 0u) | (Global.ShadesLampDetail() ? 256u : 0u) |
+	       (Global.ShadesSimply() ? 512u : 0u);
 }
 
 // the key a pipeline of a program is kept by in the map of the program (vk14::scene_program::pipelines)

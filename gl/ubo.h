@@ -203,7 +203,8 @@ namespace gl
         // x the size of the maps, metres, y their texels across, z the distance from the middle of the maps (the larger of the ones
         // along x and z) the occlusion fades out from, w the distance it fades over
         glm::vec4 sky_occlusion_params;
-        // xy the middle of the maps (the main camera they follow) less the camera of the pass, world x and z, metres; zw unused
+        // xy the middle of the maps (the main camera they follow) less the camera of the pass, world x and z, metres; z 1
+        // when a texel of the maps holds the light back, 0 when none does and they needn't be read; w unused
         glm::vec4 sky_occlusion_center;
         // the drawing of the probe of the cab (cabprobe.glsl), set for it only: the sun (the moon) coming in through the windows. xyz
         // the direction towards it in the space of the probe, w 1 when it lights the probe (CAB_PROBE_MASK_TEX holds the cab); rgb its

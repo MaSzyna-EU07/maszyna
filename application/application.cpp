@@ -1883,6 +1883,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.vr = true;
 		Global.FinalizeConfig();
 	}
+	// after the last settings file: a level a later one puts back to full takes nothing away
+	Global.LimitToShading();
 	// the list of the saved games is in the launcher, which a scenery named in eu07.ini would load instead of
 	if ((editwithoutscenery || Global.launcher_saved_games) && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();

@@ -55,6 +55,29 @@ Old `eu07.ini` files still load. These entries are read and ignored, with a line
 | `gfx.lights.clustered yes/no` | `yes` | `yes`: every lit vehicle headlight within 1 km lights the surroundings (see below). `no`: the shading goes through the first `dynamiclights` headlights only, as the old renderer did; useful to compare images or to work around a problem |
 | `gfx.lights.clusterheatmap yes/no` | `no` | debug view: the number of lights in each cluster, drawn over the image |
 
+### Level of the shading
+
+For graphics cards too weak for all of the effects below, the ones built into processors among them. One key takes away what
+costs the most, in both renderers.
+
+| `gfx.shading` | What is left out |
+|---|---|
+| `full` (default) | nothing: the keys of the effects decide |
+| `medium` | the reflections of the scene (`gfx.ssr`, `gfx.raytracing`), and the contact shadows; the ambient occlusion is put on the finished image, with fewer samples (`gfx.postfx.ao.lighting no`, `gfx.postfx.ao.quality 1 2`); the clouds, the volumetric fog, the occlusion of the sky, the probe of the cab and the shadows of the lamps at `low`; MSAA of 2 samples; the shadows of the sun up to 150 m. Without the first ones the depth of the scene isn't drawn before its colour |
+| `low` | also the ambient occlusion, the volumetric fog, the probe of the cab, the shadows of the lamps and the headlights, and MSAA; the shadows of the sun up to 100 m in maps of 1024, and the simpler levels of the models from about 0.7 of their distance, with half of the range of the scenery (`gfx.drawrange.factor.max 0.5`), and the image in a smaller format (`gfx.format.color r11f_g11f_b10f`, OpenGL only); the rough reflections from the plain mipmaps (`gfx.envmap.ggx no`) |
+| `simple` | also the clouds, the motion blur and the reflections of the surroundings (`gfx.envmap.enabled no`); the shadows of the sun up to 75 m, and the light of the surfaces is worked out in a shorter way: harder edges of the shadows of the sun, no highlights on rough surfaces, highlights which may flicker on fine normal maps |
+
+- The level only takes away: an effect which `eu07.ini` has off, or lower than the level, stays so. Any other value is `full`.
+- The maps of `gfx.skyvisibility` stay at every level, at `low`: they keep the rain and the light of the sky out from under the
+  roofs, and the snow is laid by them. Away from tunnels and roofs they cost next to nothing.
+- Without `gfx.ssr` the drops on the windscreens show no picture of the scene.
+- Read at the start. The shaders are made without the code of what the level leaves out, so an effect turned on later in a debug
+  window doesn't show. The settings in the log are those left after the level.
+- The models too small for a few texels of the map of the shadows of the sun cast none from `medium` down
+  (`gfx.shadow.smallcasters` 1, 2 and 4).
+- `taa` and the upscalers (`dlss`, `fsr`, `metalfx`) stay as `gfx.antialiasing` has them. The resolution is a separate choice too:
+  `gfx.buffer.percent`.
+
 ### Sky light and exposure
 
 All of these are optional; a missing entry takes the default. The switches can also be changed while the simulator

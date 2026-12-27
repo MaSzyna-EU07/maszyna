@@ -155,10 +155,14 @@ std::string gl::glsl_settings_defines()
         "#define MOTIONBLUR_ENABLED_VALUE " + value(Global.gfx_motion_vectors()) + "\n"
         "#define POSTFX_ENABLED_VALUE " + value(!Global.gfx_skippipeline) + "\n"
         "#define EXTRAEFFECTS_ENABLED_VALUE " + value(Global.gfx_extraeffects) + "\n"
-        "#define OUTPUT_GAMMA_VALUE " + value(Global.gfx_shadergamma) + "\n";
+        "#define OUTPUT_GAMMA_VALUE " + value(Global.gfx_shadergamma) + "\n"
+        "#define SCREEN_EFFECTS_ENABLED_VALUE " + value(Global.ShadesScreenEffects()) + "\n"
+        "#define SKY_OCCLUSION_ENABLED_VALUE " + value(Global.ShadesSkyOcclusion()) + "\n"
+        "#define LAMP_DETAIL_ENABLED_VALUE " + value(Global.ShadesLampDetail()) + "\n"
+        "#define SIMPLE_SHADING_VALUE " + value(Global.ShadesSimply()) + "\n";
 }
 
-std::array<GLuint, 6> gl::glsl_settings_values()
+std::array<GLuint, 10> gl::glsl_settings_values()
 {
     // in the order of gl::shader_setting
     return {
@@ -167,7 +171,11 @@ std::array<GLuint, 6> gl::glsl_settings_values()
         static_cast<GLuint>(Global.gfx_motion_vectors()),
         static_cast<GLuint>(!Global.gfx_skippipeline),
         static_cast<GLuint>(Global.gfx_extraeffects),
-        static_cast<GLuint>(Global.gfx_shadergamma) };
+        static_cast<GLuint>(Global.gfx_shadergamma),
+        static_cast<GLuint>(Global.ShadesScreenEffects()),
+        static_cast<GLuint>(Global.ShadesSkyOcclusion()),
+        static_cast<GLuint>(Global.ShadesLampDetail()),
+        static_cast<GLuint>(Global.ShadesSimply()) };
 }
 
 bool gl::glsl_common_matches(std::string const &Basedir, std::vector<std::string> &Differences)
