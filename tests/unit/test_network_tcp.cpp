@@ -20,6 +20,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -52,7 +53,7 @@ class game_session {
 	}
 
 	// turns until the condition holds, 5 s at the most
-	bool until(function_ref<bool()> const Condition) {
+	bool until(function_ref<bool()> const Condition) const {
 		for (auto const end{std::chrono::steady_clock::now() + std::chrono::seconds(5)}; std::chrono::steady_clock::now() < end;) {
 			turn();
 			if (Condition())
@@ -70,7 +71,7 @@ class game_session {
 	}
 
 	// whether the client gets the frames of the server
-	bool gets_frames(network::client const &Client) {
+	bool gets_frames(network::client const &Client) const {
 		auto const before{Client.get_frame_counter()};
 		return until([this, &Client, before] {
 			push_frame();
@@ -262,4 +263,49 @@ TEST_CASE("network tcp: the connection of a peer refused is closed") {
 		CHECK(session.until([&] { return peer.closed(); }));
 	}
 	CHECK(session.gets_frames(session.join()));
+}
+
+TEST_CASE("network tcp: frames bigger than one write of the socket come whole and in their order") {
+	ready_to_load const ready;
+	auto &session{game_session::get()};
+	auto &client{session.join()};
+	REQUIRE(session.gets_frames(client));
+
+	// more than the buffers of the sockets hold, given before any of them is sent
+	auto constexpr count{100};
+	auto const before{client.get_frame_counter()};
+	for (auto number{0}; number < count; ++number) {
+		network::frame_info frame;
+		frame.render_dt = 0.02;
+		frame.dt = 0.02;
+		command_data command{};
+		command.command = user_command::aidriverenable;
+		command.payload = std::string(90000, static_cast<char>('a' + number % 26));
+		frame.commands[static_cast<std::uint32_t>(number + 1)].push_back(command);
+		session.server->push_delta(frame);
+	}
+	CHECK(session.until([&] { return client.get_frame_counter() >= before + count; }));
+
+	// the client is still the one it was, with each frame whole
+	auto next{0};
+	CHECK(session.until([&] {
+		session.push_frame();
+		auto const [dt, framesync, framecommands]{client.get_next_delta(1)};
+		for (auto const &[recipient, sequence] : framecommands) {
+			REQUIRE(sequence.size() == 1);
+			CHECK(recipient == static_cast<std::uint32_t>(next + 1));
+			CHECK(sequence.front().payload == std::string(90000, static_cast<char>('a' + next % 26)));
+			++next;
+		}
+		return next == count;
+	}));
+}
+
+TEST_CASE("network tcp: an address the game can't use is told of") {
+	auto &backend{*network::backend_list().at("tcp")};
+	for (auto const *address : {"", "127.0.0.1", "127.0.0.1:", "127.0.0.1:port", "127.0.0.1:70000", "127.0.0.1:0", "127.0.0.1:7424x", "server:7424"}) {
+		CAPTURE(address);
+		CHECK_THROWS_AS(backend.create_client(address), std::runtime_error);
+	}
+	CHECK(backend.create_client("127.0.0.1:7424") != nullptr);
 }

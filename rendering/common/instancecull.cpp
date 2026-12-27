@@ -46,7 +46,7 @@ TAnimModel *firstInstance(scene::basic_cell::instance_bucket const &Bucket)
 
 instance_cull::instance_cull()
 {
-	m_readbackdata.resize(gl::INSTANCE_COUNTER_HEADER + READBACK_ENTRIES);
+	m_checked.readback.resize(gl::INSTANCE_COUNTER_HEADER + READBACK_ENTRIES);
 }
 
 void instance_cull::begin_pass(pass_setup const &Setup)
@@ -57,17 +57,17 @@ void instance_cull::begin_pass(pass_setup const &Setup)
 	m_ran = true;
 	m_dispatched = false;
 	m_setup = Setup;
-	m_buckets.clear();
-	m_joblist.clear();
-	m_grouplist.clear();
-	m_drawgroups.clear();
-	m_lodlist.clear();
-	m_groupmap.clear();
-	m_sleepergroupmap.clear();
-	m_cpucounts.clear();
-	m_candidates = 0;
-	m_outputs = 0;
-	m_entries = 0;
+	m_queue.buckets.clear();
+	m_queue.jobs.clear();
+	m_queue.groups.clear();
+	m_queue.drawgroups.clear();
+	m_queue.lods.clear();
+	m_queue.groupmap.clear();
+	m_queue.sleepergroupmap.clear();
+	m_checked.counts.clear();
+	m_queue.candidates = 0;
+	m_queue.outputs = 0;
+	m_queue.entries = 0;
 	m_sleepertracks = 0;
 	m_sleepers = 0;
 	m_models = 0;
@@ -109,33 +109,33 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 	auto const distancemin{static_cast<float>(0.999 * (nearest * nearest * distancescale + distanceoffset))};
 	auto const distancemax{static_cast<float>(1.001 * (farthest * farthest * distancescale + distanceoffset))};
 
-	auto &groupmap{Sleepers ? m_sleepergroupmap : m_groupmap};
+	auto &groupmap{Sleepers ? m_queue.sleepergroupmap : m_queue.groupmap};
 	auto lookup{groupmap.find(Key)};
 	if (lookup == groupmap.end())
 	{
 		// lod bounds of the model, the same set Render_Instanced() splits the distance into bands with, found once for the model
-		auto const lodfirst{static_cast<std::uint32_t>(m_lodlist.size())};
+		auto const lodfirst{static_cast<std::uint32_t>(m_queue.lods.size())};
 		std::uint32_t lodcount{0};
 		{
 			// found by the first pass which asks, of the passes walked at the same time (walk_sync)
 			gfx::walk_sync::model_hold hold{Key.pModel};
 			auto const &lodbounds{Key.pModel->lod_bounds()};
-			m_lodlist.insert(m_lodlist.end(), lodbounds.begin(), lodbounds.end());
+			m_queue.lods.insert(m_queue.lods.end(), lodbounds.begin(), lodbounds.end());
 			lodcount = static_cast<std::uint32_t>(lodbounds.size());
 		}
 
 		// a tree crossfading its levels has the entries of its bands twice: the second set draws the instances again by the level
 		// they're fading to
 		auto const lodfade{(false == Sleepers) && m_setup.lodfade && Key.pModel->sways()};
-		group_data const group{static_cast<std::uint32_t>(m_grouplist.size()), m_entries, (lodcount + 1) * (lodfade ? 2u : 1u), distancemin, distancemax, lodfade};
-		m_grouplist.push_back({lodfirst, lodcount, m_entries, lodfade ? 1u : 0u});
-		m_entries += group.entrycount;
+		group_data const group{static_cast<std::uint32_t>(m_queue.groups.size()), m_queue.entries, (lodcount + 1) * (lodfade ? 2u : 1u), distancemin, distancemax, lodfade};
+		m_queue.groups.push_back({lodfirst, lodcount, m_queue.entries, lodfade ? 1u : 0u});
+		m_queue.entries += group.entrycount;
 		lookup = groupmap.try_emplace(Key, group).first;
 		if (m_setup.drawing)
 		{
 			// any instance of the group serves; it's only prepared and asked for its material
 			TAnimModel *instance{firstInstance(Bucket)};
-			m_drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax, lodfade);
+			m_queue.drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax, lodfade);
 		}
 	}
 	else
@@ -144,7 +144,7 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 		lookup->second.distancemax = std::max(lookup->second.distancemax, distancemax);
 		if (m_setup.drawing)
 		{
-			auto &drawgroup{m_drawgroups[lookup->second.index]};
+			auto &drawgroup{m_queue.drawgroups[lookup->second.index]};
 			drawgroup.distancemin = lookup->second.distancemin;
 			drawgroup.distancemax = lookup->second.distancemax;
 			if (drawgroup.instance == nullptr)
@@ -168,12 +168,12 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 	job.distanceorigin = packed_vec3{cache.recordorigin - m_setup.distancecamera};
 	job.count = static_cast<std::uint32_t>(cache.records.size());
 	job.group = lookup->second.index;
-	job.candidatestart = m_candidates;
+	job.candidatestart = m_queue.candidates;
 	job.flags = (Sleepers ? static_cast<std::uint32_t>(gl::instance_cull_job_flags::INSTANCE_JOB_SLEEPERS) : 0u);
-	m_joblist.push_back(job);
-	m_buckets.push_back(&Bucket);
-	m_candidates += job.count;
-	m_outputs += job.count * (lookup->second.lodfade ? 2u : 1u);
+	m_queue.jobs.push_back(job);
+	m_queue.buckets.push_back(&Bucket);
+	m_queue.candidates += job.count;
+	m_queue.outputs += job.count * (lookup->second.lodfade ? 2u : 1u);
 	if (Sleepers)
 	{
 		++m_sleepertracks;
@@ -221,7 +221,7 @@ void instance_cull::place(scene::basic_cell::instance_bucket const &Bucket)
 		// buckets: when those of all of them don't fit in the buffer together, some pass would start it over in every frame,
 		// so a buffer started over again in the same or the next frame grows
 		std::int64_t live{count + count / 4};
-		for (auto const *bucket : m_buckets)
+		for (auto const *bucket : m_queue.buckets)
 			live += bucket->cache->records.size() + bucket->cache->records.size() / 4;
 		if (auto const again{shared.restarted && (m_setup.frame - shared.restartframe <= 1)}; (2 * live * RECORD_SIZE > record_buffer_size()) || again)
 			resize_record_buffer(std::max(2 * live * RECORD_SIZE, 2 * record_buffer_size()));
@@ -232,10 +232,10 @@ void instance_cull::place(scene::basic_cell::instance_bucket const &Bucket)
 		m_counts.restarted = true;
 		++shared.recordgeneration;
 		shared.recordfill = 0;
-		for (std::size_t job = 0; job < m_buckets.size(); ++job)
+		for (std::size_t job = 0; job < m_queue.buckets.size(); ++job)
 		{
-			allocate(*m_buckets[job]);
-			m_joblist[job].first = m_buckets[job]->cache->gpufirst;
+			allocate(*m_queue.buckets[job]);
+			m_queue.jobs[job].first = m_queue.buckets[job]->cache->gpufirst;
 		}
 	}
 	allocate(Bucket);
@@ -244,17 +244,17 @@ void instance_cull::place(scene::basic_cell::instance_bucket const &Bucket)
 void instance_cull::refresh_places()
 {
 	auto const &shared{*m_records};
-	if (auto const moved{std::ranges::any_of(m_buckets, [&](scene::basic_cell::instance_bucket const *Bucket) { return (Bucket->cache->gpugeneration != shared.recordgeneration) || Bucket->cache->gpustale; })}; moved)
+	if (auto const moved{std::ranges::any_of(m_queue.buckets, [&](scene::basic_cell::instance_bucket const *Bucket) { return (Bucket->cache->gpugeneration != shared.recordgeneration) || Bucket->cache->gpustale; })}; moved)
 	{
-		for (auto const *bucket : m_buckets)
+		for (auto const *bucket : m_queue.buckets)
 		{
 			place(*bucket);
 		}
 	}
 	// another pass which started the buffer over placed the buckets it shares with this one anew, current again
-	for (std::size_t job = 0; job < m_buckets.size(); ++job)
+	for (std::size_t job = 0; job < m_queue.buckets.size(); ++job)
 	{
-		m_joblist[job].first = m_buckets[job]->cache->gpufirst;
+		m_queue.jobs[job].first = m_queue.buckets[job]->cache->gpufirst;
 	}
 }
 
@@ -262,7 +262,7 @@ bool instance_cull::dispatch_begin()
 {
 	m_occlusion = false;
 	m_twophase = false;
-	return (m_inpass && !m_joblist.empty());
+	return (m_inpass && !m_queue.jobs.empty());
 }
 
 void instance_cull::frustum_planes(std::array<glm::vec4, 6> &Planes) const
@@ -286,46 +286,46 @@ void instance_cull::frustum_sides(std::array<glm::vec4, cFrustum::max_sides> &Si
 
 void instance_cull::dispatch_end()
 {
-	m_cpucounts.assign(m_entries, 0);
+	m_checked.counts.assign(m_queue.entries, 0);
 	m_dispatched = true;
 }
 
 void instance_cull::draw_result(std::uint32_t const Draws, std::uint32_t const Prepassdraws, std::uint32_t const Calls, std::uint32_t const Prepasscalls, double const Cputime)
 {
-	m_draws = Draws;
-	m_prepassdraws = Prepassdraws;
-	m_calls = Calls;
-	m_prepasscalls = Prepasscalls;
-	m_cputime = Cputime;
+	m_drawn.draws = Draws;
+	m_drawn.prepassdraws = Prepassdraws;
+	m_drawn.calls = Calls;
+	m_drawn.prepasscalls = Prepasscalls;
+	m_drawn.cputime = Cputime;
 }
 
 void instance_cull::cpu_result(scene::basic_cell::instance_bucket_key const &Key, std::vector<std::uint32_t> const &Bandcounts, bool const Sleepers)
 {
 	if (!m_dispatched)
 		return;
-	auto const &groupmap{Sleepers ? m_sleepergroupmap : m_groupmap};
+	auto const &groupmap{Sleepers ? m_queue.sleepergroupmap : m_queue.groupmap};
 	auto const lookup{groupmap.find(Key)};
 	if (lookup == groupmap.end())
 		return;
 	auto const &group{lookup->second};
 	for (std::size_t band = 0; band < std::min<std::size_t>(Bandcounts.size(), group.entrycount); ++band)
-		m_cpucounts[group.entryfirst + band] += Bandcounts[band];
+		m_checked.counts[group.entryfirst + band] += Bandcounts[band];
 }
 
 void instance_cull::cpu_instance(scene::basic_cell::instance_bucket_key const &Key, float const Distancesquared)
 {
 	if (!m_dispatched)
 		return;
-	auto const lookup{m_groupmap.find(Key)};
-	if (lookup == m_groupmap.end())
+	auto const lookup{m_queue.groupmap.find(Key)};
+	if (lookup == m_queue.groupmap.end())
 		return;
 	auto const &group{lookup->second};
-	auto const &lods{m_grouplist[group.index]};
+	auto const &lods{m_queue.groups[group.index]};
 	// the band the culling gives the distance: the number of bounds it reached
-	auto const first{m_lodlist.begin() + lods.lodfirst};
+	auto const first{m_queue.lods.begin() + lods.lodfirst};
 	auto const band{static_cast<std::uint32_t>(std::upper_bound(first, first + lods.lodcount, Distancesquared) - first)};
 	if (band < group.entrycount)
-		++m_cpucounts[group.entryfirst + band];
+		++m_checked.counts[group.entryfirst + band];
 }
 
 void instance_cull::end_pass()
@@ -337,18 +337,18 @@ void instance_cull::end_pass()
 	if (m_dispatched && !m_setup.drawing)
 	{
 		std::uint64_t total{0};
-		for (auto const count : m_cpucounts)
+		for (auto const count : m_checked.counts)
 			total += count;
-		m_cpupasses.emplace_back(m_setup.frame, m_cpucounts, total);
+		m_checked.passes.emplace_back(m_setup.frame, m_checked.counts, total);
 		// the gpu is never this far behind
-		while (m_cpupasses.size() > 8)
-			m_cpupasses.pop_front();
+		while (m_checked.passes.size() > 8)
+			m_checked.passes.pop_front();
 	}
 	m_lastsleepertracks = m_sleepertracks;
 	m_lastsleepers = m_sleepers;
 	m_lastmodels = m_models;
-	m_counts.jobs = static_cast<std::uint32_t>(m_joblist.size());
-	m_counts.candidates = m_candidates;
+	m_counts.jobs = static_cast<std::uint32_t>(m_queue.jobs.size());
+	m_counts.candidates = m_queue.candidates;
 	m_lastcounts = m_counts;
 	m_inpass = false;
 	m_dispatched = false;
@@ -356,31 +356,31 @@ void instance_cull::end_pass()
 
 void instance_cull::collect()
 {
-	if (!pop_counts(m_readbackdata.data()))
+	if (!pop_counts(m_checked.readback.data()))
 		return;
 
-	auto const frame{m_readbackdata[0]};
+	auto const frame{m_checked.readback[0]};
 	comparison result;
 	result.frame = frame;
-	result.occluded = m_readbackdata[3];
-	result.gputotal = m_readbackdata[1] - std::min(m_readbackdata[1], result.occluded);
-	result.entries = m_readbackdata[2];
-	result.first = m_readbackdata[4];
-	while (!m_cpupasses.empty() && m_cpupasses.front().frame != frame)
-		m_cpupasses.pop_front();
-	if (m_cpupasses.empty())
+	result.occluded = m_checked.readback[3];
+	result.gputotal = m_checked.readback[1] - std::min(m_checked.readback[1], result.occluded);
+	result.entries = m_checked.readback[2];
+	result.first = m_checked.readback[4];
+	while (!m_checked.passes.empty() && m_checked.passes.front().frame != frame)
+		m_checked.passes.pop_front();
+	if (m_checked.passes.empty())
 	{
 		// drawn from the gpu: nothing to compare with
-		m_last = result;
+		m_checked.last = result;
 		return;
 	}
 
-	auto const &cpu{m_cpupasses.front()};
+	auto const &cpu{m_checked.passes.front()};
 	result.cputotal = cpu.total;
 	result.compared = std::min<std::uint32_t>({result.entries, READBACK_ENTRIES, static_cast<std::uint32_t>(cpu.counts.size())});
 	for (std::uint32_t entry = 0; entry < result.compared; ++entry)
 	{
-		auto const gpu{m_readbackdata[gl::INSTANCE_COUNTER_HEADER + entry]};
+		auto const gpu{m_checked.readback[gl::INSTANCE_COUNTER_HEADER + entry]};
 		auto const difference{gpu > cpu.counts[entry] ? gpu - cpu.counts[entry] : cpu.counts[entry] - gpu};
 		if (difference > 0)
 		{
@@ -389,12 +389,12 @@ void instance_cull::collect()
 		}
 	}
 
-	m_last = result;
-	++m_comparedframes;
+	m_checked.last = result;
+	++m_checked.frames;
 	if ((result.mismatched > 0) || (result.gputotal != result.cputotal) || (result.entries != cpu.counts.size()))
-		++m_mismatchedframes;
+		++m_checked.mismatchedframes;
 	// only now: cpu refers to the pass
-	m_cpupasses.pop_front();
+	m_checked.passes.pop_front();
 }
 
 std::string instance_cull::info(std::string const &Label, bool const Occlusion) const
@@ -413,22 +413,22 @@ std::string instance_cull::info(std::string const &Label, bool const Occlusion) 
 	sleepers += std::format(", {} records sent{}", m_lastcounts.sentrecords, m_lastcounts.restarted ? ", record buffer started over" : "");
 	if (Global.gfx_gpucull == 1)
 	{
-		if (m_last.frame == 0)
+		if (m_checked.last.frame == 0)
 			return "\n" + Label + ": no result yet" + sleepers;
 		if (false == Occlusion)
-			return std::format("\n{}: {} instances drawn, {} bands; {} indirect draws in {} calls, cpu {} ms{}", Label, m_last.gputotal, m_last.entries, m_draws, m_calls, to_string(m_cputime, 3),
+			return std::format("\n{}: {} instances drawn, {} bands; {} indirect draws in {} calls, cpu {} ms{}", Label, m_checked.last.gputotal, m_checked.last.entries, m_drawn.draws, m_drawn.calls, to_string(m_drawn.cputime, 3),
 			                   sleepers);
-		auto const firstnote{m_twophase ? std::format(" ({} of them first, seen in the last frame)", m_last.first) : std::string{}};
+		auto const firstnote{m_twophase ? std::format(" ({} of them first, seen in the last frame)", m_checked.last.first) : std::string{}};
 		std::string_view occlusionnote{" (test off)"};
 		if (m_occlusion)
 			occlusionnote = (m_twophase ? " (also by one another)" : "");
-		return std::format("\n{}: {} instances drawn{}, {} hidden by occlusion{}, {} bands; {} indirect draws in {} calls (+{} depth prepass in {}), cpu {} ms{}", Label, m_last.gputotal, firstnote,
-		                   m_last.occluded, occlusionnote, m_last.entries, m_draws, m_calls, m_prepassdraws, m_prepasscalls, to_string(m_cputime, 3), sleepers);
+		return std::format("\n{}: {} instances drawn{}, {} hidden by occlusion{}, {} bands; {} indirect draws in {} calls (+{} depth prepass in {}), cpu {} ms{}", Label, m_checked.last.gputotal, firstnote,
+		                   m_checked.last.occluded, occlusionnote, m_checked.last.entries, m_drawn.draws, m_drawn.calls, m_drawn.prepassdraws, m_drawn.prepasscalls, to_string(m_drawn.cputime, 3), sleepers);
 	}
-	if (m_comparedframes == 0)
+	if (m_checked.frames == 0)
 		return "\n" + Label + ": no result yet" + sleepers;
-	return std::format("\n{}: {} instances (cpu {}), {} bands, {} differ (by up to {}); frames differing {} of {}{}", Label, m_last.gputotal, m_last.cputotal, m_last.entries, m_last.mismatched,
-	                   m_last.largestdifference, m_mismatchedframes, m_comparedframes, sleepers);
+	return std::format("\n{}: {} instances (cpu {}), {} bands, {} differ (by up to {}); frames differing {} of {}{}", Label, m_checked.last.gputotal, m_checked.last.cputotal, m_checked.last.entries, m_checked.last.mismatched,
+	                   m_checked.last.largestdifference, m_checked.mismatchedframes, m_checked.frames, sleepers);
 }
 
 } // namespace gfx

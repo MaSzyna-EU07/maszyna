@@ -11,6 +11,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -26,7 +27,7 @@ class SceneryFolder {
 	SceneryFolder &operator=(SceneryFolder const &) = delete;
 
 	void write(std::string const &Name, std::string const &Text) const { m_folder.write(Name, Text); }
-	std::optional<glm::dvec2> origin(std::string const &Name) const {
+	std::optional<glm::dvec2> origin(std::string_view const Name) const {
 		Global.SceneryFile = Name;
 		return georeference::scenery_origin();
 	}

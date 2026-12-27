@@ -14,6 +14,7 @@ struct Sound
 	float pitch{1.f};
 	bool playing{false};
 	bool combined{false}; // of several samples
+	bool ending{false}; // with a sound of its own for the end
 };
 // that of a source; one never asked for before is made
 Sound &sound(sound_source const &Source);
