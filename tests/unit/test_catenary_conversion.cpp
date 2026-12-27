@@ -249,8 +249,12 @@ TEST_CASE("catenary conversion: the network follows the cantilevers, the anchors
 		return line.substr(at, line.find(' ', at) - at);
 	}};
 	auto tubes{straight()};
-	for (auto at{tubes.find("sts1-3d.inc")}; at != std::string::npos; at = tubes.find("sts1-3d.inc"))
+	auto at{tubes.find("sts1-3d.inc")};
+	while (at != std::string::npos)
+	{
 		tubes.replace(at, 11, "sts1-3d160.inc");
+		at = tubes.find("sts1-3d.inc");
+	}
 	CHECK(type(convert(straight())) == "C120-2C");
 	// the silver tubes, for 160 km/h
 	CHECK(type(convert(tubes)) == "YwsC120-2C");
@@ -259,8 +263,12 @@ TEST_CASE("catenary conversion: the network follows the cantilevers, the anchors
 	CHECK(type(apart) == "YwsC120-2C-M");
 	CHECK(std::ranges::any_of(apart.lines, [](std::string const &L) { return L.find(" anchor device 0482 network YwsC120-2C-M ") != std::string::npos; }));
 	auto one{straight()};
-	for (auto at{one.find("10 3 0.06")}; at != std::string::npos; at = one.find("10 3 0.06"))
+	at = one.find("10 3 0.06");
+	while (at != std::string::npos)
+	{
 		one.replace(at, 9, "10 2 0.06");
+		at = one.find("10 3 0.06");
+	}
 	CHECK(type(convert(one)) == "C95-C");
 }
 

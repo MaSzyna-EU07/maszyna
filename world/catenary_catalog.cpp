@@ -52,7 +52,7 @@ std::string trimmed( std::string_view Text ) {
     return std::string( Text.substr( first, last - first + 1 ) );
 }
 
-// liczba na początku słowa, reszta słowa się nie liczy ("12abc" to 12); brak, gdy słowo nie zaczyna się od liczby albo się ona nie mieści
+// number at the start of a word, the rest of the word doesn't count ("12abc" is 12); none when the word doesn't start with a number or it is too large
 std::optional<int> integer_of( std::string const &Word ) {
     try { return std::stoi( Word ); }
     catch( std::invalid_argument const & ) { return std::nullopt; }
@@ -65,7 +65,7 @@ std::optional<double> real_of( std::string const &Word ) {
     catch( std::out_of_range const & ) { return std::nullopt; }
 }
 
-// karty: "1110-1119" (zakres) albo "0111"
+// cards: "1110-1119" (range) or "0111"
 bool cards_of( std::string_view const Word, std::vector<int> &Cards ) {
     auto const dash { Word.find( '-' ) };
     auto const from { integer_of( std::string { Word.substr( 0, dash ) } ) };
@@ -77,7 +77,7 @@ bool cards_of( std::string_view const Word, std::vector<int> &Cards ) {
     return true;
 }
 
-// wpisy katalogu, do których czytane są pliki
+// entries of the catalogue which the files are read into
 struct catalog_entries {
     std::vector<catalog_category> &categories;
     std::vector<catalog_group> &groups;
@@ -86,7 +86,7 @@ struct catalog_entries {
     std::map<std::string, int, std::less<>> &arms;
 };
 
-// czyta wpisy jednego pliku katalogu, wiersz po wierszu
+// reads the entries of a single file of the catalogue, line by line
 class catalog_reader {
 public:
     catalog_reader( catalog_entries const &Entries, std::string const &Source, std::vector<std::string> &Errors ) : entries( Entries ), source( Source ), errors( Errors ) {}
@@ -98,7 +98,7 @@ public:
         line = trimmed( line );
         if( line.empty() ) { return; }
         split();
-        if( words.empty() ) { return; } // same \v, \f, \r to też pusta linia
+        if( words.empty() ) { return; } // only \v, \f, \r are an empty line as well
         auto const &keyword { words.front() };
         if( keyword == "text" ) { read_text(); return; }
         if( keyword == "exec" ) { read_execution(); return; }
@@ -116,7 +116,7 @@ private:
     void report( std::string const &Reason ) {
         errors.push_back( std::format( "Catenary: file \"{}\" line {}: {}", source, number + 1, Reason ) );
     }
-    // słowa przed " : " i tytuł za nim
+    // words before " : " and the title after it
     void split() {
         std::string head { line };
         title.clear();
@@ -138,7 +138,7 @@ private:
         if( auto const execution { integer_of( words[ 1 ] ) }; execution.has_value() ) { lastgroup->executions.emplace_back( *execution, title ); }
         else { report( "bad execution number" ); }
     }
-    // arms <liczba przewodów jezdnych> <zestaw ramion> [<zestaw> ...]
+    // arms <number of the contact wires> <set of arms> [<set> ...]
     void read_arms() {
         auto const contacts { words.size() >= 3 ? integer_of( words[ 1 ] ).value_or( 0 ) : 0 };
         if( contacts < 1 || contacts > 2 ) { report( "\"arms\" needs the number of contact wires (1 or 2) and the arm sets" ); return; }
@@ -187,7 +187,7 @@ private:
         text = &entries.families.back().text;
     }
     bool has_group( std::string const &Id ) const { return std::ranges::any_of( entries.groups, [ &Id ]( catalog_group const &G ) { return G.id == Id; } ); }
-    // wpis rodziny od słowa K i jego wartości; false, gdy jest zły
+    // entry of a family from the word K and its values; false when it is wrong
     bool read_family_option( std::size_t &k, catalog_family &family ) {
         auto const &key { words[ k++ ] };
         if( key == "cards" ) { return read_cards( k, family, family.cards ); }
@@ -204,7 +204,7 @@ private:
         report( "family \"" + family.id + "\": unknown keyword \"" + key + "\"" );
         return false;
     }
-    // karty (wykonania) rodziny: kolejne słowa od cyfry
+    // cards (or executions) of a family: the consecutive words which begin with a digit
     bool read_cards( std::size_t &k, catalog_family const &family, std::vector<int> &numbers ) {
         while( k < words.size() && false == words[ k ].empty() && std::isdigit( static_cast<unsigned char>( words[ k ][ 0 ] ) ) ) {
             if( false == cards_of( words[ k++ ], numbers ) ) { report( "family \"" + family.id + "\": bad card \"" + words[ k - 1 ] + "\"" ); return false; }
@@ -235,10 +235,10 @@ private:
     catalog_entries entries;
     std::string const &source;
     std::vector<std::string> &errors;
-    // do którego wpisu dopisuje się "text"
+    // the entry which "text" is added to
     std::string *text { nullptr };
     catalog_group *lastgroup { nullptr };
-    // czytany wiersz
+    // line being read
     std::size_t number { 0 };
     std::string line;
     std::vector<std::string> words;
@@ -301,13 +301,13 @@ int structure_catalog::contacts_of( cantilever_scheme const &Scheme ) const {
 
 namespace {
 
-// dobór karty w rodzinach grupy
+// choice of a card in the families of a group
 class card_search {
 public:
-    // wymagania: karta i wykonanie wybrane przez użytkownika, położenie słupa i sieć
+    // requirements: the card and the version chosen by the user, the position of the mast and the catenary
     struct wanted {
         int card;
-        bool anyfamily;         // rodzina dobiera się z położenia, nie wskazana
+        bool anyfamily;         // the family is chosen from the position, not given
         bool curve;
         bool toward;
         int execution;
@@ -318,7 +318,7 @@ public:
     card_search( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, catalog_group const &Group, wanted const &Wanted )
         : catalog( Catalog ), cantilevers( Cantilevers ), group( Group ), want( Wanted ) {}
 
-    // pierwsza karta rodziny, której pasmo A obejmuje położenie
+    // the first card of a family whose range A covers the position
     bool within( catalog_family const &Candidate, catalog_pick &Pick ) const {
         for( auto const card : Candidate.cards ) {
             if( want.card > 0 && card != want.card ) { continue; }
@@ -331,7 +331,7 @@ public:
     }
 
 private:
-    // wykonanie karty: wybrane, a gdy takiego nie ma, pierwsze inne z tym pasmem A
+    // version of the card: the chosen one, and when there is none, the first other one with this range A
     bool execution_of( catalog_family const &Candidate, int const Card, catalog_pick &Pick ) const {
         cantilever_scheme const *other { nullptr };
         for( auto const &[ id, scheme ] : cantilevers.schemes() ) {
@@ -347,13 +347,13 @@ private:
         Pick.execution_changed = true;
         return true;
     }
-    // pasmo A: od dolnej granicy włącznie do górnej wyłącznie (jak w kartach: 1,45-1,75 i 1,75-2,05 nie zachodzą na siebie)
+    // range A: from the lower limit inclusive to the upper one exclusive (as on the cards: 1.45-1.75 and 1.75-2.05 don't overlap)
     bool in_band( cantilever_scheme const &Scheme ) const {
-        // karta z jednym A (peronowe: 4,70 / 5,00 / 5,30) - A w odległości do 0,15 m
+        // card with a single A (platform ones: 4.70 / 5.00 / 5.30) - A at a distance of up to 0.15 m
         if( Scheme.reach_max - Scheme.reach_min < 1e-6 ) { return std::abs( want.reach - Scheme.reach_min ) <= 0.15; }
         return want.reach >= Scheme.reach_min && want.reach < Scheme.reach_max;
     }
-    // ramiona na inną liczbę przewodów jezdnych niż sieć: to wykonanie nie wchodzi w grę
+    // arms for another number of contact wires than the catenary has: this version is out of the question
     bool holds_wires( cantilever_scheme const &Scheme ) const {
         if( want.contacts <= 0 ) { return true; }
         auto const holds { catalog.contacts_of( Scheme ) };
@@ -366,7 +366,7 @@ private:
     wanted want;
 };
 
-// położenie w komunikacie o braku karty
+// position in the message on a missing card
 std::string place_text( bool const Curve, bool const Toward ) {
     return std::string( Curve ? " on a curve" : " on a straight" ) + ( Toward ? ", wires towards the pole" : ", wires away from the pole" );
 }
@@ -380,7 +380,7 @@ catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog con
     auto const *group { Catalog.group( Group ) };
     if( group == nullptr ) { result.problem = "no group \"" + Group + "\" in the catalogue"; return result; }
     card_search const search { Catalog, Cantilevers, *group, { Card, Family.empty(), Curve, Toward, Execution, Reach, Contacts } };
-    // rodziny grupy: najpierw te, które dają wybrane wykonanie
+    // families of the group: first those which give the chosen version
     catalog_pick fallback;
     auto anyfamily { false };
     for( auto const &family : Catalog.families() ) {
@@ -394,7 +394,7 @@ catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog con
     if( fallback.scheme != nullptr ) { return fallback; }
     if( false == anyfamily ) { result.problem = "no family of the group fits"; return result; }
     result.problem = std::format( "no card of the group covers A = {:.2f} m{}", Reach, Family.empty() ? place_text( Curve, Toward ) : std::string() );
-    // bez filtra liczby przewodów karta by była: brakuje tylko wykonania z ramionami na tyle przewodów, ile ma sieć
+    // without the filter of the number of wires there would be a card: only a version with arms for as many wires as the catenary has is missing
     if( Contacts > 0 && pick_card( Catalog, Cantilevers, Group, Family, Card, Curve, Toward, Execution, Reach, 0 ).scheme != nullptr ) {
         result.problem = std::string( "no execution of the card holds " ) + ( Contacts == 1 ? "one contact wire" : "two contact wires" ) + " (the network of the chain has that many)";
     }
@@ -414,7 +414,7 @@ catalog_pick CardByHand( structure_catalog const &Catalog, cantilever_catalog co
         if( auto const holds { Catalog.contacts_of( scheme ) }; Contacts > 0 && holds > 0 && holds != Contacts ) { continue; }
         auto const changed { group->execution_user && scheme.execution != Execution };
         auto const off { std::max( { 0.0, scheme.reach_min - Reach, Reach - scheme.reach_max } ) };
-        // wybrane wykonanie przed innymi, potem najbliższe pasmo
+        // the chosen version before the others, then the nearest range
         if( result.scheme != nullptr && ( changed != result.execution_changed ? changed : off >= best ) ) { continue; }
         best = off;
         result.scheme = &scheme;

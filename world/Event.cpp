@@ -598,6 +598,10 @@ getvalues_event::init() {
     // NOTE: GetValues retrieves data only from first specified memory cell
     // TBD, TODO: allow retrieval from more than one cell?
     m_input.data_source = m_targets.front();
+    if( m_input.data_cell() == nullptr ) {
+        // the tracks keep an event which doesn't run, and a passive one is read by the drivers: with no cell there's nothing to read
+        m_passive = false;
+    }
 }
 
 // event type string
@@ -619,6 +623,7 @@ void
 getvalues_event::run_() {
 
     auto const *cell { m_input.data_cell() };
+    if( cell == nullptr ) { return; }
 
     WriteLog( "Type: GetValues - "
         + cell->name() + " - ["
@@ -648,6 +653,8 @@ getvalues_event::export_as_text_( std::ostream &Output ) const {
 void
 getvalues_event::send_command( TController &Controller ) {
 
+    if( m_input.data_cell() == nullptr ) { return; }
+
     Controller.PutCommand( input_text(), input_value( 1 ), input_value( 2 ), nullptr );
     m_input.data_cell()->StopCommandSent(); // komenda z komórki została wysłana
 }
@@ -655,33 +662,40 @@ getvalues_event::send_command( TController &Controller ) {
 bool
 getvalues_event::is_command() const {
     // info o komendzie z komórki
-    return m_input.data_cell()->StopCommand();
+    auto const *cell { m_input.data_cell() };
+    return ( cell != nullptr ) && cell->StopCommand();
 }
 
-// input data access
+// input data access. an event whose memory cell isn't in the scenery reads as one without data (basic_event)
 std::string
 getvalues_event::input_text() const {
 
-    return m_input.data_cell()->Text();
+    auto const *cell { m_input.data_cell() };
+    return cell != nullptr ? cell->Text() : input_event::input_text();
 }
 
 TCommandType
 getvalues_event::input_command() const {
 
-    return m_input.data_cell()->Command();
+    auto const *cell { m_input.data_cell() };
+    return cell != nullptr ? cell->Command() : input_event::input_command();
 }
 
 double
 getvalues_event::input_value( int Index ) const {
 
+    auto const *cell { m_input.data_cell() };
+    if( cell == nullptr ) { return input_event::input_value( Index ); }
+
     Index &= 1; // tylko 1 albo 2 jest prawidłowy
-    return Index == 1 ? m_input.data_cell()->Value1() : m_input.data_cell()->Value2();
+    return Index == 1 ? cell->Value1() : cell->Value2();
 }
 
 glm::dvec3
 getvalues_event::input_location() const {
 
-    return m_input.data_cell()->location(); // współrzędne podłączonej komórki pamięci
+    auto const *cell { m_input.data_cell() };
+    return cell != nullptr ? cell->location() : input_event::input_location(); // współrzędne podłączonej komórki pamięci
 }
 
 TMemCell const *
@@ -1383,6 +1397,23 @@ std::vector<scene::basic_node *> basic_event::target_nodes() const {
         }
     }
     return result;
+}
+
+void basic_event::forget(scene::basic_node const *Node) {
+    for (auto &target : m_targets) {
+        if (std::get<scene::basic_node *>(target) == Node) {
+            std::get<scene::basic_node *>(target) = nullptr;
+        }
+    }
+}
+
+void event_manager::forget(scene::basic_node const *Node) const {
+    for (auto *first : m_events) {
+        // with the events which share its name
+        for (auto *event = first; event != nullptr; event = event->m_sibling) {
+            event->forget(Node);
+        }
+    }
 }
 
 void

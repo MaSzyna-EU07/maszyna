@@ -1195,6 +1195,7 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 		base.material.clear(); // the first material of the palette, as the ground was
 		base.size = 0.f;
 		base.rotation = 0.f;
+		base.field.clear(); // no crop on it: neither its ruts nor its grass
 		// the grass back as the terrain grows it most: the first kind of the palette, where it was taken away
 		if (gone.grass != -2)
 			base.grass = m_streamer.grass_kinds().empty() ? -1 : 0;

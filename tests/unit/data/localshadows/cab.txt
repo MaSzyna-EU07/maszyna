@@ -1,0 +1,459 @@
+== the lamp alone, frame 100, draws 0
+  cab maps let go
+  cab maps let go
+  cab maps made: 1 of 1024, done
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  light 1: slot 0 near 0.0299999993 drawn 100 weights ( 0 0.0299999993 0.001953125 1 )
+
+cab light shadows: 1 of 1 1024 cubes, 10 drawcalls
+sizes 1024 0 0
+== the lamp alone, frame 101, draws none
+  light 1: slot 0 near 0.0299999993 drawn 100 weights ( 0 0.0299999993 0.001953125 1 )
+
+cab light shadows: 1 of 1 1024 cubes, 10 drawcalls
+sizes 1024 0 0
+== the lamp alone, frame 102, draws 0
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  light 1: slot 0 near 0.0299999993 drawn 102 weights ( 0 0.0299999993 0.001953125 1 )
+
+cab light shadows: 1 of 1 1024 cubes, 10 drawcalls
+sizes 1024 0 0
+== more than there are maps, frame 103, draws 0 1
+  cab maps let go
+  cab maps made: 2 of 1024, done
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  light 1: slot 0 near 0.0299999993 drawn 103 weights ( 0 0.0299999993 0.001953125 1 )
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 103 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 103 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot -1
+  light 6: slot 1 near 0.0500000007 drawn 103 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== more than there are maps, frame 104, draws none
+  light 1: slot 0 near 0.0299999993 drawn 103 weights ( 0 0.0299999993 0.001953125 1 )
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 103 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 103 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot -1
+  light 6: slot 1 near 0.0500000007 drawn 103 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== more than there are maps, frame 105, draws 0 1
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  light 1: slot 0 near 0.0299999993 drawn 105 weights ( 0 0.0299999993 0.001953125 1 )
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 105 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 105 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot -1
+  light 6: slot 1 near 0.0500000007 drawn 105 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== more than there are maps, frame 106, draws none
+  light 1: slot 0 near 0.0299999993 drawn 105 weights ( 0 0.0299999993 0.001953125 1 )
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 105 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 105 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot -1
+  light 6: slot 1 near 0.0500000007 drawn 105 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== more than there are maps, frame 107, draws 0 1
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  light 1: slot 0 near 0.0299999993 drawn 107 weights ( 0 0.0299999993 0.001953125 1 )
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 107 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 107 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot -1
+  light 6: slot 1 near 0.0500000007 drawn 107 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== one moved, frame 108, draws 1
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  light 1: slot 0 near 0.0299999993 drawn 107 weights ( 0 0.0299999993 0.001953125 1 )
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 108 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 108 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot -1
+  light 6: slot 1 near 0.0500000007 drawn 108 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 10 drawcalls
+sizes 1024 0 0
+== one moved, frame 109, draws 0
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  light 1: slot 0 near 0.0299999993 drawn 109 weights ( 0 0.0299999993 0.001953125 1 )
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 108 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 108 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot -1
+  light 6: slot 1 near 0.0500000007 drawn 108 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 10 drawcalls
+sizes 1024 0 0
+== one switched off, frame 110, draws 0 1
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 110 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 110 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot 0 near 0.25 drawn 110 weights ( 0 0.25 0.001953125 1 )
+  light 6: slot 1 near 0.0500000007 drawn 110 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== one switched off, frame 111, draws none
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 110 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 110 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot 0 near 0.25 drawn 110 weights ( 0 0.25 0.001953125 1 )
+  light 6: slot 1 near 0.0500000007 drawn 110 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== one switched off, frame 112, draws 1 0
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 112 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 112 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot 0 near 0.25 drawn 112 weights ( 0 0.25 0.001953125 1 )
+  light 6: slot 1 near 0.0500000007 drawn 112 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== and on, as the last, frame 113, draws none
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 112 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 112 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot 0 near 0.25 drawn 112 weights ( 0 0.25 0.001953125 1 )
+  light 6: slot 1 near 0.0500000007 drawn 112 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+  light 1: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== and on, as the last, frame 114, draws 1 0
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  light 5: slot -1
+  light 2: slot 1 near 0.0500000007 drawn 114 weights ( 1 0.0500000007 0.001953125 1 )
+  light 4: slot 1 near 0.0500000007 drawn 114 weights ( 1 0.0500000007 0.001953125 1 )
+  light 3: slot 0 near 0.25 drawn 114 weights ( 0 0.25 0.001953125 1 )
+  light 6: slot 1 near 0.0500000007 drawn 114 weights ( 1 0.0500000007 0.001953125 1 )
+  light 7: slot -1
+  light 1: slot -1
+
+cab light shadows: 2 of 2 1024 cubes, 21 drawcalls
+sizes 1024 0 0
+== the lamp under the top, level 3: near 0.150000006, slot in another vehicle -1
+== four lights, all of them refreshed in a frame, frame 116, draws 0 1 2 3
+  cab maps let go
+  cab maps let go
+  cab maps made: 1 of 1024, done
+  cab maps let go
+  cab maps made: 4 of 1024, done
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  cab map 2 begun, drawing 2
+  cab map 2 ended
+  cab map 3 begun, drawing 3
+  cab map 3 ended
+  light 0: slot 0 near 0.0299999993 drawn 116 weights ( 0 0.0299999993 0.001953125 2 )
+  light 1: slot 1 near 0.0299999993 drawn 116 weights ( 1 0.0299999993 0.001953125 2 )
+  light 2: slot 2 near 0.0299999993 drawn 116 weights ( 2 0.0299999993 0.001953125 2 )
+  light 3: slot 3 near 0.0299999993 drawn 116 weights ( 3 0.0299999993 0.001953125 2 )
+
+cab light shadows: 4 of 4 1024 cubes, 46 drawcalls
+sizes 1024 0 0
+== four lights, all of them refreshed in a frame, frame 117, draws 0 1 2 3
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  cab map 2 begun, drawing 2
+  cab map 2 ended
+  cab map 3 begun, drawing 3
+  cab map 3 ended
+  light 0: slot 0 near 0.0299999993 drawn 117 weights ( 0 0.0299999993 0.001953125 2 )
+  light 1: slot 1 near 0.0299999993 drawn 117 weights ( 1 0.0299999993 0.001953125 2 )
+  light 2: slot 2 near 0.0299999993 drawn 117 weights ( 2 0.0299999993 0.001953125 2 )
+  light 3: slot 3 near 0.0299999993 drawn 117 weights ( 3 0.0299999993 0.001953125 2 )
+
+cab light shadows: 4 of 4 1024 cubes, 46 drawcalls
+sizes 1024 0 0
+== four lights, all of them refreshed in a frame, frame 118, draws 0 1 2 3
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  cab map 2 begun, drawing 2
+  cab map 2 ended
+  cab map 3 begun, drawing 3
+  cab map 3 ended
+  light 0: slot 0 near 0.0299999993 drawn 118 weights ( 0 0.0299999993 0.001953125 2 )
+  light 1: slot 1 near 0.0299999993 drawn 118 weights ( 1 0.0299999993 0.001953125 2 )
+  light 2: slot 2 near 0.0299999993 drawn 118 weights ( 2 0.0299999993 0.001953125 2 )
+  light 3: slot 3 near 0.0299999993 drawn 118 weights ( 3 0.0299999993 0.001953125 2 )
+
+cab light shadows: 4 of 4 1024 cubes, 46 drawcalls
+sizes 1024 0 0
+== level 1, frame 119, draws 0 1 2 3
+  cab maps let go
+  cab maps let go
+  cab maps made: 4 of 512, done
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  cab map 2 begun, drawing 2
+  cab map 2 ended
+  cab map 3 begun, drawing 3
+  cab map 3 ended
+  light 0: slot 0 near 0.0299999993 drawn 119 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 119 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 119 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 119 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 46 drawcalls
+sizes 512 0 0
+== one moved, frame 120, draws 2
+  cab map 2 begun, drawing 2
+  cab map 2 ended
+  light 0: slot 0 near 0.0299999993 drawn 119 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 119 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 120 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 119 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 10 drawcalls
+sizes 512 0 0
+== one moved, frame 121, draws 0
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  light 0: slot 0 near 0.0299999993 drawn 121 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 119 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 120 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 119 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 10 drawcalls
+sizes 512 0 0
+== one moved, frame 122, draws 3
+  cab map 3 begun, drawing 3
+  cab map 3 ended
+  light 0: slot 0 near 0.0299999993 drawn 121 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 119 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 120 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 122 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 10 drawcalls
+sizes 512 0 0
+== two of them after a while, frame 133, draws 1 2
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  cab map 2 begun, drawing 2
+  cab map 2 ended
+  light 0: slot 0 near 0.0299999993 drawn 121 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 133 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 133 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 122 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 21 drawcalls
+sizes 512 0 0
+== two of them after a while, frame 134, draws 0 3
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 3 begun, drawing 3
+  cab map 3 ended
+  light 0: slot 0 near 0.0299999993 drawn 134 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 133 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 133 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 134 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 21 drawcalls
+sizes 512 0 0
+== two of them after a while, frame 135, draws none
+  light 0: slot 0 near 0.0299999993 drawn 134 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 133 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 133 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 134 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 21 drawcalls
+sizes 512 0 0
+== two of them after a while, frame 136, draws none
+  light 0: slot 0 near 0.0299999993 drawn 134 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 133 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 133 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 134 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 21 drawcalls
+sizes 512 0 0
+== two of them after a while, frame 137, draws 1 2
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  cab map 2 begun, drawing 2
+  cab map 2 ended
+  light 0: slot 0 near 0.0299999993 drawn 134 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 137 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 137 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 134 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 21 drawcalls
+sizes 512 0 0
+== two of them after a while, frame 138, draws 0 3
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 3 begun, drawing 3
+  cab map 3 ended
+  light 0: slot 0 near 0.0299999993 drawn 138 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 137 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 137 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 138 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 21 drawcalls
+sizes 512 0 0
+== two of them after a while, frame 139, draws none
+  light 0: slot 0 near 0.0299999993 drawn 138 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 137 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot 2 near 0.0299999993 drawn 137 weights ( 2 0.0299999993 0.00390625 0 )
+  light 3: slot 3 near 0.0299999993 drawn 138 weights ( 3 0.0299999993 0.00390625 0 )
+
+cab light shadows: 4 of 4 512 cubes, 21 drawcalls
+sizes 512 0 0
+== not drawn, frame 140, draws 1
+  light 0: slot 0 near 0.0299999993 drawn 138 weights ( 0 0.0299999993 0.00390625 0 )
+  light 20: slot -1
+
+cab light shadows: 2 of 4 512 cubes, 21 drawcalls
+sizes 512 0 0
+== fewer maps allowed, frame 141, draws 0 1
+  cab maps let go
+  cab maps let go
+  cab maps made: 2 of 512, done
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  light 0: slot 0 near 0.0299999993 drawn 141 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 141 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot -1
+  light 3: slot -1
+
+cab light shadows: 2 of 2 512 cubes, 21 drawcalls
+sizes 512 0 0
+== fewer maps allowed, frame 142, draws none
+  light 0: slot 0 near 0.0299999993 drawn 141 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 141 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot -1
+  light 3: slot -1
+
+cab light shadows: 2 of 2 512 cubes, 21 drawcalls
+sizes 512 0 0
+== another cab, frame 143, draws 0 1
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  light 0: slot 0 near 0.0299999993 drawn 143 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 143 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot -1
+  light 3: slot -1
+
+cab light shadows: 2 of 2 512 cubes, 21 drawcalls
+sizes 512 0 0
+== another vehicle, frame 144, draws 0 1
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  cab map 1 begun, drawing 1
+  cab map 1 ended
+  light 0: slot 0 near 0.0299999993 drawn 144 weights ( 0 0.0299999993 0.00390625 0 )
+  light 1: slot 1 near 0.0299999993 drawn 144 weights ( 1 0.0299999993 0.00390625 0 )
+  light 2: slot -1
+  light 3: slot -1
+
+cab light shadows: 2 of 2 512 cubes, 21 drawcalls
+sizes 512 0 0
+== no cab, frame 145, draws none
+
+cab light shadows: 0 of 2 512 cubes, 21 drawcalls
+sizes 512 0 0
+== the lights off, frame 146, draws none
+
+cab light shadows: 0 of 2 512 cubes, 21 drawcalls
+sizes 512 0 0
+== and on, frame 147, draws 0
+  cab map 0 begun, drawing 0
+  cab map 0 ended
+  light 0: slot 0 near 0.0299999993 drawn 147 weights ( 0 0.0299999993 0.00390625 0 )
+
+cab light shadows: 1 of 2 512 cubes, 10 drawcalls
+sizes 512 0 0
+== no shadows, frame 148, draws none
+  cab maps let go
+  light 0: slot -1
+  light 1: slot -1
+  light 2: slot -1
+  light 3: slot -1
+
+sizes 0 0 0
+== no shadows, frame 149, draws none
+  light 0: slot -1
+  light 1: slot -1
+  light 2: slot -1
+  light 3: slot -1
+
+sizes 0 0 0
+== no room for the maps, frame 150, draws none
+  cab maps let go
+  cab maps let go
+  cab maps made: 2 of 1024, no room
+  cab maps let go
+  light 0: slot -1
+  light 1: slot -1
+  light 2: slot -1
+  light 3: slot -1
+
+sizes 0 0 0
+== no room for the maps, frame 151, draws none
+  cab maps let go
+  light 0: slot -1
+  light 1: slot -1
+  light 2: slot -1
+  light 3: slot -1
+
+sizes 0 0 0
+the setting: 0

@@ -119,10 +119,10 @@ class TSwitchExtension
         struct
         { // zmienne dla skrzyżowania
             int iRoads; // ile dróg się spotyka?
-            glm::vec3 *vPoints; // tablica wierzchołków nawierzchni, generowana przez pobocze
-            bool bPoints; // czy utworzone?
         };
     };
+    std::vector<glm::vec3> vPoints; // skrzyżowanie: tablica wierzchołków nawierzchni, generowana przez pobocze
+    bool bPoints { false }; // skrzyżowanie: czy utworzone?
     bool bMovement = false; // czy w trakcie animacji
     scene::basic_cell *pOwner = nullptr; // TODO: convert this to observer pattern
     TTrack *pNextAnim = nullptr; // następny tor do animowania
@@ -774,6 +774,9 @@ public:
     // loads anew. the tracks are the caller's to delete. returns: them
     std::vector<TTrack *>
         release( std::unordered_set<TTrack const *> const &Released );
+    // no turntable turns with the model any more, which is about to be destroyed (one deleted in the editor)
+    void
+        forget( TAnimModel const *Model ) const;
     // world.regions: binds the isolated section with its events and its memory cell again, once the region of the logic which held
     // them loaded anew
     static

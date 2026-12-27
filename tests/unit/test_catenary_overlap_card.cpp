@@ -1,4 +1,4 @@
-// the cards of the tension overlaps (data/traction_overlaps.txt): how each network hangs on each pole of a card (Jan 2026-12-27)
+// the cards of the tension overlaps (data/traction_overlaps.txt): how each network hangs on each pole of a card (user, 2026-12-27)
 #include "stdafx.h"
 
 #include "doctest.h"

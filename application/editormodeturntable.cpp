@@ -721,6 +721,8 @@ void editor_mode::turntable_store_exits()
 		trim_history();
 		m_history.push_back(std::move(snap));
 		g_redo.clear();
+		// taken back together with the track it was changed for
+		join_last_steps();
 	}
 	turntable_read(tool.table);
 }
@@ -753,8 +755,11 @@ void editor_mode::turntable_place(glm::dvec3 const &Centre, double const Yaw)
 	item.yaw = Yaw;
 	item.described = true;
 	item.track = table->name();
+	// the pit taken back together with the track of the bridge
 	if (std::string error; place_templates({item}, error) == 0)
 		tool.error = error;
+	else
+		join_last_steps();
 	tool.name[0] = '\0';
 	m_node = table;
 	m_track_point = {};

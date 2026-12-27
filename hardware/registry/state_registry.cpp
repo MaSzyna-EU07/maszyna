@@ -22,19 +22,19 @@ namespace
 
 state_value make_value( state_snapshot const &Snapshot, value_type const Type, double const Value, bool const Applicable = true )
 {
+	using enum value_quality;
 	state_value result;
 	result.type = Type;
-	result.numeric = Value;
-	result.quality = (
-	    false == Snapshot.available ? value_quality::unavailable :
-	    false == Applicable ? value_quality::not_applicable :
-	    value_quality::valid );
-	if( result.quality == value_quality::unavailable )
+	if( false == Snapshot.available )
 	{
 		// there's nothing to report; a value which merely doesn't apply keeps whatever the
 		// simulator holds, the quality flag is what tells the device not to trust it
+		result.quality = unavailable;
 		result.numeric = 0.0;
+		return result;
 	}
+	result.quality = ( Applicable ? valid : not_applicable );
+	result.numeric = Value;
 	return result;
 }
 
@@ -56,7 +56,7 @@ state_registry const &state_registry::instance()
 	return registry;
 }
 
-state_descriptor const *state_registry::find( std::string const &Name ) const
+state_descriptor const *state_registry::find( std::string_view const Name ) const
 {
 	auto const lookup = m_index.find( Name );
 	return ( lookup != m_index.end() ? &m_entries[ lookup->second ] : nullptr );
@@ -64,7 +64,7 @@ state_descriptor const *state_registry::find( std::string const &Name ) const
 
 void state_registry::add( std::string Name, value_type const Type, std::string Unit, std::optional<double> const Minimum, std::optional<double> const Maximum, std::function<state_value( state_snapshot const & )> Getter )
 {
-	m_index.emplace( Name, m_entries.size() );
+	m_index.try_emplace( Name, m_entries.size() );
 	state_descriptor descriptor;
 	descriptor.name = std::move( Name );
 	descriptor.type = Type;
