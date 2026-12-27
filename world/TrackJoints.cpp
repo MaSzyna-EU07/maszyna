@@ -84,7 +84,7 @@ std::size_t mesh_pool::put( gfx::vertex_array &Vertices, std::size_t Slot ) {
             if( handle == null_handle ) {
                 return 0;
             }
-            chunks.push_back( { handle, size, true } );
+            chunks.emplace_back( chunk { handle, size, true } );
             return chunks.size();
         }
         found->used = true;
@@ -187,7 +187,11 @@ SwitchJoint TTrack::joint_of_switch( double const Distance, int const Path ) con
         }
         return std::abs( Left.at ) <= std::abs( Right.at ) ? Left : Right; };
     auto const joined = []( TTrack const *Track, int const End, double const At ) {
-        return Track != nullptr && Track->has_switch_joints() ? SwitchJoint { Track, ( End & 1 ) != 0 ? End : 0, At, ( End & 1 ) != 0 && Track->DoubleSlip() } : SwitchJoint {}; };
+        if( Track == nullptr || false == Track->has_switch_joints() ) {
+            return SwitchJoint {};
+        }
+        auto const atend { ( End & 1 ) != 0 };
+        return SwitchJoint { Track, atend ? End : 0, At, atend && Track->DoubleSlip() }; };
     if( eType == tt_Switch && SwitchExtension != nullptr ) {
         auto const path { Path == 1 ? 1 : 0 };
         if( false == has_switch_joints() ) {
@@ -226,7 +230,7 @@ void TTrack::cut_switch_joints( gfx::vertex_array &Strip, std::size_t const Ring
     }
     for( auto &site : rail_joints::cut( Strip, Ring, Texturelength, From, joints ) ) {
         auto const place { m_origin + glm::dvec3 { world_geometry::offset_to_world( site.ring.front().position ) } };
-        m_joints.push_back( { std::move( site ), Side < 0, place, 0, 0.0 } );
+        m_joints.emplace_back( laid_joint { std::move( site ), Side < 0, place, 0, 0.0 } );
     }
 }
 
@@ -257,7 +261,7 @@ void TTrack::cut_rail_joints( gfx::vertex_array &Strip, std::size_t const Ring, 
     std::ranges::sort( joints );
     for( auto &site : rail_joints::cut( Strip, Ring, Texturelength, From, joints ) ) {
         auto const place { m_origin + glm::dvec3 { world_geometry::offset_to_world( site.ring.front().position ) } };
-        m_joints.push_back( { std::move( site ), Side < 0, place, 0, 0.0 } );
+        m_joints.emplace_back( laid_joint { std::move( site ), Side < 0, place, 0, 0.0 } );
     }
 }
 
@@ -331,7 +335,7 @@ struct TTrack::joint_updater {
             if( joint.slot != 0 ) {
                 pool.chunks[ joint.slot - 1 ].used = true;
             }
-            joints.push_back( { distance, &Track, &joint } );
+            joints.emplace_back( near_joint { distance, &Track, &joint } );
         }
     }
     void make( double const Temperature ) {

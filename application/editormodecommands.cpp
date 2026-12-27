@@ -321,7 +321,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		m_newscenery_asked = true;
 		return true;
 	case open_scenery:
-		m_openscenery_asked = true;
+		ask_open_scenery();
 		return true;
 	case save:
 		this->save();

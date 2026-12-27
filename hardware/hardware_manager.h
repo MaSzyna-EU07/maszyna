@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -101,7 +102,7 @@ private:
 	// true if the device has been silent for so long that only opening the port again may help
 	bool silent() const;
 	// closes a lost link
-	void drop( std::string const &Reason );
+	void drop( std::string_view const Reason );
 	// sends what is left, the farewell to the device included, and closes the port
 	void close();
 	void clear_queues();

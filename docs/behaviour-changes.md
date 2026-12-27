@@ -457,6 +457,9 @@ existing data.
   knocked out (the converter overload relay of the EP05) the first press puts the lever off, the second closes the
   breaker. Applies to every cab with a lone two-state `main_sw`: e6act, ep03, ep05, et21, et22-2000, eu05, wmb10 (list
   from the review; the cab files are in the SVN and were not checked here). Notices: whoever expects one press.
+- **`driverNangle:`, `driverNpos:` and `driverNsitpos:` of a `.mmd` go in any order** (eu07/maszyna#646), still right behind
+  the dimensions of the cab. Out of the order angle, position, sitting position the later ones were left out. Notices:
+  vehicle authors; the vehicles of the game keep the order. Needs: nothing.
 - **A `main_off_bt` declared `type: toggle` is the bistable hold coil lever of the ET22 and EP09** (#268): off opens the
   breaker and keeps it from closing, back on only feeds the coil. Cabs keep a push button unless their `.mmd` says
   `toggle`.
@@ -885,9 +888,19 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
+- **The game saves itself every five minutes of play**, and when it's left, to `autosave_1.snapshot`, `autosave_2.snapshot` and
+  `autosave_3.snapshot` in the folder of the saved games: the oldest of the three is written over, whatever scenery it's from. The
+  games the player saves are never touched. It doesn't when the player has no vehicle or its train is off the rails, in the editor, with
+  `--test` or `--snapshot-at`, on a computer joined to a network game, and on the way out of a game played for less than a minute. Notices: players;
+  the list of the saved games. Needs: nothing; `autosave <minutes>` in eu07.ini sets another time, `autosave 0` turns it off.
+- **The window of the pause saves the game and opens the list of the saved games** ("Save the game", "Load a game"). A scenery loads
+  once in a run, so for another game the simulator closes and starts again with the list, after a question which can save the game
+  first. A game which couldn't be saved then isn't left. On a computer joined to a network game both are off, and
+  [Ctrl]+[Shift]+[F9] saves on the server only; before, each of the computers wrote a file. Notices: players. Needs: nothing.
 - **Saving a game no longer holds the picture until the file is written.** The state is taken between two frames, and the file is
-  put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The log
-  says how long both took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.
+  put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The time
+  the taking of the state holds the game for isn't made up for: the train goes on from where it was. The log says how long both
+  took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.
   `--snapshot-at` waits for the file as before. Notices: players who save on large sceneries. Needs: nothing.
 - **A saved game loads after small changes of the scenery.** Until now a track, an event, a memory cell or a vehicle more or
   less refused it. A snapshot now also keeps where each track it names stands and which events it names, and what it needs is

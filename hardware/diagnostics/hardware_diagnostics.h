@@ -53,13 +53,23 @@ struct protocol_diagnostics
 {
 	std::uint64_t rx_frames = 0;
 	std::uint64_t tx_frames = 0;
-	std::uint64_t crc_errors = 0;
-	std::uint64_t frame_errors = 0;
-	std::uint64_t length_errors = 0;
-	std::uint64_t version_errors = 0;
-	std::uint64_t unknown_messages = 0;
-	std::uint64_t unknown_handles = 0;
-	std::uint64_t unknown_symbols = 0;
+	// frames and messages which can't be read
+	struct error_counts
+	{
+		std::uint64_t crc = 0;
+		std::uint64_t frame = 0;
+		std::uint64_t length = 0;
+		std::uint64_t version = 0;
+	};
+	error_counts errors;
+	// what the device asks for and the simulator doesn't know
+	struct unknown_counts
+	{
+		std::uint64_t messages = 0;
+		std::uint64_t handles = 0;
+		std::uint64_t symbols = 0;
+	};
+	unknown_counts unknown;
 	std::uint64_t duplicate_commands = 0;
 	std::uint64_t sequence_gaps = 0;
 	std::uint64_t acks = 0;
@@ -130,10 +140,15 @@ struct link_report
 {
 	std::string transport_kind;
 	std::string endpoint;
-	std::string device_name;
-	std::string device_role;
-	std::string device_id;
-	std::string firmware_version;
+	// how the device introduced itself
+	struct device_identity
+	{
+		std::string name;
+		std::string role;
+		std::string id;
+		std::string firmware_version;
+	};
+	device_identity identity;
 	link_state state = link_state::disconnected;
 	session_state session = session_state::disconnected;
 	std::uint32_t session_id = 0;

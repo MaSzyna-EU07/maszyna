@@ -44,7 +44,7 @@ bool standing_switches::any_stands(std::vector<std::string> const &Names)
 	return std::ranges::any_of(Names, [this](std::string const &Name) { return stands(Name); });
 }
 
-std::vector<std::string> const &template_switches::of(std::string const &File, int const Revision, int const Frame, reader const &Read)
+std::vector<std::string> const &template_switches::of(std::string const &File, int const Revision, int const Frame, reader const Read)
 {
 	if (m_revision != Revision)
 	{
