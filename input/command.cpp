@@ -107,10 +107,10 @@ void
 command_relay::post(user_command const Command, double const Param1, double const Param2,
                      int const Action, uint16_t Recipient, glm::vec3 Position, const std::string *Payload) const {
 
-    if( auto const eventkey { input::event_key( Command ) } ) {
+    if( auto const eventkey { input::event_key( Command ) }; eventkey.has_value() ) {
         input::press_event_key(
             *eventkey, Action, Global.iPause != 0,
-            []( std::string const &Name ) -> std::string const * {
+            []( std::string const &Name ) {
                 auto const *event { simulation::Events.FindEvent( Name ) };
                 return event != nullptr ? &event->name() : nullptr; },
             [this]( auto const &...Arguments ) { post( Arguments... ); } );
