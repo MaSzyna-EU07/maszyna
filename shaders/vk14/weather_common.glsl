@@ -81,7 +81,12 @@ layout(std140, set = PASS_SET, binding = WEATHER_UBO) uniform weather_ubo
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];
 };
 
+// WEATHER_HORIZON_STORAGE: gfx.vulkan.foghorizonssbo, the same data read as a storage buffer
+#ifdef WEATHER_HORIZON_STORAGE
+layout(std430, set = PASS_SET, binding = WEATHER_HORIZON_UBO) readonly buffer weather_horizon_ssbo
+#else
 layout(std140, set = PASS_SET, binding = WEATHER_HORIZON_UBO) uniform weather_horizon_ubo
+#endif
 {
 	// colour of the fog towards the horizon by the angle from the azimuth of the sun, 0 to 180 degrees, in the units of the
 	// scene. filled on the gpu from the sky-view table of the atmosphere

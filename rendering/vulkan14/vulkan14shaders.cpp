@@ -273,6 +273,12 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 		log_info("shaders: the ray traced reflections are on (gfx.raytracing), the SPIR-V binaries aren't used");
 		m_binaries = false;
 	}
+	if (m_binaries && Global.gfx_vulkan_foghorizonssbo)
+	{
+		// the binaries are made with the uniform block
+		log_info("shaders: the colours of the horizon come from a storage buffer (gfx.vulkan.foghorizonssbo), the SPIR-V binaries aren't used");
+		m_binaries = false;
+	}
 	if (m_binaries)
 	{
 		using enum gfx::shader_api;
@@ -978,6 +984,10 @@ std::string binding_preamble(bool const Raytracing)
 	define("ENV_GGX_TEX", ENV_GGX_TEX);
 	define("WEATHER_UBO", WEATHER_UBO);
 	define("WEATHER_HORIZON_UBO", WEATHER_HORIZON_UBO);
+	if (Global.gfx_vulkan_foghorizonssbo)
+	{
+		define("WEATHER_HORIZON_STORAGE", 1);
+	}
 	define("FOG_VOLUME_TEX", FOG_VOLUME_TEX);
 	define("CLOUD_SHADOW_TEX", CLOUD_SHADOW_TEX);
 	define("CLOUD_SHAPE_TEX", CLOUD_SHAPE_TEX);

@@ -205,8 +205,10 @@ VkDescriptorType pass_binding_type(std::uint32_t const Binding)
 	case EXPOSURE_SSBO:
 		return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	case ATMOSPHERE_UBO:
-	case WEATHER_HORIZON_UBO:
 		return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+	case WEATHER_HORIZON_UBO:
+		// as WEATHER_HORIZON_STORAGE of the shaders (vk14::binding_preamble())
+		return Global.gfx_vulkan_foghorizonssbo ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	default:
 		return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	}

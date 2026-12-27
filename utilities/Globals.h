@@ -915,6 +915,9 @@ struct global_settings {
     // (vulkan) the passes leave checkpoints where the gpu has them (VK_NV_device_diagnostic_checkpoints): the report of a lost device
     // in the log tells the pass the gpu got to
     bool gfx_vulkan_checkpoints { true };
+    // (vulkan) the shaders read the colours of the fog towards the horizon from a storage buffer instead of a uniform one: a test for the
+    // black fog on the Pascal cards. read at the start
+    bool gfx_vulkan_foghorizonssbo { false };
     // a vr headset, through openxr: on for one run with the argument -vr
     bool vr = false;
 
