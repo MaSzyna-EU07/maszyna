@@ -1126,12 +1126,9 @@ void TDynamicObject::renderPhysicsEventSounds() {
                     0.8f )
             .play();
     }
-    // door permit
-    if( TestFlag( physics->SoundFlag(), sound::doorpermit ) ) {
-        // NOTE: current implementation doesn't discern between permit for left/right side,
-        // which may be undesired in weird setups with doors only on one side
-        // TBD, TODO: rework into dedicated sound event flag for each door location instance?
-        for( auto &door : m_doorsounds ) {
+    // door permit, heard from the doors of the side it was granted for
+    for( auto &door : m_doorsounds ) {
+        if( TestFlag( physics->SoundFlag(), door.placement == VehicleSide::left ? sound::doorpermitleft : sound::doorpermitright ) ) {
             door.permit_granted.play( sound_flags::exclusive );
         }
     }
@@ -1581,8 +1578,8 @@ TDynamicObject::powertrain_sounds::renderMotorBlowerSounds( physics::Vehicle con
         for( auto &blowersound : motorblowers ) {
             // match the motor blower and the sound source based on whether they're located in the front or the back of the vehicle
             auto const &blower { Vehicle.MotorBlowers[ blowersound.offset().z > 0 ? VehicleEnd::front : VehicleEnd::rear ] };
-            // TODO: for the sounds with provided bookends invoke stop() when the stop is triggered and revolutions start dropping, instead of after full stop
-            if( blower.revolutions > 1 ) {
+            // the samples of a combined sound follow the revolutions down by themselves
+            if( blower.is_heard( blowersound.has_end() && false == blowersound.is_combined() ) ) {
                 // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
                 auto const revolutionmodifier { blower.speed < 0.f && blowersound.has_bookends() ? 1.f : blower.revolutions };
                 blowersound

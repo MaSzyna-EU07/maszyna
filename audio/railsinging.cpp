@@ -256,9 +256,9 @@ private:
     // what the rail by the listener gives for the train at the far end of the way, the given track being where it runs
     TrainFound hear( rail_singing::path const &Way, TTrack const &Track, TDynamicObject &Vehicle ) const {
 
-        auto loss { m_tuning.decay_welded };
+        auto loss { m_tuning.loss.welded };
         if( Track.fSoundDistance > 0.f ) {
-            loss += m_tuning.loss_joint / Track.fSoundDistance;
+            loss += m_tuning.loss.joint / Track.fSoundDistance;
         }
         auto const axles { axlesOf( Vehicle, loss ) };
         rail_singing::train const consist { Vehicle.GetVelocity(), axles.load, axles.axles };
@@ -275,7 +275,7 @@ private:
             }
             auto const speed { vehicle->GetVelocity() };
             auto const ahead { Direction > 0 ? vehicle->RaTranslationGet() - From : From - vehicle->RaTranslationGet() };
-            if( std::abs( speed ) <= m_tuning.speed_silent || ahead < 0.0 ) {
+            if( std::abs( speed ) <= m_tuning.speed.silent || ahead < 0.0 ) {
                 continue;
             }
             if( false == nearest.has_value() || ahead < nearest->ahead ) {

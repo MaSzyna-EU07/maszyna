@@ -67,7 +67,7 @@ editorkeyboard_input::recall_camera_keys( std::string_view const Path ) {
     if( false == recall_bindings( Path ) ) {
         return;
     }
-    std::erase_if( m_bindingsetups, [&]( auto const &Setup ) {
+    std::erase_if( m_bindingsetups, [ this, &defaults ]( auto const &Setup ) {
         auto const foreign { false == defaults.contains( Setup.first ) };
         if( foreign ) {
             WriteLog( std::format( "Editor keyboard binding for \"{}\" passed over, only the movement of the camera can be bound there", simulation::Commands_descriptions[ static_cast<std::size_t>( Setup.first ) ].name ) );

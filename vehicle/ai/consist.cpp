@@ -638,33 +638,6 @@ void TController::sync_consist_reversers() {
     }
 }
 
-void TController::MoveTo(TDynamicObject *to)
-{ // przesunięcie AI do innego pojazdu (przy zmianie kabiny)
-    if( to->Mechanik != nullptr
-     && to->Mechanik != this ) {
-        // ai controller thunderdome, there can be only one
-        if( to->Mechanik->aiControlled ) {
-            if( to->Mechanik->primary() ) {
-                // take over boss duties
-                primary( true );
-            }
-            SafeDelete( to->Mechanik );
-        }
-        else {
-            // can't quite delete a human
-            if( aiControlled ) {
-                delete this;
-            }
-            return;
-        }
-    }
-    pVehicle->Mechanik = nullptr;
-    pVehicle = to;
-    ControllingSet(); // utworzenie połączenia do sterowanego pojazdu
-    pVehicle->Mechanik = this;
-
-};
-
 void TController::ControllingSet()
 { // znajduje człon do sterowania w EZT będzie to silnikowy
     // problematyczne jest sterowanie z członu biernego, dlatego damy AI silnikowy

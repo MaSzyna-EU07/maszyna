@@ -242,7 +242,7 @@ TEST_CASE("boiler: the safety valves open at the working pressure and shut again
 	}};
 	boiler valves{data};
 	auto const working{data.boiler.working_pressure};
-	auto const shut{working - data.boiler.safety_valve_blowdown};
+	auto const shut{working - data.boiler.safety_valves.blowdown};
 	// under the working pressure they stay shut
 	CHECK(blowing(valves, working - 0.2e5) == 0.0);
 	CHECK_FALSE(valves.safety_valves_open);

@@ -2,8 +2,11 @@
 #include "doctest.h"
 #include "scene/scenerychunks.h"
 #include "scratch.h"
+#include "world/worldimport.h"
 
 #include <cmath>
+#include <optional>
+#include <vector>
 
 // the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3): the tiles of the surroundings an instance goes into, the
 // records read back from the cache file the same as they went in, and the tiles the camera asks for by the ranges of their instances
@@ -127,4 +130,78 @@ TEST_CASE("the camera asks for the tiles within the range of their instances, an
 TEST_CASE("the cache file of the surroundings lies next to the cache of the logic") {
 	CHECK(scene::surroundings_file_name("scenery/", "country.scn") == "scenery/country.surroundings.eu07");
 	CHECK(scene::surroundings_file_name("scenery/", "$$wrzosy.scn") == "scenery/wrzosy.surroundings.eu07");
+}
+
+TEST_CASE("the camera asks for the tiles of version 8 within its reach, the ones ahead first, and lets them go a margin beyond it") {
+	// a row of tiles of 1024 m along x, the camera in the middle of the first, looking towards +x
+	std::vector<glm::dvec3> const middles{{0.0, 0.0, 0.0}, {1024.0, 0.0, 0.0}, {-1024.0, 0.0, 0.0}, {3072.0, 0.0, 0.0}, {6144.0, 0.0, 0.0}};
+	std::vector<bool> loaded(middles.size(), false);
+	std::vector<double> const sides(middles.size(), 1024.0);
+	glm::dvec3 const camera{0.0, 0.0, 0.0};
+	glm::dvec3 const ahead{1024.0, 0.0, 0.0};
+	// reach 2000 m: the square of the tile at 3072 m begins 2560 m away, out of it
+	auto const asked{scene::ask_tiles(middles, loaded, sides, camera, ahead, 2000.0, 1024.0)};
+	REQUIRE(asked.load.size() == 3);
+	CHECK(asked.load[0] == 0);
+	// the one ahead before the one behind at the same distance
+	CHECK(asked.load[1] == 1);
+	CHECK(asked.load[2] == 2);
+	CHECK(asked.drop.empty());
+
+	// loaded: kept to the reach and the margin, let go of beyond it
+	loaded = {true, true, true, true, true};
+	auto const kept{scene::ask_tiles(middles, loaded, sides, camera, ahead, 2000.0, 1024.0)};
+	CHECK(kept.load.empty());
+	// 2560 m is within 2000 + 1024 m, 5632 m isn't
+	CHECK(kept.drop == std::vector<std::size_t>{4});
+}
+
+TEST_CASE("a tile let go of and wanted again while its file is read is read once, and made once") {
+	scene::tile_request tile;
+	CHECK(tile.Want());
+	// the camera leaves it while its file is read, and comes back: the read under way brings it
+	tile.loaded = false;
+	CHECK_FALSE(tile.Want());
+	CHECK(tile.Read());
+	CHECK_FALSE(tile.asked);
+	// let go of later and wanted anew: read again
+	tile.loaded = false;
+	CHECK(tile.Want());
+}
+
+TEST_CASE("the file of a tile the camera left while it was read isn't made") {
+	scene::tile_request tile;
+	CHECK(tile.Want());
+	tile.loaded = false;
+	CHECK_FALSE(tile.Read());
+	CHECK(tile.Want());
+}
+
+TEST_CASE("a region of the logic of 8192 m is asked for by the nearest point of its square, as a tile is") {
+	// a tile of 1024 m and a region of 8192 m whose square begins 3000 m from the camera, then one that begins 6000 m from it
+	std::vector<glm::dvec3> const middles{{0.0, 0.0, 0.0}, {7096.0, 0.0, 0.0}, {10096.0, 0.0, 0.0}};
+	std::vector<bool> const loaded(middles.size(), false);
+	std::vector<double> const sides{1024.0, 8192.0, 8192.0};
+	glm::dvec3 const camera{0.0, 0.0, 0.0};
+	auto const asked{scene::ask_tiles(middles, loaded, sides, camera, camera, 3500.0, 1024.0)};
+	CHECK(asked.load == std::vector<std::size_t>{0, 1});
+}
+
+TEST_CASE("the ring before the first frame is made where the player's vehicle stands on the plane, or the first camera with none") {
+	// a scenery put onto the planet (world.planet): the points of the world go back onto its plane, where the tiles are
+	world_geometry::scenery_placement const placement{world_geometry::body::fictional_planet(), world_geometry::DefaultAnchor()};
+	glm::dvec3 const vehicle{3500.0, 12.0, -2200.0};
+	glm::dvec3 const camera{-800.0, 5.0, 400.0};
+	auto const onVehicle{scene::stream_start(placement.place(vehicle), placement.place(camera), &placement)};
+	CHECK(glm::length(onVehicle - vehicle) < 1e-3);
+	auto const onCamera{scene::stream_start(std::nullopt, placement.place(camera), &placement)};
+	CHECK(glm::length(onCamera - camera) < 1e-3);
+	// on the plane the points are of the plane already
+	CHECK(scene::stream_start(vehicle, camera, nullptr) == vehicle);
+	// and the tile of the start is the first asked for: not the one around the centre of the planet, where the camera was at the load
+	std::vector<glm::dvec3> const middles{{3584.0, 0.0, -2048.0}, {0.0, 0.0, 0.0}};
+	std::vector<bool> const loaded(middles.size(), false);
+	std::vector<double> const sides(middles.size(), 1024.0);
+	auto const asked{scene::ask_tiles(middles, loaded, sides, onVehicle, onVehicle, 2000.0, 1024.0)};
+	CHECK(asked.load == std::vector<std::size_t>{0});
 }

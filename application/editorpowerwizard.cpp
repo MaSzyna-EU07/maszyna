@@ -276,32 +276,32 @@ void power_luminaire_wizard::render_data()
 	if (false == begin_fields("##powerwizarddata", 0.40f))
 		return;
 	field_row("Code##powerwizardcode");
-	ImGui::InputText("##powerwizardcode", m_code.data(), m_code.size());
+	ImGui::InputText("##powerwizardcode", m_data.code.data(), m_data.code.size());
 	item_tooltip("The code of the luminaire in the catalogue, one word (letters, digits, - _ . , /), not taken by another");
 	field_row("Maker##powerwizardmaker");
-	ImGui::InputText("##powerwizardmaker", m_maker.data(), m_maker.size());
+	ImGui::InputText("##powerwizardmaker", m_data.maker.data(), m_data.maker.size());
 	item_tooltip("Who makes the luminaire; unknown when it isn't known");
 	field_row("Name##powerwizardname");
-	ImGui::InputText("##powerwizardname", m_name.data(), m_name.size());
+	ImGui::InputText("##powerwizardname", m_data.name.data(), m_data.name.size());
 	item_tooltip("The name of the luminaire as its maker gives it");
 	field_row("Power (W)##powerwizardpower");
-	ImGui::DragFloat("##powerwizardpower", &m_power, 1.0f, 1.0f, 2000.0f, "%.0f");
+	ImGui::DragFloat("##powerwizardpower", &m_data.power, 1.0f, 1.0f, 2000.0f, "%.0f");
 	item_tooltip("The power of its lamp, in watts");
 	field_row("Flux (lm)##powerwizardflux");
-	ImGui::DragFloat("##powerwizardflux", &m_flux, 10.0f, 1.0f, 200000.0f, "%.0f");
+	ImGui::DragFloat("##powerwizardflux", &m_data.flux, 10.0f, 1.0f, 200000.0f, "%.0f");
 	item_tooltip("The flux of its light, in lumens: of its lamp, or of the whole luminaire as the line below says");
 	field_row("Flux of##powerwizardfluxkind");
 	std::array<char const *, 2> const kinds{STR_C("The luminaire"), STR_C("Its lamp")};
-	ImGui::Combo("##powerwizardfluxkind", &m_flux_kind, kinds.data(), static_cast<int>(kinds.size()));
+	ImGui::Combo("##powerwizardfluxkind", &m_data.flux_kind, kinds.data(), static_cast<int>(kinds.size()));
 	item_tooltip("Whose flux the number above is: the luminaire's (its sheet gives it so, a LED one) or its lamp's (a discharge lamp: sodium, mercury)");
 	field_row("Colour temperature (K)##powerwizardcct");
-	ImGui::DragFloat("##powerwizardcct", &m_cct, 10.0f, 1000.0f, 10000.0f, "%.0f");
+	ImGui::DragFloat("##powerwizardcct", &m_data.cct, 10.0f, 1000.0f, 10000.0f, "%.0f");
 	item_tooltip("The colour of its light, in kelvins: 2000 a sodium lamp, 3000 to 4000 a white LED");
 	field_row("Tilt (deg)##powerwizardtilt");
-	ImGui::DragFloat("##powerwizardtilt", &m_tilt, 0.5f, 0.0f, 45.0f, "%.1f");
+	ImGui::DragFloat("##powerwizardtilt", &m_data.tilt, 0.5f, 0.0f, 45.0f, "%.1f");
 	item_tooltip("How much the luminaire is tilted up on the end of its arm, in degrees, besides the tilt of the arm");
 	field_row("Arms it fits (mm)##powerwizardspigots");
-	ImGui::DragFloat2("##powerwizardspigots", m_spigot_sizes.data(), 0.5f, 10.0f, 200.0f, "%.0f");
+	ImGui::DragFloat2("##powerwizardspigots", m_data.spigot_sizes.data(), 0.5f, 10.0f, 200.0f, "%.0f");
 	item_tooltip("The diameters of the end of an arm the luminaire fits, in mm, from the least to the most: 42 to 60 for most street luminaires");
 	ImGui::EndTable();
 }
@@ -312,15 +312,15 @@ void power_luminaire_wizard::render_source()
 	if (false == begin_fields("##powerwizardsource", 0.40f))
 		return;
 	field_row("Source##powerwizardsource");
-	ImGui::InputText("##powerwizardsource", m_source.data(), m_source.size());
+	ImGui::InputText("##powerwizardsource", m_data.source.data(), m_data.source.size());
 	item_tooltip("The id of the source in the catalogue, one word: the set of models, the author's thread; one already in the catalogue is used as it is");
-	auto const known{PowerlineCatalogue().FindSource(textOf(m_source)) != nullptr};
+	auto const known{PowerlineCatalogue().FindSource(textOf(m_data.source)) != nullptr};
 	ImGui::BeginDisabled(known);
 	field_row("Link##powerwizardurl");
-	ImGui::InputText("##powerwizardurl", m_source_url.data(), m_source_url.size());
+	ImGui::InputText("##powerwizardurl", m_data.source_url.data(), m_data.source_url.size());
 	item_tooltip("Where the set of models is: a link to its page or its thread, or its folder in models/");
 	field_row("Title##powerwizardtitle");
-	ImGui::InputText("##powerwizardtitle", m_source_title.data(), m_source_title.size());
+	ImGui::InputText("##powerwizardtitle", m_data.source_title.data(), m_data.source_title.size());
 	item_tooltip("What the source is: the set, its authors");
 	ImGui::EndDisabled();
 	ImGui::EndTable();
@@ -377,12 +377,12 @@ void power_luminaire_wizard::measure(std::string_view const Model)
 	auto const name{nameOf(Model)};
 	std::string code{name};
 	std::ranges::transform(code, code.begin(), [](unsigned char const Letter) { return std::isalnum(Letter) ? static_cast<char>(std::toupper(Letter)) : '-'; });
-	copyInto(m_code, code);
-	copyInto(m_maker, "unknown");
-	copyInto(m_name, name);
-	copyInto(m_source, sourceIdOf(Model));
-	copyInto(m_source_url, std::format("models/{}", folderOf(Model)));
-	copyInto(m_source_title, std::format("Models of models/{}", folderOf(Model)));
+	copyInto(m_data.code, code);
+	copyInto(m_data.maker, "unknown");
+	copyInto(m_data.name, name);
+	copyInto(m_data.source, sourceIdOf(Model));
+	copyInto(m_data.source_url, std::format("models/{}", folderOf(Model)));
+	copyInto(m_data.source_title, std::format("Models of models/{}", folderOf(Model)));
 	refit();
 	status(std::format("{} models/{}", STR_C("Read and measured:"), Model), false);
 }
@@ -416,8 +416,8 @@ std::optional<powerline::Luminaire> power_luminaire_wizard::luminaire(std::strin
 		Problem = STR("The model isn't measured.");
 		return std::nullopt;
 	}
-	auto const code{textOf(m_code)};
-	if (false == catalogueWord(code) || false == catalogueWord(textOf(m_source)))
+	auto const code{textOf(m_data.code)};
+	if (false == catalogueWord(code) || false == catalogueWord(textOf(m_data.source)))
 	{
 		Problem = STR("The code and the source are each one word of letters, digits and - _ . , /");
 		return std::nullopt;
@@ -427,7 +427,7 @@ std::optional<powerline::Luminaire> power_luminaire_wizard::luminaire(std::strin
 		Problem = STR("The code is taken by a luminaire of the catalogue.");
 		return std::nullopt;
 	}
-	if (textOf(m_maker).empty() || textOf(m_name).empty() || textOf(m_source_url).empty() || textOf(m_source_title).empty())
+	if (textOf(m_data.maker).empty() || textOf(m_data.name).empty() || textOf(m_data.source_url).empty() || textOf(m_data.source_title).empty())
 	{
 		Problem = STR("The maker, the name, the link and the title are needed.");
 		return std::nullopt;
@@ -438,17 +438,17 @@ std::optional<powerline::Luminaire> power_luminaire_wizard::luminaire(std::strin
 		return std::nullopt;
 	}
 	auto const size{m_measure->high - m_measure->low};
-	powerline::Luminaire lamp{.info = {code, textOf(m_source), "the sizes measured off the model in the editor"},
-	                          .maker = textOf(m_maker),
-	                          .name = textOf(m_name),
-	                          .power = m_power,
-	                          .flux = m_flux,
-	                          .fluxKind = m_flux_kind == 1 ? powerline::FluxKind::lamp : powerline::FluxKind::luminaire,
-	                          .cct = m_cct,
-	                          .tiltFrom = m_tilt,
-	                          .tiltTo = m_tilt,
-	                          .spigotMin = std::min(m_spigot_sizes[0], m_spigot_sizes[1]) / 1000.0,
-	                          .spigotMax = std::max(m_spigot_sizes[0], m_spigot_sizes[1]) / 1000.0,
+	powerline::Luminaire lamp{.info = {code, textOf(m_data.source), "the sizes measured off the model in the editor"},
+	                          .maker = textOf(m_data.maker),
+	                          .name = textOf(m_data.name),
+	                          .power = m_data.power,
+	                          .flux = m_data.flux,
+	                          .fluxKind = m_data.flux_kind == 1 ? powerline::FluxKind::lamp : powerline::FluxKind::luminaire,
+	                          .cct = m_data.cct,
+	                          .tiltFrom = m_data.tilt,
+	                          .tiltTo = m_data.tilt,
+	                          .spigotMin = std::min(m_data.spigot_sizes[0], m_data.spigot_sizes[1]) / 1000.0,
+	                          .spigotMax = std::max(m_data.spigot_sizes[0], m_data.spigot_sizes[1]) / 1000.0,
 	                          .length = size.x,
 	                          .width = size.y,
 	                          .height = size.z,
@@ -471,7 +471,7 @@ std::string power_luminaire_wizard::add()
 		status(problem, true);
 		return {};
 	}
-	powerline::Source const source{textOf(m_source), textOf(m_source_url), textOf(m_source_title)};
+	powerline::Source const source{textOf(m_data.source), textOf(m_data.source_url), textOf(m_data.source_title)};
 	if (std::string error; false == AddBesideLuminaire(source, *lamp, error))
 	{
 		status(std::format("{} {}", STR_C("The luminaire can't be added:"), error), true);
@@ -491,7 +491,7 @@ std::string power_luminaire_wizard::add_guessed(std::string_view const Model, st
 		WriteLog(std::format("SELFTEST powerfit: {}", m_status));
 		return {};
 	}
-	copyInto(m_code, Code);
+	copyInto(m_data.code, Code);
 	auto code{add()};
 	WriteLog(std::format("SELFTEST powerfit: {}", m_status));
 	return code;
