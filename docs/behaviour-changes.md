@@ -441,6 +441,9 @@ existing data.
   while they drive. Needs: nothing.
 - **The windows of the cab screens opened from the vehicle window show their image** (#1358), and its arrow between the
   powers goes the way the vehicle is turned. Notices: players with the vehicle window open. Needs: nothing.
+- **The hints tell the driver to hold the force of the EP brake** (#1398, eu07/maszyna#629). Once the force is right, "Lap
+  train brake" is shown until the handle is in the position which holds it. Only with the FVel6 handle, the one of most
+  EN57 and of the ED72. Notices: players of these units with the hints on. Needs: nothing.
 - **Both cabs of a unit nothing is known about show the same distance run.** The state of the odometer made up for such a
   vehicle came from its whole name, the letter of the car included, so the two cabs of a unit (EN76-022a and EN76-022d,
   EN57-001ra and EN57-001rb) started from different ones. It comes from the name of the unit now. The states saved in
