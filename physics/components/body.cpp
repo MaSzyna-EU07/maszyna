@@ -753,8 +753,13 @@ bool physics::Vehicle::SandboxManual(bool const State, range_t const Notify)
 // *************************************************************************************************
 bool physics::Vehicle::SandboxAuto(bool const State, range_t const Notify)
 {
+	// with AutoSand=No nothing sands or stops sanding by itself: the sand is the driver's, of the button or of the AI
+	if (false == sandsBySlip)
+	{
+		return false;
+	}
 	bool result{false};
-	if (bool NewState = State && SandDoseAutoAllow && sandsBySlip; SandDoseAuto != NewState)
+	if (bool NewState = State && SandDoseAutoAllow; SandDoseAuto != NewState)
 	{
 		if (SandDoseAuto == false)
 		{

@@ -51,6 +51,36 @@ TEST_CASE("sand: slipping wheels get it by themselves, unless the vehicle has Au
 	CHECK_FALSE(bare.cab().SandDose());
 }
 
+TEST_CASE("sand: with AutoSand=No the sand the AI asks for stays on until the AI takes it off") {
+	// the AI has no button, it drives the sandbox itself (sandingon and sandingoff in application/driverhints.cpp)
+	HeldLocomotive bare{locomotive().set("Param", "AutoSand", "No")};
+	bare.full_power();
+	auto slipped{false};
+	for (int step = 0; step < 2000 && false == slipped; ++step) {
+		bare.loco.step({0.03, 0.0, test::catenary_3kv});
+		slipped = bare.cab().SlippingWheels();
+	}
+	REQUIRE(slipped);
+	REQUIRE_FALSE(bare.cab().SandDose());
+	bare.cab().Sandbox(true);
+	for (int step = 0; step < 500; ++step) {
+		bare.loco.step({0.03, 0.0, test::catenary_3kv});
+		REQUIRE(bare.cab().SandDose());
+	}
+	bare.cab().Sandbox(false);
+	bare.loco.step({0.03, 0.0, test::catenary_3kv});
+	CHECK_FALSE(bare.cab().SandDose());
+}
+
+TEST_CASE("sand: without the key the drive goes on taking off the sand of wheels which grip, whoever asked for it") {
+	HeldLocomotive plain{locomotive()};
+	plain.cab().Sandbox(true);
+	REQUIRE(plain.cab().SandDose());
+	plain.loco.step({0.15, 0.0, test::catenary_3kv});
+	REQUIRE_FALSE(plain.cab().SlippingWheels());
+	CHECK_FALSE(plain.cab().SandDose());
+}
+
 TEST_CASE("sand: the vehicles of the game sand by themselves as before") {
 	for (auto const &path : test::real_vehicles()) {
 		CAPTURE(path);
