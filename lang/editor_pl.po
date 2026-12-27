@@ -34549,6 +34549,10 @@ msgid "side anchor"
 msgstr "zaczep boczny"
 
 msgctxt "eu07-package"
+msgid "signs"
+msgstr "signs"
+
+msgctxt "eu07-package"
 msgid "slope"
 msgstr "slope"
 

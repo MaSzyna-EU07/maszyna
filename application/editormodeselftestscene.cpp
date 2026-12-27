@@ -481,11 +481,14 @@ editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view 
 	auto &test{m_selftest};
 	if (command == "roadtool")
 	{
-		// the tool of the roads (0: select, 1: build, 2: place), as its button picks it; the clicks after it are the ones of the mouse
+		// the field of work of the roads with one of its tools (0: select, 1: build, 2: place), then a click with it at each point given
 		auto tool{0};
 		words >> tool;
+		choose_work_area(work_area::roads);
 		road_choose_tool(tool);
-		WriteLog(format("SELFTEST roadtool %d", m_roadtool.tool));
+		for (glm::dvec3 point{0.0}; words >> point.x >> point.y >> point.z;)
+			road_click_at(point);
+		WriteLog(format("SELFTEST roadtool %d: %s", m_roadtool.tool, m_roadtool.status.c_str()));
 		return selftest_result::handled;
 	}
 	if (command == "mouseat")

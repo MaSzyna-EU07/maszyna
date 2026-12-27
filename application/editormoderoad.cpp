@@ -1980,7 +1980,13 @@ void editor_mode::road_click()
 		tool.status = STR_C("The click didn't land on anything near enough");
 		return;
 	}
-	tool.mouse = ground;
+	road_click_at(ground);
+}
+
+void editor_mode::road_click_at(glm::dvec3 const &Ground)
+{
+	auto &tool{m_roadtool};
+	tool.mouse = Ground;
 	if (tool.tool == 2)
 	{
 		roadpoint_place();
@@ -1988,7 +1994,7 @@ void editor_mode::road_click()
 	}
 	if (tool.tool == 0)
 	{
-		road_click_select(ground);
+		road_click_select(Ground);
 		return;
 	}
 
@@ -1999,12 +2005,12 @@ void editor_mode::road_click()
 	}
 	if (tool.ring)
 	{
-		road_roundabout(ground);
+		road_roundabout(Ground);
 		return;
 	}
 	if (false == tool.chain)
 	{
-		road_click_start(ground);
+		road_click_start(Ground);
 		return;
 	}
 	road_click_build();

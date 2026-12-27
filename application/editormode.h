@@ -5227,6 +5227,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_road_overlay() const;
 	void update_road_tool();
 	void road_click();
+	// the same with a click which landed at specified point
+	void road_click_at(glm::dvec3 const &Ground);
 	// the point where pieces meet or end nearest to the cursor on the screen, within a few pixels; it's found under the
 	// terrain too, where the click on the ground doesn't get near it
 	bool road_joint_on_screen(glm::dvec3 &Joint) const;
