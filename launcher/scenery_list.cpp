@@ -224,33 +224,7 @@ bool ui::scenerylist_panel::launch_simulation() const
 
 void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset) const
 {
-	std::string set = "trainset ";
-	set += trainset.name + " ";
-	set += trainset.track + " ";
-	set += std::format("{:f} ", trainset.offset);
-	set += std::format("{:f}{}", trainset.velocity, trainset.reversed ? " reversed\n" : "\n");
-	for (const auto &veh : trainset.vehicles) {
-		if (!veh.skin) {
-			ErrorLog("trainset contains invalid vehicle " + veh.name);
-			continue;
-		}
-
-		set += "node -1 0 " + veh.name + " dynamic ";
-		set += veh.vehicle->path.parent_path().generic_string() + " ";
-		set += veh.skin->skin + " ";
-		set += veh.vehicle->path.stem().generic_string() + " ";
-		set += std::format("{:f} {} ", veh.offset, veh.drivertype);
-		set += std::to_string(veh.coupling);
-		if (veh.params.size() > 0)
-			set += "." + veh.params;
-		set += std::format(" {} ", veh.loadcount);
-		if (veh.loadcount > 0)
-			set += veh.loadtype + " ";
-		set += "enddynamic\n";
-	}
-	set += "endtrainset\n";
-
-	Global.trainset_overrides.try_emplace(trainset.file_bounds.first, set);
+	Global.trainset_overrides.try_emplace(trainset.file_bounds.first, trainset_statement(trainset));
 }
 
 void ui::scenerylist_panel::draw_trainset_box()
@@ -302,7 +276,7 @@ void ui::scenerylist_panel::draw_summary_tooltip(const dynamic_desc &dyn_desc) c
 {
 	if (dyn_desc.vehicle && dyn_desc.skin)
 	{
-		std::string name = (dyn_desc.vehicle->path.parent_path() / dyn_desc.vehicle->path.stem()).string();
+		std::string name = dyn_desc.vehicle->path.string();
 		std::string skin = dyn_desc.skin->skin;
 		ImGui::Text(STR_C("ID: %s"), dyn_desc.name.c_str());
 		ImGui::NewLine();
@@ -467,7 +441,7 @@ void ui::dynamic_edit_popup::render_content()
 
 	if (dynamic.vehicle && dynamic.skin)
 	{
-		std::string name = (dynamic.vehicle->path.parent_path() / dynamic.vehicle->path.stem()).string();
+		std::string name = dynamic.vehicle->path.string();
 
 		ImGui::Text(STR_C("Type: %s"), name.c_str());
 
