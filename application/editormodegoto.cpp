@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorPlaces.hpp"
 #include "environment/georeference.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 

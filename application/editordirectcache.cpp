@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapeblocks.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationstateserializer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"

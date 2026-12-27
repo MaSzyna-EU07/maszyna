@@ -24,7 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"

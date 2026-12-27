@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorcommandmenu.h"
 #include "application/editormodeshared.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 #include "scene/scenenode.h"
 #include "scene/scenelayers.h"

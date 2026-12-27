@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorSettings.hpp"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "world/Track.h"
 
 #include <algorithm>

@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "world/TractionPower.h"
 #include "world/catenary_power_scene.h"
 #include "utilities/Logs.h"

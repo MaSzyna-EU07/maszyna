@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorCrossing.hpp"
 #include "editor/editorStructure.hpp"
 #include "scene/heightmapterrain.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "world/Road.h"
 #include "simulation/simulation.h"

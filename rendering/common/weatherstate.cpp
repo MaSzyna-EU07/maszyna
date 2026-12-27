@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/starcatalog.h"
 #include "environment/weather.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Timer.h"
 #include "widgets/weatherpanel.h"
 

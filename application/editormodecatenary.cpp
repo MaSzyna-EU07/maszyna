@@ -29,7 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "utilities/parser.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "world/Track.h"
 #include "world/catenary_scene.h"
 #include "world/catenary_power_scene.h"

@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorParcel.hpp"
 #include "environment/georeference.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 

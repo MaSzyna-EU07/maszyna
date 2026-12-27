@@ -39,7 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -304,7 +304,7 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
 
     double objectposition; // robocza odległość od kolejnych pojazdów na danym odcinku
     // physics.collisions new: on a switch the vehicles on its other way beside this one are left to the flank contacts
-    auto const byway { InLine && Path >= 0 && Track->eType == tt_Switch && Global.collisions == global_settings::collision_model::physical && Global.collisions_flank };
+    auto const byway { InLine && Path >= 0 && Track->eType == tt_Switch && Global.collisions == GlobalSimulation::collision_model::physical && Global.collisions_flank };
     for( auto dynamic : Track->Dynamics ) {
 
         if( dynamic == this ) { continue; } // szukający się nie liczy

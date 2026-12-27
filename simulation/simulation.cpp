@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/blackboxrecorder.h"
 #include "physics/bufferstop.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/Track.h"

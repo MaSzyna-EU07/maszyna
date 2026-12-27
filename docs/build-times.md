@@ -143,9 +143,11 @@ trial comes first: the same commit in two worktrees, and the hit rate in the sec
 - **Looked at and left:** `scene.h` without `Track.h`, `Traction.h` and `sound.h` would save under 1 % of the files compiled again
   since 10 December, as they come in by other ways too. `simulation.h` without `Event.h` and `scene.h` would save some 6 %, but over
   a hundred files would need includes of their own, and so would the open pull requests.
-- **`Globals.h` by subject:** 374 files include it directly, so forward declarations don't help. New settings go into a header of
-  their area, and the existing ones move there when their part is being worked on. This has the largest gain in the long run, and it
-  is the largest piece of work, so there is no single PR for it.
+- **`Globals.h` in layers (done):** the settings are four structures, each derived from the one below: `GlobalSession`,
+  `GlobalSimulation`, `GlobalGraphics` and `global_settings`, a header for each. `Global.x` reads as before; a file includes the lowest
+  layer which has what it uses. 205 of the 296 files which took `Globals.h` take a lower one now. The state of the session, read by
+  most files, hardly ever changes, while the settings that keep coming are read by a few: of the files compiled again for `Globals.h`
+  since 10 December, more than half wouldn't have been.
 - **Check:** the number of files rebuilt after touching the header, before and after.
 
 ## What is not in the plan

@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSettings.hpp"
 #include "model/AnimModel.h"
 #include "world/Track.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/translation.h"
 
 #include <GLFW/glfw3.h>

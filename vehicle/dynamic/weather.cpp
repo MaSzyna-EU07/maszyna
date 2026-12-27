@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "world/Track.h"
 #include "world/worldgeometry.h"
 #include "environment/psychrometry.h"

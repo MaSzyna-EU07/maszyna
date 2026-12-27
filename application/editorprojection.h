@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "imgui/imgui.h"
 #include "imgui/ImGuizmo.h"
 
@@ -128,7 +128,7 @@ struct gizmo_frame
 	gizmo_frame()
 	{
 		ImGuizmo::BeginFrame();
-		ImGuizmo::SetOrthographic(Global.EditorOrtho);
+		ImGuizmo::SetOrthographic(GetGlobalSession().EditorOrtho);
 		ImGuiIO const &io = ImGui::GetIO();
 		ImGuizmo::SetRect(0.0f, 0.0f, io.DisplaySize.x, io.DisplaySize.y);
 		view = GfxRenderer->Camera_View_Matrix();
@@ -139,7 +139,7 @@ struct gizmo_frame
 	bool manipulate(ImGuizmo::OPERATION const Operation, glm::mat4 &Gizmo, float const Snap, glm::mat4 *Delta = nullptr, ImGuizmo::MODE const Mode = ImGuizmo::WORLD) const
 	{
 		glm::vec3 snapvalue(Snap);
-		float const *snap = Global.ctrlState && Snap > 0.0f ? &snapvalue.x : nullptr;
+		float const *snap = GetGlobalSession().ctrlState && Snap > 0.0f ? &snapvalue.x : nullptr;
 		drawn = ImGui::GetFrameCount();
 		return ImGuizmo::Manipulate(&view[0][0], &projection[0][0], Operation, Mode, &Gizmo[0][0], Delta != nullptr ? &(*Delta)[0][0] : nullptr, snap);
 	}

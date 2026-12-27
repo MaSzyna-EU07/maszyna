@@ -23,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSettings.hpp"
 #include "editor/editorForeign.hpp"
 #include "model/AnimModel.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"

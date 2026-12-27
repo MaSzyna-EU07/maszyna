@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/launcherwords.h"
 #include <format>
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "world/Event.h"
 #include "world/MemCell.h"

@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorSettings.hpp"
 #include "environment/climate.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "simulation/simulationenvironment.h"
@@ -1302,9 +1302,9 @@ void world_weather::init()
 	// the weather of the settings over the one of the scenery (weather.mode): what they say is read after the section of the
 	// scenery, so it wins where both say something, and a preset of the climate replaces it all but the place and the ground
 	auto tokens{m_scenerytokens};
-	if (Global.WeatherMode == global_settings::weather_mode::manual)
+	if (Global.WeatherMode == GlobalSimulation::weather_mode::manual)
 		tokens.insert(tokens.end(), Global.WeatherManual.begin(), Global.WeatherManual.end());
-	else if (Global.WeatherMode == global_settings::weather_mode::automatic)
+	else if (Global.WeatherMode == GlobalSimulation::weather_mode::automatic)
 	{
 		// the climate only where the place of the scenery is known (its location entry, or the place the editor keeps for it);
 		// elsewhere the weather the starter set (atmo, the temperature and the date of the config of the scenery) stands, as
@@ -1318,7 +1318,7 @@ void world_weather::init()
 		else
 			WriteLog("Weather: the place of the scenery isn't known, the weather of the starter stands (weather.mode auto)");
 	}
-	else if (Global.WeatherMode == global_settings::weather_mode::preset)
+	else if (Global.WeatherMode == GlobalSimulation::weather_mode::preset)
 	{
 		// a preset of the climate by its name, or one drawn as often as each comes in the month; the climate of the place where it's
 		// known, of the stand-in station elsewhere
@@ -1368,7 +1368,7 @@ void world_weather::init()
 	m_liveschedule.reset();
 	m_liveapplied = false;
 	m_livestatus.clear();
-	if (Global.WeatherMode == global_settings::weather_mode::live)
+	if (Global.WeatherMode == GlobalSimulation::weather_mode::live)
 	{
 		if (false == georeference::scenery_origin().has_value())
 		{
@@ -1863,7 +1863,7 @@ void world_weather::take_live_report(live_weather::report const &Report)
 
 void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 {
-	if ((Global.WeatherMode != global_settings::weather_mode::live) || EditorModeFlag || (false == live_weather::available()))
+	if ((Global.WeatherMode != GlobalSimulation::weather_mode::live) || EditorModeFlag || (false == live_weather::available()))
 		return;
 	if (auto const report{m_live.take()})
 		take_live_report(*report);

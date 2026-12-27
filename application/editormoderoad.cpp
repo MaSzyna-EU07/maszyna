@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorFormat.hpp"
 #include "editor/editorRoadLayout.hpp"
 
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/translation.h"
 #include "rendering/renderer.h"
 #include "world/Track.h"

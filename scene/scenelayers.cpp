@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "world/Track.h"
 #include "world/Traction.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
