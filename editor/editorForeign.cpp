@@ -1025,15 +1025,6 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 
 // the place of a pixel of the target grid in the system of a source: worked out exactly on a net of knots and between them
 // along straight lines (over 32 px the curvature of the systems bends nothing worth a pixel)
-struct target_grid
-{
-	double west;
-	double north;
-	double pixel;
-	int width;
-	int height;
-};
-
 class placer
 {
   public:
@@ -1673,14 +1664,6 @@ bool reaches(kind const Kind, area const &Area)
 
 namespace
 {
-// a square picture to be filled: the area it shows, its side in pixels
-struct picture
-{
-	area const &where;
-	int pixels;
-	std::vector<std::uint8_t> &rgba;
-};
-
 bool compose(editor_http::client &Client, std::vector<source> const &Sources, picture const &Picture, fs::path const &Cache, std::string &Error, editor_http::stop_check const &Stop);
 }
 
@@ -1703,21 +1686,21 @@ std::vector<layer_info> layers()
 	return result;
 }
 
-bool layer(editor_http::client &Client, std::string const &Name, area const &Area, int const Pixels, std::vector<std::uint8_t> &Rgba, fs::path const &Cache,
-           std::string &Error, editor_http::stop_check const &Stop, bool const Plain)
+bool layer(editor_http::client &Client, std::string const &Name, picture const &Picture, fs::path const &Cache, std::string &Error,
+           editor_http::stop_check const &Stop, bool const Plain)
 {
-	auto sources{sources_for(kind::map, Area)};
+	auto sources{sources_for(kind::map, Picture.where)};
 	std::erase_if(sources, [&Name](source const &Item) { return Item.name != Name; });
 	if (Plain)
 		for (auto &item : sources)
 			item.magnify = 1;
-	Rgba.clear();
+	Picture.rgba.clear();
 	if (sources.empty())
 	{
 		Error = "no map layer " + Name;
 		return false;
 	}
-	return compose(Client, sources, {Area, Pixels, Rgba}, Cache / "maps", Error, Stop);
+	return compose(Client, sources, Picture, Cache / "maps", Error, Stop);
 }
 
 namespace
@@ -1973,10 +1956,10 @@ void fill_from(std::vector<float> const &Layer, double const Shift, std::vector<
 
 } // namespace
 
-bool terrain(editor_http::client &Client, double const West, double const North, double const Pixel, int const Width, int const Height, std::vector<float> &Heights,
-             float const NoData, std::string &Error, editor_http::stop_check const &Stop)
+bool terrain(editor_http::client &Client, target_grid const &Grid, std::vector<float> &Heights, float const NoData, std::string &Error,
+             editor_http::stop_check const &Stop)
 {
-	auto const count{static_cast<std::size_t>(Width) * Height};
+	auto const count{static_cast<std::size_t>(Grid.width) * Grid.height};
 	if (Heights.size() != count)
 		Heights.assign(count, NoData - 1.f);
 	auto const valid = [&](float const Value) { return std::isfinite(Value) && Value > NoData; };
@@ -1989,18 +1972,17 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 	}
 	if (full)
 		return true;
-	area const where{West, North - Height * Pixel, West + Width * Pixel, North};
-	target_grid const grid{West, North, Pixel, Width, Height};
+	area const where{Grid.west, Grid.north - Grid.height * Grid.pixel, Grid.west + Grid.width * Grid.pixel, Grid.north};
 	// the edge of the data there is: its pixels next to a hole
 	std::vector<char> edge(count, 0);
-	auto const any_edge{mark_edge(original, Width, Height, edge)};
+	auto const any_edge{mark_edge(original, Grid.width, Grid.height, edge)};
 	bool ok{true};
 	std::vector<char> filled(original);
 	for (auto const &item : sources_for(kind::terrain, where))
 	{
 		raster native;
 		std::string error;
-		auto const result{fetch(Client, item, grid, terrain_cache(), native, error, Stop)};
+		auto const result{fetch(Client, item, Grid, terrain_cache(), native, error, Stop)};
 		if (result == fetched::failed)
 		{
 			Error = item.name + ": " + error;
@@ -2010,18 +1992,18 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 		if (result == fetched::nothing)
 			continue;
 		std::vector<float> layer;
-		sample_heights(native, item, grid, layer);
+		sample_heights(native, item, Grid, layer);
 		// the differences at the edge of the data there is, where this source has its heights too
 		seed_set seeds{std::vector<char>(count, 0), std::vector<float>(count, 0.f)};
 		if (any_edge)
-			seeds = collect_seeds({Heights, original, edge, Width, Height}, layer);
+			seeds = collect_seeds({Heights, original, edge, Grid.width, Grid.height}, layer);
 		auto const shift{shift_of(item, seeds.sum, seeds.seen)};
 		// near the edge pulled onto the heights there, further away the shift of the source
 		std::vector<float> distance;
 		std::vector<float> carried;
-		auto const limit{static_cast<float>(item.blend / Pixel)};
+		auto const limit{static_cast<float>(item.blend / Grid.pixel)};
 		if (seeds.seen > 0 && limit > 0.f)
-			spread(Width, Height, seeds.seeds, seeds.differences, limit, distance, carried);
+			spread(Grid.width, Grid.height, seeds.seeds, seeds.differences, limit, distance, carried);
 		fill_from(layer, shift, distance, carried, limit, filled, Heights);
 		if (std::ranges::find(filled, 0) == filled.end())
 			break;

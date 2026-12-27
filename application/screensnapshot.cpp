@@ -91,8 +91,8 @@ std::vector<Monitor> const &Monitors::Current()
 	auto const *train{simulation::Train};
 	auto const screens{train != nullptr ? train->SharedScreens() : std::vector<TTrain::SharedScreen>{}};
 	// compared by what they own, not by address: a new list may get the place of one gone
-	auto const same = [](std::weak_ptr<std::vector<glm::vec2>> const &one, TTrain::SharedScreen const &other) { return false == one.owner_before(other.touches) && false == other.touches.owner_before(one); };
-	if (false == std::ranges::equal(seen, screens, same))
+	if (auto const same = [](std::weak_ptr<std::vector<glm::vec2>> const &one, TTrain::SharedScreen const &other) { return false == one.owner_before(other.touches) && false == other.touches.owner_before(one); };
+	    false == std::ranges::equal(seen, screens, same))
 	{
 		++generation;
 		seen.clear();

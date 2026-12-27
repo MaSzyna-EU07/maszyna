@@ -85,13 +85,7 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     // restore parser behaviour
     Input.autoclear( inputautoclear );
 
-    // catch and correct oddball cases with the same sample assigned as all parts of multipart sound
-    if( m_sounds[ begin ].buffer == m_sounds[ main ].buffer ) {
-        m_sounds[ begin ].buffer = null_handle;
-    }
-    if( m_sounds[ end ].buffer == m_sounds[ main ].buffer ) {
-        m_sounds[ end ].buffer = null_handle;
-    }
+    dropRepeatedParts();
 
     if( false == m_variants.empty()
      && m_variants.front().is_combined() != is_combined() ) {
@@ -173,6 +167,27 @@ sound_source::deserialize_legacy( cParser &Input, sound_type const Legacytype, i
         Input
             >> m_frequencyfactor
             >> m_frequencyoffset;
+    }
+}
+
+sound_source &
+sound_source::LoadSingle( std::string const &File ) {
+
+    m_variants.clear();
+    m_sounds[ main ].buffer = audio::renderer.fetch_buffer( File );
+    dropRepeatedParts();
+    return *this;
+}
+
+void
+sound_source::dropRepeatedParts() {
+
+    // catch and correct oddball cases with the same sample assigned as all parts of multipart sound
+    if( m_sounds[ begin ].buffer == m_sounds[ main ].buffer ) {
+        m_sounds[ begin ].buffer = null_handle;
+    }
+    if( m_sounds[ end ].buffer == m_sounds[ main ].buffer ) {
+        m_sounds[ end ].buffer = null_handle;
     }
 }
 
@@ -1212,6 +1227,13 @@ sound_source::has_bookends() const {
     return sound(sound_id::begin).buffer != null_handle && sound(sound_id::end).buffer != null_handle;
 }
 
+// returns true if the source has a sound of its own for the end
+bool
+sound_source::has_end() const {
+
+    return sound(sound_id::end).buffer != null_handle;
+}
+
 // returns location of the sound source in simulation region space
 glm::dvec3
 sound_source::location() const {
@@ -1270,7 +1292,7 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
      && sound(Sound).playing.value() == 1 ) {
         auto const &buffer { audio::renderer.buffer( sound( Sound ).buffer ) };
         if( false == buffer.caption.empty() ) {
-            ui::Transcripts.Add( buffer.caption );
+            ui::Transcripts().Add( buffer.caption );
         }
     }
     if( sound( Sound ).playing.value() < 0 ) {

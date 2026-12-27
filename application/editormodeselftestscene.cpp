@@ -24,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "world/RailJoints.h"
+#include "world/TrackBuckle.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
@@ -253,7 +255,7 @@ void grow_box_by_model(TModel3d &model, glm::dmat4 const &transform, glm::dvec3 
 // the conversion of the catenary, the camera and the path selected by a point
 editor_mode::selftest_result editor_mode::selftest_scene_camera(std::string_view const command, std::istringstream &words)
 {
-	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(std::string{command}, words))
+	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
 		return selftest_result::handled;
 	if (command == "catconvert")
 	{
@@ -422,6 +424,13 @@ editor_mode::selftest_result editor_mode::selftest_scene_measure(std::string_vie
 	{
 		auto const &time{simulation::Time.data()};
 		WriteLog(format("SELFTEST weather: %02d:%02d, fog end %.0f m, overcast %.2f", time.wHour, time.wMinute, Global.fFogEnd, Global.Overcast));
+		return selftest_result::handled;
+	}
+	if (command == "airtemperature")
+	{
+		words >> Global.AirTemperature;
+		auto const rail{track_buckle::rail_temperature_now()};
+		WriteLog(std::format("SELFTEST airtemperature: air {:.1f} C, rail {:.1f} C, gap of 25 m rails {:.1f} mm", Global.AirTemperature, rail, 1000.0 * rail_joints::gap(25.0, rail)));
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;

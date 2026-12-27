@@ -58,6 +58,9 @@ class TTrainParameters
     // the text the timetable was read from by LoadTTtext(), for a snapshot to read it again; empty for a timetable
     // of a file, which is read again from its file
     std::string sourceText;
+    // the name LoadTTfile() read the timetable by, with its folder, for a snapshot to read it again: the file may give the
+    // train another one. empty for a timetable given as text, or none
+    std::string sourceFile;
     int sourceShift{ 0 }; // the shift of the times it was read with [min]
     double CheckTrainLatency() const;
     /*todo: str hh:mm to int i z powrotem*/

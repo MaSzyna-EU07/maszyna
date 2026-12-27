@@ -159,6 +159,9 @@ class fouling_tool final : public editor_tool
 		int turn{0};
 		bool dirty{true};
 		std::size_t history{0};
+		glm::dvec3 centre{0.0}; // the switches around it are checked, with the scope around the camera: where the camera was
+		std::optional<glm::dvec3> flown; // where the list sent the camera to: the centre stays till it's moved away from there
+		double nearest{0.0}; // m, how near to it the camera has come
 		TTrack *selected{nullptr};
 		std::vector<fouling_point> points;
 		std::vector<fouling_found> found;
@@ -167,6 +170,9 @@ class fouling_tool final : public editor_tool
 	};
 	fouling_state m_fouling;
 	void fouling_update();
+	// the centre goes after the camera, unless it was the list which sent it away
+	void fouling_follow_camera();
+	void fouling_fly_to(glm::dvec3 const &Place);
 	void render_fouling_more();
 	void render_fouling_list(std::ptrdiff_t Pending);
 	bool fouling_switches(TTrack *Selected, std::vector<TTrack *> &Switches);

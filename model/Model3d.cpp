@@ -16,6 +16,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
 #include "model/TextModelsAhead.h"
+#include "model/smokesource.h"
 #include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
@@ -986,9 +987,7 @@ std::tuple<TSubModel *, bool> TSubModel::find_replacable4()
 void TSubModel::find_smoke_sources(nameoffset_sequence &Sourcelist) const
 {
 
-	auto const name{ToLower(pName)};
-
-	if (eType == TP_ROTATOR && pName.find("smokesource_") == 0)
+	if (is_emitter())
 	{
 		Sourcelist.emplace_back(pName, offset());
 	}
@@ -1358,6 +1357,14 @@ void TSubModel::serialize_geometry(std::ostream &Output, bool const Packed, bool
 	}
 };
 
+// the bytes the index of a mesh of so many indices takes
+static int indexBytes(std::size_t const Count)
+{
+	if (Count >= 1 << 16)
+		return 4;
+	return Count >= 1 << 8 ? 2 : 1;
+}
+
 int TSubModel::index_size() const
 {
 
@@ -1368,8 +1375,7 @@ int TSubModel::index_size() const
 	}
 	if (size < 4 && m_geometry.handle != null_handle)
 	{
-		auto const indexcount{GfxRenderer->Indices(m_geometry.handle).size()};
-		size = std::max(size, indexcount >= 1 << 16 ? 4 : indexcount >= 1 << 8 ? 2 : 1);
+		size = std::max(size, indexBytes(GfxRenderer->Indices(m_geometry.handle).size()));
 	}
 	if (size < 4 && Next)
 	{
@@ -1494,7 +1500,7 @@ void TSubModel::ColorsSet(glm::vec3 const &Ambient, glm::vec3 const &Diffuse, gl
 bool TSubModel::is_emitter() const
 {
 
-	return eType == TP_ROTATOR && ToLower(pName).find("smokesource_") == 0;
+	return eType == TP_ROTATOR && NamesSmokeSource(pName);
 }
 
 // pobranie transformacji względem wstawienia modelu

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -18,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packagedocument.h"
+#include "tools/package/packagescriptview.h"
 #include "tools/package/packageui.h"
 
 // the view of the prefabs of eu07-package's window, of the instances or of the definitions. the instances of the templates of the
@@ -45,7 +47,7 @@ public:
 	// the instance selected (its place among Document::Prefabs().Instances())
 	std::optional<std::size_t> Selected() const { return m_selected; }
 	// whether the template shown is edited and not saved as a new one
-	bool TemplateEdited() const { return m_body.has_value() && *m_body != m_originalBody; }
+	bool TemplateEdited() const;
 	// the values of the instance and the template edited, not applied nor saved, empty for none
 	std::string Unsaved(Document const &document) const;
 	std::optional<ViewStatus> Apply(Document &document);
@@ -56,6 +58,11 @@ public:
 	// the body of the definition shown, as edited, and the record of it selected
 	world_source_prefab_records::Body *EditedBody() { return m_body.has_value() ? &*m_body : nullptr; }
 	void SelectBodyRecord(std::size_t record) { m_bodyRecord = record; }
+	// the template as a script in place of its form, and the script
+	void ShowAsScript(bool show);
+	ScriptView &TemplateScript() { return m_script; }
+	void NameSaved(std::string_view name) { m_savedName = name; }
+	std::string const &SavedName() const { return m_savedName; }
 	// the definition as edited written into the store, the uses of the template looked for, the instances chosen pointed to the
 	// definition written (all of the package's when none is chosen)
 	std::optional<ViewStatus> SaveDefinition(Document const &document);
@@ -92,6 +99,9 @@ private:
 	// the definition of the template of the instance made into records, which the game puts the instance together of (with
 	// world.prefab.records): its parameters as declared (or as made: no name, the types of their fields)
 	std::optional<world_source_prefab_records::Body> m_instanceBody;
+	// what the parameters of the template of the instance, and of the one shown, seem to be by where they stand (ParameterNames())
+	std::vector<std::string> m_instanceGuesses;
+	std::vector<std::string> m_guesses;
 	std::size_t m_previewRecord{0};
 	bool m_showText{false};
 	bool m_scrollToSelected{false};
@@ -102,6 +112,10 @@ private:
 	std::optional<ViewStatus> drawDefinition(Document const &document, Area const &area);
 	std::optional<ViewStatus> drawDefinitionButtons(Document const &document);
 	void drawDeclarations();
+	void loadScript();
+	// the body made of what is written in the script; empty, or why it can't be
+	std::string takeScript();
+	void drawScript(Document const &document, Area const &area);
 	void drawBody(Area const &area);
 	std::optional<ViewStatus> drawUses(Document &document, Area const &area);
 	std::optional<ViewStatus> drawUsesButtons(Document &document);
@@ -120,7 +134,19 @@ private:
 	// whether the template is of Windows-1250, its texts in the body in UTF-8 as the window shows them
 	bool m_cp1250{false};
 	std::size_t m_bodyRecord{0};
+	// the template as a script: its text when it was shown and the pieces of that text, which it is again when the text is
+	bool m_asScript{false};
+	ScriptView m_script;
+	std::string m_scriptText;
+	std::vector<world_source_record::Piece> m_scriptPieces;
+	// the pieces the script stands for: other ones are of a change made elsewhere
+	std::vector<world_source_record::Piece> m_takenPieces;
+	std::optional<std::chrono::steady_clock::time_point> m_scriptChanged;
+	std::string m_scriptFailure;
 	std::optional<std::uint64_t> m_saved;
+	// the name the definition saved is to be used by, and those there are
+	std::string m_savedName;
+	TemplateNames m_templateNames;
 	std::optional<std::vector<UseEntry>> m_uses;
 	// the instances of the open package chosen to point to the definition saved
 	std::vector<char> m_chosen;
