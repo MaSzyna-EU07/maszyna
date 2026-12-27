@@ -5158,6 +5158,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float offset{0.1f}; // height above the ground the roads are built at
 		bool follow{true}; // built roads are led over the ground between the clicked points
 		float crossingspeed{30.f}; // speed limit on the junctions being made
+		junction_node::traffic_control crossingcontrol{junction_node::traffic_control::none}; // the signs or the lights they get
 		float heightstep{0.1f}; // how much the selected points are raised or lowered at a time
 		// Alt+LMB on a point dragged up or down: the heights of the selected points changed by the drag, applied when let go
 		bool lifting{false};

@@ -2326,6 +2326,54 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 	return true;
 }
 
+namespace
+{
+
+// where traffic lights are, of more lanes than one the inner one is for turning left, unless it was told what it's for
+void give_left_lanes(junction_node::state &Junction)
+{
+	for (std::size_t index = 0; index < Junction.arms.size(); ++index)
+	{
+		auto &arm{Junction.arms[index]};
+		if (arm.incoming < 2 || false == Junction.has_left_exit(index))
+			continue;
+		if (arm.turns.empty())
+			arm.turns.emplace_back(0);
+		if (arm.turns.front() == 0)
+			arm.turns.front() = junction_node::turn_left;
+	}
+}
+
+} // namespace
+
+void editor_road::regulate(junction_node::state &Junction, junction_node::traffic_control const Control)
+{
+	using enum junction_node::right_of_way;
+	Junction.control = Control;
+	auto &arms{Junction.arms};
+	if (Control == junction_node::traffic_control::none)
+	{
+		for (auto &arm : arms)
+			arm.priority = none;
+		return;
+	}
+	if (std::ranges::all_of(arms, [](junction_node::arm_data const &Arm) { return Arm.priority == none; }))
+	{
+		std::vector<junction_signals::Arm> roads;
+		for (auto const &arm : arms)
+			roads.push_back({arm.direction, arm.incoming, arm.outgoing});
+		auto const main{junction_signals::MainArms(roads)};
+		for (std::size_t index = 0; index < arms.size(); ++index)
+			arms[index].priority = (main[index] ? priority : yield);
+	}
+	if (Control == junction_node::traffic_control::lights)
+	{
+		for (auto &arm : arms)
+			arm.stopline = arm.stopline || arm.incoming > 0;
+		give_left_lanes(Junction);
+	}
+}
+
 bool editor_road::branch_from(junction_node &Junction, glm::dvec2 const &Direction, int const Incoming, int const Outgoing, float const Width, road_surface_type const Type, branch &Result,
                               std::string &Error)
 {
@@ -2373,9 +2421,17 @@ bool editor_road::branch_from(junction_node &Junction, glm::dvec2 const &Directi
 	arm.incoming = Incoming;
 	arm.outgoing = Outgoing;
 	arm.width = Width;
+	if (layout.control != junction_node::traffic_control::none)
+	{
+		// a road led into a junction with signs or lights is one of its side roads
+		arm.priority = junction_node::right_of_way::yield;
+		arm.stopline = (layout.control == junction_node::traffic_control::lights && Incoming > 0);
+	}
 	Result.layout.arms.emplace_back(arm);
 	Result.arm = Result.layout.arms.size() - 1;
 	Result.layout.normalize();
+	if (layout.control == junction_node::traffic_control::lights)
+		give_left_lanes(Result.layout);
 	return true;
 }
 

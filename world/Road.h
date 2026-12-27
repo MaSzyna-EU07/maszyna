@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "world/Segment.h"
 #include "world/RoadSurfaceType.h"
+#include "world/JunctionSignals.h"
 #include "world/RoadBarrier.h"
 
 namespace scene
@@ -32,6 +33,7 @@ struct scratch_data;
 class basic_section;
 }
 class road_order;
+class TAnimModel;
 
 // geometry a node puts in the scene as shapes of its own, apart from the shapes of the scenery, so it can take it back
 class owned_shapes
@@ -343,6 +345,9 @@ class road_node : public scene::basic_node
 // crosswalk <arm> <length>, median <gap|painted|island> <material>
 // a junction of two roads is drawn as a stretch of road, on which the lanes of one are led to the lanes of the other.
 // that's what a road which changed its lanes used to take; such a junction found in a scenery is loaded as a piece of road instead, see as_road()
+// a lane whose turns are l has lights with an arrow, and a phase of its own when it would cross the traffic from the opposite side.
+// signs: the signs of the right of way stand beside the roads, lights <green light [s]>: so do the traffic lights, which the vehicles go by;
+// between 22 and 6 the yellow lights flash and the signs count. left out: neither, the junction is as the priorities say but has nothing standing beside it
 // the arms don't have to be level with each other: the surface is spanned between their ends and the centre.
 // the junction also tells the vehicles when to wait: the ones which have to give way wait for the ones with the right of way,
 // and where neither has it, for the ones coming from their right, or from the opposite side when turning left across their way
@@ -358,6 +363,13 @@ class junction_node : public scene::basic_node
 		priority, // the others give way
 		yield, // gives way
 		stop // stops, then gives way
+	};
+	// what tells the drivers who goes first
+	enum class traffic_control
+	{
+		none, // nothing to be seen
+		signs, // the signs of the right of way
+		lights // the traffic lights, and the signs for when they're out
 	};
 	// ways a lane can be left by
 	enum turn_flags : int
@@ -421,11 +433,31 @@ class junction_node : public scene::basic_node
 		bool stopped{false}; // it made its stop at the stop sign
 		double waited{0.0}; // how long it's been standing there
 		double idle{0.0}; // how long it's been standing there since it was let through
+		bool leftonly{false}; // only the left turn can be made from the lane: it goes by the lights with the arrow
+		bool lightclosed{false}; // the traffic lights hold it
+		bool lightpassing{false}; // it goes on though the green light is over: it was too close to stop, or waited on the line to turn left
+	};
+	// a model standing beside a road of the junction
+	struct furniture_data
+	{
+		TAnimModel *instance{nullptr};
+		std::size_t arm{0};
+		bool lights{false};
+		bool left{false}; // the lights with the arrow, for the lanes only the left turn can be made from
+	};
+	// what the traffic lights of a road show
+	struct arm_aspects
+	{
+		junction_signals::Aspect main{junction_signals::Aspect::red};
+		junction_signals::Aspect left{junction_signals::Aspect::red}; // to the lanes only the left turn can be made from
+		bool operator==(arm_aspects const &) const = default;
 	};
 	struct state
 	{
 		glm::dvec3 centre{0.0};
 		std::vector<arm_data> arms;
+		traffic_control control{traffic_control::none};
+		float green{junction_signals::usualGreen}; // [s] how long each phase of the traffic lights lasts
 		std::string surface{"asphaltdark1"};
 		float texturelength{4.f};
 		// texangle: the image of the surface laid flat over the world, turned by this many degrees, the same way at every piece
@@ -452,6 +484,8 @@ class junction_node : public scene::basic_node
 		void normalize();
 		// width of the road at specified arm
 		double arm_width(std::size_t const Arm) const;
+		bool has_left_exit(std::size_t const Arm) const;
+		bool left_only(std::size_t const Arm, int const Lane) const;
 		// where a lane of an arm meets the junction; the lanes of each kind are counted from the middle of the road, starting with 1
 		glm::dvec3 lane_point(std::size_t const Arm, bool const Incoming, int const Lane) const;
 		// arms in the order they're met going around the junction
@@ -508,6 +542,10 @@ class junction_node : public scene::basic_node
 	{
 		return m_merged;
 	}
+	// puts the lights and the signs in the scene; hide() takes them back
+	void show_furniture();
+	// true if the model is one of the lights and the signs of the junction
+	bool owns(scene::basic_node const *Node) const;
 	// members
 	bool m_editorremoved{false};
 
@@ -517,6 +555,8 @@ class junction_node : public scene::basic_node
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
+	// moves the traffic lights on by the time given and shows what they've come to
+	void update_lights(double const Elapsed);
 	// creates a path through the junction from provided definition and registers it with the simulation
 	TTrack *create_track(std::string const &Definition, std::size_t const Index);
 	// geometry of a junction of two roads
@@ -530,6 +570,12 @@ class junction_node : public scene::basic_node
 	std::vector<gate_data> m_gates;
 	std::vector<road_order *> m_orders; // orders for the drivers, used again each time the gates are made. never freed, as a driver can hold on to one
 	double m_scan{0.0}; // time left to the next look at the traffic
+	std::vector<arm_data> m_lightarms; // the arms as the lights leave them: none has the right of way over another
+	junction_signals::Program m_program; // of the traffic lights
+	double m_clock{0.0}; // [s] where the lights are in it, below 0 before its start in the morning
+	bool m_night{false}; // the yellow lights flash and the signs count
+	std::vector<arm_aspects> m_aspects; // what the lights show, for each arm; empty when not known yet
+	std::vector<furniture_data> m_furniture;
 	bool m_quiet{false}; // there was no traffic the last time
 	bool m_merged{false};
 	owned_shapes m_shapes;
@@ -560,6 +606,8 @@ class junction_table : public basic_table<junction_node>
 	void update(double const Deltatime) const;
 	// generates geometry of the junctions and puts it in the scene
 	void create_geometry(scene::scratch_data &Scratchpad) const;
+	// the junction the model stands at as one of its lights and signs, nullptr if there's none
+	junction_node *of_model(scene::basic_node const *Node) const;
 };
 
 //---------------------------------------------------------------------------

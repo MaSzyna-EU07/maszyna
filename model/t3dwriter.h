@@ -92,6 +92,8 @@ struct SpotLight
 	// the identity): the light is written in that frame, still given in the axes of the scenery. None: under parts that
 	// aren't placed
 	std::optional<Frame> within;
+	bool lightOnly{false}; // it lights what's around, but its point and its glare aren't drawn
+	bool castShadows{true};
 };
 
 class Model

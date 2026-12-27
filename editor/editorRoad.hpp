@@ -150,6 +150,10 @@ class editor_road
 	static void settle(road_node const &Road, record &Record, std::string &Notes);
 	// width shared by all lanes of the road at specified value of the curve parameter of its axis. returns: false if the lanes differ in width
 	static bool lane_width(road_node::state const &State, double const T, float &Width);
+	// sets what tells the drivers at a junction who goes first, with all it needs: without signs nobody has the right of way; with them
+	// or with the lights the main road through the junction gets it, unless the right of way is given already, and the lights get
+	// their stop lines. which roads have the green light together is worked out by the junction itself
+	static void regulate(junction_node::state &Junction, junction_node::traffic_control Control);
 	// lays out a junction for a road leaving the side of specified piece at specified value of the curve parameter of its axis.
 	// Direction: the way the road leaves; Incoming, Outgoing: lanes of that road leading into the junction and out of it;
 	// Type: what that road is made of, which sets how sharp an angle it can leave at.

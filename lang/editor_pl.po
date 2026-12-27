@@ -8456,6 +8456,33 @@ msgstr "Jak wysoko nad terenem pod kursorem stawiane są punkty.\nKilka centymet
 msgid "On: the road is led over the ground between the clicked points, in pieces as short as the ground calls for,\nwith the profile rounded so the slope doesn't change abruptly.\nOff: the road goes straight from a point to the next one, like a ramp or a viaduct"
 msgstr "Włączone: droga biegnie po terenie między klikniętymi punktami, odcinkami tak krótkimi, jak wymaga teren,\nz zaokrąglonym profilem, żeby pochylenie nie zmieniało się gwałtownie.\nWyłączone: droga biegnie prosto od punktu do punktu, jak rampa albo wiadukt"
 
+msgid "Junction kind"
+msgstr "Rodzaj skrzyżowania"
+
+msgid "without signs"
+msgstr "bez znaków"
+
+msgid "with signs"
+msgstr "ze znakami"
+
+msgid "with traffic lights"
+msgstr "z sygnalizacją świetlną"
+
+msgid "Without signs: the traffic from the right goes first.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own.\nWho goes first can be changed for each road below"
+msgstr "Bez znaków: pierwszeństwo ma nadjeżdżający z prawej.\nZe znakami: pierwszeństwo ma droga główna, a przy drogach stają znaki.\nZ sygnalizacją: przy każdej drodze stają sygnalizatory i powstają linie zatrzymania, drogi naprzeciw siebie mają zielone razem. Gdy pasów jest więcej niż jeden, wewnętrzny jest do skrętu w lewo, ze strzałką i własnym zielonym światłem.\nPierwszeństwo każdej drogi można zmienić niżej"
+
+msgid "Green light [s]"
+msgstr "Zielone światło (s)"
+
+msgid "How long the green light lasts for the roads in turn, 5 to 120 seconds"
+msgstr "Jak długo świeci zielone dla kolejnych dróg, od 5 do 120 sekund"
+
+msgid "What the junctions made by the new roads get: nothing, the signs of who goes first, or the traffic lights with the stop lines"
+msgstr "Co dostają skrzyżowania, które tworzą nowe drogi: nic, znaki pierwszeństwa albo sygnalizację z liniami zatrzymania"
+
+msgid "The lights and the signs belong to the junction: click its surface to change them"
+msgstr "Sygnalizatory i znaki należą do skrzyżowania: zmienisz je, klikając jego nawierzchnię"
+
 msgid "Junction speed limit [km/h]"
 msgstr "Prędkość na skrzyżowaniach (km/h)"
 

@@ -86,6 +86,23 @@ TModelsManager::LoadModel(std::string const &Name, std::string const &virtualNam
 }
 
 TModel3d *
+TModelsManager::KeepGenerated(std::string const &Name, std::string const &Text) {
+    if( auto const [found, model] { find_in_databank( Name ) }; found ) {
+        return model;
+    }
+    m_models.emplace_back();
+    auto &container { m_models.back() };
+    container.Model = std::make_shared<TModel3d>();
+    if( false == container.Model->LoadFromText( Name, Text ) ) {
+        m_models.pop_back();
+        return nullptr;
+    }
+    container.m_name = Name;
+    m_modelsmap.try_emplace( Name, m_models.size() - 1 );
+    return container.Model.get();
+}
+
+TModel3d *
 TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const Logerrors, int uid, bool const Streamable )
 { // model może być we wpisie "node...model" albo "node...dynamic", a także być dodatkowym w dynamic
     // (kabina, wnętrze, ładunek)

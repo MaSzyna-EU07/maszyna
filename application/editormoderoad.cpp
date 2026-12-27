@@ -929,6 +929,42 @@ road_node::median_type median_chosen(int const Choice)
 	return painted;
 }
 
+// the choice of what tells the drivers at a junction who goes first. returns: true if it was changed
+bool traffic_control_choice(junction_node::traffic_control &Control)
+{
+	// the entries are in the order of the stored values
+	std::array const controls{STR_C("without signs"), STR_C("with signs"), STR_C("with traffic lights")};
+	auto control{static_cast<int>(Control)};
+	ImGui::SetNextItemWidth(180.0f);
+	if (false == ImGui::Combo(STR_C("Junction kind"), &control, controls.data(), static_cast<int>(controls.size())))
+		return false;
+	Control = static_cast<junction_node::traffic_control>(std::clamp(control, 0, 2));
+	return true;
+}
+
+// the signs or the lights of a junction
+bool junction_control_layout(junction_node::state &State)
+{
+	bool changed{false};
+	auto control{State.control};
+	if (traffic_control_choice(control))
+	{
+		editor_road::regulate(State, control);
+		changed = true;
+	}
+	item_tooltip("Without signs: the traffic from the right goes first.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own.\nWho goes first can be changed for each road below");
+	if (State.control == junction_node::traffic_control::lights)
+	{
+		if (number_field(STR_C("Green light [s]"), State.green, 1.0f, "%.0f"))
+		{
+			State.green = std::clamp(State.green, junction_signals::shortestGreen, junction_signals::longestGreen);
+			changed = true;
+		}
+		item_tooltip("How long the green light lasts for the roads in turn, 5 to 120 seconds");
+	}
+	return changed;
+}
+
 // the parts of the controls for what a junction is like. each returns: true if something was changed
 
 bool junction_speed_layout(junction_node::state &State)
@@ -1246,6 +1282,8 @@ void editor_mode::render_junction_layout(junction_node &Junction)
 	auto state{Junction.definition()};
 	bool changed{false};
 
+	if (state.arms.size() > 2 && junction_control_layout(state))
+		changed = true;
 	if (junction_speed_layout(state))
 		changed = true;
 
@@ -1808,10 +1846,15 @@ void turn_round(std::vector<segment_data> &Pieces)
 }
 
 // makes the junction a road starts or ends with, with specified speed limit if it's a new one
-void make_junction(editor_road::branch &Branch, float const Speed, editor_road::record &Record)
+void make_junction(editor_road::branch &Branch, float const Speed, junction_node::traffic_control const Control, editor_road::record &Record)
 {
 	if (Branch.junction == nullptr)
+	{
 		Branch.layout.velocity = Speed;
+		// without signs the right of way stays as the junction got it, which on a roundabout belongs to the traffic going around
+		if (Control != junction_node::traffic_control::none)
+			editor_road::regulate(Branch.layout, Control);
+	}
 	editor_road::carry_out(Branch, Record);
 }
 
@@ -1891,9 +1934,9 @@ void editor_mode::road_click_build()
 	// the junctions the road starts or ends with are made first, so the road finds them when it's made
 	editor_road::record record;
 	if (plan.hasstart)
-		make_junction(plan.start, tool.crossingspeed, record);
+		make_junction(plan.start, tool.crossingspeed, tool.crossingcontrol, record);
 	if (plan.hasend)
-		make_junction(plan.end, tool.crossingspeed, record);
+		make_junction(plan.end, tool.crossingspeed, tool.crossingcontrol, record);
 	auto const created{editor_road::create(spread_layout(pieces, tool.settings))};
 	record.roads_created.insert(record.roads_created.end(), created.begin(), created.end());
 	push_road_snapshot(std::move(record));
@@ -3367,6 +3410,9 @@ void editor_mode::render_road_build_options()
 			road_cancel();
 		item_tooltip("Stops building the road here; the pieces built so far stay");
 	}
+	// what tells the drivers who goes first at the junctions the road makes
+	traffic_control_choice(tool.crossingcontrol);
+	item_tooltip("What the junctions made by the new roads get: nothing, the signs of who goes first, or the traffic lights with the stop lines");
 	// how the road is put on the ground
 	ImGui::Checkbox(STR_C("Follow the ground"), &tool.follow);
 	item_tooltip("On: the road is led over the ground between the clicked points, in pieces as short as the ground calls for,\nwith the profile rounded so the slope doesn't change abruptly.\nOff: the road goes straight from a point to the next one, like a ramp or a viaduct");
