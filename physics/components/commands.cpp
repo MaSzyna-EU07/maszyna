@@ -616,7 +616,7 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 	}
 	else if (Command == lineCurrentLimit)
 	{
-		SetLineCurrentLimit(CValue1, range_t::local);
+		SetLineCurrentLimit(CValue1);
 		if (CValue2 == 0.0)
 		{
 			// from a scenery, which has no direction to give: to both ends, through the control cables alone. the couplings of

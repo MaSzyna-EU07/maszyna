@@ -65,7 +65,7 @@ TEST_CASE("line current limit: the drive takes the setting less what the auxilia
 	prepare(locomotive);
 	auto const free{pull(locomotive)};
 	CHECK(free.current > 1500.0);
-	REQUIRE(locomotive->SetLineCurrentLimit(600.0));
+	locomotive->SetLineCurrentLimit(600.0);
 	auto const held{pull(locomotive)};
 	CHECK(held.current == doctest::Approx(540.0).epsilon(0.02));
 	CHECK(held.power < 0.4 * free.power);
@@ -77,7 +77,7 @@ TEST_CASE("line current limit: a setting changes nothing in a vehicle without th
 	vehicle locomotive{dragon(), 0.0, "test", 1};
 	prepare(locomotive);
 	auto const before{pull(locomotive)};
-	CHECK_FALSE(locomotive->SetLineCurrentLimit(600.0));
+	locomotive->SetLineCurrentLimit(600.0);
 	CHECK(locomotive->inductionMotor.lineCurrentLimiter.Setting() == 0.0);
 	CHECK(pull(locomotive).power == doctest::Approx(before.power).epsilon(0.001));
 }
@@ -86,26 +86,12 @@ TEST_CASE("line current limit: a setting stays between the lowest and the highes
 	vehicle locomotive{limited(), 0.0, "test", 1};
 	auto const setting{[&locomotive]() { return locomotive->inductionMotor.lineCurrentLimiter.Setting(); }};
 	CHECK(setting() == 0.0);
-	CHECK(locomotive->SetLineCurrentLimit(9000.0));
+	locomotive->SetLineCurrentLimit(9000.0);
 	CHECK(setting() == 1500.0);
-	CHECK(locomotive->SetLineCurrentLimit(10.0));
+	locomotive->SetLineCurrentLimit(10.0);
 	CHECK(setting() == 400.0);
-	CHECK(locomotive->SetLineCurrentLimit(0.0));
+	locomotive->SetLineCurrentLimit(0.0);
 	CHECK(setting() == 0.0);
-}
-
-TEST_CASE("line current limit: one setting for the locomotives in multiple") {
-	consist train;
-	auto &first{train.add(limited().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
-	auto &second{train.add(limited().set("BuffCoupl", "AllowedFlag", 47)).physics()};
-	first.BatterySwitch(true);
-	first.CabActivisation();
-	train.run(1.0, wire);
-	REQUIRE(first.CabActive != 0);
-	first.SetLineCurrentLimit(800.0);
-	train.run(1.0, wire);
-	CHECK(first.inductionMotor.lineCurrentLimiter.Setting() == 800.0);
-	CHECK(second.inductionMotor.lineCurrentLimiter.Setting() == 800.0);
 }
 
 TEST_CASE("line current limit: the command of a scenery reaches the locomotives on both sides") {
@@ -151,6 +137,17 @@ TEST_CASE("line current limit: a setting doesn't touch the electrodynamic brake"
 	auto const free{braked(0.0)};
 	REQUIRE(free > 100000.0);
 	CHECK(braked(400.0) == doctest::Approx(free).epsilon(0.001));
+}
+
+TEST_CASE("line current limit: the definition read again keeps no setting out of its range") {
+	vehicle locomotive{limited(), 0.0, "test", 1};
+	auto const &limiter{locomotive->inductionMotor.lineCurrentLimiter};
+	locomotive->SetLineCurrentLimit(1400.0);
+	locomotive->LoadFIZ_Text("Engine: EngineType=ElectricInductionMotor LineCurrentLimit=1000");
+	CHECK(limiter.Setting() == 1000.0);
+	locomotive->LoadFIZ_Text("Engine: EngineType=ElectricInductionMotor LineCurrentLimit=0");
+	CHECK(limiter.Setting() == 0.0);
+	CHECK(limiter.DriveCurrent(1870.0) == 1870.0);
 }
 
 TEST_CASE("line current limit: a snapshot keeps the setting") {

@@ -1874,7 +1874,7 @@ class Vehicle
 	double TractionSupplyTripVoltage() const; // over it the line breaker opens (overvoltage), with an induction motor drive
 	// the supply systems of a multi-system vehicle, and the one it's set to
 	physics::SupplySystems const &SupplySystemsFitted() const { return supplySystems; }
-	bool SetLineCurrentLimit(double Current, range_t Notify = range_t::consist); // [A], 0 for no limit
+	void SetLineCurrentLimit(double Current); // [A], 0 for no limit; of this vehicle alone, the command LineCurrentLimit is for a train
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
 	// whether the main circuit feeds what runs on it (the converter, a compressor, the heating, the motor and resistor
