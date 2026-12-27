@@ -114,7 +114,7 @@ TEST_CASE("terrain description: an empty file isn't one") {
 	CHECK_FALSE(error.empty());
 }
 
-TEST_CASE("terrain description: a line of the file of patches which isn't a patch is told of") {
+TEST_CASE("terrain description: a line of the file of patches which isn't a whole patch is told of") {
 	test::scratch_folder const folder{"manifest_lines"};
 	auto const path{(folder.root() / "patches.txt").string()};
 	std::string const patch{"field\twheat\t0\t0\t0\t2\tsurface\t0\t0\t8\t0 0 20 0 20 20"};
@@ -132,9 +132,10 @@ TEST_CASE("terrain description: a line of the file of patches which isn't a patc
 	// both sides of a conflict
 	CHECK(read("<<<<<<< HEAD\n" + patch + "\n=======\n" + patch + "\n>>>>>>> other\n", told) == 2);
 	CHECK(told.find("line 1 of patches.txt") != std::string::npos);
-	CHECK(read(patch + "\n" + patch + " 30\n", told) == 1);
+	// what can be drawn of an outline with something else in it stays
+	CHECK(read(patch + "\n" + patch + " 30\n", told) == 2);
 	CHECK(told.find("line 2 of patches.txt") != std::string::npos);
-	CHECK(read(patch + "\n" + patch + " x 30\n", told) == 1);
+	CHECK(read(patch + "\n" + patch + " x 30\n", told) == 2);
 	CHECK(told.find("line 2 of patches.txt") != std::string::npos);
 	CHECK(read("field\twheat\t0\t0\t0\t2\t0 0 20 0\n" + patch + "\n", told) == 1);
 	CHECK(told.find("line 1 of patches.txt") != std::string::npos);

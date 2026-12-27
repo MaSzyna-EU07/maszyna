@@ -2020,7 +2020,7 @@ std::vector<std::string> tabFields(std::string_view const line)
 	return fields;
 }
 
-// the outline of a patch of the patches file, x z pairs apart by spaces. false where something in it isn't a pair of numbers
+// the outline of a patch of the patches file, x z pairs apart by spaces, as far as they're pairs of numbers. false where something isn't
 bool outlineOfField(std::string const &Field, std::vector<glm::dvec2> &Outline)
 {
 	std::istringstream points{Field};
@@ -2035,9 +2035,12 @@ bool outlineOfField(std::string const &Field, std::vector<glm::dvec2> &Outline)
 	return points.eof();
 }
 
-// the patch of a line of the patches file, of its 7 fields or more; nothing where its outline isn't whole
-std::optional<surface_patch> patchOfFields(std::vector<std::string> const &fields)
+// the patch of a line of the patches file, nothing where it can't be one. Whole tells whether all of the line was read
+std::optional<surface_patch> patchOfFields(std::vector<std::string> const &fields, bool &Whole)
 {
+	Whole = false;
+	if (fields.size() < 7)
+		return std::nullopt;
 	auto const kinded{fields.size() >= 11 && (fields[6] == "paint" || fields[6] == "surface")};
 	surface_patch patch;
 	patch.follow = true;
@@ -2060,8 +2063,10 @@ std::optional<surface_patch> patchOfFields(std::vector<std::string> const &field
 		patch.grass = std::max(-2, std::atoi(fields[12].c_str()));
 	if (kinded && fields.size() >= 14)
 		patch.field = fields[13];
-	if (false == outlineOfField(fields[kinded ? 10 : 6], patch.outline) || false == isWhole(patch))
+	auto const pairs{outlineOfField(fields[kinded ? 10 : 6], patch.outline)};
+	if (false == isWhole(patch))
 		return std::nullopt;
+	Whole = pairs;
 	return patch;
 }
 
@@ -2070,7 +2075,7 @@ std::optional<surface_patch> patchOfFields(std::vector<std::string> const &field
 // the patches file: a line a patch, its fields apart by tabs: name, material, repeat, rotation, lift, spacing, kind (paint or
 // surface), transition, noise, the waves of the noise, then the outline as x z pairs apart by spaces. Lines starting with # are
 // left out. The patches of it follow the terrain. The files written before the kind came have the outline right after the spacing.
-// a line which isn't a patch is passed over and told of, the patches of the others are there
+// a line which isn't a patch, or has something else in its outline, is told of; what can be drawn is there
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches, std::string *Error)
 {
 	auto const name{std::filesystem::path{Path}.filename().string()};
@@ -2090,14 +2095,13 @@ bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches, 
 			continue;
 		if (line.back() == '\r')
 			line.pop_back();
-		auto const fields{tabFields(line)};
-		if (auto patch{fields.size() < 7 ? std::nullopt : patchOfFields(fields)}; patch.has_value())
-		{
+		auto wholeline{false};
+		if (auto patch{patchOfFields(tabFields(line), wholeline)}; patch.has_value())
 			Patches.push_back(std::move(*patch));
+		if (wholeline)
 			continue;
-		}
 		whole = false;
-		noteUnread(Error, std::format("line {} of {} isn't a patch", number, name));
+		noteUnread(Error, std::format("line {} of {} isn't a whole patch", number, name));
 	}
 	if (file.bad())
 	{
