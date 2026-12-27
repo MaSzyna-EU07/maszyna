@@ -12587,7 +12587,11 @@ catenary_scene_load( std::string const &filename, double const *Offset ) {
     }
     if( tokens.empty() ) {
         ErrorLog( "Bad scenario: catenary file \"" + filename + "\" is missing or empty" );
-        // the scenery includes it all the same: the editor may put entries into it
+        // the scenery includes it all the same: the editor may put entries into it. Not into one which is there and can't be read, the save
+        // would write over what nobody saw
+        auto const path { Global.asCurrentSceneryPath + filename };
+        std::error_code error;
+        if( std::filesystem::exists( path, error ) && false == std::ifstream { path }.is_open() ) { return; }
         known_files().layers.try_emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
         if( file_named( filename ) == nullptr ) {
             scene_file known;
