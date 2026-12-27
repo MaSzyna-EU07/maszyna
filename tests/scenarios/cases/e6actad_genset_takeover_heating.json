@@ -1,9 +1,9 @@
 {
-  "description": "GE#536 stage 3: e6actad_genset_takeover with a genset of 100 kW, of which the heating of the three coaches takes 80 (the last one isn't counted). The AI driver switches the heating off, as it takes more than half, drives on with 85 kW at the wheels, and switches it on again back on the catenary (the check of that is the unit test of the takeover; the log has no line of it). Makes its own E6ACTad for the run (vehicle_variants g7).",
+  "description": "GE#536 stage 3: e6actad_genset_takeover with a genset of 100 kW, of which the heating of the three coaches, the heating line coupled, takes 80 (the last one isn't counted). The AI driver switches the heating off, as it takes more than half, drives on with 85 kW at the wheels, and switches it on again back on the catenary. Makes its own E6ACTad for the run (vehicle_variants g7).",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_genset_takeover.scn",
-  "timetable": "td_freight_downgrade.txt",
+  "timetable": "td_downgrade.txt",
   "vehicle_variants": [
     {
       "name": "g7",
@@ -23,7 +23,7 @@
   ],
   "vars": {
     "consist": [
-      "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_g7}} 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_g7}} 0 headdriver 67 0 enddynamic",
       "node -1 0 {{vehicle}}_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
       "node -1 0 {{vehicle}}_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
       "node -1 0 {{vehicle}}_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
@@ -63,6 +63,10 @@
     {
       "type": "log_contains",
       "pattern": "AI \\[autotest_e6actad_genset_takeover_heating\\]: the wire has voltage, it goes back from the genset to the catenary"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "AI \\[autotest_e6actad_genset_takeover_heating\\]: off the genset, the heating is switched on again"
     }
   ]
 }

@@ -100,6 +100,7 @@ void TController::control_heating_on_genset() {
         switch_train_heating( false );
     }
     else if( m_gensettakeover.HeatingOff() && false == mvControlling->GensetSelected() ) {
+        WriteLog( std::format( "AI [{}]: off the genset, the heating is switched on again", pVehicle->asName ) );
         m_gensettakeover.SetHeatingOff( false );
         switch_train_heating( true );
     }
