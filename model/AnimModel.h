@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -264,7 +265,8 @@ public:
                 Factor.z > 0.0f ? Factor.z : 1.0f };
             if( scale != m_scale ) {
                 m_scale = scale;
-                m_area.radius = -1.f; } }
+                m_area.radius = -1.f;
+                tell_model_scale(); } }
     inline
     void
         Scale( float const Factor ) {
@@ -294,6 +296,9 @@ public:
 	static std::list<std::weak_ptr<TAnimContainer>> acAnimList;
 
 // methods
+    // lets the model know how large it is placed (TModel3d::largest_scale())
+    void tell_model_scale() const {
+        if( pModel != nullptr ) { pModel->placed_at_scale( std::max( { m_scale.x, m_scale.y, m_scale.z } ) ); } }
     void RaPrepare(); // ustawienie animacji egzemplarza na wzorcu
     void prepareLight( int const Light ) const;
     // RaPrepare() for the instanced draws of a model with lights (gfx.instancedlights): both parts of every light shown, the

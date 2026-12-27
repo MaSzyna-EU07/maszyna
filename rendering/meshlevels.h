@@ -40,4 +40,8 @@ std::vector<SimplifiedMesh> MakeMeshLevels( vertex_array const &vertices, index_
 // the coarsest of the levels which lies at most allowed metres from the full mesh, which is own
 geometry_handle LevelWithin( std::span<MeshLevel const> const levels, geometry_handle const &own, float const allowed );
 
+// how far (metres of the model) a level may lie from the full mesh for a model whose middle is distance metres away: angle metres for
+// each metre to its near end. scale: how much larger than the model it is drawn. below 0 with the camera within the model
+float AllowedError( float const distance, float const boundingRadius, float const scale, float const angle );
+
 } // namespace gfx

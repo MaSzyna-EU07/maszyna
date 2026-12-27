@@ -126,4 +126,9 @@ geometry_handle LevelWithin( std::span<MeshLevel const> const levels, geometry_h
     return handle;
 }
 
+float AllowedError( float const distance, float const boundingRadius, float const scale, float const angle ) {
+
+    return ( distance - boundingRadius * scale ) * angle / scale;
+}
+
 } // namespace gfx

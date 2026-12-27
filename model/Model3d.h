@@ -375,6 +375,7 @@ private:
     float m_swayreach { 0.f }; // see sway_reach()
     bool m_layoutonly { false }; // read without the geometry, see LoadFromBinFile()
     bool m_lodphases { false }; // see has_lod_phases()
+    float m_largestscale { 1.f }; // see largest_scale()
 
 public:
     // the geometry of the model may be streamed (modelstreaming): set by who asks for the model before it's loaded
@@ -393,6 +394,14 @@ public:
         return m_lodphases; }
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
+    // the largest scale an instance of the model was placed at, 1 at least. the draws of a model are shared by its instances, so its
+    // simplified levels are picked for the largest of them (gfx.models.simplify)
+    float largest_scale() const {
+        return m_largestscale; }
+    void placed_at_scale( float const Scale ) {
+        if( Scale > m_largestscale ) {
+            m_largestscale = Scale;
+            state_changed(); } }
     // how far beyond its bounds the vertex shaders can take the model, metres in the world whatever the scale of its node: the
     // sway of a tree of TreeGenX in the wind (model/TreeGenXModels.cpp). the instances are culled with bounds this much larger
     float sway_reach() const {

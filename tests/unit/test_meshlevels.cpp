@@ -123,3 +123,14 @@ TEST_CASE( "mesh levels: the coarsest one within the allowed error is drawn" ) {
     CHECK( gfx::LevelWithin( levels, own, 1.f ).chunk == 3 );
     CHECK( gfx::LevelWithin( {}, own, 1.f ).chunk == 1 );
 }
+
+TEST_CASE( "mesh levels: a model drawn larger is allowed a smaller error, from its near end" ) {
+    // 100 m away, 10 m of radius, 0.001 m for each metre
+    CHECK( gfx::AllowedError( 100.f, 10.f, 1.f, 0.001f ) == doctest::Approx( 0.09f ) );
+    // three times as large: the near end 70 m away, and an error of the model seen three times as large
+    CHECK( gfx::AllowedError( 100.f, 10.f, 3.f, 0.001f ) == doctest::Approx( 0.07f / 3.f ) );
+    // the camera within the larger model: its own mesh is drawn
+    gfx::geometry_handle const own { 1, 1 };
+    std::vector<gfx::MeshLevel> const levels { { 0.f, { 1, 2 } } };
+    CHECK( gfx::LevelWithin( levels, own, gfx::AllowedError( 20.f, 10.f, 3.f, 0.001f ) ).chunk == 1 );
+}
