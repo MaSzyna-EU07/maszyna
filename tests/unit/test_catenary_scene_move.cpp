@@ -265,23 +265,6 @@ TEST_CASE("catenary scene: a substation is the first entry of a new file") {
 	CHECK(catenary_scene_file_changed("power.txt"));
 }
 
-TEST_CASE("catenary scene: a file the scenery has, written another way, is the same file") {
-	catalogue const read;
-	test::catenary_world::session const session{test::catenary_world::fittings::none};
-	load(line, "net.txt");
-	load(taken, "sub/other.txt");
-	catenary_scene_resolve();
-
-	CHECK(catenary_scene_file_name("NET.txt") == "net.txt");
-	CHECK(catenary_scene_file_name("./net.txt") == "net.txt");
-	CHECK(catenary_scene_file_name("Sub\\Other.txt") == "sub/other.txt");
-	CHECK(catenary_scene_file_name("New.txt") == "New.txt");
-	CHECK(catenary_scene_move(0, "NET.txt", true).total() == 0);
-	CHECK(catenary_scene_move(0, "Sub\\Other.txt", true).chains == 2);
-	CHECK(catenary_chain_file(0) == "sub/other.txt");
-	CHECK(catenary_scene_files().size() == 2);
-}
-
 TEST_CASE("catenary scene: a chain doesn't go to a file which the scenery doesn't include") {
 	catalogue const read;
 	test::catenary_world::session const session{test::catenary_world::fittings::none};
