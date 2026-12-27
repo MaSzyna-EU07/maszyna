@@ -294,7 +294,7 @@ void expireScenery(std::vector<local_shadows::lamp_slot> &slots, std::uint64_t c
 
 } // namespace
 
-local_shadows::level_setup local_shadows::setup(int const Level)
+shadow_maps::level_setup shadow_maps::setup(int const Level)
 {
 	switch (Level)
 	{
@@ -309,7 +309,7 @@ local_shadows::level_setup local_shadows::setup(int const Level)
 	}
 }
 
-void local_shadows::allocate(int const Count, int const Size)
+void cab_shadows::allocate(int const Count, int const Size)
 {
 	release();
 	if ((Count <= 0) || (Size <= 0))
@@ -326,7 +326,7 @@ void local_shadows::allocate(int const Count, int const Size)
 	WriteLog(std::format("cab light shadow maps: {} x {} x {} cube ({} MB)", Count, Size, Size, Count * 6 * Size / 1024 * Size * 4 / 1024));
 }
 
-void local_shadows::release()
+void cab_shadows::release()
 {
 	gpu_release();
 	m_size = 0;
@@ -335,7 +335,7 @@ void local_shadows::release()
 	m_cabdraws.clear();
 }
 
-void local_shadows::allocate_lamps(int const Count, int const Size)
+void lamp_shadows::allocate_lamps(int const Count, int const Size)
 {
 	release_lamps();
 	if ((Count <= 0) || (Size <= 0))
@@ -353,7 +353,7 @@ void local_shadows::allocate_lamps(int const Count, int const Size)
 	WriteLog(std::format("scenery lamp shadow maps: {} x {} x {} cube ({} MB)", Count, Size, Size, 2 * Count * 6 * Size / 1024 * Size * 4 / 1024));
 }
 
-void local_shadows::release_lamps()
+void lamp_shadows::release_lamps()
 {
 	gpu_release_lamps();
 	m_lamps.size = 0;
@@ -361,7 +361,7 @@ void local_shadows::release_lamps()
 	m_lamps.wanted.clear();
 }
 
-void local_shadows::allocate_headlights(int const Count, int const Size)
+void headlight_shadows::allocate_headlights(int const Count, int const Size)
 {
 	release_headlights();
 	if ((Count <= 0) || (Size <= 0))
@@ -378,7 +378,7 @@ void local_shadows::allocate_headlights(int const Count, int const Size)
 	WriteLog(std::format("headlight shadow maps: {} x {} x {} ({} MB)", Count, Size, Size, Count * Size / 1024 * Size * 4 / 1024));
 }
 
-void local_shadows::release_headlights()
+void headlight_shadows::release_headlights()
 {
 	gpu_release_headlights();
 	m_headlights.size = 0;
@@ -386,15 +386,15 @@ void local_shadows::release_headlights()
 	m_headlights.wanted.clear();
 }
 
-void local_shadows::update_cab(TDynamicObject const *Vehicle, TModel3d const *Cab, std::vector<gfx::local_lights::cab_light> const &Lights, unsigned int const Framestamp)
+void cab_shadows::update_cab(TDynamicObject const *Vehicle, TModel3d const *Cab, std::vector<gfx::local_lights::cab_light> const &Lights, unsigned int const Framestamp)
 {
 	m_cabwanted.clear();
 	m_cabdraws.clear();
 	auto const level{std::clamp(Global.gfx_lights_shadows, 0, 3)};
 	auto const limit{level > 0 ? std::clamp(Global.gfx_lights_shadows_cab, 0, cab_slots_max) : 0};
-	if ((level != m_level) || (static_cast<std::size_t>(limit) < m_cabslots.size()))
+	if ((level != maps_level()) || (static_cast<std::size_t>(limit) < m_cabslots.size()))
 	{
-		m_level = level;
+		set_maps_level(level);
 		release();
 	}
 	if ((limit == 0) || (Vehicle == nullptr) || (Cab == nullptr))
@@ -430,7 +430,7 @@ void local_shadows::update_cab(TDynamicObject const *Vehicle, TModel3d const *Ca
 	pickCabDraws(m_cabslots, m_cabwanted, m_cabdraws, Framestamp, setup(level).interval, static_cast<std::size_t>(level >= 3 ? 4 : 2));
 }
 
-void local_shadows::begin(std::size_t const Slot)
+void cab_shadows::begin(std::size_t const Slot)
 {
 	if (m_cabdraws.empty() || (Slot == m_cabdraws.front()))
 	{
@@ -442,7 +442,7 @@ void local_shadows::begin(std::size_t const Slot)
 	gpu_begin_cab(Slot);
 }
 
-void local_shadows::end(std::uint32_t const Drawcalls)
+void cab_shadows::end(std::uint32_t const Drawcalls)
 {
 	gpu_end_cab();
 	m_cabslots[m_cabdrawing].valid = true;
@@ -457,7 +457,7 @@ void local_shadows::end(std::uint32_t const Drawcalls)
 	}
 }
 
-int local_shadows::cab_slot_of(TDynamicObject const *Vehicle, gfx::local_lights::cab_light const &Light) const
+int cab_shadows::cab_slot_of(TDynamicObject const *Vehicle, gfx::local_lights::cab_light const &Light) const
 {
 	if ((Vehicle == nullptr) || (Vehicle != m_cabvehicle))
 	{
@@ -487,15 +487,14 @@ int local_shadows::cab_slot_of(TDynamicObject const *Vehicle, gfx::local_lights:
 	return closest;
 }
 
-glm::vec4 local_shadows::weights(std::size_t const Slot) const
+glm::vec4 cab_shadows::weights(std::size_t const Slot) const
 {
 	// a face spans twice the distance from the lamp
-	return glm::vec4{static_cast<float>(Slot), m_cabslots[Slot].nearplane, 2.f / static_cast<float>(std::max(m_size, 1)), setup(m_level).radius};
+	return glm::vec4{static_cast<float>(Slot), m_cabslots[Slot].nearplane, 2.f / static_cast<float>(std::max(m_size, 1)), setup(maps_level()).radius};
 }
 
-void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Lights, glm::dvec3 const &Camera, std::uint64_t const Version, unsigned int const Framestamp)
+void lamp_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Lights, glm::dvec3 const &Camera, std::uint64_t const Version, unsigned int const Framestamp)
 {
-	m_frame = Framestamp;
 	m_lamps.wanted.clear();
 	auto const level{std::clamp(Global.gfx_lights_shadows, 0, 3)};
 	auto const lamps{level > 0 ? Global.gfx_lights_shadows_lamps : 0};
@@ -525,7 +524,7 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	expireScenery(m_lamps.slots, Version);
 }
 
-void local_shadows::place_flashlight(gfx::local_lights::light const &Light, unsigned int const Framestamp)
+void lamp_shadows::place_flashlight(gfx::local_lights::light const &Light, unsigned int const Framestamp)
 {
 	auto const idx{m_lamps.slots.size() - 1};
 	auto &slot{m_lamps.slots[idx]};
@@ -544,7 +543,7 @@ void local_shadows::place_flashlight(gfx::local_lights::light const &Light, unsi
 	m_lamps.wanted.emplace_back(idx);
 }
 
-void local_shadows::reset_lamps()
+void lamp_shadows::reset_lamps()
 {
 	for (auto &slot : m_lamps.slots)
 	{
@@ -553,7 +552,7 @@ void local_shadows::reset_lamps()
 	m_lamps.wanted.clear();
 }
 
-bool local_shadows::scenery_wanted(std::size_t const Slot)
+bool lamp_shadows::scenery_wanted(std::size_t const Slot)
 {
 	if (m_lamps.slots[Slot].scenery)
 	{
@@ -572,13 +571,13 @@ bool local_shadows::scenery_wanted(std::size_t const Slot)
 	return true;
 }
 
-bool local_shadows::vehicles_wanted(std::size_t const Slot, unsigned int const Framestamp) const
+bool lamp_shadows::vehicles_wanted(std::size_t const Slot, unsigned int const Framestamp) const
 {
 	auto const &slot{m_lamps.slots[Slot]};
-	return slot.scenery && ((false == slot.vehicles) || (Framestamp - slot.vehiclesframe >= setup(m_level).interval));
+	return slot.scenery && ((false == slot.vehicles) || (Framestamp - slot.vehiclesframe >= setup(maps_level()).interval));
 }
 
-void local_shadows::begin_lamp(std::size_t const Slot, bool const Vehicles, std::uint64_t const Version, unsigned int const Framestamp)
+void lamp_shadows::begin_lamp(std::size_t const Slot, bool const Vehicles, std::uint64_t const Version, unsigned int const Framestamp)
 {
 	auto &slot{m_lamps.slots[Slot]};
 	auto const scenerycube{static_cast<int>(Slot)};
@@ -601,21 +600,21 @@ void local_shadows::begin_lamp(std::size_t const Slot, bool const Vehicles, std:
 	gpu_begin_lamp(scenerycube, workingcube, Vehicles);
 }
 
-void local_shadows::end_lamp(std::uint32_t const Drawcalls)
+void lamp_shadows::end_lamp(std::uint32_t const Drawcalls)
 {
 	gpu_end_lamp();
 	m_lamps.framedrawcalls += Drawcalls;
 }
 
-void local_shadows::lamps_timer_begin()
+void lamp_shadows::lamps_timer_begin()
 {
 	m_lamps.framedrawcalls = 0;
-	m_cpustart = std::chrono::steady_clock::now();
+	m_lamps.cpustart = std::chrono::steady_clock::now();
 	gpu_lamps_timer(true);
 	m_lamps.timing = true;
 }
 
-void local_shadows::lamps_timer_end()
+void lamp_shadows::lamps_timer_end()
 {
 	if (false == m_lamps.timing)
 	{
@@ -624,11 +623,11 @@ void local_shadows::lamps_timer_end()
 	gpu_lamps_timer(false);
 	m_lamps.timing = false;
 	m_lamps.drawcalls = m_lamps.framedrawcalls;
-	auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_cpustart).count()};
+	auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_lamps.cpustart).count()};
 	m_lamps.cputime = (m_lamps.cputime == 0.0 ? elapsed : m_lamps.cputime * 0.9 + elapsed * 0.1);
 }
 
-local_shadows::lamp_slot const *local_shadows::lamp(gfx::local_lights::light const &Light, std::size_t &Slot) const
+lamp_shadows::lamp_slot const *lamp_shadows::lamp(gfx::local_lights::light const &Light, std::size_t &Slot) const
 {
 	if (Light.owner == nullptr)
 	{
@@ -650,13 +649,13 @@ local_shadows::lamp_slot const *local_shadows::lamp(gfx::local_lights::light con
 	return nullptr;
 }
 
-glm::vec4 local_shadows::lamp_weights(std::size_t const Slot) const
+glm::vec4 lamp_shadows::lamp_weights(std::size_t const Slot) const
 {
 	auto const cube{m_lamps.slots[Slot].vehicles ? m_lamps.slots.size() + Slot : Slot};
-	return glm::vec4{static_cast<float>(cube), m_lamps.slots[Slot].nearplane, 2.f / static_cast<float>(std::max(m_lamps.size, 1)), setup(m_level).radius};
+	return glm::vec4{static_cast<float>(cube), m_lamps.slots[Slot].nearplane, 2.f / static_cast<float>(std::max(m_lamps.size, 1)), setup(maps_level()).radius};
 }
 
-std::vector<TDynamicObject *> const &local_shadows::lamp_vehicles(glm::dvec3 const &Camera)
+std::vector<TDynamicObject *> const &lamp_shadows::lamp_vehicles(glm::dvec3 const &Camera)
 {
 	m_lamps.vehicles.clear();
 	if (auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)}; vehiclesrange > 0.0)
@@ -670,7 +669,7 @@ std::vector<TDynamicObject *> const &local_shadows::lamp_vehicles(glm::dvec3 con
 	return m_lamps.vehicles;
 }
 
-std::vector<TDynamicObject *> const &local_shadows::slot_vehicles(lamp_slot const &Slot)
+std::vector<TDynamicObject *> const &lamp_shadows::slot_vehicles(lamp_slot const &Slot)
 {
 	m_lamps.slotvehicles.clear();
 	for (auto *vehicle : m_lamps.vehicles)
@@ -681,7 +680,7 @@ std::vector<TDynamicObject *> const &local_shadows::slot_vehicles(lamp_slot cons
 	return m_lamps.slotvehicles;
 }
 
-std::vector<light_array::light_record const *> const &local_shadows::pick_headlights(light_array const &Lights, opengl_camera const &Camera)
+std::vector<light_array::light_record const *> const &headlight_shadows::pick_headlights(light_array const &Lights, opengl_camera const &Camera)
 {
 	m_headlights.picked.clear();
 	if (auto const count{(Global.gfx_lights_headlights && (std::clamp(Global.gfx_lights_shadows, 0, 3) > 0)) ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0}; count > 0)
@@ -718,7 +717,7 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 	return m_headlights.picked;
 }
 
-void local_shadows::update_headlights(std::vector<light_array::light_record const *> const &Lights, unsigned int const Framestamp)
+void headlight_shadows::update_headlights(std::vector<light_array::light_record const *> const &Lights, unsigned int const Framestamp)
 {
 	m_headlights.wanted.clear();
 	auto const level{std::clamp(Global.gfx_lights_shadows, 0, 3)};
@@ -776,7 +775,7 @@ void local_shadows::update_headlights(std::vector<light_array::light_record cons
 	}
 }
 
-void local_shadows::reset_headlights()
+void headlight_shadows::reset_headlights()
 {
 	for (auto &slot : m_headlights.slots)
 	{
@@ -785,14 +784,14 @@ void local_shadows::reset_headlights()
 	m_headlights.wanted.clear();
 }
 
-bool local_shadows::headlight_wanted(std::size_t const Slot, bool const Moved, unsigned int const Framestamp) const
+bool headlight_shadows::headlight_wanted(std::size_t const Slot, bool const Moved, unsigned int const Framestamp) const
 {
 	auto const &slot{m_headlights.slots[Slot]};
-	auto const level{setup(m_level)};
+	auto const level{setup(maps_level())};
 	return (false == slot.drawn) || (Framestamp - slot.drawnframe >= (Moved ? level.headlightmoving : level.headlightstill));
 }
 
-void local_shadows::begin_headlight(std::size_t const Slot, glm::dvec3 const &Projector, glm::mat3 const &Rotation, glm::mat4 const &Projection, glm::vec3 const &Direction, unsigned int const Framestamp)
+void headlight_shadows::begin_headlight(std::size_t const Slot, glm::dvec3 const &Projector, glm::mat3 const &Rotation, glm::mat4 const &Projection, glm::vec3 const &Direction, unsigned int const Framestamp)
 {
 	auto &slot{m_headlights.slots[Slot]};
 	slot.drawn = true;
@@ -805,13 +804,13 @@ void local_shadows::begin_headlight(std::size_t const Slot, glm::dvec3 const &Pr
 	gpu_begin_headlight(Slot);
 }
 
-void local_shadows::end_headlight(std::uint32_t const Drawcalls)
+void headlight_shadows::end_headlight(std::uint32_t const Drawcalls)
 {
 	gpu_end_headlight();
 	m_headlights.framedrawcalls += Drawcalls;
 }
 
-void local_shadows::headlights_timer_begin()
+void headlight_shadows::headlights_timer_begin()
 {
 	m_headlights.framedrawcalls = 0;
 	m_headlights.cpustart = std::chrono::steady_clock::now();
@@ -819,7 +818,7 @@ void local_shadows::headlights_timer_begin()
 	m_headlights.timing = true;
 }
 
-void local_shadows::headlights_timer_end()
+void headlight_shadows::headlights_timer_end()
 {
 	if (false == m_headlights.timing)
 	{
@@ -832,7 +831,7 @@ void local_shadows::headlights_timer_end()
 	m_headlights.cputime = (m_headlights.cputime == 0.0 ? elapsed : m_headlights.cputime * 0.9 + elapsed * 0.1);
 }
 
-int local_shadows::headlight_map(TDynamicObject const *Owner, int const Index) const
+int headlight_shadows::headlight_map(TDynamicObject const *Owner, int const Index) const
 {
 	for (auto const idx : m_headlights.wanted)
 	{
@@ -845,11 +844,11 @@ int local_shadows::headlight_map(TDynamicObject const *Owner, int const Index) c
 	return -1;
 }
 
-glm::vec4 local_shadows::headlight_params(std::size_t const Slot) const
+glm::vec4 headlight_shadows::headlight_params(std::size_t const Slot) const
 {
 	// a map spans 2 tan(fov / 2) one metre from the projector, and the projection holds 1 / tan(fov / 2)
 	auto const &projection{m_headlights.slots[Slot].projection};
-	return glm::vec4{2.f / (std::max(projection[1][1], 1e-6f) * static_cast<float>(std::max(m_headlights.size, 1))), setup(m_level).radius, 0.f, 0.f};
+	return glm::vec4{2.f / (std::max(projection[1][1], 1e-6f) * static_cast<float>(std::max(m_headlights.size, 1))), setup(maps_level()).radius, 0.f, 0.f};
 }
 
 TDynamicObject *local_shadows::shadow_cab()
@@ -862,13 +861,19 @@ TDynamicObject *local_shadows::shadow_cab()
 	return cab;
 }
 
-std::string local_shadows::info() const
+std::string cab_shadows::cab_info() const
 {
 	std::string text;
 	if (m_size != 0)
 	{
 		text += std::format("\ncab light shadows: {} of {} {} cubes, {} drawcalls, cpu {} ms", m_cabwanted.size(), m_cabslots.size(), m_size, m_drawcalls, to_string(m_cputime, 2));
 	}
+	return text;
+}
+
+std::string lamp_shadows::lamps_info() const
+{
+	std::string text;
 	if (false == m_lamps.slots.empty())
 	{
 		auto withvehicles{0};
@@ -881,6 +886,12 @@ std::string local_shadows::info() const
 		text += std::format("\nscenery lamp shadows: {} of {} slots ({} ready, {} with vehicles), drawn {} scenery + {} vehicles, {} drawcalls, cpu {} ms", m_lamps.wanted.size(), m_lamps.slots.size(), ready,
 		                    withvehicles, m_lamps.scenerydrawn, m_lamps.vehiclesdrawn, m_lamps.drawcalls, to_string(m_lamps.cputime, 2));
 	}
+	return text;
+}
+
+std::string headlight_shadows::headlights_info() const
+{
+	std::string text;
 	if (false == m_headlights.slots.empty())
 	{
 		auto ready{0};
@@ -894,35 +905,51 @@ std::string local_shadows::info() const
 	return text;
 }
 
-void local_shadows::draw_debug_ui() const
+std::string local_shadows::info() const
 {
-	std::array const levels{"no", "low (512, every 4th frame)", "medium (1024, every 2nd frame)", "high (1024, every frame, softer)"};
-	ImGui::Combo("lamp shadows (gfx.lights.shadows)", &Global.gfx_lights_shadows, levels.data(), static_cast<int>(levels.size()));
+	return cab_info() + lamps_info() + headlights_info();
+}
+
+void cab_shadows::draw_cab_ui() const
+{
 	ImGui::SliderInt("cab lights with shadows (gfx.lights.shadows.cab)", &Global.gfx_lights_shadows_cab, 0, cab_slots_max);
 	if (m_size != 0)
 	{
 		ImGui::Text("cab: %u of %u cubes %d x %d, drawn %u times, %u drawcalls, %.2f ms (cpu)", static_cast<unsigned>(m_cabwanted.size()), static_cast<unsigned>(m_cabslots.size()), m_size,
 		            m_size, m_updatecount, m_drawcalls, m_cputime);
 	}
+}
+
+void lamp_shadows::draw_lamps_ui() const
+{
 	ImGui::SliderInt("scenery lamps with shadows (gfx.lights.shadows.lamps)", &Global.gfx_lights_shadows_lamps, 0, 32);
 	ImGui::SliderFloat("their reach from the camera, m (.lamps.range)", &Global.gfx_lights_shadows_lamps_range, 0.f, 500.f);
 	ImGui::SliderFloat("vehicles casting them, from the camera, m (.vehicles.range)", &Global.gfx_lights_shadows_vehicles_range, 0.f, 500.f);
 	if (false == m_lamps.slots.empty())
 	{
-		auto const text{info()};
-		auto const line{text.find("\nscenery lamp shadows:")};
-		auto const end{(line == std::string::npos) ? std::string::npos : text.find('\n', line + 1)};
-		if (line != std::string::npos)
-			ImGui::TextUnformatted(text.substr(line + 1, end == std::string::npos ? std::string::npos : end - line - 1).c_str());
+		// without the line end it starts with
+		ImGui::TextUnformatted(lamps_info().c_str() + 1);
 	}
+}
+
+void headlight_shadows::draw_headlights_ui() const
+{
 	ImGui::SliderInt("headlights with shadows (gfx.lights.shadows.headlights)", &Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS));
 	ImGui::SliderFloat("their reach ahead of the vehicle, m (.headlights.range)", &Global.gfx_lights_shadows_headlights_range, 10.f, 1000.f);
 	if (false == m_headlights.slots.empty())
 	{
-		auto const text{info()};
-		auto const line{text.rfind('\n')};
-		ImGui::TextUnformatted(text.c_str() + (line == std::string::npos ? 0 : line + 1));
+		// without the line end it starts with
+		ImGui::TextUnformatted(headlights_info().c_str() + 1);
 	}
+}
+
+void local_shadows::draw_debug_ui() const
+{
+	std::array const levels{"no", "low (512, every 4th frame)", "medium (1024, every 2nd frame)", "high (1024, every frame, softer)"};
+	ImGui::Combo("lamp shadows (gfx.lights.shadows)", &Global.gfx_lights_shadows, levels.data(), static_cast<int>(levels.size()));
+	draw_cab_ui();
+	draw_lamps_ui();
+	draw_headlights_ui();
 }
 
 } // namespace gfx

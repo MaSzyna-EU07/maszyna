@@ -662,7 +662,7 @@ std::unordered_map<GLint, std::unordered_map<GLint, GLint>> opengl_texture::mapp
                                           { GL_RED,        GL_R8 } } },
 };
 
-texture_bank::texture_bank( std::function<texture_source *()> Make ) :
+texture_bank::texture_bank( texture_maker Make ) :
     m_make( std::move( Make ) ) {
 
     // since index 0 is used to indicate no texture, we put a blank entry in the first texture slot
@@ -675,7 +675,7 @@ texture_bank::~texture_bank() {
 }
 
 texture_manager::texture_manager() :
-    texture_bank( []() -> texture_source * { return new opengl_texture(); } ) {}
+    texture_bank( []() { return std::make_unique<opengl_texture>(); } ) {}
 
 bool
 texture_source::load_file() {
@@ -1850,14 +1850,15 @@ texture_source::downsize( GLuint const Format ) {
         }
 
         WriteLog( "Texture pixelcount exceeds specified limits, downsampling data" );
-        // trim potential odd texture sizes
+        // trim potential odd texture sizes; the rows of the data keep their length
+        std::size_t const rowlength { data_width };
         data_width  -= data_width % 2;
         data_height -= data_height % 2;
         switch( Format ) {
 
-            case GL_RGB:  { downsample< glm::tvec3<std::uint8_t> >( data_width, data_height, data.data() ); break; }
+            case GL_RGB:  { downsample< glm::tvec3<std::uint8_t> >( data_width, data_height, rowlength, data.data() ); break; }
             case GL_BGRA:
-            case GL_RGBA: { downsample< glm::tvec4<std::uint8_t> >( data_width, data_height, data.data() ); break; }
+            case GL_RGBA: { downsample< glm::tvec4<std::uint8_t> >( data_width, data_height, rowlength, data.data() ); break; }
             default:      { break; }
         }
         data_width /= 2;
@@ -1968,7 +1969,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     texture->traits = traits;
     texture->components_hint = Formathint;
     auto const textureindex = (texture_handle)m_textures.size();
-    m_textures.emplace_back( texture, std::chrono::steady_clock::time_point() );
+    m_textures.emplace_back( std::move( texture ), std::chrono::steady_clock::time_point() );
     m_texturemappings.add( locator.first, traits, textureindex );
 
     WriteLog( "Created texture object for \"" + locator.first + "\"", logtype::texture );
@@ -2010,7 +2011,6 @@ texture_bank::delete_textures() {
     for( auto const &[ texture, timestamp ] : m_textures ) {
         // usunięcie wszyskich tekstur (bez usuwania struktury)
         texture->destroy();
-        delete texture;
     }
     m_textures.clear();
 }
@@ -2067,6 +2067,7 @@ texture_bank::mark_as_needed( texture_handle const Texture, bool const Near ) {
         needed = m_releasescantime;
         auto &texture { *m_textures[ Texture ].first };
         if( ( true == texture.reload_on_use )
+         && ( false == texture.busy() ) // another thread of the renderer reads it by itself
          && ( texture.data_state == resource_state::none ) ) {
             // the vehicle came back, the texture is read again before it's drawn (in the background with gfx.textures.streaming)
             texture.reload_on_use = false;
@@ -2219,7 +2220,10 @@ texture_bank::prefetch( texture_handle const Texture, glm::dvec3 const &Origin )
      || ( Texture >= static_cast<texture_handle>( m_textures.size() ) ) ) {
         return;
     }
-    m_textures[ Texture ].first->prefetch( &Origin );
+    // one made by another thread of the renderer is past waiting for its data, which that thread takes over
+    if( auto &texture { *m_textures[ Texture ].first }; false == texture.busy() ) {
+        texture.prefetch( &Origin );
+    }
 }
 
 // gives back the data read for textures which nothing drew within the specified time since it was asked for, or read ahead of the
@@ -2231,6 +2235,7 @@ texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, gl
     std::size_t count { 0 };
     for( auto const &[ texture, timestamp ] : m_textures ) {
         if( ( texture == nullptr )
+         || ( true == texture->busy() ) // another thread of the renderer takes the data over (complete_data())
          || ( texture->request == nullptr ) ) {
             continue;
         }

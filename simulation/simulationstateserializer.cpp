@@ -6536,7 +6536,8 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	// mem cells
 	ctrfile << "// memory cells\n";
 	for( auto const *memorycell : Memory.sequence() ) {
-		if( true == memorycell->is_exportable
+		if( memorycell != nullptr
+		 && true == memorycell->is_exportable
 		 && memorycell->group() == null_handle) {
 			memorycell->export_as_text( ctrfile );
 		}

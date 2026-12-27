@@ -447,8 +447,10 @@ struct sound
 	static constexpr int attachadapter{1 << 14};
 	/// <summary>Adapter piece removed from coupler.</summary>
 	static constexpr int removeadapter{1 << 15};
-	/// <summary>Door-open permission signalling.</summary>
-	static constexpr int doorpermit{1 << 16};
+	/// <summary>Permission to open the doors of the left side granted.</summary>
+	static constexpr int doorpermitleft{1 << 16};
+	/// <summary>Permission to open the doors of the right side granted.</summary>
+	static constexpr int doorpermitright{1 << 17};
 };
 
 /// <summary>Bit flags for the customizable reset button — which protective relay it resets. Combinable.</summary>

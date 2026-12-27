@@ -1,0 +1,34 @@
+{
+  "description": "As traxx_td_powerless_section at some 90 km/h, with a track with `overhead 0` and then one with `overhead 60` (the pantographs down), as on Bałtyk: the pantographs start down 12 s ahead of the second track, before the 5 s ahead of the first one.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_timetable.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp/e186_v2 146_226-6 p160dc 0 headdriver 0 0 enddynamic"
+  },
+  "track_events": {
+    "tdo_n306": "overhead 0",
+    "tdo_n315": "overhead 60"
+  },
+  "duration": 300,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "traction",
+      "from_distance": 1560,
+      "to_distance": 1610,
+      "reaches": 1
+    },
+    {
+      "type": "traction",
+      "from_distance": 1655,
+      "to_distance": 1880,
+      "at_most": 0.1
+    }
+  ]
+}
