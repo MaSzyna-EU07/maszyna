@@ -676,6 +676,7 @@ class Vehicle
 	double const &Mass() const { return emptyMass; }
 	double Power = 0.0; /*max. predkosc kontrukcyjna, masa wlasna, moc*/
 	double const &Mred() const { return mred; } /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
+	double WeighedMass() const { return mredWeighs ? totalMass : totalMass - mred; } // the mass its weight goes by [kg]
 	double const &TotalMass() const { return totalMass; } /*wyliczane przez ComputeMass*/
 	// [m/s²] the most the traction force may speed the vehicle up with, 0 for no limit: what the AI driver of a road vehicle
 	// lets it have (TController::Update(), car_following::briskAcceleration), held in ComputeTotalForce()
@@ -1232,7 +1233,7 @@ class Vehicle
 		Vel = std::abs(Value);
 		nrotValue = v2n();
 	}
-	double TotalMassxg = 0.0; /*totalMass*g*/
+	double TotalMassxg = 0.0; /*WeighedMass()*g*/
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
 	ByEnd<int> const &LitLights() const { return litLights; }
@@ -2206,6 +2207,7 @@ class Vehicle
 	double mred = 0.0;
 	bool delayCtrlFlag = false;
 	int crushreportsValue{0};
+	bool mredWeighs = true; // MredWeight: the rotating masses count in the weight, as they always did; No: in the inertia alone
 	bool epFuse = true;
 	int imaxHi = 0;
 	double initialCtrlDelay = 0.0;

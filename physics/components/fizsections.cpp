@@ -76,6 +76,7 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 
 	extract_value(emptyMass, "M", line, "0");
 	extract_value(mred, "Mred", line, "0");
+	extract_value(mredWeighs, "MredWeight", line, "");
 	extract_value(vmax, "Vmax", line, "0");
 	extract_value(Power, "PWR", line, "0");
 	extract_value(SandCapacity, "SandCap", line, "0");
