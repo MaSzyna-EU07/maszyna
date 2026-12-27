@@ -42,6 +42,9 @@ TEST_CASE("traction reach file: the cells come back as written, bit for bit")
 	CHECK(traction_reach::Decode(traction_reach::Bytes({}), back).empty());
 	CHECK(back.empty());
 	CHECK(traction_reach::FileName("scenery/", "baltyk_km.scn") == "scenery/source/baltyk_km.reach.eu07");
+	// the copy a launcher starts reads the file of the scenario it was made of
+	CHECK(traction_reach::FileName("scenery/", "$baltyk_km.scn") == "scenery/source/baltyk_km.reach.eu07");
+	CHECK(traction_reach::FileName("scenery/", "maps/$baltyk_km.scn") == "scenery/source/maps/baltyk_km.reach.eu07");
 }
 
 TEST_CASE("traction reach file: written and read")

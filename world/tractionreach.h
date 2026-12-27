@@ -42,7 +42,8 @@ struct Cell {
 // farther than largestRadius from the zero (so that the middle in centimetres fits a long long)
 bool Sane(Cell const &cell);
 
-// the file of the scenario: source/<scenario without .scn>.reach.eu07 in the folder of the sceneries
+// the file of the scenario: source/<scenario without .scn>.reach.eu07 in the folder of the sceneries; the one of <scenario> for the copy
+// a launcher starts ($<scenario>)
 std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
 // the cells in the binary form, and back. Decode() refuses a file of another kind, of a newer layout, with broken fields, or with a
 // value no load writes (a number not finite, a radius negative or larger than a cell gets): the empty string on success, the reason otherwise
