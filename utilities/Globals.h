@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -39,6 +40,12 @@ http://mozilla.org/MPL/2.0/.
 enum class config_source {
 	ini, // eu07.ini, and the file given with -ini
 	scenery // a config block of a scenery (.scn, .inc), read as it loads
+};
+
+// a setting of a config block of a scenery as its record holds it (world_source_scenario::ConfigType()): its key and the values after it
+struct config_setting {
+	std::string key;
+	std::vector<std::string> values;
 };
 
 // a viewport besides the main one (extra_viewports), named by the renderers
@@ -233,6 +240,14 @@ struct global_settings {
     // (world/worldsourceprefabrecords.h); the objects are the same as of the text. on by default; off: the parser puts the values
     // into the text of the template, as before, and the values for none of an edited definition aren't used
     bool world_prefab_records{ true };
+    // world.load.records: a scenario of version 8 is loaded straight from its records, their fields put into the objects with no text
+    // made of them (world/worldload.h); the objects are the same as of the text. on by default; off: each record is made into its
+    // statement and read by the parser, as before
+    bool world_load_records{ true };
+    // world.load.tiles: with world.load.records, the tiles of the surroundings of a scenario of version 8 (surroundings/<tile>.eu07) are
+    // read and made only around the camera, as it moves (simulation/scenerychunks.h). on by default; off: they're made with their
+    // package at the start, as the rest of it
+    bool world_load_tiles{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
@@ -1217,6 +1232,10 @@ struct global_settings {
 	// the keys of eu07.ini. Source: where they come from, eu07.ini or a config block of a scenery, which doesn't change
 	// the settings only eu07.ini sets (utilities/inionlysettings.h)
 	void ConfigParse(cParser &parser, config_source Source = config_source::ini);
+	// the settings of a config block of a scenery from its record, each key read from the words after it as ConfigParse() reads it
+	void ConfigParseScenery(std::span<config_setting const> Settings);
+	// the key read from the words of the parser after it, by the parser of its group; false for a key none reads
+	bool ConfigParseKey(cParser &Parser, std::string const &Token);
 	bool ConfigParseGeneral(cParser& Parser, std::string_view token);
 	bool ConfigParseAudio(cParser& Parser, std::string_view token);
 	bool ConfigParseAudioDevice(cParser& Parser, std::string_view token);

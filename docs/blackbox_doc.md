@@ -315,7 +315,7 @@ headlight, 0x020 right red marker, 0x040 rear-end signals, 0x080 left and 0x100 
 light, 0x200 left, 0x400 right and 0x800 upper high beam. Those of the head are at the outer end of the first vehicle
 of the train, those of the tail at the outer end of the last one, whichever vehicle the user is in.
 
-The train protection, of the vehicle whose motors the cab drives; the alerter (CA) and the cab signalling
+The train protection, of the vehicle the cab is in; the alerter (CA) and the cab signalling
 (SHP) apart:
 
 | bit  | meaning                                                                 |

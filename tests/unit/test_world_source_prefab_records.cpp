@@ -267,9 +267,21 @@ TEST_CASE("a template read from the definition of records a record names gives t
 	world_source_prefab::Note("tpl/cell.inc", name);
 	std::string bytes;
 	REQUIRE(world_source_prefab::ReadNoted(folder.path(), folder.path() + "tpl/cell.inc", [](std::string const &Path) { return Path; }, bytes));
-	world_source_prefab::Forget();
 	CHECK_FALSE(bytes.empty());
 	CHECK(bytes == world_source_prefab_records::TextOf(definition));
+	// asked only whether it's there (cParser::StoredThere()): the same answer and the definition, without the text of its records
+	std::string none;
+	world_source_prefab::Definition read;
+	REQUIRE(world_source_prefab::ReadNoted(folder.path(), folder.path() + "tpl/cell.inc", [](std::string const &Path) { return Path; }, none, &read, false));
+	CHECK(none.empty());
+	CHECK_FALSE(read.body.empty());
+	// a definition whose records can't be read is refused either way
+	auto packed{world_source_prefab::Pack(definition)};
+	packed.resize(packed.size() - 1);
+	static_cast<void>(folder.write(store.substr(folder.path().size()), packed));
+	CHECK_FALSE(world_source_prefab::ReadNoted(folder.path(), folder.path() + "tpl/cell.inc", [](std::string const &Path) { return Path; }, bytes));
+	CHECK_FALSE(world_source_prefab::ReadNoted(folder.path(), folder.path() + "tpl/cell.inc", [](std::string const &Path) { return Path; }, none, nullptr, false));
+	world_source_prefab::Forget();
 }
 
 TEST_CASE("a definition with a statement which stays text keeps the text of its template, of version 6") {

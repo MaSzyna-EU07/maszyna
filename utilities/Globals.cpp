@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include "simulation/simulation.h"
+#include "simulation/scenariovalues.h"
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Driver.h"
 #include "vehicle/snowwake.h"
@@ -36,11 +37,14 @@ http://mozilla.org/MPL/2.0/.
 
 void global_settings::LoadIniFile(std::string const &asFileName)
 {
-	// initialize season data in case the main config file doesn't
-	std::tm const tm = local_tm(std::time(nullptr));
+	// initialize season data in case the main config file doesn't. a file read on top of it (-ini) leaves the day it gave
+	if (fMoveLight == 0.f)
+	{
+		std::tm const tm = local_tm(std::time(nullptr));
 
-	fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
-	simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+		fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
+		simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+	}
 
 	cParser parser(asFileName, cParser::buffer_FILE);
 	ConfigParse(parser);
@@ -1391,6 +1395,16 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         ParseOne(Parser, world_prefab_records, 1, false);
         return true;
     }
+    if (token == "world.load.records")
+    {
+        ParseOne(Parser, world_load_records, 1, false);
+        return true;
+    }
+    if (token == "world.load.tiles")
+    {
+        ParseOne(Parser, world_load_tiles, 1, false);
+        return true;
+    }
     if (token == "world.terrain")
     {
         ParseOne(Parser, world_terrain, 1, false);
@@ -1558,9 +1572,10 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
 
     if (token == "pause")
     {
-        std::string value;
+        // any of the words for yes, as in the other entries
+        bool value{false};
         ParseOne(Parser, value);
-        iPause |= value == "yes" ? 1 : 0;
+        iPause |= value ? 1 : 0;
         return true;
     }
 
@@ -2448,12 +2463,24 @@ bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const t
     return parseConsoleHardware(*this, Parser, token);
 }
 
-void global_settings::ConfigParse(cParser& Parser, config_source const Source)
+namespace
 {
-    // what a scenery doesn't change, kept before its keys are read
-    std::optional<ini_only_settings> const inionly{Source == config_source::scenery ? std::make_optional<ini_only_settings>(*this) : std::nullopt};
-    std::string token;
+// puts back what a config block of a scenery doesn't change, and logs the keys it gave of them
+void restoreIniOnly(global_settings &Settings, std::optional<ini_only_settings> const &IniOnly)
+{
+    if (false == IniOnly.has_value())
+        return;
+    // put back before FinalizeConfig() acts on them (feedbackmode)
+    for (auto const key : IniOnly->restore(Settings))
+    {
+        ErrorLog("scenery config: \"" + std::string(key) + "\" is read from eu07.ini only, ignored");
+    }
+}
 
+// the keys of the parser up to its end or endconfig, each read from the words after it
+void parseKeys(global_settings &Settings, cParser &Parser)
+{
+    std::string token;
     do
     {
         token.clear();
@@ -2463,66 +2490,40 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (token.empty() || token == "endconfig")
             break;
 
-        if (ConfigParse_gfx(Parser, token))
-            continue;
-
-        if (ConfigParse_gfx_lamps(Parser, token))
-            continue;
-
-        if (ConfigParse_ravens(Parser, token))
-            continue;
-
-        if (ConfigParse_sparrows(Parser, token))
-            continue;
-
-        if (ConfigParseGeneral(Parser, token))
-            continue;
-
-        if (ConfigParseAudio(Parser, token))
-            continue;
-
-        if (ConfigParseGraphics(Parser, token))
-            continue;
-
-        if (ConfigParseInput(Parser, token))
-            continue;
-
-        if (ConfigParseSimulation(Parser, token))
-            continue;
-
-        if (ConfigParseUI(Parser, token))
-            continue;
-
-        if (ConfigParsePython(Parser, token))
-            continue;
-
-        if (ConfigParseScriptScreens(Parser, token))
-            continue;
-
-        if (ConfigParseNetwork(Parser, token))
-            continue;
-
-        if (ConfigParseHardware(Parser, token))
-            continue;
-
-        if (ConfigParseDebug(Parser, token))
-            continue;
-
-        if (ConfigParseTest(Parser, token))
-            continue;
-
+        static_cast<void>(Settings.ConfigParseKey(Parser, token));
     } while (true);
+}
+} // namespace
 
-    if (inionly.has_value())
-    {
-        // put back before FinalizeConfig() acts on them (feedbackmode)
-        for (auto const key : inionly->restore(*this))
-        {
-            ErrorLog("scenery config: \"" + std::string(key) + "\" is read from eu07.ini only, ignored");
-        }
-    }
-
+void global_settings::ConfigParse(cParser& Parser, config_source const Source)
+{
+    // what a scenery doesn't change, kept before its keys are read
+    std::optional<ini_only_settings> const inionly{Source == config_source::scenery ? std::make_optional<ini_only_settings>(*this) : std::nullopt};
+    parseKeys(*this, Parser);
+    restoreIniOnly(*this, inionly);
     FinalizeConfig();
+}
+
+void global_settings::ConfigParseScenery(std::span<config_setting const> const Settings)
+{
+    std::optional<ini_only_settings> const inionly{std::in_place, *this};
+    // the keys and their values in their order, the words of the block: a key reads the words after it whichever setting of the record
+    // holds them, as it reads them in the block
+    auto const words{scenario_values::ConfigText(Settings)};
+    cParser parser{words, cParser::buffer_TEXT};
+    parseKeys(*this, parser);
+    restoreIniOnly(*this, inionly);
+    FinalizeConfig();
+}
+
+bool global_settings::ConfigParseKey(cParser &Parser, std::string const &token)
+{
+    return ConfigParse_gfx(Parser, token) || ConfigParse_gfx_lamps(Parser, token) || ConfigParse_ravens(Parser, token) ||
+           ConfigParse_sparrows(Parser, token) || ConfigParseGeneral(Parser, token) || ConfigParseAudio(Parser, token) ||
+           ConfigParseGraphics(Parser, token) || ConfigParseInput(Parser, token) || ConfigParseSimulation(Parser, token) ||
+           ConfigParseUI(Parser, token) || ConfigParsePython(Parser, token) || ConfigParseScriptScreens(Parser, token) ||
+           ConfigParseNetwork(Parser, token) || ConfigParseHardware(Parser, token) || ConfigParseDebug(Parser, token) ||
+           ConfigParseTest(Parser, token);
 }
 
 bool
@@ -3732,6 +3733,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.prefab.records", world_prefab_records );
+    export_as_text( Output, "world.load.records", world_load_records );
+    export_as_text( Output, "world.load.tiles", world_load_tiles );
     export_as_text( Output, "world.terrain", world_terrain );
     export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );

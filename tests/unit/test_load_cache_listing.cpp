@@ -100,6 +100,7 @@ constexpr std::array known_writers{
     writer{"world/catenary_scene.cpp", "the files of the catenary, saved by the editor"},
     writer{"world/powerline_pole.cpp", "the texts of the luminaires and the materials of the poles, models/generated/ and textures/generated/: written_folders; the catalogue of the editor"},
     writer{"world/scenarioindex.cpp", "the index of a scenario, scenery/source/"},
+    writer{"world/tractionreach.cpp", "the reach of the cells of the catenary, beside the index of a scenario in scenery/source/"},
     writer{"world/trees/treeexport.cpp", "the materials of the bark, beside the models of the trees in models/treegenx/: written_folders"},
     writer{"world/trees/treepool.cpp", "the models of the trees, models/treegenx/: written_folders"},
     writer{"world/trees/treetexture.cpp", "the textures of the trees, beside their models in models/treegenx/: written_folders"},
