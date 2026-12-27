@@ -63,7 +63,7 @@ std::optional<step> parse_step(nlohmann::json const &Entry, std::string &Error)
 
 } // namespace
 
-std::optional<lesson> parse(std::string const &Text, std::string &Error)
+std::optional<lesson> parse(std::string_view const Text, std::string &Error)
 {
 	try
 	{

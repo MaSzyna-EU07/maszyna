@@ -52,7 +52,7 @@ struct lesson
 };
 
 // the lesson of a file; on a mistake there is none, and Error tells what is wrong
-std::optional<lesson> parse(std::string const &Text, std::string &Error);
+std::optional<lesson> parse(std::string_view Text, std::string &Error);
 // the file of the lesson of a scenario
 std::string file_name(std::string_view Scenario);
 // the command in the given language, in English if there is none in it

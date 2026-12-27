@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <memory>
 
 namespace
 {
@@ -52,20 +53,20 @@ std::optional<driver_hint> hint_named(std::string_view const Name)
 struct measured_value
 {
 	std::string_view name;
-	float (*read)(physics::Vehicle &);
+	float (*read)(physics::Vehicle const &);
 };
 auto constexpr measures{std::to_array<measured_value>({
-    {"voltage", [](physics::Vehicle &Vehicle) { return static_cast<float>(std::max<double>(Vehicle.pantographCircuit.SupplyVoltage(), Vehicle.GetTrainsetHighVoltage()) * 0.001); }},
-    {"brakepipe", [](physics::Vehicle &Vehicle) { return static_cast<float>(Vehicle.brakePipe.Pressure()); }},
-    {"brakecylinder", [](physics::Vehicle &Vehicle) { return static_cast<float>(Vehicle.brakes.cylinderPressure); }},
-    {"mainreservoir", [](physics::Vehicle &Vehicle) { return static_cast<float>(Vehicle.air.MainReservoirPressure()); }},
-    {"pantographs", [](physics::Vehicle &Vehicle) { return static_cast<float>(Vehicle.pantographAir.Pressure()); }},
+    {"voltage", [](physics::Vehicle const &Vehicle) { return static_cast<float>(std::max<double>(Vehicle.pantographCircuit.SupplyVoltage(), Vehicle.GetTrainsetHighVoltage()) * 0.001); }},
+    {"brakepipe", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.brakePipe.Pressure()); }},
+    {"brakecylinder", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.brakes.cylinderPressure); }},
+    {"mainreservoir", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.air.MainReservoirPressure()); }},
+    {"pantographs", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.pantographAir.Pressure()); }},
 })};
 
 measured_value const *measure_named(std::string_view const Name)
 {
 	auto const found{std::ranges::find(measures, Name, &measured_value::name)};
-	return found != measures.end() ? &*found : nullptr;
+	return found != measures.end() ? std::to_address(found) : nullptr;
 }
 
 // the names a lesson uses which the game doesn't know; empty if it knows them all

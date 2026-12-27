@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -33,7 +34,8 @@ std::string error_of(std::string const &Text) {
 // passes the given time in frames
 void pass(progress &Progress, std::vector<bool> const &Met, double const Time) {
 	double constexpr frame{0.05};
-	for (double time{0.0}; time < Time; time += frame)
+	auto const frames{static_cast<int>(std::ceil(Time / frame))};
+	for (int index{0}; index < frames; ++index)
 		Progress.update(Met, frame);
 }
 
