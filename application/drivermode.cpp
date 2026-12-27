@@ -291,11 +291,11 @@ void driver_mode::show_control_tooltip(TTrain const &Train)
 	// ready or not, here we go
 	if (inputhints.empty())
 	{
-		set_tooltip(Translations.label_cab_control(controlname));
+		set_tooltip(Translations().label_cab_control(controlname));
 	}
 	else
 	{
-		set_tooltip(Translations.label_cab_control(controlname) + " [" + inputhints + "]");
+		set_tooltip(Translations().label_cab_control(controlname) + " [" + inputhints + "]");
 	}
 }
 
@@ -784,15 +784,15 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_events.start();
 	simulation::Events.update();
 	simulation::Region->update_events();
-	simulation::Signals.Update();
+	simulation::Signals().Update();
 	simulation::TrackPoints.FollowCells();
 	Timer::subsystem.sim_events.stop();
 	Timer::subsystem.sim_lights.start();
 	simulation::Lights.update();
 	Timer::subsystem.sim_lights.stop();
-	simulation::Deer.update(deltatime);
-	simulation::Sparrows.Update(deltatime);
-	simulation::Ravens.Update(deltatime);
+	simulation::Deer().update(deltatime);
+	simulation::Sparrows().Update(deltatime);
+	simulation::Ravens().Update(deltatime);
 	note_camera();
 	simulation::Blackbox.update(deltatime);
 

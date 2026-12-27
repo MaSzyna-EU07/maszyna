@@ -991,7 +991,7 @@ takeClumpsOf( shape_node &shape, std::vector<shape_node> &planes ) {
     auto parts { shape.SplitOff( [ kind ]( world_vertex const *triangle ) -> std::optional<std::int64_t> {
         auto const plane { ClassicGrassClumps::PlaneOf( triangle ) };
         if( false == plane.has_value() ) { return std::nullopt; }
-        GrassClumps.Add( plane->foot, kind );
+        GrassClumps().Add( plane->foot, kind );
         return ClassicGrassClumps::Square( plane->foot ); } ) };
     if( true == parts.empty() ) { return false; }
     for( auto &part : parts ) {
@@ -2442,8 +2442,8 @@ basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
 
-    GrassClumps.Clear();
-    GrassGround.Clear();
+    GrassClumps().Clear();
+    GrassGround().Clear();
 
     m_sections.clear();
     // no section waits on a damaged file any more, and the next start writes it anew
@@ -3467,22 +3467,27 @@ basic_region::RadioStop( glm::dvec3 const &Location ) {
     }
 }
 
-std::vector<std::string> switchtrackbedtextures {
-    "rkpd34r190-tpd1",
-    "rkpd34r190-tpd2",
-    "rkpd34r190-tpd-oil2",
-    "rozkrz8r150-1pods-new",
-    "rozkrz8r150-2pods-new",
-    "rozkrz34r150-tpbps-new2",
-    "rozkrz34r150-tpd1",
-    "rz-1200-185",
-    "zwr41r500",
-    "zwrot-tpd-oil1",
-    "zwrot34r300pods",
-    "zwrot34r300pods-new",
-    "zwrot34r300pods-old",
-    "zwrotl65r1200pods-new",
-    "zwrotp65r1200pods-new" };
+bool
+OldSwitchTrackbedTexture( std::string_view const Name ) {
+
+    static std::vector<std::string> const textures {
+        "rkpd34r190-tpd1",
+        "rkpd34r190-tpd2",
+        "rkpd34r190-tpd-oil2",
+        "rozkrz8r150-1pods-new",
+        "rozkrz8r150-2pods-new",
+        "rozkrz34r150-tpbps-new2",
+        "rozkrz34r150-tpd1",
+        "rz-1200-185",
+        "zwr41r500",
+        "zwrot-tpd-oil1",
+        "zwrot34r300pods",
+        "zwrot34r300pods-new",
+        "zwrot34r300pods-old",
+        "zwrotl65r1200pods-new",
+        "zwrotp65r1200pods-new" };
+    return std::ranges::any_of( textures, [ Name ]( std::string_view const Texture ) { return contains( Name, Texture ); } );
+}
 
 namespace {
 
@@ -3491,7 +3496,7 @@ bool
 old_switch_trackbed( shape_node const &Shape ) {
 
     auto const materialname { GfxRenderer->Material( Shape.data().material )->GetName() };
-    return std::ranges::any_of( switchtrackbedtextures, [ &materialname ]( std::string const &Texture ) { return contains( materialname, Texture ); } );
+    return OldSwitchTrackbedTexture( materialname );
 }
 
 } // namespace
