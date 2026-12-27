@@ -1234,6 +1234,9 @@ existing data.
   such a texture. Needs: nothing.
 - **The guys of the catenary poles stay in the ground** (#1365) when the temperature turns the cantilevers. Notices:
   everyone near a tensioned chain on a hot or a cold day. Needs: nothing.
+- **The images of the cab screens leave the graphics card once their cab is gone** (#1399, eu07/maszyna#711), after about ten
+  minutes; those of every cab visited stayed until the end of the game. Notices: players who change between vehicles with
+  screens, by less video memory taken. Needs: nothing.
 - **The loading screen turns its wheel all the time and stays from the start to the first picture of the simulation.** The
   wheel of `textures/ui/loading_wheel` turns, where its place was left empty before. The window is black rather than white
   until the renderer is ready, and the loading screen is there before the scenario is opened. It's drawn by a thread of
