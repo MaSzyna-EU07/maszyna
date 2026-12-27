@@ -16,9 +16,6 @@ existing data.
   `.sbt` one, an unknown colour of the markings or kind of the median of a junction and an unknown anchor of a sweep
   passed in silence. They are read as before: the file is left out, the sweep takes its origin. Notices: scenery
   authors. Needs: nothing.
-- **A camera of a scenery without `endcamera` no longer hangs the loading** (#1366). It ends where the file does, and
-  `errors.txt` tells of it. A camera given by six numbers, without the seventh one for its place, takes the next free
-  place instead of the first one. Notices: authors of a scenery with several such cameras. Needs: nothing.
 - **The date in the names of the log files has its seconds** (#1362), `..._hhmmss` and the milliseconds in place of
   `..._hhmm` and the milliseconds, and on Linux and macOS the right year and month. Notices: programs which read the
   date from the name. Needs: nothing.
@@ -427,10 +424,6 @@ existing data.
   out only while it was held (EN57, EN57AKL, EN57AL, EN57KM, EN71AKS, ED72, the 21xm family, SA134). The
   switches of the brake operation mode and of the door control mode have their tooltips. Notices: players in these
   vehicles. Needs: nothing.
-- **The view angle and the places of the driver in the `.mmd` are read in any order** (#1363). `driverNangle:`,
-  `driverNpos:` and `driverNsitpos:` had to come in this order, and one out of it was left out without a word. Notices:
-  players in the corridor of a 27WE-a whose `.mmd` still has the place before the angle: the view there turns by 180
-  degrees, as the file asks. Needs: nothing.
 - **A diesel engine stopped while it is being started stays stopped** (#1343), and the stop button turns the ignition
   key back. The engine started all the same, that of the SN61 again a moment after it was stopped. An engine which stops
   in a multiple unit also cancels the start of the coupled ones. Notices: players in diesel vehicles, who start such an
@@ -627,10 +620,6 @@ existing data.
   players who shift the hours of a scenario or drive through midnight. Needs: nothing.
 - **Hail in a METAR report doesn't turn a storm into a snowfall** (#1367). `GR`, `GS` and `PL` go with the rain or the
   snow of the report, and alone with the temperature. Notices: players with the live weather in summer. Needs: nothing.
-- **Past a section insulator without a power source the wires take the source of the chain** (#1365), as the editor
-  showed it, not that of an insulator before it, and of several insulators the nearest one counts, whatever their order
-  in the file. Notices: authors of the new catenary, and players by the voltage past such an insulator, where one before
-  it names another source. Needs: nothing.
 - **With `world.regions yes` and `physics.trackbuckling auto` the heat buckles the tracks of the regions loaded later
   too** (#1351), and a released region no longer can end the game there. Notices: players with both on in hot weather.
   Needs: nothing.
@@ -1249,8 +1238,6 @@ existing data.
   which had none for that. Needs: nothing.
 - **A large texture of an odd width isn't skewed when it is reduced** (#1353) to the size limit. Notices: whoever has
   such a texture. Needs: nothing.
-- **The guys of the catenary poles stay in the ground** (#1365) when the temperature turns the cantilevers. Notices:
-  everyone near a tensioned chain on a hot or a cold day. Needs: nothing.
 - **The images of the cab screens leave the graphics card once their cab is gone** (#1399, eu07/maszyna#711), after about ten
   minutes; those of every cab visited stayed until the end of the game. Notices: players who change between vehicles with
   screens, by less video memory taken. Needs: nothing.
@@ -1427,30 +1414,6 @@ existing data.
   of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
   closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
   everyone who uses the editor (the keys moved). Needs: nothing.
-- **The export of the scene and the saves of the editor write what was lost or changed in them** (#1366). In the
-  `_export` files `departuredelay` came out as `nan`, so the event waited for the departure of the train, the rate and
-  the extra move of a `switch` event and the question of a `whois` event were left out, and the places of memory cells,
-  launchers and `putvalues` events were rounded by up to half a metre. In both, a model with a missing file became
-  `none`, the events a track gets by its name were written with it, once more by each save, a value with a semicolon of
-  a point of the train protection was cut there when it was read back, and the ends of the wires were rounded by
-  centimetres (#1365). The conversion of the old catenary finds the power sources whatever the case of their names
-  (#1365). Notices: scenery authors. Needs: export anew the `_export` files; in scenery files saved by the editor look
-  for models `none` and for events `<track>:event1` and the like written at their own track.
-- **A track named `name@section` keeps the last letter of its name** (#1366). Events and switches which name it find it
-  now, and the editor writes it whole. Notices: scenery authors. Needs: nothing, unless the scenery names such a track
-  without that letter, or was saved by the editor so.
-- **Fixed: catenary chains lost their fittings in the editor** (#1365). A chain joined, cut or moved to another file
-  keeps its disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
-- **A `terrain.yaml` which couldn't be read whole isn't written over** (#1360), also when only its file of the patches
-  is missing. The editor says so as it opens and saves the scenery without the terrain; the changes of the terrain count
-  as not saved. Before, the next save of a changed terrain put a nearly empty description over the file. Notices:
-  authors with a damaged file. Needs: repair the file and load the scenery again. With the file moved away the terrain
-  is saved anew, without the layers, waters, embankments and grass described in it, and a `patches.txt` left there is
-  kept.
-- **The ground of templates and removed layers is right after a save** (#1360). The triangles of a template placed
-  didn't show in the next session, and those of one removed came back. The terrain is no longer shaped to roads removed,
-  and a field given back leaves no ruts. Notices: scenery authors. Needs: where the ground is wrong already, delete
-  `<scenery>.unbounded.sbt` and `<scenery>.sbt` once; the next load, longer than usual, makes the file again.
 - **A balise group which only announces something isn't given the authority of the signal ahead when it is moved in the
   editor** (#1358). A group of a crossing warning disc isn't bound to a main signal, and a stop marker stays one after a
   change in its panel. The SHP points are placed at both signals of a track, one for each direction. The list of the
@@ -1458,8 +1421,6 @@ existing data.
   the SHP. Needs: nothing; groups moved and stop markers changed before are worth a look.
 - **A value typed for one signal no longer goes to another** (#1358), and a signal moved beside a track of a template or
   of a locked layer keeps the track which reads it. Notices: scenery authors. Needs: nothing.
-- **The forest data asked for TreeGenX are used** (#1360), also by the menu and with the window closed, and the trees go
-  where they were asked for. Notices: whoever plants by the forest data. Needs: nothing.
 - **The number and the km of a switch can be cleared, and new or copied switch templates get a name of their own**
   (#1359). With two of one name "Place this switch" laid the first. Notices: scenery authors. Needs: nothing.
 - **One undo takes back a turntable placed, and one a track led to it** (#1359). The tools work with the history of
