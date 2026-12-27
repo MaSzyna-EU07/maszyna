@@ -101,7 +101,8 @@ private:
     template <class Function> Function load(char const *Name) const;
     bool createInstance();
     bool createActions();
-    void suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Bindings) const;
+    // the buttons of the controllers of Profile; where they point, where they're held and their vibration are added to each
+    void suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Buttons) const;
     // the session on the graphics api of Binding, the spaces and the images of the eyes, in the first of Formats the runtime has
     bool startSession(void const *Binding, std::vector<std::int64_t> const &Formats);
     bool createSwapchain(eye_state &Eye, std::int64_t Format) const;

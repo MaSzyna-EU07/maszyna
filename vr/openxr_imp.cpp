@@ -181,15 +181,23 @@ bool vr_openxr::createInstance()
     return true;
 }
 
-void vr_openxr::suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Bindings) const
+void vr_openxr::suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Buttons) const
 {
     std::vector<XrActionSuggestedBinding> suggested;
-    for (auto const &[action, path] : Bindings)
-    {
+    auto const suggest = [this, &suggested](XrAction const Action, char const *Path) {
         auto &binding{suggested.emplace_back()};
-        binding.action = action;
-        xrStringToPath(instance, path, &binding.binding);
-    }
+        binding.action = Action;
+        xrStringToPath(instance, Path, &binding.binding);
+    };
+    // where it points, where it's held and its vibration: the same on every controller
+    suggest(actions.aim, "/user/hand/left/input/aim/pose");
+    suggest(actions.aim, "/user/hand/right/input/aim/pose");
+    suggest(actions.grip, "/user/hand/left/input/grip/pose");
+    suggest(actions.grip, "/user/hand/right/input/grip/pose");
+    suggest(actions.buzz, "/user/hand/left/output/haptic");
+    suggest(actions.buzz, "/user/hand/right/output/haptic");
+    for (auto const &[action, path] : Buttons)
+        suggest(action, path);
     XrInteractionProfileSuggestedBinding info{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
     xrStringToPath(instance, Profile, &info.interactionProfile);
     info.countSuggestedBindings = static_cast<std::uint32_t>(suggested.size());
@@ -224,45 +232,28 @@ bool vr_openxr::createActions()
         (false == make("buzz", "Vibration", XR_ACTION_TYPE_VIBRATION_OUTPUT, actions.buzz)))
         return false;
 
-    std::pair const leftaim{actions.aim, "/user/hand/left/input/aim/pose"};
-    std::pair const rightaim{actions.aim, "/user/hand/right/input/aim/pose"};
     suggestBindings("/interaction_profiles/khr/simple_controller",
-                    {leftaim, rightaim,
-                     {actions.grip, "/user/hand/left/input/grip/pose"}, {actions.grip, "/user/hand/right/input/grip/pose"},
-                     {actions.buzz, "/user/hand/left/output/haptic"}, {actions.buzz, "/user/hand/right/output/haptic"},
-                     {actions.primary, "/user/hand/left/input/select/click"}, {actions.primary, "/user/hand/right/input/select/click"},
+                    {{actions.primary, "/user/hand/left/input/select/click"}, {actions.primary, "/user/hand/right/input/select/click"},
                      {actions.secondary, "/user/hand/left/input/menu/click"}, {actions.secondary, "/user/hand/right/input/menu/click"}});
     suggestBindings("/interaction_profiles/oculus/touch_controller",
-                    {leftaim, rightaim,
-                     {actions.grip, "/user/hand/left/input/grip/pose"}, {actions.grip, "/user/hand/right/input/grip/pose"},
-                     {actions.buzz, "/user/hand/left/output/haptic"}, {actions.buzz, "/user/hand/right/output/haptic"},
-                     {actions.squeeze, "/user/hand/left/input/squeeze/value"}, {actions.squeeze, "/user/hand/right/input/squeeze/value"},
+                    {{actions.squeeze, "/user/hand/left/input/squeeze/value"}, {actions.squeeze, "/user/hand/right/input/squeeze/value"},
                      {actions.trigger, "/user/hand/left/input/trigger/value"}, {actions.trigger, "/user/hand/right/input/trigger/value"},
                      {actions.primary, "/user/hand/left/input/trigger/value"}, {actions.primary, "/user/hand/right/input/trigger/value"},
                      {actions.primary, "/user/hand/left/input/x/click"}, {actions.primary, "/user/hand/right/input/a/click"},
                      {actions.secondary, "/user/hand/left/input/y/click"}, {actions.secondary, "/user/hand/right/input/b/click"}});
     suggestBindings("/interaction_profiles/valve/index_controller",
-                    {leftaim, rightaim,
-                     {actions.grip, "/user/hand/left/input/grip/pose"}, {actions.grip, "/user/hand/right/input/grip/pose"},
-                     {actions.buzz, "/user/hand/left/output/haptic"}, {actions.buzz, "/user/hand/right/output/haptic"},
-                     {actions.squeeze, "/user/hand/left/input/squeeze/value"}, {actions.squeeze, "/user/hand/right/input/squeeze/value"},
+                    {{actions.squeeze, "/user/hand/left/input/squeeze/value"}, {actions.squeeze, "/user/hand/right/input/squeeze/value"},
                      {actions.trigger, "/user/hand/left/input/trigger/value"}, {actions.trigger, "/user/hand/right/input/trigger/value"},
                      {actions.primary, "/user/hand/left/input/trigger/click"}, {actions.primary, "/user/hand/right/input/trigger/click"},
                      {actions.primary, "/user/hand/left/input/a/click"}, {actions.primary, "/user/hand/right/input/a/click"},
                      {actions.secondary, "/user/hand/left/input/b/click"}, {actions.secondary, "/user/hand/right/input/b/click"}});
     suggestBindings("/interaction_profiles/htc/vive_controller",
-                    {leftaim, rightaim,
-                     {actions.grip, "/user/hand/left/input/grip/pose"}, {actions.grip, "/user/hand/right/input/grip/pose"},
-                     {actions.buzz, "/user/hand/left/output/haptic"}, {actions.buzz, "/user/hand/right/output/haptic"},
-                     {actions.squeeze, "/user/hand/left/input/squeeze/click"}, {actions.squeeze, "/user/hand/right/input/squeeze/click"},
+                    {{actions.squeeze, "/user/hand/left/input/squeeze/click"}, {actions.squeeze, "/user/hand/right/input/squeeze/click"},
                      {actions.trigger, "/user/hand/left/input/trigger/value"}, {actions.trigger, "/user/hand/right/input/trigger/value"},
                      {actions.primary, "/user/hand/left/input/trigger/click"}, {actions.primary, "/user/hand/right/input/trigger/click"},
                      {actions.secondary, "/user/hand/left/input/trackpad/click"}, {actions.secondary, "/user/hand/right/input/trackpad/click"}});
     suggestBindings("/interaction_profiles/microsoft/motion_controller",
-                    {leftaim, rightaim,
-                     {actions.grip, "/user/hand/left/input/grip/pose"}, {actions.grip, "/user/hand/right/input/grip/pose"},
-                     {actions.buzz, "/user/hand/left/output/haptic"}, {actions.buzz, "/user/hand/right/output/haptic"},
-                     {actions.squeeze, "/user/hand/left/input/squeeze/click"}, {actions.squeeze, "/user/hand/right/input/squeeze/click"},
+                    {{actions.squeeze, "/user/hand/left/input/squeeze/click"}, {actions.squeeze, "/user/hand/right/input/squeeze/click"},
                      {actions.trigger, "/user/hand/left/input/trigger/value"}, {actions.trigger, "/user/hand/right/input/trigger/value"},
                      {actions.primary, "/user/hand/left/input/trigger/value"}, {actions.primary, "/user/hand/right/input/trigger/value"},
                      {actions.secondary, "/user/hand/left/input/trackpad/click"}, {actions.secondary, "/user/hand/right/input/trackpad/click"}});
