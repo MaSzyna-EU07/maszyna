@@ -64,6 +64,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `pause` | yes/no | no | yes | The simulation is paused as it starts. A `no` doesn't take back a `yes` read before |
 | `execonexit` | command | none | – | A program run when the simulator closes; `_` stands for a space **(ini only)** |
 | `screenshotsdir` | folder | none | yes | Where the pictures go **(ini only)** |
+| `autosave` | 0–1440 min | 5 | – | The game saves itself each that many minutes of play and when it is left; 0: never |
 | `snapshotsdir` | folder | `snapshots` | – | Where the snapshots of the simulation go **(ini only)** |
 | `captureonstart` | yes/no | yes | yes | The mouse turns the view from the start; `no`: it starts with the cursor |
 | `hideconsole` | – | – | – | Nothing, see "Keys read to no effect" |
