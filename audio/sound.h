@@ -144,6 +144,9 @@ public:
     // returns true if the source has optional bookends
     bool
         has_bookends() const;
+    // returns true if the source has a sound of its own for the end
+    bool
+        has_end() const;
     // returns location of the sound source in simulation region space
     glm::dvec3
         location() const;
