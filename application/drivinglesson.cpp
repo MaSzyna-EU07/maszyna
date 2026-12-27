@@ -40,7 +40,7 @@ std::optional<step> parse_step(nlohmann::json const &Entry, std::string &Error)
 	result.size = Entry.value("size", result.size);
 	result.once = Entry.value("once", false);
 
-	auto const done{Entry.value("done", nlohmann::json::object())};
+	auto const done = Entry.value("done", nlohmann::json::object()); // not braces: they would make a list of it with gcc
 	result.done.hint = done.value("hint", std::string{});
 	result.done.parameter = done.value("parameter", 0.f);
 	result.done.measure = done.value("measure", std::string{});
@@ -69,7 +69,7 @@ std::optional<lesson> parse(std::string_view const Text, std::string &Error)
 	{
 		// a mark of the encoding, which some editors leave at the start, isn't a part of the file
 		auto const start{Text.starts_with("\xEF\xBB\xBF") ? Text.begin() + 3 : Text.begin()};
-		auto const file{nlohmann::json::parse(start, Text.end(), nullptr, true, true)};
+		auto const file = nlohmann::json::parse(start, Text.end(), nullptr, true, true); // not braces: they would make a list of it with gcc
 		if (false == file.is_object() || false == file.contains("steps") || false == file["steps"].is_array() || file["steps"].empty())
 		{
 			Error = "no steps";
