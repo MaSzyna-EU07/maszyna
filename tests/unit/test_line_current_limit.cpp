@@ -78,20 +78,20 @@ TEST_CASE("line current limit: a setting changes nothing in a vehicle without th
 	prepare(locomotive);
 	auto const before{pull(locomotive)};
 	CHECK_FALSE(locomotive->SetLineCurrentLimit(600.0));
-	CHECK(locomotive->inductionMotor.lineCurrentLimiter.setting == 0.0);
+	CHECK(locomotive->inductionMotor.lineCurrentLimiter.Setting() == 0.0);
 	CHECK(pull(locomotive).power == doctest::Approx(before.power).epsilon(0.001));
 }
 
 TEST_CASE("line current limit: a setting stays between the lowest and the highest") {
 	vehicle locomotive{limited(), 0.0, "test", 1};
-	auto const &setting{locomotive->inductionMotor.lineCurrentLimiter.setting};
-	CHECK(setting == 0.0);
+	auto const setting{[&locomotive]() { return locomotive->inductionMotor.lineCurrentLimiter.Setting(); }};
+	CHECK(setting() == 0.0);
 	CHECK(locomotive->SetLineCurrentLimit(9000.0));
-	CHECK(setting == 1500.0);
+	CHECK(setting() == 1500.0);
 	CHECK(locomotive->SetLineCurrentLimit(10.0));
-	CHECK(setting == 400.0);
+	CHECK(setting() == 400.0);
 	CHECK(locomotive->SetLineCurrentLimit(0.0));
-	CHECK(setting == 0.0);
+	CHECK(setting() == 0.0);
 }
 
 TEST_CASE("line current limit: one setting for the locomotives in multiple") {
@@ -104,8 +104,8 @@ TEST_CASE("line current limit: one setting for the locomotives in multiple") {
 	REQUIRE(first.CabActive != 0);
 	first.SetLineCurrentLimit(800.0);
 	train.run(1.0, wire);
-	CHECK(first.inductionMotor.lineCurrentLimiter.setting == 800.0);
-	CHECK(second.inductionMotor.lineCurrentLimiter.setting == 800.0);
+	CHECK(first.inductionMotor.lineCurrentLimiter.Setting() == 800.0);
+	CHECK(second.inductionMotor.lineCurrentLimiter.Setting() == 800.0);
 }
 
 TEST_CASE("line current limit: the command of a scenery reaches the locomotives on both sides") {
@@ -117,9 +117,9 @@ TEST_CASE("line current limit: the command of a scenery reaches the locomotives 
 	train.run(1.0, wire);
 	middle.PutCommand("LineCurrentLimit", 800.0, 0.0, middle.Loc());
 	train.run(1.0, wire);
-	CHECK(first.inductionMotor.lineCurrentLimiter.setting == 800.0);
-	CHECK(middle.inductionMotor.lineCurrentLimiter.setting == 800.0);
-	CHECK(last.inductionMotor.lineCurrentLimiter.setting == 800.0);
+	CHECK(first.inductionMotor.lineCurrentLimiter.Setting() == 800.0);
+	CHECK(middle.inductionMotor.lineCurrentLimiter.Setting() == 800.0);
+	CHECK(last.inductionMotor.lineCurrentLimiter.Setting() == 800.0);
 }
 
 TEST_CASE("line current limit: the command of a scenery stays within the locomotives in multiple") {
@@ -130,8 +130,8 @@ TEST_CASE("line current limit: the command of a scenery stays within the locomot
 	for (auto const current : {600.0, 800.0}) {
 		leading.PutCommand("LineCurrentLimit", current, 0.0, leading.Loc());
 		train.run(1.0, wire);
-		CHECK(leading.inductionMotor.lineCurrentLimiter.setting == current);
-		CHECK(pushing.inductionMotor.lineCurrentLimiter.setting == 0.0);
+		CHECK(leading.inductionMotor.lineCurrentLimiter.Setting() == current);
+		CHECK(pushing.inductionMotor.lineCurrentLimiter.Setting() == 0.0);
 	}
 }
 
@@ -160,5 +160,5 @@ TEST_CASE("line current limit: a snapshot keeps the setting") {
 	simulation::snapshot::capture_mover(entry, first.physics());
 	vehicle second{limited(), 0.0, "test", 1};
 	simulation::snapshot::apply_mover(second.physics(), entry);
-	CHECK(second->inductionMotor.lineCurrentLimiter.setting == 700.0);
+	CHECK(second->inductionMotor.lineCurrentLimiter.Setting() == 700.0);
 }

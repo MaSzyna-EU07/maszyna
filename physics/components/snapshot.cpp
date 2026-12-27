@@ -902,17 +902,20 @@ struct physics::Vehicle::snapshot_members
 	static void capture_supply(snap::record &Entry, Vehicle const &V)
 	{
 		if (V.inductionMotor.lineCurrentLimiter.Fitted())
-			Entry.set("linecurrentlimit", V.inductionMotor.lineCurrentLimiter.setting);
+			Entry.set("linecurrentlimit", V.inductionMotor.lineCurrentLimiter.Setting());
 		if (V.supplySystems.Active() != SupplySystems::none)
-			Entry.set("supplysystem", V.supplySystems.Active());
+			Entry.set("supplysystem", V.supplySystems.ActiveNumber());
 	}
 
 	static void apply_supply(Vehicle &V, snap::record const &Entry)
 	{
 		if (auto limit{0.0}; V.inductionMotor.lineCurrentLimiter.Fitted() && Entry.get("linecurrentlimit", limit))
 			V.inductionMotor.lineCurrentLimiter.Set(limit);
-		if (auto system{0}; V.supplySystems.Fitted() && Entry.get("supplysystem", system, 0, V.supplySystems.Count() - 1))
-			V.setSupplySystem(system);
+		if (auto number{0}; Entry.get("supplysystem", number))
+		{
+			if (auto const system{V.supplySystems.Find(number)}; system != SupplySystems::none)
+				V.setSupplySystem(system);
+		}
 	}
 
 	// the genset of a dual-mode vehicle and its traction selector. nothing for a vehicle without one, so the entries of

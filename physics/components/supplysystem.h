@@ -25,6 +25,15 @@ http://mozilla.org/MPL/2.0/.
 namespace physics
 {
 
+// how much over MaxVoltage the overvoltage trip is without TripVoltage [V]
+inline constexpr double tripMargin{200.0};
+
+// the voltage of the overvoltage trip [V]
+inline double TripVoltage(double const given, double const maxVoltage)
+{
+	return given > 0.0 ? given : maxVoltage + tripMargin;
+}
+
 // what a supply system sets in the vehicle
 struct SupplyValues
 {
@@ -60,7 +69,7 @@ struct SupplySystem
 
 	bool Valid() const { return minVoltage > 0.0 && nominalVoltage >= minVoltage && maxVoltage >= nominalVoltage && (tripVoltage == 0.0 || tripVoltage >= maxVoltage); }
 	// up to the overvoltage trip: between MaxVoltage and it the vehicle still runs, the braking energy going to the resistors
-	bool Takes(double const voltage) const { return voltage >= minVoltage && voltage <= std::max(maxVoltage, tripVoltage); }
+	bool Takes(double const voltage) const { return voltage >= minVoltage && voltage <= TripVoltage(tripVoltage, maxVoltage); }
 
 	// what the vehicle has on this system, with what it has by Power: and Engine:
 	SupplyValues Apply(SupplyValues values) const
@@ -112,6 +121,14 @@ class SupplySystems
 	int Count() const { return static_cast<int>(systems.size()); }
 	// the system the vehicle is set to, none before it first had voltage
 	int Active() const { return active; }
+	// the number of its section, 0 with none
+	int ActiveNumber() const { return active == none ? 0 : systems[active].number; }
+	// the system of the section, none without it
+	int Find(int const number) const
+	{
+		auto const found{std::ranges::find(systems, number, &SupplySystem::number)};
+		return found == systems.end() ? none : static_cast<int>(found - systems.begin());
+	}
 	// its nominal voltage [V], 0 with none
 	double NominalVoltage() const { return active == none ? 0.0 : systems[active].nominalVoltage; }
 

@@ -64,19 +64,22 @@ struct InductionMotorTraction
 };
 
 // the limit of the current from the line the driver sets, LineCurrentLimit of the .fiz; the setting is the state
-struct LineCurrentLimiter
+class LineCurrentLimiter
 {
+  public:
 	double highest = 0.0; // LineCurrentLimit: the highest setting [A]; 0: the vehicle has none to set
 	double lowest = 0.0; // LineCurrentLimitMin: the lowest setting [A]
 	double reserve = 0.0; // LineCurrentReserve: what of the setting the auxiliaries take, over the current of the drive with no load (I0) [A]
 
-	double setting = 0.0; // [A]; 0: no limit
-
+	double Setting() const { return setting; } // [A]; 0: no limit
 	bool Fitted() const { return highest > 0.0; }
 	// 0 takes the limit off, anything else goes to the nearest setting there is
 	void Set(double const current) { setting = current > 0.0 ? std::clamp(current, lowest, highest) : 0.0; }
 	// what of the current the drive may take, of the most it can
 	double DriveCurrent(double const most) const { return setting > 0.0 ? std::clamp(setting - reserve, 0.0, most) : most; }
+
+  private:
+	double setting = 0.0;
 };
 
 // the most force of the electrodynamic brake by the setting of the brake delays, the section EimEDLevel: [kN]; 0: the most

@@ -1149,6 +1149,11 @@ void physics::Vehicle::LoadFIZ_Power(std::string const &Line)
 	EnginePowerSource.SourceType = LoadFIZ_SourceDecode(extract_value("EnginePower", Line));
 	LoadFIZ_PowerParamsDecode(EnginePowerSource, "", Line);
 	ReadPositive(EnginePowerSource.TripVoltage, "TripVoltage", Line);
+	if (auto &trip{EnginePowerSource.TripVoltage}; trip > 0.0 && trip < EnginePowerSource.CollectorParameters.MaxV)
+	{
+		WriteLog(std::format("Power: TripVoltage={} ignored: it's under MaxVoltage={}", trip, EnginePowerSource.CollectorParameters.MaxV));
+		trip = 0.0;
+	}
 	if (Power == 0.0)
 	{
 		// jeśli nie ma mocy, np. rozrządcze EZT
@@ -1665,16 +1670,22 @@ void physics::Vehicle::LoadFIZ_EimEDLevel(std::string const &line)
 	ReadPositive(levels.rapid, "R", line);
 }
 
-// the value of an optional key, at least 0; nothing without the key or with a wrong value
-static void ReadOptional(std::optional<double> &value, std::string_view const key, std::string const &line)
+// the value of an optional key of a supply system, at least 0; nothing without the key or with a wrong value, which is told
+// in the log
+static void ReadOptional(std::optional<double> &value, int const number, std::string const &key, std::string const &line)
 {
-	auto read{-1.0};
-	ReadNotNegative(read, key, line);
+	auto read{0.0};
+	if (false == extract_value(read, key, line, ""))
+	{
+		return;
+	}
 	if (read >= 0.0)
 	{
 		value = read;
 	}
+		return;
 }
+	WriteLog(std::format("SupplySystem{}: {}={} ignored: it has to be at least 0, the value of Engine: is kept", number, key, read));
 
 // SupplySystem1: .. SupplySystem4: a supply system of a multi-system vehicle (physics/components/supplysystem.h)
 void physics::Vehicle::LoadFIZ_SupplySystem(int const number, std::string const &line)
@@ -1684,14 +1695,14 @@ void physics::Vehicle::LoadFIZ_SupplySystem(int const number, std::string const 
 	ReadPositive(system.minVoltage, "MinV", line);
 	ReadPositive(system.maxVoltage, "MaxVoltage", line);
 	ReadPositive(system.tripVoltage, "TripVoltage", line);
-	ReadOptional(system.maxPower, "Pmax", line);
-	ReadOptional(system.maxCurrent, "Imax", line);
-	ReadOptional(system.noLoadCurrent, "I0", line);
-	ReadOptional(system.maxLinkVoltage, "Uzmax", line);
-	ReadOptional(system.brakingLinkVoltage, "Uzh", line);
-	ReadOptional(system.brakingPower, "Ph", line);
-	ReadOptional(system.resistorPower, "PhRes", line);
-	ReadOptional(system.currentReserve, "LineCurrentReserve", line);
+	ReadOptional(system.maxPower, number, "Pmax", line);
+	ReadOptional(system.maxCurrent, number, "Imax", line);
+	ReadOptional(system.noLoadCurrent, number, "I0", line);
+	ReadOptional(system.maxLinkVoltage, number, "Uzmax", line);
+	ReadOptional(system.brakingLinkVoltage, number, "Uzh", line);
+	ReadOptional(system.brakingPower, number, "Ph", line);
+	ReadOptional(system.resistorPower, number, "PhRes", line);
+	ReadOptional(system.currentReserve, number, "LineCurrentReserve", line);
 	if (auto recuperationOff{false}; extract_value(recuperationOff, "RecupOff", line, ""))
 	{
 		system.recuperationOff = recuperationOff;

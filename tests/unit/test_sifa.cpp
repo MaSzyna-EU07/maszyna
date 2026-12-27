@@ -2,6 +2,9 @@
 #include "doctest.h"
 
 #include "physics/vehicle.h"
+#include "vehicle.h"
+
+#include <string>
 
 // the Sifa of the German vehicles times the pedal both held and let go (BR 189: held for 30 s, let go at once, the buzzer
 // 2.5 s and the braking 5 s after either). the vigilance device with Sifa has the input the other way round: the button is
@@ -16,9 +19,16 @@ struct reaction {
 };
 
 TSecuritySystem sifa() {
+	// the line of the file proposed for the BR 189
+	auto const text{test::definition::source("docs/br189_v1/es64f4.fiz").text()};
+	auto const start{text.find("\nSecurity:")};
+	REQUIRE(start != std::string::npos);
+	auto const line{text.substr(start + 1, text.find_first_of("\r\n", start + 1) - start - 1)};
 	TSecuritySystem device;
-	device.load("Security: AwareSystem=Active,Sifa AwareDelay=30 AwareMinSpeed=5 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 MaxHoldTime=0", 140.0);
+	device.load(line, 140.0);
 	device.set_enabled(true);
+	device.update(0.01, 0.0, true, 1);
+	device.cabsignal_reset(); // the alarm the cab signalling (SHP) starts with
 	return device;
 }
 

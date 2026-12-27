@@ -1083,16 +1083,16 @@ bool physics::Vehicle::SetLineCurrentLimit(double const Current, range_t const N
 {
 	using enum Coupling;
 	auto &limiter{inductionMotor.lineCurrentLimiter};
-	auto const initialsetting{limiter.setting};
+	auto const initialsetting{limiter.Setting()};
 	if (limiter.Fitted())
 	{
 		limiter.Set(Current);
 	}
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::lineCurrentLimit, limiter.Fitted() ? limiter.setting : Current, CabActive, Notify == range_t::unit ? control | permanent : control);
+		SendCtrlToNext(VehicleCommand::lineCurrentLimit, limiter.Fitted() ? limiter.Setting() : Current, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
-	return limiter.setting != initialsetting;
+	return limiter.Setting() != initialsetting;
 }
 
 // the fuel in the tank of the genset of a dual-mode vehicle, as a scenery sets it (GensetFuel); false without a genset
@@ -1129,7 +1129,7 @@ double physics::Vehicle::TractionSupplyMinVoltage() const
 // over it the overvoltage trip of an induction motor drive opens the line breaker
 double physics::Vehicle::TractionSupplyTripVoltage() const
 {
-	return EnginePowerSource.TripVoltage > 0.0 ? EnginePowerSource.TripVoltage : EnginePowerSource.CollectorParameters.MaxV + 200;
+	return physics::TripVoltage(EnginePowerSource.TripVoltage, EnginePowerSource.CollectorParameters.MaxV);
 }
 
 // a multi-system vehicle set to the system of the voltage it gets, while its line breaker is open

@@ -958,6 +958,11 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		}
 		LoadFIZ_TableRow(inputline);
 	} // while line
+	if (supplySystems.Fitted() && EngineType != TEngineType::ElectricInductionMotor)
+	{
+		WriteLog("SupplySystem1: .. SupplySystem4: ignored: only a vehicle with EngineType=ElectricInductionMotor has them");
+		supplySystems = {};
+	}
 	loadFizCircuit(fizlines);
 	// Operacje na zebranych parametrach - przypisywanie do wlasciwych zmiennych i ustawianie
 	// zaleznosci

@@ -173,6 +173,45 @@ TEST_CASE("supply systems: the reserve of the current limit by the system") {
 	CHECK(locomotive->inductionMotor.lineCurrentLimiter.reserve == 60.0);
 }
 
+TEST_CASE("supply systems: without TripVoltage picked up to the trip, 200 V over MaxVoltage") {
+	physics::SupplySystem const system{.number = 1, .nominalVoltage = 25000.0, .minVoltage = 17500.0, .maxVoltage = 29500.0};
+	CHECK(system.Takes(29690.0));
+	CHECK_FALSE(system.Takes(29710.0));
+}
+
+TEST_CASE("supply systems: TripVoltage of Power: under MaxVoltage is left out") {
+	vehicle locomotive{dragon().set("Power", "TripVoltage", 3500), 0.0, "test", 1};
+	CHECK(locomotive->TractionSupplyTripVoltage() == 4800.0);
+}
+
+TEST_CASE("supply systems: a vehicle with other motors has none") {
+	vehicle locomotive{definition::fiz("4e_v1/4e").set("SupplySystem1", "Volt", 1500).set("SupplySystem1", "MinV", 1000).set("SupplySystem1", "MaxVoltage", 1950), 0.0, "test", 1};
+	CHECK_FALSE(locomotive->SupplySystemsFitted().Fitted());
+}
+
+TEST_CASE("supply systems: a snapshot keeps the system by the number of its section") {
+	auto const system{[](char const *Section, int const Nominal) {
+		return std::pair{std::string{Section}, Nominal};
+	}};
+	auto const with{[](std::initializer_list<std::pair<std::string, int>> const Systems) {
+		auto result{dragon()};
+		for (auto const &[section, nominal] : Systems) {
+			result.set(section, "Volt", nominal).set(section, "MinV", nominal * 0.7).set(section, "MaxVoltage", nominal * 1.2);
+		}
+		return result;
+	}};
+	auto const low{system("SupplySystem4", 1500)};
+	auto const high{system("SupplySystem2", 3000)};
+	vehicle first{with({low, high}), 0.0, "test", 1};
+	REQUIRE(test::start_up(test::driving(first), wire(3000.0)));
+	REQUIRE(first->SupplySystemsFitted().NominalVoltage() == 3000.0);
+	simulation::snapshot::record entry{"vehicle", "test"};
+	simulation::snapshot::capture_mover(entry, first.physics());
+	vehicle second{with({high, low}), 0.0, "test", 1};
+	simulation::snapshot::apply_mover(second.physics(), entry);
+	CHECK(second->SupplySystemsFitted().NominalVoltage() == 3000.0);
+}
+
 TEST_CASE("supply systems: the braking of a system in place of the one of Engine:") {
 	physics::SupplySystem const system{.number = 1, .nominalVoltage = 1500.0, .minVoltage = 1000.0, .maxVoltage = 1950.0, .brakingPower = 2000.0, .resistorPower = 1200.0, .recuperationOff = true, .recuperationMaxVoltage = 1800.0};
 	physics::SupplyValues whole;
@@ -211,7 +250,10 @@ TEST_CASE("trip voltage: the overvoltage trip at TripVoltage, 200 V over MaxVolt
 	}};
 	CHECK(holds(dragon(), 4750.0));
 	CHECK_FALSE(holds(dragon(), 4850.0));
-	auto const tripping{dragon().set("Power", "TripVoltage", 4200)};
-	CHECK(holds(tripping, 4150.0));
-	CHECK_FALSE(holds(tripping, 4250.0));
+	auto const tripping{dragon().set("Power", "MaxVoltage", 4000).set("Power", "TripVoltage", 4250)};
+	CHECK(holds(tripping, 4230.0));
+	CHECK_FALSE(holds(tripping, 4300.0));
+	auto const below{dragon().set("Power", "TripVoltage", 4200)}; // under MaxVoltage: left out
+	CHECK(holds(below, 4750.0));
+	CHECK_FALSE(holds(below, 4850.0));
 }
