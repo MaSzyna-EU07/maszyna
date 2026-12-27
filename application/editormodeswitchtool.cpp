@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 
 // the name of the template in the language of the editor: the words of the catalogue translated, the kind of a slip or
 // a crossing left out where its type says it
@@ -422,10 +423,22 @@ void editor_mode::render_switch_timbers()
 std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 {
 	std::vector<TTrack *> tracks;
+	std::unordered_set<TTrack const *> taken;
+	auto const take = [&Model, &tracks, &taken](TTrack *Track) {
+		if (taken.insert(Track).second && Track->m_timber_model_name != Model)
+			tracks.push_back(Track);
+	};
 	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved && (track->iCategoryFlag & 15) == 1 && (track->eType == tt_Switch || false == track->m_crossings.empty())
-		    && track->m_timber_model_name != Model)
-			tracks.push_back(track);
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || (track->eType != tt_Switch && track->m_crossings.empty()))
+			continue;
+		take(track);
+		// the curves inside a slip cross no rails, but their ballast lies over its timbers too
+		if (track->eType != tt_Switch)
+			continue;
+		if (auto const slip{slip_of(*track)}; slip.has_value())
+			std::ranges::for_each(slip->parts, take);
+	}
 	return tracks_apply(tracks, [&Model](TTrack &Track) { Track.m_timber_model_name = Model; return true; }, true, "Timber model");
 }
 

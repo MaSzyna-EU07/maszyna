@@ -201,6 +201,7 @@ bool TTrack::lay_rail(track_rails::rail_layout const &, rail_drawing const &, gf
 namespace track_sleepers {
 
 bool lays(TTrack const &) { absent("track_sleepers::lays"); }
+double bed_lowering(TTrack const &) { absent("track_sleepers::bed_lowering"); }
 void unsettle_around(TTrack const &) { absent("track_sleepers::unsettle_around"); }
 double blade_rise(TTrack const &) { absent("track_sleepers::blade_rise"); }
 void forget_rails(TTrack const &) { absent("track_sleepers::forget_rails"); }

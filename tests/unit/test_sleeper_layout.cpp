@@ -715,3 +715,16 @@ TEST_CASE("sleepers: the tracks behind a switch with a model of timbers go on wi
 	CHECK(sleepers::panel_by(distant) == nullptr);
 	CHECK(sleepers::panel_by(parallel) == nullptr);
 }
+
+TEST_CASE("The ballast goes down under the timbers of a track with sleepers of its own, no further than they need")
+{
+	namespace sleepers = track_sleepers;
+	// a plain track: its ballast is already moved by the shift set for its sleepers
+	CHECK(sleepers::lowering_left(0.0, 0.0) == doctest::Approx(sleepers::bed_drop));
+	CHECK(sleepers::lowering_left(-0.02, -0.02) == doctest::Approx(sleepers::bed_drop - 0.02));
+	CHECK(sleepers::lowering_left(-0.1, -0.1) == doctest::Approx(0.0));
+	CHECK(sleepers::lowering_left(0.05, 0.05) == doctest::Approx(sleepers::bed_drop + 0.05));
+	// a switch: its ballast isn't moved by the shift, so it goes all the way
+	CHECK(sleepers::lowering_left(0.0, -0.1) == doctest::Approx(0.1));
+	CHECK(sleepers::lowering_left(0.0, 0.0) == doctest::Approx(sleepers::bed_drop));
+}

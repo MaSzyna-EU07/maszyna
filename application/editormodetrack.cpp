@@ -1648,14 +1648,19 @@ void editor_mode::render_switch_equipment(TTrack &Track)
 	if (false == open)
 		return;
 	ImGui::PushID("switchequipment");
+	// the timbers of a set come before the list of its drives, which would push them out of sight
 	if (switches.size() > 1)
 	{
+		render_equipment_timbers(parts);
 		render_equipment_plan(parts, switches);
 		render_equipment_drives(switches);
 	}
-	else if (switches.size() == 1)
-		render_turnout_drive(*switches.front());
-	render_equipment_timbers(parts);
+	else
+	{
+		if (switches.size() == 1)
+			render_turnout_drive(*switches.front());
+		render_equipment_timbers(parts);
+	}
 	ImGui::PopID();
 }
 
@@ -1809,12 +1814,11 @@ void editor_mode::set_switch_drives(std::vector<TTrack *> const &Switches, int c
 // the model of the timbers under the tracks of the set which cross or part, the same for all of them
 void editor_mode::render_equipment_timbers(std::vector<TTrack *> const &Tracks)
 {
-	std::vector<TTrack *> tracks;
-	std::ranges::copy_if(Tracks, std::back_inserter(tracks), [](TTrack const *Track) { return Track->eType == tt_Switch || false == Track->m_crossings.empty(); });
-	if (tracks.empty() || false == begin_fields("##timbers", 0.4f))
+	// all the parts of the set: the curves inside a slip cross no rails, but their ballast lies over its timbers too
+	if (Tracks.empty() || false == begin_fields("##timbers", 0.4f))
 		return;
-	auto const &model{tracks.front()->m_timber_model_name};
-	auto const same{std::ranges::all_of(tracks, [&model](TTrack const *Track) { return Track->m_timber_model_name == model; })};
+	auto const &model{Tracks.front()->m_timber_model_name};
+	auto const same{std::ranges::all_of(Tracks, [&model](TTrack const *Track) { return Track->m_timber_model_name == model; })};
 	std::optional<std::string> picked;
 	field_row("Timbers##switchequipmentfield");
 	// nothing to choose from and nothing to take off: the list stays shut, the reason under it
@@ -1836,7 +1840,7 @@ void editor_mode::render_equipment_timbers(std::vector<TTrack *> const &Tracks)
 	if (false == models)
 		ImGui::TextDisabled("%s", STR_C("No timber models in the game data"));
 	if (picked.has_value() && (false == same || *picked != model))
-		tracks_apply(tracks, [&picked](TTrack &Track) {
+		tracks_apply(Tracks, [&picked](TTrack &Track) {
 			if (Track.m_timber_model_name == *picked)
 				return false;
 			Track.m_timber_model_name = *picked;

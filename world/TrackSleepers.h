@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -98,6 +99,7 @@ struct chunk {
 // the beams laid under a track, as the instances of the parts of the model
 struct laid {
     bool active { false }; // the track gets beams and its ballast is lowered under them; set as its geometry is made
+    double lowered { 0.0 }; // how far its ballast was lowered under them as its geometry was made, bed_lowering()
     bool dirty { true }; // the beams are to be laid again before they're drawn
     bool laying { false }; // the beams are being placed, so the tracks about it work out its beams themselves meanwhile
     beam_model const *timbers { nullptr }; // the model the timbers are made of
@@ -113,6 +115,12 @@ struct laid {
 
 // how far the ballast of a track with beams is lowered, so they stick out of it
 double constexpr bed_drop { 0.06 };
+
+// how far the ballast already moved by Applied is to go down yet to lie Wished up, or bed_drop down where that's deeper
+constexpr double lowering_left( double const Applied, double const Wished ) {
+
+    return Applied - std::min( Wished, -bed_drop );
+}
 
 // the model the timbers are made of where a track has none of its own, set with sleepers3d in eu07.ini and loaded on the first
 // use; null when there's none, and only the tracks with a timbermodel of their own lay beams
@@ -138,6 +146,9 @@ double plain_length( TTrack const &Track );
 bool bedded( TTrack const &Track );
 // whether the track gets beams: a rail track with the ballast made by the simulator, and the model is there, its own or of eu07.ini
 bool lays( TTrack const &Track );
+// how far the ballast of the track is lowered for the timbers to stick out of it, over the shift set for its own sleepers. A track with
+// sleepers of its own has it lowered only for the timbers set on the tracks (timbermodel), those of eu07.ini leave it where it was
+double bed_lowering( TTrack const &Track );
 // how far the feet of the blades of the switch ride over those of its other rails, on the slide plates of the chairs of its
 // timbers; 0 where it lays none with chairs
 double blade_rise( TTrack const &Track );

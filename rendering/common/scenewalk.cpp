@@ -2021,7 +2021,9 @@ void scene_walk::startTimberFrame( timber_gather const &Gather )
 // whether a track in range has beams to draw, which are laid first where they're out of date
 bool scene_walk::prepareTimbers( timber_gather const &Gather, TTrack *track )
 {
-	if( false == track->m_visible || false == track->m_sleepers3d.active ) { return false; }
+	// a track whose timbers are gone still has its ballast to be raised back
+	auto const &laid = track->m_sleepers3d;
+	if( false == track->m_visible || ( false == laid.active && ( false == laid.dirty || laid.lowered == 0.0 ) ) ) { return false; }
 	auto const trackdistance = glm::length( track->location() - Gather.camera );
 	if( trackdistance > Gather.range + track->radius() ) {
 		// worked out ahead, in the background, before it comes in range

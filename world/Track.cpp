@@ -1651,6 +1651,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     share_joints();
     m_sleepers3d.active = track_sleepers::lays( *this );
+    m_sleepers3d.lowered = track_sleepers::bed_lowering( *this );
     if( joint_phase( 0.0 ) >= 0.0 ) {
         m_drawnrun = m_railrun;
     }
@@ -3873,11 +3874,11 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
         }
     }
     // asked anew: the profile is also taken by a track joined to this one, before this one is laid itself
-    if( false == ( m_sleeper_enabled && false == m_sleeper_model_name.empty() ) && track_sleepers::lays( *this ) ) {
+    if( auto const lowering { track_sleepers::bed_lowering( *this ) }; lowering != 0.0 ) {
         // the ballast lowered under the sleepers laid on it, so they stick out of it; the ballast under the sleepers of
-        // the model of the track itself is moved by its own trackbed shift, as without the 3D sleepers
+        // the model of the track itself is moved by its own trackbed shift, and only as deep as the timbers need over it
         for( auto &point : Output ) {
-            point.position.y -= static_cast<float>( track_sleepers::bed_drop );
+            point.position.y -= static_cast<float>( lowering );
         }
     }
 }

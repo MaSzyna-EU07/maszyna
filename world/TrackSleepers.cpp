@@ -71,6 +71,21 @@ bool lays( TTrack const &Track ) {
     return GfxRenderer != nullptr && GfxRenderer->Draws_Timbers() && bedded( Track ) && timber_model( Track ) != nullptr;
 }
 
+double bed_lowering( TTrack const &Track ) {
+
+    if( false == lays( Track ) ) {
+        return 0.0;
+    }
+    if( false == Track.m_sleeper_enabled || Track.m_sleeper_model_name.empty() ) {
+        return bed_drop;
+    }
+    if( timber_model( Track ) == timber_model() ) {
+        return 0.0;
+    }
+    // the shift set for its sleepers moves the ballast of a plain track; that of a switch isn't moved by it
+    return lowering_left( Track.eType == tt_Switch ? 0.0 : Track.m_sleeper_ballast_z, Track.m_sleeper_ballast_z );
+}
+
 double blade_rise( TTrack const &Track ) {
 
     return ( Track.eType == tt_Switch ? wing_rise( Track ) : 0.0 );
@@ -387,6 +402,20 @@ void instance( TTrack &Track, std::vector<beam> &&Beams, bool const Fastened ) {
     }
 }
 
+// the geometry of the track made again, for what its timbers ask of its rails and its ballast
+void remake( TTrack &Track ) {
+
+    if( auto &section { simulation::Region->section( Track.location() ) }; section.GeometryMadeFor( Track ) ) {
+        Track.rebuild_geometry( section.m_geometrybank );
+    }
+}
+
+// whether the ballast lies elsewhere than the timbers the track has now need it: those taken from a switch by it came or went since
+bool bed_outdated( TTrack const &Track ) {
+
+    return std::abs( bed_lowering( Track ) - Track.m_sleepers3d.lowered ) > 1e-4;
+}
+
 } // namespace
 
 void lay( TTrack &Track, bool const Fastened ) {
@@ -409,6 +438,9 @@ void lay( TTrack &Track, bool const Fastened ) {
     laid.plains = plain_model( Track );
     if( false == laid.active || laid.timbers == nullptr ) {
         instance( Track, {}, true );
+        if( bed_outdated( Track ) ) {
+            remake( Track );
+        }
         return;
     }
     if( auto const [ off, at ] { panel_off_plane( Track ) }; off > coplanar_tolerance ) {
@@ -425,11 +457,8 @@ void lay( TTrack &Track, bool const Fastened ) {
     instance( Track, std::move( beams ), Fastened );
     // the rails were made with the blades and the wing rails raised for the chairs of the model the track had then: where the model
     // of the panel raises them otherwise, they're made again, with it. Made again, they keep that model, so this happens once
-    if( std::abs( wing_rise( Track ) - rise ) > 1e-4 ) {
-        auto &section { simulation::Region->section( Track.location() ) };
-        if( section.GeometryMadeFor( Track ) ) {
-            Track.rebuild_geometry( section.m_geometrybank );
-        }
+    if( std::abs( wing_rise( Track ) - rise ) > 1e-4 || bed_outdated( Track ) ) {
+        remake( Track );
     }
 }
 

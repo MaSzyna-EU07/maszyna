@@ -1268,8 +1268,9 @@ existing data.
 
 - **Shared timbers go on past the end of a switch** (#678). A plain track with sleeper models of its own, up to 20 m past a switch or a
   crossing with a model of timbers (`timbermodel`), takes these timbers where its sleepers would meet the ones of the track beside
-  it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. Notices:
-  sceneries with `timbermodel` on their switches. Needs: nothing.
+  it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. The ballast
+  under such timbers lies at least 6 cm under the foot of the rail, also in the switch itself; before, on a track with sleeper models
+  of its own it covered them unless its shift was set by hand. Notices: sceneries with `timbermodel` on their switches. Needs: nothing.
 
 ## Editor
 
