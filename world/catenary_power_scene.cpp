@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <numeric>
 #include <iterator>
@@ -99,6 +100,19 @@ bool substation_named( std::string_view const Name, catenary::substation const *
         }
     }
     return false;
+}
+
+bool same_name( std::string_view const A, std::string_view const B ) {
+    return std::ranges::equal( A, B, []( unsigned char const Left, unsigned char const Right ) { return std::tolower( Left ) == std::tolower( Right ); } );
+}
+
+// the power source of a span under the name its substation is written with: the spans are read in lower case, the substations as they are
+std::string source_name( std::string const &Name ) {
+    if( catenary::substation const *station { nullptr }; substation_named( Name, station ) ) { return Name; }
+    for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
+        if( auto const *item { catenary_substation_get( index ) }; item != nullptr && same_name( item->name, Name ) ) { return item->name; }
+    }
+    return Name;
 }
 
 // zasilacz obwodu z podstacji nowej sieci: prostownik bez własnego wyłącznika (chronią odpływy), kabina - szyna bez źródła
@@ -208,7 +222,7 @@ std::vector<TTraction *> collect_spans() {
 // przęsło jako gałąź obwodu
 catenary_power::span_input span_branch( TTraction const &span, span_numbers const &index, span_numbers const &owners ) {
     catenary_power::span_input input;
-    input.power = span.asPowerSupplyName;
+    input.power = source_name( span.asPowerSupplyName );
     input.chain = number_of( owners, &span );
     copy_point( span.SceneryPoint( 0 ), input.ends[ 0 ] );
     copy_point( span.SceneryPoint( 1 ), input.ends[ 1 ] );
@@ -296,7 +310,7 @@ void add_feed( std::size_t const item, catenary::disconnector const &data, span_
     if( found == index.end() ) { return; }
     // odpływ podstacji, który go wskazuje; bez niego - zasilacz przęsła, wprost z szyny
     auto const outlet { outletof.find( data.name ) };
-    auto const &owner { outlet != outletof.end() ? outlet->second.first : from->asPowerSupplyName };
+    auto const owner { outlet != outletof.end() ? outlet->second.first : source_name( from->asPowerSupplyName ) };
     feeds[ owner ].push_back( catenary_power::feed_input { found->second, fromend, data.state, outlet != outletof.end() ? outlet->second.second : -1 } );
 }
 
@@ -500,7 +514,7 @@ bool catenary_power_voltage( TTraction const &Span, double const Current, double
 }
 
 bool catenary_power_feeder_state( std::string const &Name, catenary_power_feeder &Feeder ) {
-    auto const found { State().sources.find( Name ) };
+    auto const found { State().sources.find( source_name( Name ) ) };
     if( found == State().sources.end() ) { return false; }
     auto const &item { State().map.network.sources()[ found->second ] };
     Feeder.current = item.current;

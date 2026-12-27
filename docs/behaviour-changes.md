@@ -923,7 +923,8 @@ existing data.
   With the time of the scenery or `scenario.time.override` nothing changes. Needs: nothing.
 - **A part of the new catenary cut off from its substation has no voltage** (this branch, `siec-odcieta-bez-pradu`). Behind an open
   disconnector, or with the substation named in its chains and no feeder going into it, the vehicles got the nominal voltage of
-  the chain; the editor showed it grey, with no supply, all along. Now they get 0 V. A net with no substation, section cabin or
+  the chain; the editor showed it grey, with no supply, all along. Now they get 0 V. A substation with a capital letter in its name
+  is found under the name the spans have (they are read in lower case); its chains counted as ones with no substation before. A net with no substation, section cabin or
   power source at all, nor a connection to one, keeps the nominal voltage as before. The log counts the spans cut off. Notices: drivers and the AI
   under such a part; scenery authors with the supply of the new catenary half done: a chain takes its current through a
   disconnector of a feeder, a connection or a tension overlap that isn't insulated. Needs: nothing.
