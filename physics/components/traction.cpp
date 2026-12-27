@@ -1474,6 +1474,11 @@ void physics::Vehicle::InductionMotorForceLimits()
 			pr = -log(1 - 4 * pr) / log(5);
 		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.state.powerLimit * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
 		if (inductionMotor.inverterRatio < 1.0)
+			if (inductionMotor.braking.levels.Defined())
+			{
+				pr = std::max(pr, -electrodynamicLevelShare()); // the curve gives more than the setting, but not more than the level
+			}
+		}
 			inductionMotor.state.fullForce = 0;
 		//*std::min(1,(Vel-inductionMotor.braking.offSpeed)/(inductionMotor.braking.fullSpeed-inductionMotor.braking.offSpeed))
 	}
