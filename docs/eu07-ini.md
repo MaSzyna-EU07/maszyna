@@ -159,6 +159,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `rollfix` | yes/no | yes | yes | The height of a canted track is corrected |
 | `ai.trainman` | yes/no | yes | yes | An assistant couples, uncouples and does the other work outside for the player |
 | `ai.signalscope` | yes/no | yes | – | The AI keeps the speed of a signal as far as the signal says it holds |
+| `ai.powerlessahead` | yes/no | yes | – | The AI shuts off the current before a section run without power; `no`: once its pantographs are on it |
 | `ai.brakesetting.cw1` | yes/no | yes | yes | The AI sets the brakes of the cars (G/P/R/Mg) by the instruction Cw-1 |
 | `driverfigure.followsdirection` | yes/no | yes | – | In a vehicle with one desk the figure of the driver faces the chosen direction |
 | `controlcoupling.enginecheck` | yes/no | yes | yes | No multiple control between an electric and a diesel vehicle |
@@ -280,6 +281,8 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `world.source` | yes/no | no | – | The maps are read from the packages of the source |
 | `world.source.read` | yes/no | yes | – | The packages are read where a scenario includes a file which has one |
 | `world.prefab.records` | yes/no | yes | – | Templates of a package are made of ready records |
+| `world.load.records` | yes/no | yes | – | A scenario of version 8 is loaded straight from its records; `no`: each is made into text and read as such |
+| `world.load.tiles` | yes/no | yes | – | With `world.load.records`: the tiles of the surroundings of such a scenario are loaded around the camera as it goes; `no`: all at the start |
 | `world.regions` | yes/no | no | – | The logic loads by its regions as the vehicles come near |
 | `world.regions.release` | yes/no | yes | – | With it, unused regions are let go of |
 | `world.chunks` | yes/no | no | – | Nameless models are made only near the camera |

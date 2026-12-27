@@ -580,7 +580,7 @@ of `Engine:` set the same number, so the later one counts. Without a source in `
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `Trans` | | Gear, teeth of the motor and of the wheel: `18:79`. **The colon is required**: without it the error log says `Wrong transmition definition` and the simulator may crash |
+| `Trans` | | Gear, teeth of the motor and of the wheel: `18:79`. **The colon and both numbers are required**: without them the gear is 1:1, and the error log says `Wrong transmition definition` |
 | `TransEff` | 1 | Efficiency of the gear, read with `Trans` |
 | `JointEngineStart` | yes | The switch of the line breaker works on the whole consist |
 | `MotorBlowersSpeed`, `MotorBlowersSustainTime`, `MotorBlowersStartVelocity` | 0, 0, -1 | Fans of the motors: speed, run after the stop [s], speed of the vehicle they start at [km/h] |
