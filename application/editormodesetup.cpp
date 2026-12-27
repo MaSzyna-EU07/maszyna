@@ -193,8 +193,9 @@ void editor_mode::render_setup_button(float const Height)
 	auto const tip{end.x - pad - arrow * 0.5f};
 	list->AddTriangleFilled(ImVec2(tip - 4.0f * unit, middle - 2.0f * unit), ImVec2(tip + 4.0f * unit, middle - 2.0f * unit), ImVec2(tip, middle + 3.0f * unit), colour);
 	ui::command_tooltip(editor_commands::command::project_setup);
-	// the window opens under the button
-	m_setup_corner = ImVec2(at.x, end.y + std::round(8.0f * unit));
+	// the window opens under the button, beside the buttons of the gizmo where they'd be under it
+	auto const beside{m_gizmo_right + std::round(8.0f * unit)};
+	m_setup_corner = ImVec2(beside < end.x ? std::max(at.x, beside) : at.x, end.y + std::round(8.0f * unit));
 	if (clicked)
 		run_command(editor_commands::command::project_setup);
 }

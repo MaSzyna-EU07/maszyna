@@ -954,6 +954,7 @@ void editor_mode::render_viewport_gizmo()
 			before = 0.0f;
 		width += side + before;
 	}
+	m_gizmo_right = std::round((editor_ui::view_min().x + editor_ui::view_max().x + width) * 0.5f) + pad;
 	if (ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin}; begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
 	{
 		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(origin.x - pad, origin.y - pad), ImVec2(origin.x + width + pad, origin.y + side + pad), IM_COL32(16, 18, 21, 140), 6.0f * scale());

@@ -425,6 +425,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_setup_marked{false}; // the scenery holds //$j lines
 	bool m_setup_window{false};
 	ImVec2 m_setup_corner{60.0f, 100.0f}; // where the window opens
+	float m_gizmo_right{0.0f}; // where the buttons of the gizmo in the view end, which the window opens beside
 	std::string m_setup_told; // what the change of them found among the lines laid before
 	bool m_setup_checking{false}; // the lines of the scenery being checked against the assumptions changed
 	project_setup::setup setup_now() const { return m_setup.value_or(project_setup::setup{}); }

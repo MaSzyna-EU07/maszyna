@@ -86,9 +86,9 @@ bool fields(char const *Id, project_setup::setup &Setup)
 		}
 
 		field_row("Line speed");
-		changed |= value_chips("setupspeeds", Setup.speed, {40.0, 60.0, 80.0, 100.0, 120.0, 140.0, 160.0, 200.0}, "%.0f");
-		ImGui::SetNextItemWidth(std::round(ImGui::GetFontSize() * 5.0f));
+		ImGui::SetNextItemWidth(-1.0f);
 		changed |= ImGui::DragScalar("##setupspeed", ImGuiDataType_Double, &Setup.speed, 1.0f, nullptr, nullptr, "%.0f km/h");
+		changed |= value_chips("setupspeeds", Setup.speed, {40.0, 60.0, 80.0, 100.0, 120.0, 140.0, 160.0, 200.0}, "%.0f");
 		Setup.speed = std::clamp(Setup.speed, 10.0, 350.0);
 
 		field_row("Traffic");
