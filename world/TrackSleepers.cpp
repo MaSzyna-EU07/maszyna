@@ -650,6 +650,7 @@ void unsettle_around( TTrack const &Track ) {
     }
     outdate_layouts();
     tracks_near( Track, []( TTrack *Other ) {
+        Other->settle_sleepers();
         if( Other->m_sleepers3d.active ) {
             Other->m_sleepers3d.dirty = true;
         } } );

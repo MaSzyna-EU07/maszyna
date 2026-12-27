@@ -4900,6 +4900,20 @@ std::optional<glm::mat4> sleeper_transform( TSegment const &Segment, double cons
 // Per-instance orientation is built from an explicit tangent-based basis (right, up, forward)
 // rather than RPY-decomposed angles, so curves and switches stay aligned with the path
 // regardless of where they live in the parameter space.
+void TTrack::settle_sleepers()
+{
+    if( false == m_sleeper_enabled || m_sleeper_model_name.empty() || ( Geometry1.empty() && Geometry2.empty() ) ) { return; }
+
+    auto const lays { track_sleepers::lays( *this ) };
+    if( lays == m_sleepers3d.active ) { return; }
+
+    m_sleepers3d.active = lays;
+    m_sleepers3d.dirty = true;
+    if( false == lays && m_sleeper_local_transforms.empty() ) {
+        build_sleeper_transforms();
+    }
+}
+
 void TTrack::build_sleeper_transforms()
 {
     m_sleeper_local_transforms.clear();

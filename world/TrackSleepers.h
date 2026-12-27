@@ -119,9 +119,13 @@ double constexpr bed_drop { 0.06 };
 beam_model const *timber_model();
 // the model of the sleepers of the tracks running alone, set with sleepers3dplain; null when there's none
 beam_model const *plain_model();
-// the models the track lays its beams of: those set for it with timbermodel and sleepermodel, else the ones of eu07.ini
+// the models the track lays its beams of: those set for it with timbermodel and sleepermodel, else the ones of eu07.ini. with no
+// timbers in eu07.ini a track with sleepers of its own takes the timbers of the switch it goes on from, so that behind the switch it
+// lies on timbers with the other track rather than on sleepers running into those of it
 beam_model const *timber_model( TTrack const &Track );
 beam_model const *plain_model( TTrack const &Track );
+// the model of timbers set for the track itself or in eu07.ini, not looking at the tracks about it
+beam_model const *own_timber_model( TTrack const &Track );
 // the model the track lays the timbers of the beams of: its own, else that of the tracks most of its timbers carry with one of their
 // own, as a switch it shares its timbers with, else the one of eu07.ini
 beam_model const *timber_model( TTrack const &Track, std::vector<beam> const &Beams );
