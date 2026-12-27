@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <ranges>
 
@@ -829,10 +830,11 @@ void roadpoint_node::bind_memcell()
 	{
 		scene::node_data nodedata;
 		nodedata.name = name;
-		m_memcell = new TMemCell(nodedata);
+		auto cell{std::make_unique<TMemCell>(nodedata)};
 		// NOTE: it's made anew each time the scenery is loaded, so it isn't saved with it
-		m_memcell->is_exportable = false;
-		m_memcell->location(m_state.position);
+		cell->is_exportable = false;
+		cell->location(m_state.position);
+		m_memcell = cell.release();
 		simulation::Memory.insert(m_memcell);
 	}
 }
@@ -902,9 +904,9 @@ void roadpoint_node::bind_orders()
 	// the ones made before are used again, as a driver may still hold on to one
 	while (m_events.size() < m_stops.size())
 	{
-		auto *stopEvent{new stop_event()};
+		auto stopEvent{std::make_unique<stop_event>()};
 		stopEvent->m_name = std::format("{}:stop{}", m_name, m_events.size() + 1);
-		m_events.emplace_back(stopEvent);
+		m_events.emplace_back(stopEvent.release());
 	}
 	for (std::size_t idx = 0; idx < m_stops.size(); ++idx)
 	{

@@ -102,6 +102,7 @@ public:
 	std::size_t waiting() const { return driver->m_hints.size(); }
 	float parameterWaiting() const { return std::get<float>(driver->m_hints.front()); }
 	void update() { driver->update_hints(); }
+	void brakedByConsist(bool const isBraked) { driver->IsConsistBraked = isBraked; }
 	void holdByPushedConsist(bool const isBraked, DriverOrder const order) {
 		driver->isPushedConsistBraked = isBraked;
 		driver->OrderPos = 0;
@@ -1040,6 +1041,58 @@ TEST_CASE("driver hints: a lower force is waited for until it is lower by 5%") {
 	CHECK(panel.parameterWaiting() == 0.f);
 }
 
+TEST_CASE("driver hints: the force of the ep brake is to be held while it brakes, with a handle which has a position for it") {
+	using enum driver_hint;
+	settingsKept const settings;
+	auto const setups{trainSetups()};
+	auto const setupOf{[&setups](std::string_view const name) { return *std::ranges::find(setups, name, &trainSetup::name); }};
+	{
+		bench panel{setupOf("en57")};
+		auto &cab{*panel.object(0)->physics};
+		auto &valve{*cab.brakes.driverValve};
+		REQUIRE(valve.TimeEP);
+		panel.base(false);
+		panel.brakedByConsist(true);
+		cab.brakes.SetHandlePositionSmooth(valve.GetPos(bh_EPB));
+		panel.cue(brakingforcelap, 0.f);
+		REQUIRE(panel.waiting() == 1);
+		panel.update();
+		CHECK(panel.waiting() == 1);
+		cab.brakes.SetHandlePositionSmooth(valve.GetPos(bh_EPN));
+		panel.update();
+		CHECK(panel.waiting() == 0);
+		// the brake only just applied
+		panel.brakedByConsist(false);
+		cab.brakes.SetHandlePositionSmooth(valve.GetPos(bh_EPB));
+		cab.EpForce = 1.0;
+		panel.cue(brakingforcelap, 0.f);
+		CHECK(panel.waiting() == 1);
+		// let go of altogether, and in ordinary driving: nothing to hold
+		cab.brakes.SetHandlePositionSmooth(valve.GetPos(bh_EPR));
+		cab.EpForce = -1.0;
+		panel.update();
+		CHECK(panel.waiting() == 0);
+		panel.cue(brakingforcelap, 0.f);
+		CHECK(panel.waiting() == 0);
+		// braked with the pipe: held where the handle is, the position which holds the ep brake would let it go
+		panel.brakedByConsist(true);
+		for (auto const position : {bh_MB, bh_FB, bh_EB}) {
+			CAPTURE(position);
+			cab.brakes.SetHandlePositionSmooth(valve.GetPos(position));
+			panel.cue(brakingforcelap, 0.f);
+			CHECK(panel.waiting() == 0);
+		}
+	}
+	for (auto const *name : {"eu07", "impuls"}) {
+		CAPTURE(name);
+		bench panel{setupOf(name)};
+		panel.base(false);
+		panel.brakedByConsist(true);
+		panel.cue(brakingforcelap, 0.f);
+		CHECK(panel.waiting() == 0);
+	}
+}
+
 TEST_CASE("driver hints: the independent brake is waited for with an emergency position of the controller too") {
 	settingsKept const settings;
 	bench panel{trainSetups().back()};
@@ -1082,21 +1135,22 @@ TEST_CASE("driver hints: a coupling adapter is waited for at the end it was aske
 
 TEST_CASE("driver hints: the vehicles to push are to be released while they hold the train in loose shunting") {
 	using enum driver_hint;
+	using enum DriverOrder;
 	settingsKept const settings;
 	bench panel{trainSetups().front()};
 	panel.base(false);
-	panel.holdByPushedConsist(true, DriverOrder::looseShunt);
+	panel.holdByPushedConsist(true, looseShunt);
 	panel.cue(pushedconsistrelease, 0.f);
 	REQUIRE(panel.waiting() == 1);
 	panel.update();
 	CHECK(panel.waiting() == 1);
-	panel.holdByPushedConsist(false, DriverOrder::looseShunt); // released
+	panel.holdByPushedConsist(false, looseShunt); // released
 	panel.update();
 	CHECK(panel.waiting() == 0);
-	panel.holdByPushedConsist(true, DriverOrder::looseShunt);
+	panel.holdByPushedConsist(true, looseShunt);
 	panel.cue(pushedconsistrelease, 0.f);
 	REQUIRE(panel.waiting() == 1);
-	panel.holdByPushedConsist(true, DriverOrder::shunt); // another order came first
+	panel.holdByPushedConsist(true, shunt); // another order came first
 	panel.update();
 	CHECK(panel.waiting() == 0);
 }

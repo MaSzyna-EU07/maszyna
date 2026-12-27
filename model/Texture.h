@@ -271,6 +271,8 @@ public:
     using texture_maker = std::function<std::unique_ptr<texture_source>()>;
 
     explicit texture_bank( texture_maker Make );
+    texture_bank( texture_bank const & ) = delete;
+    texture_bank &operator=( texture_bank const & ) = delete;
     virtual ~texture_bank();
 
     // creates texture object out of data stored in specified file

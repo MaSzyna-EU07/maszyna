@@ -1664,21 +1664,21 @@ void vulkan14_renderer::update_info()
 	auto const &caps{ctx.device.caps()};
 	auto const generated{m_generated > 0 ? std::format(", generated and presented {}", ctx.generated_presented.load()) : std::string{}};
 	auto const waited{ctx.render_threaded() ? std::format(", on the render thread; waited for it: {} ms", to_string(ctx.render_wait, 2)) : std::string{}};
-	m_infotimes = std::format("vulkan {}: {} ({})\nframes: {}, in flight {}{}\n", vk14::version_string(caps.api_version), caps.device_name, caps.driver_name, ctx.framecount, ctx.frames.size(), generated) +
-	              std::format("mainloop total: {} ms, frame cpu: {} ms, ui: {} ms, present: {} ms\n", to_string(Timer::subsystem.mainloop_total.average(), 2), to_string(Timer::subsystem.gfx_total.average(), 2),
-	                          to_string(Timer::subsystem.gfx_gui.average(), 2), to_string(Timer::subsystem.gfx_swap.average(), 2)) +
-	              std::format("command buffers recorded: {} ms, {} calls in {} chunks, {}{}{}\ngpu frame parts:\n{}", to_string(ctx.record_time, 2), ctx.record_calls.load(), ctx.record_chunks.load(), ctx.record_threads.load(),
-	                          ctx.record_threads == 1 ? " thread" : " threads", waited, ctx.passes.info());
+	m_infotimes = std::format("vulkan {}: {} ({})\nframes: {}, in flight {}{}\n", vk14::version_string(caps.api_version), caps.device_name, caps.driver_name, ctx.framecount, ctx.frames.size(), generated);
+	m_infotimes += std::format("mainloop total: {} ms, frame cpu: {} ms, ui: {} ms, present: {} ms\n", to_string(Timer::subsystem.mainloop_total.average(), 2), to_string(Timer::subsystem.gfx_total.average(), 2),
+	                           to_string(Timer::subsystem.gfx_gui.average(), 2), to_string(Timer::subsystem.gfx_swap.average(), 2));
+	m_infotimes += std::format("command buffers recorded: {} ms, {} calls in {} chunks, {}{}{}\ngpu frame parts:\n{}", to_string(ctx.record_time, 2), ctx.record_calls.load(), ctx.record_chunks.load(), ctx.record_threads.load(),
+	                           ctx.record_threads == 1 ? " thread" : " threads", waited, ctx.passes.info());
 	VkDeviceSize usage{0};
 	VkDeviceSize budget{0};
 	ctx.memory.budget(usage, budget);
-	m_infostats = std::format("device memory: {} of {}{}\n{}", vk14::memory_size_string(usage), vk14::memory_size_string(budget), ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)", memoryUsesInfo(ctx.memory)) +
-	              std::format("images: {}, uploaded {}, waiting for the gpu to be deleted: {}\n{}", ctx.images.size(), vk14::memory_size_string(ctx.uploads.uploaded()), ctx.deletions.size(),
-	                          ctx.textures ? ctx.textures->info() + "\n" : std::string{}) +
-	              std::format("{}\n{}\n{}", ctx.shaders.info(), ctx.pipelines.info(), background_info()) +
-	              std::format("frame ring: {} of {}, of the draws: {} of {}, of the instances: {} of {}\n", vk14::memory_size_string(ctx.ring.used()), vk14::memory_size_string(ctx.ring.capacity()),
-	                          vk14::memory_size_string(ctx.scene.draws.ring.used()), vk14::memory_size_string(ctx.scene.draws.ring.capacity()), vk14::memory_size_string(ctx.scene.instances.ring.used()),
-	                          vk14::memory_size_string(ctx.scene.instances.ring.capacity()));
+	m_infostats = std::format("device memory: {} of {}{}\n{}", vk14::memory_size_string(usage), vk14::memory_size_string(budget), ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)", memoryUsesInfo(ctx.memory));
+	m_infostats += std::format("images: {}, uploaded {}, waiting for the gpu to be deleted: {}\n{}", ctx.images.size(), vk14::memory_size_string(ctx.uploads.uploaded()), ctx.deletions.size(),
+	                           ctx.textures ? ctx.textures->info() + "\n" : std::string{});
+	m_infostats += std::format("{}\n{}\n{}", ctx.shaders.info(), ctx.pipelines.info(), background_info());
+	m_infostats += std::format("frame ring: {} of {}, of the draws: {} of {}, of the instances: {} of {}\n", vk14::memory_size_string(ctx.ring.used()), vk14::memory_size_string(ctx.ring.capacity()),
+	                           vk14::memory_size_string(ctx.scene.draws.ring.used()), vk14::memory_size_string(ctx.scene.draws.ring.capacity()), vk14::memory_size_string(ctx.scene.instances.ring.used()),
+	                           vk14::memory_size_string(ctx.scene.instances.ring.capacity()));
 	if (auto const full{ctx.scene.draws.full.load() + ctx.scene.instances.full.load()}; full > 0)
 	{
 		m_infostats += std::format("draws left out of full rings: {}\n", full);

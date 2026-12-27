@@ -254,8 +254,8 @@ void sky_light::update_sky_scale(float const Sunelevation)
 	m_moon_radiance = sky_average_estimate(std::max(moonelevation, 0.f)) * MOON_TO_SUN * moon.getBrightness() * moonup;
 	auto const total{sun + m_moon_radiance + NIGHT_SKY_RADIANCE};
 	auto const drawn{ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky * sky_brightness(total)};
-	m_sky_scale = drawn / total;
-	m_sky_drawn_average = drawn;
+	m_sky.scale = drawn / total;
+	m_sky.average = drawn;
 	m_moon_direction = glm::normalize(moon.getDirection());
 }
 
@@ -275,7 +275,7 @@ sky_light::sh_coefficients sky_light::dome_directional(CSkyDome const &Skydome, 
 		// both are undone here, so the light comes from the sky the Perez model describes
 		auto const height{std::max(direction.y, 0.05f)};
 		auto const horizonband{std::clamp(1.f - height / 0.2f, 0.f, 1.f)};
-		auto const looks{std::clamp(1.f - height * 0.75f, 0.25f, 1.f) * std::lerp(1.f, 1.5f + 0.75f * m_overcast, horizonband)};
+		auto const looks{std::clamp(1.f - height * 0.75f, 0.25f, 1.f) * std::lerp(1.f, 1.5f + 0.75f * m_cover.overcast, horizonband)};
 		direction.y = std::max(direction.y, 0.f);
 		direction = glm::normalize(direction);
 		auto const weight{std::sqrt(std::max(1.f - direction.y * direction.y, 0.f))};
@@ -313,13 +313,13 @@ sky_light::sh_coefficients sky_light::dome_directional(CSkyDome const &Skydome, 
 
 void sky_light::begin_update()
 {
-	m_overcast = std::clamp(Global.Overcast, 0.f, 1.f);
+	m_cover.overcast = std::clamp(Global.Overcast, 0.f, 1.f);
 	auto const described{simulation::Environment.weather().described_look()};
-	m_greyness = (described ? 0.95f : 0.5f) * m_overcast;
-	m_falling_share = described ? 1.f - 0.4f * std::clamp(Global.Overcast - 1.f, 0.f, 1.f) : 1.f;
-	m_overcast_fog = described ? m_overcast : 0.f;
+	m_cover.greyness = (described ? 0.95f : 0.5f) * m_cover.overcast;
+	m_cover.falling_share = described ? 1.f - 0.4f * std::clamp(Global.Overcast - 1.f, 0.f, 1.f) : 1.f;
+	m_cover.fog = described ? m_cover.overcast : 0.f;
 	m_weight = 0.f;
-	m_sky_weight = 0.f;
+	m_sky.weight = 0.f;
 }
 
 // the atmosphere without gfx.atmosphere.spectral: worked out at the red, the green and the blue light, which take the place of the
@@ -381,8 +381,8 @@ bool sky_light::atmosphere_changed(glm::vec3 const &Sundirection, bool &Medium)
 	// the night sky and the moon go to the shaders with the parameters of the atmosphere
 	auto const sunelevation{glm::degrees(std::asin(std::clamp(Sundirection.y, -1.f, 1.f)))};
 	update_sky_scale(sunelevation);
-	glm::vec4 const moon{m_moon_direction, m_sky_scale * m_moon_radiance};
-	glm::vec4 const night{NIGHT_SKY_COLOR * (m_sky_scale * NIGHT_SKY_RADIANCE / NIGHT_SKY_HORIZON_GAIN), 0.f};
+	glm::vec4 const moon{m_moon_direction, m_sky.scale * m_moon_radiance};
+	glm::vec4 const night{NIGHT_SKY_COLOR * (m_sky.scale * NIGHT_SKY_RADIANCE / NIGHT_SKY_HORIZON_GAIN), 0.f};
 	// changed: brightness by more than a percent, the moon by more than about a fifth of a degree
 	auto const brighter = [](float const A, float const B) {
 		return std::abs(A - B) > std::max(std::abs(B) * 0.01f, 1e-12f);
@@ -411,9 +411,9 @@ bool sky_light::atmosphere_changed(glm::vec3 const &Sundirection, bool &Medium)
 	m_atmosphere.ozone = OZONE_ABSORPTION * ozone;
 	m_atmosphere.heights = glm::vec4{RAYLEIGH_SCALE_HEIGHT, aerosol.height, OZONE_ALTITUDE, OZONE_HALF_WIDTH};
 	m_atmosphere.ground = glm::vec4{groundalbedo, aerosol.asymmetry, 1.f, 0.f};
-	m_aerosol_name = aerosol.name;
-	m_ozone_du = ozone * OZONE_REFERENCE_DU;
-	m_aerosol_amount = aerosolamount;
+	m_air.aerosol_name = aerosol.name;
+	m_air.ozone_du = ozone * OZONE_REFERENCE_DU;
+	m_air.aerosol_amount = aerosolamount;
 	m_atmosphere.sun_direction = glm::vec4{Sundirection, 0.f};
 	m_atmosphere.observer_radius = BOTTOM_RADIUS + std::max(Global.gfx_atmosphere_altitude, 0.f) * 0.001f + 0.001f;
 	m_tables_medium = medium;
@@ -428,7 +428,7 @@ sky_light::sh_coefficients sky_light::domeLight(basic_light const &Sunlight, CSk
 	glm::vec3 const oldambient{Sunlight.ambient};
 	glm::vec3 const olddiffuse{Sunlight.diffuse};
 	// the dome changes with the sun, the weather and the light the simulation works out from them
-	if (std::array<glm::vec4, 3> const key{glm::vec4{Sundirection, Sunlight.direction.y}, glm::vec4{oldambient, m_overcast}, glm::vec4{olddiffuse, Global.gfx_ambient_groundalbedo}}; !m_dome_key || *m_dome_key != key)
+	if (std::array<glm::vec4, 3> const key{glm::vec4{Sundirection, Sunlight.direction.y}, glm::vec4{oldambient, m_cover.overcast}, glm::vec4{olddiffuse, Global.gfx_ambient_groundalbedo}}; !m_dome_key || *m_dome_key != key)
 	{
 		m_dome_sh = dome_directional(Skydome, oldambient, olddiffuse, -Sunlight.direction.y);
 		m_dome_key = key;
@@ -438,10 +438,10 @@ sky_light::sh_coefficients sky_light::domeLight(basic_light const &Sunlight, CSk
 
 void sky_light::blendAtmosphere(sh_coefficients &Directional, gl::atmosphere_result const &Result, float const Ambientscale) const
 {
-	auto const evenness{1.f - 0.75f * m_overcast};
+	auto const evenness{1.f - 0.75f * m_cover.overcast};
 	for (std::size_t c = 1; c < Directional.size(); ++c)
 	{
-		auto const atmosphere{desaturate(glm::vec3{Result.radiance_sh[c]} * m_white_balance * (SH_IRRADIANCE_BAND[SH_BAND[c]] * Ambientscale * evenness), m_greyness)};
+		auto const atmosphere{desaturate(glm::vec3{Result.radiance_sh[c]} * m_white_balance * (SH_IRRADIANCE_BAND[SH_BAND[c]] * Ambientscale * evenness), m_cover.greyness)};
 		Directional[c] = glm::mix(Directional[c], atmosphere, m_weight);
 	}
 }
@@ -456,19 +456,19 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 	if (Global.gfx_atmosphere && m_result)
 	{
 		m_weight = Global.gfx_atmosphere_spectral ? 1.f : glm::smoothstep(ATMOSPHERE_FADE_START, ATMOSPHERE_FADE_END, Sunangle);
-		m_sky_weight = m_weight;
+		m_sky.weight = m_weight;
 	}
 	// the key light is the sun's (not the moon's, which the simulation makes the key light at night)
 	auto const sunkey{glm::dot(-glm::vec3{Sunlight.direction}, Sundirection) > 0.999f};
 
 	auto directional{domeLight(Sunlight, Skydome, Sundirection)};
 
-	m_sunlight = olddiffuse;
-	m_ambient = oldambient;
-	m_fog = oldfog;
-	m_sun_disc_color = glm::vec3{1.f};
+	m_light.sun = olddiffuse;
+	m_light.ambient = oldambient;
+	m_light.fog = oldfog;
+	m_light.sun_disc = glm::vec3{1.f};
 	// the spectral sky is the atmosphere's whenever there is a result; the other one goes over to it by the height of the sun
-	if (m_sky_weight > 0.f)
+	if (m_sky.weight > 0.f)
 	{
 		auto const &result{*m_result};
 		// the camera's white balance: the sun high in the sky is white
@@ -482,12 +482,12 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 		if (spectral)
 		{
 			update_sky_scale(glm::degrees(std::asin(std::clamp(Sundirection.y, -1.f, 1.f))));
-			gain = m_sky_scale / std::max(ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky, 1e-6f);
+			gain = m_sky.scale / std::max(ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky, 1e-6f);
 		}
 		else
 		{
-			m_sky_scale = ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky * m_falling_share;
-			m_sky_drawn_average = luminance(glm::vec3{result.average} * m_white_balance * m_sky_scale);
+			m_sky.scale = ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky * m_cover.falling_share;
+			m_sky.average = luminance(glm::vec3{result.average} * m_white_balance * m_sky.scale);
 			m_moon_radiance = 0.f;
 		}
 
@@ -496,30 +496,30 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 		// no light (its transmittance is 0 once the planet is in the way): the land isn't lit from below the horizon at dusk
 		// a described weather: what its clouds let through on average goes everywhere, the fog of the view and the far scenery
 		// beyond the map of the shadows of the clouds too (a low sun under a sky covered over coloured them orange)
-		auto overcastsun{m_cloud_shadows ? 1.f : (1.f - 0.65f * m_overcast)};
-		if (m_overcast_fog > 0.f)
-			overcastsun = 1.f - 0.95f * m_overcast;
+		auto overcastsun{m_cloud_shadows ? 1.f : (1.f - 0.65f * m_cover.overcast)};
+		if (m_cover.fog > 0.f)
+			overcastsun = 1.f - 0.95f * m_cover.overcast;
 		auto const sun{glm::vec3{result.sun_transmittance} * m_white_balance * (ATMOSPHERE_SUN_SCALE * Global.gfx_atmosphere_sun) * overcastsun * gain};
-		auto const ambientscale{ATMOSPHERE_AMBIENT_SCALE * Global.gfx_atmosphere_ambient * gain * m_falling_share};
+		auto const ambientscale{ATMOSPHERE_AMBIENT_SCALE * Global.gfx_atmosphere_ambient * gain * m_cover.falling_share};
 		// the night sky and the moonlit one light the land evenly
 		auto const nightsky{spectral ? NIGHT_SKY_COLOR * NIGHT_SKY_RADIANCE + MOON_SKY_COLOR * m_moon_radiance : glm::vec3{0.f}};
-		auto const ambient{desaturate(glm::vec3{result.radiance_sh[0]} * SH_Y00 * m_white_balance * ambientscale + nightsky * ambientscale, m_greyness)};
-		auto const fog{desaturate((glm::vec3{result.horizon} * m_white_balance + nightsky) * m_sky_scale, m_greyness)};
-		m_sky_flat_luminance = m_sky_drawn_average;
+		auto const ambient{desaturate(glm::vec3{result.radiance_sh[0]} * SH_Y00 * m_white_balance * ambientscale + nightsky * ambientscale, m_cover.greyness)};
+		auto const fog{desaturate((glm::vec3{result.horizon} * m_white_balance + nightsky) * m_sky.scale, m_cover.greyness)};
+		m_sky.flat_luminance = m_sky.average;
 
 		// the moon as the key light stays as the simulation set it
-		m_sunlight = (spectral && false == sunkey) ? olddiffuse : glm::mix(olddiffuse, sun, m_weight);
-		m_ambient = glm::mix(oldambient, ambient, m_weight);
-		m_fog = glm::mix(oldfog, fog, m_weight);
+		m_light.sun = (spectral && false == sunkey) ? olddiffuse : glm::mix(olddiffuse, sun, m_weight);
+		m_light.ambient = glm::mix(oldambient, ambient, m_weight);
+		m_light.fog = glm::mix(oldfog, fog, m_weight);
 		auto const sundisc{glm::vec3{result.sun_transmittance} * m_white_balance};
-		m_sun_disc_color = sundisc / std::max({sundisc.r, sundisc.g, sundisc.b, 1e-4f});
+		m_light.sun_disc = sundisc / std::max({sundisc.r, sundisc.g, sundisc.b, 1e-4f});
 
 		if (Global.gfx_ambient_sh)
 			blendAtmosphere(directional, result, ambientscale);
 
-		Sunlight.diffuse = glm::vec4{m_sunlight, Sunlight.diffuse.a};
-		Sunlight.ambient = glm::vec4{m_ambient, Sunlight.ambient.a};
-		Fogcolor = m_fog;
+		Sunlight.diffuse = glm::vec4{m_light.sun, Sunlight.diffuse.a};
+		Sunlight.ambient = glm::vec4{m_light.ambient, Sunlight.ambient.a};
+		Fogcolor = m_light.fog;
 	}
 
 	// directional part of the ambient light for the shading
@@ -532,13 +532,13 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 void sky_light::sky_params(glm::vec4 &Param0, glm::vec4 &Param1) const
 {
 	// the volumetric clouds make the overcast sky themselves
-	Param0 = glm::vec4{m_sky_weight, lut_scale(), m_clouds ? 0.f : 0.75f * m_overcast, m_sky_flat_luminance};
+	Param0 = glm::vec4{m_sky.weight, lut_scale(), m_clouds ? 0.f : 0.75f * m_cover.overcast, m_sky.flat_luminance};
 	Param1 = glm::vec4{m_white_balance, 0.f};
 }
 
 glm::vec3 sky_light::sun_disc_color(glm::vec3 const &Oldcolor) const
 {
-	return glm::mix(Oldcolor, m_sun_disc_color, m_weight);
+	return glm::mix(Oldcolor, m_light.sun_disc, m_weight);
 }
 
 void sky_light::draw_debug_ui() const
@@ -562,14 +562,14 @@ void sky_light::draw_debug_ui() const
 		if (ImGui::Combo("aerosols (gfx.atmosphere.aerosol)", &current, names.data(), 7))
 			Global.gfx_atmosphere_aerosol = names[current];
 	}
-	ImGui::Text("aerosols %s x%.2f, ozone %.0f DU%s", m_aerosol_name, m_aerosol_amount, m_ozone_du, Global.Season == "winter:" ? ", snow on the ground" : "");
+	ImGui::Text("aerosols %s x%.2f, ozone %.0f DU%s", m_air.aerosol_name, m_air.aerosol_amount, m_air.ozone_du, Global.Season == "winter:" ? ", snow on the ground" : "");
 	ImGui::SliderFloat("altitude (m)", &Global.gfx_atmosphere_altitude, 0.f, 3000.f);
-	ImGui::Text("atmosphere share of the light %.2f, of the sky %.2f%s", m_weight, m_sky_weight, (Global.gfx_atmosphere && !m_result) ? " (waiting for the first read back)" : "");
-	ImGui::Text("sky drawn %.2e (scale %.3g), moonlit sky %.2e, table exposure %.3g", m_sky_drawn_average, m_sky_scale, m_moon_radiance * m_sky_scale, m_atmosphere.skyview_exposure);
-	ImGui::Text("sun %.3f %.3f %.3f", m_sunlight.r, m_sunlight.g, m_sunlight.b);
-	ImGui::Text("ambient %.3f %.3f %.3f", m_ambient.r, m_ambient.g, m_ambient.b);
-	ImGui::Text("fog %.3f %.3f %.3f", m_fog.r, m_fog.g, m_fog.b);
-	ImGui::Text("up / down ambient %.3f / %.3f", luminance(m_ambient + glm::vec3{m_sky_data.ambient_sh[1]} * SH_Y1), luminance(m_ambient - glm::vec3{m_sky_data.ambient_sh[1]} * SH_Y1));
+	ImGui::Text("atmosphere share of the light %.2f, of the sky %.2f%s", m_weight, m_sky.weight, (Global.gfx_atmosphere && !m_result) ? " (waiting for the first read back)" : "");
+	ImGui::Text("sky drawn %.2e (scale %.3g), moonlit sky %.2e, table exposure %.3g", m_sky.average, m_sky.scale, m_moon_radiance * m_sky.scale, m_atmosphere.skyview_exposure);
+	ImGui::Text("sun %.3f %.3f %.3f", m_light.sun.r, m_light.sun.g, m_light.sun.b);
+	ImGui::Text("ambient %.3f %.3f %.3f", m_light.ambient.r, m_light.ambient.g, m_light.ambient.b);
+	ImGui::Text("fog %.3f %.3f %.3f", m_light.fog.r, m_light.fog.g, m_light.fog.b);
+	ImGui::Text("up / down ambient %.3f / %.3f", luminance(m_light.ambient + glm::vec3{m_sky_data.ambient_sh[1]} * SH_Y1), luminance(m_light.ambient - glm::vec3{m_sky_data.ambient_sh[1]} * SH_Y1));
 }
 
 } // namespace gfx

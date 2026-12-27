@@ -75,8 +75,7 @@ bool parse_arguments(int const Argc, char *Argv[], preview_settings &Settings)
 	int i{2};
 	while (i < Argc)
 	{
-		std::string const token{Argv[i]};
-		if (token == "-entries")
+		if (std::string const token{Argv[i]}; token == "-entries")
 		{
 			while ((i + 1 < Argc) && (Argv[i + 1][0] != '-'))
 			{
