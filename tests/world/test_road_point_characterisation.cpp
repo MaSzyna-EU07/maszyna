@@ -455,11 +455,11 @@ TEST_CASE("road point: a level crossing finds its stops, near and far back along
 	});
 	text += crossing_with("no road", 6.0, 100.0, [] { lay_rails("rails", 0.0); });
 	text += crossing_with("the nearest of the roads", 6.0, 100.0, [] {
-		test::lay_road("above", straight_path({-50.0, 6.0, 0.0}, {50.0, 6.0, 0.0}), two_lanes);
-		test::lay_road("aside", straight_path({-50.0, 0.0, 3.0}, {50.0, 0.0, 3.0}), two_lanes);
-		test::lay_road("nearest", straight_path({-50.0, 0.0, 1.5}, {50.0, 0.0, 1.5}), two_lanes);
-		test::lay_road("farther", straight_path({-50.0, 0.0, 4.0}, {50.0, 0.0, 4.0}), two_lanes);
-		test::lay_road("removed", straight_path({-50.0, 0.0, 1.0}, {50.0, 0.0, 1.0}), two_lanes).m_editorremoved = true;
+		test::lay_road("above", straight_path({-50.0, 6.0, 0.0}, {50.0, 6.0, 0.0}), &two_lanes);
+		test::lay_road("aside", straight_path({-50.0, 0.0, 3.0}, {50.0, 0.0, 3.0}), &two_lanes);
+		test::lay_road("nearest", straight_path({-50.0, 0.0, 1.5}, {50.0, 0.0, 1.5}), &two_lanes);
+		test::lay_road("farther", straight_path({-50.0, 0.0, 4.0}, {50.0, 0.0, 4.0}), &two_lanes);
+		test::lay_road("removed", straight_path({-50.0, 0.0, 1.0}, {50.0, 0.0, 1.0}), &two_lanes).m_editorremoved = true;
 		simulation::Roads.sequence().push_back(nullptr);
 	});
 	test::check_golden_text("road_point_stops", text);
@@ -524,9 +524,9 @@ TEST_CASE("road point: where the vehicles appear, where they're taken away and w
 		Road.backward = 2;
 		Road.missing = {{{1, 1}, {0, 0}}};
 	});
-	test::lay_road("high", straight_path({-50.0, 7.0, -41.0}, {50.0, 7.0, -41.0}), two_lanes);
-	test::lay_road("removed", straight_path({-50.0, 0.0, -42.0}, {50.0, 0.0, -42.0}), two_lanes).m_editorremoved = true;
-	test::lay_road("unlaid", straight_path({-50.0, 0.0, -43.0}, {50.0, 0.0, -43.0}), two_lanes).lane_track(0, 0)->m_paths.clear();
+	test::lay_road("high", straight_path({-50.0, 7.0, -41.0}, {50.0, 7.0, -41.0}), &two_lanes);
+	test::lay_road("removed", straight_path({-50.0, 0.0, -42.0}, {50.0, 0.0, -42.0}), &two_lanes).m_editorremoved = true;
+	test::lay_road("unlaid", straight_path({-50.0, 0.0, -43.0}, {50.0, 0.0, -43.0}), &two_lanes).lane_track(0, 0)->m_paths.clear();
 	simulation::Roads.sequence().push_back(nullptr);
 	std::vector<glm::dvec3> const places{{-99.0, 0.0, 1.0}, {-60.0, 0.0, -1.0}, {2.0, 0.5, 0.3}, {98.0, 0.0, -2.0}, {0.0, 0.0, 48.0}, {45.0, 0.0, 57.0}, {-48.0, 0.0, -40.2}, {0.0, 0.0, -39.7}, {47.0, 0.0, -43.0}, {0.0, 0.0, 20.0}, {300.0, 0.0, 0.0}};
 	for (auto const &place : places)

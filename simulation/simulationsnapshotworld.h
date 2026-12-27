@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationsnapshot.h"
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,9 +53,32 @@ apply_summary apply(document const &Document, bool Force = false);
 bool save(std::string const &File);
 // writes one to the folder of the snapshots (snapshotsdir of eu07.ini, "snapshots" by default), named after the scenery
 // and the time of the simulation, with a number added if that file is there already; for the player, who asks for it
-// with a key (the snapshotsave command), and is told on the screen where it went. returns: the file written, empty if
-// it couldn't be
-std::string save_now();
+// with a key (the snapshotsave command), and is told on the screen where it went. the state is taken at once, and the file is
+// written in the background: poll_saving() tells how it ended
+void save_now();
+// has the game saved as above in the next poll_saving(), for the windows of the interface, which are drawn in the middle of a frame
+void ask_to_save();
+// called in each drawn frame, paused or not: saves the game asked for, and tells the player once one is written
+void poll_saving();
+// the last game saved, for the window of the pause
+struct saving_state {
+	bool going_on{false}; // asked for, or being written
+	bool failed{false}; // the last one couldn't be written
+	std::optional<std::chrono::steady_clock::time_point> saved; // when the last one which could be was taken; none in this run yet
+	int hour{0}; // of the clock of the simulation then
+	int minute{0};
+};
+saving_state const &saving();
+// called in each drawn frame which isn't paused, with its time by the clock of the player [s]: each few minutes (autosave of eu07.ini) the
+// game saves itself to one of its three files (simulationautosave.h). not a game Joined over the network, which its server saves
+void autosave(double Seconds, bool Joined);
+// called when the simulator closes: saves the game to one of these files if it's worth it, and waits for all there is to write. Driving:
+// left from the driving, not from the editor over it nor from a game joined over the network
+void autosave_at_exit(bool Driving);
+// has the game not saved then: the player chose what becomes of it
+void leave_unsaved();
+// waits for the saved game being written, before the game ends or a new one starts
+void finish_saving();
 
 // the snapshots asked for on the command line (parse_command_line()): one to load when the simulation starts, and the
 // ones to write when its time comes

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "utilities/functionref.h"
 #include "world/Road.h"
 #include "world/Track.h"
 
@@ -16,7 +17,7 @@ void reset_scenery();
 TTrack &lay_path(std::string_view const Name, segment_data const &Path, int Category);
 segment_data straight_path(glm::dvec3 const &From, glm::dvec3 const &To);
 // a road among those of the simulation, along the Axis, as told by the Definition, with a path for each of its lanes
-road_node &lay_road(std::string_view Name, segment_data const &Axis, std::function<void(road_node::state &)> const &Define);
+road_node &lay_road(std::string_view Name, segment_data const &Axis, function_ref<void(road_node::state &)> Define);
 // the traffic of the First goes on to the Second
 void join_paths(TTrack &First, TTrack &Second);
 

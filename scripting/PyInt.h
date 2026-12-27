@@ -63,6 +63,9 @@ struct python_rt
 	std::mutex mutex;
 
 	ITexture *shared_tex;
+	// keeps the texture made for as long as a screen shows it or a task draws into it (ITexture::keep()); none for a texture the owner
+	// of the target keeps itself
+	std::shared_ptr<void> kept_texture;
 
 	int format;
 	int components;

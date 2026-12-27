@@ -91,7 +91,9 @@ class live_nodes
   public:
 	void refresh()
 	{
-		std::array<std::size_t, 4> const sizes{simulation::Instances.sequence().size(), simulation::Traction.sequence().size(), simulation::Memory.sequence().size(), simulation::Events.launchers().size()};
+		// a node deleted leaves an empty place in its table, which stays as long as it was
+		std::array<std::size_t, 5> const sizes{simulation::Instances.sequence().size(), simulation::Traction.sequence().size(), simulation::Memory.sequence().size(), simulation::Events.launchers().size(),
+		                                       static_cast<std::size_t>(std::ranges::count(simulation::Traction.sequence(), nullptr))};
 		if (sizes == m_sizes && m_valid)
 			return;
 		m_sizes = sizes;
@@ -118,7 +120,7 @@ class live_nodes
 
   private:
 	std::unordered_set<scene::basic_node const *> m_nodes;
-	std::array<std::size_t, 4> m_sizes{};
+	std::array<std::size_t, 5> m_sizes{};
 	bool m_valid{false};
 };
 live_nodes &live()

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/application.h"
+#include "application/discordpresence.h"
 #include "application/drivermode.h"
 #include "application/framebuffersize.h"
 #include "application/editormode.h"
@@ -509,7 +510,11 @@ void eu07_application::DiscordRPCService()
 	static DiscordRichPresence discord_rpc;
 	memset(&discord_rpc, 0, sizeof(discord_rpc));
 	discord_rpc.startTimestamp = static_cast<int64_t>(now_c);
-	discord_rpc.largeImageText = "MaSzyna";
+	discord_presence_texts texts;
+	auto const update{[&texts]() {
+		texts.show(discord_rpc);
+		Discord_UpdatePresence(&discord_rpc);
+	}};
 
 	// run loop
 	while (!glfwWindowShouldClose(m_windows.front()) && !m_modestack.empty() && !Global.applicationQuitOrder)
@@ -519,12 +524,11 @@ void eu07_application::DiscordRPCService()
 		{
 			// in launcher mode
 
-			discord_rpc.state = Translations.lookup_c("In main menu");
-			discord_rpc.details = Translations.lookup_c("Browsing scenarios...");
-			discord_rpc.largeImageKey = "";
-			discord_rpc.largeImageText = "MaSzyna";
+			texts.state = Translations.lookup_s("In main menu");
+			texts.details = Translations.lookup_s("Browsing scenarios...");
+			texts.large_image_key.clear();
 			// RPC upload
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 
 			std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 			continue;
@@ -541,14 +545,12 @@ void eu07_application::DiscordRPCService()
 			}
 
 			// realworld timestamp from datetime
-			static std::string state = Translations.lookup_s("Scenery: ") + rpcScnName;
-			discord_rpc.state = state.c_str();
-			discord_rpc.details = Translations.lookup_c("Loading scenery...");
-			discord_rpc.largeImageKey = "logo";
-			discord_rpc.largeImageText = "MaSzyna";
+			texts.state = Translations.lookup_s("Scenery: ") + rpcScnName;
+			texts.details = Translations.lookup_s("Loading scenery...");
+			texts.large_image_key = "logo";
 
 			// RPC upload
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 
 			std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 			continue;
@@ -564,34 +566,31 @@ void eu07_application::DiscordRPCService()
 		// Discord RPC updater
 		if (simulation::is_ready)
 		{
-			std::string PlayerVehicle;
 			if (simulation::Train != nullptr)
 			{
-				PlayerVehicle = simulation::Train->name();
+				std::string PlayerVehicle = simulation::Train->name();
 				// make to upper
 				for (auto &c : PlayerVehicle)
 					c = static_cast<char>(toupper(c));
 
-				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
-				discord_rpc.details = PlayerVehicle.c_str();
+				texts.details = Translations.lookup_s("Driving: ") + PlayerVehicle;
 
 				auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
-					discord_rpc.smallImageKey = "driving";
-					std::string smallText = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
-					discord_rpc.smallImageText = smallText.c_str();
+					texts.small_image_key = "driving";
+					texts.small_image_text = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
 				}
 				else
 				{
 					// krecimy postoj
-					discord_rpc.smallImageKey = "halt";
-					discord_rpc.smallImageText = Translations.lookup_c("Stopped");
+					texts.small_image_key = "halt";
+					texts.small_image_text = Translations.lookup_s("Stopped");
 				}
 			}
 
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 	}
@@ -867,7 +866,8 @@ void eu07_application::queue_quit(bool direct)
 {
 	if (hold_quit())
 		return;
-	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
+	// a player who joined a network game ends only their own: the game of the others is the host's (input/commandrights.h)
+	if (direct || is_client() || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
 		return;
@@ -1163,6 +1163,9 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// first, as the scenery and the player are all there yet
+	step("the saved game");
+	simulation::snapshot::autosave_at_exit(CurrentMode() == mode::driver && false == is_client());
 	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
 	log_memory_report("as the program closes");
 	if (scene::basic_section::StreamsShapes())

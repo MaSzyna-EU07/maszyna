@@ -175,7 +175,25 @@ TEST_CASE( "weather: parse_metar reads generated reports as it did" ) {
     Global.WeatherSceneryModel = saved;
     CHECK( taken > 2000 );
     CHECK( refused > 200 );
-    CHECK( hash == 52668170486986410ULL );
+    CHECK( hash == 11298367638105335101ULL );
+}
+
+TEST_CASE( "weather: the hail of a report doesn't make a storm a snowfall" ) {
+    auto const falling = []( std::string const &Report ) {
+        weather_conditions now;
+        CAPTURE( Report );
+        REQUIRE( parse_metar( Report, now ) );
+        CHECK( now.precipitation_intensity > 0.f );
+        return now.precipitation;
+    };
+    CHECK( falling( "24015KT 3000 +TSRAGR BKN030CB 24/18" ) == precipitation_type::rain );
+    CHECK( falling( "24015KT 3000 TSGRRA BKN030CB 24/18" ) == precipitation_type::rain );
+    CHECK( falling( "24015KT 3000 SHGS RA BKN030CB 12/08" ) == precipitation_type::rain );
+    // alone: by the temperature
+    CHECK( falling( "24015KT 3000 TSGR BKN030CB 24/18" ) == precipitation_type::automatic );
+    CHECK( falling( "24015KT 3000 PL BKN030 M02/M03" ) == precipitation_type::automatic );
+    CHECK( falling( "24015KT 3000 SNPL BKN030 M02/M03" ) == precipitation_type::snow );
+    CHECK( falling( "24015KT 3000 GSSN BKN030 M02/M03" ) == precipitation_type::snow );
 }
 
 TEST_CASE( "weather: a text of a weather section or a report is applied as it was" ) {
@@ -210,7 +228,7 @@ TEST_CASE( "weather: a text of a weather section or a report is applied as it wa
     CHECK( sections > 2000 );
     CHECK( taken > 2000 );
     CHECK( refused > 100 );
-    CHECK( hash == 4753276188198761917ULL );
+    CHECK( hash == 2709220458973627305ULL );
 }
 
 // the entries which have somewhere to go only when the weather section of a scenery is read: the height of the ground

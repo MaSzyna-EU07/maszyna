@@ -67,6 +67,10 @@ public:
 	// delete TAnimModel instance
 	void
 	    delete_model(TAnimModel *model) const;
+	// the same for a model no event and no track can refer to, as the game makes it by itself (a deer, a part of the catenary): these
+	// are deleted many at a time while driving, and going through all the events and all the tracks for each would be felt
+	void
+	    delete_unreferenced_model(TAnimModel *model) const;
 	// gives TAnimModel instance another name; empty text leaves it without one. returns: false if another instance uses the name
 	bool
 	    rename_model(TAnimModel *model, std::string const &name) const;

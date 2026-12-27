@@ -410,6 +410,7 @@ struct global_settings {
     bool AITrainman{ true }; // virtual assistant performing consist coupling/decoupling and other maintenance tasks
     bool DriverFigureFollowsDirection{ true }; // driverfigure.followsdirection: the player's lowpoly driver figure in a single desk vehicle faces the selected direction, no: the occupied cab as before eu07/maszyna#535
     bool AISignalScope{ true }; // ai.signalscope: the AI keeps to the speed of a signal written as a statement as far as its aspect says, no: as to any other signal
+    bool AIPowerlessAhead{ true }; // ai.powerlessahead: the AI shuts off the current before a section run without power, no: once on it
     bool AIBrakeSettingCw1{ true }; // ai.brakesetting.cw1: the AI wagon inspector sets the brakes (G/P/R/Mg) by the instruction Cw-1, no: as before eu07/maszyna#350
     // ui
     int PythonScreenUpdateRate{ 200 }; // delay between python-based screen updates, in milliseconds
@@ -604,6 +605,7 @@ struct global_settings {
 	motiontelemetry::conf_t motiontelemetry_conf;
 	std::string screenshot_dir;
 	std::string snapshot_dir{"snapshots"}; // where the snapshotsave command writes the simulation snapshots
+	int autosave_minutes{5}; // autosave: the game saves itself each that many minutes of play and when it's left, 0 for never
 	bool loading_log = false;
 	bool dds_upper_origin = false;
     bool captureonstart = true;
