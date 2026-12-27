@@ -1662,14 +1662,20 @@ texture_source::streamed() const {
           && ( false == is_rendertarget ) );
 }
 
+bool
+texture_source::read_again() {
+
+    return ( std::exchange( drawninto, false ) || streamed() );
+}
+
 // releases resources allocated on the opengl end, storing local copy if requested
 void
 opengl_texture::release() {
 
     if( id == -1 ) { return; }
-    if( is_static ) { return; }
+    if( kept() ) { return; }
 
-    if( true == streamed() ) {
+    if( true == read_again() ) {
         // no copy of the data is kept, it's read from the file again when the texture is needed (prefetch(), create())
         data = std::vector<unsigned char>();
         data_state = resource_state::none;
@@ -2086,7 +2092,7 @@ texture_bank::unload( texture_handle const Texture, bool const Drawn ) {
     if( ( ( false == Drawn ) && ( timestamp != resource_timestamp() ) )
      || ( true == texture.busy() ) // another thread of the renderer makes it
      || ( ( true == texture.resident() ) && ( texture.get_id() == 0 ) ) // failed to load
-     || ( true == texture.is_static )
+     || ( true == texture.kept() )
      || ( true == texture.is_rendertarget )
      || ( texture.type == "make:" )
      || ( texture.type == "internalsrc:" ) ) {
@@ -2133,7 +2139,7 @@ texture_bank::release_unneeded() {
         auto &texture { *source };
         if( ( false == texture.resident() )
          || ( texture.get_id() == 0 )
-         || ( true == texture.is_static )
+         || ( true == texture.kept() )
          || ( true == texture.is_rendertarget )
          || ( texture.type == "make:" )
          || ( texture.type == "internalsrc:" ) ) {
