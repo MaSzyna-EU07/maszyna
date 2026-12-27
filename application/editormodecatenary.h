@@ -877,12 +877,12 @@ struct catenary_editor
 	void render_disconnector_number_state(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_card_on(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_cable(std::size_t const Index, catenary::disconnector const &Data);
+	void render_disconnector_cable_end(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_placement(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_ends(std::size_t const Index, catenary::disconnector const &Data);
 	void render_new_disconnector();
 	// the pieces of render_new_disconnector
 	void render_disconnector_end(char const *Id, char const *Label, std::string const &file, std::string &Chain, std::string &Point) const;
-	void render_feeder_outlets(catenary::substation const &station);
 	void render_disconnector_feeder(std::string_view file);
 	void catenary_feeder_link(std::string_view file, std::string_view Name);
 	void catenary_disconnector_make(std::string const &file, bool const across);
@@ -1000,6 +1000,8 @@ struct catenary_editor
 	void disconnector_change(std::size_t Index, catenary::disconnector const &Data);
 	std::size_t disconnector_add(std::string const &File, catenary::disconnector const &Data);
 	void disconnector_remove(std::size_t Index);
+	void disconnector_cable_release(std::size_t Index);
+	void disconnector_feeder_set(std::string_view File, std::string_view Name, std::string_view Feeder);
 	void substation_change(std::size_t Index, catenary::substation const &Data);
 	std::size_t substation_add(std::string const &File, catenary::substation const &Data);
 	void substation_remove(std::size_t Index);

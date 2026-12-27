@@ -18015,6 +18015,9 @@ msgstr "Numer zasilacza: tor nieparzysty 10 od strony niższego kilometra, 30 od
 msgid "(nearest span)"
 msgstr "(najbliższe przęsło)"
 
+msgid "Disconnector %s on this pole is taken already: %s"
+msgstr "Odłącznik %s na tym słupie jest już zajęty: %s"
+
 msgid "The disconnector with the feeder cable through which this feeder goes into the catenary; none - one cable to the nearest span of the substation"
 msgstr "Odłącznik z kablem zasilacza, przez który ten odpływ wchodzi w sieć; brak – jeden kabel do najbliższego przęsła podstacji"
 
@@ -25906,6 +25909,15 @@ msgstr "filtr: nazwa, zasilacz"
 
 msgid "feeder cable"
 msgstr "kabel zasilacza"
+
+msgid "Cable to"
+msgstr "Kabel do"
+
+msgid "cable to %s"
+msgstr "kabel do %s"
+
+msgid "The other end of the cable: a feeder of a substation, or another disconnector with a feeder cable. Between two disconnectors the catenary at one feeds that at the other while both are closed (a bypass cable), with no breaker of its own"
+msgstr "Drugi koniec kabla: zasilacz podstacji albo inny odłącznik z kablem zasilacza. Między dwoma odłącznikami sieć przy jednym zasila sieć przy drugim, gdy oba są zamknięte (kabel obejściowy), bez własnego wyłącznika"
 
 msgid "The name is empty, has a space or another chain of the file has it"
 msgstr "Nazwa jest pusta, ma spację albo ma ją już inny łańcuch pliku"
