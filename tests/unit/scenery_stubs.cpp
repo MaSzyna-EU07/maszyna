@@ -310,13 +310,7 @@ namespace scene
 {
 
 basic_region::basic_region() = default;
-basic_region::~basic_region()
-{
-	for (auto const &[key, section] : m_sections)
-	{
-		delete section; // NOSONAR(cpp:S5025) owned by the region as a plain pointer, as in scene/scene.cpp
-	}
-}
+basic_region::~basic_region() = default;
 
 bool basic_region::point_inside(glm::dvec3 const &Location) const
 {
@@ -330,7 +324,7 @@ basic_section &basic_region::section(glm::dvec3 const &Location)
 	auto &section{m_sections[key]};
 	if (section == nullptr)
 	{
-		section = new basic_section(); // NOSONAR(cpp:S5025) owned by the region as a plain pointer, as in scene/scene.cpp
+		section = std::make_unique<basic_section>();
 	}
 	return *section;
 }

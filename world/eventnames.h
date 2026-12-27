@@ -55,8 +55,8 @@ queue_past( Event_ &Event ) {
         return Event.m_next;
     }
     follower->m_next = Event.m_next;
-    follower->m_launchtime = Event.m_launchtime; // czas musi być ten sam, bo nie jest aktualizowany
-    follower->m_activator = Event.m_activator; // pojazd aktywujący
+    follower->m_launchtime = Event.m_launchtime; // the time has to be the same, as it isn't updated
+    follower->m_activator = Event.m_activator; // the vehicle which launched it
     follower->m_inqueue = 1;
     follower->m_lostcalllogged = false;
     return follower; }
@@ -93,8 +93,8 @@ public:
             auto const first { noteFirst( Event.m_name, Event.StatementOrder() ) };
             if( Event.StatementOrder() < Lead.StatementOrder() ) {
                 Event.m_sibling = &Lead;
-                Lead.m_passive = false; // ten doczepiony może być tylko kolejkowany
-                // dezaktywacja pierwotnego - taka proteza na wsteczną zgodność
+                Lead.m_passive = false; // the one attached can only be queued
+                // the original one is made passive - a makeshift for backward compatibility
                 Lead.LeadRepeatedName( false );
                 Event.LeadRepeatedName( false == Joined && Event.StatementOrder() == first );
                 return true;

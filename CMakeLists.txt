@@ -397,6 +397,7 @@ set(SOURCES
 "simulation/simulationsnapshotworld.cpp"
 "simulation/signals.cpp"
 "simulation/regionrelease.cpp"
+"simulation/regiontrack.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
 "simulation/simulationsnapshotdriver.cpp"
 "scene/sceneeditor.cpp"
@@ -1231,6 +1232,7 @@ set(CORE_SOURCES
 "simulation/simulationtestrules.cpp"
 # which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
 "simulation/includedsbt.cpp"
+"simulation/simulationautosave.cpp"
 "simulation/simulationsnapshot.cpp"
 "simulation/simulationsnapshotcab.cpp"
 "simulation/simulationsnapshotlist.cpp"
