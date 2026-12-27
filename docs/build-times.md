@@ -138,8 +138,8 @@ trial comes first: the same commit in two worktrees, and the hit rate in the sec
   `world/worldsource.h`, which came along with it, 22 rather than 255.
 - **`editormode.h` (begun):** the class of the editor has over 5000 lines in one header, and each new function of it compiles all of
   its files again. Its tools become classes of their own, which reach the editor through the services in `application/editortool.h`,
-  not through `editormode.h`. So far a change of the header reaches 49 files rather than 71, and it has 4700 lines rather
-  than 5400; among the ones left out are the catenary, SRK, the roads, the tools of the terrain and the railway map. The header changed in 45 of the 626
+  not through `editormode.h`. So far a change of the header reaches 50 files rather than 71, and it has 4600 lines rather
+  than 5400; among the ones left out are the catenary, SRK, the roads, the tools of the terrain, the terrain model and the railway map. The header changed in 45 of the 626
   merges since 10 December, mostly along with several tools at once, so this is for the order of the code more than for the time.
 - **`simulation.h` and `scene.h` with names alone (done):** they took the headers of the tracks, the traction, the events, the sounds and
   the particles for pointers and `extern` declarations. The files which use those classes include their headers themselves. A change of

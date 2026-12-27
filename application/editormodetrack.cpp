@@ -10,6 +10,7 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterrainmodel.h"
 #include "application/editormoderoad.h"
 #include "editor/editorSettings.hpp"
 #include "application/editoruilayer.h"
@@ -187,19 +188,29 @@ void editor_mode::clear_track_point()
 	m_track_point = {};
 }
 
+void editor_mode::nmt_locate()
+{
+	terrainModel->Locate();
+}
+
+std::vector<nmt_place> editor_mode::nmt_track_places(double const Step) const
+{
+	return terrainModel->TrackPlaces(Step);
+}
+
 editor_nmt &editor_mode::terrain_model()
 {
-	return m_nmt;
+	return terrainModel->Model();
 }
 
 double editor_mode::terrain_model_offset() const
 {
-	return m_nmt_state.offset;
+	return terrainModel->Offset();
 }
 
 bool editor_mode::terrain_model_fitted() const
 {
-	return m_nmt_state.fitted;
+	return terrainModel->IsFitted();
 }
 
 void editor_mode::select_track(scene::basic_node *Node)

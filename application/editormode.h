@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editortool.h"
 #include "application/editorroadhistory.h"
 #include "application/editorterrainhost.h"
+#include "application/editorterrainmodelhost.h"
 #include "application/editorsourcecompile.h"
 #include "application/editorhistorywatch.h"
 #include "scene/sceneeditor.h"
@@ -46,8 +47,6 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorMinimap.hpp"
-#include "editor/editorNmt.hpp"
-#include "editor/editorGeoMap.hpp"
 #include "editor/sceneryFiles.hpp"
 #include "editor/sceneryVcs.hpp"
 #include "editor/editorTrack.hpp"
@@ -106,13 +105,14 @@ class screen_projection; // application/editorprojection.h
 class RailMapTool; // application/editormoderails.h
 class RoadTool; // application/editormoderoad.h
 class TerrainTool; // application/editormodeterraintools.h
+class TerrainModelTool; // application/editormodeterrainmodel.h
 class GoToWindow; // application/editormodegoto.h
 class TerrainChunkList; // application/editormodeterrainchunks.h
 class TrackNameList; // application/editormodetracknames.h
 class ModelViewer; // application/editormodemodelview.h
 struct editor_track_preset; // editor/editorTrackPresets.hpp
 
-class editor_mode : public application_mode, private editor_track::observer, private editor_services, private editor_road_history, private editor_terrain_host
+class editor_mode : public application_mode, private editor_track::observer, private editor_services, private editor_road_history, private editor_terrain_host, private editor_terrain_model_host
 {
 
   public:
@@ -487,56 +487,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// the terrain from the digital terrain model of GUGiK (editormodenmt.cpp)
 	using nmt_place = ::nmt_place;
+	// the tracks put onto the terrain model and the grade lines they share
 	struct nmt_state
 	{
-		double offset{0.0}; // added to the heights of the model, so they meet the tracks of the scenery
-		bool fitted{false};
-		bool fitting{false}; // waiting for the model under the places of the tracks the offset is worked out from
-		std::vector<nmt_place> fit;
-		double spread{0.0}; // how much the tracks differ from the model about the offset, m
-		std::size_t samples{0};
-		double band{300.0}; // m from the tracks the chunks made along them reach
-		bool shape{true}; // the formation and the slopes of the tracks as modifiers of the terrain
-		bool local{false}; // the terrain under the tracks is made anew only around the camera
-		// the model from the sheets downloaded by hand (.asc) in a folder, where they lie; kept per scenery
-		std::string sheetscenery; // the scenery the settings below were read for
-		bool sheets{false};
-		char sheetfolder[512]{};
-		float correction{0.0f}; // m added to the heights of the sheets
-		bool grow{true}; // while a track is laid, the terrain is made around the cursor where there's none
 		bool laying{false}; // the tracks committed are being laid: they leave the terrain as it is
-		bool follow{true}; // a track with its formation edited takes it along, the formation led anew
-		bool grown{false}; // the chunks waiting were all asked for by growing: the formations aren't made anew after them
-		bool reshape{false}; // the formations of the tracks laid anew once the chunks waiting are made, as the tracks are put onto the terrain
 		bool unfitted{false}; // the tracks put onto the terrain are only the ones whose grade line isn't fitted yet
 		bool redo_hand{false}; // all anew takes the grade lines edited by hand too
 		std::unordered_set<TTrack const *> stayed; // the tracks this putting onto the terrain leaves as they are
-		double grow_time{-10.0};
-		double slope{1.5};
-		double reach{60.0};
-		std::vector<heightmap::chunk_key> pending; // chunks to make once their model is in
-		// of the chunks waiting, those there already with flat ground, made without the model: the model fills their ground
-		std::set<heightmap::chunk_key> refill;
-		std::set<heightmap::chunk_key> given_up; // chunks the growing gave up, next to terrain not from the model: not asked for again
-		std::size_t made{0};
-		std::size_t empty{0}; // chunks not made: the model has no data there
-		std::size_t foreign{0}; // chunks not made ahead: the terrain beside isn't of the model
-		std::optional<double> ahead; // how much the terrain made ahead lies over the model
-		std::set<TTrack *> changed; // tracks whose formations are to follow them
-		std::set<std::string, std::less<>> gone; // names of the tracks removed, whose formations go with them
-		// of the tracks with no name changed, whose formations go by where they lie, the place each lay at before
-		// the uuid tells whether it's the track still: one of a region let go of may leave its address to another
-		struct formation_kept
-		{
-			std::string name;
-			UID uuid;
-		};
-		std::unordered_map<TTrack const *, formation_kept> formations_kept;
-		double changed_time{0.0};
 		bool restoring{false}; // the history is taken back or forward: the terrain comes back with it
-		std::size_t shaped{0};
-		std::string status;
-		std::string error;
 		bool common{true}; // the tracks nearly parallel under 5.1 m apart lie on one grade line
 		static int constexpr grade_line_own{-1};
 		static int constexpr grade_line_steep{-2};
@@ -559,17 +517,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			int surface;
 		};
 		std::vector<surface_place> surface_places; // what lies on the surface of each group on common timbers
-		bool camera_check{false}; // chunks were made: the 3d camera may be under them now
-		std::vector<std::string> buried; // the tracks just laid, when a part of them is hidden in the ground
-		double buried_length{0.0}; // m of them hidden
-		// the tracks of a scenery built at any height put onto the terrain model: the model offset to meet the scenery, then the grade
-		// line of each line of tracks fitted to the model, the longest first, then the terrain made along them
-		enum class automatic
-		{
-			idle,
-			fetching, // the model under the tracks
-			grading // the grade lines fitted, a few each frame
-		};
+		using automatic = TrackFitStage;
 		automatic stage{automatic::idle};
 		std::vector<nmt_place> probes; // places of the tracks whose model is waited for
 		std::size_t probes_kept{0}; // the last of the probes, on tracks fitted already: they tell the offset the model had
@@ -632,54 +580,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<finding> findings;
 		bool result{false}; // the putting onto the terrain ended: what it did is told in the panel until the next one
 		bool run{false}; // the tracks are being put onto the terrain, the chunks after the grade lines too: the steps told
-		std::size_t fetch_most{0}; // the most squares of the model waited for since the loading began, for its progress
-		// the terrain made under the tracks as they are: the model drawn to them by the difference found at the places along them,
-		// fading out away from them into the offset of the whole scenery
-		bool under{false};
-		std::vector<glm::dvec3> anchors; // x, z of a place of the tracks, the formation there less the model
-		std::map<std::pair<int, int>, std::vector<std::size_t>> anchor_cells; // the anchors in squares of the plan
-		bool offered{false}; // the terrain was offered to the scenery begun without it
-		bool prompt{false}; // the offer is shown
-		bool moving{false}; // the place being picked again
-		bool chosen{false}; // a place was clicked on the map or typed in this panel, not just the old one shown
-		char place[96]{}; // typed: degrees or PUWG 1992
-		int shown{-1}; // the frame the terrain panel showed how far the work got
 	};
-	editor_nmt m_nmt;
 	nmt_state m_nmt_state;
-	editor_map m_nmt_map;
-	std::vector<nmt_place> nmt_track_places(double const Step) const override;
-	void nmt_locate() override;
-	void nmt_fit();
-	void nmt_finish_fit();
-	// the terrain under the tracks, the tracks left as they are: the model drawn to each of them, its relief kept
-	void nmt_under_start();
-	void nmt_under_anchors();
-	// added to the height of the model at the place: the offset of the scenery, drawn to the tracks near them
-	double nmt_offset_at(double const X, double const Z) const;
-	std::vector<heightmap::chunk_key> nmt_keys_around() const;
-	std::vector<heightmap::chunk_key> nmt_keys_along_tracks() const;
-	// only the chunks there are none of yet: a chunk there is, made from the model or by hand, edited or not, is never made anew.
-	// Reshape: the formations of the tracks laid anew as the tracks lie now, as when they moved
-	void nmt_make(std::vector<heightmap::chunk_key> const &Keys, bool const Reshape = false);
-	enum class nmt_chunk
-	{
-		waiting, // for its squares of the model
-		made,
-		empty // the model has no data there
-	};
-	// Offset: the heights of the model go up or down by it in the whole chunk, in place of the offsets of the fit
-	nmt_chunk add_chunk_from_nmt(heightmap::chunk_key const &Key, std::optional<double> const Offset = std::nullopt);
-	// a chunk there with its ground level all over, as made where there was no ground and no model: none of the shape of the land
-	bool nmt_flat_chunk(heightmap::chunk_key const &Key) const;
-	// how much the terrain lies over the model at the points: none where there's too little terrain at them, nor where it
-	// doesn't follow the model (Foreign), as one made by hand
-	std::optional<double> nmt_terrain_offset(std::vector<glm::dvec2> const &Points, bool &Foreign) const;
-	// the same along the edges the chunk shares with the chunks beside it in memory
-	std::optional<double> nmt_seam_offset(heightmap::chunk_key const &Key, bool &Foreign) const;
-	// the offset a chunk made from the model where there's no terrain gets: of the terrain made from the model beside it, empty
-	// (the offset of the scenery) beside terrain made by hand or none
-	std::optional<double> nmt_chunk_offset(heightmap::chunk_key const &Key) const;
 	// the terrain beside the formation of the track is the one made from the model; Waiting: its squares of the model aren't in yet
 	// the tracks changed by hand are told to the terrain: their formations laid anew, of the tracks removed taken away, a
 	// track laid onto the terrain of the model given its own, once the mouse lets go; in the step of the history of the change
@@ -687,34 +589,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_track_gone(TTrack const &Track);
 	// a track about to be changed: where it lies, when it has no name, is what its formation is found by
 	void nmt_track_captured(TTrack const &Track);
-	// the name the formation of the track is under in the terrain, until it's laid anew
-	std::string nmt_formation_kept(TTrack const &Track) const;
-	bool nmt_has_formation(TTrack const &Track) const;
-	void nmt_carry_formations(std::vector<TTrack *> const *Only);
-	void nmt_follow_tracks();
-	// the height the ground will have where the terrain is made ahead of the track laid and isn't there yet
-	bool nmt_ahead(double const X, double const Z, double &Height) const;
-	// the same, else the height of the model with the offset of the scenery where its square is in: the ground where there's no
-	// terrain made yet, as under the base map of the top view
-	bool nmt_ground(double const X, double const Z, double &Height) const;
-	// the squares of the model under the rectangle are in, none of them waiting to be asked for again
-	bool nmt_ready(glm::dvec2 const &Min, glm::dvec2 const &Max);
-	// Only: the paths of these tracks are shaped anew, the modifiers of those removed taken away; null: all of them. the number
-	// of the modifiers laid
-	std::size_t nmt_shape_tracks(std::vector<TTrack *> const *Only = nullptr);
-	void nmt_update();
-	// the terrain of the scenery made from the model around the camera within the download area, a chunk at a time while nothing
-	// else is done with the model and the frames are quick: edited chunks wait in memory to be saved, so not the whole area at once
-	void nmt_area_terrain();
-	void nmt_grow();
-	void render_nmt_ui();
-	// where the scenery lies: the map to click on, the place typed; true once it's placed
-	bool render_nmt_place(bool const Moving, bool const Button);
-	// the work under way: what's left of it and the button to stop it; Compact: one line, for the 3d view
-	void render_nmt_progress(bool const Compact);
-	// the formations of the tracks led into the terrain, down or up to it, or taken out of it; one step of the history each
-	void nmt_pull_terrain(std::vector<TTrack *> const &Tracks);
-	void nmt_restore_terrain(std::span<TTrack *const> const Tracks);
 	// the terrain of the selected tracks in the panel of the tracks
 	void render_track_terrain(std::vector<TTrack *> const &Tracks);
 	// all the tracks of the scenery onto the terrain model, or it under them: step 2 of the terrain model (Terrain_panel), and in
@@ -726,9 +600,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_note(nmt_state::finding::kind const What, TTrack *From, TTrack *To, double const Length, glm::dvec3 const &Where, std::string Text, double const Size = 0.0);
 	// the place found shown in the 3d view with the track there selected; Profile: the profile of its line opened too
 	void nmt_show(nmt_state::finding const &Finding, bool const Profile);
-	// the chunks waiting for the terrain model and the tiles of the imagery asked for outlined where they will be, so it's seen
-	// what's on its way
-	void draw_nmt_pending() const;
 	// the download area: a polygon drawn on the map, the boundary of what the orthophoto and the terrain model download in the
 	// background, none of them asking for anything outside it (application/editormodenmt.cpp)
 	void area_start();
@@ -744,12 +615,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the download area a square of the side, km, around the camera
 	void area_square(int const Side);
 	// the chunk of the terrain (x, z) touches the area, or there's none
-	bool in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High) const;
-	// over the 3d view while the terrain panel isn't seen
-	void render_nmt_banner();
+	bool in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High) const override;
 	// the grade lines fitted, the tracks nearly parallel under 5.1 m apart brought onto one, a track going away from them fading back onto its own
 	void nmt_share_grades();
 	void grade_lines_load();
+	// the tracks made since the step of the history, for the ground over them
+	std::vector<TTrack const *> tracks_made_since(std::size_t From) const;
 	void grade_lines_store();
 	bool on_route_grade_line(TTrack const &Track);
 	std::vector<TTrack *> const &grade_line_beside();
@@ -771,24 +642,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void grade_lines_committed(std::vector<TTrack *> const &Tracks);
 	void grade_line_renamed(TTrack const &Track, std::string const &Old);
 	void render_profile_grade_line();
-	// the tracks laid since the step of the history hidden in the ground, told over the 3d view with the way to fit the ground to them
-	void nmt_check_buried(std::size_t const From);
-	void render_nmt_buried();
 	// what to do first, in the middle of the view of a scenery with no tracks nor terrain
 	void render_empty_scenery_hint() const;
 	// the camera outside the download area: no photos there, told at the bottom of the view with the way to the area
 	void render_outside_area_hint();
 	// the 3d camera under the ground, as after the view from above or the terrain model made under it, lifted over it
-	void camera_above_ground() const;
-	bool nmt_busy() const;
-	// the terrain made so far stays, what's waiting is dropped, the grade lines not fitted yet are left
-	void nmt_stop();
-	// a scenery begun from nothing, with no tracks nor terrain, is asked as the first track is laid whether it wants the terrain
-	void nmt_offer();
-	void render_nmt_prompt();
-	// the place picked in the terrain window: the terrain model and the orthophoto take it
-	void nmt_place_scenery(glm::dvec2 const &Point);
-	void nmt_accept_offer();
+	void camera_above_ground() const override;
 	// the whole scenery: tracks, includes and models, moved up or down as one undo step
 	std::size_t nmt_join_ends();
 	// the turntables as they lie, each with the ends of the tracks running up to it on its rim
@@ -799,6 +658,26 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// Unfitted: only the tracks whose grade line isn't fitted yet, the scenery left at its height
 	void nmt_auto_start(bool const Unfitted = false);
 	void nmt_auto_step();
+	// what the terrain model asks of the editor (application/editorterrainmodelhost.h)
+	void show_photos() override;
+	void refit_photos() override;
+	void place_photos(glm::dvec2 const &Point) override;
+	bool downloads_paused() const override { return m_area_paused; }
+	bool scenery_named() const override { return false == m_orthophoto_scenery.empty(); }
+	bool brushing_terrain() const override;
+	std::optional<FileOrigin> file_georeference() override;
+	std::optional<LayingCursor> laying_cursor() const override;
+	bool laying_shown() const override;
+	void terrain_after_tracks(std::function<void()> const &Change) override;
+	bool own_bed(TTrack const &Track) const override { return profile_own_bed(Track); }
+	std::pair<double, double> ballast_of(TTrack const &Track) const override { return profile_ballast(Track); }
+	TrackFit track_fit() const override;
+	bool step_track_fit() override;
+	bool stop_track_fit() override;
+	void end_track_fit() override { m_nmt_state.run = false; }
+	void forget_track_fit() override;
+	void render_tracks_onto_terrain() override { render_nmt_all_tracks(true); }
+	std::map<std::pair<int, int>, std::vector<glm::dvec3>> const &bridged() const override { return m_nmt_state.bridged; }
 	// the grade line of the line of tracks through the track fitted to the terrain model and applied; false if it couldn't be.
 	// The line runs over the tracks not Fitted, the ones fitted stay as they are and the line meets them. Where the model falls
 	// away under the line by the abutments the tracks go over on a bridge; Laid: the tracks just laid, the formation fills it and
@@ -815,7 +694,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct nmt_line_fit; // what nmt_fit_line() works out step by step
 	struct nmt_grade_share; // what nmt_share_grades() does
 	struct area_sketch; // what draw_download_area() draws with
-	struct pending_sketch; // what draw_nmt_pending() draws with
 	struct infra_sketch; // what draw_infra_overlay() draws with
 	struct point_gathering; // what infra_adopt() gathers the point objects with
 	struct point_object;
@@ -830,37 +708,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model);
 	std::set<scene::instance_handle> nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves) const;
 	void nmt_move_with_tables(std::vector<std::pair<standing_template, template_item>> const &moves, std::vector<std::pair<TAnimModel *, double>> const &models);
-	void render_nmt_placed(bool const busy);
-	void render_nmt_load(bool const busy);
-	void render_nmt_sheets();
-	void render_nmt_band(bool const tracks, bool const busy);
-	void render_nmt_formation(bool const tracks, bool const busy);
-	void render_nmt_settings(bool const tracks, bool const busy);
-	void render_nmt_messages(bool const busy);
 	void render_area_drawing();
 	void render_area_square_popup();
 	void render_area_squares();
 	void render_area_progress(editor_orthophoto::statistics const &Stats);
-	double nmt_pending_level(glm::dvec2 const &camera) const;
 	static void render_nmt_finding(nmt_state::finding const &finding, std::size_t const index, std::optional<std::pair<std::size_t, bool>> &clicked);
 	void render_nmt_all_anew(std::size_t const unfitted, std::size_t const all, std::size_t const hand, bool const ready);
 	void select_unfitted();
 	void render_nmt_unfitted(std::size_t const unfitted, std::size_t const all);
-	bool nmt_make_pending_chunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed);
-	int nmt_make_pending(std::vector<heightmap::chunk_key> &changed);
-	void nmt_chunks_made(std::vector<heightmap::chunk_key> const &changed);
-	char const *nmt_area_reason() const;
-	void nmt_area_held(char const *Reason);
-	void nmt_area_list(heightmap::chunk_key const &centre);
-	void nmt_area_chunk(heightmap::chunk_key const &key, double const now);
-	void nmt_begin_formation(heightmap::modifier &modifier, nmt_place const &place, int const piece) const;
-	std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> nmt_formations(std::vector<TTrack *> const *Only, std::vector<nmt_place> &over) const;
-	void nmt_drop_same(std::vector<TTrack *> const &Only, std::vector<heightmap::modifier> &laid);
-	std::vector<std::string> nmt_formations_gone() const;
-	std::vector<TTrack *> nmt_changed_shaped(std::vector<std::string> const &Dropped) const;
-	static double nmt_usual_bed();
-	static void nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result);
-	void nmt_mark_over(std::vector<nmt_place> &result) const;
 	std::vector<std::size_t> infra_along() const;
 	void render_infra_bound_row(std::size_t const index, std::optional<std::size_t> &unbind) const;
 	struct infra_candidate;
@@ -1313,28 +1168,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int dragged{-1};
 	};
 	area_drawing m_area_drawing;
-	std::vector<glm::dvec2> m_nmt_prefetched; // the download area the terrain model was given
 	bool m_area_paused{false}; // the download of the area held by the button; out of the editor it's held anyway
-	// the terrain made around the camera within the area: the chunks there, nearest first, the next one looked at, when the next one
-	// may be made, those made (or left: the model has no data there, or the chunk is outside the region) since the scenery opened
-	struct area_terrain
-	{
-		std::vector<heightmap::chunk_key> keys;
-		std::size_t next{0};
-		heightmap::chunk_key centre{0, 0};
-		bool listed{false};
-		double resume{0.0};
-		std::size_t made{0};
-		std::size_t square_made{0}; // of them, in the square around the camera now
-		bool refit{false};     // chunks made since the photos were last laid onto the ground
-		double waiting{-1.0};  // since when the next chunk waits for its model; -1: it doesn't
-		std::string held{"-"}; // what held it last, as logged; empty: nothing
-		double took{0.0};      // s the chunks of the square around the camera took, all and the longest
-		double took_most{0.0};
-		std::set<heightmap::chunk_key> empty;
-		std::optional<bool> run_only; // the selftest turned it on or off for its run, the setting left as it is
-	};
-	area_terrain m_area_terrain;
 	int m_area_square{0};      // km, the side of the square around the camera waiting for its yes in place of the area there is
 	bool m_outside_area_closed{false}; // the note of the camera outside the area closed; open again once it's back inside
 	int m_empty_hint_frame{-10};       // the frame the panel of the empty scenery was last drawn in
@@ -1510,6 +1344,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void set_current_node(scene::basic_node *Node) override;
 	alignment::limits const &route_norms() const override;
 	void clear_track_point() override;
+	void nmt_locate() override;
+	std::vector<nmt_place> nmt_track_places(double const Step) const override;
 	editor_nmt &terrain_model() override;
 	double terrain_model_offset() const override;
 	bool terrain_model_fitted() const override;
@@ -4652,6 +4488,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::unique_ptr<RailMapTool> m_railmap;
 	std::unique_ptr<RoadTool> roadTool;
 	std::unique_ptr<TerrainTool> terrainTool;
+	std::unique_ptr<TerrainModelTool> terrainModel;
 	void push_road_snapshot(editor_road::record Record) override;
 	void restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	std::size_t history_room(std::size_t Steps) override;

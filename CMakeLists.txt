@@ -489,6 +489,8 @@ set(SOURCES
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
 "application/editormodenmt.cpp"
+"application/editormodetrackfit.cpp"
+"application/editormodedownloadarea.cpp"
 "application/editormodegradeline.cpp"
 "application/editormodeswitchslide.cpp"
 "application/editormodeswitchdesign.cpp"

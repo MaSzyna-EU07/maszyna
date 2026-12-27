@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include <span>
 #include "application/editormode.h"
+#include "application/editormodeterrainmodel.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
 #include "application/editormodeshared.h"
@@ -665,6 +666,7 @@ editor_mode::editor_mode() {
 	terrainChunks = std::make_unique<TerrainChunkList>(view);
 	trackNames = std::make_unique<TrackNameList>(workspace);
 	modelViewer = std::make_unique<ModelViewer>(workspace);
+	terrainModel = std::make_unique<TerrainModelTool>(static_cast<editor_services &>(*this), static_cast<editor_terrain_host &>(*this), static_cast<editor_terrain_model_host &>(*this), m_orthophoto);
 	terrainTool = std::make_unique<TerrainTool>(static_cast<editor_services &>(*this), static_cast<editor_terrain_host &>(*this), *terrainChunks);
 	roadTool = std::make_unique<RoadTool>(static_cast<editor_services &>(*this), static_cast<editor_road_history &>(*this));
 	m_userinterface = std::make_shared<editor_ui>();
@@ -768,11 +770,11 @@ void editor_mode::ground_sources(editor_orthophoto &Layer)
 	Layer.coming_source([](glm::dvec2 const &Min, glm::dvec2 const &Max) { return EditorTerrain.active() && EditorTerrain.ground_coming(Min, Max); });
 	// the imagery often comes before the terrain made from the model: it lies where the terrain will be
 	Layer.guess_source([this](double const X, double const Z, double &Height) {
-		if (nmt_ground(X, Z, Height))
+		if (terrainModel->Ground(X, Z, Height))
 			return true;
 		// asked for, the tile goes onto it once it comes
-		if (m_nmt.placed())
-			m_nmt.request({X - 1.0, Z - 1.0}, {X + 1.0, Z + 1.0});
+		if (terrainModel->Model().placed())
+			terrainModel->Model().request({X - 1.0, Z - 1.0}, {X + 1.0, Z + 1.0});
 		return false;
 	});
 }
@@ -890,10 +892,10 @@ bool editor_mode::init()
     Global.EditorOrthoTracks = EditorSettings.top_tracks();
     // the terrain model as the user left it; the settings are read only here, after the mode was made
     auto const &model{EditorSettings.terrain_model()};
-    m_nmt_state.grow = EditorSettings.terrain_while_laying();
-    m_nmt_state.band = std::clamp(model.band, 50.0, 3000.0);
+    terrainModel->SetGrowsWhileLaying(EditorSettings.terrain_while_laying());
+    terrainModel->SetBand(std::clamp(model.band, 50.0, 3000.0));
     // the formation and the slopes are always made along the tracks: the switch of them is gone, a setting left off by it isn't kept
-    m_nmt_state.follow = model.follow;
+    terrainModel->SetFollowsTracks(model.follow);
     m_terrain_add_count = std::clamp(model.around, 1, 8);
     EditorModelSets.load();
     EditorTrackPresets.load();
@@ -1103,7 +1105,7 @@ void editor_mode::terrain_history_step()
     if (false == m_streamer.active())
         return;
     // the terrain loaded from the model is taken back as a whole
-    if (nmt_busy() && false == m_history_busy)
+    if (terrainModel->IsBusy() && false == m_history_busy)
         return;
     if (m_streamer.recording())
     {
@@ -1690,7 +1692,7 @@ void editor_mode::ground_arrivals()
     // chunks of the terrain come from the files and from the model: the imagery lying at guessed heights goes onto them
     // and so do the squares of the model it lies on meanwhile
     auto const resident{m_streamer.resident()};
-    auto const waiting{m_nmt.waiting()};
+    auto const waiting{terrainModel->Model().waiting()};
     if (resident > m_ortho_resident || waiting < m_ortho_waiting)
     {
         m_orthophoto.ground_arrived();
@@ -1917,14 +1919,14 @@ bool editor_mode::update()
     steps.step("orthophoto");
     update_wms_layers();
     steps.step("wms");
-    nmt_update();
+    terrainModel->Update();
     keep_nmt_settings();
     steps.step("nmt");
     // what's drawn over the 3d view stays in it, the docks around it are see-through a little
     auto *background{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
     background->PushClipRect(ImVec2(editor_ui::view_clip_min().x, editor_ui::view_clip_min().y), ImVec2(editor_ui::view_clip_max().x, editor_ui::view_clip_max().y), true);
     draw_orthophoto();
-    draw_nmt_pending();
+    terrainModel->draw_overlay();
     area_update();
     draw_download_area();
     steps.step("imagery");
@@ -2031,9 +2033,9 @@ bool editor_mode::update()
     render_leave_popup();
     render_shortcuts_window();
     render_first_steps();
-    render_nmt_prompt();
-    render_nmt_banner();
-    render_nmt_buried();
+    terrainModel->RenderPrompt();
+    terrainModel->RenderBanner();
+    terrainModel->RenderBuried();
     render_empty_scenery_hint();
     render_outside_area_hint();
     render_switch_designer();
@@ -2109,7 +2111,7 @@ void editor_mode::render_terrain_ui()
         auto const model{ImGui::CollapsingHeader(STR_C("Terrain model (NMT)"), ImGuiTreeNodeFlags_DefaultOpen)};
         item_tooltip("The terrain made from the terrain model of the map (NMT): where the scenery lies on the map, and the chunks made from the real ground there");
         if (model)
-            render_nmt_ui();
+            terrainModel->render_options();
         ImGui::Spacing();
         ImGui::TextDisabled("%s", STR_C("Or without the real ground:"));
         if (ImGui::Button(STR_C("Make an empty, flat terrain")))
@@ -2119,12 +2121,12 @@ void editor_mode::render_terrain_ui()
         return;
     }
     // the real terrain first, open: the tracks put onto it from there
-    if (nmt_busy())
+    if (terrainModel->IsBusy())
         ImGui::SetNextItemOpen(true);
     auto const model{ImGui::CollapsingHeader(STR_C("Terrain model (NMT)"), ImGuiTreeNodeFlags_DefaultOpen)};
     item_tooltip("The terrain made from the terrain model of the map (NMT): where the scenery lies on the map, and the chunks made from the real ground there");
     if (model)
-        render_nmt_ui();
+        terrainModel->render_options();
 
     terrainTool->render_options();
 }
@@ -2138,9 +2140,10 @@ void editor_mode::load_orthophoto_settings()
     // a scenery of its own: nobody chose for it yet, unless the user or the scenery keeps the orthophoto on or off
     m_orthophoto_chosen = false;
     // the height of the terrain model against the tracks of the scenery, as it was fitted or typed in last
-    m_nmt_state.offset = 0.0;
-    m_nmt_state.fitted = false;
-    std::as_const(EditorSettings).terrain_model_offset(scenery, m_nmt_state.offset, m_nmt_state.fitted);
+    double offset{0.0};
+    bool fitted{false};
+    std::as_const(EditorSettings).terrain_model_offset(scenery, offset, fitted);
+    terrainModel->SetOffset(offset, fitted);
 
     auto const &stored = EditorSettings.orthophoto();
     editor_orthophoto::config config = m_orthophoto.settings();
@@ -2217,22 +2220,22 @@ void editor_mode::keep_nmt_settings()
     // not while a number is being typed in, which changes it at every key
     if (ImGui::IsAnyItemActive())
         return;
-    auto const &state{m_nmt_state};
+    auto const &model{*terrainModel};
     auto &stored{EditorSettings.terrain_model()};
-    auto changed{stored.band != state.band || stored.around != m_terrain_add_count || stored.shape != state.shape || stored.follow != state.follow};
-    stored.band = state.band;
+    auto changed{stored.band != model.Band() || stored.around != m_terrain_add_count || stored.shape != model.ShapesTracks() || stored.follow != model.FollowsTracks()};
+    stored.band = model.Band();
     stored.around = m_terrain_add_count;
-    stored.shape = state.shape;
-    stored.follow = state.follow;
+    stored.shape = model.ShapesTracks();
+    stored.follow = model.FollowsTracks();
     // the offset of the model is the scenery's, fitted to its tracks or typed in
     if (false == m_orthophoto_scenery.empty())
     {
         double offset{0.0};
         bool fitted{false};
         std::as_const(EditorSettings).terrain_model_offset(m_orthophoto_scenery, offset, fitted);
-        if (offset != state.offset || fitted != state.fitted)
+        if (offset != model.Offset() || fitted != model.IsFitted())
         {
-            EditorSettings.terrain_model_offset(m_orthophoto_scenery, state.offset, state.fitted);
+            EditorSettings.terrain_model_offset(m_orthophoto_scenery, model.Offset(), model.IsFitted());
             changed = true;
         }
     }
@@ -2326,7 +2329,7 @@ void editor_mode::render_orthophoto_origin(orthophoto_edit &Edit)
                 changed = true;
                 persist = true;
                 // the same as "The middle the scenery file gives" of the terrain model: the heights fitted at the place before mean nothing here
-                nmt_place_scenery({config.east, config.north});
+                terrainModel->PlaceScenery({config.east, config.north});
             }
         }
     }
@@ -4081,9 +4084,10 @@ void editor_mode::render_base_layers()
     render_orthophoto_row();
 
     // the terrain of the model under the tracks laid, as the terrain panel has it too
-    if (ImGui::Checkbox(STR_C("Terrain of the model right away while laying"), &m_nmt_state.grow))
+    if (bool grow{terrainModel->GrowsWhileLaying()}; ImGui::Checkbox(STR_C("Terrain of the model right away while laying"), &grow))
     {
-        EditorSettings.terrain_while_laying(m_nmt_state.grow);
+        terrainModel->SetGrowsWhileLaying(grow);
+        EditorSettings.terrain_while_laying(grow);
         EditorSettings.save();
     }
     if (ImGui::IsItemHovered())
@@ -7855,7 +7859,7 @@ void editor_mode::enter()
 
     load_orthophoto_settings();
     m_orthophoto.area_paused(m_area_paused);
-    m_nmt.prefetch_paused(m_area_paused);
+    terrainModel->Model().prefetch_paused(m_area_paused);
 
     // before anything is changed: the save won't write over such a terrain
     if (m_streamer.active() && m_streamer.save_refused())
@@ -7926,7 +7930,7 @@ void editor_mode::exit()
     }
     // the download of the area held while the scenery is driven, it goes on once the editor is back
     m_orthophoto.area_paused(true);
-    m_nmt.prefetch_paused(true);
+    terrainModel->Model().prefetch_paused(true);
     scene::Layers.show_all(); // likewise for hidden scenery layers, the other modes get the scenery as it was defined
 
     // drop selection so a stale/dangling node pointer isn't used on the next editor session
