@@ -109,5 +109,11 @@ TEST_CASE("second compressor: a snapshot keeps it, only for a vehicle which has 
 		CAPTURE(path);
 		vehicle real{definition::fiz(path)};
 		CHECK(real->air.compressor.config.secondPressure == 0.0);
+		// not even with less than nothing in the reservoir
+		real->air.Fill(-1.0);
+		real->LastSwitchingTime = 10.0;
+		real->lineBreaker.Close();
+		real->CompressorCheck(0.01);
+		CHECK_FALSE(real->air.compressor.IsSecondRunning());
 	}
 }
