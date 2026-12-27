@@ -157,6 +157,11 @@ class buffer
 
 	// Shared: used by the queues of the families the allocator shares between (allocator::share_between())
 	bool create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsageFlags Usage, memory_kind Kind, std::string const &Name = {}, bool Shared = false);
+	// what the driver answered the last create() with
+	VkResult Result() const
+	{
+		return result;
+	}
 	void destroy();
 
 	VkBuffer handle() const
@@ -194,6 +199,7 @@ class buffer
 	std::uint8_t *m_mapped{nullptr};
 	VkDeviceAddress m_address{0}; // taken by create() when the usage has VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
 	MemoryCount counted;
+	VkResult result{VK_SUCCESS};
 };
 
 // the state of an image the barriers start from: its layout and the last stage and access which used it
@@ -234,6 +240,11 @@ class image
 	// a device local image with a view of all its levels and layers. Group: the use its memory counts to, where its name doesn't tell
 	// it (the textures, named after their files)
 	bool create(allocator const &Allocator, image_desc const &Desc, std::string const &Name = {}, std::string_view Group = {});
+	// what the driver answered the last create() with
+	VkResult Result() const
+	{
+		return result;
+	}
 	void destroy();
 
 	VkImage handle() const
@@ -269,6 +280,7 @@ class image
 	VkDeviceSize m_bytes{0};
 	image_desc m_desc;
 	MemoryCount counted;
+	VkResult result{VK_SUCCESS};
 };
 
 // a barrier of an image from its state to the given one, the state of the image updated. nothing when the image already is

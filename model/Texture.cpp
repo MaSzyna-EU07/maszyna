@@ -313,7 +313,7 @@ private:
             noteRead( *request );
             request->done = true;
             m_read.notify_all();
-            if( m_queue.empty() && ( m_busy == 0 ) && ( m_batch.files >= reportedBatch ) && ( Global.GfxRenderer == "vulkan" ) ) {
+            if( m_queue.empty() && ( m_busy == 0 ) && ( m_batch.files >= reportedBatch ) && ( m_batch.compressed > 0 ) ) {
                 auto const text { m_batch.text() };
                 m_batch = {};
                 lock.unlock();

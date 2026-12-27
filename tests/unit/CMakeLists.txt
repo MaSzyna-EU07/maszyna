@@ -201,6 +201,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the lights in the light buffer, with the shadow maps they read (test_light_block.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/lightblock.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/localshadows.cpp"
+	# and what both renderers put in the block of the scene (test_sceneblock.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/sceneblock.cpp"
 	# and the cone of the rain and the snow (test_precipitation_cone.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/precipitationcone.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it

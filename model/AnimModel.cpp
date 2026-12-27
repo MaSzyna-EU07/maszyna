@@ -341,6 +341,14 @@ bool TAnimContainer::InMovement() const
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;
 }
 
+bool TAnimContainer::ArrivedUnseen() const
+{
+	if (missedTime() <= 0.0)
+		return false;
+	auto const motion{Motion()};
+	return (motion.turn_speed == 0.0 || motion.angles == motion.angles_to) && (motion.shift_speed == 0.0 || motion.shift == motion.shift_to);
+}
+
 void TAnimContainer::EventAssign(basic_event *ev)
 { // przypisanie eventu wykonywanego po zakończeniu animacji
     evDone = ev;

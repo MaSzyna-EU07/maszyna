@@ -105,7 +105,7 @@ void vulkan14_renderer::setupVrEye(viewport_config &Viewport) const
 	Global.pCamera.Angle.z = 0.0;
 }
 
-// the hidden area mesh (opengl46_renderer::Render_pass()): black, nearer than anything (the depth is reversed), without velocity
+// the hidden area mesh (opengl46_renderer::drawHiddenArea()): black, nearer than anything (the depth is reversed), without velocity
 void vulkan14_renderer::renderVrMask(viewport_config const &Viewport)
 {
 	if ((false == headsetRuns()) || (false == Viewport.eye()))

@@ -632,7 +632,8 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		// every other buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
 		info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	}
-	if (!VK14_VERIFY(vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated)))
+	result = vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated);
+	if (false == verify_result(result, "vmaCreateBuffer"))
 	{
 		m_buffer = VK_NULL_HANDLE;
 		m_allocation = VK_NULL_HANDLE;
@@ -755,7 +756,8 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 	VmaAllocationInfo allocated{};
-	if (!VK14_VERIFY(vmaCreateImage(Allocator.handle(), &info, &allocation, &m_image, &m_allocation, &allocated)))
+	result = vmaCreateImage(Allocator.handle(), &info, &allocation, &m_image, &m_allocation, &allocated);
+	if (false == verify_result(result, "vmaCreateImage"))
 	{
 		m_image = VK_NULL_HANDLE;
 		m_allocation = VK_NULL_HANDLE;
@@ -782,7 +784,8 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	viewinfo.format = Desc.format;
 	viewinfo.components = Desc.components;
 	viewinfo.subresourceRange = {aspect(), 0, info.mipLevels, 0, info.arrayLayers};
-	if (!VK14_VERIFY(vkCreateImageView(m_device, &viewinfo, nullptr, &m_view)))
+	result = vkCreateImageView(m_device, &viewinfo, nullptr, &m_view);
+	if (false == verify_result(result, "vkCreateImageView"))
 	{
 		m_view = VK_NULL_HANDLE;
 		destroy();

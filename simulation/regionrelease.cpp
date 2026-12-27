@@ -388,7 +388,7 @@ std::string refusal_of_models(region_objects const &Objects)
 		if (model->Model() != nullptr && false == model->Model()->smoke_sources().empty())
 			return std::format("its model \"{}\" makes smoke", model->name());
 		// a part on the move ends with an event, and is kept where it stops
-		if (std::ranges::any_of(model->Animations(), [](auto const &Part) { return Part->InMovement(); }))
+		if (std::ranges::any_of(model->Animations(), [](auto const &Part) { return Part->InMovement() && false == Part->ArrivedUnseen(); }))
 			return std::format("its model \"{}\" is moving", model->name());
 	}
 	return {};
@@ -412,7 +412,11 @@ void keep_model(TAnimModel *Model, region_state::model &Kept)
 	for (auto const &part : Model->Animations())
 	{
 		if (auto const kinds{part->PoseKinds()}; kinds != 0 && false == part->NameGet().empty())
-			Kept.poses.emplace_back(part->NameGet(), kinds, part->RotateAngles(), part->Translation());
+		{
+			// by now, the time out of sight counted in
+			auto const motion{part->Motion()};
+			Kept.poses.emplace_back(part->NameGet(), kinds, motion.angles, motion.shift);
+		}
 	}
 	for (std::size_t skin = 0; skin < Kept.skins.size(); ++skin)
 		Kept.skins[skin] = Model->Material()->replacable_skins[skin + 1];

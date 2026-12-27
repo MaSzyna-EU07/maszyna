@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the scene of the vulkan renderer, part two (the stages D3-D7 of the plan): the frame and its passes, in the order of
-// opengl46_renderer::Render_pass(): the cascades of the sun shadows, the faces of the environment map, the light clusters, the
+// opengl46_renderer::Render_pass() and renderColourPass(): the cascades of the sun shadows, the faces of the environment map, the light clusters, the
 // colour of the scene (the sky, the opaque scene with the cab, the translucent parts, the particles, the precipitation, the cab),
 // the post-processing (the motion blur, the tonemapping, the chromatic aberration), the output to the windows with the user
 // interface; the picking, the position of the cursor of the editor, the screenshots, the previews of the models
@@ -1844,7 +1844,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	camera.set_frustum_sides(view.castersides);
 }
 
-// the colour pass of a viewport (opengl46_renderer::Render_pass(), rendermode::color)
+// the colour pass of a viewport (opengl46_renderer::renderColourPass())
 // the frame goes to the queue in two submits from here on, the second waiting for the passes of the sky and the weather on the compute
 // queue (the async compute); the first split counts
 void vulkan14_renderer::split_frame()
@@ -2194,7 +2194,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		freeCameraMovement = (Global.pCamera.m_owner == nullptr) ? m_freecamera.next_frame(Global.pCamera.Pos) : glm::vec3{0.f};
 	// the right eye of a headset, drawn after the main viewport, takes the movement worked out for the left one
 	auto const freecameramovement{sceneView(vp) ? freeCameraMovement : glm::vec3{0.f}};
-	// the motion blurred only when something in the view moves (see opengl46_renderer::Render_pass()); the pass runs also for the
+	// the motion blurred only when something in the view moves (see opengl46_renderer::renderColourPass()); the pass runs also for the
 	// glasses which ask it (render_post())
 	auto const motionblur{Global.gfx_postfx_motionblur_enabled && targets.motion && gfx::ViewMoves(m_vehiclesmoved, freecameramovement)};
 
@@ -4934,7 +4934,7 @@ void vulkan14_renderer::tonemapViewport(std::size_t const Index, vk14::image *Hd
 }
 
 // the post-processing of a viewport: from the colour of the scene to its output, which the window shows (the part of
-// opengl46_renderer::Render_pass() after the colour pass)
+// opengl46_renderer::renderColourPass() after the colour of the scene)
 void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionblur)
 {
 	auto &ctx{*m_context};

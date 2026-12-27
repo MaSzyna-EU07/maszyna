@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "light_stubs.h"
 #include "rendering/common/arcinglines.h"
 
 // the lines the arcing of the pantographs is drawn with (gfx::ArcingLines)
@@ -58,4 +59,35 @@ TEST_CASE("arcing lines: the core of an arc is five zigzags of four lines from t
 		auto const way{glm::abs(vertices[line + 1].position - vertices[line].position)};
 		CHECK(glm::max(way.x, glm::max(way.y, way.z)) <= reach * 0.5f + 1e-5f);
 	}
+}
+
+TEST_CASE("arcing lines: the lines stay as they are for another camera until the simulation moves them on") {
+	test::catenary_sparks().clear();
+	test::catenary_arcs().clear();
+	gfx::ArcingLines lines;
+	CHECK_FALSE(lines.Update(glm::dvec3{0.0}));
+
+	glm::dvec3 const first{1000.0, 10.0, 0.0};
+	glm::dvec3 const second{1500.0, 40.0, -300.0};
+	catenary_arcing::arc arc;
+	arc.position = first + glm::dvec3{0.0, 5.0, 0.0};
+	test::catenary_arcs().push_back(arc);
+	++test::catenary_revision();
+	REQUIRE(lines.Update(first));
+	CHECK(lines.Origin() == first);
+	auto const drawn{lines.Vertices(gfx::sparkHeats)};
+	REQUIRE(false == drawn.empty());
+	auto const start{drawn.front().position};
+	CHECK(start == glm::vec3{0.f, 5.f, 0.f});
+
+	// another view of the frame, or an editor whose camera goes on: the lines and their origin still belong together
+	REQUIRE(lines.Update(second));
+	CHECK(lines.Origin() == first);
+	CHECK(lines.Vertices(gfx::sparkHeats).front().position == start);
+
+	++test::catenary_revision();
+	REQUIRE(lines.Update(second));
+	CHECK(lines.Origin() == second);
+	CHECK(glm::dvec3{lines.Vertices(gfx::sparkHeats).front().position} + second == arc.position);
+	test::catenary_arcs().clear();
 }

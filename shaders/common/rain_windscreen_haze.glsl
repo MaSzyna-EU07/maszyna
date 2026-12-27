@@ -8,6 +8,9 @@
 #ifndef RAIN_WINDSCREEN_HAZE_GLSL
 #define RAIN_WINDSCREEN_HAZE_GLSL
 
+// RENDERER_VULKAN below
+#include "bindings.glsl"
+
 const float WS_ENC    = 64.0;    // must match mat_rain_windscreen.frag
 const float WS_FLOOR  = 0.004;   // = 0.256 in raw velocity units: everything below is real motion
 const float WS_HAZED  = -4.0;    // alpha of the picture the taa already blurred: below anything a scene writes (additive

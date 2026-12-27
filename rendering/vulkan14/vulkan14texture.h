@@ -56,6 +56,8 @@ class uploader
 		std::shared_ptr<buffer> staging;
 		std::vector<level> levels;
 		bool mipmaps{false};
+		// what the driver answered the making of the staging buffer with
+		VkResult result{VK_SUCCESS};
 	};
 
 	void init(allocator const &Allocator, deletion_queue &Deletions, VkPhysicalDevice Physical);
@@ -305,6 +307,9 @@ struct vulkan14_texture : public texture_source
 	make_result make(bool const Background);
 	// the image of make(), of the data in a format the gpu samples
 	make_result make_image(texture_format const &format, bool const Background);
+	// the driver refused the image, or the staging buffer of the Bytes to fill it with, for Reason: outOfMemory() when the memory ran out,
+	// failed for anything else, which another try wouldn't change
+	make_result refused(VkResult Reason, VkDeviceSize Bytes);
 	// there's no memory for the image, or for the Bytes to fill it with: made later (none), or given up after several times (failed)
 	make_result outOfMemory(VkDeviceSize Bytes);
 	// it's too soon to try again after outOfMemory()

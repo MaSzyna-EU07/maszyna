@@ -554,7 +554,10 @@ bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, Vk
 		if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (Upload.staging->mapped() == nullptr))
 		{
 			log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
+			auto const reason{Upload.staging->Result()};
 			Upload = prepared{};
+			// a buffer made but not mapped: no room for it in what the cpu sees
+			Upload.result = (reason == VK_SUCCESS ? VK_ERROR_MEMORY_MAP_FAILED : reason);
 			return false;
 		}
 	}
@@ -1234,7 +1237,7 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 	auto image{std::make_shared<vk14::image>()};
 	if (false == createTextureImage(*image, *m_resources.memory, *m_resources.uploads, desc, name, hostcopy))
 	{
-		return outOfMemory(uploadSize);
+		return refused(image->Result(), uploadSize);
 	}
 	auto staged{false};
 	if (hostcopy)
@@ -1250,14 +1253,19 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 		// the staging buffer filled here, the copies recorded by the thread of the renderer
 		if (false == m_resources.uploads->prepare(image, source, uploadSize, levels, generate, m_madeupload))
 		{
-			return outOfMemory(uploadSize);
+			return refused(m_madeupload.result, uploadSize);
 		}
 		staged = true;
 	}
-	else if (false == m_resources.uploads->upload(image, source, uploadSize, levels, generate))
+	else
 	{
-		// never filled, so never sampled
-		return outOfMemory(uploadSize);
+		uploader::prepared upload;
+		if (false == m_resources.uploads->prepare(image, source, uploadSize, levels, generate, upload))
+		{
+			// never filled, so never sampled
+			return refused(upload.result, uploadSize);
+		}
+		m_resources.uploads->submit(std::move(upload));
 	}
 	memoryFailures = 0;
 	memoryRetry = 0;
@@ -1285,6 +1293,19 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 		data_state = resource_state::none;
 	}
 	return make_result::made;
+}
+
+vulkan14_texture::make_result vulkan14_texture::refused(VkResult const Reason, VkDeviceSize const Bytes)
+{
+	if ((Reason == VK_ERROR_OUT_OF_DEVICE_MEMORY) || (Reason == VK_ERROR_OUT_OF_HOST_MEMORY) || (Reason == VK_ERROR_MEMORY_MAP_FAILED))
+	{
+		return outOfMemory(Bytes);
+	}
+	ErrorLog(std::format("Bad texture: no gpu image for \"{}\" ({})", name, result_string(Reason)), logtype::texture);
+	on_failed();
+	memoryFailures = 0;
+	memoryRetry = 0;
+	return make_result::failed;
 }
 
 vulkan14_texture::make_result vulkan14_texture::outOfMemory(VkDeviceSize const Bytes)

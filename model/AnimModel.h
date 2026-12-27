@@ -110,12 +110,15 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     void PrepareModel();
     void UpdateModel();
     bool InMovement() const; // czy w trakcie animacji?
-    inline
+    // the part came to its end out of sight: InMovement() goes on until the model is drawn, but it won't move any more. never one with
+    // an event at the end, which is moved on in every frame
+    bool ArrivedUnseen() const;
+    // the angle and the shift of a turntable for its track, by now: the time its model wasn't drawn counted in, as in Motion()
     double AngleGet() const {
-        return vRotateAngles.z; }; // jednak ostatnia, T3D ma inny układ
-    inline
+        return Motion().angles.z; } // jednak ostatnia, T3D ma inny układ
     glm::dvec3 TransGet() const {
-        return glm::dvec3(-vTranslation.x, vTranslation.z, vTranslation.y); }; // zmiana, bo T3D ma inny układ
+        auto const shift { Motion().shift };
+        return { -shift.x, shift.z, shift.y }; } // zmiana, bo T3D ma inny układ
     inline
     void WillBeAnimated() {
         if (pSubModel)

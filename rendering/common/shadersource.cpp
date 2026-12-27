@@ -553,7 +553,7 @@ std::string UnusedShadersNote(shader_api const api, std::string const &basedir)
 			unused += (unused.empty() ? "" : ", ") + name;
 		}
 	}
-	return unused.empty() ? unused : "these files of " + directory + " aren't used, " + commonDirectory(directory) + " has files of the same names: " + unused;
+	return unused.empty() ? unused : "these files of " + directory + " aren't used, " + commonDirectory(directory) + " has files of the same names (the old ones can be deleted, a change of a shader belongs in the common one): " + unused;
 }
 
 shader_stage shader_stage_of(std::string const &Name)

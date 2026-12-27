@@ -107,8 +107,8 @@ class ArcingLines
 		}
 		return true;
 	}
-	// the point the lines are relative to: the camera as they were made. they stay as they are in a pause and for the other views,
-	// whose cameras are elsewhere
+	// the point the lines are relative to: the camera as they were made. they stay as they are for the other views of the frame, and as
+	// long as catenary_arcing::update() isn't called (the editor), while the cameras are elsewhere
 	glm::dvec3 const &Origin() const
 	{
 		return origin;

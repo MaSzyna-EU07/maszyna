@@ -8,7 +8,9 @@
 #include "scenery_stubs.h"
 
 #include "model/AnimModel.h"
+#include "rendering/common/cabprobe.h"
 #include "rendering/common/moths.h"
+#include "rendering/common/screenreflections.h"
 #include "simulation/simulation.h"
 #include "utilities/Timer.h"
 #include "vehicle/DynObj.h"
@@ -43,6 +45,12 @@ double &test::vehicle_speed()
 	return speed;
 }
 
+glm::dvec3 &test::vehicle_movement()
+{
+	static glm::dvec3 movement{0.0};
+	return movement;
+}
+
 namespace simulation
 {
 
@@ -57,6 +65,7 @@ TAnim::~TAnim() = default;
 TDynamicObject::~TDynamicObject() = default; // for the table of the vehicles; the tests take theirs out of it, they are no objects
 double TDynamicObject::radius() const { return 10.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 double TDynamicObject::GetVelocity() const { return test::vehicle_speed(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+glm::dvec3 TDynamicObject::get_future_movement() const { return test::vehicle_movement(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 float TDynamicObject::CompartmentLightIntensity() const { return 0.5f; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 void TDynamicObject::ABuLittleUpdate(double const ObjSqrDist) { test::light_calls().push_back("vehicle set up at " + test::number(ObjSqrDist)); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 void TDynamicObject::TurnOff() { test::light_calls().emplace_back("vehicle put back"); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
@@ -149,6 +158,18 @@ std::vector<catenary_arcing::arc> &test::catenary_arcs()
 	return arcs;
 }
 std::vector<catenary_arcing::arc> const &catenary_arcing::arcs() { return test::catenary_arcs(); }
+std::vector<catenary_arcing::spark> &test::catenary_sparks()
+{
+	static std::vector<catenary_arcing::spark> sparks;
+	return sparks;
+}
+std::vector<catenary_arcing::spark> const &catenary_arcing::sparks() { return test::catenary_sparks(); }
+std::size_t &test::catenary_revision()
+{
+	static std::size_t revision{0};
+	return revision;
+}
+std::size_t catenary_arcing::revision() { return test::catenary_revision(); }
 catenary_arcing::settings const &catenary_arcing::parameters()
 {
 	static settings const defaults;
@@ -157,6 +178,10 @@ catenary_arcing::settings const &catenary_arcing::parameters()
 
 namespace gfx
 {
+
+// what the shading reads of the view and of the probe of its cab (test_sceneblock.cpp)
+void screen_reflections::clear(gl::scene_ubs &) { test::light_calls().emplace_back("screen reflections cleared"); }
+void cab_probe::clear_scene(gl::scene_ubs &) { test::light_calls().emplace_back("cab probe cleared"); }
 
 moths Moths; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 void moths::reset() { test::light_calls().emplace_back("moths forgotten"); } // NOSONAR(cpp:S5817) signature from rendering/common/moths.h

@@ -100,4 +100,15 @@ TEST_CASE("celestial: the direction of the sun goes in steps, and to the axes of
 	CHECK(glm::distance(stepped, direction) < 0.004f);
 	CHECK(gfx::SteppedSunlight(direction + glm::vec3{1e-5f, 0.f, 0.f}) == stepped);
 	CHECK(gfx::SunlightInWorld(direction, glm::dvec3{1000.0, 0.0, 0.0}) == direction);
+
+	// on a body the light from straight above falls along its vertical, wherever the camera is
+	auto const body{world_geometry::body::fictional_planet(6371000.0)};
+	world_geometry::set_current_body(body);
+	for (auto const &place : {glm::dvec3{6371000.0, 0.0, 0.0}, glm::dvec3{0.0, 4000000.0, 4958000.0}})
+	{
+		auto const down{gfx::SunlightInWorld(glm::vec3{0.f, -1.f, 0.f}, place)};
+		CHECK(glm::distance(glm::dvec3{down}, -body.up(place)) < 1e-6);
+		CHECK(glm::length(gfx::SunlightInWorld(direction, place)) == doctest::Approx(1.f));
+	}
+	world_geometry::set_current_body(world_geometry::body::plane());
 }

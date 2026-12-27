@@ -186,3 +186,51 @@ TEST_CASE("model instance: a part put back to its rest by a snapshot is drawn at
 	CHECK(given(node, 1.04).empty());
 	test::clock() = {};
 }
+
+TEST_CASE("model instance: the track of a turntable turned out of sight follows it")
+{
+	test::clock() = {};
+	test::Model model{"turntable", {"bridge"}};
+	auto node{TAnimModel{scene::node_data{}}};
+	node.pModel = &model.model();
+	auto const bridge{node.GetContainer("bridge")};
+	draw(node, 10.0);
+	outOfSight(20.0);
+	bridge->SetRotateAnim({0.f, 0.f, 90.f}, 10.0);
+	bridge->SetTranslateAnim({1.0, 2.0, 3.0}, 0.5);
+	// on its way, as the snapshot of the simulation tells and as it's drawn once it's seen
+	outOfSight(24.0);
+	CHECK(bridge->AngleGet() == bridge->Motion().angles.z);
+	CHECK(bridge->AngleGet() == doctest::Approx(39.8));
+	CHECK(bridge->InMovement());
+	CHECK_FALSE(bridge->ArrivedUnseen());
+	// there, and locked before anybody looks
+	outOfSight(60.0);
+	CHECK(bridge->AngleGet() == 90.0);
+	CHECK(bridge->TransGet() == glm::dvec3{-1.0, 3.0, 2.0});
+	CHECK(bridge->ArrivedUnseen());
+	draw(node, 60.02);
+	draw(node, 60.04);
+	CHECK(bridge->AngleGet() == 90.0);
+	CHECK(bridge->TransGet() == glm::dvec3{-1.0, 3.0, 2.0});
+	CHECK_FALSE(bridge->InMovement());
+	CHECK_FALSE(bridge->ArrivedUnseen());
+	test::clock() = {};
+}
+
+TEST_CASE("model instance: a part with an event at its end is never taken for one which arrived unseen")
+{
+	test::clock() = {};
+	test::Model model{"barrier", {"arm"}};
+	auto node{TAnimModel{scene::node_data{}}};
+	node.pModel = &model.model();
+	auto const arm{node.GetContainer("arm")};
+	arm->EventAssign(test::someEvent());
+	outOfSight(10.0);
+	arm->SetRotateAnim({0.f, 0.f, 90.f}, 10.0);
+	outOfSight(60.0);
+	CHECK_FALSE(arm->ArrivedUnseen());
+	CHECK(arm->AngleGet() == 0.0);
+	TAnimModel::acAnimList.clear();
+	test::clock() = {};
+}
