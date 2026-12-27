@@ -36,11 +36,14 @@ http://mozilla.org/MPL/2.0/.
 
 void global_settings::LoadIniFile(std::string const &asFileName)
 {
-	// initialize season data in case the main config file doesn't
-	std::tm const tm = local_tm(std::time(nullptr));
+	// initialize season data in case the main config file doesn't. a file read on top of it (-ini) leaves the day it gave
+	if (fMoveLight == 0.f)
+	{
+		std::tm const tm = local_tm(std::time(nullptr));
 
-	fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
-	simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+		fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
+		simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+	}
 
 	cParser parser(asFileName, cParser::buffer_FILE);
 	ConfigParse(parser);
@@ -1550,9 +1553,10 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
 
     if (token == "pause")
     {
-        std::string value;
+        // any of the words for yes, as in the other entries
+        bool value{false};
         ParseOne(Parser, value);
-        iPause |= value == "yes" ? 1 : 0;
+        iPause |= value ? 1 : 0;
         return true;
     }
 
