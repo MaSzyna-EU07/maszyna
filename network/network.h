@@ -4,6 +4,7 @@
 #include <optional>
 #include <deque>
 #include <queue>
+#include <set>
 #include <chrono>
 #include "network/message.h"
 #include "input/command.h"
@@ -23,6 +24,7 @@ namespace network
 		bool is_client;
 		bool reached{false}; // of a client: the server was there and took the connection
 		bool answered{false}; // of a client: the server answered its hello
+		std::set<user_command> refused; // of a server: the commands of the client passed over as the host's, told of in the log
 
 	protected:
 		std::shared_ptr<std::istream> backbuffer;

@@ -27376,6 +27376,11 @@ msgstr "Napraw sprzęg"
 msgid "Coupler broken (repair it in the driving aid, F1)"
 msgstr "Sprzęg zerwany (napraw go w oknie Pomocnik, F1)"
 
+# what a player who joined a network game has greyed out
+
+msgid "Only the host of the network game can change this."
+msgstr "W grze sieciowej może to zmienić tylko prowadzący."
+
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
 # eu07-package: the window and its messages
