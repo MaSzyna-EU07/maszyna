@@ -847,7 +847,7 @@ vec4 reflection_scene(vec3 fragnormal, float roughness)
 // from the depth of the opaque scene drawn before its colour (gfx.postfx.ao.lighting), half its size. the four nearest texels are
 // weighed by how close they are and by how close their distance is to the one of the fragment (as in postfx_ssao_apply.frag); where
 // none of them is of the surface of the fragment (what the depth before the colour doesn't hold: the blended surfaces, the grass,
-// the cab drawn after the precipitation, the edges of objects) there's no occlusion. a surface it doesn't hold lying just in front of
+// the edges of objects) there's no occlusion. a surface it doesn't hold lying just in front of
 // one it holds (the parallax skin of a coach a few decimetres in front of its seats) matches that one too, so the fragment has to
 // be the surface the depth holds at its own pixel as well: that depth is at most about a pixel's worth of the slope farther (the
 // bias of the depth pass, the first sample with msaa). the distance is the one along the axis of the view, near / depth with the

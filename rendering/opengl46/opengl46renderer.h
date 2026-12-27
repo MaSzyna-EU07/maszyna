@@ -502,6 +502,13 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// them from it (Render_Scene_Colour()). Future: the motion matrix the colour pass draws the region with. Contactonly: the
 	// depth is drawn only for the contact shadows, which need it within their reach
 	void Render_Scene_Depth( glm::mat4 const &Future, bool const Contactonly );
+	// the state of the draws which leave their depth only, and back to the one of the colour pass
+	void beginDepthDraws();
+	void endDepthDraws();
+	// the depth of the opaque parts of the cab, for Render_Scene_Depth() and renderCabDepth()
+	void drawCabDepth();
+	// the depth of the cab alone, in the rain or snow, when there's no depth pass of the scene
+	void renderCabDepth();
 	// notes a draw of the walk recorded by Render_Scene_Depth(): the chunks drawn, with the state the walk left for them
 	void Record_Scene_Draw( std::span<gfx::geometry_handle const> const Chunks, bool const Batch );
 	// draws the depth of the recorded draws not drawn yet, in runs of the same program, bank and texture of the alpha test,

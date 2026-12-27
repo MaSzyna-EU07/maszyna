@@ -153,7 +153,7 @@ reflections) and the shading takes it into the ambient light only: the diffuse a
 from more bounces off surfaces of their own albedo, and the reflection of the surroundings (specular occlusion,
 Lagarde 2014). The sun, the headlights, the lamps and the reflection of the scene the screen space reflections find
 aren't darkened. Surfaces the depth pass doesn't hold (translucent ones, parallax materials such as the skins of many
-vehicles, the grass, the cab drawn after rain or snow, the edges of objects) get no occlusion, not even from what lies
+vehicles, the grass, the edges of objects) get no occlusion, not even from what lies
 right behind them. With `gfx.postfx.ao.lighting no`, or with `ssao`, the occlusion is multiplied
 into the image before the motion blur and the tonemapping, darkening all light alike, as before.
 
@@ -620,8 +620,10 @@ out once per pixel for the surface which stays in view. That costs the processor
 draws than the colour pass: what the depth programs can't draw, like parallax materials and faded parts, is left to the
 colour pass) and saves the graphics card the shading of hidden surfaces. It also gives the depth of the scene before its
 colour, which the effects that need it build on. The models drawn from the GPU (`gfx.gpucull yes`) are culled in the first
-walk and drawn from the same result in the second. The picture is the same either way. In rain and snow (when the cab is
-drawn last, after the precipitation) the cab isn't in the depth pass. Can be changed while the simulator runs, in the
+walk and drawn from the same result in the second. The picture is the same either way. In rain and snow the
+cab is drawn last, after the precipitation, but its depth is in the depth pass as in dry weather; without a depth pass of the
+scene the depth of the cab alone is drawn before the scenery then, so the glare of a signal behind a pillar of the cab doesn't
+shine past the pillar. Can be changed while the simulator runs, in the
 **Instance culling** debug window.
 
 With `gfx.depthprepass.replay yes` (the default) the scene isn't gone through twice: the walk of the colour pass is made

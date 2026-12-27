@@ -2070,6 +2070,13 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 				Setup_Ao_Lighting(vp);
 			}
 		}
+		else if ((Global.Overcast > 1.0f) && vp.main && (false == Global.bWireFrame))
+		{
+			// no depth pass of the scene to have the cab in it, which the colour pass draws after the rain
+			glDebug("render cab depth");
+			gpupart("scene depth");
+			renderCabDepth();
+		}
 		if (vp.main)
 			m_contactshadowslast = m_contactshadows;
 
@@ -4551,6 +4558,60 @@ gl::program *opengl46_renderer::Material_Shadow_Program( material_handle const M
 	return result;
 }
 
+// the draws which follow leave their depth only, with the programs of the depth prepass, a little farther than the surface
+void opengl46_renderer::beginDepthDraws()
+{
+	m_scenedepthpass = true;
+	m_scenedepthskip = true;
+	setup_drawing( false );
+	::glColorMask( GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE );
+	::glEnable( GL_POLYGON_OFFSET_FILL );
+	::glPolygonOffset( -1.f, -1.f );
+}
+
+void opengl46_renderer::endDepthDraws()
+{
+	::glDisable( GL_POLYGON_OFFSET_FILL );
+	::glColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
+	m_scenedepthpass = false;
+	m_scenedepthskip = true;
+}
+
+// the depth of the opaque parts of the cab, between beginDepthDraws() and endDepthDraws(). the light is left as it was before
+// the cab, for the walk of the scene which follows
+void opengl46_renderer::drawCabDepth()
+{
+	if( FreeFlyModeFlag || ( false == Global.render_cab ) || ( simulation::Train == nullptr ) ) { return; }
+
+	light_header header;
+	std::memcpy( header.data(), &light_data, header.size() );
+	auto const sunlight { m_sunlight };
+	auto const cabambient { m_cabambient };
+
+	model_ubs.future = m_cabfuture;
+	auto const *vehicle { simulation::Train->Dynamic() };
+	Render_cab( vehicle, vehicle->InteriorLightLevel, false );
+
+	std::memcpy( &light_data, header.data(), header.size() );
+	m_sunlight = sunlight;
+	m_cabambient = cabambient;
+	upload_light_header();
+	// a program is bound again for the first draw after the cab
+	m_scenedepthskip = true;
+}
+
+// the depth of the cab alone, for a view in the rain or snow without the depth pass of the scene. the colour pass draws the cab
+// after the rain then, and without its depth the light points behind its pillars would count as seen: their glare would shine
+// past the pillars
+void opengl46_renderer::renderCabDepth()
+{
+	auto const colourstats { m_renderpass.draw_stats };
+	beginDepthDraws();
+	drawCabDepth();
+	endDepthDraws();
+	m_renderpass.draw_stats = colourstats;
+}
+
 // depth of the whole opaque scene of the colour pass, before its colour. the same walk as the colour pass makes (the cab drawn
 // early, then the region), so the same things are seen at the same levels of detail; the programs of the depth prepass draw
 // them (Bind_Material(), draw()), with the depth a little farther than the surface like the prepass of the instances, so the
@@ -4563,15 +4624,15 @@ void opengl46_renderer::Render_Scene_Depth( glm::mat4 const &Future, bool const 
 	auto const colourstats { m_renderpass.draw_stats };
 	m_renderpass.draw_stats = {};
 
-	m_scenedepthpass = true;
-	m_scenedepthskip = true;
-	setup_drawing( false );
-	::glColorMask( GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE );
-	::glEnable( GL_POLYGON_OFFSET_FILL );
-	::glPolygonOffset( -1.f, -1.f );
+	beginDepthDraws();
 
 	m_scenereplayed = Global.gfx_depthprepass_replay;
 	if( m_scenereplayed ) {
+		if( Global.Overcast > 1.0f ) {
+			// the colour pass draws the cab after the rain, so it isn't in the record: its depth is drawn at once, for what the
+			// cab hides (the glare of the light points, the occlusion test of the models)
+			drawCabDepth();
+		}
 		// the walk of the colour pass, recorded: the same steps as in Render_pass(), the shadow tone of the cab lamp included
 		m_scenerecording = true;
 		m_scenedraws.clear();
@@ -4620,19 +4681,12 @@ void opengl46_renderer::Render_Scene_Depth( glm::mat4 const &Future, bool const 
 	else {
 		// the cab first, also in the rain: the colour pass draws it after the rain then (the rain inside it hidden), but with its depth
 		// here nothing the cab hides is shaded by the opaque pass
-		if( ( false == FreeFlyModeFlag ) && ( Global.render_cab ) ) {
-			model_ubs.future = m_cabfuture;
-			auto const *vehicle { simulation::Train->Dynamic() };
-			Render_cab( vehicle, vehicle->InteriorLightLevel, false );
-		}
+		drawCabDepth();
 		model_ubs.future = Future;
 		Render( simulation::Region );
 	}
 
-	::glDisable( GL_POLYGON_OFFSET_FILL );
-	::glColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
-	m_scenedepthpass = false;
-	m_scenedepthskip = true;
+	endDepthDraws();
 	m_scenedepthdrawn = true;
 
 	m_scenedepthstats = m_renderpass.draw_stats;
