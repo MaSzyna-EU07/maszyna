@@ -408,3 +408,63 @@ TEST_CASE("catenary catalogue: the card picked for a group, a family, a card, an
 	};
 	CHECK(picked(picks) == expectedPicks);
 }
+
+TEST_CASE("catenary catalogue: a card picked by hand is taken out of its band of the reach too") {
+	catenary::structure_catalog catalog;
+	catenary::cantilever_catalog cantilevers;
+	std::vector<std::string> errors;
+	catalog.parse(lines(catalogue), "catalogue", errors);
+	std::vector<std::string> tokens;
+	std::istringstream stream{schemes};
+	for (std::string word; stream >> word;) {
+		tokens.push_back(word);
+	}
+	cantilevers.parse(tokens, "schemes", errors);
+	auto const byHand = [&catalog, &cantilevers](std::string const &Group, int const Card, int const Execution, double const Reach) {
+		auto const pick{catenary::CardByHand(catalog, cantilevers, Group, Card, Execution, Reach)};
+		return pick.scheme != nullptr ? std::format("{}-{} {} {}", pick.scheme->card, pick.scheme->execution, pick.family->id, pick.execution_changed) : std::string{"-"};
+	};
+	CHECK(byHand("g1", 1111, 1, 3.0) == "1111-1 f1 false");
+	CHECK(byHand("g1", 1110, 2, 0.5) == "1110-2 f1 false");
+	CHECK(byHand("g1", 1112, 1, 1.5) == "1112-2 f1 true"); // no execution 1 of this card
+	CHECK(byHand("g2", 2001, 1, 4.0) == "2001-3 f4 false"); // the execution goes by the reach
+	CHECK(byHand("g2", 1111, 1, 1.9) == "-"); // a card of another group
+	CHECK(byHand("g1", 9999, 1, 1.5) == "-");
+}
+
+TEST_CASE("catenary catalogue: families of one card by its executions (0167 with other arms)") {
+	catenary::structure_catalog catalog;
+	catenary::cantilever_catalog cantilevers;
+	std::vector<std::string> errors;
+	catalog.parse(lines("category special : Special\n"
+	                    "group aux special execution reach : Steady arms\n"
+	                    "family straight aux cards 0167 executions 11-20 curve no toward yes : On a straight\n"
+	                    "family card aux cards 0167 : As on the card\n"
+	                    "family heavy aux cards 0167 executions 41 46-50 curve no toward yes : Heavy\n"),
+	              "catalogue", errors);
+	std::vector<std::string> tokens;
+	std::istringstream stream{"assembly A point a wire endassembly scheme 167 1 reach 1.3 1.75 height 1.3 assembly A endscheme scheme 167 2 reach 1.75 2.2 height 1.3 assembly A endscheme "
+	                          "scheme 167 11 reach 1.3 1.75 height 1.3 assembly A endscheme scheme 167 41 reach 1.3 1.75 height 1.3 assembly A endscheme "};
+	for (std::string word; stream >> word;) {
+		tokens.push_back(word);
+	}
+	cantilevers.parse(tokens, "schemes", errors);
+	CHECK(errors.empty());
+	auto const execution = [&catalog, &cantilevers](std::string const &Family, bool const Curve, double const Reach) {
+		auto const pick{catenary::pick_card(catalog, cantilevers, "aux", Family, 0, Curve, true, 1, Reach)};
+		return pick.scheme != nullptr ? pick.scheme->execution : 0;
+	};
+	CHECK(execution("card", false, 1.5) == 1); // the executions no other family has
+	CHECK(execution("straight", false, 1.5) == 11);
+	CHECK(execution("heavy", false, 1.5) == 41);
+	CHECK(execution("straight", false, 1.9) == 0); // not one of another family
+	CHECK(execution("", false, 1.5) == 11); // by the track: the first family which fits
+	CHECK(execution("", true, 1.5) == 1);
+	CHECK(catalog.family_of(167, 11)->id == "straight");
+	CHECK(catalog.family_of(167, 48)->id == "heavy");
+	CHECK(catalog.family_of(167, 2)->id == "card");
+	CHECK(catalog.family_of(168, 1) == nullptr);
+	auto const byHand{catenary::CardByHand(catalog, cantilevers, "aux", 167, 11, 3.0)};
+	REQUIRE(byHand.scheme != nullptr);
+	CHECK(byHand.scheme->execution == 11); // out of the band: the arms stay
+}

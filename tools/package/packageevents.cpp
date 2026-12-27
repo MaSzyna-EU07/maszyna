@@ -185,21 +185,25 @@ std::size_t readInclude(std::vector<Word> const &words, std::size_t const first,
 	return index;
 }
 
-// the lines the log gets while a statement is read, kept by the thread reading it
-thread_local std::vector<std::pair<bool, std::string>> *loggedLines{nullptr};
-
-// keeps the lines logged while it lives
+// keeps the lines the log gets while it lives, those of the thread it was made by: a statement is read then
 class LogCapture {
 public:
-	LogCapture() { loggedLines = &m_lines; }
-	~LogCapture() { loggedLines = nullptr; }
+	LogCapture() { current = this; }
+	~LogCapture() { current = nullptr; }
 	LogCapture(LogCapture const &) = delete;
 	LogCapture &operator=(LogCapture const &) = delete;
 	std::vector<std::pair<bool, std::string>> const &Lines() const { return m_lines; }
+	// a line logged by the thread, kept when it has a capture
+	static void Note(std::string_view const line, bool const error) {
+		if (current != nullptr)
+			current->m_lines.emplace_back(error, std::string{line});
+	}
 
 private:
+	static thread_local LogCapture *current;
 	std::vector<std::pair<bool, std::string>> m_lines;
 };
+thread_local LogCapture *LogCapture::current{nullptr};
 
 // the refusal of a text which isn't one event statement alone, empty for one
 std::string refusalOfShape(std::string_view const statement) {
@@ -222,8 +226,7 @@ std::string refusalOfShape(std::string_view const statement) {
 } // namespace
 
 void NoteLogLine(std::string_view const line, bool const error) {
-	if (loggedLines != nullptr)
-		loggedLines->emplace_back(error, std::string{line});
+	LogCapture::Note(line, error);
 }
 
 void ScanText(std::string_view const text, std::vector<EventStatement> &events, std::vector<NodeMention> &nodes) {

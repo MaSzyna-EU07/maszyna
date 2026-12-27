@@ -46,7 +46,8 @@ sound_source::~sound_source() = default;
 // where the editor keeps the origin of the aerial photos of a scenery: nowhere, as no scenery is loaded
 namespace editor_geo {
 glm::dvec2 to_degrees(glm::dvec2 const &Point) { return Point; }
-bool in_poland(glm::dvec2 const &) { return true; }
+// the box of PUWG 1992 of the game (kPolandLow and kPolandHigh of editor/editorGeoMap.cpp), easting then northing
+bool in_poland(glm::dvec2 const &Point) { return Point.x >= 140'000.0 && Point.x <= 890'000.0 && Point.y >= 120'000.0 && Point.y <= 800'000.0; }
 } // namespace editor_geo
 
 // the nodes of the scene and the power sources, made of nothing but what the scenery says of any node

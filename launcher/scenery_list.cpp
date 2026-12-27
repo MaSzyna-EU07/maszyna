@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scenery_list.h"
+#include "launcher/scenery_link.h"
 #include "utilities/Globals.h"
 #include "imgui/imgui.h"
 #include "utilities/utilities.h"
@@ -136,25 +137,9 @@ void ui::scenerylist_panel::draw_scenery_info() const
 
 		for (auto const &[target, label] : selected_scenery->links) {
 			if (ImGui::Button(label.c_str(), ImVec2(-1, 0)))
-				open_link(target);
+				ui::open_link(target);
 		}
 	}
-}
-
-void ui::scenerylist_panel::open_link(const std::string &link) const
-{
-	std::string file = ToLower(link);
-#ifdef _WIN32
-	std::string const command{"start \"eu07_link\" \"" + file + "\""};
-#elif __linux__
-	std::string const command{"xdg-open \"" + file + "\""};
-#elif __APPLE__
-	std::string const command{"open \"" + file + "\""};
-#endif
-#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
-	if (std::system(command.c_str()) != 0)
-		ErrorLog("Can't open the link " + file);
-#endif
 }
 
 void ui::scenerylist_panel::draw_scenery_image()
@@ -226,33 +211,7 @@ bool ui::scenerylist_panel::launch_simulation() const
 
 void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset) const
 {
-	std::string set = "trainset ";
-	set += trainset.name + " ";
-	set += trainset.track + " ";
-	set += std::format("{:f} ", trainset.offset);
-	set += std::format("{:f}{}", trainset.velocity, trainset.reversed ? " reversed\n" : "\n");
-	for (const auto &veh : trainset.vehicles) {
-		if (!veh.skin) {
-			ErrorLog("trainset contains invalid vehicle " + veh.name);
-			continue;
-		}
-
-		set += "node -1 0 " + veh.name + " dynamic ";
-		set += veh.vehicle->path.parent_path().generic_string() + " ";
-		set += veh.skin->skin + " ";
-		set += veh.vehicle->path.stem().generic_string() + " ";
-		set += std::format("{:f} {} ", veh.offset, veh.drivertype);
-		set += std::to_string(veh.coupling);
-		if (veh.params.size() > 0)
-			set += "." + veh.params;
-		set += std::format(" {} ", veh.loadcount);
-		if (veh.loadcount > 0)
-			set += veh.loadtype + " ";
-		set += "enddynamic\n";
-	}
-	set += "endtrainset\n";
-
-	Global.trainset_overrides.try_emplace(trainset.file_bounds.first, set);
+	Global.trainset_overrides.try_emplace(trainset.file_bounds.first, trainset_statement(trainset));
 }
 
 void ui::scenerylist_panel::draw_trainset_box()

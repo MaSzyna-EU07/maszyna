@@ -37,3 +37,16 @@ TEST_CASE("day of the year: one the year doesn't have gives the nearest it has")
 	check_date(366, false, 31, 12);
 	check_date(100000, true, 31, 12);
 }
+
+TEST_CASE("day of the year: the day of a date is the one the date is made of") {
+	for (bool const leap : {false, true}) {
+		for (int yearday{1}; yearday <= (leap ? 366 : 365); ++yearday) {
+			CAPTURE(yearday);
+			CHECK(calendar::day_of_date(calendar::date_of_day(yearday, leap), leap) == yearday);
+		}
+	}
+	CHECK(calendar::leap_year(2024));
+	CHECK(calendar::leap_year(2000));
+	CHECK_FALSE(calendar::leap_year(2026));
+	CHECK_FALSE(calendar::leap_year(1900));
+}
