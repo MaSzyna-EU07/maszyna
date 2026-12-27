@@ -42,6 +42,10 @@ existing data.
 - **The launcher lists each group of scenarios once** (#1374). A group whose files have different line ends (Windows and
   Linux ones) was listed twice, with a part of its scenarios in each. Notices: players who start from the launcher.
   Needs: nothing.
+- **Mistakes in the data of a scenery or an add-on which closed the game no longer do** (#1394). An attribute of a `.mat`
+  file without its number stays as it was, and the log tells of it; the attributes after it may be lost as well. A
+  `getvalues` event whose memory cell isn't in the scenery reads as one without data. Notices: authors of sceneries and
+  textures. Needs: nothing.
 - **physicslog has a new last column `VehicleVelocity[km/h]`** (#266). The header line of every physics log
   (`physicslog yes`, the black box tapes) changed: `WaterAuxTemp[Deg]` is now followed by a space and the new column,
   the vehicle's speed (the second column is the speed of the wheels, which stays 0 while they are locked).
@@ -1442,6 +1446,10 @@ existing data.
   found, and an error of the minimap goes away with the next tile (both #1358). Notices: editor users. Needs: nothing.
 - **A part of a model renamed keeps the parts under it** (#1358) whatever the case their parent is written in, and a
   narrow cone of a light is saved as it is. Notices: authors of models. Needs: nothing.
+- **Deleting or changing things in the editor no longer closes the game later on** (#1394): a signal shown on the map,
+  structures under a track after undo and redo, models selected together, or a span of the catenary above a raised
+  pantograph. Nothing stays selected after leaving the editor. An animation started by an event stops when a power pole
+  is changed. Notices: authors who use the editor. Needs: nothing.
 - **The keys which fly the camera of the editor can be changed in `eu07_input-editor.ini`** (eu07/maszyna#622). The file goes in
   the folder of the player's settings, or in that of the game, and has the form of `eu07_input-keyboard.ini`: a command and
   its key in each line, for `moveforward`, `moveback`, `moveleft`, `moveright`, `moveup` and `movedown`. What it leaves out
