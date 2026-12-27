@@ -1,0 +1,29 @@
+{
+  "description": "The twin of golf_td_junction_way with the scenery put onto the planet (world.planet). The ways through the junction were put onto the body twice there, far from the roads they join.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_junction_way.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 45,
+  "expect": "timeout",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "distance",
+      "min": 350
+    },
+    {
+      "type": "no_jumps",
+      "vehicle": "{{vehicle}}"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment: autotest_"
+    }
+  ],
+  "ini": [
+    "world.planet yes"
+  ]
+}
