@@ -500,7 +500,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	using enum VehicleEnd;
 	if (Command == VehicleCommand::motorBlowersFrontSwitch)
 	{
-		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type == start_t::manual || MotorBlowers[front].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[front].is_enabled = CValue1 == 1;
@@ -509,7 +509,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersFrontSwitchOff)
 	{
-		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type == start_t::manual || MotorBlowers[front].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[front].is_disabled = CValue1 == 1;
@@ -518,7 +518,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitch)
 	{
-		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type == start_t::manual || MotorBlowers[rear].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[rear].is_enabled = CValue1 == 1;
@@ -527,7 +527,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitchOff)
 	{
-		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type == start_t::manual || MotorBlowers[rear].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[rear].is_disabled = CValue1 == 1;

@@ -13811,11 +13811,33 @@ reassemble_entries( linked_entries const &Entries ) {
     for( auto const e : Entries.earthings ) { assemble_earthing( Earthings[ e ] ); }
 }
 
+// the same file for the disk, whatever the way its name is written
+std::string
+same_file_key( std::string const &Name ) {
+    return std::filesystem::path { file_key( Name ) }.lexically_normal().generic_string();
+}
+
 } // namespace
 
+std::string
+catenary_scene_file_name( std::string const &Wanted ) {
+    if( Wanted.empty() || file_named( Wanted ) != nullptr ) { return Wanted; }
+    auto const key { same_file_key( Wanted ) };
+    for( auto const &file : known_files().list ) {
+        if( same_file_key( file.name ) == key ) { return file.name; }
+    }
+    for( std::size_t layer = 1; layer <= scene::Layers.size(); ++layer ) {
+        auto const handle { static_cast<scene::layer_handle>( layer ) };
+        if( scene::Layers.listed( handle ) && same_file_key( scene::Layers.layer( handle ).name ) == key ) { return scene::Layers.layer( handle ).name; }
+    }
+    return Wanted;
+}
+
 catenary_move_result
-catenary_scene_move( std::size_t const Index, std::string const &File, bool const Apply ) {
+catenary_scene_move( std::size_t const Index, std::string const &Wanted, bool const Apply ) {
     catenary_move_result result;
+    // two spellings of one file would be two files here, written one over the other
+    auto const File { catenary_scene_file_name( Wanted ) };
     if( Index >= Suspensions.size() || Suspensions[ Index ].removed || File.empty() || Suspensions[ Index ].file == File ) { return result; }
     auto const entries { entries_linked_to( Index ) };
     auto const renames { renames_in( entries, File ) };

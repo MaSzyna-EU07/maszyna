@@ -82,6 +82,7 @@ event_reach reach_of_events() {
 
     event_reach result;
     for( auto const *queuedEvent : Events.sequence() ) {
+        if( queuedEvent == nullptr ) { continue; }
         std::set<std::uint64_t> regions;
         for( auto const *target : queuedEvent->target_nodes() ) {
             if( target != nullptr ) { regions.insert( region_of( target->location() ) ); }
@@ -125,6 +126,7 @@ std::string logic_regions_report() {
     // set the other way. a switch shows only the join of its current position
     std::set<std::pair<TTrack const *, TTrack const *>> crossing;
     for( auto const *track : Paths.sequence() ) {
+        if( track == nullptr ) { continue; }
         auto const region { region_of( track->location() ) };
         ++regions[ region ].tracks;
         for( TTrack const *neighbour : { track->trPrev, track->trNext } ) {
@@ -133,6 +135,7 @@ std::string logic_regions_report() {
         }
     }
     for( auto const *cell : Memory.sequence() ) {
+        if( cell == nullptr ) { continue; }
         ++regions[ region_of( cell->location() ) ].memorycells;
     }
     std::size_t largest { 0 };

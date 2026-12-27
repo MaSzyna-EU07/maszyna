@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "simulation/scenerychunks.h"
 #include "vehicle/Train.h"
+#include "widgets/map_objects.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
@@ -838,11 +839,22 @@ void state_manager::delete_model(TAnimModel *model) const {
 	if (model == nullptr) {
 		return;
 	}
+	map::Objects.forget(model);
+	Events.forget(model);
+	Paths.forget(model);
+	delete_unreferenced_model(model);
+}
+
+void state_manager::delete_unreferenced_model(TAnimModel *model) const {
+	if (model == nullptr) {
+		return;
+	}
 	if (GfxRenderer) {
 		GfxRenderer->Forget_Node(model);
 	}
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	scene::Layers.forget(model);
+	Particles.forget(model);
 	Region->erase(model);
 	// a named instance of a tile of the surroundings: the tile lets go of it, which the table deletes now
 	ForgetStreamed(model);
