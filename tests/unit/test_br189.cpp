@@ -4,6 +4,7 @@
 
 #include "physics/brakes.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <span>
@@ -129,6 +130,76 @@ TEST_CASE("br189: the electrodynamic brake by the setting of the delays (S2 p. 9
 		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(handle));
 		CHECK(-hold(locomotive, 60.0, 3000.0, 40.0) == doctest::Approx(force).epsilon(0.02));
 		CHECK(cab.brakes.cylinderPressure < 0.2); // the electrodynamic brake alone
+	}
+}
+
+namespace {
+
+// a wire whose voltage answers the current given back, as that of a substation: over its own by the resistance on the way
+struct answering_line {
+	double voltage; // of the substation [V]
+	double resistance; // [ohm]
+	double start; // the voltage to start up at [V]
+	double speed; // [km/h]
+	int delays;
+};
+
+} // namespace
+
+TEST_CASE("br189: the electrodynamic brake holds its force into a line which answers its current") {
+	for (auto const &line : {answering_line{3300, 0.3, 3000, 100, bdelay_R}, answering_line{3300, 0.3, 3000, 139, bdelay_R}, answering_line{3500, 0.1, 3000, 139, bdelay_R},
+	                         answering_line{3300, 0.3, 3000, 139, bdelay_P}, answering_line{3300, 0.4, 3000, 100, bdelay_R}, answering_line{3400, 0.2, 3000, 139, bdelay_R},
+	                         answering_line{1500, 0.2, 1500, 100, bdelay_R}, answering_line{1700, 0.05, 1500, 100, bdelay_R}, answering_line{17000, 0.5, 15000, 100, bdelay_R},
+	                         answering_line{15500, 3.0, 15000, 139, bdelay_R}}) {
+		CAPTURE(line.voltage);
+		CAPTURE(line.resistance);
+		CAPTURE(line.speed);
+		vehicle locomotive{br189(), 0.0, "test", 1};
+		prepare(locomotive, line.start);
+		auto &cab{locomotive.physics()};
+		cab.BrakeDelaySwitch(line.delays);
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+		auto least{1e9};
+		auto most{-1e9};
+		auto least_pressure{1e9};
+		auto most_pressure{-1e9};
+		for (auto step = 0; step < 6000; ++step) {
+			cab.SetSpeedForTest(line.speed);
+			locomotive.step(wire(line.voltage * (cab.Itot < 0.0 ? 1.083 : 1.0) - line.resistance * cab.Itot));
+			if (step % 100 == 0 && cab.SecuritySystem.is_blinking()) {
+				cab.SecuritySystemReset();
+			}
+			if (step >= 4000) {
+				least = std::min(least, -cab.Ft() / 1000.0);
+				most = std::max(most, -cab.Ft() / 1000.0);
+				least_pressure = std::min(least_pressure, cab.brakes.cylinderPressure);
+				most_pressure = std::max(most_pressure, cab.brakes.cylinderPressure);
+			}
+		}
+		CAPTURE(least);
+		CAPTURE(most);
+		CHECK(cab.lineBreaker.IsClosed());
+		CHECK(most > 20.0);
+		CHECK(most - least < 0.1); // [kN]
+		CHECK(most_pressure - least_pressure < 0.02); // [bar]
+	}
+}
+
+TEST_CASE("br189: its weight is that of its 87 t, the rotating masses being inertia alone") {
+	vehicle locomotive{br189(), 0.0, "test", 1};
+	locomotive.step(wire(3000.0));
+	CHECK(locomotive->TotalMassxg == doctest::Approx(87000.0 * 9.81).epsilon(0.001));
+	CHECK(locomotive->TotalMass() == doctest::Approx(95600.0));
+}
+
+TEST_CASE("br189: the fans of the resistors run while the resistors take the energy") {
+	for (auto const &[voltage, run] : {std::pair{3300.0, false}, std::pair{3950.0, true}}) {
+		CAPTURE(voltage);
+		vehicle locomotive{br189(), 0.0, "test", 1};
+		prepare(locomotive, 3000.0);
+		locomotive->BrakeLevelSet(locomotive->brakes.driverValve->GetPos(bh_FB));
+		CHECK(hold(locomotive, 80.0, voltage) < -50.0);
+		CHECK(locomotive->brakes.electrodynamic.resistorFansRunning == run);
 	}
 }
 

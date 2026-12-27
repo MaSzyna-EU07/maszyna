@@ -1,10 +1,10 @@
 // BR 189 / ES64F4 (Siemens), cztery systemy zasilania, warianty z Polska (H, M, O; D, I, P - pantografy)
 // S1 = instrukcja (4)E44010-B0552-U990 w. 2.0; S2 = A6Z00035888841 indeks B. Liczby po "s." to strony PDF.
 // Kody: A dokumentacja, O odczyt wykresu, W wyliczone, I identyfikacja, L inne zrodlo, Z zalozenie, K kabina/interfejs gry (nie fizyka).
-// Wymaga kodu z galezi feat/br189-physics (PhRes, EimEDLevel, LineCurrentLimit, SupplySystem, TripVoltage); starszy program pomija te klucze.
+// Wymaga kodu z galezi feat/br189-physics (PhRes, ResistorFansByCurrent, EimEDLevel, LineCurrentLimit, SupplySystem, TripVoltage, MredWeight); starszy program pomija te klucze.
 // Z es64f4.fiz.inc wzieto tylko ustawienia (K).
-// M 87 t (A, S1 s.26-30), Mred (W, Z-01), piasek 500 kg (A)
-Param. Category=train M=87000 Mred=8600 Vmax=140 PWR=6000 SandCap=500
+// M 87 t (A, S1 s.26-30), Mred (W, Z-01), piasek 500 kg (A); MredWeight=No: nacisk kol i pochylenie licza 87 t, masa wirujaca tylko bezwladnosc
+Param. Category=train M=87000 Mred=8600 MredWeight=No Vmax=140 PWR=6000 SandCap=500
 // L, W, H (A, S1 s.26-30); Cx dobrane do oporu kwadratowego Z-09 (L)
 Dimensions: L=19.580 H=4.245 W=3.000 Cx=0.0964
 // D 1,210 m: kola w polowie zuzyte (W; 1250/1170 A) - podstawa wykresow S1 s.38; rozstawy i Rmin (A); AIM = 4(Jz + Jw i^2) (Z-01)
@@ -40,9 +40,10 @@ Power: EnginePower=CurrentCollector CollectorsNo=2 MaxVoltage=3900 TripVoltage=4
 // i 107/17 = 6,294 (A, S1 s.37); F0 300 kN (A), a1 (O, S1 s.38), Pmax 6000 kW na 3 kV (A, S1 s.26-30); silnik 2216 V, 2270 1/min, 1633 kW, p=2 (A, S1 s.103)
 // cfu = 2216/(75,67+0,77) (W); cim: sprawnosc toru 0.902 z rys. 16-11 S1 s.281 (I); dfmax, dfic, icif (Z-03); I0 60 A (Z-04)
 // Imax: pelna moc od 2842 V (W, Z-05); Fh 150 kN, pelna od 5,6 km/h (A/O); Ph: oddawanie do sieci 150 kN do 140 km/h (O, S1 s.38), PhRes 2600 kW opornik (A, S1 s.39)
+// ResistorFansByCurrent: wentylatory chodza, gdy opornik bierze prad; bez Imaxrpc i BRVto (brak danych, Z): od pierwszego ampera i bez wybiegu
 // abed: pelne hamowanie zespolone daje caly poziom z EimEDLevel (W); InvNo 4 (A: regulacja pojedynczej osi); TransEff nie podano celowo
 // LineCurrentLimit: nastawa maszynisty (A, S2 s.239-240), zakres (Z); LineCurrentReserve z I0 = 120 A, pobor pomocniczych z rys. 16-11 S1 s.281 (Z-02)
-Engine: EngineType=ElectricInductionMotor Volt=3000 Trans=17:107 dfic=1069 dfmax=1.62 p=2 cfu=29 cim=8.327 icif=0.656 Uzmax=2216 Uzh=2216 DU=0 I0=60 fcfu=29 F0=300 a1=0.35 Pmax=6000 Fh=150 Ph=6400 PhRes=2600 Vh0=0 Vh1=5.6 Imax=2400 InvNo=4 Flat=Yes abed=1.2222 LineCurrentLimit=2400 LineCurrentLimitMin=200 LineCurrentReserve=60
+Engine: EngineType=ElectricInductionMotor Volt=3000 Trans=17:107 dfic=1069 dfmax=1.62 p=2 cfu=29 cim=8.327 icif=0.656 Uzmax=2216 Uzh=2216 DU=0 I0=60 fcfu=29 F0=300 a1=0.35 Pmax=6000 Fh=150 Ph=6400 PhRes=2600 ResistorFansByCurrent=Yes Vh0=0 Vh1=5.6 Imax=2400 InvNo=4 Flat=Yes abed=1.2222 LineCurrentLimit=2400 LineCurrentLimitMin=200 LineCurrentReserve=60
 // poziomy ED [kN] (A, S2 s.95 i 99, ustawienie zasadnicze: hamowanie pelne, nagle i samym ED); sieci DB, OBB i RFI maja inne (B-14); S1 s.73 ma w naglym G/P 100
 EimEDLevel: G=125 P=125 R=150
 // systemy zasilania (A, S1 s.26-30, 37-39): napiecia, moc, opornik; na 1,5 kV uzwojenia w trojkat (A, S1 s.103)

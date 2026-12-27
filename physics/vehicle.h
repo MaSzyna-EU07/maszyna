@@ -1708,6 +1708,8 @@ class Vehicle
 	double brakingResistorShare() const;
 	double electrodynamicPowerLimit() const;
 	void updateBrakingResistorShare(double dt);
+	void followResistorShare(double dt);
+	double brakingResistorCurrent() const;
 	double lineCurrentReturned() const;
 	void UpdateInverterFrequency();
 	void InductionMotorOff();
@@ -2205,9 +2207,9 @@ class Vehicle
 	bool waterCircuitsLink{false};
 	bool enableModernDimmerValue{false};
 	double mred = 0.0;
+	bool mredWeighs = true; // MredWeight: the rotating masses count in the weight, as they always did; No: in the inertia alone
 	bool delayCtrlFlag = false;
 	int crushreportsValue{0};
-	bool mredWeighs = true; // MredWeight: the rotating masses count in the weight, as they always did; No: in the inertia alone
 	bool epFuse = true;
 	int imaxHi = 0;
 	double initialCtrlDelay = 0.0;

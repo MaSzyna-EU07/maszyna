@@ -1400,18 +1400,51 @@ double physics::Vehicle::electrodynamicPowerLimit() const
 // follows how much of the braking energy the line doesn't take, by its voltage (Vadd)
 void physics::Vehicle::updateBrakingResistorShare(double const dt)
 {
-	auto const &braking{inductionMotor.braking};
-	auto const maxVoltage{braking.recuperationMaxVoltage > 0.0 ? braking.recuperationMaxVoltage : EnginePowerSource.CollectorParameters.MaxV};
-	// a vehicle without resistors follows the voltage alone: its brake given way, the current is gone while the line is as full
-	auto const refused{braking.resistorMaxPower == 0.0 && std::abs(EngineVoltage) >= maxVoltage};
-	if (inductionMotor.state.lineCurrent >= 0 && false == refused)
+	if (inductionMotor.braking.DefinesEnergyShare())
+	{
+		followResistorShare(dt);
+		return;
+	}
+	if (inductionMotor.state.lineCurrent >= 0)
 		Vadd *= 1.0 - 2.0 * dt;
-	else if (GensetSelected() || braking.recuperationOff)
+	else if (GensetSelected())
 		Vadd = 1.0; // the genset of a dual-mode vehicle takes nothing back: all the braking energy to the resistors
-	else if (std::abs(EngineVoltage) < maxVoltage)
+	else if (std::abs(EngineVoltage) < EnginePowerSource.CollectorParameters.MaxV)
 		Vadd *= 1.0 - dt;
 	else
-		Vadd = std::max(Vadd * (1.0 - 0.2 * dt), 0.007 * (std::abs(EngineVoltage) - (maxVoltage - 100)));
+		Vadd = std::max(Vadd * (1.0 - 0.2 * dt), 0.007 * (std::abs(EngineVoltage) - (EnginePowerSource.CollectorParameters.MaxV - 100)));
+}
+
+// the share with the keys of the braking energy (PhRes, RecupOff, RecupVMax), which the force of the brake goes by too. the
+// line answers the current it gets back with its voltage, so the share goes to the one of the voltage without a jump either
+// way, and the two settle: from none a little under the highest voltage of the recuperation to all of it at that voltage
+void physics::Vehicle::followResistorShare(double const dt)
+{
+	auto const &braking{inductionMotor.braking};
+	if (GensetSelected() || braking.recuperationOff)
+	{
+		Vadd = 1.0;
+		return;
+	}
+	constexpr auto band{0.04}; // of the highest voltage, where the share grows
+	constexpr auto lag{1.0}; // [s]
+	auto const maxVoltage{braking.recuperationMaxVoltage > 0.0 ? braking.recuperationMaxVoltage : EnginePowerSource.CollectorParameters.MaxV};
+	auto const share{std::clamp(1.0 - (1.0 - std::abs(EngineVoltage) / maxVoltage) / band, 0.0, 1.0)};
+	Vadd += (share - Vadd) * std::min(dt / lag, 1.0);
+	if ((share == 0.0 || share == 1.0) && std::abs(share - Vadd) < 0.001)
+	{
+		Vadd = share; // it gets there, so the resistors are off with a line that takes it all
+	}
+}
+
+// the current of the braking resistors [A]: what the drive gives and the line doesn't get
+double physics::Vehicle::brakingResistorCurrent() const
+{
+	if (inductionMotor.state.lineCurrent >= 0.0 || inductionMotor.braking.resistorMaxPower == 0.0)
+	{
+		return 0.0;
+	}
+	return -inductionMotor.state.lineCurrent - std::max(0.0, -lineCurrentReturned());
 }
 
 // the current of the drive from the line, negative back to it [A], without what the braking resistors take

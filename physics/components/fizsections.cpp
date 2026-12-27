@@ -1638,6 +1638,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	LoadFIZ_LineCurrentLimit(Input);
 	extract_value(brakes.electrodynamic.resistorPassiveMaxCurrent, "Imaxrpc", Input, "");
 	extract_value(brakes.electrodynamic.resistorFansSustain, "BRVto", Input, "");
+	extract_value(brakes.electrodynamic.resistorFansByCurrent, "ResistorFansByCurrent", Input, "");
 	extract_value(Flat, "Flat", Input, "");
 
 	if (inductionMotor.traction.maxPower > 0 && Power > 0 && inductionMotor.inverterCount == 0)
@@ -1682,10 +1683,10 @@ static void ReadOptional(std::optional<double> &value, int const number, std::st
 	if (read >= 0.0)
 	{
 		value = read;
-	}
 		return;
-}
+	}
 	WriteLog(std::format("SupplySystem{}: {}={} ignored: it has to be at least 0, the value of Engine: is kept", number, key, read));
+}
 
 // SupplySystem1: .. SupplySystem4: a supply system of a multi-system vehicle (physics/components/supplysystem.h)
 void physics::Vehicle::LoadFIZ_SupplySystem(int const number, std::string const &line)
