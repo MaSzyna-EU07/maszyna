@@ -17,8 +17,9 @@ existing data.
   passed in silence. They are read as before: the file is left out, the sweep takes its origin. Notices: scenery
   authors. Needs: nothing.
 - **A camera of a scenery without `endcamera` no longer hangs the loading** (#1366). It ends where the file does, and
-  `errors.txt` tells of it. A camera given by six numbers, without the seventh one for its place, takes the next free
-  place instead of the first one. Notices: authors of a scenery with several such cameras. Needs: nothing.
+  `errors.txt` tells of it. A camera given by six numbers, without the seventh one for its place, takes the place after
+  that of the camera before it instead of the first one. Notices: authors of a scenery with several such cameras. Needs:
+  nothing.
 - **The date in the names of the log files has its seconds** (#1362), `..._hhmmss` and the milliseconds in place of
   `..._hhmm` and the milliseconds, and on Linux and macOS the right year and month. Notices: programs which read the
   date from the name. Needs: nothing.
@@ -460,9 +461,11 @@ existing data.
   knocked out (the converter overload relay of the EP05) the first press puts the lever off, the second closes the
   breaker. Applies to every cab with a lone two-state `main_sw`: e6act, ep03, ep05, et21, et22-2000, eu05, wmb10 (list
   from the review; the cab files are in the SVN and were not checked here). Notices: whoever expects one press.
-- **`driverNangle:`, `driverNpos:` and `driverNsitpos:` of a `.mmd` go in any order** (eu07/maszyna#646), still right behind
-  the dimensions of the cab. Out of the order angle, position, sitting position the later ones were left out. Notices:
-  vehicle authors; the vehicles of the game keep the order. Needs: nothing.
+- **`driverNangle:`, `driverNpos:` and `driverNsitpos:` of a `.mmd` go in any order** (#1363, eu07/maszyna#646), still
+  right behind the dimensions of the cab. Out of the order angle, position, sitting position the later ones were left out
+  without a word. Notices: vehicle authors, and players in the corridor of a 27WE-a whose older `.mmd` has the place before
+  the angle: the view there turns by 180 degrees, as the file asks. The present files of the vehicles keep the order.
+  Needs: nothing.
 - **A `main_off_bt` declared `type: toggle` is the bistable hold coil lever of the ET22 and EP09** (#268): off opens the
   breaker and keeps it from closing, back on only feeds the coil. Cabs keep a push button unless their `.mmd` says
   `toggle`.
@@ -628,6 +631,9 @@ existing data.
 - **A scenario starts at the minute asked for** (#1350), not one before it, and its timetables and launchers go by the
   same clock. **The date goes on past midnight**, for the sky, the black box and the screens of the cab. Notices:
   players who shift the hours of a scenario or drive through midnight. Needs: nothing.
+- **The pieces of a load follow its amount with the `Load=` and `UnLoad=` commands of a scenery** (#1369), and those of a
+  load of another kind show at once. They stayed hidden or shown until the next exchange at a station. Notices: players on
+  sceneries with these commands, by the vehicles whose load is shown in pieces. Needs: nothing.
 - **Hail in a METAR report doesn't turn a storm into a snowfall** (#1367). `GR`, `GS` and `PL` go with the rain or the
   snow of the report, and alone with the temperature. Notices: players with the live weather in summer. Needs: nothing.
 - **Past a section insulator without a power source the wires take the source of the chain** (#1365), as the editor
@@ -1213,6 +1219,13 @@ existing data.
 
 ## Sound
 
+- **A sound given as a set of recordings draws one for every playing** (#1403, eu07/maszyna#501), as
+  `soundmain: [ a.wav b.wav ]` of a contactor or a coupler. One was drawn as the vehicle was loaded and played to the end
+  of the run. A loop, a sound with `soundbegin:` and one given by `soundset:` keep the recording drawn at the load. A
+  recording of the set which isn't there no longer silences it. Notices: players in vehicles with such sets. Needs: nothing.
+- **A vehicle loaded or unloaded by the `Load=` or `UnLoad=` command of a scenery sounds as it should** (#1369). The sound
+  of the loading was played for the unloading and the other way round. Notices: players on sceneries with these commands.
+  Needs: nothing.
 - **The sounds of the ETCS come from the cab** (#1344), not from the middle of the vehicle. Notices: players in the cab
   of the Impuls family, of the Vectrons and of one EP09. Needs: nothing.
 - **The closing sound of the motor blowers plays from its beginning** (#1370). It could start at a random
@@ -1473,8 +1486,11 @@ existing data.
 - **The number and the km of a switch can be cleared, and new or copied switch templates get a name of their own**
   (#1359). With two of one name "Place this switch" laid the first. Notices: scenery authors. Needs: nothing.
 - **One undo takes back a turntable placed, and one a track led to it** (#1359). The tools work with the history of
-  changes full. **Discard in the Models window goes back to the last save** (#1358), not to the opening of the model,
-  and the level a part glows below follows a slow drag. Notices: editor users. Needs: nothing.
+  changes full, at 200 steps (#1358, #1469): a line laid anew with its crossovers or a slip of another template isn't
+  taken back at once, a signal moved by its handles takes its indicators along, and new track is fitted to the terrain.
+  Laying track then drops up to 12 of the oldest steps at once. **Discard in the Models window goes back to the last
+  save** (#1358), not to the opening of the model, and the level a part glows below follows a slow drag. Notices: editor
+  users. Needs: nothing.
 - **The origin of the scenery set in the editor counts at once** (#1359) for the maps, the parcels, the forest data and
   the live weather, without a new load. Notices: scenery authors. Needs: nothing.
 - **The fouling points around the camera follow the camera** (#1359), and the list stays while a click on a row flies
