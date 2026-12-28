@@ -41,9 +41,16 @@ download then has the unsigned binaries, and the job `sign` is red.
    trusted build system GitHub.com, the policy `test-signing` with the test certificate and the user "CI builds" as a
    submitter, and the artifact configuration `windows` from `.signpath/` of the StarterNG repository. Until it is there,
    StarterNG gets neither the secret nor the variable below.
-3. GitHub: the secret `SIGNPATH_API_TOKEN`, the API token of "CI builds", in both repositories.
-4. GitHub: the variable `SIGNPATH_SIGNING_POLICY` with the value `test-signing`, in both repositories.
-5. Run the workflow by hand on the branch of the trial. The job `sign` prints the signature of each file.
+3. GitHub: the [SignPath app](https://github.com/apps/signpath) in the organisation, for the selected repositories only.
+   Without it SignPath refuses every request ("Failed to retrieve GitHub App token"). It asks for write access to the
+   administration of the repositories and of the organisation. It has `maszyna` since 2026-12-28; StarterNG is to be added.
+4. GitHub: the secret `SIGNPATH_API_TOKEN`, the API token of "CI builds", in both repositories.
+5. GitHub: the variable `SIGNPATH_SIGNING_POLICY` with the value `test-signing`, in both repositories.
+6. Run the workflow by hand on the branch of the trial. The job `sign` prints the signature of each file; `UnknownError` is
+   what Windows says of the test certificate, whose root it doesn't trust.
+
+The game was signed this way on 2026-12-28, both variants, with the test certificate. Apart from the signature the files are
+the ones that were built, with the same build ids, so the symbol store fits the signed binaries too.
 
 SignPath doesn't read the XML files from the repository. A change to one is pasted there by hand. The open source
 subscription refuses the attribute `description` of `authenticode-sign`: it puts a text of its own there.
