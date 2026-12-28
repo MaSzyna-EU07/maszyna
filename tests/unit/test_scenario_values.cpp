@@ -128,6 +128,15 @@ TEST_CASE("camera gives the same place, turn and number from its text and from i
 		CHECK(fromText == record);
 		CHECK(applied([&fromText] { ApplyCamera(fromText); }) == applied([&record] { ApplyCamera(record); }));
 	}
+	// a camera without a number of its own is the next one
+	statement_text unnumbered{"camera -5.5 2 300 0 90 0 endcamera"};
+	CHECK(ReadCamera(unnumbered.parser).number == -1);
+	// one which isn't closed ends with the file, with the values it has
+	statement_text unclosed{"camera 1 2 3 4 5 6"};
+	auto const values{ReadCamera(unclosed.parser)};
+	CHECK(values.position == glm::dvec3{1.0, 2.0, 3.0});
+	CHECK(values.angles == glm::dvec3{4.0, 5.0, 6.0});
+	CHECK(values.number == -1);
 }
 
 TEST_CASE("sky, time and lua give the same values from their text and from their records") {

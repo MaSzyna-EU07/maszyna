@@ -13,7 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTerrainStreamer.hpp"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "scene/scene.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "world/powerline_pole.h"
 

@@ -976,7 +976,8 @@ uint16_t TTrain::id()
 {
 	if (vid == 0)
 	{
-		vid = ++simulation::prev_train_id;
+		static std::uint16_t last_id{0}; // given to the train which asked for one before
+		vid = ++last_id;
 		WriteLog(std::format("net: assigning id {} to vehicle {}", vid, Dynamic()->name()), logtype::net);
 	}
 	return vid;

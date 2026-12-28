@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneeditor.h"
 #include "scene/scenenodegroups.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
 #include "world/MemCell.h"

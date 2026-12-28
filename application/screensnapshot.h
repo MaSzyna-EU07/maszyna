@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 struct python_rt;
 class script_screen;
+class TModel3d;
 
 // the screens of the cab of the player, as the phones are given them. read from the game on the main thread
 namespace screen_snapshot
@@ -35,6 +36,9 @@ struct Monitor
 	std::weak_ptr<script_screen> script;
 	std::weak_ptr<std::vector<glm::vec2>> touches;
 	screen_islands::Part part;
+	// the cab it is in and the material which shows the image. only good until the cab changes: for one just got from Current()
+	TModel3d const *model{nullptr};
+	int material{0};
 };
 
 // the monitors of the occupied cab
@@ -56,7 +60,8 @@ class Monitors
 // makes a jpeg file of the image the monitor shows now; touches nothing of the game, so any thread may call it. empty when there
 // is no image newer than serial, which is updated
 std::function<std::string()> Take(Monitor const &monitor, std::uint64_t &serial);
-// a click on the monitor, 0 to 1 from its top left corner
+// a click on the monitor, 0 to 1 from its top left corner: the control of the cab which lies over the image there is clicked, or
+// the script is told of it when there is none
 void Touch(Monitor const &monitor, float x, float y);
 
 } // namespace screen_snapshot

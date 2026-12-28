@@ -3,7 +3,7 @@
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "vehicle/Train.h"

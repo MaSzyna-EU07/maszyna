@@ -10,14 +10,19 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/screensnapshot.h"
 
+#include "input/drivermouseinput.h"
 #include "model/Model3d.h"
 #include "rendering/common/uvtriangles.h"
 #include "scripting/PyInt.h"
 #include "scripting/scriptscreens.h"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
+#include "vehicle/Gauge.h"
 #include "vehicle/Train.h"
 #include "stb/stb_image_write.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
 #include <array>
@@ -25,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <mutex>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 
 namespace
@@ -69,7 +75,107 @@ void addMonitors(std::vector<screen_snapshot::Monitor> &monitors, TTrain::Shared
 	if (parts.empty())
 		parts.emplace_back();
 	for (std::size_t i = 0; i < parts.size(); ++i)
-		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen.python, screen.script, screen.touches, parts[i]);
+		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen.python, screen.script, screen.touches, parts[i], screen.model, screen.material);
+}
+
+// a submodel of the cab where it is now
+struct PlacedPart
+{
+	TSubModel const *submodel;
+	glm::mat4 frame;
+};
+
+using Gauges = std::unordered_map<TSubModel const *, TGauge const *>;
+
+void addGauge(Gauges &gauges, TGauge const &gauge)
+{
+	for (auto const *submodel : {gauge.SubModel, gauge.SubModelOn})
+		if (submodel != nullptr)
+			gauges.try_emplace(submodel, &gauge);
+	for (auto const &mirror : gauge.mirrors())
+		addGauge(gauges, mirror);
+}
+
+// what the gauge does to its submodel now (TGauge::UpdateAnimation())
+glm::mat4 motionOf(TGauge const &gauge)
+{
+	auto const shown{gauge.ScaledValue(gauge.GetValue())};
+	if (gauge.turns())
+		return glm::rotate(glm::mat4{1.f}, glm::radians(360.f * shown), glm::vec3{0.f, 1.f, 0.f});
+	return gauge.slides() ? glm::translate(glm::mat4{1.f}, glm::vec3{0.f, 0.f, shown}) : glm::mat4{1.f};
+}
+
+// the submodels shown from the given one on, with those under them. the controls take the parts under them along: the keypad on the
+// back of a page of a screen comes to the front with the page
+void addShown(std::vector<PlacedPart> &parts, TSubModel *submodel, glm::mat4 const &parent, Gauges const &gauges)
+{
+	for (; submodel != nullptr; submodel = submodel->NextGet())
+	{
+		if (submodel->iVisible == 0)
+			continue;
+		auto frame{parent};
+		if (auto *const matrix{submodel->GetMatrix()}; matrix != nullptr)
+			frame *= glm::make_mat4(matrix->readArray());
+		if (auto const gauge{gauges.find(submodel)}; gauge != gauges.end())
+			frame *= motionOf(*gauge->second);
+		parts.emplace_back(submodel, frame);
+		addShown(parts, submodel->ChildGet(), frame, gauges);
+	}
+}
+
+// the places of the cab where the material shows the place of its texture, each with the submodel it is on
+std::vector<std::pair<TSubModel const *, screen_islands::Spot>> spotsOf(std::vector<PlacedPart> const &parts, material_handle const material, glm::vec2 const &texture)
+{
+	std::vector<std::pair<TSubModel const *, screen_islands::Spot>> spots;
+	for (auto const &[submodel, frame] : parts)
+	{
+		if (submodel->GetMaterial() != material)
+			continue;
+		gfx::ForEachTriangle(submodel, [&frame] { return frame; }, [&spots, &texture, submodel](screen_islands::Corners const &corners, screen_islands::Triangle const &uvs) {
+			if (auto const spot{screen_islands::SpotOf(corners, uvs, texture)})
+				spots.emplace_back(submodel, *spot);
+		});
+	}
+	return spots;
+}
+
+// the labels of the controls a click of the mouse on a place of a screen can work, empty where there is none
+struct ControlsAt
+{
+	std::string over; // the topmost of those over the image
+	std::string screen; // the one the screen itself is
+};
+
+ControlsAt controlsAt(TModel3d const &model, material_handle const material, glm::vec2 const &texture)
+{
+	// m, a lever or a wheel which happens to be in front of the screen is farther
+	float constexpr reach{0.02f};
+	auto const &train{*simulation::Train};
+	Gauges gauges;
+	for (auto const &[label, gauge] : train.Controls())
+		addGauge(gauges, *gauge);
+	std::vector<PlacedPart> parts;
+	addShown(parts, model.Root, glm::mat4{1.f}, gauges);
+	auto const spots{spotsOf(parts, material, texture)};
+	ControlsAt result;
+	auto highest{0.f};
+	for (auto const &[submodel, frame] : parts)
+	{
+		auto const label{train.GetLabel(submodel)};
+		if (label.empty())
+			continue;
+		gfx::ForEachTriangle(submodel, [&frame] { return frame; }, [&spots, &highest, &result, &label](screen_islands::Corners const &corners, screen_islands::Triangle const &) {
+			for (auto const &[screen, spot] : spots)
+				if (auto const distance{screen_islands::Over(spot, corners, reach)}; distance.value_or(0.f) > highest)
+				{
+					highest = *distance;
+					result.over = label;
+				}
+		});
+	}
+	if (false == spots.empty())
+		result.screen = train.GetLabel(spots.front().first);
+	return result;
 }
 
 std::string jpegOf(screen_islands::Image const &image)
@@ -130,8 +236,16 @@ std::function<std::string()> Take(Monitor const &monitor, std::uint64_t &serial)
 
 void Touch(Monitor const &monitor, float const x, float const y)
 {
-	if (auto const touches{monitor.touches.lock()})
-		touches->push_back(screen_islands::Place(monitor.part, x, y));
+	auto const touches{monitor.touches.lock()};
+	if (touches == nullptr)
+		return;
+	auto const place{screen_islands::Place(monitor.part, x, y)};
+	auto const controls{monitor.model != nullptr && monitor.material > 0 ? controlsAt(*monitor.model, monitor.material, place) : ControlsAt{}};
+	// as with the mouse: a control over the image takes the click, one which is the screen shares it with the script
+	if (drivermouse_input::Click(controls.over))
+		return;
+	touches->push_back(place);
+	drivermouse_input::Click(controls.screen);
 }
 
 } // namespace screen_snapshot

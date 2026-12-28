@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "rendering/screenshot.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include <png.h>
