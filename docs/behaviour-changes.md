@@ -422,6 +422,19 @@ existing data.
   that limit when the last track had no speed of its own. Before a last track closed with the speed 0 it plans the stop
   at its beginning from afar, and a train standing at the end of a track goes on once a turntable is set to it. Notices:
   the AI at dead ends and turntables. Needs: nothing.
+- **A train taken over by walking to the cab of its AI driver keeps its timetable and orders** (#1405). The driver of
+  the player, who has none, took the place of the AI one, so the AI given the controls back drove on without a
+  timetable. The driver of the train stays now, as after taking the controls with the key in its cab. A player already
+  in charge of a train of their own keeps their own driver, as before. Notices: players who walk through a train the
+  AI drives. Needs: nothing.
+- **A player walking through a train the AI drives leaves it the cab it drives from** (#1411). Each vehicle the player
+  came to took the train over with its own cab: with that one facing the other way the direction of the train turned
+  round on the move, its power went off, and two motor cars could work against each other. A player who drives the
+  train takes the cab as before. Notices: players who walk through a multiple unit driven by the AI. Needs: nothing.
+- **The AI given the controls back in a standing train keeps to the speed limits** (#1413). It could set off without
+  knowing its direction, take its speed for zero and keep the power on past the limits, the stops and the signals, or
+  not set off at all. Notices: players who take the controls at a stand and give them back; seen in the EN57. Needs:
+  nothing.
 - **Taking over the cab of an AI driver on the move no longer ends the game** (#1393). The other vehicles of the train kept
   the driver deleted at the takeover, and the game closed at the next event of a track. They belong to the driver of the
   player now. Notices: players who walk to a cab the AI drives, as from the rear vehicle of an EN57. Needs: nothing.
@@ -456,6 +469,20 @@ existing data.
 - **The hints tell the driver to hold the force of the EP brake** (#1398, eu07/maszyna#629). Once the force is right, "Lap
   train brake" is shown until the handle is in the position which holds it. Only with the FVel6 handle, the one of most
   EN57 and of the ED72. Notices: players of these units with the hints on. Needs: nothing.
+- **A click on any part of a control of the cab works it** (#1457), and hovering over it shows the tooltip. Before,
+  only the submodel named in the `.mmd` took it, not the ones under that one: the handle of the brake valve and the
+  grip of the reverser in the EP07, or the lit cap of a push button. A right click there gives the command of the
+  right button where the control has one, in place of looking around. A part which is a control of its own stays that
+  control, a screen is clicked for itself, and what stands on a desk named for a control the vehicle doesn't have
+  isn't a part of it. Notices: drivers using the mouse. Needs: nothing.
+- **A mission can teach driving in the cab, one command at a time** (#1456). With a file `<name>.lesson.json` beside
+  `<name>.scn` a bar at the top of the window shows the number of the step, a command and the key the player has for
+  it. A yellow glow follows the shape of the control or the gauge meant, outside of it, and when that is out of view
+  an arrow at the edge of the window points to it. The game sees by itself that a step is done, passes over the ones
+  done already and goes back to one undone since, unless the file has it done once for all. At the end "Lesson
+  completed" shows for 6 seconds, or for 20 with the closing text of the file; "Stop the lesson" ends it at any time.
+  A mistake in the file goes to `errors.txt`, and the mission starts without the lesson. Notices: players of missions
+  with such a file; without it nothing changes. Needs: the file, see the data keys.
 - **Both cabs of a unit nothing is known about show the same distance run.** The state of the odometer made up for such a
   vehicle came from its whole name, the letter of the car included, so the two cabs of a unit (EN76-022a and EN76-022d,
   EN57-001ra and EN57-001rb) started from different ones. It comes from the name of the unit now. The states saved in
@@ -638,6 +665,13 @@ existing data.
   players who shift the hours of a scenario or drive through midnight. Needs: nothing.
 - **Hail in a METAR report doesn't turn a storm into a snowfall** (#1367). `GR`, `GS` and `PL` go with the rain or the
   snow of the report, and alone with the temperature. Notices: players with the live weather in summer. Needs: nothing.
+- **Models which a scenery edited since its last compile refers to are made at the start** (#1468). In a scenario
+  loaded from its packages, with the surroundings streamed around the camera, an event, a signal, a support of the
+  catenary, a turntable or a Lua script (`model_settexture_n`) added later could name a model which wasn't made yet:
+  the event did nothing, or the log said `can't find model instance`. For a name it doesn't have, the load reads
+  through the tiles of the surroundings, 0.4 to 1.1 s on the largest sceneries at hand, and at each load as long as
+  the name is nowhere. A new event made in `eu07-package` goes into the logic, not into a tile read only near the
+  camera. Notices: scenery authors. Needs: nothing.
 - **Past a section insulator without a power source the wires take the source of the chain** (#1365), as the editor
   showed it, not that of an insulator before it, and of several insulators the nearest one counts, whatever their order
   in the file. Notices: authors of the new catenary, and players by the voltage past such an insulator, where one before
@@ -1229,6 +1263,16 @@ existing data.
   of the Impuls family, of the Vectrons and of one EP09. Needs: nothing.
 - **The closing sound of the motor blowers plays from its beginning** (#1370). It could start at a random
   place. Notices: players in the cab. Needs: nothing.
+- **The hiss of the driver's brake valve fades out** (#1269, eu07/maszyna#650) in up to about half a second; it was
+  cut off at once. One with a recording of its own for the end (`soundend:`) is ended by that, as before. **The
+  recording of the stop of the motor blowers starts as they are switched off**, not once the fan has nearly stopped,
+  some seconds later. Blowers without that recording, or with a sound made of several samples, follow the revolutions
+  down as before. Notices: players in the cab. Needs: nothing.
+- **The sounds of a pantograph come from where it stands** (#1410, eu07/maszyna#377). They came from the same distance
+  on the other side of the middle of the vehicle, over the cab in the end cars of the Elf and the Impuls, and in some
+  vehicles, as the EN71AKS, the touch of the wire and the drop weren't heard at all. A pantograph the model doesn't
+  have makes no sound. Notices: players near a vehicle whose pantographs aren't placed alike at both ends. Needs:
+  nothing.
 - **The permit to open the doors is heard only at the side it was granted for** (#1397, eu07/maszyna#647), also in a vehicle
   turned round in the train. It was heard at both. Notices: players at the platform or in the cab of the Impuls and the
   EN57AL. Needs: nothing.
@@ -1276,6 +1320,9 @@ existing data.
 - **The images of the cab screens leave the graphics card once their cab is gone** (#1399, eu07/maszyna#711), after about ten
   minutes; those of every cab visited stayed until the end of the game. Notices: players who change between vehicles with
   screens, by less video memory taken. Needs: nothing.
+- **The wipers clear the glass of the cab the player is in** (#1092) also when the other cab is the active one
+  (`AutomaticCabActivation=No`). The water on the glass went by the wipers of the other end. Notices: players in the
+  rain in a cab they haven't activated. Needs: nothing.
 - **The loading screen turns its wheel all the time and stays from the start to the first picture of the simulation.** The
   wheel of `textures/ui/loading_wheel` turns, where its place was left empty before. The window is black rather than white
   until the renderer is ready, and the loading screen is there before the scenario is opened. It's drawn by a thread of
@@ -1509,6 +1556,10 @@ existing data.
   without that letter, or was saved by the editor so.
 - **Fixed: catenary chains lost their fittings in the editor** (#1365). A chain joined, cut or moved to another file
   keeps its disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
+- **A catenary file typed in another case is the file the scenery has already** (#1467), also with other slashes or
+  with `./`: in "Target file" of a chain moved and in "Catenary file" of new poles. `NET.txt` beside `net.txt` counted
+  as a second file, and on Windows the save wrote one over the other, so the entries of one of them were lost.
+  Notices: authors of the new catenary. Needs: nothing.
 - **A `terrain.yaml` which couldn't be read whole isn't written over** (#1360), also when only its file of the patches
   is missing. The editor says so as it opens and saves the scenery without the terrain; the changes of the terrain count
   as not saved. Before, the next save of a changed terrain put a nearly empty description over the file. Notices:
@@ -1658,6 +1709,7 @@ All optional; without the key everything is as before. The data files are in the
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
 | `data/smokesource_*.txt` `max_particles: <n>` | The most particles one source of the smoke has at a time, 500 without the key or with a number under 1, and 8192 at most, times `gfx.smoke.fidelity`. A source which gives off more than its cap replaces its oldest ones, so a dense or a long lived smoke needs a higher cap; the particles cost time. | The templates of such smoke. | #1489 |
 | `.mmd` `internaldata:` `destinationsigntype: electronic\|printed` | The kind of the destination sign. An `electronic` one is blank without power and on a carriage left without an engine; a `printed` one shows its destination all the time, also when it is lit from behind and the light is off. Without the key a sign is electronic if its submodel gives light. Any other word is reported in `errors.txt`. | Vehicles with a printed sign lit from behind. | #1490 |
+| `<name>.lesson.json` beside `<name>.scn` | A lesson of driving in the cab, see Cab controls. What a step and the end can have is in `application/drivinglesson.h`, the names in the file in `drivinglesson.cpp`. | Missions which are to teach. | #1456 |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
