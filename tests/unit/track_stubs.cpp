@@ -26,6 +26,7 @@
 #include "tools/package/packageevents.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationstateserializer.h"
 #include "rendering/renderer.h"
 #include "input/messaging.h"
 #include "utilities/Logs.h"
@@ -107,6 +108,8 @@ memory_table Memory; // NOSONAR the engine's extern global, simulation/simulatio
 path_table Paths; // NOSONAR the engine's extern global, simulation/simulation.h
 instance_table Instances; // NOSONAR the engine's extern global, simulation/simulation.h
 scene::basic_region *Region{nullptr}; // NOSONAR the engine's extern global, simulation/simulation.h
+state_manager::state_manager() = default;
+state_manager::~state_manager() = default;
 state_manager State; // NOSONAR the engine's extern global, simulation/simulation.h
 world_environment Environment; // NOSONAR the engine's extern global, simulation/simulationenvironment.h
 bool is_ready{false}; // NOSONAR the engine's extern global, simulation/simulation.h
