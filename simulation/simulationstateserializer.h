@@ -172,7 +172,9 @@ struct deserializer_state {
 	using deserializefunctionbind = std::function<void()>;
 	std::unordered_map<
 	    std::string,
-	    deserializefunctionbind> functionmap;
+	    deserializefunctionbind,
+	    transparent_string_hash,
+	    std::equal_to<>> functionmap;
 
 	deserializer_state(std::string const &File, cParser::buffertype const Type, const std::string &Path, bool const Loadtraction)
 	    : scenariofile(File), input(File, Type, Path, Loadtraction) { }

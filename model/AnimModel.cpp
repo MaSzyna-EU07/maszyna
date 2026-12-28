@@ -423,7 +423,7 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, Where
 
 // keeps a value of the Block (lights or lightcolors) of a model which couldn't be read. which lights it has isn't known, so
 // the words go out as they came in
-void TAnimModel::keepMissingLight( std::string_view const Block, int const Index, std::string const &Word )
+void TAnimModel::keepMissingLight( std::string_view const Block, int const Index, std::string_view const Word )
 {
     if( m_missingmodel.empty() ) { return; }
     if( Index == 0 ) {

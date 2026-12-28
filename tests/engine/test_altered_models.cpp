@@ -11,14 +11,16 @@
 #include "utilities/parser.h"
 
 #include <algorithm>
+#include <format>
 #include <memory>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
-TAnimModel *made(test::Model &Shape, std::string const &Name)
+TAnimModel *made(test::Model &Shape, std::string_view const Name)
 {
 	scene::node_data data;
 	data.name = Name;
@@ -165,7 +167,7 @@ TEST_CASE("altered models: the list is what a walk of the table gives, whatever 
 		switch (pick(10))
 		{
 		case 0:
-			table.insert(made(gate, step % 2 == 0 ? std::string{} : "later " + std::to_string(step)));
+			table.insert(made(gate, step % 2 == 0 ? std::string{} : std::format("later {}", step)));
 			break;
 		case 1:
 			if (auto *model{any()}; model != nullptr && table.sequence().size() > 20)

@@ -136,7 +136,7 @@ TEST_CASE("the camera asks for the tiles of version 8 within its reach, the ones
 	// a row of tiles of 1024 m along x, the camera in the middle of the first, looking towards +x
 	std::vector<glm::dvec3> const middles{{0.0, 0.0, 0.0}, {1024.0, 0.0, 0.0}, {-1024.0, 0.0, 0.0}, {3072.0, 0.0, 0.0}, {6144.0, 0.0, 0.0}};
 	std::vector<bool> loaded(middles.size(), false);
-	std::vector<double> const sides(middles.size(), 1024.0);
+	std::vector const sides(middles.size(), 1024.0);
 	glm::dvec3 const camera{0.0, 0.0, 0.0};
 	glm::dvec3 const ahead{1024.0, 0.0, 0.0};
 	// reach 2000 m: the square of the tile at 3072 m begins 2560 m away, out of it
@@ -181,7 +181,7 @@ TEST_CASE("a region of the logic of 8192 m is asked for by the nearest point of 
 	// a tile of 1024 m and a region of 8192 m whose square begins 3000 m from the camera, then one that begins 6000 m from it
 	std::vector<glm::dvec3> const middles{{0.0, 0.0, 0.0}, {7096.0, 0.0, 0.0}, {10096.0, 0.0, 0.0}};
 	std::vector<bool> const loaded(middles.size(), false);
-	std::vector<double> const sides{1024.0, 8192.0, 8192.0};
+	std::vector const sides{1024.0, 8192.0, 8192.0};
 	glm::dvec3 const camera{0.0, 0.0, 0.0};
 	auto const asked{scene::ask_tiles(middles, loaded, sides, camera, camera, 3500.0, 1024.0)};
 	CHECK(asked.load == std::vector<std::size_t>{0, 1});
@@ -201,7 +201,7 @@ TEST_CASE("the ring before the first frame is made where the player's vehicle st
 	// and the tile of the start is the first asked for: not the one around the centre of the planet, where the camera was at the load
 	std::vector<glm::dvec3> const middles{{3584.0, 0.0, -2048.0}, {0.0, 0.0, 0.0}};
 	std::vector<bool> const loaded(middles.size(), false);
-	std::vector<double> const sides(middles.size(), 1024.0);
+	std::vector const sides(middles.size(), 1024.0);
 	auto const asked{scene::ask_tiles(middles, loaded, sides, onVehicle, onVehicle, 2000.0, 1024.0)};
 	CHECK(asked.load == std::vector<std::size_t>{0});
 }

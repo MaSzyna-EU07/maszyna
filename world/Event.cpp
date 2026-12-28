@@ -526,11 +526,11 @@ updatevalues_event::Load( Values const &Read ) {
     if( Read.text ) { //"*" - nie brac command pod uwage
         m_input.flags |= flags::text;
     }
-    if( Read.value1 ) { //"*" - nie brac val1 pod uwage
+    if( Read.value1.has_value() ) { //"*" - nie brac val1 pod uwage
         m_input.data_value_1 = *Read.value1;
         m_input.flags |= flags::value1;
     }
-    if( Read.value2 ) { //"*" - nie brac val2 pod uwage
+    if( Read.value2.has_value() ) { //"*" - nie brac val2 pod uwage
         m_input.data_value_2 = *Read.value2;
         m_input.flags |= flags::value2;
     }
@@ -806,10 +806,10 @@ putvalues_event::Load( Values const &Read, scene::scratch_data &Scratchpad, std:
     }
     // update data, previously stored in params 0, 1, 2
     m_input.data_text = token;
-    if( Read.value1 ) {
+    if( Read.value1.has_value() ) {
         m_input.data_value_1 = *Read.value1;
     }
-    if( Read.value2 ) {
+    if( Read.value2.has_value() ) {
         m_input.data_value_2 = *Read.value2;
     }
 }
@@ -1073,8 +1073,8 @@ TController * reporting_driver( TDynamicObject const &vehicle ) {
 // the parts of the cell the parameter of whois has written
 int cell_parts( unsigned int const parameter ) {
 
-    using enum basic_event::flags;
-    return static_cast<int>( parameter & ( text | value1 | value2 ) );
+    using flags = basic_event::flags;
+    return static_cast<int>( parameter & ( flags::text | flags::value1 | flags::value2 ) );
 }
 
 // +48
@@ -1672,7 +1672,7 @@ void
 sound_event::Load( Values const &Read ) {
 
     m_soundmode = Read.mode;
-    if( Read.channel ) {
+    if( Read.channel.has_value() ) {
         m_soundradiochannel = *Read.channel;
     }
 }
@@ -2053,7 +2053,7 @@ animation_event::Load( Values const &Read ) {
 
 // the animation of a .vmd file, in the folder of the models
 void
-animation_event::loadFile( std::string const &File ) {
+animation_event::loadFile( std::string_view const File ) {
 
     m_animationfilename = File;
     // the name comes from the data: a path leading out of the folder of the simulator isn't opened, and reads as empty
@@ -2364,10 +2364,10 @@ void
 switch_event::Load( Values const &Read ) {
 
     m_switchstate = Read.state;
-    if( Read.rate ) {
+    if( Read.rate.has_value() ) {
         m_switchmoverate = *Read.rate;
     }
-    if( Read.delay ) {
+    if( Read.delay.has_value() ) {
         m_switchmovedelay = *Read.delay;
     }
 }
@@ -2574,16 +2574,16 @@ void
 buckle_event::Load( Values const &Read ) {
 
     m_buckle.amplitude = std::clamp( Read.amplitude, 0.f, static_cast<float>( 1000.0 * track_buckle::most_amplitude ) );
-    if( Read.length ) {
+    if( Read.length.has_value() ) {
         m_buckle.length = *Read.length;
         if( m_buckle.length > 0.f ) {
             m_buckle.length = std::clamp( m_buckle.length, static_cast<float>( track_buckle::least_length ), static_cast<float>( track_buckle::most_length ) );
         }
     }
-    if( Read.centre ) {
+    if( Read.centre.has_value() ) {
         m_buckle.centre = *Read.centre;
     }
-    if( Read.side ) {
+    if( Read.side.has_value() ) {
         if( *Read.side > 0.f ) {
             m_buckle.side = 1;
         }
@@ -2730,8 +2730,7 @@ void
 visible_event::run_() {
 
     for( auto const &target : m_targets ) {
-        auto const &name { std::get<std::string>( target ) };
-        if( simulation::kept_models::Expected( name ) ) {
+        if( auto const &name { std::get<std::string>( target ) }; simulation::kept_models::Expected( name ) ) {
             // a model the streaming makes later or lets go of
             if( auto *model { simulation::Instances.find( name ) }; model != nullptr ) { model->visible( m_visible ); }
             else { simulation::kept_models::For( name ).visible = m_visible; }
