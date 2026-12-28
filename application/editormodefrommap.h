@@ -103,6 +103,7 @@ class MapImport final : public editor_tool
 		std::function<std::vector<heightmap::chunk_key>()> chunks; // all of the terrain
 		std::function<bool(heightmap::chunk_key const &Key)> chunkThere;
 		std::function<bool(glm::dvec2 const &Plan, bool Load, double &Height)> height; // of the heightmap; Load: from its file when it isn't in memory
+		std::function<bool(glm::dvec2 const &Plan, double &Height)> groundUnder; // of the heightmap without the embankments led into it, read from its file too
 		std::function<float()> roadOffset; // m over the ground the roads are laid at
 		std::function<void(editor_road::record Record)> keepRoads; // as a step to take back
 		std::function<bool(char const *Label, model_set_ref &Set)> chooseSet;
@@ -233,6 +234,7 @@ class MapImport final : public editor_tool
 	void startLaying();
 	void layNext();
 	void layRoads(Rectangle const &Within);
+	bool underBridge(glm::dvec2 const &Plan, std::vector<glm::dvec2> const &Road) const;
 	void remark(std::string Text, glm::dvec2 const &At);
 	void noteCrossings(std::vector<road_node *> const &Roads);
 	void finishLaying();
@@ -241,6 +243,7 @@ class MapImport final : public editor_tool
 	void makeWaters(bool Streams);
 	void makeNextWater();
 	bool bridgeWanted(geo_data::Feature const &Bridge) const;
+	Bridge bridgeOf(geo_data::Feature const &Of) const;
 	void waysBy(Bridge &Of) const;
 	void putBridges();
 	bool streamWanted(geo_data::Feature const &Stream) const;

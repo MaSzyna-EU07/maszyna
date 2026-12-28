@@ -1392,6 +1392,17 @@ bool terrain_streamer::height_at(double const X, double const Z, double &Height,
 	return true;
 }
 
+bool terrain_streamer::ground_at(double const X, double const Z, double &Height)
+{
+	if (double seen{0.0}; false == height_at(X, Z, seen, true))
+		return false;
+	auto const *chunk{terrain_at(X, Z)};
+	if (chunk == nullptr)
+		return false;
+	Height = chunk->data().ground_at(X, Z);
+	return true;
+}
+
 void terrain_streamer::gather_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const
 {
 	gather_cells(Min, Max, false, Out);

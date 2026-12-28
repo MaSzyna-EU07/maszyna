@@ -105,6 +105,8 @@ struct chunk_data
 	float height(int const Ix, int const Iz) const { return heights[static_cast<std::size_t>(Iz) * side() + Ix]; }
 	// height of the surface at specified world point, the way the full grid is triangulated; points outside are clamped to the chunk
 	double height_at(double const X, double const Z) const;
+	// height of the ground under what the modifiers shape
+	double ground_at(double const X, double const Z) const { return height_in(base.empty() ? heights : base, X, Z); }
 	// as above, from provided heights of the grid points of the chunk
 	double height_in(std::vector<float> const &Heights, double const X, double const Z) const;
 	// a grid point of the triangle height_in() reads a height from, and its share in that height

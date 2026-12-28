@@ -19,6 +19,7 @@
 
 #include "editor/editorBridgePlan.hpp"
 #include "editor/editorGeoLines.hpp"
+#include "editor/editorGeometry.hpp"
 #include "editor/editorPowerData.hpp"
 #include "editor/editorRailData.hpp"
 #include "editor/editorRailSource.hpp"
@@ -502,12 +503,23 @@ TEST_CASE("bridge from the map: what goes over it is told from what runs under i
 	CHECK_FALSE(decks.InTheWay({-3.0, 10.0, 0.0})); // the road coming on
 	// kept beside the model, from where it stands
 	std::stringstream file;
-	bridge_plan::Write(file, deck, {20.0, 10.0, 0.0});
+	bridge_plan::Write(file, {deck, {{{1.5, -2.0}, 9.25f, 4.5f}}}, {20.0, 10.0, 0.0});
 	auto const moved{bridge_plan::Read(file, {120.0, 10.0, 0.0})};
 	REQUIRE(moved.has_value());
 	CHECK(moved->half == doctest::Approx(4.0));
 	REQUIRE(moved->line.size() == 3);
 	CHECK(moved->line[2].x == doctest::Approx(140.0));
+	// what was changed under it stays where it was made
+	file.clear();
+	file.seekg(0);
+	auto const opening{bridge_plan::ReadOpening(file)};
+	REQUIRE(opening.has_value());
+	CHECK(opening->deck.line[2].x == doctest::Approx(40.0));
+	REQUIRE(opening->ground.size() == 1);
+	CHECK(opening->ground[0].before == doctest::Approx(9.25));
+	CHECK(opening->ground[0].after == doctest::Approx(4.5));
+	std::stringstream older{"4.0\n0 0 0\n9 0 0\n"};
+	CHECK_FALSE(bridge_plan::ReadOpening(older).has_value());
 	std::stringstream broken{"4.0\n1 2 3\n"};
 	CHECK_FALSE(bridge_plan::Read(broken, {0.0, 0.0, 0.0}).has_value());
 }
@@ -546,6 +558,89 @@ TEST_CASE("bridge from the map: the ground led to a road is parted by it, the gr
 	auto const gone{bridge_plan::Parted(whole, deck, none)};
 	REQUIRE(gone.has_value());
 	CHECK(gone->empty());
+}
+
+TEST_CASE("bridge from the map: with it deleted the embankment is led over its place again")
+{
+	bridge_plan::Deck const deck{{{0.0, 10.0, 0.0}, {20.0, 11.0, 0.0}, {40.0, 10.0, 0.0}}, 4.0};
+	auto const none = [](std::string const &) { return false; };
+	heightmap::modifier road;
+	road.name = "nmt tor";
+	road.points = {{{-50.0, 1.0}, 9.9, 3.0}, {{0.0, 1.0}, 9.9, 3.0}, {{20.0, 1.0}, 10.9, 3.0}, {{40.0, 1.0}, 9.9, 3.0}, {{90.0, 1.0}, 9.9, 3.0}};
+	for (auto const backwards : {false, true})
+	{
+		CAPTURE(backwards);
+		auto way{road};
+		if (backwards)
+			std::ranges::reverse(way.points);
+		auto const parts{bridge_plan::Parted(way, deck, none)};
+		REQUIRE(parts.has_value());
+		REQUIRE(parts->size() == 2);
+		auto const joined{bridge_plan::Joined(*parts, deck)};
+		REQUIRE(joined.size() == 1);
+		auto low{100.0};
+		auto high{0.0};
+		auto top{0.0};
+		for (auto const &point : joined.front().points)
+		{
+			low = std::min(low, point.position.x);
+			high = std::max(high, point.position.x);
+			top = std::max(top, point.formation);
+			CHECK(point.position.y == doctest::Approx(1.0));
+			CHECK(point.half_width == doctest::Approx(3.0));
+		}
+		// from its own end over the bridge and onto the other part
+		CHECK(std::min(low, 40.0 - high) < 0.0);
+		CHECK(high - low > 85.0);
+		CHECK(top == doctest::Approx(10.9).epsilon(0.005));
+		// along the way, never back
+		auto const &points{joined.front().points};
+		for (std::size_t i = 1; i < points.size(); ++i)
+			CHECK((points[i].position.x - points[i - 1].position.x) * (points.back().position.x - points.front().position.x) > 0.0);
+	}
+	// one side alone has nothing to go on to, and what ends under the bridge isn't led over it
+	auto lonely{road};
+	lonely.points.resize(2);
+	CHECK(bridge_plan::Joined({lonely}, deck).empty());
+	auto low{*bridge_plan::Parted(road, deck, none)};
+	for (auto &part : low)
+		for (auto &point : part.points)
+			point.formation = 4.0;
+	CHECK(bridge_plan::Joined(low, deck).empty());
+}
+
+TEST_CASE("bridge from the map: no wider than what goes over it needs")
+{
+	bridge_plan::Deck const wide{{{0.0, 10.0, 0.0}, {20.0, 10.0, 0.0}, {40.0, 10.0, 0.0}}, 7.0};
+	auto deck{wide};
+	bridge_plan::Fit(deck, {{-1.0, 5.0}, {-1.0, 5.0}, {-1.0, 5.0}});
+	CHECK(deck.half == doctest::Approx(4.0));
+	CHECK(deck.line[0].z == doctest::Approx(2.0));
+	CHECK(deck.line[2].z == doctest::Approx(2.0));
+	CHECK(deck.Over({20.0, 5.0}).has_value());
+	auto const same = [&wide](std::vector<std::pair<double, double>> const &Spans) {
+		auto fitted{wide};
+		bridge_plan::Fit(fitted, Spans);
+		return fitted.half == wide.half && fitted.line == wide.line;
+	};
+	CHECK(same({}));
+	CHECK(same({{-6.5, 6.5}, {-6.5, 6.5}, {-6.5, 6.5}})); // as wide as the map gives it
+	CHECK(same({{-3.0, 3.0}, {-3.0, 6.0}, {-3.0, 3.0}})); // a road comes on from aside
+	// one that comes on at an end does it on the bank, and the deck is as wide as the road over it
+	auto joined{wide};
+	bridge_plan::Fit(joined, {{-3.0, 6.0}, {-2.0, 4.0}, {-6.0, 4.0}});
+	CHECK(joined.half == doctest::Approx(4.0));
+	for (auto const &point : joined.line)
+		CHECK(point.z == doctest::Approx(1.0));
+}
+
+TEST_CASE("bridge from the map: what crosses it is told from what ends on it")
+{
+	std::vector<glm::dvec2> const bridge{{0.0, 0.0}, {40.0, 0.0}};
+	CHECK(geometry::lines_cross(bridge, {{20.0, -30.0}, {20.0, -5.0}, {22.0, 30.0}}));
+	CHECK_FALSE(geometry::lines_cross(bridge, {{20.0, -30.0}, {20.0, 0.0}}));
+	CHECK_FALSE(geometry::lines_cross(bridge, {{-30.0, 0.0}, {80.0, 0.0}}));
+	CHECK_FALSE(geometry::lines_cross(bridge, {{50.0, -30.0}, {50.0, 30.0}}));
 }
 
 TEST_CASE("bridge from the map: the ground is taken from in the deck, the piers stand off what runs under it")

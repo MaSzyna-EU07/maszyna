@@ -16,7 +16,11 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <istream>
 #include <limits>
+#include <optional>
 #include <ostream>
+#include <ranges>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace bridge_plan
@@ -366,11 +370,101 @@ bool Decks::InTheWay(glm::dvec3 const &Point) const
 	return false == Carrying(Point) && Through(flat(Point));
 }
 
-void Write(std::ostream &Out, Deck const &Of, glm::dvec3 const &Origin)
+namespace
 {
-	Out << std::format("{:.3f}\n", Of.half);
-	for (auto const &point : Of.line)
+
+std::string_view constexpr groundWord{"ground"};
+
+// to the left of the way the deck goes at a point of its line, as Deck::Spot::beside counts it
+glm::dvec2 acrossAt(Deck const &Of, std::size_t const Index)
+{
+	auto const &before{Of.line[Index == 0 ? 0 : Index - 1]};
+	auto const &after{Of.line[std::min(Index + 1, Of.line.size() - 1)]};
+	auto const way{glm::normalize(flat(after) - flat(before))};
+	return {-way.y, way.x};
+}
+
+} // namespace
+
+void Write(std::ostream &Out, Opening const &Of, glm::dvec3 const &Origin)
+{
+	Out << std::format("{:.3f}\n", Of.deck.half);
+	for (auto const &point : Of.deck.line)
 		Out << std::format("{:.3f} {:.3f} {:.3f}\n", point.x - Origin.x, point.y - Origin.y, point.z - Origin.z);
+	Out << std::format("{} {:.3f} {:.3f} {:.3f}\n", groundWord, Origin.x, Origin.y, Origin.z);
+	for (auto const &point : Of.ground)
+		Out << std::format("{:.3f} {:.3f} {:.3f} {:.3f}\n", point.at.x, point.at.y, point.before, point.after);
+}
+
+std::optional<Opening> ReadOpening(std::istream &In)
+{
+	auto deck{Read(In, glm::dvec3{0.0})};
+	In.clear();
+	std::string word;
+	glm::dvec3 origin{0.0};
+	if (false == deck.has_value() || false == static_cast<bool>(In >> word >> origin.x >> origin.y >> origin.z) || word != groundWord)
+		return std::nullopt;
+	Opening opening{.deck = std::move(*deck)};
+	for (auto &point : opening.deck.line)
+		point += origin;
+	GroundPoint point;
+	while (In >> point.at.x >> point.at.y >> point.before >> point.after)
+		opening.ground.push_back(point);
+	return opening;
+}
+
+void Fit(Deck &Of, std::vector<std::pair<double, double>> const &Spans)
+{
+	double constexpr margin{1.0}; // m on both sides, for the railing and somebody walking
+	double constexpr uneven{1.5}; // m the width may change by along the deck: more, and something comes on from aside
+	double constexpr turning{0.5}; // m the middle may move by from a point of the line to the next
+	double constexpr mostEnd{4.0}; // m from the ends of the deck, where what comes on from aside does it on the bank
+	if (Spans.size() != Of.line.size() || Spans.empty())
+		return;
+	auto const widthOf = [](std::pair<double, double> const &Span) { return Span.second - Span.first; };
+	auto const least{std::ranges::min(Spans | std::views::transform(widthOf))};
+	auto const length{Of.Length()};
+	auto const end{std::min(mostEnd, 0.25 * length)};
+	auto most{least};
+	auto along{0.0};
+	// the middle of what goes over the deck, none where something comes on at an end
+	std::vector<std::optional<double>> middles;
+	for (std::size_t i = 0; i < Spans.size(); ++i)
+	{
+		if (i > 0)
+			along += glm::distance(flat(Of.line[i - 1]), flat(Of.line[i]));
+		auto const width{widthOf(Spans[i])};
+		if (width <= least + uneven)
+		{
+			most = std::max(most, width);
+			middles.emplace_back(0.5 * (Spans[i].first + Spans[i].second));
+		}
+		else if (along <= end || along >= length - end)
+			middles.emplace_back(std::nullopt);
+		else
+			return;
+	}
+	auto const half{0.5 * most + margin};
+	if (half >= Of.half)
+		return;
+	// as at the nearest point where nothing does
+	auto const first{static_cast<std::size_t>(std::ranges::find_if(middles, [](std::optional<double> const &Middle) { return Middle.has_value(); }) - middles.begin())};
+	std::fill_n(middles.begin(), first, middles[first]);
+	for (std::size_t i = 1; i < middles.size(); ++i)
+	{
+		if (false == middles[i].has_value())
+			middles[i] = middles[i - 1];
+		if (std::abs(*middles[i] - *middles[i - 1]) > turning)
+			return;
+	}
+	auto line{Of.line};
+	for (std::size_t i = 0; i < line.size(); ++i)
+	{
+		auto const aside{acrossAt(Of, i) * *middles[i]};
+		line[i] += glm::dvec3{aside.x, 0.0, aside.y};
+	}
+	Of.line = std::move(line);
+	Of.half = half;
 }
 
 std::optional<Deck> Read(std::istream &In, glm::dvec3 const &Origin)
@@ -457,6 +551,96 @@ std::optional<std::vector<heightmap::modifier>> Parted(heightmap::modifier const
 		return std::nullopt;
 	finish(false);
 	return parts;
+}
+
+namespace
+{
+
+// an end of a modifier at an end of a deck
+struct LooseEnd
+{
+	std::size_t of{0};
+	bool start{false};
+	double beside{0.0}; // m from the axis of the deck
+	double raise{0.0}; // m over its top
+};
+
+// the ends of the modifiers by the start of the deck, or by its end
+std::vector<LooseEnd> endsBy(std::vector<heightmap::modifier> const &All, Deck const &By, bool const Start)
+{
+	double constexpr outside{8.0}; // m, the points of a formation led to the bridge anew end that far before it
+	double constexpr inside{1.5}; // m further than the earth of the end
+	double constexpr storey{1.5}; // m, what's lower by more is under the bridge
+	auto const index{Start ? std::size_t{0} : By.line.size() - 1};
+	auto const across{acrossAt(By, index)};
+	auto const inwards{glm::dvec2{across.y, -across.x} * (Start ? 1.0 : -1.0)};
+	std::vector<LooseEnd> ends;
+	for (std::size_t of = 0; of < All.size(); ++of)
+		for (auto const start : {true, false})
+		{
+			if (All[of].points.size() < 2)
+				continue;
+			auto const &point{start ? All[of].points.front() : All[of].points.back()};
+			auto const from{point.position - flat(By.line[index])};
+			auto const along{glm::dot(from, inwards)};
+			// against the deck where the end is, as it may lie on the deck already and the deck may climb
+			auto const spot{By.Over(point.position)};
+			LooseEnd const end{of, start, glm::dot(from, across), point.formation - (spot.has_value() ? spot->top : By.line[index].y)};
+			if (along > -outside && along < By.Earth() + inside && std::abs(end.beside) <= By.half && std::abs(end.raise) < storey)
+				ends.push_back(end);
+		}
+	return ends;
+}
+
+} // namespace
+
+std::vector<heightmap::modifier> Joined(std::vector<heightmap::modifier> const &All, Deck const &By)
+{
+	double constexpr astray{2.0}; // m sideways between the two ends of one way over the bridge
+	std::vector<heightmap::modifier> joined;
+	if (By.line.size() < 2)
+		return joined;
+	auto opposite{endsBy(All, By, false)};
+	for (auto const &from : endsBy(All, By, true))
+	{
+		auto const aside = [&from](LooseEnd const &To) { return std::abs(To.beside - from.beside); };
+		auto const to{std::ranges::min_element(opposite, {}, aside)};
+		if (to == opposite.end() || aside(*to) > astray || to->of == from.of)
+			continue;
+		auto const &other{All[to->of].points};
+		std::vector<heightmap::corridor_point> over;
+		auto const halfFrom{from.start ? All[from.of].points.front().half_width : All[from.of].points.back().half_width};
+		auto const halfTo{to->start ? other.front().half_width : other.back().half_width};
+		auto along{0.0};
+		for (std::size_t i = 0; i < By.line.size(); ++i)
+		{
+			if (i > 0)
+				along += glm::distance(flat(By.line[i - 1]), flat(By.line[i]));
+			// the ends themselves are where the modifiers have them
+			if (along <= By.Earth() + 2.0 || along >= By.Length() - By.Earth() - 2.0)
+				continue;
+			auto const share{along / By.Length()};
+			over.push_back({flat(By.line[i]) + acrossAt(By, i) * std::lerp(from.beside, to->beside, share), By.line[i].y + std::lerp(from.raise, to->raise, share), std::lerp(halfFrom, halfTo, share)});
+		}
+		// a point past the end of the other one too: they lie over each other there, with no slit between them
+		over.push_back(to->start ? other.front() : other.back());
+		over.push_back(to->start ? other[1] : other[other.size() - 2]);
+		auto made{All[from.of]};
+		if (from.start)
+		{
+			std::ranges::reverse(over);
+			made.points.insert(made.points.begin(), over.begin(), over.end());
+			made.open_start = true;
+		}
+		else
+		{
+			made.points.insert(made.points.end(), over.begin(), over.end());
+			made.open_end = true;
+		}
+		joined.push_back(std::move(made));
+		opposite.erase(to);
+	}
+	return joined;
 }
 
 bool Clear(Deck const &Of, double const Thickness, glm::dvec2 const &Place, float &Height)

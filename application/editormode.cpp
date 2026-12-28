@@ -9462,7 +9462,10 @@ void editor_mode::delete_selected()
     auto const *model = dynamic_cast<TAnimModel *>(m_node);
     if (model)
     {
-        // the models of the selection go together, one step of the history
+        // the models of the selection go together, one step of the history, with the ground of the bridges from the map
+        auto const bridges{bridges_selected()};
+        if (false == bridges.empty())
+            terrain_history_step();
         auto joined{false};
         for (auto *node : selected_nodes())
         {
@@ -9471,6 +9474,16 @@ void editor_mode::delete_selected()
                 delete_model(selected, joined);
                 joined = true;
             }
+        }
+        if (false == bridges.empty())
+        {
+            auto const before{history_room(1)};
+            for (auto const &bridge : bridges)
+                close_under_bridge(bridge);
+            terrain_history_step();
+            if (m_history.size() > before)
+                m_history.back().joined = true;
+            forget_ground();
         }
         m_selection.clear();
     }

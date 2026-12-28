@@ -80,9 +80,30 @@ class Decks
 	std::vector<std::size_t> const &by(glm::dvec2 const &Place) const;
 };
 
-// beside its model, the points from the place the model stands at
-void Write(std::ostream &Out, Deck const &Of, glm::dvec3 const &Origin);
+// a point of the ground changed as the bridge was put up
+struct GroundPoint
+{
+	glm::dvec2 at{0.0};
+	float before{0.0f};
+	float after{0.0f};
+};
+
+// what the bridge was made with, where it was made: it may have been moved since
+struct Opening
+{
+	Deck deck;
+	std::vector<GroundPoint> ground;
+};
+
+// beside its model, the points of the deck from the place the model stands at, then the ground changed under it
+void Write(std::ostream &Out, Opening const &Of, glm::dvec3 const &Origin);
 std::optional<Deck> Read(std::istream &In, glm::dvec3 const &Origin);
+std::optional<Opening> ReadOpening(std::istream &In);
+
+// the deck made as wide as what goes over it needs, and moved onto its middle: Spans has the edges of that at each point of the
+// line, m from the axis. What comes on from aside by an end of it does so on the bank and counts for nothing. As it was where the map
+// gives it no wider than that, or where the edges are no strip along it
+void Fit(Deck &Of, std::vector<std::pair<double, double>> const &Spans);
 
 struct Site
 {
@@ -109,6 +130,9 @@ double Thickness(Carries What, double Span);
 // a modifier of the terrain which led the ground over the bridge, in the parts of it before and after; none: it doesn't go over it.
 // A part more gets a name with a number, one Taken doesn't know
 std::optional<std::vector<heightmap::modifier>> Parted(heightmap::modifier const &Of, Deck const &By, std::function<bool(std::string const &)> const &Taken);
+
+// the modifiers which end at both ends of the deck, led over it again as they were before Parted(): those of All which change
+std::vector<heightmap::modifier> Joined(std::vector<heightmap::modifier> const &All, Deck const &By);
 
 // the ground taken down from in and over the deck, Thickness of it; true: the height changed
 bool Clear(Deck const &Of, double Thickness, glm::dvec2 const &Place, float &Height);

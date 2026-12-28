@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -38,7 +39,7 @@ namespace
 {
 
 std::string_view constexpr bridgePrefix{"structure_bridge_"};
-double constexpr pointStep{1.0}; // m between the points of the roads and the tracks looked at
+double constexpr pointStep{0.5}; // m between the points of the roads and the tracks looked at, close enough for one at each end of a deck
 double constexpr underSurface{0.03}; // m the deck lies under the surface of a road and over the formation of a track
 double constexpr shortestBridge{2.0}; // m
 double constexpr bedFrom{3.0}; // m, a bed under a bridge keeps from the roads and the tracks under it
@@ -194,6 +195,25 @@ bool moved(bridge_plan::Deck &Deck, std::vector<Way> const &Ways)
 	return true;
 }
 
+// the edges of what goes over the deck at each of its points, m from the axis; none where at one of them nothing does
+std::vector<std::pair<double, double>> spansOf(std::vector<std::vector<Carried>> const &Found)
+{
+	std::vector<std::pair<double, double>> spans;
+	for (auto const &ways : Found)
+	{
+		if (ways.empty())
+			return {};
+		std::pair span{std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest()};
+		for (auto const &one : ways)
+		{
+			span.first = std::min(span.first, one.beside - one.way.half);
+			span.second = std::max(span.second, one.beside + one.way.half);
+		}
+		spans.push_back(span);
+	}
+	return spans;
+}
+
 // the deck level with the ground of its ends; false: there's none
 bool onGround(bridge_plan::Deck &Deck, std::function<bool(glm::dvec2 const &, double &)> const &Ground)
 {
@@ -230,6 +250,7 @@ std::optional<bridge_plan::Deck> deckOf(MapImport::Bridge const &Of, std::vector
 	std::vector<Way> ways;
 	std::ranges::copy_if(Ways, std::back_inserter(ways), [&Of](Way const &One) { return Of.carries == MapImport::Bridge::Carries::unknown || One.rails == (Of.carries == MapImport::Bridge::Carries::tracks); });
 	moved(deck, ways);
+	bridge_plan::Fit(deck, spansOf(carriedBy(deck, ways, 0.0)));
 	auto const found{carriedBy(deck, ways, 0.0)};
 	if (found.front().empty() || found.back().empty())
 		return onGround(deck, Ground) ? std::optional{deck} : std::nullopt;
@@ -246,6 +267,29 @@ std::optional<bridge_plan::Deck> deckOf(MapImport::Bridge const &Of, std::vector
 	return deck;
 }
 
+bool isBridge(TAnimModel const *Model)
+{
+	return Model != nullptr && Model->name().starts_with(bridgePrefix) && Model->Model() != nullptr;
+}
+
+// the file of what a bridge was made with
+std::string deckFile(TAnimModel const &Of)
+{
+	auto path{Of.Model()->NameGet()};
+	if (false == path.starts_with("models/"))
+		path = "models/" + path;
+	return path + ".deck";
+}
+
+// whether a bridge is put up there already, though what goes over it may have been laid since and moved this one a little
+bool sameBridge(bridge_plan::Deck const &One, bridge_plan::Deck const &Other)
+{
+	double constexpr storey{1.5}; // m
+	auto const middle{One.At(0.5 * One.Length())};
+	auto const spot{Other.Over({middle.x, middle.z})};
+	return spot.has_value() && std::abs(spot->along - 0.5 * Other.Length()) < 1.0 + 0.1 * Other.Length() && std::abs(spot->top - middle.y) < storey;
+}
+
 // whether a pier may stand at a place: off the ways of the map under the bridge
 bool clearOf(std::vector<MapImport::Bridge::Under> const &Ways, glm::dvec2 const &Place)
 {
@@ -260,20 +304,57 @@ bridge_plan::Decks editor_mode::bridge_decks()
 	std::vector<bridge_plan::Deck> decks;
 	for (auto const *model : simulation::Instances.sequence())
 	{
-		if (model == nullptr || false == model->name().starts_with(bridgePrefix) || model->Model() == nullptr)
+		if (false == isBridge(model))
 			continue;
-		auto path{model->Model()->NameGet()};
-		if (false == path.starts_with("models/"))
-			path = "models/" + path;
-		std::ifstream file{path + ".deck"};
+		std::ifstream file{deckFile(*model)};
 		if (auto deck{bridge_plan::Read(file, model->location())}; deck.has_value())
 			decks.push_back(std::move(*deck));
 	}
 	return bridge_plan::Decks{std::move(decks)};
 }
 
+std::vector<bridge_plan::Opening> editor_mode::bridges_selected() const
+{
+	std::vector<bridge_plan::Opening> bridges;
+	for (auto const *node : selected_nodes())
+		if (auto const *model{dynamic_cast<TAnimModel const *>(node)}; isBridge(model))
+		{
+			std::ifstream file{deckFile(*model)};
+			if (auto opening{bridge_plan::ReadOpening(file)}; opening.has_value())
+				bridges.push_back(std::move(*opening));
+		}
+	return bridges;
+}
+
+void editor_mode::close_under_bridge(bridge_plan::Opening const &Of)
+{
+	if (auto joined{bridge_plan::Joined(m_streamer.modifiers(), Of.deck)}; false == joined.empty())
+		m_streamer.modifiers(std::move(joined));
+	if (Of.ground.empty())
+		return;
+	auto const keyOf = [](double const X, double const Z) { return std::pair{std::llround(X * 100.0), std::llround(Z * 100.0)}; };
+	std::map<std::pair<long long, long long>, bridge_plan::GroundPoint> ground;
+	Box box;
+	for (auto const &point : Of.ground)
+	{
+		ground.try_emplace(keyOf(point.at.x, point.at.y), point);
+		box.add(point.at);
+	}
+	auto const touchup{m_streamer.touch_up()};
+	m_streamer.touch_up(false);
+	m_streamer.reshape(box.low - 0.01, box.high + 0.01, [&ground, &keyOf](double const X, double const Z, float &Height) {
+		float constexpr same{0.01f}; // m, what was shaped since stays
+		auto const found{ground.find(keyOf(X, Z))};
+		if (found == ground.end() || std::abs(Height - found->second.after) > same)
+			return false;
+		Height = found->second.before;
+		return true;
+	});
+	m_streamer.touch_up(touchup);
+}
+
 // the ground let go of what goes over the bridge, taken down from in it, and the beds of the waters dug on under it
-void editor_mode::open_under_bridge(bridge_plan::Deck const &Deck, double const Thickness, float const WaterDepth, bridge_plan::Decks const &All, track_points const &InTheWay)
+std::vector<bridge_plan::GroundPoint> editor_mode::open_under_bridge(bridge_plan::Deck const &Deck, double const Thickness, float const WaterDepth, bridge_plan::Decks const &All, track_points const &InTheWay)
 {
 	std::vector<heightmap::modifier> parted;
 	std::vector<std::string> gone;
@@ -298,6 +379,7 @@ void editor_mode::open_under_bridge(bridge_plan::Deck const &Deck, double const 
 	auto const reach{Deck.half + beside};
 	std::vector<heightmap::water_body> waters;
 	std::ranges::copy_if(m_streamer.water(), std::back_inserter(waters), [&box, reach](heightmap::water_body const &Body) { return boxOf(Body.outline).meets(box, reach); });
+	std::vector<bridge_plan::GroundPoint> ground;
 	// no grass through the deck
 	std::vector<glm::dvec2> outline;
 	for (auto const side : {-1.0, 1.0})
@@ -310,18 +392,21 @@ void editor_mode::open_under_bridge(bridge_plan::Deck const &Deck, double const 
 			outline.push_back(glm::dvec2{Deck.line[index].x, Deck.line[index].z} + glm::dvec2{-way.y, way.x} * (side * Deck.half));
 		}
 	m_streamer.grass(outline, 0, true);
-	m_streamer.reshape(box.low - reach, box.high + reach, [&Deck, &All, &InTheWay, &waters, Thickness, WaterDepth](double const X, double const Z, float &Height) {
+	m_streamer.reshape(box.low - reach, box.high + reach, [&Deck, &All, &InTheWay, &waters, &ground, Thickness, WaterDepth](double const X, double const Z, float &Height) {
 		glm::dvec2 const place{X, Z};
+		auto const before{Height};
 		auto changed{bridge_plan::Clear(Deck, Thickness, place, Height)};
-		if (waters.empty() || false == All.Through(place) || InTheWay.distance(X, Z, bedFrom) < bedFrom)
-			return changed;
-		if (auto const level{water_plan::LevelAt(waters, place)}; level.has_value() && Height > *level - WaterDepth)
+		auto const bed{false == waters.empty() && All.Through(place) && InTheWay.distance(X, Z, bedFrom) >= bedFrom};
+		if (auto const level{bed ? water_plan::LevelAt(waters, place) : std::nullopt}; level.has_value() && Height > *level - WaterDepth)
 		{
 			Height = static_cast<float>(*level - WaterDepth);
 			changed = true;
 		}
+		if (changed)
+			ground.push_back({place, before, Height});
 		return changed;
 	});
+	return ground;
 }
 
 MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &Order)
@@ -357,6 +442,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		glm::dvec3 at{0.0};
 		std::string name;
 		MapImport::Bridge const *source{nullptr};
+		std::vector<bridge_plan::GroundPoint> ground;
 	};
 	std::vector<Planned> planned;
 	auto decks{bridge_decks().All()};
@@ -374,7 +460,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		plan.source = &bridge;
 		plan.at = deck->At(0.5 * deck->Length());
 		// made before
-		if (std::ranges::any_of(decks, [&plan](bridge_plan::Deck const &Other) { return glm::distance(Other.At(0.5 * Other.Length()), plan.at) < 1.0; }))
+		if (std::ranges::any_of(decks, [&deck](bridge_plan::Deck const &Other) { return sameBridge(*deck, Other); }))
 		{
 			++result.there;
 			continue;
@@ -405,8 +491,8 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 			inTheWay.add(way.at.x, way.at.z, static_cast<float>(way.rails ? 0.0 : way.half));
 
 	// the models and the terrain are one step for Ctrl+Z
-	auto const before{history_room(4)};
 	terrain_history_step();
+	auto const before{history_room(4)};
 	for (auto const &plan : planned)
 	{
 		std::vector<glm::dvec2> line;
@@ -415,8 +501,8 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 	}
 	auto const touchup{m_streamer.touch_up()};
 	m_streamer.touch_up(false);
-	for (auto const &plan : planned)
-		open_under_bridge(plan.deck, bridge_plan::Thickness(plan.carries, plan.deck.Length()), Order.waterDepth, all, inTheWay);
+	for (auto &plan : planned)
+		plan.ground = open_under_bridge(plan.deck, bridge_plan::Thickness(plan.carries, plan.deck.Length()), Order.waterDepth, all, inTheWay);
 	m_streamer.touch_up(touchup);
 	terrain_history_step();
 	forget_ground();
@@ -444,7 +530,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 			continue;
 		}
 		std::ofstream file{folder + model->name().substr(std::string_view{"structure_"}.size()) + ".deck"};
-		bridge_plan::Write(file, plan.deck, plan.at);
+		bridge_plan::Write(file, {plan.deck, plan.ground}, plan.at);
 		EditorSnapshot::array_copy copy;
 		copy.model = model;
 		copy.uuid = model->uuid;

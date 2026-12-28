@@ -210,6 +210,7 @@ MapImport::Host editor_mode::map_import_host()
 	};
 	host.chunkThere = [this](heightmap::chunk_key const &Key) { return m_streamer.exists(Key); };
 	host.height = [this](glm::dvec2 const &Plan, bool const Load, double &Height) { return m_streamer.height_at(Plan.x, Plan.y, Height, Load); };
+	host.groundUnder = [this](glm::dvec2 const &Plan, double &Height) { return m_streamer.ground_at(Plan.x, Plan.y, Height); };
 	host.roadOffset = [this] { return m_roadtool.offset; };
 	host.keepRoads = [this](editor_road::record Record) { push_road_snapshot(std::move(Record)); };
 	host.chooseSet = [this](char const *Label, model_set_ref &Set) { return ui()->nodebank().set_combo(Label, Set, STR_C("no set chosen")); };

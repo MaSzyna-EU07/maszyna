@@ -277,6 +277,17 @@ inline double distance_to_line(glm::dvec2 const &Point, std::vector<glm::dvec2> 
 	return nearest;
 }
 
+// whether two broken lines cross. One which only ends on the other, or runs along it, doesn't
+inline bool lines_cross(std::vector<glm::dvec2> const &One, std::vector<glm::dvec2> const &Other)
+{
+	auto const side = [](glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &Point) { return (B.x - A.x) * (Point.y - A.y) - (B.y - A.y) * (Point.x - A.x); };
+	for (std::size_t i = 1; i < One.size(); ++i)
+		for (std::size_t j = 1; j < Other.size(); ++j)
+			if (side(One[i - 1], One[i], Other[j - 1]) * side(One[i - 1], One[i], Other[j]) < 0.0 && side(Other[j - 1], Other[j], One[i - 1]) * side(Other[j - 1], Other[j], One[i]) < 0.0)
+				return true;
+	return false;
+}
+
 // a point inside the polygon, by the number of its edges a ray along +x from it crosses
 inline bool point_in_polygon(std::vector<glm::dvec2> const &Polygon, glm::dvec2 const &Point)
 {

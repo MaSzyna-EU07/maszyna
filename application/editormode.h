@@ -1652,9 +1652,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the step of the ground within Reach of the line, the chunks of a coarser one than Most made finer first (0: left)
 	double ground_under(std::vector<glm::dvec2> const &Line, double Reach, float Most);
 	MapImport::BridgesMade bridges_from_map(MapImport::Bridges const &Order);
-	void open_under_bridge(bridge_plan::Deck const &Deck, double Thickness, float WaterDepth, bridge_plan::Decks const &All, track_points const &InTheWay);
+	// returns: the points of the ground changed
+	std::vector<bridge_plan::GroundPoint> open_under_bridge(bridge_plan::Deck const &Deck, double Thickness, float WaterDepth, bridge_plan::Decks const &All, track_points const &InTheWay);
 	// the bridges made from the map there are in the scenery
 	static bridge_plan::Decks bridge_decks();
+	// those selected, and once one is deleted the ground led over its place again, as before it was put up
+	std::vector<bridge_plan::Opening> bridges_selected() const;
+	void close_under_bridge(bridge_plan::Opening const &Of);
 	std::string tracks_from_map(std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within);
 	// the WMS layers as the settings have them, laid out by the origin and on the ground of the orthophoto, around the camera
 	void update_wms_layers();

@@ -1280,7 +1280,9 @@ existing data.
   (`levels` of a `water` in `terrain.yaml`; an older version shows such a stream flat at its lowest level). Bridges, viaducts and
   footbridges become models of concrete with railings, written to `models/editor_structures/<scenery>/` with a file `.deck` beside
   each; the ground led to a road or to the formation of a track, by any tool, stops at such a bridge, and the bed
-  of a stream goes on under it. *Field photos*: the entry below. The map of a county is fetched once, some tens of
+  of a stream goes on under it. A bridge is no wider than what goes over it needs, and deleting it brings the embankment and the
+  ground under it back. A road of the map which goes under a bridge is laid on the ground without the embankment, whether the
+  bridge is put up already or not. *Field photos*: the entry below. The map of a county is fetched once, some tens of
   megabytes, to the cache of the user. An area filled with a distance kept has a line `clear` in its file, rows a line
   `rows`, single plants a line `points`, which an older version passes over. Notices: scenery authors. Needs: nothing.
 - **Green strips along a line** (GeoTools, Green strips). The textures of the ground, the 3D grass and bushes or trees are laid

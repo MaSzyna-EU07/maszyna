@@ -1132,8 +1132,8 @@ void MapImport::renderBridges()
 	if (ImGui::Button(STR_C("Put up the bridges")))
 		putBridges();
 	ImGui::EndDisabled();
-	item_tooltip("A deck with railings on abutments and piers, as long and as wide as the map gives it, under the road or the tracks laid there, moved onto them where they run a few metres off. Lay first what goes over a bridge: with nothing there the deck lies level with the ground of its ends. Put up a bridge of the tracks before the roads under it, which are laid on the ground as it is. "
-	             "The embankment is taken from under it. One Ctrl+Z takes all of them back");
+	item_tooltip("A deck with railings on abutments and piers, as long as the map gives it and as wide, or narrower where what goes over it needs less, under the road or the tracks laid there, moved onto them where they run a few metres off. Lay first what goes over a bridge: with nothing there the deck lies level with the ground of its ends. "
+	             "The embankment is taken from under it, and comes back when the bridge is deleted. One Ctrl+Z takes all of them back");
 }
 
 // what the map has going over the bridge, along it from one end to the other, and what under it
@@ -1159,6 +1159,26 @@ void MapImport::waysBy(Bridge &Of) const
 	}
 }
 
+MapImport::Bridge MapImport::bridgeOf(geo_data::Feature const &Of) const
+{
+	Bridge bridge{.width = std::max(1.0, widthOf(Of)), .footbridge = kindOf(Of) == std::size_t{2}};
+	for (auto const &point : Of.parts.front())
+		bridge.line.push_back(swapped(point, m_origin));
+	return bridge;
+}
+
+// whether a place of a road is where it goes under a bridge of the map, put up already or not
+bool MapImport::underBridge(glm::dvec2 const &Plan, std::vector<glm::dvec2> const &Road) const
+{
+	double constexpr slopes{20.0}; // m past the sides of the bridge: the embankment there is as long as it isn't put up
+	return std::ranges::any_of(m_bridges, [this, &Plan, &Road](geo_data::Feature const &Feature) {
+		if (geometry::distance_to_line(swapped(Feature.parts.front().front(), m_origin), Road) > 200.0)
+			return false;
+		auto const bridge{bridgeOf(Feature)};
+		return geometry::distance_to_line(Plan, bridge.line) < 0.5 * bridge.width + slopes && geometry::lines_cross(bridge.line, Road);
+	});
+}
+
 void MapImport::putBridges()
 {
 	Bridges order{.grid = m_finerGround ? groundUnderWater : 0.0f, .waterDepth = m_streamDepth};
@@ -1166,9 +1186,7 @@ void MapImport::putBridges()
 	{
 		if (false == bridgeWanted(feature))
 			continue;
-		Bridge bridge{.width = std::max(1.0, widthOf(feature)), .footbridge = kindOf(feature) == std::size_t{2}};
-		for (auto const &point : feature.parts.front())
-			bridge.line.push_back(swapped(point, m_origin));
+		auto bridge{bridgeOf(feature)};
 		waysBy(bridge);
 		order.bridges.push_back(std::move(bridge));
 	}

@@ -169,8 +169,9 @@ void turnRound(std::vector<road_network::Section> &Sections)
 class MapRoadLayer
 {
   public:
-	MapRoadLayer(std::function<bool(glm::dvec2 const &, double &)> Height, double const Offset, std::vector<road_data::Road const *> Roads, editor_road::record &Record)
-	    : m_height{std::move(Height)}, m_offset{Offset}, m_roads{std::move(Roads)}, m_record{Record}
+	// Under: the ground of a place where the road of that number goes under a bridge, false where it doesn't
+	MapRoadLayer(std::function<bool(glm::dvec2 const &, double &)> Height, std::function<bool(glm::dvec2 const &, std::size_t, double &)> Under, double const Offset, std::vector<road_data::Road const *> Roads, editor_road::record &Record)
+	    : m_height{std::move(Height)}, m_under{std::move(Under)}, m_offset{Offset}, m_roads{std::move(Roads)}, m_record{Record}
 	{
 	}
 
@@ -357,7 +358,7 @@ class MapRoadLayer
 		{
 			// a bridge goes straight from one end of it to the other
 			auto const over{i > 0 && i < count && m_roads[Parts[i - 1].road]->raised && m_roads[Parts[i].road]->raised};
-			if (double height{0.0}; false == over && m_height(point(i), height))
+			if (double height{0.0}; false == over && (m_under(point(i), Parts[std::min(i, count - 1)].road, height) || m_height(point(i), height)))
 			{
 				heights[i] = height + m_offset;
 				known[i] = 1;
@@ -403,6 +404,7 @@ class MapRoadLayer
 	}
 
 	std::function<bool(glm::dvec2 const &, double &)> m_height; // of the terrain
+	std::function<bool(glm::dvec2 const &, std::size_t, double &)> m_under;
 	double m_offset;
 	std::vector<road_data::Road const *> m_roads;
 	editor_road::record &m_record;
@@ -482,11 +484,13 @@ void MapImport::layRoads(Rectangle const &Within)
 {
 	std::vector<road_network::Road> planned;
 	std::vector<road_data::Road const *> about;
+	std::vector<std::vector<glm::dvec2> const *> axes;
 	for (auto const &road : m_roads)
 		if (nearRectangle(road.axis, Within))
 		{
 			planned.push_back(plannedOf(road.about, road.axis, road.wanted));
 			about.push_back(&road.about);
+			axes.push_back(&road.axis);
 		}
 	auto const height = [this](glm::dvec2 const &Plan, double &Height) { return m_editor.height(Plan, true, Height); };
 	road_network::Ground ground;
@@ -499,7 +503,8 @@ void MapImport::layRoads(Rectangle const &Within)
 		return editor_road::nearest(place, 0.0) != nullptr || editor_road::nearest_junction(place) != nullptr;
 	};
 	auto const plan{road_network::Plan(planned, ground)};
-	MapRoadLayer layer{height, static_cast<double>(m_editor.roadOffset()), std::move(about), m_laying->record};
+	auto const under = [this, &axes](glm::dvec2 const &Plan, std::size_t const Road, double &Height) { return underBridge(Plan, *axes[Road]) && m_editor.groundUnder(Plan, Height); };
+	MapRoadLayer layer{height, under, static_cast<double>(m_editor.roadOffset()), std::move(about), m_laying->record};
 	layer.Lay(plan);
 	m_laying->pieces += layer.made.size();
 	m_laying->junctions += layer.junctions;
