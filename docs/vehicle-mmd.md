@@ -353,6 +353,7 @@ Rail vehicles get these samples for the keys left out:
 | `pydestinationsign:` | `{ … }` | The destination sign drawn by a Python script |
 | `luadestinationsign:`, `wasmdestinationsign:` | `{ … }` | The same with a Lua or a WebAssembly script, see `docs/script_screens_doc.md` |
 | `destinationsignbackground:` | texture | The blank sign. The older place of `background:` |
+| `destinationsigntype:` | word | `electronic`: the sign is blank without power and on a carriage left without an engine. `printed`: it shows its destination all the time, also when it's lit from behind and the light is off. Without the key a sign is electronic if its submodel gives light. Any other word is reported as `Bad config: unknown destinationsigntype: "…"` |
 
 `pydestinationsign:` starts with the script, relative to the folder of the vehicle when it has no path. Its keys are `instance:`,
 `parameters:` and `background:`. A script of the other two kinds outside of the game's folder is reported as `Bad script sign: "…"

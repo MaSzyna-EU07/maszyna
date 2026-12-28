@@ -359,6 +359,7 @@ private:
     bool m_lodboundsfound { false };
     bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
+    std::uint32_t m_shapeversion { 0 }; // see ShapeVersion()
     std::vector<skinning::skin> m_skins; // of an EU07M model, the skinned submodels refer to them
     std::vector<animation::clip> m_clips; // of an EU07M model, the nodes are the submodels of the same index
     std::vector<animation::channel> m_channels; // of an EU07M model
@@ -418,6 +419,14 @@ public:
     std::uint32_t state_version() const {
         return m_stateversion; }
     void state_changed() {
+        ++m_stateversion;
+        ++m_shapeversion; }
+    // the version of the submodels themselves: their tree, places, geometry and kinds. it stays the same as what is drawn with the
+    // model sets their state before each draw (StateSet()), so what depends on the submodels alone can be kept from frame to frame
+    std::uint32_t ShapeVersion() const {
+        return m_shapeversion; }
+    // the state of the submodels is set for a draw: their lights, animations and visibility, and nothing else of them
+    void StateSet() {
         ++m_stateversion; }
     std::vector<skinning::skin> const & skins() const {
         return m_skins; }

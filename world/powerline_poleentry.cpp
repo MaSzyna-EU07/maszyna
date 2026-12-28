@@ -208,21 +208,22 @@ bool ReadPole(cParser &Input, glm::dvec3 const &Offset, PoleEntry &Pole, std::st
 
 std::string SetFamily(PoleEntry &Pole, std::string_view const Name)
 {
+	using enum PoleFamily;
 	if (Name == "spun")
 	{
-		Pole.spec.family = PoleFamily::spun;
+		Pole.spec.family = spun;
 	}
 	else if (Name == "zn")
 	{
-		Pole.spec.family = PoleFamily::zn;
+		Pole.spec.family = zn;
 	}
 	else if (Name == "lighting")
 	{
-		Pole.spec.family = PoleFamily::lighting;
+		Pole.spec.family = lighting;
 	}
 	else if (Name == "steel")
 	{
-		Pole.spec.family = PoleFamily::steel;
+		Pole.spec.family = steel;
 	}
 	else
 	{

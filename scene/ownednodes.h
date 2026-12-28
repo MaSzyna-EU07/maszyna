@@ -33,8 +33,7 @@ Adopt( std::vector<Node_> &Nodes, std::uint32_t const From, std::uint32_t const 
         if( Nodes[ index ].Owner() != From ) { continue; }
         Nodes[ index ].Owner( To );
         for( std::size_t target = 0; target < index; ++target ) {
-            auto const &data { Nodes[ target ].data() };
-            if( merged[ target ] || static_cast<std::uint64_t>( data.geometry ) != 0 || false == Joins( data, Nodes[ index ].data() ) ) {
+            if( auto const &data { Nodes[ target ].data() }; merged[ target ] || static_cast<std::uint64_t>( data.geometry ) != 0 || false == Joins( data, Nodes[ index ].data() ) ) {
                 continue;
             }
             if( Nodes[ target ].merge( Nodes[ index ] ) ) {

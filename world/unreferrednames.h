@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <unordered_set>
 
+#include "utilities/functionref.h"
 #include "utilities/transparenthash.h"
 
 // the names of the model instances nothing refers to, which the source of the world format puts into the surroundings with their names
@@ -30,7 +31,7 @@ namespace unreferred_names {
 void CountWords(std::string_view Text, std::unordered_map<std::string_view, std::size_t> &Counts);
 
 // whether the test takes the name of a model instance of the text (node <range> <range> <name> model), in lower case; no other word
-bool AnyModel(std::string_view Text, std::function<bool(std::string_view)> const &Test);
+bool AnyModel(std::string_view Text, function_ref<bool(std::string_view)> Test);
 
 // what Lua scripts may name a node by: their words, split as CountWords() splits them, and their string literals of two characters or
 // more, of which a name may be built. a quote in a comment opens no literal, and one not closed on its line is none

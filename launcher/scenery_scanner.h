@@ -68,8 +68,8 @@ class scenery_scanner {
 public:
 	explicit scenery_scanner(ui::vehicles_bank &bank);
 
-	std::vector<scenery_desc> scenarios;
-	std::map<std::string, std::vector<scenery_desc*>, std::less<>> categories;
+	std::vector<scenery_desc> &Scenarios() { return scenarios; }
+	std::map<std::string, std::vector<scenery_desc*>, std::less<>> const &Categories() const { return categories; }
 
 	void scan();
 
@@ -79,4 +79,6 @@ private:
 	void build_categories();
 
 	ui::vehicles_bank &bank;
+	std::vector<scenery_desc> scenarios;
+	std::map<std::string, std::vector<scenery_desc*>, std::less<>> categories;
 };

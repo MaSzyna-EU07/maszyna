@@ -1330,7 +1330,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
 
     if (token == "frogs")
     {
-        // yes: the rails of the plain tracks and of the switches with the key frogs cut where they cross other rails
+        // yes: the rails of the plain tracks and of the switches cut where they cross other rails
         ParseOne(Parser, Frogs);
         return true;
     }
@@ -2549,7 +2549,7 @@ bool global_settings::ConfigParseKey(cParser &Parser, std::string const &token)
 bool
 global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token ) {
 
-    // TODO: move other graphics switches here
+    // GE#669: move other graphics switches here
     auto tokenparsed { true };
 
     if (Token == "gfx.shadows.cab.range")
@@ -3075,6 +3075,12 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> gfx_shadow_sdsm_split;
         gfx_shadow_sdsm_split = std::clamp(gfx_shadow_sdsm_split, 0.f, 1.f);
     }
+    else if (Token == "gfx.shadow.blend")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_shadow_blend;
+        gfx_shadow_blend = std::clamp(gfx_shadow_blend, 0.f, 0.5f);
+    }
     else if (Token == "gfx.vulkan.device")
     {
         // index of the gpu in the list of the log, or a part of its name
@@ -3111,6 +3117,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_vulkan_asyncresources;
+    }
+    else if (Token == "gfx.vulkan.releasetextures")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_vulkan_releasetextures;
     }
     else if (Token == "gfx.vulkan.parallelpasses")
     {
@@ -3369,6 +3380,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.dlss.autoexposure" ) { readswitch( gfx_dlss_autoexposure ); }
     else if( Token == "gfx.dlss.lodbias" ) { readvalue( gfx_dlss_lodbias, -2.f, 2.f ); }
     else if( Token == "gfx.dlss.developer" ) { readswitch( gfx_dlss_developer ); }
+    else if( Token == "gfx.upscaler.reactivemask" ) { readswitch( gfxUpscalerReactiveMask ); }
     else if( Token == "gfx.framegeneration" ) {
         Parser.getTokens( 1 );
         std::string mode;
@@ -3444,7 +3456,7 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     return true;
 }
 
-// the ravens in the sky (world/ravens.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
+// the ravens (world/ravens.cpp) and the fireworks (world/fireworks.cpp) in the sky; apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
 bool
 global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Token ) {
 
@@ -3456,6 +3468,9 @@ global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Tok
     if( Token == "ravens" ) {
         Parser.getTokens( 1 );
         Parser >> ravens; }
+    else if( Token == "fireworks" ) {
+        Parser.getTokens( 1 );
+        Parser >> fireworks; }
     else if( Token == "ravens.maxflocks" ) { readvalue( ravens_maxflocks, 1.0f, 10.0f ); }
     else if( Token == "ravens.flocksize" ) { readvalue( ravens_flocksize, 2.0f, 20.0f ); }
     else if( Token == "ravens.interval" ) { readvalue( ravens_interval, 5.0f, 600.0f ); }
@@ -3742,6 +3757,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.dlss.autoexposure", gfx_dlss_autoexposure );
     export_as_text( Output, "gfx.dlss.lodbias", gfx_dlss_lodbias );
     export_as_text( Output, "gfx.dlss.developer", gfx_dlss_developer );
+    export_as_text( Output, "gfx.upscaler.reactivemask", gfxUpscalerReactiveMask );
     export_as_text( Output, "gfx.framegeneration", std::string{ gfx_framegeneration > 1 ? std::format( "x{}", gfx_framegeneration ) : "off" } );
     export_as_text( Output, "gfx.reflex", std::string{ reflexName( gfx_reflex ) } );
     export_as_text( Output, "latitude", fLatitudeDeg );
@@ -4030,6 +4046,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.vulkan.renderthread", gfx_vulkan_renderthread );
     export_as_text( Output, "gfx.threads", gfx_threads );
     export_as_text( Output, "gfx.vulkan.asyncresources", gfx_vulkan_asyncresources );
+    export_as_text( Output, "gfx.vulkan.releasetextures", gfx_vulkan_releasetextures );
     export_as_text( Output, "gfx.vulkan.parallelpasses", gfx_vulkan_parallelpasses );
     export_as_text( Output, "gfx.vulkan.parallelmodels", gfx_vulkan_parallelmodels );
     export_as_text( Output, "gfx.vulkan.asynccompute", gfx_vulkan_asynccompute );
@@ -4038,6 +4055,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.shadow.rank.cutoff", gfx_shadow_rank_cutoff );
     export_as_text( Output, "gfx.shadow.sdsm", gfx_shadow_sdsm );
     export_as_text( Output, "gfx.shadow.sdsm.split", gfx_shadow_sdsm_split );
+    export_as_text( Output, "gfx.shadow.blend", gfx_shadow_blend );
     export_as_text( Output, "gfx.shadow.cascade.interval", gfx_shadow_cascade_interval );
     export_as_text( Output, "gfx.shadow.smallcasters", gfx_shadow_smallcasters );
     export_as_text( Output, "gfx.ambient.sh", gfx_ambient_sh );
@@ -4130,6 +4148,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sparrows.flushchance", sparrows_flushchance );
     export_as_text( Output, "sparrows.crossinterval", sparrows_crossinterval );
     export_as_text( Output, "sparrows.crosschance", sparrows_crosschance );
+    export_as_text( Output, "fireworks", fireworks );
     export_as_text( Output, "ravens", ravens );
     export_as_text( Output, "ravens.maxflocks", ravens_maxflocks );
     export_as_text( Output, "ravens.flocksize", ravens_flocksize );

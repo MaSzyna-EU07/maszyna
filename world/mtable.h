@@ -63,7 +63,6 @@ class TTrainParameters
     std::string sourceFile;
     int sourceShift{ 0 }; // the shift of the times it was read with [min]
     double CheckTrainLatency() const;
-    /*todo: str hh:mm to int and back*/
     std::string ShowRelation() const;
     // the relation and the name of given station for the player: utf-8, with the letters the timetable has
     std::string relation_caption() const;

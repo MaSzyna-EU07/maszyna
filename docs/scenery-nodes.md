@@ -220,7 +220,7 @@ An unknown one: `Bad track: unknown property`.
 | `overhead <v>` | rails | 0: the section is run without current. Above 0: pantographs down, with this speed limit. -1, the default: nothing |
 | `friction <cell>` | all | The friction is multiplied by the first number of the memory cell and the second one is added, within 0 to 1 |
 | `trackbed <texture>` | switch | The texture of the ballast |
-| `frogs` | switch | The frog and the check rails are made from the rails |
+| `frogs` | switch | The blades are shaped with `frogs no` in `eu07.ini` too; the frog and the check rails need no key |
 | `movablenose` | switch | A frog with a movable nose |
 | `blades <heel> <throw>` | switch | Where the moving part of the blades ends and how far the tips move. 0: from the shape of the switch |
 | `railprofile <name>` | rails | `models/tory/railprofile_<name>.txt` |

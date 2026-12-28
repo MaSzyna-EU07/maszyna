@@ -632,13 +632,13 @@ timetable_panel::render() {
     if( false == is_open ) { return; }
     if( true  == text_lines.empty() ) { return; }
     if( m_card ) {
-        ImGui::PushFont( ui_layer::font_mono );
+        ImGui::PushFont( ui_look::font_mono );
         renderCard();
         ImGui::PopFont();
         return;
     }
 
-	ImGui::PushFont(ui_layer::font_mono);
+	ImGui::PushFont(ui_look::font_mono);
 
     auto flags =
         ImGuiWindowFlags_NoFocusOnAppearing
@@ -804,6 +804,19 @@ void render_hardware_log( hardware::link_report const &Report ) {
     ImGui::TreePop();
 }
 
+// the options of the message box, in a row; the one clicked answers it
+void render_prompt_options( hardware::hardware_manager &manager, std::vector<std::string> const &options, std::size_t const index ) {
+
+    for( std::size_t option = 0; option < options.size(); ++option ) {
+        if( option > 0 ) { ImGui::SameLine(); }
+        ImGui::PushID( static_cast<int>( option ) );
+        if( ImGui::Button( options[ option ].c_str() ) ) {
+            manager.answer_prompt( index, static_cast<std::uint8_t>( option ) );
+        }
+        ImGui::PopID();
+    }
+}
+
 // message box a controller asked the simulator to show; rendered as its own window
 void render_hardware_prompt() {
 
@@ -821,14 +834,7 @@ void render_hardware_prompt() {
         if( true == ImGui::Begin( title.c_str(), &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize ) ) {
             ImGui::TextWrapped( "%s", report.prompt.text.c_str() );
             ImGui::Separator();
-            for( std::size_t option = 0; option < report.prompt.options.size(); ++option ) {
-                if( option > 0 ) { ImGui::SameLine(); }
-                ImGui::PushID( static_cast<int>( option ) );
-                if( ImGui::Button( report.prompt.options[ option ].c_str() ) ) {
-                    manager->answer_prompt( report.index, static_cast<std::uint8_t>( option ) );
-                }
-                ImGui::PopID();
-            }
+            render_prompt_options( *manager, report.prompt.options, report.index );
         }
         ImGui::End();
 
@@ -851,7 +857,7 @@ debug_panel::render() {
 #endif
     if( false == is_open ) { return; }
 
-	ImGui::PushFont(ui_layer::font_mono);
+	ImGui::PushFont(ui_look::font_mono);
 
     auto flags =
         ImGuiWindowFlags_NoFocusOnAppearing
@@ -911,8 +917,7 @@ debug_panel::render() {
         // toggles
         ImGui::Separator();
         ui::host_only const hostonly;
-        bool flag = DebugModeFlag;
-        if (ImGui::Checkbox("Debug Mode", &flag)) {
+        if (bool flag = DebugModeFlag; ImGui::Checkbox("Debug Mode", &flag)) {
             command_relay commandrelay;
             commandrelay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
         }
@@ -1092,7 +1097,7 @@ debug_panel::add_vehicle_state( std::vector<text_line> &Output ) {
         physics.LoadAmount(),
         physics.LoadType.name.c_str(),
         physics.EngineDescription( 0 ).c_str(),
-        // TODO: put wheel flat reporting in the enginedescription()
+        // GE#699: put wheel flat reporting in the enginedescription()
         std::string( physics.WheelFlat() > 0.01 ? " Flat: " + to_string( physics.WheelFlat(), 1 ) + " mm" : "" ).c_str(),
         update_vehicle_coupler( VehicleEnd::front ).c_str(),
         update_vehicle_coupler( VehicleEnd::rear ).c_str() );

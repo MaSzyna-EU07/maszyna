@@ -1144,6 +1144,25 @@ bool drawVertexRow(std::span<Field const> const columns, Value &value, std::size
 	return changed;
 }
 
+// a whole row of the table, in the colour of the chosen one or of the one at fault, with its button; whether a number of it changed
+bool drawVertex(std::span<Field const> const columns, Value &value, std::size_t const vertex, VertexTable &table, std::optional<std::size_t> &removed) {
+	ImGui::PushID(static_cast<int>(vertex));
+	ImGui::TableNextRow();
+	if (table.fault == vertex)
+		ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImVec4{ErrorColour().x, ErrorColour().y, ErrorColour().z, .35f}));
+	else if (table.selected == vertex)
+		ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_Header));
+	auto clicked{false};
+	auto const changed{drawVertexRow(columns, value, vertex, table.editable, clicked)};
+	if (clicked)
+		table.selected = vertex;
+	ImGui::TableSetColumnIndex(static_cast<int>(columns.size()) + 1);
+	if (table.editable && RemoveButton("##remove"))
+		removed = vertex;
+	ImGui::PopID();
+	return changed;
+}
+
 } // namespace
 
 bool DrawVertices(Field const &field, Value &value, VertexTable &table) {
@@ -1171,23 +1190,8 @@ bool DrawVertices(Field const &field, Value &value, VertexTable &table) {
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(rows));
 	while (clipper.Step()) {
-		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
-			auto const vertex{static_cast<std::size_t>(row)};
-			ImGui::PushID(row);
-			ImGui::TableNextRow();
-			if (table.fault == vertex)
-				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImVec4{ErrorColour().x, ErrorColour().y, ErrorColour().z, .35f}));
-			else if (table.selected == vertex)
-				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_Header));
-			auto clicked{false};
-			changed = drawVertexRow(columns, value, vertex, table.editable, clicked) || changed;
-			if (clicked)
-				table.selected = vertex;
-			ImGui::TableSetColumnIndex(static_cast<int>(columns.size()) + 1);
-			if (table.editable && RemoveButton("##remove"))
-				removed = vertex;
-			ImGui::PopID();
-		}
+		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row)
+			changed = drawVertex(columns, value, static_cast<std::size_t>(row), table, removed) || changed;
 	}
 	ImGui::EndTable();
 	if (false == removed.has_value())

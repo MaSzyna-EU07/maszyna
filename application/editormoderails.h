@@ -39,6 +39,13 @@ class RailMapTool final : public editor_tool
 	void render_windows() override;
 	bool IsOpen() const { return shown; }
 	void Toggle() { shown = !shown; }
+	std::string Folder() const; // of the maps of the lines, beside the terrain
+	// the maps read again, and the window shown with them
+	void Open()
+	{
+		readMap();
+		shown = true;
+	}
 
   private:
 	struct Settings
@@ -72,7 +79,6 @@ class RailMapTool final : public editor_tool
 		std::size_t waiting{0}; // pieces within the area not laid yet
 	};
 	void countWaiting();
-	std::string folder() const;
 	glm::dvec2 worldOf(glm::dvec2 const &Map) const; // east and north of PUWG 1992 as x and z of the scenery
 	void readMap();
 	void makeLines();

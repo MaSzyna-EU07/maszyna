@@ -75,8 +75,6 @@ class TrackPoint : public scene::basic_node
   private:
 	void showModel(TrackPointModel const &Look);
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
 	TrackPointDefinition definition;

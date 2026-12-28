@@ -95,6 +95,7 @@ class gpu_particles : public gfx::gpu_particles
 	std::shared_ptr<buffer> m_smokeoutput;
 	std::shared_ptr<buffer> m_smokecommand;
 	readback_ring m_smokereadback;
+	glm::vec4 smokeWind{0.f}; // the wind of the last update of the smoke, for the velocities of its particles
 	// rain and snow
 	std::shared_ptr<buffer> m_precipitationoutput;
 	std::shared_ptr<buffer> m_precipitationcommand;

@@ -345,6 +345,8 @@ private:
 	std::string open(std::filesystem::path const &path);
 	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
 	std::string openBinary(std::string const &bytes);
+	void openRegionFile(std::string const &bytes);
+	void openScenarioIndex(std::string const &bytes);
 	void openPrefab(std::string const &bytes);
 	std::vector<std::string> const &originalTexts() const;
 	void openRailProfile(std::string const &bytes);

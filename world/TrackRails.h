@@ -35,9 +35,9 @@ double wing_reach( double const Slope );
 double check_length( double const Slope );
 // how far from the tip the nose of a movable frog bends over to the wing rail
 double movable_nose_length( double const Slope );
-// the rails of the track are cut where they cross other rails: plain tracks, and switches whose frog is made from the rails
+// the rails of the track are cut where they cross other rails: plain tracks and switches; none with frogs no in eu07.ini
 bool cut_rails( TTrack const &Track );
-// the blades of the switch are shaped from the tip to the heel: with the rails cut, or alone where only the blades are on, but for the
+// the blades of the switch are shaped from the tip to the heel: with the rails cut, or alone at a switch with the key frogs, but for the
 // switches of a double slip, whose blades end short of crossings found only with the rails cut
 bool shaped_blades( TTrack const &Track );
 int blade_steps( TTrack const &Track, int const Path );
