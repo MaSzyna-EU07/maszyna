@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/parser.h"
 #include "scene/scene.h"
+#include "vehicle/smoke.h"
 #include "vehicle/snowwake.h"
 #include "rendering/common/stringmap.h"
 
@@ -226,6 +227,7 @@ private:
     } m_owner { nullptr }; // optional, scene item carrying this source
     glm::dvec3 m_offset; // meters, 3d space; relative position of the source, either from the owner or the region centre
     float m_spawnrate { 0.f }; // number of particles to spawn per second
+    int m_particlecap { smoke::default_particle_cap }; // max_particles: the most particles at a time, times the smoke fidelity
     particle_emitter m_emitter;
 //    bool m_inheritvelocity { false }; // whether spawned particle should receive velocity of its owner
     // TODO: replace modifiers with configurable interpolator item allowing keyframe-based changes over time
