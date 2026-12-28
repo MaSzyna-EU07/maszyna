@@ -22,8 +22,10 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorRoadLimits.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 
 namespace
 {
@@ -1977,6 +1979,18 @@ struct NextRoad
 	float gap;
 };
 
+// where traffic lights are, of more lanes than one the inner one is for turning left, unless it was told what it's for
+void giveLeftLane(junction_node::state &Junction, std::size_t const Index)
+{
+	auto &arm{Junction.arms[Index]};
+	if (arm.incoming < 2 || false == Junction.has_left_exit(Index))
+		return;
+	if (arm.turns.empty())
+		arm.turns.emplace_back(0);
+	if (arm.turns.front() == 0)
+		arm.turns.front() = junction_node::turn_left;
+}
+
 // fits what an end of a road piece joins to the lanes of the piece
 class EndFitter
 {
@@ -2023,10 +2037,19 @@ class EndFitter
 			notes += format(STR_C("\"%s\" wasn't fitted: %s"), Junction.name().c_str(), STR(reason).c_str()) + ". ";
 			return;
 		}
+		auto const before{arm.incoming};
 		arm.incoming = arriving;
 		arm.outgoing = leaving;
 		arm.width = lanewidth;
 		arm.median = gap;
+		if (state.control == junction_node::traffic_control::lights)
+		{
+			// the only lane left isn't kept for the left turn, and one of the lanes added may be
+			if (arriving == 1 && before > 1 && false == arm.turns.empty() && arm.turns.front() == junction_node::turn_left)
+				arm.turns.clear();
+			else if (before < 2)
+				giveLeftLane(state, Index);
+		}
 		remember(record, &Junction);
 		editor_road::apply(std::vector<std::pair<junction_node *, junction_node::state>>{{&Junction, state}});
 	}
@@ -2327,6 +2350,33 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 	return true;
 }
 
+void editor_road::regulate(junction_node::state &Junction, junction_node::traffic_control const Control)
+{
+	using enum junction_node::right_of_way;
+	Junction.control = Control;
+	auto &arms{Junction.arms};
+	// who goes first stays as it was set: only the signs go
+	if (Control == junction_node::traffic_control::none)
+		return;
+	if (std::ranges::all_of(arms, [](junction_node::arm_data const &Arm) { return Arm.priority == none; }))
+	{
+		std::vector<junction_signals::Arm> roads;
+		for (auto const &arm : arms)
+			roads.push_back({arm.direction, arm.incoming, arm.outgoing});
+		auto const main{junction_signals::MainArms(roads)};
+		for (std::size_t index = 0; index < arms.size(); ++index)
+			arms[index].priority = (main[index] ? priority : yield);
+	}
+	if (Control == junction_node::traffic_control::lights)
+	{
+		for (std::size_t index = 0; index < arms.size(); ++index)
+		{
+			arms[index].stopline = arms[index].stopline || arms[index].incoming > 0;
+			giveLeftLane(Junction, index);
+		}
+	}
+}
+
 bool editor_road::branch_from(junction_node &Junction, glm::dvec2 const &Direction, int const Incoming, int const Outgoing, float const Width, road_surface_type const Type, branch &Result,
                               std::string &Error)
 {
@@ -2374,9 +2424,24 @@ bool editor_road::branch_from(junction_node &Junction, glm::dvec2 const &Directi
 	arm.incoming = Incoming;
 	arm.outgoing = Outgoing;
 	arm.width = Width;
+	if (layout.control != junction_node::traffic_control::none)
+	{
+		// a road led into a junction with signs or lights is one of its side roads
+		arm.priority = junction_node::right_of_way::yield;
+		arm.stopline = (layout.control == junction_node::traffic_control::lights && Incoming > 0);
+	}
 	Result.layout.arms.emplace_back(arm);
 	Result.arm = Result.layout.arms.size() - 1;
 	Result.layout.normalize();
+	if (layout.control == junction_node::traffic_control::lights)
+	{
+		// the new road, and the ones which only now have where to turn left
+		for (std::size_t idx = 0; idx < Result.layout.arms.size(); ++idx)
+		{
+			if (idx == Result.arm || false == layout.has_left_exit(idx))
+				giveLeftLane(Result.layout, idx);
+		}
+	}
 	return true;
 }
 
@@ -2401,6 +2466,110 @@ junction_node *editor_road::carry_out(branch const &Branch, record &Record)
 		return nullptr;
 	Record.junctions_created.emplace_back(junctions.front());
 	return junctions.front();
+}
+
+namespace
+{
+
+// speed limit of the roads attached to a junction [km/h], and how far from the junction it reaches [m]: a car at this speed stops within that
+constexpr float attachedSpeed{30.f};
+constexpr double attachedStretch{40.0};
+// a road isn't cut for the limit when less than this would be left of it [m]
+constexpr double shortestRest{20.0};
+// and what's missing of the stretch isn't made up for with the next piece when it's less than this [m]
+constexpr double shortestStretch{10.0};
+
+// lowers a speed limit, none if it isn't above 0, to the one of the roads at a junction. returns: true if it was changed
+bool slowDown(float &Velocity)
+{
+	if (Velocity > 0.f && Velocity <= attachedSpeed)
+		return false;
+	Velocity = attachedSpeed;
+	return true;
+}
+
+// the same for all the lanes of a road
+bool slowDown(road_node::state &State)
+{
+	auto changed{slowDown(State.velocity)};
+	for (auto &lane : State.lanes)
+		changed = slowDown(lane.velocity) || changed;
+	return changed;
+}
+
+// where roads got attached to a junction, by what an operation made
+std::vector<glm::dvec3> newlyAttached(editor_road::record const &Record)
+{
+	std::vector<glm::dvec3> result;
+	auto const add = [&result](glm::dvec3 const &Point) {
+		if (std::ranges::none_of(result, [&Point](glm::dvec3 const &Other) { return glm::distance(Point, Other) < kSamePoint; }))
+			result.emplace_back(Point);
+	};
+	for (auto const *junction : Record.junctions_created)
+	{
+		for (auto const &arm : junction->definition().arms)
+			add(arm.position);
+	}
+	for (auto const *road : Record.roads_created)
+	{
+		for (auto const atend : {false, true})
+		{
+			if (auto const point{axis_end(road->definition(), atend)}; false == editor_road::arms_at(point).empty())
+				add(point);
+		}
+	}
+	return result;
+}
+
+// cuts the stretch of specified length at an end off a piece, unless the piece is too short for that or has other lanes at its end than at
+// its start, which split() doesn't cut. returns: the piece with that end
+road_node *cutStretch(editor_road::piece_end const &End, double const Stretch, editor_road::record &Record)
+{
+	auto const lengths{stations(End.road->definition())};
+	if (lengths.back() < Stretch + shortestRest)
+		return End.road;
+	auto *rest{editor_road::split(*End.road, parameter_at(lengths, End.atend ? lengths.back() - Stretch : Stretch))};
+	if (rest == nullptr)
+		return End.road;
+	Record.roads_created.emplace_back(rest);
+	return End.atend ? rest : End.road;
+}
+
+// lowers the limit of the road at specified end, for so many metres of it, or for all of a piece which can't be cut. returns: the far end of
+// the piece
+glm::dvec3 slowPiece(editor_road::piece_end const &End, double const Stretch, editor_road::record &Record)
+{
+	auto const farEnd{axis_end(End.road->definition(), false == End.atend)};
+	auto slowed{End.road->definition()};
+	if (false == slowDown(slowed) || false == editor_road::can_edit(*End.road, nullptr))
+		return farEnd;
+	if (std::ranges::find(Record.roads_created, End.road) == Record.roads_created.end())
+		remember(Record, End.road);
+	auto *stretch{cutStretch(End, Stretch, Record)};
+	auto state{stretch->definition()};
+	slowDown(state);
+	editor_road::apply(std::vector<std::pair<road_node *, road_node::state>>{{stretch, state}});
+	return farEnd;
+}
+
+} // namespace
+
+void editor_road::slow_attached(record &Record)
+{
+	for (auto const &attached : newlyAttached(Record))
+	{
+		// a road is made of pieces, and the one at the junction may be shorter than the stretch
+		auto ends{ends_at(attached)};
+		for (auto left{attachedStretch}; left >= shortestStretch && ends.size() == 1;)
+		{
+			auto const *const piece{ends.front().road};
+			auto const length{stations(piece->definition()).back()};
+			auto const next{slowPiece(ends.front(), left, Record)};
+			left -= length;
+			ends = ends_at(next);
+			std::erase_if(ends, [piece](piece_end const &End) { return End.road == piece; });
+		}
+	}
 }
 
 std::vector<road_node::state> editor_road::roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string_view const Island)

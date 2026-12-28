@@ -1,0 +1,49 @@
+{
+  "description": "The light turns yellow for a car about 55 m before the line at 60 km/h, too close to stop. It goes on and crosses after the light has turned red. The car on the crossing road, about to get its green light, waits for it: they don't meet.",
+  "base_scenery": "td.scn",
+  "time": "10:35",
+  "fragment": "td_road_lights_fast.scn",
+  "vars": {
+    "control": "lights 45.099 stopline 1 stopline 2 stopline 3 stopline 4",
+    "trainsets": [
+      "trainset none autotest_road_a:f1 524.0 90.0",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road_d:b1 150.0 20.0",
+      "node -1 0 {{vehicle}}_crossing dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 40,
+  "expect": "timeout",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "road collisions: the crossing zones of \\d+ level crossings and [1-9]\\d* crossings of roads"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "road collision: autotest_"
+    },
+    {
+      "type": "keeps_moving",
+      "moving_speed": 20,
+      "min_speed": 10,
+      "until_distance": 180
+    },
+    {
+      "type": "distance",
+      "min": 190
+    }
+  ],
+  "ini": [
+    "gfxrenderer null",
+    "test.roadtraffic yes",
+    "physics.collisions new",
+    "physics.collisions.road.junctions yes"
+  ]
+}
