@@ -175,7 +175,8 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 		// and the view it's drawn in, for when the depths come back
 		cursorBlock = gfx::CursorBlock::Around({Global.gfx_framebuffer_width, Global.gfx_framebuffer_height});
 		requestCursorDepths(cursorBlock);
-		cursorBlock.biased = m_scenedepthpass;
+		// the depth pass draws with glPolygonOffset(-1, -1) (Render_Scene_Depth())
+		cursorBlock.bias = m_scenedepthpass ? gfx::DepthBias{-1.f, -1.f} : gfx::DepthBias{};
 		cursorBlock.view = glm::mat4(glm::mat3(m_colorpass.pass_camera.modelview()));
 		cursorBlock.projection = m_colorpass.pass_camera.projection();
 		cursorBlock.camera = m_colorpass.pass_camera.position();

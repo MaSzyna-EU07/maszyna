@@ -2955,7 +2955,7 @@ void vulkan14_renderer::walk_editor_cursor()
 	scene.cursor.value = ctx.timelinevalue + 1;
 	scene.cursor.pending = true;
 	auto const &camera{m_colorpass.pass_camera};
-	block.biased = draw.depthpass;
+	block.bias = draw.depthpass ? gfx::prepassBias : gfx::DepthBias{};
 	block.view = glm::mat4(glm::mat3(camera.modelview()));
 	block.projection = camera.projection();
 	block.camera = camera.position();
