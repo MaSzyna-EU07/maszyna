@@ -46,6 +46,20 @@ Part boxOf(Triangle const &triangle)
 	return {from.x, 1.f - to.y, to.x, 1.f - from.y};
 }
 
+// how much of the two sides of a triangle leads from their corner to the place; nothing when it's outside
+std::optional<glm::vec2> sharesOf(glm::vec2 const &first, glm::vec2 const &second, glm::vec2 const &place)
+{
+	auto const area{first.x * second.y - first.y * second.x};
+	if (area == 0.f)
+		return std::nullopt;
+	glm::vec2 const shares{(place.x * second.y - place.y * second.x) / area, (first.x * place.y - first.y * place.x) / area};
+	// one between two triangles belongs to both
+	float constexpr edge{1e-4f};
+	if (shares.x < -edge || shares.y < -edge || shares.x + shares.y > 1.f + edge)
+		return std::nullopt;
+	return shares;
+}
+
 // adds the part, taking in every one it meets, and those met after growing
 void add(std::vector<Part> &parts, Part part)
 {
@@ -98,6 +112,40 @@ Image Crop(Image const &image, Part const &part)
 glm::vec2 Place(Part const &part, float const x, float const y)
 {
 	return {std::lerp(part.left, part.right, x), 1.f - std::lerp(part.top, part.bottom, y)};
+}
+
+std::optional<Spot> SpotOf(Corners const &corners, Triangle const &uvs, glm::vec2 const &texture)
+{
+	// in the repeat of the texture the triangle is in, as boxOf()
+	auto const low{glm::min(uvs[0], glm::min(uvs[1], uvs[2]))};
+	auto const at{texture + glm::vec2{std::floor(low.x + touching), std::floor(low.y + touching)} - uvs[0]};
+	auto const shares{sharesOf(uvs[1] - uvs[0], uvs[2] - uvs[0], at)};
+	auto const first{corners[1] - corners[0]};
+	auto const second{corners[2] - corners[0]};
+	auto const outwards{glm::cross(first, second)};
+	auto const size{glm::length(outwards)};
+	if (false == shares.has_value() || size <= 0.f)
+		return std::nullopt;
+	return Spot{corners[0] + first * shares->x + second * shares->y, outwards / size};
+}
+
+std::optional<float> Over(Spot const &spot, Corners const &corners, float const reach)
+{
+	auto const first{corners[1] - corners[0]};
+	auto const second{corners[2] - corners[0]};
+	auto const facing{glm::dot(glm::cross(first, second), spot.outwards)};
+	if (facing <= 0.f)
+		return std::nullopt;
+	auto const distance{glm::dot(glm::cross(first, second), corners[0] - spot.place) / facing};
+	if (distance <= 0.f || distance > reach)
+		return std::nullopt;
+	// seen along the way out of the display
+	auto const across{glm::normalize(glm::cross(spot.outwards, std::abs(spot.outwards.y) < 0.9f ? glm::vec3{0.f, 1.f, 0.f} : glm::vec3{1.f, 0.f, 0.f}))};
+	auto const along{glm::cross(spot.outwards, across)};
+	auto const seen = [&across, &along](glm::vec3 const &way) { return glm::vec2{glm::dot(way, across), glm::dot(way, along)}; };
+	if (false == sharesOf(seen(first), seen(second), seen(spot.place - corners[0])).has_value())
+		return std::nullopt;
+	return distance;
 }
 
 } // namespace screen_islands
