@@ -93,8 +93,10 @@ void RoadTool::selftestBusbay(std::istringstream &Words)
 	WriteLog("SELFTEST busbay: " + road->name() + text + std::format(" paths {}+{} ", road->tracks().size(), road->links().size()) + toolState.status);
 }
 
-// roadbridge <x> <y> <z> <add|remove|fit|from <m>|to <m>|spans <n>|depth <m>|girders <0|1>|rails <0..2>|status>: a bridge of the road there
-// added, or its first one changed; logs the bridges and what the panel says of them
+// roadbridge <x> <y> <z> <add|remove|fit|from <m>|to <m>|spans <n>|depth <m>|girders <0|1>|rails <0..2>|lead <slope>|panel <slope>|
+// status>: a bridge of the road there added, or its first one changed, or the terrain led to the road, or only the slope and the flat
+// ground set in the panel; logs the bridges, what the panel says of them and what
+// shapes the terrain to the roads
 void RoadTool::selftestBridge(std::istringstream &Words)
 {
 	std::string action;
@@ -109,6 +111,14 @@ void RoadTool::selftestBridge(std::istringstream &Words)
 	auto const &bridges{road->definition().bridges};
 	if (action == "add")
 		bridgeAdd();
+	else if (action == "lead" || action == "panel")
+	{
+		toolState.bankgrade = static_cast<float>(value);
+		if (action == "lead")
+			leadSelected();
+		else
+			toolState.terrain_beside += 2.f;
+	}
 	else if (action == "remove" && false == bridges.empty())
 		bridgeRemove(0);
 	else if (action == "fit" && false == bridges.empty())
@@ -136,6 +146,11 @@ void RoadTool::selftestBridge(std::istringstream &Words)
 		text += " [" + road_bridge::format(bridge) + "]";
 		for (auto const &line : bridgeLook(*road, bridge))
 			text += " {" + line + "}";
+	}
+	for (auto const &modifier : streamer.modifiers())
+	{
+		if (false == modifier.points.empty())
+			text += std::format(" <{}: 1:{:.2f}, {} points, {:.2f} m to each side>", modifier.name, modifier.slope, modifier.points.size(), modifier.points.front().half_width);
 	}
 	WriteLog("SELFTEST roadbridge: " + road->name() + text + " " + toolState.status);
 }
