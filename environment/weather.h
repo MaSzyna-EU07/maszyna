@@ -227,7 +227,7 @@ class world_weather
 	// true when the clouds come from a description, false when from the old overcast
 	bool described() const
 	{
-		return m_described_clouds;
+		return m_described.clouds;
 	}
 	// the height of the ground the heights of the weather are counted from, above the body (world_geometry::height_above_body(), y on
 	// the plane)
@@ -308,7 +308,7 @@ class world_weather
 	// what the live weather (weather.mode live) is doing, for the user interface; empty in the other modes
 	std::string const &live_status() const
 	{
-		return m_livestatus;
+		return m_live.status;
 	}
 	// where the scenery lies, degrees of latitude and longitude: the location entry of the weather section, or the place the editor
 	// keeps for the scenery; nullopt when neither is there
@@ -347,9 +347,41 @@ class world_weather
 	// the air temperature of the time of the day, where the weather gives its range, and the weather name after what falls now
 	void update_air();
 
+	// the weather the scenery gives
+	struct scenery_section
+	{
+		std::vector<std::string> tokens; // the weather sections, read once the date of the scenery is known (init())
+		std::optional<weather_conditions> conditions;
+		std::optional<float> elevation; // ground reference
+	};
+	struct live_state
+	{
+		live_weather source;
+		live_weather::schedule schedule; // when the next fetch is due, by the real time
+		bool applied{false}; // the first report came and was applied with the snow it gives
+		std::string status;
+	};
+	// the change in progress, seconds
+	struct change_state
+	{
+		double length{0.0};
+		double done{0.0}; // how far it got
+	};
+	// what comes from a description, not from the old global state
+	struct described_parts
+	{
+		bool clouds{false};
+		bool fog{false};
+	};
+	// the overcast and fog range last written or followed, to tell when something else changed them
+	struct followed_state
+	{
+		float overcast{-1.f};
+		float fog_end{-1.f};
+	};
+
 	kept m_start; // see start_state()
-	std::optional<weather_conditions> m_scenery; // read from the scenery
-	std::optional<float> m_elevation; // ground reference the scenery gives
+	scenery_section m_section;
 	weather_conditions m_from; // weather a change started at
 	weather_conditions m_target;
 	weather_conditions m_current;
@@ -358,20 +390,12 @@ class world_weather
 	water_ice m_water;
 	int m_wateryearday{0}; // the day of the year the ice was last moved on at, 0: not yet
 	water_fog m_waterfog;
-	live_weather m_live;
-	live_weather::schedule m_liveschedule; // when the next fetch is due, by the real time
-	bool m_liveapplied{false}; // the first report came and was applied with the snow it gives
-	std::string m_livestatus;
+	live_state m_live;
 	glm::vec2 m_surfacewind{0.f};
-	std::vector<std::string> m_scenerytokens; // the weather sections of the scenery, read once its date is known (init())
 	bool m_snowing{false}; // what the weather name was made for
-	double m_transition{0.0}; // length of the change in progress, seconds
-	double m_transition_time{0.0}; // how far it got
-	bool m_described_clouds{false};
-	bool m_described_fog{false};
-	// the overcast and fog range last written or followed, to tell when something else changed them
-	float m_known_overcast{-1.f};
-	float m_known_fogend{-1.f};
+	change_state m_change;
+	described_parts m_described;
+	followed_state m_known;
 	bool m_ground_set{false};
 	float m_ground{0.f};
 	glm::dvec2 m_cloud_offset{0.0};

@@ -66,6 +66,12 @@ void Expect(std::string_view const Name) {
 	theStore().expected.emplace(Name);
 }
 
+void Unexpect(std::string_view const Name) {
+	auto &expected{theStore().expected};
+	if (auto const found{expected.find(Name)}; found != expected.end())
+		expected.erase(found);
+}
+
 bool Expected(std::string_view const Name) {
 	auto const &expected{theStore().expected};
 	return false == expected.empty() && expected.contains(Name);

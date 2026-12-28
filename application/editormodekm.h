@@ -85,6 +85,8 @@ class km_tool final : public editor_tool
 	void selftest_list();
 	void selftest_at(std::istringstream &Words) const;
 	void remove();
+	// the point of the km edited, at the place Entry
+	void edit(std::size_t const Index, picked &Entry);
 	// the point of the km picked and the camera over it
 	void show(std::size_t const Index);
 	// the line of the field led along the track picked, along the path of the switch picked, instead of the straight paths of the

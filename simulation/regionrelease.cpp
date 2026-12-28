@@ -12,13 +12,16 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/keptmodels.h"
 
 #include "simulation/simulation.h"
+#include "simulation/simulationsounds.h"
 #include "simulation/logicregions.h"
+#include "simulation/regiontrack.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "scene/scenelayers.h"
 #include "scene/scenenodegroups.h"
+#include "simulation/blackboxrecorder.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/EvLaunch.h"
@@ -241,6 +244,19 @@ std::string refusal_of_events(object_sets const &Sets)
 	return {};
 }
 
+// a model outside the region with a part which sets off an event of the region at the end of its animation (<model>.<part>:done)
+std::string refusal_of_outside_models(object_sets const &Sets)
+{
+	for (auto const *model : Instances.sequence())
+	{
+		if (model == nullptr || Sets.models.contains(model))
+			continue;
+		if (std::ranges::any_of(model->Animations(), [&Sets](auto const &Part) { return Sets.events.contains(Part->Event()); }))
+			return std::format("the model \"{}\" outside it sets off its event at the end of an animation", model->name());
+	}
+	return {};
+}
+
 // what a track outside the region does to the objects in it: sets off its events, crosses its tracks, or moves with its track or model
 std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Track)
 {
@@ -257,21 +273,6 @@ std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Trac
 			return std::format("the switch \"{}\" outside it sets off its events", Track->name());
 		if (Sets.tracks.contains(extension->pNextAnim) || (Track->eType == tt_Table && Sets.models.contains(extension->pModel)))
 			return std::format("the track \"{}\" outside it moves with its track or model", Track->name());
-	}
-	return {};
-}
-
-// what a track in the region has on it: a vehicle, a movement, an isolated section it shares with the tracks outside
-std::string refusal_of_inside_track(TTrack const *Track, std::unordered_set<TIsolated const *> const &Sharedsections)
-{
-	if (false == Track->Dynamics.empty())
-		return std::format("a vehicle stands on its track \"{}\"", Track->name());
-	if (Track->InMovement() || (Track->SwitchExtension != nullptr && Track->SwitchExtension->pNextAnim != nullptr))
-		return std::format("its track \"{}\" is moving", Track->name());
-	for (auto const *isolated : Track->Isolated)
-	{
-		if (Sharedsections.contains(isolated))
-			return std::format("its isolated section \"{}\" reaches tracks outside it", isolated->asName);
 	}
 	return {};
 }
@@ -455,6 +456,8 @@ std::string refusal(region_objects const &Objects)
 		return reason;
 	if (auto reason{refusal_of_events(sets)}; false == reason.empty())
 		return reason;
+	if (auto reason{refusal_of_outside_models(sets)}; false == reason.empty())
+		return reason;
 	return refusal_of_tracks(sets, Objects);
 }
 
@@ -545,6 +548,7 @@ std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t co
 	}
 	// the road points stay too: those tied to its rails or its memory cells tie themselves anew to what is left, and again as it loads
 	Roadpoints.let_go(sets.tracks, sets.cells);
+	Blackbox.scenery_released(sets.tracks, sets.cells);
 	// the thread laying out the sleepers reads the links of the tracks with no lock
 	track_sleepers::settle_background();
 	release_events(Objects, LogicRegion);

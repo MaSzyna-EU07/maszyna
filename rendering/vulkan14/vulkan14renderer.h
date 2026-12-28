@@ -22,7 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrybank.h"
 #include "rendering/light.h"
 #include "rendering/lightarray.h"
-#include "utilities/Globals.h"
+#include "utilities/functionref.h"
+#include "utilities/globalgraphics.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/glassinsects.h"
 #include "rendering/common/scenewalk.h"
@@ -175,6 +176,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	glm::mat4 Camera_View_Matrix() const override;
 	glm::mat4 Camera_Projection_Matrix() const override;
 	glm::dvec3 Camera_Position() const override;
+	void Highlight(gfx::highlight const &Highlight) override { m_marked = Highlight; }
 	// maintenance
 	void Update(double const Deltatime) override;
 	// reflex (gfx.reflex): the sleep of the driver before the simulation of the frame
@@ -327,7 +329,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool walk_groups_parallel(std::size_t const Groups) override;
 	void walk_groups_run(std::size_t const Tasks, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work) override;
 	// the Work of a task by its helper; what it threw, if it did, goes to Failure, guarded by Mutex
-	void runHelper(std::size_t const Task, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work, std::mutex &Mutex, std::exception_ptr &Failure);
+	void runHelper(std::size_t Task, function_ref<void(gfx::scene_walk &Helper, std::size_t Task)> Work, std::mutex &Mutex, std::exception_ptr &Failure);
 	// the chunk with its data on the gpu (vk14::vulkan14_geometrybank::source()), its bank marked as used
 	bool chunk_of(gfx::geometry_handle const &Geometry, vk14::chunk_source &Chunk);
 	bool walk_blending_enabled() const override;
@@ -463,7 +465,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void take_helper_state(vulkan14_renderer const &Walk);
 	// a walker of a pass or a helper of the walk of groups takes the state of the thread of the main renderer that was copied to it
 	void adopt_fork_state() const;
-	void walk_forked(std::function<void(vulkan14_renderer &)> const &Job, vk14::command_stream &Stream);
+	void walk_forked(function_ref<void(vulkan14_renderer &)> Job, vk14::command_stream &Stream);
 	// the helpers of the walks of this renderer (M3)
 	std::vector<std::unique_ptr<vulkan14_renderer>> m_helpers;
 	// for the panel: the groups the helpers walked in the last frame; the groups of the walk under way
@@ -526,6 +528,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	static void startThreads(context &ctx);
 	// what the renderer prepares for the frames once it's there: the viewport of the main window, the common textures and geometry
 	void init_frame_data();
+	// the swapchain of the main window. returns: whether it is there, with the reason if it isn't
+	bool startMainWindow(GLFWwindow *Window, std::uint32_t const Framesinflight, std::string &Reason);
 	// the vr headset (vulkan14vr.cpp): the backend with what the renderer gives up for it (startVr()), the eyes as the viewports,
 	// the area of an eye the headset doesn't show drawn over first, and the images of the eyes copied to those of the headset at the
 	// end of the frame
@@ -786,8 +790,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void resolve_colour(std::size_t const Viewport);
 	void push_constants(void const *Constants);
 	// a pipeline of the post-processing (a VkPipeline), nullptr when the shader isn't there. Encode: the colour is encoded by the
-	// shader (OUTPUT_GAMMA), -1: as gfx.shadergamma says
-	void *post_pipeline(char const *Fragment, int const Format, int const Encode = -1);
+	// shader (OUTPUT_GAMMA), -1: as gfx.shadergamma says. Blend: with what is in the image, none by default
+	void *post_pipeline(char const *Fragment, int const Format, int const Encode = -1, vk14::blend_mode const Blend = {});
 	// the screenshot copied with a frame the gpu is done with, saved
 	void update_screenshot();
 	void bind_pass_set();
@@ -868,7 +872,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool bindInsectChunk(glm::mat4 const &modelview, glm::vec4 const &camera, VkDescriptorImageInfo const *descriptors, vk14::draw_constants &constants);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
 	// its own, for the gpu times). Repeated: a bit for each input read texel by texel and repeated (the noise of the ssao)
-	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
+	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0, vk14::blend_mode const Blend = {});
 	bool bind_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, int const Topology);
 	// the images of a viewport for its size and the settings, made anew when they changed (render_scene(), Prewarm_Shaders())
 	bool make_viewport_targets(std::size_t const Index);
@@ -919,7 +923,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	struct settingsBeforeVr
 	{
 		bool renderthread;
-		global_settings::antialiasing_mode antialiasing;
+		GlobalGraphics::antialiasing_mode antialiasing;
 		bool shadergamma;
 	};
 	std::optional<settingsBeforeVr> beforeVr;
@@ -1078,7 +1082,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// viewport (opengl46_renderer::Render_cluster_heatmap())
 	void draw_debug_ui();
 	void draw_debug_headlights();
-	void draw_debug_light_clusters();
+	void draw_debug_light_clusters() const;
 	void draw_debug_sun_shadows();
 	void draw_debug_particles() const;
 	void draw_debug_sky();
@@ -1090,6 +1094,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::string scene_info();
 	void collect_cluster_stats();
 	void render_cluster_heatmap(std::size_t const Viewport);
+	// the glow around the part of the cab asked for (Highlight()), drawn over the output of the viewport. outside a rendering
+	void render_highlight(std::size_t const Viewport);
+	bool prepare_highlight(VkExtent2D const &Extent);
 	// the headlights (opengl46_renderer::headlight_config_s), set by the debug window
 	struct headlight_config
 	{

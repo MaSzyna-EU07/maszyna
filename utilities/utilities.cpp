@@ -314,26 +314,6 @@ std::optional<std::uint32_t> seed_given(std::string const &Text)
 	return seed_of(Text);
 }
 
-std::string generate_uuid_v4()
-{
-	std::uniform_int_distribution dist(0, 255);
-
-	std::array<std::byte, 16> bytes;
-	for (auto &b : bytes)
-		b = static_cast<std::byte>(dist(Global.random_engine));
-
-	// UUID v4 (RFC 4122)
-	bytes[6] = bytes[6] & std::byte{0x0F} | std::byte{0x40};
-	bytes[8] = bytes[8] & std::byte{0x3F} | std::byte{0x80};
-
-	return std::format("{:02x}{:02x}{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-	                   std::to_integer<unsigned>(bytes[0]), std::to_integer<unsigned>(bytes[1]), std::to_integer<unsigned>(bytes[2]), std::to_integer<unsigned>(bytes[3]), std::to_integer<unsigned>(bytes[4]), std::to_integer<unsigned>(bytes[5]), std::to_integer<unsigned>(bytes[6]), std::to_integer<unsigned>(bytes[7]), std::to_integer<unsigned>(bytes[8]), std::to_integer<unsigned>(bytes[9]), std::to_integer<unsigned>(bytes[10]), std::to_integer<unsigned>(bytes[11]), std::to_integer<unsigned>(bytes[12]), std::to_integer<unsigned>(bytes[13]), std::to_integer<unsigned>(bytes[14]), std::to_integer<unsigned>(bytes[15]));
-}
-
 double LocalRandom(double a, double b)
 {
 	if (b < a) { std::swap(a, b); } // std::uniform_real_distribution requires a <= b (inverted bounds are UB)
@@ -344,14 +324,6 @@ double LocalRandom(double a, double b)
 bool FuzzyLogic(double Test, double Threshold, double Probability)
 {
 	if (Test > Threshold && !DebugModeFlag)
-		return Random() < Probability * Threshold * 1.0 / Test /*im wiekszy Test tym wieksza szansa*/;
-	else
-		return false;
-}
-
-bool FuzzyLogicAI(double Test, double Threshold, double Probability)
-{
-	if (Test > Threshold)
 		return Random() < Probability * Threshold * 1.0 / Test /*im wiekszy Test tym wieksza szansa*/;
 	else
 		return false;
@@ -1497,17 +1469,6 @@ std::pair<std::string, std::string> DataFileExists(std::vector<std::string> cons
 	return FileExists(allowed, Extensions);
 }
 
-// returns time of last modification for specified file
-std::time_t last_modified(std::string const &Filename)
-{
-	std::string fn = Filename;
-	struct stat filestat;
-	if (::stat(fn.c_str(), &filestat) == 0)
-		return filestat.st_mtime;
-	else
-		return 0;
-}
-
 std::tm local_tm(std::time_t Time)
 {
 	std::tm tm{};
@@ -1614,34 +1575,34 @@ glm::dvec3 LoadPoint(cParser &Input)
 // extracts a group of tokens from provided data stream, returns one of them picked randomly
 std::string deserialize_random_set(cParser &Input, char const *Break)
 {
+	auto tokens{deserialize_shuffled_set(Input, Break)};
+	// an empty set shouldn't ever get here but, eh
+	return tokens.empty() ? std::string{} : std::move(tokens.front());
+}
+
+// extracts a group of tokens from provided data stream, returns all of them, the one picked randomly first
+std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Break)
+{
 
 	auto token{Input.getToken<std::string>(true, Break)};
 	std::ranges::replace(token, '\\', '/');
 	if (token != "[")
 	{
 		// simple case, single token
-		return token;
+		return {token};
 	}
 	// if instead of a single token we've encountered '[' this marks a beginning of a random set
-	// we retrieve all entries, then return a random one
+	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;
 	while ((token = deserialize_random_set(Input, Break)) != "" && token != "]")
 	{
 		tokens.emplace_back(token);
 	}
-	if (false == tokens.empty())
-	{
-		// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
-		// leaves the engine to the load, which draws the same sets
-		if (false == cParser::ReadingAhead())
-			std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
-		return tokens.front();
-	}
-	else
-	{
-		// shouldn't ever get here but, eh
-		return "";
-	}
+	// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
+	// leaves the engine to the load, which draws the same sets
+	if (false == tokens.empty() && false == cParser::ReadingAhead())
+		std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
+	return tokens;
 }
 
 // returns hash of provided string, combined with provided seed

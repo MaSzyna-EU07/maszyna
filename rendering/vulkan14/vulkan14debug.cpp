@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "rendering/common/exposure.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
@@ -261,7 +261,7 @@ void vulkan14_renderer::draw_debug_headlights()
 	ImGui::SliderFloat("intensity", &conf.intensity, 0.0f, 10.0f);
 }
 
-void vulkan14_renderer::draw_debug_light_clusters()
+void vulkan14_renderer::draw_debug_light_clusters() const
 {
 	auto const &scene{m_context->scene};
 	ImGui::Checkbox("clustered lights (off: the first dynamiclights headlights)", &Global.gfx_lights_clustered);
@@ -354,13 +354,13 @@ void vulkan14_renderer::draw_debug_sky()
 	gfx::exposure_settings::draw_debug_ui(scene.exposure.values.data());
 	ImGui::Separator();
 	// dlss (gfx.antialiasing dlss), set at the start
-	if ((Global.gfx_dlss() || (m_dlssrender.x > 0)) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::metalfx) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::fsr))
+	if ((Global.gfx_dlss() || (m_dlssrender.x > 0)) && (Global.gfx_antialiasing != GlobalGraphics::antialiasing_mode::metalfx) && (Global.gfx_antialiasing != GlobalGraphics::antialiasing_mode::fsr))
 	{
 		m_context->dlss.draw_debug_ui();
 		ImGui::Separator();
 	}
 	// fsr (gfx.antialiasing fsr), set at the start
-	if (Global.gfx_antialiasing == global_settings::antialiasing_mode::fsr)
+	if (Global.gfx_antialiasing == GlobalGraphics::antialiasing_mode::fsr)
 	{
 		m_context->fsr.DrawDebugUi();
 		ImGui::Separator();

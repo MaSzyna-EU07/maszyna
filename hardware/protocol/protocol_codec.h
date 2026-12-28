@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "hardware/protocol/protocol_defs.h"
@@ -40,12 +42,12 @@ struct decoded_packet
 };
 
 // crc32c (castagnoli), the checksum protecting header and payload
-std::uint32_t crc32c( std::uint8_t const *Data, std::size_t const Size, std::uint32_t const Seed = 0 );
+std::uint32_t crc32c( std::span<std::uint8_t const> const Data, std::uint32_t const Seed = 0 );
 
 // consistent overhead byte stuffing; the encoded output never contains a zero byte
-void cobs_encode( std::uint8_t const *Data, std::size_t const Size, std::vector<std::uint8_t> &Output );
+void cobs_encode( std::span<std::uint8_t const> const Data, std::vector<std::uint8_t> &Output );
 // returns false if the input isn't a valid cobs sequence
-bool cobs_decode( std::uint8_t const *Data, std::size_t const Size, std::vector<std::uint8_t> &Output );
+bool cobs_decode( std::span<std::uint8_t const> const Data, std::vector<std::uint8_t> &Output );
 
 // builds a complete, ready to transmit frame including the trailing delimiter
 void encode_frame( packet_header const &Header, std::uint8_t const *Payload, std::size_t const PayloadSize, std::vector<std::uint8_t> &Output );
@@ -68,7 +70,7 @@ public:
 	void write_float32( float const Value );
 	void write_float64( double const Value );
 	// length prefixed (uint8) utf-8 text, truncated to protocol_string_max
-	void write_string( std::string const &Value );
+	void write_string( std::string_view const Value );
 	void write_bytes( std::uint8_t const *Data, std::size_t const Size );
 
 	void clear() { m_data.clear(); }
@@ -140,11 +142,15 @@ public:
 	void reset();
 	void set_frame_size_limit( std::size_t const Limit );
 	// consumes raw bytes, appends every complete and valid packet to Output
-	void feed( std::uint8_t const *Data, std::size_t const Size, std::vector<decoded_packet> &Output );
+	void feed( std::span<std::uint8_t const> const Data, std::vector<decoded_packet> &Output );
 
 	counters const &stats() const { return m_stats; }
 
 private:
+// methods
+	// the bytes gathered up to a delimiter: a packet more in Output, or an error counted
+	void decode( std::vector<decoded_packet> &Output );
+
 // members
 	std::vector<std::uint8_t> m_buffer;
 	std::vector<std::uint8_t> m_scratch;

@@ -187,6 +187,8 @@ class AtpTool final : public editor_tool
 	// the draft given to the selected point: one step of the history
 	void commit();
 	void removeSelected();
+	// the point moved belongs to the signal ahead of its new place, where it belongs to one at all
+	void bindMoved(TTrack const &Track, double Offset);
 	// the selected point moved to the place given, keeping the way the trains it faces run: one step of the history
 	void moveSelected(TTrack const &Track, double const Offset);
 	void refuse(std::string Text);
@@ -256,6 +258,8 @@ class AtpTool final : public editor_tool
 	void renderPreview();
 	// all the points checked at once, those with problems listed
 	void checkAll();
+	// the point changed checked anew, in the list of the last check
+	void checkChanged(TrackPoint &Point);
 	void renderCheckAll();
 	// the stretches of the content of the selected balise group drawn along the route ahead of it
 	void drawSpans(ImDrawList *Drawlist) const;

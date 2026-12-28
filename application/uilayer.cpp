@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "scene/scene.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
 #include "application/framebuffersize.h"
@@ -192,11 +193,22 @@ namespace
 // window creation of the glfw backend, wrapped to give the new windows the key callback of the simulator
 void (*imgui_create_window)(ImGuiViewport *Viewport){nullptr};
 
+// a panel in its own window belongs to the application like the main window: going to it isn't leaving the game
+void viewport_focus_callback(GLFWwindow *Window, int Focused)
+{
+	ImGui_ImplGlfw_WindowFocusCallback(Window, Focused);
+	Application.on_focus_change(Window, Focused != 0);
+}
+
 void create_viewport_window(ImGuiViewport *Viewport)
 {
 	imgui_create_window(Viewport);
 	if (Viewport->PlatformHandle != nullptr)
-		glfwSetKeyCallback(static_cast<GLFWwindow *>(Viewport->PlatformHandle), ui_layer::viewport_key_callback);
+	{
+		auto *const window{static_cast<GLFWwindow *>(Viewport->PlatformHandle)};
+		glfwSetKeyCallback(window, ui_layer::viewport_key_callback);
+		glfwSetWindowFocusCallback(window, viewport_focus_callback);
+	}
 #ifdef _WIN32
 	if (Viewport->PlatformHandleRaw != nullptr)
 		::SetWindowLongPtr(static_cast<HWND>(Viewport->PlatformHandleRaw), GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(ImGui::GetMainViewport()->PlatformHandleRaw));
@@ -212,7 +224,7 @@ ImWchar const *common_cjk_ranges(ImFontAtlas &Atlas)
 	{
 		ImFontGlyphRangesBuilder builder;
 		builder.AddRanges(Atlas.GetGlyphRangesChineseSimplifiedCommon());
-		auto const translated{Translations.translated_texts()};
+		auto const translated{Translations().translated_texts()};
 		builder.AddText(translated.data(), translated.data() + translated.size());
 		std::ifstream file("lang/trivia_" + Global.asLang + ".json", std::ios::binary);
 		std::string const trivia{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};

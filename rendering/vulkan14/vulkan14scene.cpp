@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <stdexcept>
 #include <unordered_set>
 
 namespace
@@ -1210,6 +1211,7 @@ void vulkan14_renderer::destroy_scene()
 	scene.vrMaskTried = false;
 	scene.cluster_heatmap.reset();
 	scene.cluster_heatmap_tried = false;
+	scene.highlight = {};
 	destroy_sky();
 	destroy_weather();
 	destroy_ao();
@@ -1929,13 +1931,14 @@ namespace
 // the colour a parameter of a material defaults to: one of the three, or Other for the parameters which take none of them
 glm::vec4 defaultColour(gfx::shader_param_default const Parameter, glm::vec4 const &Ambient, glm::vec4 const &Diffuse, glm::vec4 const &Specular, glm::vec4 const &Other)
 {
+	using enum gfx::shader_param_default;
 	switch (Parameter)
 	{
-	case gfx::shader_param_default::ambient:
+	case ambient:
 		return Ambient;
-	case gfx::shader_param_default::diffuse:
+	case diffuse:
 		return Diffuse;
-	case gfx::shader_param_default::specular:
+	case specular:
 		return Specular;
 	default:
 		return Other;
@@ -2199,6 +2202,9 @@ void vulkan14_renderer::walk_program(walk_shader const Program)
 		break;
 	case pick_surface:
 		m_draw->program = scene.pick_surface.get();
+		break;
+	case pick_alpha:
+		m_draw->program = scene.highlight.alpha.get();
 		break;
 	case line:
 		m_draw->program = scene.line.get();
@@ -3005,7 +3011,11 @@ bool vk14::scene_pipeline_record::parse(std::string_view const Line)
 		vertices = static_cast<vertex_kind>(values[0]);
 		topology = static_cast<VkPrimitiveTopology>(values[1]);
 	}
-	catch (std::exception const &)
+	catch (std::invalid_argument const &)
+	{
+		return false; // no number
+	}
+	catch (std::out_of_range const &)
 	{
 		return false;
 	}

@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
+#include "rendering/particles.h"
+#include "simulation/simulationautosave.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationsnapshotcab.h"
 #include "simulation/simulationsnapshotlist.h"
@@ -22,12 +24,14 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationsnapshotwriter.h"
+#include "simulation/simulationstateserializer.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "simulation/yearday.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
@@ -47,6 +51,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -389,7 +394,7 @@ void capture_weather(document &Document)
 
 	auto const &weather{Environment.weather()};
 	auto const now{weather.state()};
-	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != global_settings::weather_mode::scenery, Global.physics_weather.enabled)};
+	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != GlobalSimulation::weather_mode::scenery, Global.physics_weather.enabled)};
 	if (sky)
 		set_sky(Document.add("weatherstate", "sky"), now.sky);
 	if (snow)
@@ -687,9 +692,9 @@ bool apply_memcell(record const &Entry)
 // what is asked of each signal of the scenery (simulation/signals.h); what it shows follows from it
 void capture_signals(document &Document)
 {
-	for (auto const name : Signals.Names())
+	for (auto const name : Signals().Names())
 	{
-		auto const &state{*Signals.Find(name)};
+		auto const &state{*Signals().Find(name)};
 		auto const &asked{state.asked};
 		auto &entry{Document.add("signal", name)};
 		entry.set("intent", static_cast<int>(asked.intent.kind));
@@ -739,7 +744,7 @@ bool apply_signal(record const &Entry)
 	std::optional<double> until;
 	if (auto left{0.0}; Entry.get("substitute", left, -longest_wait, longest_wait))
 		until = Timer::GetTime() + left;
-	return Signals.Restore(Entry.name, asked, until);
+	return Signals().Restore(Entry.name, asked, until);
 }
 
 void capture_tracks(document &Document)
@@ -2432,17 +2437,53 @@ background_writer &writer()
 	return instance;
 }
 
+// the player left the game without saving it, or has just saved it
+bool &leaving_unsaved()
+{
+	static auto leaving{false};
+	return leaving;
+}
+
+bool &asked_to_save()
+{
+	static auto asked{false};
+	return asked;
+}
+
+saving_state &last_saving()
+{
+	static saving_state instance;
+	return instance;
+}
+
+// the one being written: what last_saving() is once it's there
+saving_state &next_saving()
+{
+	static saving_state instance;
+	return instance;
+}
+
 // tells the player and the log how the writing of a saved game ended
 void tell(written_file const &Written)
 {
-	if (Written.error.empty())
+	auto &last{last_saving()};
+	// a folder which can't be written to is told of once, not each time the game saves itself
+	auto const told{last.failed && is_autosave(Written.file)};
+	last.going_on = false;
+	last.failed = false == Written.error.empty();
+	if (false == last.failed)
 	{
+		last = next_saving();
 		WriteLog(std::format("snapshot: \"{}\" written in the background in {:.0f} ms, {} entries", Written.file, Written.milliseconds, Written.entries));
-		ui::Transcripts().AddLine(std::format("Snapshot saved: {}", Written.file), 0.f, 10.f, false);
+		if (is_autosave(Written.file))
+			ui::Transcripts().AddLine(STR("Game saved"), 0.f, 3.f, false);
+		else
+			ui::Transcripts().AddLine(STR("Game saved: ") + Written.file, 0.f, 10.f, false);
 		return;
 	}
 	ErrorLog(std::format("snapshot: {}", Written.error));
-	ui::Transcripts().AddLine(std::format("Snapshot not saved, {} can't be written (see errors.txt)", Written.file), 0.f, 10.f, false);
+	if (false == told)
+		ui::Transcripts().AddLine(STR("The game couldn't be saved. The file errors.txt tells why."), 0.f, 10.f, false);
 }
 
 } // namespace
@@ -2551,7 +2592,7 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
-	simulation::Particles.snow_wake_moved();
+	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
 	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
 	apply_each(Document, "signal", summary, apply_signal);
@@ -2605,34 +2646,145 @@ bool save(std::string const &File)
 	return true;
 }
 
-void save_now()
+namespace {
+
+// the folder of the saved games, made if it isn't there; the one of eu07.ini, as the game folder may be one the game can't write to
+std::string ready_folder()
 {
-	// one at a time, and the name of the next one goes by the files which are there
-	finish_saving();
-	auto const &time{Time.data()};
-	auto scenery{Global.SceneryFile};
-	if (auto const extension{scenery.rfind('.')}; extension != std::string::npos)
-		scenery.erase(extension);
-	std::ranges::replace_if(scenery, [](char const Character) { return Character == '/' || Character == '\\' || Character == ':'; }, '_');
-	// the folder eu07.ini names; the game folder may be one the game can't write to
 	auto const folder{saved_games_folder()};
 	std::error_code error;
 	std::filesystem::create_directories(folder, error);
 	if (static auto cleaned{false}; false == std::exchange(cleaned, true))
 		remove_leftovers(folder);
-	// two saves in the same second of the simulation (while it's paused, say) don't write over each other
-	auto const file{free_file(std::format("{}/{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.snapshot", folder, scenery, time.wYear, time.wMonth, time.wDay, time.wHour,
-	                                      time.wMinute, time.wSecond))};
+	return folder;
+}
+
+// takes the state, and has it written to the file in the background. a state which can't be taken (no memory for it, say) is told of as
+// a file which can't be written, and neither ends the game nor cuts its closing short
+void save_in_background(std::string const &File)
+{
+	auto const &time{Time.data()};
 	auto const start{std::chrono::steady_clock::now()};
-	auto document{capture()};
-	WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), file));
-	writer().start(file, std::move(document));
+	try
+	{
+		auto document{capture()};
+		WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), File));
+		next_saving() = {false, false, start, time.wHour, time.wMinute};
+		last_saving().going_on = true;
+		writer().start(File, std::move(document));
+	}
+	catch (std::exception const &Error)
+	{
+		if (is_autosave(File))
+			give_up_claim(File);
+		tell({File, std::format("the simulation couldn't be taken for \"{}\": {}", File, Error.what())});
+	}
+	// the picture stood for it, and so did the simulation: the train goes on from where it was
+	Timer::leave_out(milliseconds_since(start) / 1000.0);
+}
+
+// to the next of the files of the games saved by themselves; other games run from this folder may be writing all of them
+void save_itself()
+{
+	if (auto const file{autosave_file(ready_folder())}; false == file.empty())
+		save_in_background(file);
+	else
+		WriteLog("snapshot: the game isn't saved by itself now, other games write to all of its files");
+}
+
+autosave_clock &played()
+{
+	static autosave_clock instance;
+	return instance;
+}
+
+// whether the vehicle is on the rails, at a place and a speed which are numbers
+bool runs_well(TDynamicObject const &Vehicle)
+{
+	auto const place{Vehicle.GetPosition()};
+	return false == Vehicle.physics->DamageFlag.HasAll(VehicleDamage::derailed) && std::isfinite(Vehicle.GetVelocity()) && std::isfinite(place.x) &&
+	       std::isfinite(place.y) && std::isfinite(place.z);
+}
+
+// whether the game is one to save by itself: the player has a vehicle, and all of its consist runs well, so that the last good save isn't
+// pushed out by ones of a game which is over
+bool worth_saving()
+{
+	if (false == is_ready || Train == nullptr || Train->Dynamic() == nullptr || saved_game_refused())
+		return false;
+	return Train->Dynamic()->find_vehicle(CouplingSet{Coupling::coupler}, [](TDynamicObject const *Vehicle) { return false == runs_well(*Vehicle); }) == nullptr;
+}
+
+} // namespace
+
+void save_now()
+{
+	// one at a time: with another one being written this one waits for the end of it, not the game
+	if (writer().busy())
+	{
+		ask_to_save();
+		return;
+	}
+	auto const &time{Time.data()};
+	auto scenery{Global.SceneryFile};
+	if (auto const extension{scenery.rfind('.')}; extension != std::string::npos)
+		scenery.erase(extension);
+	std::ranges::replace_if(scenery, [](char const Character) { return Character == '/' || Character == '\\' || Character == ':'; }, '_');
+	auto const folder{ready_folder()};
+	// two saves in the same second of the simulation (while it's paused, say) don't write over each other
+	save_in_background(free_file(std::format("{}/{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.snapshot", folder, scenery, time.wYear, time.wMonth, time.wDay, time.wHour,
+	                                         time.wMinute, time.wSecond)));
+}
+
+void autosave(double const Seconds, bool const Joined)
+{
+	if (false == saves_itself(Global, requested().requests))
+		return;
+	auto const due{played().pass(Seconds, Global.autosave_minutes, false == Joined && worth_saving())};
+	// one left out isn't made up for: the next one comes at its time
+	if (next_save(writer().busy(), asked_to_save(), due) == save_kind::by_itself)
+		save_itself();
+}
+
+void autosave_at_exit(bool const Driving)
+{
+	finish_saving();
+	// one the player asked for while another was being written
+	if (Driving && std::exchange(asked_to_save(), false))
+	{
+		save_now();
+		finish_saving();
+	}
+	if (Driving && saves_itself(Global, requested().requests) && false == leaving_unsaved() && played().played() >= shortest_game && worth_saving())
+		save_itself();
+	finish_saving();
+}
+
+void leave_unsaved()
+{
+	leaving_unsaved() = true;
+}
+
+void ask_to_save()
+{
+	last_saving().going_on = true;
+	asked_to_save() = true;
+}
+
+saving_state const &saving()
+{
+	return last_saving();
 }
 
 void poll_saving()
 {
 	if (auto const written{writer().take()}; written.has_value())
 		tell(*written);
+	if (next_save(writer().busy(), asked_to_save(), false) == save_kind::by_player)
+	{
+		asked_to_save() = false;
+		save_now();
+	}
 }
 
 void finish_saving()
@@ -2683,7 +2835,7 @@ bool take_ai_driver(std::string_view const Vehicle)
 
 namespace {
 
-// the pause of the player (command pausetoggle), global_settings::iPause
+// the pause of the player (command pausetoggle), GlobalSimulation::iPause
 constexpr int player_pause{2};
 
 // has the scenery load with the day of the year of the snapshot rather than the one of the settings: the trees made for a season

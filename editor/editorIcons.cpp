@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIcons.hpp"
 
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "stb/stb_image.h"
 
 #include <algorithm>

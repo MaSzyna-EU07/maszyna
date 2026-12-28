@@ -698,6 +698,9 @@ pantographs down (`no_power` of the fragment): on the genset the AI keeps the po
 timetable of td.scn with the cut-offs of the traction over a speed: with the shunting mode (`ShuntVmax`) left on, which the AI
 switches off, and with a traction which comes back only after a controller at zero (`TractionCutZero`), which the AI sees to.
 
+`td_camera_not_closed`: a camera of the scenery with no `endcamera`. It takes the rest of the file, the log tells so, and the run
+ends with an error, as there's no vehicle to test. The loading used to hang there, which ends the case with `wall_timeout`.
+
 ### Heavy trains
 
 The heavy train cases (#187, #199, #263, #265) run on lines of their own beside the tracks of td.scn, at x = -3000, as
@@ -768,6 +771,9 @@ with no overhead wire, 400 m off the line of td.scn (every track of td.scn is un
 an ET21 and its AI driver on it. The pantographs go up and find no wire, so the locomotive can't
 start: the driver has to say so in the log, once, naming the locomotive and where it stands, and
 not mistake it for a wire without voltage. It ends on the standstill.
+
+`td_track_name_section`: a track whose name has its isolated section after an `@` keeps the name before it, on which the trainset of
+the case is put.
 
 `eu07_td_catenary_entries` (fragment `td_catenary_entries.scn`) is its opposite under the wires of the catenary: 1 km of
 track of its own, 400 m off the line of td.scn, under a chain of 21 suspensions given by their points (`node ... suspension`

@@ -1112,6 +1112,31 @@ TEST_CASE("parser: the same seed picks the same name of a set") {
 	CHECK(deserialize_random_set(second) == picked);
 }
 
+TEST_CASE("parser: a whole set has the name picked at random first, and draws nothing more than the pick") {
+	std::string const text{"[ a [ b c ] d e [ f g h ] ] next"};
+	for (unsigned int seed{0}; seed < 20; ++seed) {
+		CAPTURE(seed);
+		Global.random_engine.seed(seed);
+		cParser one(text, cParser::buffer_TEXT);
+		auto const picked{deserialize_random_set(one)};
+		auto const after{Global.random_engine()};
+
+		Global.random_engine.seed(seed);
+		cParser whole(text, cParser::buffer_TEXT);
+		auto const names{deserialize_shuffled_set(whole)};
+		REQUIRE(names.size() == 5);
+		CHECK(names.front() == picked);
+		CHECK(Global.random_engine() == after);
+		CHECK(whole.getToken<std::string>() == "next");
+	}
+
+	cParser single("Dir\\File.T3D next", cParser::buffer_TEXT);
+	CHECK(deserialize_shuffled_set(single) == std::vector<std::string>{"dir/file.t3d"});
+	cParser empty("[ ] next", cParser::buffer_TEXT);
+	CHECK(deserialize_shuffled_set(empty).empty());
+	CHECK(empty.getToken<std::string>() == "next");
+}
+
 TEST_CASE("parser: a map is read a line for a key and its value") {
 	cParser parser("alpha One\nbeta Two Words", cParser::buffer_TEXT);
 	std::map<std::string, std::string, std::less<>> map;

@@ -1,17 +1,22 @@
 # Lua in sceneries
 
-As of 02.12.2026. Split out of the design of the world format (`docs/world-format-eu07.md`, #516). Settled on 26.11.2026: in the end
+The target as of 02.12.2026, "Lua today" as of 26.12.2026. Split out of the design of the world format (`docs/world-format-eu07.md`, #516). Settled on 26.11.2026: in the end
 Lua describes the logic of a scenery, and the classic events stay as a compatibility format, always read.
 
 ## Lua today
 
 - LuaJIT (Lua 5.1), the `WITH_LUA` option, on by default. A scenery loads a script with the `lua` directive in `.scn`
   (`state_serializer::deserialize_lua`).
-- The `eu07.events` API (`scripting/lua.cpp`): creating, finding and triggering events, the occupancy of tracks and isolated sections,
-  reading and writing memcells, `dynobj_putvalues`, `dynobj_settimetable`, `random` and the log. An event of type `lua` calls a Lua function.
-- Scenery scripts have the full standard library (`luaL_openlibs`), `io` and `os` included. Screen scripts
-  (`scripting/luaprogram.cpp`) already run in a sandbox, with an instruction limit.
-- Objects reach Lua as raw pointers (`lightuserdata`).
+- The `eu07.events` API (`scripting/lua.cpp`): creating, finding and triggering events, the occupancy of tracks and isolated sections and
+  the length of a section, reading and writing memcells, the vehicles (their name, cabs, length, engine, speed, couplings and the next
+  isolated section; `dynobj_putvalues`, `dynobj_settimetable`), `spawn_trainset`, the texture of a model, `random` and the log. An event made
+  with `event_create` calls a Lua function; it can't be written in the `.scn`. All of it is described in `docs/script_screens_doc.md`,
+  "Scenery scripts".
+- Scenery scripts run in a sandbox (`scripting/luasandbox.cpp`): the base library, `table`, `string`, `math`, `bit` and the clock of `os`; files
+  only through `eu07.read_file`, `eu07.write_file` and `eu07.read_data_file`. `lua.fulllibraries yes` in `eu07.ini` gives them all the
+  libraries back. Unlike the screen scripts (`scripting/luaprogram.cpp`), they have no instruction limit.
+- Objects reach Lua as handles of their kind (`eu07.event`, `eu07.track`, `eu07.isolated`, `eu07.vehicle`, `eu07.memcell`), and a function takes
+  only the kind it works with.
 
 ## Lua: the target
 
@@ -24,14 +29,13 @@ Lua describes the logic of a scenery, and the classic events stay as a compatibi
 
 **Requirements for Lua in the new format:**
 
-- **Handles instead of pointers.** Objects by id from the name table. Pointers used as table keys give a `pairs` order that depends on
+- **Handles instead of pointers.** Objects by id from the name table. The handles of today still hold a pointer. Pointers used as table keys give a `pairs` order that depends on
   addresses, that is different on different machines.
 - **Determinism.** A network game repeats commands step by step, and the blackbox replays a run. A script uses only simulation time
-  and `eu07.random` seeded by the game. `os.time`, `os.clock` and `math.random` are blocked or replaced.
+  and `eu07.random` seeded by the game. `os.time`, `os.clock` and `math.random` are blocked or replaced; today they work.
 - **A sandbox as in the screens:** `string`, `math`, `table`, no `io`, `os` or files from outside the scenery, with an instruction
-  limit per step. Scripts from the `lua` directive run by default as today, with the full library. In pctga, however, there isn't a
-  single scenery Lua script, so the sandbox can be the default for all at no cost to compatibility. The sandbox applies to the new API
-  from L2, and for old scripts a switch in `eu07.ini` turns it on.
+  limit per step. Done but for the limit, and as the default for the scripts of the `lua` directive too: in pctga there isn't a single
+  scenery Lua script, so it cost no compatibility.
 - **Order.** Lua callbacks run at a fixed place of the simulation step, in the order of the event queue, never from other threads.
 - **Positions in the API**, if they come, are in the scenery's system, as in `.scn`. A script then doesn't depend on the world system.
   A separate function transforms them.

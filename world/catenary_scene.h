@@ -135,14 +135,20 @@ std::string const &catenary_scene_target();
 void catenary_scene_target( std::string_view File );
 void catenary_scene_target_request( std::string_view File );
 std::string catenary_scene_target_take();
+// the name under which the scenery has the file already, a catenary file or a layer; letter case, slashes and "./" apart. A new one: as it is
+std::string catenary_scene_file_name( std::string const &Wanted );
+// a file the scenery doesn't include, but the disk (or the world source) has it: entries put into it would be written over what it holds
+bool catenary_scene_file_foreign( std::string const &File );
 struct catenary_move_result {
     std::size_t suspensions { 0 };
     std::size_t chains { 0 };
     std::size_t anchors { 0 };
     std::size_t gantries { 0 };
     std::size_t earthings { 0 };
+    std::size_t disconnectors { 0 };
     std::size_t renamed { 0 };          // wpisy, które w pliku docelowym dostały nową nazwę
-    std::size_t total() const { return suspensions + chains + anchors + gantries + earthings; }
+    bool on_disk { false };             // the file is on the disk, but this scenery doesn't include it: it would be written over, nothing goes
+    std::size_t total() const { return suspensions + chains + anchors + gantries + earthings + disconnectors; }
 };
 catenary_move_result catenary_scene_move( std::size_t Index, std::string const &File, bool Apply );
 // zapisuje zmienione pliki sieci do katalogu scenerii. Message: co zapisano albo co poszło źle
@@ -319,9 +325,10 @@ catenary_anchor_pole catenary_anchor_pole_state( std::size_t Index );
 std::size_t catenary_anchor_parts( std::size_t Index );
 // wynik solvera ostatniego złożenia (b, s, ciężary, naciągi, uwagi); nullptr gdy usunięte
 catenary::tensioner_result const *catenary_anchor_result( std::size_t Index );
+using catenary_anchor_outline = std::array<std::array<double, 3>, 4>;
 // obrys złożonego urządzenia dla edytora (współrzędne scenerii): czoło słupa i oś rolki ruchomej na wysokości rolek, góra i spód
 // kolumny ciężarów; false gdy usunięte albo niezłożone
-bool catenary_anchor_shape( std::size_t Index, double ( &Shape )[ 4 ][ 3 ] );
+bool catenary_anchor_shape( std::size_t Index, catenary_anchor_outline &Shape );
 // karty urządzeń kotwienia do wyboru (bez odmian dla typów sieci, np. 0461-2x2): nazwa, kotwienie stałe, rolki szeregowe
 struct catenary_anchor_card {
     std::string card;

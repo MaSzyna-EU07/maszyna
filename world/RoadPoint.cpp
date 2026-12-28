@@ -24,7 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
@@ -916,7 +916,8 @@ void roadpoint_node::prepare()
 void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data const &Definition)
 {
 	// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
-	auto *vehicle{new TDynamicObject()};
+	auto made{std::make_unique<TDynamicObject>()};
+	auto *vehicle{made.get()};
 	if (auto const length{vehicle->Init(std::format("{}:{}", Basename, ++m_made), Definition.folder, Definition.skin, Definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
 	                                m_state.velocity, "", static_cast<float>(Definition.load), Definition.loadtype, false, "")}; length == 0.0)
 	{
@@ -925,17 +926,17 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 		{
 			vehicle->MyTrack->RemoveDynamicObject(vehicle);
 		}
-		delete vehicle;
 		return;
 	}
 	if (vehicle->mdModel != nullptr)
 	{
 		for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
 		{
-			simulation::Particles.insert(sourcename, vehicle, offset);
+			simulation::particles().insert(sourcename, vehicle, offset);
 		}
 	}
-	if (false == simulation::Vehicles.insert(vehicle))
+	// the table of the vehicles owns it from now on, also when its name is taken
+	if (false == simulation::Vehicles.insert(made.release()))
 	{
 		ErrorLog("Bad road point: vehicle name \"" + vehicle->name() + "\" made for spawn \"" + m_name + "\" is taken already");
 	}

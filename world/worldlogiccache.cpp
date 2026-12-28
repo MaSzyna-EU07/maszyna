@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/mappedfile.h"
 #include "utilities/utilities.h"
+#include "utilities/parser.h"
 #include "world/worldsourcepaths.h"
 
 namespace world_logic_cache {

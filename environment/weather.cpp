@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorSettings.hpp"
 #include "environment/climate.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "simulation/simulationenvironment.h"
@@ -887,9 +887,18 @@ bool read_precipitation_code(std::string_view const Code, float const Strength, 
 		Reading.intensity = std::max(Reading.intensity, Strength * (Code == "DZ" ? 0.4f : 1.f));
 		return true;
 	}
-	if (Code == "SN" || Code == "SG" || Code == "PL" || Code == "IC" || Code == "GS" || Code == "GR")
+	if (Code == "SN" || Code == "SG" || Code == "IC")
 	{
 		Reading.precipitation = snow;
+		Reading.intensity = std::max(Reading.intensity, Strength);
+		return true;
+	}
+	if (Code == "GR" || Code == "GS" || Code == "PL")
+	{
+		// the hail and the ice pellets fall in a summer storm as well: they don't make it a snowfall. With the rain or the snow of the
+		// same report they are that, alone the temperature tells
+		if (Reading.precipitation == none)
+			Reading.precipitation = automatic;
 		Reading.intensity = std::max(Reading.intensity, Strength);
 		return true;
 	}
@@ -1246,17 +1255,17 @@ float fog_range_from_visibility(float const Visibility, float const Overcast)
 void world_weather::reset()
 {
 	m_start = kept{};
-	m_scenery.reset();
-	m_scenerytokens.clear();
+	m_section.conditions.reset();
+	m_section.tokens.clear();
 	m_surfacewind = glm::vec2{0.f};
 	m_snowing = false;
-	m_elevation.reset();
-	m_described_clouds = false;
-	m_described_fog = false;
-	m_known_overcast = -1.f;
-	m_known_fogend = -1.f;
-	m_transition = 0.0;
-	m_transition_time = 0.0;
+	m_section.elevation.reset();
+	m_described.clouds = false;
+	m_described.fog = false;
+	m_known.overcast = -1.f;
+	m_known.fog_end = -1.f;
+	m_change.length = 0.0;
+	m_change.done = 0.0;
 	m_ground_set = false;
 	m_ground = 0.f;
 	m_cloud_offset = glm::dvec2{0.0};
@@ -1265,10 +1274,10 @@ void world_weather::reset()
 	m_water.reset();
 	m_wateryearday = 0;
 	m_waterfog.reset();
-	m_live.reset();
-	m_liveschedule.reset();
-	m_liveapplied = false;
-	m_livestatus.clear();
+	m_live.source.reset();
+	m_live.schedule.reset();
+	m_live.applied = false;
+	m_live.status.clear();
 	m_time = 0.0;
 }
 
@@ -1283,24 +1292,24 @@ void world_weather::deserialize(cParser &Input)
 	}
 	// a later section adds to an earlier one. they're read in init(), once the date of the simulation is known: the weather a
 	// section takes from the climate depends on the month
-	m_scenerytokens.insert(m_scenerytokens.end(), tokens.begin(), tokens.end());
+	m_section.tokens.insert(m_section.tokens.end(), tokens.begin(), tokens.end());
 }
 
 void world_weather::init()
 {
-	m_transition = 0.0;
-	m_transition_time = 0.0;
+	m_change.length = 0.0;
+	m_change.done = 0.0;
 	// the weather of the settings over the one of the scenery (weather.mode): what they say is read after the section of the
 	// scenery, so it wins where both say something, and a preset of the climate replaces it all but the place and the ground
-	auto tokens{m_scenerytokens};
-	if (Global.WeatherMode == global_settings::weather_mode::manual)
+	auto tokens{m_section.tokens};
+	if (Global.WeatherMode == GlobalSimulation::weather_mode::manual)
 		tokens.insert(tokens.end(), Global.WeatherManual.begin(), Global.WeatherManual.end());
-	else if (Global.WeatherMode == global_settings::weather_mode::automatic)
+	else if (Global.WeatherMode == GlobalSimulation::weather_mode::automatic)
 	{
 		// the climate only where the place of the scenery is known (its location entry, or the place the editor keeps for it);
 		// elsewhere the weather the starter set (atmo, the temperature and the date of the config of the scenery) stands, as
 		// without the setting, rather than the climate of a stand-in station
-		auto const located{std::ranges::any_of(m_scenerytokens, [](std::string const &Token) { return lower(Token) == "location"; })};
+		auto const located{std::ranges::any_of(m_section.tokens, [](std::string const &Token) { return lower(Token) == "location"; })};
 		if (located || editor_location().has_value())
 		{
 			tokens.emplace_back("climate");
@@ -1309,7 +1318,7 @@ void world_weather::init()
 		else
 			WriteLog("Weather: the place of the scenery isn't known, the weather of the starter stands (weather.mode auto)");
 	}
-	else if (Global.WeatherMode == global_settings::weather_mode::preset)
+	else if (Global.WeatherMode == GlobalSimulation::weather_mode::preset)
 	{
 		// a preset of the climate by its name, or one drawn as often as each comes in the month; the climate of the place where it's
 		// known, of the stand-in station elsewhere
@@ -1325,17 +1334,17 @@ void world_weather::init()
 	if (false == tokens.empty())
 	{
 		weather_conditions conditions;
-		parse_section(tokens, conditions, &m_elevation, nullptr);
-		m_scenery = conditions;
+		parse_section(tokens, conditions, &m_section.elevation, nullptr);
+		m_section.conditions = conditions;
 	}
-	if (m_scenery)
+	if (m_section.conditions)
 	{
 		// the description wins over the atmo section, wherever it was in the scenery
-		m_target = *m_scenery;
+		m_target = *m_section.conditions;
 		if (m_target.temperature.has_value())
 			Global.AirTemperature = *m_target.temperature;
-		m_described_clouds = true;
-		m_described_fog = true;
+		m_described.clouds = true;
+		m_described.fog = true;
 		m_current = m_target;
 		write_globals();
 	}
@@ -1348,31 +1357,31 @@ void world_weather::init()
 	}
 	m_from = m_current;
 	apply_snow();
-	if (m_elevation.has_value())
+	if (m_section.elevation.has_value())
 	{
 		// the elevation is in the axes of the scenery, the ground is kept as a height above the body: the same on the plane
-		m_ground = static_cast<float>(world_geometry::height_above_body(world_geometry::plan_world_point(glm::dvec3{0.0, *m_elevation, 0.0})));
+		m_ground = static_cast<float>(world_geometry::height_above_body(world_geometry::plan_world_point(glm::dvec3{0.0, *m_section.elevation, 0.0})));
 		m_ground_set = true;
 	}
 	// the live weather: the weather of the scenery stands until the first report comes, fetched at once
-	m_live.reset();
-	m_liveschedule.reset();
-	m_liveapplied = false;
-	m_livestatus.clear();
-	if (Global.WeatherMode == global_settings::weather_mode::live)
+	m_live.source.reset();
+	m_live.schedule.reset();
+	m_live.applied = false;
+	m_live.status.clear();
+	if (Global.WeatherMode == GlobalSimulation::weather_mode::live)
 	{
 		if (false == georeference::scenery_origin().has_value())
 		{
-			m_livestatus = "the scenery isn't laid on the map: the weather of the scenery";
+			m_live.status = "the scenery isn't laid on the map: the weather of the scenery";
 			WriteLog("Weather: the scenery isn't laid on the map (no //$g line, no place in the editor), the weather of the scenery stands (weather.mode live)");
 		}
 		else if (false == live_weather::available())
 		{
-			m_livestatus = "this build can't fetch anything: the weather of the scenery";
+			m_live.status = "this build can't fetch anything: the weather of the scenery";
 			WriteLog("Weather: no https in this build, the weather of the scenery stands (weather.mode live)");
 		}
 		else
-			m_livestatus = "waiting for the first report";
+			m_live.status = "waiting for the first report";
 	}
 	// the rails as the weather of the start left them: wet in the rain, iced in a freezing rain, with the leaves of the autumn
 	m_rails.reset();
@@ -1383,12 +1392,12 @@ void world_weather::init()
 	// and the fog the air of the start makes over the water
 	settle_water_fog();
 	m_start = state();
-	WriteLog("Weather: " + to_metar(m_current) + (m_scenery ? " (described)" : " (from the overcast and the fog range)"));
+	WriteLog("Weather: " + to_metar(m_current) + (m_section.conditions ? " (described)" : " (from the overcast and the fog range)"));
 }
 
 bool world_weather::described_look() const
 {
-	return m_described_clouds && Global.weather_model();
+	return m_described.clouds && Global.weather_model();
 }
 
 void world_weather::follow_overcast()
@@ -1397,8 +1406,8 @@ void world_weather::follow_overcast()
 	m_target.precipitation = precipitation_type::automatic;
 	m_target.precipitation_intensity = std::clamp(Global.Overcast - 1.f, 0.f, 1.f);
 	m_target.normalize();
-	m_known_overcast = Global.Overcast;
-	m_described_clouds = false;
+	m_known.overcast = Global.Overcast;
+	m_described.clouds = false;
 }
 
 void world_weather::follow_fog_range()
@@ -1407,28 +1416,28 @@ void world_weather::follow_fog_range()
 	m_target.groundfog_thickness = 0.f;
 	m_target.haze_height = 800.f;
 	m_target.normalize();
-	m_known_fogend = Global.fFogEnd;
-	m_described_fog = false;
+	m_known.fog_end = Global.fFogEnd;
+	m_described.fog = false;
 }
 
 void world_weather::write_globals()
 {
 	auto changed{false};
-	if (m_described_clouds)
+	if (m_described.clouds)
 	{
 		if (auto const overcast{m_current.overcast()}; overcast != Global.Overcast)
 		{
 			Global.Overcast = overcast;
 			changed = true;
 		}
-		m_known_overcast = Global.Overcast;
+		m_known.overcast = Global.Overcast;
 	}
-	if (m_described_fog)
+	if (m_described.fog)
 	{
 		// the fog the old renderers draw, and the scripting interface reads
 		auto const fogend{std::clamp(fog_range_from_visibility(std::min(m_current.visibility, m_current.groundfog_thickness > 0.f ? m_current.groundfog_visibility : m_current.visibility), Global.Overcast), 10.f, 50000.f)};
 		Global.fFogEnd = fogend;
-		m_known_fogend = Global.fFogEnd;
+		m_known.fog_end = Global.fFogEnd;
 	}
 	if (changed)
 	{
@@ -1540,13 +1549,13 @@ weather_conditions mix_conditions(weather_conditions const &From, weather_condit
 world_weather::kept world_weather::state() const
 {
 	kept now;
-	now.sky.described_clouds = m_described_clouds;
-	now.sky.described_fog = m_described_fog;
+	now.sky.described_clouds = m_described.clouds;
+	now.sky.described_fog = m_described.fog;
 	now.sky.from = m_from;
 	now.sky.target = m_target;
-	now.sky.transition = m_transition;
-	now.sky.transition_time = m_transition_time;
-	now.sky.live_applied = m_liveapplied;
+	now.sky.transition = m_change.length;
+	now.sky.transition_time = m_change.done;
+	now.sky.live_applied = m_live.applied;
 	now.sky.cloud_offset = m_cloud_offset;
 	now.sky.time = m_time;
 	if (m_ground_set)
@@ -1559,18 +1568,18 @@ world_weather::kept world_weather::state() const
 
 void world_weather::restore(weather_progress const &Progress)
 {
-	m_described_clouds = Progress.described_clouds;
-	m_described_fog = Progress.described_fog;
+	m_described.clouds = Progress.described_clouds;
+	m_described.fog = Progress.described_fog;
 	m_from = Progress.from;
 	m_target = Progress.target;
-	m_transition = Progress.transition;
-	m_transition_time = Progress.transition_time;
-	m_current = m_transition > 0.0 ? mix_conditions(m_from, m_target, static_cast<float>(std::clamp(m_transition_time / m_transition, 0.0, 1.0))) : m_target;
+	m_change.length = Progress.transition;
+	m_change.done = Progress.transition_time;
+	m_current = m_change.length > 0.0 ? mix_conditions(m_from, m_target, static_cast<float>(std::clamp(m_change.done / m_change.length, 0.0, 1.0))) : m_target;
 	// the overcast and the fog range of the snapshot are of this weather: nothing else set them (update())
-	m_known_overcast = Global.Overcast;
-	m_known_fogend = Global.fFogEnd;
+	m_known.overcast = Global.Overcast;
+	m_known.fog_end = Global.fFogEnd;
 	// the next live report changes the weather as any but the first, and leaves the snow and the ice as they are
-	m_liveapplied = Progress.live_applied;
+	m_live.applied = Progress.live_applied;
 	m_cloud_offset = Progress.cloud_offset;
 	m_time = Progress.time;
 	if (Progress.ground.has_value())
@@ -1599,7 +1608,7 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 	}
 	// something set the old overcast or fog range: the scenery atmo, the sliders, a script, the network. tiny changes are the way
 	// the precipitation is made to update after a change of the season, which keeps the description
-	auto const overcastchanged{std::abs(Global.Overcast - m_known_overcast) > 1e-3f};
+	auto const overcastchanged{std::abs(Global.Overcast - m_known.overcast) > 1e-3f};
 	if (overcastchanged)
 	{
 		follow_overcast();
@@ -1609,9 +1618,9 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 		m_from = m_current;
 	}
 	else
-		m_known_overcast = Global.Overcast;
+		m_known.overcast = Global.Overcast;
 	// the old fog thickened with the overcast, so it is followed with every change of either
-	if ((std::abs(Global.fFogEnd - m_known_fogend) > 0.5f) || (false == m_described_fog && overcastchanged))
+	if ((std::abs(Global.fFogEnd - m_known.fog_end) > 0.5f) || (false == m_described.fog && overcastchanged))
 	{
 		follow_fog_range();
 		m_current.visibility = m_target.visibility;
@@ -1621,14 +1630,14 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 	}
 
 	// a change in progress
-	if (m_transition > 0.0)
+	if (m_change.length > 0.0)
 	{
-		m_transition_time += Deltatime;
-		auto const t{static_cast<float>(std::clamp(m_transition_time / m_transition, 0.0, 1.0))};
+		m_change.done += Deltatime;
+		auto const t{static_cast<float>(std::clamp(m_change.done / m_change.length, 0.0, 1.0))};
 		m_current = mix_conditions(m_from, m_target, t);
 		if (t >= 1.f)
 		{
-			m_transition = 0.0;
+			m_change.length = 0.0;
 			m_current = m_target;
 		}
 	}
@@ -1818,10 +1827,10 @@ void world_weather::take_live_report(live_weather::report const &Report)
 {
 	if (false == Report.error.empty())
 	{
-		m_livestatus = "the fetch failed: " + Report.error;
+		m_live.status = "the fetch failed: " + Report.error;
 		WriteLog(std::format("Weather: live weather of {:f}, {:f} not fetched: {}", Report.place.x, Report.place.y, Report.error));
 		// tried again in a minute
-		m_liveschedule.failed(live_weather::wall_clock());
+		m_live.schedule.failed(live_weather::wall_clock());
 		return;
 	}
 	// the report read as any other; the place kept for the climate and the sun
@@ -1831,16 +1840,16 @@ void world_weather::take_live_report(live_weather::report const &Report)
 	conditions.location = place;
 	if (false == parse_metar(Report.metar, conditions))
 	{
-		m_livestatus = "the report wasn't understood: " + Report.metar;
+		m_live.status = "the report wasn't understood: " + Report.metar;
 		return;
 	}
 	// the first report comes with the snow lying there and goes at once; the next ones change the weather over two minutes
 	// and leave the snow as the simulation keeps it
-	auto const first{false == m_liveapplied};
+	auto const first{false == m_live.applied};
 	if (first)
 		conditions.snow_depth = Report.snow_depth;
-	apply(conditions, m_liveapplied ? 120.f : 0.f, m_liveapplied);
-	m_liveapplied = true;
+	apply(conditions, m_live.applied ? 120.f : 0.f, m_live.applied);
+	m_live.applied = true;
 	// and with the ice the days before it left there, and the fog its air makes over the water
 	if (first)
 	{
@@ -1848,28 +1857,28 @@ void world_weather::take_live_report(live_weather::report const &Report)
 		settle_water_fog();
 	}
 	auto const place_text{std::format("{:.4f}, {:.4f}", Report.place.x, Report.place.y)};
-	m_livestatus = std::string{"Open-Meteo at "} + place_text + ": " + Report.metar;
+	m_live.status = std::string{"Open-Meteo at "} + place_text + ": " + Report.metar;
 	WriteLog("Weather: live weather of " + std::string{place_text} + " (Open-Meteo): " + Report.metar);
 }
 
 void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 {
-	if ((Global.WeatherMode != global_settings::weather_mode::live) || EditorModeFlag || (false == live_weather::available()))
+	if ((Global.WeatherMode != GlobalSimulation::weather_mode::live) || EditorModeFlag || (false == live_weather::available()))
 		return;
-	if (auto const report{m_live.take()})
+	if (auto const report{m_live.source.take()})
 		take_live_report(*report);
 	// no new fetch while the simulation stands in a pause; one that became due meanwhile goes out as it runs again
 	if (false == Running)
 		return;
 	auto const now{live_weather::wall_clock()};
-	if ((false == m_liveschedule.due(now)) || m_live.busy())
+	if ((false == m_live.schedule.due(now)) || m_live.source.busy())
 		return;
 	auto const place{live_place(Camera)};
 	if (false == place.has_value())
 		return;
 	// the days before are for the first report only
-	m_live.request(*place, false == m_liveapplied);
-	m_liveschedule.fetched(now, static_cast<double>(Global.WeatherLiveInterval));
+	m_live.source.request(*place, false == m_live.applied);
+	m_live.schedule.fetched(now, static_cast<double>(Global.WeatherLiveInterval));
 }
 
 snow_weather world_weather::surface_weather() const
@@ -1926,7 +1935,7 @@ glm::vec2 world_weather::cloud_velocity() const
 
 std::optional<precipitation_type> world_weather::precipitation_override() const
 {
-	if (!m_described_clouds)
+	if (!m_described.clouds)
 		return std::nullopt;
 	if (m_current.precipitation == precipitation_type::rain || m_current.precipitation == precipitation_type::snow)
 		return m_current.precipitation;
@@ -1940,17 +1949,17 @@ void world_weather::apply(weather_conditions const &Conditions, float const Tran
 	m_target.normalize();
 	if (m_target.temperature.has_value())
 		Global.AirTemperature = *m_target.temperature;
-	m_described_clouds = true;
-	m_described_fog = true;
-	m_transition = std::max(Transition, 0.f);
-	m_transition_time = 0.0;
-	if (m_transition <= 0.0)
+	m_described.clouds = true;
+	m_described.fog = true;
+	m_change.length = std::max(Transition, 0.f);
+	m_change.done = 0.0;
+	if (m_change.length <= 0.0)
 		m_current = m_target;
 	apply_snow();
 	apply_ice();
 	write_globals();
 	if (false == Quiet)
-		WriteLog(std::format("Weather: changed to {}{}", to_metar(m_target), m_transition > 0.0 ? std::format(" over {} s", static_cast<int>(m_transition)) : std::string{}));
+		WriteLog(std::format("Weather: changed to {}{}", to_metar(m_target), m_change.length > 0.0 ? std::format(" over {} s", static_cast<int>(m_change.length)) : std::string{}));
 }
 
 bool world_weather::apply_text(std::string_view const Text, float const Transition)

@@ -1,0 +1,990 @@
+== no lamps, frame 500, lamps none
+  vehicles near: 2
+  lamp maps let go
+  lamp maps made: 2 of 512, done
+  lamps timer on
+  lamps timer off
+
+scenery lamp shadows: 0 of 2 slots (0 ready, 0 with vehicles), drawn 0 scenery + 0 vehicles, 0 drawcalls
+sizes 0 512 0
+== two of them picked, level not known yet, frame 501, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 0, near 0.300000012
+  lamp cube ended
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 501 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: no map
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (1 ready, 1 with vehicles), drawn 1 scenery + 1 vehicles, 11 drawcalls
+sizes 0 512 0
+== two of them picked, level not known yet, frame 502, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamp cubes 1 3 begun, vehicles 0, near 0.150000006
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 502 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 2 vehicles, 11 drawcalls
+sizes 0 512 0
+== two of them picked, level not known yet, frame 503, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 503 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 3 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 1, frame 504, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  cab maps let go
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 503 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 3 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 1, frame 505, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 503 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 3 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 1, frame 506, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 503 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 3 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 1, frame 507, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 507 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 4 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 1, frame 508, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 507 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 4 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 1, frame 509, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 507 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 4 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 1, frame 510, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 507 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 4 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 1, frame 511, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 511 weights ( 2 0.300000012 0.00390625 0 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 0 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 5 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 2, frame 512, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  cab maps let go
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 511 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 5 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 2, frame 513, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 513 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 6 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 2, frame 514, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 513 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 6 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 2, frame 515, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 515 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 7 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 2, frame 516, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 515 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 7 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 3, frame 517, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  cab maps let go
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 517 weights ( 2 0.300000012 0.00390625 2 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 2 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 8 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 3, frame 518, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 518 weights ( 2 0.300000012 0.00390625 2 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 2 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 9 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 3, frame 519, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 519 weights ( 2 0.300000012 0.00390625 2 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 2 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 10 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 2, frame 520, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  cab maps let go
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 519 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 10 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 2, frame 521, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 521 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 11 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 2, frame 522, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 521 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 11 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 2, frame 523, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 523 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 12 vehicles, 5 drawcalls
+sizes 0 512 0
+== level 2, frame 524, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 523 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 12 vehicles, 0 drawcalls
+sizes 0 512 0
+== one moved a little, frame 525, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.004999999999999 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 525 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 2 scenery + 13 vehicles, 5 drawcalls
+sizes 0 512 0
+== one moved, frame 526, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 0, near 0.300000012
+  lamp cube ended
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 526 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 3 scenery + 14 vehicles, 11 drawcalls
+sizes 0 512 0
+== one moved, frame 527, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 526 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 1 vehicles 0 in 0 weights ( 1 0.150000006 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 1 with vehicles), drawn 3 scenery + 14 vehicles, 0 drawcalls
+sizes 0 512 0
+== another in the place of one, frame 528, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamp cubes 1 3 begun, vehicles 0, near 2
+  lamp cube ended
+  lamp cubes 1 3 begun, vehicles 1, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 528 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 1 vehicles 1 in 528 weights ( 3 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 2 with vehicles), drawn 4 scenery + 16 vehicles, 18 drawcalls
+sizes 0 512 0
+== another in the place of one, frame 529, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 528 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 1 vehicles 1 in 528 weights ( 3 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 2 with vehicles), drawn 4 scenery + 16 vehicles, 0 drawcalls
+sizes 0 512 0
+== another in the place of one, frame 530, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamp cubes 1 3 begun, vehicles 1, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 1 vehicles 1 in 530 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 1 vehicles 1 in 530 weights ( 3 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 2 with vehicles), drawn 4 scenery + 18 vehicles, 11 drawcalls
+sizes 0 512 0
+== the scene changed, frame 531, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 0, near 0.300000012
+  lamp cube ended
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 531 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: no map
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (1 ready, 1 with vehicles), drawn 5 scenery + 19 vehicles, 11 drawcalls
+sizes 0 512 0
+== the scene changed, frame 532, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  lamps timer on
+  lamp cubes 1 3 begun, vehicles 0, near 2
+  lamp cube ended
+  lamp cubes 1 3 begun, vehicles 1, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 531 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 532 weights ( 3 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 2 with vehicles), drawn 6 scenery + 20 vehicles, 11 drawcalls
+sizes 0 512 0
+== the scene changed, frame 533, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  lamps timer on
+  lamp cubes 0 2 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 533 weights ( 2 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 532 weights ( 3 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 2 slots (2 ready, 2 with vehicles), drawn 6 scenery + 21 vehicles, 5 drawcalls
+sizes 0 512 0
+== the flashlight on, all made anew, frame 534, lamps 0 1 2
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  slot 2: 1 vehicles by it
+  lamp maps let go
+  lamp maps made: 3 of 512, done
+  lamps timer on
+  lamp cubes 0 3 begun, vehicles 0, near 0.300000012
+  lamp cube ended
+  lamp cubes 0 3 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamp cubes 2 5 begun, vehicles 0, near 0.150000006
+  lamp cube ended
+  lamp cubes 2 5 begun, vehicles 1, near 0.150000006
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 534 weights ( 3 0.300000012 0.00390625 1 )
+  light 5: no map
+  light 6: no map
+  light 7: slot 2 at ( 1 1.7 0 ) range 30 near 0.150000006 self 0 version 2 vehicles 1 in 534 weights ( 5 0.150000006 0.00390625 1 )
+
+scenery lamp shadows: 3 of 3 slots (2 ready, 2 with vehicles), drawn 8 scenery + 23 vehicles, 26 drawcalls
+sizes 0 512 0
+== the flashlight on, all made anew, frame 535, lamps 0 1 2
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  slot 2: 1 vehicles by it
+  lamps timer on
+  lamp cubes 1 4 begun, vehicles 0, near 2
+  lamp cube ended
+  lamp cubes 1 4 begun, vehicles 1, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 534 weights ( 3 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 535 weights ( 4 2 0.00390625 1 )
+  light 6: no map
+  light 7: slot 2 at ( 1 1.7 0 ) range 30 near 0.150000006 self 0 version 2 vehicles 1 in 534 weights ( 5 0.150000006 0.00390625 1 )
+
+scenery lamp shadows: 3 of 3 slots (3 ready, 3 with vehicles), drawn 9 scenery + 24 vehicles, 11 drawcalls
+sizes 0 512 0
+== the flashlight on, all made anew, frame 536, lamps 0 1 2
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  slot 2: 1 vehicles by it
+  lamps timer on
+  lamp cubes 0 3 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamp cubes 2 5 begun, vehicles 1, near 0.150000006
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 536 weights ( 3 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 535 weights ( 4 2 0.00390625 1 )
+  light 6: no map
+  light 7: slot 2 at ( 1 1.7 0 ) range 30 near 0.150000006 self 0 version 2 vehicles 1 in 536 weights ( 5 0.150000006 0.00390625 1 )
+
+scenery lamp shadows: 3 of 3 slots (3 ready, 3 with vehicles), drawn 9 scenery + 26 vehicles, 11 drawcalls
+sizes 0 512 0
+== the flashlight on, all made anew, frame 537, lamps 0 1 2
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  slot 2: 1 vehicles by it
+  lamps timer on
+  lamp cubes 1 4 begun, vehicles 1, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 536 weights ( 3 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 537 weights ( 4 2 0.00390625 1 )
+  light 6: no map
+  light 7: slot 2 at ( 1 1.7 0 ) range 30 near 0.150000006 self 0 version 2 vehicles 1 in 536 weights ( 5 0.150000006 0.00390625 1 )
+
+scenery lamp shadows: 3 of 3 slots (3 ready, 3 with vehicles), drawn 9 scenery + 27 vehicles, 5 drawcalls
+sizes 0 512 0
+== the flashlight carried on, frame 538, lamps 0 1 2
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  slot 2: 1 vehicles by it
+  lamps timer on
+  lamp cubes 0 3 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamp cubes 2 5 begun, vehicles 0, near 0.150000006
+  lamp cube ended
+  lamp cubes 2 5 begun, vehicles 1, near 0.150000006
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 538 weights ( 3 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 537 weights ( 4 2 0.00390625 1 )
+  light 6: no map
+  light 7: slot 2 at ( 1 1.7 -1 ) range 30 near 0.150000006 self 0 version 2 vehicles 1 in 538 weights ( 5 0.150000006 0.00390625 1 )
+
+scenery lamp shadows: 3 of 3 slots (3 ready, 3 with vehicles), drawn 10 scenery + 29 vehicles, 18 drawcalls
+sizes 0 512 0
+== the flashlight carried on, frame 539, lamps 0 1 2
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  slot 2: 1 vehicles by it
+  lamps timer on
+  lamp cubes 1 4 begun, vehicles 1, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 538 weights ( 3 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 539 weights ( 4 2 0.00390625 1 )
+  light 6: no map
+  light 7: slot 2 at ( 1 1.7 -1 ) range 30 near 0.150000006 self 0 version 2 vehicles 1 in 538 weights ( 5 0.150000006 0.00390625 1 )
+
+scenery lamp shadows: 3 of 3 slots (3 ready, 3 with vehicles), drawn 10 scenery + 30 vehicles, 5 drawcalls
+sizes 0 512 0
+== the flashlight off, its map kept, frame 540, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  lamps timer on
+  lamp cubes 0 3 begun, vehicles 1, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 540 weights ( 3 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 539 weights ( 4 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 2 with vehicles), drawn 10 scenery + 31 vehicles, 5 drawcalls
+sizes 0 512 0
+== the flashlight off, its map kept, frame 541, lamps 0 1
+  vehicles near: 2
+  slot 0: 2 vehicles by it
+  slot 1: 1 vehicles by it
+  lamps timer on
+  lamp cubes 1 4 begun, vehicles 1, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 1 in 540 weights ( 3 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 1 in 541 weights ( 4 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 2 with vehicles), drawn 10 scenery + 32 vehicles, 5 drawcalls
+sizes 0 512 0
+== no vehicles, frame 542, lamps 0 1
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 0 in 540 weights ( 0 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 0 in 541 weights ( 1 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 0 with vehicles), drawn 10 scenery + 32 vehicles, 0 drawcalls
+sizes 0 512 0
+== no vehicles, frame 543, lamps 0 1
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 0 in 540 weights ( 0 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 0 in 541 weights ( 1 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 0 with vehicles), drawn 10 scenery + 32 vehicles, 0 drawcalls
+sizes 0 512 0
+== forgotten, frame 544, lamps 0 1
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 0 3 begun, vehicles 0, near 0.300000012
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 0 in 0 weights ( 0 0.300000012 0.00390625 1 )
+  light 5: no map
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (1 ready, 0 with vehicles), drawn 11 scenery + 32 vehicles, 5 drawcalls
+sizes 0 512 0
+== forgotten, frame 545, lamps 0 1
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamp cubes 1 4 begun, vehicles 0, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 0 in 0 weights ( 0 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 0 in 0 weights ( 1 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 0 with vehicles), drawn 12 scenery + 32 vehicles, 5 drawcalls
+sizes 0 512 0
+== forgotten, frame 546, lamps 0 1
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 2 vehicles 0 in 0 weights ( 0 0.300000012 0.00390625 1 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 2 vehicles 0 in 0 weights ( 1 2 0.00390625 1 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 0 with vehicles), drawn 12 scenery + 32 vehicles, 0 drawcalls
+sizes 0 512 0
+== level 3, two sceneries in a frame, frame 547, lamps 0 1
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  cab maps let go
+  lamps timer on
+  lamp cubes 0 3 begun, vehicles 0, near 0.300000012
+  lamp cube ended
+  lamp cubes 1 4 begun, vehicles 0, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 3 vehicles 0 in 0 weights ( 0 0.300000012 0.00390625 2 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 3 vehicles 0 in 0 weights ( 1 2 0.00390625 2 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 0 with vehicles), drawn 14 scenery + 32 vehicles, 11 drawcalls
+sizes 0 512 0
+== level 3, two sceneries in a frame, frame 548, lamps 0 1
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 3 vehicles 0 in 0 weights ( 0 0.300000012 0.00390625 2 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 3 vehicles 0 in 0 weights ( 1 2 0.00390625 2 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 0 with vehicles), drawn 14 scenery + 32 vehicles, 0 drawcalls
+sizes 0 512 0
+== vehicles cast no shadows, frame 549, lamps 0 1
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 3 vehicles 0 in 0 weights ( 0 0.300000012 0.00390625 2 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 3 vehicles 0 in 0 weights ( 1 2 0.00390625 2 )
+  light 6: no map
+
+scenery lamp shadows: 2 of 3 slots (2 ready, 0 with vehicles), drawn 14 scenery + 32 vehicles, 0 drawcalls
+sizes 0 512 0
+== no room for the maps, frame 550, lamps none
+  vehicles near: 0
+  lamp maps let go
+  lamp maps made: 3 of 1024, no room
+  lamp maps let go
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: no map
+  light 5: no map
+  light 6: no map
+
+sizes 0 0 0
+== no room for the maps, frame 551, lamps none
+  vehicles near: 0
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: no map
+  light 5: no map
+  light 6: no map
+
+sizes 0 0 0
+the setting: 0
+== four of them, frame 552, lamps 0 1 2
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  slot 2: 0 vehicles by it
+  lamp maps let go
+  lamp maps made: 5 of 1024, done
+  lamps timer on
+  lamp cubes 0 5 begun, vehicles 0, near 0.300000012
+  lamp cube ended
+  lamp cubes 1 6 begun, vehicles 0, near 2
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 3 vehicles 0 in 0 weights ( 0 0.300000012 0.001953125 2 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 3 vehicles 0 in 0 weights ( 1 2 0.001953125 2 )
+  light 6: no map
+
+scenery lamp shadows: 3 of 5 slots (2 ready, 0 with vehicles), drawn 16 scenery + 32 vehicles, 11 drawcalls
+sizes 0 1024 0
+== four of them, frame 553, lamps 0 1 2
+  vehicles near: 0
+  slot 0: 0 vehicles by it
+  slot 1: 0 vehicles by it
+  slot 2: 0 vehicles by it
+  lamps timer on
+  lamp cubes 2 7 begun, vehicles 0, near 0.150000006
+  lamp cube ended
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: slot 0 at ( 30.100000000000001 5 0 ) range 20 near 0.300000012 self 1 version 3 vehicles 0 in 0 weights ( 0 0.300000012 0.001953125 2 )
+  light 5: slot 1 at ( 5 5 0 ) range 4 near 2 self 0 version 3 vehicles 0 in 0 weights ( 1 2 0.001953125 2 )
+  light 6: slot 2 at ( -60 5 0 ) range 20 near 0.150000006 self 0 version 3 vehicles 0 in 0 weights ( 2 0.150000006 0.001953125 2 )
+
+scenery lamp shadows: 3 of 5 slots (3 ready, 0 with vehicles), drawn 17 scenery + 32 vehicles, 5 drawcalls
+sizes 0 1024 0
+== no shadows, frame 554, lamps none
+  vehicles near: 0
+  lamp maps let go
+  lamps timer on
+  lamps timer off
+  light 0: no map
+  light 1: no map
+  light 2: no map
+  light 3: no map
+  light 4: no map
+  light 5: no map
+  light 6: no map
+
+sizes 0 0 0
