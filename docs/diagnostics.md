@@ -57,9 +57,12 @@ the scenery alone.
 
 One command per line, one line of JSON back: `{"ok":true}`, `{"error":"..."}` or, for `state`, the state itself. The commands are
 those of the self-test scripts (`application/scriptedinput.cpp`: `mouse x y`, `button left|right|middle press|release`,
-`wheel n`, `press|release|tap key`, `type text`, `leave`, `softcursor 0|1`), plus `state`, `screenshot`, `camera x y z` and
+`wheel n`, `press|release|tap key`, `type text`, `leave`, `softcursor 0|1`), plus `state`, `timings`, `screenshot`, `camera x y z` and
 `command <name> [param1 [param2 [tap|press|release]]]` (the parameters are numbers). The server is in `application/diagnosticserver.cpp` and the commands in
 `application/diagnosticchannel.cpp`.
+
+`timings` gives the times of the parts of a frame (`times`) and the counts of the renderer (`stats`), the text of the debug panel. A
+`state` is answered once a frame, so the time between two answers is the time of a frame.
 
 The tests: `tests/unit/test_diagnostic_server.cpp`, and
 `uv run --with mcp==2.3.0 --with pillow python -m unittest discover -s tools/mcp`.
