@@ -13,7 +13,7 @@
       <include path="eu07-package.exe" />
       <include path="eu07_wer.dll" />
       <for-each>
-        <authenticode-sign description="MaSzyna" description-url="https://eu07.pl" />
+        <authenticode-sign />
       </for-each>
     </pe-file-set>
   </zip-file>

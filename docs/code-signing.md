@@ -33,17 +33,20 @@ download then has the unsigned binaries, and the job `sign` is red.
 
 ## Setting up the trial
 
-1. SignPath, project `maszyna`: add an artifact configuration with the slug `windows` and the XML of
-   `.signpath/artifact-configurations/maszyna/windows.xml`. The configuration there from the start, "Initial version", is for
-   a single file and doesn't fit.
-2. SignPath: add the project `starterng` with the repository URL `https://github.com/MaSzyna-EU07/StarterNG.git`, link the
-   trusted build system GitHub.com, add the policy `test-signing` with the test certificate and the user "CI builds" as a
-   submitter, and the artifact configuration `windows` from `.signpath/` of the StarterNG repository.
+1. SignPath, project `maszyna`: the artifact configuration with the slug `windows` and the XML of
+   `.signpath/artifact-configurations/maszyna/windows.xml` (added on 2026-12-28). The configuration there from the start,
+   "Initial version", is for a single file and doesn't fit.
+2. SignPath: the project `starterng` with the repository URL `https://github.com/MaSzyna-EU07/StarterNG.git`. The page of our
+   open source subscription has no button to add a project, so SignPath is asked for it (support@signpath.io). It needs the
+   trusted build system GitHub.com, the policy `test-signing` with the test certificate and the user "CI builds" as a
+   submitter, and the artifact configuration `windows` from `.signpath/` of the StarterNG repository. Until it is there,
+   StarterNG gets neither the secret nor the variable below.
 3. GitHub: the secret `SIGNPATH_API_TOKEN`, the API token of "CI builds", in both repositories.
 4. GitHub: the variable `SIGNPATH_SIGNING_POLICY` with the value `test-signing`, in both repositories.
 5. Run the workflow by hand on the branch of the trial. The job `sign` prints the signature of each file.
 
-SignPath doesn't read the XML files from the repository. A change to one is pasted there by hand.
+SignPath doesn't read the XML files from the repository. A change to one is pasted there by hand. The open source
+subscription refuses the attribute `description` of `authenticode-sign`: it puts a text of its own there.
 
 ## Before the release certificate is used
 
