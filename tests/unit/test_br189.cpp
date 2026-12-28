@@ -202,6 +202,18 @@ bool finite(physics::Vehicle const &Cab) {
 	            state.electricalPower, state.mechanicalPower});
 }
 
+// in how many of the steps something wasn't a number, the speed held [km/h] under the wire [V]
+int steps_not_finite(vehicle &Locomotive, double const Speed, double const Voltage, int const Steps) {
+	auto &cab{Locomotive.physics()};
+	auto wrong{0};
+	for (auto step = 0; step < Steps; ++step) {
+		cab.SetSpeedForTest(Speed);
+		Locomotive.step(wire(Voltage));
+		wrong += finite(cab) ? 0 : 1;
+	}
+	return wrong;
+}
+
 } // namespace
 
 TEST_CASE("br189: the drive and its ammeters stay numbers, with none of the energy to the resistors and with no voltage") {
@@ -210,26 +222,18 @@ TEST_CASE("br189: the drive and its ammeters stay numbers, with none of the ener
 		vehicle locomotive{br189(), 0.0, "test", 1};
 		prepare(locomotive, voltage);
 		auto &cab{locomotive.physics()};
-		auto wrong{0};
-		auto const run{[&](double const Speed, double const Wire, int const Steps) {
-			for (auto step = 0; step < Steps; ++step) {
-				cab.SetSpeedForTest(Speed);
-				locomotive.step(wire(Wire));
-				wrong += finite(cab) ? 0 : 1;
-			}
-		}};
-		run(0.0, voltage, 1500);
+		auto wrong{steps_not_finite(locomotive, 0.0, voltage, 1500)};
 		CHECK(cab.Vadd == 0.0);
 		CHECK(cab.ShowCurrent(1) == 0.0);
 		full_power(cab);
-		run(60.0, voltage, 1000);
+		wrong += steps_not_finite(locomotive, 60.0, voltage, 1000);
 		for (auto notch = 0; notch < 60 && cab.DecMainCtrl(1); ++notch) {
 		}
 		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
-		run(60.0, voltage, 1500);
+		wrong += steps_not_finite(locomotive, 60.0, voltage, 1500);
 		CHECK(cab.Ft() < -100000.0);
-		run(60.0, 0.0, 500);
-		run(60.0, voltage, 500);
+		wrong += steps_not_finite(locomotive, 60.0, 0.0, 500);
+		wrong += steps_not_finite(locomotive, 60.0, voltage, 500);
 		CHECK(wrong == 0);
 	}
 }

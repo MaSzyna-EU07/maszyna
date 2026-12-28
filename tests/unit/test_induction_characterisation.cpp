@@ -68,88 +68,109 @@ struct run_result {
 	std::uint64_t bits{0};
 };
 
-run_result run(std::vector<definition> const &Cars, braking const Brake, wire const Wire, double const Voltage, double const Resistance) {
+// a train under its wire, and what its run has given so far
+struct train_state {
 	test::consist train;
-	std::vector<physics::Vehicle *> cars;
-	for (auto const &car : Cars) {
-		cars.emplace_back(&train.add(car, train.size() == 0 ? 1 : 0).physics());
-	}
-	auto &cab{*cars.front()};
-	auto const driver{test::driving(train)};
+	std::vector<physics::Vehicle *> cars; // the first one with the driver
 	physics::ConsistBrakeBlending blending; // of a unit, as the game runs it from the vehicle with the driver
-	test::track line{0.3, 0.0, Voltage};
+	test::track line;
+	wire kind{wire::taking};
+	double voltage{0.0}; // the train is started up at [V]
+	double resistance{0.0}; // of the wire which answers the current [Ohm]
 	run_result result;
 	fingerprint bits;
 	fingerprint rounded;
-	result.ready = test::start_up(driver, line);
-	test::release_brakes(cab);
-	auto const go{[&](double const Seconds) {
-		for (auto step = 0; step < Seconds * 100; ++step) {
-			if (Wire == wire::answering) {
-				line.voltage = Voltage * (cab.Itot < 0.0 ? 1.083 : 1.0) - Resistance * cab.Itot;
-			}
-			train.step(line);
-			if (cars.size() > 1) {
-				blending.Update(cab, cars, {}, 0.01);
-			}
-			if (step % 100 == 0 && cab.SecuritySystem.is_blinking()) {
-				cab.SecuritySystemReset();
-			}
-			for (auto const *car : cars) {
-				auto const &motors{car->inductionMotor.state};
-				auto const &brake{car->brakes.electrodynamic};
-				for (auto const value : {car->V(), car->AccS(), car->Ft(), car->Fb(), car->Itot, car->Im, car->Vadd, car->EngineVoltage, car->EnginePower, car->TotalMassxg, car->inductionMotor.forceShare, motors.lineCurrent,
-				                         motors.torqueCurrent, motors.fieldCurrent, motors.linkVoltage, motors.voltage, motors.electricalPower, motors.mechanicalPower, motors.powerLimit, motors.maxForce,
-				                         motors.fullForce, motors.force, motors.forceDemand, car->brakes.cylinderPressure, brake.resistorFansTimer}) {
-					bits.add(value);
-				}
-				bits.add(static_cast<std::uint64_t>((brake.resistorFansRunning ? 1 : 0) + (car->lineBreaker.IsClosed() ? 2 : 0) + (brake.on ? 4 : 0)));
-				result.tripped = result.tripped || (car == &cab && false == car->lineBreaker.IsClosed());
-				result.top_speed = std::max(result.top_speed, car->Vel);
-				result.fans += brake.resistorFansRunning ? 0.01 : 0.0;
-				if (car->inductionMotor.forceShare < 0.0) {
-					result.most_braking = std::max(result.most_braking, -car->Ft() / 1000.0);
-				}
-			}
+};
+
+void record_step(train_state &State, physics::Vehicle const &Car, bool const Driven) {
+	auto const &motors{Car.inductionMotor.state};
+	auto const &brake{Car.brakes.electrodynamic};
+	for (auto const value : {Car.V(), Car.AccS(), Car.Ft(), Car.Fb(), Car.Itot, Car.Im, Car.Vadd, Car.EngineVoltage, Car.EnginePower, Car.TotalMassxg, Car.inductionMotor.forceShare, motors.lineCurrent,
+	                         motors.torqueCurrent, motors.fieldCurrent, motors.linkVoltage, motors.voltage, motors.electricalPower, motors.mechanicalPower, motors.powerLimit, motors.maxForce,
+	                         motors.fullForce, motors.force, motors.forceDemand, Car.brakes.cylinderPressure, brake.resistorFansTimer}) {
+		State.bits.add(value);
+	}
+	State.bits.add(static_cast<std::uint64_t>((brake.resistorFansRunning ? 1 : 0) + (Car.lineBreaker.IsClosed() ? 2 : 0) + (brake.on ? 4 : 0)));
+	auto &result{State.result};
+	result.tripped = result.tripped || (Driven && false == Car.lineBreaker.IsClosed());
+	result.top_speed = std::max(result.top_speed, Car.Vel);
+	result.fans += brake.resistorFansRunning ? 0.01 : 0.0;
+	if (Car.inductionMotor.forceShare < 0.0) {
+		result.most_braking = std::max(result.most_braking, -Car.Ft() / 1000.0);
+	}
+}
+
+void record_second(train_state &State, physics::Vehicle const &Car) {
+	for (auto const value : {Car.Vel * 10.0, Car.Ft() / 100.0, Car.Itot, Car.brakes.cylinderPressure * 100.0, Car.brakes.electrodynamic.resistorFansRunning ? 1.0 : 0.0}) {
+		State.rounded.rounded(value);
+	}
+}
+
+void go(train_state &State, double const Seconds) {
+	auto &cab{*State.cars.front()};
+	for (auto step = 0; step < Seconds * 100; ++step) {
+		if (State.kind == wire::answering) {
+			State.line.voltage = State.voltage * (cab.Itot < 0.0 ? 1.083 : 1.0) - State.resistance * cab.Itot;
+		}
+		State.train.step(State.line);
+		if (State.cars.size() > 1) {
+			State.blending.Update(cab, State.cars, {}, 0.01);
+		}
+		if (step % 100 == 0 && cab.SecuritySystem.is_blinking()) {
+			cab.SecuritySystemReset();
+		}
+		for (auto const *car : State.cars) {
+			record_step(State, *car, car == &cab);
 			if (step % 100 == 99) {
-				for (auto const *car : cars) {
-					for (auto const value : {car->Vel * 10.0, car->Ft() / 100.0, car->Itot, car->brakes.cylinderPressure * 100.0, car->brakes.electrodynamic.resistorFansRunning ? 1.0 : 0.0}) {
-						rounded.rounded(value);
-					}
-				}
+				record_second(State, *car);
 			}
 		}
-	}};
-	go(20.0); // the brakes let go
+	}
+}
+
+run_result run(std::vector<definition> const &Cars, braking const Brake, wire const Wire, double const Voltage, double const Resistance) {
+	train_state state;
+	state.line = {0.3, 0.0, Voltage};
+	state.kind = Wire;
+	state.voltage = Voltage;
+	state.resistance = Resistance;
+	for (auto const &car : Cars) {
+		state.cars.emplace_back(&state.train.add(car, state.train.size() == 0 ? 1 : 0).physics());
+	}
+	auto &cab{*state.cars.front()};
+	auto const driver{test::driving(state.train)};
+	state.result.ready = test::start_up(driver, state.line);
+	test::release_brakes(cab);
+	go(state, 20.0); // the brakes let go
 	for (auto turn = 0; turn < 3 && cab.DirActive <= 0; ++turn) {
 		cab.DirectionForward();
 	}
 	for (auto notch = 0; notch < 60 && false == cab.IsMainCtrlMaxPowerPos(); ++notch) {
 		cab.IncMainCtrl(1);
 	}
-	go(45.0);
+	go(state, 45.0);
 	if (Wire == wire::full) {
-		line.voltage = cab.EnginePowerSource.CollectorParameters.MaxV + 50.0;
+		state.line.voltage = cab.EnginePowerSource.CollectorParameters.MaxV + 50.0;
 	}
 	else if (Wire == wire::low) {
-		line.voltage = cab.EnginePowerSource.CollectorParameters.MinV - 50.0;
+		state.line.voltage = cab.EnginePowerSource.CollectorParameters.MinV - 50.0;
 	}
 	else if (Wire == wire::over) {
-		line.voltage = cab.EnginePowerSource.CollectorParameters.MaxV + 250.0;
+		state.line.voltage = cab.EnginePowerSource.CollectorParameters.MaxV + 250.0;
 	}
 	for (auto notch = 0; notch < 60 && cab.DecMainCtrl(1); ++notch) {
 	}
-	go(3.0);
+	go(state, 3.0);
 	if (Brake == braking::valve) {
 		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
 	}
 	else if (Brake == braking::local) {
 		cab.IncLocalBrakeLevel(LocalBrakePosNo);
 	}
-	go(40.0);
-	result.rounded = rounded.value();
-	result.bits = bits.value();
-	return result;
+	go(state, 40.0);
+	state.result.rounded = state.rounded.value();
+	state.result.bits = state.bits.value();
+	return state.result;
 }
 
 struct expected {
@@ -178,20 +199,20 @@ std::vector<train_run> const &trains() {
 	return result;
 }
 
+void check_run(std::string const &Name, run_result const &Result, wire const Wire, std::uint64_t const Hash) {
+	MESSAGE(std::format("{}: ready {}, {:.1f} km/h, ED {:.1f} kN, fans {:.1f} s, tripped {}, rounded 0x{:016x}, bits 0x{:016x}", Name, Result.ready, Result.top_speed, Result.most_braking, Result.fans, Result.tripped, Result.rounded, Result.bits));
+	CHECK(Result.ready);
+	CHECK(Result.top_speed > 10.0);
+	CHECK((Result.most_braking > 10.0 || Wire == wire::low || Wire == wire::over));
+	CHECK(Result.rounded == Hash);
+}
+
 void check(std::string const &Name, std::vector<definition> const &Cars, braking const Brake, double const Voltage, double const Resistance, expected const &Expected) {
-	auto const one{[&](std::string const &Label, wire const Wire, std::uint64_t const Hash) {
-		auto const result{run(Cars, Brake, Wire, Voltage, Resistance)};
-		MESSAGE(std::format("{} {}: ready {}, {:.1f} km/h, ED {:.1f} kN, fans {:.1f} s, tripped {}, rounded 0x{:016x}, bits 0x{:016x}", Name, Label, result.ready, result.top_speed, result.most_braking, result.fans, result.tripped, result.rounded, result.bits));
-		CHECK(result.ready);
-		CHECK(result.top_speed > 10.0);
-		CHECK((result.most_braking > 10.0 || Wire == wire::low || Wire == wire::over));
-		CHECK(result.rounded == Hash);
-	}};
-	one("taking", wire::taking, Expected.taking);
-	one("full", wire::full, Expected.full);
-	one("answering", wire::answering, Expected.answering);
-	one("low", wire::low, Expected.low);
-	one("over", wire::over, Expected.over);
+	check_run(Name + " taking", run(Cars, Brake, wire::taking, Voltage, Resistance), wire::taking, Expected.taking);
+	check_run(Name + " full", run(Cars, Brake, wire::full, Voltage, Resistance), wire::full, Expected.full);
+	check_run(Name + " answering", run(Cars, Brake, wire::answering, Voltage, Resistance), wire::answering, Expected.answering);
+	check_run(Name + " low", run(Cars, Brake, wire::low, Voltage, Resistance), wire::low, Expected.low);
+	check_run(Name + " over", run(Cars, Brake, wire::over, Voltage, Resistance), wire::over, Expected.over);
 }
 
 } // namespace
