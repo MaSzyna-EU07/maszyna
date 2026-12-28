@@ -2549,7 +2549,7 @@ bool global_settings::ConfigParseKey(cParser &Parser, std::string const &token)
 bool
 global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token ) {
 
-    // TODO: move other graphics switches here
+    // GE#669: move other graphics switches here
     auto tokenparsed { true };
 
     if (Token == "gfx.shadows.cab.range")

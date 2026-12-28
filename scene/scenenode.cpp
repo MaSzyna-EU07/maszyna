@@ -312,7 +312,7 @@ shape_node::make( node_words::ShapeSource const &Source, scene::node_data const 
 	m_data.material = GfxRenderer->Fetch_Material( token );
 
     // determine way to proceed from the assigned diffuse texture
-    // TBT, TODO: add methods to material manager to access these simpler
+    // TBT, GE#692: add methods to material manager to access these simpler
     auto const texturehandle = m_data.material != null_handle ? GfxRenderer->Material(m_data.material)->GetTexture(0) : null_handle;
     auto const &texture = texturehandle ? GfxRenderer->Texture(texturehandle) : *ITexture::null_texture(); // dirty workaround for lack of better api
     bool const clamps = texturehandle ? contains(texture.get_traits(), 's') : false;

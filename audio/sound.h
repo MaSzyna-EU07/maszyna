@@ -60,7 +60,7 @@ double const EU07_SOUND_VARIANTCROSSFADE { 0.3 }; // seconds, crossfade between 
 
 // mini controller and audio dispatcher; issues play commands for the audio renderer,
 // updates parameters of created audio emitters for the playback duration
-// TODO: move to simulation namespace after clean up of owner classes
+// GE#668: move to simulation namespace after clean up of owner classes
 class sound_source {
 
 public:

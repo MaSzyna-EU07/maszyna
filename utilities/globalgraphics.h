@@ -48,8 +48,8 @@ struct GlobalGraphics : GlobalSimulation {
         float range_vehicles{ 250.f };
     };
     reflectiontune_t reflectiontune;
-    float AnisotropicFiltering{ 8.f }; // requested level of anisotropic filtering. TODO: move it to renderer object
-    float FieldOfView{ 45.f }; // vertical field of view for the camera. TODO: move it to the renderer
+    float AnisotropicFiltering{ 8.f }; // requested level of anisotropic filtering. GE#669: move it to renderer object
+    float FieldOfView{ 45.f }; // vertical field of view for the camera. GE#669: move it to the renderer
     GLint iMaxTextureSize{ 4096 }; // maksymalny rozmiar tekstury
     GLint iMaxCabTextureSize{ 4096 }; // largest allowed texture in vehicle cab
     int iMultisampling{ 2 }; // tryb antyaliasingu: 0=brak,1=2px,2=4px,3=8px,4=16px

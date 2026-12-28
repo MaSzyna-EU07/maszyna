@@ -1577,7 +1577,7 @@ bool TDynamicObject::loadSoundsDeviceKeyword( cParser &parser, std::string_view 
 					// pliki z trabieniem wysokoton.
                     sHorn2.deserialize( parser, sound_type::multipart, sound_parameters::range );
                     sHorn2.owner( this );
-                    // TBD, TODO: move horn selection to ai config file
+                    // TBD, GE#653: move horn selection to ai config file
                     if( iHornWarning ) {
                         iHornWarning = 2; // numer syreny do użycia po otrzymaniu sygnału do jazdy
                     }

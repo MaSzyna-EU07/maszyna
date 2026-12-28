@@ -742,7 +742,7 @@ void driver_mode::update_simulation(double const deltatime)
 			iPause = Global.iPause;
 		}
 
-		// TODO: generic shake update pass for vehicles within view range
+		// GE#628: generic shake update pass for vehicles within view range
 		if (Camera.m_owner != nullptr)
 		{
 			Camera.m_owner->update_shake(m_secondaryupdaterate);
@@ -1072,7 +1072,7 @@ void driver_mode::placeOwnerView()
 	if (false == FreeFlyModeFlag)
 	{
 		// potentially restore view angle after returning from external view
-		// TODO: mirror view toggle as separate method
+		// GE#628: mirror view toggle as separate method
 		Camera.Angle.x = simulation::Train->pMechViewAngle.x;
 		Camera.Angle.y = simulation::Train->pMechViewAngle.y;
 	}
@@ -1251,7 +1251,7 @@ void driver_mode::OnKeyDown(int cKey)
 	log_key(cKey);
 
 	// actual key processing
-	// TODO: redo the input system
+	// GE#622: redo the input system
 	if (cKey >= GLFW_KEY_0 && cKey <= GLFW_KEY_9)
 	{
 		// klawisze cyfrowe
