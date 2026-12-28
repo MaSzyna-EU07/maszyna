@@ -114,7 +114,7 @@ void addShown(std::vector<PlacedPart> &parts, TSubModel *submodel, glm::mat4 con
 		if (submodel->iVisible == 0)
 			continue;
 		auto frame{parent};
-		if (auto *const matrix{submodel->GetMatrix()}; matrix != nullptr)
+		if (auto const *const matrix{submodel->GetMatrix()}; matrix != nullptr)
 			frame *= glm::make_mat4(matrix->readArray());
 		if (auto const gauge{gauges.find(submodel)}; gauge != gauges.end())
 			frame *= motionOf(*gauge->second);
