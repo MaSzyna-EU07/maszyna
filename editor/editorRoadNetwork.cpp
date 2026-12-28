@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorRoadNetwork.hpp"
+#include "editor/editorGeometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -968,6 +969,14 @@ void Planner::makeRuns()
 }
 
 } // namespace
+
+bool IsStreet(glm::dvec2 const &Place, std::vector<glm::dvec2> const &Bridge, std::vector<std::vector<glm::dvec2> const *> const &Streets)
+{
+	double constexpr offMap{3.0}; // m, a road laid is no farther from its line on the map
+	double constexpr alike{1.0}; // m, a street right under the bridge is as near as the bridge
+	auto const least{std::min(offMap, geometry::distance_to_line(Place, Bridge) + alike)};
+	return std::ranges::any_of(Streets, [&Place, least](std::vector<glm::dvec2> const *const Street) { return geometry::distance_to_line(Place, *Street) < least; });
+}
 
 glm::dvec2 PointOf(Piece const &Of, double const T)
 {

@@ -129,6 +129,10 @@ struct Network
 
 Network Plan(std::vector<Road> const &Roads, Ground const &On = {});
 
+// whether a road laid at the place, with a bridge of the map over it or in it, is one of the streets of the map and not the bridge:
+// its axis goes by the place no farther than that of the bridge, or hardly
+bool IsStreet(glm::dvec2 const &Place, std::vector<glm::dvec2> const &Bridge, std::vector<std::vector<glm::dvec2> const *> const &Streets);
+
 glm::dvec2 PointOf(Piece const &Of, double T);
 double LengthOf(Piece const &Of);
 

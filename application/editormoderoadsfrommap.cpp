@@ -19,7 +19,6 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <iterator>
-#include <limits>
 
 // GeoTools, Insert from the map: the roads picked laid in the scenery, as pieces of road and junctions. The plan of them is made by
 // editor/editorRoadNetwork; here they get their heights from the terrain, are led into the roads which are there already and are made
@@ -481,6 +480,32 @@ void MapImport::layNext()
 	layRoads(next);
 }
 
+bool MapImport::bridgeLaid(glm::dvec3 const &Place, std::vector<glm::dvec2> const &Bridge) const
+{
+	double constexpr storey{3.0}; // m over the ground: a road higher than that is on a bridge
+	double constexpr sky{10000.0};
+	auto const over{Place + glm::dvec3{0.0, storey + sky, 0.0}};
+	if (editor_road::nearest(over, 0.0, sky) != nullptr || editor_road::nearest_junction(over, sky) != nullptr)
+		return true;
+	// near the ground it's a low bridge or the end of one, or a street the bridge goes over
+	if (auto const *junction{editor_road::nearest_junction(Place, storey)}; junction != nullptr)
+	{
+		auto const &centre{junction->definition().centre};
+		if (std::ranges::any_of(Bridge, [&centre](glm::dvec2 const &Point) { return glm::distance(Point, glm::dvec2{centre.x, centre.z}) < storey; }))
+			return true;
+	}
+	auto const *road{editor_road::nearest(Place, 0.0, storey)};
+	if (road == nullptr)
+		return false;
+	auto const &state{road->definition()};
+	auto const at{state.point(editor_road::nearest_parameter(state, Place))};
+	std::vector<std::vector<glm::dvec2> const *> streets;
+	for (auto const &other : m_roads)
+		if (false == other.about.raised)
+			streets.push_back(&other.axis);
+	return false == road_network::IsStreet({at.x, at.z}, Bridge, streets);
+}
+
 void MapImport::layRoads(Rectangle const &Within)
 {
 	std::vector<road_network::Road> planned;
@@ -497,14 +522,14 @@ void MapImport::layRoads(Rectangle const &Within)
 	road_network::Ground ground;
 	ground.within = Within;
 	auto const under = [this, &axes](glm::dvec2 const &Plan, std::size_t const Road, double &Height) { return underBridge(Plan, *axes[Road]) && m_editor.groundUnder(Plan, Height); };
-	// a deck is as far over the ground as it has to be, so of a bridge a road at any height counts
-	ground.laid = [&height, &under, &about](glm::dvec2 const &Plan, std::size_t const Road) {
+	ground.laid = [this, &height, &under, &about, &axes](glm::dvec2 const &Plan, std::size_t const Road) {
 		double level{0.0};
-		if (false == under(Plan, Road, level) && false == height(Plan, level) && false == about[Road]->raised)
+		if (false == under(Plan, Road, level) && false == height(Plan, level))
 			return false;
 		glm::dvec3 const place{Plan.x, level, Plan.y};
-		auto const storey{about[Road]->raised ? std::numeric_limits<double>::max() : 3.0};
-		return editor_road::nearest(place, 0.0, storey) != nullptr || editor_road::nearest_junction(place, storey) != nullptr;
+		if (about[Road]->raised)
+			return bridgeLaid(place, *axes[Road]);
+		return editor_road::nearest(place, 0.0) != nullptr || editor_road::nearest_junction(place) != nullptr;
 	};
 	auto const plan{road_network::Plan(planned, ground)};
 	MapRoadLayer layer{height, under, static_cast<double>(m_editor.roadOffset()), std::move(about), m_laying->record};

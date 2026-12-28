@@ -198,6 +198,19 @@ TEST_CASE("road network: a bridge which reaches into the rectangle is laid whole
 	CHECK(std::ranges::any_of(right.runs[0].ends, [](road_network::RunEnd const &End) { return End.kind == road_network::EndKind::laid; }));
 }
 
+TEST_CASE("road network: a street under a bridge isn't taken for the bridge")
+{
+	std::vector<glm::dvec2> const bridge{{0.0, 0.0}, {200.0, 0.0}};
+	std::vector<glm::dvec2> const along{{-50.0, 4.0}, {250.0, 4.0}};
+	std::vector<glm::dvec2> const below{{50.0, 0.0}, {250.0, 0.0}};
+	std::vector<glm::dvec2> const before{{-100.0, 0.0}, {0.0, 0.0}};
+	CHECK(road_network::IsStreet({100.0, 4.2}, bridge, {&along}));
+	CHECK(road_network::IsStreet({100.0, 0.0}, bridge, {&below})); // right under it
+	CHECK_FALSE(road_network::IsStreet({100.0, 0.3}, bridge, {&along, &before})); // the bridge, low over the ground
+	CHECK_FALSE(road_network::IsStreet({5.0, 0.0}, bridge, {&before})); // its end, past the road which leads to it
+	CHECK_FALSE(road_network::IsStreet({100.0, 8.0}, bridge, {})); // one laid by hand
+}
+
 TEST_CASE("road network: a road is led into one laid before, and one not wanted only counts for the cuts")
 {
 	std::vector roads{roadOf({{-100.0, 0.0}, {0.0, 0.0}, {100.0, 0.0}}), roadOf({{0.0, 0.0}, {0.0, 80.0}})};

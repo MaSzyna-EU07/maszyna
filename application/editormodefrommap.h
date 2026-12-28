@@ -238,6 +238,8 @@ class MapImport final : public editor_tool
 	void layNext();
 	void layRoads(Rectangle const &Within);
 	bool underBridge(glm::dvec2 const &Plan, std::vector<glm::dvec2> const &Road) const;
+	// whether the bridge of a road is laid at the place, on the ground of this height; the streets under it don't count
+	bool bridgeLaid(glm::dvec3 const &Place, std::vector<glm::dvec2> const &Bridge) const;
 	void remark(std::string Text, glm::dvec2 const &At);
 	void noteCrossings(std::vector<road_node *> const &Roads);
 	void finishLaying();
