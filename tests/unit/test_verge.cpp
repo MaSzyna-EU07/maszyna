@@ -144,7 +144,7 @@ TEST_CASE("verge: painted one after another, every zone ends up with its share")
 {
 	std::vector const shares{0.2, 0.3, 0.1, 0.25};
 	std::vector const painted{true, true, false, true};
-	std::vector<double> weights(shares.size(), 0.0);
+	std::vector weights(shares.size(), 0.0);
 	for (std::size_t zone = 0; zone < shares.size(); ++zone)
 	{
 		auto const amount{verge::PaintAmount(shares, painted, zone)};

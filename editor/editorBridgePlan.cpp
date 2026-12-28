@@ -173,7 +173,7 @@ class Builder
 	}
 
 	// the kerb of the deck, the wall holding the ballast of the tracks, and the railing on it
-	void edge(Section const &From, Section const &To, double const Side)
+	void edge(Section const &From, Section const &To, double const Side) const
 	{
 		auto height{0.0};
 		if (m_site.carries != Carries::path)
@@ -196,7 +196,7 @@ class Builder
 		return low;
 	}
 
-	void support(double const Along, double const Thick, double const Half)
+	void support(double const Along, double const Thick, double const Half) const
 	{
 		auto const section{sectionAt(m_deck, Along)};
 		auto const middle{flat(section.middle)};
@@ -210,7 +210,7 @@ class Builder
 	}
 
 	// two walls on from the end along the sides, which hold the earth the road or the track comes on
-	void wings(bool const AtEnd)
+	void wings(bool const AtEnd) const
 	{
 		auto const end{sectionAt(m_deck, AtEnd ? m_length : 0.0)};
 		auto const away{end.ahead * (AtEnd ? 1.0 : -1.0)};
@@ -338,10 +338,10 @@ Decks::Decks(std::vector<Deck> Of) : m_decks{std::move(Of)}
 			low = glm::min(low, flat(point));
 			high = glm::max(high, flat(point));
 		}
-		auto const first{cellOf(low - deck.half - strip)};
-		auto const last{cellOf(high + deck.half + strip)};
-		for (auto x{first.first}; x <= last.first; ++x)
-			for (auto z{first.second}; z <= last.second; ++z)
+		auto const [firstX, firstZ]{cellOf(low - deck.half - strip)};
+		auto const [lastX, lastZ]{cellOf(high + deck.half + strip)};
+		for (auto x{firstX}; x <= lastX; ++x)
+			for (auto z{firstZ}; z <= lastZ; ++z)
 				m_cells[{x, z}].push_back(index);
 	}
 }
@@ -620,7 +620,7 @@ std::vector<heightmap::modifier> Joined(std::vector<heightmap::modifier> const &
 			if (along <= By.Earth() + 2.0 || along >= By.Length() - By.Earth() - 2.0)
 				continue;
 			auto const share{along / By.Length()};
-			over.push_back({flat(By.line[i]) + acrossAt(By, i) * std::lerp(from.beside, to->beside, share), By.line[i].y + std::lerp(from.raise, to->raise, share), std::lerp(halfFrom, halfTo, share)});
+			over.emplace_back(flat(By.line[i]) + acrossAt(By, i) * std::lerp(from.beside, to->beside, share), By.line[i].y + std::lerp(from.raise, to->raise, share), std::lerp(halfFrom, halfTo, share));
 		}
 		// a point past the end of the other one too: they lie over each other there, with no slit between them
 		over.push_back(to->start ? other.front() : other.back());

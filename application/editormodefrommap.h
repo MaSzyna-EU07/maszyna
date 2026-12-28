@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <future>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -241,7 +242,7 @@ class MapImport final : public editor_tool
 	// whether the bridge of a road is laid at the place, on the ground of this height; the streets under it don't count
 	bool bridgeLaid(glm::dvec3 const &Place, std::vector<glm::dvec2> const &Bridge) const;
 	void remark(std::string Text, glm::dvec2 const &At);
-	void noteCrossings(std::vector<road_node *> const &Roads);
+	void noteCrossings(std::span<road_node *const> Roads);
 	void finishLaying();
 	void fillWith(Pool const &Of);
 	void plantNext();
