@@ -26,12 +26,13 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <chrono>
 #include <cmath>
-#include <exception>
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <new>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <sstream>
 #include <string_view>
 #include <thread>
@@ -452,6 +453,26 @@ bool MapImport::readBridges(std::string const &County, std::vector<geo_data::Box
 
 MapImport::Reading MapImport::read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
 {
+	// a reading which fails is told of, the editor goes on with its scenery
+	Reading failed;
+	try
+	{
+		return readArea(Origin, Of, Chunks);
+	}
+	catch (std::bad_alloc const &problem)
+	{
+		// a large area, mostly
+		failed.error = problem.what();
+	}
+	catch (std::runtime_error const &problem)
+	{
+		failed.error = problem.what();
+	}
+	return failed;
+}
+
+MapImport::Reading MapImport::readArea(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
+{
 	Reading made;
 	std::vector<glm::dvec2> places;
 	if (Chunks.empty())
@@ -512,19 +533,7 @@ void MapImport::startReading(Rectangle const &Of)
 	m_ready = false;
 	m_error.clear();
 	m_stop = false;
-	m_reading = std::async(std::launch::async, [this, at = m_origin, Of, chunks = m_chunks]() {
-		try
-		{
-			return read(at, Of, chunks);
-		}
-		catch (std::exception const &problem)
-		{
-			// out of memory on a large area, mostly: the editor goes on with its scenery
-			Reading failed;
-			failed.error = problem.what();
-			return failed;
-		}
-	});
+	m_reading = std::async(std::launch::async, [this, at = m_origin, Of, chunks = m_chunks]() { return read(at, Of, chunks); });
 }
 
 void MapImport::finishReading()
