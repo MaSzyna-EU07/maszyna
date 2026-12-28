@@ -101,7 +101,7 @@ constexpr std::array<std::string_view, 3> disconnector_states{"closed", "open", 
 
 class event_statement final : public Statement {
 public:
-	explicit event_statement(Origin const &Where) : Statement{Where} {}
+	using Statement::Statement;
 
 	void Make(Context &Load) override {
 		if (auto *event{Event(Load.scratchpad)}; event != nullptr)
