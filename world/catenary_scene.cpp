@@ -3670,6 +3670,22 @@ gantry_beam_line( std::size_t const Index, catenary::cantilever_catalog const &C
     return *line;
 }
 
+// whether the top of a drop is on the beam: 0.30 m in plan, 1.0 m in height
+bool
+drop_on_beam( catenary::suspension const &Data, pole_grid::beam_line const &Line ) {
+    auto const &from { Line.from };
+    auto const &to { Line.to };
+    auto const ux { to[ 0 ] - from[ 0 ] };
+    auto const uz { to[ 2 ] - from[ 2 ] };
+    auto const length2 { ux * ux + uz * uz };
+    if( length2 < 1e-6 ) { return false; }
+    auto const along { std::clamp( ( ( Data.pole[ 0 ] - from[ 0 ] ) * ux + ( Data.pole[ 2 ] - from[ 2 ] ) * uz ) / length2, 0.0, 1.0 ) };
+    auto const dx { from[ 0 ] + ux * along - Data.pole[ 0 ] };
+    auto const dz { from[ 2 ] + uz * along - Data.pole[ 2 ] };
+    auto const bottom { from[ 1 ] + ( to[ 1 ] - from[ 1 ] ) * along };
+    return dx * dx + dz * dz <= 0.09 && std::abs( bottom - Data.pole[ 1 ] ) <= 1.0;
+}
+
 scene_gantry const *
 drop_gantry( catenary::suspension const &Data, catenary::cantilever_pole const &Pole ) {
     if( Pole.drop.empty() || false == Data.has_pole ) { return nullptr; }
@@ -3679,17 +3695,7 @@ drop_gantry( catenary::suspension const &Data, catenary::cantilever_pole const &
         auto const &gantry { Gantries[ index ] };
         if( gantry.removed ) { continue; }
         auto const line { gantry_beam_line( index, *catalog ) };
-        if( line.beam == nullptr || false == catenary::cantilever_catalog::drop_fits( *line.beam, Pole.drop ) ) { continue; }
-        auto const &from { line.from };
-        auto const &to { line.to };
-        auto const ux { to[ 0 ] - from[ 0 ] };
-        auto const uz { to[ 2 ] - from[ 2 ] };
-        auto const length2 { ux * ux + uz * uz };
-        if( length2 < 1e-6 ) { continue; }
-        auto const along { std::clamp( ( ( Data.pole[ 0 ] - from[ 0 ] ) * ux + ( Data.pole[ 2 ] - from[ 2 ] ) * uz ) / length2, 0.0, 1.0 ) };
-        auto const dx { from[ 0 ] + ux * along - Data.pole[ 0 ] };
-        auto const dz { from[ 2 ] + uz * along - Data.pole[ 2 ] };
-        if( auto const bottom { from[ 1 ] + ( to[ 1 ] - from[ 1 ] ) * along }; dx * dx + dz * dz > 0.09 || std::abs( bottom - Data.pole[ 1 ] ) > 1.0 ) { continue; }
+        if( line.beam == nullptr || false == catenary::cantilever_catalog::drop_fits( *line.beam, Pole.drop ) || false == drop_on_beam( Data, line ) ) { continue; }
         return &gantry;
     }
     return nullptr;
@@ -12837,6 +12843,10 @@ catenary_scene_data( std::string_view Directory ) {
 }
 
 // przed wczytaniem nowej scenerii: usuwa podwieszenia poprzedniej
+namespace {
+void forget_raised();
+} // namespace
+
 void
 catenary_scene_clear() {
 
@@ -12846,6 +12856,7 @@ catenary_scene_clear() {
     loose_sway().slots.fill( static_cast<std::size_t>( -1 ) );
     Suspensions.clear();
     forget_suspension_names();
+    forget_raised();
     Chains.clear();
     Gantries.clear();
     Anchors.clear();
@@ -16283,8 +16294,361 @@ catenary_scene_temperature_later() {
     temperature_scan() = {};
 }
 
+namespace {
+
+double constexpr kRaiseBudget { 0.008 };    // s a frame for what was raised (one piece at least)
+
+// what waits to be put up again after a raise, in the order it goes: a piece may add to the later stages
+struct raise_work {
+    enum stage : std::size_t { gantries, suspensions, anchors, chains, spans, middles, earthings, extras, cords, links, stages };
+    using piece = std::pair<std::size_t, std::size_t>;    // an element, or a chain and its span
+    std::array<std::set<piece>, stages> waiting;
+
+    void add( stage const Stage, std::size_t const Index, std::size_t const Span = 0 ) { waiting[ Stage ].emplace( Index, Span ); }
+    bool empty() const { return std::ranges::all_of( waiting, []( auto const &Pieces ) { return Pieces.empty(); } ); }
+    void clear() { for( auto &pieces : waiting ) { pieces.clear(); } }
+};
+
+raise_work &
+raising() {
+    static raise_work work;
+    return work;
+}
+
+void
+forget_raised() {
+    raising().clear();
+}
+
+void
+raise_points( std::initializer_list<double *> const Points, double const By ) {
+    for( auto *point : Points ) { point[ 1 ] += By; }
+}
+
+void
+raise_data( catenary_raise const &Raise ) {
+    using enum catenary_raise::element;
+    switch( Raise.kind ) {
+        case suspension: {
+            if( Raise.index >= Suspensions.size() || Suspensions[ Raise.index ].removed ) { return; }
+            auto &item { Suspensions[ Raise.index ] };
+            raise_points( { item.data.at, item.data.attach, item.data.rope, item.data.pole, item.data.spread.data() }, Raise.by );
+            mark_changed( item.file );
+            break;
+        }
+        case gantry: {
+            if( Raise.index >= Gantries.size() || Gantries[ Raise.index ].removed ) { return; }
+            auto &item { Gantries[ Raise.index ] };
+            raise_points( { item.data.points[ 0 ], item.data.points[ 1 ] }, Raise.by );
+            mark_changed( item.file );
+            break;
+        }
+        case anchor: {
+            if( Raise.index >= Anchors.size() || Anchors[ Raise.index ].removed ) { return; }
+            auto &item { Anchors[ Raise.index ] };
+            raise_points( { item.data.pole, item.data.toward.data() }, Raise.by );
+            mark_changed( item.file );
+            break;
+        }
+    }
+}
+
+// the elements raised, by their files and names
+struct raised_names {
+    std::set<std::pair<std::string, std::string>, std::less<>> suspensions;
+    std::set<std::pair<std::string, std::string>, std::less<>> gantries;
+    std::set<std::pair<std::string, std::string>, std::less<>> anchors;
+};
+
+// a cantilever is put up with the others of its pole: the first of them stands for them all
+void
+raise_suspension_waits( raise_work &Work, std::size_t const Index ) {
+    if( Index >= Suspensions.size() || Suspensions[ Index ].removed ) { return; }
+    auto const group { pole_group( Index ) };
+    Work.add( raise_work::suspensions, group.empty() ? Index : group.front() );
+}
+
+// the anchorings on the poles and the gantries raised go with them
+void
+raise_anchors_wait( raise_work &Work, raised_names &Raised ) {
+    for( std::size_t index = 0; index < Anchors.size(); ++index ) {
+        auto const &anchor { Anchors[ index ] };
+        if( anchor.removed ) { continue; }
+        auto const file { anchor_pole_file( anchor ) };
+        if( ( false == anchor.data.on.empty() && Raised.suspensions.contains( { file, anchor.data.on } ) )
+            || ( false == anchor.data.gantry.empty() && Raised.gantries.contains( { file, anchor.data.gantry } ) ) ) {
+            Work.add( raise_work::anchors, index );
+            Raised.anchors.emplace( anchor.file, anchor.data.name );
+        }
+    }
+}
+
+// the spans of the chain on both sides of the point Position of its list, as far as the pole next to it, and the cords fitted to them
+void
+raise_spans_wait( raise_work &Work, std::size_t const Index, std::size_t const Position ) {
+    auto const &chain { Chains[ Index ] };
+    auto first { last_on_pole( chain, Position, -1 ) };
+    auto last { last_on_pole( chain, Position, 1 ) };
+    if( first > 0 ) { first = last_on_pole( chain, first - 1, -1 ); }
+    if( last + 1 < chain.data.suspensions.size() ) { last = last_on_pole( chain, last + 1, 1 ); }
+    auto const offset { chain.data.anchor_start.empty() ? 0u : 1u };
+    for( auto span { first + offset > 0 ? first + offset - 1 : 0 }; span <= last + offset; ++span ) { Work.add( raise_work::spans, Index, span ); }
+    for( auto position { first }; position <= last; ++position ) { Work.add( raise_work::cords, suspension_named( chain.file, chain.data.suspensions[ position ] ) ); }
+}
+
+void
+raise_chain_waits( raise_work &Work, std::size_t const Index, raised_names const &Raised ) {
+    auto const &chain { Chains[ Index ] };
+    if( chain.removed || chain.data.suspensions.empty() ) { return; }
+    auto const &data { chain.data };
+    auto const raised = [ &Raised, &chain ]( std::string const &Name ) { return Raised.suspensions.contains( { chain.file, Name } ); };
+    auto touched { false };
+    for( std::size_t position = 0; position < data.suspensions.size(); ++position ) {
+        auto const &name { data.suspensions[ position ] };
+        auto const &holder { catenary::messenger_holder( data, name ) };
+        if( false == raised( name ) && false == raised( holder ) ) { continue; }
+        // held by another cantilever: its cords go to the messenger there
+        if( holder != name ) { raise_suspension_waits( Work, suspension_named( chain.file, name ) ); }
+        raise_spans_wait( Work, Index, position );
+        touched = true;
+    }
+    for( auto const *name : { &data.anchor_start, &data.anchor_start_contact, &data.anchor_end, &data.anchor_end_contact } ) {
+        if( name->empty() || false == Raised.anchors.contains( { chain.file, *name } ) ) { continue; }
+        raise_spans_wait( Work, Index, name == &data.anchor_start || name == &data.anchor_start_contact ? 0 : data.suspensions.size() - 1 );
+        touched = true;
+    }
+    if( touched ) { Work.add( raise_work::chains, Index ); }
+}
+
+void
+raise_earthings_wait( raise_work &Work, raised_names const &Raised ) {
+    for( std::size_t index = 0; index < Earthings.size(); ++index ) {
+        auto const &earthing { Earthings[ index ] };
+        if( earthing.removed ) { continue; }
+        auto const raised = [ &earthing, &Raised ]( std::string const &Name ) { return Raised.suspensions.contains( { earthing.file, Name } ); };
+        auto const standing = [ &raised ]( std::size_t const Pole ) { return Pole < Suspensions.size() && raised( Suspensions[ Pole ].data.name ); };
+        if( std::ranges::none_of( earthing.data.poles, raised ) && std::ranges::none_of( earthing_poles( earthing ), standing ) ) { continue; }
+        Work.add( raise_work::earthings, index );
+        for( auto const &[ piece, owner ] : earthing.loose ) { Work.add( raise_work::extras, owner.first, owner.second ); }
+    }
+}
+
+// the chain ready for its spans: the anchorings at its ends aim at the wires where they are now, the messenger over the pull-offs hangs anew
+void
+raise_chain( raise_work &Work, std::size_t const Index ) {
+    auto &chain { Chains[ Index ] };
+    if( chain.removed ) { return; }
+    if( chain.spans.size() + 1 != chain_points( chain ) ) {
+        rebuild_chain( chain );
+        return;
+    }
+    for( auto const *name : { &chain.data.anchor_start, &chain.data.anchor_end, &chain.data.anchor_start_contact, &chain.data.anchor_end_contact } ) { assemble_named_anchor( chain, *name ); }
+    for( auto const index : pulloff_ropes( chain ) ) {
+        reassemble( index );
+        if( auto const found { std::ranges::find( chain.data.suspensions, Suspensions[ index ].data.name ) }; found != chain.data.suspensions.end() ) {
+            raise_spans_wait( Work, Index, static_cast<std::size_t>( found - chain.data.suspensions.begin() ) );
+        }
+    }
+    if( false == chain.data.middle.empty() ) { Work.add( raise_work::middles, Index ); }
+    Work.add( raise_work::links, Index );
+}
+
+void
+raise_middle( raise_work &Work, scene_chain &Chain, std::size_t const Index ) {
+    if( Chain.removed ) { return; }
+    assemble_middle( Chain );
+    if( Chain.middle_span == static_cast<std::size_t>( -1 ) ) { return; }
+    for( auto const span : { Chain.middle_span, Chain.middle_span + 1 } ) { Work.add( raise_work::extras, Index, span ); }
+}
+
+void
+raise_piece( raise_work &Work, raise_work::stage const Stage, raise_work::piece const &Piece ) {
+    auto const [ index, span ] { Piece };
+    using enum raise_work::stage;
+    switch( Stage ) {
+        case gantries: { if( false == Gantries[ index ].removed ) { assemble_gantry( Gantries[ index ] ); } break; }
+        case suspensions: { reassemble( index ); break; }
+        case anchors: { if( false == Anchors[ index ].removed ) { assemble_anchor( Anchors[ index ] ); } break; }
+        case chains: { raise_chain( Work, index ); break; }
+        case spans: {
+            if( Chains[ index ].removed ) { break; }
+            make_span( Chains[ index ], span );
+            Work.add( extras, index, span );
+            break;
+        }
+        case middles: { raise_middle( Work, Chains[ index ], index ); break; }
+        case earthings: { if( false == Earthings[ index ].removed ) { assemble_earthing( Earthings[ index ] ); } break; }
+        case extras: { if( false == Chains[ index ].removed ) { span_extras( Chains[ index ], span ); } break; }
+        case cords: {
+            if( index >= Suspensions.size() || Suspensions[ index ].removed || false == Suspensions[ index ].cords_on_span ) { break; }
+            reassemble( index );
+            reattach_around( index );
+            break;
+        }
+        case links: { if( false == Chains[ index ].removed ) { follow_connections( Chains[ index ] ); } break; }
+        default: { break; }
+    }
+}
+
+// what was raised put up again for as long as the budget lasts
+std::size_t
+raise_frame() {
+    auto &work { raising() };
+    if( work.empty() ) { return 0; }
+    auto const start { std::chrono::steady_clock::now() };
+    pole_grid_scope const poles;
+    std::size_t done { 0 };
+    for( std::size_t stage = 0; stage < raise_work::stages; ++stage ) {
+        auto &pieces { work.waiting[ stage ] };
+        while( false == pieces.empty() ) {
+            if( done > 0 && seconds_since( start ) > kRaiseBudget ) { return done; }
+            auto const piece { *pieces.begin() };
+            pieces.erase( pieces.begin() );
+            raise_piece( work, static_cast<raise_work::stage>( stage ), piece );
+            ++done;
+        }
+    }
+    return done;
+}
+
+} // namespace
+
+void
+catenary_scene_raise( std::vector<catenary_raise> const &Raises ) {
+    raised_names raised;
+    for( auto const &raise : Raises ) { raise_data( raise ); }
+    auto &work { raising() };
+    pole_grid_scope const poles;
+    for( auto const &raise : Raises ) {
+        using enum catenary_raise::element;
+        if( raise.kind == suspension && raise.index < Suspensions.size() ) {
+            raise_suspension_waits( work, raise.index );
+            raised.suspensions.emplace( Suspensions[ raise.index ].file, Suspensions[ raise.index ].data.name );
+        }
+        else if( raise.kind == gantry && raise.index < Gantries.size() ) {
+            work.add( raise_work::gantries, raise.index );
+            raised.gantries.emplace( Gantries[ raise.index ].file, Gantries[ raise.index ].data.name );
+        }
+        else if( raise.kind == anchor && raise.index < Anchors.size() ) {
+            work.add( raise_work::anchors, raise.index );
+            raised.anchors.emplace( Anchors[ raise.index ].file, Anchors[ raise.index ].data.name );
+        }
+    }
+    raise_anchors_wait( work, raised );
+    for( std::size_t index = 0; index < Chains.size(); ++index ) { raise_chain_waits( work, index, raised ); }
+    raise_earthings_wait( work, raised );
+}
+
+namespace {
+
+// the elements by their numbers one after another: suspensions, gantries, anchors; joined into the structures they stand in
+class standing_together {
+public:
+    standing_together() { for( std::size_t index = 0; index < parents.size(); ++index ) { parents[ index ] = index; } }
+
+    static std::size_t gantry( std::size_t const Index ) { return Suspensions.size() + Index; }
+    static std::size_t anchor( std::size_t const Index ) { return Suspensions.size() + Gantries.size() + Index; }
+
+    std::size_t root( std::size_t Item ) {
+        while( parents[ Item ] != Item ) {
+            parents[ Item ] = parents[ parents[ Item ] ];
+            Item = parents[ Item ];
+        }
+        return Item;
+    }
+    void join( std::size_t const First, std::size_t const Second ) {
+        auto const first { root( First ) };
+        auto const second { root( Second ) };
+        parents[ std::max( first, second ) ] = std::min( first, second );
+    }
+    // a pole at the point: one with whatever stands there already (gantry_at_mast takes 0.10 m too)
+    void stand( std::size_t const Item, double const *Point ) {
+        for( auto const &[ other, x, z ] : poles.around( Point[ 0 ], Point[ 2 ] ) ) {
+            if( std::hypot( x - Point[ 0 ], z - Point[ 2 ] ) < 0.1 ) { join( Item, other ); }
+        }
+        poles.add( { Item, Point[ 0 ], Point[ 2 ] }, Point[ 0 ], Point[ 2 ] );
+    }
+
+private:
+    struct pole {
+        std::size_t item;
+        double x;
+        double z;
+        auto operator<=>( pole const & ) const = default;
+    };
+    std::vector<std::size_t> parents = std::vector<std::size_t>( Suspensions.size() + Gantries.size() + Anchors.size() );
+    catenary::plan_grid<pole> poles { 1.0 };
+};
+
+void
+join_suspension( standing_together &Joined, std::size_t const Index ) {
+    auto const &suspension { Suspensions[ Index ] };
+    auto const &data { suspension.data };
+    if( data.has_pole ) {
+        Joined.stand( Index, data.pole );
+        // a drop hangs on the beam whether the catalogue has it for that beam or not
+        auto const *catalog { cantilevers() };
+        auto const *pole { catalog != nullptr ? catalog->pole( data.pole_type ) : nullptr };
+        if( pole != nullptr && false == pole->drop.empty() ) {
+            for( std::size_t gantry = 0; gantry < Gantries.size(); ++gantry ) {
+                if( Gantries[ gantry ].removed ) { continue; }
+                if( auto const line { gantry_beam_line( gantry, *catalog ) }; line.beam != nullptr && drop_on_beam( data, line ) ) { Joined.join( Index, standing_together::gantry( gantry ) ); }
+            }
+        }
+    }
+    if( data.pull_from.empty() ) { return; }
+    if( auto const from { suspension_named( suspension.file, data.pull_from ) }; from < Suspensions.size() ) { Joined.join( Index, from ); }
+}
+
+void
+join_anchor( standing_together &Joined, std::size_t const Index, std::map<std::pair<std::string, std::string>, std::size_t, std::less<>> const &Named ) {
+    auto const &anchor { Anchors[ Index ] };
+    auto const item { standing_together::anchor( Index ) };
+    if( anchor_own_pole( anchor.data ) ) {
+        Joined.stand( item, anchor.data.pole );
+        return;
+    }
+    auto const file { anchor_pole_file( anchor ) };
+    if( auto const on { anchor.data.on.empty() ? Suspensions.size() : suspension_named( file, anchor.data.on ) }; on < Suspensions.size() ) { Joined.join( item, on ); }
+    if( auto const gantry { Named.find( { file, anchor.data.gantry } ) }; gantry != Named.end() ) { Joined.join( item, standing_together::gantry( gantry->second ) ); }
+}
+
+} // namespace
+
+std::vector<catenary_structure>
+catenary_scene_structures_standing() {
+    pole_grid_scope const poles;
+    standing_together joined;
+    std::map<std::pair<std::string, std::string>, std::size_t, std::less<>> gantries;
+    for( std::size_t index = 0; index < Gantries.size(); ++index ) {
+        auto const &gantry { Gantries[ index ] };
+        if( gantry.removed ) { continue; }
+        // the second point of a single element is only the way it points
+        for( int mast = 0; mast < 2; ++mast ) { if( false == gantry.data.masts[ mast ].empty() ) { joined.stand( standing_together::gantry( index ), gantry.data.points[ mast ] ); } }
+        gantries.try_emplace( { gantry.file, gantry.data.name }, index );
+    }
+    for( std::size_t index = 0; index < Suspensions.size(); ++index ) { if( false == Suspensions[ index ].removed ) { join_suspension( joined, index ); } }
+    for( std::size_t index = 0; index < Anchors.size(); ++index ) { if( false == Anchors[ index ].removed ) { join_anchor( joined, index, gantries ); } }
+    std::map<std::size_t, catenary_structure> standing;
+    for( std::size_t index = 0; index < Suspensions.size(); ++index ) { if( false == Suspensions[ index ].removed ) { standing[ joined.root( index ) ].suspensions.push_back( index ); } }
+    for( std::size_t index = 0; index < Gantries.size(); ++index ) { if( false == Gantries[ index ].removed ) { standing[ joined.root( standing_together::gantry( index ) ) ].gantries.push_back( index ); } }
+    for( std::size_t index = 0; index < Anchors.size(); ++index ) { if( false == Anchors[ index ].removed ) { standing[ joined.root( standing_together::anchor( index ) ) ].anchors.push_back( index ); } }
+    std::vector<catenary_structure> result;
+    for( auto &[ root, structure ] : standing ) { result.push_back( std::move( structure ) ); }
+    return result;
+}
+
+bool
+catenary_scene_raising() {
+    return false == raising().empty();
+}
+
 std::size_t
 catenary_scene_frame( glm::dvec3 const &Camera ) {
+    if( catenary_scene_raising() ) {
+        world_geometry::PlacementResume const placed { loading().placement };
+        return raise_frame();
+    }
     auto const start { std::chrono::steady_clock::now() };
     if( start < temperature_scan() ) { return 0; }
     world_geometry::PlacementResume const placed { loading().placement };

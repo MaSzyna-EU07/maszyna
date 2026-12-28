@@ -1596,6 +1596,11 @@ existing data.
   without that letter, or was saved by the editor so.
 - **Fixed: catenary chains lost their fittings in the editor** (#1365). A chain joined, cut or moved to another file
   keeps its disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
+- **The catenary goes up and down with the tracks edited.** Poles, gantries, pull-offs and anchorings follow the height of
+  the rails under them once the change of the tracks is over, and Ctrl+Z on the tracks brings them back. What stands over
+  many tracks goes as a whole, by the track which rose the most; where the tracks went apart, the Catenary tab lists it.
+  Moving a track sideways doesn't move the poles. Can be turned off by "The catenary follows the tracks edited" in the
+  Catenary tab and with the terrain of the tracks. Notices: authors of the new catenary. Needs: nothing.
 - **A catenary file typed in another case is the file the scenery has already** (#1467), also with other slashes or
   with `./`: in "Target file" of a chain moved and in "Catenary file" of new poles. `NET.txt` beside `net.txt` counted
   as a second file, and on Windows the save wrote one over the other, so the entries of one of them were lost.

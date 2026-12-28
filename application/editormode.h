@@ -113,6 +113,7 @@ class RailMapTool; // application/editormoderails.h
 class RoadTool; // application/editormoderoad.h
 class TerrainTool; // application/editormodeterraintools.h
 class TerrainModelTool; // application/editormodeterrainmodel.h
+class catenary_track_follower; // application/editormodecatenaryfollow.h
 class GoToWindow; // application/editormodegoto.h
 class TerrainChunkList; // application/editormodeterrainchunks.h
 class TrackNameList; // application/editormodetracknames.h
@@ -3854,6 +3855,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
 	std::shared_ptr<catenary_editor> m_catenary_editor;
+	// the poles, gantries and anchorings go up and down with the tracks edited (application/editormodecatenaryfollow.h)
+	std::shared_ptr<catenary_track_follower> m_catenary_follow;
+	struct catenary_uneven
+	{
+		std::string name;
+		double by; // m
+		glm::dvec3 at;
+	};
+	std::vector<catenary_uneven> m_catenary_uneven; // supports whose tracks went apart in height with the last change
+	void catenary_follow_tracks(); // each frame: once the change of the tracks is over
+	void catenary_follow_now();
+	void render_catenary_follow();
 	catenary_editor &catenary_tool();
 	void catenary_scan();
 	bool catenary_intent(track_intent &Intent); // in the catenary tab: what a click would do; false: nothing

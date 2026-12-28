@@ -28100,6 +28100,24 @@ msgstr "W grze sieciowej może to zmienić tylko prowadzący."
 
 # eu07-package: the window and its messages
 
+msgid "The catenary follows the tracks edited"
+msgstr "Sieć podąża za edytowanymi torami"
+
+msgid "Poles, gantries, pull-offs and anchorings go up and down with the rails under them, once the change of the tracks is over; what stands over many tracks goes as a whole. Off: they stay where they are"
+msgstr "Słupy, bramki, odciągi i kotwienia jadą w górę i w dół z szynami pod nimi, gdy zmiana torów się skończy; to, co stoi nad kilkoma torami, jedzie w całości. Wyłączone: zostają na miejscu"
+
+msgid "The tracks under these went apart in height. They followed the one which rose the most, the wires over the others are higher by:"
+msgstr "Tory pod tymi konstrukcjami rozjechały się wysokością. Poszły za tym, który podniósł się najbardziej, więc druty nad pozostałymi są wyżej o:"
+
+msgid "Clear the list"
+msgstr "Wyczyść listę"
+
+msgid "The tracks under %zu support went apart in height: the list is in the Catenary tab"
+msgid_plural "The tracks under %zu supports went apart in height: the list is in the Catenary tab"
+msgstr[0] "Tory pod %zu konstrukcją rozjechały się wysokością: lista jest na zakładce Sieć trakcyjna"
+msgstr[1] "Tory pod %zu konstrukcjami rozjechały się wysokością: lista jest na zakładce Sieć trakcyjna"
+msgstr[2] "Tory pod %zu konstrukcjami rozjechały się wysokością: lista jest na zakładce Sieć trakcyjna"
+
 msgctxt "eu07-package"
 msgid "The file is open."
 msgstr "Otwarto plik."
