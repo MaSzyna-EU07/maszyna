@@ -832,6 +832,18 @@ std::string_view Fields::Lowered() {
 	return Word(true);
 }
 
+// a word put together of parameters and texts, past the numbers of the vertices
+std::string Fields::partsPast() {
+	std::string word;
+	for (auto parts{readVarint(past)}; parts > 0 && false == past.Failed(); --parts) {
+		if (past.U8() == 1)
+			word += ParameterWord(static_cast<std::uint32_t>(readVarint(past)));
+		else
+			word += past.Text();
+	}
+	return word;
+}
+
 std::size_t Fields::Vertices(std::size_t const Components) {
 	auto const points{static_cast<std::size_t>(reader.U32())};
 	auto const numbers{points * std::max<std::size_t>(Components, 1)};
@@ -845,19 +857,7 @@ std::size_t Fields::Vertices(std::size_t const Components) {
 	nextSlot = 0;
 	for (auto slots{readVarint(past)}; slots > 0 && false == past.Failed(); --slots) {
 		auto const index{readVarint(past)};
-		std::string word;
-		if (past.U8() == 1) {
-			word = ParameterWord(static_cast<std::uint32_t>(readVarint(past)));
-		}
-		else {
-			for (auto parts{readVarint(past)}; parts > 0 && false == past.Failed(); --parts) {
-				if (past.U8() == 1)
-					word += ParameterWord(static_cast<std::uint32_t>(readVarint(past)));
-				else
-					word += past.Text();
-			}
-		}
-		vertexSlots.emplace_back(index, std::move(word));
+		vertexSlots.emplace_back(index, past.U8() == 1 ? ParameterWord(static_cast<std::uint32_t>(readVarint(past))) : partsPast());
 	}
 	vertexRead = 0;
 	vertexCount = numbers;

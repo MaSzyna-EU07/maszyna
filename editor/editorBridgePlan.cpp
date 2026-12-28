@@ -491,10 +491,46 @@ Bridge Build(Site const &Of)
 	return made;
 }
 
-std::optional<std::vector<heightmap::modifier>> Parted(heightmap::modifier const &Of, Deck const &By, std::function<bool(std::string const &)> const &Taken)
+namespace
+{
+
+// a place where a formation goes onto a bridge or comes off it: the last point off the bridge, or the first one off it again
+struct Edge
+{
+	heightmap::corridor_point at;
+	bool onto{false};
+};
+
+bool carried(Deck const &By, heightmap::corridor_point const &Point)
+{
+	return By.Carrying(raised(Point.position, Point.formation));
+}
+
+// the edges of the bridge between two points of the formation
+std::vector<Edge> edgesBetween(heightmap::corridor_point const &From, heightmap::corridor_point const &To, Deck const &By)
 {
 	double constexpr step{0.25}; // m, how exactly the ends are found
-	auto const over = [&By](heightmap::corridor_point const &Point) { return By.Carrying(raised(Point.position, Point.formation)); };
+	std::vector<Edge> edges;
+	auto const steps{static_cast<int>(std::ceil(glm::distance(From.position, To.position) / step))};
+	auto was{carried(By, From)};
+	auto before{From};
+	for (int k = 1; k < steps; ++k)
+	{
+		auto const share{static_cast<double>(k) / steps};
+		heightmap::corridor_point const point{glm::mix(From.position, To.position, share), std::lerp(From.formation, To.formation, share), std::lerp(From.half_width, To.half_width, share)};
+		auto const is{carried(By, point)};
+		if (is != was)
+			edges.push_back({is ? before : point, is});
+		before = point;
+		was = is;
+	}
+	return edges;
+}
+
+} // namespace
+
+std::optional<std::vector<heightmap::modifier>> Parted(heightmap::modifier const &Of, Deck const &By, std::function<bool(std::string const &)> const &Taken)
+{
 	std::vector<heightmap::modifier> parts;
 	auto part{Of};
 	part.points.clear();
@@ -515,31 +551,15 @@ std::optional<std::vector<heightmap::modifier>> Parted(heightmap::modifier const
 	for (std::size_t i = 0; i < Of.points.size(); ++i)
 	{
 		auto const &to{Of.points[i]};
-		if (i > 0)
+		for (auto const &[edge, onto] : i > 0 ? edgesBetween(Of.points[i - 1], to, By) : std::vector<Edge>{})
 		{
-			auto const &from{Of.points[i - 1]};
-			auto const steps{static_cast<int>(std::ceil(glm::distance(from.position, to.position) / step))};
-			auto was{over(from)};
-			auto before{from};
-			for (int k = 1; k < steps; ++k)
-			{
-				auto const share{static_cast<double>(k) / steps};
-				heightmap::corridor_point const point{glm::mix(from.position, to.position, share), std::lerp(from.formation, to.formation, share), std::lerp(from.half_width, to.half_width, share)};
-				auto const is{over(point)};
-				// the last place off the bridge, the first one off it again
-				auto const edge{is ? before : point};
-				before = point;
-				if (is == was)
-					continue;
-				was = is;
-				if (part.points.empty() || glm::distance(part.points.back().position, edge.position) > 1e-6)
-					part.points.push_back(edge);
-				if (is)
-					finish(true);
-				cut = true;
-			}
+			if (part.points.empty() || glm::distance(part.points.back().position, edge.position) > 1e-6)
+				part.points.push_back(edge);
+			if (onto)
+				finish(true);
+			cut = true;
 		}
-		if (over(to))
+		if (carried(By, to))
 		{
 			finish(true);
 			cut = true;

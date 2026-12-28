@@ -422,7 +422,11 @@ struct manifest_data
 	string_map<std::vector<std::pair<std::string, std::uint64_t>>> entries;
 };
 
-string_map<manifest_data> manifests;
+string_map<manifest_data> &manifests()
+{
+	static string_map<manifest_data> read;
+	return read;
+}
 
 // the hash of an entry of the manifest, written in hex; none if it isn't valid
 std::optional<std::uint64_t> manifest_hash(std::string const &Text)
@@ -443,7 +447,7 @@ std::optional<std::uint64_t> manifest_hash(std::string const &Text)
 
 manifest_data const &manifest_of(std::string const &Directory)
 {
-	auto &manifest{manifests[Directory]};
+	auto &manifest{manifests()[Directory]};
 	std::filesystem::path const path{Directory + "manifest.txt"};
 	std::error_code error;
 	auto const time{std::filesystem::last_write_time(path, error)};

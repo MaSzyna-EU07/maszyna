@@ -116,6 +116,7 @@ private:
 	// the word of the next text or name field as the parser gives it, lowered where Lowering is (Text(), Lowered())
 	std::string_view Word(bool Lowering);
 	std::string ParameterWord(std::uint32_t Number) const;
+	std::string partsPast();
 
 	world_source_binary::FieldReader reader;
 	std::span<std::string const> parameters;

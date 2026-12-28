@@ -252,16 +252,15 @@ void make_tile( chunk_state &Chunks, std::size_t const Tile ) {
         nodedata.range_max = record.range_max;
         nodedata.range_min = record.range_min;
         nodedata.type = "model";
-        auto *instance { new TAnimModel( nodedata ) };
+        auto instance { std::make_unique<TAnimModel>( nodedata ) };
         instance->Angles( record.angles );
         instance->Scale( record.scale );
         auto &twin { twins[ { record.model, record.skin } ] };
         instance->Load( Chunks.store.name( record.model ), Chunks.store.name( record.skin ), twin, nullptr, nullptr, record.transition );
         if( instance->Model() == nullptr ) {
-            delete instance;
             continue;
         }
-        if( twin == nullptr ) { twin = instance; }
+        if( twin == nullptr ) { twin = instance.get(); }
         if( auto const *placement { world_geometry::session_scenery_placement() }; placement != nullptr ) {
             // as the load places an instance of the scenery (place_instance() of the serializer)
             instance->location( placement->place( record.location ) );
@@ -270,8 +269,8 @@ void make_tile( chunk_state &Chunks, std::size_t const Tile ) {
         else {
             instance->location( record.location );
         }
-        Region->insert( instance );
-        made.push_back( instance );
+        Region->insert( instance.get() );
+        made.push_back( instance.release() );
     }
     // what was put into the scene now isn't a statement of the scenery file (scene::basic_region::note_insert)
     Region->take_insert();

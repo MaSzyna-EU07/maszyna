@@ -48,6 +48,19 @@ class track_points
 		points.emplace_back(X, Z, Half);
 		widest = std::max(widest, Half);
 	}
+	// the points along a path, the step apart at most, but for those left out
+	void addAlong(segment_data const &Path, double const Step, float const Half, std::function<bool(glm::dvec3 const &)> const &Skip)
+	{
+		geometry::bezier const curve{Path};
+		auto const length{curve.plan_length()};
+		auto const steps{std::max(1, static_cast<int>(std::ceil(length / Step)))};
+		for (int i = 0; i <= steps; ++i)
+		{
+			auto const p{curve.point(static_cast<double>(i) / steps)};
+			if (false == static_cast<bool>(Skip) || false == Skip(p))
+				add(p.x, p.z, Half);
+		}
+	}
 	// Skip: the points left out, none when it isn't given
 	void gather(int const Category, double const Step, std::function<bool(glm::dvec3 const &)> const &Skip = {})
 	{
@@ -57,17 +70,7 @@ class track_points
 				continue;
 			auto const half{0.5f * std::max(track->fTrackWidth, track->fTrackWidth2)};
 			for (auto const &path : track->m_paths)
-			{
-				geometry::bezier const curve{path};
-				auto const length{curve.plan_length()};
-				auto const steps{std::max(1, static_cast<int>(std::ceil(length / Step)))};
-				for (int i = 0; i <= steps; ++i)
-				{
-					auto const p{curve.point(static_cast<double>(i) / steps)};
-					if (false == static_cast<bool>(Skip) || false == Skip(p))
-						add(p.x, p.z, Category == 1 ? 0.0f : half);
-				}
-			}
+				addAlong(path, Step, Category == 1 ? 0.0f : half, Skip);
 		}
 	}
 	bool empty() const { return buckets.empty(); }
