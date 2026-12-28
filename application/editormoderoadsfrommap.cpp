@@ -180,10 +180,12 @@ class MapRoadLayer
 		std::string text;
 		glm::dvec2 at;
 	};
-	std::vector<Note> notes;
-	std::vector<road_node *> made;
-	std::size_t junctions{0};
-	double length{0.0};
+	// what's told to the player
+	std::vector<Note> const &Notes() const { return m_notes; }
+	std::vector<road_node *> const &Made() const { return m_made; }
+	// how many junctions were made, and m of road
+	std::size_t Junctions() const { return m_junctionsMade; }
+	double Length() const { return m_length; }
 
 	void Lay(road_network::Network const &Plan)
 	{
@@ -191,8 +193,8 @@ class MapRoadLayer
 		for (auto const &run : Plan.runs)
 			layRun(run);
 		if (false == m_states.empty())
-			made = editor_road::create(m_states);
-		m_record.roads_created.insert(m_record.roads_created.end(), made.begin(), made.end());
+			m_made = editor_road::create(m_states);
+		m_record.roads_created.insert(m_record.roads_created.end(), m_made.begin(), m_made.end());
 	}
 
   private:
@@ -239,7 +241,7 @@ class MapRoadLayer
 			return;
 		auto const created{editor_road::create(states)};
 		m_junctions = created;
-		junctions = created.size();
+		m_junctionsMade = created.size();
 		m_record.junctions_created.insert(m_record.junctions_created.end(), created.begin(), created.end());
 	}
 
@@ -271,7 +273,7 @@ class MapRoadLayer
 		if (End.road != nullptr)
 			lanes = End.road->definition().lanes_at(End.atend ? 1 : 0, true);
 		if (lanes != lanesOf(About))
-			notes.push_back({STR_C("The road there has another number of lanes: join them by hand"), {End.position.x, End.position.z}});
+			m_notes.push_back({STR_C("The road there has another number of lanes: join them by hand"), {End.position.x, End.position.z}});
 		return Anchor{End.position, away / flat, End.outwards.y / flat, true};
 	}
 
@@ -289,10 +291,10 @@ class MapRoadLayer
 		auto const *const junction{good ? editor_road::carry_out(branch, m_record) : nullptr};
 		if (junction == nullptr)
 		{
-			notes.push_back({STR_C("Not joined with the road there: ") + (error.empty() ? std::string{STR_C("there's none to join")} : STR(error)), {Place.x, Place.z}});
+			m_notes.push_back({STR_C("Not joined with the road there: ") + (error.empty() ? std::string{STR_C("there's none to join")} : STR(error)), {Place.x, Place.z}});
 			return std::nullopt;
 		}
-		++junctions;
+		++m_junctionsMade;
 		auto const &arm{junction->definition().arms[branch.arm]};
 		return Anchor{arm.position, arm.direction, 0.0, true};
 	}
@@ -316,7 +318,7 @@ class MapRoadLayer
 		auto parts{partsOf(sections)};
 		if (false == setHeights(parts, anchors))
 		{
-			notes.emplace_back(STR_C("Left out: there's no terrain under the road"), sections.front().pieces.front().start);
+			m_notes.emplace_back(STR_C("Left out: there's no terrain under the road"), sections.front().pieces.front().start);
 			return;
 		}
 		for (auto const &part : parts)
@@ -325,7 +327,7 @@ class MapRoadLayer
 			state.axis = part.axis;
 			state.taper[0] = part.taper;
 			state.normalize();
-			length += editor_road::planar_length(part.axis);
+			m_length += editor_road::planar_length(part.axis);
 			m_states.push_back(std::move(state));
 		}
 	}
@@ -412,6 +414,10 @@ class MapRoadLayer
 	editor_road::record &m_record;
 	std::vector<junction_node *> m_junctions;
 	std::vector<road_node::state> m_states;
+	std::vector<Note> m_notes;
+	std::vector<road_node *> m_made;
+	std::size_t m_junctionsMade{0};
+	double m_length{0.0};
 };
 
 namespace
@@ -535,14 +541,14 @@ void MapImport::layRoads(Rectangle const &Within)
 	auto const plan{road_network::Plan(planned, ground)};
 	MapRoadLayer layer{height, under, static_cast<double>(m_editor.roadOffset()), std::move(about), m_laying->record};
 	layer.Lay(plan);
-	m_laying->pieces += layer.made.size();
-	m_laying->junctions += layer.junctions;
-	m_laying->length += layer.length;
+	m_laying->pieces += layer.Made().size();
+	m_laying->junctions += layer.Junctions();
+	m_laying->length += layer.Length();
 	for (auto const &found : plan.remarks)
 		remark(textOf(found.what), found.at);
-	for (auto &note : layer.notes)
-		remark(std::move(note.text), note.at);
-	noteCrossings(layer.made);
+	for (auto const &[text, at] : layer.Notes())
+		remark(text, at);
+	noteCrossings(layer.Made());
 }
 
 // where the rails run across a road just laid

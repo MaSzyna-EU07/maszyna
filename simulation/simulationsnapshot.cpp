@@ -267,6 +267,15 @@ refusal_list &refusals()
 	return list;
 }
 
+// the numbers put away as their bytes
+std::vector<double> numbers_of(std::string_view const Bytes)
+{
+	std::vector<double> numbers(Bytes.size() / sizeof(double));
+	if (false == numbers.empty())
+		std::memcpy(numbers.data(), Bytes.data(), Bytes.size());
+	return numbers;
+}
+
 } // namespace
 
 std::string number_text(double const Value)
@@ -441,12 +450,7 @@ void record::settle() const
 		case kind::single:
 			return number_text(number(Value, 0.f));
 		case kind::numbers:
-		{
-			std::vector<double> numbers(Value.size() / sizeof(double));
-			if (false == numbers.empty())
-				std::memcpy(numbers.data(), Value.data(), Value.size());
-			return numbers_text(numbers);
-		}
+			return numbers_text(numbers_of(Value));
 		default:
 			return std::string(Value);
 		}
