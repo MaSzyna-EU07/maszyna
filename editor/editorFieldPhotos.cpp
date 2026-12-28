@@ -469,6 +469,8 @@ std::string Write(std::vector<Photo> const &Photos)
 			json["corrected"] = jsonOf(photo.pose);
 		if (auto const folder{folderOf(photo.file)}; false == folder.empty())
 			json["folder"] = markOf(folder);
+		else if (false == photo.folder.empty())
+			json["folder"] = photo.folder;
 		list.push_back(std::move(json));
 	}
 	// a name which isn't proper UTF-8 mustn't stop the rest from being written
@@ -497,8 +499,9 @@ std::optional<std::vector<Photo>> Read(std::string_view const Text, std::vector<
 			Photo photo;
 			photo.file = entry.at("file").get<std::string>();
 			if (entry.contains("folder"))
-				if (auto const folder{std::ranges::find(Folders, entry.at("folder").get<std::string>(), markOf)}; folder != Folders.end())
-					photo.file = *folder + "/" + photo.file;
+				photo.folder = entry.at("folder").get<std::string>();
+			if (auto const folder{std::ranges::find(Folders, photo.folder, markOf)}; folder != Folders.end())
+				photo.file = *folder + "/" + photo.file;
 			photo.taken = entry.at("taken").get<std::string>();
 			photo.focalLength = entry.at("focal").get<double>();
 			photo.orientation = entry.at("orientation").get<int>();

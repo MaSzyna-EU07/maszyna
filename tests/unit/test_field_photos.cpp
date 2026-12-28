@@ -302,6 +302,10 @@ TEST_CASE("field photos: the file gives back what was kept but for a photo witho
 	REQUIRE(elsewhere.has_value());
 	CHECK((*elsewhere)[0].file == "\"a\" b.jpg");
 	CHECK(field_photos::FoldersOf(*elsewhere).empty());
+	// saved by an author without the folder, it's still found by the one who has it
+	auto const again{field_photos::Read(field_photos::Write(*elsewhere), {"D:/zdj\xC4\x99" "cia"})};
+	REQUIRE(again.has_value());
+	CHECK((*again)[0].file == photos[0].file);
 	CHECK(field_photos::FoldersOf(photos).size() == 2);
 	// as it was written at first, with the whole path
 	auto const old{field_photos::Read(R"({"version":1,"photos":[{"file":"C:/a/b.jpg","taken":"","focal":26,"orientation":1,"directed":false,"measured":{"east":1,"north":2,"azimuth":0,"pitch":0,"height":1.6}}]})")};

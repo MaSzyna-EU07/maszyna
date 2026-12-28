@@ -56,6 +56,7 @@ struct Pose
 struct Photo
 {
 	std::string file; // the whole path, UTF-8, forward slashes; the name alone while its folder isn't known on this computer
+	std::string folder; // the mark of the folder in the file it was read from, kept for the author who has it while it isn't known here
 	std::string taken;
 	double focalLength{0.0}; // mm, as of a 35 mm film
 	int orientation{1};
