@@ -1343,6 +1343,13 @@ existing data.
   scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
   Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
   ravens, with one line in the log.
+- **Fireworks in the night of the New Year's Eve** (new, on by default). By the clock and the date of the simulation, shells
+  burst at random places up to 2.2 km around the camera from 23:45 on the 31st of December, slowly more and more of them,
+  the most from 23:58 to 00:02, the last ones at 00:07. Every burst is heard as late as the sound needs to come. `fireworks
+  no` turns them off. Notices: players of a scenario of that night (`movelight 365`, 366 in a leap year, or the date of the
+  system), without changing anything; the log has how many recordings were found (`Fireworks: ...`). Needs: the sounds
+  `sounds/fireworks/launch_1` .. `launch_8`, `burst_1` .. , `crackle_1` .. and `distant_1` .. (to be added to the SVN, any
+  number of each); without them the fireworks are silent.
 - **The insects on the glasses go by the end of the vehicle and the way the glass faces** (#941, fix of issue #938). The glasses
   with `bugs_windscreen` of the occupied cab ahead of the camera along the vehicle meet insects only while it goes forward, those
   behind it only while it goes back; what a glass has stays on it when the direction changes. This holds for a cab at each end as

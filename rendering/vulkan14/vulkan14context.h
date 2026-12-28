@@ -551,6 +551,9 @@ struct scene_state
 	// the swarms of moths at the lamps (moths.vert, insects.frag)
 	std::shared_ptr<scene_program> mothsProgram;
 	bool mothsTried{false};
+	// the fireworks (fireworks.vert, fireworks.frag)
+	std::shared_ptr<scene_program> fireworksProgram;
+	bool fireworksTried{false};
 	// the area of an eye the vr headset doesn't show (hiddenarea.vert, hiddenarea.frag), made when it's first drawn
 	std::shared_ptr<scene_program> vrMask;
 	bool vrMaskTried{false};

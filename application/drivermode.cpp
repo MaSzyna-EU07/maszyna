@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/deer.h"
 #include "world/sparrows.h"
 #include "world/ravens.h"
+#include "world/fireworks.h"
 #include "world/Track.h"
 #include "world/TrackPoint.h"
 #include "world/worldgeometry.h"
@@ -798,6 +799,7 @@ void driver_mode::update_simulation(double const deltatime)
 	simulation::Deer().update(deltatime);
 	simulation::Sparrows().Update(deltatime);
 	simulation::Ravens().Update(deltatime);
+	simulation::Fireworks().Update(deltatime);
 	note_camera();
 	simulation::Blackbox.update(deltatime);
 

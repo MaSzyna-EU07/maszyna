@@ -3444,7 +3444,7 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     return true;
 }
 
-// the ravens in the sky (world/ravens.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
+// the ravens (world/ravens.cpp) and the fireworks (world/fireworks.cpp) in the sky; apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
 bool
 global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Token ) {
 
@@ -3456,6 +3456,9 @@ global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Tok
     if( Token == "ravens" ) {
         Parser.getTokens( 1 );
         Parser >> ravens; }
+    else if( Token == "fireworks" ) {
+        Parser.getTokens( 1 );
+        Parser >> fireworks; }
     else if( Token == "ravens.maxflocks" ) { readvalue( ravens_maxflocks, 1.0f, 10.0f ); }
     else if( Token == "ravens.flocksize" ) { readvalue( ravens_flocksize, 2.0f, 20.0f ); }
     else if( Token == "ravens.interval" ) { readvalue( ravens_interval, 5.0f, 600.0f ); }
@@ -4130,6 +4133,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sparrows.flushchance", sparrows_flushchance );
     export_as_text( Output, "sparrows.crossinterval", sparrows_crossinterval );
     export_as_text( Output, "sparrows.crosschance", sparrows_crosschance );
+    export_as_text( Output, "fireworks", fireworks );
     export_as_text( Output, "ravens", ravens );
     export_as_text( Output, "ravens.maxflocks", ravens_maxflocks );
     export_as_text( Output, "ravens.flocksize", ravens_flocksize );

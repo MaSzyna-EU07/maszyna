@@ -63,6 +63,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodecatenary.h"
 #include "world/catenary_conversion.h"
 #include "world/catenary_scene.h"
+#include "world/fireworks.h"
 
 
 namespace
@@ -916,7 +917,10 @@ editor_mode::selftest_result editor_mode::selftest_scene_weather(std::string_vie
 		// the wind blows on with it, in the steps of a frame (the trees and the grass sway in it)
 		auto const steps{static_cast<int>(std::ceil(seconds * 30.0))};
 		for (int step = 0; step < steps; ++step)
+		{
 			simulation::Environment.StepWind(static_cast<float>(seconds / steps));
+			simulation::Fireworks().Update(seconds / steps);
+		}
 		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
 		return selftest_result::handled;
 	}

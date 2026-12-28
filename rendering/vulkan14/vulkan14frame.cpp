@@ -2541,6 +2541,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// ...translucent parts
 	ctx.passes.begin_pass("colour, translucent and cab");
 	walk_blending(true);
+	renderFireworks();
 	walk_region(simulation::Region, true);
 	render_editor_overlay();
 	// the depth drawn so far, which the particles of the gpu fade in front of
