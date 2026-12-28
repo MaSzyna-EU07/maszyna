@@ -584,6 +584,7 @@ TEST_CASE("a power line and a pole become records with every part in its order, 
 	                                        "90 tilt 5 roll -2 turn 3 lamp W-1 LED_50 270 material Concrete.dds lean 1.5 -0.5 lights 3 endpowerpole"));
 	static_cast<void>(made(PowerPoleType(), "node -1 0 p2 powerpole 0 0 0 0 Family Steel code S1 model models/old.t3d fitting CrossArm C1 endpowerpole"));
 	static_cast<void>(made(PowerPoleType(), "node -1 0 p3 powerpole 0 0 0 0 family zn endpowerpole"));
+	static_cast<void>(made(PowerPoleType(), "node -1 0 p4 powerpole 0 0 0 0 family lattice code B2 endpowerpole"));
 }
 
 TEST_CASE("a power line or a pole whose reading the game gives up at a part stays text") {

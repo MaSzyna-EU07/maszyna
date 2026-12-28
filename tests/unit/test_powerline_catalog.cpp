@@ -44,7 +44,9 @@ TEST_CASE("power line catalogue: the real file reads without a fault")
 	CHECK(catalogue.LightingPoles().size() == 3);
 	CHECK(catalogue.SteelPoles().size() == 56);
 	CHECK(catalogue.Arms().size() == 25);
-	CHECK(catalogue.Conductors().size() == 12);
+	CHECK(catalogue.Conductors().size() == 17);
+	// B2: 6 types of 4 heights, C3: 5 of 3, H52, Y52 and E33 one each
+	CHECK(catalogue.LatticePoles().size() == 42);
 	// 9 from the sheets of their makers, 6 of the PRL drawn with the models of the scenery
 	CHECK(catalogue.Luminaires().size() == 15);
 	CHECK(catalogue.Clamps().size() == 1);

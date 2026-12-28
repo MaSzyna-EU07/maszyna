@@ -1534,23 +1534,19 @@ existing data.
 
 ## Editor
 
-- **The rework of the track editor** (#678). New in the scenery editor: tracks laid through points in bends or in a curve, a station
-  traced from the photo, a report of the norms, the assumptions of a project (norms, speed, rail), and, with "Editing on the model"
-  turned on in the settings (off by default), lines edited as a whole. The model of the lines is kept in the binary file of the
-  world source its tracks are in; a scenery of text has none. A file with a model, the panels of level crossings (`@cbp/`) and an own
-  switch template with `frog movable` can't be read by the builds before this; they are written only where these are used.
-- **A road the editor lays over a level crossing is cut along the rails** (#678). Such a piece has the new word `crossing` in its
-  `node ... road`: only a piece with it has its surface cut at the rails and under the crossing panels, and its lanes led over the
-  heads of the rails. The roads of the sceneries made before have no such word and stay as they were, looks and lanes. The builds
-  before this log an unknown property of the road and draw it whole. Notices: nobody until a crossing is laid. Needs: nothing.
-- **New optional words in the comments the editor keeps its data in** (#678): `aligned` at the end of `//$o` (the photo was set
-  onto the scenery by hand) and the line `//$j setup ...` (the norms, speed and rail of the project) in a scenery of the wizard.
-  Older builds pass over them.
-- **The editor shows the frogs made from the rails always** (#678), also with `frogs no` in the `eu07.ini` of the user, and the
-  movable nose of a switch can be set. The game goes by `frogs`. Notices: those who edit with `frogs no`: switches and tracks
-  crossing on the level are drawn with their rails cut. Needs: nothing.
-- **A new scenery of the wizard is in the binary format** (#678): `scenery/source/files/<name>.scn.eu07` with its index, no `.scn`.
-  Notices: whoever looked for the text file, which File / "Export to .scn" gives. Needs: nothing; older builds don't open it.
+- **The editor: the power lines (F8) have the pages SN and WN.** WN puts down the lattice towers of the 110, 220 and 400 kV
+  lines (series B2, C3, H52, Y52, E33) with their strings of long rod insulators, and hangs their phases, bundles and earth
+  wires with the sag worked out as for the nN lines. SN (15 kV) puts down the concrete poles with a crossarm and the bare
+  conductors. A bare conductor is now checked for 5.10 m over the ground instead of 5.00 m, and may cross the catenary
+  between two towers or two poles with a crossarm: a low voltage line is refused there as before, whatever its conductor, and
+  so is a conductor that would hang as low as the wires of the catenary; the others get a warning with their height over
+  them. A span which lets one hung before it down too low is warned of. A tower of type M ends a tension section. A conductor
+  is drawn through the strings of such a tower, without jumpers. Every span over 100 m, of the lines already in the sceneries
+  too, is drawn with more points and from farther: the distance to it is counted from its middle, so the simplified tube of a
+  long one was drawn already beside its pole. The conductors of the high voltage lines aren't listed on the pages nN and SN.
+  Whether a lattice tower bears the conductors isn't checked, as the sources don't give what it bears. Notices: who builds
+  sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it and leave the
+  tower out. Needs: `data/powerline_catalog.txt` of this version.
 - **GeoTools, a new field of work of the editor** (F10, or its button beside the other fields). Four pages. *Map layers*: the
   maps of the public WMS services (roads, tracks, forests, parcels, networks, the relief, scanned maps) are turned on by
   what they show, with no address to type. *Insert from the map*: roads with their junctions, forests, bushes and tracks
@@ -1597,6 +1593,23 @@ existing data.
   once more there. The photos are only read, and nothing goes into the scenery files. Needs: a scenery with its origin in PUWG 1992, photos in JPEG with the place
   (GPS) in them: those without it are left out, and the window names them. A direction told
   from the magnetic north is turned by an approximate declination for Poland, good to about a degree.
+- **The rework of the track editor** (#678). New in the scenery editor: tracks laid through points in bends or in a curve, a station
+  traced from the photo, a report of the norms, the assumptions of a project (norms, speed, rail), and, with "Editing on the model"
+  turned on in the settings (off by default), lines edited as a whole. The model of the lines is kept in the binary file of the
+  world source its tracks are in; a scenery of text has none. A file with a model, the panels of level crossings (`@cbp/`) and an own
+  switch template with `frog movable` can't be read by the builds before this; they are written only where these are used.
+- **A road the editor lays over a level crossing is cut along the rails** (#678). Such a piece has the new word `crossing` in its
+  `node ... road`: only a piece with it has its surface cut at the rails and under the crossing panels, and its lanes led over the
+  heads of the rails. The roads of the sceneries made before have no such word and stay as they were, looks and lanes. The builds
+  before this log an unknown property of the road and draw it whole. Notices: nobody until a crossing is laid. Needs: nothing.
+- **New optional words in the comments the editor keeps its data in** (#678): `aligned` at the end of `//$o` (the photo was set
+  onto the scenery by hand) and the line `//$j setup ...` (the norms, speed and rail of the project) in a scenery of the wizard.
+  Older builds pass over them.
+- **The editor shows the frogs made from the rails always** (#678), also with `frogs no` in the `eu07.ini` of the user, and the
+  movable nose of a switch can be set. The game goes by `frogs`. Notices: those who edit with `frogs no`: switches and tracks
+  crossing on the level are drawn with their rails cut. Needs: nothing.
+- **A new scenery of the wizard is in the binary format** (#678): `scenery/source/files/<name>.scn.eu07` with its index, no `.scn`.
+  Notices: whoever looked for the text file, which File / "Export to .scn" gives. Needs: nothing; older builds don't open it.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two

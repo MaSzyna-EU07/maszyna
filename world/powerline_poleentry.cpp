@@ -172,6 +172,8 @@ std::string FamilyName(PoleFamily const Family)
 		return "lighting";
 	case steel:
 		return "steel";
+	case lattice:
+		return "lattice";
 	case spun:
 		break;
 	}
@@ -225,9 +227,13 @@ std::string SetFamily(PoleEntry &Pole, std::string_view const Name)
 	{
 		Pole.spec.family = steel;
 	}
+	else if (Name == "lattice")
+	{
+		Pole.spec.family = lattice;
+	}
 	else
 	{
-		return std::format("the family is spun, zn, lighting or steel, not \"{}\"", Name);
+		return std::format("the family is spun, zn, lighting, steel or lattice, not \"{}\"", Name);
 	}
 	return {};
 }
