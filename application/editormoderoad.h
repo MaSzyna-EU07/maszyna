@@ -75,8 +75,9 @@ class RoadTool final : public editor_tool
 	// a step of the history undone or redone. returns: the record of the opposite step
 	editor_road::record Restore(editor_road::record const &Record, bool Undo);
 
-	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
-	TAnimModel *WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
+	// the model of a structure written and put in the scenery; nullptr if it couldn't be written. HolesKept: whether the outlines of its
+	// holes were written beside it
+	TAnimModel *WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made, bool &HolesKept);
 	// the choice of the textures of the structures
 	void RenderStructureTextures();
 	// the textures chosen for the structures, and the metres one of them repeats over

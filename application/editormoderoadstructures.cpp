@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorStructure.hpp"
 #include "scene/heightmapterrain.h"
 #include "utilities/globalsession.h"
+#include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/Road.h"
 #include "simulation/simulation.h"
@@ -708,7 +709,8 @@ std::vector<std::vector<glm::dvec2>> read_holes(std::string const &Path)
 	return holes;
 }
 
-void write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> const &Holes)
+// returns: false if they couldn't be written, told of in the log
+bool write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> const &Holes)
 {
 	std::ofstream file{Path};
 	file.precision(3);
@@ -719,6 +721,11 @@ void write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> c
 			file << p.x << ' ' << p.y << ' ';
 		file << '\n';
 	}
+	file.close();
+	if (file.good())
+		return true;
+	ErrorLog("Editor: the outlines of the holes of a structure couldn't be written: " + Path);
+	return false;
 }
 
 // the bytes of a file as a number, for a name which is the same for the same model
@@ -816,7 +823,7 @@ std::size_t RoadTool::structuresRemove(std::vector<std::string> const &prefixes,
 	return old.size();
 }
 
-TAnimModel *RoadTool::WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made)
+TAnimModel *RoadTool::WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made, bool &HolesKept)
 {
 	std::error_code error;
 	std::filesystem::create_directories(Folder, error);
@@ -832,7 +839,7 @@ TAnimModel *RoadTool::WriteStructure(std::string const &Folder, std::string cons
 		return nullptr;
 	}
 	// with the outlines of its holes beside it, so it can be taken away again
-	write_holes(Folder + base + ".holes", Made.holes);
+	HolesKept = write_holes(Folder + base + ".holes", Made.holes);
 	auto *model{simulation::State.create_model("node 3000 0 none model 0 0 0 0 " + Models + base + ".t3d none endmodel", std::string{structure_prefix} + base, At)};
 	if (model != nullptr)
 		services.add_model(*model);
@@ -975,21 +982,26 @@ void RoadTool::buildStructures(bool const Remove)
 	if (led)
 		leadSelected();
 	std::vector<TAnimModel *> models;
+	std::vector<std::string> unkept;
 	for (auto &one : made_ones)
 	{
 		groundOfStructure(one.made);
-		auto *model{WriteStructure(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
+		auto kept{true};
+		auto *model{WriteStructure(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made, kept)};
 		if (model == nullptr)
 		{
 			refused.push_back(format(STR_C("%s: the model couldn't be written in %s"), one.name.c_str(), names.folder.c_str()));
 			continue;
 		}
+		if (false == kept)
+			unkept.push_back(format(STR_C("%s: the outlines of its holes couldn't be written in %s, so they won't be closed when it's taken away"), one.name.c_str(), names.folder.c_str()));
 		models.push_back(model);
 	}
 	auto const built{models.size()};
 	services.push_models_snapshot(models);
 	services.history_join_since(before);
 	add_reasons(tool.structure_note, refused);
+	add_reasons(tool.structure_note, unkept);
 	tool.status = built_status(crossings.size(), built, lowered, refused.size());
 }
 

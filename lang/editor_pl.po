@@ -21661,6 +21661,9 @@ msgstr "Postaw obiekty pod torami"
 msgid "Take them away##structure"
 msgstr "Usuń je##structure"
 
+msgid "%s: the outlines of its holes couldn't be written in %s, so they won't be closed when it's taken away"
+msgstr "%s: nie udało się zapisać obrysów dziur w %s, więc po usunięciu obiektu dziury się nie zamkną"
+
 msgid "Unused files of structures deleted: %zu (%s)"
 msgstr "Usunięto nieużywane pliki obiektów: %zu (%s)"
 
@@ -22301,6 +22304,9 @@ msgstr "Płyta z balustradami na przyczółkach i filarach, tak długa, jak poda
 
 msgid "Bridges put up: %zu. There already: %zu, left out as too short or with no ground: %zu"
 msgstr "Postawiono mostów: %zu. Już stało: %zu, pominięto za krótkie albo bez gruntu: %zu"
+
+msgid "The files beside the models of %zu of them couldn't be written: the embankment won't come back when these are deleted"
+msgstr "Nie udało się zapisać plików obok modeli (mostów: %zu): po ich usunięciu nasyp nie wróci"
 
 msgid "No water made: it's there already, or the terrain has no ground there"
 msgstr "Nie powstała żadna woda: już tam jest albo teren nie ma tam gruntu"

@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
+#include "utilities/Logs.h"
 
 #include <algorithm>
 #include <array>
@@ -528,14 +529,24 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		site.open = [&open, &plan](glm::dvec2 const &Place) { return open(Place) && clearOf(plan.source->under, Place); };
 		crossing::result made;
 		made.mesh = bridge_plan::Build(site).mesh;
-		auto *model{roadTool->WriteStructure(folder, models, plan.name, plan.at, made)};
+		auto kept{true};
+		auto *model{roadTool->WriteStructure(folder, models, plan.name, plan.at, made, kept)};
 		if (model == nullptr)
 		{
 			++result.left;
 			continue;
 		}
-		std::ofstream file{folder + model->name().substr(std::string_view{"structure_"}.size()) + ".deck"};
+		auto const path{folder + model->name().substr(std::string_view{"structure_"}.size()) + ".deck"};
+		std::ofstream file{path};
 		bridge_plan::Write(file, {plan.deck, plan.ground}, plan.at);
+		file.close();
+		if (false == file.good())
+		{
+			ErrorLog("Editor: the deck of a bridge couldn't be written: " + path);
+			kept = false;
+		}
+		if (false == kept)
+			++result.unkept;
 		EditorSnapshot::array_copy copy;
 		copy.model = model;
 		copy.uuid = model->uuid;

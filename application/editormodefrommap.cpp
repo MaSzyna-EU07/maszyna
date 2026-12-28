@@ -1232,8 +1232,10 @@ void MapImport::putBridges()
 		waysBy(bridge);
 		order.bridges.push_back(std::move(bridge));
 	}
-	auto const [made, there, left]{m_editor.makeBridges(order)};
+	auto const [made, there, left, unkept]{m_editor.makeBridges(order)};
 	m_status = format(STR_C("Bridges put up: %zu. There already: %zu, left out as too short or with no ground: %zu"), made, there, left);
+	if (unkept > 0)
+		m_status += "\n" + format(STR_C("The files beside the models of %zu of them couldn't be written: the embankment won't come back when these are deleted"), unkept);
 	WriteLog("Editor: from the map - " + m_status);
 }
 

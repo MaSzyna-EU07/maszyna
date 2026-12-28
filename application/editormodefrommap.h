@@ -94,6 +94,7 @@ class MapImport final : public editor_tool
 		std::size_t made{0};
 		std::size_t there{0}; // made before
 		std::size_t left{0}; // too short, or with no ground at the ends
+		std::size_t unkept{0}; // of the ones made: what's kept beside the model couldn't be written
 	};
 	// what the tool asks of the editor
 	struct Host
