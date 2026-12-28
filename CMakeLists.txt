@@ -255,6 +255,7 @@ set(SOURCES
 "world/animals.cpp"
 "world/sparrows.cpp"
 "world/ravens.cpp"
+"world/fireworks.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
 # the parts of a model the editor shows moving
@@ -829,6 +830,7 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46water.cpp"
             "rendering/opengl46/opengl46terrain.cpp"
             "rendering/opengl46/opengl46grass.cpp"
+            "rendering/opengl46/opengl46fireworks.cpp"
             "rendering/opengl46/opengl46highlight.cpp"
             "rendering/opengl46/opengl46snow.cpp"
             "rendering/opengl46/opengl46backend.cpp"
@@ -902,6 +904,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14snow.cpp"
 		"rendering/vulkan14/vulkan14terrain.cpp"
 		"rendering/vulkan14/vulkan14grass.cpp"
+		"rendering/vulkan14/vulkan14fireworks.cpp"
 		"rendering/vulkan14/vulkan14highlight.cpp"
 		"rendering/vulkan14/vulkan14particles.cpp"
 		"rendering/vulkan14/vulkan14water.cpp"

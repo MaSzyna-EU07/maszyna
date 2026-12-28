@@ -190,6 +190,22 @@ void opengl46_renderer::renderMoths(glm::mat4 const &future)
 	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderMoths(view, m_renderpass.pass_camera.position(), modelview, swarms));
 }
 
+// the fireworks of the New Year's Eve, worked out by fireworks.vert; behind the glasses and the smoke, which are drawn after them
+void opengl46_renderer::renderFireworks()
+{
+	auto const &shells{simulation::Fireworks().Shells()};
+	if (shells.empty())
+	{
+		return;
+	}
+	glDebug("render fireworks");
+	std::array<GLint, 4> viewport{};
+	::glGetIntegerv(GL_VIEWPORT, viewport.data());
+	auto const pixel{2.f / (OpenGLMatrices.data(GL_PROJECTION)[1][1] * static_cast<float>(viewport[3]))};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	m_renderpass.draw_stats.triangles += static_cast<int>(fireworks.Render(OpenGLMatrices.data(GL_MODELVIEW), m_renderpass.pass_camera.position(), pixel, modelview, shells));
+}
+
 // the butterflies and the flies at the places of the classic terrain painted with grass or water near the camera
 void opengl46_renderer::renderInsectPlaces(glm::mat4 const &future)
 {

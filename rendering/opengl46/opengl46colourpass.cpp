@@ -495,6 +495,7 @@ void opengl46_renderer::renderTranslucent(viewport_config &vp)
 	glDebug("render translucent region");
 	markPart(vp, "colour, translucent and cab");
 	setup_drawing(true);
+	renderFireworks();
 	Render_Alpha(simulation::Region);
 	Render_editor_overlay();
 

@@ -859,6 +859,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void renderInsectPlaces(glm::mat4 const &future);
 	// the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the atlas of the butterflies
 	void renderMoths(glm::mat4 const &future);
+	// the shells of the fireworks in the air (simulation::FireworksShow), among the translucent parts
+	void renderFireworks();
+	vk14::scene_program *fireworksProgram();
 	// a program of the insects or the moths, made the first time; nullptr when it can't be
 	vk14::scene_program *insectProgram(std::shared_ptr<vk14::scene_program> &program, bool &tried, std::string_view vertex);
 	// the atlas of the butterflies, looked for the first time: whether it's made (Atlas its image, white till then)

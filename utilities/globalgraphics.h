@@ -505,6 +505,8 @@ struct GlobalGraphics : GlobalSimulation {
     float sparrows_flushchance { 0.35f }; // of a flock off the wires ahead at each sounding of the horn, 0-1
     float sparrows_crossinterval { 3000.0f }; // metres the train covers between the flocks across the track, 0 none
     float sparrows_crosschance { 0.3f }; // of a flock across the track at each interval, 0-1
+    // fireworks in the night of the New Year's Eve, from 23:45 to 00:07, the most from 23:58 to 00:02 (world/fireworks.cpp)
+    bool fireworks { true };
     // ravens flying across the sky in the daytime (world/ravens.cpp)
     bool ravens { true };
     float ravens_maxflocks { 4.0f }; // flocks in the sky at once at most, 1-10
