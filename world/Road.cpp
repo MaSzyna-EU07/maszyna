@@ -5229,7 +5229,13 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 
 void junction_node::show()
 {
-	if (m_merged || m_shapes.shown())
+	if (m_merged)
+	{
+		// the surface is a part of the scene for good, what stands beside the roads is taken down by hide() all the same
+		show_furniture();
+		return;
+	}
+	if (m_shapes.shown())
 	{
 		return;
 	}

@@ -8492,8 +8492,8 @@ msgstr "Sygnalizatory i znaki należą do skrzyżowania: zmienisz je, klikając 
 msgid "Junction speed limit [km/h]"
 msgstr "Prędkość na skrzyżowaniach (km/h)"
 
-msgid "The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower"
-msgstr "Dozwolona prędkość na skrzyżowaniach, które tworzą nowe drogi.\nOstatnie 40 m dopiętych do nich dróg dostaje 30 km/h, chyba że same mają niższe ograniczenie"
+msgid "The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower.\nA piece which gains or loses lanes can't be cut, it gets the limit all the way"
+msgstr "Dozwolona prędkość na skrzyżowaniach, które tworzą nowe drogi.\nOstatnie 40 m dopiętych do nich dróg dostaje 30 km/h, chyba że same mają niższe ograniczenie.\nOdcinka, na którym przybywa lub ubywa pasów, nie da się przeciąć, więc dostaje je na całej długości"
 
 msgid "LMB on a road"
 msgstr "LPM na drodze"

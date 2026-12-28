@@ -775,6 +775,7 @@ void TController::tableCheckPassedPoint( int const index ) {
         // jeśli jest z tyłu
         // pociąg staje zawsze, a samochód tylko jeśli nie przejedzie całą długością (może być zaskoczony zmianą)
         sSpeedTable[index].flags = sSpeedTable[index].flags.Without(enabled); // degradacja pozycji dla samochodu;
+        release_passed_order( point );
         // semafory usuwane tylko przy sprawdzaniu, bo wysyłają komendy
     }
 }

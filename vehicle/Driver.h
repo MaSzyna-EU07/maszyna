@@ -837,6 +837,7 @@ private:
     bool tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex );
     bool tableUpdateEventAhead( TSpeedPos &point, int const pointIndex );
     bool exempt_from_order( TSpeedPos &Point ) const;
+    void release_passed_order( TSpeedPos const &Point );
     std::optional<double> closed_junction_ahead() const;
     void tableUpdateOutsideStation( double &velocity, TSpeedPos const &point );
     void tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos const &point );

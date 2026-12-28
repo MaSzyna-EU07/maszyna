@@ -78,7 +78,7 @@ Aspect AspectOf(Program const &Program, std::size_t Arm, double Time);
 Aspect AspectOf(Program const &Program, std::size_t Arm, double Time, bool Night);
 // the same for the lanes only the left turn can be made from
 Aspect LeftAspectOf(Program const &Program, std::size_t Arm, double Time, bool Night);
-// whether a vehicle Distance [m] short of the line going at Speed [m/s] is too close to stop, asked once, as the light turns yellow: one
+// whether a vehicle Distance [m] short of the line going at Speed [m/s] is too close to stop, asked once, at the first look after the green light: one
 // which has begun to brake would seem too close later
 bool TooCloseToStop(double Distance, double Speed);
 
@@ -103,7 +103,7 @@ class Watch
 
   private:
 	bool closed{false};
-	bool decided{false}; // whether to go on, at the first look at the yellow light
+	bool decided{false}; // whether to go on, at the first look after the green light
 	bool passing{false}; // it goes on, though the green light is over
 	double redTime{0.0}; // [s] how long the red light is on
 };

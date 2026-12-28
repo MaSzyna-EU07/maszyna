@@ -2521,7 +2521,8 @@ std::vector<glm::dvec3> newlyAttached(editor_road::record const &Record)
 	return result;
 }
 
-// cuts the stretch of specified length at an end off a piece, unless the piece is too short for that. returns: the piece with that end
+// cuts the stretch of specified length at an end off a piece, unless the piece is too short for that or has other lanes at its end than at
+// its start, which split() doesn't cut. returns: the piece with that end
 road_node *cutStretch(editor_road::piece_end const &End, double const Stretch, editor_road::record &Record)
 {
 	auto const lengths{stations(End.road->definition())};
@@ -2534,7 +2535,8 @@ road_node *cutStretch(editor_road::piece_end const &End, double const Stretch, e
 	return End.atend ? rest : End.road;
 }
 
-// lowers the limit of the road at specified end, for so many metres of it at the most. returns: the far end of the piece
+// lowers the limit of the road at specified end, for so many metres of it, or for all of a piece which can't be cut. returns: the far end of
+// the piece
 glm::dvec3 slowPiece(editor_road::piece_end const &End, double const Stretch, editor_road::record &Record)
 {
 	auto const farEnd{axis_end(End.road->definition(), false == End.atend)};

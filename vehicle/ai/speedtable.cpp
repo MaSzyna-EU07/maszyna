@@ -1006,6 +1006,16 @@ TController::exempt_from_order( TSpeedPos &Point ) const {
     return true;
 }
 
+// a car too far past the line to wait there drives on: the order isn't read any more, so nothing would ever lift its stop. a closed level
+// crossing still holds the car
+void
+TController::release_passed_order( TSpeedPos const &Point ) {
+    if( VelSignalLast != 0.0 || road_order_of( Point ) == nullptr ) { return; }
+    if( is_order_of_lights( Point ) || Point.fVelNext != 0.0 ) {
+        VelSignalLast = -1.0;
+    }
+}
+
 // how far ahead the car has to stop at the signs or the lights of a junction [m]
 std::optional<double>
 TController::closed_junction_ahead() const {

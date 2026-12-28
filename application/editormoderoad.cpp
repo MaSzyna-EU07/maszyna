@@ -3413,7 +3413,7 @@ void RoadTool::renderBuildOptions()
 		ImGui::SetNextItemWidth(120.0f);
 		if (ImGui::InputFloat(STR_C("Junction speed limit [km/h]"), &tool.crossingspeed, 5.0f, 10.0f, "%.0f"))
 			tool.crossingspeed = std::clamp(tool.crossingspeed, 5.0f, 200.0f);
-		item_tooltip("The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower");
+		item_tooltip("The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower.\nA piece which gains or loses lanes can't be cut, it gets the limit all the way");
 		ImGui::TreePop();
 	}
 	ImGui::PopID();

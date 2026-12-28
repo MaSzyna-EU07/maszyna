@@ -290,6 +290,34 @@ TEST_CASE("junction signals: one which waited to turn left goes behind the other
 	CHECK_FALSE(next.Closed());
 }
 
+TEST_CASE("junction signals: a car found under the red light goes on when it's too close to stop") {
+	for (auto const shown : std::array{Aspect::red, Aspect::redYellow}) {
+		CAPTURE(static_cast<int>(shown));
+		junction_signals::Watch close;
+		close.Look(shown, 0.2, 5.0, 10.0, false);
+		CHECK(close.Passing());
+		CHECK_FALSE(close.Closed());
+		// also as its own light goes on to the next one
+		close.Look(Aspect::redYellow, 0.2, 3.0, 10.0, false);
+		CHECK_FALSE(close.Closed());
+		junction_signals::Watch distant;
+		distant.Look(shown, 0.2, 60.0, 10.0, false);
+		CHECK(distant.Closed());
+		// it brakes, and isn't let go on near the line
+		distant.Look(shown, 0.2, 5.0, 5.0, false);
+		CHECK(distant.Closed());
+		junction_signals::Watch standing;
+		standing.Look(shown, 0.2, 1.0, 0.0, false);
+		CHECK(standing.Closed());
+	}
+	// the lane was empty as the light turned red: the one which comes later is to stop
+	junction_signals::Watch empty;
+	empty.Look(Aspect::red, 0.2, 1000.0, 0.0, false);
+	empty.NewVehicle();
+	empty.Look(Aspect::red, 0.2, 5.0, 10.0, false);
+	CHECK(empty.Closed());
+}
+
 TEST_CASE("junction ways: the ways out are told apart from the leftmost one") {
 	using enum junction_ways::Kind;
 	using Kinds = std::vector<junction_ways::Kind>;

@@ -219,14 +219,15 @@ void Watch::Look(Aspect const Shown, double const Elapsed, double const Distance
 		*this = {};
 		return;
 	}
-	if (Shown == yellow && false == decided)
+	// the first look may come under the red light already: a game just loaded, a junction made anew
+	if (false == decided)
 	{
 		decided = true;
 		passing = Waited || TooCloseToStop(Distance, Speed);
 	}
 	redTime = (Shown == Aspect::red ? redTime + Elapsed : 0.0);
 	// one let go on which hasn't set off by the time the other roads are let in stays
-	auto const late{Shown == redYellow || (redTime >= clearanceTime && Speed < 0.5)};
+	auto const late{(Shown == redYellow || redTime >= clearanceTime) && Speed < 0.5};
 	passing = passing && false == late;
 	closed = false == passing;
 }
