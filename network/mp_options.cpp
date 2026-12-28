@@ -85,7 +85,7 @@ struct ClientReading
 constexpr std::array<Option<ClientReading>, 6> clientOptions{{
     {"--ip", true,
      [](ClientReading &reading, std::string const &value) {
-	     auto address{parse_server_address(value)};
+	     auto address{ParseServerAddress(value)};
 	     reading.hasServer = address.has_value();
 	     reading.options.server = std::move(address).value_or(ServerAddress{});
 	     return reading.hasServer;
@@ -126,7 +126,7 @@ std::string readOption(Option<Options> const &option, std::span<std::string cons
 		++index;
 		value = arguments[index];
 	}
-	return option.set(into, value) ? std::string{} : std::format("{}: \"{}\" can't be used", option.name, clean_text(value, 128));
+	return option.set(into, value) ? std::string{} : std::format("{}: \"{}\" can't be used", option.name, CleanText(value, 128));
 }
 
 } // namespace
@@ -145,7 +145,7 @@ ParsedOptions<ServerOptions> ParseServerOptions(std::span<std::string const> con
 		auto const *const option{find(serverOptions, arguments[index])};
 		if (option == nullptr)
 		{
-			return {std::nullopt, std::format("\"{}\" isn't an option of the server; to connect to one, use --ip instead of --host", clean_text(arguments[index], 128))};
+			return {std::nullopt, std::format("\"{}\" isn't an option of the server; to connect to one, use --ip instead of --host", CleanText(arguments[index], 128))};
 		}
 		if (auto error{readOption(*option, arguments, index, options)}; false == error.empty())
 		{

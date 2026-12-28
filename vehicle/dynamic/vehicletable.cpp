@@ -836,7 +836,7 @@ vehicle_table::kinematicTicksSeparate() {
 }
 
 // the vehicles of the other players of a multiplayer session: the loops of the update go past them, as past those going kinematically
-// without their tick, for they are moved and set by what their players send (TDynamicObject::update_remote())
+// without their tick, for they are moved and set by what their players send (TDynamicObject::UpdateRemote())
 void
 vehicle_table::leaveRemoteVehicles( std::vector<std::uint8_t> &Coarse ) {
 
@@ -845,7 +845,7 @@ vehicle_table::leaveRemoteVehicles( std::vector<std::uint8_t> &Coarse ) {
     }
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
         // only those on the tracks: the marks keep physics.parallelupdate off, the disabled ones the loops go past anyway
-        if( m_items[ index ]->is_remote_mp && m_items[ index ]->bEnabled ) {
+        if( m_items[ index ]->isRemote && m_items[ index ]->bEnabled ) {
             Coarse[ index ] = kinematicIdle;
             m_positions[ index ] = m_items[ index ]->GetPosition();
         }
@@ -2497,7 +2497,7 @@ vehicle_table::erase_disabled() {
             // the distance the vehicle ran goes in the odometer store now, it doesn't depend on the vehicle being
             // kept on the list until the next save (eu07/maszyna#72); not that of another player's vehicle, whose name is new
             // in every session
-            if( vehicle->physics != nullptr && false == vehicle->is_remote_mp ) {
+            if( vehicle->physics != nullptr && false == vehicle->isRemote ) {
                 odometer::record( odometer::states(), vehicle->name(), vehicle->physics->HasDriverCab(), vehicle->physics->Odometer );
             }
             if( vehicle->MyTrack != nullptr

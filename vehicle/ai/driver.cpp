@@ -406,7 +406,7 @@ bool TController::drives_train() const {
 
 void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck )
 { // przejęcie kontroli przez AI albo oddanie
-    if (Global.multiplayer.enabled && Aidriver && network::mp_client::instance().is_vehicle_driven_by_remote(pVehicle))
+    if (Global.multiplayer.enabled && Aidriver && network::SessionClient::Instance().IsVehicleDrivenByRemote(pVehicle))
         return;
     if (aiControlled == Aidriver && !Forcevehiclecheck)
         return; // już jest jak ma być

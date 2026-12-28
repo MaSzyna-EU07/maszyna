@@ -21,10 +21,10 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <utility>
 
-class sessionlobby_ui : public ui_layer
+class SessionLobbyLayer : public ui_layer
 {
   public:
-	sessionlobby_ui();
+	SessionLobbyLayer();
 
 	// what is shown until the next try, why the last one ended
 	void SetMessage(std::string Text) { message = std::move(Text); }
@@ -51,24 +51,24 @@ class sessionlobby_ui : public ui_layer
 	scenery_scanner scanner;
 	scenery_desc const *scenery{nullptr};
 	std::string vehicle; // the player's, "ghostview" for none
-	text_field<65> login;
-	text_field<129> password;
-	text_field<65> search;
+	TextField<65> login;
+	TextField<129> password;
+	TextField<65> search;
 	std::string message;
-	encryption_choice encryption;
+	EncryptionChoice encryption;
 	bool connecting{false};
 	bool given{false}; // all was given in the command line, so it connects at once
 };
 
-class sessionlobby_mode : public menu_mode
+class SessionLobbyMode : public MenuMode
 {
   public:
-	sessionlobby_mode();
+	SessionLobbyMode();
 	bool update() override;
 	void enter() override;
 	void exit() override { /* the session goes on in the next mode */ }
 
   private:
-	sessionlobby_ui &lobby() const { return static_cast<sessionlobby_ui &>(*m_userinterface); }
+	SessionLobbyLayer &lobby() const { return static_cast<SessionLobbyLayer &>(*m_userinterface); }
 	std::chrono::steady_clock::time_point lastUpdate;
 };

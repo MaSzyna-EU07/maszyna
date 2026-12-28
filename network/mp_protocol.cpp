@@ -36,7 +36,7 @@ bool IsAsciiAlnum(unsigned char const c) noexcept
 namespace
 {
 
-bool is_valid_utf8(std::string_view s) noexcept
+bool isValidUtf8(std::string_view s) noexcept
 {
 	size_t i = 0;
 	while (i < s.size())
@@ -86,7 +86,7 @@ bool is_valid_utf8(std::string_view s) noexcept
 	return true;
 }
 
-std::string sanitize_invalid_utf8(std::string_view s)
+std::string sanitizeInvalidUtf8(std::string_view s)
 {
 	std::string out;
 	out.reserve(s.size());
@@ -121,7 +121,7 @@ std::string sanitize_invalid_utf8(std::string_view s)
 }
 
 // the character starting at the place in valid UTF-8, the place then after it
-uint32_t next_character(std::string_view const s, size_t &at) noexcept
+uint32_t nextCharacter(std::string_view const s, size_t &at) noexcept
 {
 	auto const byte = [s](size_t const i) { return i < s.size() ? static_cast<uint32_t>(static_cast<unsigned char>(s[i])) : 0u; };
 	uint32_t const c = byte(at);
@@ -163,7 +163,7 @@ bool is_blank(uint32_t const cp) noexcept
 }
 
 // a control character, one that turns the direction of the text, or one not drawn at all
-bool is_unseen(uint32_t const cp) noexcept
+bool isUnseen(uint32_t const cp) noexcept
 {
 	return cp < 0x20 || in_range(cp, 0x7F, 0x9F) || cp == 0xAD || cp == 0x034F || cp == 0x061C || in_range(cp, 0x115F, 0x1160) || in_range(cp, 0x180B, 0x180F) ||
 	       in_range(cp, 0x200B, 0x200F) || in_range(cp, 0x202A, 0x202E) || in_range(cp, 0x2060, 0x206F) || in_range(cp, 0xFE00, 0xFE0F) || cp == 0xFEFF || cp == 0xFFA0 ||
@@ -173,7 +173,7 @@ bool is_unseen(uint32_t const cp) noexcept
 // a character of a path. the names of the game data have no others, and those left out mean something to a file system or to the
 // parser of the data files, which is given the names in a line of text: a space or a comma there starts another word, an include
 // of any file among them
-bool is_path_character(unsigned char const c) noexcept
+bool isPathCharacter(unsigned char const c) noexcept
 {
 	return IsAsciiAlnum(c) || std::string_view{"_-+.!'&#[]=@~/\\"}.find(static_cast<char>(c)) != std::string_view::npos;
 }
@@ -204,9 +204,9 @@ bool IsPassingRefusal(std::string_view const code)
 	return std::ranges::find(passing, code) != passing.end();
 }
 
-std::string ensure_utf8(std::string_view input)
+std::string EnsureUtf8(std::string_view input)
 {
-	if (input.empty() || is_valid_utf8(input))
+	if (input.empty() || isValidUtf8(input))
 	{
 		return std::string(input);
 	}
@@ -225,29 +225,29 @@ std::string ensure_utf8(std::string_view input)
 		}
 	}
 #endif
-	return sanitize_invalid_utf8(input);
+	return sanitizeInvalidUtf8(input);
 }
 
-std::string clean_text(std::string_view const text, size_t const max_bytes)
+std::string CleanText(std::string_view const text, size_t const maxBytes)
 {
-	std::string const valid = ensure_utf8(text);
+	std::string const valid = EnsureUtf8(text);
 	std::string out;
-	out.reserve(std::min(valid.size(), max_bytes));
+	out.reserve(std::min(valid.size(), maxBytes));
 	bool blank = false;
 	for (size_t at = 0; at < valid.size();)
 	{
 		size_t const start = at;
-		uint32_t const cp = next_character(valid, at);
+		uint32_t const cp = nextCharacter(valid, at);
 		if (is_blank(cp))
 		{
 			blank = !out.empty();
 			continue;
 		}
-		if (is_unseen(cp))
+		if (isUnseen(cp))
 		{
 			continue;
 		}
-		if (out.size() + (blank ? 1 : 0) + (at - start) > max_bytes)
+		if (out.size() + (blank ? 1 : 0) + (at - start) > maxBytes)
 		{
 			break;
 		}
@@ -261,20 +261,20 @@ std::string clean_text(std::string_view const text, size_t const max_bytes)
 	return out;
 }
 
-std::string clean_login(std::string_view const login)
+std::string CleanLogin(std::string_view const login)
 {
-	std::string out = clean_text(login, limits::loginBytes);
+	std::string out = CleanText(login, limits::loginBytes);
 	std::ranges::replace(out, '[', '(');
 	std::ranges::replace(out, ']', ')');
 	return out;
 }
 
-bool is_loopback_host(std::string_view const host)
+bool IsLoopbackHost(std::string_view const host)
 {
 	return host == "127.0.0.1" || host == "localhost" || host == "::1";
 }
 
-std::optional<ServerAddress> parse_server_address(std::string_view text)
+std::optional<ServerAddress> ParseServerAddress(std::string_view text)
 {
 	ServerAddress address;
 	if (text.starts_with("wss://"))
@@ -320,10 +320,10 @@ std::optional<ServerAddress> parse_server_address(std::string_view text)
 bool IsEncrypted(ServerAddress const &address)
 {
 	using enum ServerScheme;
-	return address.scheme == wss || (address.scheme == none && false == is_loopback_host(address.host));
+	return address.scheme == wss || (address.scheme == none && false == IsLoopbackHost(address.host));
 }
 
-bool is_safe_relative_path(std::string_view path)
+bool IsSafeRelativePath(std::string_view path)
 {
 	if (path.empty() || path.size() > 256)
 	{
@@ -333,7 +333,7 @@ bool is_safe_relative_path(std::string_view path)
 	{
 		return false;
 	}
-	if (!std::ranges::all_of(path, [](unsigned char const c) { return is_path_character(c); }))
+	if (!std::ranges::all_of(path, [](unsigned char const c) { return isPathCharacter(c); }))
 	{
 		return false;
 	}
@@ -356,14 +356,14 @@ bool is_safe_relative_path(std::string_view path)
 	return true;
 }
 
-bool is_finite_vec3(glm::dvec3 const &v) noexcept
+bool IsFiniteVec3(glm::dvec3 const &v) noexcept
 {
 	return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-bool orthonormalize_basis(glm::dvec3 &front, glm::dvec3 &up, glm::dvec3 &left) noexcept
+bool OrthonormalizeBasis(glm::dvec3 &front, glm::dvec3 &up, glm::dvec3 &left) noexcept
 {
-	if (!is_finite_vec3(front) || !is_finite_vec3(up) || !is_finite_vec3(left))
+	if (!IsFiniteVec3(front) || !IsFiniteVec3(up) || !IsFiniteVec3(left))
 	{
 		return false;
 	}
@@ -374,19 +374,19 @@ bool orthonormalize_basis(glm::dvec3 &front, glm::dvec3 &up, glm::dvec3 &left) n
 	}
 	front /= f_len;
 
-	glm::dvec3 up_orth = up - front * glm::dot(up, front);
-	double u_len = glm::length(up_orth);
+	glm::dvec3 uprightUp = up - front * glm::dot(up, front);
+	double u_len = glm::length(uprightUp);
 	if (u_len <= 1e-6)
 	{
 		glm::dvec3 const world_up = (std::abs(front.y) < 0.9) ? glm::dvec3(0.0, 1.0, 0.0) : glm::dvec3(1.0, 0.0, 0.0);
-		up_orth = world_up - front * glm::dot(world_up, front);
-		u_len = glm::length(up_orth);
+		uprightUp = world_up - front * glm::dot(world_up, front);
+		u_len = glm::length(uprightUp);
 		if (u_len <= 1e-6)
 		{
 			return false;
 		}
 	}
-	up = up_orth / u_len;
+	up = uprightUp / u_len;
 	left = glm::cross(up, front);
 	double const l_len = glm::length(left);
 	if (l_len <= 1e-6)
@@ -397,15 +397,15 @@ bool orthonormalize_basis(glm::dvec3 &front, glm::dvec3 &up, glm::dvec3 &left) n
 	return true;
 }
 
-remote_vehicle_state DrawnState(remote_vehicle_state const &from, remote_vehicle_state const &to, StateClock const &clock)
+RemoteVehicleState DrawnState(RemoteVehicleState const &from, RemoteVehicleState const &to, StateClock const &clock)
 {
 	double const share = clock.Share();
-	remote_vehicle_state drawn = to;
+	RemoteVehicleState drawn = to;
 	drawn.front = glm::mix(from.front, to.front, share);
 	drawn.up = glm::mix(from.up, to.up, share);
 	drawn.left = glm::mix(from.left, to.left, share);
-	drawn.pos = extrapolate_position(glm::mix(from.pos, to.pos, share), drawn.front, to.vel, clock.Beyond());
-	if (false == orthonormalize_basis(drawn.front, drawn.up, drawn.left))
+	drawn.pos = ExtrapolatePosition(glm::mix(from.pos, to.pos, share), drawn.front, to.vel, clock.Beyond());
+	if (false == OrthonormalizeBasis(drawn.front, drawn.up, drawn.left))
 	{
 		// halfway between two opposite directions there is none
 		drawn.front = to.front;
@@ -415,13 +415,13 @@ remote_vehicle_state DrawnState(remote_vehicle_state const &from, remote_vehicle
 	return drawn;
 }
 
-glm::dvec3 extrapolate_position(glm::dvec3 const &pos, glm::dvec3 const &front, double signed_vel_kmh, double extrap_dt) noexcept
+glm::dvec3 ExtrapolatePosition(glm::dvec3 const &pos, glm::dvec3 const &front, double signedVelKmh, double extrapDt) noexcept
 {
-	if (!is_finite_vec3(pos) || !is_finite_vec3(front) || !std::isfinite(signed_vel_kmh) || !std::isfinite(extrap_dt))
+	if (!IsFiniteVec3(pos) || !IsFiniteVec3(front) || !std::isfinite(signedVelKmh) || !std::isfinite(extrapDt))
 	{
 		return pos;
 	}
-	if (extrap_dt <= 0.0 || std::abs(signed_vel_kmh) <= 0.1)
+	if (extrapDt <= 0.0 || std::abs(signedVelKmh) <= 0.1)
 	{
 		return pos;
 	}
@@ -430,19 +430,19 @@ glm::dvec3 extrapolate_position(glm::dvec3 const &pos, glm::dvec3 const &front, 
 	{
 		return pos;
 	}
-	double const v_ms = signed_vel_kmh / 3.6;
-	return pos + (front / f_len) * (v_ms * extrap_dt);
+	double const vMs = signedVelKmh / 3.6;
+	return pos + (front / f_len) * (vMs * extrapDt);
 }
 
 namespace
 {
 
-using Reader = bool (*)(nlohmann::json const &, mp_server_message &);
+using Reader = bool (*)(nlohmann::json const &, ServerMessage &);
 
-mp_player_snapshot readPlayer(nlohmann::json const &player)
+PlayerSnapshot readPlayer(nlohmann::json const &player)
 {
-	mp_player_snapshot snapshot;
-	if (false == player.is_object() || false == wire::ReadPlayerId(player, snapshot.player_id))
+	PlayerSnapshot snapshot;
+	if (false == player.is_object() || false == wire::ReadPlayerId(player, snapshot.playerId))
 	{
 		return {};
 	}
@@ -459,17 +459,17 @@ mp_player_snapshot readPlayer(nlohmann::json const &player)
 	return snapshot;
 }
 
-bool readAuthOk(nlohmann::json const &msg, mp_server_message &out)
+bool readAuthOk(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadInt(msg, "protocol", out.protocol);
 	wire::ReadString(msg, "epoch", out.epoch, 64);
 	wire::ReadString(msg, "token", out.token, 128);
 	wire::ReadBool(msg, "muted", out.muted);
 	wire::ReadString(msg, "role", out.role, 32);
-	wire::ReadClampedInt(msg, "dispatcherCount", out.dispatcher_count, 0, static_cast<int>(limits::players));
-	wire::ReadBool(msg, "needTrackMap", out.need_track_map);
+	wire::ReadClampedInt(msg, "dispatcherCount", out.dispatcherCount, 0, static_cast<int>(limits::players));
+	wire::ReadBool(msg, "needTrackMap", out.needTrackMap);
 	wire::ReadBool(msg, "playerCollisions", out.playerCollisions);
-	wire::ReadPlayerId(msg, out.player_id);
+	wire::ReadPlayerId(msg, out.playerId);
 	wire::ReadLogin(msg, out.login);
 	wire::ReadText(msg, "scenery", out.scenery);
 	auto const players = msg.find("players");
@@ -483,7 +483,7 @@ bool readAuthOk(nlohmann::json const &msg, mp_server_message &out)
 		{
 			break;
 		}
-		if (auto snapshot{readPlayer(player)}; false == snapshot.player_id.empty())
+		if (auto snapshot{readPlayer(player)}; false == snapshot.playerId.empty())
 		{
 			out.players.push_back(std::move(snapshot));
 		}
@@ -492,7 +492,7 @@ bool readAuthOk(nlohmann::json const &msg, mp_server_message &out)
 }
 
 // a refusal of a login or of a message, or the end of the session
-bool readReason(nlohmann::json const &msg, mp_server_message &out)
+bool readReason(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadText(msg, "reason", out.reason);
 	wire::ReadString(msg, "code", out.code, 64);
@@ -500,15 +500,15 @@ bool readReason(nlohmann::json const &msg, mp_server_message &out)
 	return true;
 }
 
-bool readRejected(nlohmann::json const &msg, mp_server_message &out)
+bool readRejected(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadText(msg, "what", out.what);
-	wire::ReadText(msg, "name", out.event_name);
+	wire::ReadText(msg, "name", out.eventName);
 	wire::ReadText(msg, "reason", out.reason);
 	return true;
 }
 
-bool readConsistRejected(nlohmann::json const &msg, mp_server_message &out)
+bool readConsistRejected(nlohmann::json const &msg, ServerMessage &out)
 {
 	readReason(msg, out);
 	auto const vehicles = msg.find("vehicles");
@@ -518,30 +518,30 @@ bool readConsistRejected(nlohmann::json const &msg, mp_server_message &out)
 	}
 	for (auto const &vehicle : *vehicles)
 	{
-		if (vehicle.is_string() && out.rejected_vehicles.size() < limits::vehiclesPerConsist)
+		if (vehicle.is_string() && out.rejectedVehicles.size() < limits::vehiclesPerConsist)
 		{
-			out.rejected_vehicles.push_back(clean_text(vehicle.get_ref<std::string const &>(), limits::nameBytes));
+			out.rejectedVehicles.push_back(CleanText(vehicle.get_ref<std::string const &>(), limits::nameBytes));
 		}
 	}
 	return true;
 }
 
-bool readPlayerJoined(nlohmann::json const &msg, mp_server_message &out)
+bool readPlayerJoined(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadLogin(msg, out.login);
 	wire::ReadString(msg, "role", out.role, 32);
-	return wire::ReadPlayerId(msg, out.player_id);
+	return wire::ReadPlayerId(msg, out.playerId);
 }
 
-bool readPlayerLeft(nlohmann::json const &msg, mp_server_message &out)
+bool readPlayerLeft(nlohmann::json const &msg, ServerMessage &out)
 {
-	return wire::ReadPlayerId(msg, out.player_id);
+	return wire::ReadPlayerId(msg, out.playerId);
 }
 
-bool readPlayerConsist(nlohmann::json const &msg, mp_server_message &out)
+bool readPlayerConsist(nlohmann::json const &msg, ServerMessage &out)
 {
 	auto const vehicles = msg.find("vehicles");
-	if (false == wire::ReadPlayerId(msg, out.player_id) || vehicles == msg.end() || false == vehicles->is_array())
+	if (false == wire::ReadPlayerId(msg, out.playerId) || vehicles == msg.end() || false == vehicles->is_array())
 	{
 		return false;
 	}
@@ -550,10 +550,10 @@ bool readPlayerConsist(nlohmann::json const &msg, mp_server_message &out)
 	return true;
 }
 
-bool readPlayerState(nlohmann::json const &msg, mp_server_message &out)
+bool readPlayerState(nlohmann::json const &msg, ServerMessage &out)
 {
 	auto const vehicles = msg.find("vehicles");
-	if (false == wire::ReadPlayerId(msg, out.player_id) || vehicles == msg.end() || false == vehicles->is_array())
+	if (false == wire::ReadPlayerId(msg, out.playerId) || vehicles == msg.end() || false == vehicles->is_array())
 	{
 		return false;
 	}
@@ -561,7 +561,7 @@ bool readPlayerState(nlohmann::json const &msg, mp_server_message &out)
 	return true;
 }
 
-bool readChat(nlohmann::json const &msg, mp_server_message &out)
+bool readChat(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadLogin(msg, out.login);
 	wire::ReadString(msg, "role", out.role, 32);
@@ -570,65 +570,65 @@ bool readChat(nlohmann::json const &msg, mp_server_message &out)
 	return false == out.text.empty();
 }
 
-bool readMuteStatus(nlohmann::json const &msg, mp_server_message &out)
+bool readMuteStatus(nlohmann::json const &msg, ServerMessage &out)
 {
 	return wire::ReadBool(msg, "muted", out.muted);
 }
 
-bool readRoleStatus(nlohmann::json const &msg, mp_server_message &out)
+bool readRoleStatus(nlohmann::json const &msg, ServerMessage &out)
 {
 	return wire::ReadString(msg, "role", out.role, 32);
 }
 
-bool readDispatcherPresence(nlohmann::json const &msg, mp_server_message &out)
+bool readDispatcherPresence(nlohmann::json const &msg, ServerMessage &out)
 {
-	return wire::ReadClampedInt(msg, "count", out.dispatcher_count, 0, static_cast<int>(limits::players));
+	return wire::ReadClampedInt(msg, "count", out.dispatcherCount, 0, static_cast<int>(limits::players));
 }
 
-bool readAdminStop(nlohmann::json const &msg, mp_server_message &out)
+bool readAdminStop(nlohmann::json const &msg, ServerMessage &out)
 {
 	return wire::ReadBool(msg, "active", out.active);
 }
 
-bool readDispatcherEvent(nlohmann::json const &msg, mp_server_message &out)
+bool readDispatcherEvent(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadSeq(msg, out.seq);
-	return wire::ReadName(msg, "event", out.event_name) && IsDispatcherEventName(out.event_name);
+	return wire::ReadName(msg, "event", out.eventName) && IsDispatcherEventName(out.eventName);
 }
 
-bool readDispatcherLight(nlohmann::json const &msg, mp_server_message &out)
+bool readDispatcherLight(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadSeq(msg, out.seq);
 	return wire::ReadName(msg, "model", out.model) && false == out.model.empty() && wire::ReadInt(msg, "index", out.index) && out.index >= 0 && out.index < dispatcherLightCount &&
 	       wire::ReadClampedFloat(msg, "level", out.level, 0.0, 10.0);
 }
 
-bool readDispatcherAck(nlohmann::json const &msg, mp_server_message &out)
+bool readDispatcherAck(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadSeq(msg, out.seq);
 	return out.seq > 0;
 }
 
 // where a radio message was sent from, by whom and on which channel
-bool readRadio(nlohmann::json const &msg, mp_server_message &out)
+bool readRadio(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadInt(msg, "channel", out.channel);
 	wire::ReadLogin(msg, out.login);
 	return wire::ReadPosition(msg, out.pos);
 }
 
-bool readRadioCall(nlohmann::json const &msg, mp_server_message &out)
+bool readRadioCall(nlohmann::json const &msg, ServerMessage &out)
 {
 	wire::ReadInt(msg, "call", out.call);
 	return (out.call == 1 || out.call == 3) && readRadio(msg, out);
 }
 
-bool readRadioMessage(nlohmann::json const &msg, mp_server_message &out)
+bool readRadioMessage(nlohmann::json const &msg, ServerMessage &out)
 {
-	return wire::ReadString(msg, "sound", out.sound, 256) && is_safe_relative_path(out.sound) && readRadio(msg, out);
+	return wire::ReadString(msg, "sound", out.sound, 256) && IsSafeRelativePath(out.sound) && readRadio(msg, out);
 }
 
-bool readNothing(nlohmann::json const &, mp_server_message &)
+bool readNothing(nlohmann::json const &, ServerMessage &)
 {
 	return true;
 }
@@ -667,10 +667,10 @@ bool IsDispatcherEventName(std::string_view const name)
 	return false == name.empty() && name.find('%') == std::string_view::npos;
 }
 
-std::optional<mp_server_message> parse_server_message(std::string_view const text)
+std::optional<ServerMessage> ParseServerMessage(std::string_view const text)
 {
 	auto const msg{wire::Parse(text)};
-	mp_server_message out;
+	ServerMessage out;
 	if (false == msg.has_value() || false == msg->is_object() || false == wire::ReadString(*msg, "type", out.type, 64))
 	{
 		return std::nullopt;

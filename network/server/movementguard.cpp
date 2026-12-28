@@ -59,7 +59,7 @@ void MovementGuard::NewScenery()
 	reach = slack;
 }
 
-void MovementGuard::SetConsist(std::span<remote_vehicle_desc const> const consist, double const now, std::span<remote_vehicle_desc const> const train)
+void MovementGuard::SetConsist(std::span<RemoteVehicleDescription const> const consist, double const now, std::span<RemoteVehicleDescription const> const train)
 {
 	for (auto &[name, vehicle] : vehicles)
 	{
@@ -96,16 +96,16 @@ void MovementGuard::SetConsist(std::span<remote_vehicle_desc const> const consis
 	}
 }
 
-std::vector<remote_vehicle_state> MovementGuard::Own(std::vector<remote_vehicle_state> states) const
+std::vector<RemoteVehicleState> MovementGuard::Own(std::vector<RemoteVehicleState> states) const
 {
-	std::erase_if(states, [this](remote_vehicle_state const &state) {
+	std::erase_if(states, [this](RemoteVehicleState const &state) {
 		auto const vehicle{vehicles.find(state.name)};
 		return vehicle == vehicles.end() || vehicle->second.releasedAt.has_value();
 	});
 	return states;
 }
 
-MovementGuard::Verdict MovementGuard::Check(std::span<remote_vehicle_state const> const states, double const now)
+MovementGuard::Verdict MovementGuard::Check(std::span<RemoteVehicleState const> const states, double const now)
 {
 	double newSpeed{0.0};
 	for (auto const &state : states)
@@ -144,16 +144,16 @@ MovementGuard::Verdict MovementGuard::Check(std::span<remote_vehicle_state const
 
 // the vehicles of a train are coupled: the middles of two can't be further apart than the lengths of both and of what is between them
 // allow
-bool MovementGuard::isOneTrain(std::span<remote_vehicle_state const> const states) const
+bool MovementGuard::isOneTrain(std::span<RemoteVehicleState const> const states) const
 {
-	return std::ranges::adjacent_find(states, [this](remote_vehicle_state const &first, remote_vehicle_state const &second) {
+	return std::ranges::adjacent_find(states, [this](RemoteVehicleState const &first, RemoteVehicleState const &second) {
 		       return glm::distance(first.pos, second.pos) > std::abs(vehicles.at(first.name).middle - vehicles.at(second.name).middle);
 	       }) == states.end();
 }
 
-bool MovementGuard::isWithinReach(std::span<remote_vehicle_state const> const states) const
+bool MovementGuard::isWithinReach(std::span<RemoteVehicleState const> const states) const
 {
-	return std::ranges::all_of(states, [this](remote_vehicle_state const &state) {
+	return std::ranges::all_of(states, [this](RemoteVehicleState const &state) {
 		auto const &vehicle{vehicles.at(state.name)};
 		// one let go of may have been driven by the computer meanwhile
 		double const allowed{vehicle.returned ? slack + fastest * vehicle.away : reach};
@@ -162,13 +162,13 @@ bool MovementGuard::isWithinReach(std::span<remote_vehicle_state const> const st
 }
 
 // whether a train nothing is known of yet stands elsewhere than the last one
-bool MovementGuard::isNewPlace(std::span<remote_vehicle_state const> const states) const
+bool MovementGuard::isNewPlace(std::span<RemoteVehicleState const> const states) const
 {
-	bool const known{std::ranges::any_of(states, [this](remote_vehicle_state const &state) { return vehicles.at(state.name).place.has_value(); })};
+	bool const known{std::ranges::any_of(states, [this](RemoteVehicleState const &state) { return vehicles.at(state.name).place.has_value(); })};
 	return false == known && (false == lastPlace.has_value() || glm::distance(states.front().pos, *lastPlace) > slack);
 }
 
-double MovementGuard::furthestMove(std::span<remote_vehicle_state const> const states) const
+double MovementGuard::furthestMove(std::span<RemoteVehicleState const> const states) const
 {
 	double furthest{0.0};
 	for (auto const &state : states)
@@ -189,7 +189,7 @@ void MovementGuard::extendReach(double const newSpeed, double const now)
 	checkedAt = now;
 }
 
-void MovementGuard::accept(std::span<remote_vehicle_state const> const states, double const newSpeed, double const newReach)
+void MovementGuard::accept(std::span<RemoteVehicleState const> const states, double const newSpeed, double const newReach)
 {
 	for (auto const &state : states)
 	{

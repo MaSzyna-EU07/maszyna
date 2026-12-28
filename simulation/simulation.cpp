@@ -527,7 +527,7 @@ void enter_vehicle(command_data const &Command) {
 		return;
 	// another player's, or one with nothing to drive it by, is only ridden (driver_mode::ride_as_passenger())
 	if (Global.multiplayer.enabled &&
-	    (network::mp_client::instance().is_vehicle_driven_by_remote(targetvehicle) || targetvehicle->physics == nullptr || false == targetvehicle->physics->HasDriverCab()))
+	    (network::SessionClient::Instance().IsVehicleDrivenByRemote(targetvehicle) || targetvehicle->physics == nullptr || false == targetvehicle->physics->HasDriverCab()))
 		return;
 
 	if( auto *senderlocaltrain { Trains.find_id( command_bounds::Train( Command.param2 ) ) };
@@ -653,7 +653,7 @@ void reset_consist(command_data const &Command) {
 }
 
 void teleport_consist(command_data const &Command) {
-	if (network::mp_client::instance().RefuseMove())
+	if (network::SessionClient::Instance().RefuseMove())
 		return;
 	auto const [vehicle_name, track_name]{split_payload(Command, '%')};
 	TTrack *track = Paths.find(track_name);
@@ -695,7 +695,7 @@ void vehicle_command(command_data const &Command) {
 		vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		break;
 	case dynamicmove:
-		if (network::mp_client::instance().RefuseMove())
+		if (network::SessionClient::Instance().RefuseMove())
 			break;
 		vehicle->move_set(command_bounds::Move(Command.param1));
 		break;
@@ -942,10 +942,10 @@ radio_message( sound_source *Message, int const Channel, TDynamicObject const *S
 
     if( Train != nullptr ) {
         Train->radio_message( Message, Channel );
-        if (Global.multiplayer.enabled && Message != nullptr && network::mp_client::instance().is_local_vehicle(Sender)) {
+        if (Global.multiplayer.enabled && Message != nullptr && network::SessionClient::Instance().IsLocalVehicle(Sender)) {
             std::string const snd_file = Message->primary_sound_file();
             if (!snd_file.empty()) {
-                network::mp_client::instance().send_radio_msg(snd_file, Channel, Train->Dynamic()->GetPosition());
+                network::SessionClient::Instance().SendRadioMsg(snd_file, Channel, Train->Dynamic()->GetPosition());
             }
         }
     }

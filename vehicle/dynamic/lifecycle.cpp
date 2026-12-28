@@ -689,8 +689,8 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
                      )
 { // Ustawienie początkowe pojazdu
     iDirection = Reversed ? 0 : 1; // Ra: 0, jeśli ma być wstawiony jako obrócony tyłem
-    mp_basedir = BaseDir;
-    mp_skin = asReplacableSkin;
+    mpBasedir = BaseDir;
+    mpSkin = asReplacableSkin;
     asBaseDir = paths::dynamic + BaseDir + "/"; // McZapkie-310302
     asName = Name;
     // derived from the name and the seed of the simulation rather than drawn at random, so that the vehicle
@@ -779,7 +779,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
             std::max( physics->BDist(), physics->ADist() ),
             0.2, //żeby się dało wektory policzyć
             physics->Dim.L - 0.2 ) ); // nie mogą być za daleko bo będzie "walenie w mur"
-    if( is_remote_mp ) {
+    if( isRemote ) {
         // another player's: it's put where its player says right after, without setting off events or throwing switches here
         PlaceInside( *Track, fDist - 0.5 * physics->Dim.L );
         place_by_axles();

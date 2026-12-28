@@ -167,26 +167,26 @@ TEST_CASE("mp_websocket: only so many lookups of a name run at once, and nobody 
 	}
 	CHECK_FALSE(network::RunLookup(slow));
 	// a connection says so rather than begins another
-	network::mp_websocket socket;
-	socket.connect("localhost", 1, false);
-	std::vector<network::ws_event> events;
+	network::WebSocket socket;
+	socket.Connect("localhost", 1, false);
+	std::vector<network::SocketEvent> events;
 	for (int tries = 0; tries < 200 && events.empty(); ++tries)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		events = socket.poll_events(1024);
+		events = socket.PollEvents(1024);
 	}
 	REQUIRE(events.size() == 1);
-	CHECK(events[0].kind == network::ws_event::kind_t::disconnected);
+	CHECK(events[0].kind == network::SocketEvent::Kind::disconnected);
 	{
 		std::scoped_lock const lock{dns->mutex};
 		dns->answers = true;
 	}
 	dns->cv.notify_all();
 	bool again{false};
-	for (int tries = 0; tries < 200 && false == again; ++tries)
+	for (int tries = 0; tries < 500 && (false == again || dns->done < network::limits::lookups); ++tries)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		again = network::RunLookup([]() { /* the place is free again */ });
+		again = again || network::RunLookup([]() { /* the place is free again */ });
 	}
 	CHECK(again);
 	CHECK(dns->done == network::limits::lookups);

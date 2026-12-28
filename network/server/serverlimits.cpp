@@ -217,12 +217,12 @@ void LoginGuard::Forget(double const now)
 	std::erase_if(strangers, [now](auto const &entry) { return now - entry.second > failuresKept; });
 }
 
-double VehicleLoads::Take(std::string const &account, std::span<remote_vehicle_desc const> const consist, double const now)
+double VehicleLoads::Take(std::string const &account, std::span<RemoteVehicleDescription const> const consist, double const now)
 {
 	std::map<std::string, int> counts;
 	for (auto const &vehicle : consist)
 	{
-		++counts[std::format("{}\n{}\n{}\n{}", vehicle.basedir, vehicle.type_name, vehicle.skin, vehicle.reversed)];
+		++counts[std::format("{}\n{}\n{}\n{}", vehicle.basedir, vehicle.typeName, vehicle.skin, vehicle.reversed)];
 	}
 	auto &shown{accounts[account]};
 	int added{0};

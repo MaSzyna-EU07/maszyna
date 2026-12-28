@@ -67,7 +67,7 @@ std::string duration(std::int64_t const Seconds)
 
 } // namespace
 
-adminpanel_ui::adminpanel_ui()
+AdminPanelLayer::AdminPanelLayer()
 {
 	m_logpanel.is_open = false;
 	m_suppress_menu = true;
@@ -75,7 +75,7 @@ adminpanel_ui::adminpanel_ui()
 	password.Set(std::exchange(Global.multiplayer.password, {}));
 }
 
-void adminpanel_ui::render_()
+void AdminPanelLayer::render_()
 {
 	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
 	ImGui::SetNextWindowSize(ImVec2(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y)));
@@ -94,9 +94,9 @@ void adminpanel_ui::render_()
 	ImGui::End();
 }
 
-void adminpanel_ui::logIn()
+void AdminPanelLayer::logIn()
 {
-	network::AdminClient::Server const server{Global.multiplayer.host, Global.multiplayer.port, Global.multiplayer.use_tls};
+	network::AdminClient::Server const server{Global.multiplayer.host, Global.multiplayer.port, Global.multiplayer.useTls};
 	notice.clear();
 	if (firstAdmin)
 	{
@@ -108,7 +108,7 @@ void adminpanel_ui::logIn()
 	}
 }
 
-bool adminpanel_ui::renderLoginFields()
+bool AdminPanelLayer::renderLoginFields()
 {
 	float const width{ImGui::GetFontSize() * loginWidth};
 	ImGui::SetNextItemWidth(width);
@@ -129,11 +129,11 @@ bool adminpanel_ui::renderLoginFields()
 	return ready && (entered || clicked);
 }
 
-void adminpanel_ui::renderLogin()
+void AdminPanelLayer::renderLogin()
 {
 	bool const connecting{client.Current() == network::AdminClient::State::connecting};
 	text(STR("Administration of the server"));
-	text(network::FormatText(STRN("Server: {}{}:{}"), Global.multiplayer.use_tls ? "wss://" : "ws://", Global.multiplayer.host, Global.multiplayer.port)); // NOSONAR(cpp:S5332): only shown, the player agrees to it beside the password
+	text(network::FormatText(STRN("Server: {}{}:{}"), Global.multiplayer.useTls ? "wss://" : "ws://", Global.multiplayer.host, Global.multiplayer.port)); // NOSONAR(cpp:S5332): only shown, the player agrees to it beside the password
 	ImGui::Separator();
 	ImGui::BeginDisabled(connecting);
 	bool const wanted{renderLoginFields()};
@@ -157,7 +157,7 @@ void adminpanel_ui::renderLogin()
 	renderLoginState();
 }
 
-void adminpanel_ui::renderLoginState() const
+void AdminPanelLayer::renderLoginState() const
 {
 	if (client.Current() == network::AdminClient::State::connecting)
 	{
@@ -173,7 +173,7 @@ void adminpanel_ui::renderLoginState() const
 	}
 }
 
-void adminpanel_ui::renderPanel()
+void AdminPanelLayer::renderPanel()
 {
 	if (auto const outcome{client.TakeOutcome()}; outcome.has_value())
 	{
@@ -203,7 +203,7 @@ void adminpanel_ui::renderPanel()
 	renderQuestion();
 }
 
-void adminpanel_ui::renderSession()
+void AdminPanelLayer::renderSession()
 {
 	auto const &status{client.Status()};
 	ImGui::AlignTextToFramePadding();
@@ -221,7 +221,7 @@ void adminpanel_ui::renderSession()
 	ImGui::TextColored(noticeColour, "%s", notice.c_str());
 }
 
-adminpanel_ui::Room const *adminpanel_ui::shownRoom()
+AdminPanelLayer::Room const *AdminPanelLayer::shownRoom()
 {
 	auto const &rooms{client.Status().rooms};
 	if (rooms.empty())
@@ -234,7 +234,7 @@ adminpanel_ui::Room const *adminpanel_ui::shownRoom()
 	return &room;
 }
 
-void adminpanel_ui::renderRooms()
+void AdminPanelLayer::renderRooms()
 {
 	auto const *const room{shownRoom()};
 	if (room == nullptr)
@@ -274,7 +274,7 @@ void adminpanel_ui::renderRooms()
 	scenery = chosen;
 }
 
-void adminpanel_ui::renderPlayers(Room const &Shown)
+void AdminPanelLayer::renderPlayers(Room const &Shown)
 {
 	if (false == ImGui::BeginTable("players", 6, tableFlags))
 	{
@@ -288,7 +288,7 @@ void adminpanel_ui::renderPlayers(Room const &Shown)
 	ImGui::EndTable();
 }
 
-void adminpanel_ui::renderPlayer(Player const &One)
+void AdminPanelLayer::renderPlayer(Player const &One)
 {
 	ImGui::PushID(One.id.c_str());
 	ImGui::TableNextRow();
@@ -314,7 +314,7 @@ void adminpanel_ui::renderPlayer(Player const &One)
 	ImGui::PopID();
 }
 
-void adminpanel_ui::renderChat(Room const &Shown) const
+void AdminPanelLayer::renderChat(Room const &Shown) const
 {
 	for (auto const &line : Shown.chat)
 	{
@@ -324,7 +324,7 @@ void adminpanel_ui::renderChat(Room const &Shown) const
 }
 
 // the whole map into the window
-void adminpanel_ui::fitMap(ImVec2 const &Size)
+void AdminPanelLayer::fitMap(ImVec2 const &Size)
 {
 	constexpr auto furthest{std::numeric_limits<double>::max()};
 	glm::dvec2 least{furthest};
@@ -343,7 +343,7 @@ void adminpanel_ui::fitMap(ImVec2 const &Size)
 	fitted = client.Map().scenery;
 }
 
-void adminpanel_ui::renderMap(Room const &Shown)
+void AdminPanelLayer::renderMap(Room const &Shown)
 {
 	if (Shown.hasMap)
 	{
@@ -396,7 +396,7 @@ void adminpanel_ui::renderMap(Room const &Shown)
 	}
 }
 
-void adminpanel_ui::renderAccounts()
+void AdminPanelLayer::renderAccounts()
 {
 	renderNewAccount();
 	ImGui::Separator();
@@ -418,7 +418,7 @@ void adminpanel_ui::renderAccounts()
 	renderPasswordPopup();
 }
 
-void adminpanel_ui::renderAccount(Account const &One)
+void AdminPanelLayer::renderAccount(Account const &One)
 {
 	ImGui::PushID(One.id.c_str());
 	ImGui::TableNextRow();
@@ -448,7 +448,7 @@ void adminpanel_ui::renderAccount(Account const &One)
 	ImGui::PopID();
 }
 
-void adminpanel_ui::renderNewAccount()
+void AdminPanelLayer::renderNewAccount()
 {
 	float const width{ImGui::GetFontSize() * 13.0f};
 	ImGui::SetNextItemWidth(width);
@@ -470,7 +470,7 @@ void adminpanel_ui::renderNewAccount()
 	ImGui::EndDisabled();
 }
 
-void adminpanel_ui::renderPasswordPopup()
+void AdminPanelLayer::renderPasswordPopup()
 {
 	auto const &accounts{client.Accounts()};
 	auto const account{std::ranges::find(accounts, changedAccount, &Account::id)};
@@ -501,7 +501,7 @@ void adminpanel_ui::renderPasswordPopup()
 	}
 }
 
-void adminpanel_ui::renderAdmins()
+void AdminPanelLayer::renderAdmins()
 {
 	float const width{ImGui::GetFontSize() * 16.0f};
 	ImGui::SetNextItemWidth(width);
@@ -550,14 +550,14 @@ void adminpanel_ui::renderAdmins()
 	ImGui::EndTable();
 }
 
-void adminpanel_ui::ask(Question Asked)
+void AdminPanelLayer::ask(Question Asked)
 {
 	question = std::move(Asked);
 	questionAsked = true;
 	reason.Clear();
 }
 
-void adminpanel_ui::renderQuestion()
+void AdminPanelLayer::renderQuestion()
 {
 	// opened here, as the popup belongs to the window it's drawn in, not to the row of the table which asked
 	if (std::exchange(questionAsked, false))
@@ -592,16 +592,16 @@ void adminpanel_ui::renderQuestion()
 	ImGui::EndPopup();
 }
 
-void adminpanel_mode::enter()
+void AdminPanelMode::enter()
 {
 	Application.set_cursor(GLFW_CURSOR_NORMAL);
 	Application.set_title(std::format("{} - {}", Global.AppName, STR("Administration of the server")));
 	lastUpdate = std::chrono::steady_clock::now();
 }
 
-bool adminpanel_mode::update()
+bool AdminPanelMode::update()
 {
 	auto const now{std::chrono::steady_clock::now()};
-	static_cast<adminpanel_ui &>(*m_userinterface).Update(std::chrono::duration<double>(now - std::exchange(lastUpdate, now)).count());
+	static_cast<AdminPanelLayer &>(*m_userinterface).Update(std::chrono::duration<double>(now - std::exchange(lastUpdate, now)).count());
 	return true;
 }

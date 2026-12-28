@@ -118,7 +118,7 @@ char state_mark( std::initializer_list<std::pair<bool, char>> const States ) {
 // the driver the autopilot can be switched on for: nobody without a driver in the vehicle, or with the realistic controls outside the debug mode
 TController const *autopilot_driver() {
     if( Global.RealisticControlMode && false == DebugModeFlag ) { return nullptr; }
-    if( network::mp_client::instance().is_passenger() ) { return nullptr; }
+    if( network::SessionClient::Instance().IsPassenger() ) { return nullptr; }
     auto const *vehicle { simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr };
     return vehicle != nullptr ? vehicle->Mechanik : nullptr;
 }
@@ -363,50 +363,50 @@ drivingaid_panel::render_contents() {
 
     ui_panel::render_contents();
 
-    auto &mp = network::mp_client::instance();
-    if (mp.is_active()) {
+    auto &mp = network::SessionClient::Instance();
+    if (mp.IsActive()) {
         ImGui::Separator();
-        ImGui::TextWrapped(STR_C("Multiplayer: %s"), mp.status_text().c_str());
+        ImGui::TextWrapped(STR_C("Multiplayer: %s"), mp.StatusText().c_str());
         ImGui::Text(STR_C("Role: %s | Dispatchers in the room: %d"),
-            mp.is_dispatcher() ? STR_C("Dispatcher") : STR_C("Driver"),
-            mp.dispatcher_count());
-        if (mp.is_passenger()) {
+            mp.IsDispatcher() ? STR_C("Dispatcher") : STR_C("Driver"),
+            mp.DispatcherCount());
+        if (mp.IsPassenger()) {
             ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "%s", STR_C("Passenger mode (no controls)"));
         }
-        if (mp.is_admin_stopped()) {
+        if (mp.IsAdminStopped()) {
             ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "%s", STR_C("STOPPED BY THE ADMINISTRATOR! (emergency brake, reverser in neutral)"));
         }
-        auto const players = mp.remote_players_summary();
+        auto const players = mp.RemotePlayersSummary();
         ImGui::Text(STR_C("Players in the scenery (%zu):"), players.size() + 1);
         ImGui::BulletText(STR_C("%s (you)"), Global.multiplayer.login.c_str());
         for (auto const &p : players) {
-            if (p.has_position) {
+            if (p.hasPosition) {
                 double const dist_m = glm::distance(Global.pCamera.Pos, p.position);
                 ImGui::BulletText("%s | %s | %.0f km/h | %.0f m",
                     p.login.c_str(),
-                    p.consist_label.empty() ? "-" : p.consist_label.c_str(),
-                    std::abs(p.speed_kmh),
+                    p.consistLabel.empty() ? "-" : p.consistLabel.c_str(),
+                    std::abs(p.speedKmh),
                     dist_m);
             } else {
                 ImGui::BulletText("%s | %s",
                     p.login.c_str(),
-                    p.consist_label.empty() ? "-" : p.consist_label.c_str());
+                    p.consistLabel.empty() ? "-" : p.consistLabel.c_str());
             }
             ImGui::SameLine();
             ImGui::PushID(p.login.c_str());
-            auto const muted = mp.is_player_muted(p.login);
+            auto const muted = mp.IsPlayerMuted(p.login);
             if (ImGui::SmallButton(muted ? STR_C("Unmute") : STR_C("Mute"))) {
-                mp.mute_player(p.login, !muted);
+                mp.MutePlayer(p.login, !muted);
             }
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("%s", STR_C("The chat, the radio calls and messages and the Radio-Stop of a muted player are ignored in your game"));
             }
             ImGui::PopID();
-            for (auto const &missing : p.missing_vehicles) {
+            for (auto const &missing : p.missingVehicles) {
                 ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_C("  Vehicle missing here: %s"), missing.c_str());
             }
         }
-        for (auto const &refused : mp.refused_vehicles()) {
+        for (auto const &refused : mp.RefusedVehicles()) {
             ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "%s %s", STR_C("Taken by another player, the others don't see it:"), refused.c_str());
         }
     }

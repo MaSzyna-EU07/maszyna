@@ -314,7 +314,7 @@ void TTrain::OnCommand_radiostopsend(TTrain *Train, command_data const &Command)
 			simulation::Region->RadioStop(Train->Dynamic()->GetPosition(), Global.multiplayer.enabled ? Train->RadioChannel() : 0);
 			if (Global.multiplayer.enabled && Train == simulation::Train)
 			{
-				network::mp_client::instance().send_radio_stop(Train->RadioChannel(), Train->Dynamic()->GetPosition());
+				network::SessionClient::Instance().SendRadioStop(Train->RadioChannel(), Train->Dynamic()->GetPosition());
 			}
 		}
 		// visual feedback
@@ -336,7 +336,7 @@ void TTrain::OnCommand_radiostopenable(TTrain *Train, command_data const &Comman
 			simulation::Region->RadioStop(Train->Dynamic()->GetPosition(), Global.multiplayer.enabled ? Train->RadioChannel() : 0);
 			if (Global.multiplayer.enabled && Train == simulation::Train)
 			{
-				network::mp_client::instance().send_radio_stop(Train->RadioChannel(), Train->Dynamic()->GetPosition());
+				network::SessionClient::Instance().SendRadioStop(Train->RadioChannel(), Train->Dynamic()->GetPosition());
 			}
 		}
 		// visual feedback
@@ -381,7 +381,7 @@ void TTrain::OnCommand_radiocall1send(TTrain *Train, command_data const &Command
 			simulation::Events.queue_receivers(radio_message::call1, Train->Dynamic()->GetPosition());
 			if (Global.multiplayer.enabled && Train == simulation::Train)
 			{
-				network::mp_client::instance().send_radio_call(1, Train->RadioChannel(), Train->Dynamic()->GetPosition());
+				network::SessionClient::Instance().SendRadioCall(1, Train->RadioChannel(), Train->Dynamic()->GetPosition());
 			}
 		}
 		// visual feedback
@@ -404,7 +404,7 @@ void TTrain::OnCommand_radiocall3send(TTrain *Train, command_data const &Command
 			simulation::Events.queue_receivers(radio_message::call3, Train->Dynamic()->GetPosition());
 			if (Global.multiplayer.enabled && Train == simulation::Train)
 			{
-				network::mp_client::instance().send_radio_call(3, Train->RadioChannel(), Train->Dynamic()->GetPosition());
+				network::SessionClient::Instance().SendRadioCall(3, Train->RadioChannel(), Train->Dynamic()->GetPosition());
 			}
 		}
 		// visual feedback

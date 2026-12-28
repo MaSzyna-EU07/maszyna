@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 #include "stdafx.h"
 #include "doctest.h"
 #include "network/mp_websocket.h"
@@ -27,25 +36,25 @@ TEST_CASE("mp_websocket: a build with an implementation of TLS has it at run tim
 #if defined(_WIN32) || defined(EU07_WITH_CURL)
 	// WinHTTP comes with Windows. libcurl isn't linked, it's loaded when first needed: the tests below don't quietly skip one that
 	// failed to load
-	CHECK(network::mp_websocket::TlsSupported());
+	CHECK(network::WebSocket::TlsSupported());
 #else
-	CHECK_FALSE(network::mp_websocket::TlsSupported());
+	CHECK_FALSE(network::WebSocket::TlsSupported());
 #endif
 }
 
-TEST_CASE("mp_websocket: a build without TLS refuses wss:// at once, with a reason" * doctest::skip(network::mp_websocket::TlsSupported()))
+TEST_CASE("mp_websocket: a build without TLS refuses wss:// at once, with a reason" * doctest::skip(network::WebSocket::TlsSupported()))
 {
-	network::mp_websocket socket;
-	socket.connect("example.invalid", 443, true);
-	auto const events{socket.poll_events(1024 * 1024)};
+	network::WebSocket socket;
+	socket.Connect("example.invalid", 443, true);
+	auto const events{socket.PollEvents(1024 * 1024)};
 	REQUIRE(events.size() == 1);
-	CHECK(events[0].kind == network::ws_event::kind_t::disconnected);
-	CHECK(events[0].close_code == 1015);
+	CHECK(events[0].kind == network::SocketEvent::Kind::disconnected);
+	CHECK(events[0].closeCode == 1015);
 	CHECK_FALSE(events[0].text.empty());
-	CHECK_FALSE(socket.is_connected());
+	CHECK_FALSE(socket.IsConnected());
 }
 
-TEST_CASE("mp_websocket: disconnect() doesn't wait for a server that never answers")
+TEST_CASE("mp_websocket: Disconnect() doesn't wait for a server that never answers")
 {
 	// a listening socket that never accepts: the system completes the TCP connection, and the opening handshake (the HTTP
 	// request, or before it the TLS one) then gets no answer, as from a server that is gone
@@ -55,34 +64,34 @@ TEST_CASE("mp_websocket: disconnect() doesn't wait for a server that never answe
 	for (bool const tls : {false, true})
 	{
 		CAPTURE(tls);
-		network::mp_websocket socket;
-		socket.connect("127.0.0.1", port, tls);
+		network::WebSocket socket;
+		socket.Connect("127.0.0.1", port, tls);
 		std::this_thread::sleep_for(std::chrono::milliseconds(200));
 		auto const start{std::chrono::steady_clock::now()};
-		socket.disconnect();
+		socket.Disconnect();
 		CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
-		CHECK_FALSE(socket.is_connected());
+		CHECK_FALSE(socket.IsConnected());
 	}
 }
 
 TEST_CASE("mp_websocket: what a server may not send in a frame")
 {
 	// text whole, text begun, gone on and ended, a ping, a closing frame
-	CHECK(network::ws_frame_error(0x81, 0x05, false) == nullptr);
-	CHECK(network::ws_frame_error(0x01, 0x7F, false) == nullptr);
-	CHECK(network::ws_frame_error(0x00, 0x05, true) == nullptr);
-	CHECK(network::ws_frame_error(0x80, 0x05, true) == nullptr);
-	CHECK(network::ws_frame_error(0x89, 0x7D, true) == nullptr);
-	CHECK(network::ws_frame_error(0x88, 0x02, false) == nullptr);
+	CHECK(network::WsFrameError(0x81, 0x05, false) == nullptr);
+	CHECK(network::WsFrameError(0x01, 0x7F, false) == nullptr);
+	CHECK(network::WsFrameError(0x00, 0x05, true) == nullptr);
+	CHECK(network::WsFrameError(0x80, 0x05, true) == nullptr);
+	CHECK(network::WsFrameError(0x89, 0x7D, true) == nullptr);
+	CHECK(network::WsFrameError(0x88, 0x02, false) == nullptr);
 
-	CHECK(network::ws_frame_error(0x81, 0x85, false) != nullptr); // masked
-	CHECK(network::ws_frame_error(0xC1, 0x05, false) != nullptr); // a reserved bit
-	CHECK(network::ws_frame_error(0x83, 0x05, false) != nullptr); // unknown kinds
-	CHECK(network::ws_frame_error(0x8B, 0x05, false) != nullptr);
-	CHECK(network::ws_frame_error(0x09, 0x05, false) != nullptr); // a control frame in parts, or a long one
-	CHECK(network::ws_frame_error(0x89, 0x7E, false) != nullptr);
-	CHECK(network::ws_frame_error(0x80, 0x05, false) != nullptr); // goes on with nothing begun
-	CHECK(network::ws_frame_error(0x81, 0x05, true) != nullptr); // begins before the other one ends
+	CHECK(network::WsFrameError(0x81, 0x85, false) != nullptr); // masked
+	CHECK(network::WsFrameError(0xC1, 0x05, false) != nullptr); // a reserved bit
+	CHECK(network::WsFrameError(0x83, 0x05, false) != nullptr); // unknown kinds
+	CHECK(network::WsFrameError(0x8B, 0x05, false) != nullptr);
+	CHECK(network::WsFrameError(0x09, 0x05, false) != nullptr); // a control frame in parts, or a long one
+	CHECK(network::WsFrameError(0x89, 0x7E, false) != nullptr);
+	CHECK(network::WsFrameError(0x80, 0x05, false) != nullptr); // goes on with nothing begun
+	CHECK(network::WsFrameError(0x81, 0x05, true) != nullptr); // begins before the other one ends
 }
 
 namespace
@@ -152,7 +161,7 @@ private:
 			return {};
 		}
 		auto const rest{std::string_view(request).substr(key + name.size())};
-		return "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + network::compute_ws_accept_key(rest.substr(0, rest.find("\r\n"))) + "\r\n\r\n";
+		return "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + network::ComputeWsAcceptKey(rest.substr(0, rest.find("\r\n"))) + "\r\n\r\n";
 	}
 
 	asio::io_context context;
@@ -185,23 +194,23 @@ struct Received
 	std::string last;
 	int closeCode{0};
 };
-void note(Received &result, network::ws_event const &event)
+void note(Received &result, network::SocketEvent const &event)
 {
-	if (event.kind == network::ws_event::kind_t::message)
+	if (event.kind == network::SocketEvent::Kind::message)
 	{
 		++result.messages;
 		result.last = event.text;
 	}
-	else if (event.kind == network::ws_event::kind_t::disconnected)
+	else if (event.kind == network::SocketEvent::Kind::disconnected)
 	{
-		result.closeCode = event.close_code;
+		result.closeCode = event.closeCode;
 	}
 }
-Received receive(network::mp_websocket &socket, std::size_t const messages)
+Received receive(network::WebSocket &socket, std::size_t const messages)
 {
 	Received result;
 	waitUntil([&socket, &result, messages]() {
-		for (auto const &event : socket.poll_events(allBytes))
+		for (auto const &event : socket.PollEvents(allBytes))
 		{
 			note(result, event);
 		}
@@ -215,8 +224,8 @@ Received receive(network::mp_websocket &socket, std::size_t const messages)
 TEST_CASE("mp_websocket: messages of a server, whole and in parts")
 {
 	HostileServer server{{}, text_frame("one"), std::string("\x01\x02tw\x89\x00\x80\x01o", 9)};
-	network::mp_websocket socket;
-	socket.connect("127.0.0.1", server.port(), false);
+	network::WebSocket socket;
+	socket.Connect("127.0.0.1", server.port(), false);
 	auto const received{receive(socket, 2)};
 	CHECK(received.messages == 2);
 	CHECK(received.last == "two");
@@ -231,8 +240,8 @@ TEST_CASE("mp_websocket: thousands of empty frames sent with the handshake don't
 		frames += text_frame({});
 	}
 	HostileServer server{{}, frames, text_frame("end")};
-	network::mp_websocket socket;
-	socket.connect("127.0.0.1", server.port(), false);
+	network::WebSocket socket;
+	socket.Connect("127.0.0.1", server.port(), false);
 	auto const received{receive(socket, 7001)};
 	CHECK(received.messages == 7001);
 	CHECK(received.last == "end");
@@ -242,11 +251,11 @@ TEST_CASE("mp_websocket: a server which breaks the rules is left")
 {
 	auto const closed = [](std::string answer, std::string const &together) {
 		HostileServer server{std::move(answer), together};
-		network::mp_websocket socket;
-		socket.connect("127.0.0.1", server.port(), false);
+		network::WebSocket socket;
+		socket.Connect("127.0.0.1", server.port(), false);
 		auto const received{receive(socket, 1)};
 		CHECK(received.messages == 0);
-		CHECK_FALSE(socket.is_connected());
+		CHECK_FALSE(socket.IsConnected());
 		return received.closeCode;
 	};
 	// a masked frame, one said to be of 8 EiB, one a bit over the limit
@@ -263,10 +272,10 @@ TEST_CASE("mp_websocket: what waits for the game is limited, then the server is 
 {
 	// 40 MiB while the game doesn't read
 	HostileServer server{{}, {}, text_frame(std::string(1024 * 1024, 'x')), 40};
-	network::mp_websocket socket;
-	socket.connect("127.0.0.1", server.port(), false);
+	network::WebSocket socket;
+	socket.Connect("127.0.0.1", server.port(), false);
 	std::this_thread::sleep_for(std::chrono::milliseconds(100));
-	waitUntil([&socket]() { return false == socket.is_connected(); });
+	waitUntil([&socket]() { return false == socket.IsConnected(); });
 	auto const received{receive(socket, 1)};
 	CHECK(received.messages == 0);
 	CHECK(received.closeCode == 1008);
@@ -275,14 +284,14 @@ TEST_CASE("mp_websocket: what waits for the game is limited, then the server is 
 TEST_CASE("mp_websocket: a flood is handed over in pieces")
 {
 	HostileServer server{{}, {}, text_frame(std::string(100'000, 'x')), 10};
-	network::mp_websocket socket;
-	socket.connect("127.0.0.1", server.port(), false);
+	network::WebSocket socket;
+	socket.Connect("127.0.0.1", server.port(), false);
 	std::this_thread::sleep_for(std::chrono::milliseconds(300));
 	std::size_t messages{0};
 	waitUntil([&socket, &messages]() {
-		auto const events{socket.poll_events(150'000)};
+		auto const events{socket.PollEvents(150'000)};
 		CHECK(events.size() <= 3);
-		messages += static_cast<std::size_t>(std::ranges::count(events, network::ws_event::kind_t::message, &network::ws_event::kind));
+		messages += static_cast<std::size_t>(std::ranges::count(events, network::SocketEvent::Kind::message, &network::SocketEvent::kind));
 		return messages >= 10;
 	});
 	CHECK(messages == 10);
@@ -323,15 +332,15 @@ private:
 
 } // namespace
 
-TEST_CASE("mp_websocket: wss:// to a server without TLS is refused" * doctest::skip(!network::mp_websocket::TlsSupported()))
+TEST_CASE("mp_websocket: wss:// to a server without TLS is refused" * doctest::skip(!network::WebSocket::TlsSupported()))
 {
 	PlainServer server;
-	network::mp_websocket socket;
-	socket.connect("127.0.0.1", server.port(), true);
+	network::WebSocket socket;
+	socket.Connect("127.0.0.1", server.port(), true);
 	auto const received{receive(socket, 1)};
 	CHECK(received.messages == 0);
 	CHECK(received.closeCode == 1006);
-	CHECK_FALSE(socket.is_connected());
+	CHECK_FALSE(socket.IsConnected());
 }
 
 #if defined(EU07_WITH_CURL)
@@ -456,10 +465,10 @@ private:
 
 int refusal(std::string const &host, std::uint16_t const port)
 {
-	network::mp_websocket socket;
-	socket.connect(host, port, true);
+	network::WebSocket socket;
+	socket.Connect(host, port, true);
 	auto const received{receive(socket, 1)};
-	CHECK_FALSE(socket.is_connected());
+	CHECK_FALSE(socket.IsConnected());
 	return received.closeCode;
 }
 
@@ -472,7 +481,7 @@ std::size_t openFiles()
 
 } // namespace
 
-TEST_CASE("mp_websocket: wss:// over the system's libcurl" * doctest::skip(!network::mp_websocket::TlsSupported()))
+TEST_CASE("mp_websocket: wss:// over the system's libcurl" * doctest::skip(!network::WebSocket::TlsSupported()))
 {
 	TlsEchoServer const server;
 	if (server.Port() == 0)
@@ -486,12 +495,12 @@ TEST_CASE("mp_websocket: wss:// over the system's libcurl" * doctest::skip(!netw
 	TrustedCertificates const trusted{server.Certificate()};
 	CHECK(refusal("127.0.0.1", server.Port()) == 1006);
 
-	network::mp_websocket socket;
+	network::WebSocket socket;
 	auto const echoed = [&socket, &server](std::string const &text) {
-		socket.connect("localhost", server.Port(), true);
-		waitUntil([&socket]() { return socket.is_connected(); });
-		socket.send_text("first");
-		socket.send_text(text);
+		socket.Connect("localhost", server.Port(), true);
+		waitUntil([&socket]() { return socket.IsConnected(); });
+		socket.SendText("first");
+		socket.SendText(text);
 		auto const received{receive(socket, 2)};
 		return received.messages == 2 && received.last == text;
 	};
@@ -507,7 +516,7 @@ TEST_CASE("mp_websocket: wss:// over the system's libcurl" * doctest::skip(!netw
 	CHECK(openFiles() == before);
 
 	auto const start{std::chrono::steady_clock::now()};
-	socket.disconnect();
+	socket.Disconnect();
 	CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
 }
 

@@ -41,13 +41,13 @@ class MovementGuard
 	// player had goes on from its last place, so letting go of a train and taking it again doesn't move it
 	// the train: all the player's game has coupled, in its order, with those the player was refused, which hold the others apart;
 	// none when it's the consist itself
-	void SetConsist(std::span<remote_vehicle_desc const> consist, double now, std::span<remote_vehicle_desc const> train = {});
+	void SetConsist(std::span<RemoteVehicleDescription const> consist, double now, std::span<RemoteVehicleDescription const> train = {});
 	// the player went to another scenery: its vehicles are others, the jumps and the new places still count
 	void NewScenery();
 	// the vehicles of the states which the player drives
-	std::vector<remote_vehicle_state> Own(std::vector<remote_vehicle_state> states) const;
+	std::vector<RemoteVehicleState> Own(std::vector<RemoteVehicleState> states) const;
 	// of the states of Own(), the times in seconds
-	Verdict Check(std::span<remote_vehicle_state const> states, double now);
+	Verdict Check(std::span<RemoteVehicleState const> states, double now);
 
   private:
 	struct Vehicle
@@ -59,12 +59,12 @@ class MovementGuard
 		double away{0.0}; // how long the player didn't drive it
 	};
 
-	bool isOneTrain(std::span<remote_vehicle_state const> states) const;
-	bool isWithinReach(std::span<remote_vehicle_state const> states) const;
-	bool isNewPlace(std::span<remote_vehicle_state const> states) const;
-	double furthestMove(std::span<remote_vehicle_state const> states) const;
+	bool isOneTrain(std::span<RemoteVehicleState const> states) const;
+	bool isWithinReach(std::span<RemoteVehicleState const> states) const;
+	bool isNewPlace(std::span<RemoteVehicleState const> states) const;
+	double furthestMove(std::span<RemoteVehicleState const> states) const;
 	void extendReach(double newSpeed, double now);
-	void accept(std::span<remote_vehicle_state const> states, double newSpeed, double newReach);
+	void accept(std::span<RemoteVehicleState const> states, double newSpeed, double newReach);
 	bool countJump(double now);
 
 	std::unordered_map<std::string, Vehicle> vehicles;

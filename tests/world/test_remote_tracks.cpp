@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 #include "stdafx.h"
 #include "doctest.h"
 
@@ -23,7 +32,7 @@ using network::AxlePlaces;
 using network::AxleTracks;
 using network::NearestPlaces;
 using network::RateLimit;
-using network::remote_vehicle_state;
+using network::RemoteVehicleState;
 using test::Car;
 using test::PathEnd;
 
@@ -76,13 +85,13 @@ AxlePlace at(TTrack &Track, double const Distance, double const Direction = 1.0,
 }
 
 // what the player of the vehicle sends when its axles are at the places
-remote_vehicle_state sent(AxlePlaces const &Places)
+RemoteVehicleState sent(AxlePlaces const &Places)
 {
 	Car car{"sender"};
 	REQUIRE(car.object().PlaceAxles(Places));
 	auto const &front{car.object().Axle0.pPosition};
 	auto const &rear{car.object().Axle1.pPosition};
-	remote_vehicle_state state;
+	RemoteVehicleState state;
 	state.pos = 0.5 * (front + rear);
 	state.front = glm::normalize(front - rear);
 	state.axles = network::AxlesToSend(car.object().AxlePlaces());
@@ -91,7 +100,7 @@ remote_vehicle_state sent(AxlePlaces const &Places)
 	return state;
 }
 
-double spacing_of(AxlePlaces const &Places)
+double spacingOf(AxlePlaces const &Places)
 {
 	return std::abs(Places[0].distance - Places[1].distance);
 }

@@ -135,12 +135,12 @@ private:
 	void open(Server const &server, nlohmann::json const &login);
 	void close(std::string newCode, std::string newFault);
 	void ask(std::string_view what, nlohmann::json const &fields);
-	void onEvent(ws_event const &event);
+	void onEvent(SocketEvent const &event);
 	void onMessage(std::string_view text);
 	void onResult(nlohmann::json const &message);
 	void onAnswer(std::string const &what, nlohmann::json const &data);
 
-	mp_websocket socket;
+	WebSocket socket;
 	State state{State::offline};
 	std::string greeting; // sent once connected
 	std::string code;

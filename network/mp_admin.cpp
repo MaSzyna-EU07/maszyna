@@ -175,12 +175,12 @@ void AdminClient::open(Server const &server, Json const &login)
 	close({}, {});
 	state = State::connecting;
 	greeting = wire::Dump(login);
-	socket.connect(server.host, server.port, server.useTls);
+	socket.Connect(server.host, server.port, server.useTls);
 }
 
 void AdminClient::close(std::string newCode, std::string newFault)
 {
-	socket.disconnect();
+	socket.Disconnect();
 	state = State::offline;
 	code = std::move(newCode);
 	fault = std::move(newFault);
@@ -204,7 +204,7 @@ void AdminClient::Update(double const seconds)
 	}
 	// a window which stood still for a while didn't ask the server for anything either
 	silence += std::min(seconds, 1.0);
-	for (auto const &event : socket.poll_events(limits::bytesPerFrame))
+	for (auto const &event : socket.PollEvents(limits::bytesPerFrame))
 	{
 		silence = 0.0;
 		onEvent(event);
@@ -222,20 +222,20 @@ void AdminClient::Update(double const seconds)
 	}
 }
 
-void AdminClient::onEvent(ws_event const &event)
+void AdminClient::onEvent(SocketEvent const &event)
 {
 	switch (event.kind)
 	{
-		using enum ws_event::kind_t;
+		using enum SocketEvent::Kind;
 	case connected:
-		socket.send_text(std::exchange(greeting, {}));
+		socket.SendText(std::exchange(greeting, {}));
 		break;
 	case message:
 		onMessage(event.text);
 		break;
 	case disconnected:
 		// the code said before why
-		close(std::string{code}, code.empty() ? clean_text(event.text, limits::textBytes) : std::string{});
+		close(std::string{code}, code.empty() ? CleanText(event.text, limits::textBytes) : std::string{});
 		break;
 	}
 }
@@ -319,7 +319,7 @@ void AdminClient::ask(std::string_view const what, Json const &fields)
 	request["type"] = "admin";
 	request["request"] = ++requests;
 	request["do"] = what;
-	socket.send_text(wire::Dump(request));
+	socket.SendText(wire::Dump(request));
 }
 
 void AdminClient::WantMap(std::string const &scenery)

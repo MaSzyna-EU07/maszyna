@@ -1594,13 +1594,17 @@ All of it is off without the new options of the command line (#1078). `docs/mult
 - **In a session the train moves only by driving.** `dynamicmove`, `consistteleport` and Ctrl+[ / Ctrl+] are refused with a
   message, and the time runs at its normal speed. An administrator can stop a train: it brakes and its reverser stays in neutral
   until it is let go.
-- **In a session the game isn't saved.** The key for a snapshot is refused with a message, and there is no autosave, as the trains
-  of the other players would be missing in the save.
+- **In a session the game isn't saved.** The key for a snapshot is refused with a message, the menu neither saves nor loads, and
+  there is no autosave, as the trains of the other players would be missing in the save.
 - **A dispatcher whose line to the server is down can't change the switches and signals** until it's back, and is told so.
 - **In a session the trains of the other players are drawn, not driven.** Their cab can't be taken (`entervehicle` is refused, F5
   rides in them as a passenger), the AI can't take them and nothing couples to them. Trains of players pass through each other
   unless the server has `--player-collisions`.
-- **In a session a Radio-Stop** of another player stops only the trains near its sender tuned to the same channel.
+- **In a session a Radio-Stop** of another player stops only the trains near its sender tuned to the same channel, as in reality.
+  One sent on R1 doesn't stop a train on R2.
+- **In a session `world.regions` is off**, as the trains of the others may be anywhere; the log says so.
+- **In a session the trains of the other players set off the events of the tracks and of the radio calls** in this game too.
+- **In a session with a dispatcher** the switches and signals of the map are changed by the dispatchers only.
 
 ## Data keys that need new data
 

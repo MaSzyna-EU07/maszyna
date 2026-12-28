@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 namespace {
 
 // takes the vehicle off the list of the track it's on, if it's on it
-void leave_track_list(TDynamicObject &Vehicle)
+void leaveTrackList(TDynamicObject &Vehicle)
 {
     if (Vehicle.MyTrack != nullptr && Vehicle.MyTrack->CheckDynamicObject(&Vehicle))
     {
@@ -44,12 +44,12 @@ bool TDynamicObject::PlaceAxles(std::array<AxlePlace, 2> const &Places)
     // the vehicle is on the list of the track its leading axle is on, as ABuCheckMyTrack() keeps it
     if (auto *track{iAxleFirst != 0 ? Axle1.GetTrack() : Axle0.GetTrack()}; track != MyTrack)
     {
-        leave_track_list(*this);
+        leaveTrackList(*this);
         track->AddDynamicObject(this);
     }
-    // the body goes with the axles; that of another player's vehicle is where its player says (set_remote_transform()), and one off the
+    // the body goes with the axles; that of another player's vehicle is where its player says (SetRemoteTransform()), and one off the
     // track lies on the ground
-    if (false == is_remote_mp && false == physics->OffTrack.active())
+    if (false == isRemote && false == physics->OffTrack.active())
     {
         place_by_axles();
     }
@@ -99,7 +99,7 @@ void TDynamicObject::LiftAxles()
 {
     Axle0.Lift();
     Axle1.Lift();
-    leave_track_list(*this);
+    leaveTrackList(*this);
 }
 
 void TDynamicObject::Hide()
@@ -134,7 +134,7 @@ bool TDynamicObject::Show()
 bool TDynamicObject::ShowAt(std::array<AxlePlace, 2> const &Places)
 {
     hiddenPlaces = Places;
-    if (hidden && false == is_remote_mp)
+    if (hidden && false == isRemote)
     {
         // it stands there, on the track: neither its speed nor its way off the track is from that place
         physics->SetV(0.0);

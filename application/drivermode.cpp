@@ -381,7 +381,7 @@ bool driver_mode::update()
 
 	auto const deltarealtime = Timer::GetDeltaRenderTime(); // nie uwzględnia pauzowania ani mnożenia czasu
 	Timer::subsystem.sim_commands.start();
-	network::mp_client::instance().update(deltarealtime);
+	network::SessionClient::Instance().Update(deltarealtime);
 	simulation::State.process_commands();
 	Timer::subsystem.sim_commands.stop();
 	if (Global.iPause == 0)
@@ -536,8 +536,8 @@ void driver_mode::enter()
 	set_picking(!Global.captureonstart);
 
 	m_editorpending = Global.editor_session;
-	if (!network::mp_client::instance().is_active()) {
-		network::mp_client::instance().start();
+	if (!network::SessionClient::Instance().IsActive()) {
+		network::SessionClient::Instance().Start();
 	}
 }
 
@@ -548,7 +548,7 @@ void driver_mode::exit()
 	m_railsinging.stop();
 	// the other modes keep the time of the simulation by the frames drawn
 	Timer::set_simulation_frames(false);
-	network::mp_client::instance().stop();
+	network::SessionClient::Instance().Stop();
 }
 
 void driver_mode::push_editor()
@@ -779,19 +779,19 @@ void driver_mode::update_simulation(double const deltatime)
 		crashdump::SetVehicle(driven->name());
 	}
 
-	auto &mp_pas = network::mp_client::instance();
-	if (mp_pas.is_passenger())
+	auto &mp_pas = network::SessionClient::Instance();
+	if (mp_pas.IsPassenger())
 	{
-		if (auto const *ridden{mp_pas.passenger_target()}; ridden == nullptr || false == ridden->bEnabled)
+		if (auto const *ridden{mp_pas.PassengerTarget()}; ridden == nullptr || false == ridden->bEnabled)
 		{
 			// the vehicle ridden left with its player: the camera stays where it was
-			mp_pas.set_passenger_mode(false, nullptr);
+			mp_pas.SetPassengerMode(false, nullptr);
 			Camera.m_owner = nullptr;
 		}
 		else if (Camera.m_owner != ridden)
 		{
 			// the player took another view
-			mp_pas.set_passenger_mode(false, nullptr);
+			mp_pas.SetPassengerMode(false, nullptr);
 		}
 	}
 
@@ -978,7 +978,7 @@ void driver_mode::update_camera(double const Deltatime)
 		// the orbit, shunting, coupling and trackside views place the camera themselves
 		update_consist_view(Deltatime);
 	}
-	else if (FreeFlyModeFlag && Camera.m_owner != nullptr && false == DebugCameraFlag && network::mp_client::instance().is_passenger())
+	else if (FreeFlyModeFlag && Camera.m_owner != nullptr && false == DebugCameraFlag && network::SessionClient::Instance().IsPassenger())
 	{
 		Camera.Pos = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset);
 	}
@@ -1273,19 +1273,19 @@ void driver_mode::use_free_camera(int const i)
 // the player does
 bool driver_mode::ride_as_passenger(TDynamicObject &Vehicle)
 {
-	auto &session{network::mp_client::instance()};
-	if (false == session.is_active())
+	auto &session{network::SessionClient::Instance()};
+	if (false == session.IsActive())
 		return false;
-	bool const remote{session.is_vehicle_driven_by_remote(&Vehicle)};
+	bool const remote{session.IsVehicleDrivenByRemote(&Vehicle)};
 	if (false == remote && Vehicle.physics != nullptr && Vehicle.physics->HasDriverCab())
 	{
-		session.set_passenger_mode(false, nullptr);
+		session.SetPassengerMode(false, nullptr);
 		return false;
 	}
 	// watched from outside, with the camera going along: there may be no train of the player here, which the view of a cab asks for
 	if (false == FreeFlyModeFlag)
 		InOutKey();
-	session.set_passenger_mode(true, &Vehicle);
+	session.SetPassengerMode(true, &Vehicle);
 	m_externalview = false;
 	Camera.m_owner = &Vehicle;
 	Camera.m_owneroffset = glm::vec3(0.0f, 0.6f * static_cast<float>(Vehicle.physics != nullptr ? Vehicle.physics->Dim.H : 4.0), 0.0f);
@@ -1597,11 +1597,11 @@ void driver_mode::InOutKey()
 { // przełączenie widoku z kabiny na zewnętrzny i odwrotnie
 	FreeFlyModeFlag = !FreeFlyModeFlag; // zmiana widoku
 
-	auto &mp = network::mp_client::instance();
-	if (mp.is_passenger() && false == FreeFlyModeFlag)
+	auto &mp = network::SessionClient::Instance();
+	if (mp.IsPassenger() && false == FreeFlyModeFlag)
 	{
 		// off the vehicle ridden, back to where the player goes without one: their own cab, or the free camera
-		mp.set_passenger_mode(false, nullptr);
+		mp.SetPassengerMode(false, nullptr);
 		Camera.m_owner = nullptr;
 	}
 

@@ -149,7 +149,7 @@ struct GlobalSession {
         bool enabled{ false };
         bool admin{ false }; // the panel of the administrators instead of the game
         bool insecure{ false }; // a connection to another machine without encryption was asked for
-        bool use_tls{ true };
+        bool useTls{ true };
         bool tls_optional{ false }; // the address doesn't say, so the player can go without on the first screen
         std::string host;
         uint16_t port{ 42400 };

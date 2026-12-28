@@ -269,7 +269,7 @@ bool namesUpgrade(std::string_view value)
 class EventQueue
 {
 public:
-	void Push(ws_event event)
+	void Push(SocketEvent event)
 	{
 		std::scoped_lock lock(mutex);
 		waitingBytes += limits::eventOverhead + event.text.size();
@@ -288,14 +288,14 @@ public:
 			return false;
 		}
 		waitingBytes += bytes;
-		events.emplace_back(ws_event::kind_t::message, std::move(text), uint16_t{0});
+		events.emplace_back(SocketEvent::Kind::message, std::move(text), uint16_t{0});
 		return true;
 	}
 
-	std::vector<ws_event> Take(size_t const maxBytes)
+	std::vector<SocketEvent> Take(size_t const maxBytes)
 	{
 		std::scoped_lock lock(mutex);
-		std::vector<ws_event> out;
+		std::vector<SocketEvent> out;
 		size_t bytes = 0;
 		while (!events.empty() && bytes < maxBytes)
 		{
@@ -309,7 +309,7 @@ public:
 
 private:
 	std::mutex mutex;
-	std::deque<ws_event> events;
+	std::deque<SocketEvent> events;
 	size_t waitingBytes{0};
 };
 
@@ -657,17 +657,17 @@ void blockPipeSignal()
 
 } // namespace
 
-std::string compute_ws_accept_key(std::string_view client_key)
+std::string ComputeWsAcceptKey(std::string_view clientKey)
 {
 	std::string combined;
-	combined.reserve(client_key.size() + 36);
-	combined.append(client_key);
+	combined.reserve(clientKey.size() + 36);
+	combined.append(clientKey);
 	combined.append("258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
 	auto const digest = sha1Digest(combined);
 	return base64Encode(digest);
 }
 
-char const *ws_frame_error(uint32_t const first, uint32_t const second, bool const fragmented) noexcept
+char const *WsFrameError(uint32_t const first, uint32_t const second, bool const fragmented) noexcept
 {
 	uint32_t const opcode = first & 0x0Fu;
 	bool const last = (first & 0x80u) != 0;
@@ -695,14 +695,14 @@ char const *ws_frame_error(uint32_t const first, uint32_t const second, bool con
 	return ((opcode == 0x0) == fragmented) ? nullptr : "Fragments out of order";
 }
 
-bool verify_ws_handshake_response(std::string_view response_header, std::string_view expected_accept)
+bool VerifyWsHandshakeResponse(std::string_view responseHeader, std::string_view expectedAccept)
 {
-	auto const line_end = response_header.find("\r\n");
+	auto const line_end = responseHeader.find("\r\n");
 	if (line_end == std::string_view::npos)
 	{
 		return false;
 	}
-	if (auto const status_line = response_header.substr(0, line_end); !status_line.starts_with("HTTP/1.1 101 ") && status_line != "HTTP/1.1 101")
+	if (auto const statusLine = responseHeader.substr(0, line_end); !statusLine.starts_with("HTTP/1.1 101 ") && statusLine != "HTTP/1.1 101")
 	{
 		return false;
 	}
@@ -710,7 +710,7 @@ bool verify_ws_handshake_response(std::string_view response_header, std::string_
 	bool upgraded = false;
 	bool connectionUpgraded = false;
 	bool accepted = false;
-	std::string_view rest = response_header.substr(line_end + 2);
+	std::string_view rest = responseHeader.substr(line_end + 2);
 	while (!rest.empty() && !rest.starts_with("\r\n"))
 	{
 		auto const line = rest.substr(0, rest.find("\r\n"));
@@ -726,7 +726,7 @@ bool verify_ws_handshake_response(std::string_view response_header, std::string_
 		connectionUpgraded = connectionUpgraded || (name == "connection" && namesUpgrade(value));
 		if (name == "sec-websocket-accept")
 		{
-			accepted = value == expected_accept;
+			accepted = value == expectedAccept;
 		}
 	}
 	return upgraded && connectionUpgraded && accepted;
@@ -748,7 +748,7 @@ bool RunLookup(std::function<void()> lookup)
 	return true;
 }
 
-struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Connection>
+struct WebSocket::Connection : std::enable_shared_from_this<WebSocket::Connection>
 {
 	// a frame being read
 	struct Frame
@@ -821,7 +821,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 #endif
 
 	EventQueue events;
-	// queued by send_text() and the pings, and not sent yet
+	// queued by SendText() and the pings, and not sent yet
 	std::atomic<size_t> unsentBytes{0};
 	std::deque<std::vector<uint8_t>> writeQueue; // the network thread's own; the first one is being sent
 
@@ -870,7 +870,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 		}
 		connected.store(false);
 		closeTransport();
-		events.Push(ws_event{ws_event::kind_t::disconnected, std::move(reason), code});
+		events.Push(SocketEvent{SocketEvent::Kind::disconnected, std::move(reason), code});
 		io.stop();
 	}
 
@@ -1413,7 +1413,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 		if (openWinHttp(host, port) && upgradeWinHttp())
 		{
 			connected.store(true);
-			events.Push(ws_event{ws_event::kind_t::connected, {}, 0});
+			events.Push(SocketEvent{SocketEvent::Kind::connected, {}, 0});
 			runWinHttpOpen();
 			shutdownWinHttp();
 		}
@@ -1424,7 +1424,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 	void sendHandshake(std::string const &host, uint16_t const port)
 	{
 		auto const key = generateKey();
-		expectedAccept = compute_ws_accept_key(key);
+		expectedAccept = ComputeWsAcceptKey(key);
 		auto const request = std::make_shared<std::string>(std::format(
 		    "GET / HTTP/1.1\r\n"
 		    "Host: {}:{}\r\n"
@@ -1465,7 +1465,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 		handshakeAnswer.consume(headerBytes);
 		early.bytes.assign(asio::buffers_begin(handshakeAnswer.data()), asio::buffers_end(handshakeAnswer.data()));
 		handshakeAnswer.consume(handshakeAnswer.size());
-		if (!verify_ws_handshake_response(header, expectedAccept))
+		if (!VerifyWsHandshakeResponse(header, expectedAccept))
 		{
 			failAndClose(1002, "Invalid WebSocket handshake response");
 			return;
@@ -1473,7 +1473,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 		handshakeTimer.cancel();
 		opened = true;
 		connected.store(true);
-		events.Push(ws_event{ws_event::kind_t::connected, {}, 0});
+		events.Push(SocketEvent{SocketEvent::Kind::connected, {}, 0});
 		readFrame();
 	}
 
@@ -1532,7 +1532,7 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 	{
 		uint32_t const first = frame.header[0];
 		uint32_t const second = frame.header[1];
-		if (char const *const error = ws_frame_error(first, second, message.goesOn); error != nullptr)
+		if (char const *const error = WsFrameError(first, second, message.goesOn); error != nullptr)
 		{
 			failAndClose(1002, error);
 			return;
@@ -1650,11 +1650,11 @@ char const *noTlsReason() noexcept
 
 } // namespace
 
-mp_websocket::~mp_websocket()
+WebSocket::~WebSocket()
 {
 	try
 	{
-		disconnect();
+		Disconnect();
 	}
 	catch (std::exception const &) // NOSONAR: cpp:S1181 - none may leave the destructor
 	{
@@ -1662,19 +1662,19 @@ mp_websocket::~mp_websocket()
 	}
 }
 
-void mp_websocket::connect(std::string host, uint16_t port, bool use_tls)
+void WebSocket::Connect(std::string host, uint16_t port, bool useTls)
 {
-	disconnect();
-	connection = std::make_shared<Connection>(use_tls);
-	if (use_tls && !TlsSupported())
+	Disconnect();
+	connection = std::make_shared<Connection>(useTls);
+	if (useTls && !TlsSupported())
 	{
-		connection->events.Push(ws_event{ws_event::kind_t::disconnected, noTlsReason(), 1015});
+		connection->events.Push(SocketEvent{SocketEvent::Kind::disconnected, noTlsReason(), 1015});
 		return;
 	}
 	thread = std::jthread([running = connection, host = std::move(host), port]() { running->Run(host, port); });
 }
 
-void mp_websocket::disconnect()
+void WebSocket::Disconnect()
 {
 	if (connection)
 	{
@@ -1687,14 +1687,14 @@ void mp_websocket::disconnect()
 	connection.reset();
 }
 
-bool mp_websocket::is_connected() const noexcept
+bool WebSocket::IsConnected() const noexcept
 {
 	return connection != nullptr && connection->connected.load();
 }
 
-void mp_websocket::send_text(std::string_view text) // NOSONAR: cpp:S5817 - it changes the connection, only not the pointer to it
+void WebSocket::SendText(std::string_view text) // NOSONAR: cpp:S5817 - it changes the connection, only not the pointer to it
 {
-	if (!is_connected())
+	if (!IsConnected())
 	{
 		return;
 	}
@@ -1718,7 +1718,7 @@ void mp_websocket::send_text(std::string_view text) // NOSONAR: cpp:S5817 - it c
 	connection->enqueueFrame(buildFrame(0x1, text));
 }
 
-bool mp_websocket::TlsSupported() noexcept
+bool WebSocket::TlsSupported() noexcept
 {
 #if defined(EU07_WITH_CURL)
 	return libcurl().loaded;
@@ -1729,9 +1729,9 @@ bool mp_websocket::TlsSupported() noexcept
 #endif
 }
 
-std::vector<ws_event> mp_websocket::poll_events(size_t const max_bytes) // NOSONAR: cpp:S5817 - as send_text()
+std::vector<SocketEvent> WebSocket::PollEvents(size_t const maxBytes) // NOSONAR: cpp:S5817 - as SendText()
 {
-	return connection ? connection->events.Take(max_bytes) : std::vector<ws_event>{};
+	return connection ? connection->events.Take(maxBytes) : std::vector<SocketEvent>{};
 }
 
 } // namespace network

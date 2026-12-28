@@ -911,27 +911,27 @@ TEST_CASE("mp_server: the client of the game and the server talk through a socke
 	GameServer game{{parts.store, sockets.Out(), sockets.Hashing(), WebSocketServer::Now, [](std::string_view) { /* nobody reads it */ }}};
 	RunningServer const running{sockets, game};
 
-	mp_websocket client;
+	WebSocket client;
 	std::string received;
 	bool ended{false};
 	auto const waitFor{[&client, &received, &ended](std::string_view const text) {
 		auto const until{std::chrono::steady_clock::now() + std::chrono::seconds(10)};
 		while (std::chrono::steady_clock::now() < until && received.find(text) == std::string::npos && false == ended)
 		{
-			for (auto const &event : client.poll_events(1024 * 1024))
+			for (auto const &event : client.PollEvents(1024 * 1024))
 			{
-				received += event.kind == ws_event::kind_t::connected ? "<connected>" : event.text;
-				ended = ended || event.kind == ws_event::kind_t::disconnected;
+				received += event.kind == SocketEvent::Kind::connected ? "<connected>" : event.text;
+				ended = ended || event.kind == SocketEvent::Kind::disconnected;
 			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(5));
 		}
 		return received.find(text) != std::string::npos;
 	}};
-	client.connect("127.0.0.1", sockets.Port(), false);
+	client.Connect("127.0.0.1", sockets.Port(), false);
 	CHECK(waitFor("<connected>"));
-	client.send_text(Json{{"type", "auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", playerPhrase}, {"scenery", "td.scn"}}.dump());
+	client.SendText(Json{{"type", "auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", playerPhrase}, {"scenery", "td.scn"}}.dump());
 	CHECK(waitFor("auth_ok"));
-	client.send_text(Json{{"type", "ping"}, {"t", 4242}}.dump());
+	client.SendText(Json{{"type", "ping"}, {"t", 4242}}.dump());
 	CHECK(waitFor("4242"));
 	// more than one read of the server takes
 	auto many = Json::array();
@@ -939,8 +939,8 @@ TEST_CASE("mp_server: the client of the game and the server talk through a socke
 	{
 		many.push_back({1000.5 + i, 2000.25, 3000.125, 4000.0});
 	}
-	client.send_text(Json{{"type", "track_map_chunk"}, {"total", 1}, {"chunk", 0}, {"segments", many}}.dump());
-	client.send_text(Json{{"type", "ping"}, {"t", 4343}}.dump());
+	client.SendText(Json{{"type", "track_map_chunk"}, {"total", 1}, {"chunk", 0}, {"segments", many}}.dump());
+	client.SendText(Json{{"type", "ping"}, {"t", 4343}}.dump());
 	CHECK(waitFor("4343"));
 	sockets.Stop();
 	CHECK_FALSE(waitFor("never"));

@@ -137,7 +137,7 @@ bool readRadioCall(Json const &json, ClientMessage &message)
 
 bool readRadioMessage(Json const &json, ClientMessage &message)
 {
-	return wire::ReadString(json, "sound", message.sound, 256) && is_safe_relative_path(message.sound) && readRadioStop(json, message);
+	return wire::ReadString(json, "sound", message.sound, 256) && IsSafeRelativePath(message.sound) && readRadioStop(json, message);
 }
 
 bool readPing(Json const &json, ClientMessage &message)
@@ -192,7 +192,7 @@ std::string RoomName(std::string_view const scenery)
 {
 	auto const slash{scenery.find_last_of("/\\")};
 	auto const name{LoginKey(slash == std::string_view::npos ? scenery : scenery.substr(slash + 1))};
-	return is_safe_relative_path(name) ? name : std::string{};
+	return IsSafeRelativePath(name) ? name : std::string{};
 }
 
 } // namespace network::mp_server

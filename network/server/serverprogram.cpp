@@ -66,7 +66,7 @@ LogWriter &logWriter()
 
 void log(std::string_view const line)
 {
-	logWriter().Write(std::format("{} {}", TimeText(), clean_text(line, 1024)));
+	logWriter().Write(std::format("{} {}", TimeText(), CleanText(line, 1024)));
 }
 
 // for a server set up without anybody at the panel. false when what is given can't be used
@@ -102,7 +102,7 @@ bool addAdminOfEnvironment(AccountStore &store)
 void tellHowToConnect(ServerOptions const &options, std::string const &setupCode)
 {
 	bool const everywhere{options.interfaceAddress == "0.0.0.0" || options.interfaceAddress == "::"};
-	bool const local{false == everywhere && is_loopback_host(options.interfaceAddress)};
+	bool const local{false == everywhere && IsLoopbackHost(options.interfaceAddress)};
 	auto address{everywhere ? std::string{"<address of this machine>"} : options.interfaceAddress};
 	if (false == local)
 	{

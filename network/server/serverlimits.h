@@ -171,7 +171,7 @@ class VehicleLoads
 {
   public:
 	// 0 when the consist may be shown now, else how long to wait [s]
-	double Take(std::string const &account, std::span<remote_vehicle_desc const> consist, double now);
+	double Take(std::string const &account, std::span<RemoteVehicleDescription const> consist, double now);
 
   private:
 	struct Shown

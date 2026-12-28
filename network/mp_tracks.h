@@ -39,10 +39,10 @@ class AxleTracks
 public:
 	// none when the axles weren't sent, a track isn't in this scenery, or they are elsewhere than the vehicle: nobody occupies a
 	// section with a train drawn at another place. spacing: between the axles of the vehicle [m], 0 if it isn't known yet
-	std::optional<AxlePlaces> Find(remote_vehicle_state const &state, double spacing, RateLimit &searches);
+	std::optional<AxlePlaces> Find(RemoteVehicleState const &state, double spacing, RateLimit &searches);
 
 private:
-	std::optional<AxlePlaces> look(remote_vehicle_state const &state, double spacing, RateLimit &searches);
+	std::optional<AxlePlaces> look(RemoteVehicleState const &state, double spacing, RateLimit &searches);
 
 	// the state looked at last, and what came of it; not settled: a search was wanted and the limit didn't let it
 	std::vector<RemoteAxle> axles;

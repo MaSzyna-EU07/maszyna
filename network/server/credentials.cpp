@@ -83,7 +83,7 @@ void append(std::string &text, char32_t const letter)
 std::u32string letters(std::string_view const text)
 {
 	std::u32string out;
-	if (false == utf8_to_utf32(ensure_utf8(text), out))
+	if (false == utf8_to_utf32(EnsureUtf8(text), out))
 	{
 		out.clear();
 	}

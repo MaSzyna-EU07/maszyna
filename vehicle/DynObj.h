@@ -215,7 +215,7 @@ inline bool KinematicLateStop( bool const Latched, double const Distance, double
 }
 
 // parameters for the material object, as currently used by various simulator models
-namespace network { struct remote_vehicle_state; }
+namespace network { struct RemoteVehicleState; }
 
 class TDynamicObject { // klasa pojazdu
 
@@ -809,12 +809,10 @@ private:
     std::uint32_t draw_key() const {
         return m_drawkey; }
     std::string asBaseDir;
-    std::string mp_basedir;
-    std::string mp_skin;
-    bool is_remote_mp{ false };
+    std::string mpBasedir;
+    std::string mpSkin;
+    bool isRemote{ false };
     std::string const &type_name() const { return rTypeName; }
-    float interior_light_level() const { return InteriorLightLevel; }
-    void set_interior_light_level(float level) { InteriorLightLevel = level; }
 
 
 	TDynamicObject * ABuScanNearestObject(glm::vec3 pos, TTrack *Track, double ScanDir, double ScanDist,
@@ -1145,10 +1143,10 @@ private:
     void renderDerailmentSounds();
 public:
     // the vehicle of another player of a multiplayer session (vehicle/dynamic/remote.cpp)
-    void set_remote_transform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left);
-    void apply_remote_state(network::remote_vehicle_state const &st);
-    void update_remote(double dt);
-    void stop_remote_sounds();
+    void SetRemoteTransform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left);
+    void ApplyRemoteState(network::RemoteVehicleState const &st);
+    void UpdateRemote(double dt);
+    void StopRemoteSounds();
     // the places of the front axle (Axle0) and the rear one (vehicle/dynamic/trackplace.cpp)
     std::array<AxlePlace, 2> AxlePlaces() const {
         return { Axle0.Where(), Axle1.Where() }; }
@@ -1171,7 +1169,7 @@ public:
         return hidden; }
     // whether Show() would put it back on the Track
     bool ComesBackTo( TTrack const *Track ) const {
-        return hidden && false == is_remote_mp && ( hiddenPlaces[ 0 ].track == Track || hiddenPlaces[ 1 ].track == Track ); }
+        return hidden && false == isRemote && ( hiddenPlaces[ 0 ].track == Track || hiddenPlaces[ 1 ].track == Track ); }
     // how the Places of the axles fit a body at the Position facing the Front: on them, beside them (a vehicle beside its track,
     // on a road or off the rails), or elsewhere. nothing is put on the tracks
     enum class PlacesFit { exact, beside, elsewhere };
@@ -1184,7 +1182,7 @@ public:
     void SetCollides( bool const State ) {
         collides = State; }
 private:
-    void move_remote_pantograph( TAnimPant &Pantograph, VehicleEnd const End, double const dt );
+    void MoveRemotePantograph( TAnimPant &Pantograph, VehicleEnd const End, double const dt );
     bool hidden { false };
     bool collides { true };
     std::array<AxlePlace, 2> hiddenPlaces {};

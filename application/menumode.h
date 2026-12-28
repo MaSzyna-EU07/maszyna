@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 
 // a mode which is only its interface: the keys go to it, the mouse is handled by imgui
-class menu_mode : public application_mode
+class MenuMode : public application_mode
 {
   public:
 	bool init() override { return true; }
@@ -28,5 +28,5 @@ class menu_mode : public application_mode
 	bool is_command_processor() const override { return false; }
 
   protected:
-	explicit menu_mode(std::shared_ptr<ui_layer> Interface) { m_userinterface = std::move(Interface); }
+	explicit MenuMode(std::shared_ptr<ui_layer> Interface) { m_userinterface = std::move(Interface); }
 };

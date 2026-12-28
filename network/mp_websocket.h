@@ -21,49 +21,49 @@ http://mozilla.org/MPL/2.0/.
 namespace network
 {
 
-struct ws_event
+struct SocketEvent
 {
-	enum class kind_t
+	enum class Kind
 	{
 		connected,
 		message,
 		disconnected
 	};
 
-	kind_t kind{kind_t::message};
+	Kind kind{Kind::message};
 	std::string text;
-	uint16_t close_code{0};
+	uint16_t closeCode{0};
 };
 
-std::string compute_ws_accept_key(std::string_view client_key);
-bool verify_ws_handshake_response(std::string_view response_header, std::string_view expected_accept);
+std::string ComputeWsAcceptKey(std::string_view clientKey);
+bool VerifyWsHandshakeResponse(std::string_view responseHeader, std::string_view expectedAccept);
 // what is wrong with the frame of the server which starts with these two bytes, null when nothing is; fragmented: a message has
 // begun and goes on
-char const *ws_frame_error(uint32_t first, uint32_t second, bool fragmented) noexcept;
+char const *WsFrameError(uint32_t first, uint32_t second, bool fragmented) noexcept;
 
 // runs the lookup of a name on a thread nobody waits for: the system takes as long as it wants for one (many seconds without an answer
 // of the DNS), and it can't be given up. false when so many already run that no more are begun
 bool RunLookup(std::function<void()> lookup);
 
-class mp_websocket
+class WebSocket
 {
 public:
-	mp_websocket() = default;
-	~mp_websocket();
+	WebSocket() = default;
+	~WebSocket();
 
-	mp_websocket(mp_websocket const &) = delete;
-	mp_websocket &operator=(mp_websocket const &) = delete;
+	WebSocket(WebSocket const &) = delete;
+	WebSocket &operator=(WebSocket const &) = delete;
 
-	void connect(std::string host, uint16_t port, bool use_tls = true);
+	void Connect(std::string host, uint16_t port, bool useTls = true);
 	// returns at once, whatever the server does
-	void disconnect();
-	void send_text(std::string_view text);
-	// what came, in order; of what takes more than max_bytes the rest stays for the next call
-	std::vector<ws_event> poll_events(size_t max_bytes);
+	void Disconnect();
+	void SendText(std::string_view text);
+	// what came, in order; of what takes more than maxBytes the rest stays for the next call
+	std::vector<SocketEvent> PollEvents(size_t maxBytes);
 
-	bool is_connected() const noexcept;
+	bool IsConnected() const noexcept;
 	// whether wss:// can be used: with WinHTTP on Windows, elsewhere with the system's libcurl, loaded when it's first needed.
-	// without it connect() with use_tls refuses at once, with a disconnected event of code 1015 that says why
+	// without it Connect() with useTls refuses at once, with a disconnected event of code 1015 that says why
 	static bool TlsSupported() noexcept;
 
 private:

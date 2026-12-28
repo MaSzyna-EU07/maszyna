@@ -37,8 +37,8 @@ template <typename... Values> std::string FormatText(char const *english, Values
 // the text for the code of a message; empty for one not known here
 std::string CodeText(std::string_view code);
 // the text for the code of the message, else the one the server sent, else the fallback
-std::string ReasonText(mp_server_message const &msg, std::string const &fallback);
+std::string ReasonText(ServerMessage const &msg, std::string const &fallback);
 // why the server refused a message, for the player
-std::string RefusalText(mp_server_message const &msg);
+std::string RefusalText(ServerMessage const &msg);
 
 } // namespace network

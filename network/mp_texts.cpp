@@ -74,7 +74,7 @@ std::string CodeText(std::string_view const code)
 	return textOf(texts, code);
 }
 
-std::string ReasonText(mp_server_message const &msg, std::string const &fallback)
+std::string ReasonText(ServerMessage const &msg, std::string const &fallback)
 {
 	// the administrator's own words, when there are any
 	if (msg.code == "kicked_by_admin" && false == msg.reason.empty())
@@ -88,7 +88,7 @@ std::string ReasonText(mp_server_message const &msg, std::string const &fallback
 	return msg.reason.empty() ? fallback : msg.reason;
 }
 
-std::string RefusalText(mp_server_message const &msg)
+std::string RefusalText(ServerMessage const &msg)
 {
 	static constexpr std::array reasons{
 	    Text{"rate", STRN("too many of them at once")},
@@ -103,7 +103,7 @@ std::string RefusalText(mp_server_message const &msg)
 	{
 		reason = msg.reason;
 	}
-	auto const what = msg.event_name.empty() ? msg.what : std::format("{} {}", msg.what, msg.event_name);
+	auto const what = msg.eventName.empty() ? msg.what : std::format("{} {}", msg.what, msg.eventName);
 	return FormatText(STRN("The server refused a message ({}): {}"), what, reason);
 }
 

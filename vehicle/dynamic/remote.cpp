@@ -20,16 +20,16 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 
-void TDynamicObject::set_remote_transform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left)
+void TDynamicObject::SetRemoteTransform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left)
 {
-    if (!network::is_finite_vec3(pos))
+    if (!network::IsFiniteVec3(pos))
     {
         return;
     }
     glm::dvec3 f = front;
     glm::dvec3 u = up;
     glm::dvec3 l = left;
-    if (!network::orthonormalize_basis(f, u, l))
+    if (!network::OrthonormalizeBasis(f, u, l))
     {
         return;
     }
@@ -46,9 +46,9 @@ void TDynamicObject::set_remote_transform(glm::dvec3 const &pos, glm::dvec3 cons
     double const half_len = (physics ? physics->Dim.L * 0.5 : 8.0);
     vCoulpler[VehicleEnd::front] = vPosition + vFront * half_len;
     vCoulpler[VehicleEnd::rear] = vPosition - vFront * half_len;
-    double const half_axle = fAxleDist * 0.5;
-    Axle0.pPosition = vPosition + vFront * half_axle;
-    Axle1.pPosition = vPosition - vFront * half_axle;
+    double const halfAxle = fAxleDist * 0.5;
+    Axle0.pPosition = vPosition + vFront * halfAxle;
+    Axle1.pPosition = vPosition - vFront * halfAxle;
     // the gaps between the couplers and the searches for neighbours go by it
     if (physics)
     {
@@ -56,7 +56,7 @@ void TDynamicObject::set_remote_transform(glm::dvec3 const &pos, glm::dvec3 cons
     }
 }
 
-void TDynamicObject::apply_remote_state(network::remote_vehicle_state const &st)
+void TDynamicObject::ApplyRemoteState(network::RemoteVehicleState const &st)
 {
     if (!physics)
     {
@@ -64,31 +64,31 @@ void TDynamicObject::apply_remote_state(network::remote_vehicle_state const &st)
     }
     physics::RemoteState state;
     state.speed = st.vel / 3.6;
-    state.pantographs[VehicleEnd::front] = st.pant_front;
-    state.pantographs[VehicleEnd::rear] = st.pant_rear;
-    state.lights[VehicleEnd::front] = st.lights_front;
-    state.lights[VehicleEnd::rear] = st.lights_rear;
-    state.activeCab = st.cab_active;
-    state.compartmentLights = st.compartment_lights;
-    state.doors[VehicleSide::left] = {st.door_left, st.door_left_opening, st.door_left_closing};
-    state.doors[VehicleSide::right] = {st.door_right, st.door_right_opening, st.door_right_closing};
-    state.doorsLocked = st.door_locked;
+    state.pantographs[VehicleEnd::front] = st.pantFront;
+    state.pantographs[VehicleEnd::rear] = st.pantRear;
+    state.lights[VehicleEnd::front] = st.lightsFront;
+    state.lights[VehicleEnd::rear] = st.lightsRear;
+    state.activeCab = st.cabActive;
+    state.compartmentLights = st.compartmentLights;
+    state.doors[VehicleSide::left] = {st.doorLeft, st.doorLeftOpening, st.doorLeftClosing};
+    state.doors[VehicleSide::right] = {st.doorRight, st.doorRightOpening, st.doorRightClosing};
+    state.doorsLocked = st.doorLocked;
     state.horns = st.horn;
     state.converter = st.converter;
     state.compressor = st.compressor;
-    state.pantographCompressor = st.pant_comp;
-    state.resistorFans = st.br_vent;
+    state.pantographCompressor = st.pantComp;
+    state.resistorFans = st.brVent;
     physics->FollowRemote(state);
 
-    HighBeamLights = st.high_beam;
-    DimHeadlights = st.dim_headlights;
-    HeadlightsAoff = st.headlights_a_off;
-    HeadlightsBoff = st.headlights_b_off;
-    set_interior_light_level(st.interior_light);
+    HighBeamLights = st.highBeam;
+    DimHeadlights = st.dimHeadlights;
+    HeadlightsAoff = st.headlightsAOff;
+    HeadlightsBoff = st.headlightsBOff;
+    InteriorLightLevel = st.interiorLight;
 }
 
 // the arms of the pantograph of another player's vehicle, up or down as it was sent, and the sound when that changes
-void TDynamicObject::move_remote_pantograph(TAnimPant &Pantograph, VehicleEnd const End, double const dt)
+void TDynamicObject::MoveRemotePantograph(TAnimPant &Pantograph, VehicleEnd const End, double const dt)
 {
     bool const active = physics->pantographs[End].is_active;
     double k = Pantograph.fAngleL;
@@ -122,7 +122,7 @@ void TDynamicObject::move_remote_pantograph(TAnimPant &Pantograph, VehicleEnd co
     }
 }
 
-void TDynamicObject::update_remote(double dt)
+void TDynamicObject::UpdateRemote(double dt)
 {
     if (!bEnabled || !physics)
     {
@@ -134,12 +134,12 @@ void TDynamicObject::update_remote(double dt)
 
     if (dt > 0.0)
     {
-        double const v_ms = physics->V();
+        double const vMs = physics->V();
         double const deg_per_m_l = 114.59155902616464 / std::max(0.1, static_cast<double>(physics->WheelDiameterL));
         double const deg_per_m_t = 114.59155902616464 / std::max(0.1, static_cast<double>(physics->WheelDiameterT));
-        dWheelAngle[0] = clamp_circular(dWheelAngle[0] + deg_per_m_l * v_ms * dt);
-        dWheelAngle[1] = clamp_circular(dWheelAngle[1] + deg_per_m_l * v_ms * dt);
-        dWheelAngle[2] = clamp_circular(dWheelAngle[2] + deg_per_m_t * v_ms * dt);
+        dWheelAngle[0] = clamp_circular(dWheelAngle[0] + deg_per_m_l * vMs * dt);
+        dWheelAngle[1] = clamp_circular(dWheelAngle[1] + deg_per_m_l * vMs * dt);
+        dWheelAngle[2] = clamp_circular(dWheelAngle[2] + deg_per_m_t * vMs * dt);
     }
 
     if (pants != nullptr && dt > 0.0)
@@ -148,7 +148,7 @@ void TDynamicObject::update_remote(double dt)
         {
             if (TAnimPant *pantograph = pants[i].fParamPants; pantograph != nullptr && pantograph->PantWys >= 0.0)
             {
-                move_remote_pantograph(*pantograph, i == 0 ? VehicleEnd::front : VehicleEnd::rear, dt);
+                MoveRemotePantograph(*pantograph, i == 0 ? VehicleEnd::front : VehicleEnd::rear, dt);
             }
         }
     }
@@ -161,7 +161,7 @@ void TDynamicObject::update_remote(double dt)
     // the sounds are played by TTrack::RenderDynSounds() with those of the other vehicles on the track
 }
 
-void TDynamicObject::stop_remote_sounds()
+void TDynamicObject::StopRemoteSounds()
 {
     sHorn1.stop();
     sHorn2.stop();

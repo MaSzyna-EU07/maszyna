@@ -47,8 +47,8 @@ struct Player
 	bool stopped{false}; // by an administrator, see Rooms::Stop()
 	bool loading{true}; // until its first message: the game sends nothing while it loads the scenery
 	unsigned int statesSent{0};
-	std::vector<remote_vehicle_desc> consist;
-	std::vector<remote_vehicle_state> state;
+	std::vector<RemoteVehicleDescription> consist;
+	std::vector<RemoteVehicleState> state;
 };
 
 struct ChatLine
@@ -116,11 +116,11 @@ class Rooms
 
 	struct Claimed
 	{
-		std::vector<remote_vehicle_desc> accepted;
+		std::vector<RemoteVehicleDescription> accepted;
 		std::vector<std::string> taken; // by others
 		bool roomFull{false};
 	};
-	Claimed Claim(Player const &player, std::span<remote_vehicle_desc const> consist);
+	Claimed Claim(Player const &player, std::span<RemoteVehicleDescription const> consist);
 	void AddTrackMap(Player const &player, ClientMessage message);
 
 	void Send(Player const &player, nlohmann::json const &message);

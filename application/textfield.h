@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 
 // a line of text the player enters, with a hint shown while it's empty
-template <std::size_t Size> class text_field
+template <std::size_t Size> class TextField
 {
   public:
 	// whether Enter was pressed in it, with ImGuiInputTextFlags_EnterReturnsTrue, or the text changed without

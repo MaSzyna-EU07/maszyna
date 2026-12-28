@@ -2721,7 +2721,7 @@ bool worth_saving()
 void save_now()
 {
 	// the trains of the other players would be missing in the save. whoever asks for it: the key, the pause menu, the end of the game
-	if (network::mp_client::instance().RefuseSave())
+	if (network::SessionClient::Instance().RefuseSave())
 	{
 		last_saving().going_on = false;
 		return;

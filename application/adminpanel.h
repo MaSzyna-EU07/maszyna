@@ -20,10 +20,10 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <utility>
 
-class adminpanel_ui : public ui_layer
+class AdminPanelLayer : public ui_layer
 {
   public:
-	adminpanel_ui();
+	AdminPanelLayer();
 	void Update(double Seconds) { client.Update(Seconds); }
 
   private:
@@ -64,36 +64,36 @@ class adminpanel_ui : public ui_layer
 	void fitMap(ImVec2 const &Size);
 
 	network::AdminClient client;
-	text_field<65> login;
-	text_field<129> password;
-	text_field<65> setupCode;
+	TextField<65> login;
+	TextField<129> password;
+	TextField<65> setupCode;
 	bool firstAdmin{false};
-	encryption_choice encryption;
+	EncryptionChoice encryption;
 	std::string notice; // what became of the last request
 	Question question;
 	bool questionAsked{false};
-	text_field<201> reason;
-	text_field<65> search;
-	text_field<65> newLogin;
-	text_field<129> newPassword;
-	text_field<255> newEmail;
+	TextField<201> reason;
+	TextField<65> search;
+	TextField<65> newLogin;
+	TextField<129> newPassword;
+	TextField<255> newEmail;
 	bool newDispatcher{false};
 	std::string changedAccount; // whose password is being changed
-	text_field<129> changedPassword;
-	text_field<65> newAdminLogin;
-	text_field<129> newAdminPassword;
-	text_field<129> ownPassword;
-	text_field<129> ownNewPassword;
+	TextField<129> changedPassword;
+	TextField<65> newAdminLogin;
+	TextField<129> newAdminPassword;
+	TextField<129> ownPassword;
+	TextField<129> ownNewPassword;
 	std::string scenery; // of the room shown
 	std::string fitted; // the scenery the map was fitted to
 	glm::dvec2 middle{0.0}; // of the map [m]
 	double scale{0.1}; // [pixels/m]
 };
 
-class adminpanel_mode : public menu_mode
+class AdminPanelMode : public MenuMode
 {
   public:
-	adminpanel_mode() : menu_mode(std::make_shared<adminpanel_ui>()) {}
+	AdminPanelMode() : MenuMode(std::make_shared<AdminPanelLayer>()) {}
 	bool update() override;
 	void enter() override;
 	void exit() override { /* it's the only mode of its run */ }

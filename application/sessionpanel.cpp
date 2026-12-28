@@ -32,9 +32,9 @@ constexpr ImVec4 noticeColour{1.0f, 0.78f, 0.25f, 1.0f};
 constexpr double labelDistance{4000.0}; // [m]
 constexpr double labelHeight{5.2}; // over the rails [m]
 
-void renderMessage(network::chat_message const &message)
+void renderMessage(network::ChatLine const &message)
 {
-	if (message.is_system)
+	if (message.isSystem)
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, noticeColour);
 		ImGui::TextWrapped("[%s] %s", message.login.c_str(), message.text.c_str());
@@ -93,15 +93,15 @@ void renderLabels()
 	Global.pCamera.SetMatrix(view);
 	auto const projection{glm::perspective(glm::radians(static_cast<double>(Global.FieldOfView) / static_cast<double>(Global.ZoomFactor)), static_cast<double>(display.x) / static_cast<double>(display.y), 0.1, 10000.0)};
 	glm::dmat4 const transform{projection * view};
-	for (auto const &player : network::mp_client::instance().remote_players_summary())
+	for (auto const &player : network::SessionClient::Instance().RemotePlayersSummary())
 	{
-		if (false == player.has_position || glm::distance(Global.pCamera.Pos, player.position) > labelDistance)
+		if (false == player.hasPosition || glm::distance(Global.pCamera.Pos, player.position) > labelDistance)
 		{
 			continue;
 		}
 		if (auto const place{onScreen(transform, player.position + glm::dvec3(0.0, labelHeight, 0.0), display)}; place.has_value())
 		{
-			drawLabel(*ImGui::GetBackgroundDrawList(), *place, std::format("{} ({:.0f} km/h)", player.login, std::abs(player.speed_kmh)));
+			drawLabel(*ImGui::GetBackgroundDrawList(), *place, std::format("{} ({:.0f} km/h)", player.login, std::abs(player.speedKmh)));
 		}
 	}
 }
@@ -110,8 +110,8 @@ void renderLabels()
 
 void ui::SessionPanel::Render()
 {
-	auto const &client{network::mp_client::instance()};
-	if (false == client.is_active())
+	auto const &client{network::SessionClient::Instance()};
+	if (false == client.IsActive())
 	{
 		return;
 	}
@@ -120,7 +120,7 @@ void ui::SessionPanel::Render()
 	{
 		renderChat();
 	}
-	if (client.is_authenticated())
+	if (client.IsAuthenticated())
 	{
 		renderLabels();
 	}
@@ -128,7 +128,7 @@ void ui::SessionPanel::Render()
 
 void ui::SessionPanel::RenderMenuItem()
 {
-	if (network::mp_client::instance().is_active())
+	if (network::SessionClient::Instance().IsActive())
 	{
 		ImGui::MenuItem(STR_C("Room chat"), "Ctrl+T", &chatOpen);
 	}
@@ -136,7 +136,7 @@ void ui::SessionPanel::RenderMenuItem()
 
 bool ui::SessionPanel::OnKey(int const key, int const action)
 {
-	if (key != GLFW_KEY_T || false == Global.ctrlState || false == network::mp_client::instance().is_active())
+	if (key != GLFW_KEY_T || false == Global.ctrlState || false == network::SessionClient::Instance().IsActive())
 	{
 		return false;
 	}
@@ -150,8 +150,8 @@ bool ui::SessionPanel::OnKey(int const key, int const action)
 
 void ui::SessionPanel::renderLogin()
 {
-	auto &client{network::mp_client::instance()};
-	if (false == client.needs_password())
+	auto &client{network::SessionClient::Instance()};
+	if (false == client.NeedsPassword())
 	{
 		return;
 	}
@@ -159,7 +159,7 @@ void ui::SessionPanel::renderLogin()
 	if (ImGui::Begin(std::format("{}###mp_login", STR("Multiplayer login")).c_str(), nullptr, ImGuiWindowFlags_NoCollapse))
 	{
 		ImGui::Text(STR_C("Password for the account %s:"), Global.multiplayer.login.c_str());
-		if (client.is_unencrypted())
+		if (client.IsUnencrypted())
 		{
 			ImGui::TextColored(warningColour, "%s", STR_C("Not encrypted: others on the network can read the password."));
 		}
@@ -169,7 +169,7 @@ void ui::SessionPanel::renderLogin()
 		bool const clicked{ImGui::Button(STR_C("Connect"))};
 		if ((entered || clicked) && false == password.Empty())
 		{
-			client.submit_password(password.Take());
+			client.SubmitPassword(password.Take());
 		}
 	}
 	ImGui::End();
@@ -180,15 +180,15 @@ void ui::SessionPanel::renderChat()
 	ImGui::SetNextWindowSize(ImVec2(440, 280), ImGuiCond_FirstUseEver);
 	if (ImGui::Begin(std::format("{}###mp_chat", STR("Room chat")).c_str(), &chatOpen))
 	{
-		auto &client{network::mp_client::instance()};
+		auto &client{network::SessionClient::Instance()};
 		float const footer{ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y};
 		if (ImGui::BeginChild("mp_chat_history", ImVec2(0, -footer), true))
 		{
-			for (auto const &message : client.chat_messages())
+			for (auto const &message : client.ChatMessages())
 			{
 				renderMessage(message);
 			}
-			if (client.consume_chat_scroll() || ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
+			if (client.ConsumeChatScroll() || ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
 			{
 				ImGui::SetScrollHereY(1.0f);
 			}
@@ -201,13 +201,13 @@ void ui::SessionPanel::renderChat()
 
 void ui::SessionPanel::renderChatInput()
 {
-	auto &client{network::mp_client::instance()};
-	if (false == client.is_authenticated())
+	auto &client{network::SessionClient::Instance()};
+	if (false == client.IsAuthenticated())
 	{
-		ImGui::TextDisabled("%s", client.is_rejected() ? client.status_text().c_str() : STR_C("Connecting to the server..."));
+		ImGui::TextDisabled("%s", client.IsRejected() ? client.StatusText().c_str() : STR_C("Connecting to the server..."));
 		return;
 	}
-	if (client.is_muted())
+	if (client.IsMuted())
 	{
 		ImGui::TextColored(warningColour, "%s", STR_C("Your account is muted: you can only read the messages."));
 		return;
@@ -222,7 +222,7 @@ void ui::SessionPanel::renderChatInput()
 	bool const clicked{ImGui::Button(STR_C("Send"), ImVec2(-1.0f, 0.0f))};
 	if ((entered || clicked) && false == line.Empty())
 	{
-		client.send_chat(line.Take());
+		client.SendChat(line.Take());
 		chatFocus = true;
 	}
 }

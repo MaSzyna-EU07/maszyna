@@ -142,10 +142,10 @@ bool scenarioloader_mode::keep_session() {
 	}
 	// by the clock, not by the time of the simulation, which stands still here
 	auto const now{ std::chrono::steady_clock::now() };
-	auto &session{ network::mp_client::instance() };
-	session.update( std::chrono::duration<double>( now - std::exchange( m_sessiontime, now ) ).count() );
-	if( session.is_rejected() ) {
-		ErrorLog( "Multiplayer: the server ended the session while the scenery was loading: " + session.status_text() );
+	auto &session{ network::SessionClient::Instance() };
+	session.Update( std::chrono::duration<double>( now - std::exchange( m_sessiontime, now ) ).count() );
+	if( session.IsRejected() ) {
+		ErrorLog( "Multiplayer: the server ended the session while the scenery was loading: " + session.StatusText() );
 		abort_loading( "the server ended the session" );
 		return false;
 	}

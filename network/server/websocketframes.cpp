@@ -134,7 +134,7 @@ std::string UpgradeAnswer(Upgrade const &upgrade)
 	switch (upgrade.status)
 	{
 	case 101:
-		return std::format("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", compute_ws_accept_key(upgrade.key));
+		return std::format("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", ComputeWsAcceptKey(upgrade.key));
 	case 403:
 		return "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 	case 426:
@@ -174,7 +174,7 @@ std::string CloseFrame(std::uint16_t const code, std::string_view const reason)
 	std::string payload;
 	payload.push_back(static_cast<char>(code >> 8));
 	payload.push_back(static_cast<char>(code & 0xFF));
-	payload += clean_text(reason, 120);
+	payload += CleanText(reason, 120);
 	return FrameHead(Opcode::close, payload.size()) + payload;
 }
 

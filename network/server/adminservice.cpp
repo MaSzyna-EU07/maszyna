@@ -74,7 +74,7 @@ Json describe(Player const &player)
 	        {"address", player.address},
 	        {"connectedAt", player.connectedAt},
 	        {"vehicles", player.consist.size()},
-	        {"lead", player.consist.empty() ? std::string{} : player.consist.front().type_name},
+	        {"lead", player.consist.empty() ? std::string{} : player.consist.front().typeName},
 	        {"speed", player.state.empty() ? 0.0 : std::round(std::abs(player.state.front().vel))},
 	        {"cars", positionOf(player)}};
 }
@@ -186,7 +186,7 @@ void AdminService::Handle(ConnectionId const connection, AdminSession const &ses
 	}
 	if (what != "status" && what != "map" && what != "accounts" && what != "admins")
 	{
-		parts.log(std::format("the administrator {}: {} {}", session.login, what, clean_text(field(request, "id"), 64)));
+		parts.log(std::format("the administrator {}: {} {}", session.login, what, CleanText(field(request, "id"), 64)));
 	}
 	(this->*handler)(current);
 }
@@ -259,7 +259,7 @@ void AdminService::kick(Request const &request)
 		return;
 	}
 	parts.tokens.Forget(player->accountId);
-	parts.rooms.Kick(std::string{player->id}, "kicked_by_admin", clean_text(field(request.fields, "reason"), 200));
+	parts.rooms.Kick(std::string{player->id}, "kicked_by_admin", CleanText(field(request.fields, "reason"), 200));
 	answer(request, {});
 }
 

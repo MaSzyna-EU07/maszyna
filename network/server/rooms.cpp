@@ -219,7 +219,7 @@ void Rooms::release(Room &room, std::string const &playerId)
 	std::erase_if(room.claims, [&playerId](auto const &claim) { return claim.second == playerId; });
 }
 
-Rooms::Claimed Rooms::Claim(Player const &player, std::span<remote_vehicle_desc const> const consist)
+Rooms::Claimed Rooms::Claim(Player const &player, std::span<RemoteVehicleDescription const> const consist)
 {
 	auto &room{rooms.at(player.room)};
 	release(room, player.id);

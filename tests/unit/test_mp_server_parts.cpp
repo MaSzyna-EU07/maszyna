@@ -73,16 +73,16 @@ std::string masked(std::string head, std::string payload)
 	return head + mask + payload;
 }
 
-remote_vehicle_state at(std::string const &name, double const x, double const speed)
+RemoteVehicleState at(std::string const &name, double const x, double const speed)
 {
-	remote_vehicle_state state;
+	RemoteVehicleState state;
 	state.name = name;
 	state.pos = {x, 0.0, 0.0};
 	state.vel = speed;
 	return state;
 }
 
-std::vector<remote_vehicle_desc> const oneLoco{{"loco", "pkp", "", "eu07", false, 16.0}};
+std::vector<RemoteVehicleDescription> const oneLoco{{"loco", "pkp", "", "eu07", false, 16.0}};
 
 } // namespace
 
@@ -255,7 +255,7 @@ TEST_CASE("mp_server: a lost connection is made again with its token, once the a
 TEST_CASE("mp_server: an account shows only so many new vehicles in a time")
 {
 	VehicleLoads loads;
-	std::vector<remote_vehicle_desc> consist;
+	std::vector<RemoteVehicleDescription> consist;
 	for (int i = 0; i < 64; ++i)
 	{
 		consist.emplace_back("w" + std::to_string(i), "pkp", "skin" + std::to_string(i), "wagon", false, 14.0);
@@ -326,15 +326,15 @@ TEST_CASE("mp_server: the movement of a train")
 	}
 	SUBCASE("vehicles which aren't of one train")
 	{
-		std::vector<remote_vehicle_desc> const two{{"loco", "pkp", "", "eu07", false, 16.0}, {"wagon", "pkp", "", "a", false, 20.0}};
+		std::vector<RemoteVehicleDescription> const two{{"loco", "pkp", "", "eu07", false, 16.0}, {"wagon", "pkp", "", "a", false, 20.0}};
 		guard.SetConsist(two, 0.0);
 		CHECK(guard.Check(std::vector{at("loco", 0.0, 0.0), at("wagon", 18.0, 0.0)}, 1.0) == good);
 		CHECK(guard.Check(std::vector{at("loco", 0.0, 0.0), at("wagon", 90.0, 0.0)}, 1.1) == refused);
 	}
 	SUBCASE("a vehicle the player was refused holds the others of the train apart")
 	{
-		std::vector<remote_vehicle_desc> const train{{"loco", "pkp", "", "eu07", false, 16.0}, {"taken", "pkp", "", "a", false, 40.0}, {"wagon", "pkp", "", "a", false, 20.0}};
-		std::vector<remote_vehicle_desc> const own{train[0], train[2]};
+		std::vector<RemoteVehicleDescription> const train{{"loco", "pkp", "", "eu07", false, 16.0}, {"taken", "pkp", "", "a", false, 40.0}, {"wagon", "pkp", "", "a", false, 20.0}};
+		std::vector<RemoteVehicleDescription> const own{train[0], train[2]};
 		guard.SetConsist(own, 0.0, train);
 		for (int i = 0; i < 100; ++i)
 		{
@@ -496,26 +496,26 @@ TEST_CASE("mp_server: the messages of a game are read with their limits")
 
 TEST_CASE("mp_json: what is written of a consist and its states is read back")
 {
-	remote_vehicle_state state{at("lok \u017b", 12.345, -40.5)};
+	RemoteVehicleState state{at("lok \u017b", 12.345, -40.5)};
 	state.track = "tor_1";
 	state.axles = {{"tor_1", 1, 12.5, 1.0}, {"tor_1", 1, 2.5, -1.0}};
-	state.pant_front = true;
-	state.br_vent = true;
-	state.lights_front = 21;
-	state.cab_active = -1;
-	state.door_left = 0.5F;
+	state.pantFront = true;
+	state.brVent = true;
+	state.lightsFront = 21;
+	state.cabActive = -1;
+	state.doorLeft = 0.5F;
 	auto const states{wire::ReadStates(wire::StatesJson(std::vector{state}))};
 	REQUIRE(states.size() == 1);
 	CHECK(states[0].name == state.name);
 	CHECK(states[0].axles == state.axles);
 	CHECK(states[0].vel == state.vel);
 	CHECK(states[0].pos == state.pos);
-	CHECK(states[0].pant_front);
-	CHECK(states[0].br_vent);
-	CHECK_FALSE(states[0].pant_rear);
-	CHECK(states[0].lights_front == 21);
-	CHECK(states[0].cab_active == -1);
-	CHECK(states[0].door_left == 0.5F);
+	CHECK(states[0].pantFront);
+	CHECK(states[0].brVent);
+	CHECK_FALSE(states[0].pantRear);
+	CHECK(states[0].lightsFront == 21);
+	CHECK(states[0].cabActive == -1);
+	CHECK(states[0].doorLeft == 0.5F);
 	CHECK(wire::ReadConsist(wire::ConsistJson(oneLoco)) == oneLoco);
 	// a vehicle turned to nowhere isn't put facing north
 	auto broken = wire::StatesJson(std::vector{state});

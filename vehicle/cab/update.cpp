@@ -580,7 +580,7 @@ void TTrain::processReceivedCommands()
 	command_data commanddata;
 	while (simulation::Commands.pop(commanddata, static_cast<std::size_t>(command_target::vehicle) | id()))
 	{
-		if (this == simulation::Train && network::mp_client::instance().is_passenger())
+		if (this == simulation::Train && network::SessionClient::Instance().IsPassenger())
 		{
 			continue;
 		}

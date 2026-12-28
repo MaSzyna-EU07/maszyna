@@ -57,10 +57,10 @@ ImU32 colour_of(glm::vec3 const &Colour)
 // the event of a switch or a signal, in a session for the other players too. the line may have dropped since the window was opened
 void launch_event(command_relay const &Relay, std::string const &Name)
 {
-	if (auto &mp = network::mp_client::instance(); !mp.RefuseSignalChange())
+	if (auto &mp = network::SessionClient::Instance(); !mp.RefuseSignalChange())
 	{
 		Relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Name);
-		mp.send_dispatcher_event(Name);
+		mp.SendDispatcherEvent(Name);
 	}
 }
 
@@ -487,13 +487,13 @@ void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm
 	}
 	ImGui::PopStyleColor();
 
-	auto const &mp = network::mp_client::instance();
-	if (mp.is_active())
+	auto const &mp = network::SessionClient::Instance();
+	if (mp.IsActive())
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.85f, 1.0f, 1.0f));
-		for (auto const &rp : mp.remote_players_summary())
+		for (auto const &rp : mp.RemotePlayersSummary())
 		{
-			if (!rp.has_position)
+			if (!rp.hasPosition)
 			{
 				continue;
 			}
@@ -503,9 +503,9 @@ void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm
 				continue;
 			}
 			glm::vec2 gui_pos = (glm::vec2(ndc_pos.x, -ndc_pos.z) / 2.0f + 0.5f) * glm::vec2(surface_size.x, surface_size.y);
-			std::string label = rp.consist_label.empty()
+			std::string label = rp.consistLabel.empty()
 			    ? rp.login
-			    : (rp.login + " [" + rp.consist_label + "]");
+			    : (rp.login + " [" + rp.consistLabel + "]");
 			ImVec2 textsize = ImGui::CalcTextSize(label.c_str());
 			ImGui::SetCursorPos(ImVec2(origin.x + gui_pos.x - textsize.x / 2.0f, origin.y + gui_pos.y - textsize.y / 2.0f));
 			ImGui::TextUnformatted(label.c_str());
@@ -517,17 +517,17 @@ void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm
 // in a multiplayer session: whose the switches and signals are
 void ui::map_panel::render_session_note() const
 {
-	auto const &mp = network::mp_client::instance();
-	if (!mp.is_active())
+	auto const &mp = network::SessionClient::Instance();
+	if (!mp.IsActive())
 		return;
-	if (mp.is_dispatcher() && !mp.is_authenticated())
+	if (mp.IsDispatcher() && !mp.IsAuthenticated())
 		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.25f, 1.0f), "%s", STR_C("There is no connection to the server: the switches and signals can't be changed until it's back."));
-	else if (!mp.has_dispatchers())
+	else if (!mp.HasDispatchers())
 		ImGui::TextDisabled("%s", STR_C("No dispatcher in the room: your changes of the switches and signals stay in your game."));
-	else if (mp.is_dispatcher())
+	else if (mp.IsDispatcher())
 		ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s", STR_C("Dispatcher: your changes of the switches and signals reach all the players."));
 	else
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.25f, 1.0f), STR_C("Dispatchers in the room: %d. The switches and signals are theirs to change."), mp.dispatcher_count());
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.25f, 1.0f), STR_C("Dispatchers in the room: %d. The switches and signals are theirs to change."), mp.DispatcherCount());
 }
 
 void ui::map_panel::render_zoom_buttons()
@@ -633,7 +633,7 @@ void ui::map_panel::point_at_objects(glm::vec3 const &world_pos)
 		return;
 	}
 	// the switches and signals are the dispatcher's while there is one
-	if (network::mp_client::instance().RefuseSignalChange())
+	if (network::SessionClient::Instance().RefuseSignalChange())
 		return;
 	if (objects.size() > 1)
 		register_popup(std::make_unique<ui::disambiguation_popup>(*this, std::move(objects)));
@@ -900,10 +900,10 @@ void ui::semaphore_window::render_lamp(TAnimModel &model, int const Lamp) const
 			level = 0.0f;
 
 		// the line may have dropped since the window was opened
-		if (auto &mp = network::mp_client::instance(); !mp.RefuseSignalChange())
+		if (auto &mp = network::SessionClient::Instance(); !mp.RefuseSignalChange())
 		{
 			m_relay.post(user_command::setlight, (double)Lamp, level, GLFW_PRESS, 0, glm::vec3(0.0f), &model.name());
-			mp.send_dispatcher_light(model.name(), Lamp, level);
+			mp.SendDispatcherLight(model.name(), Lamp, level);
 		}
 	}
 

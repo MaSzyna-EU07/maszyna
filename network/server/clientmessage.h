@@ -43,9 +43,9 @@ struct ClientMessage
 	std::int64_t lastSeq{0};
 	// consist, state
 	double time{0.0};
-	std::vector<remote_vehicle_desc> consist;
+	std::vector<RemoteVehicleDescription> consist;
 	wire::ConsistRest consistRest;
-	std::vector<remote_vehicle_state> states;
+	std::vector<RemoteVehicleState> states;
 	// chat, dispatcher_event, dispatcher_light
 	std::string text;
 	std::string name;

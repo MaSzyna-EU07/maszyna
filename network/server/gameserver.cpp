@@ -820,7 +820,7 @@ void GameServer::takeRadio(ConnectionId const id, Player &player, ClientMessage 
 		refuseMessage(id, message, "muted");
 		return;
 	}
-	if (std::ranges::none_of(player.state, [&message](remote_vehicle_state const &state) { return glm::distance(state.pos, message.position) <= radioRange; }))
+	if (std::ranges::none_of(player.state, [&message](RemoteVehicleState const &state) { return glm::distance(state.pos, message.position) <= radioRange; }))
 	{
 		refuseMessage(id, message, "position");
 		return;

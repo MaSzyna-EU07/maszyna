@@ -44,12 +44,12 @@ bool readVec3(nlohmann::json const &obj, char const *key, glm::dvec3 &out, doubl
 
 } // namespace
 
-bool ReadString(nlohmann::json const &obj, char const *key, std::string &out, size_t const max_len)
+bool ReadString(nlohmann::json const &obj, char const *key, std::string &out, size_t const maxLen)
 {
 	auto const it = obj.find(key);
 	if (it == obj.end() || !it->is_string()) return false;
 	auto const &s = it->get_ref<std::string const &>();
-	if (s.size() > max_len) return false;
+	if (s.size() > maxLen) return false;
 	out = s;
 	return true;
 }
@@ -57,12 +57,12 @@ bool ReadString(nlohmann::json const &obj, char const *key, std::string &out, si
 // a text for the player and the log
 void ReadText(nlohmann::json const &obj, char const *key, std::string &out)
 {
-	if (ReadString(obj, key, out)) out = clean_text(out, limits::textBytes);
+	if (ReadString(obj, key, out)) out = CleanText(out, limits::textBytes);
 }
 
 void ReadLogin(nlohmann::json const &obj, std::string &out)
 {
-	if (ReadString(obj, "login", out)) out = clean_login(out);
+	if (ReadString(obj, "login", out)) out = CleanLogin(out);
 }
 
 // a name of the scenery: taken as it is, or not at all when it holds what no name does
@@ -195,43 +195,43 @@ std::vector<RemoteAxle> readAxles(nlohmann::json const &obj)
 }
 
 // the switches of a vehicle, each a field of the message which is left out while it's off: most of a state is
-constexpr std::array<std::pair<char const *, bool remote_vehicle_state::*>, 17> switches{{
-    {"pant_front", &remote_vehicle_state::pant_front},
-    {"pant_rear", &remote_vehicle_state::pant_rear},
-    {"high_beam", &remote_vehicle_state::high_beam},
-    {"dim_headlights", &remote_vehicle_state::dim_headlights},
-    {"headlights_a_off", &remote_vehicle_state::headlights_a_off},
-    {"headlights_b_off", &remote_vehicle_state::headlights_b_off},
-    {"compartment_lights", &remote_vehicle_state::compartment_lights},
-    {"door_left_opening", &remote_vehicle_state::door_left_opening},
-    {"door_left_closing", &remote_vehicle_state::door_left_closing},
-    {"door_right_opening", &remote_vehicle_state::door_right_opening},
-    {"door_right_closing", &remote_vehicle_state::door_right_closing},
-    {"door_locked", &remote_vehicle_state::door_locked},
-    {"converter", &remote_vehicle_state::converter},
-    {"compressor", &remote_vehicle_state::compressor},
-    {"pant_comp", &remote_vehicle_state::pant_comp},
-    {"br_vent", &remote_vehicle_state::br_vent},
-    {"driver", &remote_vehicle_state::driver},
+constexpr std::array<std::pair<char const *, bool RemoteVehicleState::*>, 17> switches{{
+    {"pant_front", &RemoteVehicleState::pantFront},
+    {"pant_rear", &RemoteVehicleState::pantRear},
+    {"high_beam", &RemoteVehicleState::highBeam},
+    {"dim_headlights", &RemoteVehicleState::dimHeadlights},
+    {"headlights_a_off", &RemoteVehicleState::headlightsAOff},
+    {"headlights_b_off", &RemoteVehicleState::headlightsBOff},
+    {"compartment_lights", &RemoteVehicleState::compartmentLights},
+    {"door_left_opening", &RemoteVehicleState::doorLeftOpening},
+    {"door_left_closing", &RemoteVehicleState::doorLeftClosing},
+    {"door_right_opening", &RemoteVehicleState::doorRightOpening},
+    {"door_right_closing", &RemoteVehicleState::doorRightClosing},
+    {"door_locked", &RemoteVehicleState::doorLocked},
+    {"converter", &RemoteVehicleState::converter},
+    {"compressor", &RemoteVehicleState::compressor},
+    {"pant_comp", &RemoteVehicleState::pantComp},
+    {"br_vent", &RemoteVehicleState::brVent},
+    {"driver", &RemoteVehicleState::driver},
 }};
 
 template <typename Number> struct NumberField
 {
 	char const *key;
-	Number remote_vehicle_state::*field;
+	Number RemoteVehicleState::*field;
 	double smallest;
 	double largest;
 };
 constexpr std::array<NumberField<int>, 4> wholeNumbers{{
-    {"lights_front", &remote_vehicle_state::lights_front, 0.0, 65535.0},
-    {"lights_rear", &remote_vehicle_state::lights_rear, 0.0, 65535.0},
-    {"cab_active", &remote_vehicle_state::cab_active, -2.0, 2.0},
-    {"horn", &remote_vehicle_state::horn, 0.0, 10.0},
+    {"lights_front", &RemoteVehicleState::lightsFront, 0.0, 65535.0},
+    {"lights_rear", &RemoteVehicleState::lightsRear, 0.0, 65535.0},
+    {"cab_active", &RemoteVehicleState::cabActive, -2.0, 2.0},
+    {"horn", &RemoteVehicleState::horn, 0.0, 10.0},
 }};
 constexpr std::array<NumberField<float>, 3> numbers{{
-    {"interior_light", &remote_vehicle_state::interior_light, 0.0, 10.0},
-    {"door_left", &remote_vehicle_state::door_left, 0.0, 1000.0},
-    {"door_right", &remote_vehicle_state::door_right, 0.0, 1000.0},
+    {"interior_light", &RemoteVehicleState::interiorLight, 0.0, 10.0},
+    {"door_left", &RemoteVehicleState::doorLeft, 0.0, 1000.0},
+    {"door_right", &RemoteVehicleState::doorRight, 0.0, 1000.0},
 }};
 
 // the digits nobody can see are left off: every state goes to all the others in the room, twenty times a second
@@ -248,11 +248,11 @@ nlohmann::json vec3Json(glm::dvec3 const &v, double const scale)
 constexpr double millimetres{1e3};
 constexpr double axisScale{1e6};
 
-std::optional<remote_vehicle_state> readState(nlohmann::json const &item)
+std::optional<RemoteVehicleState> readState(nlohmann::json const &item)
 {
-	remote_vehicle_state state;
+	RemoteVehicleState state;
 	if (false == item.is_object() || false == ReadPosition(item, state.pos) || false == readAxis(item, "front", state.front) || false == readAxis(item, "up", state.up) ||
-	    false == readAxis(item, "left", state.left) || false == orthonormalize_basis(state.front, state.up, state.left))
+	    false == readAxis(item, "left", state.left) || false == OrthonormalizeBasis(state.front, state.up, state.left))
 	{
 		return std::nullopt;
 	}
@@ -275,7 +275,7 @@ std::optional<remote_vehicle_state> readState(nlohmann::json const &item)
 	return state;
 }
 
-nlohmann::json stateJson(remote_vehicle_state const &state)
+nlohmann::json stateJson(RemoteVehicleState const &state)
 {
 	nlohmann::json entry{
 	    {"name", state.name},
@@ -322,20 +322,20 @@ nlohmann::json stateJson(remote_vehicle_state const &state)
 	return entry;
 }
 
-std::optional<remote_vehicle_desc> readVehicle(nlohmann::json const &item)
+std::optional<RemoteVehicleDescription> readVehicle(nlohmann::json const &item)
 {
 	if (false == item.is_object())
 	{
 		return std::nullopt;
 	}
-	remote_vehicle_desc vehicle;
+	RemoteVehicleDescription vehicle;
 	ReadName(item, "name", vehicle.name);
 	ReadString(item, "basedir", vehicle.basedir, 256);
 	ReadString(item, "skin", vehicle.skin, 256);
-	ReadString(item, "typename", vehicle.type_name, 256);
+	ReadString(item, "typename", vehicle.typeName, 256);
 	ReadBool(item, "reversed", vehicle.reversed);
 	ReadClampedDouble(item, "length", vehicle.length, 0.0, 200.0);
-	if (false == vehicle.skin.empty() && false == is_safe_relative_path(vehicle.skin))
+	if (false == vehicle.skin.empty() && false == IsSafeRelativePath(vehicle.skin))
 	{
 		vehicle.skin.clear();
 	}
@@ -344,9 +344,9 @@ std::optional<remote_vehicle_desc> readVehicle(nlohmann::json const &item)
 
 } // namespace
 
-std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, ConsistRest *const rest)
+std::vector<RemoteVehicleDescription> ReadConsist(nlohmann::json const &vehicles, ConsistRest *const rest)
 {
-	std::vector<remote_vehicle_desc> consist;
+	std::vector<RemoteVehicleDescription> consist;
 	if (false == vehicles.is_array())
 	{
 		return consist;
@@ -359,8 +359,8 @@ std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, Con
 			continue;
 		}
 		// its files are named by the paths, and the state of one is found by its name
-		auto const sameName{[&vehicle](remote_vehicle_desc const &other) { return other.name == vehicle->name; }};
-		bool const refused{vehicle->name.empty() || std::ranges::any_of(consist, sameName) || false == is_safe_relative_path(vehicle->basedir) || false == is_safe_relative_path(vehicle->type_name)};
+		auto const sameName{[&vehicle](RemoteVehicleDescription const &other) { return other.name == vehicle->name; }};
+		bool const refused{vehicle->name.empty() || std::ranges::any_of(consist, sameName) || false == IsSafeRelativePath(vehicle->basedir) || false == IsSafeRelativePath(vehicle->typeName)};
 		if (rest != nullptr && (false == refused || rest->refused.size() < limits::refusedInTrain))
 		{
 			rest->train.push_back(*vehicle);
@@ -369,7 +369,7 @@ std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, Con
 		{
 			if (rest != nullptr)
 			{
-				rest->refused.push_back(clean_text(vehicle->name.empty() ? vehicle->type_name : vehicle->name, limits::nameBytes));
+				rest->refused.push_back(CleanText(vehicle->name.empty() ? vehicle->typeName : vehicle->name, limits::nameBytes));
 			}
 			continue;
 		}
@@ -378,16 +378,16 @@ std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, Con
 	return consist;
 }
 
-std::vector<remote_vehicle_state> ReadStates(nlohmann::json const &vehicles)
+std::vector<RemoteVehicleState> ReadStates(nlohmann::json const &vehicles)
 {
-	std::vector<remote_vehicle_state> states;
+	std::vector<RemoteVehicleState> states;
 	if (false == vehicles.is_array())
 	{
 		return states;
 	}
 	for (std::size_t i = 0; i < std::min(vehicles.size(), limits::vehiclesPerConsist); ++i)
 	{
-		if (auto state{readState(vehicles[i])}; state.has_value() && std::ranges::find(states, state->name, &remote_vehicle_state::name) == states.end())
+		if (auto state{readState(vehicles[i])}; state.has_value() && std::ranges::find(states, state->name, &RemoteVehicleState::name) == states.end())
 		{
 			states.push_back(std::move(*state));
 		}
@@ -395,7 +395,7 @@ std::vector<remote_vehicle_state> ReadStates(nlohmann::json const &vehicles)
 	return states;
 }
 
-nlohmann::json ConsistJson(std::span<remote_vehicle_desc const> const consist)
+nlohmann::json ConsistJson(std::span<RemoteVehicleDescription const> const consist)
 {
 	auto vehicles = nlohmann::json::array();
 	for (auto const &vehicle : consist)
@@ -403,14 +403,14 @@ nlohmann::json ConsistJson(std::span<remote_vehicle_desc const> const consist)
 		vehicles.push_back({{"name", vehicle.name},
 		                    {"basedir", vehicle.basedir},
 		                    {"skin", vehicle.skin},
-		                    {"typename", vehicle.type_name},
+		                    {"typename", vehicle.typeName},
 		                    {"reversed", vehicle.reversed},
 		                    {"length", vehicle.length}});
 	}
 	return vehicles;
 }
 
-nlohmann::json StatesJson(std::span<remote_vehicle_state const> const states)
+nlohmann::json StatesJson(std::span<RemoteVehicleState const> const states)
 {
 	auto vehicles = nlohmann::json::array();
 	for (auto const &state : states)

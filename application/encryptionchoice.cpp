@@ -15,20 +15,20 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/globalsession.h"
 #include "utilities/translation.h"
 
-encryption_choice::encryption_choice() : accepted(Global.multiplayer.insecure) {}
+EncryptionChoice::EncryptionChoice() : accepted(Global.multiplayer.insecure) {}
 
-void encryption_choice::Draw()
+void EncryptionChoice::Draw()
 {
 	auto &settings{Global.multiplayer};
-	if (network::is_loopback_host(settings.host) || (settings.use_tls && false == settings.tls_optional))
+	if (network::IsLoopbackHost(settings.host) || (settings.useTls && false == settings.tls_optional))
 	{
 		return;
 	}
 	if (ImGui::Checkbox(STR_C("Connect without encryption"), &accepted) && settings.tls_optional)
 	{
-		settings.use_tls = false == accepted;
+		settings.useTls = false == accepted;
 	}
-	if (settings.use_tls)
+	if (settings.useTls)
 	{
 		ImGui::TextDisabled("%s", STR_C("For a server without a certificate, in the local network or a VPN."));
 		return;
@@ -37,7 +37,7 @@ void encryption_choice::Draw()
 	ImGui::TextColored(warningColour, "%s", STR_C("Not encrypted: others on the network can read the password."));
 }
 
-bool encryption_choice::Agreed() const
+bool EncryptionChoice::Agreed() const
 {
-	return accepted || Global.multiplayer.use_tls || network::is_loopback_host(Global.multiplayer.host);
+	return accepted || Global.multiplayer.useTls || network::IsLoopbackHost(Global.multiplayer.host);
 }

@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 #include "stdafx.h"
 #include "doctest.h"
 #include "network/mp_limits.h"
@@ -236,9 +245,9 @@ Ride ride(double const speed, std::vector<std::pair<int, double>> const &paces, 
 	Ride seen;
 	double sentAt{0.0};
 	double now{0.0};
-	network::remote_vehicle_state drawn;
-	network::remote_vehicle_state from;
-	network::remote_vehicle_state to;
+	network::RemoteVehicleState drawn;
+	network::RemoteVehicleState from;
+	network::RemoteVehicleState to;
 	to.vel = speed * 3.6;
 	int count{0};
 	for (auto const &[states, apart] : paces)

@@ -85,7 +85,7 @@ void trainTooltip(trainset_desc const &Trainset)
 
 } // namespace
 
-sessionlobby_ui::sessionlobby_ui() : scanner(bank)
+SessionLobbyLayer::SessionLobbyLayer() : scanner(bank)
 {
 	login.Set(Global.multiplayer.login);
 	password.Set(std::exchange(Global.multiplayer.password, {}));
@@ -96,7 +96,7 @@ sessionlobby_ui::sessionlobby_ui() : scanner(bank)
 }
 
 // what was given with -s and -v is chosen already
-void sessionlobby_ui::selectGiven()
+void SessionLobbyLayer::selectGiven()
 {
 	auto const wanted{ToLower(std::exchange(Global.SceneryFile, {}))};
 	auto const found{std::ranges::find_if(scanner.scenarios, [&wanted](scenery_desc const &One) { return ToLower(One.path.generic_string()) == wanted; })};
@@ -122,7 +122,7 @@ void sessionlobby_ui::selectGiven()
 	given = missing().empty();
 }
 
-std::string sessionlobby_ui::missing() const
+std::string SessionLobbyLayer::missing() const
 {
 	if (login.Empty() || password.Empty())
 	{
@@ -143,19 +143,19 @@ std::string sessionlobby_ui::missing() const
 	return {};
 }
 
-void sessionlobby_ui::connect()
+void SessionLobbyLayer::connect()
 {
 	message.clear();
 	Global.multiplayer.login = login.Text();
 	Global.multiplayer.password = password.Take();
 	Global.SceneryFile = scenery->path.generic_string();
 	Global.local_start_vehicle = vehicle;
-	auto &client{network::mp_client::instance()};
-	client.start();
-	connecting = client.is_active();
+	auto &client{network::SessionClient::Instance()};
+	client.Start();
+	connecting = client.IsActive();
 }
 
-void sessionlobby_ui::Update(double const Seconds)
+void SessionLobbyLayer::Update(double const Seconds)
 {
 	if (std::exchange(given, false))
 	{
@@ -165,24 +165,24 @@ void sessionlobby_ui::Update(double const Seconds)
 	{
 		return;
 	}
-	auto &client{network::mp_client::instance()};
-	client.update(Seconds);
-	if (client.is_authenticated())
+	auto &client{network::SessionClient::Instance()};
+	client.Update(Seconds);
+	if (client.IsAuthenticated())
 	{
 		connecting = false;
 		Application.pop_mode();
 		Application.push_mode(eu07_application::mode::scenarioloader);
 		return;
 	}
-	if (client.is_rejected() || client.needs_password())
+	if (client.IsRejected() || client.NeedsPassword())
 	{
-		message = client.status_text();
-		client.stop();
+		message = client.StatusText();
+		client.Stop();
 		connecting = false;
 	}
 }
 
-void sessionlobby_ui::render_()
+void SessionLobbyLayer::render_()
 {
 	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
 	ImGui::SetNextWindowSize(ImVec2(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y)));
@@ -211,10 +211,10 @@ void sessionlobby_ui::render_()
 	ImGui::End();
 }
 
-void sessionlobby_ui::renderAccount()
+void SessionLobbyLayer::renderAccount()
 {
 	auto const &settings{Global.multiplayer};
-	ImGui::TextUnformatted(network::FormatText(STRN("Server: {}{}:{}"), settings.use_tls ? "wss://" : "ws://", settings.host, settings.port).c_str()); // NOSONAR(cpp:S5332): only shown, the player agrees to it beside the password
+	ImGui::TextUnformatted(network::FormatText(STRN("Server: {}{}:{}"), settings.useTls ? "wss://" : "ws://", settings.host, settings.port).c_str()); // NOSONAR(cpp:S5332): only shown, the player agrees to it beside the password
 	float const width{ImGui::GetFontSize() * 18.0f};
 	ImGui::SetNextItemWidth(width);
 	login.Draw("##login", STR_C("Login"));
@@ -224,7 +224,7 @@ void sessionlobby_ui::renderAccount()
 	encryption.Draw();
 }
 
-void sessionlobby_ui::renderSceneries()
+void SessionLobbyLayer::renderSceneries()
 {
 	ImGui::TextUnformatted(STR_C("Scenery"));
 	ImGui::SetNextItemWidth(-1.0f);
@@ -257,12 +257,12 @@ void sessionlobby_ui::renderSceneries()
 	}
 }
 
-bool sessionlobby_ui::sought(scenery_desc const &Scenery) const
+bool SessionLobbyLayer::sought(scenery_desc const &Scenery) const
 {
 	return search.Empty() || holds(Scenery.path.stem().string(), search.Text()) || holds(Scenery.name, search.Text());
 }
 
-void sessionlobby_ui::renderScenery(scenery_desc const &Scenery)
+void SessionLobbyLayer::renderScenery(scenery_desc const &Scenery)
 {
 	if (false == sought(Scenery))
 	{
@@ -280,7 +280,7 @@ void sessionlobby_ui::renderScenery(scenery_desc const &Scenery)
 	ImGui::PopID();
 }
 
-void sessionlobby_ui::renderTrains()
+void SessionLobbyLayer::renderTrains()
 {
 	ImGui::TextUnformatted(STR_C("Train"));
 	if (scenery == nullptr)
@@ -318,14 +318,14 @@ void sessionlobby_ui::renderTrains()
 	}
 }
 
-void sessionlobby_ui::renderConnect()
+void SessionLobbyLayer::renderConnect()
 {
 	auto const lacking{missing()};
-	auto const &client{network::mp_client::instance()};
+	auto const &client{network::SessionClient::Instance()};
 	auto text{message.empty() ? lacking : message};
 	if (connecting)
 	{
-		text = client.status_text();
+		text = client.StatusText();
 	}
 	ImGui::TextColored(noticeColour, "%s", text.c_str());
 	ImVec2 const size{ImGui::GetFontSize() * 12.0f, 0.0f};
@@ -333,7 +333,7 @@ void sessionlobby_ui::renderConnect()
 	{
 		if (ImGui::Button(STR_C("Cancel"), size))
 		{
-			network::mp_client::instance().stop();
+			network::SessionClient::Instance().Stop();
 			connecting = false;
 		}
 		return;
@@ -359,7 +359,7 @@ void sessionlobby_ui::renderConnect()
 }
 
 // a scenery whose loading was cut off leaves its vehicles, tracks and events behind, and a run of the program loads only one
-void sessionlobby_ui::renderRestart(ImVec2 const &Size)
+void SessionLobbyLayer::renderRestart(ImVec2 const &Size)
 {
 	bool const again{ImGui::Button(STR_C("Start the game again"), Size)};
 	ImGui::SameLine();
@@ -383,23 +383,23 @@ void sessionlobby_ui::renderRestart(ImVec2 const &Size)
 	Application.queue_quit(true);
 }
 
-sessionlobby_mode::sessionlobby_mode() : menu_mode(std::make_shared<sessionlobby_ui>()) {}
+SessionLobbyMode::SessionLobbyMode() : MenuMode(std::make_shared<SessionLobbyLayer>()) {}
 
-void sessionlobby_mode::enter()
+void SessionLobbyMode::enter()
 {
 	Application.set_cursor(GLFW_CURSOR_NORMAL);
 	Application.set_title(Global.AppName);
 	simulation::is_ready = false;
 	lastUpdate = std::chrono::steady_clock::now();
 	// back from the loading, which the server or a fault of the scenery ended
-	if (auto &client{network::mp_client::instance()}; client.is_active())
+	if (auto &client{network::SessionClient::Instance()}; client.IsActive())
 	{
-		lobby().SetMessage(client.is_rejected() ? client.status_text() : STR("The scenery couldn't be loaded, see the log."));
-		client.stop();
+		lobby().SetMessage(client.IsRejected() ? client.StatusText() : STR("The scenery couldn't be loaded, see the log."));
+		client.Stop();
 	}
 }
 
-bool sessionlobby_mode::update()
+bool SessionLobbyMode::update()
 {
 	auto const now{std::chrono::steady_clock::now()};
 	lobby().Update(std::chrono::duration<double>(now - std::exchange(lastUpdate, now)).count());

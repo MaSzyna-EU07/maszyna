@@ -38,22 +38,22 @@ constexpr std::size_t candidatesPerAxle{64};
 constexpr std::size_t nameBytes{256};
 
 // vehicles are taken off the scenery there
-bool removes_vehicles(TTrack const &track)
+bool removesVehicles(TTrack const &track)
 {
 	return (track.iCategoryFlag & 0x100) != 0;
 }
 
 // a track the axles on are sent without its name: it has none, or one whose letters another machine may write otherwise
-bool is_nameless(TTrack const &track)
+bool isNameless(TTrack const &track)
 {
 	std::string_view const name{track.name()};
 	return name.empty() || name == "none" || name.size() > nameBytes || std::ranges::any_of(name, [](unsigned char const c) { return c < 0x20 || c > 0x7E; });
 }
 
-TTrack *named_track(std::string const &name)
+TTrack *namedTrack(std::string const &name)
 {
 	TTrack *track = simulation::Paths.find(name);
-	return track != nullptr && !removes_vehicles(*track) ? track : nullptr;
+	return track != nullptr && !removesVehicles(*track) ? track : nullptr;
 }
 
 AxlePlace place_on(TTrack *track, RemoteAxle const &axle)
@@ -62,7 +62,7 @@ AxlePlace place_on(TTrack *track, RemoteAxle const &axle)
 }
 
 // whether the track has the way: the track itself, one of the two of a switch, or one of the ways across a crossing
-bool has_way(TTrack const &track, int const path)
+bool hasWay(TTrack const &track, int const path)
 {
 	if (track.SwitchExtension == nullptr || (track.eType != tt_Switch && track.eType != tt_Cross))
 	{
@@ -94,9 +94,9 @@ struct Pair
 };
 
 // the axle as it would stand on the track; none if there's no such place, or it isn't near the body or faces the other way
-std::optional<Candidate> candidate_on(TTrack *track, RemoteAxle const &axle, Body const &body)
+std::optional<Candidate> candidateOn(TTrack *track, RemoteAxle const &axle, Body const &body)
 {
-	if (!has_way(*track, axle.path))
+	if (!hasWay(*track, axle.path))
 	{
 		return std::nullopt;
 	}
@@ -116,14 +116,14 @@ std::optional<Candidate> candidate_on(TTrack *track, RemoteAxle const &axle, Bod
 	return Candidate{place, probe.pPosition};
 }
 
-std::vector<Candidate> candidates_of(RemoteAxle const &axle, std::vector<TTrack *> const &tracks, Body const &body)
+std::vector<Candidate> candidatesOf(RemoteAxle const &axle, std::vector<TTrack *> const &tracks, Body const &body)
 {
 	std::vector<Candidate> candidates;
 	if (!axle.track.empty())
 	{
-		if (TTrack *track = named_track(axle.track); track != nullptr)
+		if (TTrack *track = namedTrack(axle.track); track != nullptr)
 		{
-			if (auto const candidate = candidate_on(track, axle, body); candidate)
+			if (auto const candidate = candidateOn(track, axle, body); candidate)
 			{
 				candidates.push_back(*candidate);
 			}
@@ -136,11 +136,11 @@ std::vector<Candidate> candidates_of(RemoteAxle const &axle, std::vector<TTrack 
 		{
 			break;
 		}
-		if (track == nullptr || removes_vehicles(*track) || !is_nameless(*track))
+		if (track == nullptr || removesVehicles(*track) || !isNameless(*track))
 		{
 			continue;
 		}
-		if (auto const candidate = candidate_on(track, axle, body); candidate)
+		if (auto const candidate = candidateOn(track, axle, body); candidate)
 		{
 			candidates.push_back(*candidate);
 		}
@@ -149,7 +149,7 @@ std::vector<Candidate> candidates_of(RemoteAxle const &axle, std::vector<TTrack 
 }
 
 // how far the two axles are from those of the body [m], infinity when they can't be of it
-double misfit_of(glm::dvec3 const &frontAxle, glm::dvec3 const &rearAxle, Body const &body)
+double misfitOf(glm::dvec3 const &frontAxle, glm::dvec3 const &rearAxle, Body const &body)
 {
 	glm::dvec3 const between = frontAxle - rearAxle;
 	double const spacing = glm::length(between);
@@ -165,16 +165,16 @@ double misfit_of(glm::dvec3 const &frontAxle, glm::dvec3 const &rearAxle, Body c
 }
 
 // the best of the places on the tracks given; a track sent with its name is that one only
-Pair best_pair(std::vector<RemoteAxle> const &axles, std::vector<TTrack *> const &tracks, Body const &body)
+Pair bestPair(std::vector<RemoteAxle> const &axles, std::vector<TTrack *> const &tracks, Body const &body)
 {
-	auto const fronts = candidates_of(axles[0], tracks, body);
-	auto const rears = candidates_of(axles[1], tracks, body);
+	auto const fronts = candidatesOf(axles[0], tracks, body);
+	auto const rears = candidatesOf(axles[1], tracks, body);
 	Pair best;
 	for (Candidate const &front : fronts)
 	{
 		for (Candidate const &rear : rears)
 		{
-			if (double const misfit = misfit_of(front.position, rear.position, body); misfit < best.misfit)
+			if (double const misfit = misfitOf(front.position, rear.position, body); misfit < best.misfit)
 			{
 				best = Pair{AxlePlaces{front.place, rear.place}, misfit};
 			}
@@ -214,7 +214,7 @@ std::vector<TTrack *> tracks_around(AxlePlaces const &places)
 
 std::vector<TTrack *> tracks_near(glm::dvec3 const &position, double const reach)
 {
-	if (simulation::Region == nullptr || !is_finite_vec3(position) || !simulation::Region->point_inside(position))
+	if (simulation::Region == nullptr || !IsFiniteVec3(position) || !simulation::Region->point_inside(position))
 	{
 		return {};
 	}
@@ -232,7 +232,7 @@ std::vector<RemoteAxle> AxlesToSend(AxlePlaces const &places)
 		{
 			return {};
 		}
-		std::string const name = is_nameless(*place.track) ? std::string{} : place.track->name();
+		std::string const name = isNameless(*place.track) ? std::string{} : place.track->name();
 		axles.push_back(RemoteAxle{name, place.path, place.distance, place.direction < 0.0 ? -1.0 : 1.0});
 	}
 	return axles;
@@ -245,7 +245,7 @@ std::optional<AxlePlaces> NearestPlaces(glm::dvec3 const &position, glm::dvec3 c
 	double distance2{nearestReach * nearestReach};
 	for (TTrack *track : tracks_near(position, nearestReach))
 	{
-		auto const segment = track != nullptr && !removes_vehicles(*track) && track->eType != tt_Cross ? track->CurrentSegment() : nullptr;
+		auto const segment = track != nullptr && !removesVehicles(*track) && track->eType != tt_Cross ? track->CurrentSegment() : nullptr;
 		if (!segment)
 		{
 			continue;
@@ -277,7 +277,7 @@ std::optional<AxlePlaces> NearestPlaces(glm::dvec3 const &position, glm::dvec3 c
 	    AxlePlace{nearest, path, distance - direction * halfSpacing, direction, 0, 0}};
 }
 
-std::optional<AxlePlaces> AxleTracks::Find(remote_vehicle_state const &state, double const spacing, RateLimit &searches)
+std::optional<AxlePlaces> AxleTracks::Find(RemoteVehicleState const &state, double const spacing, RateLimit &searches)
 {
 	if (settled && axles == state.axles && position == state.pos && front == state.front)
 	{
@@ -291,16 +291,16 @@ std::optional<AxlePlaces> AxleTracks::Find(remote_vehicle_state const &state, do
 	return places;
 }
 
-std::optional<AxlePlaces> AxleTracks::look(remote_vehicle_state const &state, double const spacing, RateLimit &searches)
+std::optional<AxlePlaces> AxleTracks::look(RemoteVehicleState const &state, double const spacing, RateLimit &searches)
 {
 	if (!state.axles[0].track.empty() && !state.axles[1].track.empty())
 	{
-		AxlePlaces const sent{place_on(named_track(state.axles[0].track), state.axles[0]), place_on(named_track(state.axles[1].track), state.axles[1])};
+		AxlePlaces const sent{place_on(namedTrack(state.axles[0].track), state.axles[0]), place_on(namedTrack(state.axles[1].track), state.axles[1])};
 		bool const fit = TDynamicObject::FitOf(sent, state.pos, state.front) != TDynamicObject::PlacesFit::elsewhere;
 		return fit ? std::optional{sent} : std::nullopt;
 	}
 	Body const body{state.pos, state.front, spacing};
-	Pair best = places ? best_pair(state.axles, tracks_around(*places), body) : Pair{};
+	Pair best = places ? bestPair(state.axles, tracks_around(*places), body) : Pair{};
 	double const wait = best.misfit < noMisfit ? betterDistance : anyDistance;
 	bool const looked = searchedAt && glm::distance(state.pos, *searchedAt) < wait;
 	if (best.misfit > goodMisfit && !looked)
@@ -308,7 +308,7 @@ std::optional<AxlePlaces> AxleTracks::look(remote_vehicle_state const &state, do
 		if (searches.Take())
 		{
 			searchedAt = state.pos;
-			best = best_pair(state.axles, tracks_near(state.pos, axleReach), body);
+			best = bestPair(state.axles, tracks_near(state.pos, axleReach), body);
 		}
 		else
 		{
@@ -333,7 +333,7 @@ struct Way
 
 // the tracks an axle went along by the distance (below 0: back), with the first and the last one. where the switches are set another way
 // than it went, only the last one is known
-std::vector<Way> way_between(TDynamicObject &vehicle, AxlePlace const &from, AxlePlace const &to, double const distance)
+std::vector<Way> wayBetween(TDynamicObject &vehicle, AxlePlace const &from, AxlePlace const &to, double const distance)
 {
 	std::vector<TTrackFollower::Passage> passages;
 	TTrackFollower probe;
@@ -398,7 +398,7 @@ void TrackEvents::Placed(TDynamicObject &vehicle, double const speed, bool const
 	}
 	else
 	{
-		for (auto const &[on, toEnd] : way_between(vehicle, from, to, forward ? distance : -distance))
+		for (auto const &[on, toEnd] : wayBetween(vehicle, from, to, forward ? distance : -distance))
 		{
 			pass(vehicle, *on, toEnd, driver);
 		}

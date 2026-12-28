@@ -497,3 +497,18 @@ msgstr "może to wysłać tylko dyżurny"
 
 msgid "your account is muted"
 msgstr "Twoje konto jest wyciszone"
+
+msgid "A multiplayer session isn't saved, and no saved game is loaded in it."
+msgstr "Gry wieloosobowej nie można zapisać ani wczytać w niej zapisanej gry."
+
+msgid "Your train has more than {} vehicles: the other players don't see the rest of it."
+msgstr "Twój skład ma więcej pojazdów niż {}: inni gracze nie widzą pozostałych."
+
+msgid "There is no scenery \"{}\" here. Choose one from the list."
+msgstr "Nie ma tu scenerii „{}”. Wybierz ją z listy."
+
+msgid "There is no train \"{}\" in this scenery. Choose one from the list."
+msgstr "W tej scenerii nie ma pojazdu „{}”. Wybierz go z listy."
+
+msgid "The train \"{}\" couldn't be found in the scenery: you only look on."
+msgstr "Nie znaleziono w scenerii pojazdu „{}”: jesteś tylko obserwatorem."

@@ -31,8 +31,8 @@ class SessionPanel
 	void renderChat();
 	void renderChatInput();
 
-	text_field<129> password;
-	text_field<301> line;
+	TextField<129> password;
+	TextField<301> line;
 	bool chatOpen{false};
 	bool chatFocus{false}; // the next frame puts the keyboard in the line of the chat
 };

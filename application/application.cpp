@@ -1343,9 +1343,9 @@ bool eu07_application::push_mode(mode const Mode)
 		if (Mode == editor)
 			m_modes[Mode] = std::make_shared<editor_mode>();
 		if (Mode == sessionlobby)
-			m_modes[Mode] = std::make_shared<sessionlobby_mode>();
+			m_modes[Mode] = std::make_shared<SessionLobbyMode>();
 		if (Mode == adminpanel)
-			m_modes[Mode] = std::make_shared<adminpanel_mode>();
+			m_modes[Mode] = std::make_shared<AdminPanelMode>();
 
 		if (!m_modes[Mode]->init())
 			return false;
@@ -1747,12 +1747,12 @@ std::string setUpMultiplayer(std::span<char const *const> const Arguments)
 	settings.enabled = true;
 	settings.admin = options->admin;
 	settings.insecure = options->insecure;
-	settings.use_tls = network::IsEncrypted(options->server);
-	settings.tls_optional = settings.use_tls && options->server.scheme == network::ServerScheme::none;
+	settings.useTls = network::IsEncrypted(options->server);
+	settings.tls_optional = settings.useTls && options->server.scheme == network::ServerScheme::none;
 	settings.host = options->server.host;
 	settings.port = options->port;
 	settings.login = options->login;
-	if (settings.use_tls && false == network::mp_websocket::TlsSupported())
+	if (settings.useTls && false == network::WebSocket::TlsSupported())
 	{
 		// a host other than this machine given without ws:// is taken as wss://
 		return "--ip: there is no TLS for wss:// here (a server given without a scheme is wss:// unless it is this machine): install libcurl, or give ws:// or "
