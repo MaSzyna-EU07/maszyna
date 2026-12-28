@@ -456,3 +456,16 @@ cParser::getToken<bool>( bool const ToLower, const char *Break );
 template<>
 std::string
 cParser::getToken<std::string>( bool const ToLower, const char *Break );
+
+// extracts a group of <key, value> pairs from provided data stream
+// NOTE: expects no more than single pair per line
+template <typename MapType_> void deserialize_map(MapType_ &Map, cParser &Input)
+{
+
+	while (Input.ok() && !Input.eof())
+	{
+		auto const key{Input.getToken<typename MapType_::key_type>(false)};
+		auto const value{Input.getToken<typename MapType_::mapped_type>(false, "\n")};
+		Map.emplace(key, value);
+	}
+}

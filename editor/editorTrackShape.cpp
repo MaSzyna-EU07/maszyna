@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSwitchCurve.hpp"
 
 #include "world/Track.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 
 #include <algorithm>
 #include <cmath>

@@ -2180,6 +2180,14 @@ that line end is inside its words.
   the statement that made it (uint64, 0 for one of the whole package) and the name, one entry a name of a kind (of a repeated
   name the item the tables find by it, with its own region), so that a load by regions finds what an event names rather than binding regions by names ahead; each list with a uint32
   count ahead, the numbers of the launcher as float32. Layout 1 is read too, with no names; an index the editor writes has none.
+  The mark of the streaming is what the last compile knew, and a package, a definition or a script may have been edited since: at
+  `FirstInit` the load asks the rule of the compile again of what it has read (`make_referred_models()`), and the marked models which
+  something else refers to by then, or which another model shares its name with, are made at the start. A model nothing referred to at
+  the compile is in the tiles of the surroundings, and in no index: when an event, a signal, a support of the catenary, a new turntable
+  or a Lua script (`model_settexture_n`) names a model the load hasn't, the files of the tiles are read through for it, on threads, and
+  the model is made at the start, its tile leaving it out as it is streamed (`make_surroundings_models()`). With every name found no
+  tile is read. A name which is nowhere has them read at each load, until the reference is mended, and so has a script which builds the
+  name it gives to `model_settexture_n`, or keeps it in a variable, as what it names isn't known ahead.
   In the text form a name is a line `name <kind> <region> <streamed> <name>`, which the text a starter reads leaves out. It holds no statement and no text of a file: the stored scenario and the stored files
   hold those as records, and `eu07 -scenario-index` puts them back into the text a starter reads. A file of the text form, written before, is read too
   (`scenario_index::Decode()`). A starter gets the text form from `eu07 -scenario-index <scenery folder> <scenario> <file>`; StarterNG
@@ -2578,7 +2586,7 @@ it reads and writes exactly what the game does. It is built with the game on Win
   `endevent` after it (with a value missing it takes `endevent` for the value and, in a scenery, reads on into what follows), no
   comment after it left open. A statement without its `endevent` ends ahead of the next statement starting a line (`event`,
   `node`); it is listed as refused, and a delete takes it alone. A name it refers to that no event or node of the package has is a
-  warning, not a refusal, as it may be in another package. A new event goes into the run of the first node it names, or into the
+  warning, not a refusal, as it may be in another package. A new event goes into the run of the first node of the logic it names, or into the
   last run of the logic of the package, as the editor puts a new node at the end of a map file, ahead of the lines that close the
   origin and the scale of the run (`endscale`, `endorigin`), so that it is read with the run's transformation; a deleted one takes
   its line with it, and a statement edited to end in a `//` comment gets a line end when something follows it on its line. A

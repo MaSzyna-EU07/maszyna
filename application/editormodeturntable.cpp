@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/layerstore.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "world/Event.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"

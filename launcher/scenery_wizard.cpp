@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorPlaces.hpp"
 #include "editor/project/projectFile.hpp"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "rendering/renderer.h"

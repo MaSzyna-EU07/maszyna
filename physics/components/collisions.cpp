@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -194,17 +194,17 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	// physics.collisions new: past the buffers the ends of rail vehicles crush (collision.h); a hit the steel takes stays
 	// the legacy one, and so do the collisions of the road vehicles (the traffic of a scenery), with the legacy rule
 	auto const rails{TestFlag(CategoryFlag, 1) && TestFlag(othervehicle->CategoryFlag, 1)};
-	auto const crushing{Global.collisions == global_settings::collision_model::physical && rails};
+	auto const crushing{Global.collisions == GlobalSimulation::collision_model::physical && rails};
 	// physics.collisions.road: two road vehicles on a lane, one running into the other: a bump keeps the legacy exchange of the
 	// momentum, a hit past the safe speed (the wreck speed of vehicle/roadcontact.h, 15 km/h too) makes wrecks of both
-	auto const roads{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad && false == TestFlag(CategoryFlag, 1) &&
+	auto const roads{Global.collisions == GlobalSimulation::collision_model::physical && Global.collisionsRoad && false == TestFlag(CategoryFlag, 1) &&
 	                 false == TestFlag(othervehicle->CategoryFlag, 1)};
 	if (crushing && (thiscoupler.hit_handled || crush_hit(End, dt)))
 	{
 		return;
 	}
 	// physics.collisions monitor: the legacy collision follows, the log tells what the crush would be
-	if (Global.collisions == global_settings::collision_model::monitor && rails)
+	if (Global.collisions == GlobalSimulation::collision_model::monitor && rails)
 	{
 		crush_hit(End, dt);
 	}
@@ -586,7 +586,7 @@ void physics::Vehicle::CrushHit::solve(bool const physical, double const dt)
 	input.stiffness = steel_stiffness(coupler, otherCoupler);
 	input.springs = compression_at(coupler, end);
 	// the monitor takes the whole hit at once, over a second, longer than the crush of any hit lasts
-	input.dt = Global.collisions == global_settings::collision_model::monitor ? 1.0 : dt;
+	input.dt = Global.collisions == GlobalSimulation::collision_model::monitor ? 1.0 : dt;
 	input.start_velocity = coupler.closing;
 	// the crush takes only what the hit brings past what the buffers of EN 15551 of both ends take in. an automatic
 	// coupler (or its adapter) has no buffers at the side: its draft gear takes in what its springs of the .fiz do
@@ -817,7 +817,7 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 		return false;
 	}
 	pair.solve(physical, dt);
-	if (Global.collisions == global_settings::collision_model::monitor)
+	if (Global.collisions == GlobalSimulation::collision_model::monitor)
 	{
 		pair.tellMonitored();
 		return false;
@@ -838,7 +838,7 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 
 void physics::Vehicle::check_pushed_off(double const dt, double const Distance)
 {
-	if (Global.collisions != global_settings::collision_model::physical || false == Global.crash_damage || DamageFlag.HasAll(VehicleDamage::derailed) || false == TestFlag(CategoryFlag, 1) ||
+	if (Global.collisions != GlobalSimulation::collision_model::physical || false == Global.crash_damage || DamageFlag.HasAll(VehicleDamage::derailed) || false == TestFlag(CategoryFlag, 1) ||
 	    DebugModeFlag)
 	{
 		pushed_off_monitor.reset();
@@ -1022,7 +1022,7 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 	{
 		return;
 	}
-	auto const physical{Global.derailment == global_settings::derailment_model::physical};
+	auto const physical{Global.derailment == GlobalSimulation::derailment_model::physical};
 	// physics.derailment.trustlimits: on a track whose limit the curve alone doesn't take, a defect of the scenery, the
 	// curve and the couplings derail nothing under its trusted speed (derailment.h)
 	auto const trusted{physical && Global.derailment_trust_limits &&
@@ -1145,7 +1145,7 @@ void physics::Vehicle::Derail(DerailReason const Reason)
 	// physics.collisions new: the vehicles coupled to it lose the speed with it. the cut in a step stands for the
 	// train coming to a stop with the vehicle; the coupled ones keeping their speed would run into it at a third of
 	// the speed of the train, and crush their ends and ride up onto it for a hit no train had
-	if (Global.collisions == global_settings::collision_model::physical && TestFlag(CategoryFlag, 1))
+	if (Global.collisions == GlobalSimulation::collision_model::physical && TestFlag(CategoryFlag, 1))
 	{
 		change_train_velocity(travelSpeed - velocity);
 	}
@@ -1160,7 +1160,7 @@ void physics::Vehicle::Derail(DerailReason const Reason)
 	}
 	// physics.derailment new: off the end of the track the vehicle runs on straight on its wheels, sliding on the
 	// ground as the vehicles the criteria derail do, and its brake hoses tear
-	if (Reason == END_OF_TRACK && Global.derailment == global_settings::derailment_model::physical && TestFlag(CategoryFlag, 1))
+	if (Reason == END_OF_TRACK && Global.derailment == GlobalSimulation::derailment_model::physical && TestFlag(CategoryFlag, 1))
 	{
 		derailOutcome = derailment::outcome::off_rails;
 		derailCause = derail_motion::cause::end_of_track;
@@ -1180,7 +1180,7 @@ void physics::Vehicle::noteDerailment(derailment::reason const Reason)
 
 bool physics::Vehicle::leaves_track() const
 {
-	if (Global.derailment != global_settings::derailment_model::physical || false == DamageFlag.HasAll(VehicleDamage::derailed) || derailOutcome == derailment::outcome::none ||
+	if (Global.derailment != GlobalSimulation::derailment_model::physical || false == DamageFlag.HasAll(VehicleDamage::derailed) || derailOutcome == derailment::outcome::none ||
 	    OffTrack.active())
 	{
 		return false;
@@ -1235,7 +1235,7 @@ void physics::Vehicle::WreckOnRoad(std::string_view const Why)
 	{
 		return;
 	}
-	if (Global.derailment == global_settings::derailment_model::physical)
+	if (Global.derailment == GlobalSimulation::derailment_model::physical)
 	{
 		derailOutcome = derailment::outcome::off_rails;
 		derailCause = derail_motion::cause::road;
@@ -1274,7 +1274,7 @@ double physics::Vehicle::EndGivesAt(VehicleEnd const End) const
 
 void physics::Vehicle::pull_off(int const Side, double const Acceleration, std::string const &Why)
 {
-	if (Global.derailment != global_settings::derailment_model::physical || false == DamageFlag.Set(VehicleDamage::derailed))
+	if (Global.derailment != GlobalSimulation::derailment_model::physical || false == DamageFlag.Set(VehicleDamage::derailed))
 	{
 		return;
 	}

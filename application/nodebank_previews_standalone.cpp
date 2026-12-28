@@ -4,7 +4,7 @@
 #include "model/AnimModel.h"
 #include "rendering/renderer.h"
 #include "scene/scenenode.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"

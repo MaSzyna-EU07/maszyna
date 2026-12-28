@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stop_token>
 #include <string_view>
@@ -385,6 +386,8 @@ void make_statement( surroundings_stream &Stream, stream_tile &Tile, world_load:
     // of a region of the logic, what places and what only shows: the rest was made with the scenery
     if( Tile.logic && false == ( Statement.Shows() || Statement.Places() ) ) { return; }
     if( Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] == kind_once ) { return; }
+    // a model the scenery refers to since it was compiled stands already (state_serializer::make_surroundings_models())
+    if( world_load::MadeAtStart( Statement ) ) { return; }
     state_serializer::tile_made made;
     made.again = Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] != kind_unknown;
     auto &region { *Region };
@@ -691,6 +694,27 @@ void add_surroundings( std::string const &Package, std::vector<std::string> cons
         stream.middles.push_back( *middle );
         stream.sides.push_back( tile_side );
         stream.loaded.push_back( false );
+    }
+}
+
+std::vector<std::pair<std::string, std::string>> SurroundingsFiles() {
+
+    std::vector<std::pair<std::string, std::string>> files;
+    for( auto const &tile : state().stream.tiles ) {
+        files.emplace_back( tile.package, tile.file );
+    }
+    return files;
+}
+
+void leave_out_surroundings( std::vector<std::size_t> const &Places ) {
+
+    auto &stream { state().stream };
+    for( auto const place : Places | std::views::reverse ) {
+        auto const offset { static_cast<std::ptrdiff_t>( place ) };
+        stream.tiles.erase( stream.tiles.begin() + offset );
+        stream.middles.erase( stream.middles.begin() + offset );
+        stream.sides.erase( stream.sides.begin() + offset );
+        stream.loaded.erase( stream.loaded.begin() + offset );
     }
 }
 

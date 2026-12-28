@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "vehicle/Driver.h"

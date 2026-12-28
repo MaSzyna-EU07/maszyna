@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/editormodeselftest.h"
+#include "application/editormodeterrainmodel.h"
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorSettings.hpp"
@@ -931,10 +932,10 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 	else
 	{
 		shown_state shown{m_switch.status, ui()->refusal_shown(), ui()->status_line(), m_lay.mouse,
-		                  {{"grow", m_nmt_state.grow},
-		                   {"area", nmt_area()},
-		                   {"prompt", m_nmt_state.prompt},
-		                   {"loading", m_nmt_state.offer_loading},
+		                  {{"grow", terrainModel->GrowsWhileLaying()},
+		                   {"area", terrainModel->IsAreaOn()},
+		                   {"prompt", terrainModel->IsOffering()},
+		                   {"loading", terrainModel->IsOfferLoading()},
 		                   {"question", ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)}},
 		                  {{"on", m_orthophoto.enabled()}, {"chosen", m_orthophoto_chosen}, {"zoom4k", m_orthophoto.zoom_hires()}, {"tracksover", m_track_lines_drawn > 0}},
 		                  tool_name(ui()->mode()),

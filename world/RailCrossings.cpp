@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/TrackRails.h"
 #include "world/TrackFeatures.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "simulation/simulation.h"
 #include "scene/scene.h"
 

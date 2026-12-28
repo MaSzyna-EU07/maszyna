@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "editor/editorRecords.hpp"
+#include "application/editormodeterrainmodel.h"
 #include "application/editorprojection.h"
 #include "application/editorgestures.h"
 #include "application/editormodeshared.h"
@@ -1191,8 +1192,8 @@ void editor_mode::profile_sample_model()
 	state.model_polled = ImGui::GetTime();
 	if (samples.empty() || false == state.show_model)
 		return;
-	nmt_locate();
-	if (false == m_nmt.placed())
+	terrainModel->Locate();
+	if (false == terrainModel->Model().placed())
 		return;
 	// the squares along the route, not all those under the rectangle around it: a long line crosses the grid
 	std::size_t constexpr run{200};
@@ -1205,20 +1206,20 @@ void editor_mode::profile_sample_model()
 			low = glm::min(low, glm::dvec2{samples[i].position.x, samples[i].position.z});
 			high = glm::max(high, glm::dvec2{samples[i].position.x, samples[i].position.z});
 		}
-		if (false == m_nmt.request(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}))
+		if (false == terrainModel->Model().request(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}))
 			state.model_waiting = true;
 	}
 	std::vector<double> differences;
 	for (std::size_t i = 0; i < samples.size(); ++i)
-		if (double height; m_nmt.height(samples[i].position.x, samples[i].position.z, height))
+		if (double height; terrainModel->Model().height(samples[i].position.x, samples[i].position.z, height))
 		{
 			state.model[i] = height;
 			differences.push_back(samples[i].position.y - height);
 		}
 	// a scenery put onto the model lies at its heights, or as far from them as the model was found to lie from it; one built at
 	// heights of its own, never put onto it, is compared by the shape: the model goes as far as the route lies from it
-	auto offset{m_nmt_state.offset};
-	if (false == m_nmt_state.fitted && false == differences.empty())
+	auto offset{terrainModel->Offset()};
+	if (false == terrainModel->IsFitted() && false == differences.empty())
 	{
 		std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
 		if (auto const median{differences[differences.size() / 2]}; std::abs(median) > 30.0)
@@ -2093,11 +2094,11 @@ void editor_mode::profile_follow_terrain(std::size_t const Edits)
 	auto const &modifiers{m_streamer.modifiers()};
 	auto const has = [&modifiers](std::string const &Name) { return std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return Modifier.name == Name; }); };
 	auto const shaped{has(route) || (false == state.earthworks.modifier.empty() && has(state.earthworks.modifier))};
-	auto const own{std::ranges::any_of(tracks, [this](TTrack const *Track) { return nmt_has_formation(*Track); })};
+	auto const own{std::ranges::any_of(tracks, [this](TTrack const *Track) { return terrainModel->HasFormation(*Track); })};
 	auto status{state.status};
 	std::size_t laid{0};
 	if (false == shaped || own)
-		laid = nmt_shape_tracks(&tracks);
+		laid = terrainModel->ShapeTracks(&tracks);
 	if (shaped)
 	{
 		profile_shape_ground();
@@ -2869,7 +2870,7 @@ void editor_mode::render_profile_toolbar()
 	next(4.0f, pill(STR_C("Terrain")));
 	pill_toggle(STR_C("Terrain"), kTerrain, state.show_terrain);
 	item_tooltip("Shows in the plot the ground under the route as it is now in the scenery");
-	if (m_nmt.placed())
+	if (terrainModel->Model().placed())
 	{
 		next(4.0f, pill(STR_C("Terrain model")));
 		if (pill_toggle(STR_C("Terrain model"), kModel, state.show_model))

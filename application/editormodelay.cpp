@@ -10,6 +10,7 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterrainmodel.h"
 #include "editor/editorSettings.hpp"
 #include "application/editoruilayer.h"
 #include "application/editorcommandmenu.h"
@@ -3124,7 +3125,7 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	if (nmt_fit_laid(tool.history, end))
 		tool.status += "\n" + STR("The grade line of the whole track laid in a row fitted to the terrain model, as the tracks go onto the terrain");
 	m_nmt_state.laying = false;
-	nmt_check_buried(tool.history);
+	terrainModel->CheckBuried(tracks_made_since(tool.history));
 	WriteLog("Editor: " + tool.status, logtype::generic);
 	auto const traced{false == tool.modes.empty() && tool.modes.back() == lay_mode::traced};
 	auto const sigma{tool.sigmas.empty() ? 0.0 : tool.sigmas.back()};
@@ -3224,7 +3225,7 @@ void editor_mode::lay_finish_on_ground(editor_track::snap_target const &End)
 	auto &tool{m_lay};
 	lay_settle_heights();
 	// the model is placed by the growing of the terrain, every half a second: the points clicked and Enter pressed sooner wait as well
-	if (m_nmt_state.grow)
+	if (terrainModel->GrowsWhileLaying())
 		nmt_locate();
 	// a point clicked before the terrain under it came, the terrain still on its way: laid once it's there, not at the height guessed
 	if (lay_terrain_coming())
@@ -3275,16 +3276,15 @@ void editor_mode::lay_settle_heights()
 bool editor_mode::lay_terrain_coming_at(std::size_t const Index) const
 {
 	auto const &tool{m_lay};
-	auto const &state{m_nmt_state};
-	if (Index >= tool.points.size() || false == state.grow || false == m_nmt.placed())
+	if (Index >= tool.points.size() || false == terrainModel->GrowsWhileLaying() || false == terrainModel->Model().placed())
 		return false;
 	auto const &point{tool.points[Index]};
 	auto const chunk{heightmap::chunk_at(point.x, point.z)};
-	if (std::find(state.pending.begin(), state.pending.end(), chunk) != state.pending.end())
+	if (std::ranges::find(terrainModel->Pending(), chunk) != terrainModel->Pending().end())
 		return true;
 	// not asked for yet: the terrain grows around the cursor every half a second, within the area the terrain is downloaded for
 	auto const at{plan_of(point)};
-	return false == m_streamer.exists(chunk) && false == state.given_up.contains(chunk) && in_download_area(at - glm::dvec2{1.0}, at + glm::dvec2{1.0});
+	return false == m_streamer.exists(chunk) && false == terrainModel->IsGivenUp(chunk) && in_download_area(at - glm::dvec2{1.0}, at + glm::dvec2{1.0});
 }
 
 editorSettings::lay_heights editor_mode::lay_heights_now() const
@@ -3528,6 +3528,21 @@ alignment::limits editor_mode::laying_norms() const
 	auto norms{m_route.design.norms};
 	norms.checked = true;
 	return norms;
+}
+
+alignment::transition_shape editor_mode::laying_shape() const
+{
+	return m_route.design.shape;
+}
+
+editor_track::path_style const &editor_mode::laying_style() const
+{
+	return m_lay.style;
+}
+
+void editor_mode::laying(bool const Under)
+{
+	m_nmt_state.laying = Under;
 }
 
 std::uint64_t editor_mode::history_top() const
@@ -3811,7 +3826,7 @@ void editor_mode::render_lay_texture(int const Kind, char const *Label, std::str
 		ImGui::EndCombo();
 	}
 	item_tooltip(Kind == 0 ? "Texture of the rails.\nA material dragged from the texture browser can be dropped here" : "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here");
-	if (std::string dropped; material_drop(dropped))
+	if (std::string dropped; MaterialDrop(dropped))
 		Value = dropped;
 	ImGui::PopID();
 }
@@ -3839,7 +3854,7 @@ void editor_mode::render_lay_ui()
 	auto &tool{m_lay};
 	auto const state{lay_panel_state()};
 	render_lay_step(state);
-	render_nmt_offer_line();
+	terrainModel->RenderOfferLine();
 	if (state == lay_state::clicking || state == lay_state::extending)
 	{
 		render_lay_quality();

@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "environment/moon.h"
 #include "environment/degrees.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 #include "simulation/simulationtime.h"
 

@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "editor/editorIncludeInfo.hpp"

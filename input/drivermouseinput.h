@@ -94,6 +94,10 @@ public:
     // returns pair of bindings associated with specified cab control
     static std::pair<user_command, user_command>
         bindings( std::string const &Control );
+    // works the cab control with the label as a click of the left button does, pressed and let go at once. does nothing for one the
+    // mouse drags, or without a command, and returns false
+    static bool
+        Click( std::string const &Control );
 
 private:
 // types

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/modelview.h"
 
 #include "application/editorprojection.h"
+#include "application/uistyle.h"
 
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -3164,7 +3165,7 @@ void eu07m_model_panel::render_gizmo(glm::dmat4 const &Placement, glm::dvec3 con
 	ImGuiIO const &io{ImGui::GetIO()};
 	ImGuizmo::SetRect(0.f, 0.f, io.DisplaySize.x, io.DisplaySize.y);
 	auto const view{GfxRenderer->Camera_View_Matrix()};
-	auto const projection{editor_mode::projection_matrix(io.DisplaySize.y > 0.f ? io.DisplaySize.x / io.DisplaySize.y : 1.f)};
+	auto const projection{EditorProjection(io.DisplaySize.y > 0.f ? io.DisplaySize.x / io.DisplaySize.y : 1.f)};
 	// the model in the space of the camera, its position taken off, as the gizmo of the editor works
 	auto const model{glm::translate(glm::dmat4{1.0}, -Camera) * Placement};
 	auto matrix{glm::mat4{model * model_space(*target)}};

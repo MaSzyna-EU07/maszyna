@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormodesrk.h"
+#include "application/editorcommandmenu.h"
 #include "application/editorgestures.h"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"

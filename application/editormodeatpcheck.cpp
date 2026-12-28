@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeatpetcs.h"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"

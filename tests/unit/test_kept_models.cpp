@@ -45,6 +45,13 @@ TEST_CASE("kept models: what the events set of a model not made is kept by its n
 	CHECK(simulation::kept_models::Of("sem1") == nullptr);
 	CHECK_FALSE(simulation::kept_models::Take("sem1").has_value());
 
-	simulation::kept_models::Clear();
+	// one made at the start after all
+	simulation::kept_models::Expect("sem2");
+	simulation::kept_models::Unexpect("sem1");
+	simulation::kept_models::Unexpect("sem3");
 	CHECK_FALSE(simulation::kept_models::Expected("sem1"));
+	CHECK(simulation::kept_models::Expected("sem2"));
+
+	simulation::kept_models::Clear();
+	CHECK_FALSE(simulation::kept_models::Expected("sem2"));
 }

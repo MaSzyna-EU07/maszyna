@@ -24,7 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Traction.h"
 #include "world/EvLaunch.h"
 #include "world/Event.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"

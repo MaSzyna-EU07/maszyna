@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterrainmodel.h"
+#include "application/editormodeterraintools.h"
 #include "editor/editorTrackBed.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
@@ -352,8 +354,8 @@ struct editor_mode::selftest_fit_places
 			track_place const here{point, glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : glm::dvec2{1.0, 0.0}, track};
 			all.push_back(here);
 			places[timber_cell(point)].push_back(here);
-			if (double height; editor.m_nmt.height(point.x, point.z, height))
-				off_model.add(point.y - (height + editor.m_nmt_state.offset + track->rail_height()), point);
+			if (double height; editor.terrainModel->Model().height(point.x, point.z, height))
+				off_model.add(point.y - (height + editor.terrainModel->Offset() + track->rail_height()), point);
 		}
 	}
 
@@ -544,27 +546,26 @@ editor_mode::selftest_result editor_mode::selftest_ortho_settings(std::istringst
 
 void editor_mode::selftest_nmt_setting(std::string_view const key, double const value)
 {
-	auto &state{m_nmt_state};
 	if (key == "band")
-		state.band = std::clamp(value, 50.0, 3000.0);
+		terrainModel->SetBand(std::clamp(value, 50.0, 3000.0));
 	else if (key == "around")
 		m_terrain_add_count = std::clamp(static_cast<int>(value), 1, 8);
 	else if (key == "shape")
-		state.shape = value != 0.0;
+		terrainModel->SetShapesTracks(value != 0.0);
 	else if (key == "common")
-		state.common = value != 0.0;
+		m_nmt_state.common = value != 0.0;
 	else if (key == "follow")
-		state.follow = value != 0.0;
+		terrainModel->SetFollowsTracks(value != 0.0);
 	else if (key == "offset")
-		state.offset = value;
+		terrainModel->SetOffset(value, terrainModel->IsFitted());
 	else if (key == "fitted")
-		state.fitted = value != 0.0;
+		terrainModel->SetOffset(terrainModel->Offset(), value != 0.0);
 	else if (key == "grow")
-		state.grow = value != 0.0; // for the run only, as area: the setting isn't touched, so the tester's own file stays as it was
+		terrainModel->SetGrowsWhileLaying(value != 0.0); // for the run only, as area: the setting isn't touched, so the tester's own file stays as it was
 	else if (key == "area")
-		m_area_terrain.run_only = value != 0.0; // for the run only: the setting isn't touched, so no save keeps it
+		terrainModel->SetAreaForRun(value != 0.0); // for the run only: the setting isn't touched, so no save keeps it
 	else if (key == "hold")
-		state.held = value != 0.0; // the terrain held back: the chunks waiting aren't made, the model isn't read for the ground
+		terrainModel->Hold(value != 0.0); // the terrain held back: the chunks waiting aren't made, the model isn't read for the ground
 }
 
 // nmtsettings <key> <value>...
@@ -572,13 +573,13 @@ editor_mode::selftest_result editor_mode::selftest_nmt_settings(std::istringstre
 {
 	// as the terrain panel changes them, kept with the editor the next frame (keep_nmt_settings); the terrain while laying and
 	// the area for the run only, the settings of the tester's own editor left as they are
-	auto const &state{m_nmt_state};
+	auto const &model{*terrainModel};
 	std::string key;
 	double value{0.0};
 	while (words >> key >> value)
 		selftest_nmt_setting(key, value);
-	WriteLog(format("SELFTEST nmtsettings band %.0f around %d shape %d follow %d grow %d offset %+.2f fitted %d hold %d", state.band, m_terrain_add_count, state.shape ? 1 : 0, state.follow ? 1 : 0, state.grow ? 1 : 0, state.offset,
-	                state.fitted ? 1 : 0, state.held ? 1 : 0));
+	WriteLog(format("SELFTEST nmtsettings band %.0f around %d shape %d follow %d grow %d offset %+.2f fitted %d hold %d", model.Band(), m_terrain_add_count, model.ShapesTracks() ? 1 : 0, model.FollowsTracks() ? 1 : 0, model.GrowsWhileLaying() ? 1 : 0, model.Offset(),
+	                model.IsFitted() ? 1 : 0, model.IsHeld() ? 1 : 0));
 	return selftest_result::handled;
 }
 
@@ -591,7 +592,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_layers(std::string_vi
 		words >> paused;
 		m_area_paused = paused != 0;
 		m_orthophoto.area_paused(m_area_paused);
-		m_nmt.prefetch_paused(m_area_paused);
+		terrainModel->Model().prefetch_paused(m_area_paused);
 		WriteLog(format("SELFTEST orthoareapause %d", paused));
 		return selftest_result::handled;
 	}
@@ -646,14 +647,14 @@ editor_mode::selftest_result editor_mode::selftest_terrain_layers(std::string_vi
 // the chunks still waiting for the model: their place and the squares of the model they wait for
 void editor_mode::selftest_log_pending()
 {
-	WriteLog(format("SELFTEST nmtpending: %zu chunks, %zu made, model waiting %zu, fitting %d, stage %d, under %d, status %s", m_nmt_state.pending.size(), m_nmt_state.made, m_nmt.waiting(), m_nmt_state.fitting ? 1 : 0, static_cast<int>(m_nmt_state.stage), m_nmt_state.under ? 1 : 0, m_nmt_state.status.c_str()));
-	for (auto const &key : m_nmt_state.pending)
+	WriteLog(format("SELFTEST nmtpending: %zu chunks, %zu made, model waiting %zu, fitting %d, stage %d, under %d, status %s", terrainModel->Pending().size(), terrainModel->MadeCount(), terrainModel->Model().waiting(), terrainModel->IsFitting() ? 1 : 0, static_cast<int>(m_nmt_state.stage), terrainModel->IsUnder() ? 1 : 0, terrainModel->Status().c_str()));
+	for (auto const &key : terrainModel->Pending())
 	{
 		auto const low{heightmap::chunk_corner(key)};
 		auto const high{low + glm::dvec2{heightmap::chunk_size}};
 		double height{0.0};
-		auto const known{m_nmt.height(0.5 * (low.x + high.x), 0.5 * (low.y + high.y), height)};
-		WriteLog(format("SELFTEST nmtpending chunk %d,%d at %.0f..%.0f %.0f..%.0f: exists %d, model in %d, height in the middle %d %.2f", key.first, key.second, low.x, high.x, low.y, high.y, m_streamer.exists(key) ? 1 : 0, m_nmt.request(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}) ? 1 : 0, known ? 1 : 0, height));
+		auto const known{terrainModel->Model().height(0.5 * (low.x + high.x), 0.5 * (low.y + high.y), height)};
+		WriteLog(format("SELFTEST nmtpending chunk %d,%d at %.0f..%.0f %.0f..%.0f: exists %d, model in %d, height in the middle %d %.2f", key.first, key.second, low.x, high.x, low.y, high.y, m_streamer.exists(key) ? 1 : 0, terrainModel->Model().request(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}) ? 1 : 0, known ? 1 : 0, height));
 	}
 }
 
@@ -671,7 +672,7 @@ editor_mode::selftest_result editor_mode::selftest_nmt_check(std::istringstream 
 	std::size_t none{0};
 	std::size_t bridges{0};
 	std::vector<double> offs;
-	for (auto const &place : nmt_track_places(step))
+	for (auto const &place : terrainModel->TrackPlaces(step))
 	{
 		if (false == place.shapes)
 		{
@@ -705,8 +706,8 @@ editor_mode::selftest_result editor_mode::selftest_nmt_check(std::istringstream 
 // the height of the terrain model at the place with the offset, none where the model isn't in
 double editor_mode::selftest_model_height(double const x, double const z) const
 {
-	if (double height; m_nmt.height(x, z, height))
-		return height + m_nmt_state.offset;
+	if (double height; terrainModel->Model().height(x, z, height))
+		return height + terrainModel->Offset();
 	return std::numeric_limits<double>::quiet_NaN();
 }
 
@@ -716,8 +717,8 @@ std::string editor_mode::selftest_model_text(std::vector<editor_track::route_sam
 	for (auto const &sample : samples)
 		if (std::abs(sample.chainage - chainage) < 0.51)
 		{
-			if (double model; m_nmt.height(sample.position.x, sample.position.z, model))
-				return format(" (model %.2f)", model + m_nmt_state.offset + rails);
+			if (double model; terrainModel->Model().height(sample.position.x, sample.position.z, model))
+				return format(" (model %.2f)", model + terrainModel->Offset() + rails);
 			break;
 		}
 	return {};
@@ -772,7 +773,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string_vie
 	if (command == "orthostats")
 	{
 		auto const stats{m_orthophoto.stats()};
-		auto const terrain{m_nmt.prefetched()};
+		auto const terrain{terrainModel->Model().prefetched()};
 		WriteLog(format("SELFTEST orthostats: shown %d, loading %d, failed %d; area %d of %d in the cache, %d failed%s; requests %d, uploads %d, stale %d; terrain area %d of %d, %d failed",
 		                stats.resident, stats.loading, stats.failed, stats.area_cached, stats.area_tiles, stats.area_failed, stats.area_paused ? ", paused" : "", stats.requests, stats.uploads, stats.stale, terrain.cached,
 		                terrain.total, terrain.failed));
@@ -781,8 +782,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string_vie
 	if (command == "nmtfit")
 	{
 		// the heights of the terrain model fitted to the tracks, as the button of the terrain panel does
-		nmt_fit();
-		WriteLog("SELFTEST nmtfit: " + m_nmt_state.status);
+		terrainModel->Fit();
+		WriteLog("SELFTEST nmtfit: " + terrainModel->Status());
 		return selftest_result::handled;
 	}
 	if (command == "nmtmake")
@@ -792,16 +793,16 @@ editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string_vie
 		double band{0.0};
 		words >> where >> band;
 		if (band > 0.0)
-			m_nmt_state.band = band;
-		nmt_make(where == "around" ? nmt_keys_around() : nmt_keys_along_tracks());
-		WriteLog("SELFTEST nmtmake " + where + ": " + m_nmt_state.status);
+			terrainModel->SetBand(band);
+		terrainModel->Make(where == "around" ? terrainModel->KeysAround() : terrainModel->KeysAlongTracks());
+		WriteLog("SELFTEST nmtmake " + where + ": " + terrainModel->Status());
 		return selftest_result::handled;
 	}
 	if (command == "nmtunder")
 	{
 		// the terrain under the tracks, the tracks left as they are, as the button of the terrain panel does
-		nmt_under_start();
-		WriteLog("SELFTEST nmtunder: " + m_nmt_state.status);
+		terrainModel->StartUnder();
+		WriteLog("SELFTEST nmtunder: " + terrainModel->Status());
 		return selftest_result::handled;
 	}
 	if (command == "nmtpending")
@@ -814,8 +815,10 @@ editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string_vie
 	if (command == "nmtoffset")
 	{
 		// the offset of the terrain model set, 0 as in an editor opened anew
-		words >> m_nmt_state.offset;
-		WriteLog(format("SELFTEST nmtoffset %+.2f", m_nmt_state.offset));
+		double offset{0.0};
+		words >> offset;
+		terrainModel->SetOffset(offset, terrainModel->IsFitted());
+		WriteLog(format("SELFTEST nmtoffset %+.2f", terrainModel->Offset()));
 		return selftest_result::handled;
 	}
 	if (command == "nmtauto")
@@ -825,7 +828,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string_vie
 		std::string which;
 		words >> which;
 		nmt_auto_start(which == "unfitted");
-		WriteLog("SELFTEST nmtauto " + which + ": " + m_nmt_state.status);
+		WriteLog("SELFTEST nmtauto " + which + ": " + terrainModel->Status());
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
@@ -903,7 +906,7 @@ editor_mode::selftest_result editor_mode::selftest_nmt_probe(std::istringstream 
 	std::string name;
 	double step{250.0};
 	words >> name >> step;
-	auto const places{nmt_track_places(step)};
+	auto const places{terrainModel->TrackPlaces(step)};
 	for (std::size_t i = 0; i + 1 < places.size(); ++i)
 	{
 		auto const &place{places[i]};
@@ -941,12 +944,12 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view 
 		double north{0.0};
 		double east{0.0};
 		words >> north >> east;
-		WriteLog(format("SELFTEST nmtoffer: shown %d", m_nmt_state.prompt ? 1 : 0));
-		if (north > 0.0 && east > 0.0 && m_nmt_state.prompt)
+		WriteLog(format("SELFTEST nmtoffer: shown %d", terrainModel->IsOffering() ? 1 : 0));
+		if (north > 0.0 && east > 0.0 && terrainModel->IsOffering())
 		{
-			m_nmt_map.pick({east, north});
-			nmt_accept_offer();
-			WriteLog("SELFTEST nmtoffer taken: " + m_nmt_state.status);
+			terrainModel->PickPlace({east, north});
+			terrainModel->AcceptOffer();
+			WriteLog("SELFTEST nmtoffer taken: " + terrainModel->Status());
 		}
 		return selftest_result::handled;
 	}
@@ -976,12 +979,12 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view 
 		// as the first L in a new scenery: the line of the offer in the panel of the laying, the terrain loaded in the background where
 		// the scenery is placed, no question asked
 		if (answer == "open")
-			nmt_offer_start();
+			terrainModel->StartOffer();
 		else if (answer == "flat")
 		{
 			auto const kept{std::pair{EditorSettings.terrain_while_laying(), model.area}};
-			m_selftest.terrain_kept = std::pair{m_nmt_state.grow, m_nmt_state.declined};
-			nmt_decline_offer();
+			m_selftest.terrain_kept = std::pair{terrainModel->GrowsWhileLaying(), terrainModel->IsDeclined()};
+			terrainModel->DeclineOffer();
 			// the settings as they were: the answer is for this scenery alone
 			if (std::pair{EditorSettings.terrain_while_laying(), model.area} != kept)
 			{
@@ -991,10 +994,10 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view 
 		}
 		else if (answer == "restore" && m_selftest.terrain_kept.has_value())
 		{
-			m_nmt_state.grow = m_selftest.terrain_kept->first;
-			m_nmt_state.declined = m_selftest.terrain_kept->second;
+			terrainModel->SetGrowsWhileLaying(m_selftest.terrain_kept->first);
+			terrainModel->SetDeclined(m_selftest.terrain_kept->second);
 		}
-		WriteLog(format("SELFTEST nmtquestion %s: prompt %d, loading %d, terrain while laying %d, around the camera %d", answer.c_str(), m_nmt_state.prompt ? 1 : 0, m_nmt_state.offer_loading ? 1 : 0, m_nmt_state.grow ? 1 : 0, nmt_area() ? 1 : 0));
+		WriteLog(format("SELFTEST nmtquestion %s: prompt %d, loading %d, terrain while laying %d, around the camera %d", answer.c_str(), terrainModel->IsOffering() ? 1 : 0, terrainModel->IsOfferLoading() ? 1 : 0, terrainModel->GrowsWhileLaying() ? 1 : 0, terrainModel->IsAreaOn() ? 1 : 0));
 		return selftest_result::handled;
 	}
 	if (command == "nmtgrow")
@@ -1010,11 +1013,10 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view 
 			m_lay.points.push_back(m_lay.mouse);
 		else if (chosen == "chosen")
 			m_lay.points.clear();
-		m_nmt_state.grow_time = -10.0;
-		nmt_grow();
+		terrainModel->GrowNow();
 		m_lay.active = active;
 		m_lay.points = points;
-		WriteLog(format("SELFTEST nmtgrow: %zu chunks waiting, grown %d", m_nmt_state.pending.size(), m_nmt_state.grown ? 1 : 0));
+		WriteLog(format("SELFTEST nmtgrow: %zu chunks waiting, grown %d", terrainModel->Pending().size(), terrainModel->IsGrown() ? 1 : 0));
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
@@ -1097,12 +1099,12 @@ editor_mode::selftest_result editor_mode::selftest_terrain_chunks(std::string_vi
 	if (command == "nmtwait")
 	{
 		// till the model is in and the chunks waiting for it are made
-		if (m_nmt_state.fitting || m_nmt_state.stage != nmt_state::automatic::idle || false == m_nmt_state.pending.empty())
+		if (terrainModel->IsFitting() || m_nmt_state.stage != nmt_state::automatic::idle || false == terrainModel->Pending().empty())
 		{
 			--m_selftest.next;
 			return selftest_result::pause;
 		}
-		WriteLog("SELFTEST nmtwait: " + m_nmt_state.status + (m_nmt_state.error.empty() ? std::string{} : " (" + m_nmt_state.error + ")"));
+		WriteLog("SELFTEST nmtwait: " + terrainModel->Status() + (terrainModel->Error().empty() ? std::string{} : " (" + terrainModel->Error() + ")"));
 		return selftest_result::handled;
 	}
 	if (command == "danglers")
@@ -1141,7 +1143,7 @@ editor_mode::selftest_result editor_mode::selftest_track_bed_cut()
 	std::multiset<std::string, std::less<>> before;
 	for (auto const &patch : m_streamer.patches())
 		before.insert(pieceKey(patch));
-	cut_track_bed();
+	terrainTool->CutTrackBed();
 	// each piece the cut made or changed, with the extent of its outline, to see how far out its slope was found; the pieces
 	// of earlier cuts that it left as they were are not logged
 	for (auto const &patch : m_streamer.patches())
@@ -1191,18 +1193,20 @@ editor_mode::selftest_result editor_mode::selftest_terrain_modifiers(std::string
 	if (command == "terrainfill")
 	{
 		int layer{0};
-		words >> layer >> m_paint_feather >> m_paint_rotation;
-		m_terrain_layer = layer;
-		m_paint_outline.clear();
+		float feather{0.f};
+		float rotation{0.f};
+		words >> layer >> feather >> rotation;
+		std::vector<glm::dvec3> outline;
 		double x;
 		double z;
 		while (words >> x >> z)
-			m_paint_outline.emplace_back(x, 0.0, z);
-		fill_terrain_area();
+			outline.emplace_back(x, 0.0, z);
+		terrainTool->SetFill(layer, feather, rotation, std::move(outline));
+		terrainTool->FillArea();
 		std::string palette;
 		for (auto const &entry : m_streamer.manifest().layers)
 			palette += format(" [%s %.1f m %.0f deg]", entry.material.c_str(), entry.size, entry.rotation);
-		WriteLog("SELFTEST terrainfill: " + m_terrain_status + ", palette" + palette);
+		WriteLog("SELFTEST terrainfill: " + terrainTool->Status() + ", palette" + palette);
 		return selftest_result::handled;
 	}
 	if (command == "terrainturn")
@@ -1289,18 +1293,15 @@ editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string_
 		int cz{0};
 		std::string add;
 		words >> cx >> cz >> add;
-		if (add != "add")
-			m_terrain_selection.clear();
-		if (m_streamer.exists({cx, cz}))
-			m_terrain_selection.insert({cx, cz});
-		WriteLog(format("SELFTEST terrainselect: %zu selected", m_terrain_selection.size()));
+		terrainTool->Select({cx, cz}, add == "add");
+		WriteLog(format("SELFTEST terrainselect: %zu selected", terrainTool->SelectedCount()));
 		return selftest_result::handled;
 	}
 	if (command == "terrainremove")
 	{
 		// the chunks selected taken out, as the button of the chunk panel and Del do
-		remove_selected_chunks();
-		WriteLog("SELFTEST terrainremove: " + m_terrain_status);
+		terrainTool->RemoveSelected();
+		WriteLog("SELFTEST terrainremove: " + terrainTool->Status());
 		return selftest_result::handled;
 	}
 	if (command == "terrainresolution")
@@ -1308,10 +1309,9 @@ editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string_
 		float spacing{1.f};
 		int paint{1};
 		words >> spacing >> paint;
-		m_terrain_convert_spacing = heightmap::valid_spacing(spacing);
-		m_terrain_convert_paint = paint != 0;
-		convert_selected_chunks();
-		WriteLog("SELFTEST terrainresolution: " + m_terrain_status);
+		terrainTool->SetConversion(spacing, paint != 0);
+		terrainTool->ConvertSelected();
+		WriteLog("SELFTEST terrainresolution: " + terrainTool->Status());
 		return selftest_result::handled;
 	}
 	if (command == "terrainwater" || command == "terrainwaterdefault")
@@ -1322,8 +1322,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string_
 		float spacing{m_terrain_spacing};
 		words >> count >> spacing;
 		m_terrain_spacing = heightmap::valid_spacing(spacing);
-		add_chunks_around(std::clamp(count, 1, 8));
-		WriteLog("SELFTEST terrainadd: " + m_terrain_status);
+		terrainTool->AddChunksAround(std::clamp(count, 1, 8));
+		WriteLog("SELFTEST terrainadd: " + terrainTool->Status());
 		return selftest_result::handled;
 	}
 	if (command == "terraincut")
@@ -1364,7 +1364,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_areas(std::string_vie
 		std::getline(words >> std::ws, name);
 		for (auto const &preset : heightmap::grass_presets())
 			if (preset.name == name)
-				m_grass_kind = m_streamer.add_grass_kind(preset);
+				terrainTool->ChooseGrassKind(m_streamer.add_grass_kind(preset));
 		WriteLog(format("SELFTEST terraingrasskind %s: %zu kinds", name.c_str(), m_streamer.grass_kinds().size()));
 		return selftest_result::handled;
 	}
@@ -1587,8 +1587,8 @@ editor_mode::selftest_result editor_mode::selftest_profile_dump(std::istringstre
 	for (auto const &sample : m_profile.samples)
 	{
 		double model{std::numeric_limits<double>::quiet_NaN()};
-		if (double height; m_nmt.height(sample.position.x, sample.position.z, height))
-			model = height + m_nmt_state.offset + (sample.span < m_profile.route.spans.size() && m_profile.route.spans[sample.span].track != nullptr ? m_profile.route.spans[sample.span].track->rail_height() : 0.0);
+		if (double height; terrainModel->Model().height(sample.position.x, sample.position.z, height))
+			model = height + terrainModel->Offset() + (sample.span < m_profile.route.spans.size() && m_profile.route.spans[sample.span].track != nullptr ? m_profile.route.spans[sample.span].track->rail_height() : 0.0);
 		stream << "S " << sample.chainage << ' ' << sample.position.y << ' ' << sample.grade << ' ' << (sample.span < m_profile.route.spans.size() && m_profile.route.spans[sample.span].track != nullptr ? m_profile.route.spans[sample.span].track->name() : std::string{"-"}) << ' ' << model << '\n';
 	}
 	for (auto const &point : m_profile.line.points)
@@ -1756,15 +1756,17 @@ editor_mode::selftest_result editor_mode::selftest_terrain_reports(std::string_v
 		// by the name of the tool, in the order of terrain_tool; none for a name it hasn't
 		static std::array<std::string_view, 13> const names{"none", "chunks", "sculpt", "smooth", "level", "paint", "spacing", "water", "restore", "fill", "holes", "grass", "fields"};
 		auto const found{std::ranges::find(names, name)};
-		m_terrain_tool = found != names.end() ? static_cast<terrain_tool>(found - names.begin()) : terrain_tool::none;
-		m_terrain_brush_radius = 3.0f;
+		terrainTool->PutAway();
+		if (found != names.end())
+			terrainTool->Choose(static_cast<TerrainTool::ToolKind>(found - names.begin()));
+		terrainTool->SetBrushRadius(3.0f);
 		WriteLog("SELFTEST terraintool " + name);
 		return selftest_result::handled;
 	}
 	if (command == "terraincursor")
 	{
 		glm::dvec3 world;
-		auto const found{terrain_cursor(world)};
+		auto const found{terrainTool->Cursor(world)};
 		WriteLog(format("SELFTEST terraincursor: %s %.2f %.2f %.2f", found ? "ground" : "none", world.x, world.y, world.z));
 		return selftest_result::handled;
 	}
@@ -1789,7 +1791,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_reports(std::string_v
 	if (command == "nmtstate")
 	{
 		// how far the tracks going onto the terrain are
-		WriteLog(format("SELFTEST nmtstate stage %d, lines %zu, refused %zu, left %zu, squares waiting %zu: %s", static_cast<int>(m_nmt_state.stage), m_nmt_state.lines, m_nmt_state.refused, m_nmt_state.left.size(), m_nmt.waiting(), m_nmt_state.status.c_str()));
+		WriteLog(format("SELFTEST nmtstate stage %d, lines %zu, refused %zu, left %zu, squares waiting %zu: %s", static_cast<int>(m_nmt_state.stage), m_nmt_state.lines, m_nmt_state.refused, m_nmt_state.left.size(), terrainModel->Model().waiting(), terrainModel->Status().c_str()));
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
@@ -1856,13 +1858,13 @@ editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string_vi
 		if (auto *selected{selected_track()}; tracks.empty() && selected != nullptr)
 			tracks.push_back(selected);
 		if (action == "pull")
-			nmt_pull_terrain(tracks);
+			terrainModel->PullTerrain(tracks);
 		else if (action == "restore")
-			nmt_restore_terrain(tracks);
+			terrainModel->RestoreTerrain(tracks);
 		else
 			for (auto const &modifier : m_streamer.modifiers())
 				WriteLog("SELFTEST trackterrain modifier " + modifier.name);
-		WriteLog(format("SELFTEST trackterrain %s %zu tracks: %s, %zu modifiers", action.c_str(), tracks.size(), m_nmt_state.status.c_str(), m_streamer.modifiers().size()));
+		WriteLog(format("SELFTEST trackterrain %s %zu tracks: %s, %zu modifiers", action.c_str(), tracks.size(), terrainModel->Status().c_str(), m_streamer.modifiers().size()));
 		return selftest_result::handled;
 	}
 	if (command == "terrainhash")

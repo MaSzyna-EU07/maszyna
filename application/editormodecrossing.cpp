@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderoad.h"
+#include "application/editormodeterrainmodel.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeselftest.h"
 #include "editor/editorFormat.hpp"
@@ -1268,7 +1270,8 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 		// the lanes of the roads drawn over the view, or not (the button of the road tool)
 		int shown{1};
 		words >> shown;
-		m_roadtool.lanes = shown != 0;
+		if (roadTool->LanesShown() != (shown != 0))
+			roadTool->ToggleLanes();
 		return selftest_result::handled;
 	}
 	if (command == "crossingpanels")

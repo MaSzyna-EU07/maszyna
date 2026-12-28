@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "scenery_list.h"
 #include "launcher/scenery_link.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "imgui/imgui.h"
 #include "utilities/utilities.h"
 #include "rendering/renderer.h"
