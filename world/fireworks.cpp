@@ -181,7 +181,7 @@ void simulation::FireworksShow::letOff()
 	});
 	if (m_sites.empty() || (LocalRandom() < NewSite))
 	{
-		m_sites.push_back(Site{randomPlace(camera), static_cast<int>(LocalRandom(SiteShells0, SiteShells1))});
+		m_sites.emplace_back(randomPlace(camera), static_cast<int>(LocalRandom(SiteShells0, SiteShells1)));
 	}
 	auto &site{m_sites[std::min(static_cast<std::size_t>(LocalRandom(static_cast<double>(m_sites.size()))), m_sites.size() - 1)]};
 	--site.shells;
@@ -199,7 +199,7 @@ void simulation::FireworksShow::letOff()
 
 	if (auto const distance{glm::distance(shell.origin, camera)}; distance < LaunchRange)
 	{
-		m_echoes.push_back(Echo{Sound::launch, shell.origin, distance / SpeedOfSound});
+		m_echoes.emplace_back(Sound::launch, shell.origin, distance / SpeedOfSound);
 	}
 	auto const burst{shell.origin + world_geometry::lift(shell.origin, shell.height)};
 	auto const distance{glm::distance(burst, camera)};
@@ -208,7 +208,7 @@ void simulation::FireworksShow::letOff()
 	{
 		sound = Sound::distant;
 	}
-	m_echoes.push_back(Echo{sound, burst, shell.rise + distance / SpeedOfSound});
+	m_echoes.emplace_back(sound, burst, shell.rise + distance / SpeedOfSound);
 }
 
 void simulation::FireworksShow::hear(Echo const &Heard)

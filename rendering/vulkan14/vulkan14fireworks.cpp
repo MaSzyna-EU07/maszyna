@@ -57,8 +57,7 @@ void vulkan14_renderer::renderFireworks()
 	{
 		return;
 	}
-	auto *program{fireworksProgram()};
-	if ((program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, vk14::blend_mode::scene_additive, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)))
+	if (auto *program{fireworksProgram()}; (program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, vk14::blend_mode::scene_additive, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)))
 	{
 		return;
 	}
