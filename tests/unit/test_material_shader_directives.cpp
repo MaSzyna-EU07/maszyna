@@ -49,9 +49,9 @@ TEST_CASE("material shader directives: every material shader of the vulkan rende
 	auto const folder{std::filesystem::path{EU07_GAME_DATA}.parent_path() / "shaders" / "vk14"};
 	auto const basedir{folder.generic_string() + "/"};
 	int count{0};
-	for (auto const &entry : std::filesystem::directory_iterator{folder}) {
-		auto const file{entry.path().filename().string()};
-		if (false == file.starts_with("mat_") || entry.path().extension() != ".frag")
+	// most of them are in shaders/common/, which both renderers take
+	for (auto const &file : gfx::ShaderSourceNames(gfx::shader_api::vulkan14, basedir)) {
+		if (false == file.starts_with("mat_") || false == file.ends_with(".frag"))
 			continue;
 		auto const name{file.substr(4, file.size() - 4 - 5)};
 		CAPTURE(name);
@@ -59,6 +59,6 @@ TEST_CASE("material shader directives: every material shader of the vulkan rende
 		++count;
 	}
 	// the default ones among them, which the materials without a shader of their own take
-	CHECK(count > 3);
+	CHECK(count > 30);
 	CHECK(gfx::MaterialShaderDirectives(gfx::shader_api::vulkan14, "default_1", basedir).texture_conf.size() >= 1);
 }

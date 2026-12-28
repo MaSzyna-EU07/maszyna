@@ -41,7 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 
 #include "utilities/workerpool.h"
@@ -61,6 +61,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
+#include "vehicle/destinationsign.h"
 #include "vehicle/dynamic/internal.h"
 
 // Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
@@ -82,6 +83,17 @@ void deserialize_script_sign( cParser &Parser, script_screens::screen_config &Si
         ErrorLog( "Bad script sign: \"" + Sign.script + "\" leads outside the game's folder" );
         Sign.script.clear();
     }
+}
+
+// the word of destinationsigntype:, reported when it's none of the kinds of signs
+std::optional<bool> read_sign_kind( cParser &Parser, std::string_view const Vehicletype ) {
+
+    auto const word { Parser.getToken<std::string>() };
+    auto const electronic { destination_sign::electronic_from( word ) };
+    if( false == electronic.has_value() ) {
+        ErrorLog( std::format( "Bad config: unknown destinationsigntype: \"{}\" in the .mmd of {}", word, Vehicletype ) );
+    }
+    return electronic;
 }
 
 struct driver_position_key {
@@ -1565,7 +1577,7 @@ bool TDynamicObject::loadSoundsDeviceKeyword( cParser &parser, std::string_view 
 					// pliki z trabieniem wysokoton.
                     sHorn2.deserialize( parser, sound_type::multipart, sound_parameters::range );
                     sHorn2.owner( this );
-                    // TBD, TODO: move horn selection to ai config file
+                    // TBD, GE#653: move horn selection to ai config file
                     if( iHornWarning ) {
                         iHornWarning = 2; // numer syreny do użycia po otrzymaniu sygnału do jazdy
                     }
@@ -2278,6 +2290,9 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
                 else if( token == "destinationsignbackground:" ) {
                     parser.getTokens();
                     parser >> DestinationSign.background;
+                }
+                else if( token == "destinationsigntype:" ) {
+                    DestinationSign.electronic = read_sign_kind( parser, physics->TypeName );
                 }
                 else {
                     read_driver_position( parser, token, cabplaces );

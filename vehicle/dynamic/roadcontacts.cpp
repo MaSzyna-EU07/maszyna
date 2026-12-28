@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "vehicle/dynamic/internal.h"
@@ -217,8 +217,8 @@ void vehicle_table::makeRoadZones()
 void vehicle_table::updateRoadContacts(double const deltaTime)
 {
 	// physics.collisions new: the contacts act; monitor: the log tells of them, the vehicles go through each other as before
-	auto const acting{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad};
-	if (auto const watching{Global.collisions == global_settings::collision_model::monitor && Global.collisionsRoad}; (false == acting && false == watching) || deltaTime <= 0.0)
+	auto const acting{Global.collisions == GlobalSimulation::collision_model::physical && Global.collisionsRoad};
+	if (auto const watching{Global.collisions == GlobalSimulation::collision_model::monitor && Global.collisionsRoad}; (false == acting && false == watching) || deltaTime <= 0.0)
 	{
 		return;
 	}
@@ -335,7 +335,7 @@ void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, b
 
 bool vehicle_dynamic::RoadWreckMeets(TDynamicObject const &other)
 {
-	auto const acting{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad && Global.crash_damage && false == DebugModeFlag};
+	auto const acting{Global.collisions == GlobalSimulation::collision_model::physical && Global.collisionsRoad && Global.crash_damage && false == DebugModeFlag};
 	return acting && roadVehicle(other) && onItsTrack(other);
 }
 
@@ -451,7 +451,7 @@ std::vector<vehicle_table::CrossingFinding> vehicle_table::CrossingFindings() co
 	{
 		if (auto const closed{crossing.look.Recent(now, CrossingLook::recheck)}; closed.has_value())
 		{
-			findings.push_back({crossing.point, crossing.look.CheckedAt(), *closed});
+			findings.emplace_back(crossing.point, crossing.look.CheckedAt(), *closed);
 		}
 	}
 	return findings;
@@ -459,7 +459,7 @@ std::vector<vehicle_table::CrossingFinding> vehicle_table::CrossingFindings() co
 
 bool vehicle_table::RestoreCrossingFinding(CrossingFinding const &finding)
 {
-	if (Global.collisions != global_settings::collision_model::physical || false == Global.collisionsRoad)
+	if (Global.collisions != GlobalSimulation::collision_model::physical || false == Global.collisionsRoad)
 	{
 		return true; // no driver looks at a crossing
 	}

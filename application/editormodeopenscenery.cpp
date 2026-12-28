@@ -15,12 +15,13 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/application.h"
+#include "application/editorhistorynodes.h"
 #include "application/editoruilayer.h"
 #include "application/scriptedinput.h"
 #include "editor/sceneryJournal.hpp"
 
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
@@ -278,6 +279,11 @@ bool move_to_bin(std::vector<fs::path> const &Files, std::string &Error)
 std::pair<std::uint64_t, std::size_t> editor_mode::history_state() const
 {
 	return {m_history.empty() ? std::uint64_t{0} : m_history.back().serial, m_history.size()};
+}
+
+bool editor_mode::one_step_since(std::uint64_t const Serial) const
+{
+	return history_steps::one_since(m_history, Serial);
 }
 
 void editor_mode::watch_history() const

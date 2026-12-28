@@ -74,12 +74,15 @@ class Canvas final : public gfx::loading_canvas
 	void waitForFrame(Frame const &frame) const;
 	void waitForFrames() const;
 	void drawWindow(ImDrawData const *data);
-	void record(Frame const &frame, bool uploaded) const;
+	void record(Frame const &frame, bool uploaded, bool drawn) const;
 	bool submit(Frame const &frame, std::uint32_t slot) const;
+	// a frame which couldn't be submitted left out: its uploads alone go, and the semaphore of its image is waited for
+	bool skip(Frame const &frame, std::uint32_t slot, bool uploaded) const;
 
 	Parts parts;
 	std::vector<Frame> frames;
 	std::uint64_t number{1}; // of the frame being made
+	bool isFailed{false}; // the queue takes nothing any more
 	vk14::deletion_queue deletions;
 	vk14::uploader uploads;
 	vk14::image_table images;
@@ -168,6 +171,8 @@ glm::ivec2 Canvas::BeginFrame()
 	auto const &frame{frames[slot]};
 	waitForFrame(frame);
 	deletions.collect(frame.number);
+	if (isFailed)
+		return {0, 0};
 	if (parts.window.AcquireLent(slot) != vk14::swapchain::acquire_result::ready)
 		return {0, 0};
 	ring.begin_frame(slot);
@@ -183,13 +188,24 @@ void Canvas::EndFrame(ImDrawData *const Data)
 	auto const slot{static_cast<std::uint32_t>(number % frames.size())};
 	auto &frame{frames[slot]};
 	drawWindow(Data);
-	record(frame, uploads.end_frame());
+	auto const uploaded{uploads.end_frame()};
+	record(frame, uploaded, true);
 	ring.flush();
 	frame.number = number;
 	++number;
 	frame.isSubmitted = submit(frame, slot);
 	if (false == frame.isSubmitted)
+	{
+		// the semaphore of the image acquired is signalled still, and can't be given to another acquire before something waits for it
+		frame.isSubmitted = skip(frame, slot, uploaded);
+		if (false == frame.isSubmitted)
+		{
+			// the renderer acquires with the semaphores of the window once it has it back
+			parts.window.renewAcquireSemaphore(slot);
+			isFailed = true;
+		}
 		parts.window.drop_images();
+	}
 }
 
 void Canvas::drawWindow(ImDrawData const *const data)
@@ -223,7 +239,7 @@ void Canvas::drawWindow(ImDrawData const *const data)
 	copies.finish();
 }
 
-void Canvas::record(Frame const &frame, bool const uploaded) const
+void Canvas::record(Frame const &frame, bool const uploaded, bool const drawn) const
 {
 	VK14_VERIFY(vkResetCommandPool(parts.device.handle(), frame.pool, 0));
 	VkCommandBufferBeginInfo begin{};
@@ -232,7 +248,8 @@ void Canvas::record(Frame const &frame, bool const uploaded) const
 	VK14_VERIFY(vkBeginCommandBuffer(frame.buffer, &begin));
 	if (uploaded)
 		copies.replay(frame.buffer);
-	draws.replay(frame.buffer);
+	if (drawn)
+		draws.replay(frame.buffer);
 	VK14_VERIFY(vkEndCommandBuffer(frame.buffer));
 }
 
@@ -275,6 +292,27 @@ bool Canvas::submit(Frame const &frame, std::uint32_t const slot) const
 		return false;
 	window.presented(vkQueuePresentKHR(parts.device.graphics_queue(), &present));
 	return true;
+}
+
+bool Canvas::skip(Frame const &frame, std::uint32_t const slot, bool const uploaded) const
+{
+	record(frame, uploaded, false);
+	VkSemaphoreSubmitInfo wait{};
+	wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+	wait.semaphore = parts.window.acquire_semaphore(slot);
+	wait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	VkCommandBufferSubmitInfo buffer{};
+	buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+	buffer.commandBuffer = frame.buffer;
+	VkSubmitInfo2 info{};
+	info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+	info.waitSemaphoreInfoCount = 1;
+	info.pWaitSemaphoreInfos = &wait;
+	info.commandBufferInfoCount = 1;
+	info.pCommandBufferInfos = &buffer;
+	// the fence is as the failed submit left it, not signalled
+	std::scoped_lock const lock{parts.device.queue_mutex()};
+	return VK14_VERIFY(vkQueueSubmit2(parts.device.graphics_queue(), 1, &info, frame.done));
 }
 
 } // namespace

@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "scenery_list.h"
 #include "launcher/scenery_link.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "imgui/imgui.h"
 #include "utilities/utilities.h"
 #include "rendering/renderer.h"
@@ -57,11 +57,11 @@ void drawOccupancyCombo(dynamic_desc &Dynamic)
 	    STRN("nobody")
 	};
 
-	if (ImGui::BeginCombo(STR_C("Occupancy"), Translations.lookup_c(Dynamic.drivertype.c_str())))
+	if (ImGui::BeginCombo(STR_C("Occupancy"), Translations().lookup_c(Dynamic.drivertype.c_str())))
 	{
 		for (auto const &str : occupancy_names) {
 			bool is_selected = str == Dynamic.drivertype;
-			if (ImGui::Selectable(Translations.lookup_c(str.c_str()), is_selected))
+			if (ImGui::Selectable(Translations().lookup_c(str.c_str()), is_selected))
 				Dynamic.drivertype = str;
 			if (is_selected)
 				ImGui::SetItemDefaultFocus();
@@ -97,7 +97,7 @@ bool ui::scenerylist_panel::on_key(int key, int /*action*/)
 void ui::scenerylist_panel::draw_scenery_list()
 {
 	// Draw all the scenarios which are not assigned to any category.
-	for (auto &desc : scanner.scenarios) {
+	for (auto &desc : scanner.Scenarios()) {
 		std::string name = desc.path.stem().string();
 		std::string prefix = desc.category;
 		if (prefix.empty() && ImGui::Selectable(name.c_str(), &desc == selected_scenery)) {
@@ -108,7 +108,7 @@ void ui::scenerylist_panel::draw_scenery_list()
 
 	// Render all aggregated scenarios inside categories.
 	bool collapse_open = false;
-	for (auto const &[category, sceneries] : scanner.categories)
+	for (auto const &[category, sceneries] : scanner.Categories())
 	{
 		collapse_open = ImGui::CollapsingHeader(category.c_str());
 		if (!collapse_open)
@@ -285,7 +285,7 @@ void ui::scenerylist_panel::draw_summary_tooltip(const dynamic_desc &dyn_desc) c
 
     for (int i = 1; i <= 0x100; i <<= 1) {
 		if (dyn_desc.coupling & i)
-            ImGui::Text("+ %s", Translations.coupling_name(i).c_str());
+            ImGui::Text("+ %s", Translations().coupling_name(i).c_str());
 	}
 }
 
@@ -462,7 +462,7 @@ void ui::dynamic_edit_popup::render_content()
 	for (int i = 1; i <= 0x100; i <<= 1) {
 		bool selected = dynamic.coupling & i;
 
-		if (ImGui::Checkbox(Translations.coupling_name(i).c_str(), &selected))
+		if (ImGui::Checkbox(Translations().coupling_name(i).c_str(), &selected))
 			dynamic.coupling ^= i;
 	}
 }

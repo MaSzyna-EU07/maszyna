@@ -10,13 +10,14 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "stdafx.h"
-#include "utilities/parser.h"
 
 #include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <system_error>
 #include <optional>
+
+class cParser;
 
 /*rozne takie duperele do operacji na stringach w paszczalu, pewnie w delfi sa lepsze*/
 /*konwersja zmiennych na stringi, funkcje matematyczne, logiczne, lancuchowe, I/O etc*/
@@ -51,7 +52,7 @@ std::filesystem::path user_config_path(const std::string &filename);
 // %LOCALAPPDATA%\MaSzyna\cache, ~/Library/Caches/MaSzyna, $XDG_CACHE_HOME/MaSzyna or ~/.cache/MaSzyna; empty as user_config_path
 std::filesystem::path user_cache_path(const std::string &filename);
 
-// GE#671: Shouldn't this be in globals?
+// the folders of the game's data, fixed: no setting changes them, so they aren't in Globals
 namespace paths
 {
 inline constexpr const char *scenery = "scenery/";
@@ -369,7 +370,7 @@ std::ptrdiff_t len_common_prefix(std::string_view a, std::string_view b);
 bool contains(std::string_view const String, std::string_view Substring);
 bool contains(std::string_view const String, char Character);
 
-// GE#671: for the owners which still hold a plain pointer other code reads too (the region, the submodels of a model, the physics and the
+// for the owners which still hold a plain pointer other code reads too (the region, the submodels of a model, the physics and the
 // driver of a vehicle): it's left null once the object is gone. anything new is owned by a std::unique_ptr or a container
 template <typename T> inline void SafeDelete(T* &Pointer)
 {
@@ -504,7 +505,7 @@ template <typename VecType_> typename VecType_::value_type nearest_segment_point
 	return c1 / c2;
 }
 
-glm::dvec3 LoadPoint(class cParser &Input);
+glm::dvec3 LoadPoint(cParser &Input);
 
 // extracts a group of tokens from provided data stream
 std::string deserialize_random_set(cParser &Input, char const *Break = "\n\r\t ;");
@@ -520,19 +521,6 @@ std::vector<std::string> deserialize_set(cParser &Input, char const *Break = "\n
 // returns hash of provided string, combined with provided seed. FNV-1a, picked for having
 // identical result regardless of platform and standard library, unlike std::hash
 std::uint32_t hash_string(std::string const &String, std::uint32_t const Seed = 0);
-
-// extracts a group of <key, value> pairs from provided data stream
-// NOTE: expects no more than single pair per line
-template <typename MapType_> void deserialize_map(MapType_ &Map, cParser &Input)
-{
-
-	while (Input.ok() && !Input.eof())
-	{
-		auto const key{Input.getToken<typename MapType_::key_type>(false)};
-		auto const value{Input.getToken<typename MapType_::mapped_type>(false, "\n")};
-		Map.emplace(key, value);
-	}
-}
 
 namespace threading
 {

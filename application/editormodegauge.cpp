@@ -642,8 +642,8 @@ void gauge_tool::update()
 		step_gauge_map();
 	if (false == m_gauge.open)
 	{
-		if (false == EditorOverlay.batches.empty())
-			EditorOverlay.clear();
+		if (false == EditorOverlay().batches.empty())
+			EditorOverlay().clear();
 		m_gauge.published = false;
 		return;
 	}
@@ -668,7 +668,7 @@ void gauge_tool::update()
 		scan_gauge(*track);
 		m_gauge.published = false;
 	}
-	if (false == m_gauge.published || glm::distance(m_view.camera_position(), EditorOverlay.origin) > gauge_origin_range)
+	if (false == m_gauge.published || glm::distance(m_view.camera_position(), EditorOverlay().origin) > gauge_origin_range)
 		gauge_publish();
 }
 
@@ -750,13 +750,13 @@ void gauge_tool::finish_gauge_map()
 void gauge_tool::gauge_publish()
 {
 	m_gauge.published = true;
-	EditorOverlay.clear();
-	EditorOverlay.origin = m_view.camera_position();
+	EditorOverlay().clear();
+	EditorOverlay().origin = m_view.camera_position();
 	auto const batch{[](glm::vec4 const &Color, unsigned int const Type, std::vector<glm::dvec3> const &Points) {
 		gfx::editor_overlay::batch result{Color, Type};
 		result.points.reserve(Points.size());
 		for (auto const &point : Points)
-			result.points.emplace_back(point - EditorOverlay.origin);
+			result.points.emplace_back(point - EditorOverlay().origin);
 		return result;
 	}};
 	std::vector<glm::dvec3> marker;
@@ -766,7 +766,7 @@ void gauge_tool::gauge_publish()
 		marker = {point - glm::dvec3(0.0, 3.0, 0.0), point + glm::dvec3(0.0, 3.0, 0.0), point - glm::dvec3(1.0, 0.0, 0.0), point + glm::dvec3(1.0, 0.0, 0.0),
 		          point - glm::dvec3(0.0, 0.0, 1.0), point + glm::dvec3(0.0, 0.0, 1.0)};
 	}
-	EditorOverlay.batches = {batch({0.2f, 0.9f, 0.3f, 0.12f}, GL_TRIANGLES, m_gauge.line.surface),
+	EditorOverlay().batches = {batch({0.2f, 0.9f, 0.3f, 0.12f}, GL_TRIANGLES, m_gauge.line.surface),
 	                         batch({0.2f, 1.0f, 0.3f, 0.5f}, GL_LINES, m_gauge.line.edges),
 	                         batch({1.0f, 0.9f, 0.1f, 1.0f}, GL_LINES, marker),
 	                         batch({0.2f, 0.9f, 0.3f, 0.12f}, GL_TRIANGLES, m_gauge.spot.surface),

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath: project "maszyna", artifact configuration "windows". SignPath doesn't read this file: a change here is
+     pasted there by hand (docs/code-signing.md). The artifact is the ZIP of the job "windows" of build_bin.yml with our
+     own binaries only; the DLLs of other projects are never signed with our certificate. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="MaSzyna" product-version="${version}">
+      <include path="eu07-x64_*.exe" />
+      <include path="eu07_starter.exe" />
+      <include path="eu07-package.exe" />
+      <include path="eu07_wer.dll" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

@@ -59,8 +59,6 @@ class powerline_node : public powerline_entry
 	// puts the span in the scene, hanging at the horizontal Stress of its section (powerline::SpanStresses())
 	void showSpan(std::size_t Index, double Stress);
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
 	// the line as it hangs: each point naming a pole on the fixing of that pole nearest to it

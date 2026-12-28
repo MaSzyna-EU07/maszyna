@@ -132,9 +132,10 @@ class editor_road
 	// the pieces which make a single road together with specified one, in no particular order
 	static std::vector<road_node *> chain(road_node &Road);
 	// the piece under specified point, or within specified distance from it
-	static road_node *nearest(glm::dvec3 const &Point, double const Margin);
+	// Storey: how far over or under the point it may be
+	static road_node *nearest(glm::dvec3 const &Point, double const Margin, double const Storey = 3.0);
 	// the junction specified point lies on
-	static junction_node *nearest_junction(glm::dvec3 const &Point);
+	static junction_node *nearest_junction(glm::dvec3 const &Point, double const Storey = 3.0);
 	// the point where pieces meet or end which is nearest to specified one, within specified distance from it. returns: false if there's none
 	static bool nearest_joint(glm::dvec3 const &Point, double const Radius, glm::dvec3 &Joint);
 	// Visit called for the ends of every piece, a point where several meet as many times (no search for the repeated ones)

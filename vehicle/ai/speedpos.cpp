@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -81,7 +81,7 @@ signal_scope::SpeedEnd
 speedEndOf( basic_event const &Event ) {
     auto const *cell { Global.AISignalScope ? Event.input_cell() : nullptr };
     if( cell == nullptr ) { return signal_scope::SpeedEnd::unknown; }
-    auto const told { simulation::Signals.ToldBy( cell->name(), { cell->Text(), cell->Value1(), cell->Value2() } ) };
+    auto const told { simulation::Signals().ToldBy( cell->name(), { cell->Text(), cell->Value1(), cell->Value2() } ) };
     return told.has_value() ? signal_scope::EndOf( told->indication, told->head ) : signal_scope::SpeedEnd::unknown;
 }
 

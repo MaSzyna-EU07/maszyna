@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include <algorithm>
 #include <cmath>
@@ -213,7 +213,7 @@ void takeHit(physics::Vehicle &vehicle, VehicleEnd const end, bufferstop::contac
 
 void physics::Vehicle::buffer_stop_contact(double const dt)
 {
-	if (Global.buffer_stops == global_settings::bufferstop_mode::off || Global.collisions == global_settings::collision_model::old || false == TestFlag(CategoryFlag, 1))
+	if (Global.buffer_stops == GlobalSimulation::bufferstop_mode::off || Global.collisions == GlobalSimulation::collision_model::old || false == TestFlag(CategoryFlag, 1))
 	{
 		return;
 	}
@@ -236,7 +236,7 @@ void physics::Vehicle::buffer_stop_contact(double const dt)
 		auto const closing{direction * travelSpeed};
 		auto const input{contactInput(*this, end, closing, gap, dt)};
 
-		if (Global.collisions == global_settings::collision_model::monitor)
+		if (Global.collisions == GlobalSimulation::collision_model::monitor)
 		{
 			logMonitoredHit(contact, input, Name);
 			continue;

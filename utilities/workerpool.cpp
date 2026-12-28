@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/workerpool.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/utilities.h"
 
 #include <random>

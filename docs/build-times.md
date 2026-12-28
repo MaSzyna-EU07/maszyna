@@ -133,12 +133,27 @@ trial comes first: the same commit in two worktrees, and the hit rate in the sec
 
 ### Step 5: the wide headers (gradually)
 
-- **`simulation.h` without the serializer:** it includes `simulationstateserializer.h`, as it holds `m_serializer` by value. With
-  that member behind a pointer, and the four short functions which use it moved to the `.cpp`, a change of the serializer no longer
-  reaches everything that includes `simulation.h`.
-- **`Globals.h` by subject:** 374 files include it directly, so forward declarations don't help. New settings go into a header of
-  their area, and the existing ones move there when their part is being worked on. This has the largest gain in the long run, and it
-  is the largest piece of work, so there is no single PR for it.
+- **`simulation.h` without the serializer (done):** it included `simulationstateserializer.h`, as it held `m_serializer` by value.
+  The member is behind a pointer now. A change of the serializer's header reaches 8 files of the game rather than 243, and one of
+  `world/worldsource.h`, which came along with it, 22 rather than 255.
+- **`editormode.h` (begun):** the class of the editor has over 5000 lines in one header, and each new function of it compiles all of
+  its files again. Its tools become classes of their own, which reach the editor through the services in `application/editortool.h`,
+  not through `editormode.h`. So far a change of the header reaches 50 files rather than 71, and it has 4600 lines rather
+  than 5400; among the ones left out are the catenary, SRK, the roads, the tools of the terrain, the terrain model and the railway map. The header changed in 45 of the 626
+  merges since 10 December, mostly along with several tools at once, so this is for the order of the code more than for the time.
+- **`simulation.h` and `scene.h` with names alone (done):** they took the headers of the tracks, the traction, the events, the sounds and
+  the particles for pointers and `extern` declarations. The files which use those classes include their headers themselves. A change of
+  `Track.h` reaches 184 files rather than 296, `Traction.h` 60 rather than 273, `Event.h` 91 rather than 246, `scene.h` 172 rather
+  than 271. The order mattered: cutting `scene.h` alone would have saved next to nothing, as `simulation.h` brought the same headers.
+- **`Globals.h` in layers (done):** the settings are four structures, each derived from the one below: `GlobalSession`,
+  `GlobalSimulation`, `GlobalGraphics` and `global_settings`, a header for each. `Global.x` reads as before; a file includes the lowest
+  layer which has what it uses. 205 of the 296 files which took `Globals.h` take a lower one now. The state of the session, read by
+  most files, hardly ever changes, while the settings that keep coming are read by a few: of the files compiled again for `Globals.h`
+  since 10 December, more than half wouldn't have been.
+- **`utilities.h` and `scene.h` without `parser.h` (done):** `utilities.h` took it for one template, `deserialize_map()`, which is in
+  `parser.h` now. A change of the parser reaches about half of the files it did, 517 before.
+- **What it comes to:** of the files the 626 merges into `staging` since 10 December compiled again, 23 % wouldn't have been; the
+  merge in the middle compiles 90 files of the game rather than 151. Worked out from the includes and the history, not from builds.
 - **Check:** the number of files rebuilt after touching the header, before and after.
 
 ## What is not in the plan

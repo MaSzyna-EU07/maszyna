@@ -25,7 +25,7 @@ With `--test` the simulator:
 - draws nothing: the null renderer loads the 3D models (the physics needs some of their
   data) and reads the materials and what the files of their textures say of them, with no
   texture made, and the window stays hidden; it takes the materials' programs from the
-  shaders of the Vulkan renderer, so the game folder needs `shaders/vk14` (the build puts it
+  shaders of the Vulkan renderer, so the game folder needs `shaders/common` and `shaders/vk14` (the build puts it
   there); with `--test-no-assets` it loads even less and needs no shaders, see
   [Without the assets](#without-the-assets),
 - has no sound, no network, no python, no pause (not even one set by the scenery), and
@@ -687,6 +687,9 @@ Its `.mmd` is the `e6acta.mmd.inc` that `e6actad.mmd` includes (`mmd_from`), wit
 sounds of a genset (`genset:`, `gensetinc:`, `gensetignition:`, `gensetshutdown:`, samples of the BR285's MTU engines)
 put before `endsounds` (`mmd_replace`). The test mode plays no sound, so the case checks only that they load.
 
+`td_camera_not_closed`: a camera of the scenery with no `endcamera`. It takes the rest of the file, the log tells so, and the run
+ends with an error, as there's no vehicle to test. The loading used to hang there, which ends the case with `wall_timeout`.
+
 ### Heavy trains
 
 The heavy train cases (#187, #199, #263, #265) run on lines of their own beside the tracks of td.scn, at x = -3000, as
@@ -757,6 +760,9 @@ with no overhead wire, 400 m off the line of td.scn (every track of td.scn is un
 an ET21 and its AI driver on it. The pantographs go up and find no wire, so the locomotive can't
 start: the driver has to say so in the log, once, naming the locomotive and where it stands, and
 not mistake it for a wire without voltage. It ends on the standstill.
+
+`td_track_name_section`: a track whose name has its isolated section after an `@` keeps the name before it, on which the trainset of
+the case is put.
 
 `eu07_td_catenary_entries` (fragment `td_catenary_entries.scn`) is its opposite under the wires of the catenary: 1 km of
 track of its own, 400 m off the line of td.scn, under a chain of 21 suspensions given by their points (`node ... suspension`
