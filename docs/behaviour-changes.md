@@ -168,6 +168,9 @@ existing data.
   the mouse there does: the right screen of the Impuls, the screen of the 218Md. Before, only the script of the screen was told of a
   tap, and these screens did nothing. The buttons on the frame beside the image, as in the Elf, aren't on the phone. Notices:
   whoever uses the "Phone / tablet" window. Needs: nothing.
+- **The two displays of the Vectron are two screens on a phone** (#1507), the diagnostic one and the ETCS one, each a choice of
+  its own. They lie so close to each other on one texture that they were taken for one display. The screens of the other vehicles
+  are divided as before. Notices: whoever uses the "Phone / tablet" window in the Vectron. Needs: nothing.
 - **The window of the transcripts opens on the right side of the screen.** (#1461) Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
