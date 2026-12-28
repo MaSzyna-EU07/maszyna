@@ -11,9 +11,10 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "input/commandframe.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "simulation/simulationtime.h"
 #include "simulation/signals.h"
 #include "world/Event.h"

@@ -60,7 +60,7 @@ struct Train
 	{
 		exchange() = {};
 		schedule.StationIndex = Stop;
-		simulation::Station.update_load(&coach.object(), schedule, 1);
+		simulation::Station().update_load(&coach.object(), schedule, 1);
 		return exchange();
 	}
 

@@ -318,19 +318,6 @@ float TrackPoint::radius_() const
 	return 1.f;
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void TrackPoint::serialize_(std::ostream &Output) const
-{
-	// the points aren't kept in the binary terrain file, they're read from the scenery each time
-	static_cast<void>(Output);
-}
-
-// deserialize() subclass details, restores content of the subclass from provided stream
-void TrackPoint::deserialize_(std::istream &Input)
-{
-	static_cast<void>(Input);
-}
-
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void TrackPoint::export_as_text_(std::ostream &Output) const
 {

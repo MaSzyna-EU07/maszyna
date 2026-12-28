@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
+#include <utility>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -48,12 +49,12 @@ inline glm::mat4 SubmodelTransform(TSubModel const *submodel)
 	return glm::make_mat4(matrix.readArray());
 }
 
-// calls visit(positions, uvs) for every triangle of a submodel drawn with material: the places of its corners in the space of
-// the model and their texture coordinates. nothing for a submodel of another material, of other primitives, or with fewer
-// than 3 vertices; a triangle with an index past the vertices is skipped
-template <typename Visit> void ForEachUvTriangle(TSubModel const *submodel, material_handle const material, Visit &&visit)
+// calls visit(positions, uvs) for every triangle of a submodel: the places of its corners, put through the matrix transformof() gives, and their
+// texture coordinates. nothing for a submodel of other primitives, or with fewer than 3 vertices; a triangle with an index past
+// the vertices is skipped
+template <typename Transform, typename Visit> void ForEachTriangle(TSubModel const *submodel, Transform &&transformof, Visit &&visit)
 {
-	if ((submodel->m_material != material) || (submodel->eType != GL_TRIANGLES))
+	if (submodel->eType != GL_TRIANGLES)
 	{
 		return;
 	}
@@ -62,7 +63,7 @@ template <typename Visit> void ForEachUvTriangle(TSubModel const *submodel, mate
 	{
 		return;
 	}
-	auto const transform{SubmodelTransform(submodel)};
+	glm::mat4 const transform{transformof()};
 	index_array const *indices{nullptr};
 	if ((submodel->m_geometry.handle != null_handle) && (submodel->m_geometry.index_count > 0))
 	{
@@ -93,6 +94,15 @@ template <typename Visit> void ForEachUvTriangle(TSubModel const *submodel, mate
 		{
 			visit(positions, uvs);
 		}
+	}
+}
+
+// the same for a submodel drawn with material, in the space of the model; nothing for one of another material
+template <typename Visit> void ForEachUvTriangle(TSubModel const *submodel, material_handle const material, Visit &&visit)
+{
+	if (submodel->m_material == material)
+	{
+		ForEachTriangle(submodel, [submodel] { return SubmodelTransform(submodel); }, std::forward<Visit>(visit));
 	}
 }
 

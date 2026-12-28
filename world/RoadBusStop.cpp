@@ -50,11 +50,6 @@ struct place
 	double speed;
 };
 
-double front_overhang(TDynamicObject const &Vehicle)
-{
-	return 0.3 * Vehicle.physics->Dim.L;
-}
-
 // m a vehicle needs to stop, at most
 double stopping_distance(double const Speed)
 {
@@ -152,14 +147,14 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 		for (auto *vehicle : track->Dynamics)
 		{
 			if (vehicle != nullptr && false == heads_for_bay(*vehicle, track))
-				judge({reach + track->Length() - vehicle->RaTranslationGet() - front_overhang(*vehicle), std::abs(vehicle->physics->V())});
+				judge({reach + track->Length() - vehicle->RaTranslationGet() - vehicle->FrontOverhang(), std::abs(vehicle->physics->V())});
 		}
 		reach += track->Length();
 		track = part_before(*track);
 	}
 	// the ones which stand just past the bay leave no room for it either
 	auto const in_way = [Buslength](TDynamicObject const *Vehicle) {
-		return Vehicle != nullptr && std::abs(Vehicle->physics->V()) < slow_traffic && Vehicle->RaTranslationGet() - Vehicle->physics->Dim.L < Buslength + braking_room;
+		return Vehicle != nullptr && std::abs(Vehicle->physics->V()) < slow_traffic && Vehicle->RaTranslationGet() + Vehicle->FrontOverhang() - Vehicle->physics->Dim.L < Buslength + braking_room;
 	};
 	if (std::ranges::any_of(m_paths.after->Dynamics, in_way))
 	{
@@ -176,7 +171,7 @@ TDynamicObject const *stop::bus_on_fork(double &Along) const
 	{
 		if (vehicle == nullptr || false == driven(*vehicle) || false == heads_for_bay(*vehicle, m_paths.fork))
 			continue;
-		if (auto const left{vehicle->LeftOfFork(*m_paths.fork)}; left < front_overhang(*vehicle))
+		if (auto const left{vehicle->LeftOfFork(*m_paths.fork)}; left < vehicle->FrontOverhang())
 		{
 			Along = -left;
 			return vehicle;
@@ -206,7 +201,7 @@ sight stop::look() const
 	{
 		result.bus = first;
 		auto const speed{std::abs(first->physics->V())};
-		auto const left{m_paths.stand->Length() - stand_margin - along - front_overhang(*first)};
+		auto const left{m_paths.stand->Length() - stand_margin - along - first->FrontOverhang()};
 		result.still = speed < still_speed;
 		result.placed = left < place_reach;
 		result.braking = left < stopping_distance(speed);
@@ -231,7 +226,7 @@ TDynamicObject const *stop::next_bus(double &Left) const
 		}
 		if (next != nullptr)
 		{
-			Left = reach + track->Length() - stand_margin - next->RaTranslationGet() - front_overhang(*next);
+			Left = reach + track->Length() - stand_margin - next->RaTranslationGet() - next->FrontOverhang();
 			return next;
 		}
 		reach += track->Length();
@@ -292,7 +287,7 @@ void stop::update(double const Deltatime)
 	m_served_now = (sight.bus != nullptr || sight.leaving);
 	m_busorder->m_velocity = (m_service.released() ? -1.0 : 0.0);
 	// a driver who's a little past the place of the order no longer goes by it
-	if (m_service.holds())
+	if (sight.bus != nullptr && m_service.holds())
 		sight.bus->Mechanik->HoldAtBusStop();
 	switch (m_service.lane())
 	{

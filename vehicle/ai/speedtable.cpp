@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -341,12 +341,12 @@ bool TController::tableUpdateStationArrival( TSpeedPos &point ) {
 
     // perform loading/unloading
     // HACK: manual check if we didn't already do load exchange at this stop
-    // TODO: remove the check once the station system is in place
+    // GE#639: remove the check once the station system is in place
     if( m_lastexchangestop != asNextStop ) {
         m_lastexchangestop = asNextStop;
         m_lastexchangedirection = pVehicle->DirectionGet();
         m_lastexchangeplatforms = static_cast<int>( std::floor( std::abs( point.evEvent->input_value( 2 ) ) ) ) % 10;
-        auto const exchangetime { simulation::Station.update_load( pVehicles[ VehicleEnd::front ], TrainParams, m_lastexchangeplatforms ) };
+        auto const exchangetime { simulation::Station().update_load( pVehicles[ VehicleEnd::front ], TrainParams, m_lastexchangeplatforms ) };
         WaitingSet( exchangetime );
         // announce the stop name while at it
         announce( announcement_t::current );
@@ -945,7 +945,7 @@ bool TController::tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex
         SemNextStopIndex = npos; // jeśli minęliśmy semafor od ograniczenia to go kasujemy ze zmiennej sprawdzającej dla skanowania w przód
     }
     switch( point.evEvent->input_command() ) {
-        // TBD, TODO: expand emergency_brake handling to a more generic security system signal
+        // TBD, GE#654: expand emergency_brake handling to a more generic security system signal
         case TCommandType::cm_EmergencyBrake: {
             pVehicle->RadioStop();
             point.Clear(); // signal received, deactivate

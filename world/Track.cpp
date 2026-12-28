@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/Track.h"
+#include "world/crossways.h"
 #include <algorithm>
 #include <iterator>
 #include "world/worldgeometry.h"
@@ -54,11 +55,9 @@ static float const fMaxOffset = 0.1f; // double(0.1f)==0.100000001490116
 std::array<int, 4> const iLewo4 = {5, 3, 4, 6}; // segmenty (1..6) do skręcania w lewo
 std::array<int, 4> const iPrawo4 = {-4, -6, -3, -5}; // segmenty (1..6) do skręcania w prawo
 std::array<int, 4> const iProsto4 = {1, -1, 2, -2}; // segmenty (1..6) do jazdy prosto
-std::array<int, 13> const iEnds4 = {3, 0, 2, 1, 2, 0, -1, 1, 3, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 std::array<int, 4> const iLewo3 = {1, 3, 2, 1}; // segmenty do skręcania w lewo
 std::array<int, 4> const iPrawo3 = {-2, -1, -3, -2}; // segmenty do skręcania w prawo
 std::array<int, 4> const iProsto3 = {1, -1, 2, 1}; // segmenty do jazdy prosto
-std::array<int, 13> const iEnds3 = {3, 0, 2, 1, 2, 0, -1, 1, 0, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 TIsolated *TIsolated::pRoot = nullptr;
 
 namespace {
@@ -904,7 +903,7 @@ void TTrack::Load(track_reading::Statement const &statement, glm::dvec3 const &p
     if( auto const i { m_name.find("@") }; i != std::string::npos && i < m_name.length() )
     {
         Isolated.push_back(TIsolated::Find(m_name.substr(i + 1, m_name.length())));
-        m_name = m_name.substr(0, i - 1); // usunięcie z nazwy
+        m_name = m_name.substr(0, i); // usunięcie z nazwy
     }
 
     if( CurrentSegment() == nullptr ) {
@@ -1567,6 +1566,14 @@ void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
         }
         GfxRenderer->Erase( Chunk );
     };
+    for( std::size_t path = 0; path < GeometryFar.size(); ++path ) {
+        // the chunks drawn near the camera too go with those below
+        std::ranges::for_each( GeometryFar[ path ], [ &erase, &nearby = path ? Geometry2 : Geometry1 ]( gfx::geometry_handle const &Chunk ) {
+            if( std::ranges::find( nearby, Chunk ) == nearby.end() ) {
+                erase( Chunk );
+            } } );
+        GeometryFar[ path ].clear();
+    }
     for( auto const *geometry : { &Geometry1, &Geometry2, &GeometryCut1, &GeometryCut2 } ) {
         std::ranges::for_each( *geometry, erase );
     }
@@ -1591,6 +1598,14 @@ void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
     if( Bank == null_handle ) { return; }
 
     create_geometry( Bank );
+}
+
+TTrack::geometryhandle_sequence &TTrack::DrawnGeometry( bool const Second, bool const Far ) {
+
+    if( auto &uncut { GeometryFar[ Second ? 1 : 0 ] }; Far && false == uncut.empty() ) {
+        return uncut;
+    }
+    return Second ? Geometry2 : Geometry1;
 }
 
 // what the meshes of the track are made with in create_geometry()
@@ -1714,11 +1729,13 @@ void TTrack::createTrackGeometry( GeometryJob const &job ) {
         if (m_material1)
         { // szyny - generujemy dwie, najwyżej rysować się będzie jedną
             createPlainRails( rails );
+            dropUselessFar();
         }
         break;
     case tt_Switch: // dla zwrotnicy dwa razy szyny
         if( m_material1 || m_material2 ) {
             createSwitchRails( rails );
+            dropUselessFar();
         }
         // auto-generated switch trackbed
         if( true == Global.CreateSwitchTrackbeds ) {
@@ -1799,13 +1816,33 @@ void TTrack::createPlainRails( RailJob const &rails ) {
     }
 }
 
+// a rail left whole, or the one drawn from afar in place of a cut one
+void TTrack::keepRail( int const path, bool const cut, gfx::geometry_handle const &chunk ) {
+
+    if( false == cut ) {
+        ( path ? Geometry2 : Geometry1 ).emplace_back( chunk );
+    }
+    GeometryFar[ path ].emplace_back( chunk );
+}
+
+// the rails drawn from afar are kept only where they differ from the ones drawn near the camera
+void TTrack::dropUselessFar() {
+
+    for( std::size_t path = 0; path < GeometryFar.size(); ++path ) {
+        if( false == track_rails::cut_rails( *this ) || std::ranges::equal( GeometryFar[ path ], path ? Geometry2 : Geometry1 ) ) {
+            GeometryFar[ path ].clear();
+        }
+    }
+}
+
 void TTrack::createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices ) {
 
     auto const &job { rails.job };
     auto const nnumPts { track_rail_profile( m_profile1.second ).size() / 2 };
     auto const open { eType == tt_Normal && ( trPrev == nullptr || trNext == nullptr ) };
     auto const &profile { side > 0 ? rails.right : rails.left };
-    if( eType == tt_Normal && iTrapezoid == 0 && lay_rail( rails.layout, rails.drawing, profile, { .path = 0, .side = side, .texturelength = texturelength, .from = track_rails::blade_runon( *this, side ), .openstart = ( trPrev == nullptr ), .openend = ( trNext == nullptr ) }, Geometry1, GeometryCut1 ) ) {
+    auto const cut { eType == tt_Normal && iTrapezoid == 0 && lay_rail( rails.layout, rails.drawing, profile, { .path = 0, .side = side, .texturelength = texturelength, .from = track_rails::blade_runon( *this, side ), .openstart = ( trPrev == nullptr ), .openend = ( trNext == nullptr ) }, Geometry1, GeometryCut1 ) };
+    if( cut && false == track_rails::cut_rails( *this ) ) {
         return;
     }
     vertices.clear(); // reuse the scratchpad
@@ -1816,12 +1853,14 @@ void TTrack::createPlainRail( RailJob const &rails, int const side, float const 
     else {
         Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
     }
-    cut_rail_joints( vertices, nnumPts, texturelength, eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0, side );
-    if( open ) {
+    if( false == cut ) {
+        cut_rail_joints( vertices, nnumPts, texturelength, eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0, side );
+    }
+    if( open && false == cut ) {
         // no wheel runs over the open ends of a track, they aren't worn
         track_rails::cut_faces( vertices, nnumPts, trPrev == nullptr, trNext == nullptr, job.bank, GeometryCut1, false );
     }
-    Geometry1.emplace_back(track_rails::insert_chunk(vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP));
+    keepRail( 0, cut, track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
 }
 
 void TTrack::createSwitchRails( RailJob const &rails ) {
@@ -1844,7 +1883,7 @@ void TTrack::createSwitchRails( RailJob const &rails ) {
         loft_blade( Path, side > 0 ? rails.right : rails.left, side > 0 ? rpts3 : rpts4, texture_length( Material ), vertices );
         // no wheel runs over the tips of the blades, they aren't worn
         track_rails::cut_faces( vertices, nnumPts, true, false, job.bank, Path ? GeometryCut2 : GeometryCut1, false );
-        ( Path ? Geometry2 : Geometry1 ).emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+        keepRail( Path, false, track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
         vertices.clear(); } );
     for_each_railed_path( *this, [ this, &rails, &vertices ]( int const Path, material_handle const Material ) {
         auto const texturelength { texture_length( Material ) };
@@ -1862,8 +1901,8 @@ void TTrack::createSwitchRails( RailJob const &rails ) {
 void TTrack::createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength ) {
 
     auto const &job { rails.job };
-    auto &geometry { path ? Geometry2 : Geometry1 };
-    if( lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = track_rails::blade_length( *this, path ) }, geometry, path ? GeometryCut2 : GeometryCut1 ) ) {
+    auto const cut { lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = track_rails::blade_length( *this, path ) }, path ? Geometry2 : Geometry1, path ? GeometryCut2 : GeometryCut1 ) };
+    if( cut && false == track_rails::cut_rails( *this ) ) {
         return;
     }
     gfx::vertex_array vertices;
@@ -1873,21 +1912,26 @@ void TTrack::createFixedRail( RailJob const &rails, int const path, gfx::vertex_
     else {
         SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, track_rails::blade_steps( *this, path ) );
     }
-    cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, track_rails::blade_length( *this, path ), path, side );
-    geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+    if( false == cut ) {
+        cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, track_rails::blade_length( *this, path ), path, side );
+    }
+    keepRail( path, cut, track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
 }
 
 // rail along the whole path
 void TTrack::createWholeRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength ) {
 
     auto const &job { rails.job };
-    auto &geometry { path ? Geometry2 : Geometry1 };
-    if( false == lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = 0.0 }, geometry, path ? GeometryCut2 : GeometryCut1 ) ) {
-        gfx::vertex_array vertices;
-        SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, jointLength );
-        cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, 0.0, path, side );
-        geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+    auto const cut { lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = 0.0 }, path ? Geometry2 : Geometry1, path ? GeometryCut2 : GeometryCut1 ) };
+    if( cut && false == track_rails::cut_rails( *this ) ) {
+        return;
     }
+    gfx::vertex_array vertices;
+    SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, jointLength );
+    if( false == cut ) {
+        cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, 0.0, path, side );
+    }
+    keepRail( path, cut, track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
 }
 
 // part of the diverging rail touched by wheels of vehicle going straight, laid with the first path
@@ -2629,6 +2673,7 @@ bool TTrack::animate_switch()
      && false == Geometry1.empty() ) {
         // the nose of the frog goes over to the wing rail of the other track along with the blades, laid again in steps
         gfx::geometrybank_handle const bank { Geometry1.front().bank, 0 };
+        GeometryFar = {};
         Geometry1.clear();
         Geometry2.clear();
         GeometryCut1.clear();
@@ -2843,19 +2888,6 @@ TTrack::radius_() const {
     return radius;
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TTrack::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TTrack::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
-}
-
 // the keyword the track is written with, by its type and for a plain one by what runs on it
 char const *
 TTrack::type_keyword() const {
@@ -2927,6 +2959,11 @@ void export_events( std::ostream &output, TTrack const &track ) {
 
     for( auto &[keyword, sequence] : eventsequences ) {
         for( auto &[eventname, event] : *sequence ) {
+            if( eventname.empty() && event != nullptr && event->m_name == track.name() + ':' + keyword ) {
+                // bound by the name of the track (TTrack::AssignEvents()), and it will be again when the scenery is read:
+                // written out it'd be bound twice
+                continue;
+            }
             // NOTE: actual event name can be potentially different from its cached name, if it was renamed in the editor
             // therefore on export we pull the name from the event itself, if the binding isn't broken
             output
@@ -3415,8 +3452,7 @@ TTrack *switch_path_neighbour( TSwitchExtension const &Extension, int const s, d
 // the track joined at the end of the crossroads left in the direction (s) gives, turning (d) where it runs the other way
 TTrack *crossroads_neighbour( TSwitchExtension const &Extension, int const s, double &d ) {
 
-    switch (Extension.iRoads == 4 ? iEnds4[s + 6] :
-                                    iEnds3[s + 6]) // numer końca 0..3, -1 to błąd
+    switch (cross_ways::End(Extension.iRoads, s)) // numer końca 0..3, -1 to błąd
     { // zjazd ze skrzyżowania
     case 0:
         if (Extension.pPrevs[0] && (s > 0) == Extension.iPrevDirection[0])

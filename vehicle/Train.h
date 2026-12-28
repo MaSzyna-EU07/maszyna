@@ -31,6 +31,8 @@ http://mozilla.org/MPL/2.0/.
 #undef snprintf // pyint.h->python
 
 
+class model_box;
+
 const double fCzuwakBlink = 0.15;
 const float fConverterPrzekaznik = 1.5f; // hunter-261211: do przekaznika nadmiarowego przetwornicy
 const float fHaslerTime = 1.2f;
@@ -67,6 +69,7 @@ class control_mapper {
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
     std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
+    std::unordered_map<std::string, TSubModel *, transparent_string_hash, std::equal_to<>> m_places; // the submodels of the controls, the gauges and the lamps
     // the submodels of the control and of its duplicates
     void
         insertNames( TGauge const &Gauge, std::string const &Label );
@@ -83,6 +86,13 @@ public:
     std::vector<std::pair<std::string, TGauge const *>> const &
         gauges() const {
             return m_gauges; }
+    // remembers the submodel of an element of the cab, the first one of its name
+    void
+        place( std::string const &Label, TSubModel *Submodel ) {
+            if( Submodel != nullptr ) { m_places.try_emplace( Label, Submodel ); } }
+    // the submodel of the element, none for an unknown name
+    TSubModel *
+        submodel( std::string_view Label ) const;
 };
 
 class TTrain {
@@ -201,6 +211,11 @@ class TTrain {
     // the controls of the cab with their labels, each once: its copies are its mirrors()
     std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
         return m_controlmapper.gauges(); }
+    // the submodel of an element of the present cab, by its name in the .mmd: a control, a gauge or a lamp
+    TSubModel *Element( std::string_view const Label ) const {
+        return m_controlmapper.submodel( Label ); }
+    // the box around parts of the present cab in the space of its model, as they are now
+    model_box ElementBox( std::vector<TSubModel *> const &Parts ) const;
     // the levers of the cab a hand can take (vr)
     std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1

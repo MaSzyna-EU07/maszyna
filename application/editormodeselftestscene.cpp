@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Train.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "world/RailJoints.h"
@@ -65,6 +65,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodecatenary.h"
 #include "world/catenary_conversion.h"
 #include "world/catenary_scene.h"
+#include "world/fireworks.h"
 
 
 namespace
@@ -918,7 +919,10 @@ editor_mode::selftest_result editor_mode::selftest_scene_weather(std::string_vie
 		// the wind blows on with it, in the steps of a frame (the trees and the grass sway in it)
 		auto const steps{static_cast<int>(std::ceil(seconds * 30.0))};
 		for (int step = 0; step < steps; ++step)
+		{
 			simulation::Environment.StepWind(static_cast<float>(seconds / steps));
+			simulation::Fireworks().Update(seconds / steps);
+		}
 		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
 		return selftest_result::handled;
 	}
@@ -1022,142 +1026,6 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_parts(std::string
 	return selftest_result::unhandled;
 }
 
-// busbay <x> <y> <z> <left|right|remove|at <m>|length <m>|depth <m>|shelter <model|none>|rename <name>|stop|nostop|status>: a bay for the buses of the road there
-// added, or its last one changed; logs the bays of the road and where their shelters stand
-void editor_mode::selftest_busbay(std::istringstream &words)
-{
-	glm::dvec3 point{0.0};
-	std::string action;
-	words >> point.x >> point.y >> point.z >> action;
-	choose_work_area(work_area::roads);
-	auto *road{editor_road::nearest(point, 1.0)};
-	road_select(road);
-	if (road == nullptr)
-	{
-		WriteLog("SELFTEST busbay: no road there");
-		return;
-	}
-	auto const &bays{road->definition().busbays};
-	if (action == "left" || action == "right")
-		road_busbay_add(action == "left");
-	else if (std::string value; false == bays.empty() && words >> value)
-	{
-		auto bay{bays.back()};
-		if (action == "shelter")
-			road_busbay_shelter(bays.size() - 1, value == "none" ? std::string{} : value);
-		else if (action == "rename")
-			simulation::State.rename_model(road_busbay_model(bay), value);
-		else if (std::map<std::string, float *> const fields{{"at", &bay.at}, {"length", &bay.length}, {"depth", &bay.depth}}; fields.contains(action))
-		{
-			*fields.at(action) = std::stof(value);
-			road_busbay_change(bays.size() - 1, bay);
-		}
-	}
-	else if (action == "remove" && false == bays.empty())
-		road_busbay_remove(bays.size() - 1);
-	else if ((action == "stop" || action == "nostop") && false == bays.empty())
-	{
-		auto bay{bays.back()};
-		bay.stops = (action == "stop");
-		road_busbay_change(bays.size() - 1, bay);
-	}
-	std::string text;
-	for (auto const &bay : bays)
-	{
-		auto const *model{road_busbay_model(bay)};
-		text += " [" + road_busbay::format(bay) + (model != nullptr ? format(" %s at %.2f %.2f %.2f turned %.1f", model->Model() != nullptr ? model->Model()->NameGet().c_str() : "without a model", model->location().x, model->location().y, model->location().z, model->Angles().y) : std::string{}) + "]";
-	}
-	WriteLog("SELFTEST busbay: " + road->name() + text + std::format(" paths {}+{} ", road->tracks().size(), road->links().size()) + m_roadtool.status);
-}
-
-// roadbridge <x> <y> <z> <add|remove|fit|from <m>|to <m>|spans <n>|depth <m>|girders <0|1>|rails <0..2>|status>: a bridge of the road there
-// added, or its first one changed; logs the bridges and what the panel says of them
-void editor_mode::selftest_roadbridge(std::istringstream &words)
-{
-	glm::dvec3 point{0.0};
-	std::string action;
-	double value{0.0};
-	words >> point.x >> point.y >> point.z >> action >> value;
-	choose_work_area(work_area::roads);
-	auto *road{editor_road::nearest(point, 1.0)};
-	road_select(road);
-	if (road == nullptr)
-	{
-		WriteLog("SELFTEST roadbridge: no road there");
-		return;
-	}
-	auto const &bridges{road->definition().bridges};
-	if (action == "add")
-		road_bridge_add();
-	else if (action == "remove" && false == bridges.empty())
-		road_bridge_remove(0);
-	else if (action == "fit" && false == bridges.empty())
-		road_bridge_fit(0);
-	else if (action != "status" && false == bridges.empty())
-	{
-		auto bridge{bridges.front()};
-		if (action == "from")
-			bridge.from = static_cast<float>(value);
-		else if (action == "to")
-			bridge.to = static_cast<float>(value);
-		else if (action == "spans")
-			bridge.spans = static_cast<int>(value);
-		else if (action == "depth")
-			bridge.depth = static_cast<float>(value);
-		else if (action == "girders")
-			bridge.type = (value > 0.0 ? road_bridge::kind::girders : road_bridge::kind::slab);
-		else if (action == "rails")
-			bridge.rails = static_cast<road_bridge::railing>(std::clamp(static_cast<int>(value), 0, 2));
-		road_bridge_change(0, bridge);
-	}
-	std::string text;
-	for (auto const &bridge : bridges)
-	{
-		text += " [" + road_bridge::format(bridge) + "]";
-		for (auto const &line : road_bridge_look(*road, bridge))
-			text += " {" + line + "}";
-	}
-	WriteLog("SELFTEST roadbridge: " + road->name() + text + " " + m_roadtool.status);
-}
-
-// roadsign <x> <y> <z> <left <code> <m>|right <code> <m>|code <code>|at <m>|over|turn|remove|status>: a sign put beside the road there, or
-// its first one changed; logs the signs of the road
-void editor_mode::selftest_roadsign(std::istringstream &words)
-{
-	glm::dvec3 point{0.0};
-	std::string action;
-	std::string value;
-	words >> point.x >> point.y >> point.z >> action >> value;
-	choose_work_area(work_area::roads);
-	auto *road{editor_road::nearest(point, 1.0)};
-	road_select(road);
-	if (road == nullptr)
-	{
-		WriteLog("SELFTEST roadsign: no road there");
-		return;
-	}
-	if (double at{0.0}; (action == "left" || action == "right") && words >> at)
-		road_sign_add(value, action == "left", at);
-	else if (auto const signs{road_signs()}; false == signs.empty())
-	{
-		auto const &sign{signs.front()};
-		if (action == "code")
-			road_sign_replace(sign, value);
-		else if (action == "at")
-			road_sign_move(sign, sign.onleft, std::stod(value));
-		else if (action == "over")
-			road_sign_move(sign, false == sign.onleft, sign.at);
-		else if (action == "turn")
-			road_sign_turn(sign);
-		else if (action == "remove")
-			delete_model(sign.model, false);
-	}
-	std::string text;
-	for (auto const &sign : road_signs())
-		text += format(" [%s %s %s at %.1f: %.2f %.2f %.2f turned %.1f]", sign.model->name().c_str(), sign.code.c_str(), sign.onleft ? "left" : "right", sign.at, sign.model->location().x, sign.model->location().y, sign.model->location().z, sign.model->Angles().y);
-	WriteLog("SELFTEST roadsign: " + road->name() + text + " " + m_roadtool.status);
-}
-
 // the nodes selected, moved and turned
 editor_mode::selftest_result editor_mode::selftest_scene_selection(std::string_view const command, std::istringstream &words)
 {
@@ -1183,21 +1051,6 @@ editor_mode::selftest_result editor_mode::selftest_scene_selection(std::string_v
 			ui()->set_node(m_node);
 		}
 		WriteLog("SELFTEST selectmodel: " + (nearest != nullptr ? format("%s at %.2f %.2f %.2f", nearest->name().c_str(), nearest->location().x, nearest->location().y, nearest->location().z) : std::string{"none"}));
-		return selftest_result::handled;
-	}
-	if (command == "busbay")
-	{
-		selftest_busbay(words);
-		return selftest_result::handled;
-	}
-	if (command == "roadbridge")
-	{
-		selftest_roadbridge(words);
-		return selftest_result::handled;
-	}
-	if (command == "roadsign")
-	{
-		selftest_roadsign(words);
 		return selftest_result::handled;
 	}
 	if (command == "addmodel")
@@ -1398,6 +1251,21 @@ editor_mode::selftest_result editor_mode::selftest_scene_include(std::string_vie
 // the keys and the events queued
 editor_mode::selftest_result editor_mode::selftest_scene_keys(std::string_view const command, std::istringstream &words)
 {
+	if (command == "geotools")
+	{
+		// the field of work of the maps with a page of it, and a ready set of the layers turned on or off by its number
+		int page{0};
+		int set{-1};
+		int on{1};
+		words >> page >> set >> on;
+		choose_work_area(work_area::geotools);
+		choose_geotools_page(static_cast<geotools_page>(std::clamp(page, 0, 3)));
+		if (auto const sets{map_catalogue::Sets()}; set >= 0 && set < static_cast<int>(sets.size()))
+			turn_map_layers(sets[set].url, sets[set].title, sets[set].layers, on != 0, false);
+		for (auto const &layer : EditorSettings.wms_layers())
+			WriteLog(std::format("SELFTEST geotools layer {} {} {}", layer.visible, layer.url, layer.layers));
+		return selftest_result::handled;
+	}
 	if (command == "key")
 	{
 		std::string key;

@@ -38,9 +38,11 @@ as JPEG. A script may draw several monitors on one texture: the meshes of the ca
 phone gets each monitor as a choice of its own. A swipe goes to the next one; a tap beside the picture, or "Full screen", shows
 it alone.
 
-A tap on the picture is a click on that place of the screen in the cab: the script gets it in `touches`, as from the mouse. It
-does something only where the script of the screen reads them. Controls of the cab next to a screen, or behind it, aren't
-pressed. In the player of an iPhone ("Full screen" there) the picture is for viewing only.
+A tap on the picture is a click on that place of the screen in the cab: the script gets it in `touches`, as from the mouse. The
+control of the cab which lies over the image there (up to 2 cm in front of it), as the buttons of the screens of the Impuls do, is
+clicked instead: pressed and let go at once, so one to be held does only what a short press does. A screen which is a control itself,
+as the cover of a book, is worked the same way. Controls next to the image aren't on the phone and can't be pressed. In the
+player of an iPhone ("Full screen" there) the picture is for viewing only.
 
 The screens of a cab are drawn only while the camera is in it. With the camera outside, the page says so and takes no touches.
 In a pause a touch is let go too, and its mark is red.

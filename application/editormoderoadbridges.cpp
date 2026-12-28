@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // F4 Roads, the selected piece: the bridges carrying the road (world/RoadBridge.h)
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
@@ -224,52 +224,52 @@ bool bay_on_bridge(road_node const &Road, std::vector<road_bridge::entry> const 
 } // namespace
 
 // the bridges of the selected piece. like the barriers they're changed apart from its layout
-void editor_mode::render_road_bridges()
+void RoadTool::renderBridges()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Bridges##roadbridges")))
 		return;
 	if (ImGui::Button(STR_C("Add a bridge##roadbridge")))
-		road_bridge_add();
+		bridgeAdd();
 	item_tooltip("A bridge under this piece of the road: over the roads and tracks which go under it, or where it's the highest over the ground.\nRaise the road first, by its points. The supports go down to the ground and keep clear of what's under the bridge,\nand the terrain shaped to the road is let go of under it. Bridges of two pieces which meet are one bridge");
 	// a change makes the bridges anew, so the list isn't gone through any further then
 	auto const bridges{tool.selected->definition().bridges};
 	for (std::size_t index = 0; index < bridges.size() && bridges == tool.selected->definition().bridges; ++index)
 	{
 		ImGui::PushID(static_cast<int>(index));
-		render_road_bridge(index);
+		renderBridge(index);
 		ImGui::PopID();
 	}
 }
 
-void editor_mode::render_road_bridge(std::size_t const Index)
+void RoadTool::renderBridge(std::size_t const Index)
 {
-	auto const &road{m_roadtool.selected->definition()};
+	auto const &road{toolState.selected->definition()};
 	auto bridge{road.bridges[Index]};
 	auto const title{format(STR_C("Bridge %d, from %.0f to %.0f m"), static_cast<int>(Index) + 1, bridge.from, road_bridge::end_of(bridge, road.length()))};
 	// what's after ### keeps the row the same one as its text changes
 	if (false == ImGui::TreeNodeEx((title + "###roadbridge").c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
 		return;
-	for (auto const &note : road_bridge_notes(bridge))
+	for (auto const &note : bridgeNotes(bridge))
 		ImGui::TextWrapped("%s", note.c_str());
-	if (render_road_bridge_fields(bridge))
-		road_bridge_change(Index, bridge);
+	if (renderBridgeFields(bridge))
+		bridgeChange(Index, bridge);
 	else if (ImGui::Button(STR_C("Fit the supports##roadbridge")))
-		road_bridge_fit(Index);
+		bridgeFit(Index);
 	else
 	{
 		item_tooltip("Chooses the number of spans anew, so no support stands on a road or a track under the bridge, and the depth of the deck for it");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Remove the bridge##roadbridge")))
-			road_bridge_remove(Index);
+			bridgeRemove(Index);
 	}
 	ImGui::TreePop();
 }
 
 // returns: true if the bridge was changed
-bool editor_mode::render_road_bridge_fields(road_bridge::entry &Bridge)
+bool RoadTool::renderBridgeFields(road_bridge::entry &Bridge)
 {
-	auto const length{static_cast<float>(m_roadtool.selected->definition().length())};
+	auto const length{static_cast<float>(toolState.selected->definition().length())};
 	auto const shortest{static_cast<float>(road_bridge::shortest)};
 	auto changed{false};
 	if (number_field(STR_C("Starts at [m]##roadbridge"), Bridge.from, 1.0f, "%.1f"))
@@ -303,19 +303,19 @@ bool editor_mode::render_road_bridge_fields(road_bridge::entry &Bridge)
 		Bridge.rails = static_cast<road_bridge::railing>(std::clamp(railing, 0, 2));
 		changed = true;
 	}
-	if (render_road_material("Concrete##roadbridge", Bridge.material))
+	if (renderMaterial("Concrete##roadbridge", Bridge.material))
 		changed = true;
 	return changed;
 }
 
 // what's under the bridge and how much room it has there, and what's wrong with the supports
-std::vector<std::string> editor_mode::road_bridge_notes(road_bridge::entry const &Bridge)
+std::vector<std::string> RoadTool::bridgeNotes(road_bridge::entry const &Bridge)
 {
-	auto const &road{*m_roadtool.selected};
-	return m_bridge_notes.lines(road, Bridge, ImGui::GetTime(), [this](road_node const &Road, road_bridge::entry const &Entry) { return road_bridge_look(Road, Entry); });
+	auto const &road{*toolState.selected};
+	return bridgeNotesKept.lines(road, Bridge, ImGui::GetTime(), [this](road_node const &Road, road_bridge::entry const &Entry) { return bridgeLook(Road, Entry); });
 }
 
-std::vector<std::string> editor_mode::road_bridge_look(road_node const &Road, road_bridge::entry const &Bridge) const
+std::vector<std::string> RoadTool::bridgeLook(road_node const &Road, road_bridge::entry const &Bridge) const
 {
 	std::vector<std::string> lines;
 	auto const length{Road.definition().length()};
@@ -344,7 +344,7 @@ std::vector<std::string> editor_mode::road_bridge_look(road_node const &Road, ro
 }
 
 // how far the supports of the bridges go down: to the ground under them, as it is with the terrain not shaped to the road
-void editor_mode::road_bridge_feet(road_node const &Road, road_bridge::entry &Bridge) const
+void RoadTool::bridgeFeet(road_node const &Road, road_bridge::entry &Bridge) const
 {
 	auto const &state{Road.definition()};
 	auto const length{state.length()};
@@ -355,7 +355,7 @@ void editor_mode::road_bridge_feet(road_node const &Road, road_bridge::entry &Br
 		glm::dvec3 outwards;
 		for (auto const aside : {-Road.reach_beside(Station, false), 0.0, Road.reach_beside(Station, true)})
 			points.emplace_back(state.beside(Station, aside, outwards));
-		auto const ground{ground_heights(points, true)};
+		auto const ground{services.ground_heights(points, true)};
 		auto result{0.0};
 		for (std::size_t idx = 0; idx < points.size(); ++idx)
 			result = std::max(result, points[idx].y - ground[idx]);
@@ -371,11 +371,11 @@ void editor_mode::road_bridge_feet(road_node const &Road, road_bridge::entry &Br
 
 // makes a change of the bridges of the selected piece, one step for Ctrl+Z. Change: makes it, and tells false where it can't; the
 // terrain isn't shaped to the road then, so the ground is what it is without it
-void editor_mode::road_bridges_edit(std::function<bool(std::vector<road_bridge::entry> &)> const &Change)
+void RoadTool::bridgesEdit(std::function<bool(std::vector<road_bridge::entry> &)> const &Change)
 {
-	if (false == road_restyle_allowed())
+	if (false == restyleAllowed())
 		return;
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto *road{tool.selected};
 	// a change which can't be made leaves the terrain alone too
 	auto wanted{road->definition()};
@@ -388,47 +388,40 @@ void editor_mode::road_bridges_edit(std::function<bool(std::vector<road_bridge::
 		return;
 	}
 	auto const said{tool.status};
-	auto const before{history_room(5)};
+	auto const before{services.history_room(5)};
 	// what only looks another way stands where it did, so the terrain and the supports stay as they are
 	auto const standing = [](road_bridge::entry const &Left, road_bridge::entry const &Right) {
 		return Left.from == Right.from && Left.to == Right.to && Left.spans == Right.spans && Left.depth == Right.depth;
 	};
 	auto const &present{road->definition().bridges};
 	auto const lookonly{wanted.bridges != present && std::ranges::equal(wanted.bridges, present, standing)};
-	auto const led{false == lookonly && road_unlead_selected()};
+	auto led{lookonly ? std::vector<heightmap::modifier>{} : unleadSelected()};
 	auto state{road->definition()};
 	state.bridges = wanted.bridges;
 	if (false == lookonly)
 	{
 		for (auto &bridge : state.bridges)
-			road_bridge_feet(*road, bridge);
+			bridgeFeet(*road, bridge);
 	}
 	editor_road::record record;
 	record.look_only = true;
 	record.roads.emplace_back(road, road->definition());
 	editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state>>{{road, state}});
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	tool.settings.bridges = road->definition().bridges;
-	// shaping the terrain says what it did, which comes after what was asked for
-	std::string shaped;
-	if (led)
-	{
-		road_lead_selected();
-		if (tool.status != said)
-			shaped = "\n" + tool.status;
-	}
-	tool.status = said + shaped;
-	history_join_since(before);
+	leadBack(std::move(led));
+	tool.status = said;
+	services.history_join_since(before);
 }
 
-void editor_mode::road_bridge_add()
+void RoadTool::bridgeAdd()
 {
-	road_bridges_edit([this](std::vector<road_bridge::entry> &Bridges) {
-		auto &tool{m_roadtool};
+	bridgesEdit([this](std::vector<road_bridge::entry> &Bridges) {
+		auto &tool{toolState};
 		auto const &road{*tool.selected};
 		auto const length{road.definition().length()};
 		auto const under{crossed_by(road)};
-		auto bridge{road_bridge_fresh(road, bridged_by(road, under))};
+		auto bridge{bridgeFresh(road, bridged_by(road, under))};
 		auto const to{road_bridge::end_of(bridge, length)};
 		if (road_bridge::overlaps(Bridges, length, bridge.from + 0.01, to - 0.01))
 		{
@@ -450,7 +443,7 @@ void editor_mode::road_bridge_add()
 }
 
 // the bridge a piece gets to begin with. Under: the part of it which is over something, empty for none
-road_bridge::entry editor_mode::road_bridge_fresh(road_node const &Road, std::pair<double, double> Under) const
+road_bridge::entry RoadTool::bridgeFresh(road_node const &Road, std::pair<double, double> Under) const
 {
 	auto const &state{Road.definition()};
 	auto const length{state.length()};
@@ -467,7 +460,7 @@ road_bridge::entry editor_mode::road_bridge_fresh(road_node const &Road, std::pa
 		glm::dvec3 outwards;
 		for (int idx = 0; idx <= steps; ++idx)
 			points.emplace_back(state.beside(length * idx / steps, 0.0, outwards));
-		auto const ground{ground_heights(points, true)};
+		auto const ground{services.ground_heights(points, true)};
 		int start{-1};
 		for (int idx = 0; idx <= steps; ++idx)
 		{
@@ -490,9 +483,9 @@ road_bridge::entry editor_mode::road_bridge_fresh(road_node const &Road, std::pa
 	return fitted.empty() ? road_bridge::entry{} : fitted.front();
 }
 
-void editor_mode::road_bridge_change(std::size_t const Index, road_bridge::entry const &Bridge)
+void RoadTool::bridgeChange(std::size_t const Index, road_bridge::entry const &Bridge)
 {
-	auto const &present{m_roadtool.selected->definition()};
+	auto const &present{toolState.selected->definition()};
 	std::vector fitted{Bridge};
 	road_bridge::normalize(fitted, present.length());
 	if (fitted.empty() || fitted.front() == present.bridges[Index])
@@ -501,35 +494,35 @@ void editor_mode::road_bridge_change(std::size_t const Index, road_bridge::entry
 	others.erase(others.begin() + static_cast<std::ptrdiff_t>(Index));
 	if (road_bridge::overlaps(others, present.length(), fitted.front().from + 0.01, road_bridge::end_of(fitted.front(), present.length()) - 0.01))
 	{
-		m_roadtool.status = STR_C("There's a bridge there already");
+		toolState.status = STR_C("There's a bridge there already");
 		return;
 	}
-	road_bridges_edit([this, Index, &fitted](std::vector<road_bridge::entry> &Bridges) {
+	bridgesEdit([this, Index, &fitted](std::vector<road_bridge::entry> &Bridges) {
 		Bridges[Index] = fitted.front();
-		m_roadtool.status = STR_C("Bridge changed, Ctrl+Z takes it back");
+		toolState.status = STR_C("Bridge changed, Ctrl+Z takes it back");
 		return true;
 	});
 }
 
-void editor_mode::road_bridge_fit(std::size_t const Index)
+void RoadTool::bridgeFit(std::size_t const Index)
 {
-	road_bridges_edit([this, Index](std::vector<road_bridge::entry> &Bridges) {
-		auto const &road{*m_roadtool.selected};
+	bridgesEdit([this, Index](std::vector<road_bridge::entry> &Bridges) {
+		auto const &road{*toolState.selected};
 		auto const length{road.definition().length()};
 		auto &bridge{Bridges[Index]};
 		auto const spans{road_bridge::fitting_spans(bridge, length, blocked_by(crossed_by(road)))};
 		bridge.spans = std::max(1, spans);
 		bridge.depth = usual_depth(road_bridge::end_of(bridge, length) - bridge.from, bridge.spans);
-		m_roadtool.status = (spans > 0 ? STR_C("The supports of the bridge fitted, Ctrl+Z takes it back") : STR_C("There's no place for the supports clear of what's under the bridge: a single span was left"));
+		toolState.status = (spans > 0 ? STR_C("The supports of the bridge fitted, Ctrl+Z takes it back") : STR_C("There's no place for the supports clear of what's under the bridge: a single span was left"));
 		return true;
 	});
 }
 
-void editor_mode::road_bridge_remove(std::size_t const Index)
+void RoadTool::bridgeRemove(std::size_t const Index)
 {
-	road_bridges_edit([this, Index](std::vector<road_bridge::entry> &Bridges) {
+	bridgesEdit([this, Index](std::vector<road_bridge::entry> &Bridges) {
 		Bridges.erase(Bridges.begin() + static_cast<std::ptrdiff_t>(Index));
-		m_roadtool.status = STR_C("Bridge removed, Ctrl+Z brings it back");
+		toolState.status = STR_C("Bridge removed, Ctrl+Z brings it back");
 		return true;
 	});
 }

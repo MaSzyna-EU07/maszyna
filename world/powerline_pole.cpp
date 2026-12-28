@@ -9,11 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/powerline_pole.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 #include "model/AnimModel.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/powerline_node.h"
@@ -600,16 +601,6 @@ std::vector<glm::dvec3> powerpole_node::Fixings() const
 float powerpole_node::radius_() const
 {
 	return 1.0f;
-}
-
-void powerpole_node::serialize_(std::ostream & /*Output*/) const
-{
-	// the poles aren't kept in the binary terrain file: their models are made anew on each load, as the roads are
-}
-
-void powerpole_node::deserialize_(std::istream & /*Input*/)
-{
-	// see serialize_()
 }
 
 void powerpole_node::export_as_text_(std::ostream &Output) const

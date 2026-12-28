@@ -127,6 +127,23 @@ TEST_CASE("road bridge: a piece cut in two and joined again has the bridge it ha
 	CHECK(road_bridge::part({whole}, 100.0, 0.0, 15.0).empty());
 }
 
+TEST_CASE("road bridge: a piece cut close to an end of a bridge keeps both parts of it") {
+	auto const whole{bridge(20.f, 80.f, 4)};
+	for (auto const cut : {21.0, 22.5, 77.5, 79.0}) {
+		CAPTURE(cut);
+		auto const first{road_bridge::part({whole}, 100.0, 0.0, cut)};
+		auto const second{road_bridge::part({whole}, 100.0, cut, 100.0)};
+		REQUIRE(first.size() == 1);
+		REQUIRE(second.size() == 1);
+		CHECK(first[0].to == -1.f);
+		CHECK(second[0].from == 0.f);
+		auto const again{road_bridge::joined(first, cut, second, 100.0 - cut)};
+		REQUIRE(again.size() == 1);
+		CHECK(again[0].from == doctest::Approx(whole.from));
+		CHECK(again[0].to == doctest::Approx(whole.to));
+	}
+}
+
 TEST_CASE("road bridge: the axis laid out the other way") {
 	auto one{bridge(0.f, 30.f, 2)};
 	one.feet = {5.f, 9.f, 6.f};

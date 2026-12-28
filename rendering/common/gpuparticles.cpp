@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/particles.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "world/worldgeometry.h"
@@ -118,16 +118,16 @@ bool gpu_particles::precipitation_available()
 
 void gpu_particles::clear()
 {
-	m_pool.clear();
-	m_requested.clear();
-	m_poolfull = false;
-	m_sourcerecords.clear();
-	m_places = 0;
-	m_storage = false;
+	m_smoke.pool.clear();
+	m_smoke.requested.clear();
+	m_smoke.full = false;
+	m_smoke.records.clear();
+	m_smoke.places = 0;
+	m_smoke.stored = false;
 	gpu_clear();
-	m_precipitationcapacity = 0;
-	m_originset = false;
-	m_lastupdate = 0;
+	m_precipitation.capacity = 0;
+	m_smoke.placed = false;
+	m_smoke.lastupdate = 0;
 }
 
 void gpu_particles::layout(particle_manager &Particles)
@@ -135,51 +135,51 @@ void gpu_particles::layout(particle_manager &Particles)
 	auto const &sources{Particles.sequence()};
 	// the sources already laid out which asked for the same places since
 	std::size_t kept{0};
-	while ((kept < m_requested.size()) && (kept < sources.size()) && (m_requested[kept] == sources[kept].max_particles()))
+	while ((kept < m_smoke.requested.size()) && (kept < sources.size()) && (m_smoke.requested[kept] == sources[kept].max_particles()))
 		++kept;
-	if ((kept == m_requested.size()) && (kept == sources.size()) && m_storage)
+	if ((kept == m_smoke.requested.size()) && (kept == sources.size()) && m_smoke.stored)
 		return;
-	if (kept < m_requested.size())
+	if (kept < m_smoke.requested.size())
 	{
 		// a source went away or changed: all anew
 		kept = 0;
-		m_pool.clear();
-		m_requested.clear();
-		m_places = 0;
-		m_poolfull = false;
+		m_smoke.pool.clear();
+		m_smoke.requested.clear();
+		m_smoke.places = 0;
+		m_smoke.full = false;
 	}
-	auto const oldplaces{m_places};
+	auto const oldplaces{m_smoke.places};
 
-	auto first{m_places};
-	m_pool.resize(sources.size());
-	m_requested.resize(sources.size());
+	auto first{m_smoke.places};
+	m_smoke.pool.resize(sources.size());
+	m_smoke.requested.resize(sources.size());
 	for (std::size_t i = kept; i < sources.size(); ++i)
 	{
-		m_requested[i] = sources[i].max_particles();
-		auto const size{static_cast<std::uint32_t>(std::min<std::size_t>(m_requested[i], MAX_SMOKE_PLACES))};
-		m_pool[i] = pool_source{};
+		m_smoke.requested[i] = sources[i].max_particles();
+		auto const size{static_cast<std::uint32_t>(std::min<std::size_t>(m_smoke.requested[i], MAX_SMOKE_PLACES))};
+		m_smoke.pool[i] = pool_source{};
 		if (first + size > MAX_SMOKE_PLACES)
 		{
-			if (false == m_poolfull)
+			if (false == m_smoke.full)
 				WriteLog(std::format("particles: the smoke of some sources left out, over {} places of particles", MAX_SMOKE_PLACES));
-			m_poolfull = true;
+			m_smoke.full = true;
 			continue;
 		}
-		m_pool[i].first = first;
-		m_pool[i].size = size;
+		m_smoke.pool[i].first = first;
+		m_smoke.pool[i].size = size;
 		first += size;
 	}
-	m_places = first;
+	m_smoke.places = first;
 
-	std::vector<std::uint32_t> owners(std::max<std::uint32_t>(m_places, 1), 0);
-	for (std::size_t i = 0; i < m_pool.size(); ++i)
-		std::fill_n(owners.begin() + m_pool[i].first, m_pool[i].size, static_cast<std::uint32_t>(i));
+	std::vector<std::uint32_t> owners(std::max<std::uint32_t>(m_smoke.places, 1), 0);
+	for (std::size_t i = 0; i < m_smoke.pool.size(); ++i)
+		std::fill_n(owners.begin() + m_smoke.pool[i].first, m_smoke.pool[i].size, static_cast<std::uint32_t>(i));
 
 	// the particles of the places kept go over to the new storage, the new places are dead
-	auto const places{std::max<std::uint32_t>(m_places, 1)};
-	gpu_layout(places, (m_storage && (oldplaces > 0) && (kept > 0)) ? oldplaces : 0, owners, sources.size());
-	m_storage = true;
-	m_sourcerecords.resize(sources.size(), gl::particle_smoke_source{});
+	auto const places{std::max<std::uint32_t>(m_smoke.places, 1)};
+	gpu_layout(places, (m_smoke.stored && (oldplaces > 0) && (kept > 0)) ? oldplaces : 0, owners, sources.size());
+	m_smoke.stored = true;
+	m_smoke.records.resize(sources.size(), gl::particle_smoke_source{});
 }
 
 void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const &Camera)
@@ -187,35 +187,35 @@ void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const
 	if (false == init())
 		return;
 	layout(Particles);
-	if (Particles.updates() == m_lastupdate)
+	if (Particles.updates() == m_smoke.lastupdate)
 		return;
-	m_lastupdate = Particles.updates();
-	if (m_places == 0)
+	m_smoke.lastupdate = Particles.updates();
+	if (m_smoke.places == 0)
 		return;
 
 	// the origin of the positions near the camera; when it moves, the particles move by as much the other way
 	glm::vec3 shift{0.f};
 	auto const snapped{glm::floor(Camera / ORIGIN_STEP) * ORIGIN_STEP};
-	if (false == m_originset)
+	if (false == m_smoke.placed)
 	{
-		m_origin = snapped;
-		m_originset = true;
+		m_smoke.origin = snapped;
+		m_smoke.placed = true;
 	}
-	else if (glm::length(Camera - m_origin) > ORIGIN_REACH)
+	else if (glm::length(Camera - m_smoke.origin) > ORIGIN_REACH)
 	{
-		shift = glm::vec3{m_origin - snapped};
-		m_origin = snapped;
+		shift = glm::vec3{m_smoke.origin - snapped};
+		m_smoke.origin = snapped;
 	}
 
 	// the light of the smoke as the cpu works it out, for gfx.smoke.lighting off
 	auto const oldlight{(glm::vec3{Global.DayLight.ambient} + 0.35f * glm::vec3{Global.DayLight.diffuse}) * simulation::Environment.light_intensity()};
 	auto const &sources{Particles.sequence()};
-	m_smokealive = 0;
+	m_smoke.alive = 0;
 	for (std::size_t i = 0; i < sources.size(); ++i)
 	{
 		auto const &state{sources[i].gpu()};
-		auto &pool{m_pool[i]};
-		auto &record{m_sourcerecords[i]};
+		auto &pool{m_smoke.pool[i]};
+		auto &record{m_smoke.records[i]};
 		auto const spawns{(pool.size > 0) ? std::min(state.spawns, pool.size) : 0u};
 		record.pool = glm::uvec4{pool.first, pool.size, pool.head, spawns};
 		// the span of the vehicle and the velocity it carries the particles with are in the world's axes, the velocities of the
@@ -223,8 +223,8 @@ void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const
 		auto const carried{glm::vec3{world_geometry::to_local(state.location, glm::dvec3{state.carried})}};
 		auto const span{glm::vec3{world_geometry::to_local(state.location, glm::dvec3{state.span})}};
 		// w of the location, the previous location and the motion: the velocity added to the particles born (smoke_source::gpu_state::carried)
-		record.location = glm::vec4{glm::vec3{state.location - m_origin}, carried.x};
-		record.previous = glm::vec4{glm::vec3{state.previous - m_origin}, carried.y};
+		record.location = glm::vec4{glm::vec3{state.location - m_smoke.origin}, carried.x};
+		record.previous = glm::vec4{glm::vec3{state.previous - m_smoke.origin}, carried.y};
 		record.launch = glm::vec4{state.inclination[0], state.inclination[1], state.velocity[0], state.velocity[1]};
 		record.initial = glm::vec4{state.size[0], state.size[1], state.opacity[0], state.opacity[1]};
 		record.sizechange = glm::vec4{state.sizechange[0], state.sizechange[1], state.sizechange[2], state.spread};
@@ -244,17 +244,17 @@ void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const
 		{
 			pool.head = (pool.head + spawns) % pool.size;
 			if (spawns > 0)
-				m_smokealive += pool.size;
+				m_smoke.alive += pool.size;
 		}
 	}
 
 	smoke_simulation simulation;
-	simulation.places = m_places;
+	simulation.places = m_smoke.places;
 	simulation.step = glm::vec4{static_cast<float>(Particles.timedelta()), shift.x, shift.y, shift.z};
 	auto const wind{glm::vec3{simulation::Environment.wind()}};
 	simulation.wind = glm::vec4{wind.x, wind.y, wind.z, 0.f};
-	simulation.seed = static_cast<std::uint32_t>(m_lastupdate);
-	gpu_simulate(simulation, m_sourcerecords);
+	simulation.seed = static_cast<std::uint32_t>(m_smoke.lastupdate);
+	gpu_simulate(simulation, m_smoke.records);
 }
 
 std::array<glm::vec4, 5> gpu_particles::planes(view const &View)
@@ -273,24 +273,24 @@ std::array<glm::vec4, 5> gpu_particles::planes(view const &View)
 
 std::size_t gpu_particles::render_smoke(view const &View)
 {
-	if ((false == init()) || (m_places == 0))
+	if ((false == init()) || (m_smoke.places == 0))
 		return 0;
 	smoke_draw draw;
-	draw.places = m_places;
-	draw.origin = glm::vec3{m_origin - View.camera};
+	draw.places = m_smoke.places;
+	draw.origin = glm::vec3{m_smoke.origin - View.camera};
 	draw.view = View.modelview;
-	draw.options = glm::vec4{Global.gfx_smoke_lighting ? 1.f : 0.f, SMOKE_FORWARD, static_cast<float>(m_places), 0.f};
+	draw.options = glm::vec4{Global.gfx_smoke_lighting ? 1.f : 0.f, SMOKE_FORWARD, static_cast<float>(m_smoke.places), 0.f};
 	draw.planes = planes(View);
 	draw.soft = glm::vec4{View.soft ? Global.gfx_particles_soft : 0.f, 0.f, 0.f, 0.f};
-	gpu_render_smoke(draw, m_smokedrawn);
-	return m_smokedrawn;
+	gpu_render_smoke(draw, m_smoke.drawn);
+	return m_smoke.drawn;
 }
 
 std::size_t gpu_particles::render_precipitation(view const &View, bool const Snow, float const Intensity, unsigned int const Frame)
 {
 	if (false == init())
 		return 0;
-	gpu_collect_precipitation(m_precipitationdrawn);
+	gpu_collect_precipitation(m_precipitation.drawn);
 
 	auto const &kind{Snow ? SNOW : RAIN};
 	// once per frame: the time moves on, the particles drift with the wind and fall, the camera has its velocity
@@ -304,32 +304,32 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 			for (std::size_t box = 0; box < BOX_SIZE.size(); ++box)
 			{
 				auto const size{static_cast<double>(BOX_SIZE[box])};
-				m_drift[box] = glm::mod(m_drift[box] + wind * seconds, size);
-				m_fall[box] = std::fmod(m_fall[box] + kind.fall * seconds, 16.0 * size);
+				m_precipitation.drift[box] = glm::mod(m_precipitation.drift[box] + wind * seconds, size);
+				m_precipitation.fall[box] = std::fmod(m_precipitation.fall[box] + kind.fall * seconds, 16.0 * size);
 			}
-			m_time = std::fmod(m_time + seconds, 3600.0);
-			if (m_camerastarted)
+			m_precipitation.time = std::fmod(m_precipitation.time + seconds, 3600.0);
+			if (m_camera.started)
 			{
-				followCamera(m_cameravelocity, local_step(View.camera - m_lastcamera), seconds);
+				followCamera(m_camera.velocity, local_step(View.camera - m_camera.last), seconds);
 			}
 		}
 		// the rain and the snow fall in the local axes of the body at the camera, and their boxes go with its place in them
-		m_place = nextPlace(m_place, View.camera, m_lastcamera, m_camerastarted);
-		m_lastcamera = View.camera;
-		m_camerastarted = true;
+		m_camera.place = nextPlace(m_camera.place, View.camera, m_camera.last, m_camera.started);
+		m_camera.last = View.camera;
+		m_camera.started = true;
 	}
 
 	// the particles, more of them in heavier rain or snow
 	auto const most{static_cast<std::uint32_t>(std::max(Global.gfx_precipitation_particles, 0))};
 	auto const count{static_cast<std::uint32_t>(most * std::clamp(0.15f + 0.85f * Intensity, 0.f, 1.f))};
-	m_precipitationcount = count;
-	m_precipitationsnow = Snow;
+	m_precipitation.count = count;
+	m_precipitation.snow = Snow;
 	if (count == 0)
 		return 0;
-	if (m_precipitationcapacity < count)
+	if (m_precipitation.capacity < count)
 	{
-		m_precipitationcapacity = std::max(count, most);
-		gpu_precipitation_storage(m_precipitationcapacity);
+		m_precipitation.capacity = std::max(count, most);
+		gpu_precipitation_storage(m_precipitation.capacity);
 	}
 
 	precipitation_draw draw;
@@ -337,16 +337,16 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 	auto const second{static_cast<std::uint32_t>(count * BOX_SHARE[0])};
 	auto const third{static_cast<std::uint32_t>(count * (BOX_SHARE[0] + BOX_SHARE[1]))};
 	draw.counts = glm::uvec4{second, third, count, Snow ? 1u : 0u};
-	auto const place{world_geometry::current_body().curved() ? m_place + local_step(View.camera - m_lastcamera) : View.camera};
+	auto const place{world_geometry::current_body().curved() ? m_camera.place + local_step(View.camera - m_camera.last) : View.camera};
 	for (std::size_t box = 0; box < BOX_SIZE.size(); ++box)
 	{
 		auto const size{static_cast<double>(BOX_SIZE[box])};
-		draw.offsets[box] = glm::vec4{glm::vec3{glm::mod(m_drift[box] - glm::mod(place, size), size)}, static_cast<float>(m_fall[box])};
+		draw.offsets[box] = glm::vec4{glm::vec3{glm::mod(m_precipitation.drift[box] - glm::mod(place, size), size)}, static_cast<float>(m_precipitation.fall[box])};
 	}
 	draw.sizes = glm::vec4{BOX_SIZE[0], BOX_SIZE[1], BOX_SIZE[2], 0.f};
-	auto const velocity{glm::vec3{glm::dvec3{simulation::Environment.wind()} * WIND_SHARE - m_cameravelocity}};
+	auto const velocity{glm::vec3{glm::dvec3{simulation::Environment.wind()} * WIND_SHARE - m_camera.velocity}};
 	draw.velocity = glm::vec4{velocity.x, velocity.y, velocity.z, kind.fall};
-	draw.timing = glm::vec4{static_cast<float>(m_time), kind.exposure, kind.opacity, static_cast<float>(m_precipitationcapacity)};
+	draw.timing = glm::vec4{static_cast<float>(m_precipitation.time), kind.exposure, kind.opacity, static_cast<float>(m_precipitation.capacity)};
 	draw.view = View.modelview;
 	// w: the flakes of the snow drawn as flakes (gfx.precipitation.flakes), as the streaks they always were otherwise
 	draw.options = glm::vec4{1.f, kind.forward, kind.brightness, Global.gfx_precipitation_flakes ? 1.f : 0.f};
@@ -356,7 +356,7 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 	draw.soft = glm::vec4{View.soft ? 0.25f * Global.gfx_particles_soft : 0.f, 0.f, 0.f, 0.f};
 	draw.pixel = glm::vec4{pixel, 0.f, 0.f, 0.f};
 	gpu_render_precipitation(draw);
-	return m_precipitationdrawn;
+	return m_precipitation.drawn;
 }
 
 std::string gpu_particles::info() const
@@ -364,11 +364,11 @@ std::string gpu_particles::info() const
 	if (m_state <= 0)
 		return {};
 	std::string text;
-	if (m_places > 0)
-		text += std::format(" smoke of the gpu: {} drawn, {} places of {} sources ({} of the ones which bore lately){}\n", m_smokedrawn, m_places, m_pool.size(), m_smokealive,
-		                    m_poolfull ? ", some sources left out" : "");
-	if (m_precipitationcount > 0)
-		text += std::format(" {} of the gpu: {} of {} drawn\n", m_precipitationsnow ? "snow" : "rain", m_precipitationdrawn, m_precipitationcount);
+	if (m_smoke.places > 0)
+		text += std::format(" smoke of the gpu: {} drawn, {} places of {} sources ({} of the ones which bore lately){}\n", m_smoke.drawn, m_smoke.places, m_smoke.pool.size(), m_smoke.alive,
+		                    m_smoke.full ? ", some sources left out" : "");
+	if (m_precipitation.count > 0)
+		text += std::format(" {} of the gpu: {} of {} drawn\n", m_precipitation.snow ? "snow" : "rain", m_precipitation.drawn, m_precipitation.count);
 	return text;
 }
 

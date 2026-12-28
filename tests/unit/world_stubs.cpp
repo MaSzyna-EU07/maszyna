@@ -69,6 +69,4 @@ std::tuple<TTraction *, int> scene::basic_region::find_traction(glm::dvec3 const
 // the catenary spans of the new network, which a span of the old one never has here (the rest of them in catenary_scene_world.cpp)
 bool catenary_power_voltage(TTraction const &, double, double, double &) { return false; }
 bool catenary_span_lines(TTraction const &, std::vector<gfx::basic_vertex> &) { return false; }
-void TTractionPowerSource::deserialize_(std::istream &) { /* not reached by these tests */ }
-void TTractionPowerSource::serialize_(std::ostream &) const { /* not reached by these tests */ }
 void TTractionPowerSource::export_as_text_(std::ostream &) const { /* not reached by these tests */ }

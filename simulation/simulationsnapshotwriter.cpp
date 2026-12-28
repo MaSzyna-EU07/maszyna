@@ -50,6 +50,7 @@ std::filesystem::path beside(std::string const &File)
 
 claim claim_file(std::string const &File)
 {
+	using enum claim;
 	auto const path{beside(File)};
 	std::error_code error;
 	if (auto const written{std::filesystem::last_write_time(path, error)}; false == static_cast<bool>(error) && written < std::filesystem::file_time_type::clock::now() - leftover_age)
@@ -58,9 +59,9 @@ claim claim_file(std::string const &File)
 	if (auto *const file{std::fopen(path.string().c_str(), "wbx")}; file != nullptr)
 	{
 		std::fclose(file);
-		return claim::made;
+		return made;
 	}
-	return std::filesystem::exists(path, error) ? claim::taken : claim::failed;
+	return std::filesystem::exists(path, error) ? taken : failed;
 }
 
 void give_up_claim(std::string const &File)

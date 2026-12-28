@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/grassclumps.h"
 #include "scene/grassground.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/worldgeometry.h"
@@ -1197,10 +1197,10 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	}
 	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
 	if (scene::ClassicGrassClumps::Wanted())
-		scene::GrassClumps.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+		scene::GrassClumps().Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	// and the grass of its ground (gfx.grass.ground)
 	if (scene::ClassicGrassGround::Wanted())
-		scene::GrassGround.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+		scene::GrassGround().Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 
@@ -1389,6 +1389,17 @@ bool terrain_streamer::height_at(double const X, double const Z, double &Height,
 	if (chunks.empty())
 		return false;
 	Height = chunks.front()->height_at(X, Z);
+	return true;
+}
+
+bool terrain_streamer::ground_at(double const X, double const Z, double &Height)
+{
+	if (double seen{0.0}; false == height_at(X, Z, seen, true))
+		return false;
+	auto const *chunk{terrain_at(X, Z)};
+	if (chunk == nullptr)
+		return false;
+	Height = chunk->data().ground_at(X, Z);
 	return true;
 }
 
@@ -2199,40 +2210,67 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 		return false;
 	bool changed{false};
 	for (auto *chunk : chunks_in(Min, Max, Load))
-	{
-		auto const &current{chunk->data()};
-		if (Erase && current.grass_count() == 0)
-			continue; // nothing to take away
-		auto data{std::make_shared<heightmap::chunk_data>(current)};
-		data->ensure_grass();
-		auto const samples{data->grass};
-		auto const plane{static_cast<std::size_t>(samples + 1) * (samples + 1)};
-		grass_window window;
-		window.step = heightmap::chunk_size / samples;
-		window.low = data->corner();
-		window.samples = samples;
-		window.xs = index_range(window.low.x, window.step, samples + 1, Min.x, Max.x);
-		window.zs = index_range(window.low.y, window.step, samples + 1, Min.y, Max.y);
-		int slot{-1};
-		if (false == Erase)
-		{
-			slot = data->grass_slot_of(Kind);
-			// a chunk the grass doesn't reach, only its rectangle, takes no slot and isn't told to have no room for one
-			if (slot < 0 && false == grass_reaches(window, Amount))
-				continue;
-			if (slot < 0)
-				slot = take_grass_slot(*data, Kind, plane);
-			if (slot < 0)
-				continue;
-		}
-		if (false == paint_grass(*data, window, slot, Erase, Amount))
-			continue;
-		data->compact_grass();
-		remember(*chunk);
-		chunk->replace(std::move(data), false, false, true);
-		changed = true;
-	}
+		if (grassChunk(*chunk, Min, Max, Kind, Erase, Amount))
+			changed = true;
 	return changed;
+}
+
+bool terrain_streamer::grassChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Kind, bool const Erase, function_ref<double(double X, double Z)> const Amount)
+{
+	auto const &current{Chunk.data()};
+	if (Erase && current.grass_count() == 0)
+		return false; // nothing to take away
+	auto data{std::make_shared<heightmap::chunk_data>(current)};
+	data->ensure_grass();
+	auto const samples{data->grass};
+	auto const plane{static_cast<std::size_t>(samples + 1) * (samples + 1)};
+	grass_window window;
+	window.step = heightmap::chunk_size / samples;
+	window.low = data->corner();
+	window.samples = samples;
+	window.xs = index_range(window.low.x, window.step, samples + 1, Min.x, Max.x);
+	window.zs = index_range(window.low.y, window.step, samples + 1, Min.y, Max.y);
+	int slot{-1};
+	if (false == Erase)
+	{
+		slot = data->grass_slot_of(Kind);
+		// a chunk the grass doesn't reach, only its rectangle, takes no slot and isn't told to have no room for one
+		if (slot < 0 && false == grass_reaches(window, Amount))
+			return false;
+		if (slot < 0)
+			slot = take_grass_slot(*data, Kind, plane);
+		if (slot < 0)
+			return false;
+	}
+	if (false == paint_grass(*data, window, slot, Erase, Amount))
+		return false;
+	data->compact_grass();
+	remember(Chunk);
+	Chunk.replace(std::move(data), false, false, true);
+	return true;
+}
+
+bool terrain_streamer::PaintChunk(chunk_key const &Key, std::uint16_t const Layer, function_ref<double(double X, double Z)> const Amount)
+{
+	auto *painted{chunk(Key, true)};
+	auto const low{heightmap::chunk_corner(Key)};
+	return painted != nullptr && paint_chunk(*painted, low, low + heightmap::chunk_size, Layer, Amount);
+}
+
+void terrain_streamer::CoverChunk(chunk_key const &Key, heightmap::chunk_ptr Data)
+{
+	auto *covered{chunk(Key, true)};
+	if (covered == nullptr)
+		return;
+	remember(*covered);
+	covered->replace(std::move(Data), false, true, true);
+}
+
+bool terrain_streamer::GrassChunk(chunk_key const &Key, std::uint16_t const Kind, bool const Erase, function_ref<double(double X, double Z)> const Amount)
+{
+	auto *grown{chunk(Key, true)};
+	auto const low{heightmap::chunk_corner(Key)};
+	return grown != nullptr && (Erase || Kind < m_manifest.grass.size()) && grassChunk(*grown, low, low + heightmap::chunk_size, Kind, Erase, Amount);
 }
 
 std::uint16_t terrain_streamer::add_grass_kind(heightmap::grass_def Kind)
@@ -3201,7 +3239,7 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 {
 	if (Body.outline.size() < 3)
 		return;
-	auto const indices{heightmap::triangulate(Body.outline)};
+	auto const indices{heightmap::water_triangles(Body)};
 	if (indices.empty())
 		return;
 	glm::dvec2 centroid{0.0};
@@ -3231,28 +3269,30 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 	gfx::vertex_array vertices;
 	vertices.reserve(indices.size());
 	double reach{0.0};
+	auto highest{Body.level};
 	// the outline is turned counterclockwise in the plan, the triangles go the other way round to face up
 	for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
 		for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})
 		{
 			auto const &point{Body.outline[index]};
 			gfx::basic_vertex vertex;
-			vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, Body.level, point.y}) - origin);
+			vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, Body.level_at(index), point.y}) - origin);
 			vertex.normal = piece.direction(glm::vec3{0.f, 1.f, 0.f});
 			vertex.texture = {static_cast<float>((point.x - centroid.x) / repeat), static_cast<float>((centroid.y - point.y) / repeat)};
 			vertex.tangent = glm::vec4{piece.direction(glm::vec3{1.f, 0.f, 0.f}), 1.f};
 			vertices.push_back(vertex);
 			reach = std::max(reach, glm::length(point - centroid));
+			highest = std::max(highest, Body.level_at(index));
 		}
 	water_shape entry;
 	entry.geometry = water_geometry(std::move(vertices));
 	if (entry.geometry.chunk == 0)
 		return;
 	// two bounding vertices give the shape its area, the triangles are in the geometry
-	auto const [lowest, highest]{piece.box(glm::dvec3{centroid.x - reach, Body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, Body.level, centroid.y + reach})};
+	auto const [low, high]{piece.box(glm::dvec3{centroid.x - reach, Body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, highest, centroid.y + reach})};
 	std::vector<world_vertex> bounds(2);
-	bounds[0].position = lowest;
-	bounds[1].position = highest;
+	bounds[0].position = low;
+	bounds[1].position = high;
 	scene::shape_node shape;
 	shape.make_terrain(material, std::move(bounds), origin);
 	shape.geometry(entry.geometry);

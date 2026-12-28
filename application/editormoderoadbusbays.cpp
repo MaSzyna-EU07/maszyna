@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // F4 Roads, the selected piece: the bays for the buses beside the road (world/RoadBusBay.h), and the models of their shelters
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
@@ -183,74 +183,74 @@ bool fit_changed(road_node const &Road, road_busbay::entry const &Before, road_b
 
 // the bays for the buses beside the selected piece. like the barriers they're changed apart from its layout; vehicles on the
 // road stand in the way of that only where the paths of the buses change
-void editor_mode::render_road_busbays()
+void RoadTool::renderBusbays()
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Bus bays##busbays")))
 		return;
 	if (ImGui::Button(STR_C("Add on the left##busbay")))
-		road_busbay_add(true);
+		busbayAdd(true);
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Add on the right##busbay")))
-		road_busbay_add(false);
+		busbayAdd(false);
 	item_tooltip("A bay for the buses to stop in, on either side of the road or on both. The edge of the road is led around it\nwith its kerb, sidewalk, shoulder and bank, and a safety barrier is broken along it. A bay longer than the piece\ngoes on along the pieces next to it. It keeps 15 m from a junction, and clear of the other roads and bays.\nLeft and right are told facing along the axis of the piece, as its sides are");
 	// a change makes the bays anew, so the list isn't gone through any further then
 	auto const bays{tool.selected->definition().busbays};
 	for (std::size_t index = 0; index < bays.size() && bays == tool.selected->definition().busbays; ++index)
 	{
 		ImGui::PushID(static_cast<int>(index));
-		render_road_busbay(index);
+		renderBusbay(index);
 		ImGui::PopID();
 	}
 }
 
-void editor_mode::render_road_busbay(std::size_t const Index)
+void RoadTool::renderBusbay(std::size_t const Index)
 {
-	auto const &road{m_roadtool.selected->definition()};
+	auto const &road{toolState.selected->definition()};
 	auto bay{road.busbays[Index]};
 	auto const title{format(bay.where == road_busbay::side::left ? STR_C("Bay %d, on the left at %.0f m") : STR_C("Bay %d, on the right at %.0f m"), static_cast<int>(Index) + 1, bay.at)};
 	// the number after ### keeps the row the same one as its text changes
 	if (false == ImGui::TreeNodeEx((title + "###busbay").c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
 		return;
-	render_road_busbay_fields(Index, bay);
+	renderBusbayFields(Index, bay);
 	ImGui::TreePop();
 }
 
-void editor_mode::render_road_busbay_fields(std::size_t const Index, road_busbay::entry &Bay)
+void RoadTool::renderBusbayFields(std::size_t const Index, road_busbay::entry &Bay)
 {
-	auto const &road{m_roadtool.selected->definition()};
-	render_road_busbay_warnings(road.busbays[Index]);
-	if (render_road_busbay_shape(Bay, road))
+	auto const &road{toolState.selected->definition()};
+	renderBusbayWarnings(road.busbays[Index]);
+	if (renderBusbayShape(Bay, road))
 	{
-		road_busbay_change(Index, Bay);
+		busbayChange(Index, Bay);
 		return;
 	}
 	if (ImGui::Checkbox(STR_C("The buses stop here##busbay"), &Bay.stops))
 	{
-		road_busbay_change(Index, Bay);
+		busbayChange(Index, Bay);
 		return;
 	}
 	item_tooltip("The buses driven by the computer turn into the bay, stand there for 60 s and come back to the lane once the traffic lets them.\nA bus is a vehicle with PublicTransport=Yes in its .fiz, or without that key a road vehicle for 15 passengers or more");
 	if (auto const ways{road.bay_ways()}; Bay.stops && std::ranges::find(ways, Index, &road_busbay::way::bay) == ways.end())
 		ImGui::TextWrapped("%s", bay_without_way(road));
-	render_road_busbay_shelter(Index, road.busbays[Index]);
+	renderBusbayShelter(Index, road.busbays[Index]);
 	// each bay has a button of its own: Del takes the selected road
 	if (ImGui::Button(STR_C("Remove the bay##busbay")))
-		road_busbay_remove(Index);
+		busbayRemove(Index);
 }
 
 // tells what's wrong with a bay which was fine once: the road, or what's around it, was changed since, or it's from a file
-void editor_mode::render_road_busbay_warnings(road_busbay::entry const &Bay)
+void RoadTool::renderBusbayWarnings(road_busbay::entry const &Bay)
 {
-	auto const look = [this](road_node const &Road, road_busbay::entry const &Entry) { return road_busbay_look(Road, Entry); };
-	for (auto const &warning : m_busbay_notes.lines(*m_roadtool.selected, Bay, ImGui::GetTime(), look))
+	auto const look = [this](road_node const &Road, road_busbay::entry const &Entry) { return busbayLook(Road, Entry); };
+	for (auto const &warning : busbayNotesKept.lines(*toolState.selected, Bay, ImGui::GetTime(), look))
 		ImGui::TextWrapped("%s", warning.c_str());
 }
 
 // what's wrong with a bay of the piece
-std::vector<std::string> editor_mode::road_busbay_look(road_node const &road, road_busbay::entry const &Bay) const
+std::vector<std::string> RoadTool::busbayLook(road_node const &road, road_busbay::entry const &Bay) const
 {
-	auto const *model{road_busbay_model(Bay)};
+	auto const *model{busbayModel(Bay)};
 	auto const file{model != nullptr ? file_of(*model) : std::string{}};
 	std::vector<std::string> warnings;
 	if (model == nullptr && Bay.shelter != "none")
@@ -265,7 +265,7 @@ std::vector<std::string> editor_mode::road_busbay_look(road_node const &road, ro
 }
 
 // returns: true if the bay was changed
-bool editor_mode::render_road_busbay_shape(road_busbay::entry &Bay, road_node::state const &Road)
+bool RoadTool::renderBusbayShape(road_busbay::entry &Bay, road_node::state const &Road)
 {
 	auto changed{false};
 	auto const onleft{Bay.where == road_busbay::side::left};
@@ -290,9 +290,9 @@ bool editor_mode::render_road_busbay_shape(road_busbay::entry &Bay, road_node::s
 	return changed;
 }
 
-void editor_mode::render_road_busbay_shelter(std::size_t const Index, road_busbay::entry const &Bay)
+void RoadTool::renderBusbayShelter(std::size_t const Index, road_busbay::entry const &Bay)
 {
-	auto const *model{road_busbay_model(Bay)};
+	auto const *model{busbayModel(Bay)};
 	auto const file{model != nullptr ? file_of(*model) : std::string{}};
 	auto const known{std::ranges::find_if(shelter_models, [&file](shelter_model const &Model) { return file == Model.file; })};
 	std::string preview{STR_C("No shelter##busbay")};
@@ -317,18 +317,18 @@ void editor_mode::render_road_busbay_shelter(std::size_t const Index, road_busba
 		// a shelter deleted by hand leaves its name in the bay: picking none clears it
 		if (picked.has_value() && (*picked != file || (picked->empty() && Bay.shelter != "none")))
 		{
-			road_busbay_shelter(Index, *picked);
+			busbayShelter(Index, *picked);
 			return;
 		}
 	}
 	std::array<char, 256> typed{};
-	m_busbay_model.copy(typed.data(), typed.size() - 1);
+	busbayModelFile.copy(typed.data(), typed.size() - 1);
 	ImGui::SetNextItemWidth(220.0f);
 	auto const confirmed{ImGui::InputTextWithHint(STR_C("Other model##busbay"), STR_C("a file under models/"), typed.data(), typed.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
-	m_busbay_model = typed.data();
-	if (confirmed && false == m_busbay_model.empty())
+	busbayModelFile = typed.data();
+	if (confirmed && false == busbayModelFile.empty())
 	{
-		road_busbay_shelter(Index, bare_file(m_busbay_model));
+		busbayShelter(Index, bare_file(busbayModelFile));
 		return;
 	}
 	if (model == nullptr)
@@ -336,22 +336,22 @@ void editor_mode::render_road_busbay_shelter(std::size_t const Index, road_busba
 	auto bay{Bay};
 	if (busbay_number(STR_C("From the edge to the shelter [m]##busbay"), bay.gap))
 	{
-		road_busbay_change(Index, bay);
+		busbayChange(Index, bay);
 		return;
 	}
 	item_tooltip("From the edge of the bay to the middle of the shelter");
 	if (ImGui::Button(STR_C("Put the shelter back in its place##busbay")))
-		road_busbay_shelter_back(Index);
+		busbayShelterBack(Index);
 	item_tooltip("The shelter is an ordinary model of the scenery: it goes along with a change of the bay, and can be moved and turned by hand.\nThis puts it behind the middle of the bay again, for example after the road was moved");
 }
 
-TAnimModel *editor_mode::road_busbay_model(road_busbay::entry const &Bay) const
+TAnimModel *RoadTool::busbayModel(road_busbay::entry const &Bay) const
 {
 	return Bay.shelter == "none" ? nullptr : simulation::Instances.find(Bay.shelter);
 }
 
 // where the shelter of a bay stands: behind the middle of the bay, facing the road
-editor_mode::roadside_place editor_mode::road_busbay_place(road_node const &Road, road_busbay::entry const &Bay) const
+RoadTool::RoadsidePlace RoadTool::busbayPlace(road_node const &Road, road_busbay::entry const &Bay) const
 {
 	auto const &state{Road.definition()};
 	auto const onleft{Bay.where == road_busbay::side::left};
@@ -360,12 +360,12 @@ editor_mode::roadside_place editor_mode::road_busbay_place(road_node const &Road
 	auto const length{state.length()};
 	auto const edge{0.5 * state.span(length > 0.0 ? Bay.at / length : 0.0) + Bay.depth};
 	glm::dvec3 outwards;
-	roadside_place place;
+	RoadsidePlace place;
 	place.position = state.beside(Bay.at, direction * (edge + Bay.gap), outwards);
 	place.angle = infra::heading(glm::dvec2{-outwards.x, -outwards.z} * direction);
 	auto const &lining{state.sides[side]};
 	auto const kerb{state.kerbs[side] ? state.kerbwidth : 0.f};
-	auto const *model{road_busbay_model(Bay)};
+	auto const *model{busbayModel(Bay)};
 	auto const front{Bay.gap - (model != nullptr ? shelter_depth(file_of(*model)) : shelter_half_depth)};
 	if (lining.type != road_node::side_type::none && front <= kerb + lining.width + 0.01f)
 	{
@@ -374,14 +374,14 @@ editor_mode::roadside_place editor_mode::road_busbay_place(road_node const &Road
 			place.position.y += state.kerbheight;
 		return place;
 	}
-	place.position.y = ground_heights({place.position}, true).front();
+	place.position.y = services.ground_heights({place.position}, true).front();
 	return place;
 }
 
 // true if what's built along the selected piece, its bays and bridges, can be changed; tells why where they can't
-bool editor_mode::road_restyle_allowed()
+bool RoadTool::restyleAllowed()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (tool.selected == nullptr)
 		return false;
 	std::string reason;
@@ -392,9 +392,9 @@ bool editor_mode::road_restyle_allowed()
 }
 
 // returns: false if the change can't be made; tells why then
-bool editor_mode::road_busbays_apply(std::vector<road_busbay::entry> const &Bays)
+bool RoadTool::busbaysApply(std::vector<road_busbay::entry> const &Bays)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto *road{tool.selected};
 	auto state{road->definition()};
 	state.busbays = Bays;
@@ -411,16 +411,16 @@ bool editor_mode::road_busbays_apply(std::vector<road_busbay::entry> const &Bays
 	record.look_only = true;
 	record.roads.emplace_back(road, road->definition());
 	editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state>>{{road, state}});
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	tool.settings.busbays = road->definition().busbays;
 	tool.status = STR_C("Bus bays changed, Ctrl+Z takes it back");
 	return true;
 }
 
 // adds the bay where there's room for it along the selected piece. Forbuses: only where the buses get ways through it. false if there's no such place
-bool editor_mode::road_busbay_try(road_busbay::entry Bay, bool const Forbuses)
+bool RoadTool::busbayTry(road_busbay::entry Bay, bool const Forbuses)
 {
-	auto const &road{*m_roadtool.selected};
+	auto const &road{*toolState.selected};
 	auto const &state{road.definition()};
 	for (auto const place : road_busbay::places(Bay, road.bays(), state.length()))
 	{
@@ -436,17 +436,17 @@ bool editor_mode::road_busbay_try(road_busbay::entry Bay, bool const Forbuses)
 		if (auto const excess{road.bay_excess(Bay)}; excess[0] + excess[1] > 0.01 || false == busbay_issue(road, Bay, nullptr, {}).empty())
 			continue;
 		// a refusal says why in the panel, so there's nothing more to try
-		road_busbays_apply(wanted.busbays);
+		busbaysApply(wanted.busbays);
 		return true;
 	}
 	return false;
 }
 
-void editor_mode::road_busbay_add(bool const Onleft)
+void RoadTool::busbayAdd(bool const Onleft)
 {
-	if (false == road_restyle_allowed())
+	if (false == restyleAllowed())
 		return;
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto const &road{tool.selected->definition()};
 	road_busbay::entry bay;
 	bay.where = (Onleft ? road_busbay::side::left : road_busbay::side::right);
@@ -454,16 +454,16 @@ void editor_mode::road_busbay_add(bool const Onleft)
 	if (false == road.goes_along(Onleft))
 		std::swap(bay.start, bay.end);
 	// the buses stop in a bay which lies on the piece as a whole, so one is made shorter for a short piece
-	if (road_busbay_try(bay, true) || road_busbay_try(road_busbay::shortened(bay, road.length()), true) || road_busbay_try(bay, false))
+	if (busbayTry(bay, true) || busbayTry(road_busbay::shortened(bay, road.length()), true) || busbayTry(bay, false))
 		return;
 	tool.status = STR_C("There's no free place for the bay along this piece: it can't lie over another bay or road, reach past an end of the road or be closer than 15 m to a junction");
 }
 
-void editor_mode::road_busbay_change(std::size_t const Index, road_busbay::entry Bay)
+void RoadTool::busbayChange(std::size_t const Index, road_busbay::entry Bay)
 {
-	if (false == road_restyle_allowed())
+	if (false == restyleAllowed())
 		return;
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto &road{*tool.selected};
 	auto const present{road.definition().busbays[Index]};
 	// within the limits first, so it's fitted the way it's going to be
@@ -477,7 +477,7 @@ void editor_mode::road_busbay_change(std::size_t const Index, road_busbay::entry
 	}
 	if (fitted.front() == present)
 		return;
-	auto *model{road_busbay_model(present)};
+	auto *model{busbayModel(present)};
 	auto const &own{road.definition().busbays[Index]};
 	auto const file{model != nullptr ? file_of(*model) : std::string{}};
 	// one which is in the way of something already can still be changed
@@ -487,11 +487,11 @@ void editor_mode::road_busbay_change(std::size_t const Index, road_busbay::entry
 		return;
 	}
 	auto const shifted{std::abs(fitted.front().at - Bay.at) > 0.005f};
-	auto const before{history_room(2)};
-	auto const from{road_busbay_place(road, present)};
+	auto const before{services.history_room(2)};
+	auto const from{busbayPlace(road, present)};
 	auto bays{road.definition().busbays};
 	bays[Index] = fitted.front();
-	if (false == road_busbays_apply(bays))
+	if (false == busbaysApply(bays))
 		return;
 	if (shifted)
 		tool.status = STR_C("The bay was moved along the road to fit on it, Ctrl+Z takes it back");
@@ -500,40 +500,40 @@ void editor_mode::road_busbay_change(std::size_t const Index, road_busbay::entry
 	else if (model != nullptr)
 	{
 		// the shelter goes along, with whatever it was moved and turned by
-		auto const to{road_busbay_place(road, fitted.front())};
-		push_snapshot(model);
+		auto const to{busbayPlace(road, fitted.front())};
+		services.model_changes(*model);
 		scene::basic_editor::place(model, model->location() + to.position - from.position);
 		auto angles{model->Angles()};
 		angles.y = static_cast<float>(std::remainder(angles.y + to.angle - from.angle, 360.0));
 		model->Angles(angles);
 		model->mark_dirty();
 	}
-	history_join_since(before);
+	services.history_join_since(before);
 }
 
-void editor_mode::road_busbay_remove(std::size_t const Index)
+void RoadTool::busbayRemove(std::size_t const Index)
 {
-	if (false == road_restyle_allowed())
+	if (false == restyleAllowed())
 		return;
-	auto bays{m_roadtool.selected->definition().busbays};
-	auto *model{road_busbay_model(bays[Index])};
+	auto bays{toolState.selected->definition().busbays};
+	auto *model{busbayModel(bays[Index])};
 	bays.erase(bays.begin() + static_cast<std::ptrdiff_t>(Index));
-	auto const before{history_room(2)};
-	if (false == road_busbays_apply(bays))
+	auto const before{services.history_room(2)};
+	if (false == busbaysApply(bays))
 		return;
 	if (model != nullptr && false == scene::Layers.editable(model))
-		m_roadtool.status = STR_C("Bus bays changed, but the shelter is on a locked layer and stays as it was");
+		toolState.status = STR_C("Bus bays changed, but the shelter is on a locked layer and stays as it was");
 	else if (model != nullptr)
-		delete_model(model, false);
-	history_join_since(before);
+		services.delete_model(model, false);
+	services.history_join_since(before);
 }
 
 // gives a bay a shelter in place of the one it has. File: of the model, under models/, without the extension; empty for none
-void editor_mode::road_busbay_shelter(std::size_t const Index, std::string const &File)
+void RoadTool::busbayShelter(std::size_t const Index, std::string const &File)
 {
-	if (false == road_restyle_allowed())
+	if (false == restyleAllowed())
 		return;
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	// a name in a line of the scenery ends at a space
 	if (false == File.empty() && (File.find_first_of(" \t\"") != std::string::npos || false == model_exists(File)))
 	{
@@ -542,7 +542,7 @@ void editor_mode::road_busbay_shelter(std::size_t const Index, std::string const
 	}
 	auto bays{tool.selected->definition().busbays};
 	auto &bay{bays[Index]};
-	auto *old{road_busbay_model(bay)};
+	auto *old{busbayModel(bay)};
 	if (std::string reason; old != nullptr && false == scene::Layers.editable(old, &reason))
 	{
 		tool.status = cannot_change(old->name(), reason);
@@ -559,7 +559,7 @@ void editor_mode::road_busbay_shelter(std::size_t const Index, std::string const
 			return;
 		}
 	}
-	auto const before{history_room(3)};
+	auto const before{services.history_room(3)};
 	TAnimModel *placed{nullptr};
 	if (false == File.empty())
 	{
@@ -569,8 +569,8 @@ void editor_mode::road_busbay_shelter(std::size_t const Index, std::string const
 		{
 			name = std::format("{}{}", shelter_prefix, ++counter);
 		} while (simulation::Instances.find(name) != nullptr || shelter_named(name));
-		auto const place{road_busbay_place(*tool.selected, bay)};
-		placed = simulation::State.create_model("node -1 0 none model 0 0 0 0 " + File + ".t3d none endmodel", name, place.position);
+		auto const place{busbayPlace(*tool.selected, bay)};
+		placed = simulation::State.create_model("node -1 0 none model 0 0 0 0 " + File + ".t3d none endmodel", name, place.position, old != nullptr ? old->layer() : scene::layer_handle{null_handle});
 		if (placed == nullptr)
 		{
 			tool.status = format(STR_C("There's no model %s to be put in"), File.c_str());
@@ -578,21 +578,20 @@ void editor_mode::road_busbay_shelter(std::size_t const Index, std::string const
 		}
 		placed->Angles(glm::vec3{0.f, static_cast<float>(std::remainder(place.angle - shelter_turn(File), 360.0)), 0.f});
 		placed->mark_dirty();
-		add_to_hierarchy(placed);
-		push_snapshot(placed, EditorSnapshot::Action::Add);
+		services.model_added(*placed);
 	}
 	if (old != nullptr)
-		delete_model(old, false);
+		services.delete_model(old, false);
 	bay.shelter = (placed != nullptr ? placed->name() : std::string{"none"});
-	road_busbays_apply(bays);
-	history_join_since(before);
+	busbaysApply(bays);
+	services.history_join_since(before);
 }
 
-void editor_mode::road_busbay_shelter_back(std::size_t const Index)
+void RoadTool::busbayShelterBack(std::size_t const Index)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto const &bay{tool.selected->definition().busbays[Index]};
-	auto *model{road_busbay_model(bay)};
+	auto *model{busbayModel(bay)};
 	if (model == nullptr)
 		return;
 	if (std::string reason; false == scene::Layers.editable(model, &reason))
@@ -600,8 +599,8 @@ void editor_mode::road_busbay_shelter_back(std::size_t const Index)
 		tool.status = cannot_change(model->name(), reason);
 		return;
 	}
-	auto const place{road_busbay_place(*tool.selected, bay)};
-	push_snapshot(model);
+	auto const place{busbayPlace(*tool.selected, bay)};
+	services.model_changes(*model);
 	scene::basic_editor::place(model, place.position);
 	model->Angles(glm::vec3{0.f, static_cast<float>(std::remainder(place.angle - shelter_turn(file_of(*model)), 360.0)), 0.f});
 	model->mark_dirty();

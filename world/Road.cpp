@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "scene/scene.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include <algorithm>
@@ -5809,16 +5809,6 @@ float junction_node::radius_() const
 	return radius;
 }
 
-void junction_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-void junction_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
-}
-
 namespace
 {
 
@@ -5983,18 +5973,6 @@ float road_node::radius_() const
 	}
 	reach += aside;
 	return static_cast<float>(0.5 * m_state.length() + 0.5 * std::max(m_state.span(0.0), m_state.span(1.0)) + m_state.kerbwidth + std::max(m_state.sides[0].width, m_state.sides[1].width) + reach);
-}
-
-// serialize() subclass details, sends content of the subclass to provided stream
-void road_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-// deserialize() subclass details, restores content of the subclass from provided stream
-void road_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
 }
 
 namespace

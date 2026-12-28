@@ -66,6 +66,12 @@ void Expect(std::string_view const Name) {
 	theStore().expected.emplace(Name);
 }
 
+void Unexpect(std::string_view const Name) {
+	auto &expected{theStore().expected};
+	if (auto const found{expected.find(Name)}; found != expected.end())
+		expected.erase(found);
+}
+
 bool Expected(std::string_view const Name) {
 	auto const &expected{theStore().expected};
 	return false == expected.empty() && expected.contains(Name);
@@ -75,7 +81,7 @@ State &For(std::string_view const Name) {
 	auto &kept{theStore().kept};
 	if (auto const found{kept.find(Name)}; found != kept.end())
 		return found->second;
-	return kept.emplace(std::string{Name}, State{}).first->second;
+	return kept.try_emplace(std::string{Name}).first->second;
 }
 
 State const *Of(std::string_view const Name) {

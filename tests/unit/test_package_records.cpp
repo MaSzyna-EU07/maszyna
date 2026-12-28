@@ -20,6 +20,7 @@
 #include "tools/package/packageprefabs.h"
 #include "tools/package/packagerecords.h"
 #include "tools/package/packagetexts.h"
+#include "utilities/functionref.h"
 #include "world/worldsource.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceevents.h"
@@ -703,7 +704,7 @@ struct ClickedWindow {
 		}
 		return nullptr;
 	}
-	void Press(std::string_view const part, std::function<ImGuiID(ImGuiWindow &)> const &item) {
+	void Press(std::string_view const part, function_ref<ImGuiID(ImGuiWindow &)> const item) {
 		CAPTURE(part);
 		auto *const found{Part(part)};
 		REQUIRE(found != nullptr);

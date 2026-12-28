@@ -20,11 +20,7 @@ float TTraction::radius_() const
 	}
 	return radius;
 }
-void TTraction::serialize_(std::ostream &) const { /* not reached by these tests */ }
-void TTraction::deserialize_(std::istream &) { /* not reached by these tests */ }
 void TTraction::export_as_text_(std::ostream &) const { /* not reached by these tests */ }
 
 TTractionPowerSource::TTractionPowerSource(scene::node_data const &Nodedata) : basic_node{Nodedata} {}
-void TTractionPowerSource::serialize_(std::ostream &) const { /* not reached by these tests */ }
-void TTractionPowerSource::deserialize_(std::istream &) { /* not reached by these tests */ }
 void TTractionPowerSource::export_as_text_(std::ostream &) const { /* not reached by these tests */ }

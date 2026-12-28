@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
 #include "simulation/simulation.h"
+#include "utilities/utilities.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
 #include <charconv>

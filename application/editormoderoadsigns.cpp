@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // F4 Roads, the selected piece: the road signs beside the road (editor/editorRoadSign.hpp). a sign is an ordinary model of the scenery
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
@@ -114,24 +114,27 @@ std::string code_of(TAnimModel const &Model)
 } // namespace
 
 // where a sign stands: past all that's built along the road, facing the traffic of that side
-editor_mode::roadside_place editor_mode::road_sign_place(road_node const &Road, bool const Onleft, double const Station) const
+RoadTool::RoadsidePlace RoadTool::signPlace(road_node const &Road, bool const Onleft, double const Station) const
 {
 	auto const &state{Road.definition()};
 	auto const length{state.length()};
 	glm::dvec3 outwards;
-	roadside_place place;
+	RoadsidePlace place;
 	place.position = state.beside(Station, (Onleft ? 1.0 : -1.0) * (Road.reach_beside(Station, Onleft) + sign_gap), outwards);
 	auto const tangent{state.tangent(length > 0.0 ? editor_road::nearest_parameter(state, state.beside(Station, 0.0, outwards)) : 0.0)};
 	place.angle = infra::heading(glm::dvec2{tangent.x, tangent.z} * (state.goes_along(Onleft) ? -1.0 : 1.0));
-	place.position.y = ground_heights({place.position}, true).front();
+	auto const level{glm::normalize(glm::dvec3{tangent.x, 0.0, tangent.z})};
+	place.outwards = glm::dvec3{level.z, 0.0, -level.x} * (Onleft ? 1.0 : -1.0);
+	place.onwards = level * (state.goes_along(Onleft) ? 1.0 : -1.0);
+	place.position.y = services.ground_heights({place.position}, true).front();
 	return place;
 }
 
 // the signs which stand beside the selected piece, in their order along it
-std::vector<editor_mode::placed_sign> editor_mode::road_signs() const
+std::vector<RoadTool::PlacedSign> RoadTool::signsBeside() const
 {
-	std::vector<placed_sign> signs;
-	auto const &road{*m_roadtool.selected};
+	std::vector<PlacedSign> signs;
+	auto const &road{*toolState.selected};
 	auto const &state{road.definition()};
 	auto const length{state.length()};
 	for (auto *model : simulation::Instances.sequence())
@@ -148,17 +151,17 @@ std::vector<editor_mode::placed_sign> editor_mode::road_signs() const
 			continue;
 		signs.push_back({model, code_of(*model), onleft, static_cast<float>(station)});
 	}
-	std::ranges::sort(signs, {}, &placed_sign::at);
+	std::ranges::sort(signs, {}, &PlacedSign::at);
 	return signs;
 }
 
 // a list of all the signs. returns: true if one was picked
-bool editor_mode::road_sign_combo(char const *Label, std::string &Code)
+bool RoadTool::signCombo(char const *Label, std::string &Code)
 {
-	if (false == m_signs.searched)
+	if (false == signChoice.searched)
 	{
-		m_signs.codes = signs_on_disk();
-		m_signs.searched = true;
+		signChoice.codes = signs_on_disk();
+		signChoice.searched = true;
 	}
 	auto picked{false};
 	ImGui::SetNextItemWidth(260.0f);
@@ -167,7 +170,7 @@ bool editor_mode::road_sign_combo(char const *Label, std::string &Code)
 	std::array<char const *, static_cast<std::size_t>(road_sign::family::count)> const families{STR_C("Warning signs (A)"), STR_C("Prohibitions (B)"), STR_C("Mandatory signs (C)"),
 	                                                                                      STR_C("Information signs (D)"), STR_C("At level crossings (G)")};
 	auto family{road_sign::family::count};
-	for (auto const &code : m_signs.codes)
+	for (auto const &code : signChoice.codes)
 	{
 		if (auto const next{road_sign::family_of(code)}; next != family)
 		{
@@ -185,9 +188,9 @@ bool editor_mode::road_sign_combo(char const *Label, std::string &Code)
 }
 
 // the signs beside the selected piece for the panel: the models of the scenery aren't gone through by their names with every frame
-std::vector<editor_mode::placed_sign> const &editor_mode::road_signs_listed()
+std::vector<RoadTool::PlacedSign> const &RoadTool::signsListed()
 {
-	auto &list{m_sign_list};
+	auto &list{signList};
 	// a model can be gone in the meantime, with a tile of the scenery as well, which doesn't tell the editor
 	std::unordered_set<TAnimModel const *> missing;
 	for (auto const &sign : list.signs)
@@ -197,53 +200,53 @@ std::vector<editor_mode::placed_sign> const &editor_mode::road_signs_listed()
 		for (auto const *model : simulation::Instances.sequence())
 			missing.erase(model);
 	}
-	if (auto const now{ImGui::GetTime()}; list.road != m_roadtool.selected || now > list.until || false == missing.empty())
-		list = {m_roadtool.selected, now + 1.0, road_signs()};
+	if (auto const now{ImGui::GetTime()}; list.road != toolState.selected || now > list.until || false == missing.empty())
+		list = {toolState.selected, now + 1.0, signsBeside()};
 	return list.signs;
 }
 
-void editor_mode::render_road_signs()
+void RoadTool::renderSigns()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Road signs##roadsigns")))
 		return;
-	road_sign_combo(STR_C("Sign##newroadsign"), m_signs.code);
-	if (m_signs.codes.empty())
+	signCombo(STR_C("Sign##newroadsign"), signChoice.code);
+	if (signChoice.codes.empty())
 		ImGui::TextWrapped("%s", STR_C("There are no road signs in textures/znaki and models/znaki"));
 	auto const length{static_cast<float>(tool.selected->definition().length())};
-	m_signs.at = std::min(m_signs.at, length);
-	number_field(STR_C("At [m]##newroadsign"), m_signs.at, 5.0f, "%.1f", ImGuiInputTextFlags_None);
-	m_signs.at = std::clamp(m_signs.at, 0.f, length);
+	signChoice.at = std::min(signChoice.at, length);
+	number_field(STR_C("At [m]##newroadsign"), signChoice.at, 5.0f, "%.1f", ImGuiInputTextFlags_None);
+	signChoice.at = std::clamp(signChoice.at, 0.f, length);
 	item_tooltip("Distance from the start of the axis of the piece");
 	if (ImGui::Button(STR_C("Add on the left##roadsign")))
 	{
-		road_sign_add(m_signs.code, true, m_signs.at);
-		m_sign_list.until = 0.0;
+		signAdd(signChoice.code, true, signChoice.at);
+		signList.until = 0.0;
 	}
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Add on the right##roadsign")))
 	{
-		road_sign_add(m_signs.code, false, m_signs.at);
-		m_sign_list.until = 0.0;
+		signAdd(signChoice.code, false, signChoice.at);
+		signList.until = 0.0;
 	}
 	item_tooltip("The sign stands past the sidewalk, the shoulder and the barrier, facing the traffic of its side.\nIt's an ordinary model of the scenery, so it can be moved and turned by hand as well.\nThe signs are for show: the traffic goes by the speed limit and the junctions set in the roads");
-	auto const signs{road_signs_listed()};
+	auto const signs{signsListed()};
 	for (std::size_t index = 0; index < signs.size(); ++index)
 	{
 		ImGui::PushID(static_cast<int>(index));
-		auto const changed{render_road_sign(signs[index])};
+		auto const changed{renderSign(signs[index])};
 		ImGui::PopID();
 		// the models can be gone after a change, so the list isn't gone through any further
 		if (changed)
 		{
-			m_sign_list.until = 0.0;
+			signList.until = 0.0;
 			break;
 		}
 	}
 }
 
 // returns: true if the sign was changed
-bool editor_mode::render_road_sign(placed_sign const &Sign)
+bool RoadTool::renderSign(PlacedSign const &Sign)
 {
 	auto const title{format(Sign.onleft ? STR_C("%s, on the left at %.0f m") : STR_C("%s, on the right at %.0f m"), sign_label(Sign.code).c_str(), Sign.at)};
 	if (false == ImGui::TreeNodeEx((title + "###" + Sign.model->name()).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth))
@@ -251,60 +254,60 @@ bool editor_mode::render_road_sign(placed_sign const &Sign)
 	auto changed{false};
 	auto code{Sign.code};
 	auto at{Sign.at};
-	if (road_sign_combo(STR_C("Sign##roadsign"), code))
+	if (signCombo(STR_C("Sign##roadsign"), code))
 	{
-		road_sign_replace(Sign, code);
+		signReplace(Sign, code);
 		changed = true;
 	}
 	else if (number_field(STR_C("At [m]##roadsign"), at, 1.0f, "%.1f"))
 	{
-		road_sign_move(Sign, Sign.onleft, at);
+		signMove(Sign, Sign.onleft, at);
 		changed = true;
 	}
 	else if (ImGui::Button(STR_C("To the other side##roadsign")))
 	{
-		road_sign_move(Sign, false == Sign.onleft, Sign.at);
+		signMove(Sign, false == Sign.onleft, Sign.at);
 		changed = true;
 	}
 	ImGui::SameLine();
 	if (false == changed && ImGui::Button(STR_C("Turn round##roadsign")))
 	{
-		road_sign_turn(Sign);
+		signTurn(Sign);
 		changed = true;
 	}
 	ImGui::SameLine();
 	if (false == changed && ImGui::Button(STR_C("Remove the sign##roadsign")))
 	{
-		if (road_sign_changeable(Sign))
-			delete_model(Sign.model, false);
+		if (signChangeable(Sign))
+			services.delete_model(Sign.model, false);
 		changed = true;
 	}
 	ImGui::TreePop();
 	return changed;
 }
 
-bool editor_mode::road_sign_changeable(placed_sign const &Sign)
+bool RoadTool::signChangeable(PlacedSign const &Sign)
 {
 	std::string reason;
 	if (scene::Layers.editable(Sign.model, &reason))
 		return true;
-	m_roadtool.status = cannot_change(Sign.model->name(), reason);
+	toolState.status = cannot_change(Sign.model->name(), reason);
 	return false;
 }
 
 // tells why a sign can't stand at a place, empty if it can
-std::string editor_mode::road_sign_issue(double const Station, glm::dvec3 const &Position) const
+std::string RoadTool::signIssue(double const Station, glm::dvec3 const &Position) const
 {
-	auto const &state{m_roadtool.selected->definition()};
+	auto const &state{toolState.selected->definition()};
 	if (road_bridge::overlaps(state.bridges, state.length(), Station - 0.5, Station + 0.5))
 		return STR_C("A sign can't stand on a bridge");
-	if (auto const *road{editor_road::occupying(Position, *m_roadtool.selected)}; road != nullptr)
+	if (auto const *road{editor_road::occupying(Position, *toolState.selected)}; road != nullptr)
 		return format(STR_C("The sign would stand on the road \"%s\""), road->name().c_str());
 	return {};
 }
 
 // makes a model of a sign. returns: nullptr if there's none for it
-TAnimModel *editor_mode::road_sign_create(std::string const &Code, glm::dvec3 const &Position, glm::vec3 const &Angles)
+TAnimModel *RoadTool::signCreate(std::string const &Code, glm::dvec3 const &Position, glm::vec3 const &Angles, TAnimModel const *Like)
 {
 	auto const file{road_sign::model_of(Code)};
 	static int counter{0};
@@ -314,70 +317,77 @@ TAnimModel *editor_mode::road_sign_create(std::string const &Code, glm::dvec3 co
 		name = std::format("{}{}", sign_prefix, ++counter);
 	} while (simulation::Instances.find(name) != nullptr);
 	auto *model{file.empty() || TModelsManager::find_on_disk(file).empty() ? nullptr
-	                                                                        : simulation::State.create_model("node 1000 0 none model 0 0 0 0 " + file + ".t3d znaki/" + Code + " endmodel", name, Position)};
+	                                                                        : simulation::State.create_model("node 1000 0 none model 0 0 0 0 " + file + ".t3d znaki/" + Code + " endmodel", name, Position, Like != nullptr ? Like->layer() : scene::layer_handle{null_handle})};
 	if (model == nullptr)
 	{
-		m_roadtool.status = format(STR_C("There's no model for the sign %s"), Code.c_str());
+		toolState.status = format(STR_C("There's no model for the sign %s"), Code.c_str());
 		return nullptr;
 	}
 	model->Angles(Angles);
+	if (Like != nullptr)
+		scene::basic_editor::scale(model, Like->Scale());
 	model->mark_dirty();
-	add_to_hierarchy(model);
-	push_snapshot(model, EditorSnapshot::Action::Add);
+	services.model_added(*model);
 	return model;
 }
 
-void editor_mode::road_sign_add(std::string const &Code, bool const Onleft, double const Station)
+void RoadTool::signAdd(std::string const &Code, bool const Onleft, double const Station)
 {
-	auto const place{road_sign_place(*m_roadtool.selected, Onleft, Station)};
-	if (auto const issue{road_sign_issue(Station, place.position)}; false == issue.empty())
+	auto const place{signPlace(*toolState.selected, Onleft, Station)};
+	if (auto const issue{signIssue(Station, place.position)}; false == issue.empty())
 	{
-		m_roadtool.status = issue;
+		toolState.status = issue;
 		return;
 	}
-	if (road_sign_create(Code, place.position, glm::vec3{0.f, static_cast<float>(std::remainder(place.angle, 360.0)), 0.f}) != nullptr)
-		m_roadtool.status = STR_C("Sign added, Ctrl+Z takes it back");
+	if (signCreate(Code, place.position, glm::vec3{0.f, static_cast<float>(std::remainder(place.angle, 360.0)), 0.f}) != nullptr)
+		toolState.status = STR_C("Sign added, Ctrl+Z takes it back");
 }
 
 // another sign in the same place, the way that one was put by hand if it was
-void editor_mode::road_sign_replace(placed_sign const &Sign, std::string const &Code)
+void RoadTool::signReplace(PlacedSign const &Sign, std::string const &Code)
 {
-	if (false == road_sign_changeable(Sign))
+	if (false == signChangeable(Sign))
 		return;
-	auto const before{history_room(2)};
-	if (road_sign_create(Code, Sign.model->location(), Sign.model->Angles()) == nullptr)
+	auto const before{services.history_room(2)};
+	if (signCreate(Code, Sign.model->location(), Sign.model->Angles(), Sign.model) == nullptr)
 		return;
-	delete_model(Sign.model, false);
-	history_join_since(before);
-	m_roadtool.status = STR_C("Sign changed, Ctrl+Z takes it back");
+	services.delete_model(Sign.model, false);
+	services.history_join_since(before);
+	toolState.status = STR_C("Sign changed, Ctrl+Z takes it back");
 }
 
-void editor_mode::road_sign_move(placed_sign const &Sign, bool const Onleft, double const Station)
+void RoadTool::signMove(PlacedSign const &Sign, bool const Onleft, double const Station)
 {
-	if (false == road_sign_changeable(Sign))
+	if (false == signChangeable(Sign))
 		return;
-	auto const station{std::clamp(Station, 0.0, m_roadtool.selected->definition().length())};
-	auto const place{road_sign_place(*m_roadtool.selected, Onleft, station)};
-	if (auto const issue{road_sign_issue(station, place.position)}; false == issue.empty())
+	auto const station{std::clamp(Station, 0.0, toolState.selected->definition().length())};
+	// what it was moved and turned by from its place by hand goes along with it
+	auto const from{signPlace(*toolState.selected, Sign.onleft, Sign.at)};
+	auto const to{signPlace(*toolState.selected, Onleft, station)};
+	auto const shift{Sign.model->location() - from.position};
+	auto const position{to.position + to.outwards * glm::dot(shift, from.outwards) + to.onwards * glm::dot(shift, from.onwards) + glm::dvec3{0.0, shift.y, 0.0}};
+	if (auto const issue{signIssue(station, position)}; false == issue.empty())
 	{
-		m_roadtool.status = issue;
+		toolState.status = issue;
 		return;
 	}
-	push_snapshot(Sign.model);
-	scene::basic_editor::place(Sign.model, place.position);
-	Sign.model->Angles(glm::vec3{0.f, static_cast<float>(std::remainder(place.angle, 360.0)), 0.f});
+	services.model_changes(*Sign.model);
+	scene::basic_editor::place(Sign.model, position);
+	auto angles{Sign.model->Angles()};
+	angles.y = static_cast<float>(std::remainder(angles.y + to.angle - from.angle, 360.0));
+	Sign.model->Angles(angles);
 	Sign.model->mark_dirty();
-	m_roadtool.status = STR_C("Sign changed, Ctrl+Z takes it back");
+	toolState.status = STR_C("Sign changed, Ctrl+Z takes it back");
 }
 
-void editor_mode::road_sign_turn(placed_sign const &Sign)
+void RoadTool::signTurn(PlacedSign const &Sign)
 {
-	if (false == road_sign_changeable(Sign))
+	if (false == signChangeable(Sign))
 		return;
-	push_snapshot(Sign.model);
+	services.model_changes(*Sign.model);
 	auto angles{Sign.model->Angles()};
 	angles.y = static_cast<float>(std::remainder(angles.y + 180.0, 360.0));
 	Sign.model->Angles(angles);
 	Sign.model->mark_dirty();
-	m_roadtool.status = STR_C("Sign changed, Ctrl+Z takes it back");
+	toolState.status = STR_C("Sign changed, Ctrl+Z takes it back");
 }

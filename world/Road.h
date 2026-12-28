@@ -372,10 +372,6 @@ class road_node : public scene::basic_node
 	bool import_surface_property(node_entries::Entry const &Entry, std::string const &Label);
 	// radius() subclass details, calculates node's bounding radius
 	float radius_() const override;
-	// serialize() subclass details, sends content of the subclass to provided stream
-	void serialize_(std::ostream &Output) const override;
-	// deserialize() subclass details, restores content of the subclass from provided stream
-	void deserialize_(std::istream &Input) override;
 	// export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 	void export_as_text_(std::ostream &Output) const override;
 	// creates a path for the vehicles and registers it with the simulation
@@ -602,8 +598,6 @@ class junction_node : public scene::basic_node
 	bool import_arm_property(node_entries::Entry const &Entry, pending_data &Pending);
 	bool import_surface_property(node_entries::Entry const &Entry, std::string const &Label);
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 	// creates a path through the junction from provided definition and registers it with the simulation
 	TTrack *create_track(std::string const &Definition, std::size_t const Index);

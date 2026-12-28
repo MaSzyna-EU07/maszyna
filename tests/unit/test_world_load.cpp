@@ -12,6 +12,7 @@
 #include "world/worldsourcescenery.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,7 +41,7 @@ using world_source_record::Value;
 std::string valuesOf(Record const &record) {
 	world_source_binary::FieldWriter fields;
 	world_source_record::Write(fields, record);
-	auto const bytes{fields.Bytes()};
+	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	static_cast<void>(reader.U32());
 	static_cast<void>(reader.U32());
@@ -138,7 +140,7 @@ TEST_CASE("a slot among the numbers of a list of vertices reads the word of the 
 	auto record{test::made(LinesType(), "node -1 0 none lines 255 0 0 2 1 2 3 4 5 6 endline")};
 	auto &points{record.values.back()};
 	points.numbers[1] = 0.;
-	points.numberSlots.push_back({1, world_source_record::Parameter{1}});
+	points.numberSlots.emplace_back(1, world_source_record::Parameter{1});
 	std::vector<std::string> const parameters{"-8.5"};
 	auto const values{readAll(record, parameters)};
 	REQUIRE(values.back().numbers.size() == 6);
@@ -204,7 +206,7 @@ TEST_CASE("a word with quotes and a parameter inside reads from its record as th
 
 TEST_CASE("a word with quotes inside, as the record keeps it, reads as the text way reads it: the quotes out, what they hold in its case") {
 	using namespace world_source_scenery;
-	std::string const skin{"make:scripts/tablica_kierunek?kierunek_lewy=\"KALETNIK\"&kierunek_prawy=\"Nowa Wies\""};
+	std::string const skin{R"(make:scripts/tablica_kierunek?kierunek_lewy="KALETNIK"&kierunek_prawy="Nowa Wies")"};
 	auto const record{test::made(ModelType(), std::format("node 1000 0 none model 0 0 0 0 tablica.t3d {} endmodel", skin))};
 	CHECK(skinRead(record, {}, false) == parsedWord(skin, {}, false));
 	CHECK(skinRead(record, {}, false) == "make:scripts/tablica_kierunek?kierunek_lewy=KALETNIK&kierunek_prawy=Nowa Wies");
@@ -249,6 +251,66 @@ TEST_CASE("the names of the models the streaming makes later are known till the 
 	CHECK_FALSE(world_load::Streamed("semafor_a"));
 }
 
+namespace {
+
+// a model of the name (none: of no name), or a statement which places those after it
+class named_statement final : public world_load::Statement {
+public:
+	explicit named_statement(std::string Name, bool const Placing = false) : Statement{{}}, name{std::move(Name)}, placing{Placing} {}
+
+	void Make(world_load::Context &) override { /* only what it tells of itself counts here */ }
+	bool Shows() const override { return false == placing && (name.empty() || world_load::Streamed(name)); }
+	bool Places() const override { return placing; }
+	std::string_view ModelName() const override { return placing ? std::string_view{} : std::string_view{name}; }
+	std::string const &Label() const { return name; }
+
+private:
+	std::string name;
+	bool placing;
+};
+
+// a region of a run for each list of names; a name beginning with '*' places
+std::unique_ptr<world_load::ReadRegion> regionOf(std::vector<std::vector<std::string>> const &runs) {
+	auto region{std::make_unique<world_load::ReadRegion>()};
+	for (auto const &names : runs) {
+		auto &run{region->runs.emplace_back()};
+		for (auto const &name : names)
+			run.statements.push_back(std::make_unique<named_statement>(name, name.starts_with('*')));
+	}
+	return region;
+}
+
+} // namespace
+
+TEST_CASE("a model left to the streaming which more refers to than the index knew is made at the start, with what places it") {
+	world_load::StreamNames({"lampa_a", "lampa_b", "lampa_c", "gone"});
+	std::vector<std::unique_ptr<world_load::ReadRegion>> regions;
+	regions.push_back(regionOf({{"*origin", "lampa_a", "", "logic", "*endorigin"}, {"*rotate", "lampa_b", "lampa_c"}, {"*scale", "lampa_c"}}));
+	regions.push_back(regionOf({{"*origin", "lampa_b", ""}}));
+
+	auto const left{world_load::ModelsLeft(regions)};
+	CHECK(left.names == std::set<std::string, std::less<>>{"lampa_a", "lampa_b", "lampa_c"});
+	CHECK(left.repeated == std::set<std::string, std::less<>>{"lampa_b", "lampa_c"});
+
+	std::vector<std::string> const referred{"lampa_a", "lampa_c"};
+	world_load::KeepFromStreaming(referred);
+	CHECK_FALSE(world_load::Streamed("lampa_a"));
+	CHECK(world_load::Streamed("lampa_b"));
+	CHECK_FALSE(world_load::Streamed("lampa_c"));
+	// the streaming leaves out what the start made
+	CHECK_FALSE(regions.front()->runs.front().statements[1]->Shows());
+
+	std::string made;
+	auto const begin{[&made]() { made += "| "; }};
+	auto const make{[&made](world_load::Statement const &statement) { made += dynamic_cast<named_statement const &>(statement).Label() + ' '; }};
+	for (auto const &region : regions)
+		world_load::VisitStatements(
+		    *region, [&referred](world_load::Statement const &statement) { return std::ranges::binary_search(referred, statement.ModelName(), std::less<>{}); }, begin, make);
+	CHECK(made == "| *origin lampa_a *endorigin | *rotate lampa_c | *scale lampa_c ");
+	static_cast<void>(world_load::TakeCensus());
+	world_load::StreamNames({});
+}
+
 namespace test {
 // the readers of the types for the unit tests (engine_stubs.cpp): none unless a test gives its own
 extern world_load::Reader (*readerOf)(std::uint32_t);
@@ -290,8 +352,8 @@ world_load::Reader cellReader(std::uint32_t const Tag) {
 }
 
 // the definitions the tests made, by the files of their templates as the directives name them
-std::map<std::string, std::uint64_t> &definitionsMade() {
-	static std::map<std::string, std::uint64_t> made;
+std::map<std::string, std::uint64_t, std::less<>> &definitionsMade() {
+	static std::map<std::string, std::uint64_t, std::less<>> made;
 	return made;
 }
 
@@ -373,6 +435,72 @@ std::vector<bool> readInstances(test::scratch_folder const &Folder, std::string 
 std::string const cellTemplate{"// a cell and its pair\nnode -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n\nnode -1 0 (p1)_b memcell 0 0 0 text 1 2 none endmemcell\n"};
 
 } // namespace
+
+namespace {
+
+// a reader of the models which keeps their names, and whether they were read only to be searched
+std::atomic<bool> searchedOnly{true}; // NOSONAR(cpp:S5421) written by the threads which read the test's files
+
+std::unique_ptr<world_load::Statement> nameModel(std::uint32_t, std::uint32_t, world_load::Fields &Values, world_load::Origin const &) {
+	static_cast<void>(Values.Real());
+	static_cast<void>(Values.Real());
+	if (false == world_load::OnlySearching())
+		searchedOnly = false;
+	return std::make_unique<named_statement>(std::string{Values.Lowered()});
+}
+
+world_load::Reader modelReader(std::uint32_t const Tag) {
+	return Tag == world_source_scenery::ModelType().tag ? &nameModel : nullptr;
+}
+
+} // namespace
+
+TEST_CASE("a model of the surroundings the scenery refers to since the compile is found in its tile, which leaves it out then") {
+	world_source_checks::Register();
+	test::scratch_folder const records{"find_models"};
+	test::written_region(records, "node -1 0 Lampa3 model 0 0 0 0 a.t3d none endmodel\nnode -1 0 drzewo model 1 0 0 0 a.t3d none endmodel\n");
+	auto const folder{records.path("package")};
+	std::string file;
+	{
+		world_load::PackageLoad load{folder};
+		REQUIRE(load.Failure().empty());
+		file = load.Regions().front()->file;
+	}
+	std::vector<std::pair<std::string, std::string>> const files{{folder, "surroundings/missing.eu07"}, {folder, file}};
+	auto const lamp{[](std::string_view const name) { return name == "lampa3"; }};
+
+	test::readerOf = &modelReader;
+	searchedOnly = true;
+	auto const found{world_load::FindModels(files, lamp)};
+	auto const none{world_load::FindModels(files, [](std::string_view const name) { return name == "lampa4"; })};
+	CHECK(searchedOnly);
+	CHECK_FALSE(world_load::OnlySearching());
+	test::readerOf = nullptr;
+	CHECK(none.empty());
+	REQUIRE(found.size() == 1);
+	CHECK(found.front().file == 1);
+	CHECK_FALSE(found.front().text);
+	std::vector<std::string> made;
+	world_load::VisitStatements(
+	    *found.front().region, [&lamp](world_load::Statement const &statement) { return world_load::MakesModel(statement, lamp); }, []() { /* one run */ },
+	    [&made](world_load::Statement const &statement) { made.emplace_back(statement.ModelName()); });
+	CHECK(made == std::vector<std::string>{"lampa3"});
+
+	auto const &statements{found.front().region->runs.front().statements};
+	auto const leftOut{[&statements]() { return std::ranges::count_if(statements, [](auto const &statement) { return world_load::MadeAtStart(*statement); }); }};
+	CHECK(leftOut() == 0);
+	world_load::MakeAtStart({"lampa3"});
+	CHECK(leftOut() == 1);
+	// a new load
+	world_load::StreamNames({});
+	CHECK(leftOut() == 0);
+
+	// with no reader the records go the text way: the name is found among the words
+	auto const words{world_load::FindModels(files, lamp)};
+	REQUIRE(words.size() == 1);
+	CHECK(words.front().text);
+	static_cast<void>(world_load::TakeCensus());
+}
 
 TEST_CASE("an instance of a prefab whose definition is of records is made of them, its parameters in their slots") {
 	test::scratch_folder const folder{"world_load_instance"};

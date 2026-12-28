@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
+#include "rendering/particles.h"
 #include "simulation/simulationautosave.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationsnapshotcab.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationsnapshotwriter.h"
+#include "simulation/simulationstateserializer.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "simulation/yearday.h"
@@ -393,7 +395,7 @@ void capture_weather(document &Document)
 
 	auto const &weather{Environment.weather()};
 	auto const now{weather.state()};
-	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != global_settings::weather_mode::scenery, Global.physics_weather.enabled)};
+	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != GlobalSimulation::weather_mode::scenery, Global.physics_weather.enabled)};
 	if (sky)
 		set_sky(Document.add("weatherstate", "sky"), now.sky);
 	if (snow)
@@ -691,9 +693,9 @@ bool apply_memcell(record const &Entry)
 // what is asked of each signal of the scenery (simulation/signals.h); what it shows follows from it
 void capture_signals(document &Document)
 {
-	for (auto const name : Signals.Names())
+	for (auto const name : Signals().Names())
 	{
-		auto const &state{*Signals.Find(name)};
+		auto const &state{*Signals().Find(name)};
 		auto const &asked{state.asked};
 		auto &entry{Document.add("signal", name)};
 		entry.set("intent", static_cast<int>(asked.intent.kind));
@@ -743,7 +745,7 @@ bool apply_signal(record const &Entry)
 	std::optional<double> until;
 	if (auto left{0.0}; Entry.get("substitute", left, -longest_wait, longest_wait))
 		until = Timer::GetTime() + left;
-	return Signals.Restore(Entry.name, asked, until);
+	return Signals().Restore(Entry.name, asked, until);
 }
 
 void capture_tracks(document &Document)
@@ -2610,7 +2612,7 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
-	simulation::Particles.snow_wake_moved();
+	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
 	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
 	apply_each(Document, "signal", summary, apply_signal);
@@ -2853,7 +2855,7 @@ bool take_ai_driver(std::string_view const Vehicle)
 
 namespace {
 
-// the pause of the player (command pausetoggle), global_settings::iPause
+// the pause of the player (command pausetoggle), GlobalSimulation::iPause
 constexpr int player_pause{2};
 
 // has the scenery load with the day of the year of the snapshot rather than the one of the settings: the trees made for a season

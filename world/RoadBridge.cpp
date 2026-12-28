@@ -527,8 +527,10 @@ void normalize(std::vector<entry> &Entries, double const Length)
 			item.to = -1.f;
 		if (item.from < done)
 			item.from = static_cast<float>(done);
-		// what's left of one on a piece made shorter can be too short to be a bridge, unless the piece itself is
-		if (end_of(item, Length) - item.from < std::min(shortest, Length) - 0.01)
+		// what's left of one on a piece made shorter can be too short to be a bridge, unless the piece itself is, or it goes on along
+		// the next piece: a road is cut in two anywhere
+		auto const goeson{item.from <= 0.f || item.to < 0.f};
+		if (end_of(item, Length) - item.from < std::min(goeson ? snap : shortest, Length) - 0.01)
 			continue;
 		done = end_of(item, Length);
 		kept.emplace_back(item);

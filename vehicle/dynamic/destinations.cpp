@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -54,6 +54,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
+#include "vehicle/destinationsign.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -105,12 +106,10 @@ void TDynamicObject::update_destinations() {
 
     // with 4 replaceable textures the timetable doesn't change them
     if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; }
-    // GE#638: dedicated setting to discern electronic signs, instead of fallback on light presence
-    m_materialdata.replacable_skins[ 4 ] = DestinationSign.destination != null_handle && (false == DestinationSign.has_light // physical destination signs remain up until manually changed
-	                                                                                    || (lowvoltagepower // lcd signs are off without power
-	                                                                                        && ctOwner != nullptr)) ? // lcd signs are off for carriages without engine, potentially left on a siding
-	                                         DestinationSign.destination :
-	                                         DestinationSign.destination_off;
+    m_materialdata.replacable_skins[ 4 ] = (
+        ( DestinationSign.destination != null_handle ) && destination_sign::shows_destination( DestinationSign.is_electronic(), lowvoltagepower, ctOwner != nullptr ) ?
+            DestinationSign.destination :
+            DestinationSign.destination_off );
 
     update_script_destination();
 }
@@ -129,7 +128,7 @@ void TDynamicObject::update_script_destination() {
 
 void TDynamicObject::DestinationClear() {
 
-    if( false == DestinationSign.has_light ) { return; } // physical destination signs remain up until manually changed
+    if( false == DestinationSign.is_electronic() ) { return; } // physical destination signs remain up until manually changed
     // update_destinations() shows the blank sign in place of the missing destination
     DestinationSign.destination = null_handle;
     DestinationSign.script_sign.reset();
@@ -192,7 +191,7 @@ std::string TDynamicObject::destination_request( std::string const &Script, std:
         // basic instancing string
         // NOTE: underscore doesn't have any magic meaning for the time being, it's just less likely to conflict with regular dictionary keys
         + "&_id1=" + trainname() };
-    // TBD, GE#638: replace instancing with support for variables in extra parameters string?
+    // the value which tells the vehicles of a train apart; the extra parameters are the same for all of them
     if( false == Instancing.empty() ) {
         signrequest += "&_id2=" + instance();
     }

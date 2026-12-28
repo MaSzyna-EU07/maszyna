@@ -85,8 +85,7 @@ std::string ui::link_target(std::string const &Link)
 		return Link;
 	if (false == data_path_safe(Link))
 		return {};
-	auto const name{ToLower(Link)};
-	if (std::ranges::none_of(documents, [&name](std::string_view const Kind) { return name.ends_with(Kind); }))
+	if (auto const name{ToLower(Link)}; std::ranges::none_of(documents, [&name](std::string_view const Kind) { return name.ends_with(Kind); }))
 		return {};
 	// only a file: a folder may be named as a document is
 	auto const file{FileCased(Link)};

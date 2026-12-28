@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -39,7 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -57,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/flankcontact.h"
+#include "world/crossways.h"
 
 namespace {
 
@@ -131,6 +133,35 @@ couplerFacing( TDynamicObject const &other, int const direction ) {
         return other.RaDirectionGet() > 0 ? 1 : 0; // to, bo (ScanDir>=0)
     }
     return other.RaDirectionGet() > 0 ? 0 : 1; // odwrotnie, bo (ScanDir<0)
+}
+
+// the other vehicle as the search meets it
+struct Met
+{
+    double distance; // [m] ahead along the track, below 0 behind
+    int coupler; // the number of its coupler on the side of the searching one
+};
+
+// Way: on a crossroads, the code of the way the search goes by, Length its length. the other vehicle may be on another way of it,
+// which may run against this one and starts elsewhere: it's placed on this one by the end the two have in common
+Met
+meet( TDynamicObject const &other, TTrack const &track, int const direction, double const myposition, int const way, double const length ) {
+
+    if( track.eType == tt_Cross && way != 0 ) {
+        auto const &axle { other.iAxleFirst ? other.Axle1 : other.Axle0 };
+        if( auto const otherway { axle.GetTrack() == &track ? axle.Path() : 0 }; otherway != 0 ) {
+            auto const place {
+                cross_ways::PlaceOn(
+                    track.SwitchExtension->iRoads, way, length,
+                    otherway, other.RaTranslationGet(), vehicle_dynamic::WayLength( track, otherway ) ) };
+            if( place.has_value() ) {
+                return {
+                    place->along - ( direction > 0 ? myposition : length - myposition ),
+                    other.RaDirectionGet() * place->sense > 0 ? 1 : 0 };
+            }
+        }
+    }
+    return { distanceAhead( other, direction, myposition ), couplerFacing( other, direction ) };
 }
 
 // trajektoria innego typu niż tor kolejowy
@@ -292,19 +323,19 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
     //    Foundcoupler - nr sprzegu znalezionego obiektu
     //    Distance - distance to found object
 
+    auto const length { vehicle_dynamic::WayLength( *Track, Path ) };
     if( true == Track->Dynamics.empty() ) {
         // sens szukania na tym torze jest tylko, gdy są na nim pojazdy
-        Distance += Track->Length(); // doliczenie długości odcinka do przeskanowanej odległości
+        Distance += length; // doliczenie długości odcinka do przeskanowanej odległości
         return nullptr; // nie ma pojazdów na torze, to jest NULL
     }
 
-    double distance = Track->Length(); // najmniejsza znaleziona odleglość (zaczynamy od długości toru)
+    double distance = length; // najmniejsza znaleziona odleglość (zaczynamy od długości toru)
     TDynamicObject *foundobject = nullptr;
     double const myposition { searchOrigin( *this, Track, Direction, distance ) }; // pozycja szukającego na torze
 
-    double objectposition; // robocza odległość od kolejnych pojazdów na danym odcinku
     // physics.collisions new: on a switch the vehicles on its other way beside this one are left to the flank contacts
-    auto const byway { InLine && Path >= 0 && Track->eType == tt_Switch && Global.collisions == global_settings::collision_model::physical && Global.collisions_flank };
+    auto const byway { InLine && Path >= 0 && Track->eType == tt_Switch && Global.collisions == GlobalSimulation::collision_model::physical && Global.collisions_flank };
     for( auto dynamic : Track->Dynamics ) {
 
         if( dynamic == this ) { continue; } // szukający się nie liczy
@@ -315,13 +346,12 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
         if( byway && passes_by( *dynamic, Path, dynamic->path_on( Track ) ) ) {
             continue;
         }
-        objectposition = distanceAhead( *dynamic, Direction, myposition );
+        auto const [ objectposition, coupler ] { meet( *dynamic, *Track, Direction, myposition, Path, length ) }; // odległość od kolejnych pojazdów na danym odcinku
         if( false == ( objectposition > 0
                     && objectposition < distance ) ) {
             // tylko gdy jest po właściwej stronie i bliżej niż jakiś wcześniejszy
             continue;
         }
-        auto const coupler { couplerFacing( *dynamic, Direction ) };
         if( ( Track->iCategoryFlag & 254 )
          && passOnRoad( *physics, *dynamic->physics, coupler != Mycoupler ) ) {
             // jeśli zahaczenie jest niewielkie, a jest miejsce na poboczu, to zjechać na pobocze
@@ -344,6 +374,12 @@ TDynamicObject::TakesBay( TTrack const &Fork ) const {
     }
     auto const *driver { Mechanik != nullptr ? Mechanik : ctOwner };
     return driver != nullptr && std::abs( driver->CrossRoute( &Fork ) ) == Fork.m_busroute;
+}
+
+double
+TDynamicObject::FrontOverhang() const {
+
+    return 0.5 * ( physics->Dim.L + ( iAxleFirst ? fAxleDist : -fAxleDist ) );
 }
 
 TDynamicObject::ForkPlace

@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <algorithm>
 #include <format>
@@ -681,6 +681,21 @@ void swapchain::release_images()
 	m_semaphores.present.clear();
 	m_images.clear();
 	m_states.clear();
+}
+
+void swapchain::renewAcquireSemaphore(std::uint32_t const Frame)
+{
+	VkSemaphoreCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+	VkSemaphore fresh{VK_NULL_HANDLE};
+	if (!VK14_VERIFY(vkCreateSemaphore(m_device->handle(), &info, nullptr, &fresh)))
+	{
+		return;
+	}
+	// the acquire may still be about to signal the old one: it goes with the present semaphores
+	auto &semaphore{m_semaphores.acquire[Frame * (1 + m_extra.capacity)]};
+	m_semaphores.retired.push_back(semaphore);
+	semaphore = fresh;
 }
 
 void swapchain::destroy_retired(bool const Now)
