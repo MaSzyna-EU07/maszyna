@@ -462,17 +462,17 @@ void make_tiles( surroundings_stream &Stream, std::optional<std::chrono::steady_
 }
 
 // the file of a tile read: to be made, if the camera still wants the tile
-void accept_read( surroundings_stream &Stream, std::size_t const Index, std::unique_ptr<world_load::ReadRegion> Region ) {
+void accept_read( surroundings_stream &Stream, std::size_t const Index, std::unique_ptr<world_load::ReadRegion> Read ) {
 
     auto &tile { Stream.tiles[ Index ] };
     ++Stream.reads;
     if( false == tile.request.Read() ) { return; }
-    if( false == Region->failure.empty() ) {
+    if( false == Read->failure.empty() ) {
         // it stays asked for, with nothing made of it, so that it isn't read again and again
-        ErrorLog( std::format( R"(Bad scenario: the tile of the surroundings "{}/{}" can't be read: {})", tile.package, tile.file, Region->failure ) );
+        ErrorLog( std::format( R"(Bad scenario: the tile of the surroundings "{}/{}" can't be read: {})", tile.package, tile.file, Read->failure ) );
         return;
     }
-    tile.region = std::move( Region );
+    tile.region = std::move( Read );
     Stream.making.push_back( Index );
 }
 
@@ -721,7 +721,7 @@ void leave_out_surroundings( std::vector<std::size_t> const &Places ) {
 void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions ) {
 
     auto &stream { state().stream };
-    for( auto &region : Regions ) {
+    for( auto const &region : Regions ) {
         auto const shows { std::ranges::any_of( region->runs, []( world_load::ReadRegion::Run const &Run ) {
             return std::ranges::any_of( Run.statements, []( std::unique_ptr<world_load::Statement> const &Statement ) { return Statement->Shows(); } ); } ) };
         if( false == shows ) { continue; }

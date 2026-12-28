@@ -355,7 +355,7 @@ std::optional<std::string> SaveBook(fs::path const &folder, VergeBook const &boo
 		auto error{removeFile(folder / stripsFile)};
 		return error.has_value() ? error : removeFile(folder / memoryFile);
 	}
-	std::map<std::string, Memory const *> memories;
+	std::map<std::string, Memory const *, std::less<>> memories;
 	for (auto const &strip : book.strips)
 		if (strip.memory != nullptr)
 			memories.try_emplace(strip.id, strip.memory.get());
@@ -369,8 +369,7 @@ std::optional<std::string> SaveBook(fs::path const &folder, VergeBook const &boo
 
 VergeBook LoadBook(fs::path const &folder, Palette const &palette, std::string &trouble)
 {
-	std::error_code ignored;
-	if (false == fs::exists(folder / stripsFile, ignored))
+	if (std::error_code ignored; false == fs::exists(folder / stripsFile, ignored))
 		return {};
 	auto book{ReadStrips(readFile<std::string>(folder / stripsFile))};
 	if (false == book.has_value())

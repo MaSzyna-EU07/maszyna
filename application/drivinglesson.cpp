@@ -128,7 +128,7 @@ std::string text(texts const &Texts, std::string_view const Language)
 	return Texts.empty() ? std::string{} : Texts.begin()->second;
 }
 
-std::string with_keys(std::string_view Text, std::function<std::string(std::string_view)> const &Key)
+std::string with_keys(std::string_view Text, function_ref<std::string(std::string_view)> const Key)
 {
 	std::string result;
 	while (true)

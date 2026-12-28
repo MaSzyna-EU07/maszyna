@@ -882,8 +882,7 @@ std::string readPoint(std::vector<std::string> const &words, Record &record, std
 		auto const entry{static_cast<std::size_t>(*property)};
 		Group group(point_property_members.size(), AbsentValue());
 		group[0] = WholeValue(*property);
-		auto failure{entry == point_model ? readPointModel(reader, group) : readEntry(reader, point_property_takes[entry], point_property_members, group)};
-		if (false == failure.empty())
+		if (auto failure{entry == point_model ? readPointModel(reader, group) : readEntry(reader, point_property_takes[entry], point_property_members, group)}; false == failure.empty())
 			return failure;
 		properties.groups.push_back(std::move(group));
 	}
@@ -1247,8 +1246,7 @@ std::string readRoadPoint(std::vector<std::string> const &words, Record &record,
 		auto const index{static_cast<std::size_t>(*entry)};
 		Group group(road_point_entry_members.size(), AbsentValue());
 		group[0] = WholeValue(*entry);
-		auto failure{index == road_point_vehicle ? readRoadVehicle(reader, group) : readEntry(reader, road_point_entry_takes[index], road_point_entry_members, group)};
-		if (false == failure.empty())
+		if (auto failure{index == road_point_vehicle ? readRoadVehicle(reader, group) : readEntry(reader, road_point_entry_takes[index], road_point_entry_members, group)}; false == failure.empty())
 			return failure;
 		entries.groups.push_back(std::move(group));
 	}

@@ -20,9 +20,8 @@ using Bytes = std::vector<std::uint8_t>;
 class TiffWriter
 {
   public:
-	explicit TiffWriter(bool const Little) : m_little{Little}
+	explicit TiffWriter(bool const Little) : m_data{Little ? Bytes{'I', 'I', 42, 0} : Bytes{'M', 'M', 0, 42}}, m_little{Little}
 	{
-		m_data = Little ? Bytes{'I', 'I', 42, 0} : Bytes{'M', 'M', 0, 42};
 		put(8, 4);
 	}
 	struct Value
@@ -94,7 +93,7 @@ class TiffWriter
 	}
 
   private:
-	static Bytes withEnd(std::string const &Text)
+	static Bytes withEnd(std::string_view const Text)
 	{
 		Bytes bytes(Text.begin(), Text.end());
 		bytes.push_back(0);
@@ -171,7 +170,7 @@ std::string textOf(Bytes const &Data)
 	return {Data.begin(), Data.end()};
 }
 
-field_photos::Photo photoAt(std::string const &File, double const East, double const North)
+field_photos::Photo photoAt(std::string_view const File, double const East, double const North)
 {
 	field_photos::Photo photo;
 	photo.file = File;

@@ -289,7 +289,7 @@ TEST_CASE("road network: what can't be made is left out and told of")
 
 TEST_CASE("road network: a ring of roads and a net of short streets come out whole")
 {
-	std::vector<Road> ring{roadOf({{0.0, 0.0}, {60.0, 0.0}, {60.0, 60.0}, {0.0, 60.0}, {0.0, 0.0}})};
+	std::vector ring{roadOf({{0.0, 0.0}, {60.0, 0.0}, {60.0, 60.0}, {0.0, 60.0}, {0.0, 0.0}})};
 	CHECK(road_network::Plan(ring).runs.size() == 1);
 	std::vector<Road> net;
 	for (int i = 0; i < 12; ++i)
@@ -310,7 +310,7 @@ TEST_CASE("road network: a ring of roads and a net of short streets come out who
 
 TEST_CASE("map catalogue: the sets of the layers")
 {
-	std::set<std::string> titles;
+	std::set<std::string, std::less<>> titles;
 	for (auto const &set : map_catalogue::Sets())
 	{
 		CAPTURE(set.title);

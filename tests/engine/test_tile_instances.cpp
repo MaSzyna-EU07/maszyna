@@ -16,7 +16,7 @@
 namespace {
 
 // a node seen up to 500 m
-scene::node_data ranged(std::string const &Name)
+scene::node_data ranged(std::string_view const Name)
 {
 	scene::node_data node;
 	node.name = Name;

@@ -106,6 +106,9 @@ smoke_source::deserialize_mapping( cParser &Input ) {
         Input.getTokens();
         Input >> m_spawnrate;
     }
+    else if( key == "max_particles:" ) {
+        m_particlecap = smoke::particle_cap( Input.getToken<int>( true, "\n\r\t  ,;[]" ) );
+    }
     else if( key == "initializer:" ) {
         m_emitter.deserialize( Input );
     }
@@ -136,13 +139,13 @@ void
 smoke_source::initialize() {
 
     m_max_particles =
-        // put a cap on number of particles in a single source. TBD, GE#623: make it part of he source configuration?
+        // put a cap on number of particles in a single source
         smoke::particle_limit(
             // NOTE: given nature of the smoke we're presuming opacity decreases over time and the particle is killed when it reaches 0
             // this gives us estimate of longest potential lifespan of single particle, and how many particles total can there be at any given time
             // TBD, GE#623: explicit lifespan variable as part of the source configuration?
             // (a source with no opacity_change: has particles which stay, and the cap alone)
-            m_spawnrate, m_opacitymodifier.value_change(), 500.f * Global.SmokeFidelity );
+            m_spawnrate, m_opacitymodifier.value_change(), static_cast<float>( m_particlecap ) * Global.SmokeFidelity );
 }
 
 void

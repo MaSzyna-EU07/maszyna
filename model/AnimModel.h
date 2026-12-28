@@ -340,7 +340,7 @@ public:
     std::string exportedModel() const;
     std::string exportedSkin() const;
     void exportLights( std::ostream &Output ) const;
-    void keepMissingLight( std::string_view Block, int Index, std::string const &Word );
+    void keepMissingLight( std::string_view Block, int Index, std::string_view Word );
 
 // members
 	std::shared_ptr<TAnimContainer> pRoot; // pojemniki sterujące, tylko dla aniomowanych submodeli

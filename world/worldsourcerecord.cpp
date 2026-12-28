@@ -95,7 +95,7 @@ std::string_view commentsOf(std::string_view gap) {
 	return gap;
 }
 
-// whether the comments of the text between two words are /* */ alone, without a line end: they go into the lead on the line of the
+// whether the comments of the text between two words are block comments alone, without a line end: they go into the lead on the line of the
 // statement, so that they take no line end with them
 bool inlineComments(std::string_view comments) {
 	if (comments.empty() || comments.find_first_of("\r\n") != std::string_view::npos)
@@ -137,7 +137,7 @@ Written writtenWords(std::string_view const statement, char const *const breaks 
 }
 
 // the line ends of a statement which a record keeps (Make()): of each text between two words, its line ends, less those the comments
-// moved out of it into the lead take with them (their own and one after them; none for /* */ without a line end, which goes ahead of the
+// moved out of it into the lead take with them (their own and one after them; none for a block comment without a line end, which goes ahead of the
 // statement on its line); false where a comment has none to take (a // on a line of the words)
 bool keptLineEnds(Spelling const &spelling, std::vector<std::uint32_t> &lineEnds) {
 	lineEnds.clear();
@@ -275,22 +275,19 @@ std::vector<std::pair<std::string, std::string>> readAsOthers(std::vector<std::s
 }
 
 // the comments ahead of a statement of the words the game passes over and of those it reads as others, so that the author still sees
-// them: where the line ends are kept (LinesKept), on the line of the statement, as /* */, so that the lines after it stay where they
+// them: where the line ends are kept (LinesKept), on the line of the statement, as block comments, so that the lines after it stay where they
 // were. the fault where a word holds a line end (a quoted word over two lines), which would end its comment: what follows it would be
 // read as statements; or, in a comment of its line, */, which would end it as well. the empty string otherwise
 std::string noteWords(std::vector<std::string> const &passed, std::vector<std::pair<std::string, std::string>> const &replaced, std::string &lead, bool const linesKept) {
-	auto const anyHolds{[&passed, &replaced](std::string_view const what) {
-		auto const holds{[what](std::string_view const word) { return word.find_first_of(what) != std::string_view::npos; }};
-		return std::ranges::any_of(passed, holds) || std::ranges::any_of(replaced, holds, &std::pair<std::string, std::string>::first);
-	}};
-	if (anyHolds("\r\n"))
+	if (auto const lineEnd{[](std::string_view const word) { return word.find_first_of("\r\n") != std::string_view::npos; }};
+	    std::ranges::any_of(passed, lineEnd) || std::ranges::any_of(replaced, lineEnd, &std::pair<std::string, std::string>::first))
 		return "a word left out of its record, or read as another, holds a line end, which would end the comment that names it";
 	// a parameter of a template (an .inc read with its parameters) is read only once the include puts its value in
-	auto const parameter{[](std::string_view const word) { return lowered(word).find("(p") != std::string::npos; }};
-	if (std::ranges::any_of(passed, parameter) || std::ranges::any_of(replaced, parameter, &std::pair<std::string, std::string>::first))
+	if (auto const parameter{[](std::string_view const word) { return lowered(word).find("(p") != std::string::npos; }};
+	    std::ranges::any_of(passed, parameter) || std::ranges::any_of(replaced, parameter, &std::pair<std::string, std::string>::first))
 		return "a word left out of its record, or read as another, is a parameter of a template, which the game reads as the include puts it in";
-	auto const ends{[](std::string_view const word) { return word.find("*/") != std::string_view::npos; }};
-	if (linesKept && (std::ranges::any_of(passed, ends) || std::ranges::any_of(replaced, ends, &std::pair<std::string, std::string>::first)))
+	if (auto const ends{[](std::string_view const word) { return word.find("*/") != std::string_view::npos; }};
+	    linesKept && (std::ranges::any_of(passed, ends) || std::ranges::any_of(replaced, ends, &std::pair<std::string, std::string>::first)))
 		return "a word left out of its record, or read as another, holds */, which would end the comment of its line that names it";
 	auto const note{[linesKept, &lead](std::string_view const text) {
 		lead += linesKept ? std::format("/* {} */ ", text) : std::format("// {}\n", text);
@@ -903,6 +900,25 @@ bool scanLauncher(Tokens &tokens, Found &found) {
 	return true;
 }
 
+// the node whose keyword was read, as scanStatement()
+bool scanNode(Tokens &tokens, Found &found) {
+	std::string type;
+	for (auto word = 0; word < 4; ++word) {
+		if (false == tokens.Next())
+			return false;
+		type = tokens.Lower();
+	}
+	auto const end{world_source_prefab::NodeEnd(type)};
+	found.kind = std::format("node {}", type);
+	found.type = typeOf("node", type);
+	if (type == "eventlauncher")
+		return scanLauncher(tokens, found);
+	if (end.empty() || false == tokens.SkipUntil(end))
+		return false;
+	found.end = tokens.End();
+	return true;
+}
+
 // the statement starting at the keyword read; false where the text holds something the scan doesn't know (the rest of it then text)
 bool scanStatement(Tokens &tokens, Found &found, bool const fileEnd) {
 	auto const keyword{tokens.Lower()};
@@ -936,23 +952,8 @@ bool scanStatement(Tokens &tokens, Found &found, bool const fileEnd) {
 		found.end = tokens.End();
 		return true;
 	}
-	if (keyword == "node") {
-		std::string type;
-		for (auto word = 0; word < 4; ++word) {
-			if (false == tokens.Next())
-				return false;
-			type = tokens.Lower();
-		}
-		auto const end{world_source_prefab::NodeEnd(type)};
-		found.kind = std::format("node {}", type);
-		found.type = typeOf(keyword, type);
-		if (type == "eventlauncher")
-			return scanLauncher(tokens, found);
-		if (end.empty() || false == tokens.SkipUntil(end))
-			return false;
-		found.end = tokens.End();
-		return true;
-	}
+	if (keyword == "node")
+		return scanNode(tokens, found);
 	auto const end{world_source_prefab::StatementEnd(keyword)};
 	if (end.empty() && false == loaderReads(keyword)) {
 		// a word no statement begins with: the loader logs it and goes on from the next word (state_serializer::deserialize_statement()),
@@ -1125,7 +1126,7 @@ private:
 	}
 
 	// the open run of words passed over, its line ended: a comment only where "// " comments out its line and nothing else, the line whole
-	// in the text, ended by a line end or the end of the file, no word of it holding a line end and no /* on it, which would open a block
+	// in the text, ended by a line end or the end of the file, no word of it holding a line end and no start of a block comment on it, which
 	// the "// " would hide
 	void finishRun() {
 		if (m_runEnd == std::string_view::npos)
@@ -1498,8 +1499,7 @@ std::string refused(Type const &type, std::string_view const statement, Written 
 	if (written.odd || written.words.empty())
 		return "its words aren't where the parser puts them";
 	// the directive itself where the type is of the include directives
-	auto const own{type.keyword == "include" ? 1 : 0};
-	if (std::ranges::any_of(written.words | std::views::drop(own), [](std::string const &word) { return lowered(word) == "include"; }))
+	if (auto const own{type.keyword == "include" ? 1 : 0}; std::ranges::any_of(written.words | std::views::drop(own), [](std::string const &word) { return lowered(word) == "include"; }))
 		return "an include inside the statement";
 	if (lineEnds != nullptr) {
 		lineEnds->clear();
@@ -1624,9 +1624,7 @@ std::string CheckField(Field const &field, Value const &value) {
 MemberUse UseOf(Field const &group, Group const &values, std::size_t const member) {
 	if (auto const use{world_source_events::MemberUse(group, values, member)}; use.has_value())
 		return *use;
-	if (auto const use{world_source_tracks::MemberUse(group, values, member)}; use.has_value())
-		return *use;
-	return group.Group()[member].optional ? MemberUse::optional : MemberUse::needed;
+	return world_source_tracks::MemberUse(group, values, member).value_or(group.Group()[member].optional ? MemberUse::optional : MemberUse::needed);
 }
 
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record) {

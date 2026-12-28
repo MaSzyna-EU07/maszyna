@@ -545,6 +545,9 @@ are no longer loaded.
   particles grow by `s` metres of size for each metre they go through the air (a jet widens by about 0.3–0.5 per metre),
   on top of `size_change`, so they leave the exhaust as small as `min_size`/`max_size` (the size of the pipe) and widen
   as they rise; `fade_in: t` — they take `t` seconds to show up after they're born, instead of popping up at full opacity.
+  `max_particles: n` is the most particles one source has at a time, 500 without it and at most 8192, times
+  `gfx.smoke.fidelity`. A source which gives off more than its cap replaces its oldest ones, so a dense or a long
+  lived smoke needs a higher cap. The particles cost time, so not higher than the smoke needs.
 - **Rain and snow** are particles in three boxes around the camera (10, 24 and 60 metres), more of them the heavier the
   rain or snow (the overcast above 1). The drops and flakes fall, drift with the wind, the flakes flutter, and each is
   drawn as a streak of its motion against the camera: they slant when the train moves. They are lit like the smoke, so the
