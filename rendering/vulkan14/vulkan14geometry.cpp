@@ -227,6 +227,8 @@ bool vulkan14_geometrybank::build()
 			log_error(std::format("no memory for the geometry of a bank of {} vertices, trying again every second", userdata.size()));
 		}
 		release_();
+		// room for it made by letting go of textures (RelieveMemory())
+		m_resources.pending->missingBytes += userdata.size() * (sizeof(gfx::basic_vertex) + sizeof(gfx::vertex_userdata)) + indices.size() * sizeof(gfx::basic_index);
 		// tried again when it's drawn after a while
 		m_layoutdirty = true;
 		m_failed = true;

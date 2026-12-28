@@ -104,6 +104,7 @@ struct InductionMotorBraking
 	double resistorMaxPower = -1.0; // PhRes: the most braking power at the wheels with all of it going to the braking resistors [kW]; 0: there are none; negative (without the key): not limited apart from Ph
 	bool recuperationOff = false; // RecupOff: nothing goes back to the line
 	double recuperationMaxVoltage = 0.0; // RecupVMax: from this voltage up the line takes no more energy back [V]; 0 (without the key): from MaxVoltage of the pantographs
+	bool losses = false; // EDLosses: Fh and Ph are on the wheels, and the losses of the gear (TransEff), the motors and the converter come off what goes back to the line
 	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
 
 	ElectrodynamicBrakeLevels levels;

@@ -271,8 +271,7 @@ std::optional<ViewStatus> ProfileView::drawTable(Document &document, Node const 
 		}
 		Describe("Add a point", "Adds a point after the chosen one, at the same place. The first half of the points is the rail, the second the blade of a switch, so add one to each.", blocked);
 		ImGui::SameLine();
-		if (PlainButton("Edit as text"))
-			m_textAsked = true;
+		m_textAsked = PlainButton("Edit as text") || m_textAsked;
 		ImGui::EndDisabled();
 		Describe("Edit as text", "Shows the points as lines of five numbers, to paste or change many at once.", blocked);
 	});

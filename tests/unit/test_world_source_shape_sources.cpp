@@ -28,7 +28,7 @@ std::string stored(world_source_record::Type const &Kind, std::string const &Sta
 	REQUIRE(failure.empty());
 	world_source_binary::FieldWriter fields;
 	world_source_record::Write(fields, made);
-	auto const bytes{fields.Bytes()};
+	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	static_cast<void>(reader.U32());
 	static_cast<void>(reader.U32());

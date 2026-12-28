@@ -185,8 +185,6 @@ class roadpoint_node : public scene::basic_node
 	};
 	// methods
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 	void bind_crossing();
 	void bind_stops();

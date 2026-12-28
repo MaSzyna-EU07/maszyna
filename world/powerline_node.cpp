@@ -248,16 +248,6 @@ float powerline_node::radius_() const
 	return static_cast<float>(reach);
 }
 
-void powerline_node::serialize_(std::ostream & /*Output*/) const
-{
-	// the lines aren't kept in the binary terrain file: they're made anew on each load, as the roads are
-}
-
-void powerline_node::deserialize_(std::istream & /*Input*/)
-{
-	// see serialize_()
-}
-
 void powerline_node::export_as_text_(std::ostream &Output) const
 {
 	Output << powerline::LineText(entry, ExportOffset()) << "\n";

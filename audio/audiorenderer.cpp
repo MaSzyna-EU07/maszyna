@@ -201,7 +201,7 @@ openal_source::update( double const Deltatime, glm::vec3 const &Listenervelocity
         sound_change = false;
         ::alGetSourcei( id, AL_BUFFERS_PROCESSED, &sound_index );
         // for multipart sounds trim away processed buffers until only one remains, the last one may be set to looping by the controller
-        // TBD, TODO: instead of change flag move processed buffer ids to separate queue, for accurate tracking of longer buffer sequences
+        // TBD, GE#668: instead of change flag move processed buffer ids to separate queue, for accurate tracking of longer buffer sequences
         ALuint discard;
         while( sound_index > 0
             && sounds.size() > 1 ) {
@@ -775,7 +775,7 @@ openal_renderer::fetch_source() {
     if( newsource.id == audio::null_resource ) {
         // if we still don't have a working source, see if we can sacrifice an already active one
         // under presumption it's more important to play new sounds than keep the old ones going
-        // TBD, TODO: for better results we could use range and/or position for the new sound
+        // TBD, GE#668: for better results we could use range and/or position for the new sound
         // to better weight whether the new sound is really more important
         auto leastimportantsource { std::end( m_sources ) };
         auto leastimportantweight { std::numeric_limits<float>::max() };

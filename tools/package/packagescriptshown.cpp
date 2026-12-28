@@ -24,7 +24,7 @@ namespace {
 
 using world_source_record::Lowered;
 
-// a mark: /*<sign><number><sign> label */. the sign is no letter of a scenery
+// a mark is a comment of its own: <sign><number><sign> label, between the opening and the end of a comment. the sign is no letter of a scenery
 constexpr char sign{'\x01'};
 constexpr std::string_view opening{"/*\x01"};
 static_assert(opening.size() == ShownScript::MarkOpening);
@@ -317,8 +317,8 @@ std::optional<std::pair<ShownScript::Mark const *, std::size_t>> ShownScript::Ma
 	if (false == rest.starts_with(opening))
 		return std::nullopt;
 	std::size_t number{0};
-	auto const digits{rest.substr(opening.size(), 20)};
-	if (std::from_chars(digits.data(), digits.data() + digits.size(), number).ec != std::errc{} || number >= m_marks.size())
+	if (auto const digits{rest.substr(opening.size(), 20)};
+	    std::from_chars(digits.data(), digits.data() + digits.size(), number).ec != std::errc{} || number >= m_marks.size())
 		return std::nullopt;
 	auto const mark{markText(number)};
 	if (false == rest.starts_with(mark))
@@ -342,7 +342,7 @@ std::string ShownScript::Expanded(std::string_view const text) const {
 	return expanded;
 }
 
-void ShownScript::walk(Script const &shown, std::function<void(Segment const &)> const &visit) const {
+void ShownScript::walk(Script const &shown, function_ref<void(Segment const &)> const visit) const {
 	for (auto const &part : shown.Parts()) {
 		auto const text{textOf(shown, part)};
 		auto const gap{text.substr(0, part.words.empty() ? text.size() : part.words.front().begin)};
@@ -363,7 +363,7 @@ void ShownScript::walk(Script const &shown, std::function<void(Segment const &)>
 		auto const statement{text.substr(gap.size())};
 		if (statement.empty())
 			continue;
-		auto const was{m_laidOut.find(std::string{statement})};
+		auto const was{m_laidOut.find(statement)};
 		visit({part.begin + gap.size(), part.end, was == m_laidOut.end() ? statement : std::string_view{was->second}});
 	}
 }
@@ -490,13 +490,13 @@ bool ShownScript::KeepsMarks(std::string_view const text, ScriptChange const &ch
 	}
 	// and in the lines of the edit each sign is of a whole one
 	auto const lineBegin{change.begin == 0 ? std::string_view::npos : text.rfind('\n', change.begin - 1)};
-	auto place{lineBegin == std::string_view::npos ? 0 : lineBegin + 1};
 	auto const end{std::min(text.find('\n', change.begin + change.inserted.size()), text.size())};
-	for (place = text.find(sign, place); place < end; place = text.find(sign, place)) {
+	auto place{text.find(sign, lineBegin == std::string_view::npos ? 0 : lineBegin + 1)};
+	while (place < end) {
 		auto const mark{place < 2 ? std::nullopt : MarkAt(text, place - 2)};
 		if (false == mark.has_value())
 			return false;
-		place += mark->second - 2;
+		place = text.find(sign, place + mark->second - 2);
 	}
 	return true;
 }

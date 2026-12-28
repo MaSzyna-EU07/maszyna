@@ -818,7 +818,7 @@ void TDynamicObject::renderDepartureSignalSounds() {
     if( physics->Doors.has_warning ) {
         auto const lowvoltagepower { physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() };
         for( auto &doorspeaker : m_doorspeakers ) {
-            // TBD, TODO: per-location door state triggers?
+            // TBD, GE#647: per-location door state triggers?
             if( physics->DepartureSignal()
              && lowvoltagepower
                  ) {
@@ -975,7 +975,7 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
             volume *= 1 + 0.125 * brakeforceratio;
         }
         // scale volume by track quality
-        // TODO: track quality and/or environment factors as separate subroutine
+        // GE#685: track quality and/or environment factors as separate subroutine
         volume *=
             std::lerp(
                 0.8, 1.2,
@@ -1396,7 +1396,7 @@ TDynamicObject::powertrain_sounds::renderIgnitionSounds( physics::Vehicle const 
     if( engine_state_last != Vehicle.lineBreaker.IsClosed() ) {
 
         if( true == Vehicle.lineBreaker.IsClosed() ) {
-           // TODO: separate engine and main circuit
+           // GE#617: separate engine and main circuit
            // engine activation
             engine_shutdown.stop();
             engine_ignition

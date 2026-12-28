@@ -57,10 +57,26 @@ bool opengl46_highlight::make_programs()
 	return m_glow != nullptr;
 }
 
+void opengl46_highlight::reset()
+{
+	m_mask.reset();
+	m_spreadtarget.reset();
+	for (auto *texture : {&m_masktex, &m_spreadtex})
+	{
+		// a texture doesn't delete its opengl object along with itself
+		if (*texture != nullptr)
+			(*texture)->release();
+		texture->reset();
+	}
+	m_size = glm::ivec2{0};
+	m_depth = 0;
+}
+
 bool opengl46_highlight::make_targets(opengl_texture const &Depth, glm::ivec2 const &Size)
 {
 	if (m_mask && m_size == Size && m_depth == Depth.id)
 		return true;
+	reset();
 	m_masktex = make_texture(Size);
 	m_mask = std::make_unique<gl::framebuffer>();
 	m_mask->attach(*m_masktex, GL_COLOR_ATTACHMENT0);
@@ -75,7 +91,7 @@ bool opengl46_highlight::make_targets(opengl_texture const &Depth, glm::ivec2 co
 	if (m_mask->is_complete() && m_spreadtarget->is_complete())
 		return true;
 	ErrorLog("no glow around the elements of the cab: its framebuffer setup failed");
-	m_mask.reset();
+	reset();
 	m_glow.reset();
 	return false;
 }

@@ -49,7 +49,7 @@ bool tile_instance( TAnimModel const &Instance );
 // while the instance is drawn (TAnimModel::RaAnimate()), are put at its end at once: nothing waits for it, and the state of the instance
 // is kept as the tile goes. returns: whether a part with an event at its end still moves; it moves on undrawn (TAnimModel::acAnimList),
 // and the tile waits for it
-bool SettleParts( TAnimModel &Instance );
+bool SettleParts( TAnimModel const &Instance );
 // takes the instance into a tile of the surroundings, while the scenery loads; Local: its point in the axes of the scenery, which on the
 // plane is its location. returns: true if it went into one, and then the caller deletes the instance; false if it stays as it is
 // (world.chunks off, the editor, a curved body the scenery wasn't put onto, a name, lights, smoke, a platform)

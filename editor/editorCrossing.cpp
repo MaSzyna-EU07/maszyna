@@ -1642,7 +1642,7 @@ double skirt_height(double const Share, double const Start, double const Ground_
 	return Ground + (Start - Ground_at_start) * rest * rest * rest * rest + Bump * 4.0 * Share * rest - Sink * Share * Share;
 }
 
-std::vector<glm::dvec3> skirt(std::vector<skirt_line> const &Lines, std::function<double(glm::dvec2 const &)> const &Ground, double const Reach, double const Bump, double const Sink)
+std::vector<glm::dvec3> skirt(std::vector<skirt_line> const &Lines, function_ref<double(glm::dvec2 const &)> const Ground, double const Reach, double const Bump, double const Sink)
 {
 	std::vector<glm::dvec3> triangles;
 	int constexpr rings{8};

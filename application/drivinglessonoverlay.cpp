@@ -256,7 +256,7 @@ void driving_lesson_overlay::render_ending() const
 		return;
 	auto const *viewport{ImGui::GetMainViewport()};
 	auto const text{driving_lesson::with_keys(driving_lesson::text(m_lesson.ending, Global.asLang), [this](std::string_view const Name) { return key_of(std::string{Name}); })};
-	draw_note(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + viewport->Size.y * (0.012f + barHeight + 0.035f)), text, ui_layer::font_loading, viewport->Size.y * 0.032f);
+	draw_note(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + viewport->Size.y * (0.012f + barHeight + 0.035f)), text, ui_look::font_loading, viewport->Size.y * 0.032f);
 }
 
 driving_lesson_overlay::bar_texts driving_lesson_overlay::texts_of_bar() const
@@ -280,7 +280,7 @@ void driving_lesson_overlay::render_command()
 	auto const &stop{texts.stop};
 	auto const done{texts.done};
 	auto const *viewport{ImGui::GetMainViewport()};
-	auto *const font{ui_layer::font_loading};
+	auto *const font{ui_look::font_loading};
 	auto *const smallfont{ImGui::GetFont()};
 	auto const smallsize{ImGui::GetFontSize()};
 
@@ -384,7 +384,7 @@ void driving_lesson_overlay::render_pointer(TTrain const &Train) const
 	// above the arrow in the lower half of the screen and under it in the upper one, clear of the whole of it
 	auto const side{pointer.position.y > viewport->Size.y * 0.5f ? -1.f : 1.f};
 	auto const clear{2.05f * std::max(0.f, -pointer.direction.y * side) + 0.9f * std::abs(pointer.direction.x) + 0.65f};
-	draw_note(ImVec2(position.x - pointer.direction.x * size, position.y + side * clear * size), text, ui_layer::font_loading, viewport->Size.y * 0.028f);
+	draw_note(ImVec2(position.x - pointer.direction.x * size, position.y + side * clear * size), text, ui_look::font_loading, viewport->Size.y * 0.028f);
 }
 
 void driving_lesson_overlay::update_view(TTrain &Train, double const Deltatime)

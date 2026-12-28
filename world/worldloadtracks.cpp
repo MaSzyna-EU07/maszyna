@@ -116,13 +116,14 @@ std::span<std::string_view const> entryChoices(world_source_record::Type const &
 world_source_record::Value readValue(Fields &values, Field const &field);
 
 world_source_record::Scalar readScalar(Fields &values, Field const &field) {
+	using enum FieldKind;
 	switch (field.kind) {
-	case FieldKind::real:
+	case real:
 		return values.Real();
-	case FieldKind::integer:
-	case FieldKind::choice:
+	case integer:
+	case choice:
 		return values.Integer();
-	case FieldKind::flag:
+	case flag:
 		return std::int64_t{values.Flag() ? 1 : 0};
 	default:
 		return std::string{values.Text()};
@@ -464,8 +465,7 @@ struct line_part {
 		if (values.Present())
 			point.pole = values.Text();
 		if (values.Present()) {
-			std::string_view anchor;
-			if (false == choiceOf(values, members[7].choices, anchor))
+			if (std::string_view anchor; false == choiceOf(values, members[7].choices, anchor))
 				return false;
 			point.anchor = true;
 		}

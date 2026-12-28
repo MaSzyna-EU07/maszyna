@@ -10,6 +10,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <numeric>
 #include <string>
 #include <thread>
@@ -138,7 +139,7 @@ TEST_CASE("autosave: games saving at the same time leave whole files")
 	constexpr auto rounds{15};
 	std::array<int, games> saved{};
 	{
-		std::vector<std::thread> threads;
+		std::vector<std::jthread> threads; // joined as they go
 		for (auto game{0}; game < games; ++game)
 		{
 			threads.emplace_back([&folder, &saved, game] {
@@ -152,14 +153,12 @@ TEST_CASE("autosave: games saving at the same time leave whole files")
 					snapshot::document document;
 					document.add("snapshot", "5").set("timer", game).set("entries", cells + 1);
 					for (auto cell{0}; cell < cells; ++cell)
-						document.add("memcell", "cell" + std::to_string(cell)).set("value1", game);
+						document.add("memcell", std::format("cell{}", cell)).set("value1", game);
 					if (snapshot::write_file(file, document).empty())
 						++saved[game];
 				}
 			});
 		}
-		for (auto &thread : threads)
-			thread.join();
 	}
 	CHECK(std::accumulate(saved.begin(), saved.end(), 0) > 0);
 	for (auto const *name : {"autosave_1.snapshot", "autosave_2.snapshot", "autosave_3.snapshot"})

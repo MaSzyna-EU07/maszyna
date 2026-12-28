@@ -14,7 +14,10 @@
 #include <string>
 
 // of the consist, which isn't linked here
-void TController::ControllingSet() { occupied = mvControlling = pVehicle->physics; }
+void TController::ControllingSet() {
+	mvControlling = pVehicle->physics;
+	occupied = mvControlling;
+}
 // of the driver, which isn't linked here either
 void TController::TakeControl(bool const Aidriver, bool const) { aiControlled = Aidriver; }
 

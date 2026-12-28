@@ -44,8 +44,11 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <iterator>
+#include <memory>
+#include <string_view>
 #include <unordered_set>
 
 void
@@ -526,11 +529,11 @@ updatevalues_event::Load( Values const &Read ) {
     if( Read.text ) { //"*" - nie brac command pod uwage
         m_input.flags |= flags::text;
     }
-    if( Read.value1 ) { //"*" - nie brac val1 pod uwage
+    if( Read.value1.has_value() ) { //"*" - nie brac val1 pod uwage
         m_input.data_value_1 = *Read.value1;
         m_input.flags |= flags::value1;
     }
-    if( Read.value2 ) { //"*" - nie brac val2 pod uwage
+    if( Read.value2.has_value() ) { //"*" - nie brac val2 pod uwage
         m_input.data_value_2 = *Read.value2;
         m_input.flags |= flags::value2;
     }
@@ -589,7 +592,7 @@ getvalues_event::init() {
         return;
     }
     // NOTE: GetValues retrieves data only from first specified memory cell
-    // TBD, TODO: allow retrieval from more than one cell?
+    // TBD, GE#614: allow retrieval from more than one cell?
     m_input.data_source = m_targets.front();
     if( m_input.data_cell() == nullptr ) {
         // the tracks keep an event which doesn't run, and a passive one is read by the drivers: with no cell there's nothing to read
@@ -806,10 +809,10 @@ putvalues_event::Load( Values const &Read, scene::scratch_data &Scratchpad, std:
     }
     // update data, previously stored in params 0, 1, 2
     m_input.data_text = token;
-    if( Read.value1 ) {
+    if( Read.value1.has_value() ) {
         m_input.data_value_1 = *Read.value1;
     }
-    if( Read.value2 ) {
+    if( Read.value2.has_value() ) {
         m_input.data_value_2 = *Read.value2;
     }
 }
@@ -893,7 +896,7 @@ putvalues_event::is_command_for_owner( input_data const &Input ) const {
     if (Input.data_text.starts_with("Load=") || Input.data_text.starts_with("UnLoad=")) {
 		return false;
 	}
-    // TBD, TODO: add other exceptions
+    // TBD, GE#614: add other exceptions
 
     return true;
 }
@@ -1073,8 +1076,8 @@ TController * reporting_driver( TDynamicObject const &vehicle ) {
 // the parts of the cell the parameter of whois has written
 int cell_parts( unsigned int const parameter ) {
 
-    using enum basic_event::flags;
-    return static_cast<int>( parameter & ( text | value1 | value2 ) );
+    using flags = basic_event::flags;
+    return static_cast<int>( parameter & ( flags::text | flags::value1 | flags::value2 ) );
 }
 
 // +48
@@ -1141,7 +1144,7 @@ void report_vehicle_name( TMemCell &cell, TDynamicObject const &vehicle, unsigne
 // +24, jeśli typ pojazdu
 void report_vehicle_type( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
 
-    // TODO: define and recognize individual request types
+    // GE#614: define and recognize individual request types
     auto const *owner { reporting_driver( vehicle ) };
     auto const consistbrakelevel { (
         owner != nullptr ?
@@ -1577,11 +1580,9 @@ multi_event::run_() {
                 // normalnie dodać
                 simulation::Events.AddToQuery( childevent, m_activator );
             }
-            else {
+            else if( m_delay >= 5.0 ) {
                 // jeśli ma być rekurencja to musi mieć sensowny okres powtarzania
-                if( m_delay >= 5.0 ) {
-                    simulation::Events.AddToQuery( this, m_activator );
-                }
+                simulation::Events.AddToQuery( this, m_activator );
             }
         }
         if( Global.iMultiplayer
@@ -1672,7 +1673,7 @@ void
 sound_event::Load( Values const &Read ) {
 
     m_soundmode = Read.mode;
-    if( Read.channel ) {
+    if( Read.channel.has_value() ) {
         m_soundradiochannel = *Read.channel;
     }
 }
@@ -1756,7 +1757,7 @@ sound_event::target_names() const {
 void
 sound_event::setTargets( std::vector<std::string> const &Names ) {
     // sound objects don't inherit from scene node, so we can't use the same container
-    // TODO: fix this, having sounds as scene nodes (or a node wrapper for one) might have benefits elsewhere
+    // GE#614: fix this, having sounds as scene nodes (or a node wrapper for one) might have benefits elsewhere
     for( auto const &target : Names ) {
         // actual bindings to targets of proper type are created during scenario initialization
         if( target != "none" ) {
@@ -1855,7 +1856,7 @@ texture_event::Load( Values const &Read ) {
         // intercept potential error, index specified using .t3d format convention
         m_skinindex *= -1;
     }
-    m_skinindex = std::clamp( m_skinindex, 1, 4 ); // TODO: define-based upper bound in case of future extension
+    m_skinindex = std::clamp( m_skinindex, 1, 4 ); // GE#614: define-based upper bound in case of future extension
 }
 
 void
@@ -2053,7 +2054,7 @@ animation_event::Load( Values const &Read ) {
 
 // the animation of a .vmd file, in the folder of the models
 void
-animation_event::loadFile( std::string const &File ) {
+animation_event::loadFile( std::string_view const File ) {
 
     m_animationfilename = File;
     // the name comes from the data: a path leading out of the folder of the simulator isn't opened, and reads as empty
@@ -2090,23 +2091,12 @@ animation_event::run_() {
 		if (!targetcontainer)
 			return true;
 
-		switch( m_animationtype ) {
-		    case 1: { // rotate
-			    targetcontainer->SetRotateAnim(
-				    glm::make_vec3( m_animationparams.data() ),
-				    m_animationparams[ 3 ] );
-				break;
-		    }
-		    case 2: { // translate
-			    targetcontainer->SetTranslateAnim(
-				    glm::make_vec3( m_animationparams.data() ),
-				    m_animationparams[ 3 ] );
-				break;
-		    }
-			// the digital mode (8) isn't supported, the log told so when the event was read
-		    default: {
-			    break;
-		    }
+		// the digital mode (8) isn't supported, the log told so when the event was read
+		if( m_animationtype == 1 ) { // rotate
+			targetcontainer->SetRotateAnim( glm::make_vec3( m_animationparams.data() ), m_animationparams[ 3 ] );
+		}
+		else if( m_animationtype == 2 ) { // translate
+			targetcontainer->SetTranslateAnim( glm::make_vec3( m_animationparams.data() ), m_animationparams[ 3 ] );
 		}
 		return false;
 	});
@@ -2239,7 +2229,7 @@ lights_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 void
 lights_event::Load( Values const &Read ) {
 
-    // TBD, TODO: remove light count limit?
+    // TBD, GE#615: remove light count limit?
     auto const lightcountlimit { 8 };
     m_lights.resize( lightcountlimit );
     int lightidx { 0 };
@@ -2364,10 +2354,10 @@ void
 switch_event::Load( Values const &Read ) {
 
     m_switchstate = Read.state;
-    if( Read.rate ) {
+    if( Read.rate.has_value() ) {
         m_switchmoverate = *Read.rate;
     }
-    if( Read.delay ) {
+    if( Read.delay.has_value() ) {
         m_switchmovedelay = *Read.delay;
     }
 }
@@ -2574,16 +2564,16 @@ void
 buckle_event::Load( Values const &Read ) {
 
     m_buckle.amplitude = std::clamp( Read.amplitude, 0.f, static_cast<float>( 1000.0 * track_buckle::most_amplitude ) );
-    if( Read.length ) {
+    if( Read.length.has_value() ) {
         m_buckle.length = *Read.length;
         if( m_buckle.length > 0.f ) {
             m_buckle.length = std::clamp( m_buckle.length, static_cast<float>( track_buckle::least_length ), static_cast<float>( track_buckle::most_length ) );
         }
     }
-    if( Read.centre ) {
+    if( Read.centre.has_value() ) {
         m_buckle.centre = *Read.centre;
     }
-    if( Read.side ) {
+    if( Read.side.has_value() ) {
         if( *Read.side > 0.f ) {
             m_buckle.side = 1;
         }
@@ -2730,8 +2720,7 @@ void
 visible_event::run_() {
 
     for( auto const &target : m_targets ) {
-        auto const &name { std::get<std::string>( target ) };
-        if( simulation::kept_models::Expected( name ) ) {
+        if( auto const &name { std::get<std::string>( target ) }; simulation::kept_models::Expected( name ) ) {
             // a model the streaming makes later or lets go of
             if( auto *model { simulation::Instances.find( name ) }; model != nullptr ) { model->visible( m_visible ); }
             else { simulation::kept_models::For( name ).visible = m_visible; }
@@ -2897,6 +2886,45 @@ message_event::export_as_text_( std::ostream &Output ) const {
 
 //---------------------------------------------------------------------------
 
+namespace {
+
+template <typename Event_>
+std::unique_ptr<basic_event>
+made() {
+
+    return std::make_unique<Event_>();
+}
+
+// a type of the events as the sceneries name it, and what makes an event of it
+struct event_type {
+    std::string_view name;
+    std::unique_ptr<basic_event> ( *make )();
+};
+
+constexpr std::array<event_type, 20> event_types { {
+    { "addvalues", &made<updatevalues_event> },
+    { "updatevalues", &made<updatevalues_event> },
+    { "copyvalues", &made<copyvalues_event> },
+    { "getvalues", &made<getvalues_event> },
+    { "putvalues", &made<putvalues_event> },
+    { "whois", &made<whois_event> },
+    { "logvalues", &made<logvalues_event> },
+    { "multiple", &made<multi_event> },
+    { "switch", &made<switch_event> },
+    { "trackvel", &made<track_event> },
+    { "trackbuckle", &made<buckle_event> },
+    { "disconnector", &made<disconnector_event> },
+    { "sound", &made<sound_event> },
+    { "texture", &made<texture_event> },
+    { "animation", &made<animation_event> },
+    { "lights", &made<lights_event> },
+    { "voltage", &made<voltage_event> },
+    { "visible", &made<visible_event> },
+    { "friction", &made<friction_event> },
+    { "message", &made<message_event> } } };
+
+} // namespace
+
 basic_event *
 make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -2914,39 +2942,18 @@ make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 basic_event *
 MakeEvent( std::string_view const type, std::string const &name ) {
 
-    basic_event *event { nullptr };
-
-         if( type == "addvalues" )    { event = new updatevalues_event(); }
-    else if( type == "updatevalues" ) { event = new updatevalues_event(); }
-    else if( type == "copyvalues" )   { event = new copyvalues_event(); }
-    else if( type == "getvalues" )    { event = new getvalues_event(); }
-    else if( type == "putvalues" )    { event = new putvalues_event(); }
-    else if( type == "whois" )        { event = new whois_event(); }
-    else if( type == "logvalues" )    { event = new logvalues_event(); }
-    else if( type == "multiple" )     { event = new multi_event(); }
-    else if( type == "switch" )       { event = new switch_event(); }
-    else if( type == "trackvel" )     { event = new track_event(); }
-    else if( type == "trackbuckle" )  { event = new buckle_event(); }
-    else if( type == "disconnector" ) { event = new disconnector_event(); }
-    else if( type == "sound" )        { event = new sound_event(); }
-    else if( type == "texture" )      { event = new texture_event(); }
-    else if( type == "animation" )    { event = new animation_event(); }
-    else if( type == "lights" )       { event = new lights_event(); }
-    else if( type == "voltage" )      { event = new voltage_event(); }
-    else if( type == "visible" )      { event = new visible_event(); }
-    else if( type == "friction" )     { event = new friction_event(); }
-    else if( type == "message" )      { event = new message_event(); }
-
-    if( event == nullptr ) {
+    auto const known { std::ranges::find( event_types, type, &event_type::name ) };
+    if( known == event_types.end() ) {
         ErrorLog( std::format( R"(Bad event: unrecognized type "{}" specified for event "{}".)", type, name ) );
-        return event;
+        return nullptr;
     }
 
+    auto event { known->make() };
     event->m_name = name;
     if( type == "addvalues" ) {
-        static_cast<updatevalues_event*>( event )->m_input.flags = basic_event::flags::mode_add;
+        static_cast<updatevalues_event*>( event.get() )->m_input.flags = basic_event::flags::mode_add;
     }
-    return event;
+    return event.release();
 }
 
 //---------------------------------------------------------------------------
@@ -2975,7 +2982,7 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
            || glm::length2(launcher->location() - Location) < launcher->dRadius )
          && true == launcher->check_conditions() ) {
             // NOTE: only execution of event1 is supported for radio messages
-            // TBD, TODO: consider ability/way to execute event2
+            // TBD, GE#614: consider ability/way to execute event2
             if( launcher->Event1 == nullptr && true == launch_deferred( launcher->asEvent1Name, nullptr ) ) {
                 // the event is in a region of the logic not loaded yet, and runs when it loads
                 continue;
@@ -3051,7 +3058,7 @@ event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
 }
 
 // adds provided event to the collection. returns: true on success
-// TBD, TODO: return handle instead of pointer
+// TBD, GE#674: return handle instead of pointer
 bool
 event_manager::insert( basic_event *Event ) {
     // the order of the event: its statement in the file while statements load out of order, after every event before otherwise (D4)

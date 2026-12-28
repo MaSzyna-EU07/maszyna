@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include <functional>
+#include <optional>
 
 #include "utilities/Classes.h"
 #include "utilities/transparenthash.h"
@@ -266,6 +267,7 @@ public:
     struct destination_data {
         TSubModel *sign { nullptr }; // submodel mapped with replacable texture -4
         bool has_light { false }; // the submodel was originally configured with self-illumination attribute
+        std::optional<bool> electronic; // the kind of the sign, when the .mmd gives it (destinationsigntype:)
         material_handle destination { null_handle }; // most recently assigned non-blank destination texture
         material_handle destination_off { null_handle }; // blank destination sign
         std::string background; // potential default background texture override
@@ -279,6 +281,8 @@ public:
         std::shared_ptr<script_screen> background_sign; // the script screen which drew the blank sign, when a script draws it
     // methods
         void deserialize( cParser &Input );
+        // an electronic sign goes blank without power. without the kind in the .mmd a sign with a light of its own is one
+        bool is_electronic() const { return electronic.value_or( has_light ); }
     private:
         bool deserialize_mapping( cParser &Input );
     };
@@ -685,7 +689,7 @@ private:
     sound_source sHorn2 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn3 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
 #ifdef EU07_SOUND_BOGIESOUNDS
-    std::vector<sound_source> m_bogiesounds; // TBD, TODO: wrapper for all bogie-related sounds (noise, brakes, squeal etc)
+    std::vector<sound_source> m_bogiesounds; // TBD, GE#682: wrapper for all bogie-related sounds (noise, brakes, squeal etc)
 #else
     sound_source m_outernoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
 #endif
@@ -782,7 +786,7 @@ private:
 	std::string rReplacableSkin; // nazwa tekstury pojazdu
 
   public:
-    bool DimHeadlights{ false }; // status of the headlight dimming toggle. NOTE: single toggle for all lights is a simplification. TODO: separate per-light switches
+    bool DimHeadlights{ false }; // status of the headlight dimming toggle. NOTE: single toggle for all lights is a simplification. GE#651: separate per-light switches
 	bool HighBeamLights { false }; // status of the highbeam toggle
 	bool HeadlightsAoff{false}; // wygaszone swiatelki A
 	bool HeadlightsBoff{false}; // wygaszone swiatelki B
@@ -1420,7 +1424,7 @@ public:
     ByEnd<bool> m_pantographsoundstate{ false, false };
 
 // vehicle shaking calculations
-// TBD, TODO: make an object out of it
+// TBD, GE#628: make an object out of it
 // methods
     // iskrzenie pantografu Index (łuk i iskry przy styku z przewodem), wołane z pętli pantografów
     void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta );
