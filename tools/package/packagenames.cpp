@@ -83,7 +83,8 @@ private:
 			else if (comment()) {
 				auto const line{m_text[m_at + 1] == '/'};
 				auto const close{m_text.find(line ? "\n" : "*/", m_at + 2)};
-				m_at = close == std::string_view::npos ? m_text.size() : close + (line ? 1 : 2);
+				auto const after{line ? 1 : 2};
+				m_at = close == std::string_view::npos ? m_text.size() : close + after;
 			}
 			else
 				return;
@@ -221,7 +222,7 @@ public:
 private:
 	fs::path m_folder;
 	bool m_unread{false};
-	std::unordered_map<std::string, std::optional<FileNames>> m_names;
+	std::unordered_map<std::string, std::optional<FileNames>, transparent_string_hash, std::equal_to<>> m_names;
 };
 
 // the scenarios of the folder: *.scn, and those stored alone

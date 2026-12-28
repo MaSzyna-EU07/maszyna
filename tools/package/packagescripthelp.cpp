@@ -62,7 +62,7 @@ std::set<std::string, std::less<>> const &typeWords(bool const nodes) {
 }
 
 // how well the word goes with what is written: 0 where it begins so, 1 where it holds it, 2 where it doesn't
-int fit(std::string_view const word, std::string const &written) {
+int fit(std::string_view const word, std::string_view const written) {
 	if (written.empty())
 		return 0;
 	auto const place{Lowered(word).find(written)};
@@ -118,7 +118,7 @@ Place placeOf(Script const &script, std::size_t const at) {
 
 } // namespace
 
-std::unordered_map<std::string, std::vector<std::size_t>> const &ScriptHelp::own(Script const &script) const {
+ScriptHelp::Places const &ScriptHelp::own(Script const &script) const {
 	if (m_ownOf == script.Revision())
 		return m_own;
 	m_ownOf = script.Revision();
