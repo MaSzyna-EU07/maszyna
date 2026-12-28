@@ -1594,6 +1594,9 @@ All of it is off without the new options of the command line (#1078). `docs/mult
 - **In a session the train moves only by driving.** `dynamicmove`, `consistteleport` and Ctrl+[ / Ctrl+] are refused with a
   message, and the time runs at its normal speed. An administrator can stop a train: it brakes and its reverser stays in neutral
   until it is let go.
+- **In a session the game isn't saved.** The key for a snapshot is refused with a message, and there is no autosave, as the trains
+  of the other players would be missing in the save.
+- **A dispatcher whose line to the server is down can't change the switches and signals** until it's back, and is told so.
 - **In a session the trains of the other players are drawn, not driven.** Their cab can't be taken (`entervehicle` is refused, F5
   rides in them as a passenger), the AI can't take them and nothing couples to them. Trains of players pass through each other
   unless the server has `--player-collisions`.
