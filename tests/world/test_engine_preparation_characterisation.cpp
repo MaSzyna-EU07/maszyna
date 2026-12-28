@@ -154,6 +154,7 @@ void TController::control_field_shunting() { scenario_panel::current->note("[fie
 void TController::secure_standing_train() { scenario_panel::current->note("[train secured]"); } // NOSONAR(cpp:S5817) as above
 void TController::apply_independent_brake_only() { scenario_panel::current->note("[independent brake]"); } // NOSONAR(cpp:S5817) as above
 void TController::BrakeLevelSet(double const b) { scenario_panel::current->note(std::format("[brake level {}]", b)); } // NOSONAR(cpp:S5817) as above
+void TController::switch_engine_heating(bool, bool) { scenario_panel::current->note("[engine heating]"); } // NOSONAR(cpp:S5817) as above
 void TController::OrderNext(DriverOrders) { scenario_panel::current->note("[next order]"); } // NOSONAR(cpp:S5817) as above
 void TController::TableClear() { scenario_panel::current->note("[table cleared]"); } // NOSONAR(cpp:S5817) as above
 TDynamicObject *TDynamicObject::FindPantographCarrier() { return scenario_panel::current->pantograph_carrier(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
