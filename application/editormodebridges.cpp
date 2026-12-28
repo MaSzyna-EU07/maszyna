@@ -89,7 +89,7 @@ void addRoads(std::vector<Box> const &Bridges, std::vector<Way> &Out)
 {
 	for (auto const *road : simulation::Roads.sequence())
 	{
-		if (road == nullptr)
+		if (road == nullptr || road->m_editorremoved)
 			continue;
 		auto const &state{road->definition()};
 		Box box;
