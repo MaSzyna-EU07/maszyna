@@ -448,6 +448,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		// ambient occlusion, half size: raw and smoothed (gtao), or the ssao and its blur (older ssao)
 		std::unique_ptr<opengl_texture>  ssao_tex;
 		std::unique_ptr<opengl_texture>  ssao_blur_tex;
+		std::unique_ptr<opengl_texture>  halfDepth; // the depth the ground truth one reads
 		std::unique_ptr<gl::framebuffer> ssao_fb;
 		std::unique_ptr<gl::framebuffer> ssao_blur_fb;
 		// main_tex alone, for the ambient occlusion to be applied to it before the motion blur (main_fb holds the depth it reads)
@@ -591,7 +592,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	void drawHiddenArea(viewport_config const &vp); // what the lenses of the headset don't show
 	void setupViewLights(viewport_config &vp, ColourPass const &pass);
 	void setupViewWeather(viewport_config const &vp, ColourPass const &pass);
+	void setupViewScene();
 	void renderSky(viewport_config const &vp);
+	void setSunShadowColour();
 	void setupCabProbe(viewport_config const &vp);
 	void renderDepthFirst(viewport_config &vp, ColourPass const &pass);
 	void renderOpaque(viewport_config const &vp, ColourPass const &pass);
@@ -627,6 +630,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// --- the sun shadows (opengl46shadows.cpp) ---
 	void renderShadowPass(viewport_config &vp);
 	void drawShadowCascade( int const idx );
+	void drawCascadeVehicles( int const idx );
+	void setupCascadeDraw();
 	void setup_shadow_empty_map();
 	void setup_shadow_bind_map();
 	void setup_shadow_color( glm::vec4 const &Shadowcolor );
@@ -646,6 +651,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	glm::mat4 m_shadowtexturematrix; // conversion from camera-centric world space to light-centric clip space
 	std::unique_ptr<gl::framebuffer> m_shadow_fb;
 	std::unique_ptr<opengl_texture> m_shadow_tex;
+	std::unique_ptr<opengl_texture> shadowSceneryMap; // the scenery alone of the cascades drawn in parts (gfx::SunCascades::InParts()), all but the nearest one
 	std::unique_ptr<opengl_texture> m_shadow_empty_tex; // what the shadow sampler reads when there is no shadow map in place
 	std::unique_ptr<gl::program> m_shadow_shader;
 	std::unique_ptr<gl::program> m_wire_shadow_shader; // the shadows of the wires blown aside by the wind (wireshadow.vert)

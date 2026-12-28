@@ -9,6 +9,7 @@
 #include "utilities/Globals.h"
 
 #include <array>
+#include <bit>
 #include <vector>
 
 // the projections, the cameras and the cascades of the sun shadows the passes of both renderers draw with (rendering/common/
@@ -184,7 +185,7 @@ TEST_CASE("sun cascades: the map holds the slice of the view, with whole texels 
 TEST_CASE("sun cascades: a far one keeps its map while it holds the slice, the nearest one never") {
 	test::setting const interval{Global.gfx_shadow_cascade_interval, 3};
 	gfx::SunCascades cascades;
-	cascades.Begin({0.f, 12.f, 60.f, 150.f});
+	cascades.Begin({0.f, 12.f, 60.f, 150.f}, glm::dvec3{0.0}, {});
 	auto const drawn{next_cascade(cascades, glm::dvec3{0.0})};
 	// nothing drawn yet
 	CHECK_FALSE(cascades.Keeps(1, 10, drawn));
@@ -201,7 +202,7 @@ TEST_CASE("sun cascades: a far one keeps its map while it holds the slice, the n
 	}};
 	CHECK(kept(1, glm::dvec3{0.0}) > 0);
 	CHECK(kept(0, glm::dvec3{0.0}) == 0);
-	// the view moved
+	// the view moved out of the map
 	CHECK(kept(1, glm::dvec3{100.0, 0.0, 0.0}) == 0);
 	// a map without shadows, and one forgotten
 	cascades.Drawn(1, 10, false);
@@ -212,8 +213,64 @@ TEST_CASE("sun cascades: a far one keeps its map while it holds the slice, the n
 	CHECK_FALSE(cascades.Keeps(1, 11, drawn));
 	CHECK_FALSE(cascades.Keeps(1, 12, drawn));
 	// the maps kept in a frame are those which weren't drawn
-	cascades.Begin({0.f, 12.f, 60.f, 150.f});
+	cascades.Begin({0.f, 12.f, 60.f, 150.f}, glm::dvec3{0.0}, {});
 	cascades.Drawn(0, 13, true);
 	CHECK_FALSE(cascades.state.kept[0]);
 	CHECK(cascades.state.kept[1]);
+}
+
+TEST_CASE("sun cascades: a map in parts is taken from its scenery where the vehicles are and were") {
+	test::setting const interval{Global.gfx_shadow_cascade_interval, 2};
+	CHECK_FALSE(gfx::SunCascades::InParts(0));
+	CHECK(gfx::SunCascades::InParts(1));
+	gfx::SunCascades cascades;
+	cascades.Begin({0.f, 12.f, 60.f, 150.f}, glm::dvec3{0.0}, {});
+	cascades.Drawn(1, 10, true);
+	// the scenery drawn anew: all of the map
+	auto const whole{cascades.Refresh(1, {{100, 200}, {10, 20}}, 2048)};
+	CHECK(whole.corner == glm::ivec2{0});
+	CHECK(whole.size == glm::ivec2{2048});
+	// kept: from where the vehicles were to where they are
+	cascades.Begin({0.f, 12.f, 60.f, 150.f}, glm::dvec3{2.0, 0.0, 0.0}, {});
+	auto const moved{cascades.Refresh(1, {{130, 190}, {10, 20}}, 2048)};
+	CHECK(moved.corner == glm::ivec2{100, 190});
+	CHECK(moved.size == glm::ivec2{40, 30});
+	// gone: the place they were at, and nothing after that
+	CHECK(cascades.Refresh(1, {}, 2048).corner == glm::ivec2{130, 190});
+	CHECK(cascades.Refresh(1, {}, 2048).Empty());
+	// the casters are taken from as far out as the camera gets till the next turn
+	CHECK(cascades.Reach() == doctest::Approx(5.f));
+	cascades.Begin({0.f, 12.f, 60.f, 150.f}, glm::dvec3{500.0, 0.0, 0.0}, {});
+	CHECK(cascades.Reach() == 0.f); // a jump
+}
+
+TEST_CASE("sun cascades: the place of a vehicle on the map") {
+	// a map of 1000 texels 100 m across
+	auto const light{glm::ortho(-50.f, 50.f, -50.f, 50.f, -100.f, 100.f)};
+	auto const place{gfx::SphereArea(light, {10.03f, -20.02f, 0.f}, 5.f, 1000)};
+	CHECK(place.corner == glm::ivec2{549, 248});
+	CHECK(place.size == glm::ivec2{103, 103});
+	// half out of the map, and out of it
+	CHECK(gfx::SphereArea(light, {50.03f, 0.f, 0.f}, 5.f, 1000).size.x == 51);
+	CHECK(gfx::SphereArea(light, {70.f, 0.f, 0.f}, 5.f, 1000).Empty());
+}
+
+TEST_CASE("sun cascades: the vehicles drawn over the kept scenery are those which moved when it was drawn") {
+	// only their addresses count
+	std::array<char, 2> places{};
+	auto *first{std::bit_cast<TDynamicObject *>(&places[0])};
+	auto *second{std::bit_cast<TDynamicObject *>(&places[1])};
+	using vehicles = std::vector<TDynamicObject *>;
+	gfx::SunCascades cascades;
+	cascades.Begin({0.f, 12.f, 60.f, 150.f}, glm::dvec3{0.0}, {first});
+	cascades.Drawn(1, 10, true);
+	CHECK(cascades.Apart(1) == vehicles{first});
+	CHECK(cascades.MovedOff(1).empty());
+	// the first stopped, the second moved off
+	cascades.Begin({0.f, 12.f, 60.f, 150.f}, glm::dvec3{0.0}, {second});
+	CHECK(cascades.Apart(1) == vehicles{first});
+	CHECK(cascades.MovedOff(1) == vehicles{second});
+	cascades.Drawn(1, 11, true);
+	CHECK(cascades.Apart(1) == vehicles{second});
+	CHECK(cascades.MovedOff(1).empty());
 }

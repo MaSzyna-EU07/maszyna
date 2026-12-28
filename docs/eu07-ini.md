@@ -396,7 +396,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.textures.streaming` | yes/no | yes with Vulkan, no with OpenGL | yes | DDS textures are read by threads as the load goes on |
 | `gfx.textures.releasedistance` | multiplier | 0 | yes | Textures farther than this many draw ranges are let go of; 0: never, at least 1 otherwise |
 | `gfx.geometry.shared` | yes/no | yes | – | The geometry is kept in a few large buffers. OpenGL only |
-| `gfx.geometry.compact` | yes/no | no | – | The shapes of the scenery take less memory |
+| `gfx.geometry.compact` | yes/no | yes | – | The shapes of the scenery take less memory, and less time on cards which share it with the processor |
 | `gfx.geometry.compact.cache` | yes/no | no | – | With `world.binary`: they are cached that way |
 | `gfx.bufferstreaming` | yes/no | yes | – | Data of the draws goes through buffers always mapped. OpenGL only |
 
@@ -460,7 +460,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.shadow.sdsm` | yes/no | no | yes | The shadows are fitted to what is seen |
 | `gfx.shadow.sdsm.split` | 0–1 | 0.9 | – | How that is divided: 0 evenly, 1 by ratios |
 | `gfx.shadow.blend` | 0–0.5 | 0 | – | The last part of each cascade of the shadows, a share of its distance, which goes over into the next one; 0: they meet at an edge |
-| `gfx.shadow.cascade.interval` | 1–8 frames | 2 | – | How often the far shadows are drawn |
+| `gfx.shadow.cascade.interval` | 1–8 frames | 2 | – | How often the shadows of the scenery are drawn far from the camera; those of the vehicles on the move are in every frame |
 | `gfx.shadow.smallcasters` | 0–16 | 0 | – | Models smaller than this many points of the map cast none; 0: all do |
 | `gfx.contactshadows` | level | no | yes | Short shadows at the contact of things |
 | `gfx.contactshadows.length` | 0.05–5 m | 0.5 | – | How long |

@@ -4,10 +4,7 @@
 
 #include "rendering/common/shadowfit.h"
 #include "rendering/openglcamera.h"
-#include "simulation/simulation.h"
 #include "utilities/Globals.h"
-#include "vehicle/DynObj.h"
-#include "vehicle/Train.h"
 
 #include <array>
 #include <bit>
@@ -19,13 +16,6 @@
 
 // the cascades of the sun shadows on the cpu side (rendering/common/shadowfit.cpp): what they cover and when a map of an earlier frame
 // is kept, as it was when these tests were written
-
-// the vehicle of a train, which only the game sets
-template <auto Member_> struct shadow_train_vehicle {
-	friend TDynamicObject *&shadow_vehicle_of(TTrain &Train) { return Train.*Member_; } // NOSONAR(cpp:S995) the member is given out to be changed
-};
-TDynamicObject *&shadow_vehicle_of(TTrain &Train);
-template struct shadow_train_vehicle<&TTrain::DynamicObject>;
 
 namespace {
 
@@ -215,13 +205,13 @@ TEST_CASE("shadow fit: a slice of the view cut to the area of the pixels") {
 	CHECK(points == sliceOf(100.f));
 }
 
-TEST_CASE("shadow fit: the far cascades keep the map of the frame before while nothing moves") {
+TEST_CASE("shadow fit: the far cascades keep the map of the frame before while it holds the view") {
 	test::setting<int> const interval{Global.gfx_shadow_cascade_interval, 2};
 	glm::dvec3 const place{5000.0, 20.0, -7000.0};
 	// a map 100 m either way
 	auto const drawn{cameraAt(place, glm::translate(glm::mat4{1.f}, glm::vec3{-place}), glm::ortho(-100.f, 100.f, -100.f, 100.f, -500.f, 500.f))};
 	auto const kept{[&drawn, &place](std::size_t const Cascade, unsigned int const Frame, std::optional<unsigned int> const Drawnframe, float const Half = 90.f, glm::dvec3 const &Moved = {}) {
-		return shadow_fit::keep_cascade(Cascade, Frame, Drawnframe, drawn, sliceOf(Half), place + Moved, place);
+		return shadow_fit::keep_cascade(Cascade, Frame, Drawnframe, drawn, sliceOf(Half), place + Moved);
 	}};
 	CHECK(kept(1, 10, 9));
 	CHECK(kept(2, 11, 10));
@@ -231,21 +221,12 @@ TEST_CASE("shadow fit: the far cascades keep the map of the frame before while n
 	CHECK_FALSE(kept(0, 11, 10));
 	CHECK_FALSE(kept(1, 10, std::nullopt));
 	CHECK_FALSE(kept(1, 10, 8));
-	// the view out of the map, or the camera moved by however little
+	// the view out of the map, and the camera moved within it and out of it
 	CHECK_FALSE(kept(1, 10, 9, 101.f));
-	CHECK_FALSE(kept(1, 10, 9, 90.f, {0.001, 0.0, 0.0}));
+	CHECK(kept(1, 10, 9, 90.f, {9.0, 0.0, 0.0}));
+	CHECK_FALSE(kept(1, 10, 9, 90.f, {11.0, 0.0, 0.0}));
 	{
 		test::setting<int> const every{Global.gfx_shadow_cascade_interval, 1};
 		CHECK_FALSE(kept(1, 10, 9));
 	}
-
-	// the vehicle of the player on the move: the shadow of its train would lag behind it in every other frame
-	std::vector<std::byte> trainbytes(sizeof(TTrain));
-	std::vector<std::byte> vehiclebytes(sizeof(TDynamicObject));
-	auto *train{std::bit_cast<TTrain *>(trainbytes.data())};
-	shadow_vehicle_of(*train) = std::bit_cast<TDynamicObject *>(vehiclebytes.data());
-	test::setting<TTrain *> const driven{simulation::Train, train};
-	CHECK(kept(1, 10, 9));
-	test::setting<double> const speed{test::vehicle_speed(), -0.5};
-	CHECK_FALSE(kept(1, 10, 9));
 }

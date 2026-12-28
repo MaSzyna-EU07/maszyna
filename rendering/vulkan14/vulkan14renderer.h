@@ -76,6 +76,7 @@ namespace vk14
 struct scene_program;
 struct target_formats;
 class image;
+struct viewport_targets;
 class compute_kernel;
 struct draw_constants;
 enum class blend_mode;
@@ -468,7 +469,16 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::size_t m_helpedgroups{0};
 	std::size_t m_helpgroups{0};
 	// the passes the walkers walk, as the main renderer walked them (render_shadows(), render_lamp_shadow(), render_headlight_shadow())
-	void walk_cascade(std::size_t const Index);
+	// what of a cascade a walk draws: all of it, or all but the vehicles given to the map which keeps it, or these over the copy of that
+	enum class cascadePart
+	{
+		whole,
+		scenery,
+		vehicles
+	};
+	void walk_cascade(std::size_t const Index, cascadePart const Part, std::vector<TDynamicObject *> const &Vehicles);
+	void startCascade(std::size_t const Index, cascadePart const Part, std::vector<TDynamicObject *> Vehicles);
+	void drawCascadeVehicles(std::size_t const Index);
 	void walk_lamp(bool const Vehicles, std::vector<TDynamicObject *> const &Dynamics, TDynamicObject const *Cab, TAnimModel const *Owner, vk14::instance_cull *Cull, float const Near);
 	void walk_headlight(TDynamicObject const *Owner, TDynamicObject const *Cab, vk14::instance_cull *Cull);
 	// the walk lock taken by the main thread for the frame (walk_sync::open()) and the walkers given passes in it
@@ -782,7 +792,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void start_draws(vk14::target_formats const &Targets, int const Width, int const Height, vk14::pass_set_kind const Set, bool const Shadows);
 	void end_draws();
 	// the rendering of the colour of a viewport, begun with the images cleared or again where it was
-	void begin_colour_rendering(std::size_t const Viewport, bool const Clear);
+	void begin_colour_rendering(std::size_t Index, bool Clear, bool Resolvedepth);
 	void resolve_colour(std::size_t const Viewport);
 	void push_constants(void const *Constants);
 	// a pipeline of the post-processing (a VkPipeline), nullptr when the shader isn't there. Encode: the colour is encoded by the
@@ -823,6 +833,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// viewport takes it, the occlusion worked out from the depth of the scene drawn before the colour (outside a rendering; false: it
 	// couldn't be), and the block of the scene set up for the colour pass to read it
 	bool ao_lighting_wanted(viewport_config const &Viewport) const;
+	void dispatchOcclusion(vk14::viewport_targets const &Targets, vk14::image &Depth);
 	bool compute_ao_lighting(std::size_t const Viewport);
 	void setup_ao_lighting();
 	bool m_aolighting{false};
@@ -1110,8 +1121,11 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void render_view_maps(viewport_config &vp);
 	glm::mat4 world_future(bool taa, glm::vec3 const &freecameramovement) const;
 	void render_view_weather(viewport_config const &vp, bool clustered);
+	bool sceneDepthWanted(viewport_config const &vp) const;
 	bool prepare_scene_depth(std::size_t Index, glm::mat4 const &future, bool taa, bool raytracing);
+	void setupViewScene(viewport_config const &vp);
 	void render_view_sky(viewport_config const &vp);
+	void setSunShadowColour();
 	void render_early_cab();
 	void render_cab_last(std::size_t Index, bool taa);
 	void render_ground_cover(viewport_config const &vp, glm::mat4 const &future);

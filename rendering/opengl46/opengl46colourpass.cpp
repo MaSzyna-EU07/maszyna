@@ -76,12 +76,13 @@ void opengl46_renderer::renderColourPass(viewport_config &vp)
 
 	setupViewLights(vp, pass);
 	setupViewWeather(vp, pass);
-	renderSky(vp);
-	if (Global.gfx_shadowmap_enabled)
-		setup_shadow_bind_map();
+	setupViewScene();
 	setupCabProbe(vp);
 
 	renderDepthFirst(vp, pass);
+	renderSky(vp);
+	if (Global.gfx_shadowmap_enabled)
+		setup_shadow_bind_map();
 	renderOpaque(vp, pass);
 	renderTranslucent(vp);
 	renderCabLast(pass);
@@ -363,21 +364,35 @@ void opengl46_renderer::setupViewWeather(viewport_config const &vp, ColourPass c
 	m_weather.setup_pass( vp.screenEffectsView(), fogTarget );
 }
 
+void opengl46_renderer::setupViewScene()
+{
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	// back to the rotation of the camera after the faces of the environment map, which are drawn with their own
+	gfx::SetSceneCamera(scene_ubs, m_colorpass.pass_camera);
+	scene_ubo->update(scene_ubs);
+	setSunShadowColour();
+}
+
+// the sky of the view, behind everything: where the depth of the scene was drawn already, only what it leaves of the sky
 void opengl46_renderer::renderSky(viewport_config const &vp)
 {
 	glDebug("render environment");
 	markPart(vp, "sky");
+	setup_drawing(true);
 
 	if (vp.eye())
+	{
 		scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
-	else
-		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-	// back to the rotation of the camera after the faces of the environment map, which are drawn with their own
-	gfx::SetSceneCamera(scene_ubs, m_colorpass.pass_camera);
-	scene_ubo->update(scene_ubs);
+		scene_ubo->update(scene_ubs);
+	}
+	glDepthRange(0.0, 0.0);
 	Render(&simulation::Environment);
-	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-	scene_ubo->update(scene_ubs);
+	glDepthRange(0.0, 1.0);
+	if (vp.eye())
+	{
+		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+		scene_ubo->update(scene_ubs);
+	}
 }
 
 void opengl46_renderer::setupCabProbe(viewport_config const &vp)

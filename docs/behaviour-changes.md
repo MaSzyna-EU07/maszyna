@@ -1415,6 +1415,15 @@ existing data.
   or the driven one when no one is in a cab. The glasses of the other vehicles take the insects as before. Notices: players, on the
   side windows, the rear cab and the cabs with windows both ways. Needs: nothing.
 
+- **`gfx.geometry.compact` is on by default.** The terrain and the triangles of the scenery go to the card in 28 bytes a
+  vertex instead of 48, their vertices welded where they are the same. The picture is the same up to the 16 bits of the
+  packed normals. `no` keeps them as before. Notices: players with an integrated card, by the frame rate. Needs: nothing.
+- **The shadows of the scenery are kept for a few frames, while driving too.** With `gfx.shadow.cascade.interval 2` (the
+  default) the scenery of the second and the third cascade of the sun shadows is drawn every other frame, and in between
+  its map stays, while it holds the slice of the view. The vehicles on the move are drawn over it in every frame, so the
+  shadow of a train doesn't lag. Before, the maps were kept only while neither the view nor the vehicle of the player moved.
+  `gfx.shadow.cascade.interval 1` draws every cascade whole in every frame. Notices: players, by the frame rate; the
+  shadow of an animated model (a barrier, a turntable) farther than the first cascade may be a frame late. Needs: nothing.
 - **The far sun shadow cascades take turns while nothing moves** (#914, new, on by default). With
   `gfx.shadow.cascade.interval 2` (the default) the second and the third cascade of the sun shadows are drawn every other
   frame, and in between keep the map of the frame before, while it still holds the slice of the view and while neither
