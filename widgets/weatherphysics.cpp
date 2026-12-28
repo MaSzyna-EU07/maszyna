@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/weather.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "world/Traction.h"
 #include "vehicle/DynObj.h"
@@ -38,7 +38,7 @@ void ui::weatherphysics_panel::render_contents()
 void ui::weatherphysics_panel::render_settings() const
 {
 	auto &settings{Global.physics_weather};
-	// the machines of a network session would go apart (global_settings::FinalizeConfig())
+	// the machines of a network session would go apart (GlobalSimulation::FinalizeConfig())
 	if (Global.network_session())
 	{
 		ImGui::TextWrapped("%s", STR_C("A network session: the weather in the physics is off, the same on every machine."));

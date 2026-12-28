@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_dust.h"
 #include "gl/ubo.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include <algorithm>
 #include <cmath>
 #include <format>

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorprojection.h"
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
+#include "editor/editorSettings.hpp"
 #include "environment/georeference.h"
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
@@ -282,9 +283,12 @@ void FieldPhotosTool::readKept()
 	m_selected = none;
 	m_broken = false;
 	m_unsaved = false;
-	if (std::ifstream file{keptFile(), std::ios::binary}; file.is_open())
+	std::error_code fault;
+	if (std::ifstream file{keptFile(), std::ios::binary}; false == file.is_open())
+		m_broken = std::filesystem::exists(keptFile(), fault) || static_cast<bool>(fault); // held by another program: written over, the corrections in it would be lost
+	else
 	{
-		auto kept{field_photos::Read(std::string{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()})};
+		auto kept{field_photos::Read(std::string{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()}, EditorSettings.photo_folders(m_of))};
 		m_broken = false == kept.has_value();
 		if (kept.has_value())
 			m_photos = std::move(*kept);
@@ -295,6 +299,11 @@ void FieldPhotosTool::readKept()
 void FieldPhotosTool::keep()
 {
 	m_unsaved = m_broken || false == field_photos::Save(keptFile(), m_photos);
+	if (auto folders{field_photos::FoldersOf(m_photos)}; false == m_unsaved && folders != EditorSettings.photo_folders(m_of))
+	{
+		EditorSettings.photo_folders(m_of, std::move(folders));
+		EditorSettings.save();
+	}
 	if (m_unsaved)
 		WriteLog("Editor: can't write the field photos next to the scenery", logtype::generic);
 }
@@ -379,16 +388,27 @@ double FieldPhotosTool::groundOf(std::size_t const Index)
 	auto const &place{m_photos[Index].pose.place};
 	if (pin.of != place)
 	{
-		pin.ground = m_editor.groundHeight(planOf(*place));
+		auto const ground{m_editor.groundHeight(planOf(*place), false)};
+		pin.known = ground.has_value();
+		pin.ground = ground.value_or(m_editor.cameraPosition().y);
 		pin.of = place;
 	}
 	return pin.ground;
+}
+
+void FieldPhotosTool::loadGround(std::size_t const Index)
+{
+	m_pins[Index].of.reset(); // the terrain may have come or changed since
+	if (auto const &place{m_photos[Index].pose.place}; place.has_value())
+		m_editor.groundHeight(planOf(*place), true);
 }
 
 void FieldPhotosTool::pick(std::size_t const Index)
 {
 	if (Index != m_selected && false == m_fieldOfView.has_value())
 		m_over = 0.0f;
+	if (Index != m_selected)
+		m_viewDue = false; // it was the other one's
 	m_selected = Index;
 }
 
@@ -404,7 +424,7 @@ void FieldPhotosTool::lookFrom(std::size_t const Index)
 	auto const &pose{m_photos[Index].pose};
 	if (false == pose.place.has_value())
 		return;
-	m_pins[Index].of.reset(); // the terrain may have come or changed since
+	loadGround(Index);
 	auto const plan{planOf(*pose.place)};
 	m_editor.placeCamera({plan.x, groundOf(Index) + pose.height, plan.y}, {static_cast<float>(glm::radians(pose.pitch)), static_cast<float>(field_photos::YawOf(pose.azimuth)), 0.0f});
 	m_viewDue = true;
@@ -418,7 +438,9 @@ void FieldPhotosTool::setFromCamera(std::size_t const Index)
 	pose.place = placeOf({position.x, position.z});
 	pose.azimuth = field_photos::AzimuthOf(angle.y);
 	pose.pitch = glm::degrees(static_cast<double>(angle.x));
-	pose.height = position.y - groundOf(Index);
+	loadGround(Index);
+	if (auto const ground{groundOf(Index)}; m_pins[Index].known)
+		pose.height = position.y - ground;
 	keep();
 }
 
@@ -427,6 +449,9 @@ void FieldPhotosTool::remove(std::size_t const Index)
 	m_photos.erase(m_photos.begin() + static_cast<std::ptrdiff_t>(Index));
 	m_pins.erase(m_pins.begin() + static_cast<std::ptrdiff_t>(Index));
 	m_selected = none;
+	m_panelOpen = false;
+	m_over = 0.0f;
+	RestoreView();
 	keep();
 }
 

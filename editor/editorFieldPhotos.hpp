@@ -55,7 +55,7 @@ struct Pose
 
 struct Photo
 {
-	std::string file; // the whole path, UTF-8, forward slashes
+	std::string file; // the whole path, UTF-8, forward slashes; the name alone while its folder isn't known on this computer
 	std::string taken;
 	double focalLength{0.0}; // mm, as of a 35 mm film
 	int orientation{1};
@@ -92,9 +92,13 @@ struct Scan
 // the JPEG files of the folder, not of the folders inside
 Scan ScanFolder(std::string const &Folder);
 
-// the text of the file the photos are kept in, and the photos of it, but for those without a place; none for a text which isn't one
+// the text of the file the photos are kept in: it goes with the scenery, so it has only the names of their files, and of their folders
+// a mark the ones known on this computer are told by
 std::string Write(std::vector<Photo> const &Photos);
-std::optional<std::vector<Photo>> Read(std::string_view Text);
+// the photos of the text, but for those without a place; none for a text which isn't one. Folders: where they may be
+std::optional<std::vector<Photo>> Read(std::string_view Text, std::vector<std::string> const &Folders = {});
+// the folders the photos are in, each once
+std::vector<std::string> FoldersOf(std::vector<Photo> const &Photos);
 // written under another name and renamed, so a write broken off leaves the old file whole
 bool Save(std::filesystem::path const &File, std::vector<Photo> const &Photos);
 
@@ -108,6 +112,7 @@ struct Picture
 Picture Upright(Picture const &Source, int Orientation);
 // the picture made smaller until its longer side is at most Most
 Picture Shrunk(Picture Source, int Most);
+// empty as well when there's no memory for it
 Picture LoadPicture(Photo const &Of, int Most);
 
 std::filesystem::path PathOf(std::string_view Utf8);

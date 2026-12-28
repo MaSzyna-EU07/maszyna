@@ -24,7 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
@@ -932,7 +932,7 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 	{
 		for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
 		{
-			simulation::Particles.insert(sourcename, vehicle, offset);
+			simulation::particles().insert(sourcename, vehicle, offset);
 		}
 	}
 	// the table of the vehicles owns it from now on, also when its name is taken

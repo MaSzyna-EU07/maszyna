@@ -42,12 +42,16 @@ std::optional<double> LevelAt(std::vector<heightmap::water_body> const &Water, g
 struct Plan
 {
 	std::vector<glm::dvec2> line; // of a stream: its axis; of a pond: its shore, not closed
+	std::vector<std::vector<glm::dvec2>> islands; // of a pond: their shores, closed
 	std::vector<double> levels; // of a stream, one for each point of the axis; of a pond one alone
 	double half{0.0}; // of a stream: from the axis to the bank; a pond has 0
 	double depth{1.0};
 	double grid{2.0}; // the step of the ground: how near to the shore it can be led
 
 	bool Stream() const { return half > 0.0; }
+	bool OnIsland(glm::dvec2 const &Place) const;
+	// one ring round the water and the islands in it: what's in it by the even-odd rule is the water without them
+	std::vector<glm::dvec2> Wet() const;
 	// how far from the line the ground is led
 	double Reach() const;
 	// the ground beside the water raised over its level, so it doesn't stand over a hollow; true: the height changed

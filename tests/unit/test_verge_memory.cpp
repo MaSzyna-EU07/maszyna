@@ -196,6 +196,43 @@ TEST_CASE("verge memory: grass grown by hand where the strip cut it stays")
 	CHECK(again.chunk.grass_density[6] == 0);
 }
 
+TEST_CASE("verge memory: what is changed by hand where the strip had changed nothing is told as well")
+{
+	// a strip of the texture there is already, on ground without grass
+	auto bare{ground()};
+	bare.grass_density.assign(count, 0);
+	auto const under = [](glm::dvec2 const &at) { return at.y < 1.0; }; // the first row of the samples
+	auto const start{verge::TakeBack(bare, {}, nowhere, true)};
+	auto const memory{verge::Remembered(start, bare, {}, nowhere, {under, under})};
+	CHECK_FALSE(memory.Empty());
+	auto const untouched{verge::TakeBack(bare, memory, nowhere, true)};
+	CHECK(untouched.paint.Count() + untouched.grass.Count() == 0);
+	CHECK(sameGround(*untouched.data, bare));
+
+	auto changed{bare};
+	paint(changed, {4, 50}, 7);
+	changed.grass_density[6] = 90;
+	auto const back{verge::TakeBack(changed, memory, nowhere, true)};
+	CHECK(back.paint.ByHand() == 1);
+	CHECK(back.paint.At(4));
+	CHECK_FALSE(back.paint.At(50)); // beside the strip
+	CHECK(back.grass.ByHand() == 1);
+	CHECK(back.grass.At(6));
+	CHECK(textureAt(*back.data, 4) == 7);
+	// and told so the next time too
+	auto const next{verge::Remembered(back, *back.data, memory, nowhere, {under, under})};
+	CHECK(verge::TakeBack(changed, next, nowhere, true).paint.At(4));
+	auto const all{verge::TakeBack(changed, memory, nowhere, false)};
+	CHECK(textureAt(*all.data, 4) == 0);
+
+	verge::Memory whole;
+	whole.try_emplace({0, 0}, memory);
+	verge::Palette const palette{{"a", "b"}, {"lawn"}};
+	auto const read{verge::ReadMemories(verge::WriteMemories({{"verge1", &whole}}, palette), palette)};
+	REQUIRE(read.has_value());
+	CHECK(read->at("verge1").memory == whole);
+}
+
 TEST_CASE("verge memory: with no room for a texture there was before, another one of the chunk stands in for it")
 {
 	// the strip over two textures, the whole of 0 and a little of 9

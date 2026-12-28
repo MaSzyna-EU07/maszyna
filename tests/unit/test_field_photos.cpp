@@ -289,13 +289,25 @@ TEST_CASE("field photos: the file gives back what was kept but for a photo witho
 	photos[0].pose.azimuth = 97.5;
 	photos[1].measured.place.reset();
 	photos[1].pose.place.reset();
-	auto const read{field_photos::Read(field_photos::Write(photos))};
+	auto const text{field_photos::Write(photos)};
+	CHECK(text.find("D:/") == std::string::npos); // it goes with the scenery
+	auto const read{field_photos::Read(text, {"D:/other", "D:/zdj\xC4\x99" "cia"})};
 	REQUIRE(read.has_value());
 	REQUIRE(read->size() == 1);
 	CHECK((*read)[0].file == photos[0].file);
 	CHECK((*read)[0].Corrected());
 	CHECK(((*read)[0].pose == photos[0].pose));
 	CHECK(((*read)[0].measured == photos[0].measured));
+	auto const elsewhere{field_photos::Read(text)};
+	REQUIRE(elsewhere.has_value());
+	CHECK((*elsewhere)[0].file == "\"a\" b.jpg");
+	CHECK(field_photos::FoldersOf(*elsewhere).empty());
+	CHECK(field_photos::FoldersOf(photos).size() == 2);
+	// as it was written at first, with the whole path
+	auto const old{field_photos::Read(R"({"version":1,"photos":[{"file":"C:/a/b.jpg","taken":"","focal":26,"orientation":1,"directed":false,"measured":{"east":1,"north":2,"azimuth":0,"pitch":0,"height":1.6}}]})")};
+	REQUIRE(old.has_value());
+	REQUIRE(old->size() == 1);
+	CHECK((*old)[0].file == "C:/a/b.jpg");
 	CHECK_FALSE(field_photos::Read("").has_value());
 	CHECK_FALSE(field_photos::Read(R"({"version":2,"photos":[]})").has_value());
 	CHECK_FALSE(field_photos::Read(R"({"version":1,"photos":[{"file":"a"}]})").has_value());

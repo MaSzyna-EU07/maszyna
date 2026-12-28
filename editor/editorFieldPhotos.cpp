@@ -17,8 +17,11 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <exception>
 #include <fstream>
+#include <format>
 #include <iterator>
+#include <memory>
 #include <numbers>
 #include <system_error>
 #include <tuple>
@@ -223,6 +226,47 @@ std::string extensionOf(fs::path const &File)
 	return extension;
 }
 
+std::string_view folderOf(std::string_view const File)
+{
+	auto const slash{File.rfind('/')};
+	return slash == std::string_view::npos ? std::string_view{} : File.substr(0, slash);
+}
+
+// tells a folder from the others without naming it
+std::string markOf(std::string_view const Folder)
+{
+	std::uint64_t mark{14695981039346656037ULL}; // FNV-1a
+	for (auto const letter : Folder)
+		mark = (mark ^ static_cast<unsigned char>(letter)) * 1099511628211ULL;
+	return std::format("{:016x}", mark);
+}
+
+// each pixel the mean of a square of Step by Step, the rest of the picture past the last whole square left out
+field_photos::Picture means(std::uint8_t const *const Pixels, glm::ivec2 const &Size, int const Step)
+{
+	field_photos::Picture result{std::max(1, Size.x / Step), std::max(1, Size.y / Step), {}};
+	result.rgba.reserve(static_cast<std::size_t>(result.width) * result.height * 4);
+	auto const mean = [Pixels, &Size, Step](int const X, int const Y, int const Channel) {
+		unsigned sum{0};
+		unsigned count{0};
+		for (int y = Y * Step; y < std::min((Y + 1) * Step, Size.y); ++y)
+			for (int x = X * Step; x < std::min((X + 1) * Step, Size.x); ++x, ++count)
+				sum += Pixels[(static_cast<std::size_t>(y) * Size.x + x) * 4 + Channel];
+		return static_cast<std::uint8_t>(sum / std::max(count, 1u));
+	};
+	for (int y = 0; y < result.height; ++y)
+		for (int x = 0; x < result.width; ++x)
+			for (int channel = 0; channel < 4; ++channel)
+				result.rgba.push_back(mean(x, y, channel));
+	return result;
+}
+
+// how many times smaller the picture has to be made
+int stepFor(glm::ivec2 const &Size, int const Most)
+{
+	return (std::max(Size.x, Size.y) + Most - 1) / std::max(Most, 1);
+}
+
 std::string_view nameOf(std::string_view const File)
 {
 	return File.substr(File.rfind('/') + 1);
@@ -317,13 +361,13 @@ Photo FromExif(std::string File, Exif const &Of)
 	if (Of.degrees.has_value())
 	{
 		using namespace world_geometry;
-		auto const place{GeodeticToGrid(puwg1992, glm::radians(Of.degrees->x), glm::radians(Of.degrees->y))};
+		auto const place{GeodeticToGrid(puwg1992_projection, glm::radians(Of.degrees->x), glm::radians(Of.degrees->y))};
 		photo.measured.place = place;
 		if (photo.directed)
 		{
 			if (Of.magnetic)
 				azimuth += Declination(*Of.degrees);
-			azimuth -= glm::degrees(GridToGeodetic(puwg1992, place.x, place.y).convergence);
+			azimuth -= glm::degrees(GridToGeodetic(puwg1992_projection, place.x, place.y).convergence);
 		}
 	}
 	photo.measured.azimuth = wrapped(azimuth);
@@ -371,6 +415,26 @@ std::size_t Merge(std::vector<Photo> &Kept, std::vector<Photo> Found)
 	return added;
 }
 
+namespace
+{
+
+void scanFile(fs::path const &Path, Scan &Into)
+{
+	auto const extension{extensionOf(Path)};
+	auto const jpeg{extension == ".jpg" || extension == ".jpeg"};
+	if (false == jpeg && extension != ".heic" && extension != ".heif")
+		return;
+	auto const exif{jpeg ? ReadExif(readBytes(Path, exifReach)) : std::nullopt};
+	if (false == exif.has_value())
+		++Into.unreadable;
+	else if (false == exif->degrees.has_value())
+		Into.placeless.push_back(TextOf(Path.filename()));
+	else
+		Into.photos.push_back(FromExif(TextOf(Path), *exif));
+}
+
+} // namespace
+
 Scan ScanFolder(std::string const &Folder)
 {
 	Scan scan;
@@ -381,18 +445,14 @@ Scan ScanFolder(std::string const &Folder)
 	scan.opened = true;
 	for (fs::directory_iterator const end; files != end && false == static_cast<bool>(fault); files.increment(fault))
 	{
-		auto const &path{files->path()};
-		auto const extension{extensionOf(path)};
-		auto const jpeg{extension == ".jpg" || extension == ".jpeg"};
-		if (false == jpeg && extension != ".heic" && extension != ".heif")
-			continue;
-		auto const exif{jpeg ? ReadExif(readBytes(path, exifReach)) : std::nullopt};
-		if (false == exif.has_value())
+		try
+		{
+			scanFile(files->path(), scan);
+		}
+		catch (std::exception const &) // a name which isn't proper Unicode, no memory: the others are read
+		{
 			++scan.unreadable;
-		else if (false == exif->degrees.has_value())
-			scan.placeless.push_back(TextOf(path.filename()));
-		else
-			scan.photos.push_back(FromExif(TextOf(path), *exif));
+		}
 	}
 	std::ranges::sort(scan.placeless);
 	std::ranges::sort(scan.photos, [](Photo const &Left, Photo const &Right) { return std::tie(Left.taken, Left.file) < std::tie(Right.taken, Right.file); });
@@ -404,16 +464,27 @@ std::string Write(std::vector<Photo> const &Photos)
 	auto list{nlohmann::json::array()};
 	for (auto const &photo : Photos)
 	{
-		nlohmann::json json{{"file", photo.file}, {"taken", photo.taken}, {"focal", photo.focalLength}, {"orientation", photo.orientation}, {"directed", photo.directed}, {"measured", jsonOf(photo.measured)}};
+		nlohmann::json json{{"file", nameOf(photo.file)}, {"taken", photo.taken}, {"focal", photo.focalLength}, {"orientation", photo.orientation}, {"directed", photo.directed}, {"measured", jsonOf(photo.measured)}};
 		if (photo.Corrected())
 			json["corrected"] = jsonOf(photo.pose);
+		if (auto const folder{folderOf(photo.file)}; false == folder.empty())
+			json["folder"] = markOf(folder);
 		list.push_back(std::move(json));
 	}
 	// a name which isn't proper UTF-8 mustn't stop the rest from being written
 	return nlohmann::json{{"version", 1}, {"photos", std::move(list)}}.dump(1, '\t', false, nlohmann::json::error_handler_t::replace) + '\n';
 }
 
-std::optional<std::vector<Photo>> Read(std::string_view const Text)
+std::vector<std::string> FoldersOf(std::vector<Photo> const &Photos)
+{
+	std::vector<std::string> folders;
+	for (auto const &photo : Photos)
+		if (auto const folder{folderOf(photo.file)}; false == folder.empty() && std::ranges::find(folders, folder) == folders.end())
+			folders.emplace_back(folder);
+	return folders;
+}
+
+std::optional<std::vector<Photo>> Read(std::string_view const Text, std::vector<std::string> const &Folders)
 {
 	try
 	{
@@ -425,6 +496,9 @@ std::optional<std::vector<Photo>> Read(std::string_view const Text)
 		{
 			Photo photo;
 			photo.file = entry.at("file").get<std::string>();
+			if (entry.contains("folder"))
+				if (auto const folder{std::ranges::find(Folders, entry.at("folder").get<std::string>(), markOf)}; folder != Folders.end())
+					photo.file = *folder + "/" + photo.file;
 			photo.taken = entry.at("taken").get<std::string>();
 			photo.focalLength = entry.at("focal").get<double>();
 			photo.orientation = entry.at("orientation").get<int>();
@@ -489,41 +563,29 @@ Picture Upright(Picture const &Source, int const Orientation)
 
 Picture Shrunk(Picture Source, int const Most)
 {
-	auto const step{(std::max(Source.width, Source.height) + Most - 1) / std::max(Most, 1)};
-	if (step <= 1)
-		return Source;
-	// each pixel the mean of a square of step by step, the rest of the picture past the last whole square left out
-	Picture result{std::max(1, Source.width / step), std::max(1, Source.height / step), {}};
-	result.rgba.reserve(static_cast<std::size_t>(result.width) * result.height * 4);
-	auto const mean = [&Source, step](int const X, int const Y, int const Channel) {
-		unsigned sum{0};
-		unsigned count{0};
-		for (int y = Y * step; y < std::min((Y + 1) * step, Source.height); ++y)
-			for (int x = X * step; x < std::min((X + 1) * step, Source.width); ++x, ++count)
-				sum += Source.rgba[(static_cast<std::size_t>(y) * Source.width + x) * 4 + Channel];
-		return static_cast<std::uint8_t>(sum / std::max(count, 1u));
-	};
-	for (int y = 0; y < result.height; ++y)
-		for (int x = 0; x < result.width; ++x)
-			for (int channel = 0; channel < 4; ++channel)
-				result.rgba.push_back(mean(x, y, channel));
-	return result;
+	glm::ivec2 const size{Source.width, Source.height};
+	auto const step{stepFor(size, Most)};
+	return step <= 1 ? Source : means(Source.rgba.data(), size, step);
 }
 
 Picture LoadPicture(Photo const &Of, int const Most)
+try
 {
 	auto const bytes{readBytes(PathOf(Of.file), std::size_t{512} << 20)};
 	if (bytes.empty())
 		return {};
 	stbi_set_flip_vertically_on_load_thread(0); // the texture loader flips them for the whole program
-	Picture picture;
+	glm::ivec2 size{0};
 	int components{0};
-	auto *pixels{stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &picture.width, &picture.height, &components, 4)};
+	std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> const pixels{stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &size.x, &size.y, &components, 4), &stbi_image_free};
 	if (pixels == nullptr)
 		return {};
-	picture.rgba.assign(pixels, pixels + static_cast<std::size_t>(picture.width) * picture.height * 4);
-	stbi_image_free(pixels);
-	return Upright(Shrunk(std::move(picture), Most), Of.orientation);
+	// made smaller straight from what was unpacked: a large one isn't held twice
+	return Upright(means(pixels.get(), size, std::max(1, stepFor(size, Most))), Of.orientation);
+}
+catch (std::exception const &)
+{
+	return {};
 }
 
 } // namespace field_photos

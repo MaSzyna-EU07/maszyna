@@ -166,11 +166,43 @@ TEST_CASE("road network: what's laid a rectangle at a time meets at its edge")
 	}));
 }
 
+TEST_CASE("road network: a bridge which reaches into the rectangle is laid whole, and is there for the one next to it")
+{
+	auto deck{roadOf({{-60.0, 0.0}, {0.0, 0.0}})};
+	auto further{roadOf({{0.0, 0.0}, {120.0, 0.0}})};
+	deck.raised = true;
+	further.raised = true;
+	std::vector const roads{roadOf({{-200.0, 0.0}, {-60.0, 0.0}}), deck, further, roadOf({{120.0, 0.0}, {240.0, 0.0}})};
+	auto const reach = [](road_network::Network const &Of) {
+		std::pair ends{1e9, -1e9};
+		for (auto const &run : Of.runs)
+			for (auto const &section : run.sections)
+				for (auto const &piece : section.pieces)
+					ends = {std::min({ends.first, piece.start.x, piece.end.x}), std::max({ends.second, piece.start.x, piece.end.x})};
+		return ends;
+	};
+	road_network::Ground ground{.within = std::pair{glm::dvec2{-250.0, -250.0}, glm::dvec2{-20.0, 250.0}}};
+	auto const left{road_network::Plan(roads, ground)};
+	checkWhole(left);
+	CHECK(reach(left).first == doctest::Approx(-200.0));
+	CHECK(reach(left).second == doctest::Approx(120.0));
+
+	// the next rectangle: the deck is laid, asked for by its own number
+	ground.within = std::pair{glm::dvec2{-20.0, -250.0}, glm::dvec2{250.0, 250.0}};
+	ground.laid = [](glm::dvec2 const &Point, std::size_t const Road) { return (Road == 1 || Road == 2) && Point.x < 120.5; };
+	auto const right{road_network::Plan(roads, ground)};
+	checkWhole(right);
+	REQUIRE(right.runs.size() == 1);
+	CHECK(reach(right).first >= 119.9);
+	CHECK(reach(right).second == doctest::Approx(240.0));
+	CHECK(std::ranges::any_of(right.runs[0].ends, [](road_network::RunEnd const &End) { return End.kind == road_network::EndKind::laid; }));
+}
+
 TEST_CASE("road network: a road is led into one laid before, and one not wanted only counts for the cuts")
 {
 	std::vector roads{roadOf({{-100.0, 0.0}, {0.0, 0.0}, {100.0, 0.0}}), roadOf({{0.0, 0.0}, {0.0, 80.0}})};
 	road_network::Ground ground;
-	ground.laid = [](glm::dvec2 const &Point) { return std::abs(Point.y) < 1.0; };
+	ground.laid = [](glm::dvec2 const &Point, std::size_t) { return std::abs(Point.y) < 1.0; };
 	auto const made{road_network::Plan(roads, ground)};
 	checkWhole(made);
 	CHECK(made.junctions.empty());
@@ -191,7 +223,7 @@ TEST_CASE("road network: of a road laid in part before only the rest is laid")
 {
 	std::vector const roads{roadOf({{-200.0, 0.0}, {200.0, 0.0}}), roadOf({{-200.0, 0.0}, {-200.0, 90.0}}), roadOf({{-200.0, 0.0}, {-290.0, 0.0}})};
 	road_network::Ground ground;
-	ground.laid = [](glm::dvec2 const &Point) { return std::abs(Point.y) < 2.0 && Point.x > -40.0 && Point.x < 60.0; };
+	ground.laid = [](glm::dvec2 const &Point, std::size_t) { return std::abs(Point.y) < 2.0 && Point.x > -40.0 && Point.x < 60.0; };
 	auto const made{road_network::Plan(roads, ground)};
 	checkWhole(made);
 	CHECK(made.junctions.size() == 1);
@@ -207,12 +239,12 @@ TEST_CASE("road network: of a road laid in part before only the rest is laid")
 	CHECK(cuts[1] == doctest::Approx(60.0).epsilon(0.01));
 
 	// all of it but a chink: nothing is left to lay
-	ground.laid = [](glm::dvec2 const &Point) { return std::abs(Point.y) < 2.0 && std::abs(Point.x) > 2.0; };
+	ground.laid = [](glm::dvec2 const &Point, std::size_t) { return std::abs(Point.y) < 2.0 && std::abs(Point.x) > 2.0; };
 	CHECK(road_network::Plan({roads[0]}, ground).runs.empty());
 
 	// the half of a short road up to the edge of a chunk, the other half goes on to a junction which isn't laid yet
 	std::vector const crossing{roadOf({{0.0, 0.0}, {30.0, 0.0}}), roadOf({{30.0, 0.0}, {30.0, 80.0}}), roadOf({{30.0, 0.0}, {30.0, -80.0}})};
-	ground.laid = [](glm::dvec2 const &Point) { return std::abs(Point.y) < 2.0 && Point.x < 19.0; };
+	ground.laid = [](glm::dvec2 const &Point, std::size_t) { return std::abs(Point.y) < 2.0 && Point.x < 19.0; };
 	auto const other{road_network::Plan(crossing, ground)};
 	checkWhole(other);
 	REQUIRE(other.junctions.size() == 1);

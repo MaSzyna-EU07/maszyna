@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/stringhash.h"
 #include "editor/editorIncludeInfo.hpp"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "utilities/parser.h"

@@ -173,6 +173,10 @@ struct water_body
 
 	// height of the surface at the point of the outline
 	double level_at(std::size_t const Index) const { return levels.empty() ? level : levels[std::min(Index, outline.size() - 1 - Index)]; }
+	// height of the surface at the place in the water
+	double level_near(glm::dvec2 const &Place) const;
+	// the surface moved to another level, that of a stream all along by as much
+	void move_to(double Level);
 };
 // triangles (indices of the points of the outline, three to a triangle, as triangulate() turns them) covering the water
 std::vector<std::uint32_t> water_triangles(water_body const &Water);

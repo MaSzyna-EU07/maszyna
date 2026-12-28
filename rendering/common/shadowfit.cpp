@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 
 #include "rendering/openglcamera.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "world/worldgeometry.h"
 #include "simulation/simulation.h"
 #include "vehicle/DynObj.h"

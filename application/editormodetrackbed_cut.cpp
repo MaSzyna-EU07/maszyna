@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 // the way the modifier was drawn, from its first point to its last. The geometry of it is editor/editorTrackBed.
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormodeshared.h"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorTrackBed.hpp"
@@ -89,7 +89,7 @@ class SlopeFinder
 {
   public:
 	SlopeFinder(terrain_streamer &streamer, track_bed::Axis const &line, heightmap::modifier const &modifier, BedOptions const &options)
-	    : m_streamer{streamer}, m_line{line}, m_modifier{modifier}, m_shape{modifier}, m_options{options}
+	    : streamer{streamer}, m_line{line}, m_modifier{modifier}, m_shape{modifier}, m_options{options}
 	{
 	}
 
@@ -115,14 +115,14 @@ class SlopeFinder
 	}
 
   private:
-	bool height(glm::dvec2 const &at, double &result) { return m_streamer.height_at(at.x, at.y, result, true); }
+	bool height(glm::dvec2 const &at, double &result) { return streamer.height_at(at.x, at.y, result, true); }
 
 	// the grid points the ground at a probe is read from, so the slope is judged as the grid shows it; the probe itself where the
 	// modifier doesn't reach one of them (past its open end)
 	std::vector<heightmap::SlopeCorner> cornersOf(glm::dvec2 const &at, double const offset) const
 	{
 		std::vector<heightmap::SlopeCorner> const itself{{offset, at, 1.0}};
-		auto const *chunk{m_streamer.terrain_at(at.x, at.y)};
+		auto const *chunk{streamer.terrain_at(at.x, at.y)};
 		if (chunk == nullptr)
 			return itself;
 		std::vector<heightmap::SlopeCorner> corners;
@@ -170,7 +170,7 @@ class SlopeFinder
 		profile.kind[k] = fill ? 1 : -1;
 	}
 
-	terrain_streamer &m_streamer;
+	terrain_streamer &streamer;
 	track_bed::Axis const &m_line;
 	heightmap::modifier const &m_modifier;
 	heightmap::modifier_shape m_shape;
@@ -261,13 +261,13 @@ std::string cutStatus(std::size_t const cutCount, std::size_t const bed, std::si
 
 } // namespace
 
-void editor_mode::render_track_bed_options()
+void TerrainTool::renderTrackBedOptions()
 {
-	auto &settings{m_track_bed};
+	auto &settings{trackBed};
 	ImGui::TextWrapped("%s", STR_C("Along the formation modifiers of the terrain (the ones the tracks shape it with) the track bed, the embankments and the cuttings "
 	                               "are cut out as painted surfaces of their own, each up to the length below, to be given textures of their own. "
 	                               "The material chosen in the palette goes on all of them"));
-	ImGui::TextDisabled(STR_C("Formation modifiers: %zu"), m_streamer.modifiers().size());
+	ImGui::TextDisabled(STR_C("Formation modifiers: %zu"), streamer.modifiers().size());
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::DragFloat(STR_C("Longest piece (m)"), &settings.length, 1.0f, 10.0f, 500.0f, "%.0f");
 	ImGui::SetNextItemWidth(120.0f);
@@ -279,8 +279,8 @@ void editor_mode::render_track_bed_options()
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::DragFloat(STR_C("Slope into the ground (m)"), &settings.slopeFeather, 0.05f, 0.0f, 20.0f, "%.2f");
 	item_tooltip(STR_C("The transition from the material of the slope into the ground around"));
-	grass_choice(STR_C("3D grass on the track bed##bed"), settings.bedGrass);
-	grass_choice(STR_C("3D grass on the slopes##bed"), settings.slopeGrass);
+	grassChoice(STR_C("3D grass on the track bed##bed"), settings.bedGrass);
+	grassChoice(STR_C("3D grass on the slopes##bed"), settings.slopeGrass);
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::DragFloat(STR_C("Noise of the edge (m)##bed"), &settings.noise, 0.05f, 0.0f, 10.0f, "%.2f");
 	ImGui::SetNextItemWidth(120.0f);
@@ -301,19 +301,19 @@ void editor_mode::render_track_bed_options()
 		ImGui::SetNextItemWidth(90.0f);
 		ImGui::DragFloat(STR_C("m##bed"), &settings.radius, 10.0f, 100.0f, 20000.0f, "%.0f");
 	}
-	ImGui::BeginDisabled(m_streamer.modifiers().empty() || m_streamer.manifest().layers.empty());
+	ImGui::BeginDisabled(streamer.modifiers().empty() || streamer.manifest().layers.empty());
 	if (main_button(STR_C("Cut the track bed and the slopes"), ImVec2(-FLT_MIN, tall_button_height())))
-		cut_track_bed();
+		CutTrackBed();
 	ImGui::EndDisabled();
 	item_tooltip(STR_C("The pieces cut before along the same modifiers are made anew, also the ones given a texture of their own since; a piece renamed stays. "
 	                   "Ctrl+Z takes it back"));
 }
 
-std::vector<std::size_t> editor_mode::track_bed_modifiers() const
+std::vector<std::size_t> TerrainTool::trackBedModifiers() const
 {
-	auto const &settings{m_track_bed};
-	glm::dvec2 const camera{Camera.Pos.x, Camera.Pos.z};
-	auto const &modifiers{m_streamer.modifiers()};
+	auto const &settings{trackBed};
+	glm::dvec2 const camera{services.camera_position().x, services.camera_position().z};
+	auto const &modifiers{streamer.modifiers()};
 	std::vector<std::size_t> chosen;
 	for (std::size_t i = 0; i < modifiers.size(); ++i)
 	{
@@ -330,12 +330,12 @@ std::vector<std::size_t> editor_mode::track_bed_modifiers() const
 	return chosen;
 }
 
-std::pair<std::size_t, std::size_t> editor_mode::track_bed_patches(std::vector<track_bed::Piece> &pieces, std::vector<heightmap::surface_patch> &patches,
+std::pair<std::size_t, std::size_t> TerrainTool::trackBedPatches(std::vector<track_bed::Piece> &pieces, std::vector<heightmap::surface_patch> &patches,
                                                                    std::vector<std::size_t> &made) const
 {
-	auto const &settings{m_track_bed};
-	auto const &layers{m_streamer.manifest().layers};
-	auto const &chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
+	auto const &settings{trackBed};
+	auto const &layers{streamer.manifest().layers};
+	auto const &chosen{layers[std::clamp(paletteEntry, 0, static_cast<int>(layers.size()) - 1)]};
 	std::size_t bed{0};
 	std::size_t slopes{0};
 	for (auto &piece : pieces)
@@ -362,19 +362,19 @@ std::pair<std::size_t, std::size_t> editor_mode::track_bed_patches(std::vector<t
 	return {bed, slopes};
 }
 
-void editor_mode::cut_track_bed()
+void TerrainTool::CutTrackBed()
 {
-	auto const &settings{m_track_bed};
-	if (m_streamer.manifest().layers.empty())
+	auto const &settings{trackBed};
+	if (streamer.manifest().layers.empty())
 		return;
 	BedOptions const options{std::max(10.0, static_cast<double>(settings.length)), std::max(1.0, static_cast<double>(settings.reach)),
 	                         static_cast<double>(settings.tolerance), static_cast<double>(settings.leastSlope)};
 	auto const step{std::clamp(static_cast<double>(settings.step), 1.0, options.length / 2.0)};
-	auto const &modifiers{m_streamer.modifiers()};
-	auto const cutAlong{track_bed_modifiers()};
+	auto const &modifiers{streamer.modifiers()};
+	auto const cutAlong{trackBedModifiers()};
 	if (cutAlong.empty())
 	{
-		m_terrain_status = STR_C("No formation modifier there");
+		status = STR_C("No formation modifier there");
 		return;
 	}
 
@@ -388,21 +388,21 @@ void editor_mode::cut_track_bed()
 	std::vector<track_bed::Piece> pieces;
 	std::unordered_map<std::size_t, double> reachOf;
 	for (auto const index : cutAlong)
-		reachOf.emplace(index, cutModifier(m_streamer, grid, modifiers[index], index, options, step, pieces));
+		reachOf.emplace(index, cutModifier(streamer, grid, modifiers[index], index, options, step, pieces));
 
 	// the pieces cut before along the modifiers cut now go, the new ones take their place
-	auto patches{m_streamer.patches()};
+	auto patches{streamer.patches()};
 	OldPieces const old{grid, reachOf, farthest};
 	auto const replaced = [&old](heightmap::surface_patch const &patch) { return old.Replaced(patch); };
 	std::vector<heightmap::surface_patch> cleared;
 	std::ranges::copy_if(patches, std::back_inserter(cleared), replaced);
 	std::erase_if(patches, replaced);
 	std::vector<std::size_t> madeNow;
-	auto const [bed, slopes]{track_bed_patches(pieces, patches, madeNow)};
-	terrain_history_step();
-	repaint_patches(std::move(patches), madeNow, cleared);
-	terrain_history_step();
-	m_patch_selected = -1;
-	m_terrain_status = cutStatus(cutAlong.size(), bed, slopes, cleared.size());
-	WriteLog("Editor: " + m_terrain_status);
+	auto const [bed, slopes]{trackBedPatches(pieces, patches, madeNow)};
+	services.terrain_history_step();
+	repaintPatches(std::move(patches), madeNow, cleared);
+	services.terrain_history_step();
+	patchSelected = -1;
+	status = cutStatus(cutAlong.size(), bed, slopes, cleared.size());
+	WriteLog("Editor: " + status);
 }

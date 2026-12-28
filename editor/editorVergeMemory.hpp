@@ -47,11 +47,13 @@ struct Sheet
 Sheet PaintOf(heightmap::chunk_data const &chunk);
 Sheet GrassOf(heightmap::chunk_data const &chunk);
 
-// of the samples where the two are the same nothing is remembered: they hold nothing
+// what a strip made of the samples it lies on; elsewhere the sheets hold nothing
 struct Trace
 {
 	Sheet before;
 	Sheet made;
+	// 1 at the samples the strip lies on and found just as it would have made them: before and made are the same there, and hold what it is
+	Sheet same;
 	bool operator==(Trace const &) const = default;
 };
 struct ChunkMemory
@@ -102,8 +104,14 @@ struct TakenBack
 // others: of the other strips on the chunk; what one of them made over this one is left as well, and isn't told as changed by hand
 TakenBack TakeBack(heightmap::chunk_data const &now, ChunkMemory const &memory, std::function<bool(glm::dvec2 const &)> const &taken, bool keep, std::vector<ChunkMemory const *> const &others = {});
 // what to remember of the chunk laid: start as TakeBack() gave it, laid as it is now. Of the samples kept the old memory stays, so
-// they're told as changed by hand the next time too; but not where the place is taken now
-ChunkMemory Remembered(TakenBack const &start, heightmap::chunk_data const &laid, ChunkMemory const &old, std::function<bool(glm::dvec2 const &)> const &taken);
+// they're told as changed by hand the next time too; but not where the place is taken now. covered: whether the strip lays a texture,
+// or its grass, at a place: where that changed nothing, it's remembered as well, to tell what is changed there by hand later
+struct Covered
+{
+	std::function<bool(glm::dvec2 const &)> paint;
+	std::function<bool(glm::dvec2 const &)> grass;
+};
+ChunkMemory Remembered(TakenBack const &start, heightmap::chunk_data const &laid, ChunkMemory const &old, std::function<bool(glm::dvec2 const &)> const &taken, Covered const &covered = {});
 
 // Where a strip was laid over another one, it remembers what that one made as the ground there was before. Once the other one is
 // taken back there, it's the ground from before both: gone is what the other one remembered, still what it remembers now

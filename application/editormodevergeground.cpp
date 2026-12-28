@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/editormodeshared.h"
+#include "application/editormodeterrainmodel.h"
 #include "application/editormodevergeline.h"
 #include "application/editoruilayer.h"
 #include "editor/editorGeometry.hpp"
@@ -149,7 +150,8 @@ class VergeLayer
 			m_streamer.CoverChunk(key, start.data);
 		layZones(key);
 		auto const laid{m_streamer.chunk(key, true)->shared()};
-		auto memory{verge::Remembered(start, *laid, old, m_taken)};
+		verge::Covered const covered{[this, &key](glm::dvec2 const &at) { return painted(key, at); }, [this, &key](glm::dvec2 const &at) { return grassed(key, at); }};
+		auto memory{verge::Remembered(start, *laid, old, m_taken, covered)};
 		if (false == (verge::PaintOf(*found) == verge::PaintOf(*laid)) || false == (verge::GrassOf(*found) == verge::GrassOf(*laid)))
 			++m_changed;
 		m_unknown += start.unknown ? 1 : 0;
@@ -195,6 +197,26 @@ class VergeLayer
 		if (false == place.known)
 			place = placeOf(at);
 		use(place.shares);
+	}
+
+	// whether a zone lays its texture at the place, or has the grass there its own way
+	bool painted(Key const &key, glm::dvec2 const &at)
+	{
+		auto any{false};
+		withShares(key, at, [this, &any](std::vector<double> const &Shares) {
+			for (std::size_t zone = 0; zone < m_covers.size() && false == any; ++zone)
+				any = m_painted[zone] && verge::PaintAmount(Shares, m_painted, zone) > 0.0;
+		});
+		return any;
+	}
+	bool grassed(Key const &key, glm::dvec2 const &at)
+	{
+		auto any{false};
+		withShares(key, at, [this, &any](std::vector<double> const &Shares) {
+			for (std::size_t zone = 0; zone < Shares.size() && false == any; ++zone)
+				any = m_covers[zone].grass != VergeCover::Grass::left && Shares[zone] > 0.0;
+		});
+		return any;
 	}
 
 	void layZones(Key const &key)
@@ -344,9 +366,9 @@ std::vector<track_bed::Axis> editor_mode::verge_beds(VergeTool::Line const &Line
 			beds.push_back(track_bed::Resampled(run, axisStep));
 		run.clear();
 	};
-	auto const places{nmt_track_places(axisStep)};
+	auto const places{terrainModel->TrackPlaces(axisStep)};
 	// the strips start at the foot of the ballast, not past the shoulder the ground is shaped with
-	auto const shoulder{nmt_shoulder()};
+	auto const shoulder{terrainModel->Shoulder()};
 	nmt_place const *before{nullptr};
 	for (auto const &place : places)
 	{
@@ -438,7 +460,7 @@ VergeTool::Laid editor_mode::verge_lay(VergeTool::Order const &Order)
 {
 	if (false == m_streamer.active())
 		return {{}, STR("The scenery has no terrain to lay the strips on")};
-	if (nmt_busy())
+	if (terrainModel->IsBusy())
 		return {{}, STR("The terrain is being loaded from the model: lay the strips once it's done")};
 	auto const book{verge_book()};
 	auto const *old{book->Find(Order.id)};
@@ -498,7 +520,7 @@ VergeTool::Laid editor_mode::verge_lay(VergeTool::Order const &Order)
 		for (auto const &key : along)
 			std::ranges::copy_if(strip.Plants(heightmap::chunk_corner(key), heightmap::chunk_corner(key) + heightmap::chunk_size), std::back_inserter(planting.plants), free);
 	}
-	if (old == nullptr && memory->empty() && planting.plants.empty())
+	if (old == nullptr && layer.Changed() == 0 && planting.plants.empty())
 	{
 		terrain_history_step(); // the palette may have a new texture
 		return {{}, STR("Nothing was laid: the zones have nothing to put there, or the ground is so already")};
@@ -518,6 +540,8 @@ VergeTool::Laid editor_mode::verge_lay(VergeTool::Order const &Order)
 
 	auto status{format(STR_C("Laid on %zu chunks of the terrain, with %zu models. Ctrl+Z takes it back"), layer.Changed(), models)};
 	auto const add = [&status](std::string const &Line) { status += "\n" + Line; };
+	if (old != nullptr && old->memory == nullptr)
+		add(STR("What the ground was before these strips isn't known any more (verge.mem is missing or broken): what was changed by hand under them couldn't be told and was laid over"));
 	if (layer.Left() + planted.left > 0)
 		add(format(STR_C("Changed by hand and left so: about %zu m\xC2\xB2 of the ground, %zu models moved or removed"), layer.Left(), planted.left));
 	if (planted.skipped > 0)
@@ -536,7 +560,7 @@ std::string editor_mode::verge_remove(std::string const &Id, bool const Keep)
 {
 	auto const known{verge_book()};
 	auto const *strip{known->Find(Id)};
-	if (strip == nullptr || nmt_busy())
+	if (strip == nullptr || terrainModel->IsBusy())
 		return STR("The strips can't be removed now");
 	terrain_history_step();
 	static verge::Memory const nothing;

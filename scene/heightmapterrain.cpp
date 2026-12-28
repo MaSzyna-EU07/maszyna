@@ -2245,6 +2245,26 @@ std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
 	return result;
 }
 
+double water_body::level_near(glm::dvec2 const &Place) const
+{
+	auto nearest{std::numeric_limits<double>::max()};
+	auto found{level};
+	for (std::size_t i = 0; i < levels.size(); ++i)
+		if (auto const distance{glm::distance(Place, 0.5 * (outline[i] + outline[outline.size() - 1 - i]))}; distance < nearest)
+		{
+			nearest = distance;
+			found = levels[i];
+		}
+	return found;
+}
+
+void water_body::move_to(double const Level)
+{
+	for (auto &along : levels)
+		along += Level - level;
+	level = Level;
+}
+
 std::vector<std::uint32_t> water_triangles(water_body const &Water)
 {
 	if (Water.levels.empty())

@@ -54,6 +54,7 @@ template <typename Type_> void parse(std::string_view const Text, Type_ &Out)
 
 const std::string origin_prefix{"ortho_origin@"};
 const std::string sheets_prefix{"nmt_sheets@"};
+const std::string photos_prefix{"photo_folder@"}; // a line for each folder
 const std::string catenary_prefix{"catenary_file@"};
 const std::string offset_prefix{"nmt_offset@"};
 
@@ -378,6 +379,11 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 {
 	if (Key.starts_with("terrain_brush_"))
 		readBrush(m_terrain_brushes, Key, Value);
+	else if (Key.starts_with(photos_prefix))
+	{
+		if (auto &folders{m_photo_folders[Key]}; std::ranges::find(folders, decoded(Value)) == folders.end())
+			folders.push_back(decoded(Value));
+	}
 	else if (Key.starts_with(sheets_prefix))
 	{
 		if (auto const sheets{readSheets(Value)})
@@ -480,6 +486,9 @@ void editorSettings::writeSceneries(std::ostream &Stream) const
 		Stream << scenery << " " << origin.first << ";" << origin.second << "\n";
 	for (auto const &[scenery, offset] : m_terrain_model_offsets)
 		Stream << scenery << " " << offset.first << ";" << (offset.second ? 1 : 0) << "\n";
+	for (auto const &[scenery, folders] : m_photo_folders)
+		for (auto const &folder : folders)
+			Stream << scenery << " " << encoded(folder) << "\n";
 	for (auto const &[scenery, sheet] : m_sheets)
 	{
 		auto folder = sheet.folder;
@@ -553,6 +562,17 @@ void editorSettings::terrain_model_offset(std::string const &Scenery, double Off
 		m_terrain_model_offsets.erase(scenery_key(offset_prefix, Scenery));
 	else
 		m_terrain_model_offsets[scenery_key(offset_prefix, Scenery)] = {Offset, Fitted};
+}
+
+std::vector<std::string> editorSettings::photo_folders(std::string const &Scenery) const
+{
+	auto const found{m_photo_folders.find(scenery_key(photos_prefix, Scenery))};
+	return found == m_photo_folders.end() ? std::vector<std::string>{} : found->second;
+}
+
+void editorSettings::photo_folders(std::string const &Scenery, std::vector<std::string> Folders)
+{
+	m_photo_folders[scenery_key(photos_prefix, Scenery)] = std::move(Folders);
 }
 
 editorSettings::nmt_sheets editorSettings::sheets(std::string const &Scenery) const

@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "scene/sceneeditor.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "vehicle/Camera.h"
 #include "model/AnimModel.h"
 #include "world/Track.h"

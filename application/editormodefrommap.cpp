@@ -187,14 +187,17 @@ void warning(std::string const &Text)
 	ImGui::PopStyleColor();
 }
 
-// the county from the answer of the service: its status, 0, then teryt|name
-std::string countyOf(std::string_view const Answer)
+// the county from the answer of the service: its status, 0, then teryt|name; empty: there's none at the place, which it tells by -1 and
+// "brak wynik\xC3\xB3w". None: an answer which tells nothing
+std::optional<std::string> countyOf(std::string_view const Answer)
 {
+	if (Answer.starts_with("-1 brak wynik"))
+		return std::string{};
 	auto const line{Answer.find('\n')};
 	if (false == Answer.starts_with("0") || line == std::string_view::npos)
-		return {};
+		return std::nullopt;
 	auto const code{Answer.substr(line + 1, 4)};
-	return geo_data::TerytValid(code) ? std::string{code} : std::string{};
+	return geo_data::TerytValid(code) ? std::optional{std::string{code}} : std::nullopt;
 }
 
 } // namespace
@@ -280,7 +283,13 @@ bool MapImport::findCounties(std::vector<glm::dvec2> const &Places, std::vector<
 			std::vector<std::uint8_t> body;
 			if (false == client.get(std::format("https://uldk.gugik.gov.pl/?request=GetCountyByXY&xy={},{}&result=teryt,county", place.first, place.second), body, Error, [this]() { return m_stop.load(); }))
 				return false;
-			known = m_counties.try_emplace(place, countyOf(std::string{body.begin(), body.end()})).first;
+			auto const county{countyOf(std::string{body.begin(), body.end()})};
+			if (false == county.has_value())
+			{
+				Error = STR("the service of the counties gave an answer which can't be read");
+				return false;
+			}
+			known = m_counties.try_emplace(place, *county).first;
 		}
 		if (false == known->second.empty())
 			found.insert(known->second);
@@ -443,18 +452,23 @@ MapImport::Reading MapImport::read(glm::dvec2 const &Origin, Rectangle const &Of
 	std::vector<glm::dvec2> places;
 	if (Chunks.empty())
 	{
-		// the crossings of a grid over the area and round it
+		// the corners of the area, the middles of its sides and its own, and the crossings of a grid over it and round it
+		auto const exact{boxOf(Of, Origin, 0.0)};
+		for (int i = 0; i < 9; ++i)
+			places.push_back(exact.low + (exact.high - exact.low) * glm::dvec2{0.5 * (i % 3), 0.5 * (i / 3)});
 		auto const box{boxOf(Of, Origin, margin)};
 		auto const extent{glm::max(box.high.x - box.low.x, box.high.y - box.low.y)};
 		auto const step{std::max(1000.0, std::ceil(extent / 8000.0) * 1000.0)};
-		for (auto x{std::floor(box.low.x / step)}; x <= std::ceil(box.high.x / step); x += 1.0)
-			for (auto y{std::floor(box.low.y / step)}; y <= std::ceil(box.high.y / step); y += 1.0)
-				places.emplace_back(x * step, y * step);
+		auto const low{glm::ivec2{glm::floor(box.low / step)}};
+		auto const high{glm::ivec2{glm::ceil(box.high / step)}};
+		for (auto x{low.x}; x <= high.x; ++x)
+			for (auto y{low.y}; y <= high.y; ++y)
+				places.push_back(step * glm::dvec2{x, y});
 	}
 	else
 	{
 		// a chunk of each block of them
-		int constexpr side{12};
+		int constexpr side{6};
 		std::set<heightmap::chunk_key> blocks;
 		for (auto const &[x, z] : Chunks)
 			if (blocks.emplace(static_cast<int>(std::floor(static_cast<double>(x) / side)), static_cast<int>(std::floor(static_cast<double>(z) / side))).second)
@@ -519,6 +533,17 @@ void MapImport::finishReading()
 	WriteLog(std::format("Editor: the map read: {} roads, {} kinds of greenery, {} tracks {}", m_roads.size(), m_greenery.size(), m_tracks.size(), m_error));
 }
 
+void MapImport::forget()
+{
+	m_greenery.clear();
+	m_tracks.clear();
+	m_ponds.clear();
+	m_streams.clear();
+	m_bridges.clear();
+	m_remarks.clear();
+	takeRoads({});
+}
+
 void MapImport::takeRoads(std::vector<geo_data::Feature> const &Roadways)
 {
 	// the groups ticked before stay so in another place
@@ -554,9 +579,22 @@ void MapImport::takeRoads(std::vector<geo_data::Feature> const &Roadways)
 	}
 }
 
+// whether the scenery was moved on the map since it was read: what was read isn't where it's drawn any more
+bool MapImport::moved() const
+{
+	auto const origin{georeference::scenery_origin()};
+	return false == origin.has_value() || glm::dvec2{origin->y, origin->x} != m_origin;
+}
+
 void MapImport::update()
 {
 	finishReading();
+	if (m_ready && moved() && false == working())
+	{
+		m_ready = false;
+		m_readFor = {};
+		forget();
+	}
 	if (m_laying.has_value())
 	{
 		layNext();
@@ -1077,8 +1115,12 @@ void MapImport::makeWaters(bool const Streams)
 			if (Streams && false == streamWanted(feature))
 				continue;
 			Water::Shape shape{.width = Streams ? widthOf(feature) : 0.0, .name = std::string{geo_data::DetailOf(feature, "nazwa")}};
-			for (auto const &point : feature.parts.front())
-				shape.line.push_back(swapped(point, m_origin));
+			for (std::size_t part = 0; part < (Streams ? 1 : feature.parts.size()); ++part)
+			{
+				auto &line{part == 0 ? shape.line : shape.islands.emplace_back()};
+				std::ranges::transform(feature.parts[part], std::back_inserter(line), [this](glm::dvec2 const &Point) { return swapped(Point, m_origin); });
+			}
+			std::erase_if(shape.islands, [](std::vector<glm::dvec2> const &Island) { return Island.size() < 4; });
 			order.shapes.push_back(std::move(shape));
 		}
 		if (false == order.shapes.empty())

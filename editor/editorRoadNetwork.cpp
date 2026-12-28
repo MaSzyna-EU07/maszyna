@@ -171,6 +171,7 @@ class Planner
 	void addLink(std::size_t Road, Line Points);
 	void fence();
 	void fenceLink(std::size_t At);
+	std::vector<char> bridgesWithin() const;
 	void leaveLaid();
 	std::vector<Stretch> freeOf(Link const &Of) const;
 	void addPart(Link const &Of, double From, double To);
@@ -382,9 +383,36 @@ void Planner::fence()
 {
 	if (false == m_ground.within.has_value())
 		return;
-	auto const count{m_links.size()};
-	for (std::size_t i = 0; i < count; ++i)
-		fenceLink(i);
+	auto const whole{bridgesWithin()};
+	for (std::size_t i = 0; i < whole.size(); ++i)
+		if (whole[i] == 0)
+			fenceLink(i);
+}
+
+// the links of the bridges which reach into the rectangle, each bridge with all of the links it goes on in
+std::vector<char> Planner::bridgesWithin() const
+{
+	std::vector<char> within(m_links.size(), 0);
+	std::vector<std::size_t> found;
+	auto const take = [this, &within, &found](std::size_t const At) {
+		if (within[At] != 0 || false == roadOf(At).raised)
+			return;
+		within[At] = 1;
+		found.push_back(At);
+	};
+	for (std::size_t i = 0; i < m_links.size(); ++i)
+		if (roadOf(i).raised && false == crossingsOf(m_links[i].points, *m_ground.within).empty())
+			take(i);
+	while (false == found.empty())
+	{
+		auto const nodes{m_links[found.back()].nodes};
+		found.pop_back();
+		for (auto const node : nodes)
+			if (node != none)
+				for (auto const &end : m_nodes[node].ends)
+					take(end.link);
+	}
+	return within;
 }
 
 // the parts of the link with no road laid there yet, from and to along it
@@ -395,7 +423,7 @@ std::vector<Stretch> Planner::freeOf(Link const &Of) const
 		return {{0.0, length, false}};
 	auto const laidAt = [this, &Of, length](double const Place) {
 		auto const part{partOf(Of.points, 0.0, std::clamp(Place, 0.01, length))};
-		return false == part.empty() && m_ground.laid(part.back());
+		return false == part.empty() && m_ground.laid(part.back(), Of.road);
 	};
 	std::vector<Stretch> stretches{{0.0, 0.0, laidAt(0.0)}};
 	auto const steps{std::max(2, static_cast<int>(std::ceil(length / laidStep)))};

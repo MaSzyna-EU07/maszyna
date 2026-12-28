@@ -36,7 +36,7 @@ class FieldPhotosTool final : public editor_tool
 		std::function<glm::dvec3()> cameraPosition;
 		std::function<glm::vec3()> cameraAngle; // pitch, yaw, roll
 		std::function<void(glm::dvec3 const &Position, glm::vec3 const &Angle)> placeCamera;
-		std::function<double(glm::dvec2 const &Plan)> groundHeight; // at x, z
+		std::function<std::optional<double>(glm::dvec2 const &Plan, bool Load)> groundHeight; // at x, z; Load: from the file of the terrain when it isn't in memory
 	};
 
 	explicit FieldPhotosTool(Host Editor) : m_editor{std::move(Editor)} {}
@@ -61,6 +61,7 @@ class FieldPhotosTool final : public editor_tool
 	{
 		double ground{0.0};
 		std::optional<glm::dvec2> of; // the place the ground was asked at
+		bool known{false}; // false: there's no terrain there, and the height is the one of the camera
 	};
 
 	void readKept();
@@ -78,6 +79,7 @@ class FieldPhotosTool final : public editor_tool
 	glm::dvec2 planOf(glm::dvec2 const &Place) const;
 	glm::dvec2 placeOf(glm::dvec2 const &Plan) const;
 	double groundOf(std::size_t Index);
+	void loadGround(std::size_t Index); // read from the file of the terrain where the camera hasn't been yet
 
 	void renderFolder();
 	void renderPhotos();

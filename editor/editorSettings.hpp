@@ -88,6 +88,9 @@ public:
 	double nmt_shallower() const { return m_nmt_shallower; }
 	void nmt_shallower(double Height) { m_nmt_shallower = Height; }
 	void sheets(std::string const &Scenery, nmt_sheets const &Sheets);
+	// the folders the field photos of the scenery are in on this computer: the file beside the scenery has only their names
+	std::vector<std::string> photo_folders(std::string const &Scenery) const;
+	void photo_folders(std::string const &Scenery, std::vector<std::string> Folders);
 
 	// the catenary file the editor puts new poles into, kept per scenery; empty: it follows the active layer
 	std::string catenary_file(std::string const &Scenery) const;
@@ -197,6 +200,7 @@ private:
 	camera_settings m_camera;
 	std::map<std::string, std::pair<double, double>, std::less<>> m_orthophoto_origins;
 	std::map<std::string, nmt_sheets, std::less<>> m_sheets;
+	std::map<std::string, std::vector<std::string>, std::less<>> m_photo_folders;
 	std::map<std::string, std::string, std::less<>> m_catenary_files;
 	std::set<std::string, std::less<>> m_catenary_muted;
 	double m_nmt_shallower{0.0};

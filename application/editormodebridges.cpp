@@ -9,7 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "application/editormodeshared.h"
+#include "application/editormodeterrainmodel.h"
 #include "application/editoruilayer.h"
 #include "editor/editorBridgePlan.hpp"
 #include "editor/editorGeometry.hpp"
@@ -19,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
@@ -278,7 +281,10 @@ std::string deckFile(TAnimModel const &Of)
 	auto path{Of.Model()->NameGet()};
 	if (false == path.starts_with("models/"))
 		path = "models/" + path;
-	return path + ".deck";
+	path += ".deck";
+	// the name of a model is in lower case, its folder needn't be
+	auto cased{FileCased(path)};
+	return cased.empty() ? path : cased;
 }
 
 // whether a bridge is put up there already, though what goes over it may have been laid since and moved this one a little
@@ -299,7 +305,7 @@ bool clearOf(std::vector<MapImport::Bridge::Under> const &Ways, glm::dvec2 const
 
 } // namespace
 
-bridge_plan::Decks editor_mode::bridge_decks()
+bridge_plan::Decks BridgeDecks()
 {
 	std::vector<bridge_plan::Deck> decks;
 	for (auto const *model : simulation::Instances.sequence())
@@ -417,7 +423,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		boxes.push_back(boxOf(bridge.line));
 	std::vector<Way> ways;
 	addRoads(boxes, ways);
-	auto const usual{nmt_usual_bed()};
+	auto const usual{terrainModel->UsualBed()};
 	std::vector<nmt_place> places;
 	for (auto *track : simulation::Paths.sequence())
 	{
@@ -429,7 +435,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 			for (auto const &point : track->m_paths[path].points)
 				box.add({point.x, point.z});
 			if (reaches(box, boxes))
-				nmt_path_places(track, path, pointStep, usual, 0.0, 0.3, places);
+				terrainModel->PathPlaces(track, path, pointStep, usual, 0.0, 0.3, places);
 		}
 	}
 	std::ranges::transform(places, std::back_inserter(ways), [](nmt_place const &Place) { return Way{{Place.position.x, Place.formation + underSurface, Place.position.z}, Place.half_width, true}; });
@@ -445,7 +451,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		std::vector<bridge_plan::GroundPoint> ground;
 	};
 	std::vector<Planned> planned;
-	auto decks{bridge_decks().All()};
+	auto decks{BridgeDecks().All()};
 	for (auto const &bridge : Order.bridges)
 	{
 		Planned plan{.carries = bridge.footbridge ? bridge_plan::Carries::path : bridge_plan::Carries::road};
@@ -507,14 +513,13 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 	terrain_history_step();
 	forget_ground();
 
-	auto const &tool{m_roadtool};
 	auto const models{structures_folder()};
 	auto const folder{"models/" + models};
 	EditorSnapshot step;
 	step.action = EditorSnapshot::Action::Array;
 	for (auto const &plan : planned)
 	{
-		bridge_plan::Site site{.deck = plan.deck, .carries = plan.carries, .material = tool.structure_material, .steel = tool.structure_steel, .tile = tool.structure_tile};
+		bridge_plan::Site site{.deck = plan.deck, .carries = plan.carries, .material = roadTool->StructureMaterial(), .steel = roadTool->StructureSteel(), .tile = roadTool->StructureTile()};
 		site.ground = [&ground, &plan](glm::dvec2 const &Place) {
 			auto height{plan.at.y};
 			ground(Place, height);
@@ -523,7 +528,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		site.open = [&open, &plan](glm::dvec2 const &Place) { return open(Place) && clearOf(plan.source->under, Place); };
 		crossing::result made;
 		made.mesh = bridge_plan::Build(site).mesh;
-		auto *model{structure_write(folder, models, plan.name, plan.at, made)};
+		auto *model{roadTool->WriteStructure(folder, models, plan.name, plan.at, made)};
 		if (model == nullptr)
 		{
 			++result.left;

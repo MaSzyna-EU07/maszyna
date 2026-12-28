@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "utilities/workerpool.h"
+#include "world/unreferrednames.h"
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
@@ -118,6 +119,7 @@ public:
 	}
 	bool Text() const override { return true; }
 	std::string_view Reason() const override { return reason; }
+	std::string_view Words() const override { return text; }
 	std::string_view Kind() const override {
 		if (instance.has_value())
 			return "instance of a prefab";
@@ -160,6 +162,9 @@ struct included_body {
 	std::string refusal;
 	// of a definition, its parameters as declared, with the values an include without them takes (world_source_prefab::Declaration)
 	std::vector<world_source_prefab::Declaration> declared;
+	// of a definition, whether an instance of it may make a model of a name of its own, rather than one with no name or one made of the
+	// parameters, which the compile leaves in the logic; so where it includes another file too
+	bool ownNames{true};
 };
 
 // what the load read of the included files: their bodies, by the files they are read from (the definitions in the store, the stored
@@ -234,6 +239,19 @@ std::string piecesOf(std::vector<world_source_record::Piece> const &pieces, incl
 	return {};
 }
 
+// whether the piece of a definition may make a model of a name of its own (included_body::ownNames)
+bool ownName(body_piece const &piece) {
+	if (piece.instance.has_value() || piece.tag == world_source_scenario::include_tag)
+		return true;
+	if (piece.tag != world_source_scenery::model_tag)
+		return false;
+	Fields values{piece.values};
+	static_cast<void>(values.Real());
+	static_cast<void>(values.Real());
+	std::string const name{values.Lowered()};
+	return name != "none" && name.find("(p") == std::string::npos;
+}
+
 // the body of the definition in its file of the store
 std::shared_ptr<included_body const> readDefinition(std::string const &file, std::uint64_t const definition) {
 	auto body{std::make_shared<included_body>()};
@@ -249,6 +267,7 @@ std::shared_ptr<included_body const> readDefinition(std::string const &file, std
 		body->refusal = "the body of its definition can't be read";
 	else
 		body->refusal = piecesOf(pieces, *body);
+	body->ownNames = false == body->refusal.empty() || std::ranges::any_of(body->pieces, ownName);
 	body->source = read.source;
 	body->nested = std::move(read.nested);
 	body->declared = std::move(read.declared);
@@ -319,6 +338,7 @@ public:
 	}
 	bool Text() const override { return false == textReason.empty(); }
 	std::string_view Reason() const override { return textReason; }
+	std::span<std::unique_ptr<Statement> const> Inner() const override { return statements; }
 	std::string_view Kind() const override { return instance.has_value() ? "instance of a prefab" : "include"; }
 
 	// the file as the parser names it, which the origins of the statements view
@@ -492,6 +512,8 @@ std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const
 	auto &store{templates()};
 	auto const stored{world_source_prefab::StoreName(Global.asCurrentSceneryPath, instance.definition)};
 	auto const body{kept(store.bodies, stored, [&stored, &instance]() { return readDefinition(FileOnDiskQuiet(stored), instance.definition); })};
+	if (OnlySearching() && false == body->ownNames)
+		return std::make_unique<left_out_statement>(where);
 	auto name{Global.asCurrentSceneryPath + file};
 	auto const onDisk{kept(store.files, name, [&name]() { return hashOnDisk(name); })};
 	if (onDisk.has_value() && *onDisk != body->source) {
@@ -1063,10 +1085,114 @@ std::vector<std::string> &streamedNames() {
 void StreamNames(std::vector<std::string> Names) {
 	std::ranges::sort(Names);
 	streamedNames() = std::move(Names);
+	MakeAtStart({});
 }
 
 bool Streamed(std::string_view const Name) {
 	return std::ranges::binary_search(streamedNames(), Name, std::less<>{});
+}
+
+void KeepFromStreaming(std::span<std::string const> const Names) {
+	std::erase_if(streamedNames(), [Names](std::string const &name) { return std::ranges::binary_search(Names, name); });
+}
+
+namespace {
+
+// calls Visit with each statement of the region
+void eachStatement(ReadRegion const &region, std::function<void(Statement &)> const &visit) {
+	for (auto const &run : region.runs) {
+		for (auto const &statement : run.statements)
+			visit(*statement);
+	}
+}
+
+} // namespace
+
+LeftModels ModelsLeft(std::span<std::unique_ptr<ReadRegion> const> const Regions) {
+	LeftModels left;
+	auto const note{[&left](Statement const &statement) {
+		if (auto const name{statement.ModelName()}; false == name.empty() && Streamed(name) && false == left.names.emplace(name).second)
+			left.repeated.emplace(name);
+	}};
+	for (auto const &region : Regions)
+		eachStatement(*region, note);
+	return left;
+}
+
+void VisitStatements(ReadRegion const &Region, std::function<bool(Statement const &)> const &Wanted, std::function<void()> const &Begin,
+                     std::function<void(Statement &)> const &Make) {
+	for (auto const &run : Region.runs) {
+		if (std::ranges::none_of(run.statements, [&Wanted](std::unique_ptr<Statement> const &statement) { return Wanted(*statement); }))
+			continue;
+		Begin();
+		for (auto const &statement : run.statements) {
+			auto const wanted{Wanted(*statement)};
+			if (false == wanted && false == statement->Places())
+				continue;
+			Make(*statement);
+			if (wanted)
+				Count(*statement);
+		}
+	}
+}
+
+bool MakesModel(Statement const &Made, NameTest const &Wanted) {
+	if (auto const name{Made.ModelName()}; false == name.empty() && Wanted(name))
+		return true;
+	return std::ranges::any_of(Made.Inner(), [&Wanted](std::unique_ptr<Statement> const &inner) { return MakesModel(*inner, Wanted); });
+}
+
+namespace {
+
+bool &onlySearching() {
+	thread_local bool searching{false};
+	return searching;
+}
+
+// the file of the tile read, where it makes a model looked for
+FoundTile searchTile(std::size_t const file, std::string const &package, std::string const &name, NameTest const &wanted) {
+	FoundTile found{file, nullptr, false};
+	onlySearching() = true;
+	auto region{ReadRegionFile(package, name)};
+	onlySearching() = false;
+	auto models{false};
+	eachStatement(*region, [&found, &models, &wanted](Statement const &statement) {
+		models = models || MakesModel(statement, wanted);
+		found.text = found.text || unreferred_names::AnyModel(statement.Words(), wanted);
+	});
+	// one which can't be read is told of as it's streamed. a tile to be made whole is read again, with the instances of the prefabs the
+	// search passes over
+	if (region->failure.empty() && (models || found.text))
+		found.region = found.text ? ReadRegionFile(package, name) : std::move(region);
+	return found;
+}
+
+std::set<std::string, std::less<>> &madeAtStart() {
+	static std::set<std::string, std::less<>> names;
+	return names;
+}
+
+} // namespace
+
+bool OnlySearching() {
+	return onlySearching();
+}
+
+std::vector<FoundTile> FindModels(std::span<std::pair<std::string, std::string> const> const Files, NameTest const &Wanted) {
+	std::vector<FoundTile> found(Files.size());
+	worker_pool pool{std::chrono::microseconds{0}};
+	pool.run(Files.size(), worker_pool::capacity(), [&found, Files, &Wanted](std::size_t const index) { found[index] = searchTile(index, Files[index].first, Files[index].second, Wanted); });
+	std::erase_if(found, [](FoundTile const &tile) { return tile.region == nullptr; });
+	return found;
+}
+
+void MakeAtStart(std::set<std::string, std::less<>> Names) {
+	madeAtStart() = std::move(Names);
+}
+
+bool MadeAtStart(Statement const &Made) {
+	auto const &names{madeAtStart()};
+	return false == names.empty() && MakesModel(Made, [&names](std::string_view const name) { return names.contains(name); });
 }
 
 void Log(Census const &Done) {

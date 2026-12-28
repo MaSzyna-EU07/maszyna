@@ -680,3 +680,35 @@ TEST_CASE("bridge from the map: the ground is taken from in the deck, the piers 
 	CHECK_FALSE(bridge_plan::Clear(site.deck, 1.0, {1.0, 0.0}, height)); // the earth by the abutment
 	CHECK_FALSE(bridge_plan::Clear(site.deck, 1.0, {30.0, 6.0}, height)); // beside the bridge
 }
+
+TEST_CASE("geo layers: an island in a pond stays dry and over the water")
+{
+	water_plan::Plan const plan{.line = {{0.0, 0.0}, {60.0, 0.0}, {60.0, 60.0}, {0.0, 60.0}}, .islands = {{{20.0, 20.0}, {40.0, 20.0}, {40.0, 40.0}, {20.0, 40.0}, {20.0, 20.0}}}, .levels = {10.0}, .depth = 2.0, .grid = 2.0};
+	auto height{11.0f};
+	CHECK(plan.Dig({10.0, 30.0}, height));
+	CHECK(height == doctest::Approx(8.0));
+	height = 11.0f;
+	CHECK_FALSE(plan.Dig({30.0, 30.0}, height));
+	CHECK_FALSE(plan.Raise({30.0, 30.0}, height));
+	// the middle of it, further from the shore than the ground is raised elsewhere
+	height = 9.0f;
+	CHECK(plan.Raise({30.0, 30.0}, height));
+	CHECK(height > 10.0f);
+	height = 9.0f;
+	CHECK_FALSE(plan.Raise({-20.0, 30.0}, height));
+	auto const wet{plan.Wet()};
+	CHECK(geometry::point_in_polygon(wet, {10.0, 30.0}));
+	CHECK(geometry::point_in_polygon(wet, {50.0, 11.0}));
+	CHECK_FALSE(geometry::point_in_polygon(wet, {30.0, 31.0}));
+	CHECK_FALSE(geometry::point_in_polygon(wet, {-1.0, 30.0}));
+}
+
+TEST_CASE("geo layers: a stream moved to another level keeps its fall")
+{
+	heightmap::water_body stream{.level = 10.0, .outline = {{0.0, 1.0}, {10.0, 1.0}, {10.0, -1.0}, {0.0, -1.0}}, .levels = {12.0, 10.0}};
+	CHECK(stream.level_near({1.0, 0.0}) == doctest::Approx(12.0));
+	stream.move_to(15.0);
+	CHECK(stream.level == doctest::Approx(15.0));
+	CHECK(stream.level_at(0) == doctest::Approx(17.0));
+	CHECK(stream.level_near({9.0, 0.0}) == doctest::Approx(15.0));
+}

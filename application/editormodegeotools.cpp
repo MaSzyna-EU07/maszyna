@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderoad.h"
+#include "application/editormoderails.h"
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
 #include "editor/editorGeometry.hpp"
@@ -211,14 +213,14 @@ MapImport::Host editor_mode::map_import_host()
 	host.chunkThere = [this](heightmap::chunk_key const &Key) { return m_streamer.exists(Key); };
 	host.height = [this](glm::dvec2 const &Plan, bool const Load, double &Height) { return m_streamer.height_at(Plan.x, Plan.y, Height, Load); };
 	host.groundUnder = [this](glm::dvec2 const &Plan, double &Height) { return m_streamer.ground_at(Plan.x, Plan.y, Height); };
-	host.roadOffset = [this] { return m_roadtool.offset; };
+	host.roadOffset = [this] { return roadTool->Offset(); };
 	host.keepRoads = [this](editor_road::record Record) { push_road_snapshot(std::move(Record)); };
 	host.chooseSet = [this](char const *Label, model_set_ref &Set) { return ui()->nodebank().set_combo(Label, Set, STR_C("no set chosen")); };
 	host.modelsOf = [this](model_set_ref const &Set) { return ui()->nodebank().set_entries(Set).size(); };
 	host.openSets = [this] { run_command(editor_commands::command::model_sets); };
 	host.fill = [this](MapImport::Greenery const &Order) { return fill_from_map(Order); };
 	host.makeBridges = [this](MapImport::Bridges const &Order) { return bridges_from_map(Order); };
-	host.bridgeTextures = [this] { render_structure_textures(); };
+	host.bridgeTextures = [this] { roadTool->RenderStructureTextures(); };
 	host.makeWater = [this](MapImport::Water const &Order) { return water_from_map(Order); };
 	host.layTracks = [this](std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within) { return tracks_from_map(Tracks, Within); };
 	return host;
@@ -278,7 +280,7 @@ std::string editor_mode::fill_from_map(MapImport::Greenery const &Order)
 
 std::optional<water_plan::Plan> editor_mode::plan_pond(MapImport::Water::Shape const &Of)
 {
-	water_plan::Plan plan{.line = Of.line};
+	water_plan::Plan plan{.line = Of.line, .islands = Of.islands};
 	if (plan.line.size() > 1 && glm::distance(plan.line.front(), plan.line.back()) < 0.01)
 		plan.line.pop_back();
 	if (plan.line.size() < 3)
@@ -301,7 +303,7 @@ std::optional<water_plan::Plan> editor_mode::plan_pond(MapImport::Water::Shape c
 	auto const step{std::max(2.0, std::max(high.x - low.x, high.y - low.y) / 50.0)};
 	for (auto x{low.x}; x <= high.x; x += step) // NOSONAR: a double, the places needn't be exact
 		for (auto z{low.y}; z <= high.y; z += step) // NOSONAR: as above
-			if (geometry::point_in_polygon(plan.line, {x, z}))
+			if (geometry::point_in_polygon(plan.line, {x, z}) && false == plan.OnIsland({x, z}))
 				take({x, z});
 	if (ground.empty())
 		return std::nullopt;
@@ -412,7 +414,7 @@ std::size_t editor_mode::water_from_map(MapImport::Water const &Order)
 	rails.gather(1, 4.0);
 	roads.gather(2, 4.0);
 	// under a bridge the bed goes on, but for what runs there beside it
-	auto const decks{bridge_decks()};
+	auto const decks{BridgeDecks()};
 	track_points underBridges;
 	auto const aside = [&decks](glm::dvec3 const &Point) { return false == decks.InTheWay(Point); };
 	if (false == decks.All().empty())
@@ -469,7 +471,7 @@ std::size_t editor_mode::water_from_map(MapImport::Water const &Order)
 		body.name = names[i].empty() ? format("%s %zu", kind, water.size() + 1) : names[i];
 		if (missing)
 			body.material = "@water06";
-		m_streamer.grass(body.outline, 0, true);
+		m_streamer.grass(plans[i].Wet(), 0, true);
 		water.push_back(std::move(body));
 	}
 	m_streamer.water(std::move(water));
@@ -480,14 +482,13 @@ std::size_t editor_mode::water_from_map(MapImport::Water const &Order)
 std::string editor_mode::tracks_from_map(std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within)
 {
 	std::error_code error;
-	std::filesystem::create_directories(rails_folder(), error);
-	auto const path{std::filesystem::path{rails_folder()} / rail_source::FileName("tory", Within)};
+	std::filesystem::create_directories(m_railmap->Folder(), error);
+	auto const path{std::filesystem::path{m_railmap->Folder()} / rail_source::FileName("tory", Within)};
 	std::ofstream file{path, std::ios::binary | std::ios::trunc};
 	file << rail_source::GeoJson(Tracks);
 	file.close();
 	if (false == file.good())
 		return STR("The tracks can't be written to the folder of the terrain");
-	rails_read();
-	m_rails_open = true;
+	m_railmap->Open();
 	return STR("The tracks are in the window From data: look at them there and lay them");
 }

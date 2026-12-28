@@ -45,9 +45,11 @@ struct Road
 struct Ground
 {
 	// the rectangle they're laid in; without one everywhere. A road is cut near its edge, away from its junctions and in the same
-	// place whichever side of the edge is laid, so what's laid in the rectangle next to it goes on from there
+	// place whichever side of the edge is laid, so what's laid in the rectangle next to it goes on from there. A bridge is never cut:
+	// one which reaches into the rectangle is laid whole
 	std::optional<std::pair<glm::dvec2, glm::dvec2>> within;
-	std::function<bool(glm::dvec2 const &)> laid; // whether there's a road, or a junction, at the place already
+	// whether there's a road, or a junction, at the place of the road given already
+	std::function<bool(glm::dvec2 const &, std::size_t Road)> laid;
 };
 
 // a cubic curve, or a straight with no controls; the controls are counted from the ends they're of

@@ -55,6 +55,7 @@ class MapImport final : public editor_tool
 		struct Shape
 		{
 			std::vector<glm::dvec2> line; // x and z of the world: the shore of a pond, the axis of a stream
+			std::vector<std::vector<glm::dvec2>> islands; // of a pond, closed
 			double width{0.0}; // of a stream; 0: a pond
 			std::string name; // empty: it has none
 		};
@@ -222,6 +223,8 @@ class MapImport final : public editor_tool
 	bool landed(Rectangle const &Of) const;
 	void startReading(Rectangle const &Of);
 	void finishReading();
+	void forget(); // what was read
+	bool moved() const;
 	// Chunks: the ones to read, of the whole terrain; none: all of the rectangle
 	Reading read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks);
 	bool readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out);

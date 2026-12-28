@@ -107,23 +107,8 @@ std::vector<double> StreamLevels(std::vector<double> Ground, std::optional<doubl
 
 std::optional<double> LevelAt(std::vector<heightmap::water_body> const &Water, glm::dvec2 const &Place)
 {
-	for (auto const &body : Water)
-	{
-		if (false == within(body, Place))
-			continue;
-		if (body.levels.empty())
-			return body.level;
-		auto nearest{std::numeric_limits<double>::max()};
-		auto level{body.level};
-		for (std::size_t i = 0; i < body.levels.size(); ++i)
-			if (auto const distance{glm::distance(Place, 0.5 * (body.outline[i] + body.outline[body.outline.size() - 1 - i]))}; distance < nearest)
-			{
-				nearest = distance;
-				level = body.levels[i];
-			}
-		return level;
-	}
-	return std::nullopt;
+	auto const body{std::ranges::find_if(Water, [&Place](heightmap::water_body const &Of) { return within(Of, Place); })};
+	return body == Water.end() ? std::nullopt : std::optional{body->level_near(Place)};
 }
 
 double Plan::Reach() const
@@ -147,16 +132,43 @@ Plan::Spot Plan::at(glm::dvec2 const &Place) const
 			spot.level = glm::mix(levels[i], levels[next], along);
 	}
 	if (Stream())
+	{
 		spot.distance -= half;
-	else if (geometry::point_in_polygon(line, Place))
+		return spot;
+	}
+	for (auto const &island : islands)
+		spot.distance = std::min(spot.distance, geometry::distance_to_line(Place, island));
+	if (geometry::point_in_polygon(line, Place) && false == OnIsland(Place))
 		spot.distance = -spot.distance;
 	return spot;
+}
+
+bool Plan::OnIsland(glm::dvec2 const &Place) const
+{
+	return std::ranges::any_of(islands, [&Place](std::vector<glm::dvec2> const &Island) { return geometry::point_in_polygon(Island, Place); });
+}
+
+std::vector<glm::dvec2> Plan::Wet() const
+{
+	auto ring{Body().outline};
+	auto const back{ring.front()};
+	// there and back along the same line, which so bounds nothing
+	for (auto const &island : islands)
+	{
+		ring.push_back(back);
+		std::ranges::copy(island, std::back_inserter(ring));
+		ring.push_back(island.front());
+	}
+	return ring;
 }
 
 bool Plan::Raise(glm::dvec2 const &Place, float &Height) const
 {
 	auto const [distance, level]{at(Place)};
-	if (distance <= 0.0 || distance > raised * grid || Height >= level + overWater)
+	if (distance <= 0.0 || Height >= level + overWater)
+		return false;
+	// the surface goes on under an island, so all of it has to be over the water
+	if (distance > raised * grid && false == OnIsland(Place))
 		return false;
 	return lead(Height, level + overWater);
 }

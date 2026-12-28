@@ -389,7 +389,10 @@ VergeBook LoadBook(fs::path const &folder, Palette const &palette, std::string &
 	{
 		auto const found{memories->find(strip.id)};
 		if (found == memories->end())
+		{
+			trouble = std::format("{}: there's nothing in it of the strip {}", memoryFile, strip.id);
 			continue;
+		}
 		strip.memory = std::make_shared<Memory const>(std::move(found->second.memory));
 		strip.lost += found->second.lost;
 		lost += found->second.lost;
