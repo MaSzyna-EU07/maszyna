@@ -450,7 +450,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_contextopen{false};
 	glm::dvec3 m_contextpoint{0.0};
 	void render_context_menu();
-	// the card of the one selected element, opened by a click of the right mouse button while View > Context card on right click is
+	// the card of the one selected element, opened by a click of the right mouse button while View > Interface > Context card on right click is
 	// on (application/editormodecontext.cpp)
 	struct ContextCard
 	{
@@ -477,7 +477,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// focus camera smoothly on specified node
 	void start_focus(scene::basic_node *node, double duration = 0.6);
 	// the camera flown to look at a sphere of the world, from the side it views it from now
-	void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6);
+	void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6) override;
 
 	// drops the node straight down onto the nearest surface below (terrain or another object). its group goes along with it,
 	// unless Alone: then the node goes by itself. Joined: undone together with the change before
@@ -1078,7 +1078,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool orthophoto_settings_open() const;
 	// view menu: the top view, the lanes of the roads, the structure gauge, the environment
 	void render_view_menu();
-	// View > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
+	// View > Camera > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
 	// settings of the editor and handed to the camera
 	void render_camera_settings();
 	void apply_camera_settings();
@@ -1509,9 +1509,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the event to add to the path, typed
 	TTrack const *m_track_events_for{nullptr};
 	std::array<char, 128> m_track_event{};
+	// the event of the list being renamed in place: its list and place in it, -1 for none, and the name typed
+	int m_track_event_edit_list{-1};
+	std::size_t m_track_event_edit_index{0};
+	std::array<char, 128> m_track_event_edit{};
+	std::string m_track_event_edit_name; // as it was when the rename started
+	bool m_track_event_edit_focus{false};
+	bool m_track_event_edit_bare{false}; // started in the menu of the right click, not in the window
 	int m_track_event_list{0};
 	std::string m_track_events_missing;
-	void render_path_events(TTrack &Track);
+	void render_path_events(TTrack &Track, bool const Bare = false);
 	std::string m_track_mode_notice;
 	struct route_design
 	{
@@ -3727,7 +3734,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_path_snapping(bool const geometry);
 	void render_path_geometry(TTrack *track, bool const geometry);
 	void path_events_changed(TTrack *track, editor_track::state const &before);
-	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before);
+	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const Bare, bool const editable_events, editor_track::state const &before);
 	struct turnout_view;
 	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
 	void render_standing_drive(TTrack &Switch, switch_drive const &drive);
