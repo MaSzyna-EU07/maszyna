@@ -41,23 +41,24 @@ constexpr auto checksOfFrame{6ms};
 constexpr std::size_t mostEdits{2000};
 
 ImVec4 colourOf(WordClass const word) {
+	using enum WordClass;
 	auto const dark{CurrentLook().Dark()};
 	switch (word) {
-	case WordClass::keyword:
+	case keyword:
 		return ui_style::Colour(ui_style::blue.On(dark));
-	case WordClass::type:
+	case type:
 		return ui_style::Colour(ui_style::violet.On(dark));
-	case WordClass::name:
+	case name:
 		return ui_style::Colour(ui_style::teal.On(dark));
-	case WordClass::number:
+	case number:
 		return ui_style::Colour(ui_style::orange.On(dark));
-	case WordClass::attribute:
+	case attribute:
 		return ui_style::Colour(ui_style::gold.On(dark));
-	case WordClass::file:
+	case file:
 		return ui_style::Colour(ui_style::leaf.On(dark));
-	case WordClass::parameter:
+	case parameter:
 		return SlotColour();
-	case WordClass::quoted:
+	case quoted:
 		return FineColour();
 	default:
 		return ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -81,13 +82,13 @@ std::string fixText(Script const &script, ScriptFix const &fix) {
 	auto const now{trimmed(fix.text)};
 	if (before.empty())
 		return now.empty() ? Text("insert a space") : Format("insert \"{}\"", now);
-	return now.empty() ? Format("remove \"{}\"", before) : Format("\"{}\" to \"{}\"", before, now);
+	return now.empty() ? Format("remove \"{}\"", before) : Format(R"("{}" to "{}")", before, now);
 }
 
 // the text drawn over the input: one piece after another along its lines, each in its colour
 class Pen {
 public:
-	Pen(Script const &script, ImDrawList &list, ImVec2 const origin, ImVec4 const &clip) : m_script{script}, m_list{list}, m_origin{origin}, m_clip{clip}, m_height{ImGui::GetTextLineHeight()} {}
+	Pen(Script const &script, ImDrawList &list, ImVec2 const origin, ImVec4 const &clip) : m_script{script}, m_list{list}, m_origin{origin}, m_clip{clip} {}
 
 	// where the place is on the screen
 	ImVec2 At(std::size_t const place) {
@@ -140,7 +141,7 @@ private:
 	ImDrawList &m_list;
 	ImVec2 m_origin;
 	ImVec4 m_clip;
-	float m_height;
+	float m_height{ImGui::GetTextLineHeight()};
 	std::size_t m_line{static_cast<std::size_t>(-1)};
 	std::size_t m_place{0};
 	float m_x{0.f};
@@ -266,8 +267,7 @@ std::size_t findIn(std::string_view const text, std::string_view const wanted, s
 
 // what each line of a statement laid out is, at the end of the line
 void drawLabels(Script const &script, Pen &pen, ScriptPart const &part, std::size_t const first, std::size_t const last) {
-	constexpr std::size_t mostWords{400};
-	if (part.words.size() > mostWords)
+	if (constexpr std::size_t mostWords{400}; part.words.size() > mostWords)
 		return;
 	auto const lines{LinesOf(script, part)};
 	for (std::size_t line = 0; line < lines.size(); ++line) {
@@ -520,8 +520,7 @@ void ScriptView::drawGoToLine() {
 		ImGui::SetKeyboardFocusHere();
 	ImGui::SetNextItemWidth(Scaled(160.f));
 	if (InputText("##number", m_line, ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue)) {
-		std::size_t line{0};
-		if (std::from_chars(m_line.data(), m_line.data() + m_line.size(), line).ec == std::errc{} && line > 0)
+		if (std::size_t line{0}; std::from_chars(m_line.data(), m_line.data() + m_line.size(), line).ec == std::errc{} && line > 0)
 			GoToLine(line);
 		ImGui::CloseCurrentPopup();
 	}
@@ -795,7 +794,8 @@ void ScriptView::drawText(bool const readOnly) {
 	if (m_goTo.has_value() && ImGui::GetActiveID() != id && false == ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
 		// SetKeyboardFocusHere() counts as the key Tab, which an input taking tabs into its text doesn't answer. it takes effect in the
 		// next frame: asked for again in that one, it would take the focus from a question opened meanwhile
-		if (m_focusAsked = false == m_focusAsked; m_focusAsked) {
+		m_focusAsked = false == m_focusAsked;
+		if (m_focusAsked) {
 			ImGui::ActivateItemByID(id);
 			ImGui::GetCurrentContext()->NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
 		}
@@ -1053,8 +1053,8 @@ void ScriptView::SetUses(std::vector<NameUse> uses) {
 void ScriptView::drawUses(Area const &area) {
 	BeginIsland("uses", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	auto back{false};
-	constexpr std::array<char const *, 1> labels{"Back to the problems"};
-	HeadingWithButtons(Text("Used by"), m_usesOf, {}, labels, [&labels, &back]() { back = PlainButton(labels.front()); });
+	static constexpr std::array<char const *, 1> labels{"Back to the problems"};
+	HeadingWithButtons(Text("Used by"), m_usesOf, {}, labels, [&back]() { back = PlainButton(labels.front()); });
 	// their places in the text as it is now
 	if (m_usesAt != m_script.Revision()) {
 		m_ownUses = m_help.UsedAt(m_script, m_usesOf);
@@ -1089,7 +1089,7 @@ void ScriptView::drawUses(Area const &area) {
 		GoTo(m_ownUses[*clicked], m_ownUses[*clicked] + m_usesOf.size());
 	else if (clicked.has_value()) {
 		auto const &use{m_uses[*clicked - m_ownUses.size()]};
-		m_asked = Asked{Asked::What::line, m_usesOf, use.file, use.line};
+		m_asked = Asked{Asked::What::lineOfFile, m_usesOf, use.file, use.line};
 	}
 }
 
@@ -1143,9 +1143,9 @@ void ScriptView::drawProblems(Area const &area) {
 		auto const kind{KindOf(m_problems[*m_problem])};
 		alike = static_cast<std::size_t>(std::ranges::count_if(m_problems, [&kind](ScriptProblem const &problem) { return problem.fix.has_value() && KindOf(problem) == kind; }));
 	}
-	constexpr std::array<char const *, 1> labels{"Put all alike right"};
+	static constexpr std::array<char const *, 1> labels{"Put all alike right"};
 	auto fixAlike{false};
-	auto const buttons{[&labels, &fixAlike, alike]() {
+	auto const buttons{[&fixAlike, alike]() {
 		ImGui::BeginDisabled(alike < 2);
 		if (MainButton(labels.front(), alike > 1))
 			fixAlike = true;

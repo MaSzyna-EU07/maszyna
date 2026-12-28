@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+#include "utilities/transparenthash.h"
+
 // the names of a scenery: what its files define under a name (an event, a node of any kind, an isolated circuit), the names a template
 // makes of its parameters among them. a file is read once for what it defines and what it includes, and the values of an include go
 // into the names of its template: the whole text of a scenario is never put together
@@ -65,7 +67,8 @@ public:
 	};
 	// none for a name which isn't there; the letters small or not
 	Name const *Find(std::string_view name) const;
-	std::unordered_map<std::string, Name> const &All() const { return m_names; }
+	using Names = std::unordered_map<std::string, Name, transparent_string_hash, std::equal_to<>>;
+	Names const &All() const { return m_names; }
 	// the files read, and the scenarios they are of; no scenario for a file none includes
 	std::vector<std::string> const &Files() const { return m_files; }
 	std::vector<std::string> const &Scenarios() const { return m_scenarios; }
@@ -76,7 +79,7 @@ public:
 
 private:
 	friend SceneryNames ReadSceneryNames(std::filesystem::path const &, std::string const &, std::stop_token const &);
-	std::unordered_map<std::string, Name> m_names;
+	Names m_names;
 	std::vector<std::string> m_files;
 	std::vector<std::string> m_scenarios;
 	bool m_incomplete{false};

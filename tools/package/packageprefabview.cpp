@@ -235,8 +235,7 @@ std::string PrefabView::takeScript() {
 		return m_scriptFailure;
 	m_scriptChanged.reset();
 	m_scriptFailure.clear();
-	auto const &written{m_script.Written()};
-	if (written == m_scriptText)
+	if (auto const &written{m_script.Written()}; written == m_scriptText)
 		m_body->pieces = m_scriptPieces;
 	else
 		m_scriptFailure = BodyOfText(WithLineEndsOf(world_source_record::Text(m_scriptPieces), written), m_body->parameters, *m_body);
@@ -548,8 +547,7 @@ void PrefabView::drawDeclarations() {
 	std::optional<std::size_t> removed;
 	for (std::size_t row = 0; row < parameters.size(); ++row) {
 		ImGui::PushID(static_cast<int>(row));
-		auto const number{static_cast<std::size_t>(parameters[row].number)};
-		if (drawDeclaration(parameters[row], number > 0 && number <= m_guesses.size() ? m_guesses[number - 1] : std::string{}))
+		if (auto const number{static_cast<std::size_t>(parameters[row].number)}; drawDeclaration(parameters[row], number > 0 && number <= m_guesses.size() ? m_guesses[number - 1] : std::string{}))
 			removed = row;
 		ImGui::PopID();
 	}

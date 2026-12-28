@@ -158,7 +158,7 @@ private:
 	void selectRegion(std::size_t region);
 	// of a text file: that it can only be viewed, and its conversion
 	void drawTextFileNote(Area const &area);
-	void showStatement(std::string const &words);
+	void showStatement(std::string_view words);
 	void drawConvertQuestion();
 	void drawConverted();
 	// the script made of the document anew

@@ -1701,7 +1701,7 @@ std::optional<std::size_t> Document::RecordAt(std::size_t const run, std::size_t
 	auto const found{std::ranges::partition_point(ofRun, [this, run, place](RecordEntry const &entry) { return shownLength(run, entry.end) <= place; })};
 	if (found == ofRun.end() || shownLength(run, found->begin) > place)
 		return std::nullopt;
-	return static_cast<std::size_t>(&*found - records.data());
+	return static_cast<std::size_t>(std::to_address(found) - records.data());
 }
 
 fs::path Document::SceneryFolderOfScript() const {
@@ -1709,20 +1709,22 @@ fs::path Document::SceneryFolderOfScript() const {
 }
 
 std::string Document::SceneryFile() const {
+	using enum FileKind;
 	auto const folder{SceneryFolderOfScript()};
 	if (folder.empty())
 		return {};
-	if (m_kind == FileKind::stored)
+	if (m_kind == stored)
 		return m_storedName;
-	if (m_kind == FileKind::text)
+	if (m_kind == text)
 		return PathText(m_path.lexically_relative(folder));
-	if (m_kind != FileKind::package)
+	if (m_kind != package)
 		return {};
 	// as the game names it, from its own folder
 	auto file{m_package.file};
 	std::ranges::replace(file, '\\', '/');
 	auto const root{file.find('/')};
-	return world_source_record::Lowered(file.substr(0, root)) == "scenery" ? shown(file.substr(root + 1)) : shown(file);
+	std::string_view const name{file};
+	return world_source_record::Lowered(name.substr(0, root)) == "scenery" ? shown(name.substr(root + 1)) : shown(name);
 }
 
 TemplateNames Document::TakenTemplateNames() const {
@@ -1736,8 +1738,7 @@ std::string Document::TemplateName() const {
 	if (false == m_templateName.empty())
 		return m_templateName;
 	std::uint64_t name{0};
-	auto const stem{PathText(m_path.stem())};
-	if (m_kind != FileKind::prefab || std::from_chars(stem.data(), stem.data() + stem.size(), name, 16).ec != std::errc{})
+	if (auto const stem{PathText(m_path.stem())}; m_kind != FileKind::prefab || std::from_chars(stem.data(), stem.data() + stem.size(), name, 16).ec != std::errc{})
 		return {};
 	// the store is <sceneries>/source/prefabs/, the packages are beside it
 	std::error_code error;
@@ -1781,9 +1782,8 @@ std::string Document::TemplateName() const {
 }
 
 bool Document::HoldsScript() const {
-	if (m_problem.empty() && m_kind == FileKind::prefab)
-		return true;
-	return m_problem.empty() && ((m_kind == FileKind::text && HoldsStatements(PathText(m_path.filename()))) || (m_kind == FileKind::stored && HoldsStatements(m_storedName)));
+	using enum FileKind;
+	return m_problem.empty() && (m_kind == prefab || (m_kind == text && HoldsStatements(PathText(m_path.filename()))) || (m_kind == stored && HoldsStatements(m_storedName)));
 }
 
 std::string Document::ScriptText() const {
