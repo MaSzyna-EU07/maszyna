@@ -1,7 +1,15 @@
-# Packs of game files: a plan for review
+# Packs of game files: considered, not built
 
-Status: a proposal only. Nothing described here is built. It is put up so that the developers can decide whether, and in what
-form, the game should read its assets from packs.
+**Decision, 28 Dec 2026: no packs.** The game goes on reading loose files. The first load of the whole of `tomaszewo_raj40821` took 17.3 s
+from a prototype with packs, 16.2 s from loose files with a list of what the last load opened (`file.openahead`, in the game already), and
+47.9 s from loose files without a list; warm, all three take 10–11 s ("The three ways compared"). So packs would bring a layer under
+everything that opens a file, and a change to the releases, for no faster load than the list gives.
+
+What the list doesn't cover is the first load ever of a scenario. A list shipped with the release might, which isn't measured; it would
+be a separate piece of work.
+
+The rest of this document is the proposal as it was discussed (#1202), kept with its measurements for whoever takes the question up again.
+Nothing described in it is built.
 
 ## The problem
 
@@ -195,16 +203,12 @@ count the load alone and are from other copies of the files, so they compare onl
   the sceneries share their files. The files are found by path across all the packs.
 - **Who makes them:** the release pipeline. The SVN keeps the loose files.
 
-## Still to decide
+## Left open
 
-1. Whether packs are wanted at all, or whether opening ahead with lists shipped, and the `.ng3p` stores, are enough. By the
-   measurement above packs don't make a load faster than a list does; what speaks for them is that they need no list, fewer files on
-   the disk, and the answer "it isn't there" from an index. A list shipped with a release is the smaller step and is still to be measured.
+These would have to be settled if packs were taken up again:
 
-Only if packs are wanted:
-
-2. Whether Python and Lua read through the layer from the start or stay loose.
-3. How a pack relates to the `.ng3p` stores: whether a family's store could become an entry of its pack.
-4. What is done about old loose files that hide packed ones: only logged and listed by the starter, or also a way to set them
+1. Whether Python and Lua read through the layer from the start or stay loose.
+2. How a pack relates to the `.ng3p` stores: whether a family's store could become an entry of its pack.
+3. What is done about old loose files that hide packed ones: only logged and listed by the starter, or also a way to set them
    aside (a folder they're moved into, a switch that ignores loose files under a pack).
-5. Whether `textures.txt`, the vehicle pictures and the `.scn` stay loose in every release, or the starters learn to read the packs.
+4. Whether `textures.txt`, the vehicle pictures and the `.scn` stay loose in every release, or the starters learn to read the packs.
