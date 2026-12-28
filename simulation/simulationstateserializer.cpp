@@ -1728,7 +1728,7 @@ add_model_referrers( name_set &Referred ) {
     for( auto const *cell : simulation::Memory.sequence() ) {
         Referred.insert( ToLower( cell->Text() ) );
     }
-    for( auto &model : simulation::Signals.Models() ) {
+    for( auto &model : simulation::Signals().Models() ) {
         Referred.insert( std::move( model ) );
     }
 }
@@ -1919,7 +1919,7 @@ missing_models( std::string const &Scenariofile, unreferred_names::ScriptNames c
         std::ranges::copy_if( names, std::inserter( missing, missing.end() ), [ event ]( std::string const &Name ) { return false == finds_target( *event, Name ); } );
     }
     name_set others;
-    for( auto &model : simulation::Signals.Models() ) {
+    for( auto &model : simulation::Signals().Models() ) {
         others.insert( std::move( model ) );
     }
     for( std::size_t index = 0; index < catenary_scene_size(); ++index ) {
