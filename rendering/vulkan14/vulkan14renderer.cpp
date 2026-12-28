@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/nullrenderer.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/crashreporter.h"
@@ -1050,7 +1050,7 @@ void vulkan14_renderer::start_dlss()
 	}
 	ctx.dlss.shutdown();
 	vk14::log_info("gfx.antialiasing dlss: " + reason + ", using taa");
-	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	Global.gfx_antialiasing = GlobalGraphics::antialiasing_mode::taa;
 }
 
 #ifdef __APPLE__
@@ -1073,7 +1073,7 @@ void vulkan14_renderer::startMetalfx()
 	}
 	ctx.metalfx.Shutdown();
 	vk14::log_info(std::format("gfx.antialiasing metalfx: {}, using taa", reason));
-	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	Global.gfx_antialiasing = GlobalGraphics::antialiasing_mode::taa;
 }
 
 // the frame interpolation of metalfx (gfx.framegeneration), one frame between two drawn; where it can't be had, the frames aren't
@@ -1123,7 +1123,7 @@ void vulkan14_renderer::startFsr()
 	}
 	ctx.fsr.Shutdown();
 	vk14::log_info(std::format("gfx.antialiasing fsr: {}, using taa", reason));
-	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	Global.gfx_antialiasing = GlobalGraphics::antialiasing_mode::taa;
 }
 
 namespace
@@ -1136,7 +1136,7 @@ void settleUpscaler(vk14::instance_config &Config)
 	if (Global.gfx_dlss() && (false == vk14::dlss::compiled()))
 	{
 		vk14::log_info("gfx.antialiasing dlss: this build is without the dlss sdk (WITH_DLSS), using taa");
-		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+		Global.gfx_antialiasing = GlobalGraphics::antialiasing_mode::taa;
 	}
 	if (Global.gfx_dlss())
 	{
@@ -1155,7 +1155,7 @@ void settleUpscaler(vk14::instance_config &Config)
 	if (Global.GfxFsr() && (false == vk14::Fsr::Compiled()))
 	{
 		vk14::log_info("gfx.antialiasing fsr: this build is without the fsr sdk (WITH_FSR), using taa");
-		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+		Global.gfx_antialiasing = GlobalGraphics::antialiasing_mode::taa;
 	}
 }
 

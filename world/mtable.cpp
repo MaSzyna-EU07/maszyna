@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/mtable.h"
 #include "world/timetablejson.h"
 #include "world/timetablestart.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "simulation/scenarioshift.h"
 #include "simulation/simulationtime.h"
 #include "utilities/dictionary.h"

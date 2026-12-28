@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console/Console.h"
 #include "scripting/PyInt.h"
 #include "utilities/Timer.h"
+#include "utilities/parser.h"
 #include "vao.h"
 
 #include <array>
@@ -358,7 +359,7 @@ void global_settings::FinalizeConfig()
 #endif
 }
 
-glm::ivec2 global_settings::gfx_buffer_size(float const Scale) const
+glm::ivec2 GlobalGraphics::gfx_buffer_size(float const Scale) const
 {
     auto const scale{Scale > 0.f ? Scale : gfx_buffer_scale};
     return glm::max(glm::ivec2(glm::round(glm::vec2(fb_size) * scale)), glm::ivec2(1));
@@ -4243,9 +4244,9 @@ template <> void global_settings::export_as_text(std::ostream &Output, std::stri
 	Output << Key << " " << (Value ? "yes" : "no") << "\n";
 }
 
-std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+std::atomic<GlobalSession *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
 
-global_settings &global_settings_detail::make()
+GlobalSession &global_settings_detail::make()
 {
 	static global_settings global{};
 	instance.store(&global, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()

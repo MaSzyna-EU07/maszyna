@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "scene/grassground.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "world/worldgeometry.h"
 
 #include <algorithm>

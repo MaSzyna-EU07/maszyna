@@ -1074,8 +1074,8 @@ void vulkan14_renderer::take_simulation(std::uint32_t const slot)
 		// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
 		auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
 		auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), vrBackend != nullptr)};
-		simulation::Particles.snow_sight(wakeview.sight.range);
-		scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+		simulation::particles().snow_sight(wakeview.sight.range);
+		scene.snowwake.Update(simulation::particles().snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
 		m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
 		update_weather();
 	}
@@ -2544,7 +2544,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	walk_region(simulation::Region, true);
 	render_editor_overlay();
 	// the depth drawn so far, which the particles of the gpu fade in front of
-	m_particlesoft = (Global.gfx_particles_soft > 0.f) && ((Global.Smoke && Global.gfx_smoke_gpu && (false == simulation::Particles.sequence().empty())) || (Global.gfx_precipitation_gpu && (Global.Overcast > 1.f))) &&
+	m_particlesoft = (Global.gfx_particles_soft > 0.f) && ((Global.Smoke && Global.gfx_smoke_gpu && (false == simulation::particles().sequence().empty())) || (Global.gfx_precipitation_gpu && (Global.Overcast > 1.f))) &&
 	                 setup_particles_depth(Index);
 	// particles
 	render_particles();
@@ -4171,7 +4171,7 @@ void vulkan14_renderer::renderMoths(glm::mat4 const &future)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &draw{*m_draw};
-	auto const &swarms{gfx::Moths.Swarms()};
+	auto const &swarms{gfx::Moths().Swarms()};
 	if (swarms.empty() || (false == bool(ctx.textures)))
 	{
 		return;
@@ -4317,12 +4317,12 @@ void vulkan14_renderer::render_particles()
 	// the smoke of the gpu, when its programs could be made; otherwise the particle manager simulates it on the cpu. a switch
 	// takes effect from the next update of the manager
 	auto const gpu{Global.gfx_smoke_gpu && scene.particles.smoke_available()};
-	simulation::Particles.gpu(gpu);
+	simulation::particles().gpu(gpu);
 	if (gpu)
 	{
 		if (Global.Smoke)
 		{
-			scene.particles.simulate_smoke(simulation::Particles, m_renderpass.pass_camera.position());
+			scene.particles.simulate_smoke(simulation::particles(), m_renderpass.pass_camera.position());
 			m_renderpass.draw_stats.particles = static_cast<int>(scene.particles.render_smoke(particles_view()));
 			// the compute passes ended the rendering, which a draw may not have begun again
 			resume_rendering();
@@ -4335,7 +4335,7 @@ void vulkan14_renderer::render_particles()
 	}
 	auto const &camera{m_renderpass.pass_camera};
 	std::multimap<float, smoke_source const &> sources;
-	for (auto const &source : simulation::Particles.sequence())
+	for (auto const &source : simulation::particles().sequence())
 	{
 		if (false == camera.visible(source.area()))
 		{
@@ -4511,18 +4511,18 @@ void vulkan14_renderer::render_precipitation()
 // the lines the editor draws over the scene (opengl46_renderer::Render_editor_overlay())
 void vulkan14_renderer::render_editor_overlay()
 {
-	if (false == EditorModeFlag || EditorOverlay.batches.empty())
+	if (false == EditorModeFlag || EditorOverlay().batches.empty())
 	{
 		return;
 	}
-	if (m_editor_overlay_revision != EditorOverlay.revision)
+	if (m_editor_overlay_revision != EditorOverlay().revision)
 	{
-		m_editor_overlay_revision = EditorOverlay.revision;
+		m_editor_overlay_revision = EditorOverlay().revision;
 		if (m_editor_overlay_bank == null_handle)
 		{
 			m_editor_overlay_bank = Create_Bank();
 		}
-		auto const &batches{EditorOverlay.batches};
+		auto const &batches{EditorOverlay().batches};
 		for (std::size_t i = 0; i < batches.size(); ++i)
 		{
 			gfx::vertex_array vertices;
@@ -4549,7 +4549,7 @@ void vulkan14_renderer::render_editor_overlay()
 	}
 	auto &draw{*m_draw};
 	::glPushMatrix();
-	auto const origin{EditorOverlay.origin - m_renderpass.pass_camera.position()};
+	auto const origin{EditorOverlay().origin - m_renderpass.pass_camera.position()};
 	::glTranslated(origin.x, origin.y, origin.z);
 	draw.cullface = false;
 	draw.depthmask_off = true;
@@ -4557,7 +4557,7 @@ void vulkan14_renderer::render_editor_overlay()
 	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
 	model_ubs.param[1] = glm::vec4(0.f);
 	model_ubs.param[2] = glm::vec4(0.f);
-	auto const &batches{EditorOverlay.batches};
+	auto const &batches{EditorOverlay().batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{
 		if (batches[i].points.empty() || m_editor_overlay_geometry[i] == null_handle)
@@ -4574,7 +4574,7 @@ void vulkan14_renderer::render_editor_overlay()
 }
 
 // a pass of the post-processing: the fragment shader over the whole of the target, reading the images and the exposure
-void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass, unsigned const Repeated)
+void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass, unsigned const Repeated, vk14::blend_mode const Blend)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -4593,14 +4593,14 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 	{
 		vk14::barriers(commands, uses);
 	}
-	auto const pipeline{post_pipeline(Fragment, static_cast<int>(Target.desc().format))};
+	auto const pipeline{post_pipeline(Fragment, static_cast<int>(Target.desc().format), -1, Blend)};
 	if (pipeline == nullptr)
 	{
 		return;
 	}
 	VkClearValue clear{};
 	auto attachment{attachment_info(Target.view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, clear)};
-	attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	attachment.loadOp = (Blend != vk14::blend_mode::none ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE);
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
 	rendering.renderArea = {{0, 0}, extent};
@@ -5368,6 +5368,10 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	{
 		render_cluster_heatmap(Index);
 	}
+	if (m_viewports[Index].main && (false == m_marked.parts.empty()))
+	{
+		render_highlight(Index);
+	}
 	vk14::barriers(commands, {vk14::use_of(*targets.output, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, sampled_access)});
 }
 
@@ -5447,7 +5451,7 @@ void vulkan14_renderer::presentTextureWindow(TextureWindow const &Window)
 
 // a pipeline of the post-processing: quad.vert with the fragment shader, to an image of the format. the copy to a window has the
 // colour encoded already (the output of the viewport is srgb, or encoded by the tonemapping with gfx.shadergamma)
-void *vulkan14_renderer::post_pipeline(char const *Fragment, int const Format, int const Encode)
+void *vulkan14_renderer::post_pipeline(char const *Fragment, int const Format, int const Encode, vk14::blend_mode const Blend)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -5463,6 +5467,7 @@ void *vulkan14_renderer::post_pipeline(char const *Fragment, int const Format, i
 	desc.colour_formats = {static_cast<VkFormat>(Format)};
 	auto const gamma{Encode >= 0 ? (Encode > 0) : Global.gfx_shadergamma};
 	desc.specialization = {gamma ? 1u : 0u, Global.gfx_shadowmap_enabled ? 1u : 0u, Global.gfx_envmap_enabled ? 1u : 0u, Global.gfx_postfx_motionblur_enabled ? 1u : 0u, 1u, Global.gfx_extraeffects ? 1u : 0u};
+	desc.blending = Blend;
 	desc.name = Fragment;
 	return reinterpret_cast<void *>(ctx.pipelines.get(desc));
 }

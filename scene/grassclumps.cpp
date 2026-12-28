@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "scene/grassclumps.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "world/worldgeometry.h"
 
 #include <algorithm>
@@ -22,7 +22,11 @@ http://mozilla.org/MPL/2.0/.
 namespace scene
 {
 
-ClassicGrassClumps GrassClumps;
+ClassicGrassClumps &GrassClumps()
+{
+	static ClassicGrassClumps instance;
+	return instance;
+}
 
 namespace
 {

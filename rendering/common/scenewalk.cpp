@@ -551,7 +551,7 @@ void scene_walk::Render(scene::basic_region *Region)
 		std::ranges::sort( m_cellqueue,
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
-		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkSceneView())
+		if (scene::FarTerrain().Active() && false == scene::sections_on_tiles() && walkSceneView())
 		{
 			renderFarTerrain(*Region, section_range);
 		}
@@ -1023,7 +1023,7 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 	{
 		std::ranges::copy_if(m_sectionqueue, std::back_inserter(drawn), [this](scene::basic_section const *Section) { return std::ranges::find(m_sectionswaiting, Section) == m_sectionswaiting.end(); });
 	}
-	scene::FarTerrain.Collect(camera, leftOutSections(Region, m_sectionswaiting.empty() ? m_sectionqueue : drawn, {column, row}, reach, visible), visible, farTerrain);
+	scene::FarTerrain().Collect(camera, leftOutSections(Region, m_sectionswaiting.empty() ? m_sectionqueue : drawn, {column, row}, reach, visible), visible, farTerrain);
 	for (auto const *shape : farTerrain)
 	{
 		::glPushMatrix();
@@ -2820,6 +2820,63 @@ void scene_walk::drawPickedControl(TSubModel *Submodel)
     }
 
 	walk_draw(submodel_geometry(Submodel));
+}
+
+std::optional<glm::vec4> scene_walk::marked_area(gfx::highlight const &Highlight, float const Aspect) const
+{
+	auto const *vehicle{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr};
+	if (Highlight.parts.empty() || (vehicle == nullptr) || (vehicle != Highlight.vehicle) || FreeFlyModeFlag || (false == vehicle->bDisplayCab) || (vehicle->mdKabina == nullptr))
+	{
+		return std::nullopt;
+	}
+	auto const place{glm::translate(glm::dmat4{1.0}, vehicle->GetPosition() - m_renderpass.pass_camera.position()) * vehicle->mMatrix};
+	return gfx::highlight_area(OpenGLMatrices.data(GL_PROJECTION) * OpenGLMatrices.data(GL_MODELVIEW) * glm::mat4{place}, Highlight.least, Highlight.most, Aspect);
+}
+
+void scene_walk::draw_marked(gfx::highlight const &Highlight)
+{
+	gfx::walk_sync::vehicle_hold hold;
+	auto const *vehicle{Highlight.vehicle};
+	TSubModel::iInstance = reinterpret_cast<std::uintptr_t>(vehicle);
+	TSubModel::iVariantSeed = vehicle->variant_seed();
+	::glPushMatrix();
+	auto const originoffset{vehicle->GetPosition() - m_renderpass.pass_camera.position()};
+	::glTranslated(originoffset.x, originoffset.y, originoffset.z);
+	::glMultMatrixd(glm::value_ptr(vehicle->mMatrix));
+	model_ubs.param[0] = glm::vec4{1.f};
+	for (auto *submodel : Highlight.parts)
+	{
+		draw_marked(submodel);
+	}
+	::glPopMatrix();
+}
+
+void scene_walk::draw_marked(TSubModel *Submodel)
+{
+	if ((Submodel->iVisible == 0) || (Submodel->fVisible <= 0.f))
+	{
+		return;
+	}
+	if ((Submodel->eType < TP_ROTATOR) && (Submodel->m_geometry.handle != null_handle))
+	{
+		// a texture which cuts the shape out, e.g. a round button on a square, does so in the mask too
+		auto const texture{Indirect_Shadow_Texture(Submodel->m_material < 0 ? submodel_material(Submodel) : Submodel->m_material)};
+		walk_program(texture != null_handle ? walk_shader::pick_alpha : walk_shader::pick);
+		if (texture != null_handle)
+		{
+			walk_texture(0, texture);
+		}
+		::glPushMatrix();
+		::glMultMatrixf(glm::value_ptr(Submodel->posed_transform()));
+		Two_Sided(Submodel->two_sided());
+		walk_draw(submodel_geometry(Submodel));
+		Two_Sided(false);
+		::glPopMatrix();
+	}
+	for (auto *child{Submodel->Child}; child != nullptr; child = child->Next)
+	{
+		draw_marked(child);
+	}
 }
 
 void scene_walk::drawOpaque(TSubModel *Submodel)

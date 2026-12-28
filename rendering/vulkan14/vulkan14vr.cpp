@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "model/Model3d.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/crashreporter.h"
 
@@ -43,7 +43,7 @@ void vulkan14_renderer::startVr()
 		Global.gfx_vulkan_renderthread = false;
 	}
 	// the temporal anti-aliasing and the upscalers keep the history of one view: the eyes go without them, as with opengl
-	using enum global_settings::antialiasing_mode;
+	using enum GlobalGraphics::antialiasing_mode;
 	if ((Global.gfx_antialiasing != off) && (Global.gfx_antialiasing != msaa))
 	{
 		vk14::log_info("vr: the eyes are drawn with multisampling, not the temporal anti-aliasing or an upscaler (gfx.antialiasing)");
@@ -62,7 +62,7 @@ void vulkan14_renderer::dropVr()
 	}
 	Global.gfx_vulkan_renderthread = beforeVr->renderthread;
 	Global.gfx_shadergamma = beforeVr->shadergamma;
-	using enum global_settings::antialiasing_mode;
+	using enum GlobalGraphics::antialiasing_mode;
 	// the instance and the device are made without what the upscalers need by now
 	auto const upscaled{(beforeVr->antialiasing != off) && (beforeVr->antialiasing != msaa) && (beforeVr->antialiasing != taa)};
 	Global.gfx_antialiasing = upscaled ? taa : beforeVr->antialiasing;

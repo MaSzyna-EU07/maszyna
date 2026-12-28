@@ -1,13 +1,13 @@
 #include "stdafx.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <algorithm>
 #include <string>
 #include <string_view>
 
-// the level of the shading (gfx.shading, global_settings::ShadingLevel)
+// the level of the shading (gfx.shading, GlobalGraphics::ShadingLevel)
 
-global_settings::ShadingLevel global_settings::ShadingLevelOf(std::string_view const Value)
+GlobalGraphics::ShadingLevel GlobalGraphics::ShadingLevelOf(std::string_view const Value)
 {
 	if (Value == "medium")
 		return ShadingLevel::medium;
@@ -18,7 +18,7 @@ global_settings::ShadingLevel global_settings::ShadingLevelOf(std::string_view c
 	return ShadingLevel::full;
 }
 
-std::string global_settings::NameOf(ShadingLevel const Level)
+std::string GlobalGraphics::NameOf(ShadingLevel const Level)
 {
 	switch (Level)
 	{
@@ -37,7 +37,7 @@ namespace
 {
 
 // the shadows of the sun at most this far, in maps of at most this size, and none of the models under this many texels
-void limitSunShadows(global_settings &Settings, unsigned int const Size, float const Range, float const Smallest)
+void limitSunShadows(GlobalGraphics &Settings, unsigned int const Size, float const Range, float const Smallest)
 {
 	Settings.shadowtune.map_size = std::min(Settings.shadowtune.map_size, Size);
 	Settings.shadowtune.range = std::min(Settings.shadowtune.range, Range);
@@ -45,16 +45,16 @@ void limitSunShadows(global_settings &Settings, unsigned int const Size, float c
 }
 
 // at most this many samples of a pixel, as a power of 2; the other ways of the anti-aliasing stay
-void limitSamples(global_settings &Settings, int const Power)
+void limitSamples(GlobalGraphics &Settings, int const Power)
 {
 	Settings.iMultisampling = std::min(Settings.iMultisampling, Power);
-	if ((Settings.iMultisampling == 0) && (Settings.gfx_antialiasing == global_settings::antialiasing_mode::msaa))
-		Settings.gfx_antialiasing = global_settings::antialiasing_mode::off;
+	if ((Settings.iMultisampling == 0) && (Settings.gfx_antialiasing == GlobalGraphics::antialiasing_mode::msaa))
+		Settings.gfx_antialiasing = GlobalGraphics::antialiasing_mode::off;
 }
 
 } // namespace
 
-void global_settings::LimitToShading()
+void GlobalGraphics::LimitToShading()
 {
 	if (gfxShading == ShadingLevel::full)
 		return;

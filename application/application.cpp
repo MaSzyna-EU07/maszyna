@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "simulation/memoryreport.h"
 #include "world/powerline_node.h"
 #include "simulation/simulationsounds.h"
@@ -530,8 +531,8 @@ void eu07_application::DiscordRPCService()
 		{
 			// in launcher mode
 
-			texts.state = Translations.lookup_s("In main menu");
-			texts.details = Translations.lookup_s("Browsing scenarios...");
+			texts.state = Translations().lookup_s("In main menu");
+			texts.details = Translations().lookup_s("Browsing scenarios...");
 			texts.large_image_key.clear();
 			// RPC upload
 			update();
@@ -551,8 +552,8 @@ void eu07_application::DiscordRPCService()
 			}
 
 			// realworld timestamp from datetime
-			texts.state = Translations.lookup_s("Scenery: ") + rpcScnName;
-			texts.details = Translations.lookup_s("Loading scenery...");
+			texts.state = Translations().lookup_s("Scenery: ") + rpcScnName;
+			texts.details = Translations().lookup_s("Loading scenery...");
 			texts.large_image_key = "logo";
 
 			// RPC upload
@@ -579,20 +580,20 @@ void eu07_application::DiscordRPCService()
 				for (auto &c : PlayerVehicle)
 					c = static_cast<char>(toupper(c));
 
-				texts.details = Translations.lookup_s("Driving: ") + PlayerVehicle;
+				texts.details = Translations().lookup_s("Driving: ") + PlayerVehicle;
 
 				auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
 					texts.small_image_key = "driving";
-					texts.small_image_text = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
+					texts.small_image_text = std::format("{}{} km/h", Translations().lookup_s("Speed: "), playerTrainVelocity);
 				}
 				else
 				{
 					// krecimy postoj
 					texts.small_image_key = "halt";
-					texts.small_image_text = Translations.lookup_s("Stopped");
+					texts.small_image_text = Translations().lookup_s("Stopped");
 				}
 			}
 
@@ -1063,14 +1064,14 @@ int eu07_application::run()
 			std::vector<gfx::grass_kind> kinds;
 			std::vector<gfx::grass_chunk> chunks;
 			if (scene::ClassicGrassClumps::Wanted())
-				scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+				scene::GrassClumps().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			if (scene::ClassicGrassGround::Wanted())
-				scene::GrassGround.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+				scene::GrassGround().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			GfxRenderer->Terrain_Grass(kinds, chunks);
 		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
-		if (simulation::is_ready && scene::FarTerrain.Active())
-			scene::FarTerrain.Update();
+		if (simulation::is_ready && scene::FarTerrain().Active())
+			scene::FarTerrain().Update();
 		// and the map of the water around the camera, for the fog over the water (gfx.water.fog)
 		if (simulation::is_ready)
 			gfx::water_surroundings::instance().update(simulation::Region, Global.pCamera.Pos);
@@ -1973,7 +1974,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 int eu07_application::init_locale()
 {
 
-	Translations.init();
+	Translations().init();
 
 	return 0;
 }
@@ -2387,7 +2388,7 @@ int eu07_application::init_data()
 		simulation::Weights.try_emplace(weightpair.first, weightpair.second);
 	}
 	cParser override_parser("data/sound_overrides.txt", cParser::buffer_FILE);
-	deserialize_map(simulation::Sound_overrides, override_parser);
+	deserialize_map(simulation::Sound_overrides(), override_parser);
 
 	return 0;
 }

@@ -1211,6 +1211,7 @@ void vulkan14_renderer::destroy_scene()
 	scene.vrMaskTried = false;
 	scene.cluster_heatmap.reset();
 	scene.cluster_heatmap_tried = false;
+	scene.highlight = {};
 	destroy_sky();
 	destroy_weather();
 	destroy_ao();
@@ -2201,6 +2202,9 @@ void vulkan14_renderer::walk_program(walk_shader const Program)
 		break;
 	case pick_surface:
 		m_draw->program = scene.pick_surface.get();
+		break;
+	case pick_alpha:
+		m_draw->program = scene.highlight.alpha.get();
 		break;
 	case line:
 		m_draw->program = scene.line.get();

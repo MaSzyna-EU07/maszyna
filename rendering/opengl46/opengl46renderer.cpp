@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "vehicle/Camera.h"
 #include "simulation/simulation.h"
+#include "rendering/particles.h"
 #include "model/MdlMngr.h"
 #include "audio/audiorenderer.h"
 #include "world/Track.h"
@@ -833,8 +834,8 @@ bool opengl46_renderer::Render()
 			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
 			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
 			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weather.fog_range(), vr != nullptr)};
-			simulation::Particles.snow_sight(wakeview.sight.range);
-			m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			simulation::particles().snow_sight(wakeview.sight.range);
+			m_snowwake.Update(simulation::particles().snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
 			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params(), wakeview.clearBox);
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
 		}
@@ -2141,7 +2142,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// the depth drawn so far, which the particles of the gpu fade in front of
 		m_particlesoft =
 			( Global.gfx_particles_soft > 0.f )
-			&& ( ( Global.Smoke && Global.gfx_smoke_gpu && ( false == simulation::Particles.sequence().empty() ) ) || ( Global.gfx_precipitation_gpu && ( Global.Overcast > 1.f ) ) )
+			&& ( ( Global.Smoke && Global.gfx_smoke_gpu && ( false == simulation::particles().sequence().empty() ) ) || ( Global.gfx_precipitation_gpu && ( Global.Overcast > 1.f ) ) )
 			&& Setup_Particles_Depth( vp );
 
 		// particles
@@ -2365,6 +2366,12 @@ if (!Global.gfx_skippipeline)
 
 		if (!Global.gfx_shadergamma)
 			glDisable(GL_FRAMEBUFFER_SRGB);
+
+		if (vp.main && (false == m_marked.parts.empty()))
+		{
+			gpupart("highlight");
+			Render_highlight(vp, target_size);
+		}
 
 		glDebug("uilayer render");
 		gpupart("ui");
@@ -5472,6 +5479,9 @@ void opengl46_renderer::walk_program(walk_shader const Program)
 	case pick_surface:
 		m_pick_surface_shader->bind();
 		break;
+	case pick_alpha:
+		m_highlight.alpha_program().bind();
+		break;
 	case line:
 		m_line_shader->bind();
 		break;
@@ -5891,7 +5901,7 @@ void opengl46_renderer::modelviewOfDraws(glm::mat4 const &modelview)
 // the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the moths of the atlas fx/butterflies
 void opengl46_renderer::renderMoths(glm::mat4 const &future)
 {
-	auto const &swarms{gfx::Moths.Swarms()};
+	auto const &swarms{gfx::Moths().Swarms()};
 	if (swarms.empty())
 	{
 		return;
@@ -5985,12 +5995,12 @@ void opengl46_renderer::Render_particles()
 	// the smoke of the gpu, when its programs could be made; otherwise the particle manager simulates it on the cpu. a switch
 	// takes effect from the next update of the manager
 	auto const gpu{Global.gfx_smoke_gpu && m_gpuparticles.smoke_available()};
-	simulation::Particles.gpu(gpu);
+	simulation::particles().gpu(gpu);
 	if (gpu)
 	{
 		if (Global.Smoke)
 		{
-			m_gpuparticles.simulate_smoke(simulation::Particles, m_renderpass.pass_camera.position());
+			m_gpuparticles.simulate_smoke(simulation::particles(), m_renderpass.pass_camera.position());
 			m_renderpass.draw_stats.particles = static_cast<int>(m_gpuparticles.render_smoke(Particles_View()));
 		}
 		return;
@@ -6113,16 +6123,16 @@ void opengl46_renderer::Render_precipitation()
 
 void opengl46_renderer::Render_editor_overlay()
 {
-	if (false == EditorModeFlag || EditorOverlay.batches.empty())
+	if (false == EditorModeFlag || EditorOverlay().batches.empty())
 		return;
 	glDebug("Render_editor_overlay");
 
-	if (m_editor_overlay_revision != EditorOverlay.revision)
+	if (m_editor_overlay_revision != EditorOverlay().revision)
 	{
-		m_editor_overlay_revision = EditorOverlay.revision;
+		m_editor_overlay_revision = EditorOverlay().revision;
 		if (m_editor_overlay_bank == null_handle)
 			m_editor_overlay_bank = Create_Bank();
-		auto const &batches{EditorOverlay.batches};
+		auto const &batches{EditorOverlay().batches};
 		for (std::size_t i = 0; i < batches.size(); ++i)
 		{
 			gfx::vertex_array vertices;
@@ -6141,7 +6151,7 @@ void opengl46_renderer::Render_editor_overlay()
 	}
 
 	::glPushMatrix();
-	auto const origin{EditorOverlay.origin - m_renderpass.pass_camera.position()};
+	auto const origin{EditorOverlay().origin - m_renderpass.pass_camera.position()};
 	::glTranslated(origin.x, origin.y, origin.z);
 	::glDisable(GL_CULL_FACE);
 	::glDepthMask(GL_FALSE);
@@ -6149,7 +6159,7 @@ void opengl46_renderer::Render_editor_overlay()
 	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
 	model_ubs.param[1] = glm::vec4(0.f);
 	model_ubs.param[2] = glm::vec4(0.f);
-	auto const &batches{EditorOverlay.batches};
+	auto const &batches{EditorOverlay().batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{
 		if (batches[i].points.empty() || m_editor_overlay_geometry[i] == null_handle)
@@ -8113,6 +8123,31 @@ void opengl46_renderer::Render_cluster_heatmap(viewport_config &vp, gl::framebuf
 	if (!blending)
 		glDisable(GL_BLEND);
 	opengl_texture::unbind(0);
+}
+
+void opengl46_renderer::Render_highlight(viewport_config &Viewport, glm::ivec2 const &Targetsize)
+{
+	glDebug("Render_highlight");
+
+	auto const highlight{std::exchange(m_marked, {})};
+	// there's no depth to read without the pipeline, and the window shows the view of an eye with a headset
+	if (!Viewport.msaa_fb || headsetRuns() || Global.bWireFrame)
+		return;
+	setup_matrices();
+	glm::ivec2 const size{Viewport.width, Viewport.height};
+	auto const area{marked_area(highlight, static_cast<float>(size.x) / static_cast<float>(std::max(size.y, 1)))};
+	if (false == area.has_value() || false == Resolved_Depth_Target(Viewport))
+		return;
+	Viewport.msaa_fb->blit_to(Viewport.clusters_depth_fb.get(), size.x, size.y, GL_DEPTH_BUFFER_BIT, GL_DEPTH_ATTACHMENT);
+	if (false == m_highlight.begin(*Viewport.clusters_depth_tex, size))
+		return;
+	setup_drawing(true);
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	scene_ubo->update(scene_ubs);
+	draw_marked(highlight);
+	std::ranges::copy(gfx::highlight_params(size, *area, highlight.strength), std::begin(model_ubs.param));
+	model_ubo->update(model_ubs);
+	m_highlight.finish(Targetsize);
 }
 
 bool opengl46_renderer::Init_caps()

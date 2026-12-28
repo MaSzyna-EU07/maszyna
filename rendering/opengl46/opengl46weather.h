@@ -105,53 +105,72 @@ class opengl46_weather
 	void bind_noise() const;
 	void upload_header() const;
 
-	// programs
-	std::unique_ptr<gl::program> m_noise_program;
-	std::unique_ptr<gl::program> m_march_program;
-	std::unique_ptr<gl::program> m_temporal_program;
-	std::unique_ptr<gl::program> m_shadow_program;
-	std::unique_ptr<gl::program> m_horizon_program;
-	std::unique_ptr<gl::program> m_inject_program;
-	std::unique_ptr<gl::program> m_integrate_program;
-	std::unique_ptr<gl::program> m_sky_program;
-	std::unique_ptr<gl::program> m_stars_program;
+	struct program_set
+	{
+		std::unique_ptr<gl::program> noise;
+		std::unique_ptr<gl::program> march;
+		std::unique_ptr<gl::program> temporal;
+		std::unique_ptr<gl::program> shadow;
+		std::unique_ptr<gl::program> horizon;
+		std::unique_ptr<gl::program> inject;
+		std::unique_ptr<gl::program> integrate;
+		std::unique_ptr<gl::program> sky;
+		std::unique_ptr<gl::program> stars;
+	};
+	struct noise_textures
+	{
+		GLuint shape{0};
+		GLuint detail{0};
+		GLuint coverage{0};
+	};
+	// the shadows of the clouds
+	struct cloud_shadow
+	{
+		GLuint map{0};
+		int size{0};
+		gl::gpu_timer timer;
+	};
+	// the clouds of the main view
+	struct view_clouds
+	{
+		glm::ivec2 size{0};
+		GLuint color{0};
+		GLuint depth{0};
+		std::array<GLuint, 2> history{0, 0};
+		int current{0}; // the history holding the latest result
+		gl::gpu_timer timer;
+	};
+	struct cloud_panorama
+	{
+		GLuint texture{0};
+		glm::ivec2 size{0};
+		gl::gpu_timer timer;
+	};
+	struct fog_volume
+	{
+		glm::ivec3 grid{0};
+		std::array<GLuint, 2> scattering{0, 0};
+		int current{0}; // the scattering holding the latest result
+		GLuint integrated{0};
+		gl::gpu_timer timer;
+	};
+	struct star_field
+	{
+		std::optional<gl::vao> vao;
+		std::optional<gl::buffer> buffer;
+		int count{0};
+	};
 
+	program_set m_programs;
 	std::unique_ptr<gl::ubo> m_weather_ubo;
 	// the block and the decisions of the frame, shared with the vulkan renderer
 	gfx::weather_state m_state;
 
-	// noise
-	GLuint m_shape_noise{0};
-	GLuint m_detail_noise{0};
-	GLuint m_coverage_noise{0};
-
-	// shadows of the clouds
-	GLuint m_shadow_map{0};
-	int m_shadow_size{0};
-	gl::gpu_timer m_shadow_timer;
-
-	// clouds of the main view
-	glm::ivec2 m_view_size{0};
+	noise_textures m_noise;
+	cloud_shadow m_shadow;
 	quality_level m_view_level{};
-	GLuint m_clouds_color{0};
-	GLuint m_clouds_depth{0};
-	std::array<GLuint, 2> m_clouds_history{0, 0};
-	int m_clouds_current{0}; // the history holding the latest result
-	gl::gpu_timer m_clouds_timer;
-	// panorama
-	GLuint m_panorama{0};
-	glm::ivec2 m_panorama_size{0};
-	gl::gpu_timer m_panorama_timer;
-
-	// fog volume
-	glm::ivec3 m_fog_grid{0};
-	std::array<GLuint, 2> m_fog_scattering{0, 0};
-	int m_fog_current{0};
-	GLuint m_fog_integrated{0};
-	gl::gpu_timer m_fog_timer;
-
-	// stars
-	std::optional<gl::vao> m_stars_vao;
-	std::optional<gl::buffer> m_stars_buffer;
-	int m_stars_count{0};
+	view_clouds m_clouds;
+	cloud_panorama m_panorama;
+	fog_volume m_fog;
+	star_field m_stars;
 };

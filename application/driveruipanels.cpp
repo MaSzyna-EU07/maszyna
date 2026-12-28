@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Timer.h"
 #include "world/Event.h"
+#include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "world/catenary_power_scene.h"
 #include "world/catenary_span.h"
@@ -139,7 +140,7 @@ void render_hints( std::list<std::tuple<driver_hint, TController::hintpredicate,
                 colors::uitextgreen :
                 Global.UITextColor ) };
         ImGui::PushStyleColor( ImGuiCol_Text, { hintcolor.r, hintcolor.g, hintcolor.b, hintcolor.a } );
-        ImGui::TextWrapped( Translations.lookup_c(driver_hints_texts[(size_t)std::get<driver_hint>( hint )], true), std::get<float>( hint ) );
+        ImGui::TextWrapped( Translations().lookup_c(driver_hints_texts[(size_t)std::get<driver_hint>( hint )], true), std::get<float>( hint ) );
         ImGui::PopStyleColor();
     }
 }

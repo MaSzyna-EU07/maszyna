@@ -65,6 +65,7 @@ namespace scene {
 class shape_node;
 }
 
+class model_box;
 class TModel3d;
 struct ParsedTextModel;
 namespace eu07m {
@@ -212,6 +213,8 @@ public:
 	std::string pName; // robocza nazwa
 public:
 	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Trianglevertices ) const;
+	// the positions of the vertices of the submodel, in its space
+	gfx::position_array geometry_positions() const;
 	void RaAnimation(TAnimType a);
 	void RaAnimation(glm::mat4 &m, TAnimType a);
 	// the transform of the submodel from the root of the model, with the animations of the instance drawn (iInstance), in the order the
@@ -262,6 +265,9 @@ public:
     inline float4x4 const * GetMatrix() const { return fMatrix; };
     // returns offset vector from root
     glm::vec3 offset( float const Geometrytestoffsetthreshold = 0.f ) const;
+    // adds what is seen of the submodel and of its children to the box, from root, turned and moved by the animations of the instance
+    // (iInstance). offset() gives the pivot, which may be far from it
+    void box( model_box &Box );
     inline void Hide() { iVisible = 0; };
 
     void create_geometry( std::size_t &Indexoffset, std::size_t &Vertexoffset, gfx::geometrybank_handle const &Bank );
