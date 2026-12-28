@@ -23,7 +23,7 @@ public:
 
 namespace simulation {
 
-extern basic_station Station; // temporary object, for station functionality tests
+basic_station &Station(); // temporary object, for station functionality tests
 
 } // simulation
 

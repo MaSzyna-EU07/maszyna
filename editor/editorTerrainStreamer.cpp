@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/grassclumps.h"
 #include "scene/grassground.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/worldgeometry.h"
@@ -1197,10 +1197,10 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	}
 	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
 	if (scene::ClassicGrassClumps::Wanted())
-		scene::GrassClumps.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+		scene::GrassClumps().Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	// and the grass of its ground (gfx.grass.ground)
 	if (scene::ClassicGrassGround::Wanted())
-		scene::GrassGround.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+		scene::GrassGround().Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 

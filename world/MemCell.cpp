@@ -15,12 +15,15 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/MemCell.h"
+#include "scene/exactplaces.h"
 #include "world/MemCellReading.h"
 
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "vehicle/Driver.h"
 #include "world/Event.h"
 #include "utilities/Logs.h"
+#include "utilities/parser.h"
 
 //---------------------------------------------------------------------------
 
@@ -226,10 +229,11 @@ TMemCell::export_as_text_( std::ostream &Output ) const {
     // header
     Output << "memcell ";
     // location
+    {
+        scene::exact_places const exact { Output };
+        Output << location().x << ' ' << location().y << ' ' << location().z << ' ';
+    }
     Output
-        << location().x << ' '
-        << location().y << ' '
-        << location().z << ' '
     // cell data
         << szText << ' '
         << fValue1 << ' '

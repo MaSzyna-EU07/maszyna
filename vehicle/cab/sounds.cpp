@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
+#include "world/Track.h"
 #include "simulation/simulationtime.h"
 #include "vehicle/Camera.h"
 #include "utilities/Logs.h"
