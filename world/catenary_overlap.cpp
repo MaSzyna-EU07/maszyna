@@ -168,6 +168,9 @@ private:
         open = false;
         if( card.poles.size() < 2 ) { fail( card.name + " has fewer than two poles" ); }
         if( card.first_crossing() >= card.poles.size() ) { fail( card.name + " has no crossing pole" ); }
+        if( card.section_break() && ( card.poles.size() != 2 || card.poles[ 0 ].net != std::array { overlap_role::work, overlap_role::lift } || card.poles[ 1 ].net != std::array { overlap_role::lift, overlap_role::work } ) ) {
+            fail( "a section break needs two poles, \"work lift\" and \"lift work\": " + card.name );
+        }
         if( good ) { output.push_back( card ); }
     }
     void read_pole() {
@@ -235,6 +238,7 @@ private:
         else if( name == "lift" ) { card.lift = value; }
         else if( name == "common" ) { card.common = value; }
         else if( name == "hk" ) { card.height = value; }
+        else if( name == "break" ) { card.merge = value; }
         else { fail( "unexpected \"" + name + "\"" ); return false; }
         index += 2;
         return true;

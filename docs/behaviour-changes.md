@@ -1217,6 +1217,18 @@ existing data.
   `messenger_clamp_low` (120x of the CMK line) holds the lower messenger wire on a clamp of its own, with no Y there. Notices: scenery authors
   of the new catenary; what is there already stays as it was. Older builds report the new entries as unexpected tokens. Needs, for the
   parts of it which are data: `traction_overlaps.txt`, `traction_tensioners.txt`, `traction_cantilevers.txt`, `traction_catalog.txt`.
+- **Section breaks of the catenary, and the older tension overlaps of Kolprojekt** (this branch, `siec-przerwy-sekcyjne`). The section breaks
+  of the cards 0071, 0073 and 0075 are placed with one click, like the tension overlaps: two poles, one messenger wire with an insulator past the
+  first of them, the contact wires of the two sections side by side between them. Each is lifted at one of the poles, has an insulator there and goes
+  on as a single wire to a clamp on the wires of the other section; there are no anchorings. The two chains name each other
+  (`section_break start|end <pole> <chain>`), the droppers, the insulators in them and the jumpers come from the cards of the fittings (0431-0433,
+  0435), and the clamped ends follow the wires they are clamped to. A card in `traction_overlaps.txt` is a section break when it has `break <m>`, how
+  far past the poles the clamps are. New cards there: 0061, 0065, 0066, 0068 with SKB70-C, 0077, 0079 and the breaks. The second network of the
+  crossing cantilevers 0181, 0182, 0184 and 0192-0194 goes into their second clamps, not beside them; a scenery which has one gets its wires there.
+  The editor puts the messenger wire of the cantilevers 011x, 013x and 015x over the axis of the track, with the two contact wires on the two sides of
+  it. Notices: scenery authors of the new catenary. Older builds report `section_break` and a card with `break` in the log, and draw the chain without
+  its droppers and insulators there. Needs, for the parts of it which are data: `traction_overlaps.txt`, and `traction_catalog.txt` for the right names
+  of 0181-0184 and 0192-0194.
 - **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
   the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
   shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,

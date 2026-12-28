@@ -292,6 +292,15 @@ struct chain {
         std::string from;
     };
     std::vector<wire_pair> pairs;
+    // section break (cards 0071 / 0073 / 0075 of the old Kolprojekt): two chains meet between the masts P1 and P2 with no anchorings. The messenger
+    // wire is one, with an insulator behind P1; the contact wires run side by side, each lifted at one of the masts with an insulator there and
+    // clamped past it to the contact wires of the other chain. The incoming chain ends ... P1, a point between them, P2, the clamp; the outgoing
+    // one begins with the clamp, P1, a point between them, P2 ... Entry "section_break start|end <P1> <other chain>", before "suspensions"
+    struct break_end {
+        std::string pole;       // P1: the messenger wire of this chain ends (end) or begins (start) on it
+        std::string other;      // the chain it meets there
+    };
+    std::array<break_end, 2> section_break;     // at the start, at the end; without a mast - none
     // section insulators: in the span behind the suspension "after", of the kind "resin" (for one or two wires by the type of the catenary) or
     // "ceramic"; the spans behind it are fed by "power" (empty - the power supply of the chain). By default in the middle of the span, "at" - the distance from the suspension
     // "after" along the span in metres (Jan, 2026-10-30: to move it). Entry "insulator <suspension> <kind> <power supply|-> [at <m>]

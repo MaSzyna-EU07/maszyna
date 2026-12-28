@@ -103,3 +103,20 @@ TEST_CASE("catenary overlap card: one pair of the wires anchored on a pole of it
 	CHECK_FALSE(result.cards.front().poles[1].hold[0].pair_anchor);
 	CHECK(result.cards.front().mirrored().poles[2].hold[0].pair_anchor);
 }
+
+TEST_CASE("catenary overlap card: a section break has two poles, each lifting the wires of one network") {
+	auto const result{read({"overlap 13-0073-3 networks 3", "break 22.0 z 0.15 lift 0.30 common 0.6 hk 1.70", "pole P1 0.0 work lift A family 0136 away", "pole P2 35.0 lift work B family 0135 toward", "endoverlap"})};
+	CHECK(result.errors.empty());
+	REQUIRE(result.cards.size() == 1);
+	auto const &card{result.cards.front()};
+	CHECK(card.section_break());
+	CHECK(card.merge == doctest::Approx(22.0));
+	CHECK(card.mirrored().section_break());
+	CHECK(card.mirrored().poles.front().net[0] == catenary::overlap_role::work);
+	auto const anchored{read({"overlap bad networks 3", "break 22.0", "pole A0 0 work anchor A", "pole K1 22 - lift B", "pole K2 35 lift - A", "pole A3 22 anchor work B", "endoverlap"})};
+	CHECK(anchored.cards.empty());
+	CHECK_FALSE(anchored.errors.empty());
+	auto const plain{read({"overlap plain networks 3", "pole K1 0 work lift", "pole K2 22 lift work", "endoverlap"})};
+	REQUIRE(plain.cards.size() == 1);
+	CHECK_FALSE(plain.cards.front().section_break());
+}

@@ -255,6 +255,8 @@ constexpr std::array<std::string_view, 2> chain_wire_words{"contact", "messenger
 constexpr std::array free_members{Naming("suspension", "suspension", "the suspension the wire goes past"), Choosing("wire", chain_wire_words, "the wire it doesn't hold")};
 constexpr std::array pair_members{Ranged(MakeField("number", FieldKind::integer, "the pair which goes on, 1 or 2"), 1., 2.),
                                   Choosing("end", end_words, "the end of the chain"), Naming("from", "suspension", "the suspension it goes on alone from")};
+constexpr std::array section_break_members{Choosing("end", end_words, "the end of the chain"), Naming("pole", "suspension", "the pole its messenger ends or begins on"),
+                                           Naming("other", "chain", "the chain it meets there")};
 
 constexpr std::array chain_fields{
     range_max,
@@ -290,6 +292,7 @@ constexpr std::array chain_fields{
     Listed(Grouping("connections", connection_members, "the connections to other chains")),
     Since(Listed(Grouping("free", free_members, "the suspensions a wire of it goes past")), 2),
     Since(Listed(Grouping("pairs", pair_members, "where only one of its two pairs of wires goes on to an end of it")), 2),
+    Since(Listed(Grouping("section breaks", section_break_members, "where it meets another chain with no anchorings")), 3),
     Optional(Listed(Naming("suspensions", "suspension", "its suspensions, in their order")))};
 
 constexpr std::array chain_keys{
@@ -304,7 +307,8 @@ constexpr std::array chain_keys{
     Key{"isolated", 27, Shape::tagged, 1, isolated_tags}, Key{"shared", 28, Shape::repeated},
     Key{"insulator", 29, Shape::tagged, 3, insulator_tags}, Key{"connection", 30, Shape::tagged, 3, connection_tags},
     Key{"free", 31, Shape::repeated}, Key{"pair", 32, Shape::repeated},
-    Key{"suspensions", 33, Shape::names}};
+    Key{"section_break", 33, Shape::repeated},
+    Key{"suspensions", 34, Shape::names}};
 
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the gantries
@@ -993,7 +997,7 @@ std::string WrittenEntries(catenary::suspension_file const &file) {
 }
 
 world_source_record::Type const &CatenaryType() {
-	static world_source_record::Type const type{catenary_tag,           2, "catenary", "node", "suspension chain gantry anchor earthing disconnector substation",
+	static world_source_record::Type const type{catenary_tag,           3, "catenary", "node", "suspension chain gantry anchor earthing disconnector substation",
 	                                            catenary_forms,         &readCatenary, &catenaryWords, nullptr,
 	                                            &consistentCatenary};
 	return type;

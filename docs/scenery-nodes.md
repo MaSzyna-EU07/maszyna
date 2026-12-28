@@ -478,6 +478,7 @@ rail head.
 | `insulator <suspension> <resin\|ceramic> <source\|-> [at <m>] [skin <texture>] [name <name>]` | in the middle | A section insulator. The spans behind it are fed by the given source |
 | `isolated <start\|end> [at <m>] [hidden]` | | An insulated overlap |
 | `connection <suspension> <0642\|0648\|0650\|0652> <chain> [at <m>]` | at 1.5 | An electric connection |
+| `section_break <start\|end> <suspension> <chain>` | | A section break at that end: the first of its poles, the chain met there |
 | `dismantled <state>`, `dismantled_hangers <on\|off>`, `middle_dismantled <state>` | `intact` | As in a suspension |
 
 ### The others

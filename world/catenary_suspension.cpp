@@ -233,6 +233,14 @@ void chain_pair( chain_reader &Chain ) {
     Chain.line.pairs.push_back( pair );
 }
 
+void chain_section_break( chain_reader &Chain ) {
+    std::string side;
+    chain::break_end met;
+    if( false == Chain.one( side ) || false == Chain.one( met.pole ) || false == Chain.one( met.other ) ) { return; }
+    if( side != "start" && side != "end" ) { Chain.fail( std::format( R"("section_break" takes start or end, not "{}")", side ) ); return; }
+    Chain.line.section_break[ side == "end" ? 1 : 0 ] = met;
+}
+
 void chain_insulator( chain_reader &Chain ) {
     chain::section_insulator insulator;
     std::string power;
@@ -286,6 +294,7 @@ constexpr auto kChainKeys { std::to_array<key_reader<chain_reader>>( {
     { "messenger_from", chain_messenger_from },
     { "free", chain_free },
     { "pair", chain_pair },
+    { "section_break", chain_section_break },
     { "insulator", chain_insulator },
     { "hangers", []( chain_reader &Chain ) { for( auto &value : Chain.line.hangers ) { Chain.number( value ); } } },
     { "suspensions", chain_suspensions },
@@ -1368,6 +1377,9 @@ std::string written_chain_wires( chain const &Entry ) {
     std::string text;
     for( auto const &[ listed, messenger ] : Entry.free_wires ) { text += std::format( " free {} {}", listed, messenger ? "messenger" : "contact" ); }
     for( auto const &pair : Entry.pairs ) { text += std::format( " pair {} {} {}", pair.number, pair.end ? "end" : "start", pair.from ); }
+    for( std::size_t end = 0; end < 2; ++end ) {
+        if( auto const &met { Entry.section_break[ end ] }; false == met.pole.empty() ) { text += std::format( " section_break {} {} {}", end == 0 ? "start" : "end", met.pole, met.other ); }
+    }
     return text;
 }
 

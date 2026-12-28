@@ -371,32 +371,42 @@ TEST_CASE("the keys #1050 added to the reader of the catenary become fields of t
 	CHECK(false == refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 sign2 we1 back endsuspension").empty());
 }
 
-TEST_CASE("a chain kept as a record of the layout 1 is read without the wires let go of and the pairs") {
+TEST_CASE("a chain kept as a record of an older layout is read without the wires let go of, the pairs and the section breaks") {
 	auto const record{made(CatenaryType(), "node -1 0 c_1 chain power pwr suspensions s_1 s_2 endchain")};
 	world_source_binary::FieldWriter written;
 	world_source_record::Write(written, record);
 	world_source_binary::FieldReader reader{written.Bytes()};
 	auto const type{reader.U32()};
-	CHECK(reader.U32() == 2);
+	CHECK(reader.U32() == 3);
 	auto const form{reader.U32()};
 	std::string const lead{reader.Text()};
-	std::string values{reader.Text()};
-	// the two absent lists, ahead of the suspensions (there, and two names)
+	std::string const values{reader.Text()};
+	// the three absent lists, ahead of the suspensions (there, and two names); the layout 1 has none of them, the layout 2 not the last one
 	using namespace std::string_view_literals;
-	auto const lists{values.rfind("\0\0\1\2\0\0\0"sv)};
+	auto const lists{values.rfind("\0\0\0\1\2\0\0\0"sv)};
 	REQUIRE(lists != std::string::npos);
-	values.erase(lists, 2);
-	world_source_binary::FieldWriter older;
-	older.U32(type);
-	older.U32(1);
-	older.U32(form);
-	older.Text(lead);
-	older.Text(values);
-	world_source_binary::FieldReader olderReader{older.Bytes()};
-	world_source_record::Record read;
-	CHECK(world_source_record::Read(olderReader, read) == "");
-	CHECK(olderReader.Done());
-	CHECK(world_source_record::Statement(read) == world_source_record::Statement(record));
+	for (std::uint32_t const layout : {1, 2}) {
+		CAPTURE(layout);
+		auto kept{values};
+		kept.erase(lists, layout == 1 ? 3 : 1);
+		world_source_binary::FieldWriter older;
+		older.U32(type);
+		older.U32(layout);
+		older.U32(form);
+		older.Text(lead);
+		older.Text(kept);
+		world_source_binary::FieldReader olderReader{older.Bytes()};
+		world_source_record::Record read;
+		CHECK(world_source_record::Read(olderReader, read) == "");
+		CHECK(olderReader.Done());
+		CHECK(world_source_record::Statement(read) == world_source_record::Statement(record));
+	}
+}
+
+TEST_CASE("the section breaks of a chain are fields of its record") {
+	auto const record{made(CatenaryType(), "node -1 0 c_1 chain power pwr free s_3 messenger section_break start s_2 c_0 section_break end s_4 c_2 suspensions s_1 s_2 s_3 s_4 endchain")};
+	CHECK(world_source_record::Check(record).empty());
+	CHECK(world_source_record::Statement(record).find("section_break start s_2 c_0 section_break end s_4 c_2 suspensions") != std::string::npos);
 }
 
 TEST_CASE("an entry of the catenary stays text where its record wouldn't be read as it is") {

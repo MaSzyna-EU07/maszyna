@@ -3578,6 +3578,12 @@ std::string compose_problem(catenary_editor::composed_scheme const &Picked, doub
 }
 } // namespace
 
+namespace
+{
+// the cantilever of a section break (011x, 013x, 015x): a second clamp on its steady arm, on the other side of the messenger wire
+bool holds_two_sections(catenary::cantilever_scheme const &Scheme) { return Scheme.roles.contains("second_clamp") && Scheme.assembly.starts_with("tee_"); }
+} // namespace
+
 void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Asked, std::string const &Pole) const
 {
 	auto const &tool{m_catenary};
@@ -3604,7 +3610,18 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 	auto const wire{glm::dvec3{Spot.axis.x, railhead + height, Spot.axis.z} + catenary_cant_shift(Spot, height) + out * offset};
 	Spot.reach = glm::dot(plan_of(polepoint) - plan_of(wire), plan_of(out)) - 0.5 * pole->depth(height);
 	// the card: from the group of the described catalogue, or (without it) from the tubular families 11xx/12xx
-	auto const picked{catenary_compose_scheme(Spot, toward)};
+	auto picked{catenary_compose_scheme(Spot, toward)};
+	// a cantilever of a section break: the messenger over the axis of the track, the wires of the two sections on the two sides of it, and the A of
+	// the card to the messenger
+	auto const beside{picked.scheme != nullptr && holds_two_sections(*picked.scheme) ? offset : 0.0};
+	if (beside != 0.0)
+	{
+		auto const reach{Spot.reach};
+		Spot.reach += beside;
+		if (auto const again{catenary_compose_scheme(Spot, toward)}; again.scheme != nullptr && holds_two_sections(*again.scheme))
+			picked = again;
+		Spot.reach = reach;
+	}
 	auto const *scheme{picked.scheme};
 	auto &data{Spot.data};
 	data = catenary::suspension();
@@ -3631,10 +3648,10 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 	data.card = scheme->card;
 	data.execution = scheme->execution;
 	data.has_rope = true;
-	data.rope[0] = wire.x;
+	data.rope[0] = wire.x - out.x * beside;
 	// the system height: the card's, or the one set in the panel (the solver raises the stay mount with the messenger)
 	data.rope[1] = wire.y + (tool.system_height > 0.0f ? static_cast<double>(tool.system_height) : scheme->height);
-	data.rope[2] = wire.z;
+	data.rope[2] = wire.z - out.z * beside;
 	// on a curve the messenger at the suspension stands a few centimetres to its outside (data/traction_layout.txt, curve_messenger)
 	if (Spot.radius > 0.0 && Spot.inward != 0)
 	{
@@ -6598,7 +6615,9 @@ bool catenary_editor::catenary_overlap_compose(catenary::overlap_card const &car
 	// the sides of the card are those of the poles outside of the bend: with the poles inside the wires go the same way off the track
 	// (a stagger below zero in the table of the bends: the other side than on a straight)
 	auto const stagger{hold.stagger_at(spot.radius, card.stagger)};
-	auto const toward{((hold.toward.value_or(both ? Net == 0 : role == catenary::overlap_role::lift) != tool.overlap_swap) != inside) != (stagger < 0.0)};
+	// (the cantilevers of a section break go to their side only)
+	auto const swap{tool.overlap_swap && false == card.section_break()};
+	auto const toward{((hold.toward.value_or(both ? Net == 0 : role == catenary::overlap_role::lift) != swap) != inside) != (stagger < 0.0)};
 	auto const lift{role == catenary::overlap_role::lift ? card.lift : 0.0};
 	auto const &own{inside && false == hold.family_inside.empty() ? hold.family_inside : hold.family};
 	auto const *family{catenary_scene_structures().family(own.empty() && both ? "120x" : own)};
@@ -6763,7 +6782,8 @@ std::optional<std::string> catenary_editor::catenary_overlap_join(overlap_plan &
 	if (first == Plan.poles.end())
 		return std::nullopt;
 	auto const gap{glm::dot(plan_of(wire_of(first->net[0]->data)) - plan_of(wire_of(*last)), Forward)};
-	if (gap < -kOverlapPoleSnap)
+	// (P1 of a section break has a cantilever of its own, the last pole can't be it)
+	if (gap < -kOverlapPoleSnap || (Plan.card.section_break() && gap < kOverlapPoleSnap))
 		return format(STR_C("The last pole of the chain stands %.1f m past the first pole of %s: click further on"), -gap, Plan.card.name.c_str());
 	if (gap < kOverlapPoleSnap)
 	{
@@ -6833,7 +6853,7 @@ std::size_t catenary_editor::catenary_overlap_new_chain(overlap_plan const &Plan
 	created.state = kStateValues[std::clamp(tool.state, 0, 3)];
 	created.type = Plan.types[Net];
 	created.suspensions = Plan.members[Net];
-	created.isolated[1 - Net] = tool.overlap_isolated;
+	created.isolated[1 - Net] = tool.overlap_isolated && false == Plan.card.section_break();
 	auto const index{catenary_chain_add(Plan.file, created)};
 	tool.undo.emplace_back(Plan.group, true, index, std::nullopt, std::nullopt, false);
 	return index;
@@ -6851,7 +6871,7 @@ void catenary_editor::catenary_overlap_chains(overlap_plan &Plan)
 		tool.undo.emplace_back(Plan.group, true, current, std::nullopt, changed, false);
 		power = changed.power;
 		changed.suspensions.insert(changed.suspensions.end(), Plan.members[0].begin(), Plan.members[0].end());
-		changed.isolated[1] = tool.overlap_isolated;
+		changed.isolated[1] = tool.overlap_isolated && false == Plan.card.section_break();
 		catenary_chain_update(current, changed);
 		Plan.chains[0] = current;
 	}
@@ -6862,7 +6882,95 @@ void catenary_editor::catenary_overlap_chains(overlap_plan &Plan)
 			Plan.members[0].insert(Plan.members[0].begin(), last->name);
 		Plan.chains[0] = catenary_overlap_new_chain(Plan, 0, power);
 	}
-	Plan.chains[1] = catenary_overlap_new_chain(Plan, 1, tool.overlap_isolated ? power + "_2" : power);
+	Plan.chains[1] = catenary_overlap_new_chain(Plan, 1, tool.overlap_isolated || Plan.card.section_break() ? power + "_2" : power);
+}
+
+// the place Ahead m on from the pole Pole of the card along its track (back below 0), over it at the height of the wires; what's wrong when the
+// track ends before it
+std::optional<std::string> catenary_editor::catenary_break_clamp(overlap_plan const &Plan, std::size_t const Pole, double const Ahead, glm::dvec3 &Point) const
+{
+	auto const &from{Plan.poles[Pole].place};
+	auto const &across{Plan.poles[1 - Pole].place};
+	// away from the other pole of the break
+	auto const forward{glm::normalize(plan_of(from.axis) - plan_of(across.axis))};
+	auto *track{from.track};
+	auto path{from.path};
+	auto parameter{from.parameter};
+	if (false == catenary_track_ahead(track, path, parameter, from.axis, forward, Ahead))
+		return format(STR_C("The wires of %s are clamped %.0f m past pole %s, the track ends before it"), Plan.card.name.c_str(), Ahead, Plan.card.poles[Pole].name.c_str());
+	Point = bezier{track->m_paths[path]}.point(parameter);
+	Point.y += from.data.at[1] - from.axis.y;
+	return std::nullopt;
+}
+
+std::optional<std::string> catenary_editor::catenary_break_points(overlap_plan &Plan) const
+{
+	// the incoming network past the second pole, the outgoing one before the first
+	for (std::size_t net = 0; net < 2; ++net)
+		if (auto const problem{catenary_break_clamp(Plan, 1 - net, Plan.card.merge, Plan.clamped[net])}; problem.has_value())
+			return problem;
+	return std::nullopt;
+}
+
+// the points which hold the contact wires of a section break with no pole: where each network leaves the common run, and where it's clamped to
+// the other one (its height and side there come from those wires)
+void catenary_editor::catenary_break_put(overlap_plan &Plan)
+{
+	auto &tool{m_catenary};
+	auto const length{Plan.card.poles[1].distance};
+	std::array<catenary::suspension const *, 2> const working{suspension_called(Plan.poles[0].names[0], Plan.file), suspension_called(Plan.poles[1].names[1], Plan.file)};
+	if (working[0] == nullptr || working[1] == nullptr || length < 1.0)
+		return;
+	std::array const wires{wire_of(*working[0]), wire_of(*working[1])};
+	auto const add = [&Plan, &tool](glm::dvec3 const &Point) {
+		catenary::suspension clamp;
+		clamp.name = catenary_scene_new_name(Plan.file);
+		clamp.clamp_only = true;
+		clamp.has_at = true;
+		std::ranges::copy(std::array{Point.x, Point.y, Point.z}, clamp.at);
+		tool.undo.emplace_back(Plan.group, false, catenary_scene_add(Plan.file, clamp), std::nullopt, std::nullopt, false);
+		return clamp.name;
+	};
+	for (std::size_t net = 0; net < 2; ++net)
+	{
+		// the wire works from its pole past the middle by half of the common run, along the track, then it rises to the other pole
+		auto const &own{Plan.poles[net].place};
+		auto const &other{Plan.poles[1 - net].place};
+		auto const along{(0.5 * length + 0.5 * Plan.card.common) / length};
+		auto const axis{glm::mix(own.axis, other.axis, along)};
+		glm::dvec3 const beside{wires[net].x - own.axis.x, 0.0, wires[net].z - own.axis.z};
+		auto run{axis + beside};
+		run.y = std::lerp(wires[net].y, wires[1 - net].y, along);
+		auto const free{add(run)};
+		auto const clamped{add(Plan.clamped[net])};
+		auto const &first{Plan.poles[0].names[0]};
+		auto const &second{Plan.poles[1].names[1]};
+		if (net == 0)
+			Plan.members[0] = {first, free, second, clamped};
+		else
+			Plan.members[1] = {clamped, first, free, second};
+	}
+}
+
+void catenary_editor::catenary_break_join(overlap_plan const &Plan)
+{
+	auto const &first{Plan.poles[0].names[0]};
+	auto const &second{Plan.poles[1].names[1]};
+	for (std::size_t net = 0; net < 2; ++net)
+	{
+		auto const *chain{catenary_chain_get(Plan.chains[net])};
+		auto const *other{catenary_chain_get(Plan.chains[1 - net])};
+		if (chain == nullptr || other == nullptr)
+			return;
+		auto changed{*chain};
+		changed.second_net.push_back(net == 0 ? second : first);
+		changed.section_break[1 - net] = {first, other->name};
+		// the messenger of the outgoing chain goes over its point in the middle as it hangs
+		if (net == 1)
+			changed.free_wires.emplace_back(Plan.members[1][2], true);
+		m_catenary.undo.emplace_back(Plan.group, true, Plan.chains[net], std::nullopt, *chain, false);
+		catenary_chain_update(Plan.chains[net], changed);
+	}
 }
 
 // the anchors of a network at its end in the overlap: A at its end, B at its start. The messenger first where it ends a pole before
@@ -6974,6 +7082,7 @@ void catenary_editor::catenary_overlap_pair(overlap_plan const &Plan, int const 
 	other.isolated = {};
 	other.insulators.clear();
 	other.middle.clear();
+	other.section_break = {};
 	other.messenger_from.clear();
 	other.connections.clear();
 	other.shared.clear();
@@ -7081,7 +7190,9 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	auto const saved_panel{panel_save()};
 	auto const saved_own{tool.stagger_own};
 	tool.stagger_own = true;
-	auto const problem{catenary_overlap_plan(plan, first, forward)};
+	auto problem{catenary_overlap_plan(plan, first, forward)};
+	if (false == problem.has_value() && card.section_break())
+		problem = catenary_break_points(plan);
 	panel_restore(saved_panel);
 	tool.stagger_own = saved_own;
 	if (problem.has_value())
@@ -7094,7 +7205,11 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	++tool.group;
 	plan.group = tool.group;
 	catenary_overlap_put(plan);
+	if (card.section_break())
+		catenary_break_put(plan);
 	catenary_overlap_chains(plan);
+	if (card.section_break())
+		catenary_break_join(plan);
 	for (int net = 0; net < 2; ++net)
 	{
 		catenary_overlap_pair(plan, net);
@@ -7105,8 +7220,12 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	tool.overlap_placed = catenary_tool::placed_overlap{&Track, Path, Point, first.side, plan.group, tool.overlap_card, before};
 	tool.overlap_placing = false;
 	tool.selected = -1;
-	tool.status = format(STR_C("Tension overlap %s placed: %zu poles over %.1f m, %s; the chain goes on from its last pole"), card.name.c_str(), card.poles.size(), card.length(),
-	                     tool.overlap_isolated ? STR_C("insulated") : STR_C("connected"));
+	if (card.section_break())
+		tool.status = format(STR_C("Section break %s placed: %.0f m between its poles, the wires clamped %.0f m past them; the chain goes on from its last pole, fed from %s"), card.name.c_str(), card.length(), card.merge,
+		                     catenary_chain_get(plan.chains[1])->power.c_str());
+	else
+		tool.status = format(STR_C("Tension overlap %s placed: %zu poles over %.1f m, %s; the chain goes on from its last pole"), card.name.c_str(), card.poles.size(), card.length(),
+		                     tool.overlap_isolated ? STR_C("insulated") : STR_C("connected"));
 	// a card of a straight has the staggers for gentle bends only (tables 0027), or none
 	if (auto const &bends{card.poles.front().hold[0].curve}; first.radius > 0.0 && false == card.curve && (bends.empty() || first.radius < bends.front().first))
 		tool.status += STR(" - the card isn't for a bend like this one");
@@ -7185,6 +7304,11 @@ void render_overlap_card_details(catenary::overlap_card const &Card)
 		poles += (k == 0 ? std::string{} : joint) + Card.poles[k].name;
 	}
 	ImGui::TextDisabled("%s", poles.c_str());
+	if (Card.section_break())
+	{
+		ImGui::TextDisabled("%s", format(STR_C("Section break with no anchors: L %.1f m, z %.2f m, common run %.1f m, the wires clamped %.0f m past the poles"), Card.length() + 2.0 * Card.merge, Card.stagger, Card.common, Card.merge).c_str());
+		return;
+	}
 	ImGui::TextDisabled("%s", format(STR_C("L %.1f m, z %.2f m, lift %.2f m, common run %.1f m, hk %.2f m, anchors %.2f / %.2f m"), Card.length(), Card.stagger, Card.lift, Card.common, Card.height, Card.anchor_rope, Card.anchor_wire).c_str());
 }
 
@@ -7245,6 +7369,10 @@ void catenary_editor::render_catenary_overlap_template()
 void catenary_editor::render_catenary_overlap_flags()
 {
 	auto &tool{m_catenary};
+	auto const &cards{catenary_scene_overlaps()};
+	auto const broken{tool.overlap_card >= 0 && tool.overlap_card < static_cast<int>(cards.size()) && cards[static_cast<std::size_t>(tool.overlap_card)].section_break()};
+	// a section break is always insulated, its cantilevers go to one side only
+	ImGui::BeginDisabled(broken);
 	ImGui::Checkbox(STR_C("insulated"), &tool.overlap_isolated);
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Insulators in the wires and the messenger leaving to the anchors by the crossing poles, the outgoing chain from another power source. Can be changed after it's placed (the chain panel, tension overlaps)"));
@@ -7252,6 +7380,7 @@ void catenary_editor::render_catenary_overlap_flags()
 	ImGui::Checkbox(STR_C("swap the networks"), &tool.overlap_swap);
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Off: the networks on the sides of the track axis as on the card (mostly the incoming one towards the poles, the outgoing one away from them); on: the other way round"));
+	ImGui::EndDisabled();
 	ImGui::SameLine();
 	ImGui::Checkbox(STR_C("the other way"), &tool.overlap_reverse);
 	if (ImGui::IsItemHovered())

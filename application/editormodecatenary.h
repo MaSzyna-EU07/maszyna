@@ -817,6 +817,7 @@ struct catenary_editor
 		std::array<std::string, 2> types; // the network type of each network
 		std::array<std::vector<std::string>, 2> members;
 		std::array<std::size_t, 2> chains{};
+		std::array<glm::dvec3, 2> clamped{}; // a section break: where the wires of each network are clamped to those of the other
 	};
 	bool catenary_overlap_compose(catenary::overlap_card const &card, std::size_t const Pole, int const Net, std::string const &Type, overlap_pole_plan &place);
 	std::string catenary_overlap_console(catenary::overlap_pole const &Pole, glm::dvec3 const &Foot, glm::dvec2 const &Forward, bool const First, overlap_pole_plan &Place);
@@ -831,6 +832,11 @@ struct catenary_editor
 	void catenary_overlap_anchor(overlap_plan const &Plan, int const Net, std::size_t const Pole, bool const OnOwn, bool const Contact);
 	void catenary_overlap_pair(overlap_plan const &Plan, int const Net);
 	void catenary_overlap_go_on(std::size_t const Chain, std::string_view file);
+	// a section break: the points which hold its contact wires with no pole, and the chains told of it
+	std::optional<std::string> catenary_break_clamp(overlap_plan const &Plan, std::size_t Pole, double Ahead, glm::dvec3 &Point) const;
+	std::optional<std::string> catenary_break_points(overlap_plan &Plan) const;
+	void catenary_break_put(overlap_plan &Plan);
+	void catenary_break_join(overlap_plan const &Plan);
 	// the file the next poles go to: the one of the chain being built while its end has no anchor, otherwise the one of the panel
 	std::string catenary_continue_file() const;
 	// the place on the tracks joined to Track at the chord Distance from From in the direction Forward (plan); false when none

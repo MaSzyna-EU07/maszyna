@@ -28247,6 +28247,15 @@ msgstr "Zabezpieczenie (4600)"
 msgid "The safety device which stops the wires when a rope breaks, with the pulleys in series: two arms and a bar between them, or two arms alone, met at the bottom"
 msgstr "Zabezpieczenie, które zatrzymuje druty po zerwaniu linki, przy rolkach szeregowych: dwa ramiona z drążkiem między nimi albo same dwa ramiona schodzące się na dole"
 
+msgid "The wires of %s are clamped %.0f m past pole %s, the track ends before it"
+msgstr "Druty przerwy %s są dopięte %.0f m za słupem %s, a tor kończy się wcześniej"
+
+msgid "Section break %s placed: %.0f m between its poles, the wires clamped %.0f m past them; the chain goes on from its last pole, fed from %s"
+msgstr "Postawiona przerwa sekcyjna %s: %.0f m między słupami, druty dopięte %.0f m za nimi; łańcuch idzie dalej od jej ostatniego słupa, zasilany z %s"
+
+msgid "Section break with no anchors: L %.1f m, z %.2f m, common run %.1f m, the wires clamped %.0f m past the poles"
+msgstr "Przerwa sekcyjna bez kotwień: L %.1f m, z %.2f m, wspólny bieg %.1f m, druty dopięte %.0f m za słupami"
+
 msgctxt "eu07-package"
 msgid "The file is open."
 msgstr "Otwarto plik."

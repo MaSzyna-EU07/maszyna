@@ -61,6 +61,10 @@ struct overlap_card {
     double height { 1.70 };             // hk of the working catenary
     double anchor_rope { 6.70 };        // anchoring of the messenger and the contact wires over the rail head
     double anchor_wire { 6.70 };
+    // a section break (cards 0071, 0073, 0075) and not a tension overlap: the contact wires lifted at its two masts are clamped that many metres
+    // past them to those of the other catenary, there are no anchorings; 0 - an overlap
+    double merge { 0.0 };
+    bool section_break() const { return merge > 0.0; }
     std::vector<overlap_pole> poles;
     // the first crossing mast (the user clicks there): either catenary works on it or is lifted, and none is anchored; poles.size() when
     // there is none

@@ -2329,7 +2329,8 @@ Three types:
   a key which comes again (`guy`, `override`, `mast` / `tip`, `messenger_from`, `shared`), and of a key followed by its own keys
   (`isolated ... at ... hidden`, `insulator ... at ... skin ... name`, `connection ... at`, the `holder` of an earthing with its
   settings, the `outlet` of a substation with its breaker) a list of groups
-  with optional members. The layout 2 has the `free` and `pair` of a chain and the `clamp_only` of a suspension; a record of the layout 1 is read without them
+  with optional members. The layout 2 has the `free` and `pair` of a chain and the `clamp_only` of a suspension,
+  the layout 3 the `section_break` of a chain; a record of an older layout is read without them
   (`Field::since`). The fields go in the order
   `catenary::write_suspension()` and the others write their keys, which is the order of the files the editor writes; an entry whose
   keys are in another order stays text (`its keys aren't in the order the editor writes them`), as its record would write them
