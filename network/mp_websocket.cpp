@@ -733,6 +733,21 @@ bool verify_ws_handshake_response(std::string_view response_header, std::string_
 }
 
 // one connection to a server. the network thread runs it; the main thread only sends, reads the events and asks for its end
+bool RunLookup(std::function<void()> lookup)
+{
+	static std::atomic<int> running{0};
+	if (running.fetch_add(1) >= limits::lookups)
+	{
+		--running;
+		return false;
+	}
+	std::jthread([work = std::move(lookup)]() {
+		work();
+		--running;
+	}).detach();
+	return true;
+}
+
 struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Connection>
 {
 	// a frame being read
@@ -760,7 +775,6 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 	};
 
 	asio::io_context io;
-	asio::ip::tcp::resolver resolver{io};
 	asio::ip::tcp::socket socket{io};
 	// set before the network thread starts and never changed, so both threads read it without a lock
 	bool const useTls;
@@ -769,7 +783,6 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 #endif
 	std::atomic<bool> connected{false};
 	std::atomic<bool> closing{false};
-	std::atomic<bool> lookingUp{false}; // the system may be looking the name of the server up, which can't be given up
 
 #if defined(EU07_MP_WINHTTP)
 	// wss:// on Windows: WinHTTP in its asynchronous mode. Every WinHTTP call is made on the network thread, which then waits
@@ -996,15 +1009,42 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 				self->failAndClose(1006, "No answer from the server");
 			}
 		});
-		resolver.async_resolve(host, std::to_string(port), [self, host, port](asio::error_code const &ec, asio::ip::tcp::resolver::results_type const &found) {
-			self->lookingUp.store(false);
-			if (ec || self->closing.load())
+		// the connection may be gone by the time the answer comes, and mustn't be kept by it: closed, it runs nothing any more
+		auto lookup = [waiting = weak_from_this(), host, port]() {
+			asio::io_context context;
+			asio::ip::tcp::resolver resolver{context};
+			asio::error_code ec;
+			auto const found = resolver.resolve(host, std::to_string(port), ec);
+			auto const connection = waiting.lock();
+			if (connection == nullptr)
 			{
-				self->failAndClose(1006, ec ? ec.message() : "Resolve cancelled");
 				return;
 			}
-			self->connectTcp(found, host, port);
-		});
+			asio::post(connection->io, [waiting, ec, found, host, port]() {
+				if (auto const still = waiting.lock(); still != nullptr)
+				{
+					still->lookedUp(ec, found, host, port);
+				}
+			});
+		};
+		if (false == RunLookup(std::move(lookup)))
+		{
+			failAndClose(1006, "The system is still looking the name of the server up");
+		}
+	}
+
+	void lookedUp(asio::error_code const &ec, asio::ip::tcp::resolver::results_type const &found, std::string const &host, uint16_t const port)
+	{
+		if (closing.load())
+		{
+			return;
+		}
+		if (ec)
+		{
+			failAndClose(1006, ec.message());
+			return;
+		}
+		connectTcp(found, host, port);
 	}
 
 	void connectTcp(asio::ip::tcp::resolver::results_type const &found, std::string const &host, uint16_t const port)
@@ -1598,14 +1638,6 @@ struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Con
 namespace
 {
 
-// the threads which wait for the system to end looking up a name nobody needs any more
-constexpr int abandonedLookups{4};
-std::atomic<int> &lookupsAbandoned()
-{
-	static std::atomic<int> count{0};
-	return count;
-}
-
 // why wss:// can't be used here
 char const *noTlsReason() noexcept
 {
@@ -1639,16 +1671,6 @@ void mp_websocket::connect(std::string host, uint16_t port, bool use_tls)
 		connection->events.Push(ws_event{ws_event::kind_t::disconnected, noTlsReason(), 1015});
 		return;
 	}
-	if (lookupsAbandoned().load() >= abandonedLookups)
-	{
-		connection->events.Push(ws_event{ws_event::kind_t::disconnected, "The system is still looking the name of the server up", 1006});
-		return;
-	}
-#if defined(EU07_MP_WINHTTP)
-	connection->lookingUp.store(!use_tls); // WinHTTP gives up looking the name up as well
-#else
-	connection->lookingUp.store(true);
-#endif
 	thread = std::jthread([running = connection, host = std::move(host), port]() { running->Run(host, port); });
 }
 
@@ -1657,18 +1679,6 @@ void mp_websocket::disconnect()
 	if (connection)
 	{
 		connection->RequestClose();
-	}
-	if (connection && thread.joinable() && connection->lookingUp.load())
-	{
-		// the system looks the name of the server up for as long as it wants (many seconds without an answer of the DNS), and the
-		// connection can't go before it ends. so another thread waits for that
-		++lookupsAbandoned();
-		std::jthread([abandoned = std::move(connection), running = std::move(thread)]() mutable {
-			running.join();
-			abandoned.reset();
-			--lookupsAbandoned();
-		}).detach();
-		return;
 	}
 	if (thread.joinable())
 	{

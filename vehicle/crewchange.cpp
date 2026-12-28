@@ -121,6 +121,10 @@ void change(request const &Request, TDynamicObject const *Activator) {
 		ErrorLog("Bad event: \"" + std::string{command_prefix} + name + "\" can't find the vehicle");
 		return;
 	}
+	if (vehicle->is_remote_mp) {
+		WriteLog("Crew: [" + name + "] is of another player, its crew isn't changed here");
+		return;
+	}
 	if (Request.flags != 0) {
 		WriteLog(std::format("Crew: [{}] flags {} ignored, none is defined yet", name, Request.flags));
 	}

@@ -44,6 +44,13 @@ dynamic_desc const *drivenVehicle(trainset_desc const &Trainset)
 	return driven != Trainset.vehicles.end() ? &*driven : nullptr;
 }
 
+bool hasVehicle(scenery_desc const &Scenery, std::string const &Name)
+{
+	return std::ranges::any_of(Scenery.trainsets, [&Name](trainset_desc const &Trainset) {
+		return std::ranges::any_of(Trainset.vehicles, [&Name](dynamic_desc const &Vehicle) { return ToLower(Vehicle.name) == Name; });
+	});
+}
+
 std::string trainLabel(trainset_desc const &Trainset, dynamic_desc const &Driven)
 {
 	auto const others{Trainset.vehicles.size() - 1};
@@ -93,12 +100,25 @@ void sessionlobby_ui::selectGiven()
 {
 	auto const wanted{ToLower(std::exchange(Global.SceneryFile, {}))};
 	auto const found{std::ranges::find_if(scanner.scenarios, [&wanted](scenery_desc const &One) { return ToLower(One.path.generic_string()) == wanted; })};
-	if (wanted.empty() || found == scanner.scenarios.end())
+	if (wanted.empty())
 	{
 		return;
 	}
+	if (found == scanner.scenarios.end())
+	{
+		message = network::FormatText(STRN("There is no scenery \"{}\" here. Choose one from the list."), data_text_to_utf8(wanted));
+		return;
+	}
 	scenery = &*found;
-	vehicle = ToLower(Global.local_start_vehicle);
+	auto const train{ToLower(Global.local_start_vehicle)};
+	if (train == noVehicle || hasVehicle(*scenery, train))
+	{
+		vehicle = train;
+	}
+	else if (train != ToLower(GlobalSession{}.local_start_vehicle)) // with none given there's nothing to say about it
+	{
+		message = network::FormatText(STRN("There is no train \"{}\" in this scenery. Choose one from the list."), data_text_to_utf8(train));
+	}
 	given = missing().empty();
 }
 
@@ -255,6 +275,7 @@ void sessionlobby_ui::renderScenery(scenery_desc const &Scenery)
 	{
 		scenery = &Scenery;
 		vehicle.clear();
+		message.clear();
 	}
 	ImGui::PopID();
 }

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "application/uitranscripts.h"
 #include "model/AnimModel.h"
+#include "network/mp_client.h"
 #include "simulation/simulation.h"
 #include "rendering/particles.h"
 #include "simulation/simulationautosave.h"
@@ -2719,6 +2720,12 @@ bool worth_saving()
 
 void save_now()
 {
+	// the trains of the other players would be missing in the save. whoever asks for it: the key, the pause menu, the end of the game
+	if (network::mp_client::instance().RefuseSave())
+	{
+		last_saving().going_on = false;
+		return;
+	}
 	// one at a time: with another one being written this one waits for the end of it, not the game
 	if (writer().busy())
 	{

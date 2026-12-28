@@ -43,14 +43,41 @@ TEST_CASE("mp_limits: the vehicles made for one player and for all of them")
 	}
 	CHECK(budget.Spent("greedy"));
 	CHECK_FALSE(budget.Spent("other"));
-	// under new logins all the time, as a hostile server could send them
-	for (int i = perPlayer; i < network::limits::vehiclesMade; ++i)
+	// one who changes the train all evening gets no more than a quarter of what all share
+	int made{perPlayer};
+	while (made < 10'000)
 	{
-		auto const login{"player" + std::to_string(i)};
-		REQUIRE_FALSE(budget.Spent(login));
-		budget.Count(login);
+		budget.Refill(network::limits::vehiclesMadeTime);
+		if (budget.Spent("greedy"))
+		{
+			break;
+		}
+		budget.Count("greedy");
+		++made;
 	}
-	CHECK(budget.Spent("other"));
+	CHECK(made == network::limits::vehiclesMadeSure + network::limits::vehiclesMadeShare);
+}
+
+TEST_CASE("mp_limits: whatever the others took, a player's first train is made")
+{
+	network::VehicleBudget budget;
+	for (auto const *const login : {"a", "b", "c", "d", "e"})
+	{
+		for (int i = 0; i < network::limits::vehiclesMade; ++i)
+		{
+			budget.Refill(network::limits::vehiclesMadeTime);
+			if (false == budget.Spent(login))
+			{
+				budget.Count(login);
+			}
+		}
+	}
+	for (int i = 0; i < network::limits::vehiclesMadeSure; ++i)
+	{
+		REQUIRE_FALSE(budget.Spent("late"));
+		budget.Count("late");
+	}
+	CHECK(budget.Spent("late"));
 }
 
 TEST_CASE("mp_limits: what a player was given comes back with time")
@@ -179,12 +206,14 @@ TEST_CASE("mp_limits: a vehicle standing in another one is looked at again later
 TEST_CASE("mp_limits: the wait before another login grows up to the longest")
 {
 	network::RetryDelay delay{30.0, 120.0};
-	CHECK(delay.Next() == doctest::Approx(30.0));
-	CHECK(delay.Next() == doctest::Approx(60.0));
-	CHECK(delay.Next() == doctest::Approx(120.0));
-	CHECK(delay.Next() == doctest::Approx(120.0));
+	CHECK(delay.Next(0.0) == doctest::Approx(30.0));
+	CHECK(delay.Next(0.0) == doctest::Approx(60.0));
+	CHECK(delay.Next(0.0) == doctest::Approx(120.0));
+	CHECK(delay.Next(0.0) == doctest::Approx(120.0));
 	delay.Reset();
-	CHECK(delay.Next() == doctest::Approx(30.0));
+	// not the same for all
+	CHECK(delay.Next(1.0) == doctest::Approx(45.0));
+	CHECK(delay.Next(0.5) == doctest::Approx(75.0));
 }
 
 namespace

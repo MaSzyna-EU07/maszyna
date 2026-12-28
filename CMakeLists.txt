@@ -1437,6 +1437,7 @@ set(CORE_SOURCES
 "network/mp_websocket.cpp"
 "network/mp_protocol.cpp"
 "network/mp_json.cpp"
+"network/mp_names.cpp"
 "network/mp_options.cpp"
 "network/mp_admin.cpp"
 )

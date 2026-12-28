@@ -794,7 +794,7 @@ void run_command(command_data const &Command) {
 		break;
 	case snapshotsave:
 		// the command comes to each computer of a network game: its server saves for all
-		if (Command.action == GLFW_PRESS && false == Application.is_client() && false == network::mp_client::instance().RefuseSave())
+		if (Command.action == GLFW_PRESS && false == Application.is_client())
 			snapshot::save_now();
 		break;
 	case quitsimulation:

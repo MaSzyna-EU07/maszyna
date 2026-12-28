@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -39,6 +40,10 @@ bool verify_ws_handshake_response(std::string_view response_header, std::string_
 // what is wrong with the frame of the server which starts with these two bytes, null when nothing is; fragmented: a message has
 // begun and goes on
 char const *ws_frame_error(uint32_t first, uint32_t second, bool fragmented) noexcept;
+
+// runs the lookup of a name on a thread nobody waits for: the system takes as long as it wants for one (many seconds without an answer
+// of the DNS), and it can't be given up. false when so many already run that no more are begun
+bool RunLookup(std::function<void()> lookup);
 
 class mp_websocket
 {

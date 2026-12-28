@@ -353,7 +353,9 @@ void ui::pause_saving::draw_state(float const Width) const
 {
 	auto const &state{simulation::snapshot::saving()};
 	std::string text;
-	if (Application.is_client())
+	if (Global.multiplayer.enabled)
+		text = STR("A multiplayer session isn't saved, and no saved game is loaded in it.");
+	else if (Application.is_client())
 		text = STR("In a network game the server saves and loads.");
 	else if (state.going_on)
 		text = STR("Saving...");
@@ -372,7 +374,7 @@ void ui::pause_saving::draw_state(float const Width) const
 
 void ui::pause_saving::draw(float const Width)
 {
-	auto const client{Application.is_client()};
+	auto const client{Application.is_client() || Global.multiplayer.enabled};
 	ImGui::BeginDisabled(client || simulation::snapshot::saving().going_on);
 	if (ImGui::Button(STR_C("Save the game"), ImVec2(Width, 0)))
 		simulation::snapshot::ask_to_save();

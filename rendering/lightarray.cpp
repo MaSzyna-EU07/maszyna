@@ -98,8 +98,8 @@ light_array::update() {
     for( auto &light : data ) {
         // update light parameters to match current data of the owner
         place_light( light );
-        // determine intensity of this light set
-        if( true == light.owner->LowVoltagePowered() ) {
+        // determine intensity of this light set. a hidden vehicle isn't there
+        if( false == light.owner->IsHidden() && true == light.owner->LowVoltagePowered() ) {
             lightPowered( light );
         }
         else {

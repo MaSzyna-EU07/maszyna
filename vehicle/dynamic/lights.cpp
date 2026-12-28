@@ -265,6 +265,12 @@ bool TDynamicObject::LowVoltagePowered() const {
     return ( true == physics->lowVoltage.Is24vAvailable() ) || ( true == physics->lowVoltage.Is110vAvailable() );
 }
 
+bool TDynamicObject::CarriesHeadlights() const {
+    auto constexpr headlights { light::headlight_left | light::headlight_right | light::headlight_upper };
+    return physics->CategoryFlag == 1 // trains only
+        && ( ( LightList( VehicleEnd::front ) | LightList( VehicleEnd::rear ) ) & headlights ) != 0;
+}
+
 int TDynamicObject::LightsSwitchedOn( VehicleEnd const End ) const {
     return physics->LitLights()[ End ];
 }

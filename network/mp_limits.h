@@ -26,10 +26,13 @@ namespace network::limits
 // the connection
 constexpr std::size_t handshakeBytes{16 * 1024};
 constexpr int handshakeSeconds{15};
+constexpr int lookups{4}; // of the name of the server at once, each on a thread of its own
 constexpr double loginAnswerSeconds{45.0}; // the server may have other logins to check first
 constexpr double silenceSeconds{35.0}; // the server answers a ping every 10 s
 constexpr double firstRetrySeconds{5.0};
 constexpr double longestRetrySeconds{60.0};
+constexpr double lostLineSeconds{20.0}; // the trains of the others wait for the line to the server to come back
+constexpr double leftPlayerSeconds{10.0}; // the train of a player who left waits for them to come back
 constexpr std::size_t messageBytes{4 * 1024 * 1024};
 constexpr std::size_t waitingBytes{32 * 1024 * 1024}; // received and not read by the game yet, as while the scenery loads
 constexpr std::size_t eventOverhead{64}; // what a message counts for beside its text
@@ -53,8 +56,11 @@ constexpr std::size_t textBytes{512};
 constexpr std::size_t dispatcherChanges{16'384};
 constexpr std::size_t dispatcherChangesPerFrame{64};
 
-// the vehicles made for the other players: each loads its files and stays until the scenario ends
+// the vehicles made for the other players: each loads its files and stays until the scenario ends. the first ones of a player, a whole
+// train, are always made; the rest comes out of what all share, of which nobody gets more than a quarter
 constexpr int vehiclesMade{1536};
+constexpr int vehiclesMadeSure{64};
+constexpr int vehiclesMadeShare{vehiclesMade / 4};
 constexpr double vehiclesMadePerPlayer{256.0};
 constexpr double vehiclesMadeTime{600.0}; // [s] in which the vehicles of a player are given back to the budget, as the server has it
 
@@ -122,14 +128,24 @@ public:
 	bool Spent(std::string const &login) const
 	{
 		auto const entry = madeFor.find(login);
-		return made >= limits::vehiclesMade || (entry != madeFor.end() && entry->second > limits::vehiclesMadePerPlayer - 1.0);
+		if (entry == madeFor.end() || entry->second.all < limits::vehiclesMadeSure)
+		{
+			return false;
+		}
+		return shared >= limits::vehiclesMade || entry->second.all >= limits::vehiclesMadeSure + limits::vehiclesMadeShare ||
+		       entry->second.lately > limits::vehiclesMadePerPlayer - 1.0;
 	}
 	void Count(std::string const &login)
 	{
-		++made;
-		madeFor[login] += 1.0;
+		auto &entry = madeFor[login];
+		if (entry.all >= limits::vehiclesMadeSure)
+		{
+			++shared;
+		}
+		++entry.all;
+		entry.lately += 1.0;
 	}
-	// what a player was given comes back with time; the number of all of them doesn't, as each stays in the memory
+	// what a player was given lately comes back with time; the number of all of them doesn't, as each stays in the memory
 	void Refill(double const seconds)
 	{
 		if (false == (seconds > 0.0))
@@ -138,13 +154,18 @@ public:
 		}
 		for (auto &[login, count] : madeFor)
 		{
-			count = std::max(0.0, count - seconds * limits::vehiclesMadePerPlayer / limits::vehiclesMadeTime);
+			count.lately = std::max(0.0, count.lately - seconds * limits::vehiclesMadePerPlayer / limits::vehiclesMadeTime);
 		}
 	}
 
 private:
-	int made{0};
-	std::unordered_map<std::string, double> madeFor;
+	struct Made
+	{
+		int all{0};
+		double lately{0.0};
+	};
+	int shared{0};
+	std::unordered_map<std::string, Made> madeFor;
 };
 
 // whether the vehicle of another player moves as a vehicle does, so that it may take part in the collisions here: one which has just
@@ -234,9 +255,10 @@ public:
 	// [s]
 	RetryDelay(double const firstWait, double const longestWait) : first(firstWait), longest(longestWait) {}
 
-	double Next()
+	// part: 0..1, drawn: up to a half longer, so that those who were cut off together don't come back together
+	double Next(double const part)
 	{
-		double const now = next;
+		double const now = next * (1.0 + 0.5 * part);
 		next = std::min(longest, 2.0 * next);
 		return now;
 	}

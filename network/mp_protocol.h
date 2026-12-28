@@ -80,6 +80,7 @@ struct remote_vehicle_state
 	bool compressor{false};
 	bool pant_comp{false};
 	bool br_vent{false};
+	bool driver{false}; // sits in this vehicle: it sets off the events of the tracks meant for one
 };
 
 struct mp_player_snapshot

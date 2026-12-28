@@ -195,7 +195,7 @@ std::vector<RemoteAxle> readAxles(nlohmann::json const &obj)
 }
 
 // the switches of a vehicle, each a field of the message which is left out while it's off: most of a state is
-constexpr std::array<std::pair<char const *, bool remote_vehicle_state::*>, 16> switches{{
+constexpr std::array<std::pair<char const *, bool remote_vehicle_state::*>, 17> switches{{
     {"pant_front", &remote_vehicle_state::pant_front},
     {"pant_rear", &remote_vehicle_state::pant_rear},
     {"high_beam", &remote_vehicle_state::high_beam},
@@ -212,6 +212,7 @@ constexpr std::array<std::pair<char const *, bool remote_vehicle_state::*>, 16> 
     {"compressor", &remote_vehicle_state::compressor},
     {"pant_comp", &remote_vehicle_state::pant_comp},
     {"br_vent", &remote_vehicle_state::br_vent},
+    {"driver", &remote_vehicle_state::driver},
 }};
 
 template <typename Number> struct NumberField

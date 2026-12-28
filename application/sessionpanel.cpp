@@ -91,7 +91,7 @@ void renderLabels()
 	}
 	glm::dmat4 view{1.0};
 	Global.pCamera.SetMatrix(view);
-	auto const projection{glm::perspective(glm::radians(static_cast<double>(Global.FieldOfView)), static_cast<double>(display.x) / static_cast<double>(display.y), 0.1, 10000.0)};
+	auto const projection{glm::perspective(glm::radians(static_cast<double>(Global.FieldOfView) / static_cast<double>(Global.ZoomFactor)), static_cast<double>(display.x) / static_cast<double>(display.y), 0.1, 10000.0)};
 	glm::dmat4 const transform{projection * view};
 	for (auto const &player : network::mp_client::instance().remote_players_summary())
 	{

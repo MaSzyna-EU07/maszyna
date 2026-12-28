@@ -1767,6 +1767,27 @@ std::string setUpMultiplayer(std::span<char const *const> const Arguments)
 	return {};
 }
 
+// tells why the game doesn't start. on Windows it's a program without a console: without a word it would look like one which doesn't
+// start at all
+void tellStartError(std::string const &text)
+{
+	ErrorLog(text);
+	std::cerr << text << std::endl;
+#ifdef _WIN32
+	// what is written there is read by whoever started the program with it sent to a file or a pipe
+	if (GetFileType(GetStdHandle(STD_ERROR_HANDLE)) != FILE_TYPE_UNKNOWN)
+	{
+		return;
+	}
+	if (AttachConsole(ATTACH_PARENT_PROCESS) != FALSE)
+	{
+		std::ofstream{"CONOUT$"} << '\n' << text << std::endl;
+		return;
+	}
+	MessageBoxW(nullptr, std::filesystem::path{std::u8string{text.begin(), text.end()}}.wstring().c_str(), L"MaSzyna", MB_ICONERROR | MB_OK);
+#endif
+}
+
 } // namespace
 
 int eu07_application::init_settings(int Argc, char *Argv[])
@@ -1788,7 +1809,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	}
 	if (auto const error{setUpMultiplayer(arguments)}; false == error.empty())
 	{
-		std::cerr << error << std::endl;
+		tellStartError(error);
 		return -1;
 	}
 	if (testcommandline.timeout.has_value())
@@ -2473,6 +2494,12 @@ int eu07_application::init_modes()
 {
 	// local cosmetics only (sound pitch, editor placement), never security related
 	Global.local_random_engine.seed(static_cast<std::mt19937::result_type>(true_random_seed())); // NOSONAR
+
+	if (Global.multiplayer.enabled && std::exchange(Global.world_regions, false))
+	{
+		// the vehicles of the others may be anywhere, and those of one name are told apart by their order in the whole scenery
+		WriteLog("Multiplayer: world.regions is off in a session, the whole scenery is loaded");
+	}
 
 	if (Global.multiplayer.enabled && (!Global.network_servers.empty() || Global.network_client))
 	{

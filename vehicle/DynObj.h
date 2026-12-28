@@ -1235,6 +1235,8 @@ public:
     void ExhaustScales( float &Velocity, float &Opacity ) const;
     // the low voltage circuits have their power, for the lights
     bool LowVoltagePowered() const;
+    // whether it's a rail vehicle with headlights, which light the scenery (light_array)
+    bool CarriesHeadlights() const;
     // the lights switched on at an end, as the bits of light::
     int LightsSwitchedOn( VehicleEnd End ) const;
     // the factor of the intensity of the headlights by the dimming and the high beam switches (DimHeadlights, HighBeamLights)

@@ -6532,9 +6532,7 @@ state_serializer::AddVehicle( TDynamicObject &Vehicle, std::function<std::string
         ErrorLog(std::format(R"(Bad scenario: duplicate vehicle name "{}" defined in {})", vehicle->name(), Place()));
     }
 
-    if( vehicle->physics->CategoryFlag == 1 // trains only
-     && ( (vehicle->LightList(VehicleEnd::front) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0
-       || (vehicle->LightList(VehicleEnd::rear) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0 ) ) {
+    if( vehicle->CarriesHeadlights() ) {
         simulation::Lights.insert( vehicle );
     }
 }

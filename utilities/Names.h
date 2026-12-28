@@ -277,6 +277,10 @@ public:
                 if( false == added && m_orders[ index ] >= m_orders[ entry->second ] ) {
                     entry->second = index; } }
             return out; }
+    // the order of the item of the place among the statements of the scenery (insert())
+    std::uint64_t
+        order( std::size_t const Index ) const {
+            return Index < m_orders.size() ? m_orders[ Index ] : 0; }
     // world.regions: the birth of the item of the place (table_births); with nothing let go of, the place plus one. an item without a
     // birth of its own (insert_unborn()) comes after all the items with one, in the order those without one came in
     std::uint64_t

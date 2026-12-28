@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "application/uitranscripts.h"
 #include "network/mp_client.h"
+#include "network/mp_texts.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "model/Model3d.h"
@@ -513,6 +514,10 @@ void driver_mode::enter()
 	else if (Global.local_start_vehicle != "ghostview")
 	{
 		Error("Bad scenario: failed to locate player train, \"" + Global.local_start_vehicle + "\"");
+		if (Global.multiplayer.enabled)
+		{
+			ui::Transcripts().AddLine(network::FormatText(STRN("The train \"{}\" couldn't be found in the scenery: you only look on."), data_text_to_utf8(Global.local_start_vehicle)), 0.0, 30.0, false);
+		}
 		Global.local_start_vehicle = "ghostview";
 	}
 

@@ -22,7 +22,9 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <vector>
 #include <nlohmann/json_fwd.hpp>
+#include "network/mp_dispatcher.h"
 #include "network/mp_limits.h"
+#include "network/mp_names.h"
 #include "network/mp_protocol.h"
 #include "network/mp_tracks.h"
 #include "network/mp_websocket.h"
@@ -63,6 +65,7 @@ struct remote_player
 	// of the consist before, on the tracks until the vehicles of the new one are made
 	std::vector<TDynamicObject *> leaving;
 	std::unordered_map<TDynamicObject const *, MotionCheck> motion;
+	std::unordered_map<TDynamicObject const *, TrackEvents> trackEvents;
 	RateLimit vehicleLimit{limits::playerVehicleRate};
 	RateLimit searchLimit{limits::trackSearchRate};
 	bool budgetTold{false};
@@ -82,6 +85,7 @@ struct remote_player
 	bool has_state{false};
 	bool consist_dirty{false};
 	bool statesMissing{false}; // of a vehicle of the consist none came yet
+	std::optional<double> leftFor; // [s] since the player, or the line to the server, was lost: the train stands and waits
 };
 
 struct remote_player_summary
@@ -157,22 +161,6 @@ public:
 	bool consume_chat_scroll() noexcept;
 
 private:
-	// an event or a light of the dispatcher, kept in order until the scenery is ready to run it
-	struct DispatcherChange
-	{
-		enum class Kind
-		{
-			event,
-			light,
-			applied // the player's own, run here already
-		};
-		Kind kind{Kind::event};
-		std::string name;
-		int index{0};
-		float level{0.0f};
-		std::int64_t seq{0};
-	};
-
 	mp_client() = default;
 	~mp_client();
 
@@ -214,7 +202,13 @@ private:
 	void log_remote(std::string const &text, bool error = false);
 	void show_notice(std::string const &text, float seconds);
 	// the other player of this id, made if there's none yet; null for this player, and when there are too many
-	remote_player *player_with(std::string const &id);
+	remote_player *player_with(std::string const &id, std::string const &login);
+	// stops the train of a player who is gone, who may be back soon
+	void hold_player(remote_player &rp);
+	void forget_players();
+	// those who haven't come back in time
+	void forget_left_players(double dt);
+	void take_states(remote_player &rp, std::vector<remote_vehicle_state> states);
 	void set_consist(remote_player &rp, std::vector<remote_vehicle_desc> const &consist);
 	void apply_dispatcher_changes();
 	void run_dispatcher_change(DispatcherChange const &change);
@@ -222,6 +216,8 @@ private:
 	void send_local_consist_if_changed();
 	void send_local_state();
 	std::vector<TDynamicObject *> collect_local_consist() const;
+	void read_scenery_names();
+	std::vector<std::string> sent_names(std::vector<TDynamicObject *> const &consist);
 
 	void send_track_map_if_needed();
 	void spawn_remote_consist(remote_player &rp);
@@ -232,7 +228,7 @@ private:
 	void show_scenery(std::vector<ReturningVehicle> const &vehicles, std::vector<TDynamicObject *> const &leaving = {});
 	std::vector<TDynamicObject *> claimed_scenery(remote_player const &rp);
 	// where the vehicles of the scenery the player drives stand now
-	static void remember_scenery(remote_player &rp);
+	void remember_scenery(remote_player &rp) const;
 	TDynamicObject *take_remote_vehicle(remote_player &rp, std::vector<TDynamicObject *> &previous, remote_vehicle_desc &desc, remote_vehicle_state const &st);
 	void give_up_vehicle(remote_player &rp, remote_vehicle_desc &desc) const;
 	void park_remote_vehicle(TDynamicObject *v);
@@ -272,9 +268,8 @@ private:
 	std::vector<TDynamicObject const *> m_last_consist_ptrs;
 	std::unordered_map<std::string, remote_player> m_remote_players;
 	std::vector<chat_message> m_chat_messages;
-	std::deque<DispatcherChange> m_dispatcherQueue;
-	// the number of the last change of the dispatcher run here, for the server to send those after it on a reconnect
-	std::int64_t m_lastAppliedSeq{0};
+	DispatcherChanges dispatcherChanges;
+	SceneryNames sceneryNames;
 	std::vector<std::string> m_refusedVehicles;
 	std::vector<ReturningVehicle> waitingScenery; // until there is room for them
 	double waitingSceneryTimer{0.0};
@@ -284,6 +279,7 @@ private:
 	VehicleBudget m_vehicleBudget;
 	RateLimit m_vehicleLimit{limits::vehicleRate};
 	RateLimit m_radioCallLimit{limits::radioCallRate};
+	RateLimit radioEventLimit{limits::radioCallRate};
 	RateLimit m_radioMessageLimit{limits::radioMessageRate};
 	RateLimit m_radioStopLimit{limits::radioStopRate};
 	RateLimit m_noticeLimit{limits::noticeRate};

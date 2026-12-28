@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include "scene/scene.h"
 #include "simulation/simulation.h"
 #include "vehicle/DynObj.h"
@@ -315,6 +316,113 @@ std::optional<AxlePlaces> AxleTracks::look(remote_vehicle_state const &state, do
 		}
 	}
 	return best.misfit < noMisfit ? std::optional{best.places} : std::nullopt;
+}
+
+namespace
+{
+
+constexpr double longestGap{100.0}; // [m] farther, the vehicle was put elsewhere rather than went there
+constexpr double shortestStep{0.01}; // [m]
+constexpr double wayReserve{1.0}; // [m] the way along the tracks is a little longer than the straight one between its ends
+
+struct Way
+{
+	TTrack *track;
+	bool toEnd;
+};
+
+// the tracks an axle went along by the distance (below 0: back), with the first and the last one. where the switches are set another way
+// than it went, only the last one is known
+std::vector<Way> way_between(TDynamicObject &vehicle, AxlePlace const &from, AxlePlace const &to, double const distance)
+{
+	std::vector<TTrackFollower::Passage> passages;
+	TTrackFollower probe;
+	probe.MakeProbe(&vehicle, &passages);
+	if (probe.Place(from))
+	{
+		probe.Move(distance + std::copysign(wayReserve, distance), false);
+	}
+	std::vector<Way> ways;
+	for (auto const &passage : passages)
+	{
+		if (passage.to != passage.from)
+		{
+			ways.emplace_back(passage.track, passage.to > passage.from);
+		}
+		if (passage.track == to.track)
+		{
+			return ways;
+		}
+	}
+	return {Way{to.track, distance * to.direction > 0.0}};
+}
+
+} // namespace
+
+void TrackEvents::Placed(TDynamicObject &vehicle, double const speed, bool const driver)
+{
+	Stand const now{vehicle.AxlePlaces(), {vehicle.Axle0.pPosition, vehicle.Axle1.pPosition}};
+	if (std::abs(speed) <= shortestStep)
+	{
+		for (auto const &place : now.places)
+		{
+			if (place.track == nullptr || false == place.track->m_events)
+			{
+				continue;
+			}
+			if (driver)
+			{
+				place.track->QueueEvents(place.track->m_events0, &vehicle);
+			}
+			place.track->QueueEvents(place.track->m_events0all, &vehicle);
+		}
+	}
+	if (false == last.has_value())
+	{
+		last = now;
+		return;
+	}
+	glm::dvec3 const moved{now.positions[0] - last->positions[0]};
+	double const distance{glm::length(moved)};
+	if (distance < shortestStep)
+	{
+		return;
+	}
+	bool const forward{glm::dot(moved, vehicle.VectorFront()) > 0.0};
+	std::size_t const axle{forward ? 0u : 1u}; // the leading one
+	auto const &from{last->places[axle]};
+	auto const &to{now.places[axle]};
+	if (distance > longestGap || from.track == nullptr || to.track == nullptr)
+	{
+		track = nullptr;
+	}
+	else
+	{
+		for (auto const &[on, toEnd] : way_between(vehicle, from, to, forward ? distance : -distance))
+		{
+			pass(vehicle, *on, toEnd, driver);
+		}
+	}
+	last = now;
+}
+
+void TrackEvents::pass(TDynamicObject const &vehicle, TTrack &on, bool const toEnd, bool const driver)
+{
+	if (&on != track)
+	{
+		track = &on;
+		startPassed = false;
+		endPassed = false;
+	}
+	if (std::exchange(toEnd ? endPassed : startPassed, true) || false == on.m_events)
+	{
+		return;
+	}
+	if (driver)
+	{
+		on.QueueEvents(toEnd ? on.m_events2 : on.m_events1, &vehicle);
+	}
+	on.QueueEvents(toEnd ? on.m_events2all : on.m_events1all, &vehicle);
 }
 
 } // namespace network

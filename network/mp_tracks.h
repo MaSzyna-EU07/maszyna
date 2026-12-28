@@ -53,4 +53,27 @@ private:
 	std::optional<glm::dvec3> searchedAt; // where all the tracks near were looked through last
 };
 
+// sets off the events of the tracks the vehicle of another player goes over, as one of this game does (TTrackFollower::Move()): a signal
+// the train has passed shows stop in every game
+class TrackEvents
+{
+public:
+	// the vehicle was put on the tracks where it is now, going with the speed [m/s]. driver: its player sits in it
+	void Placed(TDynamicObject &vehicle, double speed, bool driver);
+
+private:
+	struct Stand
+	{
+		AxlePlaces places;
+		std::array<glm::dvec3, 2> positions;
+	};
+	void pass(TDynamicObject const &vehicle, TTrack &on, bool toEnd, bool driver);
+
+	std::optional<Stand> last;
+	// the track the leading axle is on, and which of its events have been set off since it got there
+	TTrack const *track{nullptr};
+	bool startPassed{false};
+	bool endPassed{false};
+};
+
 } // namespace network
