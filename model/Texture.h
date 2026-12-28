@@ -116,6 +116,15 @@ struct texture_source : public ITexture {
     bool
         kept() const {
             return ( is_static || ( false == keeper.expired() ) ); }
+    // whether a release lets go of an object which can be made again from the file of the texture
+    bool
+        releasable() const {
+            return ( ( true == resident() )
+                  && ( get_id() != 0 ) // failed to load
+                  && ( false == kept() )
+                  && ( false == is_rendertarget )
+                  && ( type != "make:" )
+                  && ( type != "internalsrc:" ) ); }
     // whether the data is to be read from the file again after the release now made, instead of kept: the texture is streamed, or was
     // drawn into, and the size and the format it has now aren't those of the data read from the file
     bool

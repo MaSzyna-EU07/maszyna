@@ -504,6 +504,7 @@ bool opengl46_renderer::followWindowSize()
 	// the images of the last frames went with the targets
 	m_taa.reset();
 	m_ssr.reset();
+	m_highlight.reset();
 	gl::framebuffer::unbind();
 	opengl_texture::reset_unit_cache();
 	WriteLog(std::format("main window size: {}x{}, drawn at {}x{}", Global.fb_size.x, Global.fb_size.y, vp.width, vp.height));

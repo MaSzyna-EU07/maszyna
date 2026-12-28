@@ -2238,12 +2238,7 @@ texture_bank::release_unneeded() {
         }
         auto const &[ source, timestamp ] { m_textures[ index ] };
         auto &texture { *source };
-        if( ( false == texture.resident() )
-         || ( texture.get_id() == 0 )
-         || ( true == texture.kept() )
-         || ( true == texture.is_rendertarget )
-         || ( texture.type == "make:" )
-         || ( texture.type == "internalsrc:" ) ) {
+        if( false == texture.releasable() ) {
             continue;
         }
         if( m_releasescantime - timestamp < delay ) {
@@ -2277,12 +2272,7 @@ texture_bank::release_longest_unused( std::uint64_t const Bytes, std::chrono::st
         auto const &[ source, timestamp ] { m_textures[ index ] };
         if( ( timestamp == resource_timestamp() ) // drawn by nothing which marks it
          || ( true == source->busy() )
-         || ( false == source->resident() )
-         || ( source->get_id() == 0 )
-         || ( true == source->is_static )
-         || ( true == source->is_rendertarget )
-         || ( source->type == "make:" )
-         || ( source->type == "internalsrc:" ) ) {
+         || ( false == source->releasable() ) ) {
             continue;
         }
         // a texture of a vehicle near enough is read again as soon as it goes (mark_as_needed())

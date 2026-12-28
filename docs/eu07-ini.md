@@ -432,6 +432,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.vulkan.renderthread` | yes/no | yes | yes | A thread of its own sends the frames |
 | `gfx.threads` | 0–64 | 0 | yes | Threads recording the frame; 0: the cores less two, 1: one |
 | `gfx.vulkan.asyncresources` | yes/no | yes | yes | Missing textures and pipelines are made in the background |
+| `gfx.vulkan.releasetextures` | yes/no | yes | – | When the memory of the card runs short, the textures unused the longest are let go of and read again when they are drawn; `no`: they stay till the resource sweep |
 | `gfx.vulkan.parallelpasses` | yes/no | yes | yes | The passes of the shadows by threads |
 | `gfx.vulkan.parallelmodels` | yes/no | yes | yes | The models by threads |
 | `gfx.vulkan.asynccompute` | yes/no | no | yes | The sky and the weather on the second queue of the card |
@@ -440,6 +441,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.dlss.autoexposure` | yes/no | no | – | DLSS works out the exposure itself |
 | `gfx.dlss.lodbias` | −2 to 2 | 0 | – | Added to the choice of the size of the textures |
 | `gfx.dlss.developer` | yes/no | no | – | The development library of DLSS |
+| `gfx.upscaler.reactivemask` | yes/no | no | – | DLSS and FSR take less of the last frames where smoke, rain, glass, glow and water changed the picture: fewer trails, a little less smooth. Read at the start |
 | `gfx.framegeneration` | word | off | yes | `off`, `x2`, `x3`, `x4`, with DLSS or DLAA; another word is logged |
 | `gfx.reflex` | word | off | yes | `off`, `on`, `boost`; another word is logged |
 | `gfx.raytracing` | yes/no | no | yes | Ray traced reflections, where the card can |
@@ -455,6 +457,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.shadow.rank.cutoff` | 1–3 | 3 | yes | Materials with a `shadow_rank` over this cast no shadow |
 | `gfx.shadow.sdsm` | yes/no | no | yes | The shadows are fitted to what is seen |
 | `gfx.shadow.sdsm.split` | 0–1 | 0.9 | – | How that is divided: 0 evenly, 1 by ratios |
+| `gfx.shadow.blend` | 0–0.5 | 0 | – | The last part of each cascade of the shadows, a share of its distance, which goes over into the next one; 0: they meet at an edge |
 | `gfx.shadow.cascade.interval` | 1–8 frames | 2 | – | How often the far shadows are drawn |
 | `gfx.shadow.smallcasters` | 0–16 | 0 | – | Models smaller than this many points of the map cast none; 0: all do |
 | `gfx.contactshadows` | level | no | yes | Short shadows at the contact of things |
