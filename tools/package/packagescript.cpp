@@ -194,7 +194,7 @@ private:
 		return taken;
 	}
 
-	std::size_t node(ScriptPart &part) {
+	std::size_t node(ScriptPart &part) const {
 		for (auto word{m_first + 1}; word < m_first + 5; ++word) {
 			if (word >= count() && false == m_words.toEnd)
 				return 0;

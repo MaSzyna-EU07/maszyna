@@ -141,7 +141,7 @@ private:
 	ImDrawList &m_list;
 	ImVec2 m_origin;
 	ImVec4 m_clip;
-	float m_height;
+	float m_height{ImGui::GetTextLineHeight()};
 	std::size_t m_line{static_cast<std::size_t>(-1)};
 	std::size_t m_place{0};
 	float m_x{0.f};

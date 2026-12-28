@@ -118,7 +118,7 @@ Place placeOf(Script const &script, std::size_t const at) {
 
 } // namespace
 
-ScriptHelp::Places const &ScriptHelp::own(Script const &script) const {
+std::unordered_map<std::string, std::vector<std::size_t>> const &ScriptHelp::own(Script const &script) const {
 	if (m_ownOf == script.Revision())
 		return m_own;
 	m_ownOf = script.Revision();

@@ -66,6 +66,21 @@ std::size_t readLiteral(std::string const &source, std::size_t at, std::string &
 	return at + 1;
 }
 
+// whether the quote at the position opens a raw literal: an R of its own is right ahead of it
+bool opensRaw(std::string_view const source, std::size_t const at) {
+	auto const partOfWord{[](char const each) { return each == '_' || (each >= '0' && each <= '9') || (each >= 'a' && each <= 'z') || (each >= 'A' && each <= 'Z'); }};
+	return at > 0 && source[at] == '"' && source[at - 1] == 'R' && (at == 1 || false == partOfWord(source[at - 2]));
+}
+
+// the end of the raw literal whose opening quote is at the position, past its closing quote; its text, which stands as written
+std::size_t readRawLiteral(std::string const &source, std::size_t const at, std::string &text) {
+	auto const open{std::min(source.find('(', at), source.size())};
+	auto const ending{std::format("){}\"", std::string_view{source}.substr(at + 1, open - at - 1))};
+	auto const close{std::min(source.find(ending, open), source.size())};
+	text = source.substr(std::min(open + 1, close), close - std::min(open + 1, close));
+	return std::min(close + ending.size(), source.size());
+}
+
 std::vector<Literal> literalsOf(std::string const &source) {
 	std::vector<Literal> literals;
 	auto last{std::string::npos};
@@ -81,9 +96,10 @@ std::vector<Literal> literalsOf(std::string const &source) {
 			continue;
 		}
 		std::string text;
-		auto const end{readLiteral(source, at, text)};
+		auto const raw{opensRaw(source, at)};
+		auto const end{raw ? readRawLiteral(source, at, text) : readLiteral(source, at, text)};
 		if (source[at] == '"') {
-			if (auto const joined{last != std::string::npos && source.find_first_not_of(" \t\n", last) == at}; joined)
+			if (auto const joined{last != std::string::npos && source.find_first_not_of(" \t\n", last) == at - (raw ? 1 : 0)}; joined)
 				literals.back().text += text;
 			else
 				literals.emplace_back(source.substr(at < 40 ? 0 : at - 40, std::min<std::size_t>(at, 40)), text);
