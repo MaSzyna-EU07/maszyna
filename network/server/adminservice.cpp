@@ -246,8 +246,7 @@ void AdminService::stop(Request const &request)
 	}
 	bool active{true};
 	wire::ReadBool(request.fields, "active", active);
-	player->stopped = active;
-	parts.rooms.Send(*player, {{"type", "admin_stop"}, {"active", active}});
+	parts.rooms.Stop(*player, active);
 	answer(request, {});
 }
 

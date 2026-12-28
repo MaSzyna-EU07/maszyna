@@ -30,11 +30,14 @@ constexpr double slack{100.0}; // [m]
 constexpr double longestSilence{heartbeatSeconds * (missedAnswers + 1)}; // [s] made up for: the longest a connection lives through
 constexpr double couplerGap{15.0}; // [m] between the ends of two vehicles of a train
 constexpr double unknownLength{60.0}; // [m] of a vehicle whose length wasn't given
+constexpr double longestVehicle{70.0}; // [m] one said to be longer counts as that
 constexpr double holdTime{2.0}; // [s] a jump is refused, then taken as a new place: a function of the game moved the train
 constexpr std::size_t allowedJumps{3};
 constexpr double jumpsTime{300.0}; // [s] in which that many are allowed
 constexpr double rememberedTime{600.0}; // [s] a vehicle the player let go of
 constexpr std::size_t rememberedVehicles{1024};
+// a player takes another train, which may stand anywhere, now and then; vehicles with new names each time aren't a way to jump
+constexpr limits::Rate newPlaceRate{4.0, 1.0 / 60.0};
 
 // how far a train of the speed goes at most in the time
 double wayIn(double const seconds, double const speed)
@@ -45,7 +48,16 @@ double wayIn(double const seconds, double const speed)
 
 } // namespace
 
-MovementGuard::MovementGuard() : reach(slack) {}
+MovementGuard::MovementGuard() : reach(slack), newPlaces(newPlaceRate) {}
+
+void MovementGuard::NewScenery()
+{
+	vehicles.clear();
+	lastPlace.reset();
+	refusedSince.reset();
+	speed = 0.0;
+	reach = slack;
+}
 
 void MovementGuard::SetConsist(std::span<remote_vehicle_desc const> const consist, double const now, std::span<remote_vehicle_desc const> const train)
 {
@@ -70,7 +82,7 @@ void MovementGuard::SetConsist(std::span<remote_vehicle_desc const> const consis
 	// from its end, so that of two vehicles of one name the first counts, which is the one accepted
 	for (auto const &description : (train.empty() ? consist : train) | std::views::reverse)
 	{
-		double const half{0.5 * (description.length > 0.0 ? description.length : unknownLength)};
+		double const half{0.5 * std::min(description.length > 0.0 ? description.length : unknownLength, longestVehicle)};
 		if (auto const vehicle{vehicles.find(description.name)}; vehicle != vehicles.end() && false == vehicle->second.releasedAt.has_value())
 		{
 			vehicle->second.middle = end + half;
@@ -105,6 +117,10 @@ MovementGuard::Verdict MovementGuard::Check(std::span<remote_vehicle_state const
 	bool const oneTrain{isOneTrain(states)};
 	if (oneTrain && isWithinReach(states))
 	{
+		if (isNewPlace(states) && false == newPlaces.Take(now))
+		{
+			return Verdict::refused;
+		}
 		accept(states, newSpeed, reach - std::min(reach, furthestMove(states)));
 		return Verdict::good;
 	}
@@ -145,6 +161,13 @@ bool MovementGuard::isWithinReach(std::span<remote_vehicle_state const> const st
 	});
 }
 
+// whether a train nothing is known of yet stands elsewhere than the last one
+bool MovementGuard::isNewPlace(std::span<remote_vehicle_state const> const states) const
+{
+	bool const known{std::ranges::any_of(states, [this](remote_vehicle_state const &state) { return vehicles.at(state.name).place.has_value(); })};
+	return false == known && (false == lastPlace.has_value() || glm::distance(states.front().pos, *lastPlace) > slack);
+}
+
 double MovementGuard::furthestMove(std::span<remote_vehicle_state const> const states) const
 {
 	double furthest{0.0};
@@ -175,6 +198,7 @@ void MovementGuard::accept(std::span<remote_vehicle_state const> const states, d
 		vehicle.returned = false;
 		vehicle.away = 0.0;
 	}
+	lastPlace = states.front().pos;
 	speed = newSpeed;
 	reach = newReach;
 	refusedSince.reset();

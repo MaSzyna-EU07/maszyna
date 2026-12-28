@@ -41,6 +41,7 @@ constexpr int jsonDepth{16};
 constexpr std::size_t jsonValues{400'000};
 constexpr std::size_t players{64};
 constexpr std::size_t vehiclesPerConsist{64};
+constexpr std::size_t refusedInTrain{4}; // of those the others can't be shown, which hold the vehicles of a train apart
 constexpr double coordinate{1e6}; // [m]
 constexpr double speed{500.0}; // [km/h]
 constexpr std::size_t nameBytes{256}; // of a vehicle, a model or an event of the scenery

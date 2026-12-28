@@ -195,7 +195,7 @@ std::string LoginLook(std::string_view const login)
 Mistake CheckLogin(std::string_view const login)
 {
 	auto const text{letters(login)};
-	if (text.size() < 2 || login.size() > 64)
+	if (text.size() < 3 || login.size() > 64)
 	{
 		return "login_length";
 	}
@@ -268,6 +268,13 @@ bool VerifyPassword(std::string_view const password, std::string_view const hash
 bool IsPasswordHash(std::string_view const hash)
 {
 	return readHash(hash).has_value();
+}
+
+bool IsWeakHash(std::string_view const hash)
+{
+	auto const kept{readHash(hash)};
+	ScryptCost const cost;
+	return kept.has_value() && std::uint64_t{kept->cost.n} * kept->cost.r * kept->cost.p < std::uint64_t{cost.n} * cost.r * cost.p;
 }
 
 void VerifyNothing(std::string_view const password)

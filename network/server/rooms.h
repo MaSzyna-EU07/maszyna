@@ -12,9 +12,11 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -42,7 +44,7 @@ struct Player
 	ConnectionId connection{0};
 	bool muted{false};
 	bool dispatcher{false};
-	bool stopped{false}; // by an administrator
+	bool stopped{false}; // by an administrator, see Rooms::Stop()
 	bool loading{true}; // until its first message: the game sends nothing while it loads the scenery
 	unsigned int statesSent{0};
 	std::vector<remote_vehicle_desc> consist;
@@ -101,6 +103,8 @@ class Rooms
 	// the reason is a text of the administrator, or empty
 	void Kick(std::string const &playerId, std::string_view code, std::string_view reason = {});
 	void KickAccount(std::string const &accountId, std::string_view code);
+	// the train of the player stands until it is let go of, also when the player comes back meanwhile
+	void Stop(Player &player, bool active);
 	// ends the rooms which have been empty for long
 	void Forget();
 
@@ -131,6 +135,7 @@ class Rooms
 	Clock clock;
 	std::map<std::string, Room> rooms;
 	std::unordered_map<std::string, std::unique_ptr<Player>> players;
+	std::set<std::string, std::less<>> stopped; // the accounts
 };
 
 SharedText Shared(nlohmann::json const &message);

@@ -119,6 +119,7 @@ Player &Rooms::Join(Player player)
 		room.epoch = NewId();
 	}
 	room.emptySince.reset();
+	player.stopped = stopped.contains(player.accountId);
 	auto &joined{players[player.id]};
 	joined = std::make_unique<Player>(std::move(player));
 	room.players.push_back(joined.get());
@@ -166,6 +167,20 @@ void Rooms::KickAccount(std::string const &accountId, std::string_view const cod
 	{
 		Kick(std::string{player->id}, code);
 	}
+}
+
+void Rooms::Stop(Player &player, bool const active)
+{
+	player.stopped = active;
+	if (active)
+	{
+		stopped.insert(player.accountId);
+	}
+	else
+	{
+		stopped.erase(player.accountId);
+	}
+	Send(player, {{"type", "admin_stop"}, {"active", active}});
 }
 
 void Rooms::Forget()

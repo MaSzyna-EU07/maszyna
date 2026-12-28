@@ -13,9 +13,15 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdlib>
+#include <cstring>
 #include <format>
 #include <system_error>
 #include <utility>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace network
 {
@@ -183,6 +189,25 @@ ParsedOptions<ClientOptions> ParseClientOptions(std::span<std::string const> con
 	}
 	reading.options.port = reading.port.value_or(inAddress.value_or(defaultPort));
 	return {std::move(reading.options), {}};
+}
+
+std::string TakeEnvironment(char const *const name)
+{
+#ifdef _WIN32
+	// getenv() has the letters of the code page of the system, everything else here is UTF-8
+	std::wstring const wideName{name, name + std::strlen(name)};
+	wchar_t const *const found{_wgetenv(wideName.c_str())};
+	std::wstring const wide{found != nullptr ? found : L""};
+	_wputenv_s(wideName.c_str(), L"");
+	int const size{WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr)};
+	std::string value(static_cast<std::size_t>(size), '\0');
+	WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), value.data(), size, nullptr, nullptr);
+#else
+	char const *const found{std::getenv(name)};
+	std::string value{found != nullptr ? found : ""};
+	unsetenv(name);
+#endif
+	return value;
 }
 
 std::optional<int> ClientOptionValues(std::string_view const option)

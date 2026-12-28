@@ -12,8 +12,14 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "network/server/accountstore.h"
 #include "network/server/clientmessage.h"
 #include "network/server/credentials.h"
+#include "network/server/logwriter.h"
 #include "network/server/movementguard.h"
 #include "network/server/scrypt.h"
 #include "network/server/serverlimits.h"
@@ -118,7 +125,8 @@ TEST_CASE("mp_server: the rules of the logins and the passwords")
 {
 	CHECK(CheckPlayerLogin("Jan Kowalski_1.2-3").empty());
 	CHECK(CheckPlayerLogin("Żółw").empty());
-	CHECK(CheckPlayerLogin("a") == "login_length");
+	CHECK(CheckPlayerLogin("ab") == "login_length");
+	CHECK(CheckPlayerLogin("abc").empty());
 	CHECK(CheckPlayerLogin(std::string(65, 'a')) == "login_length");
 	CHECK(CheckPlayerLogin("jan ") == "login_letters");
 	CHECK(CheckPlayerLogin("ja<n") == "login_letters");
@@ -234,6 +242,8 @@ TEST_CASE("mp_server: a lost connection is made again with its token, once the a
 	CHECK_FALSE(tokens.Use("1", token + "0", 10.0));
 	CHECK_FALSE(tokens.Use("1", "", 10.0));
 	auto const next{tokens.Issue("1", 10.0)};
+	CHECK(tokens.Use("1", token, 11.0));
+	tokens.Confirm("1");
 	CHECK_FALSE(tokens.Use("1", token, 11.0));
 	CHECK_FALSE(tokens.Use("1", next, 10.0 + tokenSeconds + 1.0));
 	tokens.Extend("1", 1000.0);
@@ -336,6 +346,56 @@ TEST_CASE("mp_server: the movement of a train")
 	{
 		CHECK(guard.Own({at("loco", 0.0, 0.0), at("other", 0.0, 0.0)}).size() == 1);
 	}
+}
+
+TEST_CASE("mp_server: vehicles which aren't there don't hold those of a train far apart")
+{
+	std::string vehicles{R"({"name":"first","basedir":"pkp","typename":"eu07","length":200})"};
+	for (int i = 0; i < 62; ++i)
+	{
+		vehicles += R"(,{"name":"x","basedir":"../x","typename":"x","length":200})";
+	}
+	vehicles += R"(,{"name":"last","basedir":"pkp","typename":"eu07","length":200})";
+	auto const consist{ParseClientMessage(std::format(R"({{"type":"consist","vehicles":[{}]}})", vehicles))};
+	REQUIRE(consist.has_value());
+	REQUIRE(consist->consist.size() == 2);
+	using enum MovementGuard::Verdict;
+	MovementGuard guard;
+	guard.SetConsist(consist->consist, 0.0, consist->consistRest.train);
+	CHECK(guard.Check(std::vector{at("first", 0.0, 0.0), at("last", 400.0, 0.0)}, 1.0) == good);
+	CHECK(guard.Check(std::vector{at("first", 0.0, 0.0), at("last", 450.0, 0.0)}, 1.1) == refused);
+}
+
+TEST_CASE("mp_server: a console which has stopped doesn't stop the server")
+{
+	struct Console
+	{
+		std::mutex mutex;
+		std::condition_variable changed;
+		bool stands{true};
+		std::vector<std::string> lines;
+	};
+	auto const console{std::make_shared<Console>()};
+	LogWriter writer{[console](std::string const &line) {
+		std::unique_lock lock{console->mutex};
+		console->changed.wait(lock, [&console]() { return false == console->stands; });
+		console->lines.push_back(line);
+	}};
+	for (std::size_t i = 0; i < LogWriter::linesKept + 100; ++i)
+	{
+		writer.Write(std::format("{}", i));
+	}
+	CHECK_FALSE(writer.Finish(std::chrono::milliseconds(20)));
+	{
+		std::scoped_lock const lock{console->mutex};
+		console->stands = false;
+		console->changed.notify_all();
+	}
+	REQUIRE(writer.Finish(std::chrono::seconds(10)));
+	std::scoped_lock const lock{console->mutex};
+	CHECK(console->lines.front() == "0");
+	CHECK(console->lines.size() <= LogWriter::linesKept + 2);
+	CHECK(std::ranges::any_of(console->lines, [](std::string const &line) { return line.find("left out") != std::string::npos; }));
 }
 
 TEST_CASE("mp_server: the request for a WebSocket")

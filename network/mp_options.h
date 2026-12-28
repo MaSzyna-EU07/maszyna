@@ -56,6 +56,9 @@ bool WantsServer(std::span<std::string const> arguments);
 ParsedOptions<ServerOptions> ParseServerOptions(std::span<std::string const> arguments);
 // takes its own arguments and leaves the others, which are of the game
 ParsedOptions<ClientOptions> ParseClientOptions(std::span<std::string const> arguments);
+// the variable of the environment as UTF-8, empty when there's none. it's gone from the environment then: neither the programs started
+// from here nor a crash dump are to have a password
+std::string TakeEnvironment(char const *name);
 // how many arguments after the option belong to it, nothing when it isn't one of ParseClientOptions()
 std::optional<int> ClientOptionValues(std::string_view option);
 

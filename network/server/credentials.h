@@ -43,6 +43,8 @@ std::string HashPassword(std::string_view password);
 // against a text of HashPassword(), or the "salt:key" of the server which was a program of its own
 bool VerifyPassword(std::string_view password, std::string_view hash);
 bool IsPasswordHash(std::string_view hash);
+// whether the hash is quicker to guess against than those HashPassword() makes now: it's to be made anew when the password is at hand
+bool IsWeakHash(std::string_view hash);
 // as long as VerifyPassword() takes: the answer to a login which isn't there comes no sooner
 void VerifyNothing(std::string_view password);
 

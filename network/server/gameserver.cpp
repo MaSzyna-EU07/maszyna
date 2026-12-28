@@ -11,9 +11,11 @@ http://mozilla.org/MPL/2.0/.
 #include "network/server/gameserver.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <memory>
+#include <stdexcept>
 #include <utility>
 
 #include "network/mp_json.h"
@@ -27,8 +29,13 @@ namespace
 constexpr std::uint16_t closeRefused{4001};
 constexpr std::uint16_t closeLimit{4008};
 constexpr double forgetEvery{30.0}; // [s]
-constexpr double movementKept{600.0}; // [s] after the player left
+constexpr double activityKept{600.0}; // [s] after the player left
 constexpr double busyWait{5.0}; // [s] another try after a refusal for too many passwords being checked
+
+double wallNow()
+{
+	return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
 
 nlohmann::json describe(Player const &player)
 {
@@ -39,11 +46,80 @@ nlohmann::json describe(Player const &player)
 	        {"state", wire::StatesJson(player.state)}};
 }
 
+LoginGuard::Addresses readAddresses(nlohmann::json const &kept, char const *const name)
+{
+	LoginGuard::Addresses addresses;
+	auto const logins{kept.find(name)};
+	if (logins == kept.end() || false == logins->is_object())
+	{
+		return addresses;
+	}
+	for (auto const &[login, list] : logins->items())
+	{
+		for (auto const &address : list)
+		{
+			if (address.is_string())
+			{
+				addresses[login].push_back(address.get<std::string>());
+			}
+		}
+	}
+	return addresses;
+}
+
+// without those of the accounts which are gone
+nlohmann::json addressesJson(LoginGuard::Addresses const &addresses, std::function<bool(std::string const &)> const &isThere)
+{
+	auto kept = nlohmann::json::object();
+	for (auto const &[login, list] : addresses)
+	{
+		if (isThere(login))
+		{
+			kept[login] = list;
+		}
+	}
+	return kept;
+}
+
 } // namespace
 
 GameServer::GameServer(GameServerParts const &newParts) :
     parts(newParts), rooms(parts.outbox, parts.clock), admins({parts.store, parts.outbox, parts.worker, rooms, tokens, parts.clock, parts.log})
 {
+	auto const kept = parts.store.ReadSessions();
+	if (kept.is_null())
+	{
+		return;
+	}
+	tokens = LoginTokens{kept.value("tokens", nlohmann::json::array()), parts.clock(), wallNow()};
+	playerLogins.SetKnown(readAddresses(kept, "players"));
+	adminLogins.SetKnown(readAddresses(kept, "administrators"));
+}
+
+void GameServer::save(std::function<void()> const &change)
+{
+	try
+	{
+		change();
+		saveFailed = false;
+	}
+	catch (std::runtime_error const &error)
+	{
+		if (false == std::exchange(saveFailed, true))
+		{
+			parts.log(error.what());
+		}
+	}
+}
+
+void GameServer::saveSessions()
+{
+	saveAt = parts.clock() + sessionsWrittenEvery;
+	nlohmann::json sessions{
+	    {"tokens", tokens.ToJson(parts.clock(), wallNow())},
+	    {"players", addressesJson(playerLogins.Known(), [this](std::string const &login) { return parts.store.FindLogin(login) != nullptr; })},
+	    {"administrators", addressesJson(adminLogins.Known(), [this](std::string const &login) { return parts.store.FindAdminLogin(login) != nullptr; })}};
+	save([this, &sessions]() { parts.store.SaveSessions(sessions); });
 }
 
 void GameServer::send(ConnectionId const id, nlohmann::json const &message)
@@ -69,7 +145,7 @@ void GameServer::refuse(ConnectionId const id, std::string_view const code, doub
 // once in a second for each type, not for every message
 void GameServer::refuseMessage(ConnectionId const id, ClientMessage const &message, std::string_view const reason)
 {
-	if (connections.at(id).budget.FirstRefusal(message.type, parts.clock()))
+	if (budgetOf(connections.at(id)).FirstRefusal(message.type, parts.clock()))
 	{
 		send(id, {{"type", "rejected"}, {"what", message.type}, {"reason", reason}, {"name", message.name}});
 	}
@@ -97,9 +173,14 @@ void GameServer::Connected(ConnectionId const id, std::string const &address)
 	}
 }
 
+MessageBudget &GameServer::budgetOf(Connection &connection)
+{
+	return connection.account.empty() ? connection.budget : activities[connection.account].budget;
+}
+
 bool GameServer::count(ConnectionId const id, Connection &connection, std::size_t const bytes)
 {
-	if (connection.budget.Count(bytes, parts.clock()))
+	if (budgetOf(connection).Count(bytes, parts.clock()))
 	{
 		return true;
 	}
@@ -140,16 +221,16 @@ void GameServer::Received(ConnectionId const id, std::string_view const text)
 		return;
 	}
 	auto *const player{rooms.Find(connection.player)};
-	if (player != nullptr)
+	if (player != nullptr && std::exchange(player->loading, false)) // the ping counts too: a player without a train sends nothing else
 	{
-		player->loading = false; // the ping counts too: a player without a train sends nothing else
+		tokens.Confirm(player->accountId);
 	}
 	if (message->type == "ping")
 	{
 		send(id, {{"type", "pong"}, {"t", message->time}});
 		return;
 	}
-	bool const inBudget{connection.budget.Take(message->type, now)};
+	bool const inBudget{budgetOf(connection).Take(message->type, now)};
 	if (connection.admin.has_value())
 	{
 		if (message->type == "admin" && inBudget)
@@ -194,7 +275,9 @@ void GameServer::Stopping()
 	for (auto const &[id, connection] : connections)
 	{
 		send(id, {{"type", "server_stopping"}});
+		tokens.Extend(connection.account, parts.clock());
 	}
+	saveSessions();
 }
 
 void GameServer::Tick()
@@ -228,7 +311,7 @@ void GameServer::Tick()
 		{
 			continue;
 		}
-		if (connection.budget.Take(message->type, now))
+		if (budgetOf(connection).Take(message->type, now))
 		{
 			takeConsist(id, *player, *message);
 		}
@@ -237,16 +320,37 @@ void GameServer::Tick()
 			takeOverBudget(id, *player, *message);
 		}
 	}
-	if (now < forgetAt)
+	if (now >= forgetAt)
 	{
-		return;
+		forgetAt = now + forgetEvery;
+		forgetOld();
 	}
-	forgetAt = now + forgetEvery;
+	bool const tokensChanged{tokens.TakeChanged()};
+	bool const playersChanged{playerLogins.TakeChanged()};
+	bool const adminsChanged{adminLogins.TakeChanged()};
+	if (tokensChanged || playersChanged || adminsChanged || (now >= saveAt && rooms.PlayerCount() > 0))
+	{
+		saveSessions();
+	}
+}
+
+void GameServer::forgetOld()
+{
+	double const now{parts.clock()};
+	// the time of a token runs from the end of the connection
+	for (auto const &[id, connection] : connections)
+	{
+		if (rooms.Find(connection.player) != nullptr)
+		{
+			tokens.Extend(connection.account, now);
+		}
+	}
+	tokens.ForgetOld(now);
 	rooms.Forget();
 	playerLogins.Forget(now);
 	adminLogins.Forget(now);
 	std::erase_if(blocked, [now](auto const &entry) { return now >= entry.second; });
-	std::erase_if(movements, [now, this](auto const &entry) { return now - entry.second.usedAt > movementKept && rooms.OfAccount(entry.first).empty(); });
+	std::erase_if(activities, [now, this](auto const &entry) { return now - entry.second.usedAt > activityKept && rooms.OfAccount(entry.first).empty(); });
 }
 
 // ---- the logins
@@ -294,12 +398,8 @@ void GameServer::logInPlayer(ConnectionId const id, ClientMessage const &message
 {
 	auto const &address{connections.at(id).addressKey};
 	double const now{parts.clock()};
-	if (auto const wait{playerLogins.Begin(message.login, address, now)}; wait.has_value())
-	{
-		refuse(id, wait->code, wait->seconds);
-		return;
-	}
 	auto const *const account{parts.store.FindLogin(message.login)};
+	// before the guesses of others are looked at: nobody guesses 32 bytes, and one who has them doesn't wait for those who guess
 	if (false == message.token.empty())
 	{
 		if (account != nullptr && false == rooms.OfAccount(account->id).empty())
@@ -309,8 +409,6 @@ void GameServer::logInPlayer(ConnectionId const id, ClientMessage const &message
 		}
 		if (account == nullptr || false == tokens.Use(account->id, message.token, now))
 		{
-			// nobody guesses 32 bytes: it's an old one, not a wrong password
-			playerLogins.Cancelled(message.login, address);
 			refuse(id, "token_expired");
 			return;
 		}
@@ -318,8 +416,23 @@ void GameServer::logInPlayer(ConnectionId const id, ClientMessage const &message
 		join(id, account->id, message, room);
 		return;
 	}
-	checkPassword(id, message, account != nullptr ? account->passwordHash : std::string{}, [this, id, message, room, accountId = account != nullptr ? account->id : std::string{}]() {
+	if (auto const wait{playerLogins.Begin(message.login, address, now)}; wait.has_value())
+	{
+		refuse(id, wait->code, wait->seconds);
+		return;
+	}
+	auto const hash{account != nullptr ? account->passwordHash : std::string{}};
+	checkPassword(id, message, hash, [this, id, message, room, hash, accountId = account != nullptr ? account->id : std::string{}](std::string const &newHash) {
 		playerLogins.Succeeded(message.login, connections.at(id).addressKey, parts.clock());
+		// unless it was given another password meanwhile
+		if (auto const *const current{parts.store.FindAccount(accountId)}; false == newHash.empty() && current != nullptr && current->passwordHash == hash)
+		{
+			auto changed{*current};
+			changed.passwordHash = newHash;
+			save([this, &changed]() { parts.store.Save(changed); });
+		}
+		// the one of before, with which nobody logged in now
+		tokens.Forget(accountId);
 		join(id, accountId, message, room);
 	});
 }
@@ -332,8 +445,15 @@ void GameServer::logInAdmin(ConnectionId const id, ClientMessage const &message)
 		return;
 	}
 	auto const *const admin{parts.store.FindAdminLogin(message.login)};
-	checkPassword(id, message, admin != nullptr ? admin->passwordHash : std::string{}, [this, id, login = message.login, adminId = admin != nullptr ? admin->id : std::string{}]() {
+	auto const hash{admin != nullptr ? admin->passwordHash : std::string{}};
+	checkPassword(id, message, hash, [this, id, hash, login = message.login, adminId = admin != nullptr ? admin->id : std::string{}](std::string const &newHash) {
 		adminLogins.Succeeded(login, connections.at(id).addressKey, parts.clock());
+		if (auto const *const current{parts.store.FindAdmin(adminId)}; false == newHash.empty() && current != nullptr && current->passwordHash == hash)
+		{
+			auto changed{*current};
+			changed.passwordHash = newHash;
+			save([this, &changed]() { parts.store.Save(changed); });
+		}
 		// it may have been deleted meanwhile
 		if (auto const *const found{parts.store.FindAdmin(adminId)}; found != nullptr)
 		{
@@ -348,17 +468,13 @@ void GameServer::logInAdmin(ConnectionId const id, ClientMessage const &message)
 
 void GameServer::setUpAdmin(ConnectionId const id, ClientMessage const &message)
 {
-	if (auto const wait{adminLogins.Begin("setup", connections.at(id).addressKey, parts.clock())}; wait.has_value())
-	{
-		refuse(id, wait->code, wait->seconds);
-		return;
-	}
+	// first: nobody guesses its 10 bytes, and whoever has it doesn't wait for those who guess
 	if (false == admins.IsSetupCode(message.setupCode))
 	{
-		refuse(id, "bad_setup_code");
+		auto const wait{adminLogins.Begin("setup", connections.at(id).addressKey, parts.clock())};
+		refuse(id, wait.has_value() ? wait->code : "bad_setup_code", wait.has_value() ? wait->seconds : 0.0);
 		return;
 	}
-	adminLogins.Succeeded("setup", connections.at(id).addressKey, parts.clock());
 	connections.at(id).checking = true;
 	admins.CreateFirst(message.login, message.password, [this, id](Mistake const mistake) {
 		auto const connection{connections.find(id)};
@@ -384,20 +500,25 @@ void GameServer::welcomeAdmin(ConnectionId const id, Admin const &admin)
 	send(id, {{"type", "admin_ok"}, {"id", admin.id}, {"login", admin.login}, {"protocol", protocolVersion}});
 }
 
-void GameServer::checkPassword(ConnectionId const id, ClientMessage const &message, std::string const &hash, std::function<void()> action)
+void GameServer::checkPassword(ConnectionId const id, ClientMessage const &message, std::string const &hash, std::function<void(std::string const &)> action)
 {
 	connections.at(id).checking = true;
 	bool const isPlayer{message.type == "auth"};
 	auto const right{std::make_shared<bool>(false)};
-	auto work{[right, hash, password = message.password]() {
+	auto const newHash{std::make_shared<std::string>()};
+	auto work{[right, newHash, hash, password = message.password]() {
 		if (hash.empty())
 		{
 			VerifyNothing(password);
 			return;
 		}
 		*right = VerifyPassword(password, hash);
+		if (*right && IsWeakHash(hash))
+		{
+			*newHash = HashPassword(password);
+		}
 	}};
-	auto then{[this, id, isPlayer, right, login = message.login, address = connections.at(id).addressKey, action = std::move(action)](bool const done) {
+	auto then{[this, id, isPlayer, right, newHash, login = message.login, address = connections.at(id).addressKey, action = std::move(action)](bool const done) {
 		auto &logins{isPlayer ? playerLogins : adminLogins};
 		auto const connection{connections.find(id)};
 		if (false == done || connection == connections.end() || connection->second.closing)
@@ -416,7 +537,7 @@ void GameServer::checkPassword(ConnectionId const id, ClientMessage const &messa
 		connection->second.checking = false;
 		if (*right)
 		{
-			action();
+			action(*newHash);
 			return;
 		}
 		parts.log(std::format("a wrong password from {}", connection->second.address));
@@ -435,6 +556,13 @@ void GameServer::join(ConnectionId const id, std::string const &accountId, Clien
 	if (account == nullptr)
 	{
 		refuse(id, "bad_credentials");
+		return;
+	}
+	auto &activity{activities[accountId]};
+	activity.usedAt = now;
+	if (false == activity.logins.Take(now))
+	{
+		refuse(id, "too_many_attempts", activity.logins.Wait(now));
 		return;
 	}
 	if (auto const until{blocked.find(accountId)}; until != blocked.end() && now < until->second)
@@ -465,6 +593,7 @@ void GameServer::join(ConnectionId const id, std::string const &accountId, Clien
 	newPlayer.dispatcher = account->dispatcher;
 	auto const &player{rooms.Join(std::move(newPlayer))};
 	connections.at(id).player = player.id;
+	connections.at(id).account = accountId;
 
 	auto const &joined{*rooms.FindRoom(room)};
 	auto others = nlohmann::json::array();
@@ -493,6 +622,10 @@ void GameServer::join(ConnectionId const id, std::string const &accountId, Clien
 	{
 		parts.outbox.Send(id, change, false);
 	}
+	if (player.stopped)
+	{
+		send(id, {{"type", "admin_stop"}, {"active", true}});
+	}
 	rooms.TellDispatchers(room);
 	parts.log(std::format("+ {} joined \"{}\" ({})", player.login, room, player.address));
 }
@@ -501,13 +634,14 @@ void GameServer::join(ConnectionId const id, std::string const &accountId, Clien
 
 MovementGuard &GameServer::guardOf(Player const &player)
 {
-	auto &movement{movements[player.accountId]};
-	if (movement.room != player.room)
+	auto &activity{activities[player.accountId]};
+	if (activity.room != player.room)
 	{
-		movement = {player.room, MovementGuard{}};
+		activity.room = player.room;
+		activity.guard.NewScenery();
 	}
-	movement.usedAt = parts.clock();
-	return movement.guard;
+	activity.usedAt = parts.clock();
+	return activity.guard;
 }
 
 void GameServer::handle(ConnectionId const id, Player &player, ClientMessage const &message)
@@ -555,7 +689,7 @@ void GameServer::takeOverBudget(ConnectionId const id, Player &player, ClientMes
 	{
 		auto &connection{connections.at(id)};
 		double const now{parts.clock()};
-		connection.consistAt = now + connection.budget.WaitForConsist(now);
+		connection.consistAt = now + budgetOf(connection).WaitForConsist(now);
 		connection.consist = message;
 		return;
 	}

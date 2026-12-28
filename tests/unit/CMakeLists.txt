@@ -38,6 +38,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/network/server/clientmessage.cpp"
 	"${CMAKE_SOURCE_DIR}/network/server/credentials.cpp"
 	"${CMAKE_SOURCE_DIR}/network/server/gameserver.cpp"
+	"${CMAKE_SOURCE_DIR}/network/server/logwriter.cpp"
 	"${CMAKE_SOURCE_DIR}/network/server/movementguard.cpp"
 	"${CMAKE_SOURCE_DIR}/network/server/rooms.cpp"
 	"${CMAKE_SOURCE_DIR}/network/server/scrypt.cpp"

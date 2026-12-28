@@ -27,7 +27,7 @@ struct WebSocketServerSettings
 {
 	std::string address; // of the interface it listens on
 	std::uint16_t port{0}; // 0: one the system picks
-	bool behindProxy{false};
+	bool behindProxy{false}; // on this machine: nobody else's X-Forwarded-For counts
 	Log log;
 };
 

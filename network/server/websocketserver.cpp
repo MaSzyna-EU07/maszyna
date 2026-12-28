@@ -51,6 +51,18 @@ constexpr std::size_t mostHashesWaiting{32};
 
 class Session;
 
+bool isOfThisMachine(std::string const &text)
+{
+	asio::error_code error;
+	auto const address{asio::ip::make_address(text, error)};
+	if (error)
+	{
+		return false;
+	}
+	bool const mapped{address.is_v6() && address.to_v6().is_v4_mapped()};
+	return mapped ? asio::ip::make_address_v4(asio::ip::v4_mapped, address.to_v6()).is_loopback() : address.is_loopback();
+}
+
 // what the sessions share
 struct Hub
 {
@@ -58,6 +70,9 @@ struct Hub
 	std::map<std::string, std::size_t, std::less<>> perAddress;
 	GameServer *game{nullptr};
 	bool behindProxy{false};
+
+	// whether what a connection from the address tells of its own is believed: it's the proxy, not a player who went around it
+	bool IsProxy(std::string const &address) const { return behindProxy && isOfThisMachine(address); }
 };
 
 struct Frame
@@ -183,7 +198,7 @@ class Session : public std::enable_shared_from_this<Session>
 		}
 		timer.cancel();
 		open = true;
-		if (hub.behindProxy && false == asked.forwardedFor.empty())
+		if (hub.IsProxy(address) && false == asked.forwardedFor.empty())
 		{
 			asio::error_code error;
 			auto const forwarded{asio::ip::make_address(asked.forwardedFor, error)};
@@ -476,7 +491,7 @@ struct WebSocketServer::State : Outbox, Worker
 		}
 		auto const address{peer.address().to_string()};
 		auto const held{hub.perAddress.find(AddressKey(address))};
-		if (false == hub.behindProxy && held != hub.perAddress.end() && held->second >= mostSocketsPerAddress)
+		if (false == hub.IsProxy(address) && held != hub.perAddress.end() && held->second >= mostSocketsPerAddress)
 		{
 			return;
 		}

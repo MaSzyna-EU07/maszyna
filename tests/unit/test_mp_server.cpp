@@ -17,9 +17,11 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -324,9 +326,238 @@ TEST_CASE("mp_server: a second login ends the first, and a token takes the place
 	CHECK(server.LogIn(second, "Jan", {{"token", token}, {"password", ""}}) == "ok");
 	CHECK(server.Take(first, "kicked")[0]["code"] == "other_login");
 	CHECK(server.closed.contains(first));
-	// each is good for once
+	// each is good for once, when the player has the next one
+	server.Say(second, {{"type", "ping"}});
 	CHECK(server.LogIn(server.Connect(), "Jan", {{"token", token}, {"password", ""}}) == "token_expired");
 	CHECK(server.LogIn(server.Connect(), "Ewa", {{"token", token}, {"password", ""}}) == "token_expired");
+}
+
+TEST_CASE("mp_server: an answer to the login which is lost doesn't cost the player the token")
+{
+	TestServer server;
+	auto const logInWith{[&server](std::string const &token) {
+		auto const connection{server.Connect()};
+		REQUIRE(server.LogIn(connection, "Jan", {{"token", token}, {"password", ""}}) == "ok");
+		return connection;
+	}};
+	auto const first{server.Join("Jan")};
+	std::string const token{server.messages[first].front()["token"]};
+	// the line dropped before the answer came, twice
+	server.game->Closed(logInWith(token));
+	server.game->Closed(logInWith(token));
+	auto const third{logInWith(token)};
+	std::string const next{server.messages[third].front()["token"]};
+	server.game->Closed(logInWith(next));
+	// the one before the last isn't good any more
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"token", token}, {"password", ""}}) == "token_expired");
+	logInWith(next);
+}
+
+TEST_CASE("mp_server: the players come back by themselves after a restart of the server")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	std::string const token{server.messages[jan].front()["token"]};
+	server.Pass(3600.0);
+	bool told{true};
+	SUBCASE("one it was told of") { server.game->Stopping(); }
+	SUBCASE("one it wasn't") { told = false; }
+	server.Restart();
+	if (told)
+	{
+		// whoever guesses from other addresses doesn't keep the player out, nor does the address the player had before wait
+		for (int i = 0; i < 40; ++i)
+		{
+			server.LogIn(server.Connect(std::format("9.0.0.{}", i)), "Jan", {{"password", "zle-haslo"}});
+		}
+		CHECK(server.LogIn(server.Connect("7.7.7.7"), "Jan") == "account_locked");
+		CHECK(server.LogIn(server.Connect(), "Jan") == "ok");
+		server.Restart();
+		return;
+	}
+	CHECK(server.LogIn(server.Connect("7.7.7.7"), "Jan", {{"token", token}, {"password", ""}}) == "ok");
+}
+
+TEST_CASE("mp_server: the token on the disk runs out, and a damaged file is no accident")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	std::string const token{server.messages[jan].front()["token"]};
+	server.game->Stopping();
+	auto kept = server.store.ReadSessions();
+	CHECK(kept.dump().find(token) == std::string::npos);
+	auto const comesBack{[&server, &kept, &token]() {
+		server.store.SaveSessions(kept);
+		server.Restart();
+		return server.LogIn(server.Connect(), "Jan", {{"token", token}, {"password", ""}});
+	}};
+	CHECK(comesBack() == "ok");
+	double const until{kept["tokens"][0]["until"]};
+	kept["tokens"][0]["until"] = until - tokenSeconds - 10.0;
+	CHECK(comesBack() == "token_expired");
+	// a clock set back doesn't make it good for longer
+	kept["tokens"][0]["until"] = until + 1e6;
+	CHECK(comesBack() == "ok");
+	server.Pass(1.0);
+	kept = {{"tokens", 5}, {"players", {{"jan", 7}}}, {"administrators", "x"}};
+	CHECK(comesBack() == "token_expired");
+}
+
+TEST_CASE("mp_server: nobody locks a player or the setup code out by guessing")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	std::string const token{server.messages[jan].front()["token"]};
+	auto const guess{[&server]() {
+		static int address{0};
+		++address;
+		server.LogIn(server.Connect(std::format("9.1.{}.{}", address / 250, address % 250)), "Jan", {{"password", "zle-haslo"}});
+	}};
+	for (int i = 0; i < 60; ++i)
+	{
+		guess();
+	}
+	CHECK(server.LogIn(server.Connect("7.7.7.7"), "Jan") == "account_locked");
+	// the guesses go on, each of them would have begun the wait anew
+	for (int i = 0; i < 61; ++i)
+	{
+		server.Pass(1.0);
+		guess();
+	}
+	CHECK(server.LogIn(server.Connect("7.7.7.7"), "Jan") == "ok");
+
+	TestServer fresh{false};
+	auto const setUp{[&fresh](std::string const &code) {
+		auto const connection{fresh.Connect(std::format("9.2.0.{}", fresh.last))};
+		fresh.Say(connection, {{"type", "admin_setup"}, {"protocol", protocolVersion}, {"code", code}, {"login", "Szefowa"}, {"password", adminPhrase}});
+		return fresh.messages[connection].front().value("code", "ok");
+	}};
+	for (int i = 0; i < 40; ++i)
+	{
+		setUp("0123");
+	}
+	CHECK(setUp("0123") != "bad_setup_code");
+	CHECK(setUp(fresh.game->SetupCode()) == "ok");
+}
+
+TEST_CASE("mp_server: a new connection doesn't begin the limits of the account anew")
+{
+	TestServer server;
+	auto const ewa{server.Join("Ewa")};
+	std::size_t heard{0};
+	std::string refusal{"ok"};
+	for (int i = 0; i < 20 && refusal == "ok"; ++i)
+	{
+		auto const jan{server.Connect()};
+		refusal = server.LogIn(jan, "Jan");
+		for (int line = 0; line < 5; ++line)
+		{
+			server.Say(jan, {{"type", "chat"}, {"text", "x"}});
+		}
+		heard += server.Take(ewa, "chat").size();
+	}
+	CHECK(heard == 5);
+	CHECK(refusal == "too_many_attempts");
+	server.Pass(11.0);
+	CHECK(server.LogIn(server.Connect(), "Jan") == "ok");
+}
+
+TEST_CASE("mp_server: vehicles with new names aren't a way to jump over the map")
+{
+	TestServer server;
+	auto jan{server.Join("Jan")};
+	auto const ewa{server.Join("Ewa")};
+	server.Say(ewa, {{"type", "ping"}});
+	int places{0};
+	for (int i = 0; i < 12; ++i)
+	{
+		auto const name{std::format("x{}", i)};
+		server.Pass(5.0);
+		if (i == 6)
+		{
+			// nor is a visit in another scenery
+			REQUIRE(server.LogIn(server.Connect(), "Jan", {{"scenery", "inna.scn"}}) == "ok");
+			jan = server.Join("Jan");
+		}
+		server.Say(jan, consist({name}));
+		server.Say(jan, state(name, 50'000.0 * i));
+		server.Say(jan, {{"type", "radio_stop"}, {"channel", 1}, {"pos", {50'000.0 * i, 0.0, 0.0}}});
+		places += static_cast<int>(server.Take(ewa, "radio_stop").size());
+	}
+	CHECK(places == 4);
+	CHECK_FALSE(server.closed.contains(jan));
+	// another train beside the last one is no jump
+	server.Pass(120.0);
+	server.Say(jan, consist({"a"}));
+	server.Say(jan, state("a", 0.0));
+	server.Take(ewa, "player_state");
+	for (int i = 0; i < 6; ++i)
+	{
+		server.Pass(5.0);
+		auto const name{std::format("b{}", i)};
+		server.Say(jan, consist({name}));
+		server.Say(jan, state(name, 30.0 * (i % 2)));
+	}
+	CHECK(server.Take(ewa, "player_state").size() == 6);
+}
+
+TEST_CASE("mp_server: a train stopped by an administrator stands also after its player came back")
+{
+	TestServer server;
+	auto const admin{server.LogInAdmin()};
+	auto jan{server.Join("Jan")};
+	auto const setStopped{[&server, admin](bool const active) {
+		auto const status = server.Ask(admin, {{"do", "status"}});
+		auto const id = status["data"]["rooms"][0]["players"][0]["id"];
+		CHECK(server.Ask(admin, {{"do", "stop"}, {"id", id}, {"active", active}})["code"] == "");
+	}};
+	CHECK(server.Take(jan, "admin_stop").empty());
+	setStopped(true);
+	server.game->Closed(jan);
+	jan = server.Join("Jan");
+	auto const told = server.Take(jan, "admin_stop");
+	REQUIRE(told.size() == 1);
+	CHECK(told[0]["active"] == true);
+	CHECK(server.Ask(admin, {{"do", "status"}})["data"]["rooms"][0]["players"][0]["stopped"] == true);
+	setStopped(false);
+	server.game->Closed(jan);
+	jan = server.Join("Jan");
+	CHECK(server.Take(jan, "admin_stop").empty());
+}
+
+TEST_CASE("mp_server: the vehicle of a state is there once")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	auto const ewa{server.Join("Ewa")};
+	server.Say(ewa, {{"type", "ping"}});
+	server.Say(jan, consist({"loco"}));
+	auto many = state("loco", 0.0);
+	for (int i = 0; i < 63; ++i)
+	{
+		many["vehicles"].push_back(many["vehicles"][0]);
+	}
+	server.Say(jan, many);
+	auto const seen = server.Take(ewa, "player_state");
+	REQUIRE(seen.size() == 1);
+	CHECK(seen[0]["vehicles"].size() == 1);
+}
+
+TEST_CASE("mp_server: a hash of the server before is made anew with the first good login")
+{
+	TestServer server;
+	auto const before{server.store.FindAccount("a-jan")->passwordHash};
+	CHECK(IsWeakHash(before));
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"password", "zle-haslo"}}) == "bad_credentials");
+	CHECK(server.store.FindAccount("a-jan")->passwordHash == before);
+	server.Join("Jan");
+	auto const after{server.store.FindAccount("a-jan")->passwordHash};
+	CHECK_FALSE(IsWeakHash(after));
+	server.Join("Jan");
+	CHECK(server.store.FindAccount("a-jan")->passwordHash == after);
+	auto const admin{server.LogInAdmin()};
+	CHECK_FALSE(IsWeakHash(server.store.FindAdmin("a-szef")->passwordHash));
+	CHECK(server.Ask(admin, {{"do", "accounts"}})["code"] == "");
 }
 
 TEST_CASE("mp_server: the token of a player who is connected doesn't run out")
@@ -741,6 +972,44 @@ TEST_CASE("mp_server: a client which only sends pings and doesn't read is closed
 	asio::read(client, asio::dynamic_buffer(received), error);
 	CHECK(error == asio::error::eof);
 	CHECK(received.find("Rate limit exceeded") != std::string::npos);
+}
+
+TEST_CASE("mp_server: the address is told by a proxy on this machine only")
+{
+	auto const addressAt{[](std::string const &server) {
+		TestServer parts; // for the accounts only
+		std::mutex mutex;
+		std::string logged;
+		Log const log{[&mutex, &logged](std::string_view const line) {
+			std::scoped_lock const lock{mutex};
+			logged += line;
+		}};
+		WebSocketServer sockets{{"0.0.0.0", 0, true, log}};
+		GameServer game{{parts.store, sockets.Out(), sockets.Hashing(), WebSocketServer::Now, log}};
+		RunningServer const running{sockets, game};
+		asio::io_context context;
+		asio::ip::tcp::socket client{context};
+		client.connect({asio::ip::make_address(server), sockets.Port()});
+		asio::write(client, asio::buffer(std::string{"GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+		                                             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nX-Forwarded-For: 203.0.113.9\r\n\r\n"}));
+		auto const text{Json{{"type", "auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", "zle-haslo"}, {"scenery", "td.scn"}}.dump()};
+		asio::write(client, asio::buffer(std::string{"\x81\xfe", 2} + static_cast<char>(text.size() / 256) + static_cast<char>(text.size() % 256) + std::string(4, '\0') + text));
+		std::string received;
+		asio::error_code error;
+		asio::read(client, asio::dynamic_buffer(received), error);
+		std::scoped_lock const lock{mutex};
+		return logged;
+	}};
+	CHECK(addressAt("127.0.0.1").find("from 203.0.113.9") != std::string::npos);
+	// through an address of this machine in its network, as a player there would come
+	asio::io_context context;
+	asio::ip::udp::socket probe{context};
+	asio::error_code error;
+	probe.connect({asio::ip::make_address("192.0.2.1"), 9}, error); // sends nothing, only picks the interface
+	if (auto const own{probe.local_endpoint(error)}; false == static_cast<bool>(error) && false == own.address().is_loopback())
+	{
+		CHECK(addressAt(own.address().to_string()).find("203.0.113.9") == std::string::npos);
+	}
 }
 
 TEST_CASE("mp_server: an address which isn't of this machine")

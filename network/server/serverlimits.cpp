@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 
 #include "application/phonecrypto.h"
+#include "network/mp_json.h"
 #include "network/server/credentials.h"
 #include "network/server/scrypt.h"
 
@@ -116,6 +117,17 @@ double LoginGuard::wait(FailureMap const &map, std::string const &key, int const
 	return entry->second.last + delay - now;
 }
 
+double LoginGuard::waitOfStranger(std::string const &pair, std::string const &account, double const now)
+{
+	auto const failures{accounts.find(account)};
+	if (failures == accounts.end() || failures->second.count < freeFailuresOfAccount)
+	{
+		return 0.0;
+	}
+	double const delay{std::min(longestWait, std::exp2(std::min(failures->second.count - freeFailuresOfAccount, 10)))};
+	return strangers.try_emplace(pair, now + delay).first->second - now;
+}
+
 void LoginGuard::takeBack(FailureMap &map, std::string const &key)
 {
 	if (auto const entry{map.find(key)}; entry != map.end() && --entry->second.count <= 0)
@@ -126,7 +138,7 @@ void LoginGuard::takeBack(FailureMap &map, std::string const &key)
 
 std::optional<LoginWait> LoginGuard::Begin(std::string_view const login, std::string_view const address, double const now)
 {
-	if (attempts.size() + pairs.size() + accounts.size() > entriesKept)
+	if (attempts.size() + pairs.size() + accounts.size() + strangers.size() > entriesKept)
 	{
 		Forget(now);
 	}
@@ -138,20 +150,16 @@ std::optional<LoginWait> LoginGuard::Begin(std::string_view const login, std::st
 		return LoginWait{"too_many_attempts", tried.front() + attemptsTime - now};
 	}
 	auto const pair{pairKey(account, address)};
-	auto const &addresses{known[account]};
 	double pause{wait(pairs, pair, freeFailuresOfPair, now)};
-	if (std::ranges::find(addresses, address) == addresses.end())
+	if (auto const addresses{known.find(account)}; addresses == known.end() || std::ranges::find(addresses->second, address) == addresses->second.end())
 	{
-		pause = std::max(pause, wait(accounts, account, freeFailuresOfAccount, now));
-	}
-	if (addresses.empty())
-	{
-		known.erase(account);
+		pause = std::max(pause, waitOfStranger(pair, account, now));
 	}
 	if (pause > 0.0)
 	{
 		return LoginWait{"account_locked", pause};
 	}
+	strangers.erase(pair);
 	tried.push_back(now);
 	for (auto *const failures : {&pairs[pair], &accounts[account]})
 	{
@@ -170,13 +178,23 @@ void LoginGuard::Succeeded(std::string_view const login, std::string_view const 
 	{
 		tried->second.pop_back();
 	}
+	remember(account, address);
+}
+
+void LoginGuard::remember(std::string const &account, std::string_view const address)
+{
 	auto &addresses{known[account]};
+	if (false == addresses.empty() && addresses.back() == address)
+	{
+		return;
+	}
 	std::erase(addresses, address);
 	addresses.emplace_back(address);
 	if (addresses.size() > addressesKept)
 	{
 		addresses.erase(addresses.begin());
 	}
+	changed = true;
 }
 
 void LoginGuard::Cancelled(std::string_view const login, std::string_view const address)
@@ -196,6 +214,7 @@ void LoginGuard::Forget(double const now)
 	auto const isOld{[now](auto const &entry) { return now - entry.second.last > failuresKept; }};
 	std::erase_if(pairs, isOld);
 	std::erase_if(accounts, isOld);
+	std::erase_if(strangers, [now](auto const &entry) { return now - entry.second > failuresKept; });
 }
 
 double VehicleLoads::Take(std::string const &account, std::span<remote_vehicle_desc const> const consist, double const now)
@@ -237,12 +256,55 @@ std::string digestOf(std::string_view const token)
 	return {digest.begin(), digest.end()};
 }
 
+// as FromHex() and Hex(), and an empty one stays empty
+std::string readDigest(nlohmann::json const &item, char const *const name)
+{
+	std::string digits;
+	wire::ReadString(item, name, digits, 64);
+	return digits.size() == 64 ? phone_crypto::FromHex(digits) : std::string{};
+}
+
 } // namespace
+
+LoginTokens::LoginTokens(nlohmann::json const &kept, double const now, double const wallNow)
+{
+	if (false == kept.is_array())
+	{
+		return;
+	}
+	for (auto const &item : kept)
+	{
+		std::string account;
+		double until{0.0};
+		if (false == item.is_object() || false == wire::ReadString(item, "account", account) || false == wire::ReadClampedDouble(item, "until", until, 0.0, 1e12))
+		{
+			continue;
+		}
+		Kept token{readDigest(item, "digest"), readDigest(item, "before"), now + std::min(until - wallNow, tokenSeconds)};
+		if (false == token.digest.empty() && token.until > now)
+		{
+			tokens.try_emplace(account, std::move(token));
+		}
+	}
+}
+
+nlohmann::json LoginTokens::ToJson(double const now, double const wallNow) const
+{
+	auto kept = nlohmann::json::array();
+	for (auto const &[account, token] : tokens)
+	{
+		kept.push_back({{"account", account}, {"digest", phone_crypto::Hex(token.digest)}, {"before", phone_crypto::Hex(token.before)}, {"until", std::round(wallNow + token.until - now)}});
+	}
+	return kept;
+}
 
 std::string LoginTokens::Issue(std::string const &account, double const now)
 {
 	auto token{phone_crypto::Hex(phone_crypto::Random(32))};
-	tokens.insert_or_assign(account, Kept{digestOf(token), now + tokenSeconds});
+	auto &kept{tokens[account]};
+	kept.digest = digestOf(token);
+	kept.until = now + tokenSeconds;
+	changed = true;
 	return token;
 }
 
@@ -257,12 +319,36 @@ void LoginTokens::Extend(std::string const &account, double const now)
 bool LoginTokens::Use(std::string const &account, std::string_view const token, double const now)
 {
 	auto const kept{tokens.find(account)};
-	return kept != tokens.end() && now <= kept->second.until && SameSecret(kept->second.digest, digestOf(token));
+	if (kept == tokens.end() || now > kept->second.until)
+	{
+		return false;
+	}
+	auto const digest{digestOf(token)};
+	if (SameSecret(kept->second.digest, digest))
+	{
+		kept->second.before = digest;
+		return true;
+	}
+	return SameSecret(kept->second.before, digest);
+}
+
+void LoginTokens::Confirm(std::string const &account)
+{
+	if (auto const kept{tokens.find(account)}; kept != tokens.end() && false == kept->second.before.empty())
+	{
+		kept->second.before.clear();
+		changed = true;
+	}
 }
 
 void LoginTokens::Forget(std::string const &account)
 {
-	tokens.erase(account);
+	changed = tokens.erase(account) > 0 || changed;
+}
+
+void LoginTokens::ForgetOld(double const now)
+{
+	std::erase_if(tokens, [now](auto const &entry) { return now > entry.second.until; });
 }
 
 std::string AddressKey(std::string_view address)

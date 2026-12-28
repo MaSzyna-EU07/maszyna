@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "network/mp_protocol.h"
+#include "network/server/serverlimits.h"
 
 namespace network::mp_server
 {
@@ -41,6 +42,8 @@ class MovementGuard
 	// the train: all the player's game has coupled, in its order, with those the player was refused, which hold the others apart;
 	// none when it's the consist itself
 	void SetConsist(std::span<remote_vehicle_desc const> consist, double now, std::span<remote_vehicle_desc const> train = {});
+	// the player went to another scenery: its vehicles are others, the jumps and the new places still count
+	void NewScenery();
 	// the vehicles of the states which the player drives
 	std::vector<remote_vehicle_state> Own(std::vector<remote_vehicle_state> states) const;
 	// of the states of Own(), the times in seconds
@@ -58,6 +61,7 @@ class MovementGuard
 
 	bool isOneTrain(std::span<remote_vehicle_state const> states) const;
 	bool isWithinReach(std::span<remote_vehicle_state const> states) const;
+	bool isNewPlace(std::span<remote_vehicle_state const> states) const;
 	double furthestMove(std::span<remote_vehicle_state const> states) const;
 	void extendReach(double newSpeed, double now);
 	void accept(std::span<remote_vehicle_state const> states, double newSpeed, double newReach);
@@ -69,6 +73,8 @@ class MovementGuard
 	double checkedAt{0.0};
 	std::optional<double> refusedSince;
 	std::deque<double> jumps;
+	std::optional<glm::dvec3> lastPlace; // of the train
+	TimedLimit newPlaces;
 
   public:
 	MovementGuard();

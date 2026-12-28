@@ -357,13 +357,14 @@ std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, Con
 		{
 			continue;
 		}
-		if (rest != nullptr)
+		// its files are named by the paths, and the state of one is found by its name
+		auto const sameName{[&vehicle](remote_vehicle_desc const &other) { return other.name == vehicle->name; }};
+		bool const refused{vehicle->name.empty() || std::ranges::any_of(consist, sameName) || false == is_safe_relative_path(vehicle->basedir) || false == is_safe_relative_path(vehicle->type_name)};
+		if (rest != nullptr && (false == refused || rest->refused.size() < limits::refusedInTrain))
 		{
 			rest->train.push_back(*vehicle);
 		}
-		// its files are named by the paths, and the state of one is found by its name
-		auto const sameName{[&vehicle](remote_vehicle_desc const &other) { return other.name == vehicle->name; }};
-		if (vehicle->name.empty() || std::ranges::any_of(consist, sameName) || false == is_safe_relative_path(vehicle->basedir) || false == is_safe_relative_path(vehicle->type_name))
+		if (refused)
 		{
 			if (rest != nullptr)
 			{
@@ -385,7 +386,7 @@ std::vector<remote_vehicle_state> ReadStates(nlohmann::json const &vehicles)
 	}
 	for (std::size_t i = 0; i < std::min(vehicles.size(), limits::vehiclesPerConsist); ++i)
 	{
-		if (auto state{readState(vehicles[i])}; state.has_value())
+		if (auto state{readState(vehicles[i])}; state.has_value() && std::ranges::find(states, state->name, &remote_vehicle_state::name) == states.end())
 		{
 			states.push_back(std::move(*state));
 		}

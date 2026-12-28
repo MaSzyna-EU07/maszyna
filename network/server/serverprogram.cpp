@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "network/server/serverprogram.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -25,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "network/mp_options.h"
 #include "network/server/gameserver.h"
+#include "network/server/logwriter.h"
 #include "network/server/websocketserver.h"
 
 namespace network::mp_server
@@ -53,29 +55,25 @@ void openConsole()
 #endif
 }
 
-void log(std::string_view const line)
+constexpr std::chrono::seconds logTime{2}; // for the last lines at the end
+
+// one for the program
+LogWriter &logWriter()
 {
-	std::cout << TimeText() << ' ' << clean_text(line, 1024) << std::endl;
+	static LogWriter writer{[](std::string const &line) { std::cout << line << std::endl; }};
+	return writer;
 }
 
-// a variable is taken out of the environment, where other programs could read it
-std::string takeVariable(char const *const name)
+void log(std::string_view const line)
 {
-	char const *const found{std::getenv(name)};
-	std::string value{found != nullptr ? found : ""};
-#ifdef _WIN32
-	_putenv_s(name, "");
-#else
-	unsetenv(name);
-#endif
-	return value;
+	logWriter().Write(std::format("{} {}", TimeText(), clean_text(line, 1024)));
 }
 
 // for a server set up without anybody at the panel. false when what is given can't be used
 bool addAdminOfEnvironment(AccountStore &store)
 {
-	auto const login{takeVariable("EU07_MP_ADMIN_LOGIN")};
-	auto const password{takeVariable("EU07_MP_ADMIN_PASS")};
+	auto const login{TakeEnvironment("EU07_MP_ADMIN_LOGIN")};
+	auto const password{TakeEnvironment("EU07_MP_ADMIN_PASS")};
 	if (login.empty() || password.empty())
 	{
 		return true;
@@ -114,7 +112,7 @@ void tellHowToConnect(ServerOptions const &options, std::string const &setupCode
 	log(std::format("listening on {} port {}, the accounts are in {}", options.interfaceAddress, options.port, std::filesystem::absolute(options.data).string()));
 	log(std::format("players: eu07 --ip {} --port {}", address, options.port));
 	log(std::format("administrators: eu07 --ip {} --port {} --admin", address, options.port));
-	if (false == local && false == options.behindProxy)
+	if (false == local) // behind a proxy too: nothing keeps the players from going around it then
 	{
 		log("WARNING: the connections are not encrypted, others on the way can read the passwords. a local network or a VPN needs no certificate. "
 		    "for players from the internet keep the server on 127.0.0.1 behind a proxy with TLS and give it --behind-proxy; see "
@@ -122,6 +120,7 @@ void tellHowToConnect(ServerOptions const &options, std::string const &setupCode
 	}
 	if (false == setupCode.empty())
 	{
+		logWriter().Finish(logTime);
 		// not through the log: it's for whoever sees this console
 		std::cout << "\nThere is no administrator yet. Open the panel and make one with this setup code: " << setupCode << "\n" << std::endl;
 	}
@@ -139,6 +138,11 @@ int run(ServerOptions const &options)
 	tellHowToConnect(options, game.SetupCode());
 	sockets.Run(game, true);
 	log("stopped");
+	if (false == logWriter().Finish(logTime))
+	{
+		// the console has stopped, and the end of the program would wait for it. all that is kept is on the disk
+		std::_Exit(EXIT_SUCCESS);
+	}
 	return EXIT_SUCCESS;
 }
 

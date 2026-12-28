@@ -19,7 +19,10 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include "network/mp_limits.h"
 #include "network/mp_protocol.h"
@@ -44,6 +47,7 @@ constexpr double roomKeptSeconds{300.0};
 constexpr double trackMapSeconds{30.0}; // for one player to send the map of the tracks, then another one may
 
 constexpr double loginSeconds{10.0};
+constexpr limits::Rate loginRate{12.0, 0.1}; // of one account, with the right password or token
 constexpr double heartbeatSeconds{15.0};
 // a connection which answers none of so many pings in a row is ended
 constexpr int missedAnswers{2};
@@ -62,6 +66,7 @@ constexpr unsigned int loadingEvery{20};
 constexpr double radioRange{200.0}; // [m] between the sender of a radio message and the train
 constexpr double blockedSeconds{300.0}; // an account can't log in after being disconnected for moving in an impossible way
 constexpr double tokenSeconds{900.0}; // a lost connection can be made again without the password
+constexpr double sessionsWrittenEvery{300.0}; // [s] so that the tokens are good also after a server which ended without a word
 constexpr double adminSessionSeconds{12.0 * 60.0 * 60.0};
 
 // a limit of a rate which knows the time of the server
@@ -120,7 +125,8 @@ struct LoginWait
 };
 
 // the guesses of passwords. nobody is locked out for good by the guesses of others: the waits grow with the wrong passwords, end with the
-// right one, and an address the account logged in from before doesn't wait for the guesses made from elsewhere
+// right one, and an address the account logged in from before doesn't wait for the guesses made from elsewhere. an address new to the
+// account waits by its own clock, begun when it first asked: nobody else's guesses make that longer
 class LoginGuard
 {
   public:
@@ -130,6 +136,13 @@ class LoginGuard
 	// it was given up without an answer
 	void Cancelled(std::string_view login, std::string_view address);
 	void Forget(double now);
+
+	// the addresses the accounts logged in from, by their logins, for a server started again
+	using Addresses = std::unordered_map<std::string, std::vector<std::string>>;
+	Addresses const &Known() const { return known; }
+	void SetKnown(Addresses addresses) { known = std::move(addresses); }
+	// whether they changed since the last call
+	bool TakeChanged() { return std::exchange(changed, false); }
 
   private:
 	struct Failures
@@ -141,11 +154,15 @@ class LoginGuard
 
 	static double wait(FailureMap const &map, std::string const &key, int free, double now);
 	static void takeBack(FailureMap &map, std::string const &key);
+	double waitOfStranger(std::string const &pair, std::string const &account, double now);
+	void remember(std::string const &account, std::string_view address);
 
 	std::unordered_map<std::string, std::deque<double>> attempts; // of the addresses
 	FailureMap pairs; // of an account from an address
 	FailureMap accounts;
-	std::unordered_map<std::string, std::vector<std::string>> known; // the addresses an account logged in from
+	std::unordered_map<std::string, double> strangers; // until when an account from an address new to it waits
+	Addresses known;
+	bool changed{false};
 };
 
 // the other players' games load each vehicle of a kind they haven't got yet and keep it until the scenario ends. an account may show
@@ -165,23 +182,36 @@ class VehicleLoads
 	std::unordered_map<std::string, Shown> accounts;
 };
 
-// the logins of lost connections: a secret given with each login, which takes the place of the password for a while and is good for once
+// the logins of lost connections: a secret given with each login, which takes the place of the password for a while and is good for once.
+// the one a player logged in with stays good until the player has said something, as the answer with the next one may be lost too
 class LoginTokens
 {
   public:
+	// what is on the disk: the digests, not the tokens, and until when they are good by the clock of the wall [s]
+	LoginTokens() = default;
+	LoginTokens(nlohmann::json const &kept, double now, double wallNow);
+	nlohmann::json ToJson(double now, double wallNow) const;
+	// whether they changed since the last call
+	bool TakeChanged() { return std::exchange(changed, false); }
+
 	std::string Issue(std::string const &account, double now);
 	// keeps it alive while the player is connected
 	void Extend(std::string const &account, double now);
 	bool Use(std::string const &account, std::string_view token, double now);
+	// the player has the last one given
+	void Confirm(std::string const &account);
 	void Forget(std::string const &account);
+	void ForgetOld(double now);
 
   private:
 	struct Kept
 	{
 		std::string digest; // of the token, not the token itself
+		std::string before; // of the one the last login was made with, until the player is known to have the new one
 		double until{0.0};
 	};
 	std::unordered_map<std::string, Kept> tokens;
+	bool changed{false};
 };
 
 // an address as the limits count it: an IPv4 one whole, of an IPv6 one the network (/64), which one customer has all of

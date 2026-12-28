@@ -613,6 +613,7 @@ set(SOURCES
 "network/server/clientmessage.cpp"
 "network/server/credentials.cpp"
 "network/server/gameserver.cpp"
+"network/server/logwriter.cpp"
 "network/server/movementguard.cpp"
 "network/server/rooms.cpp"
 "network/server/scrypt.cpp"

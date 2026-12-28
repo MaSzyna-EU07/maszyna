@@ -181,6 +181,7 @@ template <typename Kept> std::vector<Kept> without(std::vector<Kept> list, std::
 
 constexpr char const *accountsFile{"accounts.json"};
 constexpr char const *adminsFile{"admins.json"};
+constexpr char const *sessionsFile{"sessions.json"};
 
 } // namespace
 
@@ -286,6 +287,19 @@ void AccountStore::RemoveAdmin(std::string_view const id)
 	auto changed{without(admins, id)};
 	write(folder / adminsFile, changed);
 	admins = std::move(changed);
+}
+
+nlohmann::json AccountStore::ReadSessions() const
+{
+	std::ifstream in{folder / sessionsFile, std::ios::binary};
+	std::string const text{std::istreambuf_iterator<char>{in}, {}};
+	auto sessions = nlohmann::json::parse(text, nullptr, false); // not in braces, as in readList()
+	return sessions.is_object() ? sessions : nlohmann::json{};
+}
+
+void AccountStore::SaveSessions(nlohmann::json const &sessions) const
+{
+	writeWhole(folder / sessionsFile, sessions.dump(2, ' ', false, nlohmann::json::error_handler_t::replace));
 }
 
 std::string NewId()

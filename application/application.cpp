@@ -1717,9 +1717,9 @@ namespace
 // here nor a crash dump are to have it. nothing when the file can't be read
 std::optional<std::string> multiplayerPassword(std::string const &File)
 {
-	std::string password;
 	if (false == File.empty())
 	{
+		std::string password;
 		std::ifstream file(File);
 		if (false == static_cast<bool>(std::getline(file, password)))
 		{
@@ -1731,16 +1731,7 @@ std::optional<std::string> multiplayerPassword(std::string const &File)
 		}
 		return password;
 	}
-	if (char const *const given{std::getenv("EU07_MP_PASS")}; given != nullptr)
-	{
-		password = given;
-#ifdef _WIN32
-		_putenv_s("EU07_MP_PASS", "");
-#else
-		unsetenv("EU07_MP_PASS");
-#endif
-	}
-	return password;
+	return network::TakeEnvironment("EU07_MP_PASS");
 }
 
 // takes the options of a multiplayer session (--ip and those which go with it). returns: what is wrong with them, empty when nothing is

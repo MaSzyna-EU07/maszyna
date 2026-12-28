@@ -68,6 +68,10 @@ class AccountStore
 	void RemoveAccount(std::string_view id);
 	void RemoveAdmin(std::string_view id);
 
+	// what the server remembers of the logins over a restart (sessions.json). it can do without: null for a missing or damaged file
+	nlohmann::json ReadSessions() const;
+	void SaveSessions(nlohmann::json const &sessions) const;
+
   private:
 	std::filesystem::path folder;
 	std::vector<Account> accounts;
