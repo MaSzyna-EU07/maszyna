@@ -372,9 +372,9 @@ void adminpanel_ui::renderMap(Room const &Shown)
 		scale = std::clamp(scale * std::pow(1.2, static_cast<double>(io.MouseWheel)), 0.0005, 10.0);
 	}
 	// as the map of the game: the x axis goes to the left, the z axis up
-	auto const place{[this, &corner, &size](double const x, double const z) {
+	auto const place = [this, &corner, &size](double const x, double const z) {
 		return ImVec2(corner.x + size.x * 0.5f - static_cast<float>((x - middle.x) * scale), corner.y + size.y * 0.5f - static_cast<float>((z - middle.y) * scale));
-	}};
+	};
 	auto *const list{ImGui::GetWindowDrawList()};
 	for (auto const &segment : map.segments)
 	{

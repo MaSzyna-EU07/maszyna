@@ -26,9 +26,9 @@ namespace
 template <typename Options> struct Option
 {
 	std::string_view name;
-	bool hasValue;
+	bool hasValue{false};
 	// false for a value which can't be it
-	bool (*set)(Options &options, std::string const &value);
+	bool (*set)(Options &options, std::string const &value){nullptr};
 };
 
 bool readPort(std::string_view const text, std::uint16_t &port)

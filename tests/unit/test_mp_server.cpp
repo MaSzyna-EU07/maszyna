@@ -41,8 +41,8 @@ using Json = nlohmann::json;
 namespace
 {
 
-constexpr char const *playerPassword{"semafor-S1/2"};
-constexpr char const *adminPassword{"nastawnia-TD-77"};
+constexpr char const *playerPhrase{"semafor-S1/2"};
+constexpr char const *adminPhrase{"nastawnia-TD-77"};
 
 // quicker to make and to check than those of HashPassword()
 std::string quickHash(std::string_view const password)
@@ -73,13 +73,13 @@ struct TestServer : Outbox, Worker
 
 	explicit TestServer(bool const withAdmin = true)
 	{
-		auto const hash{quickHash(playerPassword)};
+		auto const hash{quickHash(playerPhrase)};
 		store.Save(Account{"a-jan", "", "Jan", hash, "", false, false});
 		store.Save(Account{"a-ewa", "", "Ewa", hash, "", false, false});
 		store.Save(Account{"a-dys", "", "Dyspozytorka", hash, "", false, true});
 		if (withAdmin)
 		{
-			store.Save(Admin{"a-szef", "Szef", quickHash(adminPassword), ""});
+			store.Save(Admin{"a-szef", "Szef", quickHash(adminPhrase), ""});
 		}
 		Restart();
 	}
@@ -149,7 +149,7 @@ struct TestServer : Outbox, Worker
 	// the code of the refusal, or "ok"
 	std::string LogIn(ConnectionId const connection, std::string const &login, Json const &more = Json::object())
 	{
-		Json message{{"type", "auth"}, {"protocol", protocolVersion}, {"login", login}, {"password", playerPassword}, {"scenery", "td.scn"}};
+		Json message{{"type", "auth"}, {"protocol", protocolVersion}, {"login", login}, {"password", playerPhrase}, {"scenery", "td.scn"}};
 		message.update(more);
 		messages[connection].clear();
 		Say(connection, message);
@@ -169,7 +169,7 @@ struct TestServer : Outbox, Worker
 	ConnectionId LogInAdmin()
 	{
 		auto const connection{Connect()};
-		Say(connection, {{"type", "admin_auth"}, {"protocol", protocolVersion}, {"login", "szef"}, {"password", adminPassword}});
+		Say(connection, {{"type", "admin_auth"}, {"protocol", protocolVersion}, {"login", "szef"}, {"password", adminPhrase}});
 		REQUIRE(Take(connection, "admin_ok").size() == 1);
 		return connection;
 	}
@@ -500,8 +500,8 @@ TEST_CASE("mp_server: the panel of the administrators")
 	CHECK(server.Ask(admin, {{"do", "map"}, {"scenery", "td.scn"}})["data"]["segments"] == Json::array({0.0, 0.0, 10.3, 0.0, 10.0, 0.0, 20.0, 5.0}));
 	CHECK(server.Ask(admin, {{"do", "map"}, {"scenery", "nic"}})["code"] == "not_found");
 
-	CHECK(server.Ask(admin, {{"do", "account_create"}, {"login", "Ola"}, {"password", playerPassword}})["code"] == "");
-	CHECK(server.Ask(admin, {{"do", "account_create"}, {"login", "ola"}, {"password", playerPassword}})["code"] == "login_taken");
+	CHECK(server.Ask(admin, {{"do", "account_create"}, {"login", "Ola"}, {"password", playerPhrase}})["code"] == "");
+	CHECK(server.Ask(admin, {{"do", "account_create"}, {"login", "ola"}, {"password", playerPhrase}})["code"] == "login_taken");
 	CHECK(server.Ask(admin, {{"do", "account_create"}, {"login", "Iza"}, {"password", "krotkie"}})["code"] == "password_length");
 	CHECK(server.LogIn(server.Connect(), "Ola") == "ok");
 	auto const accounts = server.Ask(admin, {{"do", "accounts"}});
@@ -520,12 +520,12 @@ TEST_CASE("mp_server: the panel of the administrators")
 	CHECK(server.LogIn(server.Connect(), "Ewa") == "bad_credentials");
 
 	CHECK(server.Ask(admin, {{"do", "admin_delete"}, {"id", "a-szef"}})["code"] == "own_account");
-	CHECK(server.Ask(admin, {{"do", "admin_create"}, {"login", "Zastepca"}, {"password", adminPassword}})["code"] == "");
+	CHECK(server.Ask(admin, {{"do", "admin_create"}, {"login", "Zastepca"}, {"password", adminPhrase}})["code"] == "");
 	CHECK(server.Ask(admin, {{"do", "admins"}})["data"].size() == 2);
 	CHECK(server.Ask(admin, {{"do", "nic"}})["code"] == "unknown_request");
 
 	CHECK(server.Ask(admin, {{"do", "password"}, {"current", "nie to"}, {"password", "inne-haslo-2024"}})["code"] == "bad_credentials");
-	CHECK(server.Ask(admin, {{"do", "password"}, {"current", adminPassword}, {"password", "inne-haslo-2024"}})["code"] == "");
+	CHECK(server.Ask(admin, {{"do", "password"}, {"current", adminPhrase}, {"password", "inne-haslo-2024"}})["code"] == "");
 	// the sessions of the old password are over
 	server.Say(admin, {{"type", "admin"}, {"do", "accounts"}});
 	CHECK(server.Take(admin, "auth_error")[0]["code"] == "session_expired");
@@ -539,9 +539,9 @@ TEST_CASE("mp_server: a player is no administrator, nor the other way round")
 	server.Say(jan, {{"type", "admin"}, {"request", 1}, {"do", "accounts"}});
 	CHECK(server.messages[jan].empty());
 	auto const connection{server.Connect()};
-	server.Say(connection, {{"type", "admin_auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", playerPassword}});
+	server.Say(connection, {{"type", "admin_auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", playerPhrase}});
 	CHECK(server.Take(connection, "auth_error")[0]["code"] == "bad_credentials");
-	CHECK(server.LogIn(server.Connect(), "Szef", {{"password", adminPassword}}) == "bad_credentials");
+	CHECK(server.LogIn(server.Connect(), "Szef", {{"password", adminPhrase}}) == "bad_credentials");
 	auto const early{server.Connect()};
 	server.Say(early, {{"type", "admin"}, {"request", 1}, {"do", "accounts"}});
 	CHECK(server.Take(early, "auth_error")[0]["code"] == "auth_required");
@@ -558,12 +558,12 @@ TEST_CASE("mp_server: the first administrator is made with the setup code, once"
 		auto const &answer{server.messages[connection].front()};
 		return answer["type"] == "admin_ok" ? std::string{"ok"} : answer.value("code", "?");
 	}};
-	CHECK(setUp("", adminPassword) == "bad_setup_code");
+	CHECK(setUp("", adminPhrase) == "bad_setup_code");
 	CHECK(setUp(code, "krotkie") == "password_length");
-	CHECK(setUp(code, adminPassword) == "ok");
+	CHECK(setUp(code, adminPhrase) == "ok");
 	CHECK(server.game->SetupCode().empty());
-	CHECK(setUp(code, adminPassword) == "bad_setup_code");
-	CHECK(setUp("", adminPassword) == "bad_setup_code");
+	CHECK(setUp(code, adminPhrase) == "bad_setup_code");
+	CHECK(setUp("", adminPhrase) == "bad_setup_code");
 	server.Restart();
 	CHECK(server.game->SetupCode().empty());
 }
@@ -593,7 +593,7 @@ TEST_CASE("mp_server: the client of the game and the server talk through a socke
 	}};
 	client.connect("127.0.0.1", sockets.Port(), false);
 	CHECK(waitFor("<connected>"));
-	client.send_text(Json{{"type", "auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", playerPassword}, {"scenery", "td.scn"}}.dump());
+	client.send_text(Json{{"type", "auth"}, {"protocol", protocolVersion}, {"login", "Jan"}, {"password", playerPhrase}, {"scenery", "td.scn"}}.dump());
 	CHECK(waitFor("auth_ok"));
 	client.send_text(Json{{"type", "ping"}, {"t", 4242}}.dump());
 	CHECK(waitFor("4242"));
@@ -645,11 +645,11 @@ TEST_CASE("mp_admin: the panel makes the first administrator, an account, and se
 	auto const isOnline{[&panel]() { return panel.Current() == AdminClient::State::online; }};
 	AdminClient::Server const server{"127.0.0.1", sockets.Port(), false};
 
-	panel.SetUp(server, "00000000000000000000", "Szef", adminPassword);
+	panel.SetUp(server, "00000000000000000000", "Szef", adminPhrase);
 	CHECK(waitFor(isOffline));
 	CHECK(panel.Code() == "bad_setup_code");
 
-	panel.SetUp(server, game.SetupCode(), "Szef", adminPassword);
+	panel.SetUp(server, game.SetupCode(), "Szef", adminPhrase);
 	CHECK(waitFor(isOnline));
 	CHECK(waitFor([&panel]() { return panel.Accounts().size() == 3 && panel.Admins().size() == 1 && panel.Status().accounts == 3; }));
 	CHECK(panel.Admins().front().id == panel.OwnId());
@@ -659,7 +659,7 @@ TEST_CASE("mp_admin: the panel makes the first administrator, an account, and se
 		outcome = panel.TakeOutcome();
 		return outcome.has_value();
 	}};
-	panel.Do("account_create", {{"login", "Ola"}, {"password", playerPassword}, {"dispatcher", true}});
+	panel.Do("account_create", {{"login", "Ola"}, {"password", playerPhrase}, {"dispatcher", true}});
 	REQUIRE(waitFor(answered));
 	CHECK(outcome->code.empty());
 	CHECK(waitFor([&panel]() { return panel.Accounts().size() == 4; }));
@@ -674,7 +674,7 @@ TEST_CASE("mp_admin: the panel makes the first administrator, an account, and se
 	panel.LogIn(server, "Szef", "zle-haslo-zle-haslo");
 	CHECK(waitFor(isOffline));
 	CHECK(panel.Code() == "bad_credentials");
-	panel.LogIn(server, "Szef", adminPassword);
+	panel.LogIn(server, "Szef", adminPhrase);
 	CHECK(waitFor(isOnline));
 	sockets.Stop();
 	CHECK(waitFor(isOffline));
