@@ -461,7 +461,7 @@ Scan ScanFolder(std::string const &Folder)
 
 std::string Write(std::vector<Photo> const &Photos)
 {
-	auto list{nlohmann::json::array()};
+	auto list = nlohmann::json::array(); // in braces GCC puts it into another array
 	for (auto const &photo : Photos)
 	{
 		nlohmann::json json{{"file", nameOf(photo.file)}, {"taken", photo.taken}, {"focal", photo.focalLength}, {"orientation", photo.orientation}, {"directed", photo.directed}, {"measured", jsonOf(photo.measured)}};
@@ -488,7 +488,7 @@ std::optional<std::vector<Photo>> Read(std::string_view const Text, std::vector<
 {
 	try
 	{
-		auto const json{nlohmann::json::parse(Text)};
+		auto const json = nlohmann::json::parse(Text); // not in braces, as above
 		if (json.at("version").get<int>() != 1)
 			return std::nullopt;
 		std::vector<Photo> photos;
