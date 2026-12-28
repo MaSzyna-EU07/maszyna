@@ -112,6 +112,7 @@ class MapImport final : public editor_tool
 		std::function<std::size_t(model_set_ref const &Set)> modelsOf;
 		std::function<void()> openSets;
 		std::function<std::string(Greenery const &Order)> fill; // returns what was done
+		std::function<std::size_t()> historySteps; // how many steps to take back are kept at most
 		std::function<std::size_t(Water const &Order)> makeWater; // returns how many were made
 		std::function<BridgesMade(Bridges const &Order)> makeBridges;
 		std::function<void()> bridgeTextures; // the choice of them shown

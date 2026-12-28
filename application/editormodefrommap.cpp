@@ -1015,7 +1015,10 @@ void MapImport::plantNext()
 	auto &planting{*m_planting};
 	if (planting.waiting.empty())
 	{
-		if (planting.all > 1)
+		// each chunk is a step, and the history keeps only so many of them
+		if (auto const steps{m_editor.historySteps()}; planting.all > steps)
+			m_status = format(STR_C("%s: planted on %zu chunks. Ctrl+Z takes back one chunk at a time, but only the last %zu of them: the history keeps no more steps"), planting.order.label.c_str(), planting.all, steps);
+		else if (planting.all > 1)
 			m_status = format(STR_C("%s: planted on %zu chunks, each of them a step of its own for Ctrl+Z"), planting.order.label.c_str(), planting.all);
 		m_planting.reset();
 		return;

@@ -22332,6 +22332,9 @@ msgstr "najpierw wybierz pulę modeli"
 msgid "%s: planted on %zu chunks, each of them a step of its own for Ctrl+Z"
 msgstr "%s: posadzone na %zu chunkach, każdy cofa się osobnym Ctrl+Z"
 
+msgid "%s: planted on %zu chunks. Ctrl+Z takes back one chunk at a time, but only the last %zu of them: the history keeps no more steps"
+msgstr "%s: posadzone na %zu chunkach. Ctrl+Z cofa po jednym chunku, ale tylko ostatnie %zu: więcej kroków historia nie pamięta"
+
 msgid "Tracks##frommap"
 msgstr "Tory##frommap"
 
