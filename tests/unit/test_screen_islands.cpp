@@ -34,6 +34,31 @@ TEST_CASE("screen islands: separate monitors are told apart, from the top down, 
 	CHECK(parts[1].top == doctest::Approx(0.6f));
 }
 
+TEST_CASE("screen islands: two displays of the same size close to each other are told apart")
+{
+	// the texture coordinates of the Vectron (pyrenderer): two displays with a gap of 2 pixels of 2048
+	std::vector<screen_islands::Triangle> triangles;
+	addQuad(triangles, {0.0005f, 0.4132f}, {0.391f, 0.999f});
+	addQuad(triangles, {0.3922f, 0.4134f}, {0.7825f, 0.9988f});
+	auto const parts{screen_islands::Find(triangles)};
+	REQUIRE(parts.size() == 2);
+	CHECK(parts[0].right == doctest::Approx(0.391f));
+	CHECK(parts[1].left == doctest::Approx(0.3922f));
+	CHECK(parts[1].right == doctest::Approx(0.7825f));
+}
+
+TEST_CASE("screen islands: parts of different sizes with such a gap are one display")
+{
+	// the log book of the vehicles (okladka)
+	std::vector<screen_islands::Triangle> triangles;
+	addQuad(triangles, {0.f, 0.3074f}, {1.f, 1.f});
+	addQuad(triangles, {0.f, 0.f}, {1.f, 0.3055f});
+	auto const parts{screen_islands::Find(triangles)};
+	REQUIRE(parts.size() == 1);
+	CHECK(parts[0].top == doctest::Approx(0.f));
+	CHECK(parts[0].bottom == doctest::Approx(1.f));
+}
+
 TEST_CASE("screen islands: an image is cut to its part")
 {
 	screen_islands::Image image{4, 2, std::vector<std::uint8_t>(32, 0)};
