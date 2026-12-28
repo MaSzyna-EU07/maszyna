@@ -19,6 +19,8 @@ This is a trial setup: it does nothing until the variable `SIGNPATH_SIGNING_POLI
   them. For the game they come from `eu07.rc.in` and, for the programs beside it, from `eu07_tool.rc.in`.
 - Pushes to `master` (`main` of StarterNG) and manual runs only. The subscription has a yearly quota of 48 GB and 48,000
   signatures, which a signature of every push to `staging` would use up, and a person approves every release signature.
+  A push runs the workflow of its own branch, so pushes to `master` are signed only once `staging` with the job `sign` is
+  merged into it. Until then only manual runs, on `staging` or a branch made from it, sign anything.
 
 ## The variable `SIGNPATH_SIGNING_POLICY`
 
@@ -60,7 +62,8 @@ subscription refuses the attribute `description` of `authenticode-sign`: it puts
 - The release certificate has to be issued. Until then the policy `release-signing` is invalid.
 - StarterNG needs a policy `release-signing` of its own, set as in the project `maszyna`: approval, trusted build system, origin
   verification.
-- The policy should allow only the branch `master` (`main` of StarterNG) instead of `**`.
+- The policy has to allow only the branch `master` (`main` of StarterNG) instead of `**`: a manual run signs whatever branch
+  it is started on. The person who approves a request checks its branch and commit too.
 - The [conditions of the Foundation](https://signpath.org/terms.html) ask for:
   - a section "Code signing policy" on the home page and the download pages, with the text the conditions give, the people who
     commit, review and approve, and a privacy policy, which has to say what the crash reports send;

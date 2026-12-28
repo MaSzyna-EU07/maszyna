@@ -807,8 +807,9 @@ jobs:
     needs: [changes, windows]
     if: needs.changes.outputs.sign == 'true'
     runs-on: windows-2022
-    # the release policy waits for the approval of a person, an hour at most
-    timeout-minutes: 75
+    # the release policy waits for the approval of a person, an hour at most. the test policy has none and is done within a
+    # minute, so a stalled request doesn't hold the public download, which waits for this job, for long
+    timeout-minutes: ${{ vars.SIGNPATH_SIGNING_POLICY == 'release-signing' && 75 || 10 }}
     permissions:
       contents: read
       actions: read
@@ -1602,6 +1603,21 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           tag="$TAG"
+
+          # an older build can get here last, as when the approval of its signing took longer: the release of a newer commit
+          # of the branch stays. One of a commit which is on the branch no more (a force push) is replaced
+          compare() { gh api "repos/$GH_REPO/compare/$1...$2" --jq .status 2>/dev/null || true; }
+          published="$(gh release view "$tag" --json targetCommitish --jq .targetCommitish 2>/dev/null || true)"
+          if [ -n "$published" ] && [ "$(compare "$SHA" "$published")" = ahead ]; then
+            case "$(compare "$published" "$BRANCH")" in
+              ahead|identical)
+                echo "::notice::The release $tag holds a newer commit of the branch ($published), this build is not published."
+                exit 0
+                ;;
+              *) ;;
+            esac
+          fi
+
           checks="SHA-256 checksums: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/SHA256SUMS."
           if [ "$ATTESTED" = success ]; then
             checks+=" That a file was built here from this branch: \`gh attestation verify <file> --repo $GH_REPO --source-ref refs/heads/$BRANCH\`"
