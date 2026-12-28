@@ -12,6 +12,7 @@
 #include "world/worldsourcescenery.h"
 
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -252,11 +253,11 @@ TEST_CASE("a record of a model without the mark has the bytes of layout 1, and w
 	auto const written{reader.Text()};
 	CHECK(reader.Done());
 	// 300: the digit 3 twice, and the exponent 2 as 4
-	for (std::uint8_t const byte : {0, 6, 4})
+	for (std::uint8_t const byte : std::initializer_list<std::uint8_t>{0, 6, 4})
 		values.U8(byte);
 	whole(0);
 	word("none");
-	for (std::uint8_t const number : {1, 2, 3, 0})
+	for (std::uint8_t const number : std::initializer_list<std::uint8_t>{1, 2, 3, 0})
 		whole(number);
 	word("grass.t3d");
 	word("none");

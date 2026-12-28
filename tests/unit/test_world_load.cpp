@@ -96,7 +96,7 @@ std::vector<Value> readAll(Record const &record, std::span<std::string const> co
 	// a field of a newer layout than the record is written in isn't in its bytes
 	world_source_binary::FieldWriter written;
 	world_source_record::Write(written, record);
-	auto const head{written.Bytes()};
+	auto const &head{written.Bytes()};
 	world_source_binary::FieldReader reader{head};
 	static_cast<void>(reader.U32());
 	auto const layout{reader.U32()};

@@ -1656,7 +1656,7 @@ std::vector<std::pair<std::string_view, std::string>> References(Record const &r
 void Write(world_source_binary::FieldWriter &fields, Record const &record) {
 	auto const *type{FindType(record.type)};
 	auto const *form{FormOf(record)};
-	auto const layout{form != nullptr ? std::max(type->oldest, layoutOf(form->fields, record.values)) : 1};
+	auto const layout{type != nullptr && form != nullptr ? std::max(type->oldest, layoutOf(form->fields, record.values)) : 1};
 	fields.U32(record.type);
 	fields.U32(type != nullptr ? layout : 0);
 	fields.U32(record.form);
