@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -511,7 +512,19 @@ void MapImport::startReading(Rectangle const &Of)
 	m_ready = false;
 	m_error.clear();
 	m_stop = false;
-	m_reading = std::async(std::launch::async, [this, at = m_origin, Of, chunks = m_chunks]() { return read(at, Of, chunks); });
+	m_reading = std::async(std::launch::async, [this, at = m_origin, Of, chunks = m_chunks]() {
+		try
+		{
+			return read(at, Of, chunks);
+		}
+		catch (std::exception const &problem)
+		{
+			// out of memory on a large area, mostly: the editor goes on with its scenery
+			Reading failed;
+			failed.error = problem.what();
+			return failed;
+		}
+	});
 }
 
 void MapImport::finishReading()
@@ -1185,23 +1198,28 @@ void MapImport::renderBridges()
 void MapImport::waysBy(Bridge &Of) const
 {
 	double constexpr along{3.0}; // m
-	auto const add = [&Of](std::vector<glm::dvec2> const &Line, double const Width, Bridge::Carries const What) {
+	auto roads{false};
+	auto tracks{false};
+	auto const add = [&Of](std::vector<glm::dvec2> const &Line, double const Width, bool &Carried) {
 		if (geometry::distance_to_line(Of.line.front(), Line) <= along && geometry::distance_to_line(Of.line.back(), Line) <= along)
-			Of.carries = Of.carries == Bridge::Carries::unknown || Of.carries == What ? What : Bridge::Carries::unknown;
+			Carried = true;
 		else if (std::ranges::any_of(Of.line, [&Line, &Of](glm::dvec2 const &Point) { return geometry::distance_to_line(Point, Line) <= lengthOf(Of.line) + Of.width; }))
 			Of.under.push_back({Line, Width});
 	};
 	for (auto const &road : m_roads)
 		if (false == road.about.raised || geometry::distance_to_line(Of.line.front(), road.axis) <= along)
-			add(road.axis, road.about.width, Bridge::Carries::road);
+			add(road.axis, road.about.width, roads);
 	double constexpr trackWidth{4.0}; // m
 	for (auto const &track : m_tracks)
 	{
 		std::vector<glm::dvec2> line;
 		for (auto const &point : track.parts.front())
 			line.push_back(swapped(point, m_origin));
-		add(line, trackWidth, Bridge::Carries::tracks);
+		add(line, trackWidth, tracks);
 	}
+	// of a bridge with both, a street with tram tracks, whichever of them is laid counts
+	if (roads != tracks)
+		Of.carries = roads ? Bridge::Carries::road : Bridge::Carries::tracks;
 }
 
 MapImport::Bridge MapImport::bridgeOf(geo_data::Feature const &Of) const
