@@ -1367,7 +1367,7 @@ set(CORE_SOURCES
 "utilities/wholefile.cpp"
 # the files the last load of a scenario opened, opened ahead of its next load (file.openahead)
 "utilities/filesopenedahead.cpp"
-"utilities/shadinglevel.cpp"
+"utilities/simpleshading.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"
 "model/eu07m/eu07m_build.cpp"

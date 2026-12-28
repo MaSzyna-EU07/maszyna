@@ -14,13 +14,9 @@ layout(constant_id = 3) const bool POSTFX_ENABLED = true;
 layout(constant_id = 4) const bool EXTRAEFFECTS_ENABLED = true;
 // whether the colour written to the window is encoded by the shader (FBOUT) or left to the sRGB framebuffer (dither.glsl)
 layout(constant_id = 5) const bool OUTPUT_GAMMA = false;
-// what the level of the shading (gfx.shading) leaves in: the effects read from the depth and the image of the scene (contact shadows,
-// reflections, ambient occlusion in the light), the occlusion of the sky, the shadow maps of the lamps and the probe of the cab
-layout(constant_id = 6) const bool SCREEN_EFFECTS_ENABLED = true;
-layout(constant_id = 7) const bool SKY_OCCLUSION_ENABLED = true;
-layout(constant_id = 8) const bool LAMP_DETAIL_ENABLED = true;
-// the light of the surfaces at its shortest (gfx.shading simple): fewer reads of the shadow map and of the environment map
-layout(constant_id = 9) const bool SIMPLE_SHADING = false;
+// the light of the surfaces at its shortest (gfx.shading simple): fewer reads of the shadow map and of the environment map, no effects read
+// from the depth or the image of the scene, no shadows of the lamps nor the probe of the cab
+layout(constant_id = 6) const bool SIMPLE_SHADING = false;
 #else
 #ifndef SHADOWMAP_ENABLED_VALUE
 #define SHADOWMAP_ENABLED_VALUE true
@@ -40,15 +36,6 @@ layout(constant_id = 9) const bool SIMPLE_SHADING = false;
 #ifndef OUTPUT_GAMMA_VALUE
 #define OUTPUT_GAMMA_VALUE false
 #endif
-#ifndef SCREEN_EFFECTS_ENABLED_VALUE
-#define SCREEN_EFFECTS_ENABLED_VALUE true
-#endif
-#ifndef SKY_OCCLUSION_ENABLED_VALUE
-#define SKY_OCCLUSION_ENABLED_VALUE true
-#endif
-#ifndef LAMP_DETAIL_ENABLED_VALUE
-#define LAMP_DETAIL_ENABLED_VALUE true
-#endif
 #ifndef SIMPLE_SHADING_VALUE
 #define SIMPLE_SHADING_VALUE false
 #endif
@@ -58,9 +45,6 @@ const bool MOTIONBLUR_ENABLED = MOTIONBLUR_ENABLED_VALUE;
 const bool POSTFX_ENABLED = POSTFX_ENABLED_VALUE;
 const bool EXTRAEFFECTS_ENABLED = EXTRAEFFECTS_ENABLED_VALUE;
 const bool OUTPUT_GAMMA = OUTPUT_GAMMA_VALUE;
-const bool SCREEN_EFFECTS_ENABLED = SCREEN_EFFECTS_ENABLED_VALUE;
-const bool SKY_OCCLUSION_ENABLED = SKY_OCCLUSION_ENABLED_VALUE;
-const bool LAMP_DETAIL_ENABLED = LAMP_DETAIL_ENABLED_VALUE;
 const bool SIMPLE_SHADING = SIMPLE_SHADING_VALUE;
 #endif
 

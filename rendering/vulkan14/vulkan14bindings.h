@@ -145,12 +145,8 @@ constexpr std::uint32_t SPEC_ENVMAP_ENABLED = 2;
 constexpr std::uint32_t SPEC_MOTIONBLUR_ENABLED = 3;
 constexpr std::uint32_t SPEC_POSTFX_ENABLED = 4;
 constexpr std::uint32_t SPEC_EXTRAEFFECTS_ENABLED = 5;
-// what the level of the shading leaves in (gfx.shading)
-constexpr std::uint32_t SPEC_SCREEN_EFFECTS_ENABLED = 6;
-constexpr std::uint32_t SPEC_SKY_OCCLUSION_ENABLED = 7;
-constexpr std::uint32_t SPEC_LAMP_DETAIL_ENABLED = 8;
-constexpr std::uint32_t SPEC_SIMPLE_SHADING = 9;
-constexpr std::uint32_t SPEC_COUNT = 10;
+constexpr std::uint32_t SPEC_SIMPLE_SHADING = 6; // gfx.shading simple
+constexpr std::uint32_t SPEC_COUNT = 7;
 
 } // namespace vk14::bindings
 

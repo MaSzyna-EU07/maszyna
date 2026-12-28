@@ -2350,8 +2350,8 @@ debug_panel::render_section_settings() const {
     // screen space reflections
     {
         std::array ssrlevels{ "off", "low", "medium", "high" };
-        // left out by the level of the shading (gfx.shading)
-        ImGui::BeginDisabled( false == Global.ShadesScreenEffects() );
+        // left out by gfx.shading simple
+        ImGui::BeginDisabled( Global.gfxSimpleShading );
         ImGui::SliderInt( ( std::string( ssrlevels[ std::clamp( Global.gfx_ssr, 0, 3 ) ] ) + "###screenreflections" ).c_str(), &Global.gfx_ssr, 0, 3, "Reflections" );
         ImGui::EndDisabled();
     }

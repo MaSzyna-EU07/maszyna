@@ -3232,11 +3232,11 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.water.realistic" ) { readswitch( gfx_water_realistic ); }
     else if( Token == "gfx.water.fog" ) { readswitch( gfx_water_fog ); }
     else if( Token == "gfx.shading" ) {
-        // full, medium, low or simple; anything else: full
+        // full or simple; anything else: full
         Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfxShading = ShadingLevelOf( level ); }
+        std::string shading;
+        Parser >> shading;
+        gfxSimpleShading = ( shading == "simple" ); }
     else if( Token == "gfx.skyvisibility" ) {
         // no/low/medium/high, or the number of the level
         Parser.getTokens( 1 );
@@ -4109,7 +4109,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.interior.bounce", gfx_interior_bounce );
     export_as_text( Output, "gfx.water.realistic", gfx_water_realistic );
     export_as_text( Output, "gfx.water.fog", gfx_water_fog );
-    export_as_text( Output, "gfx.shading", NameOf( gfxShading ) );
+    export_as_text( Output, "gfx.shading", std::string{ gfxSimpleShading ? "simple" : "full" } );
     export_as_text( Output, "gfx.skyvisibility", std::string{ qualityName( gfx_skyvisibility ) } );
     export_as_text( Output, "gfx.skyvisibility.sun", gfx_skyvisibility_sun );
     {

@@ -161,7 +161,7 @@ float calc_shadow_map();
 float calc_shadow()
 {
 	float shadow = calc_shadow_map();
-	if (SCREEN_EFFECTS_ENABLED && (contact_shadow_params.x > 0.0) && (shadow < 1.0))
+	if (!SIMPLE_SHADING && (contact_shadow_params.x > 0.0) && (shadow < 1.0))
 		shadow = max(shadow, contact_shadow(normalize(-sun_light.dir), contact_shadow_params.x, contact_shadow_params.z));
 	return shadow;
 }
@@ -511,9 +511,9 @@ vec2 calc_headlights(light_s light, vec3 fragnormal, vec3 dpdx, vec3 dpdy)
 	vec3 lights = textureGrad(headlightmap, beamcoords, dbeamdx, dbeamdy).rgb * light.headlight_weights.rgb;
 	float lightintensity = max(max(lights.r, lights.g), lights.b);
 	// headlights with a shadow map: what is in the way holds the beam back
-	if (LAMP_DETAIL_ENABLED && (light.headlight_weights.w > 0.5) && (lightintensity > 0.0) && (part.x > 0.0))
+	if (!SIMPLE_SHADING && (light.headlight_weights.w > 0.5) && (lightintensity > 0.0) && (part.x > 0.0))
 		lightintensity *= 1.0 - headlight_beam_shadow(uint(light.headlight_weights.w - 0.5), fragnormal, light_dir);
-	if (SCREEN_EFFECTS_ENABLED && (contact_shadow_budget > 0) && (lightintensity > 0.0) && (part.x > 0.0))
+	if (!SIMPLE_SHADING && (contact_shadow_budget > 0) && (lightintensity > 0.0) && (part.x > 0.0))
 		lightintensity *= 1.0 - contact_shadow_lamp(light_dir, distance,
 		                                            part.x * atten * lightintensity * light.intensity * max(light.color.r, max(light.color.g, light.color.b)));
 	// x the diffuse light, y the light the specular reflection takes (specular_light() brings its own n.l)
@@ -620,9 +620,9 @@ vec2 calc_local_light(light_s light, vec3 fragnormal)
 	float falloff = lamp_falloff(light, distance2);
 	float NdotL = dot(fragnormal, light_dir);
 	float diffuse = (light.ambient > 0.0) ? sphere_light_irradiance(NdotL, distance2, light.ambient) : max(NdotL, 0.0) * falloff;
-	if (LAMP_DETAIL_ENABLED && (atten > 0.0) && (light.headlight_weights.x >= 0.0) && (diffuse > 0.0))
+	if (!SIMPLE_SHADING && (atten > 0.0) && (light.headlight_weights.x >= 0.0) && (diffuse > 0.0))
 		atten *= 1.0 - local_light_shadow(light, fragnormal);
-	if (SCREEN_EFFECTS_ENABLED && (atten > 0.0) && (contact_shadow_budget > 0) && lamp_casts_shadows(light))
+	if (!SIMPLE_SHADING && (atten > 0.0) && (contact_shadow_budget > 0) && lamp_casts_shadows(light))
 		atten *= 1.0 - contact_shadow_lamp(light_dir, sqrt(distance2),
 		                                   atten * diffuse * light.intensity * max(light.color.r, max(light.color.g, light.color.b)));
 	if (atten <= 0.0)
@@ -865,7 +865,7 @@ vec4 reflection_scene(vec3 fragnormal, float roughness)
 // far plane at infinity
 float ambient_occlusion()
 {
-    if (!SCREEN_EFFECTS_ENABLED || (ao_params.x <= 0.0))
+    if (SIMPLE_SHADING || (ao_params.x <= 0.0))
         return 1.0;
     ivec2 full_size = textureSize(scene_depth, 0);
     ivec2 half_size = textureSize(scene_ao, 0);
@@ -920,7 +920,7 @@ float ao_specular(float visibility, float NdotV, float roughness)
 // whether the fragment is a part of the occupied cab with its probe (gl::scene_ubs::cab_probe_box, gl::model_ubs::cab_interior)
 bool cab_probe_active()
 {
-    return LAMP_DETAIL_ENABLED && (cab_probe_box.w > 0.0) && (cab_interior > 0.5) && (cab_interior < 1.5);
+    return !SIMPLE_SHADING && (cab_probe_box.w > 0.0) && (cab_interior > 0.5) && (cab_interior < 1.5);
 }
 
 // the light of the lamps the cab reflects which reaches a surface of the cab facing the view space Fragnormal, in the units of the
@@ -1145,7 +1145,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     }
     // the scenery around holds back the sky (x) and the key light (y): tunnels, the ground under bridges and roofs, cuttings. not
     // the light of the lamps and the headlights, nor of the cab lamp bounced around the cab, which come in below
-    vec2 skyoccl = SKY_OCCLUSION_ENABLED ? sky_occlusion_world(mat3(inv_view) * f_pos.xyz, normalize(mat3(inv_view) * fragnormal)) : vec2(1.0);
+    vec2 skyoccl = sky_occlusion_world(mat3(inv_view) * f_pos.xyz, normalize(mat3(inv_view) * fragnormal));
     fragcolor *= skyoccl.x;
 
     vec3 emissioncolor = vec3(emission);
@@ -1274,13 +1274,13 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         }
         float baseweight = cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) * coat_through;
         float coatweight = cubemap_share * dot(coat_spec, vec3(1.0 / 3.0));
-        bool tracing = SCREEN_EFFECTS_ENABLED && outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0));
+        bool tracing = !SIMPLE_SHADING && outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0));
         if (tracing && (coatweight >= baseweight) && (coatweight > REFLECTION_SCENE_WEIGHT))
             coat_scenecolor = reflection_scene(fragnormal, coat_roughness);
         else if (tracing && (baseweight > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness);
 #else
-        if (SCREEN_EFFECTS_ENABLED && outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) > REFLECTION_SCENE_WEIGHT))
+        if (!SIMPLE_SHADING && outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness);
 #endif
     }
@@ -1320,6 +1320,9 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     float shadow = 0.0;
     // (a surface turned away from the sun is in its own shadow: the simple shading doesn't read the map for it)
     if (SIMPLE_SHADING && (NdotL <= 0.0) && (translucency <= 0.0))
+        shadow = 1.0;
+    // with no shadows of the sun drawn an interior is in the shadow of its roof, not lit through it
+    else if ((false == SHADOWMAP_ENABLED) && (cab_interior > 0.5))
         shadow = 1.0;
     else if (shadowtone < 1.0)
         shadow = clamp(calc_shadow(), 0.0, 1.0);

@@ -26,11 +26,8 @@ namespace gl
         postfx = 3,
         extraeffects = 4,
         output_gamma = 5,
-        screenEffects = 6,
-        skyOcclusion = 7,
-        lampDetail = 8,
-        simpleShading = 9,
-        count = 10
+        simpleShading = 6,
+        count = 7
     };
 
     // a shader of shaders/ogl46/: the SPIR-V binary of shaders/ogl46bin/ when there's an up to date one (gfx.shaders.binaries),

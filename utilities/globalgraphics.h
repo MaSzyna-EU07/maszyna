@@ -445,27 +445,12 @@ struct GlobalGraphics : GlobalSimulation {
     // 2 medium (512 m, 1 m), 3 high (512 m, 0.5 m, searched farther); whether the sun (the moon) is held back too, and the light of
     // the volumetric fog
     int gfx_skyvisibility { 2 };
-    // gfx.shading: how much of the costly shading is drawn at most, for weak graphics cards. full: what the keys of the effects say.
-    // medium: nothing which needs the depth of the scene drawn before its colour (no reflections of the scene nor contact shadows, the
-    // ambient occlusion put on the finished image), the other effects at their low quality, msaa of 2 samples and shorter shadows of the
-    // sun. low: also no ambient occlusion, volumetric clouds and fog, probe of the cab, shadows of the lamps nor msaa, smaller maps of
-    // the shadows of the sun and a shorter range of the scenery. simple: also the light of the surfaces worked out in a shorter way, no
-    // motion blur, and these two shorter still. it only takes away: an effect set lower than the level has it stays so.
-    // read at the start, the shaders leave out the code of what is off
-    enum class ShadingLevel { full, medium, low, simple };
-    ShadingLevel gfxShading { ShadingLevel::full };
-    // the effects brought down to the level: once eu07.ini and the command line are read, and after the config block of a scenery
-    void LimitToShading();
-    // the level of the value of gfx.shading, and the value of a level
-    static ShadingLevel ShadingLevelOf(std::string_view Value);
-    static std::string NameOf(ShadingLevel Level);
-    // what the shaders of the scene have the code of: the effects read from the depth and the image of the scene, the occlusion of
-    // the sky, and the shadow maps of the lamps with the probe of the cab
-    bool ShadesScreenEffects() const { return gfxShading == ShadingLevel::full; }
-    bool ShadesSkyOcclusion() const { return ( gfxShading == ShadingLevel::full ) || ( gfx_skyvisibility > 0 ); }
-    bool ShadesLampDetail() const { return gfxShading < ShadingLevel::low; }
-    // whether the shaders of the scene work the light of the surfaces out in the shorter way
-    bool ShadesSimply() const { return gfxShading == ShadingLevel::simple; }
+    // gfx.shading simple: the light of the surfaces worked out in a shorter way, for weak graphics cards. the shaders of the scene are made
+    // without the code of the effects it can't draw (LimitToSimpleShading()); the rest is up to the keys of the effects. read at the start
+    bool gfxSimpleShading { false };
+    // with gfx.shading simple, turns off what its shaders can't draw: once eu07.ini and the command line are read, and after the config
+    // block of a scenery
+    void LimitToSimpleShading();
     // the snow lying on the scenery (environment/snowcover.h): 0 none, 1 on the surfaces only, 2 with the drifts as a surface of their own
     // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 and the vulkan renderers.
     // none by default: the existing sceneries look as they did until the player turns it on

@@ -4118,8 +4118,8 @@ state_serializer::deserialize_config( cParser &Input, scene::scratch_data & /*Sc
     // config parameters (re)definition, but for what only eu07.ini sets: programs to run, connections, the sandbox of
     // the scripts (utilities/inionlysettings.h)
     Global.ConfigParse( Input, config_source::scenery );
-    // nor does it turn on what the level of the shading leaves out
-    Global.LimitToShading();
+    // nor does it turn on what the simple shading can't draw
+    Global.LimitToSimpleShading();
     if( Global.test.enabled ) {
         // a scenery doesn't get to turn on what a test keeps off
         simulation::apply_test_mode_settings();
