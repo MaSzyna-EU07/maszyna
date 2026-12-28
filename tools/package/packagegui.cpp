@@ -524,29 +524,41 @@ void Window::selectRegion(std::size_t const region) {
 		Select(static_cast<std::size_t>(node - nodes.begin()));
 }
 
+bool Window::drawScriptTree(Area &script) {
+	auto const [tree, pane]{SplitColumns("##scripttree", script, m_treeShare, Scaled(240.f))};
+	auto const before{m_selected};
+	drawTree(tree);
+	if (auto const region{regionOf(m_selected)}; region != m_scriptRegion) {
+		if (scriptDone())
+			loadScript();
+		else if (m_scriptRegion.has_value())
+			selectRegion(*m_scriptRegion);
+	}
+	if (false == m_scriptRegion.has_value()) {
+		drawTextPane(pane);
+		return false;
+	}
+	// a fragment chosen in the tree comes to the top
+	if (auto const &node{m_document.Nodes()[m_selected]}; m_selected != before && node.type == NodeType::run) {
+		auto const runs{m_document.RegionRuns(*m_scriptRegion)};
+		m_scriptView.GoToRun(static_cast<std::size_t>(std::ranges::find(runs, node.index) - runs.begin()));
+	}
+	script = pane;
+	return true;
+}
+
+char const *Window::scriptKind() const {
+	if (m_document.Kind() == FileKind::prefab)
+		return "Script of a template: this is how it is written, the file keeps objects";
+	if (m_document.ScriptIsStored() || m_document.HoldsRecords())
+		return "Script: this is how you write it, the file keeps objects";
+	return holdsEvents(m_document) ? "Script of a part of the map" : "Script: a text file";
+}
+
 void Window::drawScript(Area const &area) {
 	auto script{area};
-	if (holdsEvents(m_document)) {
-		auto const [tree, pane]{SplitColumns("##scripttree", area, m_treeShare, Scaled(240.f))};
-		auto const before{m_selected};
-		drawTree(tree);
-		if (auto const region{regionOf(m_selected)}; region != m_scriptRegion) {
-			if (scriptDone())
-				loadScript();
-			else if (m_scriptRegion.has_value())
-				selectRegion(*m_scriptRegion);
-		}
-		if (false == m_scriptRegion.has_value()) {
-			drawTextPane(pane);
-			return;
-		}
-		// a fragment chosen in the tree comes to the top
-		if (auto const &node{m_document.Nodes()[m_selected]}; m_selected != before && node.type == NodeType::run) {
-			auto const runs{m_document.RegionRuns(*m_scriptRegion)};
-			m_scriptView.GoToRun(static_cast<std::size_t>(std::ranges::find(runs, node.index) - runs.begin()));
-		}
-		script = pane;
-	}
+	if (holdsEvents(m_document) && false == drawScriptTree(script))
+		return;
 	if (m_document.Kind() == FileKind::text) {
 		auto const height{ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().WindowPadding.y};
 		drawTextFileNote({script.min, {script.size.x, height}});
@@ -554,13 +566,7 @@ void Window::drawScript(Area const &area) {
 		script.min.y += height + gap;
 		script.size.y -= height + gap;
 	}
-	char const *kind{"Script: a text file"};
-	if (m_document.Kind() == FileKind::prefab)
-		kind = "Script of a template: this is how it is written, the file keeps objects";
-	else if (m_document.ScriptIsStored() || m_document.HoldsRecords())
-		kind = "Script: this is how you write it, the file keeps objects";
-	else if (holdsEvents(m_document))
-		kind = "Script of a part of the map";
+	auto const *const kind{scriptKind()};
 	// the file may wait for an answer about the one open
 	if (m_openLine > 0 && m_document.Path() == m_openFile)
 		m_scriptView.GoToLine(std::exchange(m_openLine, 0));

@@ -184,6 +184,17 @@ void addFields(std::span<world_source_record::Field const> const fields, std::se
 	}
 }
 
+// the names of the groups of a form which is shown in parts
+void addSections(world_source_record::Form const &form, std::set<std::string, std::less<>> &texts) {
+	using enum world_source_record::FieldKind;
+	if (std::ranges::none_of(form.fields, [](world_source_record::Field const &field) { return field.kind == group && false == field.list && field.memberCount > 3; }))
+		return;
+	for (auto const &field : form.fields) {
+		if (field.kind == group)
+			texts.emplace(package_tool::SectionText(field));
+	}
+}
+
 } // namespace
 
 TEST_CASE("every text of the window of eu07-package has a Polish translation") {
@@ -208,15 +219,8 @@ TEST_CASE("every type, form and field of the records has a Polish name and help"
 		texts.emplace(world_source_prefab_records::TypeName(static_cast<world_source_prefab::ParameterType>(number)));
 	// a form with a group larger than a place is shown in parts, headed with the names of its groups
 	for (auto const *const type : world_source_record::Types()) {
-		for (auto const &form : type->forms) {
-			using enum world_source_record::FieldKind;
-			if (std::ranges::none_of(form.fields, [](world_source_record::Field const &field) { return field.kind == group && false == field.list && field.memberCount > 3; }))
-				continue;
-			for (auto const &field : form.fields) {
-				if (field.kind == group)
-					texts.emplace(package_tool::SectionText(field));
-			}
-		}
+		for (auto const &form : type->forms)
+			addSections(form, texts);
 	}
 	texts.erase("");
 	std::string missing;

@@ -575,35 +575,11 @@ std::string Document::openBinary(std::string const &bytes) {
 	if (type == world_source_binary::package_type)
 		return openPackage(m_path.parent_path(), m_path, {});
 	if (type == world_source_binary::region_type) {
-		m_kind = FileKind::region;
-		m_readOnly = "a region file away from its package: open the package file of its folder to edit it";
-		if (auto const failure{world_source::ReadRegionFile(bytes, m_regionFile)}; false == failure.empty()) {
-			m_problem = std::format("the region file can't be read: {}", failure);
-			m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
-			return {};
-		}
-		m_nodes.emplace_back(NodeType::regionFile, 0, PathText(m_path.filename()), 0);
-		for (std::size_t run = 0; run < m_regionFile.runs.size(); ++run) {
-			auto const &part{m_regionFile.runs[run]};
-			m_nodes.emplace_back(NodeType::run, 1, std::format("run {}  {}  ({})", part.index, shown(part.layer), sizeText(part.text.size())), run);
-		}
+		openRegionFile(bytes);
 		return {};
 	}
 	if (type == world_source_binary::index_type) {
-		// shown and edited in its text form, written back in the binary one
-		m_kind = FileKind::scenarioIndex;
-		m_fileBytes = bytes;
-		m_nodes.emplace_back(NodeType::file, 0, PathText(m_path.filename()), 0);
-		scenario_index::Index index;
-		std::uint32_t layout{0};
-		if (auto const failure{scenario_index::Decode(bytes, index, &layout)}; false == failure.empty()) {
-			m_readOnly = std::format("the index can't be read: {}", failure);
-			return {};
-		}
-		m_bytes = scenario_index::Text(index);
-		// one of an earlier layout is saved in the current one
-		if (layout == scenario_index::layoutVersion && scenario_index::Bytes(index) != bytes)
-			m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
+		openScenarioIndex(bytes);
 		return {};
 	}
 	if (type == world_source_binary::file_type) {
@@ -658,6 +634,38 @@ std::string Document::openBinary(std::string const &bytes) {
 	m_readOnly = "a file of the binary form of a kind this tool doesn't show";
 	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
 	return {};
+}
+
+void Document::openRegionFile(std::string const &bytes) {
+	m_kind = FileKind::region;
+	m_readOnly = "a region file away from its package: open the package file of its folder to edit it";
+	if (auto const failure{world_source::ReadRegionFile(bytes, m_regionFile)}; false == failure.empty()) {
+		m_problem = std::format("the region file can't be read: {}", failure);
+		m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+		return;
+	}
+	m_nodes.emplace_back(NodeType::regionFile, 0, PathText(m_path.filename()), 0);
+	for (std::size_t run = 0; run < m_regionFile.runs.size(); ++run) {
+		auto const &part{m_regionFile.runs[run]};
+		m_nodes.emplace_back(NodeType::run, 1, std::format("run {}  {}  ({})", part.index, shown(part.layer), sizeText(part.text.size())), run);
+	}
+}
+
+// shown and edited in its text form, written back in the binary one
+void Document::openScenarioIndex(std::string const &bytes) {
+	m_kind = FileKind::scenarioIndex;
+	m_fileBytes = bytes;
+	m_nodes.emplace_back(NodeType::file, 0, PathText(m_path.filename()), 0);
+	scenario_index::Index index;
+	std::uint32_t layout{0};
+	if (auto const failure{scenario_index::Decode(bytes, index, &layout)}; false == failure.empty()) {
+		m_readOnly = std::format("the index can't be read: {}", failure);
+		return;
+	}
+	m_bytes = scenario_index::Text(index);
+	// one of an earlier layout is saved in the current one
+	if (layout == scenario_index::layoutVersion && scenario_index::Bytes(index) != bytes)
+		m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
 }
 
 void Document::openRailProfile(std::string const &bytes) {
@@ -1408,19 +1416,30 @@ std::string Document::saveDefinition() {
 	return {};
 }
 
+namespace {
+
+// the instances of the package which are of the template
+std::vector<std::size_t> instancesOf(Document const &document, std::string_view const file) {
+	std::vector<std::size_t> uses;
+	auto const wanted{world_source_record::Lowered(file)};
+	auto const &instances{document.Prefabs().Instances()};
+	for (std::size_t instance = 0; instance < instances.size(); ++instance) {
+		if (world_source_record::Lowered(instances[instance].file) == wanted)
+			uses.push_back(instance);
+	}
+	return uses;
+}
+
+} // namespace
+
 RepointedUses RepointUses(std::string_view const file, std::string_view const name, std::uint64_t const definition, std::vector<fs::path> const &packages) {
 	RepointedUses result;
-	auto const wanted{world_source_record::Lowered(file)};
 	for (auto const &folder : packages) {
 		Document document;
 		auto failure{document.Open(folder / "package.eu07")};
 		std::vector<std::size_t> uses;
 		if (failure.empty()) {
-			auto const &instances{document.Prefabs().Instances()};
-			for (std::size_t instance = 0; instance < instances.size(); ++instance) {
-				if (world_source_record::Lowered(instances[instance].file) == wanted)
-					uses.push_back(instance);
-			}
+			uses = instancesOf(document, file);
 			failure = document.RepointInstances(uses, definition, name);
 		}
 		if (failure.empty())
@@ -1734,6 +1753,60 @@ TemplateNames Document::TakenTemplateNames() const {
 	return names;
 }
 
+namespace {
+
+// the name a definition of the store has for the one it includes; none where the file isn't a definition
+std::optional<std::string> nameInDefinition(std::string const &bytes, fs::path const &file, std::uint64_t const name, bool &isDefinition) {
+	std::uint64_t other{0};
+	auto const stem{PathText(file.stem())};
+	world_source_prefab::Definition definition;
+	isDefinition = std::from_chars(stem.data(), stem.data() + stem.size(), other, 16).ec == std::errc{} && world_source_prefab::Unpack(bytes, other, definition).empty();
+	if (false == isDefinition)
+		return std::nullopt;
+	auto const nested{std::ranges::find(definition.nested, name, &world_source_prefab::Nested::definition)};
+	return nested != definition.nested.end() ? std::optional{shown(nested->file)} : std::nullopt;
+}
+
+// the name the text of a stored file or a scenario includes the template by
+std::optional<std::string> nameInText(fs::path const &file, fs::path const &sceneries, std::uint64_t const name) {
+	std::string text;
+	if (false == world_source::ReadStoredFile(native(file), text))
+		return std::nullopt;
+	EventSource const source{.text = text};
+	for (auto const &instance : ScanInstances({source})) {
+		if (FindTemplate(sceneries, instance.file).name == name)
+			return shown(instance.file);
+	}
+	return std::nullopt;
+}
+
+// the name an instance of a region has the template by
+std::optional<std::string> nameInRegion(world_source::StoredRegion const &region, std::uint64_t const name) {
+	for (auto const &run : region.runs) {
+		for (auto const &piece : run.pieces) {
+			if (piece.piece.instance.has_value() && piece.piece.instance->definition == name)
+				return shown(piece.piece.instance->file);
+		}
+	}
+	return std::nullopt;
+}
+
+// the name a file of the sceneries has for the template, whose definition is in the store
+std::optional<std::string> nameInFile(std::string const &bytes, fs::path const &file, fs::path const &store, std::uint64_t const name) {
+	// a definition names those its text includes
+	if (file.parent_path() == store) {
+		auto isDefinition{false};
+		if (auto found{nameInDefinition(bytes, file, name, isDefinition)}; isDefinition)
+			return found;
+	}
+	world_source::StoredRegion region;
+	if (world_source::ReadStoredRegion(bytes, region).empty())
+		return nameInRegion(region, name);
+	return nameInText(file, store.parent_path().parent_path(), name);
+}
+
+} // namespace
+
 std::string Document::TemplateName() const {
 	if (false == m_templateName.empty())
 		return m_templateName;
@@ -1749,34 +1822,8 @@ std::string Document::TemplateName() const {
 		auto const isPackageFile{entry->path().filename() == "package.eu07" && entry->path().parent_path().filename() != "logic"};
 		if (false == entry->is_regular_file(error) || entry->path().extension() != ".eu07" || isPackageFile || false == readBytes(entry->path(), bytes))
 			continue;
-		// a definition names those its text includes
-		std::uint64_t other{0};
-		auto const otherStem{PathText(entry->path().stem())};
-		if (world_source_prefab::Definition definition; entry->path().parent_path() == m_path.parent_path() &&
-		                                                std::from_chars(otherStem.data(), otherStem.data() + otherStem.size(), other, 16).ec == std::errc{} &&
-		                                                world_source_prefab::Unpack(bytes, other, definition).empty()) {
-			if (auto const nested{std::ranges::find(definition.nested, name, &world_source_prefab::Nested::definition)}; nested != definition.nested.end())
-				return shown(nested->file);
-			continue;
-		}
-		world_source::StoredRegion region;
-		if (false == world_source::ReadStoredRegion(bytes, region).empty()) {
-			// a stored file or a scenario: the templates its text includes
-			if (std::string text; world_source::ReadStoredFile(native(entry->path()), text)) {
-				EventSource const source{.text = text};
-				for (auto const &instance : ScanInstances({source})) {
-					if (FindTemplate(m_path.parent_path().parent_path().parent_path(), instance.file).name == name)
-						return shown(instance.file);
-				}
-			}
-			continue;
-		}
-		for (auto const &run : region.runs) {
-			for (auto const &piece : run.pieces) {
-				if (piece.piece.instance.has_value() && piece.piece.instance->definition == name)
-					return shown(piece.piece.instance->file);
-			}
-		}
+		if (auto const found{nameInFile(bytes, entry->path(), m_path.parent_path(), name)}; found.has_value())
+			return *found;
 	}
 	return {};
 }
