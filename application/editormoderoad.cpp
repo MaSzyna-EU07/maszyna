@@ -11,8 +11,10 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormoderoad.h"
 #include "application/editorprojection.h"
 #include "application/editoruilayer.h"
+#include "application/uidescription.h"
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
+#include "editor/editorContextClick.hpp"
 #include "application/editorcommandmenu.h"
 #include "editor/editorCommands.hpp"
 #include "editor/editorFormat.hpp"
@@ -930,6 +932,42 @@ road_node::median_type median_chosen(int const Choice)
 	return painted;
 }
 
+// the choice of what tells the drivers at a junction who goes first. returns: true if it was changed
+bool trafficControlChoice(junction_node::traffic_control &Control)
+{
+	// the entries are in the order of the stored values
+	std::array const controls{STR_C("without signs"), STR_C("with signs"), STR_C("with traffic lights")};
+	auto control{static_cast<int>(Control)};
+	ImGui::SetNextItemWidth(180.0f);
+	if (false == ImGui::Combo(STR_C("Junction kind"), &control, controls.data(), static_cast<int>(controls.size())))
+		return false;
+	Control = static_cast<junction_node::traffic_control>(std::clamp(control, 0, 2));
+	return true;
+}
+
+// the signs or the lights of a junction
+bool junctionControlLayout(junction_node::state &State)
+{
+	bool changed{false};
+	auto control{State.control};
+	if (trafficControlChoice(control))
+	{
+		editor_road::regulate(State, control);
+		changed = true;
+	}
+	item_tooltip("Without signs: nothing stands beside the roads; who goes first is what is set for each road below.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own. The stop lines, the lanes and who goes first stay when the lights or the signs are taken away.\nWho goes first can be changed for each road below");
+	if (State.control == junction_node::traffic_control::lights)
+	{
+		if (number_field(STR_C("Green light [s]"), State.green, 1.0f, "%.0f"))
+		{
+			State.green = std::clamp(State.green, junction_signals::shortestGreen, junction_signals::longestGreen);
+			changed = true;
+		}
+		item_tooltip("How long the green light lasts for the roads in turn, 5 to 120 seconds");
+	}
+	return changed;
+}
+
 // the parts of the controls for what a junction is like. each returns: true if something was changed
 
 bool junction_speed_layout(junction_node::state &State)
@@ -1247,6 +1285,8 @@ void RoadTool::renderJunctionLayout(junction_node &Junction)
 	auto state{Junction.definition()};
 	bool changed{false};
 
+	if (state.arms.size() > 2 && junctionControlLayout(state))
+		changed = true;
 	if (junction_speed_layout(state))
 		changed = true;
 
@@ -1830,10 +1870,15 @@ void turn_round(std::vector<segment_data> &Pieces)
 }
 
 // makes the junction a road starts or ends with, with specified speed limit if it's a new one
-void make_junction(editor_road::branch &Branch, float const Speed, editor_road::record &Record)
+void make_junction(editor_road::branch &Branch, float const Speed, junction_node::traffic_control const Control, editor_road::record &Record)
 {
 	if (Branch.junction == nullptr)
+	{
 		Branch.layout.velocity = Speed;
+		// without signs the right of way stays as the junction got it, which on a roundabout belongs to the traffic going around
+		if (Control != junction_node::traffic_control::none)
+			editor_road::regulate(Branch.layout, Control);
+	}
 	editor_road::carry_out(Branch, Record);
 }
 
@@ -1913,11 +1958,12 @@ void RoadTool::clickBuild()
 	// the junctions the road starts or ends with are made first, so the road finds them when it's made
 	editor_road::record record;
 	if (plan.hasstart)
-		make_junction(plan.start, tool.crossingspeed, record);
+		make_junction(plan.start, tool.crossingspeed, tool.crossingcontrol, record);
 	if (plan.hasend)
-		make_junction(plan.end, tool.crossingspeed, record);
+		make_junction(plan.end, tool.crossingspeed, tool.crossingcontrol, record);
 	auto const created{editor_road::create(spread_layout(pieces, tool.settings))};
 	record.roads_created.insert(record.roads_created.end(), created.begin(), created.end());
+	editor_road::slow_attached(record);
 	history.push_road_snapshot(std::move(record));
 	tool.branchroad = nullptr;
 	tool.branchjunction = nullptr;
@@ -1958,7 +2004,13 @@ void RoadTool::Click()
 		tool.status = STR_C("The click didn't land on anything near enough");
 		return;
 	}
-	tool.mouse = ground;
+	ClickAt(ground);
+}
+
+void RoadTool::ClickAt(glm::dvec3 const &Ground)
+{
+	auto &tool{toolState};
+	tool.mouse = Ground;
 	if (tool.tool == 2)
 	{
 		roadpointPlace();
@@ -1966,7 +2018,7 @@ void RoadTool::Click()
 	}
 	if (tool.tool == 0)
 	{
-		clickSelect(ground);
+		clickSelect(Ground);
 		return;
 	}
 
@@ -1977,12 +2029,12 @@ void RoadTool::Click()
 	}
 	if (tool.ring)
 	{
-		makeRoundabout(ground);
+		makeRoundabout(Ground);
 		return;
 	}
 	if (false == tool.chain)
 	{
-		clickStart(ground);
+		clickStart(Ground);
 		return;
 	}
 	clickBuild();
@@ -2710,10 +2762,11 @@ road_barrier::entry fresh_barrier(road_node::state const &Road, bool const Left)
 
 // the barriers standing along the selected piece. they're changed apart from its layout: a change is made to that piece alone,
 // and it leaves the lanes as they are, so vehicles on the road don't stand in its way
-void RoadTool::renderBarriers()
+void RoadTool::renderBarriers(bool const Bare)
 {
 	auto const &tool{toolState};
-	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers")))
+	// Bare: inside the menu of the right click, which is the header already
+	if (tool.selected == nullptr || (false == Bare && false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers"))))
 		return;
 	auto const &road{tool.selected->definition()};
 	auto barriers{road.barriers};
@@ -3296,6 +3349,158 @@ bool RoadTool::renderLayout(road_node::state &State)
 	return changed;
 }
 
+void RoadTool::ContextPress()
+{
+	auto &context{contextMenu};
+	auto const &io{ImGui::GetIO()};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	context.ground = camera + GfxRenderer->Mouse_Position();
+	context.armed = glm::distance(context.ground, camera) <= kReach;
+	context.pressed = std::chrono::steady_clock::now();
+	context.angle = services.camera_angle();
+	context.mouse = {io.MousePos.x, io.MousePos.y};
+}
+
+void RoadTool::ContextRelease()
+{
+	auto &context{contextMenu};
+	if (false == context.armed)
+		return;
+	context.armed = false;
+	// a click by the time and the turn of the camera alone, as the menu of the tracks
+	if (editor_context::IsClick({std::chrono::steady_clock::now() - context.pressed, glm::length(services.camera_angle() - context.angle), 0.0}))
+		context.pending = true;
+}
+
+void RoadTool::RenderContext()
+{
+	auto &tool{toolState};
+	auto &context{contextMenu};
+	// what the actions of the menu say is in the options of the tool, which can be closed: the status bar says it too
+	auto const report{[this, before = tool.status]() {
+		if (toolState.status != before)
+			services.ui()->set_status(toolState.status, false);
+	}};
+	if (context.pending)
+	{
+		context.pending = false;
+		if (tool.window && tool.tool == 0)
+		{
+			tool.mouse = context.ground;
+			if (auto *under{editor_road::nearest(context.ground, 1.5)}; under != nullptr)
+			{
+				tool.points.clear();
+				tool.marker = nullptr;
+				selectRoad(under);
+				selectJunction(nullptr);
+				ImGui::OpenPopup("##roadcontext");
+				ImGui::SetNextWindowPos(ImVec2(context.mouse.x, context.mouse.y));
+			}
+			else
+				tool.status = STR_C("No road here");
+		}
+	}
+	if (false == ImGui::BeginPopup("##roadcontext"))
+	{
+		report();
+		return;
+	}
+	auto *road{tool.selected};
+	if (road == nullptr || false == tool.window)
+	{
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+	std::string reason;
+	bool const editable{editor_road::can_edit(*road, &reason)};
+	auto const &layout{road->definition()};
+	ImGui::TextDisabled("%s  (%.1f m, %d + %d)", road->name().c_str(), layout.length(), layout.forward, layout.backward);
+	ImGui::Separator();
+	// the properties of the piece clicked, to be taken over by another one
+	if (ImGui::MenuItem(STR_C("Take the properties")))
+		copiedLayout = layout;
+	item_tooltip("Remembers the lanes, the surface, the kerbs and the rest of the layout of this piece, not its course nor its banks");
+	if (ImGui::MenuItem(STR_C("Paste the properties"), nullptr, false, editable && copiedLayout.has_value()))
+	{
+		tool.settings = road_layout::pasted(*copiedLayout, layout);
+		applySettings();
+		tool.varied = tool.settings.changing();
+	}
+	item_tooltip("Gives the piece clicked the remembered layout; when the changes go to the whole road, the rest of it gets what this changed in the piece");
+	ImGui::Separator();
+	// the sections of the layout, each on its own and as the road window has it
+	auto const section = [this, &tool](char const *Name, char const *Description, auto const &Draw) {
+		auto const open{ImGui::BeginMenu(Name)};
+		ui::rest_description(Description);
+		if (false == open)
+			return;
+		ImGui::Dummy(ImVec2(360.0f, 0.0f)); // the width the fields need
+		if (Draw(tool.settings))
+			applySettings();
+		ImGui::EndMenu();
+	};
+	section(STR_C("Surface"), STR_C("The material of the surface of the piece, its type, the texture and the markings."), [this](road_node::state &State) { return renderSurface(State); });
+	section(STR_C("Lanes"), STR_C("How many lanes the piece has in each direction, and the rules of the traffic on them."), [this](road_node::state &State) {
+		auto changed{renderLaneCounts(State)};
+		return road_traffic_layout(State) || changed;
+	});
+	section(STR_C("Sides, kerbs and banks"), STR_C("What lies beside the surface: the shoulders, the kerbs and the banks led to the ground."), [this](road_node::state &State) {
+		bool changed{false};
+		std::array const sidenames{STR_C("Left side"), STR_C("Right side")};
+		for (int side = 0; side < 2; ++side)
+		{
+			ImGui::PushID(side);
+			changed = renderSide(sidenames[side], State.sides[side]) || changed;
+			ImGui::PopID();
+		}
+		changed = renderKerbs(State) || changed;
+		changed = road_shoulder_layout(State) || changed;
+		// a bank led to the ground by its button is made on its own
+		return renderBanks(State, changed) ? false : changed;
+	});
+	auto const barriers{ImGui::BeginMenu(STR_C("Barriers"))};
+	ui::rest_description(STR_C("The safety barriers which stand along the piece."));
+	if (barriers)
+	{
+		ImGui::Dummy(ImVec2(360.0f, 0.0f));
+		renderBarriers(true);
+		ImGui::EndMenu();
+	}
+	ImGui::Separator();
+	if (ui::command_menu_item(editor_commands::command::roads_split, editable))
+	{
+		tool.mouse = context.ground; // update() has moved it to what's under the entry
+		Split();
+	}
+	if (ui::command_menu_item(editor_commands::command::roads_profile, true))
+		profileWindowOpen();
+	if (ImGui::MenuItem(STR_C("Terrain to the road")))
+		leadSelected(); // this road only, also with all the roads chosen in the window
+	item_tooltip("The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside");
+	if (ImGui::MenuItem(STR_C("Build from here")))
+	{
+		Choose(1);
+		tool.ring = false; // a road starts here, not a roundabout
+		clickStart(context.ground);
+	}
+	item_tooltip("Takes the build tool and starts a road at this spot, from the end of the road if it is the end that was clicked");
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Look at it")))
+	{
+		auto const &axis{layout.axis};
+		auto const middle{(axis.points[segment_data::point::start] + axis.points[segment_data::point::end]) * 0.5};
+		services.focus_sphere(middle, std::max(20.0, layout.length() * 0.6));
+	}
+	if (ImGui::MenuItem(STR_C("Copy the name"), nullptr, false, false == road->name().empty()))
+		ImGui::SetClipboardText(road->name().c_str());
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Delete"), "Del", false, editable))
+		Delete();
+	report();
+	ImGui::EndPopup();
+}
+
 void RoadTool::Choose(int const Tool)
 {
 	auto &tool{toolState};
@@ -3345,6 +3550,9 @@ void RoadTool::renderBuildOptions()
 			cancel();
 		item_tooltip("Stops building the road here; the pieces built so far stay");
 	}
+	// what tells the drivers who goes first at the junctions the road makes
+	trafficControlChoice(tool.crossingcontrol);
+	item_tooltip("What the junctions made by the new roads get: nothing, the signs of who goes first, or the traffic lights with the stop lines");
 	// how the road is put on the ground
 	ImGui::Checkbox(STR_C("Follow the ground"), &tool.follow);
 	item_tooltip("On: the road is led over the ground between the clicked points, in pieces as short as the ground calls for,\nwith the profile rounded so the slope doesn't change abruptly.\nOff: the road goes straight from a point to the next one, like a ramp or a viaduct");
@@ -3360,7 +3568,7 @@ void RoadTool::renderBuildOptions()
 		ImGui::SetNextItemWidth(120.0f);
 		if (ImGui::InputFloat(STR_C("Junction speed limit [km/h]"), &tool.crossingspeed, 5.0f, 10.0f, "%.0f"))
 			tool.crossingspeed = std::clamp(tool.crossingspeed, 5.0f, 200.0f);
-		item_tooltip("The speed limit the junctions made by the new roads get");
+		item_tooltip("The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower.\nA piece which gains or loses lanes can't be cut, it gets the limit all the way");
 		ImGui::TreePop();
 	}
 	ImGui::PopID();

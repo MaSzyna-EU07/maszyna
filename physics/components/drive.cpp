@@ -321,7 +321,8 @@ public:
 		switch (ammeter)
 		{ // do asynchronicznych
 		case 1:
-			return vehicle.WindingRes() * vehicle.Mm() / vehicle.Vadd;
+			// Vadd, the share of the braking resistors, gets to none in a vehicle with the keys of it (PhRes, RecupOff, RecupVMax)
+			return vehicle.Vadd != 0.0 ? vehicle.WindingRes() * vehicle.Mm() / vehicle.Vadd : 0.0;
 		case 2:
 			return vehicle.inductionMotor.forceShare * vehicle.WindingRes();
 		default:
@@ -339,7 +340,7 @@ public:
 		// (a line breaker closed ahead of the pantographs holds without voltage)
 		// (the source by the traction selector of a dual-mode vehicle: the pantographs or the genset)
 		if (vehicle.lineBreaker.IsClosed() && ((vehicle.TractionSupplyVoltage() < vehicle.TractionSupplyMinVoltage() && false == vehicle.lineBreaker.config.pantographsRequireIt) ||
-		                      vehicle.TractionSupplyVoltage() > vehicle.EnginePowerSource.CollectorParameters.MaxV + 200))
+		                      vehicle.TractionSupplyVoltage() > vehicle.TractionSupplyTripVoltage()))
 		{
 			vehicle.MainSwitch(false, vehicle.TrainType() == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
 		}

@@ -168,6 +168,9 @@ existing data.
   the mouse there does: the right screen of the Impuls, the screen of the 218Md. Before, only the script of the screen was told of a
   tap, and these screens did nothing. The buttons on the frame beside the image, as in the Elf, aren't on the phone. Notices:
   whoever uses the "Phone / tablet" window. Needs: nothing.
+- **The two displays of the Vectron are two screens on a phone** (#1507), the diagnostic one and the ETCS one, each a choice of
+  its own. They lie so close to each other on one texture that they were taken for one display. The screens of the other vehicles
+  are divided as before. Notices: whoever uses the "Phone / tablet" window in the Vectron. Needs: nothing.
 - **The window of the transcripts opens on the right side of the screen.** (#1461) Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
@@ -1252,6 +1255,43 @@ existing data.
   ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
   goes on (the node takes what was read). Valid files load as before. Needs: nothing.
+- **The braking energy of induction motors: the resistors have a power of their own** (feat/br189-physics). With `PhRes`
+  in the `Engine:` line `Ph` is the power of the electrodynamic brake with all of the energy going back to the line, and
+  `PhRes` with all of it going to the braking resistors; in between, the brake gives what keeps the share of the resistors
+  within `PhRes`. `PhRes=0` is a vehicle without resistors, whose brake fades as the line stops taking the energy.
+  `RecupOff=Yes` sends nothing back, and `RecupVMax` is the voltage from which the line takes no more (`MaxVoltage`
+  before). With any of the three keys the share of the resistors grows over the last 4 % under that voltage and follows it
+  with a lag of a second, so the brake holds its force into a line whose voltage answers the current; the vehicles without
+  them keep the sudden start of the resistors at `MaxVoltage`. Notices: nobody without the keys, whose vehicles brake as before. Needs: the keys.
+- **The electrodynamic brake of induction motors by the setting of the brake delays** (feat/br189-physics). The section
+  `EimEDLevel:` gives the most force of the electrodynamic brake at G, P and R, whether the train brake, the lever of the
+  electrodynamic brake or the blending of the consist asks for it. The air brake fills up to that force, not to `Fh`. The
+  blending of a unit
+  (`Blending:`, MED) shares its forces by `Fh`, so the section isn't meant for units with it. Notices: nobody without the
+  section. Needs: the section.
+- **A limit of the current from the line, set by the driver** (feat/br189-physics). A vehicle with induction motors and
+  `LineCurrentLimit` has a setting of the most current it takes in traction, less `LineCurrentReserve` for the
+  auxiliaries; braking and running on a genset aren't limited. The vehicle command `LineCurrentLimit` [A] sets it, 0 takes
+  it off, and it goes to all the locomotives in multiple; the screens get it as `line_current_limit`, 0 for none. There's
+  no command of the cab for it yet, and the AI doesn't set it. Notices: nobody without the key. Needs: the key, and a
+  scenery which gives the command.
+- **The fans of the braking resistors by the current of the resistors** (feat/br189-physics). With
+  `ResistorFansByCurrent=Yes` in the `Engine:` line the fans run while the braking resistors take more current than
+  `Imaxrpc` [A] (0 without it), and a vehicle without resistors (`PhRes=0`) has none. The condition without the key stays as
+  it was, though it takes a current from a power. Notices: nobody without the key. Needs: the key.
+- **The rotating masses of a vehicle out of its weight** (feat/br189-physics). With `MredWeight=No` in the `Param.` line
+  `Mred` counts in the inertia alone, and the force of a gradient, the running resistance by the weight and the adhesion go
+  by the mass and the load. Without the key `Mred` weighs too, as before. The branch `fix/rotating-mass-weight`, put aside,
+  does it for every vehicle; see `docs/br189-physics.md`. Notices: nobody without the key. Needs: the key.
+- **Vehicles for more than one supply system** (feat/br189-physics). The sections `SupplySystem1:` .. `SupplySystem4:` of
+  a vehicle with induction motors give the voltages of a system and what is different on it: the power, the current, the
+  voltages of the motors, the electrodynamic brake and the winding in delta (`Delta=Yes`). The vehicle picks the system by
+  the voltage of the wire while its line breaker is open; where two take the voltage, the one whose nominal voltage is
+  nearer. A closed breaker keeps the system, and opens at a voltage out of its range (under it only without
+  `PantRequiresMain`, as before; over it at the overvoltage trip). On its genset the vehicle has the values
+  of `Power:` and `Engine:`. A vehicle with other motors leaves the sections out. `TripVoltage` in `Power:` sets the
+  overvoltage trip of an induction motor drive (`MaxVoltage` + 200 V before). The screens get `supply_voltage_nominal` [V],
+  0 without the sections and on the genset. Notices: nobody without the keys. Needs: the sections.
 - **An induction motor drive can have the losses of its electrodynamic brake counted** (feat/36wea-physics). With
   `EDLosses=Yes` in `Engine:` `Fh` and `Ph` are the force and the power on the wheels, whatever `TransEff` is, and the
   losses of the gear, of the motors (as `cim`, `cfu` and `p` have them for driving) and of the converter (`DU`) come off
@@ -1529,6 +1569,36 @@ existing data.
 
 ## Editor
 
+- **The menus of the editor are put in order: what is about the looks is in the View menu, and the windows of the right column
+  can be closed.** The View menu has five submenus: Camera (the top view, its speed, the keys which move it, the cursor drawn
+  into the picture), Show (what is drawn over the scenery: the names and the colours of the tracks, the lanes, the gauge, the
+  wireframe, the plain names, the gizmo, the catenary), Map and underlay (the minimap, going to a place, the orthophoto),
+  Weather and renderer (the weather and the time, the settings of the renderer) and Interface (the colours of the editor, the card of
+  the right click and all the windows). The Map and the Windows menus of the bar are gone, their entries are in these; the
+  plain names went from the Tools menu to Show, and the camera movement and the gizmo are in the menu as well as in the
+  settings window. This leaves the bar to the big blocks of functions which come next (each gets its place in the menu
+  where it belongs, not a menu of its own). The tool options and the selection of the right column have a button to close them
+  and come back from View > Interface > Windows; with the tool options closed the selection takes the whole column, with
+  the selection closed the tool options stay as high as their content, and with both closed the view takes the column. The menu of a road (a short click of the right
+  button on a piece of a road, with the road window open and the select tool) takes and pastes the layout of a piece and has
+  its surface, lanes, sides and barriers as sections of the road window, and the menu of a track has its events, which can be
+  added, renamed and taken off; a name of an event is one word without spaces, ; , | or quotes, without // or /*, and not a
+  number alone, and is written in lower case, as the loader reads it; the Events section of the track window now holds
+  to the same, where it took any text. Notices: everyone who uses the editor (the entries
+  moved). Needs: nothing.
+- **The editor: the power lines (F8) have the pages SN and WN.** WN puts down the lattice towers of the 110, 220 and 400 kV
+  lines (series B2, C3, H52, Y52, E33) with their strings of long rod insulators, and hangs their phases, bundles and earth
+  wires with the sag worked out as for the nN lines. SN (15 kV) puts down the concrete poles with a crossarm and the bare
+  conductors. A bare conductor is now checked for 5.10 m over the ground instead of 5.00 m, and may cross the catenary
+  between two towers or two poles with a crossarm: a low voltage line is refused there as before, whatever its conductor, and
+  so is a conductor that would hang as low as the wires of the catenary; the others get a warning with their height over
+  them. A span which lets one hung before it down too low is warned of. A tower of type M ends a tension section. A conductor
+  is drawn through the strings of such a tower, without jumpers. Every span over 100 m, of the lines already in the sceneries
+  too, is drawn with more points and from farther: the distance to it is counted from its middle, so the simplified tube of a
+  long one was drawn already beside its pole. The conductors of the high voltage lines aren't listed on the pages nN and SN.
+  Whether a lattice tower bears the conductors isn't checked, as the sources don't give what it bears. Notices: who builds
+  sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it and leave the
+  tower out. Needs: `data/powerline_catalog.txt` of this version.
 - **GeoTools, a new field of work of the editor** (F10, or its button beside the other fields). Four pages. *Map layers*: the
   maps of the public WMS services (roads, tracks, forests, parcels, networks, the relief, scanned maps) are turned on by
   what they show, with no address to type. *Insert from the map*: roads with their junctions, forests, bushes and tracks
@@ -1735,6 +1805,7 @@ All optional; without the key everything is as before. The data files are in the
 | `.mmd` `animdoor` per door wing | Door wings of different kinds on one side. | Vehicles with mixed doors. | #397 |
 | `.mmd` `i-compartmentlights`, `radioon_sw:` etc. | New lamps and radio fuse switches. | Cabs that have them. | #352, #280 |
 | scenery `track`: `bufferstop1` / `bufferstop2 <kind>[;<a>[;<b>[;<setback>]]]` | A buffer stop at the free end 1 or 2 of the track, see Physics and scenery; `none` keeps the models of `physics.bufferstops auto` off the end. | The tracks of the stubs ending in a stop. | feat/buffer-stops |
+| scenery `junction`: `signs`, `lights <green [s]>` | What stands beside the roads of a junction of three or four. `signs`: the signs of the right of way (`models/znaki`: D-1, A-7, B-20) as the `priority` of each arm says. `lights`: traffic lights too, their model made by the game, with a fixed program worked out of the layout: the roads facing each other are green together; where more than one lane leads in, a mast with an arm over the road has a head over each lane, and a lane whose `turns` are `l` has lights with an arrow and, against traffic from the opposite side, a phase of its own. The program goes by the clock of the scenario. Between 22 and 6 the yellow lights flash instead and the `priority` of the arms counts. The AI drivers know of the lights 250 m ahead, stop at red, and at yellow when they can; one too close to stop drives on alone, and the crossing traffic waits for it, also where a loaded game finds it before a red light. A car which stops more than 0.75 m past the line drives on. They brake for the signs and the lights as for a closed level crossing, to stop 2 to 6 m short of the line; with the program running the `priority` of the arms is only for the signs. At an arm with `priority <arm> stop` of a junction with either word a car stands for a second; without them it drives on as soon as it has halted, as before. The road tool of the editor sets either on the junctions it makes, and gives the last 40 m of the roads which it attaches to a junction a speed limit of 30 km/h, unless theirs is lower; a piece which gains or loses lanes can't be cut and gets it all the way. | Optional; a junction without them looks and works as before. | feat/road-junction-lights |
 | eu07.ini `physics.bufferstops auto\|marked\|off` | Whether the models of the stops at the free ends make them stops too (`auto`), only the marked ends are (`marked`, the default), or none (`off`). | Optional. | feat/buffer-stops |
 | `.fiz` WiperList `Drive=Pneumatic`, `MinPress=<bar>` | A wiper switched off stops where it is instead of going back to park, a new speed applies at once, and the wipers work on the air of the main reservoir above `MinPress` (default 0) instead of the battery. The pressure is only an on/off threshold: the wipers take no air from the reservoir and stroke at full speed at any pressure above `MinPress` (the air they use is not modelled, as for the doors and the pantographs). | Vehicles with pneumatic wipers (SM31, SM42, SM48/TEM2, GE#545). | feat/pneumatic-wipers |
 | `.fiz` WiperList `Control=Single` | Each of the first four wipers has its own switch (a valve or a knob) going through the rows of WiperList; a row with a mask other than 0 runs it, from either cab. Commands `wiper1switchincrease` .. `wiper4switchdecrease`, cab `wiper1_sw:` .. `wiper4_sw:`. Wipers 5 and up stay on the common switch (`wiperswitchincrease` / `wiperswitchdecrease`, `wipers_sw:`), counted from the active cab. Without `Control=Single` the `wiperN` commands move the common switch. The `N` of `wiperN` in the cab labels and the commands numbers the wipers of the model, not of the cab: the second cab of a two-cab vehicle binds the numbers of its own wipers. | Same. | feat/pneumatic-wipers |
@@ -1763,6 +1834,11 @@ All optional; without the key everything is as before. The data files are in the
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
 | `.fiz` Cntrl `UniCtrlEmergency` (`BrakePipe` or `Blending`), with `EIMCtrlType=3` | The first row of the `UCList` is an emergency brake position: all of the braking at once. `BrakePipe` vents the brake pipe. `Blending` (only driven from a vehicle with `EngineType=ElectricInductionMotor`, elsewhere taken as `BrakePipe`, with a line in the log if the vehicle has another engine) leaves it charged, and the blended brakes of the consist give the most friction braking at the load, over `MED_amax`, without the motors unless `abed` is set. With no position without power above it, or with another `EIMCtrlType`, the key is ignored, with a line in the log. The AI stays above it when it brakes with the controller (`IntegratedLocBrake=Yes`) and when it takes the power off, of a diesel or from a car without an engine; it doesn't drive an electric vehicle with `EIMCtrlType=3`, as before. Nothing changes without the key, `EIMCtrlMainEmergency` of the Elf's controller included. See `docs/ed74-physics.md`. | The ED74 (`docs/ed74_v1`), when there is a model of it. | feat/ed74-physics |
 | `.fiz` Engine `TrainPmax` (kW, default 0: no limit) | The most power the vehicles with induction motors coupled in multiple take from the line together, their auxiliaries among it, shared by the power of their working inverters. A vehicle on its genset is outside it. See `docs/ed74-physics.md`. | The ED74: `4000`. | feat/ed74-physics |
+| `.fiz` Engine `PhRes` (kW), `RecupOff=Yes`, `RecupVMax` (V) | The power of the braking resistors of induction motors apart from `Ph`, no recuperation, and the voltage up to which the line takes the energy, see Physics and scenery. | BR 189, and other vehicles whose resistors are weaker than their recuperation. | feat/br189-physics |
+| `.fiz` Engine `ResistorFansByCurrent=Yes`; Param `MredWeight=No` | The fans of the braking resistors by the current of the resistors over `Imaxrpc`; the rotating masses left out of the weight. | BR 189. | feat/br189-physics |
+| `.fiz` `EimEDLevel:` `G`, `P`, `R` (kN) | The most force of the electrodynamic brake of induction motors by the setting of the delays; a setting without its key has `Fh`. | BR 189 (125, 125, 150). | feat/br189-physics |
+| `.fiz` Engine `LineCurrentLimit`, `LineCurrentLimitMin`, `LineCurrentReserve` (A) | The highest and the lowest setting of the limit of the line current, and what of it the auxiliaries take over `I0`. | BR 189, E6ACT. | feat/br189-physics |
+| `.fiz` `SupplySystem1:` .. `SupplySystem4:` `Volt`, `MinV`, `MaxVoltage` (needed), `TripVoltage`, `Pmax`, `Imax`, `I0`, `Uzmax`, `Uzh`, `Ph`, `PhRes`, `RecupOff`, `RecupVMax`, `LineCurrentReserve`, `Delta=Yes`; Power `TripVoltage` (V) | The supply systems of a vehicle with induction motors, each with what differs from `Power:` and `Engine:`; a key left out keeps their value, except `TripVoltage` and `RecupVMax`, which follow the `MaxVoltage` of the system. | BR 189, E6MST and other multi-system vehicles. | feat/br189-physics |
 | `.fiz` Blending `EdFadeRate` (m/s3), `EdFadeDelay` (s) | The deceleration the ED brake hands over to the EP one in a second, under the `Vh1` of the unit, and how long before it the EP brake starts. Read from the vehicle driven from. Without `EdFadeRate` (0) the ED brake fades with the speed as before. Ignored, with a line in the log, with `SplitEDPneumaticBrake=Yes`. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
 | `.fiz` Engine `EDLosses=Yes` (default `No`) | The losses of the gear, the motors and the converter taken off the energy the ED brake of induction motors gives back, `Fh` and `Ph` on the wheels. | 36WEa. | feat/36wea-physics |
 | `.fiz` Cntrl `HoldingSpeed` (km/h), `HoldingRelease` | The speed the holding brake of a unit with induction motors comes in under (0.5; it's off over twice of it), and how many times the pull of the grade its motors have to give before it lets go (0: it doesn't wait for them); the train is all the vehicles coupled, the hauled ones too. Read from the vehicle driven from. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
