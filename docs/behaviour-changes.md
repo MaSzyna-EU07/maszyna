@@ -164,7 +164,7 @@ existing data.
   (`remotetimetable.port` in eu07.ini), which goes on until the simulator closes; with the window never opened nothing
   listens. See `docs/phone-timetable.md`. Notices: whoever opens the window; the firewall may ask. Needs:
   `lang/phone_pl.po` in the `lang` folder of the game for the Polish texts, English without it.
-- **A tap on a phone presses the buttons of the cab which lie over the image of a screen** (feat/phone-cab-buttons), as a click of
+- **A tap on a phone presses the buttons of the cab which lie over the image of a screen** (#1478), as a click of
   the mouse there does: the right screen of the Impuls, the screen of the 218Md. Before, only the script of the screen was told of a
   tap, and these screens did nothing. The buttons on the frame beside the image, as in the Elf, aren't on the phone. Notices:
   whoever uses the "Phone / tablet" window. Needs: nothing.
@@ -1470,6 +1470,52 @@ existing data.
   the frogs set and tracks crossing on the level are drawn with their rails cut. Needs: nothing.
 - **A new scenery of the wizard is in the binary format** (#678): `scenery/source/files/<name>.scn.eu07` with its index, no `.scn`.
   Notices: whoever looked for the text file, which File / "Export to .scn" gives. Needs: nothing; older builds don't open it.
+- **GeoTools, a new field of work of the editor** (F10, or its button beside the other fields). Four pages. *Map layers*: the
+  maps of the public WMS services (roads, tracks, forests, parcels, networks, the relief, scanned maps) are turned on by
+  what they show, with no address to type. *Insert from the map*: roads with their junctions, forests, bushes and tracks
+  are laid from the topographic database BDOT10k on the chunk of the terrain under the camera or in a rectangle drawn; the
+  whole terrain at once is a separate choice. It works only where the scenery has a heightmap and its origin in PUWG 1992.
+  Forests and bushes are filled with models drawn from a set chosen for each kind, with a density, a spacing and a distance
+  kept from the tracks and the roads; rows of trees and hedges with models along their lines, a set distance apart; single trees and clumps of
+  bushes at their points; orchards, allotments, nurseries and plantations in rows along the longer side of each. Ponds and lakes
+  become bodies of water of the terrain with a bed dug under them and their islands left dry, rivers and streams ones whose surface goes down with the ground
+  (`levels` of a `water` in `terrain.yaml`; an older version shows such a stream flat at its lowest level). Bridges, viaducts and
+  footbridges become models of concrete with railings, written to `models/editor_structures/<scenery>/` with a file `.deck` beside
+  each; the ground led to a road or to the formation of a track, by any tool, stops at such a bridge, and the bed
+  of a stream goes on under it. A bridge is no wider than what goes over it needs, and deleting it brings the embankment and the
+  ground under it back. A road of the map which goes under a bridge is laid on the ground without the embankment, whether the
+  bridge is put up already or not. A road on a bridge is laid whole, also where the bridge goes on past the area. *Green strips*
+  and *Field photos*: the entries below. The map of a county is fetched once, some tens of
+  megabytes, to the cache of the user. An area filled with a distance kept has a line `clear` in its file, rows a line
+  `rows`, single plants a line `points`. An older version doesn't know these lines: it shows the models as they stand, but takes
+  the rows and the points for outlines of ordinary areas, and once any area in that file is changed and saved with it, the lines
+  are gone, with the areas of fewer than three points. Notices: scenery authors. Needs: nothing.
+- **Green strips along a line** (GeoTools, Green strips). The textures of the ground, the 3D grass and bushes or trees are laid
+  along a section of a line in zones, side by side from the edge of the track bed outwards: each with its width, texture, kind of
+  grass, models, transition and uneven border. The line is taken by the camera: with the km where it has a kilometrage, else along
+  the tracks joined to the nearest one. Fields and other surfaces drawn by hand, roads, water, other tracks and the ground under
+  the bridges of the tracks are left. Four recipes are ready to start from (they use the groups Krzaki and Male drzewka of the
+  node bank where it has them), and the user's own are kept in the settings of the editor.
+  The models keep off the rails (6 m from the outermost one by default, as § 1a of the regulation of 7 August 2008, Dz.U. 2020
+  item 1247, asks on level ground), off the roads (3 m, a choice of our own) and out of the lines of sight to the signals whose
+  track is known (400, 200 or 50 m by their kind, after § 9 of WTB-E10; 1.5 m to each side of the line is a choice of our own).
+  The edge of an embankment, a cutting or a ditch, the fire breaks in the woods and the sight at level crossings aren't worked out.
+  Laid only by its button, one step of the undo. Strips laid can be opened, laid again or removed: the ground goes back to what it
+  was before them, and what was changed by hand since stays (the ground painted, the models moved, turned, scaled or removed),
+  unless that is turned off. Where two strips lie over each other, removing one leaves the other. For that the strips are kept
+  beside the terrain in `terrain/<name>/verge.yaml` and `verge.mem`, which only the editor reads and which aren't there
+  without strips; where they can't be read whole, the log says so and the next save keeps them under other names (`.old`). A
+  strip has 20000 models at most: its models are areas of the area fill with a line `plants` in their file, which an older
+  version treats as the lines `rows` and `points` above. Without the two files the strips are only ground and models like any other.
+  Notices: scenery authors. Needs: a scenery with a heightmap.
+- **Field photos on the scenery** (GeoTools, Field photos). A folder of photos from a phone is read, and
+  each photo becomes a small camera where its EXIF says it was taken, looking the way it was taken. A click shows it in a small
+  window, a double click puts the camera there with the field of view of the photo. The place, the direction, the tilt and
+  the height over the ground can be corrected. Kept next to the scenery in `<scenery>.zdjecia`, with the names of the photos,
+  their places and times; the folders they are in stay in the settings of the editor, so on another computer the folder is read
+  once more there. The photos are only read, and nothing goes into the scenery files. Needs: a scenery with its origin in PUWG 1992, photos in JPEG with the place
+  (GPS) in them: those without it are left out, and the window names them. A direction told
+  from the magnetic north is turned by an approximate declination for Poland, good to about a degree.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two

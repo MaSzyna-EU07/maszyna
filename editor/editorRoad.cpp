@@ -1524,7 +1524,7 @@ double editor_road::nearest_parameter(road_node::state const &State, glm::dvec3 
 	return nearest_on(curve_points(State.axis), Point);
 }
 
-road_node *editor_road::nearest(glm::dvec3 const &Point, double const Margin)
+road_node *editor_road::nearest(glm::dvec3 const &Point, double const Margin, double const Storey)
 {
 	road_node *result{nullptr};
 	double best{std::numeric_limits<double>::max()};
@@ -1536,12 +1536,13 @@ road_node *editor_road::nearest(glm::dvec3 const &Point, double const Margin)
 		auto const reach{0.5 * std::max(state.span(0.0), state.span(1.0)) + std::max(state.sides[0].width, state.sides[1].width) + Margin};
 		// the axis is no longer than the lines joining its points, which is good enough to tell the road is nowhere near
 		auto const points{curve_points(state.axis)};
-		if (glm::distance(road->location(), Point) > 0.5 * (glm::distance(points[0], points[1]) + glm::distance(points[1], points[2]) + glm::distance(points[2], points[3])) + reach + 10.0)
+		auto const middle{road->location()};
+		if (glm::distance(glm::dvec2{middle.x, middle.z}, glm::dvec2{Point.x, Point.z}) > 0.5 * (glm::distance(points[0], points[1]) + glm::distance(points[1], points[2]) + glm::distance(points[2], points[3])) + reach + 10.0)
 			continue;
 		auto const position{curve_point(points, nearest_parameter(state, Point))};
 		auto const distance{glm::distance(glm::dvec2{position.x, position.z}, glm::dvec2{Point.x, Point.z})};
 		// roads passing over or under the point don't count
-		if (distance > reach || std::abs(position.y - Point.y) > 3.0)
+		if (distance > reach || std::abs(position.y - Point.y) > Storey)
 			continue;
 		if (distance < best)
 		{
@@ -1552,7 +1553,7 @@ road_node *editor_road::nearest(glm::dvec3 const &Point, double const Margin)
 	return result;
 }
 
-junction_node *editor_road::nearest_junction(glm::dvec3 const &Point)
+junction_node *editor_road::nearest_junction(glm::dvec3 const &Point, double const Storey)
 {
 	junction_node *result{nullptr};
 	double best{std::numeric_limits<double>::max()};
@@ -1566,7 +1567,7 @@ junction_node *editor_road::nearest_junction(glm::dvec3 const &Point)
 		for (auto const &arm : state.arms)
 			reach = std::max(reach, glm::distance(glm::dvec2{arm.position.x, arm.position.z}, glm::dvec2{state.centre.x, state.centre.z}));
 		auto const distance{glm::distance(glm::dvec2{state.centre.x, state.centre.z}, glm::dvec2{Point.x, Point.z})};
-		if (distance > reach || std::abs(state.centre.y - Point.y) > 3.0 || distance > best)
+		if (distance > reach || std::abs(state.centre.y - Point.y) > Storey || distance > best)
 			continue;
 		best = distance;
 		result = junction;

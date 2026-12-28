@@ -34,6 +34,15 @@ template <typename Node_> inline std::string name_of(Node_ const &Node)
 }
 
 class TTrack;
+namespace bridge_plan
+{
+class Decks; // editor/editorBridgePlan.hpp
+}
+
+// where the models of the structures made for the scenery are kept, from models/ on
+std::string structures_folder();
+// the bridges made from the map there are in the scenery (editormodebridges.cpp)
+bridge_plan::Decks BridgeDecks();
 
 // the type of a track in words: normal, switch, cross, turntable, tributary
 char const *track_type_name(TTrack const &Track);

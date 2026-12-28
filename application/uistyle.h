@@ -47,6 +47,7 @@ inline constexpr Accent orange{0xe0601a, 0xff8a45};
 inline constexpr Accent leaf{0x4f8a1f, 0x86c447};
 inline constexpr Accent violet{0x7447d1, 0xb48cff};
 inline constexpr Accent gold{0xb08300, 0xf2c230};
+inline constexpr Accent sky{0x0b7fa6, 0x45c4ee};
 inline constexpr Accent pink{0xc2185b, 0xf06292};
 
 // 0xRRGGBB as a colour of imgui

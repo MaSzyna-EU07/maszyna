@@ -32,6 +32,10 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 class TAnimModel;
+namespace bridge_plan
+{
+class Decks; // editor/editorBridgePlan.hpp
+}
 
 // the field of work of the roads: the road pieces, the junctions, the level crossings and the traffic points selected, built and
 // changed (editormoderoad.cpp), the vertical profile of a road (editormoderoadprofile.cpp), the terrain led to the roads and the
@@ -70,6 +74,16 @@ class RoadTool final : public editor_tool
 	void Escape(bool ToolToo);
 	// a step of the history undone or redone. returns: the record of the opposite step
 	editor_road::record Restore(editor_road::record const &Record, bool Undo);
+
+	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
+	TAnimModel *WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
+	// the choice of the textures of the structures
+	void RenderStructureTextures();
+	// the textures chosen for the structures, and the metres one of them repeats over
+	std::string const &StructureMaterial() const { return toolState.structure_material; }
+	std::string const &StructureSteel() const { return toolState.structure_steel; }
+	float StructureTile() const { return toolState.structure_tile; }
+	float Offset() const { return toolState.offset; } // height above the ground the roads are built at
 
   private:
 	void cancel();
@@ -271,13 +285,11 @@ class RoadTool final : public editor_tool
 	// the roads the terrain is led to: all of them, or the selected one with the pieces it goes on in
 	std::vector<road_node *> roadsChosen() const;
 	// the modifiers a road shapes the terrain with, in parts where a stretch is left alone
-	void addModifiers(road_node const &Road, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks);
+	void addModifiers(road_node const &Road, bridge_plan::Decks const &Bridges, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks);
 	// the terrain led to the selected road alone
 	void leadSelected();
 	// the models whose names begin with any of the prefixes taken away in a step of the history, the holes of them closed; how many
 	std::size_t structuresRemove(std::vector<std::string> const &prefixes, std::string const &Folder);
-	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
-	TAnimModel *structureWrite(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
 	// the files of structures of this scenery no model uses deleted
 	void structureFilesCleanup();
 	// the terrain within the outline raised to the height at least: over a structure under an embankment
@@ -293,7 +305,6 @@ class RoadTool final : public editor_tool
 	void renderTerrainOptions(road_node *Road);
 	void renderStructureOptions(road_node *Road);
 	void renderStructureKind();
-	void renderStructureTextures();
 	// What done with the road selected for it, the profile sampled anew afterwards
 	void onProfile(road_node *Road, std::function<void()> const &What);
 	// what's chosen in the window done to the selected nodes

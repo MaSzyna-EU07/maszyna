@@ -295,6 +295,7 @@ class editor_ui : public ui_layer
 		terrain,
 		models,
 		power,
+		geotools,
 		count_
 	};
 	void set_workspace(workspace const Workspace)

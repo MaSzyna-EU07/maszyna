@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormoderoad.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
+#include "editor/editorBridgePlan.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorRoad.hpp"
 #include "editor/editorCrossing.hpp"
@@ -344,7 +345,7 @@ std::vector<road_node *> RoadTool::roadsChosen() const
 	return pieces;
 }
 
-void RoadTool::addModifiers(road_node const &Road, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks)
+void RoadTool::addModifiers(road_node const &Road, bridge_plan::Decks const &Bridges, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks)
 {
 	auto const &tool{toolState};
 	auto const &state{Road.definition()};
@@ -377,6 +378,9 @@ void RoadTool::addModifiers(road_node const &Road, std::vector<heightmap::modifi
 		auto const point{state.point(i / static_cast<double>(steps))};
 		auto const *chunk{streamer.terrain_at(point.x, point.z)};
 		holed[i] = chunk != nullptr && chunk->data().hole_at(point.x, point.z) ? 1 : 0;
+		// on a bridge the ground is left alone as well
+		if (Bridges.Carrying(point))
+			holed[i] = 1;
 		under[i] = holed[i] == 0 && under_formation(formations, point) ? 1 : 0;
 	}
 	open_ways_out(under, holed, formations, state);
@@ -429,9 +433,10 @@ void RoadTool::shapeTerrain(bool const Remove)
 	std::vector<heightmap::modifier> modifiers;
 	std::size_t under_tracks{0}; // stretches left alone under the embankments of tracks
 	// a road removed shapes nothing, what it shaped before goes with the rest below
+	auto const bridges{BridgeDecks()};
 	for (auto const *road : pieces)
 		if (false == road->m_editorremoved)
-			addModifiers(*road, modifiers, under_tracks);
+			addModifiers(*road, bridges, modifiers, under_tracks);
 	// the parts of before go first: the structures may be elsewhere now
 	if (auto const old{modifiers_of(pieces, streamer.modifiers())}; false == old.empty())
 		streamer.remove_modifiers(old);
@@ -647,11 +652,16 @@ std::string file_safe(std::string Text)
 	return Text;
 }
 
+} // namespace
+
 // the folder is the scenery's own, so what's deleted from it is no other scenery's
 std::string structures_folder()
 {
 	return "editor_structures/" + file_safe(std::filesystem::path{Global.SceneryFile}.stem().string()) + "/";
 }
+
+namespace
+{
 
 structure_names names_of(road_node const &Road)
 {
@@ -806,7 +816,7 @@ std::size_t RoadTool::structuresRemove(std::vector<std::string> const &prefixes,
 	return old.size();
 }
 
-TAnimModel *RoadTool::structureWrite(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made)
+TAnimModel *RoadTool::WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made)
 {
 	std::error_code error;
 	std::filesystem::create_directories(Folder, error);
@@ -843,7 +853,7 @@ void RoadTool::structureFilesCleanup()
 	for (auto const &entry : std::filesystem::directory_iterator{folder, error})
 	{
 		auto const extension{entry.path().extension().string()};
-		if ((extension == ".t3d" || extension == ".e3d" || extension == ".holes" || extension == ".draft") && false == used.contains(entry.path().stem().string()))
+		if ((extension == ".t3d" || extension == ".e3d" || extension == ".holes" || extension == ".deck" || extension == ".draft") && false == used.contains(entry.path().stem().string()))
 			unused.push_back(entry.path());
 	}
 	for (auto const &path : unused)
@@ -964,7 +974,7 @@ void RoadTool::buildStructures(bool const Remove)
 	for (auto &one : made_ones)
 	{
 		groundOfStructure(one.made);
-		auto *model{structureWrite(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
+		auto *model{WriteStructure(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
 		if (model == nullptr)
 		{
 			refused.push_back(format(STR_C("%s: the model couldn't be written in %s"), one.name.c_str(), names.folder.c_str()));
@@ -1283,7 +1293,7 @@ void RoadTool::renderStructureKind()
 	item_tooltip(STR_C("What stands over each face along the track: an arch has a wall of its masonry, a viaduct and a span of girders a railing of steel, a culvert nothing"));
 }
 
-void RoadTool::renderStructureTextures()
+void RoadTool::RenderStructureTextures()
 {
 	auto &tool{toolState};
 	ImGui::SetNextItemWidth(120.0f);
@@ -1313,7 +1323,7 @@ void RoadTool::renderStructureOptions(road_node *Road)
 	ImGui::SeparatorText(STR_C("Structure under the track##roadprofile"));
 	ImGui::BeginGroup();
 	renderStructureKind();
-	renderStructureTextures();
+	RenderStructureTextures();
 	ImGui::EndGroup();
 	ImGui::SameLine();
 	crossing::options shown;

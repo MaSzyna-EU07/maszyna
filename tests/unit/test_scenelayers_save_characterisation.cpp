@@ -1531,6 +1531,20 @@ TEST_CASE("scenery layers save: the marked lines, the statements and the definit
 	compareWithKept(record);
 }
 
+TEST_CASE("scenery layers save: every line of a filled area is read, and none is left behind as it's written anew")
+{
+	Record record{"filled area", {}};
+	Statements const area{"# areas filled", "area fill1 seed 1", "clear 3.000", "rows 1 0", "points 1", "plants verge1 1 0 0 0.5 0.5 90 1 0", "outline 3 0 0 0 1 0 0 0 0 1", "template node", "end"};
+	std::string text{modelText("m1") + "\n"};
+	for (auto const &line : area)
+		text += "//$u " + line + "\n";
+	Scenery scenery{record, "filled area", {{"root.scn", text}}};
+	CHECK(Layers.marked(1, "//$u") == area);
+	Layers.mark(1, "//$u", {});
+	scenery.save("the area taken out");
+	CHECK(readFile(scenery.path("root.scn")).find("//$u") == std::string::npos);
+}
+
 // includes of templates --------------------------------------------------------------------------------------------------------
 
 TEST_CASE("scenery layers save: the includes of templates placed, changed and removed")

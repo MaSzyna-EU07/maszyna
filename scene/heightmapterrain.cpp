@@ -1197,7 +1197,15 @@ bool readWater(YAML::Node const &entry, std::vector<water_body> &waters)
 	if (auto const size{entry["size"]})
 		water.size = std::max(0.f, size.as<float>());
 	auto const outline{entry["outline"]};
-	auto const whole{outline && readOutline(outline, water.outline)};
+	auto whole{outline && readOutline(outline, water.outline)};
+	if (auto const levels{entry["levels"]}; levels && levels.IsSequence())
+		for (auto const &height : levels)
+			water.levels.push_back(height.as<double>());
+	if (false == water.levels.empty() && 2 * water.levels.size() != water.outline.size())
+	{
+		water.levels.clear();
+		whole = false;
+	}
 	if (false == isWhole(water))
 		return false;
 	waters.push_back(std::move(water));
@@ -1386,6 +1394,8 @@ void writeWater(YAML::Emitter &out, water_body const &water)
 	for (auto const &point : water.outline)
 		out << YAML::Flow << YAML::BeginSeq << point.x << point.y << YAML::EndSeq;
 	out << YAML::EndSeq;
+	if (false == water.levels.empty())
+		out << YAML::Key << "levels" << YAML::Value << YAML::Flow << water.levels;
 	out << YAML::EndMap;
 }
 
@@ -2232,6 +2242,47 @@ std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
 	}
 	for (std::size_t i = 1; i + 1 < ring.size(); ++i)
 		result.insert(result.end(), {ring[0], ring[i], ring[i + 1]});
+	return result;
+}
+
+double water_body::level_near(glm::dvec2 const &Place) const
+{
+	auto nearest{std::numeric_limits<double>::max()};
+	auto found{level};
+	for (std::size_t i = 0; i < levels.size(); ++i)
+		if (auto const distance{glm::distance(Place, 0.5 * (outline[i] + outline[outline.size() - 1 - i]))}; distance < nearest)
+		{
+			nearest = distance;
+			found = levels[i];
+		}
+	return found;
+}
+
+void water_body::move_to(double const Level)
+{
+	for (auto &along : levels)
+		along += Level - level;
+	level = Level;
+}
+
+std::vector<std::uint32_t> water_triangles(water_body const &Water)
+{
+	if (Water.levels.empty())
+		return triangulate(Water.outline);
+	// from pair to pair of the banks
+	std::vector<std::uint32_t> result;
+	auto const last{static_cast<std::uint32_t>(Water.outline.size() - 1)};
+	auto const add = [&Water, &result](std::uint32_t const A, std::uint32_t const B, std::uint32_t const C) {
+		if (cross(Water.outline[A], Water.outline[B], Water.outline[C]) >= 0.0)
+			result.insert(result.end(), {A, B, C});
+		else
+			result.insert(result.end(), {A, C, B});
+	};
+	for (std::uint32_t i = 1; i < Water.levels.size(); ++i)
+	{
+		add(i - 1, i, last - i);
+		add(i - 1, last - i, last - i + 1);
+	}
 	return result;
 }
 
