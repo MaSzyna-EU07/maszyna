@@ -206,7 +206,7 @@ glm::dmat4 cab_probe::model_to_probe() const
 	return glm::translate(glm::dmat4{1.0}, -glm::dvec3{m_center});
 }
 
-void cab_probe::setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle, glm::dvec3 const &Camera, glm::mat3 const &View) const
+void cab_probe::setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle, glm::dvec3 const &Camera, glm::mat3 const &View, bool const Lamplit) const
 {
 	if (false == ready(Vehicle))
 	{
@@ -220,7 +220,8 @@ void cab_probe::setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle,
 	Scene.cab_probe_view = glm::mat4{toprobe};
 	Scene.cab_probe_box = glm::vec4{m_extent, 1.f};
 	auto const levels{std::floor(std::log2(static_cast<float>(std::max(m_size, 1))))};
-	Scene.cab_probe_params = glm::vec4{Global.gfx_cabprobe_bounce, Global.gfx_cabprobe_reflections ? 1.f : 0.f, levels, 0.f};
+	auto const lampinambient{(Vehicle->InteriorLightLevel > 0.f) && (false == Lamplit)};
+	Scene.cab_probe_params = glm::vec4{Global.gfx_cabprobe_bounce, Global.gfx_cabprobe_reflections ? 1.f : 0.f, levels, lampinambient ? 1.f : 0.f};
 }
 
 void cab_probe::clear_scene(gl::scene_ubs &Scene)

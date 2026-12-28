@@ -1982,7 +1982,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		if (vp.main)
 		{
 			auto const *cab{Cab_Probe_Vehicle()};
-			m_cabprobe.setup_scene(scene_ubs, cab, m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()});
+			m_cabprobe.setup_scene(scene_ubs, cab, m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()}, m_cablamplit);
 			m_cabprobelit = (scene_ubs.cab_probe_box.w > 0.f);
 			if (m_cabprobelit)
 				scene_ubo->update(scene_ubs);

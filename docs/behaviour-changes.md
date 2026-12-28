@@ -696,7 +696,7 @@ existing data.
   screen that switches Spaces rather than the display mode, and a sharper or softer image by the resolution picked.
   Other systems don't change. Needs: nothing; the starter has the switch (MaSzyna-EU07/StarterNG#88).
 
-- **The materials of the `pbr` shaders look matte where they are matte** (`pbr`, `pbr_detail`, `pbr_parallax`, `pbr_coat`). In the
+- **The materials of the `pbr` shaders look matte where they are matte** (`pbr`, `pbr_detail`, `pbr_parallax`, `pbr_coat`; #1114). In the
   occupied cab with its probe (`gfx.cabprobe`) a rough surface reflects the windows and the walls as blurred as its roughness makes
   them, where it showed them nearly sharp, and its ambient light comes from the side it faces (the windows and the bright walls give
   more of it than the dark ones), where it was the same all around. Outside, a surface of a roughness above 0.3 reflects what the

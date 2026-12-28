@@ -63,6 +63,14 @@ vec4 ssr_trace(vec3 position, vec3 normal, vec3 direction, float roughness)
 	// the distance along the axis of the view changes with the ray: it ends in front of the near plane
 	float dw = (projection * vec4(direction, 0.0)).w;
 	float raylength = ssr_params.y;
+	float alpha = roughness * roughness;
+#ifdef PBR_SURFACE
+	// a rough surface keeps less than a twentieth of what is farther than this (the share below): a ray that ends there spends its
+	// steps on what is kept
+	float sharpness = scene_reflection_sharpness(roughness);
+	if (sharpness <= 0.0)
+		raylength = min(raylength, 4.4 * SCENE_REFLECTION_CONTACT / (2.0 * alpha));
+#endif
 	if (dw < 0.0)
 		raylength = min(raylength, (c0.w - near * 2.0) / -dw);
 	if (raylength <= 0.0)
@@ -157,11 +165,10 @@ vec4 ssr_trace(vec3 position, vec3 normal, vec3 direction, float roughness)
 	share *= 1.0 - smoothstep(ssr_params.z * 0.7, ssr_params.z, roughness);
 	// a ray towards the camera meets the backs of what the image shows
 	share *= 1.0 - smoothstep(0.4, 0.9, direction.z);
-	float alpha = roughness * roughness;
 #ifdef PBR_SURFACE
 	// what is farther than the contact is left to the blurred surroundings: its colour could be blurred, not its outline
 	float width = 2.0 * travelled * alpha / SCENE_REFLECTION_CONTACT;
-	share *= mix(1.0 / (1.0 + width * width), 1.0, scene_reflection_sharpness(roughness));
+	share *= mix(1.0 / (1.0 + width * width), 1.0, sharpness);
 #endif
 	if (share <= 0.0)
 		return vec4(0.0);

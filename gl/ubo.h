@@ -183,7 +183,8 @@ namespace gl
         // xyz half the size of the box of the cab, w 1 when the probe is there
         glm::vec4 cab_probe_box;
         // x the share of the light of the lamps the cab reflects which lights it again (gfx.cabprobe.bounce), y 1 when the cab reflects
-        // itself (gfx.cabprobe.reflections), z the last level of the mipmaps of the probe, w unused
+        // itself (gfx.cabprobe.reflections), z the last level of the mipmaps of the probe, w 1 when the
+        // ambient light of the cab holds the light of its lamp (it isn't among the lights)
         glm::vec4 cab_probe_params;
         // the drawing of the probe (cabprobe.glsl), set for it only: the lights of the cab (gfx::local_lights::cab_lights()), the
         // brightest first, each: xyz the light in the space of the probe, w 1 / its range squared (0: no more lights); rgb its light,

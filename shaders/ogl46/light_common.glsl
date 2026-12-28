@@ -932,9 +932,9 @@ vec3 cab_probe_reflection(vec3 surroundings, vec3 fragnormal, float roughness, v
     float reach = max(min(min(far.x, far.y), far.z), 0.0);
     vec3 lookup = position + direction * reach;
 #ifdef PBR_SURFACE
-    // the lobe of a surface widens fast with the roughness: at 0.4, the matte plastic of a desk, it is some 25 degrees wide, a texel of
-    // the last levels but two. a level linear in the roughness shows the windows there nearly sharp, as in a varnish
-    float level = sqrt(roughness) * cab_probe_params.z;
+    // the level whose texels are as wide as the lobe of the surface, about 2.5 times the square of the roughness (radians): some 25 degrees
+    // at 0.4, the matte plastic of a desk. a face of the probe is a quarter of the circle wide, a texel of its last level
+    float level = clamp(cab_probe_params.z + log2(max(2.5 * roughness * roughness, 1e-6) / 1.570796), 0.0, cab_probe_params.z);
 #else
     float level = roughness * cab_probe_params.z;
 #endif
@@ -1189,7 +1189,8 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     bool cabprobe = cab_probe_active();
     vec3 cabambient = fragcolor;
 #ifdef PBR_SURFACE
-    if (cabprobe)
+    // not with the light of the lamp of the cab in the ambient light (gfx.lights.cab no): it doesn't come from the windows
+    if (cabprobe && (cab_probe_params.w < 0.5))
         fragcolor *= cab_probe_ambient(fragnormal);
 #endif
     if (cabprobe)
