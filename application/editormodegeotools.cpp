@@ -53,18 +53,19 @@ void editor_mode::choose_geotools_page(geotools_page const Page)
 
 void editor_mode::render_geotools_options()
 {
+	using enum geotools_page;
 	switch (m_geotools_page)
 	{
-	case geotools_page::layers:
+	case layers:
 		render_map_layers();
 		break;
-	case geotools_page::insert:
+	case insert:
 		m_mapimport.Render();
 		break;
-	case geotools_page::photos:
+	case photos:
 		m_photos.RenderPage();
 		break;
-	case geotools_page::verge:
+	case verge:
 		m_verge.RenderPage();
 		break;
 	}

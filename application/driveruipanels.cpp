@@ -632,13 +632,13 @@ timetable_panel::render() {
     if( false == is_open ) { return; }
     if( true  == text_lines.empty() ) { return; }
     if( m_card ) {
-        ImGui::PushFont( ui_layer::font_mono );
+        ImGui::PushFont( ui_look::font_mono );
         renderCard();
         ImGui::PopFont();
         return;
     }
 
-	ImGui::PushFont(ui_layer::font_mono);
+	ImGui::PushFont(ui_look::font_mono);
 
     auto flags =
         ImGuiWindowFlags_NoFocusOnAppearing
@@ -851,7 +851,7 @@ debug_panel::render() {
 #endif
     if( false == is_open ) { return; }
 
-	ImGui::PushFont(ui_layer::font_mono);
+	ImGui::PushFont(ui_look::font_mono);
 
     auto flags =
         ImGuiWindowFlags_NoFocusOnAppearing
@@ -911,8 +911,7 @@ debug_panel::render() {
         // toggles
         ImGui::Separator();
         ui::host_only const hostonly;
-        bool flag = DebugModeFlag;
-        if (ImGui::Checkbox("Debug Mode", &flag)) {
+        if (bool flag = DebugModeFlag; ImGui::Checkbox("Debug Mode", &flag)) {
             command_relay commandrelay;
             commandrelay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
         }

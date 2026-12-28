@@ -103,7 +103,7 @@ std::string const next{"\nevent next multiple 0 none other endevent\n"};
 
 TEST_CASE("the faults found in the sceneries are told at their places, and their proposals put them right") {
 	std::vector<Fault> const faults{
-	    // linia053_wrzosy/tlk62104.ctr:22 and 75
+	    // of linia053_wrzosy/tlk62104.ctr, in the lines 22 and 75
 	    {"event a multiple 5 none b" + next, 1, "b", "\"endevent\" is missing", "event a multiple 5 none b endevent" + next},
 	    {"event t:event2 multiple 0 none a b //note\n" + next, 1, "b", "\"endevent\" is missing", "event t:event2 multiple 0 none a b endevent //note\n" + next},
 	    // l053_wieczor_events.ctr:1190, 10-posers.scm:64
@@ -864,8 +864,8 @@ TEST_CASE("a template is written as a script in its own file, saved as a new one
 	CHECK(question->Active);
 	window.ChooseTemplateUse(1);
 	// a name which another content has, or which is none, isn't taken
-	for (auto const *const name : {"tpl/cell.inc", "tpl/two words.inc", "tpl/cell", "", "../cell", "\\\\server\\share\\cell", "con"}) {
-		window.NameNewTemplate(name);
+	for (auto const *const refused : {"tpl/cell.inc", "tpl/two words.inc", "tpl/cell", "", "../cell", R"(\\server\share\cell)", "con"}) {
+		window.NameNewTemplate(refused);
 		CHECK(window.NewTemplateFault() != "");
 	}
 	writeBytes(scenery / "tpl" / "taken.inc", cellTemplate);
@@ -1430,7 +1430,7 @@ TEST_CASE("two templates changed in one map before a save have two names, and an
 	auto const path{scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07"};
 	package_tool::Document document;
 	REQUIRE(document.Open(path) == "");
-	auto const definition{[&document, &scenery](std::string const &place) {
+	auto const definition{[&document, &scenery](std::string_view const place) {
 		auto const &info{document.Prefabs().Template("tpl/cell.inc")};
 		REQUIRE(info.definition.has_value());
 		auto body{world_source_prefab_records::BodyOf(*info.definition)};

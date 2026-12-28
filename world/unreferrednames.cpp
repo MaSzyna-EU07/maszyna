@@ -78,7 +78,7 @@ std::string nextWord(std::string_view const text, std::size_t &at) {
 
 } // namespace
 
-bool AnyModel(std::string_view const Text, std::function<bool(std::string_view)> const &Test) {
+bool AnyModel(std::string_view const Text, function_ref<bool(std::string_view)> const Test) {
 	// the four words ahead: node, its ranges and its name
 	std::array<std::string, 4> ahead;
 	std::size_t at{0};

@@ -3875,7 +3875,7 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
     auto drawRange { mainDrawRange().load() };
     if( drawRange <= 0.f ) {
         // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
-        drawRange = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
+        drawRange = Global.BaseDrawRange * Global.fDistanceFactor;
     }
     auto const ring { static_cast<double>( drawRange ) + EU07_SECTIONSIZE };
     auto const edgeDistance = [ &Point ]( basic_section const &Section ) {

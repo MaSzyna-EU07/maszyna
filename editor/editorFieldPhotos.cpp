@@ -145,8 +145,7 @@ std::span<std::uint8_t const> exifBlock(std::span<std::uint8_t const> const Jpeg
 		auto const length{static_cast<std::size_t>(Jpeg[at + 2]) << 8 | Jpeg[at + 3]};
 		if (length < 2)
 			return {};
-		auto const body{Jpeg.subspan(at + 4, std::min(length - 2, Jpeg.size() - at - 4))};
-		if (Jpeg[at + 1] == 0xE1 && body.size() > mark.size() && std::ranges::equal(body.first(mark.size()), mark))
+		if (auto const body{Jpeg.subspan(at + 4, std::min(length - 2, Jpeg.size() - at - 4))}; Jpeg[at + 1] == 0xE1 && body.size() > mark.size() && std::ranges::equal(body.first(mark.size()), mark))
 			return body.subspan(mark.size());
 		at += 2 + length;
 	}
@@ -173,8 +172,7 @@ std::optional<double> numberAfter(std::string_view const Text, std::string_view 
 	if (from == std::string_view::npos)
 		return std::nullopt;
 	double value{0.0};
-	auto const *end{Text.data() + Text.size()};
-	if (std::from_chars(Text.data() + from, end, value).ec != std::errc{} || false == std::isfinite(value))
+	if (auto const *const end{Text.data() + Text.size()}; std::from_chars(Text.data() + from, end, value).ec != std::errc{} || false == std::isfinite(value))
 		return std::nullopt;
 	return value;
 }
@@ -183,8 +181,7 @@ std::optional<double> numberAfter(std::string_view const Text, std::string_view 
 // screen, so away from what the camera sees). the notes are a block of their own, "MM" with a directory after a short header
 std::optional<double> applePitch(std::string_view const Notes)
 {
-	static constexpr std::string_view mark{"Apple iOS\0", 10};
-	if (Notes.size() < 16 || false == Notes.starts_with(mark) || Notes.substr(12, 2) != "MM")
+	if (constexpr std::string_view mark{"Apple iOS\0", 10}; Notes.size() < 16 || false == Notes.starts_with(mark) || Notes.substr(12, 2) != "MM")
 		return std::nullopt;
 	std::vector<std::uint8_t> const bytes(Notes.begin(), Notes.end());
 	TiffReader const reader{bytes};

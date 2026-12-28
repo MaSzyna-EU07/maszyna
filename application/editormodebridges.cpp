@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
+#include "utilities/functionref.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 
@@ -89,7 +90,7 @@ void addRoads(std::vector<Box> const &Bridges, std::vector<Way> &Out)
 {
 	for (auto const *road : simulation::Roads.sequence())
 	{
-		if (road == nullptr)
+		if (road == nullptr || road->m_editorremoved)
 			continue;
 		auto const &state{road->definition()};
 		Box box;
@@ -101,14 +102,14 @@ void addRoads(std::vector<Box> const &Bridges, std::vector<Way> &Out)
 		for (int i = 0; i <= steps; ++i)
 		{
 			auto const share{static_cast<double>(i) / steps};
-			Out.push_back({state.point(share) - glm::dvec3{0.0, underSurface, 0.0}, 0.5 * state.span(share), false});
+			Out.emplace_back(state.point(share) - glm::dvec3{0.0, underSurface, 0.0}, 0.5 * state.span(share), false);
 		}
 	}
 }
 
 std::vector<double> stationsOf(bridge_plan::Deck const &Deck)
 {
-	std::vector<double> stations{0.0};
+	std::vector stations{0.0};
 	for (std::size_t i = 1; i < Deck.line.size(); ++i)
 		stations.push_back(stations.back() + glm::distance(glm::dvec2{Deck.line[i - 1].x, Deck.line[i - 1].z}, glm::dvec2{Deck.line[i].x, Deck.line[i].z}));
 	return stations;
@@ -132,7 +133,7 @@ std::vector<std::vector<Carried>> carriedBy(bridge_plan::Deck const &Deck, std::
 		{
 			auto const nearest{std::ranges::min_element(stations, {}, [&spot](double const Station) { return std::abs(Station - spot->along); })};
 			if (std::abs(*nearest - spot->along) <= pointStep)
-				found[static_cast<std::size_t>(nearest - stations.begin())].push_back({way, spot->beside});
+				found[static_cast<std::size_t>(nearest - stations.begin())].emplace_back(way, spot->beside);
 		}
 	for (auto &ways : found)
 	{
@@ -218,7 +219,7 @@ std::vector<std::pair<double, double>> spansOf(std::vector<std::vector<Carried>>
 }
 
 // the deck level with the ground of its ends; false: there's none
-bool onGround(bridge_plan::Deck &Deck, std::function<bool(glm::dvec2 const &, double &)> const &Ground)
+bool onGround(bridge_plan::Deck &Deck, function_ref<bool(glm::dvec2 const &, double &)> const Ground)
 {
 	double constexpr past{1.0}; // m, the ground of the banks rather than of the slope under the bridge
 	auto const count{Deck.line.size()};
@@ -242,7 +243,7 @@ bool onGround(bridge_plan::Deck &Deck, std::function<bool(glm::dvec2 const &, do
 
 // the deck of a bridge along the axis of the map, under what goes over it, or on the ground of its ends where nothing does; none
 // where there's no ground. What goes over it runs along it from end to end, what only crosses it is under it
-std::optional<bridge_plan::Deck> deckOf(MapImport::Bridge const &Of, std::vector<Way> const &Ways, std::function<bool(glm::dvec2 const &, double &)> const &Ground, bridge_plan::Carries &What)
+std::optional<bridge_plan::Deck> deckOf(MapImport::Bridge const &Of, std::vector<Way> const &Ways, function_ref<bool(glm::dvec2 const &, double &)> const Ground, bridge_plan::Carries &What)
 {
 	double constexpr step{2.0}; // m, near enough for the deck to follow the bends of a road
 	double constexpr mostWider{2.0}; // m, the map isn't that far off
@@ -409,7 +410,7 @@ std::vector<bridge_plan::GroundPoint> editor_mode::open_under_bridge(bridge_plan
 			changed = true;
 		}
 		if (changed)
-			ground.push_back({place, before, Height});
+			ground.emplace_back(place, before, Height);
 		return changed;
 	});
 	return ground;

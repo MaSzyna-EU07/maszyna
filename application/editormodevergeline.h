@@ -76,7 +76,7 @@ inline std::vector<glm::dvec2> PathOnward(TTrack const &track, std::vector<glm::
 // the points carried on over the tracks joined to the last one, straight on through the switches
 inline void WalkOn(TTrack const *track, std::vector<glm::dvec2> &points, double const most)
 {
-	std::set<TTrack const *> passed{track};
+	std::set passed{track};
 	auto length{0.0};
 	while (track != nullptr && length < most)
 	{

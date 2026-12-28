@@ -204,7 +204,7 @@ bool passedOver(std::string const &text) {
 body_piece recordOf(world_source_record::Piece const &piece, std::size_t const ahead) {
 	world_source_binary::FieldWriter fields;
 	world_source_record::Write(fields, *piece.record);
-	auto const bytes{fields.Bytes()};
+	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	body_piece record;
 	record.tag = reader.U32();
@@ -484,8 +484,8 @@ std::string readIncluded(included_body const &body, std::span<std::string const>
 }
 
 // whether the parser leaves the include of the file out: the traction (tr/, tra/) with loadtraction off
-bool leftOut(std::string const &file) {
-	return false == Global.bLoadTraction && (file.find("tr/") != std::string::npos || file.find("tra/") != std::string::npos);
+bool leftOut(std::string_view const file) {
+	return false == Global.bLoadTraction && (file.find("tr/") != std::string_view::npos || file.find("tra/") != std::string_view::npos);
 }
 
 // whether treegenx.classic rewrites the file into a tree of TreeGenX: one of the files trees::classic_tree_node() takes. the text way
@@ -521,7 +521,8 @@ std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const
 		return nullptr;
 	}
 	auto made{std::make_unique<included_statement>(where, std::move(directive), std::move(name), instance, onDisk.has_value())};
-	if (reason = readIncluded(*body, instance.parameters, *made, where); false == reason.empty())
+	reason = readIncluded(*body, instance.parameters, *made, where);
+	if (false == reason.empty())
 		return nullptr;
 	return made;
 }
@@ -553,7 +554,8 @@ std::unique_ptr<Statement> includeOfRecords(std::string file, std::vector<std::s
 	}
 	auto const body{kept(store.bodies, stored, [&stored]() { return readStored(FileOnDiskQuiet(stored)); })};
 	auto made{std::make_unique<included_statement>(where, IncludeDirective(file, parameters), std::move(name), std::nullopt, false)};
-	if (reason = readIncluded(*body, parameters, *made, where); false == reason.empty())
+	reason = readIncluded(*body, parameters, *made, where);
+	if (false == reason.empty())
 		return nullptr;
 	return made;
 }
@@ -1024,7 +1026,7 @@ void Count(Statement const &Made) {
 	if (auto const found{store.done.loaded.find(Made.Kind())}; found != store.done.loaded.end())
 		++found->second;
 	else
-		store.done.loaded.emplace(Made.Kind(), 1);
+		store.done.loaded.try_emplace(std::string{Made.Kind()}, 1);
 }
 
 std::unique_ptr<Statement> IncludeOfRecords(std::string File, Origin const &Where, std::string &Reason) {
@@ -1099,7 +1101,7 @@ void KeepFromStreaming(std::span<std::string const> const Names) {
 namespace {
 
 // calls Visit with each statement of the region
-void eachStatement(ReadRegion const &region, std::function<void(Statement &)> const &visit) {
+void eachStatement(ReadRegion const &region, function_ref<void(Statement &)> const visit) {
 	for (auto const &run : region.runs) {
 		for (auto const &statement : run.statements)
 			visit(*statement);
@@ -1119,8 +1121,8 @@ LeftModels ModelsLeft(std::span<std::unique_ptr<ReadRegion> const> const Regions
 	return left;
 }
 
-void VisitStatements(ReadRegion const &Region, std::function<bool(Statement const &)> const &Wanted, std::function<void()> const &Begin,
-                     std::function<void(Statement &)> const &Make) {
+void VisitStatements(ReadRegion const &Region, function_ref<bool(Statement const &)> const Wanted, function_ref<void()> const Begin,
+                     function_ref<void(Statement &)> const Make) {
 	for (auto const &run : Region.runs) {
 		if (std::ranges::none_of(run.statements, [&Wanted](std::unique_ptr<Statement> const &statement) { return Wanted(*statement); }))
 			continue;

@@ -139,7 +139,7 @@ void cab_probe::setup_drawing(gl::scene_ubs &Scene, std::vector<gfx::local_light
 			continue;
 		}
 		auto const &light{Lights[idx]};
-		// as the light buffer has it (Write_Local_Light()): the shading takes the light to end at 1 / sqrt(quadratic)
+		// as the light buffer has it (gfx::WriteLocalLight()): the shading takes the light to end at 1 / sqrt(quadratic)
 		Scene.cab_probe_lamp[idx] = glm::vec4{light.local - m_center, 1.f / sq(std::max(light.source.range, 0.01f))};
 		Scene.cab_probe_lamp_cone[idx] = glm::vec4{light.local_direction, light.source.cos_outer};
 		Scene.cab_probe_lamp_shape[idx] = glm::vec4{light.source.cos_inner, (light.source.soft_falloff ? -light.source.radius : light.source.radius), 0.f, 0.f};

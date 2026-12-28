@@ -81,7 +81,7 @@ public:
 	void TakeCompletion(std::size_t place);
 	// what was asked of a name which isn't in the script: where it is defined (F12), what uses it, or a line of another file
 	struct Asked {
-		enum class What : std::uint8_t { definition, uses, line };
+		enum class What : std::uint8_t { definition, uses, lineOfFile };
 		What what{What::definition};
 		std::string name;
 		std::string file;

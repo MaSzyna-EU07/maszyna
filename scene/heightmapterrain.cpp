@@ -1030,7 +1030,7 @@ bool isWhole(modifier const &Modifier)
 }
 
 // the first thing which couldn't be read is the one told of
-void noteUnread(std::string *Unread, std::string const &What)
+void noteUnread(std::string *Unread, std::string_view const What)
 {
 	if (Unread != nullptr && Unread->empty())
 		*Unread = What;

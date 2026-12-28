@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include <functional>
+#include <optional>
 
 #include "utilities/Classes.h"
 #include "utilities/transparenthash.h"
@@ -266,6 +267,7 @@ public:
     struct destination_data {
         TSubModel *sign { nullptr }; // submodel mapped with replacable texture -4
         bool has_light { false }; // the submodel was originally configured with self-illumination attribute
+        std::optional<bool> electronic; // the kind of the sign, when the .mmd gives it (destinationsigntype:)
         material_handle destination { null_handle }; // most recently assigned non-blank destination texture
         material_handle destination_off { null_handle }; // blank destination sign
         std::string background; // potential default background texture override
@@ -279,6 +281,8 @@ public:
         std::shared_ptr<script_screen> background_sign; // the script screen which drew the blank sign, when a script draws it
     // methods
         void deserialize( cParser &Input );
+        // an electronic sign goes blank without power. without the kind in the .mmd a sign with a light of its own is one
+        bool is_electronic() const { return electronic.value_or( has_light ); }
     private:
         bool deserialize_mapping( cParser &Input );
     };

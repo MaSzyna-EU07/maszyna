@@ -84,6 +84,7 @@ std::vector<basic_event::ConditionTest>
 basic_event::event_conditions::Read( cParser &Input ) {
     // przetwarzanie warunków, wspólne dla Multiple i UpdateValues
 
+    using enum test_kind;
     std::vector<ConditionTest> tests;
     std::string token;
     while( true == Input.getTokens()
@@ -92,22 +93,22 @@ basic_event::event_conditions::Read( cParser &Input ) {
 
         auto &test { tests.emplace_back() };
         if( token == "trackoccupied" ) {
-            test.kind = test_kind::trackOccupied;
+            test.kind = trackOccupied;
         }
         else if( token == "trackfree" ) {
-            test.kind = test_kind::trackFree;
+            test.kind = trackFree;
         }
         else if( token == "propability" || token == "probability") { //remove propability in few years after changing old scenery scripts 01.2021
-            test.kind = test_kind::probability;
+            test.kind = probability;
             Input.getTokens();
             Input >> test.probability;
         }
         else if( token == "memcompare" ) {
-            test.kind = test_kind::memCompare;
+            test.kind = memCompare;
             readMemCompare( test, Input );
         }
         else if( token == "memcompareex" ) {
-            test.kind = test_kind::memCompareEx;
+            test.kind = memCompareEx;
             readMemCompareEx( test, Input );
         }
         else {
@@ -164,14 +165,14 @@ basic_event::event_conditions::loadMemCompare( ConditionTest const &Test ) {
         memcompare_text = *Test.text;
         flags |= flags::text;
     }
-    if( Test.value1 ) {
+    if( Test.value1.has_value() ) {
         if( extended ) {
             memcompare_value1_operator = comparison_operator_from_string( Test.value1Operator );
         }
         memcompare_value1 = *Test.value1;
         flags |= flags::value1;
     }
-    if( Test.value2 ) {
+    if( Test.value2.has_value() ) {
         if( extended ) {
             memcompare_value2_operator = comparison_operator_from_string( Test.value2Operator );
         }

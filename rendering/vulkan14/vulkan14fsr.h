@@ -43,6 +43,7 @@ class Fsr
 		image *depth{nullptr}; // reverse z
 		image *motion{nullptr}; // the velocities to the last frame, in parts of the image (uv), without the offset of the frame
 		image *exposure{nullptr}; // 1x1, the exposure the tonemapping applies; null: fsr works it out itself
+		image *reactive{nullptr}; // 0..1, how little of the history a pixel is to take (gfx.upscaler.reactivemask); null: none
 		image *output{nullptr}; // the size of the window
 		// the offset of the projection of the frame in pixels of the colour, along its columns and rows
 		glm::vec2 jitter{0.f};
@@ -70,7 +71,8 @@ class Fsr
 	bool Available() const;
 	// the size the scene is drawn at for the window of the size output and the part scale of it (1: the native anti-aliasing), kept
 	// within the ratios of the quality modes of fsr; the context of fsr is made here for them. false: it can't upscale to output
-	bool Plan(glm::ivec2 const &output, float scale, glm::ivec2 &render);
+	// with frames on the gpu the context there before goes once it's past value of the timeline (deletions)
+	bool Plan(glm::ivec2 const &output, float scale, glm::ivec2 &render, deletion_queue *deletions = nullptr, std::uint64_t value = 0);
 	// for the sizes planned: the bias of the mipmaps of the textures of the scene, the number of the offsets the jitter goes through
 	float LodBias() const;
 	std::uint32_t JitterPhases() const;
