@@ -12,7 +12,11 @@ http://mozilla.org/MPL/2.0/.
 
 namespace simulation {
 
-sound_overridemap Sound_overrides;
+sound_overridemap &Sound_overrides()
+{
+	static sound_overridemap instance;
+	return instance;
+}
 sound_table Sounds;
 
 } // simulation

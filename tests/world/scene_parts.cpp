@@ -23,7 +23,11 @@
 
 // the engine's extern globals, declared in the headers; they can't be const
 map::objects map::Objects; // NOSONAR(cpp:S5421)
-scene::ClassicGrassGround scene::GrassGround; // NOSONAR(cpp:S5421)
+scene::ClassicGrassGround &scene::GrassGround()
+{
+	static scene::ClassicGrassGround instance;
+	return instance;
+}
 event_manager simulation::Events; // NOSONAR(cpp:S5421)
 bool simulation::is_ready{false}; // NOSONAR(cpp:S5421)
 

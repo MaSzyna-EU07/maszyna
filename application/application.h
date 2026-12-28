@@ -151,6 +151,11 @@ private:
 	// inactivepause: the simulation stops while no window of the application has the focus
 	void update_focus_pause();
     int run_crashgui();
+    void init_screens();
+    bool update_mode();
+    double take_commands( command_queue::commands_map &commands, int &remaining );
+    void finish_network_frame( command_queue::commands_map const &commands, double const sync, double const masterSync, double const startTime );
+    void take_queued_screenshot();
     // the mode whose interface is drawn: the active one, or the loading screen while the simulation isn't ready to be shown
     application_mode const &shownMode() const;
 // members

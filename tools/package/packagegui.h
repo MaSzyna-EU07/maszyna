@@ -155,10 +155,14 @@ private:
 	void drawSaveNotes();
 	bool viewShown(View view) const;
 	void drawScript(Area const &area);
+	// the tree of a map beside the script, which gets what is left of the area; false where no script is chosen there
+	bool drawScriptTree(Area &script);
+	// what the script shown is, for its heading
+	char const *scriptKind() const;
 	void selectRegion(std::size_t region);
 	// of a text file: that it can only be viewed, and its conversion
 	void drawTextFileNote(Area const &area);
-	void showStatement(std::string const &words);
+	void showStatement(std::string_view words);
 	void drawConvertQuestion();
 	void drawConverted();
 	// the script made of the document anew

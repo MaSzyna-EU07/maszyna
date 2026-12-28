@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stop_token>
 #include <string_view>
@@ -251,16 +252,15 @@ void make_tile( chunk_state &Chunks, std::size_t const Tile ) {
         nodedata.range_max = record.range_max;
         nodedata.range_min = record.range_min;
         nodedata.type = "model";
-        auto *instance { new TAnimModel( nodedata ) };
+        auto instance { std::make_unique<TAnimModel>( nodedata ) };
         instance->Angles( record.angles );
         instance->Scale( record.scale );
         auto &twin { twins[ { record.model, record.skin } ] };
         instance->Load( Chunks.store.name( record.model ), Chunks.store.name( record.skin ), twin, nullptr, nullptr, record.transition );
         if( instance->Model() == nullptr ) {
-            delete instance;
             continue;
         }
-        if( twin == nullptr ) { twin = instance; }
+        if( twin == nullptr ) { twin = instance.get(); }
         if( auto const *placement { world_geometry::session_scenery_placement() }; placement != nullptr ) {
             // as the load places an instance of the scenery (place_instance() of the serializer)
             instance->location( placement->place( record.location ) );
@@ -269,8 +269,8 @@ void make_tile( chunk_state &Chunks, std::size_t const Tile ) {
         else {
             instance->location( record.location );
         }
-        Region->insert( instance );
-        made.push_back( instance );
+        Region->insert( instance.get() );
+        made.push_back( instance.release() );
     }
     // what was put into the scene now isn't a statement of the scenery file (scene::basic_region::note_insert)
     Region->take_insert();
@@ -385,6 +385,8 @@ void make_statement( surroundings_stream &Stream, stream_tile &Tile, world_load:
     // of a region of the logic, what places and what only shows: the rest was made with the scenery
     if( Tile.logic && false == ( Statement.Shows() || Statement.Places() ) ) { return; }
     if( Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] == kind_once ) { return; }
+    // a model the scenery refers to since it was compiled stands already (state_serializer::make_surroundings_models())
+    if( world_load::MadeAtStart( Statement ) ) { return; }
     state_serializer::tile_made made;
     made.again = Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] != kind_unknown;
     auto &region { *Region };
@@ -459,17 +461,17 @@ void make_tiles( surroundings_stream &Stream, std::optional<std::chrono::steady_
 }
 
 // the file of a tile read: to be made, if the camera still wants the tile
-void accept_read( surroundings_stream &Stream, std::size_t const Index, std::unique_ptr<world_load::ReadRegion> Region ) {
+void accept_read( surroundings_stream &Stream, std::size_t const Index, std::unique_ptr<world_load::ReadRegion> Read ) {
 
     auto &tile { Stream.tiles[ Index ] };
     ++Stream.reads;
     if( false == tile.request.Read() ) { return; }
-    if( false == Region->failure.empty() ) {
+    if( false == Read->failure.empty() ) {
         // it stays asked for, with nothing made of it, so that it isn't read again and again
-        ErrorLog( std::format( R"(Bad scenario: the tile of the surroundings "{}/{}" can't be read: {})", tile.package, tile.file, Region->failure ) );
+        ErrorLog( std::format( R"(Bad scenario: the tile of the surroundings "{}/{}" can't be read: {})", tile.package, tile.file, Read->failure ) );
         return;
     }
-    tile.region = std::move( Region );
+    tile.region = std::move( Read );
     Stream.making.push_back( Index );
 }
 
@@ -694,10 +696,31 @@ void add_surroundings( std::string const &Package, std::vector<std::string> cons
     }
 }
 
+std::vector<std::pair<std::string, std::string>> SurroundingsFiles() {
+
+    std::vector<std::pair<std::string, std::string>> files;
+    for( auto const &tile : state().stream.tiles ) {
+        files.emplace_back( tile.package, tile.file );
+    }
+    return files;
+}
+
+void leave_out_surroundings( std::vector<std::size_t> const &Places ) {
+
+    auto &stream { state().stream };
+    for( auto const place : Places | std::views::reverse ) {
+        auto const offset { static_cast<std::ptrdiff_t>( place ) };
+        stream.tiles.erase( stream.tiles.begin() + offset );
+        stream.middles.erase( stream.middles.begin() + offset );
+        stream.sides.erase( stream.sides.begin() + offset );
+        stream.loaded.erase( stream.loaded.begin() + offset );
+    }
+}
+
 void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions ) {
 
     auto &stream { state().stream };
-    for( auto &region : Regions ) {
+    for( auto const &region : Regions ) {
         auto const shows { std::ranges::any_of( region->runs, []( world_load::ReadRegion::Run const &Run ) {
             return std::ranges::any_of( Run.statements, []( std::unique_ptr<world_load::Statement> const &Statement ) { return Statement->Shows(); } ); } ) };
         if( false == shows ) { continue; }

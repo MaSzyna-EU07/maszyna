@@ -161,6 +161,7 @@ TEST_CASE("network server: a command with a parameter which isn't a finite numbe
 }
 
 TEST_CASE("network server: a command which is the host's isn't taken from a client, the others of the message are") {
+	using enum user_command;
 	ready_to_load const ready;
 	test_server server;
 	auto const peer{std::make_shared<test_connection>()};
@@ -168,14 +169,14 @@ TEST_CASE("network server: a command which is the host's isn't taken from a clie
 
 	auto message{commands()};
 	auto const good{message.commands.at(0).front()};
-	for (auto const given : {user_command::setweather, user_command::setdatetime, user_command::timejump, user_command::queueevent, user_command::debugtoggle, user_command::quitsimulation, user_command::viewturn}) {
+	for (auto const given : {setweather, setdatetime, timejump, queueevent, debugtoggle, quitsimulation, viewturn}) {
 		auto wrong{good};
 		wrong.command = given;
 		message.commands[0].push_back(wrong);
 		// alone for its recipient
 		message.commands[7].push_back(wrong);
 	}
-	for (auto const given : {user_command::pausetoggle, user_command::entervehicle, user_command::trainbrakefullservice}) {
+	for (auto const given : {pausetoggle, entervehicle, trainbrakefullservice}) {
 		auto taken{good};
 		taken.command = given;
 		message.commands[0].push_back(taken);
@@ -188,10 +189,10 @@ TEST_CASE("network server: a command which is the host's isn't taken from a clie
 	auto const taken{server.pop_commands()};
 	REQUIRE(taken.size() == 1);
 	REQUIRE(taken.at(0).size() == 8);
-	CHECK(taken.at(0)[0].command == user_command::hornlowactivate);
-	CHECK(taken.at(0)[1].command == user_command::pausetoggle);
-	CHECK(taken.at(0)[2].command == user_command::entervehicle);
-	CHECK(taken.at(0)[3].command == user_command::trainbrakefullservice);
+	CHECK(taken.at(0)[0].command == hornlowactivate);
+	CHECK(taken.at(0)[1].command == pausetoggle);
+	CHECK(taken.at(0)[2].command == entervehicle);
+	CHECK(taken.at(0)[3].command == trainbrakefullservice);
 }
 
 // commands with a text of the length given, for a recipient of their own

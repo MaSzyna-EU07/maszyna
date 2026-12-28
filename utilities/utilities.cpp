@@ -40,7 +40,8 @@ Copyright (C) 2007-2014 Maciej Cierniak
 
 
 
-// GE#671: This shouldn't be in Globals?
+// the modes the program is in now, which change as it runs, so they stand apart from the settings of Globals. eu07.ini gives
+// two of them the value they start with (freefly, debugmode)
 bool DebugModeFlag = false;
 bool FreeFlyModeFlag = false;
 bool EditorModeFlag = false;
@@ -1561,8 +1562,6 @@ bool contains(std::string_view const String, char Character)
 }
 
 // helper, restores content of a 3d vector from provided input stream
-// GE#671: review and clean up the helper routines, there's likely some redundant ones
-
 glm::dvec3 LoadPoint(cParser &Input)
 {
 	// pobranie współrzędnych punktu
@@ -1575,34 +1574,34 @@ glm::dvec3 LoadPoint(cParser &Input)
 // extracts a group of tokens from provided data stream, returns one of them picked randomly
 std::string deserialize_random_set(cParser &Input, char const *Break)
 {
+	auto tokens{deserialize_shuffled_set(Input, Break)};
+	// an empty set shouldn't ever get here but, eh
+	return tokens.empty() ? std::string{} : std::move(tokens.front());
+}
+
+// extracts a group of tokens from provided data stream, returns all of them, the one picked randomly first
+std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Break)
+{
 
 	auto token{Input.getToken<std::string>(true, Break)};
 	std::ranges::replace(token, '\\', '/');
 	if (token != "[")
 	{
 		// simple case, single token
-		return token;
+		return {token};
 	}
 	// if instead of a single token we've encountered '[' this marks a beginning of a random set
-	// we retrieve all entries, then return a random one
+	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;
 	while ((token = deserialize_random_set(Input, Break)) != "" && token != "]")
 	{
 		tokens.emplace_back(token);
 	}
-	if (false == tokens.empty())
-	{
-		// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
-		// leaves the engine to the load, which draws the same sets
-		if (false == cParser::ReadingAhead())
-			std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
-		return tokens.front();
-	}
-	else
-	{
-		// shouldn't ever get here but, eh
-		return "";
-	}
+	// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
+	// leaves the engine to the load, which draws the same sets
+	if (false == tokens.empty() && false == cParser::ReadingAhead())
+		std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
+	return tokens;
 }
 
 // returns hash of provided string, combined with provided seed

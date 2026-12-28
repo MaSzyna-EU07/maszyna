@@ -64,6 +64,7 @@ namespace scene {
 class shape_node;
 }
 
+class model_box;
 class TModel3d;
 struct ParsedTextModel;
 namespace eu07m {
@@ -210,6 +211,8 @@ public:
 	std::string pName; // robocza nazwa
 public:
 	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Trianglevertices ) const;
+	// the positions of the vertices of the submodel, in its space
+	gfx::position_array geometry_positions() const;
 	void RaAnimation(TAnimType a);
 	void RaAnimation(glm::mat4 &m, TAnimType a);
 	// the transform of the submodel from the root of the model, with the animations of the instance drawn (iInstance), in the order the
@@ -260,6 +263,9 @@ public:
     inline float4x4 const * GetMatrix() const { return fMatrix; };
     // returns offset vector from root
     glm::vec3 offset( float const Geometrytestoffsetthreshold = 0.f ) const;
+    // adds what is seen of the submodel and of its children to the box, from root, turned and moved by the animations of the instance
+    // (iInstance). offset() gives the pivot, which may be far from it
+    void box( model_box &Box );
     inline void Hide() { iVisible = 0; };
 
     void create_geometry( std::size_t &Indexoffset, std::size_t &Vertexoffset, gfx::geometrybank_handle const &Bank );
@@ -353,6 +359,7 @@ private:
     bool m_lodboundsfound { false };
     bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
+    std::uint32_t m_shapeversion { 0 }; // see ShapeVersion()
     std::vector<skinning::skin> m_skins; // of an EU07M model, the skinned submodels refer to them
     std::vector<animation::clip> m_clips; // of an EU07M model, the nodes are the submodels of the same index
     std::vector<animation::channel> m_channels; // of an EU07M model
@@ -412,6 +419,14 @@ public:
     std::uint32_t state_version() const {
         return m_stateversion; }
     void state_changed() {
+        ++m_stateversion;
+        ++m_shapeversion; }
+    // the version of the submodels themselves: their tree, places, geometry and kinds. it stays the same as what is drawn with the
+    // model sets their state before each draw (StateSet()), so what depends on the submodels alone can be kept from frame to frame
+    std::uint32_t ShapeVersion() const {
+        return m_shapeversion; }
+    // the state of the submodels is set for a draw: their lights, animations and visibility, and nothing else of them
+    void StateSet() {
         ++m_stateversion; }
     std::vector<skinning::skin> const & skins() const {
         return m_skins; }
@@ -476,6 +491,8 @@ public:
 	// for the editor: the submodel put back among the children of Parent, after Previous, or as the first child when Previous is none
 	void LinkEditorSubmodel(TSubModel &Submodel, TSubModel &Parent, TSubModel *Previous);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
+	// the model from the text of a .t3d made by the code, with no file behind it; Name is what the log and NameGet() call it
+	bool LoadFromText(std::string const &Name, std::string const &Text);
     TSubModel *AppendChildFromGeometry(std::string_view const name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
 	// returns: whether the whole of the file was written
 	bool SaveToBinFile(std::string const &FileName);

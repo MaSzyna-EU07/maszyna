@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <system_error>
 #include <utility>
 
+#include "utilities/functionref.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/worldsource.h"
@@ -346,7 +347,7 @@ std::vector<UseEntry> FindUses(fs::path const &sceneryFolder, std::string_view c
 namespace {
 
 // each stored scenario of the folder with its text
-void eachScenario(fs::path const &sceneryFolder, std::function<void(std::string const &, std::string const &)> const &visit) {
+void eachScenario(fs::path const &sceneryFolder, function_ref<void(std::string const &, std::string const &)> const visit) {
 	std::error_code error;
 	for (fs::directory_iterator entry{sceneryFolder / "source" / "files", error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
 		auto const name{world_source_record::Lowered(entry->path().filename().string())};
@@ -409,7 +410,7 @@ TemplateNames ReadTemplateNames(fs::path const &sceneryFolder) {
 namespace {
 
 // the instances of the template of the name (in small letters) among the pieces
-void countUses(std::vector<world_source::StoredPiece> const &pieces, std::string const &wanted, std::uint64_t const definition, PackageUse &use) {
+void countUses(std::vector<world_source::StoredPiece> const &pieces, std::string_view const wanted, std::uint64_t const definition, PackageUse &use) {
 	for (auto const &piece : pieces) {
 		auto const &instance{piece.piece.instance};
 		if (false == instance.has_value() || world_source_record::Lowered(instance->file) != wanted)
@@ -462,8 +463,7 @@ std::string TemplateNameFault(fs::path const &sceneryFolder, TemplateNames const
 		return "a name of a template has no spaces nor special characters";
 	if (std::error_code error; fs::exists(*path, error))
 		return "a file of the scenery has this name, and the game would read that one";
-	auto const used{names.find(lower)};
-	if (used != names.end() && std::ranges::any_of(used->second, [definition](std::uint64_t const each) { return each != definition; }))
+	if (auto const used{names.find(lower)}; used != names.end() && std::ranges::any_of(used->second, [definition](std::uint64_t const each) { return each != definition; }))
 		return "another template has this name";
 	return {};
 }

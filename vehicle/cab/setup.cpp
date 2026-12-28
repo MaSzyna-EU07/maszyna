@@ -318,11 +318,9 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		}
 		loadCabKeyword(parser, token, cabindex);
 		// btLampkaUnknown`"unknown",mdKabina,false);
-	} while (token != ""
-	         // GE#646: enable full per-cab deserialization when/if .mmd files get proper per-cab switch configuration
-	         //               && ( token != "cab1definition:" )
-	         //               && ( token != "cab2definition:" )
-	         && token != "cab0definition:");
+		// the switches of a .mmd stand once: behind the definitions of both cabs, which share them, or behind that of the only
+		// cab with a desk. so the reading goes on through the definition of the other cab and ends at the machine room
+	} while (token != "" && token != "cab0definition:");
 	setScreenUpdateTimes();
 	placeCabSounds(cabindex);
 
@@ -1459,6 +1457,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 		if (lookup != lights.end())
 		{
 			lookup->second.Load(Parser, DynamicObject);
+			m_controlmapper.place(Label, lookup->second.Model());
 			return true;
 		}
 	}
@@ -1481,6 +1480,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 			auto &button = Cabine[Cabindex].Button(-1); // pierwsza wolna lampka
 			button.Load(Parser, DynamicObject);
 			button.AssignBool(lookup->second);
+			m_controlmapper.place(Label, button.Model());
 			return true;
 		}
 	}
@@ -1989,6 +1989,7 @@ bool TTrain::initializeFloatGauge(cParser &Parser, std::string const &Label, int
 	auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 	gauge.Load(Parser, DynamicObject);
 	gauge.AssignFloat(value);
+	m_controlmapper.place(Label, gauge.SubModel);
 	return true;
 }
 
@@ -2021,6 +2022,7 @@ bool TTrain::initializePressureGauge(cParser &Parser, std::string const &Label, 
 	auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 	gauge.Load(Parser, DynamicObject, 0.1);
 	gauge.AssignDouble(value);
+	m_controlmapper.place(Label, gauge.SubModel);
 	return true;
 }
 
@@ -2039,6 +2041,7 @@ bool TTrain::initializeDoubleGauge(cParser &Parser, std::string const &Label, in
 	auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 	gauge.Load(Parser, DynamicObject);
 	gauge.AssignDouble(value);
+	m_controlmapper.place(Label, gauge.SubModel);
 	return true;
 }
 

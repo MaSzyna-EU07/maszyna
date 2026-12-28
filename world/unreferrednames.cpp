@@ -11,9 +11,11 @@ http://mozilla.org/MPL/2.0/.
 #include "world/unreferrednames.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <format>
 #include <string>
+#include <utility>
 
 namespace unreferred_names {
 
@@ -50,6 +52,48 @@ void CountWords(std::string_view const Text, std::unordered_map<std::string_view
 
 namespace {
 
+// the next word of a scenery from At on, in lower case, as the parser splits them: by white space, ';' and ',', one in quotes whole, the
+// comments left out; empty at the end of the text
+std::string nextWord(std::string_view const text, std::size_t &at) {
+	constexpr std::string_view blank{" \t\r\n;,"};
+	while ((at = text.find_first_not_of(blank, at)) != std::string_view::npos) {
+		auto const rest{text.substr(at)};
+		if (rest.starts_with("//"))
+			at = text.find('\n', at);
+		else if (rest.starts_with("/*"))
+			at = text.find("*/", at + 2) == std::string_view::npos ? std::string_view::npos : text.find("*/", at + 2) + 2;
+		else
+			break;
+	}
+	if (at == std::string_view::npos)
+		return {};
+	auto const quoted{text[at] == '"'};
+	auto const start{quoted ? at + 1 : at};
+	auto const end{std::min(quoted ? text.find('"', start) : text.find_first_of(blank, start), text.size())};
+	at = quoted && end < text.size() ? end + 1 : end;
+	std::string word{text.substr(start, end - start)};
+	std::ranges::transform(word, word.begin(), [](unsigned char const character) { return static_cast<char>(std::tolower(character)); });
+	return word;
+}
+
+} // namespace
+
+bool AnyModel(std::string_view const Text, function_ref<bool(std::string_view)> const Test) {
+	// the four words ahead: node, its ranges and its name
+	std::array<std::string, 4> ahead;
+	std::size_t at{0};
+	while (at < Text.size()) {
+		auto word{nextWord(Text, at)};
+		if (word == "model" && ahead.front() == "node" && ahead.back() != "none" && Test(ahead.back()))
+			return true;
+		std::ranges::rotate(ahead, ahead.begin() + 1);
+		ahead.back() = std::move(word);
+	}
+	return false;
+}
+
+namespace {
+
 // where the comment of Lua at Start ends: a long one (--[[ or --[==[) at its closing brackets, another at the end of its line
 std::size_t commentEnd(std::string_view const Text, std::size_t const Start) {
 	auto const after{Start + 2};
@@ -76,7 +120,23 @@ std::size_t literalEnd(std::string_view const Text, std::size_t const Start) {
 
 } // namespace
 
+void ScriptNames::addSkinned(std::string_view const Text) {
+	constexpr std::string_view function{"model_settexture_n"};
+	constexpr std::string_view blank{" \t\r\n"};
+	for (auto at{Text.find(function)}; at != std::string_view::npos; at = Text.find(function, at + 1)) {
+		auto const open{Text.find_first_not_of(blank, at + function.size())};
+		auto const quote{open != std::string_view::npos && Text[open] == '(' ? Text.find_first_not_of(blank, open + 1) : std::string_view::npos};
+		auto const end{quote != std::string_view::npos && (Text[quote] == '"' || Text[quote] == '\'') ? literalEnd(Text, quote) : std::string_view::npos};
+		auto const after{end != std::string_view::npos ? Text.find_first_not_of(blank, end + 1) : std::string_view::npos};
+		if (after != std::string_view::npos && Text[after] == ',')
+			skinned.emplace(Text.substr(quote + 1, end - quote - 1));
+		else
+			skinsBuilt = true;
+	}
+}
+
 void ScriptNames::Add(std::string_view const Text) {
+	addSkinned(Text);
 	forEachWord(Text, [this](std::string_view const Word) { words.emplace(Word); });
 	auto start{Text.find_first_of("\"'-")};
 	while (start != std::string_view::npos) {

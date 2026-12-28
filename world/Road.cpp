@@ -12,14 +12,18 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 #include "world/levelgeometry.h"
 
+#include "world/JunctionFurniture.h"
+#include "world/JunctionWays.h"
 #include "world/RoadOrder.h"
 #include "world/RoadRough.h"
+#include "model/AnimModel.h"
 #include "world/Track.h"
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationtime.h"
 #include "scene/scene.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include <algorithm>
@@ -2642,9 +2646,12 @@ double const stopline_width{0.5};
 double const stopline_inset{0.2}; // distance of a stop line from the end of its road
 double const gate_period{0.2}; // seconds between looks at the traffic around a junction
 double const gate_reach{120.0}; // how far back along the lanes leading to a junction the vehicles are looked for
+double const light_reach{250.0}; // the same with traffic lights: a vehicle at 90 km/h needs that much to stop
 double const gate_gap{6.0}; // a vehicle this many seconds from a junction starts to matter to the others, and is told about them
 double const gate_zone{15.0}; // and so does one this close, however slow it goes
 double const gate_commit{8.0}; // a vehicle let through this close to the junction is on its way, the others wait for it
+double const line_reach{6.0}; // [m] a vehicle standing this close to the end of the lane stands at the line, first to go
+double const sign_stop{1.0}; // seconds a vehicle stands at the stop sign before it drives on
 double const gate_patience{6.0}; // seconds a vehicle let through can stand still before the others stop waiting for it
 double const way_clearance{2.2}; // ways through a junction which pass this close to each other can't be taken at the same time
 
@@ -3001,6 +3008,7 @@ void junction_node::state::normalize()
 			turns &= (turn_left | turn_straight | turn_right);
 		}
 	}
+	green = std::clamp(green, junction_signals::shortestGreen, junction_signals::longestGreen);
 	side.width = std::max(0.f, side.width);
 	kerbheight = std::max(0.f, kerbheight);
 	kerbwidth = std::clamp(kerbwidth, 0.05f, 2.f);
@@ -3036,6 +3044,29 @@ void junction_node::state::normalize()
 double junction_node::state::arm_width(std::size_t const Arm) const
 {
 	return Arm < arms.size() ? static_cast<double>(arms[Arm].incoming + arms[Arm].outgoing) * arms[Arm].width + arms[Arm].median : 0.0;
+}
+
+// whether there are at least two ways out of the junction from the arm and one of them is to the left. goes by the lanes
+// the arms are to have, attached to a road or not
+bool junction_node::state::has_left_exit(std::size_t const Arm) const
+{
+	std::vector<double> turns;
+	for (std::size_t other = 0; other < arms.size(); ++other)
+	{
+		if (other != Arm && arms[other].outgoing > 0)
+		{
+			turns.emplace_back(turn_angle(-arms[Arm].direction, arms[other].direction));
+		}
+	}
+	std::ranges::sort(turns, std::ranges::greater{});
+	return turns.size() > 1 && std::ranges::count(junction_ways::KindsOf(turns), junction_ways::Kind::left) > 0;
+}
+
+// whether the scenery has the lane, counted from the middle of the road, starting with 1, only for turning left
+bool junction_node::state::left_only(std::size_t const Arm, int const Lane) const
+{
+	auto const &turns{arms[Arm].turns};
+	return Lane >= 1 && static_cast<std::size_t>(Lane) <= turns.size() && turns[Lane - 1] == turn_left && has_left_exit(Arm);
 }
 
 // where a lane of an arm meets the junction; the lanes of each kind are counted from the middle of the road, starting with 1
@@ -3272,6 +3303,16 @@ bool junction_node::import_surface_property(node_entries::Entry const &Entry, st
 	{
 		m_state.environment = wordAt(Entry, 0);
 	}
+	else if (token == "signs")
+	{
+		m_state.control = traffic_control::signs;
+	}
+	else if (token == "lights")
+	{
+		// lights <green light [s]>
+		m_state.control = traffic_control::lights;
+		m_state.green = singleAt(Entry, 0);
+	}
 	else
 	{
 		return false;
@@ -3453,12 +3494,7 @@ struct ArmLanes
 	float weight{100.f}; // how willing the drivers are to leave by the road
 };
 
-enum class WayKind
-{
-	left,
-	straight,
-	right
-};
+using WayKind = junction_ways::Kind;
 
 // a road to leave the junction by
 struct ExitData
@@ -3552,33 +3588,6 @@ junction_node::turn_flags flagOf(WayKind const kind)
 	}
 }
 
-WayKind kindOf(double const turn, double const sideways)
-{
-	if (turn > sideways)
-	{
-		return WayKind::left;
-	}
-	return turn < -sideways ? WayKind::right : WayKind::straight;
-}
-
-// two ways of the same kind are told apart by which one is more to the left
-void tellApart(ExitData &left, ExitData &right)
-{
-	if (left.kind == WayKind::right)
-	{
-		left.kind = WayKind::straight;
-	}
-	else if (left.kind == WayKind::left)
-	{
-		right.kind = WayKind::straight;
-	}
-	else
-	{
-		left.kind = WayKind::left;
-		right.kind = WayKind::right;
-	}
-}
-
 // the other arms with a road to leave by, from the leftmost to the rightmost
 std::vector<ExitData> findExits(std::vector<junction_node::arm_data> const &arms, std::vector<ArmLanes> const &lanes, std::size_t const arm, glm::dvec2 const &heading)
 {
@@ -3592,22 +3601,15 @@ std::vector<ExitData> findExits(std::vector<junction_node::arm_data> const &arms
 		exits.emplace_back( other, turn_angle(heading, arms[other].direction), WayKind::straight, nullptr );
 	}
 	std::ranges::sort(exits, [](ExitData const &Left, ExitData const &Right) { return Left.turn > Right.turn; });
-	if (exits.size() == 3)
+	std::vector<double> turns;
+	for (auto const &exit : exits)
 	{
-		exits[0].kind = WayKind::left;
-		exits[2].kind = WayKind::right;
+		turns.emplace_back(exit.turn);
 	}
-	else
+	auto const kinds{junction_ways::KindsOf(turns)};
+	for (std::size_t index = 0; index < exits.size(); ++index)
 	{
-		auto const sideways{glm::radians(50.0)};
-		for (auto &exit : exits)
-		{
-			exit.kind = kindOf(exit.turn, sideways);
-		}
-		if (exits.size() == 2 && exits[0].kind == exits[1].kind)
-		{
-			tellApart(exits[0], exits[1]);
-		}
+		exits[index].kind = kinds[index];
 	}
 	return exits;
 }
@@ -3935,12 +3937,13 @@ void add_joining_paths(junction_node::gate_data &gate, TTrack const *lane, TTrac
 }
 
 // lanes the vehicles heading for the junction are on: the one leading in, and the same lane of the pieces before it
-void follow_approach(junction_node::gate_data &gate)
+// Reach: how far back [m]
+void follow_approach(junction_node::gate_data &gate, double const Reach)
 {
 	gate.approach.emplace_back(gate.entry);
 	gate.wishes.emplace_back(0);
 	auto reach{glm::distance(glm::dvec3{gate.entry->CurrentSegment()->FastGetPoint_0()}, glm::dvec3{gate.entry->CurrentSegment()->FastGetPoint_1()})};
-	for (auto *lane{gate.entry}; reach < gate_reach && gate.approach.size() < 16;)
+	for (auto *lane{gate.entry}; reach < Reach && gate.approach.size() < 16;)
 	{
 		auto *previous{lane->trPrev};
 		add_joining_paths(gate, lane, previous);
@@ -4005,6 +4008,24 @@ void find_conflicts(std::vector<junction_node::gate_data> const &gates, junction
 	}
 }
 
+// the arms as the traffic lights take them
+std::vector<junction_signals::Arm> signalArms(junction_node::state const &State)
+{
+	std::vector<junction_signals::Arm> arms;
+	arms.reserve(State.arms.size());
+	for (auto const &arm : State.arms)
+	{
+		auto const index{arms.size()};
+		auto left{0};
+		for (int lane = 1; lane <= arm.incoming; ++lane)
+		{
+			left += (State.left_only(index, lane) ? 1 : 0);
+		}
+		arms.push_back({arm.direction, arm.incoming, arm.outgoing, left});
+	}
+	return arms;
+}
+
 } // namespace
 
 // sets up what the traffic of each lane leading in is told, once the ways through are made
@@ -4016,10 +4037,21 @@ void junction_node::create_gates()
 		m_gates.clear();
 		return;
 	}
+	if (m_state.control == traffic_control::lights)
+	{
+		m_program = junction_signals::MakeProgram(signalArms(m_state), m_state.green);
+		m_lightarms = m_state.arms;
+		for (auto &arm : m_lightarms)
+		{
+			arm.priority = right_of_way::none;
+		}
+	}
+	m_aspects.clear();
 	for (std::size_t index = 0; index < m_gates.size(); ++index)
 	{
 		auto &gate{m_gates[index]};
-		follow_approach(gate);
+		gate.leftonly = m_state.left_only(gate.arm, gate.lane);
+		follow_approach(gate, m_state.control == traffic_control::lights ? light_reach : gate_reach);
 		// the order, found by the drivers a bit ahead of where the lane ends
 		if (index >= m_orders.size())
 		{
@@ -4130,6 +4162,7 @@ bool watchGate(junction_node::gate_data &gate)
 	{
 		gate.first = first;
 		gate.committed = false;
+		gate.light.NewVehicle();
 		gate.stopped = false;
 		gate.waited = 0.0;
 		gate.idle = 0.0;
@@ -4216,6 +4249,11 @@ bool precedes(std::vector<junction_node::arm_data> const &arms, junction_node::g
 	}
 	// neither has the right of way over the other: the one coming from the right goes first,
 	// and so does the one coming from the opposite side, if its way is turned across
+	if (gate.phase >= 0 && gate.phase == rival.phase)
+	{
+		// the lights let them in together, so they face each other, however skew the junction is
+		return turnsLeft(gate) && false == turnsLeft(rival);
+	}
 	auto const bearing{turn_angle(-arms[gate.arm].direction, arms[rival.arm].direction)};
 	if (bearing < -glm::radians(20.0) && bearing > -glm::radians(160.0))
 	{
@@ -4236,6 +4274,11 @@ bool heldBy(std::vector<junction_node::arm_data> const &arms, junction_node::gat
 	{
 		return true;
 	}
+	// one which goes on after its green light is over may still be on its way when this one gets its own. two such ones go by the right of way
+	if (rival.first != nullptr && rival.light.Passing() && rival.speed >= 0.5 && false == gate.light.Passing() && clash(gate, gate.taken, other, rival.taken))
+	{
+		return true;
+	}
 	if (rival.first == nullptr || false == rival.active || false == clash(gate, gate.taken, other, rival.taken))
 	{
 		return false;
@@ -4244,25 +4287,55 @@ bool heldBy(std::vector<junction_node::arm_data> const &arms, junction_node::gat
 	{
 		return true;
 	}
+	if (rival.light.Closed())
+	{
+		return false;
+	}
 	// the ones to give way to. one which stands waiting for somebody else isn't waited for:
 	// it'll be told to wait for this one in turn, once this one is let in
 	return precedes(arms, rival, gate) && false == (rival.blocked && rival.speed < 0.5);
 }
 
-// true if the first vehicle of the lane has still to make its stop at the stop sign
-bool heldBySign(junction_node::gate_data &gate, junction_node::right_of_way const priority)
+// true if the first vehicle of the lane has still to make its stop at the stop sign. standing: [s] how long the stop is
+bool heldBySign(junction_node::gate_data &gate, junction_node::right_of_way const priority, double const standing)
 {
 	if (priority != junction_node::right_of_way::stop || gate.stopped)
 	{
 		return false;
 	}
 	// the stop has to be made, whatever the traffic
-	if (gate.speed < 0.3 && gate.distance < gate.halflength + 6.0)
+	if (gate.speed < 0.3 && gate.distance < gate.halflength + line_reach && gate.waited >= standing)
 	{
 		gate.stopped = true;
 		return false;
 	}
 	return true;
+}
+
+// where the programs of all the traffic lights are, by the clock of the scenario
+double programTime()
+{
+	auto const &clock{simulation::Time.data()};
+	return junction_signals::ProgramTime(clock.wHour * 3600.0 + clock.wMinute * 60.0 + simulation::Time.second());
+}
+
+// whether the traffic lights hold the first vehicle of the lane. Elapsed: seconds since the last look
+void watchLight(junction_node::gate_data &gate, junction_signals::Aspect const aspect, double const elapsed)
+{
+	if (gate.first == nullptr)
+	{
+		// nobody to go on after the green light
+		gate.light.Look(aspect, elapsed, std::numeric_limits<double>::max(), 0.0, false);
+		return;
+	}
+	auto const distance{std::max(0.0, gate.distance - gate.halflength)};
+	// on the line, held by the traffic of the other lanes and not by the lights: to turn left it had to let the others go
+	auto const waited{gate.waited > 0.0 && gate.blocked && false == gate.light.Closed() && distance < line_reach};
+	gate.light.Look(aspect, elapsed, distance, gate.speed, waited);
+	if (gate.light.Closed())
+	{
+		gate.committed = false;
+	}
 }
 
 // lets the first vehicle of the lane in, or counts how long it's been standing. Elapsed: seconds since the last look
@@ -4293,20 +4366,29 @@ void commitGate(junction_node::gate_data &gate, bool const blocked, double const
 	}
 }
 
-// the first vehicle of the lane is to wait, for the traffic of the other lanes or at the stop sign
-bool isBlocked(std::vector<junction_node::arm_data> const &arms, std::vector<junction_node::gate_data> &gates, std::size_t const index)
+// the first vehicle of the lane is to wait, for the traffic of the other lanes or at the stop sign, for standing [s] there
+bool isBlocked(std::vector<junction_node::arm_data> const &arms, std::vector<junction_node::gate_data> &gates, std::size_t const index, double const standing)
 {
 	auto &gate{gates[index]};
-	auto blocked{false};
+	auto blocked{gate.light.Closed()};
 	for (std::size_t other = 0; other < gates.size() && false == blocked; ++other)
 	{
 		blocked = heldBy(arms, gate, gates[other], other);
 	}
-	if (heldBySign(gate, arms[gate.arm].priority))
+	if (heldBySign(gate, arms[gate.arm].priority, standing))
 	{
 		blocked = true;
 	}
 	return blocked;
+}
+
+// tells the drivers on the lane whether to stop. one going on after its green light is over goes on alone: the ones behind it are to stop
+void giveOrder(junction_node::gate_data &gate, bool const blocked, bool const signs)
+{
+	using sign_kind = road_order::sign_kind;
+	auto const shown{signs ? sign_kind::signs : sign_kind::none};
+	auto const alone{false == blocked && gate.light.Passing()};
+	gate.order->give(blocked || alone ? 0.0 : -1.0, gate.light.Closed() ? sign_kind::lights : shown, alone ? gate.first : nullptr);
 }
 
 // the lanes are gone through from the ones with the right of way, and among these from the one waiting the longest
@@ -4325,10 +4407,36 @@ std::vector<std::size_t> gateOrder(std::vector<junction_node::arm_data> const &a
 
 } // namespace
 
+// shows what the traffic lights have come to
+void junction_node::update_lights()
+{
+	auto const night{junction_signals::AtNight(simulation::Time.data().wHour)};
+	auto const time{programTime()};
+	std::vector<arm_aspects> aspects;
+	aspects.reserve(m_state.arms.size());
+	for (std::size_t arm = 0; arm < m_state.arms.size(); ++arm)
+	{
+		aspects.push_back({.main = junction_signals::AspectOf(m_program, arm, time, night), .left = junction_signals::LeftAspectOf(m_program, arm, time, night)});
+	}
+	if (aspects == m_aspects)
+	{
+		return;
+	}
+	m_aspects = std::move(aspects);
+	for (auto const &piece : m_furniture)
+	{
+		if (piece.lights)
+		{
+			junction_furniture::Light(*piece.instance, piece.left ? m_aspects[piece.arm].left : m_aspects[piece.arm].main);
+		}
+	}
+}
+
 // tells the vehicles heading for the junction whether they can drive on
 void junction_node::update(double const Deltatime)
 {
-	if (m_gates.empty())
+	auto const lights{m_state.control == traffic_control::lights};
+	if (m_gates.empty() && false == lights)
 	{
 		return;
 	}
@@ -4339,13 +4447,30 @@ void junction_node::update(double const Deltatime)
 	}
 	auto const elapsed{gate_period - m_scan};
 	m_scan = gate_period;
+	// at night the signs count
+	auto const night{lights && junction_signals::AtNight(simulation::Time.data().wHour)};
+	if (lights)
+	{
+		// the lamps are lit also where no road is attached yet
+		update_lights();
+	}
 
 	// who's first in line on each lane leading in, and who's on the ways through
 	auto traffic{false};
 	for (auto &gate : m_gates)
 	{
 		auto const watched{watchGate(gate)};
-		traffic = traffic || watched;
+		gate.phase = -1;
+		if (lights)
+		{
+			if (false == night)
+			{
+				gate.phase = (gate.leftonly ? m_program.leftPhases : m_program.phases)[gate.arm];
+			}
+			watchLight(gate, gate.leftonly ? m_aspects[gate.arm].left : m_aspects[gate.arm].main, elapsed);
+		}
+		// the lights hold also the ones too far to be looked at
+		traffic = traffic || watched || lights;
 	}
 	if (false == traffic)
 	{
@@ -4361,22 +4486,25 @@ void junction_node::update(double const Deltatime)
 	}
 	m_quiet = false;
 
-	auto const &arms{m_state.arms};
+	auto const &arms{lights && false == night ? m_lightarms : m_state.arms};
+	// a junction without the signs shown keeps the short halt it had before there were any
+	auto const signs{m_state.control != traffic_control::none};
+	auto const standing{signs ? sign_stop : 0.0};
 	for (auto const index : gateOrder(arms, m_gates))
 	{
 		auto &gate{m_gates[index]};
 		if (gate.first == nullptr || false == gate.active)
 		{
-			// nobody to tell anything, or too far to be bothered
+			// nobody to tell anything, or too far to be bothered by the others. a fast one has to know of the red light from farther off
 			gate.blocked = false;
 			gate.committed = false;
-			gate.order->m_velocity = -1.0;
+			giveOrder(gate, gate.light.Closed(), signs);
 			continue;
 		}
-		auto const blocked{isBlocked(arms, m_gates, index)};
+		auto const blocked{isBlocked(arms, m_gates, index, standing)};
 		commitGate(gate, blocked, elapsed);
 		gate.blocked = blocked;
-		gate.order->m_velocity = (blocked ? 0.0 : -1.0);
+		giveOrder(gate, blocked, signs);
 	}
 }
 
@@ -5101,16 +5229,51 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 
 void junction_node::show()
 {
-	if (m_merged || m_shapes.shown())
+	if (m_merged)
+	{
+		// the surface is a part of the scene for good, what stands beside the roads is taken down by hide() all the same
+		show_furniture();
+		return;
+	}
+	if (m_shapes.shown())
 	{
 		return;
 	}
 	m_shapes.show(create_shapes(), location());
+	show_furniture();
 }
 
 void junction_node::hide()
 {
 	m_shapes.hide();
+	junction_furniture::Hide(m_furniture);
+}
+
+void junction_node::show_furniture()
+{
+	junction_furniture::Hide(m_furniture);
+	if (m_editorremoved)
+	{
+		return;
+	}
+	m_furniture = junction_furniture::Show(junction_furniture::PiecesOf(m_state));
+	// the lamps before the first step of the simulation, and in the editor, where the time stands still
+	auto const program{junction_signals::MakeProgram(signalArms(m_state), m_state.green)};
+	auto const time{programTime()};
+	auto const night{junction_signals::AtNight(simulation::Time.data().wHour)};
+	for (auto const &piece : m_furniture)
+	{
+		if (piece.lights)
+		{
+			junction_furniture::Light(*piece.instance, piece.left ? junction_signals::LeftAspectOf(program, piece.arm, time, night) : junction_signals::AspectOf(program, piece.arm, time, night));
+		}
+	}
+	m_aspects.clear();
+}
+
+bool junction_node::owns(scene::basic_node const *Node) const
+{
+	return Node != nullptr && std::ranges::any_of(m_furniture, [Node](furniture_data const &Piece) { return static_cast<scene::basic_node const *>(Piece.instance) == Node; });
 }
 
 // creates a path through the junction from provided definition and registers it with the simulation
@@ -5143,16 +5306,6 @@ float junction_node::radius_() const
 		radius = std::max(radius, static_cast<float>(glm::distance(m_state.arms[arm].position, m_state.centre) + 0.5 * m_state.arm_width(arm)));
 	}
 	return radius;
-}
-
-void junction_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-void junction_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
 }
 
 namespace
@@ -5230,6 +5383,14 @@ void junction_node::export_as_text_(std::ostream &Output) const
 		{
 			Output << "kerb " << m_state.kerbheight << ' ';
 		}
+	}
+	if (m_state.control == traffic_control::signs)
+	{
+		Output << "signs ";
+	}
+	else if (m_state.control == traffic_control::lights)
+	{
+		Output << "lights " << m_state.green << ' ';
 	}
 	for (std::size_t arm = 0; arm < m_state.arms.size(); ++arm)
 	{
@@ -5312,18 +5473,6 @@ float road_node::radius_() const
 		reach = std::max(reach, barrier.offset + 2.0 - m_state.kerbwidth - std::max(m_state.sides[0].width, m_state.sides[1].width));
 	}
 	return static_cast<float>(0.5 * m_state.length() + 0.5 * std::max(m_state.span(0.0), m_state.span(1.0)) + m_state.kerbwidth + std::max(m_state.sides[0].width, m_state.sides[1].width) + reach);
-}
-
-// serialize() subclass details, sends content of the subclass to provided stream
-void road_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-// deserialize() subclass details, restores content of the subclass from provided stream
-void road_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
 }
 
 namespace
@@ -5564,7 +5713,14 @@ void junction_table::create_geometry(scene::scratch_data &Scratchpad) const
 			simulation::Region->insert(shape, Scratchpad, false);
 		}
 		junction->merged(true);
+		junction->show_furniture();
 	}
+}
+
+junction_node *junction_table::of_model(scene::basic_node const *Node) const
+{
+	auto const found{std::ranges::find_if(m_items, [Node](junction_node const *Junction) { return Junction != nullptr && Junction->owns(Node); })};
+	return found != m_items.end() ? *found : nullptr;
 }
 
 //---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/scenarioshift.h"
 #include "simulation/yearday.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 #include "environment/liveweather.h"
 #include "simulation/simulationenvironment.h"

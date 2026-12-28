@@ -56,6 +56,8 @@ struct State {
 // the model of the name is one the streaming makes later or lets go of, rather than one of the logic made at the start (called by the
 // load as it leaves the statement of the model to the streaming); whether one is
 void Expect(std::string_view Name);
+// the model is made at the start after all
+void Unexpect(std::string_view Name);
 bool Expected(std::string_view Name);
 // the state kept of the model of the name, made empty if there's none; the state kept, nullptr if none is
 State &For(std::string_view Name);

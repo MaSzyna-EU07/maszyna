@@ -52,12 +52,13 @@ Property const *Find(std::span<Property const> Properties, std::string_view Word
 
 // the properties of a junction (node ... junction <x> <y> <z> ... endjunction), their values as junction_node::import_from() takes them:
 // arm <position> <direction x z> <lanes in> <lanes out> <lane width>, and the rest of the properties of the corners and the arms
-inline constexpr std::array<Property, 20> JunctionProperties{
+inline constexpr std::array<Property, 22> JunctionProperties{
     Property{"arm", "dddddiif"}, Property{"surface", "w"},       Property{"texlength", "f"}, Property{"texangle", "f"},
     Property{"markings", "w"},   Property{"side", "wfw"},        Property{"kerb", "f"},      Property{"slope", "ff"},
     Property{"kerbs", "fw"},     Property{"stopline", "i"},      Property{"priority", "iw"}, Property{"crosswalk", "if"},
     Property{"cornerbank", "iffff"}, Property{"bankmaterial", "w"}, Property{"median", "ww"}, Property{"armmedian", "if"},
-    Property{"turns", "iiw"},    Property{"velocity", "f"},      Property{"friction", "f"},  Property{"environment", "w"}};
+    Property{"turns", "iiw"},    Property{"velocity", "f"},      Property{"friction", "f"},  Property{"environment", "w"},
+    Property{"signs", ""},       Property{"lights", "f"}};
 
 // the properties of a road (node ... road <path> ... endroad), their values as road_node::import_from() takes them
 inline constexpr std::array<Property, 26> RoadProperties{

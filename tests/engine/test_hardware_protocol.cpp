@@ -44,7 +44,7 @@ class Line : public hardware::session_output
 	std::vector<Sent> sent;
 	bool busy{false};
 
-	void send_packet(hardware::packet_header const &Header, std::vector<std::uint8_t> const &Payload) override { sent.emplace_back(Sent{Header, Payload}); }
+	void send_packet(hardware::packet_header const &Header, std::vector<std::uint8_t> const &Payload) override { sent.emplace_back(Header, Payload); }
 	bool congested() const override { return busy; }
 
 	std::vector<Sent> take(message_type const Type)

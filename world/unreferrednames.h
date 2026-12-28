@@ -12,10 +12,12 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <set>
 #include <string>
+#include <functional>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
+#include "utilities/functionref.h"
 #include "utilities/transparenthash.h"
 
 // the names of the model instances nothing refers to, which the source of the world format puts into the surroundings with their names
@@ -28,6 +30,9 @@ namespace unreferred_names {
 // which join a name to what follows it
 void CountWords(std::string_view Text, std::unordered_map<std::string_view, std::size_t> &Counts);
 
+// whether the test takes the name of a model instance of the text (node <range> <range> <name> model), in lower case; no other word
+bool AnyModel(std::string_view Text, function_ref<bool(std::string_view)> Test);
+
 // what Lua scripts may name a node by: their words, split as CountWords() splits them, and their string literals of two characters or
 // more, of which a name may be built. a quote in a comment opens no literal, and one not closed on its line is none
 class ScriptNames {
@@ -36,8 +41,16 @@ public:
 	void Add(std::string_view Text);
 	// whether the scripts may name the node: its name is one of their words, or begins or ends with one of their literals
 	bool Name(std::string_view Name) const;
+	// the models the scripts give a skin to (model_settexture_n(), the one function which looks a model up): those named by a literal,
+	// and whether a script has a name it builds or keeps elsewhere, which only Name() can tell of
+	std::set<std::string, std::less<>> const &SkinnedModels() const { return skinned; }
+	bool SkinsBuiltNames() const { return skinsBuilt; }
 
 private:
+	void addSkinned(std::string_view Text);
+
+	std::set<std::string, std::less<>> skinned;
+	bool skinsBuilt{false};
 	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> words;
 	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> literals;
 	// the lengths of those literals

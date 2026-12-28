@@ -286,6 +286,8 @@ public:
 // methods
     void Update( double dt ); // uruchamiac przynajmniej raz na sekundę
     void MoveTo( TDynamicObject *to );
+    // whether what a hint asks for is done, whoever has done it and whether the hint has been given or not
+    bool IsHintMet( driver_hint const Hint, float const Parameter = 0.f );
     void TakeControl( bool const Aidriver, bool const Forcevehiclecheck = false );
     inline
     bool primary( bool const Primary ) {
@@ -551,6 +553,8 @@ private:
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );
+    // the state the actions and the conditions of the hints work with
+    auto hint_context();
     void hint( driver_hint const Value, hintpredicate const &Predicate, float const Predicateparameter = 0.f );
     void update_hints();
     void remove_hint( driver_hint const Value );
@@ -832,6 +836,9 @@ private:
     bool tableUpdatePointLimit( TSpeedPos &point );
     bool tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex );
     bool tableUpdateEventAhead( TSpeedPos &point, int const pointIndex );
+    bool exempt_from_order( TSpeedPos &Point ) const;
+    void release_passed_order( TSpeedPos const &Point );
+    std::optional<double> closed_junction_ahead() const;
     void tableUpdateOutsideStation( double &velocity, TSpeedPos const &point );
     void tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos const &point );
     bool tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex );

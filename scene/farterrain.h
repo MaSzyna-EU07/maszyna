@@ -108,6 +108,6 @@ private:
     std::uint64_t frames { 0 }; // made by Update()
 };
 
-extern FarTerrainTiles FarTerrain;
+FarTerrainTiles &FarTerrain();
 
 } // namespace scene

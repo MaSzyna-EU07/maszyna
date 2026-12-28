@@ -75,7 +75,7 @@ void SmallHeading(std::string const &text);
 // how many of a list are shown: "12 of 340", or "340" for all of them
 std::string CountText(std::size_t shown, std::size_t all);
 // the text cut in the middle to the width with an ellipsis, whole letters of UTF-8 only; whole if it fits
-std::string CutMiddle(std::string_view text, float width, std::function<float(std::string_view)> const &measure);
+std::string CutMiddle(std::string_view text, float width, function_ref<float(std::string_view)> measure);
 std::string CutMiddle(std::string_view text, float width);
 // a line of text cut in the middle to the width left, all of it in a tooltip when it is cut
 void CutText(std::string const &text, float width);

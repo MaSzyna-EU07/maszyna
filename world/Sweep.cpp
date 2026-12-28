@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include <array>
@@ -1460,16 +1460,6 @@ void sweep_node::hide()
 float sweep_node::radius_() const
 {
 	return static_cast<float>(0.5 * length() + std::abs(m_state.lateral) + 25.0);
-}
-
-void sweep_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-void sweep_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
 }
 
 void sweep_node::export_as_text_(std::ostream &Output) const

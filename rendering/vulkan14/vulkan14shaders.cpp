@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14bindings.h"
 #include "rendering/common/localshadows.h"
 #include "gl/ubo.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "utilities/crashdump.h"
@@ -265,6 +265,14 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 	auto const version{glslang::GetVersion()};
 	m_compilerversion = std::format("glslang {}.{}.{} vulkan1.4 spirv1.6", version.major, version.minor, version.patch);
 	m_cachedir = user_cache_dir("shaders");
+	if (auto const missing{gfx::MissingCommonShadersNote(gfx::shader_api::vulkan14)}; false == missing.empty())
+	{
+		ErrorLog("vulkan: shaders: " + missing, logtype::shader);
+	}
+	if (auto const unused{gfx::UnusedShadersNote(gfx::shader_api::vulkan14)}; false == unused.empty())
+	{
+		log_info("shaders: " + unused);
+	}
 
 	m_binaries = Global.gfx_shader_binaries;
 	if (m_binaries && (Preamble.find("#define REFLECTION_RAYS") != std::string::npos))
@@ -349,7 +357,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 	{
 		if (false == code->source.has_source)
 		{
-			throw gfx::shader_exception("cannot read shader: " + gfx::shader_source_dir(gfx::shader_api::vulkan14) + Name);
+			throw gfx::shader_exception(gfx::MissingShaderMessage(gfx::shader_api::vulkan14, Name));
 		}
 		std::uint64_t hash{14695981039346656037ULL};
 		hash_bytes(hash, std::as_bytes(std::span{code->source.text}));

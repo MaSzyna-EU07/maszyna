@@ -43,21 +43,21 @@ class basic_event {
 
 public:
 // types
-    enum flags {
+    struct flags {
         // shared values
-        text        = 1 << 0,
-        value1      = 1 << 1,
-        value2      = 1 << 2,
+        static constexpr int text { 1 << 0 };
+        static constexpr int value1 { 1 << 1 };
+        static constexpr int value2 { 1 << 2 };
         // update values
-        mode_add    = 1 << 3,
+        static constexpr int mode_add { 1 << 3 };
         // whois, see world/whoismode.h
-        mode_alt    = whois::alternative,
-        whois_load  = whois::load,
-        whois_name  = whois::name,
+        static constexpr int mode_alt { whois::alternative };
+        static constexpr int whois_load { whois::load };
+        static constexpr int whois_name { whois::name };
         // condition values
-        track_busy  = 1 << 3,
-        track_free  = 1 << 4,
-        probability = 1 << 5
+        static constexpr int track_busy { 1 << 3 };
+        static constexpr int track_free { 1 << 4 };
+        static constexpr int probability { 1 << 5 };
     };
 // constructor
     basic_event() = default;
@@ -259,6 +259,8 @@ private:
     virtual void run_() = 0;
     // export_as_text() subclass details
     virtual void export_as_text_( std::ostream &Output ) const = 0;
+    // export_as_text() helper, the names of the targets
+    virtual std::vector<std::string> target_names() const;
 // members
     scene::group_handle m_group { null_handle }; // group this event belongs to, if any
     std::uint64_t statementOrder { 0 }; // see StatementOrder(), given by event_manager::insert()
@@ -586,6 +588,8 @@ private:
     void run_() override;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
+    // export_as_text() helper, the sounds aren't among the targets of basic_event
+    std::vector<std::string> target_names() const override;
 // members
     std::vector<basic_sound> m_sounds;
     int m_soundmode{ 0 };
@@ -679,7 +683,7 @@ private:
     void run_clips() const;
     void run_streamed() const;
     // the animation of a .vmd file, in the folder of the models
-    void loadFile( std::string const &File );
+    void loadFile( std::string_view File );
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
 // members

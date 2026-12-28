@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -341,12 +341,12 @@ bool TController::tableUpdateStationArrival( TSpeedPos &point ) {
 
     // perform loading/unloading
     // HACK: manual check if we didn't already do load exchange at this stop
-    // TODO: remove the check once the station system is in place
+    // GE#639: remove the check once the station system is in place
     if( m_lastexchangestop != asNextStop ) {
         m_lastexchangestop = asNextStop;
         m_lastexchangedirection = pVehicle->DirectionGet();
         m_lastexchangeplatforms = static_cast<int>( std::floor( std::abs( point.evEvent->input_value( 2 ) ) ) ) % 10;
-        auto const exchangetime { simulation::Station.update_load( pVehicles[ VehicleEnd::front ], TrainParams, m_lastexchangeplatforms ) };
+        auto const exchangetime { simulation::Station().update_load( pVehicles[ VehicleEnd::front ], TrainParams, m_lastexchangeplatforms ) };
         WaitingSet( exchangetime );
         // announce the stop name while at it
         announce( announcement_t::current );
@@ -945,7 +945,7 @@ bool TController::tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex
         SemNextStopIndex = npos; // jeśli minęliśmy semafor od ograniczenia to go kasujemy ze zmiennej sprawdzającej dla skanowania w przód
     }
     switch( point.evEvent->input_command() ) {
-        // TBD, TODO: expand emergency_brake handling to a more generic security system signal
+        // TBD, GE#654: expand emergency_brake handling to a more generic security system signal
         case TCommandType::cm_EmergencyBrake: {
             pVehicle->RadioStop();
             point.Clear(); // signal received, deactivate
@@ -979,6 +979,59 @@ bool TController::tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex
     return false;
 }
 
+namespace {
+
+// the order of a level crossing or a junction the point is of; none if it's of anything else
+road_order const *
+road_order_of( TSpeedPos const &point ) {
+    return typeid( *point.evEvent ) == typeid( road_order ) ? static_cast<road_order const *>( point.evEvent ) : nullptr;
+}
+
+bool
+is_order_of_lights( TSpeedPos const &point ) {
+    auto const *order { road_order_of( point ) };
+    return order != nullptr && order->sign() == road_order::sign_kind::lights;
+}
+
+} // namespace
+
+// lets a car too close to stop as the light turned yellow go on: the order is for the ones behind it. done as the order is read, before the
+// scan of the route, which ends at a stop. returns true for such a car
+bool
+TController::exempt_from_order( TSpeedPos &Point ) const {
+    if( false == Point.flags.HasAll( SpeedPointFlag::enabled | SpeedPointFlag::event ) ) { return false; }
+    auto const *order { road_order_of( Point ) };
+    if( order == nullptr || false == order->exempts( pVehicle ) ) { return false; }
+    Point.fVelNext = -1.0;
+    return true;
+}
+
+// a car too far past the line to wait there drives on: the order isn't read any more, so nothing would ever lift its stop. a closed level
+// crossing still holds the car
+void
+TController::release_passed_order( TSpeedPos const &Point ) {
+    if( VelSignalLast != 0.0 || road_order_of( Point ) == nullptr ) { return; }
+    if( is_order_of_lights( Point ) || Point.fVelNext != 0.0 ) {
+        VelSignalLast = -1.0;
+    }
+}
+
+// how far ahead the car has to stop at the signs or the lights of a junction [m]
+std::optional<double>
+TController::closed_junction_ahead() const {
+    std::optional<double> nearest;
+    for( auto const &point : sSpeedTable ) {
+        if( false == point.flags.HasAll( SpeedPointFlag::enabled | SpeedPointFlag::event )
+         || point.fDist < 0.0 || point.fVelNext != 0.0 ) {
+            continue;
+        }
+        if( auto const *order { road_order_of( point ) }; order != nullptr && order->sign() != road_order::sign_kind::none ) {
+            nearest = std::min( nearest.value_or( point.fDist ), point.fDist );
+        }
+    }
+    return nearest;
+}
+
 // an event ahead of the head of the train. returns true when the event is done with
 bool TController::tableUpdateEventAhead( TSpeedPos &point, int const pointIndex ) {
     // bail out early for signals which activate when passed
@@ -998,7 +1051,9 @@ bool TController::tableUpdateEventAhead( TSpeedPos &point, int const pointIndex 
     if( point.IsProperSemaphor( OrderCurrentGet() ) ) {
         // special rule for cars: ignore stop signals at distance too short to come to a stop
         // as trying to stop in such situation is likely to place the car on train tracks
+        // the traffic lights of a junction are left out: they've told already the ones too close to go on. one a bit too fast stops past the line
         if( is_car()
+         && false == is_order_of_lights( point )
          && point.fVelNext != -1.0
          && point.fVelNext < 1.0
          && point.fDist < -0.5 + std::min(fBrakeDist * 0.2, occupied->Vel * 0.2) ) {

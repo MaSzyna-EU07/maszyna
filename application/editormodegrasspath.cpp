@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // the 3D grass grown in a band along a path clicked on the ground, and the material or the kind of grass picked under the cursor
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
@@ -28,52 +28,52 @@ double constexpr longest_grass_part{heightmap::chunk_size / 2.0};
 
 } // namespace
 
-void editor_mode::render_grass_path_ui()
+void TerrainTool::renderGrassPathUi()
 {
-	if (m_terrain_tool != terrain_tool::grass)
+	if (tool != ToolKind::grass)
 		return;
-	auto path{m_grass_path ? 1 : 0};
+	auto path{grassPath ? 1 : 0};
 	if (ImGui::RadioButton(STR_C("Under the brush##grasspath"), &path, 0))
-		m_grass_path = false;
+		grassPath = false;
 	ImGui::SameLine();
 	if (ImGui::RadioButton(STR_C("Along a path##grasspath"), &path, 1))
-		m_grass_path = true;
+		grassPath = true;
 	item_tooltip(STR_C("Along a path: LMB clicks its points, Shift+LMB or Backspace takes the last one back. Enter grows the grass in a band along it, "
 	                   "Shift+Enter takes the grass away along it, Esc drops the path. Alt+LMB picks the kind of grass under the cursor"));
-	if (false == m_grass_path)
+	if (false == grassPath)
 		return;
-	if (auto width{static_cast<float>(m_grass_band.width)}; ImGui::SliderFloat(STR_C("Width each side##grasspath"), &width, 0.1f, 50.0f, "%.1f m", ImGuiSliderFlags_Logarithmic))
-		m_grass_band.width = width;
+	if (auto width{static_cast<float>(grassBand.width)}; ImGui::SliderFloat(STR_C("Width each side##grasspath"), &width, 0.1f, 50.0f, "%.1f m", ImGuiSliderFlags_Logarithmic))
+		grassBand.width = width;
 	item_tooltip(STR_C("How far to each side of the path the grass grows fully"));
-	if (auto feather{static_cast<float>(m_grass_band.feather)}; ImGui::SliderFloat(STR_C("Soft edge##grasspath"), &feather, 0.0f, 20.0f, "%.1f m"))
-		m_grass_band.feather = feather;
+	if (auto feather{static_cast<float>(grassBand.feather)}; ImGui::SliderFloat(STR_C("Soft edge##grasspath"), &feather, 0.0f, 20.0f, "%.1f m"))
+		grassBand.feather = feather;
 	item_tooltip(STR_C("Metres beyond the width over which the grass thins out to nothing; 0: a sharp edge"));
-	if (auto amount{static_cast<float>(m_grass_band.amount * 100.0)}; ImGui::SliderFloat(STR_C("Fullness##grasspath"), &amount, 1.0f, 100.0f, "%.0f%%"))
-		m_grass_band.amount = amount / 100.0;
+	if (auto amount{static_cast<float>(grassBand.amount * 100.0)}; ImGui::SliderFloat(STR_C("Fullness##grasspath"), &amount, 1.0f, 100.0f, "%.0f%%"))
+		grassBand.amount = amount / 100.0;
 	item_tooltip(STR_C("100%: the full density of the kind, the other kinds there giving way; less: part of the way there. "
 	                   "With Shift+Enter: how much of the grass is taken away"));
-	ImGui::TextDisabled(STR_C("Points of the path: %zu"), m_grass_path_points.size());
+	ImGui::TextDisabled(STR_C("Points of the path: %zu"), grassPathPoints.size());
 }
 
-void editor_mode::grow_grass_along(bool const Erase)
+void TerrainTool::GrowGrassAlong(bool const Erase)
 {
-	auto &line{m_grass_path_points};
+	auto &line{grassPathPoints};
 	if (line.size() < 2)
 	{
-		ui()->set_status(STR_C("3D grass: a path needs two points at least"));
+		services.ui()->set_status(STR_C("3D grass: a path needs two points at least"));
 		return;
 	}
 	// the whole path one step of the history, the kind of grass added to the palette for it with it
-	terrain_history_step();
-	if (m_streamer.grass_kinds().empty() && false == Erase)
+	services.terrain_history_step();
+	if (streamer.grass_kinds().empty() && false == Erase)
 	{
 		// the first kind of the presets, as the brush of the grass does
-		m_streamer.add_grass_kind(heightmap::grass_presets().front());
-		m_grass_kind = 0;
+		streamer.add_grass_kind(heightmap::grass_presets().front());
+		grassKind = 0;
 	}
-	m_grass_kind = std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(m_streamer.grass_kinds().size()) - 1));
-	auto const kind{static_cast<std::uint16_t>(m_grass_kind)};
-	auto const &band{m_grass_band};
+	grassKind = std::clamp(grassKind, 0, std::max(0, static_cast<int>(streamer.grass_kinds().size()) - 1));
+	auto const kind{static_cast<std::uint16_t>(grassKind)};
+	auto const &band{grassBand};
 	bool changed{false};
 	// piece by piece, and a long piece part by part, each with a rectangle of its own, so the chunks loaded and the places looked
 	// at go with the length of the path, not with the rectangle around a long piece. each place is grown by one part of the piece
@@ -82,27 +82,27 @@ void editor_mode::grow_grass_along(bool const Erase)
 	{
 		for (auto const &part : scatter::piece_parts(line, piece, band, longest_grass_part))
 		{
-			changed |= m_streamer.grass_where(part.low, part.high, kind, Erase, [&line, &band, &part, piece](double const X, double const Z) {
+			changed |= streamer.grass_where(part.low, part.high, kind, Erase, [&line, &band, &part, piece](double const X, double const Z) {
 				return scatter::part_amount(line, piece, part, band, {X, Z});
 			});
 		}
 	}
-	terrain_history_step();
+	services.terrain_history_step();
 	line.clear();
 	if (false == changed)
-		ui()->set_status(Erase ? STR_C("3D grass: no grass along the path to take away") : STR_C("3D grass: nothing grown, no chunk of the terrain under the path, or no room for another kind of grass"));
+		services.ui()->set_status(Erase ? STR_C("3D grass: no grass along the path to take away") : STR_C("3D grass: nothing grown, no chunk of the terrain under the path, or no room for another kind of grass"));
 	else if (Erase)
-		ui()->set_status(STR_C("3D grass taken away along the path; Ctrl+Z puts it back"));
+		services.ui()->set_status(STR_C("3D grass taken away along the path; Ctrl+Z puts it back"));
 	else
-		ui()->set_status(format(STR_C("3D grass grown along the path: %s; Ctrl+Z takes it back"), m_streamer.grass_kinds()[kind].name.c_str()));
+		services.ui()->set_status(format(STR_C("3D grass grown along the path: %s; Ctrl+Z takes it back"), streamer.grass_kinds()[kind].name.c_str()));
 }
 
-bool editor_mode::grass_at_cursor(std::uint16_t &Kind) const
+bool TerrainTool::grassAtCursor(std::uint16_t &Kind) const
 {
 	glm::dvec3 world;
-	if (false == terrain_cursor(world))
+	if (false == Cursor(world))
 		return false;
-	auto const *chunk{m_streamer.terrain_at(world.x, world.z)};
+	auto const *chunk{streamer.terrain_at(world.x, world.z)};
 	if (chunk == nullptr)
 		return false;
 	auto const &data{chunk->data()};
@@ -132,12 +132,12 @@ bool editor_mode::grass_at_cursor(std::uint16_t &Kind) const
 
 // what's painted at the point of the terrain under the cursor: the materials and how much of each, and how many of the 8 a chunk
 // holds it has. returns: false if there's no terrain under it
-bool editor_mode::paint_at_cursor(std::vector<std::pair<std::uint16_t, int>> &Weights, std::size_t &Used) const
+bool TerrainTool::paintAtCursor(std::vector<std::pair<std::uint16_t, int>> &Weights, std::size_t &Used) const
 {
 	glm::dvec3 world;
-	if (false == terrain_cursor(world))
+	if (false == Cursor(world))
 		return false;
-	auto const *chunk{m_streamer.terrain_at(world.x, world.z)};
+	auto const *chunk{streamer.terrain_at(world.x, world.z)};
 	if (chunk == nullptr)
 		return false;
 	auto const &data{chunk->data()};
@@ -161,29 +161,29 @@ bool editor_mode::paint_at_cursor(std::vector<std::pair<std::uint16_t, int>> &We
 	return true;
 }
 
-void editor_mode::pick_terrain_under_cursor()
+void TerrainTool::PickUnderCursor()
 {
-	if (m_terrain_tool == terrain_tool::grass)
+	if (tool == ToolKind::grass)
 	{
 		std::uint16_t kind{0};
-		if (false == grass_at_cursor(kind) || kind >= m_streamer.grass_kinds().size())
+		if (false == grassAtCursor(kind) || kind >= streamer.grass_kinds().size())
 		{
-			ui()->set_status(STR_C("3D grass: no grass under the cursor to pick"));
+			services.ui()->set_status(STR_C("3D grass: no grass under the cursor to pick"));
 			return;
 		}
-		m_grass_kind = kind;
-		m_grass_edit_of = -1;
-		ui()->set_status(format(STR_C("3D grass: picked %s"), m_streamer.grass_kinds()[kind].name.c_str()));
+		grassKind = kind;
+		grassEditOf = -1;
+		services.ui()->set_status(format(STR_C("3D grass: picked %s"), streamer.grass_kinds()[kind].name.c_str()));
 		return;
 	}
 	std::vector<std::pair<std::uint16_t, int>> weights;
 	std::size_t used{0};
-	auto const &layers{m_streamer.manifest().layers};
-	if (false == paint_at_cursor(weights, used) || weights.empty() || weights.front().first >= layers.size())
+	auto const &layers{streamer.manifest().layers};
+	if (false == paintAtCursor(weights, used) || weights.empty() || weights.front().first >= layers.size())
 	{
-		ui()->set_status(STR_C("Ground texture: no terrain under the cursor to pick a material from"));
+		services.ui()->set_status(STR_C("Ground texture: no terrain under the cursor to pick a material from"));
 		return;
 	}
-	m_terrain_layer = weights.front().first;
-	ui()->set_status(format(STR_C("Ground texture: picked %s"), layers[m_terrain_layer].material.c_str()));
+	paletteEntry = weights.front().first;
+	services.ui()->set_status(format(STR_C("Ground texture: picked %s"), layers[paletteEntry].material.c_str()));
 }
