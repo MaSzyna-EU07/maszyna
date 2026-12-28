@@ -2842,19 +2842,6 @@ TTrack::radius_() const {
     return radius;
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TTrack::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TTrack::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
-}
-
 // the keyword the track is written with, by its type and for a plain one by what runs on it
 char const *
 TTrack::type_keyword() const {

@@ -1292,19 +1292,6 @@ TAnimModel::radius_() const {
     return pModel->bounding_radius() * max_scale + pModel->sway_reach();
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TAnimModel::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TAnimModel::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
-}
-
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream.
 // Smart export: omit fields that match defaults so reloaded scenarios stay clean.
 //   - if X and Z rotation are zero, fold Y rotation into the 4th token slot

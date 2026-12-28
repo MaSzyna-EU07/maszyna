@@ -875,36 +875,6 @@ basic_node::basic_node( scene::node_data const &Nodedata ) :
     uuid = UID::random();
 }
 
-// sends content of the class to provided stream
-void
-basic_node::serialize( std::ostream &Output ) const {
-    // bounding area
-    m_area.serialize( Output );
-    // visibility
-    sn_utils::ls_float64( Output, m_rangesquaredmin );
-    sn_utils::ls_float64( Output, m_rangesquaredmax );
-    sn_utils::s_bool( Output, m_visible );
-    // name
-    sn_utils::s_str( Output, m_name );
-    // template method implementation
-    serialize_( Output );
-}
-
-// restores content of the class from provided stream
-void
-basic_node::deserialize( std::istream &Input ) {
-    // bounding area
-    m_area.deserialize( Input );
-    // visibility
-    m_rangesquaredmin = sn_utils::ld_float64( Input );
-    m_rangesquaredmax = sn_utils::ld_float64( Input );
-    m_visible = sn_utils::d_bool( Input );
-    // name
-    m_name = sn_utils::d_str( Input );
-    // template method implementation
-    deserialize_( Input );
-}
-
 // sends basic content of the class in legacy (text) format to provided stream
 void
 basic_node::export_as_text( std::ostream &Output ) const {
