@@ -21,10 +21,12 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <unordered_map>
 #include <map>
+#include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 
-#include "utilities/parser.h"
+#include "utilities/Classes.h"
 #include "rendering/geometrybank.h"
 #include "scene/scenenode.h"
 #include "scene/shapeblocks.h"
@@ -32,10 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/routeprefetch.h"
 #include "scene/sectiongrid.h"
 #include "scene/nodeends.h"
-#include "world/Track.h"
-#include "world/Traction.h"
 #include "world/tractionreach.h"
-#include "audio/sound.h"
 #include "input/command.h"
 #include "utilities/utilities.h"
 #include "utilities/detachedcache.h"
@@ -43,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 
 class opengl46_renderer;
+struct map_colored_paths; // world/Segment.h
 
 namespace ai_wire {
 struct pantograph_place;
@@ -381,7 +381,7 @@ public:
     void
         center( glm::dvec3 Center );
     // the paths of the cell
-    std::vector<TTrack *> const &
+    std::span<TTrack *const>
         paths() const {
             return m_paths; }
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
@@ -1113,7 +1113,7 @@ public:
         find_section( int const Row, int const Column ) const {
             return find_section( section_key { Row, Column } ); }
     // every section the region has, row by row
-    std::map<section_key, basic_section *> const &
+    std::map<section_key, std::unique_ptr<basic_section>> const &
         all_sections() const {
             return m_sections; }
 	gfx::geometrybank_handle
@@ -1123,7 +1123,7 @@ public:
 
 //private:
 // types
-    using section_array = std::map<section_key, basic_section *>;
+    using section_array = std::map<section_key, std::unique_ptr<basic_section>>;
 
     struct region_scratchpad {
 
@@ -1175,7 +1175,7 @@ public:
     static bool
         works_outside( TMemCell const & ) { return true; }
     static bool
-        works_outside( sound_source const &Sound ) { return Sound.range() <= 0.f; }
+        works_outside( sound_source const &Sound );
     // tells the log of a node placed outside the boundaries of the region, once however often it's moved there (the animals are, at
     // each frame), and of the first few alone
     void
@@ -1209,6 +1209,10 @@ public:
 
 // global hierarchy map for scene nodes
 extern std::map<std::string, basic_node *, std::less<>> Hierarchy;
+
+// whether the name of a material has in it that of a texture of the old trackbeds of the switches, which the trackbed made by the
+// game replaces (createswitchtrackbeds)
+bool OldSwitchTrackbedTexture( std::string_view Name );
 } // scene
 
 //---------------------------------------------------------------------------

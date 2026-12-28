@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "world/Track.h"
 #include "world/worldgeometry.h"
 #include "environment/psychrometry.h"
@@ -62,7 +62,7 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     // lent a source of them, all along it a little over the heads of the rails (particle_manager::update())
     if( auto const level { SnowWakeLevel() }; moving && ( false == m_snowwake ) && ( m_snowlifted > 0.02 ) && ( level > snow_wake::LEVEL_NONE ) ) {
         m_snowwake = true;
-        simulation::Particles.insert_snow_wake( this, { 0.0, 0.25, 0.0 }, static_cast<float>( std::max( physics->Dim.L - 1.0, 1.0 ) ), level );
+        simulation::particles().insert_snow_wake( this, { 0.0, 0.25, 0.0 }, static_cast<float>( std::max( physics->Dim.L - 1.0, 1.0 ) ), level );
     }
 }
 

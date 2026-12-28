@@ -24,11 +24,11 @@ public:
 	const char* lookup_n(const char *singular, const char *plural, long long n);
 };
 
-extern locale Translations;
+locale &Translations();
 
-#define STR(x) Translations.lookup_s(x, false)
-#define STR_C(x) Translations.lookup_c(x, true)
+#define STR(x) Translations().lookup_s(x, false)
+#define STR_C(x) Translations().lookup_c(x, true)
 #define STRN(x) x
-#define STR_P(singular, plural, n) Translations.lookup_n(singular, plural, n)
+#define STR_P(singular, plural, n) Translations().lookup_n(singular, plural, n)
 
 //find . -name "*.cpp" | xargs xgettext --from-code="UTF-8" -k --keyword=STR --keyword=STR_C --keyword=STRN --keyword=STR_P:1,2

@@ -10,13 +10,14 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "stdafx.h"
-#include "utilities/parser.h"
 
 #include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <system_error>
 #include <optional>
+
+class cParser;
 
 /*rozne takie duperele do operacji na stringach w paszczalu, pewnie w delfi sa lepsze*/
 /*konwersja zmiennych na stringi, funkcje matematyczne, logiczne, lancuchowe, I/O etc*/
@@ -51,7 +52,7 @@ std::filesystem::path user_config_path(const std::string &filename);
 // %LOCALAPPDATA%\MaSzyna\cache, ~/Library/Caches/MaSzyna, $XDG_CACHE_HOME/MaSzyna or ~/.cache/MaSzyna; empty as user_config_path
 std::filesystem::path user_cache_path(const std::string &filename);
 
-// TODO: Shouldn't this be in globals?
+// GE#671: Shouldn't this be in globals?
 namespace paths
 {
 inline constexpr const char *scenery = "scenery/";
@@ -114,7 +115,6 @@ std::uint32_t seed_of(std::string const &Text);
 // an empty text, else seed_of() it, 0 included
 std::optional<std::uint32_t> seed_given(std::string const &Text);
 
-std::string generate_uuid_v4();
 double LocalRandom(double a, double b);
 
 inline double Random()
@@ -137,12 +137,6 @@ inline double LocalRandom(double b)
 	return LocalRandom(0.0, b);
 }
 
-inline double BorlandTime()
-{
-	auto const secondsSinceEpoch{std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
-	return static_cast<double>(secondsSinceEpoch) / (24.0 * 60 * 60);
-}
-
 std::string Now();
 
 double CompareTime(double t1h, double t1m, double t2h, double t2m);
@@ -161,8 +155,6 @@ bool ClearFlag(int &Flag, int const Value);
 
 bool FuzzyLogic(double Test, double Threshold, double Probability);
 /*jesli Test>Threshold to losowanie*/
-bool FuzzyLogicAI(double Test, double Threshold, double Probability);
-/*to samo ale zawsze niezaleznie od DebugFlag*/
 
 /*operacje na stringach*/
 std::vector<std::string> Split(std::string_view s, char delim);
@@ -352,9 +344,6 @@ std::pair<std::string, std::string> DataFileExists(std::vector<std::string> cons
 bool DataPathAllowed(std::string_view Path);
 bool DataPathAllowed(std::string_view Folder, std::string_view Name);
 
-// returns time of last modification for specified file
-std::time_t last_modified(std::string const &Filename);
-
 // thread-safe replacements for std::localtime and std::gmtime, which hand out a pointer to shared static storage
 std::tm local_tm(std::time_t Time);
 std::tm utc_tm(std::time_t Time);
@@ -381,7 +370,8 @@ std::ptrdiff_t len_common_prefix(std::string_view a, std::string_view b);
 bool contains(std::string_view const String, std::string_view Substring);
 bool contains(std::string_view const String, char Character);
 
-// TODO: Ideally unique_ptr should be used instead of this (not safe) inline functions
+// GE#671: for the owners which still hold a plain pointer other code reads too (the region, the submodels of a model, the physics and the
+// driver of a vehicle): it's left null once the object is gone. anything new is owned by a std::unique_ptr or a container
 template <typename T> inline void SafeDelete(T* &Pointer)
 {
 	delete Pointer;
@@ -515,10 +505,14 @@ template <typename VecType_> typename VecType_::value_type nearest_segment_point
 	return c1 / c2;
 }
 
-glm::dvec3 LoadPoint(class cParser &Input);
+glm::dvec3 LoadPoint(cParser &Input);
 
 // extracts a group of tokens from provided data stream
 std::string deserialize_random_set(cParser &Input, char const *Break = "\n\r\t ;");
+
+// extracts a group of tokens from provided data stream, returns all of them, first the one deserialize_random_set() picks.
+// it draws from the shared run seed the same way, so either may read a set without a change to what is drawn after it
+std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Break = "\n\r\t ;");
 
 // extracts a group of tokens from provided data stream, returns all of them.
 // a single token, not enclosed in "[]", is returned as one element sequence
@@ -527,19 +521,6 @@ std::vector<std::string> deserialize_set(cParser &Input, char const *Break = "\n
 // returns hash of provided string, combined with provided seed. FNV-1a, picked for having
 // identical result regardless of platform and standard library, unlike std::hash
 std::uint32_t hash_string(std::string const &String, std::uint32_t const Seed = 0);
-
-// extracts a group of <key, value> pairs from provided data stream
-// NOTE: expects no more than single pair per line
-template <typename MapType_> void deserialize_map(MapType_ &Map, cParser &Input)
-{
-
-	while (Input.ok() && !Input.eof())
-	{
-		auto const key{Input.getToken<typename MapType_::key_type>(false)};
-		auto const value{Input.getToken<typename MapType_::mapped_type>(false, "\n")};
-		Map.emplace(key, value);
-	}
-}
 
 namespace threading
 {

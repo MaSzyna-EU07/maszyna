@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/compactmesh.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "scene/sn_utils.h"
 
 #include <chrono>
@@ -615,7 +615,7 @@ middleOfVertices( std::vector<world_vertex> const &vertices ) {
 } // namespace
 
 std::vector<shape_node>
-shape_node::SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf ) {
+shape_node::SplitOff( function_ref<std::optional<std::int64_t>( world_vertex const *triangle )> const keyOf ) {
 
     std::vector<shape_node> parts;
     if( ( m_data.geometry != null_handle ) || ( false == m_data.userdata.empty() ) ) { return parts; }

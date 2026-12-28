@@ -26,11 +26,12 @@ http://mozilla.org/MPL/2.0/.
 #pragma GCC diagnostic ignored "-Wregister"
 #endif
 
+#include "utilities/stringhash.h"
+
 #ifdef WITH_PYTHON
 #ifdef _DEBUG
 #undef _DEBUG // bez tego macra Py_DECREF powoduja problemy przy linkowaniu
 #include "Python.h"
-#include "utilities/stringhash.h"
 #define _DEBUG
 #else
 #include "Python.h"

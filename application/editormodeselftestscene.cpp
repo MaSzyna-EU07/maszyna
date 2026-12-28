@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Train.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "world/RailJoints.h"
@@ -255,7 +255,7 @@ void grow_box_by_model(TModel3d &model, glm::dmat4 const &transform, glm::dvec3 
 // the conversion of the catenary, the camera and the path selected by a point
 editor_mode::selftest_result editor_mode::selftest_scene_camera(std::string_view const command, std::istringstream &words)
 {
-	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(std::string{command}, words))
+	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
 		return selftest_result::handled;
 	if (command == "catconvert")
 	{

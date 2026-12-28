@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46loading.h"
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_opengl3.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <GLFW/glfw3.h>
 

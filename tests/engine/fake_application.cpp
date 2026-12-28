@@ -22,8 +22,8 @@ void eu07_application::set_cursor_pos(double const, double const) { /* no window
 void eu07_application::queue_screenshot(bool const WithInterface) { test::note(std::format("screenshot, interface {}", WithInterface)); } // NOSONAR(cpp:S5817) signature from application/application.h
 void eu07_application::queue_quit(bool const Direct) { test::note(std::format("quit, direct {}", Direct)); } // NOSONAR(cpp:S5817) signature from application/application.h
 
-void ui_layer::cursor_enter_callback(int const Entered) { test::note(std::format("interface: cursor entered {}", Entered)); }
-void ui_layer::cursor_pos_callback(double const X, double const Y) { test::note(std::format("interface: cursor at {} {}", X, Y)); }
+void ui_input::cursor_enter_callback(int const Entered) { test::note(std::format("interface: cursor entered {}", Entered)); }
+void ui_input::cursor_pos_callback(double const X, double const Y) { test::note(std::format("interface: cursor at {} {}", X, Y)); }
 
 // the interface of the frames (imgui) keeps only what it's told
 ImGuiIO::ImGuiIO() : MouseDrawCursor{false} {}

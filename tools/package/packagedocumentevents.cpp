@@ -314,12 +314,14 @@ std::string Document::EditEvent(std::size_t const event, std::string_view const 
 std::string Document::AddEvent(std::string_view const statement, std::vector<std::string> &warnings, std::size_t &added) {
 	if (m_kind != FileKind::package)
 		return "events are added to a package";
-	// first the run of the first node the statement names (as the window has it, or in Windows-1250), then the last run of the logic
+	// first the run of the first node of the logic the statement names (as the window has it, or in Windows-1250), then the last run of
+	// the logic: a tile of the surroundings is read only as the camera comes near, and an event in it wouldn't be there at the start
 	std::optional<std::size_t> run;
 	for (auto const &name : CheckEvent(statement).names) {
 		std::string cp1250;
 		std::size_t source{0};
-		if (Events().NodeSource(name, source) || (Utf8ToCp1250(name, cp1250) && Events().NodeSource(cp1250, source))) {
+		auto const found{Events().NodeSource(name, source) || (Utf8ToCp1250(name, cp1250) && Events().NodeSource(cp1250, source))};
+		if (found && false == m_package.runs[source].surroundings) {
 			run = source;
 			break;
 		}

@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/utilities.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -885,7 +885,11 @@ std::optional<double> side_to_run(path_place const &Place, double const First, s
 
 } // namespace
 
-simulation::deer_herd simulation::Deer;
+simulation::deer_herd &simulation::Deer()
+{
+	static simulation::deer_herd instance;
+	return instance;
+}
 
 bool animals::PathAhead(TTrack const *Track, double const Offset, double const Direction, double const Distance, Place &Result)
 {

@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "editor/editorHttp.hpp"
 #include "environment/georeference.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 #include <chrono>
 #include <vector>
@@ -36,7 +36,7 @@ bool live_weather::available()
 
 bool live_weather::active()
 {
-	return (Global.WeatherMode == global_settings::weather_mode::live) && georeference::scenery_origin().has_value() && available();
+	return (Global.WeatherMode == GlobalSession::weather_mode::live) && georeference::scenery_origin().has_value() && available();
 }
 
 void live_weather::request(glm::dvec2 const &Place, bool const Days)

@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/application.h"
 #include "application/uilayer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "editor/editorFormat.hpp"
