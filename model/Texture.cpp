@@ -706,7 +706,7 @@ texture_source::warn_of_size() const {
 }
 
 // loads texture data from specified file
-// TODO: wrap it in a workitem class, for the job system deferred loading
+// GE#663: wrap it in a workitem class, for the job system deferred loading
 void
 texture_source::load() {
 	if (data_state == resource_state::good)
@@ -1561,7 +1561,7 @@ opengl_texture::create( bool const Static ) {
         return false;
     }
 
-    // TODO: consider creating and storing low-res version of the texture if it's ever unloaded from the gfx card,
+    // GE#663: consider creating and storing low-res version of the texture if it's ever unloaded from the gfx card,
     // as a placeholder until it can be loaded again
     if( id == -1 ) {
 
@@ -1684,7 +1684,7 @@ opengl_texture::release() {
     else if( true == Global.ResourceMove && !is_rendertarget ) {
         // if resource move is enabled we don't keep a cpu side copy after upload
         // so need to re-acquire the data before release
-        // TBD, TODO: instead of vram-ram transfer fetch the data 'normally' from the disk using worker thread
+        // TBD, GE#663: instead of vram-ram transfer fetch the data 'normally' from the disk using worker thread
         if( type == "make:" ) {
             // auto generated textures only store a stub
             make_stub();
@@ -1843,7 +1843,7 @@ texture_source::downsize( GLuint const Format ) {
     while( data_width > max_size() || data_height > max_size() ) {
         // scale down the base texture, if it's larger than allowed maximum
         // NOTE: scaling is uniform along both axes, meaning non-square textures can drop below the maximum
-        // TODO: replace with proper scaling function once we have image middleware in place
+        // GE#663: replace with proper scaling function once we have image middleware in place
         if( data_width < 2 || data_height < 2 ) {
             // can't go any smaller
             break;
@@ -1913,7 +1913,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
 
         // remove scheme indicator
         Filename.erase( 0, Filename.find( ':' ) + 1 );
-        // TODO: extract traits specification from the query
+        // GE#663: extract traits specification from the query
         // clean up slashes
         erase_leading_slashes( Filename );
     }
@@ -1945,7 +1945,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     }
     // if the lookup fails...
     if( isgenerated ) {
-        // TODO: verify presence of the generator script
+        // GE#663: verify presence of the generator script
         locator.first = Filename;
         locator.second = "make:";
     }
@@ -2259,7 +2259,7 @@ texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, gl
 std::string
 texture_bank::info() const {
 
-    // TODO: cache this data and update only during resource sweep
+    // GE#663: cache this data and update only during resource sweep
     std::size_t totaltexturecount{ m_textures.size() - 1 };
     std::size_t totaltexturesize{ 0 };
 #ifdef EU07_DEFERRED_TEXTURE_UPLOAD

@@ -685,7 +685,7 @@ private:
     sound_source sHorn2 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn3 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
 #ifdef EU07_SOUND_BOGIESOUNDS
-    std::vector<sound_source> m_bogiesounds; // TBD, TODO: wrapper for all bogie-related sounds (noise, brakes, squeal etc)
+    std::vector<sound_source> m_bogiesounds; // TBD, GE#682: wrapper for all bogie-related sounds (noise, brakes, squeal etc)
 #else
     sound_source m_outernoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
 #endif
@@ -782,7 +782,7 @@ private:
 	std::string rReplacableSkin; // nazwa tekstury pojazdu
 
   public:
-    bool DimHeadlights{ false }; // status of the headlight dimming toggle. NOTE: single toggle for all lights is a simplification. TODO: separate per-light switches
+    bool DimHeadlights{ false }; // status of the headlight dimming toggle. NOTE: single toggle for all lights is a simplification. GE#651: separate per-light switches
 	bool HighBeamLights { false }; // status of the highbeam toggle
 	bool HeadlightsAoff{false}; // wygaszone swiatelki A
 	bool HeadlightsBoff{false}; // wygaszone swiatelki B
@@ -1420,7 +1420,7 @@ public:
     ByEnd<bool> m_pantographsoundstate{ false, false };
 
 // vehicle shaking calculations
-// TBD, TODO: make an object out of it
+// TBD, GE#628: make an object out of it
 // methods
     // iskrzenie pantografu Index (łuk i iskry przy styku z przewodem), wołane z pętli pantografów
     void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta );

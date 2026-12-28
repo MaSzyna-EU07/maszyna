@@ -136,11 +136,11 @@ void
 smoke_source::initialize() {
 
     m_max_particles =
-        // put a cap on number of particles in a single source. TBD, TODO: make it part of he source configuration?
+        // put a cap on number of particles in a single source. TBD, GE#623: make it part of he source configuration?
         smoke::particle_limit(
             // NOTE: given nature of the smoke we're presuming opacity decreases over time and the particle is killed when it reaches 0
             // this gives us estimate of longest potential lifespan of single particle, and how many particles total can there be at any given time
-            // TBD, TODO: explicit lifespan variable as part of the source configuration?
+            // TBD, GE#623: explicit lifespan variable as part of the source configuration?
             // (a source with no opacity_change: has particles which stay, and the cap alone)
             m_spawnrate, m_opacitymodifier.value_change(), 500.f * Global.SmokeFidelity );
 }
@@ -353,7 +353,7 @@ smoke_source::update( double const Timedelta, bool const Onlydespawn ) {
     if( m_snowwake && ( m_ownertype != owner_type::vehicle ) ) { return; }
 
     // prepare bounding box for new pass
-    // TODO: include bounding box in the bounding_area class
+    // GE#623: include bounding box in the bounding_area class
     bounding_box boundingbox {
         glm::dvec3{ std::numeric_limits<double>::max() },
         glm::dvec3{ std::numeric_limits<double>::lowest() } };

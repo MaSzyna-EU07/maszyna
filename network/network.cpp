@@ -99,7 +99,7 @@ void network::connection::catch_up()
 
 		if (packet_counter) {
 			packet_counter--;
-			i--; // TODO: it would be better to skip frames in chunks
+			i--; // GE#707: it would be better to skip frames in chunks
 			continue;
 		}
 

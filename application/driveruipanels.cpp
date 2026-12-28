@@ -1092,7 +1092,7 @@ debug_panel::add_vehicle_state( std::vector<text_line> &Output ) {
         physics.LoadAmount(),
         physics.LoadType.name.c_str(),
         physics.EngineDescription( 0 ).c_str(),
-        // TODO: put wheel flat reporting in the enginedescription()
+        // GE#699: put wheel flat reporting in the enginedescription()
         std::string( physics.WheelFlat() > 0.01 ? " Flat: " + to_string( physics.WheelFlat(), 1 ) + " mm" : "" ).c_str(),
         update_vehicle_coupler( VehicleEnd::front ).c_str(),
         update_vehicle_coupler( VehicleEnd::rear ).c_str() );

@@ -228,7 +228,7 @@ private:
     float m_spawnrate { 0.f }; // number of particles to spawn per second
     particle_emitter m_emitter;
 //    bool m_inheritvelocity { false }; // whether spawned particle should receive velocity of its owner
-    // TODO: replace modifiers with configurable interpolator item allowing keyframe-based changes over time
+    // GE#623: replace modifiers with configurable interpolator item allowing keyframe-based changes over time
     fixedstep_modifier<float> m_sizemodifier; // particle billboard size
 //    fixedstep_modifier<glm::vec3> m_colormodifier; // particle billboard color and opacity
     fixedstep_modifier<float> m_opacitymodifier;

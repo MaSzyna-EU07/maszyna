@@ -589,7 +589,7 @@ getvalues_event::init() {
         return;
     }
     // NOTE: GetValues retrieves data only from first specified memory cell
-    // TBD, TODO: allow retrieval from more than one cell?
+    // TBD, GE#614: allow retrieval from more than one cell?
     m_input.data_source = m_targets.front();
     if( m_input.data_cell() == nullptr ) {
         // the tracks keep an event which doesn't run, and a passive one is read by the drivers: with no cell there's nothing to read
@@ -893,7 +893,7 @@ putvalues_event::is_command_for_owner( input_data const &Input ) const {
     if (Input.data_text.starts_with("Load=") || Input.data_text.starts_with("UnLoad=")) {
 		return false;
 	}
-    // TBD, TODO: add other exceptions
+    // TBD, GE#614: add other exceptions
 
     return true;
 }
@@ -1141,7 +1141,7 @@ void report_vehicle_name( TMemCell &cell, TDynamicObject const &vehicle, unsigne
 // +24, jeśli typ pojazdu
 void report_vehicle_type( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
 
-    // TODO: define and recognize individual request types
+    // GE#614: define and recognize individual request types
     auto const *owner { reporting_driver( vehicle ) };
     auto const consistbrakelevel { (
         owner != nullptr ?
@@ -1756,7 +1756,7 @@ sound_event::target_names() const {
 void
 sound_event::setTargets( std::vector<std::string> const &Names ) {
     // sound objects don't inherit from scene node, so we can't use the same container
-    // TODO: fix this, having sounds as scene nodes (or a node wrapper for one) might have benefits elsewhere
+    // GE#614: fix this, having sounds as scene nodes (or a node wrapper for one) might have benefits elsewhere
     for( auto const &target : Names ) {
         // actual bindings to targets of proper type are created during scenario initialization
         if( target != "none" ) {
@@ -1855,7 +1855,7 @@ texture_event::Load( Values const &Read ) {
         // intercept potential error, index specified using .t3d format convention
         m_skinindex *= -1;
     }
-    m_skinindex = std::clamp( m_skinindex, 1, 4 ); // TODO: define-based upper bound in case of future extension
+    m_skinindex = std::clamp( m_skinindex, 1, 4 ); // GE#614: define-based upper bound in case of future extension
 }
 
 void
@@ -2239,7 +2239,7 @@ lights_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 void
 lights_event::Load( Values const &Read ) {
 
-    // TBD, TODO: remove light count limit?
+    // TBD, GE#615: remove light count limit?
     auto const lightcountlimit { 8 };
     m_lights.resize( lightcountlimit );
     int lightidx { 0 };
@@ -2975,7 +2975,7 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
            || glm::length2(launcher->location() - Location) < launcher->dRadius )
          && true == launcher->check_conditions() ) {
             // NOTE: only execution of event1 is supported for radio messages
-            // TBD, TODO: consider ability/way to execute event2
+            // TBD, GE#614: consider ability/way to execute event2
             if( launcher->Event1 == nullptr && true == launch_deferred( launcher->asEvent1Name, nullptr ) ) {
                 // the event is in a region of the logic not loaded yet, and runs when it loads
                 continue;
@@ -3051,7 +3051,7 @@ event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
 }
 
 // adds provided event to the collection. returns: true on success
-// TBD, TODO: return handle instead of pointer
+// TBD, GE#674: return handle instead of pointer
 bool
 event_manager::insert( basic_event *Event ) {
     // the order of the event: its statement in the file while statements load out of order, after every event before otherwise (D4)

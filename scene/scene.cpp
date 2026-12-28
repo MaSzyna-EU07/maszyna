@@ -291,7 +291,7 @@ basic_cell::update_sounds() const {
     for( auto *sound : m_sounds ) {
         sound->play_event();
     }
-    // TBD, TODO: move to sound renderer
+    // TBD, GE#670: move to sound renderer
     for( auto const *path : m_paths ) {
         // dźwięki pojazdów, również niewidocznych
         path->RenderDynSounds();
@@ -4096,7 +4096,7 @@ cut_side( world_vertex &Point, world_vertex const &Begin, world_vertex const &En
 } // namespace
 
 // trims provided shape to fit into a section, adds trimmed part at the end of provided list
-// NOTE: legacy function. TBD, TODO: clean it up?
+// NOTE: legacy function. TBD, GE#670: clean it up?
 bool
 basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shapes, bool const Plane ) {
 
