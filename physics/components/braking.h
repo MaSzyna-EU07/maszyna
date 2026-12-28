@@ -143,6 +143,7 @@ struct ElectrodynamicBrake
 	int resistorFansSustain = 0; // how long the fans still cool the resistor after it stops [s]
 	double resistorFansTimer = 0; // the timer of that
 	int resistorPassiveMaxCurrent = 0; // the most current of the resistor cooled passively
+	bool resistorFansByCurrent = false; // ResistorFansByCurrent: the fans run by the current the resistor takes over the one above [A]; without it by the old condition, which mixes a power with a current
 };
 
 // the settings of the driver's brake valve (the Handle_* keys of the .fiz)
