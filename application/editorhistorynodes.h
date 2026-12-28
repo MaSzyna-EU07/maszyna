@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -43,6 +44,24 @@ template <typename Step_> bool one_since(std::vector<Step_> const &Steps, std::u
 	if (Steps.empty())
 		return false;
 	return Steps.size() == 1 ? Steps.back().serial > Serial : Steps[Steps.size() - 2].serial == Serial;
+}
+
+// how many of the oldest steps go so that no more than Most stay. The steps joined together go together: with only a part of them left
+// Ctrl+Z would take back a part of the change. The last of such groups stays however long it is, even alone over Most: it may be still
+// being made, its next steps joined to it once they're there. It goes, whole too, once there's another after it
+template <typename Step_> std::size_t oldest_over(std::vector<Step_> const &Steps, std::size_t const Most)
+{
+	std::size_t gone{0};
+	while (Steps.size() - gone > Most)
+	{
+		auto next{gone + 1};
+		while (next < Steps.size() && Steps[next].joined)
+			++next;
+		if (next == Steps.size())
+			break;
+		gone = next;
+	}
+	return gone;
 }
 
 } // namespace history_steps

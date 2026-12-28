@@ -26,7 +26,19 @@ struct step {
 	scene::basic_node *node_ptr { nullptr };
 	std::vector<copy> copies;
 	std::vector<followed> infra;
+	bool joined { false };
 };
+
+// the steps of changes of so many steps each, the first of each change not joined to the one before
+std::vector<step> changes_of(std::vector<std::size_t> const &lengths) {
+	std::vector<step> steps;
+	for (auto const length : lengths)
+		for (std::size_t i { 0 }; i < length; ++i) {
+			steps.emplace_back();
+			steps.back().joined = i > 0;
+		}
+	return steps;
+}
 
 } // namespace
 
@@ -88,4 +100,35 @@ TEST_CASE("editor history: one step made is told in a history of a single step")
 	// the step before was dropped for this one
 	steps.back().serial = 8;
 	CHECK(history_steps::one_since(steps, 7));
+}
+
+TEST_CASE("editor history: single steps over the limit go one by one, the oldest first") {
+	CHECK(history_steps::oldest_over(std::vector<step> {}, 0) == 0);
+	CHECK(history_steps::oldest_over(changes_of({1, 1, 1}), 3) == 0);
+	CHECK(history_steps::oldest_over(changes_of({1, 1, 1}), 2) == 1);
+	CHECK(history_steps::oldest_over(changes_of({1, 1, 1}), 1) == 2);
+}
+
+TEST_CASE("editor history: a change of many steps goes whole or stays whole") {
+	// one step too many, but the oldest change is of three
+	CHECK(history_steps::oldest_over(changes_of({3, 1, 1}), 4) == 3);
+	CHECK(history_steps::oldest_over(changes_of({3, 1, 1}), 5) == 0);
+	// a single one first, then the change behind it
+	CHECK(history_steps::oldest_over(changes_of({1, 3, 2}), 5) == 1);
+	CHECK(history_steps::oldest_over(changes_of({1, 3, 2}), 4) == 4);
+}
+
+TEST_CASE("editor history: the last change stays, longer than the limit too") {
+	CHECK(history_steps::oldest_over(changes_of({5}), 3) == 0);
+	CHECK(history_steps::oldest_over(changes_of({2, 5}), 3) == 2);
+	CHECK(history_steps::oldest_over(changes_of({1, 1}), 0) == 1);
+	// and goes whole once there's another after it
+	CHECK(history_steps::oldest_over(changes_of({5, 1}), 3) == 5);
+}
+
+TEST_CASE("editor history: a history which begins in the middle of a change has no step left out") {
+	auto steps { changes_of({3, 1}) };
+	steps.erase(steps.begin());
+	CHECK(history_steps::oldest_over(steps, 2) == 2);
+	CHECK(history_steps::oldest_over(steps, 3) == 0);
 }

@@ -172,11 +172,7 @@ void editor_mode::push_road_snapshot(editor_road::record Record)
 	if (Record.empty())
 		return;
 
-	if (m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
-	{
-		m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
-		++m_history_changes;
-	}
+	trim_history();
 
 	// the entry is listed under the name of the first thing it's about
 	scene::basic_node const *node{nullptr};
@@ -219,12 +215,10 @@ void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vec
 std::size_t editor_mode::history_room(std::size_t const Steps)
 {
 	// so many more steps fit without the oldest being dropped while they're made: the count kept stays a place in the history
-	if (m_max_history_size >= 0 && m_history.size() + Steps > static_cast<std::size_t>(m_max_history_size))
-	{
-		auto const over{std::min(m_history.size(), m_history.size() + Steps - static_cast<std::size_t>(m_max_history_size))};
-		m_history.erase(m_history.begin(), m_history.begin() + static_cast<std::ptrdiff_t>(over));
-		++m_history_changes;
-	}
+	auto const most{static_cast<std::size_t>(std::max(0, m_max_history_size))};
+	trim_history_to(most > Steps ? most - Steps : 0);
+	m_history_room_from = m_history.size();
+	m_history_room_to = m_history.size() + Steps;
 	return m_history.size();
 }
 
