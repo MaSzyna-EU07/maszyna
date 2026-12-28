@@ -174,13 +174,13 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | Key | Value | Default | Starter | What it does |
 |---|---|---|---|---|
 | `physics.fixedstep` | yes/no | yes | – | The physics goes in steps of 10 ms whatever the frame rate. Not in a network session |
-| `physics.sleepheld` | yes/no | no | yes | Vehicles standing on their brakes aren't worked out |
-| `physics.lod` | metres | 0 | – | AI trains farther than this from the player and the camera go without forces and brakes; 0: off |
+| `physics.sleepheld` | yes/no | yes | yes | Vehicles standing on their brakes aren't worked out |
+| `physics.lod` | metres | 5000 | – | AI trains farther than this from the player and the camera go without forces and brakes; 0: off |
 | `physics.pipewake` | bar | 0 | – | A standing vehicle wakes when the pressure in its pipe changes by more; 0: at any flow |
-| `physics.parallelupdate` | yes/no | no | – | The vehicles are updated in stages, their movement by threads |
-| `physics.parallelchecks` | yes/no | no | – | The checks of the vehicles at switches, crossings and buffer stops are done by threads |
-| `physics.roadlod` | yes/no | no | yes | Cars far from the camera take one step in a frame |
-| `physics.roadsimple` | yes/no | no | – | Cars of the AI go by a light model without forces |
+| `physics.parallelupdate` | yes/no | yes | – | The vehicles are updated in stages, their movement by threads |
+| `physics.parallelchecks` | yes/no | yes | – | The checks of the vehicles at switches, crossings and buffer stops are done by threads |
+| `physics.roadlod` | yes/no | yes | yes | Cars far from the camera take one step in a frame |
+| `physics.roadsimple` | yes/no | yes | – | Cars of the AI go by a light model without forces |
 | `couplerphysics` | word | no | yes | `no`; `yes`: the train of the player and those it comes near; `all`: every train |
 | `physics.derailment` | word | new | yes | `new`: by the forces; `old`: drawn as before; `monitor`: drawn, and the forces to the log; `off` or `no`: none from the speed. Any other word: `new` |
 | `physics.derailment.trustlimits` | yes/no | yes | yes | With `new`: a train within the limit of a track doesn't derail for a fault of the scenery |
@@ -766,8 +766,6 @@ The keys which begin with `starter.` are the starter's own. The simulator passes
 | `gfxrenderer` | `default` (OpenGL) | `vulkan` |
 | `gfx.gpucull` | no | yes |
 | `gfx.textures.streaming` | yes with Vulkan, no with OpenGL | yes |
-| `physics.sleepheld` | no | yes |
-| `physics.roadlod` | no | yes |
 
 - For a key which isn't in the file it shows a default of its own. For two of them it is another one than the simulator goes by:
   `physics.derailment` is shown as `monitor` and is `new`, `deer` is shown as off and is on.

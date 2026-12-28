@@ -869,7 +869,13 @@ existing data.
   drives into the station instead of out onto the line, and the free camera starts at rail height).
   The settings dump at the start of log.txt has the new line `physics.fixedstep`. With `test.step` the test mode
   shows it: the physicslog stays the same whatever the length of its frames.
-- **`physics.lod`** (#657, new, off by default, `physics.lod 0`; `physics.lod 5000` turns it on): AI consists on a train run or shunting
+- **The cheaper physics is on by default.** `physics.sleepheld`, `physics.roadlod`, `physics.roadsimple`,
+  `physics.parallelupdate` and `physics.parallelchecks` are `yes` and `physics.lod` is `5000` where `eu07.ini` doesn't say
+  otherwise; they were `no` and `0`. Wagons standing on their brakes aren't worked out, AI trains over 5 km away go
+  without the forces of each vehicle, the cars of the AI go by a light model, and the vehicles are updated by several
+  threads. Each key turns its part off again (`no`, `physics.lod 0`). Notices: players on sceneries with many vehicles,
+  by the frame rate. Needs: nothing.
+- **`physics.lod`** (#657, new, `physics.lod 5000` by default since the entry above, `physics.lod 0` turns it off): AI consists on a train run or shunting
   farther than this many metres from the player's train and from the camera, and from other vehicles, go kinematically:
   their driver decides as before, but the consist moves at one speed from the sum of its forces in ticks of 0.2 s, without
   the forces of each vehicle, the couplers and the brakes. Their axles still pass every track, so track events and isolated
