@@ -258,6 +258,7 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
         physics->brakes.distributor->ForceEmptiness();
         physics->brakePipe.reservoir->CreatePress(0);
         physics->mainPipe.reservoir->CreatePress(0);
+        physics->air.suspension.Fill(0.0);
     }
     if ( contains( ActPar, 'Q' ) ) // oprozniony
     {
@@ -266,6 +267,7 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
         physics->brakePipe.SetPressure(0.0);
         physics->mainPipe.reservoir->CreatePress(0.0);
         physics->mainPipe.SetPressure(0.0);
+        physics->air.suspension.Fill(0.0);
         physics->pantographAir.Empty();
         physics->air.Fill(0.0);
     }
@@ -523,7 +525,7 @@ void TDynamicObject::findCouplingsAndLights() {
 // the parts of the low poly interior: the cabs, the compartments and the inside of the doors
 void TDynamicObject::findInteriorSections() {
     // check the low poly interior for potential compartments of interest, ie ones which can be individually lit
-    // TODO: definition of relevant compartments in the .mmd file
+    // GE#630: definition of relevant compartments in the .mmd file
     TSubModel *submodel { nullptr };
     if( ( submodel = mdLowPolyInt->GetFromName( "cab0" ) ) != nullptr ) {
         Sections.emplace_back( submodel, nullptr, 0, 0.0f );

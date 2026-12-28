@@ -25,7 +25,7 @@ namespace {
 std::string valuesOf(world_source_record::Record const &Record) {
 	world_source_binary::FieldWriter fields;
 	world_source_record::Write(fields, Record);
-	auto const bytes{fields.Bytes()};
+	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	static_cast<void>(reader.U32());
 	static_cast<void>(reader.U32());
@@ -290,7 +290,7 @@ TEST_CASE("a count of a scenario record past its bytes ends where the bytes do")
 		writer.U8(0);
 		writer.U64(5);
 		writer.U32(counted);
-		auto const bytes{writer.Bytes()};
+		auto const &bytes{writer.Bytes()};
 		world_load::Fields fields{bytes};
 		auto const values{TimeOf(fields)};
 		CHECK(fields.Failed());
@@ -299,7 +299,7 @@ TEST_CASE("a count of a scenario record past its bytes ends where the bytes do")
 	{
 		world_source_binary::FieldWriter writer;
 		writer.U32(counted);
-		auto const bytes{writer.Bytes()};
+		auto const &bytes{writer.Bytes()};
 		world_load::Fields fields{bytes};
 		PassOldOf(fields);
 		CHECK(fields.Failed());
@@ -320,7 +320,7 @@ TEST_CASE("a count of a scenario record past its bytes ends where the bytes do")
 		writer.U8(0);
 		writer.U8(0); // no lead
 		writer.U32(counted);
-		auto const bytes{writer.Bytes()};
+		auto const &bytes{writer.Bytes()};
 		world_load::Fields fields{bytes};
 		auto const record{TrainsetOf(fields)};
 		CHECK(fields.Failed());

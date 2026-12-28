@@ -330,8 +330,7 @@ void Window::TakeAndSave() {
 void Window::ShowScriptOf(std::string_view const region) {
 	showView(View::script);
 	auto const &nodes{m_document.Nodes()};
-	auto const found{std::ranges::find_if(nodes, [region](Node const &node) { return node.type == NodeType::regionFile && node.label.find(region) != std::string::npos; })};
-	if (found != nodes.end())
+	if (auto const found{std::ranges::find_if(nodes, [region](Node const &node) { return node.type == NodeType::regionFile && node.label.find(region) != std::string::npos; })}; found != nodes.end())
 		Select(static_cast<std::size_t>(found - nodes.begin()));
 	loadScript();
 }
@@ -425,7 +424,7 @@ void Window::WaitForNames() {
 
 void Window::answerScript(ScriptView::Asked const &asked) {
 	using enum ScriptView::Asked::What;
-	if (asked.what == line) {
+	if (asked.what == lineOfFile) {
 		openAt(asked.file, asked.line);
 		return;
 	}
@@ -444,8 +443,7 @@ void Window::answerScript(ScriptView::Asked const &asked) {
 				});
 			return;
 		}
-		auto const *const known{m_names.Result() == nullptr ? nullptr : m_names.Result()->Find(name)};
-		if (known == nullptr)
+		if (auto const *const known{m_names.Result() == nullptr ? nullptr : m_names.Result()->Find(name)}; known == nullptr)
 			setStatus(m_names.Result() == nullptr && false == m_namesOf.second.empty() ? "The names of the scenery are still being read." : std::format("Nothing is called \"{}\" here.", asked.name), true);
 		else
 			openAt(known->places.front().file, known->places.front().line);
@@ -526,29 +524,41 @@ void Window::selectRegion(std::size_t const region) {
 		Select(static_cast<std::size_t>(node - nodes.begin()));
 }
 
+bool Window::drawScriptTree(Area &script) {
+	auto const [tree, pane]{SplitColumns("##scripttree", script, m_treeShare, Scaled(240.f))};
+	auto const before{m_selected};
+	drawTree(tree);
+	if (auto const region{regionOf(m_selected)}; region != m_scriptRegion) {
+		if (scriptDone())
+			loadScript();
+		else if (m_scriptRegion.has_value())
+			selectRegion(*m_scriptRegion);
+	}
+	if (false == m_scriptRegion.has_value()) {
+		drawTextPane(pane);
+		return false;
+	}
+	// a fragment chosen in the tree comes to the top
+	if (auto const &node{m_document.Nodes()[m_selected]}; m_selected != before && node.type == NodeType::run) {
+		auto const runs{m_document.RegionRuns(*m_scriptRegion)};
+		m_scriptView.GoToRun(static_cast<std::size_t>(std::ranges::find(runs, node.index) - runs.begin()));
+	}
+	script = pane;
+	return true;
+}
+
+char const *Window::scriptKind() const {
+	if (m_document.Kind() == FileKind::prefab)
+		return "Script of a template: this is how it is written, the file keeps objects";
+	if (m_document.ScriptIsStored() || m_document.HoldsRecords())
+		return "Script: this is how you write it, the file keeps objects";
+	return holdsEvents(m_document) ? "Script of a part of the map" : "Script: a text file";
+}
+
 void Window::drawScript(Area const &area) {
 	auto script{area};
-	if (holdsEvents(m_document)) {
-		auto const [tree, pane]{SplitColumns("##scripttree", area, m_treeShare, Scaled(240.f))};
-		auto const before{m_selected};
-		drawTree(tree);
-		if (auto const region{regionOf(m_selected)}; region != m_scriptRegion) {
-			if (scriptDone())
-				loadScript();
-			else if (m_scriptRegion.has_value())
-				selectRegion(*m_scriptRegion);
-		}
-		if (false == m_scriptRegion.has_value()) {
-			drawTextPane(pane);
-			return;
-		}
-		// a fragment chosen in the tree comes to the top
-		if (auto const &node{m_document.Nodes()[m_selected]}; m_selected != before && node.type == NodeType::run) {
-			auto const runs{m_document.RegionRuns(*m_scriptRegion)};
-			m_scriptView.GoToRun(static_cast<std::size_t>(std::ranges::find(runs, node.index) - runs.begin()));
-		}
-		script = pane;
-	}
+	if (holdsEvents(m_document) && false == drawScriptTree(script))
+		return;
 	if (m_document.Kind() == FileKind::text) {
 		auto const height{ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().WindowPadding.y};
 		drawTextFileNote({script.min, {script.size.x, height}});
@@ -556,13 +566,7 @@ void Window::drawScript(Area const &area) {
 		script.min.y += height + gap;
 		script.size.y -= height + gap;
 	}
-	char const *kind{"Script: a text file"};
-	if (m_document.Kind() == FileKind::prefab)
-		kind = "Script of a template: this is how it is written, the file keeps objects";
-	else if (m_document.ScriptIsStored() || m_document.HoldsRecords())
-		kind = "Script: this is how you write it, the file keeps objects";
-	else if (holdsEvents(m_document))
-		kind = "Script of a part of the map";
+	auto const *const kind{scriptKind()};
 	// the file may wait for an answer about the one open
 	if (m_openLine > 0 && m_document.Path() == m_openFile)
 		m_scriptView.GoToLine(std::exchange(m_openLine, 0));
@@ -709,7 +713,7 @@ void Window::drawUsesQuestion() {
 		usesAnswered();
 }
 
-void Window::showStatement(std::string const &words) {
+void Window::showStatement(std::string_view const words) {
 	if (m_view != View::script)
 		showView(View::script);
 	auto const &script{m_scriptView.Current()};
@@ -831,20 +835,21 @@ void Window::drawTextFileNote(Area const &area) {
 }
 
 void Window::showView(View const view) {
+	using enum View;
 	auto const other{m_view != view};
 	if (other && false == scriptDone())
 		return;
 	// the object chosen stays chosen between its form and its script
 	std::optional<std::size_t> record;
-	if (other && m_view == View::records && view == View::script)
+	if (other && m_view == records && view == script)
 		record = m_recordView.Selected();
-	else if (other && m_view == View::script && view == View::records)
+	else if (other && m_view == script && view == records)
 		record = recordInScript();
-	m_view = viewShown(view) ? view : View::text;
+	m_view = viewShown(view) ? view : text;
 	// another view may have changed what the script shows
-	if (m_view == View::script && other)
+	if (m_view == script && other)
 		loadScript();
-	if (m_view == View::script && record.has_value())
+	if (m_view == script && record.has_value())
 		showInScript(*record);
 	m_editing = false;
 	// what one view changed shows in the other: the text of the node with the edits of the events, the events with the edits of the
@@ -855,7 +860,7 @@ void Window::showView(View const view) {
 	m_profileView.Reset();
 	m_structureView.Reset();
 	refreshText();
-	if (m_view == View::records && record.has_value())
+	if (m_view == records && record.has_value())
 		m_recordView.SelectRecord(m_document, *record);
 }
 
@@ -1238,11 +1243,9 @@ void Window::Draw() {
 	if (polish != PolishShown() && m_opened && false == m_editing)
 		refreshText();
 	// so are the headings and the names in a script
-	if (polish != PolishShown() && m_opened) {
-		// a text not taken stays, its headings in the language before
-		if (takeScript().empty())
-			loadScript();
-	}
+	// a text not taken stays, its headings in the language before
+	if (polish != PolishShown() && m_opened && takeScript().empty())
+		loadScript();
 	drawMenu();
 	auto const *const viewport{ImGui::GetMainViewport()};
 	ImGui::SetNextWindowPos(viewport->WorkPos);

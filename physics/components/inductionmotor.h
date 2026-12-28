@@ -84,6 +84,7 @@ struct InductionMotorBraking
 	double offSpeed = 0.0; // Vh0: below this speed the electrodynamic brake gives nothing [km/h]
 	double fullSpeed = 0.0; // Vh1: above this speed the electrodynamic brake gives all it can; between the two it fades [km/h]
 	double cylinderPressureGain = 0.0; // abed: the share of the brake cylinder pressure the electrodynamic brake takes; 0: the air brake cuts it off
+	bool losses = false; // EDLosses: Fh and Ph are on the wheels, and the losses of the gear (TransEff), the motors and the converter come off what goes back to the line
 	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
 };
 

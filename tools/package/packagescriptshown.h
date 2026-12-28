@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packagescript.h"
+#include "utilities/functionref.h"
+#include "utilities/transparenthash.h"
 
 // how the statements of a map are shown in the script: the long lists of numbers (triangles, lines) folded to one line, a track and a
 // span of the catenary with each point on a line of its own, the fragments of the map under headings. the text shown is not the one
@@ -87,7 +89,7 @@ private:
 	std::vector<Mark> m_marks;
 	bool m_anew{false};
 	// a statement laid out, and as it was
-	std::unordered_map<std::string, std::string> m_laidOut;
+	std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> m_laidOut;
 
 	// a piece of the text shown, from begin to end, and what is written for it; heading: it begins a fragment
 	struct Segment {
@@ -96,7 +98,7 @@ private:
 		std::string_view written;
 		bool heading{false};
 	};
-	void walk(Script const &shown, std::function<void(Segment const &)> const &visit) const;
+	void walk(Script const &shown, function_ref<void(Segment const &)> visit) const;
 	std::string add(Mark mark);
 	std::string markText(std::size_t number) const;
 	void showText(std::string_view text, std::string &shown, bool alone);

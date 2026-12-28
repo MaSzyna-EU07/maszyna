@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
+#include <utility>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -101,7 +102,7 @@ template <typename Visit> void ForEachUvTriangle(TSubModel const *submodel, mate
 {
 	if (submodel->m_material == material)
 	{
-		ForEachTriangle(submodel, [submodel] { return SubmodelTransform(submodel); }, visit);
+		ForEachTriangle(submodel, [submodel] { return SubmodelTransform(submodel); }, std::forward<Visit>(visit));
 	}
 }
 

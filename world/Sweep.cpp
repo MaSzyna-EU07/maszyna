@@ -1462,16 +1462,6 @@ float sweep_node::radius_() const
 	return static_cast<float>(0.5 * length() + std::abs(m_state.lateral) + 25.0);
 }
 
-void sweep_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-void sweep_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
-}
-
 void sweep_node::export_as_text_(std::ostream &Output) const
 {
 	auto const &sweep{m_state};

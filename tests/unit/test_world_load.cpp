@@ -41,7 +41,7 @@ using world_source_record::Value;
 std::string valuesOf(Record const &record) {
 	world_source_binary::FieldWriter fields;
 	world_source_record::Write(fields, record);
-	auto const bytes{fields.Bytes()};
+	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	static_cast<void>(reader.U32());
 	static_cast<void>(reader.U32());
@@ -140,7 +140,7 @@ TEST_CASE("a slot among the numbers of a list of vertices reads the word of the 
 	auto record{test::made(LinesType(), "node -1 0 none lines 255 0 0 2 1 2 3 4 5 6 endline")};
 	auto &points{record.values.back()};
 	points.numbers[1] = 0.;
-	points.numberSlots.push_back({1, world_source_record::Parameter{1}});
+	points.numberSlots.emplace_back(1, world_source_record::Parameter{1});
 	std::vector<std::string> const parameters{"-8.5"};
 	auto const values{readAll(record, parameters)};
 	REQUIRE(values.back().numbers.size() == 6);
@@ -206,7 +206,7 @@ TEST_CASE("a word with quotes and a parameter inside reads from its record as th
 
 TEST_CASE("a word with quotes inside, as the record keeps it, reads as the text way reads it: the quotes out, what they hold in its case") {
 	using namespace world_source_scenery;
-	std::string const skin{"make:scripts/tablica_kierunek?kierunek_lewy=\"KALETNIK\"&kierunek_prawy=\"Nowa Wies\""};
+	std::string const skin{R"(make:scripts/tablica_kierunek?kierunek_lewy="KALETNIK"&kierunek_prawy="Nowa Wies")"};
 	auto const record{test::made(ModelType(), std::format("node 1000 0 none model 0 0 0 0 tablica.t3d {} endmodel", skin))};
 	CHECK(skinRead(record, {}, false) == parsedWord(skin, {}, false));
 	CHECK(skinRead(record, {}, false) == "make:scripts/tablica_kierunek?kierunek_lewy=KALETNIK&kierunek_prawy=Nowa Wies");
@@ -258,7 +258,7 @@ class named_statement final : public world_load::Statement {
 public:
 	explicit named_statement(std::string Name, bool const Placing = false) : Statement{{}}, name{std::move(Name)}, placing{Placing} {}
 
-	void Make(world_load::Context &) override {}
+	void Make(world_load::Context &) override { /* only what it tells of itself counts here */ }
 	bool Shows() const override { return false == placing && (name.empty() || world_load::Streamed(name)); }
 	bool Places() const override { return placing; }
 	std::string_view ModelName() const override { return placing ? std::string_view{} : std::string_view{name}; }
@@ -352,8 +352,8 @@ world_load::Reader cellReader(std::uint32_t const Tag) {
 }
 
 // the definitions the tests made, by the files of their templates as the directives name them
-std::map<std::string, std::uint64_t> &definitionsMade() {
-	static std::map<std::string, std::uint64_t> made;
+std::map<std::string, std::uint64_t, std::less<>> &definitionsMade() {
+	static std::map<std::string, std::uint64_t, std::less<>> made;
 	return made;
 }
 
