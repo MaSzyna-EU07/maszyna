@@ -3,6 +3,9 @@
 #include "heldlocomotive.h"
 #include "real_vehicles.h"
 
+#include "simulation/simulationsnapshot.h"
+#include "simulation/simulationsnapshotmover.h"
+
 // AutoSand of the .fiz: whether slipping wheels of an induction motor drive get sand by themselves
 
 using test::definition;
@@ -69,6 +72,31 @@ TEST_CASE("sand: with AutoSand=No the sand the AI asks for stays on until the AI
 	}
 	bare.cab().Sandbox(false);
 	bare.loco.step({0.03, 0.0, test::catenary_3kv});
+	CHECK_FALSE(bare.cab().SandDose());
+}
+
+TEST_CASE("sand: with AutoSand=No the driver's button takes off the sand of a drive saved while it sanded by itself") {
+	// saved before the vehicle got the key
+	HeldLocomotive plain{locomotive()};
+	plain.full_power();
+	for (int step = 0; step < 2000 && false == plain.cab().SandDoseAuto; ++step) {
+		plain.loco.step({0.03, 0.0, test::catenary_3kv});
+	}
+	REQUIRE(plain.cab().SandDoseAuto);
+	REQUIRE(plain.cab().SandDose());
+	simulation::snapshot::record saved{"vehicle", plain.cab().Name};
+	simulation::snapshot::capture_mover(saved, plain.cab());
+
+	HeldLocomotive bare{locomotive().set("Param", "AutoSand", "No")};
+	simulation::snapshot::apply_mover(bare.cab(), saved);
+	REQUIRE(bare.cab().SandDoseAuto);
+	REQUIRE(bare.cab().SandDose());
+	bare.loco.step({0.15, 0.0, test::catenary_3kv});
+	bare.cab().SandboxManual(true);
+	CHECK(bare.cab().SandDose());
+	bare.cab().SandboxManual(false);
+	CHECK_FALSE(bare.cab().SandDose());
+	bare.loco.step({0.15, 0.0, test::catenary_3kv});
 	CHECK_FALSE(bare.cab().SandDose());
 }
 

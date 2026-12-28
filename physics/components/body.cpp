@@ -756,6 +756,8 @@ bool physics::Vehicle::SandboxAuto(bool const State, range_t const Notify)
 	// with AutoSand=No nothing sands or stops sanding by itself: the sand is the driver's, of the button or of the AI
 	if (false == sandsBySlip)
 	{
+		// a game saved before the vehicle got the key may bring it back on, and the driver's button couldn't take the sand off
+		SandDoseAuto = false;
 		return false;
 	}
 	bool result{false};
