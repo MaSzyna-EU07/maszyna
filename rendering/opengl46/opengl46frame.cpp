@@ -78,6 +78,7 @@ bool opengl46_renderer::Render()
 	Bind_Instance_Stream();
 	m_timbers.next_frame();
 	model_ubo->next_frame();
+	light_header_ubo->next_frame();
 	if (m_drawblockstream)
 		m_drawblockstream->next_frame();
 	if (m_scenecommandstream)
@@ -533,7 +534,7 @@ void opengl46_renderer::setup_sunlight_intensity( float const Factor ) {
 }
 
 // the lighting values which change from object to object within a pass (the sun in tunnels, the ambient light in a cab):
-// the header of the light buffer and the sun in its first slot. the headlights are written once per pass by Update_Lights()
+// the header of light_data and the sun in its first slot, in light_header_ubo. the headlights are written once per pass by Update_Lights()
 void opengl46_renderer::upload_light_header()
 {
     if( m_scenerecording ) {
@@ -543,7 +544,7 @@ void opengl46_renderer::upload_light_header()
         std::memcpy( header.data(), &light_data, header.size() );
         return;
     }
-    light_ssbo->update( &light_data, 0, offsetof( gl::light_data, lights ) + sizeof( gl::light_element ) );
+    light_header_ubo->update( &light_data, static_cast<GLsizeiptr>( gl::LIGHT_HEADER_SIZE ) );
 }
 
 void opengl46_renderer::MakeScreenshot()

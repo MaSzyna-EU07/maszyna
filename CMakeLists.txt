@@ -1432,6 +1432,7 @@ set(CORE_SOURCES
 "utilities/wholefile.cpp"
 # the files the last load of a scenario opened, opened ahead of its next load (file.openahead)
 "utilities/filesopenedahead.cpp"
+"utilities/simpleshading.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"
 "model/eu07m/eu07m_build.cpp"
@@ -1441,6 +1442,8 @@ set(CORE_SOURCES
 "model/eu07m/eu07m_geometry.cpp"
 # the static geometry of the scenery in the compact layout of EU07M, welded
 "rendering/compactmesh.cpp"
+# the simplified levels of the meshes of the models (gfx.models.simplify)
+"rendering/meshlevels.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
 # and those blocks put onto a curved body whole, with the sections of the plane of the scenery (world.planet)
@@ -1473,6 +1476,8 @@ set(CORE_SOURCES
 "${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+# the simplifier of the levels of the models (rendering/meshlevels.cpp)
+"${DEPS_DIR}/meshoptimizer/src/simplifier.cpp"
 )
 # the parts of each model of a vehicle which has its own (the main circuit of a diesel-electric, physics/components/st43/
 # and so on): a directory of its own, picked up on its own, so that a new model touches no list another one is in
@@ -1619,7 +1624,7 @@ set(EU07_THIRD_PARTY_SOURCES
 	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
 	"${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp" "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
 	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
-	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp" "${DEPS_DIR}/meshoptimizer/src/simplifier.cpp"
 	"${CMAKE_SOURCE_DIR}/stb/stb_image.c"
 	"${CMAKE_SOURCE_DIR}/ref/qrcodegen/qrcodegen.cpp"
 	"${CMAKE_SOURCE_DIR}/ref/tweetnacl/tweetnacl.c"
@@ -1641,7 +1646,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
 			"ref/qrcodegen/qrcodegen.cpp" "ref/tweetnacl/tweetnacl.c"
 			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
-			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"
+			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp" "ref/meshoptimizer/src/simplifier.cpp"
 			PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
 	endif()
 endif()

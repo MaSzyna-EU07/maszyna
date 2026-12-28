@@ -2785,6 +2785,12 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_geometry_shared;
     }
+    else if (Token == "gfx.models.simplify")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_models_simplify;
+        gfx_models_simplify = std::clamp(gfx_models_simplify, 0.f, 16.f);
+    }
     else if (Token == "gfx.geometry.compact")
     {
         Parser.getTokens(1);
@@ -3236,6 +3242,12 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.interior.bounce" ) { readvalue( gfx_interior_bounce, 0.f, 1.f ); }
     else if( Token == "gfx.water.realistic" ) { readswitch( gfx_water_realistic ); }
     else if( Token == "gfx.water.fog" ) { readswitch( gfx_water_fog ); }
+    else if( Token == "gfx.shading" ) {
+        // full or simple; anything else: full
+        Parser.getTokens( 1 );
+        std::string shading;
+        Parser >> shading;
+        gfxSimpleShading = ( shading == "simple" ); }
     else if( Token == "gfx.skyvisibility" ) {
         // no/low/medium/high, or the number of the level
         Parser.getTokens( 1 );
@@ -3999,6 +4011,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
+    export_as_text( Output, "gfx.models.simplify", gfx_models_simplify );
     export_as_text( Output, "gfx.geometry.compact", gfx_geometry_compact );
     export_as_text( Output, "gfx.geometry.compact.cache", gfx_geometry_compact_cache );
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
@@ -4114,6 +4127,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.interior.bounce", gfx_interior_bounce );
     export_as_text( Output, "gfx.water.realistic", gfx_water_realistic );
     export_as_text( Output, "gfx.water.fog", gfx_water_fog );
+    export_as_text( Output, "gfx.shading", std::string{ gfxSimpleShading ? "simple" : "full" } );
     export_as_text( Output, "gfx.skyvisibility", std::string{ qualityName( gfx_skyvisibility ) } );
     export_as_text( Output, "gfx.skyvisibility.sun", gfx_skyvisibility_sun );
     {

@@ -78,6 +78,7 @@ void gl::glsl_common_setup()
     std::format_to(out, "#define INSTANCE_COUNTER_HEADER {}\n", INSTANCE_COUNTER_HEADER);
     std::format_to(out, "#define INSTANCE_JOB_SLEEPERS {}U\n", static_cast<GLuint>(instance_cull_job_flags::INSTANCE_JOB_SLEEPERS));
     std::format_to(out, "#define LIGHT_SSBO_BINDING {}\n", LIGHT_SSBO_BINDING);
+    std::format_to(out, "#define LIGHT_HEADER_UBO_BINDING {}\n", LIGHT_HEADER_UBO_BINDING);
     std::format_to(out, "#define CLUSTER_GRID_X {}\n", CLUSTER_GRID_X);
     std::format_to(out, "#define CLUSTER_GRID_Y {}\n", CLUSTER_GRID_Y);
     std::format_to(out, "#define CLUSTER_GRID_Z {}\n", CLUSTER_GRID_Z);
@@ -154,10 +155,11 @@ std::string gl::glsl_settings_defines()
         "#define MOTIONBLUR_ENABLED_VALUE " + value(Global.gfx_motion_vectors()) + "\n"
         "#define POSTFX_ENABLED_VALUE " + value(!Global.gfx_skippipeline) + "\n"
         "#define EXTRAEFFECTS_ENABLED_VALUE " + value(Global.gfx_extraeffects) + "\n"
-        "#define OUTPUT_GAMMA_VALUE " + value(Global.gfx_shadergamma) + "\n";
+        "#define OUTPUT_GAMMA_VALUE " + value(Global.gfx_shadergamma) + "\n"
+        "#define SIMPLE_SHADING_VALUE " + value(Global.gfxSimpleShading) + "\n";
 }
 
-std::array<GLuint, 6> gl::glsl_settings_values()
+std::array<GLuint, 7> gl::glsl_settings_values()
 {
     // in the order of gl::shader_setting
     return {
@@ -166,7 +168,8 @@ std::array<GLuint, 6> gl::glsl_settings_values()
         static_cast<GLuint>(Global.gfx_motion_vectors()),
         static_cast<GLuint>(!Global.gfx_skippipeline),
         static_cast<GLuint>(Global.gfx_extraeffects),
-        static_cast<GLuint>(Global.gfx_shadergamma) };
+        static_cast<GLuint>(Global.gfx_shadergamma),
+        static_cast<GLuint>(Global.gfxSimpleShading) };
 }
 
 bool gl::glsl_common_matches(std::string const &Basedir, std::vector<std::string> &Differences)

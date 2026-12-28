@@ -545,6 +545,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
     definition_options options{ *this, *parser, ter };
     model_words::Read( *parser, options );
 
+    tell_model_scale();
     update_instanceable_flag();
     return true;
 }
@@ -581,6 +582,7 @@ void TAnimModel::Load( model_words::record_values const &Values, std::function<s
     if( false == Values.transition ) {
         m_transition = false;
     }
+    tell_model_scale();
     update_instanceable_flag();
 }
 
@@ -621,6 +623,7 @@ void TAnimModel::Load( std::string const &Name, std::string const &Texture, TAni
         m_transition = false;
     }
 
+    tell_model_scale();
     update_instanceable_flag();
 }
 
