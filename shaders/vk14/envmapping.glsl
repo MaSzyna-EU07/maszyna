@@ -28,7 +28,8 @@ vec3 envmap_sample_lod(vec3 direction, float lod)
 	}
 	else
 	{
-		return vec3(0.5);
+		// a plain grey by day, no brighter than the light of the sky: the windows of a dark train don't shine at night
+		return min(vec3(0.5), ambient);
 	}
 }
 

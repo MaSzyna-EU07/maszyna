@@ -175,5 +175,9 @@ void main()
 		visibility += projectedlength * (arc0 + arc1);
 	}
 	visibility = clamp(visibility / float(slices), 0.0, 1.0);
+	// a single slice is only as good as the averaging of the pixels around: on ground seen far off at a low angle their rows lie too far
+	// apart for it (DEPTH_TOLERANCE of gtao_denoise.comp), and the pattern would show in stripes
+	if (slices == 1)
+		visibility = mix(1.0, visibility, smoothstep(10.0, 24.0, screenradius));
 	imageStore(ao_target, texel, vec4(visibility));
 }
