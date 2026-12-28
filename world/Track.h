@@ -251,6 +251,11 @@ public:
         geometryhandle_sequence cuts;
     };
     std::vector<tread_geometry> GeometryTreads;
+    // the rails of each texture left uncut, drawn far from the camera in place of the ones cut at the crossings, which take several times
+    // the vertices; with the chunks of Geometry1 and Geometry2 cut nowhere among them. empty where none of the rails is cut
+    std::array<geometryhandle_sequence, 2> GeometryFar;
+    // what's drawn with texture 1, or 2
+    geometryhandle_sequence &DrawnGeometry( bool const Second, bool const Far );
 
     std::vector<segment_data> m_paths; // source data for owned paths
     bool m_editorremoved { false };
@@ -738,6 +743,8 @@ private:
     void keepRailLayout( track_rails::rail_layout const &layout );
     void createBallastGeometry( GeometryJob const &job );
     void createPlainRails( RailJob const &rails );
+    void keepRail( int const path, bool const cut, gfx::geometry_handle const &chunk );
+    void dropUselessFar();
     void createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices );
     void createSwitchRails( RailJob const &rails );
     void createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
