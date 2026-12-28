@@ -804,6 +804,19 @@ void render_hardware_log( hardware::link_report const &Report ) {
     ImGui::TreePop();
 }
 
+// the options of the message box, in a row; the one clicked answers it
+void render_prompt_options( hardware::hardware_manager &manager, std::vector<std::string> const &options, std::size_t const index ) {
+
+    for( std::size_t option = 0; option < options.size(); ++option ) {
+        if( option > 0 ) { ImGui::SameLine(); }
+        ImGui::PushID( static_cast<int>( option ) );
+        if( ImGui::Button( options[ option ].c_str() ) ) {
+            manager.answer_prompt( index, static_cast<std::uint8_t>( option ) );
+        }
+        ImGui::PopID();
+    }
+}
+
 // message box a controller asked the simulator to show; rendered as its own window
 void render_hardware_prompt() {
 
@@ -821,14 +834,7 @@ void render_hardware_prompt() {
         if( true == ImGui::Begin( title.c_str(), &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize ) ) {
             ImGui::TextWrapped( "%s", report.prompt.text.c_str() );
             ImGui::Separator();
-            for( std::size_t option = 0; option < report.prompt.options.size(); ++option ) {
-                if( option > 0 ) { ImGui::SameLine(); }
-                ImGui::PushID( static_cast<int>( option ) );
-                if( ImGui::Button( report.prompt.options[ option ].c_str() ) ) {
-                    manager->answer_prompt( report.index, static_cast<std::uint8_t>( option ) );
-                }
-                ImGui::PopID();
-            }
+            render_prompt_options( *manager, report.prompt.options, report.index );
         }
         ImGui::End();
 

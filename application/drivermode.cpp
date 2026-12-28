@@ -282,7 +282,7 @@ void driver_mode::show_control_tooltip(TTrain const &Train)
 	auto const controlname{Train.GetLabel(GfxRenderer->Pick_Control())};
 	if (controlname.empty())
 		return;
-	auto const mousecommands{m_input.mouse.bindings(controlname)};
+	auto const mousecommands{drivermouse_input::bindings(controlname)};
 	auto inputhints{m_input.binding_hints(mousecommands)};
 	// if the commands bound with the control don't have any assigned keys try potential fallbacks
 	if (inputhints.empty())
@@ -688,6 +688,21 @@ void driver_mode::note_camera() const
 	    DebugCameraFlag ? nullptr : camera.m_owner);
 }
 
+namespace
+{
+
+// the vehicle the player drives, for a report of a crash. here and in the cabs next door (TTrain::MoveToVehicle()) the player takes another one
+void report_vehicle(TDynamicObject const *&reported)
+{
+	if (auto const *driven{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr}; driven != nullptr && driven != reported)
+	{
+		reported = driven;
+		crashdump::SetVehicle(driven->name());
+	}
+}
+
+} // namespace
+
 // the simulation of a frame of Deltatime seconds: the physics in steps of 10 ms, the cabs, the events, the lights and the rest of
 // what runs in simulation time
 void driver_mode::update_simulation(double const deltatime)
@@ -756,12 +771,7 @@ void driver_mode::update_simulation(double const deltatime)
 
 	change_vehicle();
 
-	// here and in the cabs next door (TTrain::MoveToVehicle()) the player takes another vehicle
-	if (auto const *driven{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr}; driven != nullptr && driven != m_reportedvehicle)
-	{
-		m_reportedvehicle = driven;
-		crashdump::SetVehicle(driven->name());
-	}
+	report_vehicle(m_reportedvehicle);
 
 	if (simulation::Train == nullptr && false == FreeFlyModeFlag)
 	{

@@ -500,6 +500,36 @@ int eu07_application::run_crashgui()
 	return 1;
 }
 #if WITH_DISCORD_RPC
+namespace
+{
+
+// what the presence tells of the player's vehicle
+void describeVehicle(discord_presence_texts &texts)
+{
+	std::string PlayerVehicle = simulation::Train->name();
+	// make to upper
+	for (auto &c : PlayerVehicle)
+		c = static_cast<char>(toupper(c));
+
+	texts.details = Translations().lookup_s("Driving: ") + PlayerVehicle;
+
+	auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
+	if (playerTrainVelocity > 1)
+	{
+		// ikonka ze jedziemy i nie spimy
+		texts.small_image_key = "driving";
+		texts.small_image_text = std::format("{}{} km/h", Translations().lookup_s("Speed: "), playerTrainVelocity);
+	}
+	else
+	{
+		// krecimy postoj
+		texts.small_image_key = "halt";
+		texts.small_image_text = Translations().lookup_s("Stopped");
+	}
+}
+
+} // namespace
+
 void eu07_application::DiscordRPCService()
 {
 	// initialize discord-rpc
@@ -574,28 +604,7 @@ void eu07_application::DiscordRPCService()
 		if (simulation::is_ready)
 		{
 			if (simulation::Train != nullptr)
-			{
-				std::string PlayerVehicle = simulation::Train->name();
-				// make to upper
-				for (auto &c : PlayerVehicle)
-					c = static_cast<char>(toupper(c));
-
-				texts.details = Translations().lookup_s("Driving: ") + PlayerVehicle;
-
-				auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
-				if (playerTrainVelocity > 1)
-				{
-					// ikonka ze jedziemy i nie spimy
-					texts.small_image_key = "driving";
-					texts.small_image_text = std::format("{}{} km/h", Translations().lookup_s("Speed: "), playerTrainVelocity);
-				}
-				else
-				{
-					// krecimy postoj
-					texts.small_image_key = "halt";
-					texts.small_image_text = Translations().lookup_s("Stopped");
-				}
-			}
+				describeVehicle(texts);
 
 			update();
 		}
@@ -607,24 +616,74 @@ void eu07_application::DiscordRPCService()
 }
 #endif
 
+namespace
+{
+
+// a model opened from Explorer (-model): the game reads its data in the folder of the exe, wherever it was started from, and the
+// file is named whole while the folder it was started from is known
+void openAskedModel(std::span<char *const> const arguments)
+{
+	if (false == model_view::Asked(arguments))
+		return;
+	if (auto const model{std::ranges::find_if(arguments, [](char const *Argument) { return std::string_view{Argument} == "-model"; })}; model + 1 < arguments.end())
+	{
+		Global.model_view = std::filesystem::absolute(std::filesystem::path{*(model + 1)}).generic_string();
+		if (auto const root{model_view::DataRoot(Global.model_view)}; root.has_value())
+			model_view::SetOwnData(*root);
+	}
+	std::error_code error;
+	std::filesystem::current_path(model_view::GameFolder(), error);
+	crashdump::UseCurrentFolder();
+}
+
+// the files the last load of the scenario given on the command line opened are opened from now on, while the window, the
+// renderer and the sound start (file.openahead). not for the editor nor the model view, nor without a scenario (the launcher)
+void openFilesAhead()
+{
+	if (false == Global.file_open_ahead || Global.SceneryFile.empty() || Global.editor_session)
+		return;
+	if (auto const list{files_opened_ahead::ListFile(Global.SceneryFile)}; false == list.empty())
+		files_opened_ahead::OpenAhead(list);
+}
+
+// the marker of the start, which the starter reads when the start doesn't get to the first frame: it offers the safe mode
+void beginCrashSession()
+{
+	crashdump::SessionInfo session;
+	session.folder = std::filesystem::current_path() / "crashdumps";
+	session.sessionId = crashdump::ReportUuid();
+	session.shortId = crashdump::ShortId();
+	session.gitSha = GIT_SHA;
+	session.renderer = Global.GfxRenderer;
+	auto const *launcherName{std::getenv("EU07_LAUNCHER")};
+	session.launcher = launcherName != nullptr ? launcherName : "";
+	auto const *safemode{std::getenv("EU07_SAFE_MODE")};
+	session.safeMode = (safemode != nullptr) && (std::string_view{safemode} == "1");
+	crashdump::BeginSession(session);
+	if (session.safeMode)
+		WriteLog("Started in the safe mode of the starter");
+}
+
+} // namespace
+
+// the scripts which draw the screens of the cabs
+void eu07_application::init_screens()
+{
+	if (Global.luascreens_enabled || Global.wasm_enabled)
+	{
+		m_screenqueue.init();
+		if (Global.screens_gpupost)
+		{
+			m_screenqueue.set_post_processor(GfxRenderer->Screen_post_processor());
+		}
+	}
+}
+
 int eu07_application::init(int Argc, char *Argv[])
 {
 
 	int result{0};
-	// a model opened from Explorer (-model): the game reads its data in the folder of the exe, wherever it was started from, and the
-	// file is named whole while the folder it was started from is known
-	if (std::span const arguments{Argv, static_cast<std::size_t>(Argc)}; model_view::Asked(arguments))
-	{
-		if (auto const model{std::ranges::find_if(arguments, [](char const *Argument) { return std::string_view{Argument} == "-model"; })}; model + 1 < arguments.end())
-		{
-			Global.model_view = std::filesystem::absolute(std::filesystem::path{*(model + 1)}).generic_string();
-			if (auto const root{model_view::DataRoot(Global.model_view)}; root.has_value())
-				model_view::SetOwnData(*root);
-		}
-		std::error_code error;
-		std::filesystem::current_path(model_view::GameFolder(), error);
-		crashdump::UseCurrentFolder();
-	}
+	openAskedModel(std::span{Argv, static_cast<std::size_t>(Argc)});
 	// a test run is known before anything is logged: whoever started it reads its result on the standard output,
 	// which the log isn't written to then (eu07/maszyna#541)
 	Global.test.enabled = simulation::parse_test_command_line(std::span<char const *const>(Argv, static_cast<std::size_t>(Argc))).enabled;
@@ -641,35 +700,16 @@ int eu07_application::init(int Argc, char *Argv[])
 		ErrorLog("Failed to initialize settings! Maybe you're missing eu07.ini file?");
 		return result;
 	}
-	// the files the last load of the scenario given on the command line opened are opened from now on, while the window, the
-	// renderer and the sound start (file.openahead). not for the editor nor the model view, nor without a scenario (the launcher)
-	if (Global.file_open_ahead && false == Global.SceneryFile.empty() && false == Global.editor_session)
-	{
-		if (auto const list{files_opened_ahead::ListFile(Global.SceneryFile)}; false == list.empty())
-			files_opened_ahead::OpenAhead(list);
-	}
+	openFilesAhead();
 	// fpslimit is known now
 	begin_timer_period();
 	// the crashes the simulator can't report itself go to eu07_wer.dll, unless crashdump.wer says no; not for a test run,
 	// which leaves nothing behind in the registry of whoever runs it
 	crashdump::EnableWerHelper(Global.crashdump_wer && (false == Global.test.enabled));
-	// the marker of the start, which the starter reads when the start doesn't get to the first frame: it offers the safe mode.
 	// a test run starts no marker, nobody is to recover it
 	if (false == Global.test.enabled)
 	{
-		crashdump::SessionInfo session;
-		session.folder = std::filesystem::current_path() / "crashdumps";
-		session.sessionId = crashdump::ReportUuid();
-		session.shortId = crashdump::ShortId();
-		session.gitSha = GIT_SHA;
-		session.renderer = Global.GfxRenderer;
-		auto const *launcherName{std::getenv("EU07_LAUNCHER")};
-		session.launcher = launcherName != nullptr ? launcherName : "";
-		auto const *safemode{std::getenv("EU07_SAFE_MODE")};
-		session.safeMode = (safemode != nullptr) && (std::string_view{safemode} == "1");
-		crashdump::BeginSession(session);
-		if (session.safeMode)
-			WriteLog("Started in the safe mode of the starter");
+		beginCrashSession();
 	}
 	// a crash made on purpose at the start (-crashtest <kind> startup), the log already being written
 	trigger_crash_test(crashdump::CrashTestMoment::startup);
@@ -766,14 +806,7 @@ int eu07_application::init(int Argc, char *Argv[])
 	}
 	crashreport_add_info("luascreens_enabled", Global.luascreens_enabled ? "yes" : "no");
 	crashreport_add_info("wasm_enabled", Global.wasm_enabled ? "yes" : "no");
-	if (Global.luascreens_enabled || Global.wasm_enabled)
-	{
-		m_screenqueue.init();
-		if (Global.screens_gpupost)
-		{
-			m_screenqueue.set_post_processor(GfxRenderer->Screen_post_processor());
-		}
-	}
+	init_screens();
 	if ((result = init_modes()) != 0)
 	{
 		ErrorLog("Failed to initialize game modes");
@@ -895,6 +928,209 @@ bool eu07_application::is_refused() const
 	return is_client() && m_network->client->is_refused();
 }
 
+// the commands of the frame of a network game: those given here and, on a server, those its clients asked for. a client sends them to its
+// master and takes for the frame what the master ran in it, the others run them themselves
+// commands: those to run in the frame; remaining: the rounds of the loop of the frames left, below 0 when this is the last one
+// returns: the sync number the master had after the frame, 0 without one
+double eu07_application::take_commands(command_queue::commands_map &commands, int &remaining)
+{
+	command_queue::commands_map local_commands = simulation::Commands.pop_intercept_queue();
+
+	// if we're the server
+	if (m_network && m_network->servers)
+	{
+		// fetch from network layer command requests received from clients
+		command_queue::commands_map remote_commands = m_network->servers->pop_commands();
+
+		// push these into local queue
+		add_to_dequemap(local_commands, remote_commands);
+	}
+
+	// if we're master
+	if (false == is_client())
+	{
+		// just push local commands to execution
+		add_to_dequemap(commands, local_commands);
+
+		remaining = -1;
+		return 0.0;
+	}
+
+	// if we're slave
+	// fetch frame info from network layer,
+	auto const [delta, received_sync, received_commands] = m_network->client->get_next_delta(MAX_NETWORK_PER_FRAME - remaining);
+
+	// use delta and commands received from master
+	Timer::set_delta_override(delta);
+	add_to_dequemap(commands, received_commands);
+
+	// and send our local commands to master
+	m_network->client->send_commands(local_commands);
+
+	if (delta == 0.0)
+		remaining = -1;
+	return received_sync;
+}
+
+// what the others of a network game are told of the frame, and what a client checks after it
+// commands: run in the frame; sync: the sync number after it; masterSync: that of the master; startTime: of the simulation, before the loop
+void eu07_application::finish_network_frame(command_queue::commands_map const &commands, double const sync, double const masterSync, double const startTime)
+{
+	// if we're the server
+	if (m_network && m_network->servers)
+	{
+		// send delta, sync, and commands we just executed to clients
+		double delta = Timer::GetDeltaTime();
+		double render = Timer::GetDeltaRenderTime();
+		m_network->servers->push_delta(render, delta, sync, commands);
+	}
+
+	// if we're slave
+	if (is_client())
+	{
+		// verify sync
+		if (sync != masterSync)
+		{
+			WriteLog(std::format("net: desync! calculated: {:f}, received: {:f}", sync, masterSync), logtype::net);
+
+			Global.desync = static_cast<float>(masterSync - sync);
+		}
+
+		// set total delta for rendering code
+		double totalDelta = Timer::GetTime() - startTime;
+		Timer::set_delta_override(totalDelta);
+	}
+}
+
+// multiplayer command relaying logic can seem a bit complex
+//
+// we are simultaneously:
+// => master (not client) OR slave (client)
+// => server OR not
+//
+// trivia: being client and server is possible
+// returns: false if the mode ends the application
+bool eu07_application::update_mode()
+{
+	if (false == m_modes[m_modestack.top()]->is_command_processor())
+	{
+		// active mode is loader
+
+		// clear local command queue
+		simulation::Commands.pop_intercept_queue();
+
+		// do actual frame processing
+		return m_modes[m_modestack.top()]->update();
+	}
+
+	// active mode is doing real calculations (e.g. drivermode)
+	double const frameStartTime = Timer::GetTime();
+	int loop_remaining = MAX_NETWORK_PER_FRAME;
+	while (--loop_remaining > 0)
+	{
+		command_queue::commands_map commands_to_exec;
+		auto const slave_sync{take_commands(commands_to_exec, loop_remaining)};
+
+		// send commands to command queue
+		simulation::Commands.push_commands(commands_to_exec);
+
+		// do actual frame processing (depending on mode)
+		if (!m_modes[m_modestack.top()]->update())
+			return false;
+
+		// update continuous commands
+		Timer::subsystem.loop_sync.start();
+		simulation::Commands.update();
+
+		double const sync = generate_sync();
+		Timer::subsystem.loop_sync.stop();
+
+		finish_network_frame(commands_to_exec, sync, slave_sync, frameStartTime);
+	}
+
+	if (is_client())
+	{
+		auto const received{static_cast<std::size_t>(m_network->client->get_frame_counter())};
+		auto const waiting{static_cast<std::size_t>(m_network->client->get_awaiting_frames())};
+		// the loop broken by its counter, with the frames of the server still coming one after another
+		m_catchup.update(received - waiting, waiting, loop_remaining == 0);
+	}
+	return true;
+}
+
+namespace
+{
+
+// the clumps of grass of the classic scenery (gfx.grass.classic) and the grass of its ground (gfx.grass.ground), which
+// the heightmap terrain hands over with its own
+void publishClassicGrass()
+{
+	std::vector<gfx::grass_kind> kinds;
+	std::vector<gfx::grass_chunk> chunks;
+	if (scene::ClassicGrassClumps::Wanted())
+		scene::GrassClumps().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+	if (scene::ClassicGrassGround::Wanted())
+		scene::GrassGround().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+	GfxRenderer->Terrain_Grass(kinds, chunks);
+}
+
+// keep streamed terrain loaded around the active camera in every mode (editor + driver),
+// once the simulation is live (avoid streaming while the scenery is still loading)
+void updateSurroundings()
+{
+	Timer::subsystem.loop_terrain.start();
+	if (simulation::is_ready && EditorTerrain.active())
+	{
+		EditorTerrain.update(Global.pCamera.Pos);
+		// the spans of the power lines over the chunks just loaded hang as the air is now
+		simulation::PowerLines.Update();
+	}
+	else if (simulation::is_ready && (scene::ClassicGrassClumps::Wanted() || scene::ClassicGrassGround::Wanted()) && (GfxRenderer != nullptr))
+	{
+		publishClassicGrass();
+	}
+	// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
+	if (simulation::is_ready && scene::FarTerrain().Active())
+		scene::FarTerrain().Update();
+	// and the map of the water around the camera, for the fog over the water (gfx.water.fog)
+	if (simulation::is_ready)
+		gfx::water_surroundings::instance().update(simulation::Region, Global.pCamera.Pos);
+	Timer::subsystem.loop_terrain.stop();
+}
+
+// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
+// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting.
+// the shapes of the sections streamed (world.streaming) go the same way, asked for in a ring around the camera and along the route
+// of the player's train ahead of it, and the geometry of their tracks and traction is made between frames, a millisecond a frame
+void updateStreaming()
+{
+	auto const streamsgeometry{GfxRenderer->Streams_Geometry()};
+	auto const streamsshapes{scene::basic_section::StreamsShapes()};
+	if (simulation::is_ready && (streamsgeometry || GfxRenderer->Prefetches_Textures()))
+		gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
+	if (simulation::is_ready && streamsshapes)
+	{
+		auto const route{simulation::Region->RouteAhead(simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr)};
+		simulation::Region->PrefetchShapes(Global.pCamera.Pos, route, std::chrono::milliseconds{1});
+	}
+	if (streamsgeometry || streamsshapes)
+		gfx::geometry_streamer::instance().update();
+}
+
+} // namespace
+
+// the screenshot asked for, of the frame just shown
+void eu07_application::take_queued_screenshot()
+{
+	if (false == m_screenshot_queued)
+		return;
+	m_screenshot_queued = false;
+	if (screenshotInterface)
+		GfxRenderer->MakeInterfaceScreenshot();
+	else
+		GfxRenderer->MakeScreenshot();
+}
+
 int eu07_application::run()
 {
 	frame_pacer framepacer;
@@ -929,171 +1165,11 @@ int eu07_application::run()
 		begin_ui_frame();
 		Timer::subsystem.loop_ui_frame.stop();
 
-		// -------------------------------------------------------------------
-		// multiplayer command relaying logic can seem a bit complex
-		//
-		// we are simultaneously:
-		// => master (not client) OR slave (client)
-		// => server OR not
-		//
-		// trivia: being client and server is possible
+		if (false == update_mode())
+			return 0;
 
-		double frameStartTime = Timer::GetTime();
-
-		if (m_modes[m_modestack.top()]->is_command_processor())
-		{
-			// active mode is doing real calculations (e.g. drivermode)
-			int loop_remaining = MAX_NETWORK_PER_FRAME;
-			while (--loop_remaining > 0)
-			{
-				command_queue::commands_map commands_to_exec;
-				command_queue::commands_map local_commands = simulation::Commands.pop_intercept_queue();
-				double slave_sync{0.0};
-
-				// if we're the server
-				if (m_network && m_network->servers)
-				{
-					// fetch from network layer command requests received from clients
-					command_queue::commands_map remote_commands = m_network->servers->pop_commands();
-
-					// push these into local queue
-					add_to_dequemap(local_commands, remote_commands);
-				}
-
-				// if we're slave
-				if (m_network && m_network->client)
-				{
-					// fetch frame info from network layer,
-					auto const [delta, received_sync, received_commands] = m_network->client->get_next_delta(MAX_NETWORK_PER_FRAME - loop_remaining);
-
-					// use delta and commands received from master
-					Timer::set_delta_override(delta);
-					slave_sync = received_sync;
-					add_to_dequemap(commands_to_exec, received_commands);
-
-					// and send our local commands to master
-					m_network->client->send_commands(local_commands);
-
-					if (delta == 0.0)
-						loop_remaining = -1;
-				}
-				// if we're master
-				else
-				{
-					// just push local commands to execution
-					add_to_dequemap(commands_to_exec, local_commands);
-
-					loop_remaining = -1;
-				}
-
-				// send commands to command queue
-				simulation::Commands.push_commands(commands_to_exec);
-
-				// do actual frame processing (depending on mode)
-				if (!m_modes[m_modestack.top()]->update())
-					return 0;
-
-				// update continuous commands
-				Timer::subsystem.loop_sync.start();
-				simulation::Commands.update();
-
-				double sync = generate_sync();
-				Timer::subsystem.loop_sync.stop();
-
-				// if we're the server
-				if (m_network && m_network->servers)
-				{
-					// send delta, sync, and commands we just executed to clients
-					double delta = Timer::GetDeltaTime();
-					double render = Timer::GetDeltaRenderTime();
-					m_network->servers->push_delta(render, delta, sync, commands_to_exec);
-				}
-
-				// if we're slave
-				if (m_network && m_network->client)
-				{
-					// verify sync
-					if (sync != slave_sync) // NOSONAR slave_sync is initialised, the PR analysis keeps a stale report of the old declaration
-					{
-						WriteLog(std::format("net: desync! calculated: {:f}, received: {:f}", sync, slave_sync), logtype::net);
-
-						Global.desync = static_cast<float>(slave_sync - sync);
-					}
-
-					// set total delta for rendering code
-					double totalDelta = Timer::GetTime() - frameStartTime;
-					Timer::set_delta_override(totalDelta);
-				}
-			}
-
-			if (is_client())
-			{
-				auto const received{static_cast<std::size_t>(m_network->client->get_frame_counter())};
-				auto const waiting{static_cast<std::size_t>(m_network->client->get_awaiting_frames())};
-				// the loop broken by its counter, with the frames of the server still coming one after another
-				m_catchup.update(received - waiting, waiting, loop_remaining == 0);
-			}
-		}
-		else
-		{
-			// active mode is loader
-
-			// clear local command queue
-			simulation::Commands.pop_intercept_queue();
-
-			// do actual frame processing
-			if (!m_modes[m_modestack.top()]->update())
-				return 0;
-		}
-
-		// -------------------------------------------------------------------
-
-		// keep streamed terrain loaded around the active camera in every mode (editor + driver),
-		// once the simulation is live (avoid streaming while the scenery is still loading)
-		Timer::subsystem.loop_terrain.start();
-		if (simulation::is_ready && EditorTerrain.active())
-		{
-			EditorTerrain.update(Global.pCamera.Pos);
-			// the spans of the power lines over the chunks just loaded hang as the air is now
-			simulation::PowerLines.Update();
-		}
-		else if (simulation::is_ready && (scene::ClassicGrassClumps::Wanted() || scene::ClassicGrassGround::Wanted()) && (GfxRenderer != nullptr))
-		{
-			// the clumps of grass of the classic scenery (gfx.grass.classic) and the grass of its ground (gfx.grass.ground), which
-			// the heightmap terrain hands over with its own
-			std::vector<gfx::grass_kind> kinds;
-			std::vector<gfx::grass_chunk> chunks;
-			if (scene::ClassicGrassClumps::Wanted())
-				scene::GrassClumps().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
-			if (scene::ClassicGrassGround::Wanted())
-				scene::GrassGround().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
-			GfxRenderer->Terrain_Grass(kinds, chunks);
-		}
-		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
-		if (simulation::is_ready && scene::FarTerrain().Active())
-			scene::FarTerrain().Update();
-		// and the map of the water around the camera, for the fog over the water (gfx.water.fog)
-		if (simulation::is_ready)
-			gfx::water_surroundings::instance().update(simulation::Region, Global.pCamera.Pos);
-		Timer::subsystem.loop_terrain.stop();
-
-		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
-		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting.
-		// the shapes of the sections streamed (world.streaming) go the same way, asked for in a ring around the camera and along the route
-		// of the player's train ahead of it, and the geometry of their tracks and traction is made between frames, a millisecond a frame
-		{
-			auto const streamsgeometry{GfxRenderer->Streams_Geometry()};
-			auto const streamsshapes{scene::basic_section::StreamsShapes()};
-			if (simulation::is_ready && (streamsgeometry || GfxRenderer->Prefetches_Textures()))
-				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
-			if (simulation::is_ready && streamsshapes)
-			{
-				auto const route{simulation::Region->RouteAhead(simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr)};
-				simulation::Region->PrefetchShapes(Global.pCamera.Pos, route, std::chrono::milliseconds{1});
-			}
-			if (streamsgeometry || streamsshapes)
-				gfx::geometry_streamer::instance().update();
-		}
+		updateSurroundings();
+		updateStreaming();
 
 		Timer::subsystem.loop_tasks.start();
 		m_taskqueue.update();
@@ -1124,14 +1200,7 @@ int eu07_application::run()
 		diagnostics.Pump();
 		m_modes[m_modestack.top()]->on_event_poll();
 
-		if (m_screenshot_queued)
-		{
-			m_screenshot_queued = false;
-			if (screenshotInterface)
-				GfxRenderer->MakeInterfaceScreenshot();
-			else
-				GfxRenderer->MakeScreenshot();
-		}
+		take_queued_screenshot();
 
 		if (m_network)
 			m_network->update();
