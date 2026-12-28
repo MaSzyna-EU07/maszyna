@@ -502,7 +502,7 @@ node <max> <min> <name> powerline conductor <code> diameter <mm> mass <kg/km> co
     expansion <1/K> stress <MPa> temperature <°C> [load <factor>] [colour <r> <g> <b>]
     point <x> <y> <z> [pole <name>] [anchor]
     point ... endpowerline
-node <max> <min> <name> powerpole <x> <y> <z> <angle> code <code> [family <zn|spun|lighting|steel>] [depth <m>]
+node <max> <min> <name> powerpole <x> <y> <z> <angle> code <code> [family <zn|spun|lighting|steel|lattice>] [depth <m>]
     [fitting <clamp|crossarm> <code>] [lamp <arm> <luminaire> <heading> [tilt <deg>] [roll <deg>] [turn <deg>]] ...
     [material <texture>] [lean <x> <z>] [lights <state>] endpowerpole
 ```

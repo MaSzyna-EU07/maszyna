@@ -308,6 +308,35 @@ class AirCompressor
 	int listPosition{0};
 };
 
+// the reservoir of the air springs of the vehicle, fed from the main pipe through an overflow valve and a check valve: it
+// takes the air only over a pressure of the pipe, so the brakes fill first, and gives none back
+class AirSuspension
+{
+  public:
+	struct Config
+	{
+		double volume{0.0}; // SuspVolume: of the reservoir [l]; 0: the vehicle has none
+		double minPressure{0.0}; // SuspMinPress: the pressure of the main pipe it is fed over [bar]; 0: from the first air on
+		double valveArea{0.1}; // SuspArea: the opening of the valve, in the unit of the flows of the brake valves
+	};
+	Config config;
+
+	bool IsFitted() const { return config.volume > 0.0; }
+	double Pressure() const { return IsFitted() ? airVolume / config.volume : 0.0; }
+	// whether it takes air from the pipe at the pressure
+	bool Takes(double const PipePressure) const { return IsFitted() && PipePressure > config.minPressure && PipePressure > Pressure(); }
+	void AddAir(double const Volume) { airVolume += Volume; }
+	// filled to the pressure, as the vehicle is placed
+	void Fill(double const FillPressure) { airVolume = config.volume * FillPressure; }
+
+	// what a snapshot of the simulation keeps of it
+	double AirVolume() const { return airVolume; }
+	void RestoreAirVolume(double const Volume) { airVolume = Volume; }
+
+  private:
+	double airVolume{0.0};
+};
+
 // the supply of compressed air
 class AirSupply
 {
@@ -320,6 +349,7 @@ class AirSupply
 	Config config;
 
 	AirCompressor compressor;
+	AirSuspension suspension;
 
 	// the pressure in the main reservoir [bar], as the last step found it
 	double const &MainReservoirPressure() const { return mainReservoirPressure; }
@@ -368,15 +398,17 @@ class AirSupply
 	{
 		double mainReservoirPressure{0.0};
 		double compressedVolume{0.0};
+		double suspensionAir{0.0};
 	};
 	Snapshot TakeSnapshot() const
 	{
-		return {mainReservoirPressure, compressedVolume};
+		return {mainReservoirPressure, compressedVolume, suspension.AirVolume()};
 	}
 	void RestoreSnapshot(Snapshot const &State)
 	{
 		mainReservoirPressure = State.mainReservoirPressure;
 		compressedVolume = State.compressedVolume;
+		suspension.RestoreAirVolume(State.suspensionAir);
 	}
 
   private:

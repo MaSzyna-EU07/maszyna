@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorIncludeInfo.hpp"
@@ -480,6 +481,18 @@ editor_mode::selftest_result editor_mode::selftest_scene_view(std::string_view c
 editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view const command, std::istringstream &words)
 {
 	auto &test{m_selftest};
+	if (command == "roadtool")
+	{
+		// the field of work of the roads with one of its tools (0: select, 1: build, 2: place), then a click with it at each point given
+		auto tool{0};
+		words >> tool;
+		choose_work_area(work_area::roads);
+		roadTool->Choose(tool);
+		for (glm::dvec3 point{0.0}; words >> point.x >> point.y >> point.z;)
+			roadTool->ClickAt(point);
+		WriteLog(format("SELFTEST roadtool %d: %s", roadTool->Chosen(), roadTool->Status().c_str()));
+		return selftest_result::handled;
+	}
 	if (command == "mouseat")
 	{
 		glm::dvec3 at{0.0};

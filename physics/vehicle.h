@@ -1696,6 +1696,10 @@ class Vehicle
 	void SpeedControlByTime(double dt);
 	void SpeedControlByPosition(double dt);
 	void InductionMotorBrakeBlending(double ActiveInverters, double &PosRatio, double &tmp);
+	double EDShare(double Demand, double SpeedRamp) const;
+	bool ElectrodynamicLosses() const;
+	double GearEfficiency() const;
+	void TakeElectrodynamicLosses();
 	void InductionMotorDynamicBrakeFlag();
 	double InductionMotorBrakeRatio(double ActiveInverters, double edBCP);
 	void InductionMotorDrive(double dt);
@@ -2042,6 +2046,7 @@ class Vehicle
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
 	double InitialScndPipePress(double HosePressure) const;
+	double InitialSuspensionPress(double Share) const;
 	void SetReadyToDepart();
 	void SetBraked();
 	std::string EngineDescription(int what) const;

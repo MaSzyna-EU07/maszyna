@@ -491,6 +491,8 @@ public:
 	// for the editor: the submodel put back among the children of Parent, after Previous, or as the first child when Previous is none
 	void LinkEditorSubmodel(TSubModel &Submodel, TSubModel &Parent, TSubModel *Previous);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
+	// the model from the text of a .t3d made by the code, with no file behind it; Name is what the log and NameGet() call it
+	bool LoadFromText(std::string const &Name, std::string const &Text);
     TSubModel *AppendChildFromGeometry(std::string_view const name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
 	// returns: whether the whole of the file was written
 	bool SaveToBinFile(std::string const &FileName);
