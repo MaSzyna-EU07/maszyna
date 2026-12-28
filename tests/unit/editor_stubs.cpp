@@ -6,7 +6,11 @@
 #include "editor/editorTrack.hpp"
 #include "world/Track.h"
 
-locale Translations;
+locale &Translations()
+{
+	static locale instance;
+	return instance;
+}
 
 const char *locale::lookup_n(const char *singular, const char *plural, long long n) { return n == 1 ? singular : plural; }
 

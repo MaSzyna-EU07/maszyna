@@ -175,10 +175,15 @@ Camera ReadCamera(cParser &input) {
 	Camera values;
 	int place{-1};
 	std::string token;
-	do {
+	while (true) {
 		// the optional seventh number is the number of the camera; once there were only 3
+		token.clear();
 		input.getTokens();
 		input >> token;
+		if (token.empty() || token == "endcamera") {
+			// the end of the definition, which is no number, or of the file
+			break;
+		}
 		switch (++place) {
 		case 0: values.position.x = std::atof(token.c_str()); break;
 		case 1: values.position.y = std::atof(token.c_str()); break;
@@ -189,7 +194,9 @@ Camera ReadCamera(cParser &input) {
 		case 6: values.number = std::atoi(token.c_str()); break;
 		default: break;
 		}
-	} while (token != "endcamera");
+	}
+	if (token.empty())
+		ErrorLog(std::format(R"(Bad scenario: the definition of a camera isn't closed with "endcamera", in file "{}")", input.Name()));
 	return values;
 }
 
@@ -202,8 +209,9 @@ Camera CameraOf(world_load::Fields &fields) {
 	values.angles.x = fields.Real();
 	values.angles.y = fields.Real();
 	values.angles.z = fields.Real();
-	// without the number the text reads endcamera in its place, as 0 (std::atoi())
-	values.number = fields.Present() ? static_cast<int>(fields.Integer()) : 0;
+	// without the number it's the next camera, as from the text
+	if (fields.Present())
+		values.number = static_cast<int>(fields.Integer());
 	return values;
 }
 

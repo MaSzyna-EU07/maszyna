@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14skyocclusion.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "world/worldgeometry.h"
 

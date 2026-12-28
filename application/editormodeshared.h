@@ -56,6 +56,11 @@ inline bool main_button(char const *Label, ImVec2 const &Size)
 	return pressed;
 }
 
+// a material of the texture browser dropped on the last item: true when one was, its name put in; the same for a name kept in a buffer
+// (editormodetextures.cpp)
+bool MaterialDrop(std::string &Name);
+bool MaterialDrop(char *Buffer, std::size_t const Size);
+
 inline void item_tooltip(char const *Text)
 {
 	if (ImGui::IsItemHovered())

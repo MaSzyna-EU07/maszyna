@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/weather.h"
 #include "rendering/common/skyocclusion.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 namespace
 {

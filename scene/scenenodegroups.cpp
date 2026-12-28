@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "widgets/map_objects.h"
 #include "world/worldgeometry.h"
+#include "world/Track.h"
 
 namespace scene {
 

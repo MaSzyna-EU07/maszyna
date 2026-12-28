@@ -12,7 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include "input/command.h"
 #include "utilities/stringhash.h"
-#include "utilities/parser.h"
+
+class cParser;
 
 class gamepad_input {
 

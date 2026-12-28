@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/sound.h"
 #include "audio/soundrecordings.h"
 #include "audio/soundvariants.h"
+#include "scene/exactplaces.h"
 #include "utilities/parser.h"
 #include "utilities/datanumber.h"
 #include "utilities/Globals.h"
@@ -474,10 +475,10 @@ sound_source::export_as_text( std::ostream &Output ) const {
     Output
         << "sound ";
     // location
-    Output
-        << m_offset.x << ' '
-        << m_offset.y << ' '
-        << m_offset.z << ' ';
+    {
+        scene::exact_places const exact { Output };
+        Output << m_offset.x << ' ' << m_offset.y << ' ' << m_offset.z << ' ';
+    }
     // sound data
     auto soundfile { audio::renderer.buffer( sound( sound_id::main ).buffer ).name };
     if( soundfile.find( paths::sounds ) == 0 ) {

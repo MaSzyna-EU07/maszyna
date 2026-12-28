@@ -182,7 +182,12 @@ std::pair<user_command, user_command> driver_mode::drivermode_input::command_fal
 driver_mode::driver_mode()
 {
 
-	m_userinterface = std::make_shared<driver_ui>();
+	auto const userinterface{std::make_shared<driver_ui>()};
+	userinterface->key_hints([this](user_command const Command) {
+		auto hint{m_input.binding_hints({Command, user_command::none})};
+		return hint.empty() ? m_input.binding_hints(m_input.command_fallback(Command)) : hint;
+	});
+	m_userinterface = userinterface;
 }
 
 // initializes internal data structures of the mode. returns: true on success, false otherwise
@@ -291,11 +296,11 @@ void driver_mode::show_control_tooltip(TTrain const &Train)
 	// ready or not, here we go
 	if (inputhints.empty())
 	{
-		set_tooltip(Translations.label_cab_control(controlname));
+		set_tooltip(Translations().label_cab_control(controlname));
 	}
 	else
 	{
-		set_tooltip(Translations.label_cab_control(controlname) + " [" + inputhints + "]");
+		set_tooltip(Translations().label_cab_control(controlname) + " [" + inputhints + "]");
 	}
 }
 
@@ -784,15 +789,15 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_events.start();
 	simulation::Events.update();
 	simulation::Region->update_events();
-	simulation::Signals.Update();
+	simulation::Signals().Update();
 	simulation::TrackPoints.FollowCells();
 	Timer::subsystem.sim_events.stop();
 	Timer::subsystem.sim_lights.start();
 	simulation::Lights.update();
 	Timer::subsystem.sim_lights.stop();
-	simulation::Deer.update(deltatime);
-	simulation::Sparrows.Update(deltatime);
-	simulation::Ravens.Update(deltatime);
+	simulation::Deer().update(deltatime);
+	simulation::Sparrows().Update(deltatime);
+	simulation::Ravens().Update(deltatime);
 	note_camera();
 	simulation::Blackbox.update(deltatime);
 
@@ -852,7 +857,7 @@ void driver_mode::update_particles()
 	// nor smoke in the test mode, which draws nothing: the particles draw from the local engine of Random() only
 	Timer::subsystem.loop_particles.start();
 	if (false == Global.test.enabled)
-		simulation::Particles.update();
+		simulation::particles().update();
 	Timer::subsystem.loop_particles.stop();
 }
 

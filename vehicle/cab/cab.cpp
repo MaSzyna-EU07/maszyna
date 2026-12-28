@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "utilities/Logs.h"
 #include "model/MdlMngr.h"
+#include "model/modelbox.h"
 #include "model/Model3d.h"
 #include "utilities/Timer.h"
 #include "vehicle/Driver.h"
@@ -62,6 +63,31 @@ void control_mapper::insert(TGauge const &Gauge, std::string const &Label)
 	{
 		m_gauges.emplace_back(Label, &Gauge);
 	}
+	if (Gauge.SubModel != nullptr)
+	{
+		m_places.insert_or_assign(Label, Gauge.SubModel);
+	}
+}
+
+TSubModel *control_mapper::submodel(std::string_view const Label) const
+{
+
+	auto const lookup = m_places.find(Label);
+	return lookup != m_places.end() ? lookup->second : nullptr;
+}
+
+model_box TTrain::ElementBox(std::vector<TSubModel *> const &Parts) const
+{
+
+	// the submodels are turned and moved only for the vehicle which has set them so
+	auto const instance{std::exchange(TSubModel::iInstance, reinterpret_cast<std::uintptr_t>(DynamicObject))};
+	model_box box;
+	for (auto *part : Parts)
+	{
+		part->box(box);
+	}
+	TSubModel::iInstance = instance;
+	return box;
 }
 
 void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)

@@ -7,7 +7,7 @@
 #include "environment/weather.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtime.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 #include <array>
 #include <format>
@@ -51,7 +51,7 @@ climate::station const &scenery_station(world_weather const &Weather)
 
 char const *weather_mode_name()
 {
-	using enum global_settings::weather_mode;
+	using enum GlobalSession::weather_mode;
 	switch (Global.WeatherMode)
 	{
 	case manual:
@@ -85,7 +85,7 @@ void ui::time_panel::render_contents()
 		render_time();
 	ImGui::Separator();
 	// the weather set here would change on this machine only, and the random kinds draw from Random() of the simulation:
-	// the machines of a network session would go apart (global_settings::FinalizeConfig())
+	// the machines of a network session would go apart (GlobalSession::FinalizeConfig())
 	auto const shared{Global.network_session()};
 	if (shared)
 		ImGui::TextWrapped("%s", STR_C("A network session: the weather is the one of the scenery, the same on every machine."));
@@ -130,7 +130,7 @@ void ui::time_panel::render_weather()
 	if (false == weather.live_status().empty())
 		ImGui::TextWrapped("%s", weather.live_status().c_str());
 	// the terms of the free API of Open-Meteo: its data are under CC BY 4.0, which asks for the source to be named where they're shown
-	if (Global.WeatherMode == global_settings::weather_mode::live)
+	if (Global.WeatherMode == GlobalSession::weather_mode::live)
 		ImGui::TextDisabled("%s", STR_C("Weather data by Open-Meteo.com (CC BY 4.0)"));
 
 	std::array<char const *, static_cast<std::size_t>(climate::preset::count) + 2> kinds{};

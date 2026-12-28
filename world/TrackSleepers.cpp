@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
+#include "utilities/Logs.h"
 #include "scene/scene.h"
 #include "utilities/utilities.h"
 

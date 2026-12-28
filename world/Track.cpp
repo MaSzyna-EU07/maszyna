@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/Track.h"
+#include "world/crossways.h"
 #include <algorithm>
 #include <iterator>
 #include "world/worldgeometry.h"
@@ -54,11 +55,9 @@ static float const fMaxOffset = 0.1f; // double(0.1f)==0.100000001490116
 std::array<int, 4> const iLewo4 = {5, 3, 4, 6}; // segmenty (1..6) do skręcania w lewo
 std::array<int, 4> const iPrawo4 = {-4, -6, -3, -5}; // segmenty (1..6) do skręcania w prawo
 std::array<int, 4> const iProsto4 = {1, -1, 2, -2}; // segmenty (1..6) do jazdy prosto
-std::array<int, 13> const iEnds4 = {3, 0, 2, 1, 2, 0, -1, 1, 3, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 std::array<int, 4> const iLewo3 = {1, 3, 2, 1}; // segmenty do skręcania w lewo
 std::array<int, 4> const iPrawo3 = {-2, -1, -3, -2}; // segmenty do skręcania w prawo
 std::array<int, 4> const iProsto3 = {1, -1, 2, 1}; // segmenty do jazdy prosto
-std::array<int, 13> const iEnds3 = {3, 0, 2, 1, 2, 0, -1, 1, 0, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 TIsolated *TIsolated::pRoot = nullptr;
 
 namespace {
@@ -904,7 +903,7 @@ void TTrack::Load(track_reading::Statement const &statement, glm::dvec3 const &p
     if( auto const i { m_name.find("@") }; i != std::string::npos && i < m_name.length() )
     {
         Isolated.push_back(TIsolated::Find(m_name.substr(i + 1, m_name.length())));
-        m_name = m_name.substr(0, i - 1); // usunięcie z nazwy
+        m_name = m_name.substr(0, i); // usunięcie z nazwy
     }
 
     if( CurrentSegment() == nullptr ) {
@@ -2927,6 +2926,11 @@ void export_events( std::ostream &output, TTrack const &track ) {
 
     for( auto &[keyword, sequence] : eventsequences ) {
         for( auto &[eventname, event] : *sequence ) {
+            if( eventname.empty() && event != nullptr && event->m_name == track.name() + ':' + keyword ) {
+                // bound by the name of the track (TTrack::AssignEvents()), and it will be again when the scenery is read:
+                // written out it'd be bound twice
+                continue;
+            }
             // NOTE: actual event name can be potentially different from its cached name, if it was renamed in the editor
             // therefore on export we pull the name from the event itself, if the binding isn't broken
             output
@@ -3415,8 +3419,7 @@ TTrack *switch_path_neighbour( TSwitchExtension const &Extension, int const s, d
 // the track joined at the end of the crossroads left in the direction (s) gives, turning (d) where it runs the other way
 TTrack *crossroads_neighbour( TSwitchExtension const &Extension, int const s, double &d ) {
 
-    switch (Extension.iRoads == 4 ? iEnds4[s + 6] :
-                                    iEnds3[s + 6]) // numer końca 0..3, -1 to błąd
+    switch (cross_ways::End(Extension.iRoads, s)) // numer końca 0..3, -1 to błąd
     { // zjazd ze skrzyżowania
     case 0:
         if (Extension.pPrevs[0] && (s > 0) == Extension.iPrevDirection[0])

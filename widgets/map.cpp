@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "widgets/map.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "widgets/map_objects.h"
 #include "utilities/Logs.h"
 #include "vehicle/Train.h"

@@ -1662,7 +1662,7 @@ bool editor_mode::texture_field(char const *Label, float const Width, std::strin
 		}
 		ImGui::EndCombo();
 	}
-	if (std::string dropped; material_drop(dropped))
+	if (std::string dropped; MaterialDrop(dropped))
 	{
 		changed = changed || dropped != Value;
 		Value = dropped;
@@ -1910,7 +1910,7 @@ void editor_mode::render_property_texture(std::vector<TTrack *> const &Tracks, s
 		ImGui::EndCombo();
 	}
 	property_row_help(Tracks, Index);
-	if (std::string dropped; material_drop(dropped))
+	if (std::string dropped; MaterialDrop(dropped))
 		track_property_apply(static_cast<int>(Index), Tracks, dropped);
 }
 

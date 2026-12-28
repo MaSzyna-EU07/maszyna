@@ -17,7 +17,11 @@ http://mozilla.org/MPL/2.0/.
 
 namespace simulation {
 
-basic_station Station;
+basic_station &Station()
+{
+	static basic_station instance;
+	return instance;
+}
 
 }
 

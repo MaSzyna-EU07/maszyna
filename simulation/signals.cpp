@@ -65,7 +65,11 @@ SceneryOutput sceneryOutput; // NOSONAR(cpp:S5421) it holds nothing; the table b
 
 } // namespace
 
-SignalTable Signals{sceneryOutput};
+SignalTable &Signals()
+{
+	static SignalTable instance{sceneryOutput};
+	return instance;
+}
 
 bool SignalTable::Add(world_source_signal::PlacedSignal Placed)
 {
@@ -204,6 +208,17 @@ void SignalTable::LightMissing()
 	}
 }
 
+std::vector<std::string> SignalTable::Models() const
+{
+	std::vector<std::string> models;
+	for (auto const &[name, signal] : m_signals)
+	{
+		for (auto const &model : signal.placed.models)
+			models.push_back(model.instance);
+	}
+	return models;
+}
+
 std::vector<std::pair<std::string, std::string>> SignalTable::Missing() const
 {
 	std::vector<std::pair<std::string, std::string>> missing;
@@ -311,7 +326,7 @@ SignalEvent::SignalEvent(std::string Signal, std::string Alias) : m_signal{std::
 
 void SignalEvent::run_()
 {
-	if (false == Signals.AskByAlias(m_signal, m_alias))
+	if (false == Signals().AskByAlias(m_signal, m_alias))
 		ErrorLog(std::format(R"(Bad event: "{}", the signal "{}" can't show that aspect now)", m_name, m_signal));
 }
 
