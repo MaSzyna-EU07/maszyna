@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "vehicle/DynObj.h"
 #include "physics/vehicle.h"
@@ -114,7 +114,7 @@ track_buckle::shape TTrack::resolve_buckle( track_buckle::declared const &Values
 
 bool TTrack::buckle_now( track_buckle::declared const &Values, std::string const &Cause ) {
 
-    if( Global.track_buckling == global_settings::track_buckling_mode::off ) {
+    if( Global.track_buckling == GlobalSimulation::track_buckling_mode::off ) {
         return false;
     }
     if( eType != tt_Normal || iCategoryFlag != 1 || Segment == nullptr ) {
@@ -177,7 +177,7 @@ track_buckle::limits TTrack::buckle_limits() const {
 
 void TTrack::update_buckling( double const Deltatime ) {
 
-    if( Global.track_buckling != global_settings::track_buckling_mode::automatic ) {
+    if( Global.track_buckling != GlobalSimulation::track_buckling_mode::automatic ) {
         return;
     }
     auto &heat { heating() };
@@ -228,7 +228,7 @@ void TTrack::reset_buckling() {
 
 void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
 
-    if( Global.track_buckling != global_settings::track_buckling_mode::automatic || is_buckled() || false == heating().sitesFound ) {
+    if( Global.track_buckling != GlobalSimulation::track_buckling_mode::automatic || is_buckled() || false == heating().sitesFound ) {
         return;
     }
     if( auto const &sites { heating().sites }; std::ranges::find( sites, this ) == sites.end() ) {

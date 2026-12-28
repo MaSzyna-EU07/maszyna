@@ -304,7 +304,7 @@ scenery_placement PlacementOf(body const &Body, SceneryGeoreference const &Geore
 	scenery_placement result{Body, DefaultAnchor()};
 	switch (Georeference.grid) {
 	case SceneryGrid::puwg1992: {
-		auto const place{GridToGeodetic(puwg1992, Georeference.east, Georeference.north)};
+		auto const place{GridToGeodetic(puwg1992_projection, Georeference.east, Georeference.north)};
 		result.Placement = {place.latitude, place.longitude, place.convergence, 0.0};
 		break;
 	}

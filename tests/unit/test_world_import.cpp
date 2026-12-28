@@ -238,44 +238,44 @@ TEST_CASE("the transverse Mercator gives the example of the EPSG guidance note t
 TEST_CASE("PUWG 1992: the central meridian is the meridian arc scaled, and the grid goes there and back") {
 	// on the central meridian the northing is the false northing and the length of the meridian from the equator, times the scale: the
 	// length of the arc of GRS80 summed in a million pieces
-	auto const e2{puwg1992.f * (2.0 - puwg1992.f)};
+	auto const e2{puwg1992_projection.f * (2.0 - puwg1992_projection.f)};
 	double meridian{0.0};
 	constexpr int pieces{1'000'000};
 	for (int k = 0; k < pieces; ++k) {
 		auto const phi{(k + 0.5) * 52.0 * degree / pieces};
 		auto const w{1.0 - e2 * std::sin(phi) * std::sin(phi)};
-		meridian += puwg1992.a * (1.0 - e2) / (w * std::sqrt(w)) * 52.0 * degree / pieces;
+		meridian += puwg1992_projection.a * (1.0 - e2) / (w * std::sqrt(w)) * 52.0 * degree / pieces;
 	}
-	auto const centre{GeodeticToGrid(puwg1992, 52.0 * degree, 19.0 * degree)};
+	auto const centre{GeodeticToGrid(puwg1992_projection, 52.0 * degree, 19.0 * degree)};
 	CHECK(centre.x == doctest::Approx(500'000.0).epsilon(1e-12));
-	CHECK(std::abs(centre.y - (puwg1992.falseNorthing + puwg1992.scale * meridian)) < 1e-3);
-	auto const back{GridToGeodetic(puwg1992, centre.x, centre.y)};
+	CHECK(std::abs(centre.y - (puwg1992_projection.falseNorthing + puwg1992_projection.scale * meridian)) < 1e-3);
+	auto const back{GridToGeodetic(puwg1992_projection, centre.x, centre.y)};
 	CHECK(back.latitude == doctest::Approx(52.0 * degree).epsilon(1e-13));
 	CHECK(back.longitude == doctest::Approx(19.0 * degree).epsilon(1e-13));
 	CHECK(std::abs(back.convergence) < 1e-12);
 	// the corners of Poland and the zeros of sceneries, there and back to 10 micrometres
 	for (auto const &[east, north] : {std::pair{488'000.0, 320'000.0}, std::pair{464'000.0, 368'000.0}, std::pair{172'000.0, 470'000.0}, std::pair{860'000.0, 760'000.0},
 	                                  std::pair{240'000.0, 140'000.0}, std::pair{820'000.0, 160'000.0}}) {
-		auto const place{GridToGeodetic(puwg1992, east, north)};
-		auto const grid{GeodeticToGrid(puwg1992, place.latitude, place.longitude)};
+		auto const place{GridToGeodetic(puwg1992_projection, east, north)};
+		auto const grid{GeodeticToGrid(puwg1992_projection, place.latitude, place.longitude)};
 		CHECK(std::abs(grid.x - east) < 1e-5);
 		CHECK(std::abs(grid.y - north) < 1e-5);
 	}
 }
 
 TEST_CASE("PUWG 1992: the convergence is the turn of the north of the grid, east of the true north east of 19 E") {
-	auto const e2{puwg1992.f * (2.0 - puwg1992.f)};
+	auto const e2{puwg1992_projection.f * (2.0 - puwg1992_projection.f)};
 	for (auto const &[east, north] : {std::pair{672'000.0, 208'000.0}, std::pair{464'000.0, 368'000.0}, std::pair{230'000.0, 600'000.0}}) {
-		auto const place{GridToGeodetic(puwg1992, east, north)};
+		auto const place{GridToGeodetic(puwg1992_projection, east, north)};
 		// the sign: positive east of the central meridian, negative west of it, about the difference of longitudes times the sine of
 		// the latitude
-		CHECK((place.convergence > 0.0) == (place.longitude > puwg1992.centralMeridian));
-		CHECK(std::abs(place.convergence - std::atan(std::tan(place.longitude - puwg1992.centralMeridian) * std::sin(place.latitude))) < 2e-5);
+		CHECK((place.convergence > 0.0) == (place.longitude > puwg1992_projection.centralMeridian));
+		CHECK(std::abs(place.convergence - std::atan(std::tan(place.longitude - puwg1992_projection.centralMeridian) * std::sin(place.latitude))) < 2e-5);
 		// the azimuth of a step of 1 m north on the grid, on the ellipsoid
-		auto const ahead{GridToGeodetic(puwg1992, east, north + 1.0)};
+		auto const ahead{GridToGeodetic(puwg1992_projection, east, north + 1.0)};
 		auto const w{std::sqrt(1.0 - e2 * std::sin(place.latitude) * std::sin(place.latitude))};
-		auto const towardseast{(ahead.longitude - place.longitude) * puwg1992.a / w * std::cos(place.latitude)};
-		auto const towardsnorth{(ahead.latitude - place.latitude) * puwg1992.a * (1.0 - e2) / (w * w * w)};
+		auto const towardseast{(ahead.longitude - place.longitude) * puwg1992_projection.a / w * std::cos(place.latitude)};
+		auto const towardsnorth{(ahead.latitude - place.latitude) * puwg1992_projection.a * (1.0 - e2) / (w * w * w)};
 		CHECK(std::abs(std::atan2(towardseast, towardsnorth) - place.convergence) < 1e-7);
 	}
 }
@@ -285,7 +285,7 @@ TEST_CASE("PUWG 1992: a scenery goes to its place, its north along the north of 
 	// the zero linia61_osobowy1.scn gives itself: 488 km and 320 km on the grid
 	auto const placement{PlacementOf(planet, {SceneryGrid::puwg1992, 488'000.0, 320'000.0})};
 	auto const zero{to_geodetic(planet, placement.place(glm::dvec3{0.0}))};
-	auto const expected{GridToGeodetic(puwg1992, 488'000.0, 320'000.0)};
+	auto const expected{GridToGeodetic(puwg1992_projection, 488'000.0, 320'000.0)};
 	CHECK(zero.latitude == doctest::Approx(expected.latitude).epsilon(1e-12));
 	CHECK(zero.longitude == doctest::Approx(expected.longitude).epsilon(1e-12));
 	CHECK(zero.latitude / degree == doctest::Approx(50.7468).epsilon(1e-5));
@@ -293,9 +293,9 @@ TEST_CASE("PUWG 1992: a scenery goes to its place, its north along the north of 
 	// 1 km north and 1 km east of the zero in the scenery are 1 km north and 1 km east on the grid, to the scale of the grid
 	for (auto const &[local, step] : {std::pair{glm::dvec3{0.0, 0.0, 1000.0}, glm::dvec2{0.0, 1000.0}}, std::pair{glm::dvec3{-1000.0, 0.0, 0.0}, glm::dvec2{1000.0, 0.0}}}) {
 		auto const place{to_geodetic(planet, placement.place(local))};
-		auto const moved{GeodeticToGrid(puwg1992, place.latitude, place.longitude) - glm::dvec2{488'000.0, 320'000.0}};
+		auto const moved{GeodeticToGrid(puwg1992_projection, place.latitude, place.longitude) - glm::dvec2{488'000.0, 320'000.0}};
 		CHECK(std::abs(moved.x * step.y - moved.y * step.x) < 1e-3 * 1000.0);
-		CHECK(glm::length(moved) / 1000.0 == doctest::Approx(puwg1992.scale).epsilon(1e-4));
+		CHECK(glm::length(moved) / 1000.0 == doctest::Approx(puwg1992_projection.scale).epsilon(1e-4));
 	}
 	// the lengths are those of the file: 20 km from the zero is 20 km along the planet, not 20 km of the grid
 	auto const distant{placement.place(glm::dvec3{-12'000.0, 0.0, 16'000.0})};

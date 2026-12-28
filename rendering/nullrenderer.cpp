@@ -3,7 +3,7 @@
 
 #include "application/application.h"
 #include "rendering/common/shadersource.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <format>

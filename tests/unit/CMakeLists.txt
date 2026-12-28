@@ -185,6 +185,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
+	# the panels of a user interface and the picture behind it, in a view of imgui without a window (test_ui_panels_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/application/uipanel.cpp"
+	"${CMAKE_SOURCE_DIR}/application/uibackdrop.cpp"
 	# and which of the lights get shadow maps, on a stand-in of the maps (test_local_shadows_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/localshadows.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
@@ -237,6 +240,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/temporalaa.cpp"
 	# the hints for the driver and what the AI does for them (test_driver_hints_characterisation.cpp), with the rest of the driver stood in for
 	"${CMAKE_SOURCE_DIR}/application/driverhints.cpp"
+	# the lesson of driving in the cab: its file, its steps and where it points (test_driving_lesson.cpp)
+	"${CMAKE_SOURCE_DIR}/application/drivinglesson.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"

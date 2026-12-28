@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <string>
 #include "world/animals.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/utilities.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
@@ -147,7 +147,11 @@ bool glidePose(double const Frame)
 
 } // namespace
 
-simulation::RavenFlocks simulation::Ravens;
+simulation::RavenFlocks &simulation::Ravens()
+{
+	static simulation::RavenFlocks instance;
+	return instance;
+}
 
 void simulation::RavenFlocks::Clear()
 {

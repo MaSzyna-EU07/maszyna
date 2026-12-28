@@ -96,6 +96,33 @@ private:
 		std::string command;
 		bool known{false};
 	};
+	// where the user was at the last look
+	struct user_entry {
+		std::uint32_t vehicle{blackbox::no_vehicle};
+		bool in_cab{false};
+		std::int8_t cab{0};
+		bool known{false};
+	};
+	// the timetable written last
+	struct timetable_entry {
+		std::string train;
+		TDynamicObject const *vehicle{nullptr}; // the user's vehicle at the last look at the timetable
+		int stations{0};
+	};
+	struct camera_entry {
+		blackbox::camera_state given; // as given last
+		TDynamicObject const *owner{nullptr};
+		blackbox::camera_state written; // as written last
+		bool known{false};
+		bool wrote{false};
+		double due{0.0};
+	};
+	// how long the looks around take, told in the log when the recording ends
+	struct look_times {
+		std::chrono::steady_clock::duration total{};
+		std::chrono::steady_clock::duration longest{};
+		int count{0};
+	};
 
 	void open();
 	void write_map();
@@ -151,23 +178,10 @@ private:
 	std::uint32_t m_nextvehicle{1};
 	std::vector<switch_entry> m_switches;
 	std::vector<signal_entry> m_signals;
-	std::uint32_t m_uservehicle{blackbox::no_vehicle};
-	bool m_userincab{false};
-	std::int8_t m_usercab{0};
-	bool m_userknown{false};
-	std::string m_timetabletrain;
-	TDynamicObject const *m_timetablevehicle{nullptr}; // the user's vehicle at the last look at the timetable
-	int m_timetablestations{0};
-	blackbox::camera_state m_camera; // as given last
-	TDynamicObject const *m_cameraowner{nullptr};
-	blackbox::camera_state m_camerawritten; // as written last
-	bool m_cameraknown{false};
-	bool m_camerawrote{false};
-	double m_cameradue{0.0};
-	// how long the looks around take, told in the log when the recording ends
-	std::chrono::steady_clock::duration m_looktime{};
-	std::chrono::steady_clock::duration m_looklongest{};
-	int m_looks{0};
+	user_entry m_user;
+	timetable_entry m_timetable;
+	camera_entry m_camera;
+	look_times m_looktimes;
 };
 
 extern blackbox_recorder Blackbox;

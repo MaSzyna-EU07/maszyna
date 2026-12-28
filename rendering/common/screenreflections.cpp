@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "vehicle/DynObj.h"
 #include "gl/ubo.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <array>
 
