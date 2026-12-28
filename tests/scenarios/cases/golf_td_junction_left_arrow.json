@@ -1,0 +1,40 @@
+{
+  "description": "A car in the lane only for turning left comes to the traffic lights of a junction of roads with two lanes each way: the phases are a and c ahead until 15 s from the start, their left turns until 26 s, b and d ahead until 42 s, their left turns until 53 s. It lets the green light of the lane beside it go by and turns left on its arrow.",
+  "base_scenery": "td.scn",
+  "time": "10:40",
+  "fragment": "td_road_lights_wide.scn",
+  "vars": {
+    "control": "lights 10 turns 1 1 l turns 2 1 l turns 3 1 l turns 4 1 l stopline 1 stopline 2 stopline 3 stopline 4",
+    "trainsets": [
+      "trainset none autotest_road_b:f1 20.0 40.0",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 70,
+  "expect": "timeout",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 3,
+      "min_distance": 145,
+      "max_distance": 172
+    },
+    {
+      "type": "starts_again",
+      "after": 42.0,
+      "min_speed": 15,
+      "within": 12
+    },
+    {
+      "type": "distance",
+      "min": 200
+    }
+  ]
+}

@@ -325,6 +325,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `deer.reactiontime` | 0–60 s | 3.5 | – | They run from a train this far off in time |
 | `deer.reactiondistance` | 0–1000 m | 20 | – | And from a slow one this near |
 | `deer.fleedistance` | – | – | – | Nothing, see "Keys read to no effect" |
+| `fireworks` | yes/no | yes | – | Fireworks in the night of the New Year's Eve, from 23:45 to 00:07 |
 | `ravens` | yes/no | yes | – | Ravens in the sky by day |
 | `ravens.maxflocks` | 1–10 | 4 | – | Flocks at once at most |
 | `ravens.flocksize` | 2–20 | 12 | – | Birds in a flock at most |

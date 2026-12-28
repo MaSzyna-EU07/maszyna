@@ -463,7 +463,9 @@ void TController::traceRouteEvent( RouteTraceState &state, basic_event *routeEve
         typeid( *routeEvent ) == typeid( road_order ) ?
             state.currentDistance + ProjectEventOnTrack( routeEvent, state.track, state.lastDirection ) :
             GetDistanceToEvent( state.track, routeEvent, state.lastDirection, state.currentDistance ) };
-    if (newspeedpoint.Set(routeEvent, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT))
+    auto const isstop { newspeedpoint.Set(routeEvent, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT) };
+    auto const isexempt { exempt_from_order( newspeedpoint ) };
+    if( isstop && false == isexempt )
     {
 
         traceRouteStopSignal( state, newspeedpoint );
@@ -773,6 +775,7 @@ void TController::tableCheckPassedPoint( int const index ) {
         // jeśli jest z tyłu
         // pociąg staje zawsze, a samochód tylko jeśli nie przejedzie całą długością (może być zaskoczony zmianą)
         sSpeedTable[index].flags = sSpeedTable[index].flags.Without(enabled); // degradacja pozycji dla samochodu;
+        release_passed_order( point );
         // semafory usuwane tylko przy sprawdzaniu, bo wysyłają komendy
     }
 }
@@ -785,6 +788,7 @@ bool TController::tableCheckPoint( int const index, double const scanDistance ) 
         auto const passedbefore { sSpeedTable[ index ].flags.HasAll(elapsed) };
         auto const switchbefore { sSpeedTable[ index ].flags.HasAll( switchState ) };
         auto rescan { sSpeedTable[ index ].Update() };
+        exempt_from_order( sSpeedTable[ index ] );
         if( false == rescan
          && sSpeedTable[ index ].flags.HasAll( switchTrack )
          && sSpeedTable[ index ].flags.HasAll( switchState ) != switchbefore ) {
@@ -825,6 +829,7 @@ void TController::TableCheck(double fDistance)
         }
         auto const lastpassedbefore { sSpeedTable[ iLast ].flags.HasAll(SpeedPointFlag::elapsed) };
         sSpeedTable[iLast].Update(); // aktualizacja ostatniego
+        exempt_from_order( sSpeedTable[ iLast ] );
         // a signal at stop often is the last, the scan doesn't go past it
         CheckSignalPassed( sSpeedTable[ iLast ], lastpassedbefore );
         if( sSpeedTable[ iLast ].fDist < fDistance ) {

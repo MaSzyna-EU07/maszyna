@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/query.h"
 #include "rendering/opengl46/opengl46terrain.h"
 #include "rendering/opengl46/opengl46grass.h"
+#include "rendering/opengl46/opengl46fireworks.h"
 #include "rendering/opengl46/opengl46highlight.h"
 #include "rendering/opengl46/opengl46sky.h"
 #include "rendering/opengl46/opengl46weather.h"
@@ -717,6 +718,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	void Render_grass(glm::mat4 const &Future);
 	void renderInsectPlaces(glm::mat4 const &future);
 	void renderMoths(glm::mat4 const &future);
+	// the shells of the fireworks in the air (simulation::FireworksShow), among the translucent parts
+	void renderFireworks();
 	texture_handle butterflyAtlas();
 	void modelviewOfDraws(glm::mat4 const &modelview);
 	// the surface of the drifts of the snow, over the ground drawn (opengl46_snow)
@@ -750,6 +753,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the snow lying around the camera, from the maps above
 	opengl46_snow m_snow;
 	opengl46_grass m_grass; // of the heightmap terrain
+	OpenGL46Fireworks fireworks;
 	// the atlas of the butterflies and the moths (butterflyAtlas()), looked for once they're first drawn
 	texture_handle butterflyAtlasHandle{null_handle};
 	bool butterflyAtlasTried{false};
