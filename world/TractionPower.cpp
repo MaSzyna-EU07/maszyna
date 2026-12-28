@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/TractionPower.h"
+#include "scene/exactplaces.h"
 
 #include "utilities/parser.h"
 #include "world/TractionReading.h"
@@ -38,6 +39,12 @@ bool TTractionPowerSource::Load(cParser *parser) {
     // the words of the statement, read as the check of the records of the world source reads them (world/TractionReading.h)
     traction_reading::PowerSource source;
     static_cast<void>( traction_reading::ReadPowerSource( *parser, source ) );
+    Load( source );
+    return true;
+}
+
+void TTractionPowerSource::Load(traction_reading::PowerSource const &source) {
+
     m_area.center = source.location;
     NominalVoltage = source.voltage;
     VoltageFrequency = source.frequency;
@@ -62,8 +69,7 @@ bool TTractionPowerSource::Load(cParser *parser) {
         // http://www.ikolej.pl/fileadmin/user_upload/Seminaria_IK/13_05_07_Prezentacja_Kruczek.pdf
 		InternalRes = 0.2;
 	}
-    return true;
-};
+}
 
 bool TTractionPowerSource::Update(double dt)
 { // powinno być wykonane raz na krok fizyki
@@ -178,10 +184,10 @@ TTractionPowerSource::export_as_text_( std::ostream &Output ) const {
     // header
     Output << "tractionpowersource ";
     // placement
-    Output
-        << location().x << ' '
-        << location().y << ' '
-        << location().z << ' ';
+    {
+        scene::exact_places const exact { Output };
+        Output << location().x << ' ' << location().y << ' ' << location().z << ' ';
+    }
     // basic attributes
     Output
         << NominalVoltage << ' '

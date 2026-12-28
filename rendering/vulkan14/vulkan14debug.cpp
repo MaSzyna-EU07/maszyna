@@ -185,7 +185,7 @@ std::string vulkan14_renderer::draw_debug_raytracing()
 	return raytracing;
 }
 
-void vulkan14_renderer::draw_debug_light_clusters()
+void vulkan14_renderer::draw_debug_light_clusters() const
 {
 	auto const &scene{m_context->scene};
 	ImGui::Checkbox("clustered lights (off: the first dynamiclights headlights)", &Global.gfx_lights_clustered);

@@ -687,6 +687,9 @@ Its `.mmd` is the `e6acta.mmd.inc` that `e6actad.mmd` includes (`mmd_from`), wit
 sounds of a genset (`genset:`, `gensetinc:`, `gensetignition:`, `gensetshutdown:`, samples of the BR285's MTU engines)
 put before `endsounds` (`mmd_replace`). The test mode plays no sound, so the case checks only that they load.
 
+`td_camera_not_closed`: a camera of the scenery with no `endcamera`. It takes the rest of the file, the log tells so, and the run
+ends with an error, as there's no vehicle to test. The loading used to hang there, which ends the case with `wall_timeout`.
+
 ### Heavy trains
 
 The heavy train cases (#187, #199, #263, #265) run on lines of their own beside the tracks of td.scn, at x = -3000, as
@@ -758,6 +761,9 @@ an ET21 and its AI driver on it. The pantographs go up and find no wire, so the 
 start: the driver has to say so in the log, once, naming the locomotive and where it stands, and
 not mistake it for a wire without voltage. It ends on the standstill.
 
+`td_track_name_section`: a track whose name has its isolated section after an `@` keeps the name before it, on which the trainset of
+the case is put.
+
 `eu07_td_catenary_entries` (fragment `td_catenary_entries.scn`) is its opposite under the wires of the catenary: 1 km of
 track of its own, 400 m off the line of td.scn, under a chain of 21 suspensions given by their points (`node ... suspension`
 and `node ... chain` entries, not `traction` nodes), with no power source of the chain's name, so that the chain is at its
@@ -795,6 +801,10 @@ a defect of the data, as `physics.trackcheck` finds on some tracks of the bundle
 (`derailment monitor: data: ...`) in `eu07_td_overspeed_bad_limit`; at 175 km/h it overturns
 (`eu07_td_overspeed_bad_limit_fast`), and so it does at 140 km/h with `physics.derailment.trustlimits no`
 (`eu07_td_overspeed_bad_limit_untrusted`).
+
+`td_derailed_at_once`: two points of road traffic (`node ... spawn`) put an SM42 each on a road, where it derails at once, before
+the black box looks at it for the first time (it does once a second). The black box has to have both vehicles and their
+derailments. The cars of such points come with `test.roadtraffic yes` only when the case runs without the assets.
 
 `eu07_td_push_shp_magnet` (fragment `td_shp_magnet.scn`, eu07/maszyna#592): an EU07 pushes three coaches over an SHP magnet
 on the open line, no signal in sight. The cab signal has to come on as the locomotive gets to the magnet, after 283 m; before,

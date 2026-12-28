@@ -126,15 +126,15 @@ class gpu_particles
 
 	std::uint32_t places() const
 	{
-		return m_places;
+		return m_smoke.places;
 	}
 	std::uint32_t precipitation_count() const
 	{
-		return m_precipitationcount;
+		return m_precipitation.count;
 	}
 	bool precipitation_snow() const
 	{
-		return m_precipitationsnow;
+		return m_precipitation.snow;
 	}
 
   private:
@@ -154,35 +154,46 @@ class gpu_particles
 
 	int m_state{0}; // 0: not set up yet, 1: ready, -1: can't be used
 
-	// smoke
-	std::vector<pool_source> m_pool;
-	std::vector<std::size_t> m_requested; // the sizes the sources asked for
-	std::vector<gl::particle_smoke_source> m_sourcerecords;
-	std::uint32_t m_places{0};
-	bool m_poolfull{false}; // some sources got no places
-	bool m_storage{false}; // the storage of the smoke was made
-	std::uint64_t m_lastupdate{0};
-	glm::dvec3 m_origin{0.0};
-	bool m_originset{false};
-	std::size_t m_smokedrawn{0};
-	std::size_t m_smokealive{0}; // places of the sources which bore particles lately
-
+	struct smoke_state
+	{
+		std::vector<pool_source> pool;
+		std::vector<std::size_t> requested; // the sizes the sources asked for
+		std::vector<gl::particle_smoke_source> records;
+		std::uint32_t places{0};
+		bool full{false}; // some sources got no places
+		bool stored{false}; // the storage of the smoke was made
+		std::uint64_t lastupdate{0};
+		glm::dvec3 origin{0.0};
+		bool placed{false}; // the origin was set
+		std::size_t drawn{0};
+		std::size_t alive{0}; // places of the sources which bore particles lately
+	};
 	// rain and snow
-	std::uint32_t m_precipitationcapacity{0};
+	struct precipitation_state
+	{
+		std::uint32_t capacity{0};
+		std::array<glm::dvec3, 3> drift{}; // how far the wind took the particles of each box, within the box
+		std::array<double, 3> fall{}; // how far they fell, within 16 sizes of the box
+		double time{0.0}; // seconds, for the flutter of the flakes
+		std::size_t drawn{0};
+		std::uint32_t count{0};
+		bool snow{false};
+	};
+	struct camera_state
+	{
+		glm::dvec3 last{0.0};
+		glm::dvec3 velocity{0.0};
+		bool started{false};
+		// the place of the camera the boxes of the precipitation go with, in the local axes of the body at the camera: on a curved body
+		// the steps of the camera turned into them (as gfx::weather_state::place()); on the plane the camera itself, which isn't kept here
+		glm::dvec3 place{0.0};
+	};
+
+	smoke_state m_smoke;
+	precipitation_state m_precipitation;
 	unsigned int m_frame{0};
 	bool m_framestarted{false};
-	std::array<glm::dvec3, 3> m_drift{}; // how far the wind took the particles of each box, within the box
-	std::array<double, 3> m_fall{}; // how far they fell, within 16 sizes of the box
-	double m_time{0.0}; // seconds, for the flutter of the flakes
-	glm::dvec3 m_lastcamera{0.0};
-	glm::dvec3 m_cameravelocity{0.0};
-	bool m_camerastarted{false};
-	// the place of the camera the boxes of the precipitation go with, in the local axes of the body at the camera: on a curved body
-	// the steps of the camera turned into them (as gfx::weather_state::place()); on the plane the camera itself, which isn't kept here
-	glm::dvec3 m_place{0.0};
-	std::size_t m_precipitationdrawn{0};
-	std::uint32_t m_precipitationcount{0};
-	bool m_precipitationsnow{false};
+	camera_state m_camera;
 };
 
 } // namespace gfx

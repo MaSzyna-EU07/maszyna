@@ -911,8 +911,8 @@ void vulkan14_renderer::take_simulation(std::uint32_t const slot)
 		// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
 		auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
 		auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), vrBackend != nullptr)};
-		simulation::Particles.snow_sight(wakeview.sight.range);
-		scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+		simulation::particles().snow_sight(wakeview.sight.range);
+		scene.snowwake.Update(simulation::particles().snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
 		m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
 		update_weather();
 	}
@@ -2279,7 +2279,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	walk_region(simulation::Region, true);
 	render_editor_overlay();
 	// the depth drawn so far, which the particles of the gpu fade in front of
-	m_particlesoft = (Global.gfx_particles_soft > 0.f) && ((Global.Smoke && Global.gfx_smoke_gpu && (false == simulation::Particles.sequence().empty())) || (Global.gfx_precipitation_gpu && (Global.Overcast > 1.f))) &&
+	m_particlesoft = (Global.gfx_particles_soft > 0.f) && ((Global.Smoke && Global.gfx_smoke_gpu && (false == simulation::particles().sequence().empty())) || (Global.gfx_precipitation_gpu && (Global.Overcast > 1.f))) &&
 	                 setup_particles_depth(Index);
 	// particles
 	render_particles();
@@ -2322,7 +2322,7 @@ void vulkan14_renderer::build_weather_pyramid(std::size_t const Index)
 		}
 	}
 	auto const &extent{targets.scene_depth->desc().extent};
-	if (hiz.build(m_commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), targets.scene_depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(extent.width), static_cast<int>(extent.height)))
+	if (hiz.build(m_commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), {targets.scene_depth->view(), ctx.sampling.clamp_nearest, glm::ivec2{extent.width, extent.height}}))
 	{
 		hiz.made_in(ctx.framecount, OpenGLMatrices.data(GL_PROJECTION) * glm::mat4{glm::mat3{OpenGLMatrices.data(GL_MODELVIEW)}});
 	}
@@ -3106,15 +3106,15 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 		auto &image{*scene.env_map};
 		auto const mips{image.desc().mips};
 		auto const size{static_cast<std::int32_t>(image.desc().extent.width)};
-		auto barrier = [&](std::uint32_t Level, std::uint32_t Count, VkImageLayout From, VkImageLayout To, VkPipelineStageFlags2 SrcStage, VkAccessFlags2 SrcAccess, VkPipelineStageFlags2 DstStage, VkAccessFlags2 DstAccess) {
+		auto barrier = [&](std::uint32_t Level, std::uint32_t Count, vk14::image_state const &From, vk14::image_state const &To) {
 			VkImageMemoryBarrier2 entry{};
 			entry.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-			entry.srcStageMask = SrcStage;
-			entry.srcAccessMask = SrcAccess;
-			entry.dstStageMask = DstStage;
-			entry.dstAccessMask = DstAccess;
-			entry.oldLayout = From;
-			entry.newLayout = To;
+			entry.srcStageMask = From.stage;
+			entry.srcAccessMask = From.access;
+			entry.dstStageMask = To.stage;
+			entry.dstAccessMask = To.access;
+			entry.oldLayout = From.layout;
+			entry.newLayout = To.layout;
 			entry.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			entry.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			entry.image = image.handle();
@@ -3126,10 +3126,10 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 			commands->pipeline_barrier2(&dependency);
 		};
 		// the first level was drawn, the others are undefined
-		barrier(0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, colour_stage, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		barrier(0, 1, {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT}, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 		if (mips > 1)
 		{
-			barrier(1, mips - 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+			barrier(1, mips - 1, {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE}, {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
 		}
 		for (std::uint32_t level = 1; level < mips; ++level)
 		{
@@ -3149,9 +3149,9 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 			info.pRegions = &blit;
 			info.filter = VK_FILTER_LINEAR;
 			commands->blit_image2(&info);
-			barrier(level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+			barrier(level, 1, {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT}, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 		}
-		barrier(0, mips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, sampled_stage, sampled_access);
+		barrier(0, mips, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT}, {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access});
 		image.state = vk14::image_state{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access};
 		m_environmentready = true;
 		ctx.passes.end_pass();
@@ -3747,7 +3747,7 @@ void vulkan14_renderer::renderMoths(glm::mat4 const &future)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &draw{*m_draw};
-	auto const &swarms{gfx::Moths.Swarms()};
+	auto const &swarms{gfx::Moths().Swarms()};
 	if (swarms.empty() || (false == bool(ctx.textures)))
 	{
 		return;
@@ -3887,12 +3887,12 @@ void vulkan14_renderer::render_particles()
 	// the smoke of the gpu, when its programs could be made; otherwise the particle manager simulates it on the cpu. a switch
 	// takes effect from the next update of the manager
 	auto const gpu{Global.gfx_smoke_gpu && scene.particles.smoke_available()};
-	simulation::Particles.gpu(gpu);
+	simulation::particles().gpu(gpu);
 	if (gpu)
 	{
 		if (Global.Smoke)
 		{
-			scene.particles.simulate_smoke(simulation::Particles, m_renderpass.pass_camera.position());
+			scene.particles.simulate_smoke(simulation::particles(), m_renderpass.pass_camera.position());
 			m_renderpass.draw_stats.particles = static_cast<int>(scene.particles.render_smoke(particles_view()));
 			// the compute passes ended the rendering, which a draw may not have begun again
 			resume_rendering();
@@ -4012,14 +4012,14 @@ void vulkan14_renderer::render_precipitation()
 // the lines the editor draws over the scene (opengl46_renderer::Render_editor_overlay())
 void vulkan14_renderer::render_editor_overlay()
 {
-	if (false == EditorModeFlag || EditorOverlay.batches.empty())
+	if (false == EditorModeFlag || EditorOverlay().batches.empty())
 	{
 		return;
 	}
 	overlayLines.Update(*this, m_geometry);
 	auto &draw{*m_draw};
 	::glPushMatrix();
-	auto const origin{EditorOverlay.origin - m_renderpass.pass_camera.position()};
+	auto const origin{EditorOverlay().origin - m_renderpass.pass_camera.position()};
 	::glTranslated(origin.x, origin.y, origin.z);
 	draw.cullface = false;
 	draw.depthmask_off = true;
@@ -4027,7 +4027,7 @@ void vulkan14_renderer::render_editor_overlay()
 	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
 	model_ubs.param[1] = glm::vec4(0.f);
 	model_ubs.param[2] = glm::vec4(0.f);
-	auto const &batches{EditorOverlay.batches};
+	auto const &batches{EditorOverlay().batches};
 	auto const &chunks{overlayLines.Chunks()};
 	for (std::size_t i = 0; i < batches.size() && i < chunks.size(); ++i)
 	{

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/application.h"
+#include "application/discordpresence.h"
 #include "application/drivermode.h"
 #include "application/framebuffersize.h"
 #include "application/editormode.h"
@@ -56,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <set>
 #include <span>
@@ -160,6 +162,8 @@ void write_performance_log()
 	static int slow{0};
 	static int stalled{0};
 	static int frames{0};
+	// the frames by their time in whole milliseconds, for the share of the slow ones over a drive (the writes summed)
+	static std::map<int, int> bytime;
 	auto const now{std::chrono::steady_clock::now()};
 	auto const frame{std::chrono::duration<double, std::milli>(now - last).count()};
 	last = now;
@@ -167,12 +171,29 @@ void write_performance_log()
 	slow += (frame > 25.0 ? 1 : 0);
 	stalled += (frame > 50.0 ? 1 : 0);
 	++frames;
+	++bytime[static_cast<int>(frame)];
+	// a frame held long: at once, what of it took the time, which the averages of the next write would hide
+	if (frame > 200.0)
+	{
+		std::ofstream held{"perf.txt", started ? std::ios::app : std::ios::trunc};
+		started = true;
+		auto const &parts{Timer::subsystem};
+		auto const took{[](Timer::stopwatch const &Part) { return Part.last().count() / 1000.0; }};
+		held << std::format("held frame {:.0f} ms at {:.1f} s, camera {:.1f} {:.1f} {:.1f}: render {:.1f} ms (colour {:.1f}, shadows {:.1f}, reflections {:.1f}, gui {:.1f}, animate {:.1f}, swap {:.1f}), simulation {:.1f} ms\n",
+		    frame, Timer::GetTime(), Global.pCamera.Pos.x, Global.pCamera.Pos.y, Global.pCamera.Pos.z, took(parts.gfx_total), took(parts.gfx_color), took(parts.gfx_shadows), took(parts.gfx_reflections),
+		    took(parts.gfx_gui), took(parts.gfx_animate), took(parts.gfx_swap), took(parts.sim_total));
+	}
 	if (now < next)
 		return;
 	next = now + std::chrono::milliseconds(static_cast<long long>(Global.debug_perflog * 1000.f));
 	std::ofstream out{"perf.txt", started ? std::ios::app : std::ios::trunc};
 	started = true;
 	out << std::format("==== {:.1f} s, {} frames, the longest {:.1f} ms, {} over 25 ms, {} over 50 ms\n", Timer::GetTime(), frames, longest, slow, stalled);
+	out << "frames by their time [ms: frames]:";
+	for (auto const &[milliseconds, count] : bytime)
+		out << std::format(" {}:{}", milliseconds, count);
+	out << "\n";
+	bytime.clear();
 	longest = 0.0;
 	slow = 0;
 	stalled = 0;
@@ -208,10 +229,16 @@ extern WNDPROC BaseWindowProc;
 
 // user input callbacks
 
-void focus_callback(GLFWwindow *, int focus)
+void focus_callback(GLFWwindow *window, int focus)
 {
 	ui_layer::focus_callback(focus);
-	Application.on_focus_change(focus != 0);
+	Application.on_focus_change(window, focus != 0);
+}
+
+// the other windows: the extra views and the screens of the cab. the ones of the panels have the callback of the ui
+void child_focus_callback(GLFWwindow *window, int focus)
+{
+	Application.on_focus_change(window, focus != 0);
 }
 
 // the close button of the window, Alt+F4: the mode may keep the window open to ask first
@@ -489,7 +516,11 @@ void eu07_application::DiscordRPCService()
 	static DiscordRichPresence discord_rpc;
 	memset(&discord_rpc, 0, sizeof(discord_rpc));
 	discord_rpc.startTimestamp = static_cast<int64_t>(now_c);
-	discord_rpc.largeImageText = "MaSzyna";
+	discord_presence_texts texts;
+	auto const update{[&texts]() {
+		texts.show(discord_rpc);
+		Discord_UpdatePresence(&discord_rpc);
+	}};
 
 	// run loop
 	while (!glfwWindowShouldClose(m_windows.front()) && !m_modestack.empty() && !Global.applicationQuitOrder)
@@ -499,12 +530,11 @@ void eu07_application::DiscordRPCService()
 		{
 			// in launcher mode
 
-			discord_rpc.state = Translations.lookup_c("In main menu");
-			discord_rpc.details = Translations.lookup_c("Browsing scenarios...");
-			discord_rpc.largeImageKey = "";
-			discord_rpc.largeImageText = "MaSzyna";
+			texts.state = Translations().lookup_s("In main menu");
+			texts.details = Translations().lookup_s("Browsing scenarios...");
+			texts.large_image_key.clear();
 			// RPC upload
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 
 			std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 			continue;
@@ -521,14 +551,12 @@ void eu07_application::DiscordRPCService()
 			}
 
 			// realworld timestamp from datetime
-			static std::string state = Translations.lookup_s("Scenery: ") + rpcScnName;
-			discord_rpc.state = state.c_str();
-			discord_rpc.details = Translations.lookup_c("Loading scenery...");
-			discord_rpc.largeImageKey = "logo";
-			discord_rpc.largeImageText = "MaSzyna";
+			texts.state = Translations().lookup_s("Scenery: ") + rpcScnName;
+			texts.details = Translations().lookup_s("Loading scenery...");
+			texts.large_image_key = "logo";
 
 			// RPC upload
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 
 			std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 			continue;
@@ -544,34 +572,31 @@ void eu07_application::DiscordRPCService()
 		// Discord RPC updater
 		if (simulation::is_ready)
 		{
-			std::string PlayerVehicle;
 			if (simulation::Train != nullptr)
 			{
-				PlayerVehicle = simulation::Train->name();
+				std::string PlayerVehicle = simulation::Train->name();
 				// make to upper
 				for (auto &c : PlayerVehicle)
 					c = static_cast<char>(toupper(c));
 
-				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
-				discord_rpc.details = PlayerVehicle.c_str();
+				texts.details = Translations().lookup_s("Driving: ") + PlayerVehicle;
 
 				auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
-					discord_rpc.smallImageKey = "driving";
-					std::string smallText = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
-					discord_rpc.smallImageText = smallText.c_str();
+					texts.small_image_key = "driving";
+					texts.small_image_text = std::format("{}{} km/h", Translations().lookup_s("Speed: "), playerTrainVelocity);
 				}
 				else
 				{
 					// krecimy postoj
-					discord_rpc.smallImageKey = "halt";
-					discord_rpc.smallImageText = Translations.lookup_c("Stopped");
+					texts.small_image_key = "halt";
+					texts.small_image_text = Translations().lookup_s("Stopped");
 				}
 			}
 
-			Discord_UpdatePresence(&discord_rpc);
+			update();
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(5000)); // update RPC every 5 secs
 	}
@@ -597,6 +622,7 @@ int eu07_application::init(int Argc, char *Argv[])
 		}
 		std::error_code error;
 		std::filesystem::current_path(model_view::GameFolder(), error);
+		crashdump::UseCurrentFolder();
 	}
 	// a test run is known before anything is logged: whoever started it reads its result on the standard output,
 	// which the log isn't written to then (eu07/maszyna#541)
@@ -846,7 +872,8 @@ void eu07_application::queue_quit(bool direct)
 {
 	if (hold_quit())
 		return;
-	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
+	// a player who joined a network game ends only their own: the game of the others is the host's (input/commandrights.h)
+	if (direct || is_client() || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
 		return;
@@ -891,6 +918,7 @@ int eu07_application::run()
 			glfwPollEvents();
 			nextpoll = std::chrono::steady_clock::now() + std::chrono::milliseconds{50};
 		}
+		update_focus_pause();
 
 		if (m_headtrack)
 			m_headtrack->update();
@@ -1035,14 +1063,14 @@ int eu07_application::run()
 			std::vector<gfx::grass_kind> kinds;
 			std::vector<gfx::grass_chunk> chunks;
 			if (scene::ClassicGrassClumps::Wanted())
-				scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+				scene::GrassClumps().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			if (scene::ClassicGrassGround::Wanted())
-				scene::GrassGround.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+				scene::GrassGround().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			GfxRenderer->Terrain_Grass(kinds, chunks);
 		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
-		if (simulation::is_ready && scene::FarTerrain.Active())
-			scene::FarTerrain.Update();
+		if (simulation::is_ready && scene::FarTerrain().Active())
+			scene::FarTerrain().Update();
 		// and the map of the water around the camera, for the fog over the water (gfx.water.fog)
 		if (simulation::is_ready)
 			gfx::water_surroundings::instance().update(simulation::Region, Global.pCamera.Pos);
@@ -1142,6 +1170,9 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// first, as the scenery and the player are all there yet
+	step("the saved game");
+	simulation::snapshot::autosave_at_exit(CurrentMode() == mode::driver && false == is_client());
 	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
 	log_memory_report("as the program closes");
 	if (scene::basic_section::StreamsShapes())
@@ -1425,12 +1456,21 @@ void eu07_application::on_char(unsigned int c)
 		return;
 }
 
-void eu07_application::on_focus_change(bool focus)
+void eu07_application::on_focus_change(GLFWwindow const *Window, bool const Focus)
 {
-	if (Global.bInactivePause && m_network.has_value() && !m_network->client)
-	{ // jeśli ma być pauzowanie okna w tle
-		command_relay relay;
-		relay.post(user_command::focuspauseset, focus ? 1.0 : 0.0, 0.0, GLFW_PRESS, 0);
+	m_focuspause.focus(Window, Focus);
+}
+
+void eu07_application::update_focus_pause()
+{
+	// a player who joined a network game doesn't stop it for the others by leaving their own window
+	auto const enabled{Global.bInactivePause && false == is_client()};
+	// the commands given outside of the simulation (the launcher, the loading, the editor) are dropped
+	auto const listening{m_modes[m_modestack.top()]->is_command_processor()};
+	if (auto const pause{m_focuspause.update(enabled, listening)}; pause.has_value())
+	{
+		command_relay const relay;
+		relay.post(user_command::focuspauseset, *pause ? 0.0 : 1.0, 0.0, GLFW_PRESS, 0);
 	}
 }
 
@@ -1478,6 +1518,8 @@ GLFWwindow *eu07_application::window(int const Windowindex, bool visible, int wi
 	auto *childwindow = glfwCreateWindow(width, height, "eu07window", monitor, share_ctx ? m_windows.front() : nullptr);
 	if (!childwindow)
 		return nullptr;
+
+	glfwSetWindowFocusCallback(childwindow, child_focus_callback);
 
 	if (keep_ownership)
 		m_windows.emplace_back(childwindow);
@@ -1929,7 +1971,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 int eu07_application::init_locale()
 {
 
-	Translations.init();
+	Translations().init();
 
 	return 0;
 }
@@ -2248,6 +2290,9 @@ void eu07_application::init_callbacks()
 	glfwSetWindowSizeCallback(window, window_resize_callback);
 	glfwSetFramebufferSizeCallback(window, framebuffer_resize_callback);
 	glfwSetWindowFocusCallback(window, focus_callback);
+	// it may have got the focus when it was made, before the callback was there
+	if (glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0)
+		on_focus_change(window, true);
 	glfwSetCursorEnterCallback(window, cursor_enter_callback);
 	glfwSetWindowCloseCallback(window, close_callback);
 	if (Global.test.enabled)
@@ -2340,7 +2385,7 @@ int eu07_application::init_data()
 		simulation::Weights.try_emplace(weightpair.first, weightpair.second);
 	}
 	cParser override_parser("data/sound_overrides.txt", cParser::buffer_FILE);
-	deserialize_map(simulation::Sound_overrides, override_parser);
+	deserialize_map(simulation::Sound_overrides(), override_parser);
 
 	return 0;
 }

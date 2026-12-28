@@ -142,7 +142,7 @@ single-player game too, so they belong to P0 as well:
 
 - **`train_table::updateAsync`** (with `async.trainThreads > 0`) changes the simulation state from parallel threads without an order,
   draws from the shared engine included. To be replaced by islands and phase B.
-- **`TTrain::id()`** is assigned lazily and without a lock (`++prev_train_id`), so the numbers of consists can differ between runs.
+- **`TTrain::id()`** is assigned lazily and without a lock (`++last_id`), so the numbers of consists can differ between runs.
   The number has to be made when the consist is made.
 - **The state of the Ctrl key** (`Global.ctrlState`) decides in `TTrain::Update` about the return of the master controller in every
   train, not only in the player's.

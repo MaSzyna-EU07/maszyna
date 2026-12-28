@@ -63,6 +63,14 @@ vehicle_table Vehicles; // NOSONAR(cpp:S5421) the engine's extern global, declar
 TTrackFollower::~TTrackFollower() = default;
 TAnim::~TAnim() = default;
 TDynamicObject::~TDynamicObject() = default; // for the table of the vehicles; the tests take theirs out of it, they are no objects
+TDimension const &TDynamicObject::Dimensions() const { // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+	return test::vehicle_size();
+}
+TDimension &test::vehicle_size()
+{
+	static TDimension size{3.0, 15.0, 4.5};
+	return size;
+}
 double TDynamicObject::radius() const { return 10.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 double TDynamicObject::GetVelocity() const { return test::vehicle_speed(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 glm::dvec3 TDynamicObject::get_future_movement() const { return test::vehicle_movement(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
@@ -125,7 +133,7 @@ int region_index_high(int const Index) { return Index; }
 basic_section *basic_region::find_section(section_key const Key) const
 {
 	auto const found{m_sections.find(Key)};
-	return found != m_sections.end() ? found->second : nullptr;
+	return found != m_sections.end() ? found->second.get() : nullptr;
 }
 
 // all of them, whatever the point: the sections test their cells themselves
@@ -134,7 +142,7 @@ void basic_region::sections(glm::dvec3 const &, float const, std::vector<basic_s
 	Sections.clear();
 	for (auto const &[key, section] : m_sections)
 	{
-		Sections.push_back(section);
+		Sections.push_back(section.get());
 	}
 }
 
@@ -183,7 +191,11 @@ namespace gfx
 void screen_reflections::clear(gl::scene_ubs &) { test::light_calls().emplace_back("screen reflections cleared"); }
 void cab_probe::clear_scene(gl::scene_ubs &) { test::light_calls().emplace_back("cab probe cleared"); }
 
-moths Moths; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+moths &Moths()
+{
+	static moths instance;
+	return instance;
+}
 void moths::reset() { test::light_calls().emplace_back("moths forgotten"); } // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
 void moths::update(std::vector<local_lights::light> const &Lights, glm::dvec3 const &, unsigned int const Framestamp) // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
 {

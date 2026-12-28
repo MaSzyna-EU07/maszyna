@@ -167,7 +167,7 @@ void opengl46_renderer::modelviewOfDraws(glm::mat4 const &modelview)
 // the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the moths of the atlas fx/butterflies
 void opengl46_renderer::renderMoths(glm::mat4 const &future)
 {
-	auto const &swarms{gfx::Moths.Swarms()};
+	auto const &swarms{gfx::Moths().Swarms()};
 	if (swarms.empty())
 	{
 		return;
@@ -243,12 +243,12 @@ void opengl46_renderer::Render_particles()
 	// the smoke of the gpu, when its programs could be made; otherwise the particle manager simulates it on the cpu. a switch
 	// takes effect from the next update of the manager
 	auto const gpu{Global.gfx_smoke_gpu && m_gpuparticles.smoke_available()};
-	simulation::Particles.gpu(gpu);
+	simulation::particles().gpu(gpu);
 	if (gpu)
 	{
 		if (Global.Smoke)
 		{
-			m_gpuparticles.simulate_smoke(simulation::Particles, m_renderpass.pass_camera.position());
+			m_gpuparticles.simulate_smoke(simulation::particles(), m_renderpass.pass_camera.position());
 			m_renderpass.draw_stats.particles = static_cast<int>(m_gpuparticles.render_smoke(Particles_View()));
 		}
 		return;
@@ -334,14 +334,14 @@ void opengl46_renderer::Render_precipitation()
 
 void opengl46_renderer::Render_editor_overlay()
 {
-	if (false == EditorModeFlag || EditorOverlay.batches.empty())
+	if (false == EditorModeFlag || EditorOverlay().batches.empty())
 		return;
 	glDebug("Render_editor_overlay");
 
 	overlayLines.Update(*this, m_geometry);
 
 	::glPushMatrix();
-	auto const origin{EditorOverlay.origin - m_renderpass.pass_camera.position()};
+	auto const origin{EditorOverlay().origin - m_renderpass.pass_camera.position()};
 	::glTranslated(origin.x, origin.y, origin.z);
 	::glDisable(GL_CULL_FACE);
 	::glDepthMask(GL_FALSE);
@@ -349,7 +349,7 @@ void opengl46_renderer::Render_editor_overlay()
 	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
 	model_ubs.param[1] = glm::vec4(0.f);
 	model_ubs.param[2] = glm::vec4(0.f);
-	auto const &batches{EditorOverlay.batches};
+	auto const &batches{EditorOverlay().batches};
 	auto const &chunks{overlayLines.Chunks()};
 	for (std::size_t i = 0; i < batches.size() && i < chunks.size(); ++i)
 	{

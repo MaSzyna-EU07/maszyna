@@ -21,12 +21,6 @@
 
 // what both renderers write to the light buffer (rendering/common/lightblock.cpp)
 
-// for the projectors of the headlights: every vehicle of the tests is a locomotive
-TDimension const &TDynamicObject::Dimensions() const { // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
-	static TDimension const dimensions{.W = 3.0, .L = 20.0, .H = 4.0};
-	return dimensions;
-}
-
 // the lights gathered for a frame, which only gather() fills in the game
 template <auto Lights_, auto Cablights_, auto Vehicle_, auto Lit_> struct gathered_lights {
 	friend std::vector<gfx::local_lights::light> &lights_of(gfx::local_lights &Lights) { return Lights.*Lights_; } // NOSONAR(cpp:S995) the member is given out to be changed
@@ -104,6 +98,7 @@ struct light_pass {
 	gfx::local_lights lamps;
 	shadow_maps shadows;
 	light_array headlights;
+	test::setting<TDimension> const size{test::vehicle_size(), {.W = 3.0, .L = 20.0, .H = 4.0}}; // for the projectors of the headlights: a locomotive
 	std::unique_ptr<gl::light_data> const data{std::make_unique<gl::light_data>()};
 	std::unique_ptr<gl::scene_ubs> const scene{std::make_unique<gl::scene_ubs>()};
 	gfx::LightBlock block{*data, *scene, camera, view, place};

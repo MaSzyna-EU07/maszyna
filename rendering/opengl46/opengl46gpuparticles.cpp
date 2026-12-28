@@ -47,6 +47,13 @@ opengl46_gpu_particles::~opengl46_gpu_particles()
 
 bool opengl46_gpu_particles::gpu_init()
 {
+	// with a second window each context has one vertex array, set up anew by gl::vao for each draw. The one of the particles would
+	// stay bound in its place, and there's none in the context of the other window: the smoke of the cpu and the cone of rain are drawn
+	if (false == gl::vao::use_vao)
+	{
+		WriteLog("particles: more windows than one, the smoke, rain and snow stay on the cpu");
+		return false;
+	}
 	try
 	{
 		m_smokesimulate = make_program({"particles_smoke_simulate.comp"});

@@ -15,16 +15,16 @@ http://mozilla.org/MPL/2.0/.
 
 void gfx::OverlayLines::Update(gfx_renderer &Renderer, geometrybank_manager &Banks)
 {
-	if (revision == EditorOverlay.revision)
+	if (revision == EditorOverlay().revision)
 	{
 		return;
 	}
-	revision = EditorOverlay.revision;
+	revision = EditorOverlay().revision;
 	if (bank == null_handle)
 	{
 		bank = Renderer.Create_Bank();
 	}
-	auto const &batches{EditorOverlay.batches};
+	auto const &batches{EditorOverlay().batches};
 	for (std::size_t i = 0; i < batches.size(); ++i)
 	{
 		vertex_array vertices;

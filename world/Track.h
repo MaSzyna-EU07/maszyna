@@ -38,6 +38,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/switchfork.h"
 #include "world/switchspeed.h"
 
+namespace track_reading {
+struct Statement;
+}
+
 namespace scene {
 class basic_cell;
 }
@@ -115,10 +119,10 @@ class TSwitchExtension
         struct
         { // zmienne dla skrzyżowania
             int iRoads; // ile dróg się spotyka?
-            glm::vec3 *vPoints; // tablica wierzchołków nawierzchni, generowana przez pobocze
-            bool bPoints; // czy utworzone?
         };
     };
+    std::vector<glm::vec3> vPoints; // skrzyżowanie: tablica wierzchołków nawierzchni, generowana przez pobocze
+    bool bPoints { false }; // skrzyżowanie: czy utworzone?
     bool bMovement = false; // czy w trakcie animacji
     scene::basic_cell *pOwner = nullptr; // TODO: convert this to observer pattern
     TTrack *pNextAnim = nullptr; // następny tor do animowania
@@ -389,6 +393,8 @@ public:
     // picks one of the routes through a crossroads for a driver heading for it. the routes are numbered from 1
     int RouteDraw() const;
     void Load(cParser *parser, glm::dvec3 const &pOrigin);
+    // the track made of the words of its statement as read (track_reading::Read()), from the text or from its record alike
+    void Load(track_reading::Statement const &statement, glm::dvec3 const &pOrigin);
     void init_segments( bool const Initial );
     // whether a path is drawn as a straight, told by its first control vector alone
     static bool straightened( glm::dvec3 const &P1, glm::dvec3 const &Cp1, glm::dvec3 const &P2 );
@@ -768,6 +774,9 @@ public:
     // loads anew. the tracks are the caller's to delete. returns: them
     std::vector<TTrack *>
         release( std::unordered_set<TTrack const *> const &Released );
+    // no turntable turns with the model any more, which is about to be destroyed (one deleted in the editor)
+    void
+        forget( TAnimModel const *Model ) const;
     // world.regions: binds the isolated section with its events and its memory cell again, once the region of the logic which held
     // them loaded anew
     static

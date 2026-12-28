@@ -86,6 +86,6 @@ class ClassicGrassClumps
 	int firstKind{-1}; // where the kinds of the clumps went among the kinds of the last Publish()
 };
 
-extern ClassicGrassClumps GrassClumps;
+ClassicGrassClumps &GrassClumps();
 
 } // namespace scene

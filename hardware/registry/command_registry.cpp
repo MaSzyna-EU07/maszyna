@@ -25,7 +25,7 @@ struct command_metadata
 };
 
 // hardware metadata for the commands which carry an analogue value; everything else is an event command
-command_metadata const continuous_commands[] = {
+constexpr auto continuous_commands = std::to_array<command_metadata>( {
     { "mastercontrollerset", true, 0.0, std::nullopt },
     { "secondcontrollerset", true, 0.0, std::nullopt },
     { "jointcontrollerset", true, 0.0, std::nullopt },
@@ -34,7 +34,7 @@ command_metadata const continuous_commands[] = {
     { "dynamicbrakecontrollerset", true, 0.0, 1.0 },
     { "radiovolumeset", true, 0.0, 1.0 },
     { "radiochannelset", true, 1.0, 15.0 }
-};
+} );
 
 } // anonymous namespace
 
@@ -44,7 +44,7 @@ command_registry const &command_registry::instance()
 	return registry;
 }
 
-command_descriptor const *command_registry::find( std::string const &Name ) const
+command_descriptor const *command_registry::find( std::string_view const Name ) const
 {
 	auto const lookup = m_index.find( Name );
 	return ( lookup != m_index.end() ? &m_entries[ lookup->second ] : nullptr );
@@ -58,7 +58,7 @@ command_registry::command_registry()
 		command_descriptor descriptor;
 		descriptor.name = description.name;
 		descriptor.command = static_cast<user_command>( commandid );
-		m_index.emplace( descriptor.name, m_entries.size() );
+		m_index.try_emplace( descriptor.name, m_entries.size() );
 		m_entries.emplace_back( std::move( descriptor ) );
 		++commandid;
 	}
@@ -88,7 +88,7 @@ command_registry::command_registry()
 		descriptor.minimum = 0.0;
 		descriptor.maximum = 1.0;
 		descriptor.transform = command_transform::mastercontroller_percent;
-		m_index.emplace( descriptor.name, m_entries.size() );
+		m_index.try_emplace( descriptor.name, m_entries.size() );
 		m_entries.emplace_back( std::move( descriptor ) );
 	}
 }

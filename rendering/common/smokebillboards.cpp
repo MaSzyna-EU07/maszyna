@@ -41,7 +41,7 @@ void gfx::SmokeBillboards(opengl_camera const &Camera, std::vector<SmokeVertex> 
 	}
 	// the visible smoke sources, arranged by distance to camera. it is negative when the camera is inside the source's bounding area
 	std::multimap<float, smoke_source const &> sources;
-	for (auto const &source : simulation::Particles.sequence())
+	for (auto const &source : simulation::particles().sequence())
 	{
 		if (false == Camera.visible(source.area()))
 		{

@@ -4,7 +4,7 @@
 layout(location = 0) in vec3 f_normal;
 layout(location = 2) in vec2 f_coord;
 layout(location = 3) in vec4 f_pos;
-layout(location = 8) in mat3 f_tbn; //tangent matrix nietransponowany; mnożyć przez f_tbn dla TangentLightPos; TangentViewPos; TangentFragPos;
+layout(location = 8) in mat3 f_tbn; // tangent matrix, not transposed; multiply by f_tbn for TangentLightPos; TangentViewPos; TangentFragPos;
 layout(location = 4) in vec4 f_clip_pos;
 layout(location = 5) in vec4 f_clip_future_pos;
 layout(location = 6) in vec3 TangentFragPos;

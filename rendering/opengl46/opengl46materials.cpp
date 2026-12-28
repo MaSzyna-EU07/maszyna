@@ -346,6 +346,11 @@ void opengl46_renderer::Unload_Texture(texture_handle const Texture)
 	m_textures.unload(Texture);
 }
 
+void opengl46_renderer::Release_Texture(texture_handle const Texture)
+{
+	m_textures.unload(Texture, true);
+}
+
 // how the depth prepass treats the material. the colour program of the material decides: the ones which test the alpha of the
 // diffuse texture against the opacity (mat_default.frag and the like) get the same test, the ones which never discard a
 // fragment get none, and any other (parallax, water, clouds, unknown) is left out and writes its depth in the colour pass

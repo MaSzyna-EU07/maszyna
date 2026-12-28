@@ -1,5 +1,6 @@
 #pragma once
 
+#include "physics/vehicletypes.h"
 #include "world/catenary_arcing.h"
 
 #include <string>
@@ -23,6 +24,9 @@ double &vehicle_speed();
 
 // the movement TDynamicObject::get_future_movement() says every vehicle makes until the next frame
 glm::dvec3 &vehicle_movement();
+
+// the size TDynamicObject::Dimensions() says every vehicle has
+TDimension &vehicle_size();
 
 // the arcs of the catenary there are now, the sparks, and the number of their changes
 std::vector<catenary_arcing::arc> &catenary_arcs();

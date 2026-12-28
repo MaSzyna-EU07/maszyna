@@ -159,8 +159,8 @@ void opengl46_renderer::updateWeather()
 	// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
 	auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
 	auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weather.fog_range(), vr != nullptr)};
-	simulation::Particles.snow_sight(wakeview.sight.range);
-	m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+	simulation::particles().snow_sight(wakeview.sight.range);
+	m_snowwake.Update(simulation::particles().snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
 	m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params(), wakeview.clearBox);
 	m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
 }

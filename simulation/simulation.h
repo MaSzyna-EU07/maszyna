@@ -67,6 +67,10 @@ public:
 	// delete TAnimModel instance
 	void
 	    delete_model(TAnimModel *model) const;
+	// the same for a model no event and no track can refer to, as the game makes it by itself (a deer, a part of the catenary): these
+	// are deleted many at a time while driving, and going through all the events and all the tracks for each would be felt
+	void
+	    delete_unreferenced_model(TAnimModel *model) const;
 	// gives TAnimModel instance another name; empty text leaves it without one. returns: false if another instance uses the name
 	bool
 	    rename_model(TAnimModel *model, std::string const &name) const;
@@ -157,8 +161,6 @@ extern instance_table Instances;
 extern vehicle_table Vehicles;
 extern train_table Trains;
 extern light_array Lights;
-extern sound_table Sounds;
-extern particle_manager Particles;
 #ifdef WITH_LUA
 extern lua Lua;
 #endif
@@ -166,8 +168,10 @@ extern lua Lua;
 extern scene::basic_region *Region;
 extern TTrain *Train;
 
-extern uint16_t prev_train_id;
 extern bool is_ready;
+
+// the smoke and the snow in the air
+particle_manager &particles();
 
 struct deserializer_state;
 

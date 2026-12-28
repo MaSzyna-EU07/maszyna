@@ -114,6 +114,12 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     traction_reading::Statement statement;
     statement.tail.parallel = asParallel;
     static_cast<void>( traction_reading::Read( *parser, pOrigin, statement ) );
+    Load( statement, pOrigin );
+}
+
+void
+TTraction::Load( traction_reading::Statement const &statement, glm::dvec3 const &pOrigin ) {
+
     asPowerSupplyName = statement.powerSupply;
     NominalVoltage = statement.voltage;
     MaxCurrent = statement.current;
@@ -857,12 +863,15 @@ TTraction::export_as_text_( std::ostream &Output ) const {
         << material << ' '
         << WireThickness << ' '
         << DamageFlag << ' ';
-    // path data
+    // path data, with all the digits as for a track: the ends of spans are joined where they meet, and the default six digits
+    // move a wire far from the origin of the scenery by centimeters
+    auto const precision { Output.precision( std::numeric_limits<double>::digits10 ) };
     Output
         << pPoint1.x << ' ' << pPoint1.y << ' ' << pPoint1.z << ' '
         << pPoint2.x << ' ' << pPoint2.y << ' ' << pPoint2.z << ' '
         << pPoint3.x << ' ' << pPoint3.y << ' ' << pPoint3.z << ' '
         << pPoint4.x << ' ' << pPoint4.y << ' ' << pPoint4.z << ' ';
+    Output.precision( precision );
     // minimum height
     Output << ( ( pPoint3.y - pPoint1.y + pPoint4.y - pPoint2.y ) * 0.5 - fHeightDifference ) << ' ';
     // segment length

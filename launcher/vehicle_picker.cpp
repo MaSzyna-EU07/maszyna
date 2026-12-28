@@ -83,7 +83,7 @@ void ui::vehiclepicker_panel::typeRows()
 		if (auto it = bank.category_icons.find(type); it != bank.category_icons.end())
 			image = &it->second;
 
-		if (selectable_image(Translations.lookup_s(name).c_str(), type == selected_type, image))
+		if (selectable_image(Translations().lookup_s(name).c_str(), type == selected_type, image))
 			selected_type = type;
 	}
 }
@@ -162,7 +162,7 @@ void ui::vehiclepicker_panel::vehicleRows(std::vector<std::shared_ptr<const vehi
 			auto const mini = std::ranges::find_if(desc->matching_skinsets, [](std::shared_ptr<skin_set> const &Skin) { return static_cast<bool>(Skin->mini); });
 			deferred_image *image = mini != desc->matching_skinsets.end() ? &(*mini)->mini : nullptr;
 
-			std::string const label = desc->path.stem().string();
+			std::string const label = desc->path.filename().string();
 			if (selectable_image(label.c_str(), desc == selected_vehicle, image))
 				selected_vehicle = desc;
 		}

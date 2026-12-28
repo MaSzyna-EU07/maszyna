@@ -91,12 +91,12 @@ void editor_minimap::worker()
 		done.where = job.first;
 		done.generation = generation;
 		std::string error;
-		done.ok = editor_foreign::layer(client, job.second, area, pixels, done.rgba, cache, error, [this]() { return m_stop.load(); }, true);
+		done.ok = editor_foreign::layer(client, job.second, {area, pixels, done.rgba}, cache, error, [this]() { return m_stop.load(); }, true);
 		std::scoped_lock lock{m_mutex};
 		if (m_stop)
 			return;
-		if (false == done.ok)
-			m_error = error;
+		// a tile that came takes the message of an earlier failure away: the service answers again
+		m_error = done.ok ? std::string{} : error;
 		m_done.push_back(std::move(done));
 	}
 }

@@ -238,6 +238,7 @@ public:
 	void NextAdd(TSubModel *SubModel);
 	TSubModel * NextGet() { return Next; };
 	TSubModel * ChildGet() { return Child; };
+	TSubModel const * ParentGet() const { return Parent; };
     int count_siblings();
     int count_children();
     // locates submodel mapped with replacable -4

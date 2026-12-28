@@ -494,7 +494,7 @@ void opengl46_renderer::renderTranslucent(viewport_config &vp)
 	// the depth drawn so far, which the particles of the gpu fade in front of
 	m_particlesoft =
 		( Global.gfx_particles_soft > 0.f )
-		&& ( ( Global.Smoke && Global.gfx_smoke_gpu && ( false == simulation::Particles.sequence().empty() ) ) || ( Global.gfx_precipitation_gpu && ( Global.Overcast > 1.f ) ) )
+		&& ( ( Global.Smoke && Global.gfx_smoke_gpu && ( false == simulation::particles().sequence().empty() ) ) || ( Global.gfx_precipitation_gpu && ( Global.Overcast > 1.f ) ) )
 		&& Setup_Particles_Depth( vp );
 
 	// particles

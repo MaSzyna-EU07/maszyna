@@ -46,6 +46,10 @@ void UpdateTimers(bool pause);
 // 0 with the fixed step of the test mode, whose frames last as long as said
 double GetSinceUpdate();
 
+// real time the game stood still for since UpdateTimers(), seconds: the taking of a saved game. it's left out of the next frame and of
+// GetSinceUpdate(), so that the game goes on from where it stood and doesn't make up for it
+void leave_out(double Seconds);
+
 class stopwatch {
 
 public:

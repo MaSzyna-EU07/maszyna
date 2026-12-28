@@ -77,6 +77,10 @@ public:
         deserialize( cParser &Input, sound_type const Legacytype, int const Legacyparameters = 0, int const Chunkrange = 100 );
     sound_source &
         deserialize( std::string const &Input, sound_type const Legacytype, int const Legacyparameters = 0 );
+    // a single sample of the file named, as deserialize() makes a legacy single sound of one file: for the record of a sound node of
+    // version 8 (world/worldloadlogic.cpp)
+    sound_source &
+        LoadSingle( std::string const &File );
     // sends content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
@@ -144,6 +148,9 @@ public:
     // returns true if the source has optional bookends
     bool
         has_bookends() const;
+    // returns true if the source has a sound of its own for the end
+    bool
+        has_end() const;
     // returns location of the sound source in simulation region space
     glm::dvec3
         location() const;
@@ -217,6 +224,9 @@ private:
         explicit_startoffset = 0x20,
     };
 
+    // the sample of the main part as the only one, where the same sample was given to the start or the end too
+    void
+        dropRepeatedParts();
     // imports member data pair from the provided data stream
     bool
         deserialize_mapping( cParser &Input, int const Chunkrange );
@@ -262,6 +272,12 @@ private:
     // returns true if this definition alone has no sound buffer
     bool
         is_definition_empty() const;
+    // imports the main sound: a single recording, or a set of them
+    void
+        deserialize_main( cParser &Input );
+    // draws the recording for a new playing of the main sound from its set, unless it loops or follows an opening bookend
+    void
+        draw_recording();
     // imports values for initial, main and ending sounds from provided data stream
     void
         deserialize_soundset( cParser &Input );
@@ -353,6 +369,7 @@ private:
     bool m_stop { false }; // indicates active sample instances should be terminated
     bool m_playbeginning { true }; // indicates started sounds should be preceeded by opening bookend if there's one
     std::array<sound_data, 3> m_sounds { {} }; // basic sounds emitted by the source, main and optional bookends
+    std::vector<audio::buffer_handle> m_recordings; // the main sound was given as a set: all recordings of it which were found
     std::vector<soundchunk_pair> m_soundchunks; // table of samples activated when associated variable is within certain range
     bool m_soundchunksempty { true }; // helper, cached check whether sample table is linked with any actual samples
     int m_crossfaderange {}; // range of transition from one chunk to another
