@@ -527,7 +527,7 @@ TEST_CASE("mp_protocol: only the address says whether the connection is encrypte
 	CHECK_FALSE(encrypted("localhost"));
 	CHECK_FALSE(encrypted("ws://127.0.0.1:42400"));
 	CHECK_FALSE(encrypted("ws://[::1]"));
-	CHECK_FALSE(encrypted("ws://example.com"));
+	CHECK_FALSE(encrypted("ws://example.com")); // NOSONAR(cpp:S5332) only read here
 	CHECK(encrypted("127.0.0.1.example.com"));
 }
 

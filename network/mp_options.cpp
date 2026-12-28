@@ -177,6 +177,10 @@ ParsedOptions<ClientOptions> ParseClientOptions(std::span<std::string const> con
 	{
 		return {std::nullopt, "--port isn't the port given with --ip"};
 	}
+	if (auto &scheme{reading.options.server.scheme}; reading.options.insecure && scheme == ServerScheme::none)
+	{
+		scheme = ServerScheme::ws;
+	}
 	reading.options.port = reading.port.value_or(inAddress.value_or(defaultPort));
 	return {std::move(reading.options), {}};
 }

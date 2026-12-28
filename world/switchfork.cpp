@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/switchfork.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -121,10 +121,10 @@ run_through_rules rules_of(run_through_model const Model, bool const Damage) {
 
 run_through_rules configured_rules() {
 	auto model{run_through_model::legacy};
-	if (Global.derailment == global_settings::derailment_model::physical) {
+	if (Global.derailment == GlobalSimulation::derailment_model::physical) {
 		model = run_through_model::physical;
 	}
-	else if (Global.derailment == global_settings::derailment_model::monitor) {
+	else if (Global.derailment == GlobalSimulation::derailment_model::monitor) {
 		model = run_through_model::monitor;
 	}
 	return rules_of(model, Global.derailment_run_through_damage);

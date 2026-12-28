@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "vehicle/DynObj.h"
 #include "rendering/lightarray.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Timer.h"
 
 #include <algorithm>

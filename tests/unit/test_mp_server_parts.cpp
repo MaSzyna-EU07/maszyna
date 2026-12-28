@@ -478,6 +478,10 @@ TEST_CASE("mp_options: the command line of the server and of the client")
 	CHECK(client.options->port == 5000);
 	CHECK(client.options->admin);
 	CHECK(ParseClientOptions(Arguments{"--ip", "wss://example.com:443"}).options->port == 443);
+	// a server in the local network or a VPN, without a certificate; an address which asks for one keeps it
+	CHECK_FALSE(network::IsEncrypted(ParseClientOptions(Arguments{"--insecure-ws", "--ip", "192.168.0.10"}).options->server));
+	CHECK(network::IsEncrypted(ParseClientOptions(Arguments{"--ip", "192.168.0.10"}).options->server));
+	CHECK(network::IsEncrypted(ParseClientOptions(Arguments{"--ip", "wss://example.com", "--insecure-ws"}).options->server));
 	auto const none{ParseClientOptions(Arguments{"-s", "td.scn"})};
 	CHECK_FALSE(none.options.has_value());
 	CHECK(none.error.empty());

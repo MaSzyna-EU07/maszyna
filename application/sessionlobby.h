@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/menumode.h"
+#include "application/encryptionchoice.h"
 #include "application/textfield.h"
 #include "launcher/scenery_scanner.h"
 #include "launcher/textures_scanner.h"
@@ -52,7 +53,7 @@ class sessionlobby_ui : public ui_layer
 	text_field<129> password;
 	text_field<65> search;
 	std::string message;
-	bool unencryptedAccepted{false};
+	encryption_choice encryption;
 	bool connecting{false};
 	bool given{false}; // all was given in the command line, so it connects at once
 };

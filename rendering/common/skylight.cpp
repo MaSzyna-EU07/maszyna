@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/skydome.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtime.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <array>
 #include <numbers>

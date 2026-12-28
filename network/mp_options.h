@@ -40,7 +40,7 @@ struct ClientOptions
 	std::uint16_t port{defaultPort};
 	std::string login;
 	std::string passFile;
-	bool insecure{false}; // an unencrypted connection to another machine was asked for
+	bool insecure{false}; // an unencrypted connection to another machine was asked for; an address without a scheme is then ws://
 	bool admin{false}; // the panel of the administrators instead of the game
 };
 

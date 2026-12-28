@@ -41,7 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 #include "utilities/utilities.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"

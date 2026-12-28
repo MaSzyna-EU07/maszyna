@@ -279,7 +279,8 @@ picker (`launcher_mode`), not StarterNG.
   node (comments, unknown tokens) than it did before.
 - A new feature that changes what the simulator does or shows with existing sceneries and vehicles can be turned off in
   `eu07.ini`, and turned off, the simulator behaves as it did before the feature. Editor tools and new optional entries of a
-  format are covered by the points above. The key is parsed in `utilities/Globals.cpp` (`global_settings::ConfigParse*`) and
+  format are covered by the points above. The settings come in layers (`utilities/globalsession.h` says how): a new one goes to the
+  highest layer it can, and a file includes the lowest one which has what it reads. The key is parsed in `utilities/Globals.cpp` (`global_settings::ConfigParse*`) and
   written by `global_settings::export_as_text`, which puts the settings in the log at start. `eu07.ini` is read from the user's
   profile (`user_config_path`), and from the game folder only when the profile has none; test the switch in the file that is
   actually read.

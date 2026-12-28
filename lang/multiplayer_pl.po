@@ -264,6 +264,9 @@ msgstr "Kod konfiguracji z konsoli serwera"
 msgid "Connect without encryption"
 msgstr "Połącz bez szyfrowania"
 
+msgid "For a server without a certificate, in the local network or a VPN."
+msgstr "Dla serwera bez certyfikatu, w sieci lokalnej lub VPN."
+
 msgid "Log in"
 msgstr "Zaloguj"
 

@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include <algorithm>
 #include <cmath>
@@ -478,7 +478,7 @@ void physics::Vehicle::automatic_coupling(VehicleEnd const End, physics::Vehicle
 		return;
 	}
 	// a coupler torn off by the crush of its end (physics.collisions new) doesn't catch
-	if (Global.collisions == global_settings::collision_model::physical && (thiscoupler.broken || othercoupler.broken))
+	if (Global.collisions == GlobalSimulation::collision_model::physical && (thiscoupler.broken || othercoupler.broken))
 	{
 		return;
 	}
@@ -630,7 +630,7 @@ bool physics::Vehicle::coupler_stop_hit(VehicleEnd const End, physics::Vehicle &
 	// the other vehicle keeps the state of the pair alike
 	othercoupler.physics_state.elongation = state.elongation;
 	// with physics.collisions new the crush of the ends past the buffers is crush_hit()'s
-	if (hit.broken || (hit.crushed && Global.collisions != global_settings::collision_model::physical))
+	if (hit.broken || (hit.crushed && Global.collisions != GlobalSimulation::collision_model::physical))
 	{
 		damage_coupler(End);
 	}

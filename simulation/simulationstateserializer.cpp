@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/datanumber.h"
 #include "simulation/simulation.h"
+#include "world/Track.h"
+#include "world/Traction.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationsounds.h"
 #include "simulation/simulationenvironment.h"
@@ -1707,8 +1709,8 @@ read_script_names( std::vector<std::string> const &Files, unreferred_names::Scri
 }
 
 // the names the scenario may refer to a model instance by, besides those of the logic (referred_names()): the turntables, whose tracks
-// bind the model of their name, the supports of the suspensions of the catenary, and the texts of the memory cells, which a script or a
-// vehicle may read a name from
+// bind the model of their name, the supports of the suspensions of the catenary, the models the signals light, and the texts of the
+// memory cells, which a script or a vehicle may read a name from
 void
 add_model_referrers( name_set &Referred ) {
 
@@ -1725,6 +1727,9 @@ add_model_referrers( name_set &Referred ) {
     // in lower case, as the names of the models are
     for( auto const *cell : simulation::Memory.sequence() ) {
         Referred.insert( ToLower( cell->Text() ) );
+    }
+    for( auto &model : simulation::Signals().Models() ) {
+        Referred.insert( std::move( model ) );
     }
 }
 
@@ -1803,6 +1808,16 @@ sets_kept_state( basic_event const &Event ) {
         || dynamic_cast<texture_event const *>( &Event ) != nullptr;
 }
 
+// the models the event of the name may be of, set off by the end of an animation of their part (<model>.<part>:done)
+void
+add_done_model( std::string_view const Event, name_set &Others ) {
+
+    if( false == Event.ends_with( ":done" ) ) { return; }
+    for( auto dot { Event.find( '.' ) }; dot != std::string_view::npos; dot = Event.find( '.', dot + 1 ) ) {
+        Others.emplace( Event.substr( 0, dot ) );
+    }
+}
+
 // the names of the models of the logic the streaming may make later (scenario_index::Name::streamed): those the events which set
 // only what is kept of a model refer to, and nothing else does. not those another event, a node, a turntable, a support of the catenary,
 // the text of a memory cell or a Lua script may name, nor a repeated name, nor one with an animated part whose end sets off an event
@@ -1823,12 +1838,7 @@ streamed_models( deserializer_state const &Loading ) {
         names.insert( references.names.begin(), references.names.end() );
     }
     for( auto const &name : Loading.eventstatements | std::views::keys ) {
-        if( false == name.ends_with( ":done" ) ) {
-            continue;
-        }
-        for( auto dot { name.find( '.' ) }; dot != std::string::npos; dot = name.find( '.', dot + 1 ) ) {
-            others.insert( name.substr( 0, dot ) );
-        }
+        add_done_model( name, others );
     }
     unreferred_names::ScriptNames lua;
     if( false == read_script_names( Loading.luafiles, lua ) ) {
@@ -1836,6 +1846,92 @@ streamed_models( deserializer_state const &Loading ) {
     }
     std::erase_if( acted, [ &others, &lua ]( std::string const &Name ) { return others.contains( Name ) || lua.Name( Name ); } );
     return acted;
+}
+
+// of the models a load left to the streaming, those the scenery read refers to by more than the index of the scenario knew when it was
+// made (streamed_models()): a package, a definition or a script was edited since. Luafiles: the scripts the load ran. all of them when
+// one of these can't be read. in the order of their names
+std::vector<std::string>
+referred_streamed_models( world_load::LeftModels const &Left, std::vector<std::string> const &Luafiles ) {
+
+    auto others { node_referred_names() };
+    add_model_referrers( others );
+    std::vector<std::string> names;
+    for( auto const *event : simulation::Events.sequence() ) {
+        add_done_model( event->name(), others );
+        if( false == sets_kept_state( *event ) ) {
+            // as written: the events have looked for nothing yet
+            event->collect_names( names );
+        }
+    }
+    others.insert( std::make_move_iterator( names.begin() ), std::make_move_iterator( names.end() ) );
+    unreferred_names::ScriptNames lua;
+    auto const read { read_script_names( Luafiles, lua ) };
+    std::vector<std::string> referred;
+    std::ranges::copy_if( Left.names, std::back_inserter( referred ), [ &Left, &others, &lua, read ]( std::string const &Name ) {
+        return false == read || Left.repeated.contains( Name ) || others.contains( Name ) || lua.Name( Name )
+            || simulation::Instances.find( Name ) != nullptr; } );
+    return referred;
+}
+
+// whether the event finds the target of the name as it's prepared (init())
+bool
+finds_target( basic_event const &Event, std::string const &Name ) {
+
+    if( Name.empty() || Name == "none" || kept_models::Expected( Name ) || simulation::Instances.find( Name ) != nullptr ) { return true; }
+    if( dynamic_cast<visible_event const *>( &Event ) != nullptr ) {
+        return simulation::Paths.find( Name ) != nullptr || simulation::Traction.find( Name ) != nullptr;
+    }
+    // the cell its data comes from
+    return dynamic_cast<texture_event const *>( &Event ) != nullptr && simulation::Memory.find( Name ) != nullptr;
+}
+
+// the turntables with no model, but for those the index of the scenario knew: a model of their name would be of the logic. they are the
+// derailers, which have none
+void
+add_new_turntables( std::string const &Scenariofile, name_set &Names ) {
+
+    name_set tables;
+    for( auto const *track : simulation::Paths.sequence() ) {
+        if( track->eType == tt_Table && false == track->name().empty() && simulation::Instances.find( track->name() ) == nullptr ) {
+            tables.insert( track->name() );
+        }
+    }
+    if( tables.empty() ) { return; }
+    if( scenario_index::Index index; scenario_index::Read( scenario_index::FileName( Global.asCurrentSceneryPath, Scenariofile ), index ).empty() ) {
+        for( auto const &name : index.names ) {
+            if( name.kind == scenario_index::NameKind::track ) { tables.erase( name.name ); }
+        }
+    }
+    Names.merge( tables );
+}
+
+// the models the scenery refers to by names no instance has: of the events, the signals, the supports of the catenary, the turntables
+// and the scripts (Lua)
+name_set
+missing_models( std::string const &Scenariofile, unreferred_names::ScriptNames const &Lua ) {
+
+    name_set missing;
+    for( auto const *event : simulation::Events.sequence() ) {
+        if( false == sets_kept_state( *event ) && dynamic_cast<animation_event const *>( event ) == nullptr ) { continue; }
+        std::vector<std::string> names;
+        event->collect_names( names );
+        std::ranges::copy_if( names, std::inserter( missing, missing.end() ), [ event ]( std::string const &Name ) { return false == finds_target( *event, Name ); } );
+    }
+    name_set others;
+    for( auto &model : simulation::Signals().Models() ) {
+        others.insert( std::move( model ) );
+    }
+    for( std::size_t index = 0; index < catenary_scene_size(); ++index ) {
+        if( auto const *suspension { catenary_scene_get( index ) }; suspension != nullptr ) {
+            others.insert( suspension->support );
+        }
+    }
+    others.insert( Lua.SkinnedModels().begin(), Lua.SkinnedModels().end() );
+    std::erase_if( others, []( std::string const &Name ) { return Name.empty() || kept_models::Expected( Name ) || simulation::Instances.find( Name ) != nullptr; } );
+    missing.merge( others );
+    add_new_turntables( Scenariofile, missing );
+    return missing;
 }
 
 // writes a package of the maps of the scenario, or takes over the one written before; the folder written and the failures go to the state
@@ -2422,7 +2518,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // drop any streamed editor terrain from a previously loaded scenery before the old region (and
     // its sections, which those chunks referenced) is destroyed below
     EditorTerrain.reset();
-    scene::FarTerrain.Close();
+    scene::FarTerrain().Close();
     // and the map of the water around the camera, made of the shapes of that region
     gfx::water_surroundings::instance().clear();
     scene::terrain_file::references().clear();
@@ -2442,6 +2538,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // nor what the events set of the models of the old one the streaming made later
     kept_models::Clear();
     world_load::StreamNames( {} );
+    m_leftregions.clear();
+    m_luafiles.clear();
     Application.KeepLoadingScreen();
 
     simulation::State.init_scripting_interface();
@@ -2675,13 +2773,83 @@ state_serializer::make_packages( deserializer_state &State ) {
         if( false == package.Make( context, streamed ? world_load::Part::logic : world_load::Part::all, until - std::chrono::steady_clock::now() ) ) {
             return false;
         }
-        if( streamed ) {
+        if( streamed && State.scratchpad.initialized ) {
             add_shows( std::move( package.Regions() ) );
+        }
+        else if( streamed ) {
+            // once FirstInit knows what refers to their models (make_referred_models())
+            std::ranges::move( package.Regions(), std::back_inserter( m_leftregions ) );
         }
         State.recordpackages.erase( State.recordpackages.begin() );
     }
     State.modeltwins.clear();
     return true;
+}
+
+void
+state_serializer::make_surroundings_models( std::string const &Scenariofile ) {
+
+    auto const files { SurroundingsFiles() };
+    if( files.empty() ) { return; }
+    unreferred_names::ScriptNames lua;
+    // a script which can't be read names nothing: it doesn't run either
+    static_cast<void>( read_script_names( m_luafiles, lua ) );
+    auto const missing { missing_models( Scenariofile, lua ) };
+    if( missing.empty() && false == lua.SkinsBuiltNames() ) { return; }
+    auto const start { std::chrono::steady_clock::now() };
+    auto const wanted { [ &missing, &lua ]( std::string_view const Name ) { return missing.contains( Name ) || ( lua.SkinsBuiltNames() && lua.Name( Name ) ); } };
+    auto const found { world_load::FindModels( files, wanted ) };
+    // each run begins with no placement, as in the streaming
+    scene::scratch_data placement;
+    scene::node_data const node;
+    world_load::Context context { *this, placement, node };
+    std::set<std::string, std::less<>> made;
+    // takes none, so that it's given each of the names of a statement
+    auto const note { [ &made, &wanted ]( std::string_view const Name ) {
+        if( wanted( Name ) ) { made.emplace( Name ); }
+        return false; } };
+    std::vector<std::size_t> whole;
+    for( auto const &tile : found ) {
+        // the statements of a text are known only as it's read by the parser: its tile is made whole, and not streamed
+        if( tile.text ) { whole.push_back( tile.file ); }
+        world_load::VisitStatements( *tile.region,
+            [ &tile, &wanted ]( world_load::Statement const &Statement ) { return tile.text || world_load::MakesModel( Statement, wanted ); },
+            [ &placement ]() { placement = scene::scratch_data {}; },
+            [ &context, &note ]( world_load::Statement &Statement ) {
+                Statement.Make( context );
+                world_load::MakesModel( Statement, note ); } );
+    }
+    WriteLog( std::format( "World load: {} names of models not found looked for in {} files of the tiles of the surroundings in {} ms: {} models made at the start, {} tiles made whole",
+        missing.size(), files.size(), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count(), made.size(), whole.size() ) );
+    world_load::MakeAtStart( std::move( made ) );
+    leave_out_surroundings( whole );
+}
+
+void
+state_serializer::make_referred_models( std::string const &Scenariofile ) {
+
+    auto regions { std::exchange( m_leftregions, {} ) };
+    if( auto const left { world_load::ModelsLeft( regions ) }; false == left.names.empty() ) {
+        if( auto const referred { referred_streamed_models( left, m_luafiles ) }; false == referred.empty() ) {
+            world_load::KeepFromStreaming( referred );
+            for( auto const &name : referred ) {
+                kept_models::Unexpect( name );
+            }
+            // each run begins with no placement, as in the streaming
+            scene::scratch_data placement;
+            scene::node_data const node;
+            world_load::Context context { *this, placement, node };
+            for( auto const &region : regions ) {
+                world_load::VisitStatements( *region,
+                    [ &referred ]( world_load::Statement const &Statement ) { return std::ranges::binary_search( referred, Statement.ModelName(), std::less<> {} ); },
+                    [ &placement ]() { placement = scene::scratch_data {}; },
+                    [ &context ]( world_load::Statement &Statement ) { Statement.Make( context ); } );
+            }
+            WriteLog( std::format( "World load: {} of {} model instances left to the streaming made at the start: more refers to them than when the scenario was compiled", referred.size(), left.names.size() ) );
+        }
+    }
+    make_surroundings_models( Scenariofile );
+    add_shows( std::move( regions ) );
 }
 
 // continues deserialization for given context, amount limited by time, returns true if needs to be called again
@@ -3345,7 +3513,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     auto const [ rebornobjects, births ] { restore_released( Regions ) };
     // the models of the signals may have come with the regions. after the lights they were let go of with: a signal may show another
     // aspect by now
-    simulation::Signals.LightMissing();
+    simulation::Signals().LightMissing();
     simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
@@ -3639,10 +3807,10 @@ writes_binary_terrain( deserializer_state const &Loading ) {
 void
 report_signals() {
 
-    for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
+    for( auto const &[ signal, model ] : simulation::Signals().Missing() ) {
         ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
     }
-    for( auto const &[ signal, told ] : simulation::Signals.Untold() ) {
+    for( auto const &[ signal, told ] : simulation::Signals().Untold() ) {
         ErrorLog( std::format( R"(Bad scenario: signal "{}" tells "{}" what it shows, which is no warning disc nor repeater)", signal, told ) );
     }
 }
@@ -3812,7 +3980,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		state->census.reset();
 		if( true == Global.gfx_terrain_far ) {
 			// the height layer made with the cache of the shapes, now or before, drawn beyond the sections
-			scene::FarTerrain.Open(
+			scene::FarTerrain().Open(
 				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
 		}
 	}
@@ -4011,8 +4179,9 @@ void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scr
        LoadLua( values );
 }
 
-void state_serializer::LoadLua( scenario_values::Lua const &Values ) const
+void state_serializer::LoadLua( scenario_values::Lua const &Values )
 {
+       m_luafiles.push_back( Values.file );
 #ifdef WITH_LUA
        // the file is relative to the scenery folder, and stays inside it
        simulation::Lua.interpret(Global.asCurrentSceneryPath, Values.file);
@@ -4069,6 +4238,8 @@ state_serializer::LoadFirstInit( scene::scratch_data &Scratchpad ) {
     }
     Scratchpad.binary.terrain_binaryfiles.clear();
 
+    // ahead of what looks for the models by their names
+    make_referred_models( Scratchpad.name );
     simulation::Paths.InitTracks();
     if( Global.track_check ) {
         simulation::Paths.CheckTracks();
@@ -4098,7 +4269,7 @@ state_serializer::LoadFirstInit( scene::scratch_data &Scratchpad ) {
     catenary_scene_resolve();
     package_wide_catenary();
     // ahead of the events, which tell by its cell whether a reading of it is a signal to be scanned
-    simulation::Signals.ShowAll();
+    simulation::Signals().ShowAll();
     simulation::Events.InitEvents();
     simulation::Events.InitLaunchers();
     simulation::Memory.InitCells();
@@ -4845,7 +5016,7 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
 
     if( Instance->Model() != nullptr ) {
         for( auto const &[ sourcename, offset ] : Instance->Model()->smoke_sources() ) {
-            Particles.insert(
+            particles().insert(
                 sourcename,
                 Instance,
                 offset );
@@ -6022,14 +6193,14 @@ state_serializer::deserialize_signal( cParser &Input, scene::scratch_data &Scrat
     if( placed.definition.head.arms > 0 ) {
         WriteLog( std::format( "Signal \"{}\": the arms of its model aren't moved by it yet", name ) );
     }
-    if( false == simulation::Signals.Add( std::move( placed ) ) ) {
+    if( false == simulation::Signals().Add( std::move( placed ) ) ) {
         ErrorLog( std::format( R"(Bad scenario: duplicate signal name "{}" defined in file "{}" (line {}))", name, Input.Name(), Line ) );
         return;
     }
-    for( auto const &aspect : simulation::Signals.UnusedAspects( name ) ) {
+    for( auto const &aspect : simulation::Signals().UnusedAspects( name ) ) {
         ErrorLog( std::format( R"(Bad scenario: signal "{}" defined in file "{}" (line {}) can't show the aspect "{}" its statement describes)", name, Input.Name(), Line, aspect ) );
     }
-    if( auto const suffix { simulation::Signals.CellSuffix( name ) }; false == suffix.empty() ) {
+    if( auto const suffix { simulation::Signals().CellSuffix( name ) }; false == suffix.empty() ) {
         auto *cell { new TMemCell( { 0, -1, std::format( "{}{}", name, suffix ), "memcell" } ) };
         cell->location( position );
         cell->is_exportable = false;
@@ -6038,13 +6209,13 @@ state_serializer::deserialize_signal( cParser &Input, scene::scratch_data &Scrat
         }
         // the map of the driver finds the signals by the cells of the groups, and their models and events in the same group
         scene::Groups.insert( scene::Groups.handle(), cell );
-        cParser reading { std::format( "{}{} getvalues 1.0 {} endevent", name, simulation::Signals.ReadingSuffix( name ), cell->name() ) };
+        cParser reading { std::format( "{}{} getvalues 1.0 {} endevent", name, simulation::Signals().ReadingSuffix( name ), cell->name() ) };
         auto *event { make_event( reading, Scratchpad ) };
         event->deserialize( reading, Scratchpad );
         event->m_exportable = false;
         insert_signal_event( event );
     }
-    for( auto const alias : simulation::Signals.EventsOf( name ) ) {
+    for( auto const alias : simulation::Signals().EventsOf( name ) ) {
         insert_signal_event( new simulation::SignalEvent( name, std::string { alias } ) );
     }
 }
@@ -6349,7 +6520,7 @@ state_serializer::AddVehicle( TDynamicObject &Vehicle, std::function<std::string
     auto *vehicle { &Vehicle };
     if( vehicle->mdModel != nullptr ) {
         for( auto const &smokesource : vehicle->mdModel->smoke_sources() ) {
-            Particles.insert(
+            particles().insert(
                 smokesource.first,
                 vehicle,
                 smokesource.second );
@@ -6533,6 +6704,8 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
 
 	std::ofstream ctrfile { absfilename + ".ctr" };
+	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
+	ctrfile.precision( std::numeric_limits<double>::digits10 );
 	// mem cells
 	ctrfile << "// memory cells\n";
 	for( auto const *memorycell : Memory.sequence() ) {
@@ -6545,7 +6718,7 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 
 	// signals, ahead of the events which name theirs
 	ctrfile << "// signals\n";
-	Signals.ExportAsText( ctrfile );
+	Signals().ExportAsText( ctrfile );
 
 	// events
 	Events.export_as_text( ctrfile );

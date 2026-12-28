@@ -27,7 +27,6 @@ namespace
 {
 
 constexpr char const *noVehicle{"ghostview"};
-constexpr ImVec4 warningColour{1.0f, 0.45f, 0.45f, 1.0f};
 constexpr ImVec4 noticeColour{1.0f, 0.78f, 0.25f, 1.0f};
 
 // whether the text holds the part, whatever the case of its letters of the alphabet
@@ -84,7 +83,6 @@ sessionlobby_ui::sessionlobby_ui() : scanner(bank)
 	scanner.scan();
 	m_logpanel.is_open = false;
 	m_suppress_menu = true;
-	unencryptedAccepted = Global.multiplayer.insecure;
 	selectGiven();
 }
 
@@ -116,7 +114,7 @@ std::string sessionlobby_ui::missing() const
 	{
 		return STR("Choose the train.");
 	}
-	if (network::mp_client::instance().is_unencrypted() && false == unencryptedAccepted)
+	if (false == encryption.Agreed())
 	{
 		return STR("Agree to the connection which isn't encrypted.");
 	}
@@ -194,18 +192,14 @@ void sessionlobby_ui::render_()
 void sessionlobby_ui::renderAccount()
 {
 	auto const &settings{Global.multiplayer};
-	ImGui::TextUnformatted(network::FormatText(STRN("Server: {}{}:{}"), settings.use_tls ? "wss://" : "ws://", settings.host, settings.port).c_str());
+	ImGui::TextUnformatted(network::FormatText(STRN("Server: {}{}:{}"), settings.use_tls ? "wss://" : "ws://", settings.host, settings.port).c_str()); // NOSONAR(cpp:S5332): only shown, the player agrees to it beside the password
 	float const width{ImGui::GetFontSize() * 18.0f};
 	ImGui::SetNextItemWidth(width);
 	login.Draw("##login", STR_C("Login"));
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(width);
 	password.Draw("##password", STR_C("Password"), ImGuiInputTextFlags_Password);
-	if (network::mp_client::instance().is_unencrypted())
-	{
-		ImGui::TextColored(warningColour, "%s", STR_C("Not encrypted: others on the network can read the password."));
-		ImGui::Checkbox(STR_C("Connect without encryption"), &unencryptedAccepted);
-	}
+	encryption.Draw();
 }
 
 void sessionlobby_ui::renderSceneries()

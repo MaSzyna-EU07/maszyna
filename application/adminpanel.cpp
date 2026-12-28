@@ -29,7 +29,6 @@ namespace
 {
 
 constexpr float loginWidth{22.0f}; // [letters]
-constexpr ImVec4 warningColour{1.0f, 0.45f, 0.45f, 1.0f};
 constexpr ImVec4 noticeColour{1.0f, 0.78f, 0.25f, 1.0f};
 constexpr ImGuiTableFlags tableFlags{ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable};
 
@@ -74,7 +73,6 @@ adminpanel_ui::adminpanel_ui()
 	m_suppress_menu = true;
 	login.Set(Global.multiplayer.login);
 	password.Set(std::exchange(Global.multiplayer.password, {}));
-	unencryptedAccepted = Global.multiplayer.insecure || Global.multiplayer.use_tls || network::is_loopback_host(Global.multiplayer.host);
 }
 
 void adminpanel_ui::render_()
@@ -123,12 +121,8 @@ bool adminpanel_ui::renderLoginFields()
 		ImGui::SetNextItemWidth(width);
 		setupCode.Draw("##setup", STR_C("Setup code from the console of the server"));
 	}
-	if (false == Global.multiplayer.use_tls && false == network::is_loopback_host(Global.multiplayer.host))
-	{
-		ImGui::TextColored(warningColour, "%s", STR_C("Not encrypted: others on the network can read the password."));
-		ImGui::Checkbox(STR_C("Connect without encryption"), &unencryptedAccepted);
-	}
-	bool const ready{false == login.Empty() && false == password.Empty() && unencryptedAccepted && (false == firstAdmin || false == setupCode.Empty())};
+	encryption.Draw();
+	bool const ready{false == login.Empty() && false == password.Empty() && encryption.Agreed() && (false == firstAdmin || false == setupCode.Empty())};
 	ImGui::BeginDisabled(false == ready);
 	bool const clicked{ImGui::Button(STR_C("Log in"), ImVec2(width, 0.0f))};
 	ImGui::EndDisabled();
@@ -139,7 +133,7 @@ void adminpanel_ui::renderLogin()
 {
 	bool const connecting{client.Current() == network::AdminClient::State::connecting};
 	text(STR("Administration of the server"));
-	text(network::FormatText(STRN("Server: {}{}:{}"), Global.multiplayer.use_tls ? "wss://" : "ws://", Global.multiplayer.host, Global.multiplayer.port));
+	text(network::FormatText(STRN("Server: {}{}:{}"), Global.multiplayer.use_tls ? "wss://" : "ws://", Global.multiplayer.host, Global.multiplayer.port)); // NOSONAR(cpp:S5332): only shown, the player agrees to it beside the password
 	ImGui::Separator();
 	ImGui::BeginDisabled(connecting);
 	bool const wanted{renderLoginFields()};

@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "physics/vehicle.h"
 #include <format>
 
@@ -45,6 +45,10 @@ void locale::init()
 		if (std::fstream session("lang/multiplayer_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); session.is_open())
 			while (parse_translation(session));
 	}
+
+	// and those of the lesson of driving
+	if (std::fstream lesson("lang/lesson_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); lesson.is_open())
+		while (parse_translation(lesson));
 
 	WriteLog(std::format("translation: {} strings and {} plural strings loaded", strings(), plural_strings()));
 }
@@ -303,4 +307,8 @@ const std::string& locale::coupling_name(int c)
 		return lookup_s(unknown);
 }
 
-locale Translations;
+locale &Translations()
+{
+	static locale instance;
+	return instance;
+}

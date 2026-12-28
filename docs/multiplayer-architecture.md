@@ -23,10 +23,10 @@ Any other option stops the server with a message. SIGINT, SIGTERM or Ctrl+C ends
 
 Options of the game and of the panel, all of them needing `--ip`:
 
-- `--ip <address>`: also `ws://address` or `wss://address`. An address without a scheme is `wss://`, but `ws://` for this machine. So a server in the local network with no proxy in front of it needs the scheme: `--ip ws://192.168.0.10 --port 42400`.
+- `--ip <address>`: also `ws://address` or `wss://address`. An address without a scheme is `wss://`, but `ws://` for this machine. A server in the local network or a VPN needs neither a domain nor a certificate: `--ip ws://192.168.0.10`, `--ip 192.168.0.10 --insecure-ws`, or the box "Connect without encryption" on the first screen.
 - `--port <port>`, `--login <login>`.
 - `--pass-file <file>`: the password is its first line. The variable `EU07_MP_PASS` does the same. There is no option with the password itself, as other programs can read the command line.
-- `--insecure-ws`: agrees to a connection without encryption to another machine; without it the player has to tick it on the screen.
+- `--insecure-ws`: agrees to a connection without encryption to another machine, and takes an address without a scheme for `ws://`; without it the player has to tick it on the screen. An address with `wss://` is always encrypted.
 - `-s` and `-v` choose the scenery and the vehicle on the screen. With the login and the password given too, the game connects at once.
 
 A new server has no administrator, and writes a setup code to its console. The first administrator is made with it in the panel ("Create the first administrator of a new server"), or without the panel by `EU07_MP_ADMIN_LOGIN` and `EU07_MP_ADMIN_PASS` in the environment of the first start. The administrators make the accounts of the players.

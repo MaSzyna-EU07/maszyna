@@ -16,6 +16,8 @@ add_executable(${WORLD_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/dynamic/cutcouplings.cpp"
 	"${CMAKE_SOURCE_DIR}/network/mp_tracks.cpp"
 	"${CMAKE_SOURCE_DIR}/world/RoadPoint.cpp"
+	# how a search along the tracks goes through the crossroads (test_track_walk.cpp)
+	"${CMAKE_SOURCE_DIR}/vehicle/dynamic/trackwalk.cpp"
 	"${CMAKE_SOURCE_DIR}/world/station.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/sceneterrain.cpp"
 	"${CMAKE_SOURCE_DIR}/simulation/regiontrack.cpp"

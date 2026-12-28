@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "application/modelview.h"
 #include "model/defaultskin.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 
 #include <algorithm>

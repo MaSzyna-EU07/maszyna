@@ -16,7 +16,7 @@ namespace simulation {
 
 using sound_overridemap = std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>>;
 
-extern sound_overridemap Sound_overrides;
+sound_overridemap &Sound_overrides();
 extern sound_table Sounds;
 
 } // simulation

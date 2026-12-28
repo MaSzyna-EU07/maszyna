@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -509,7 +509,7 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
 }
 
 double TController::curveSpeedLimit( TTrack const &Track ) const {
-    if( Global.derailment != global_settings::derailment_model::physical
+    if( Global.derailment != GlobalSimulation::derailment_model::physical
      || false == aiControlled
      || ( Track.iCategoryFlag & 1 ) == 0
      || Track.eType != tt_Normal

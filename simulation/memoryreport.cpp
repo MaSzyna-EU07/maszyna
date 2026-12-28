@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/memoryreport.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationsounds.h"
 #include "simulation/scenerychunks.h"
 #include "simulation/logicregions.h"
 #include "rendering/common/memoryreport.h"

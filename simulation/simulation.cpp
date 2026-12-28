@@ -14,10 +14,11 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationsnapshotworld.h"
+#include "simulation/simulationstateserializer.h"
 #include "simulation/blackboxrecorder.h"
 #include "physics/bufferstop.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/Track.h"
@@ -77,7 +78,6 @@ instance_table Instances;
 vehicle_table Vehicles;
 train_table Trains;
 light_array Lights;
-particle_manager Particles;
 
 #ifdef WITH_LUA
 lua Lua;
@@ -86,28 +86,76 @@ lua Lua;
 scene::basic_region *Region { nullptr };
 TTrain *Train { nullptr };
 
-uint16_t prev_train_id { 0 };
 bool is_ready { false };
+
+state_manager::state_manager() :
+    m_serializer { std::make_unique<state_serializer>() }
+{}
+
+state_manager::~state_manager() = default;
+
+namespace {
+
+// what the simulation keeps. made whole at the first use, in the order of the members, and gone in the reverse one: a member
+// others use while they are destroyed goes before them. the constructor of none may ask for this structure
+struct simulation_world {
+	particle_manager particles;
+};
+
+simulation_world &world() {
+	static simulation_world instance;
+	return instance;
+}
+
+} // namespace
+
+particle_manager &particles() {
+	return world().particles;
+}
 
 std::shared_ptr<deserializer_state>
 state_manager::deserialize_begin(std::string const &Scenariofile) {
 
 	// the tracks the heat buckles are those of this scenery, not of one loaded before in the same run
 	TTrack::reset_buckling();
-	return m_serializer.deserialize_begin( Scenariofile );
+	return m_serializer->deserialize_begin( Scenariofile );
 }
 
 bool
 state_manager::deserialize_continue(std::shared_ptr<deserializer_state> state) {
 
-	return m_serializer.deserialize_continue(state);
+	return m_serializer->deserialize_continue(state);
+}
+
+void
+state_manager::update_regions( double const Deltatime ) {
+
+    m_serializer->update_regions( Deltatime );
+}
+
+std::optional<std::vector<std::vector<std::uint64_t>>> const &
+state_manager::late_regions() const {
+
+    return m_serializer->late_regions();
+}
+
+std::map<std::uint64_t, released_region> const &
+state_manager::released_regions() const {
+
+    return m_serializer->released_regions();
+}
+
+void
+state_manager::release_restored( std::map<std::uint64_t, region_release::region_state> States ) {
+
+    m_serializer->release_restored( std::move( States ) );
 }
 
 // stores class data in specified file, in legacy (text) format
 void
 state_manager::export_as_text( std::string const &Scenariofile ) const {
 
-    return m_serializer.export_as_text( Scenariofile );
+    return m_serializer->export_as_text( Scenariofile );
 }
 
 namespace {
@@ -263,7 +311,7 @@ state_manager::place_queued_trainsets() {
     // taken out of the queue first, so that what placing the vehicles leads to can queue more for the next update
     auto const queued { std::exchange( m_queuedtrainsets, {} ) };
     for( auto const &definition : queued ) {
-        if( auto const vehicles { m_serializer.insert_trainsets( definition ) }; false == vehicles.empty() ) {
+        if( auto const vehicles { m_serializer->insert_trainsets( definition ) }; false == vehicles.empty() ) {
             WriteLog( std::format( "Placed {} vehicle(s) of the trainsets given while the simulation runs, the first of them \"{}\"", vehicles.size(), vehicles.front()->name() ) );
         }
     }
@@ -786,19 +834,19 @@ void state_manager::process_commands() {
 }
 
 TAnimModel * state_manager::create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle const Layer) {
-	return m_serializer.create_model(src, name, position, Layer);
+	return m_serializer->create_model(src, name, position, Layer);
 }
 
 std::vector<TDynamicObject *> state_manager::insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed) {
-	return m_serializer.insert_trainset(Name, Path, Offset, Consist, Reversed);
+	return m_serializer->insert_trainset(Name, Path, Offset, Consist, Reversed);
 }
 
 TEventLauncher * state_manager::create_eventlauncher(const std::string &src, const std::string &name, const glm::dvec3 &position) {
-	return m_serializer.create_eventlauncher(src, name, position);
+	return m_serializer->create_eventlauncher(src, name, position);
 }
 
 std::pair<int, int> state_manager::preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance) {
-	return m_serializer.preview_include(Directive, Context, Layer, Instance);
+	return m_serializer->preview_include(Directive, Context, Layer, Instance);
 }
 
 std::pair<int, int> state_manager::rebuild_include(scene::instance_handle const Instance, std::vector<TAnimModel *> &Retired) {
@@ -826,7 +874,7 @@ std::pair<int, int> state_manager::rebuild_include(scene::instance_handle const 
 		return { 0, 0 };
 	}
 	auto const layer { scene::Layers.resolve(included.layer) };
-	auto const result { m_serializer.preview_include(scene::Layers.directive(Instance), included.context, layer, Instance) };
+	auto const result { m_serializer->preview_include(scene::Layers.directive(Instance), included.context, layer, Instance) };
 	// what's shown for an include which is out of sight at the moment goes out of sight as well
 	if (auto const layerhidden { scene::Layers.valid(layer) && false == scene::Layers.layer(layer).visible }; included.removed || layerhidden) {
 		for (auto *model : Instances.sequence()) {
@@ -864,7 +912,7 @@ void state_manager::delete_unreferenced_model(TAnimModel *model) const {
 	}
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	scene::Layers.forget(model);
-	Particles.forget(model);
+	particles().forget(model);
 	Region->erase(model);
 	// a named instance of a tile of the surroundings: the tile lets go of it, which the table deletes now
 	ForgetStreamed(model);

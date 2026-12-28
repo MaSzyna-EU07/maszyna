@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "network/mp_client.h"
 #include "physics/vehicle.h"
 #include "utilities/translation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
 #include "vehicle/Train.h"

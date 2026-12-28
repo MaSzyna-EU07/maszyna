@@ -563,6 +563,16 @@ struct scene_state
 	// the heatmap of the light clusters (gfx.lights.clusterheatmap), made when it's first drawn
 	std::shared_ptr<scene_program> cluster_heatmap;
 	bool cluster_heatmap_tried{false};
+	// the glow around a part of the cab (gfx::highlight), made when it's first asked for: the program of its mask for a material with an
+	// alpha test, the mask and the distances to what is in it along the rows
+	struct highlight_state
+	{
+		bool tried{false};
+		std::shared_ptr<scene_program> alpha;
+		std::shared_ptr<image> mask;
+		std::shared_ptr<image> spread;
+	};
+	highlight_state highlight;
 	// the targets of the viewports, [0] the main window
 	std::vector<viewport_targets> targets;
 	// the frame generation of dlss for the main window

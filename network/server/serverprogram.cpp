@@ -109,15 +109,16 @@ void tellHowToConnect(ServerOptions const &options, std::string const &setupCode
 	if (false == local)
 	{
 		// without a scheme the game takes another machine for one with TLS, which this server leaves to a proxy
-		address = std::format("ws://{}", address.find(':') != std::string::npos ? std::format("[{}]", address) : address);
+		address = std::format("ws://{}", address.find(':') != std::string::npos ? std::format("[{}]", address) : address); // NOSONAR(cpp:S5332): the server leaves TLS to a proxy and says so
 	}
 	log(std::format("listening on {} port {}, the accounts are in {}", options.interfaceAddress, options.port, std::filesystem::absolute(options.data).string()));
 	log(std::format("players: eu07 --ip {} --port {}", address, options.port));
 	log(std::format("administrators: eu07 --ip {} --port {} --admin", address, options.port));
 	if (false == local && false == options.behindProxy)
 	{
-		log("WARNING: the connections are not encrypted, others on the way can read the passwords. for players from the internet keep the server on 127.0.0.1 behind a proxy "
-		    "with TLS and give it --behind-proxy; see docs/multiplayer-architecture.md");
+		log("WARNING: the connections are not encrypted, others on the way can read the passwords. a local network or a VPN needs no certificate. "
+		    "for players from the internet keep the server on 127.0.0.1 behind a proxy with TLS and give it --behind-proxy; see "
+		    "docs/multiplayer-architecture.md");
 	}
 	if (false == setupCode.empty())
 	{

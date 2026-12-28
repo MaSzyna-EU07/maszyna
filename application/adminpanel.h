@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/menumode.h"
+#include "application/encryptionchoice.h"
 #include "application/textfield.h"
 #include "network/mp_admin.h"
 
@@ -67,7 +68,7 @@ class adminpanel_ui : public ui_layer
 	text_field<129> password;
 	text_field<65> setupCode;
 	bool firstAdmin{false};
-	bool unencryptedAccepted{false};
+	encryption_choice encryption;
 	std::string notice; // what became of the last request
 	Question question;
 	bool questionAsked{false};
