@@ -33,6 +33,19 @@ struct contact {
 	glm::dvec3 offset{0.0};
 };
 
+// where a pantograph of a vehicle is in the world
+struct pantograph_place {
+	glm::dvec3 base{0.0}; // its base point
+	glm::dvec3 front{0.0}; // normal to the plane of its movement
+	glm::dvec3 up{0.0}; // the up of the body, off the vertical on a cant
+	glm::dvec3 left{0.0}; // the sideways of the body, off the level on a cant
+};
+
+// the place of the pantograph mounted at Mount (x to the front of the vehicle, y up, z to the left) on a vehicle whose middle
+// is at Position
+pantograph_place place_on_vehicle(glm::dvec3 const &Position, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left,
+                                  glm::dvec3 const &Mount);
+
 // the pantograph with its base point at Point, on a vehicle whose front, up and left vectors are Front, Up and Left, and
 // a slide of half width Halfwidth, against the span from Point1 along Parametric (the span's other end is Point1 +
 // Parametric). for a span parallel to the plane of the pantograph's movement the distance to the plane is divided by

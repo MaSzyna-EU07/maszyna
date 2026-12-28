@@ -56,8 +56,6 @@ TTrack::TTrack(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 TTrack::~TTrack() = default;
 std::string TTrack::tooltip() const { return name(); }
 float TTrack::radius_() const { return 0.f; }
-void TTrack::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TTrack::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TTrack::export_as_text_(std::ostream &) const { /* never written here */ }
 
 TSwitchExtension::TSwitchExtension(TTrack *owner, int const what)
@@ -146,13 +144,13 @@ bool TTrack::AddDynamicObject(TDynamicObject *Dynamic)
 	return true;
 }
 
-bool TTrack::RemoveDynamicObject(TDynamicObject *Dynamic)
+bool TTrack::RemoveDynamicObject(TDynamicObject const *Dynamic)
 {
 	test::note(std::format("{} taken off {}", called(Dynamic), name()));
 	return std::erase(Dynamics, Dynamic) > 0;
 }
 
-bool TTrack::CheckDynamicObject(TDynamicObject *Dynamic) const
+bool TTrack::CheckDynamicObject(TDynamicObject const *Dynamic) const
 {
 	return std::ranges::find(Dynamics, Dynamic) != Dynamics.end();
 }
@@ -174,7 +172,8 @@ void TTrack::QueueEvents(event_sequence const &Events, TDynamicObject const *Own
 }
 
 bool TTrack::has_events() const { return m_events; }
-double TTrack::rail_phase(double const) { return 0.0; } // NOSONAR(cpp:S5817) signature from world/Track.h
+bool TTrack::InMovement() const { return SwitchExtension != nullptr && SwitchExtension->bMovement; }
+double TTrack::joint_phase(double const) { return 0.0; } // NOSONAR(cpp:S5817) signature from world/Track.h
 double TTrack::buckle_curvature(double const, double const) const { return 0.0; }
 
 // the paths go by these where the track is uneven or buckled; none here is
@@ -226,10 +225,8 @@ TTrack &test::Railway::straight(std::string const &Name, glm::dvec3 const &From,
 TTrack &test::Railway::curve(std::string const &Name, std::array<glm::dvec3, 4> const &Points)
 {
 	auto &track{add(Name)};
-	auto from{Points.front()};
-	auto to{Points.back()};
 	track.Segment = std::make_shared<TSegment>(&track);
-	track.Segment->Init(from, Points[1], Points[2], to, 5.0);
+	track.Segment->Init(Points.front(), Points[1], Points[2], Points.back(), 5.0);
 	return track;
 }
 
@@ -237,11 +234,9 @@ TTrack &test::Railway::turnout(std::string const &Name, glm::dvec3 const &Points
 {
 	auto &track{add(Name, tt_Switch)};
 	track.SwitchExtension = std::make_shared<TSwitchExtension>(&track, 2);
-	auto from{Points};
-	auto to{Diverging};
 	auto const way{(Straight - Points) / 3.0};
 	track.SwitchExtension->Segments[0]->Init(Points, Straight, 5.0);
-	track.SwitchExtension->Segments[1]->Init(from, Points + way, Diverging - way, to, 5.0);
+	track.SwitchExtension->Segments[1]->Init(Points, Points + way, Diverging - way, Diverging, 5.0);
 	set_switch(track, 0);
 	return track;
 }

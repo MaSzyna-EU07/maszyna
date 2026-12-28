@@ -91,12 +91,12 @@ void editor_minimap::worker()
 		done.where = job.first;
 		done.generation = generation;
 		std::string error;
-		done.ok = editor_foreign::layer(client, job.second, area, pixels, done.rgba, cache, error, [this]() { return m_stop.load(); }, true);
+		done.ok = editor_foreign::layer(client, job.second, {area, pixels, done.rgba}, cache, error, [this]() { return m_stop.load(); }, true);
 		std::scoped_lock lock{m_mutex};
 		if (m_stop)
 			return;
-		if (false == done.ok)
-			m_error = error;
+		// a tile that came takes the message of an earlier failure away: the service answers again
+		m_error = done.ok ? std::string{} : error;
 		m_done.push_back(std::move(done));
 	}
 }
@@ -298,7 +298,7 @@ void editor_minimap::draw(ImDrawList &Drawlist, view const &View)
 		ask(wanted, (View.east - (View.low.x + View.high.x) * 0.5) / side, (View.north + (View.low.y + View.high.y) * 0.5) / side);
 }
 
-void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, std::function<ImVec2(double, double)> const &Screen, std::vector<key> &Wanted)
+void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, function_ref<ImVec2(double, double)> const Screen, std::vector<key> &Wanted)
 {
 	auto const [level, ix, iy]{Where};
 	auto const side{side_of(level)};

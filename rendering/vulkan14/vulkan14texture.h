@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Texture.h"
 
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -55,6 +56,8 @@ class uploader
 		std::shared_ptr<buffer> staging;
 		std::vector<level> levels;
 		bool mipmaps{false};
+		// what the driver answered the making of the staging buffer with
+		VkResult result{VK_SUCCESS};
 	};
 
 	void init(allocator const &Allocator, deletion_queue &Deletions, VkPhysicalDevice Physical);
@@ -182,8 +185,13 @@ struct pending_textures
 	std::atomic<std::size_t> late_count{0};
 	// the bytes of the staging buffers of the textures the background threads made which the frame still takes over (publish()): when
 	// many of them come at once their copies to the gpu are spread over the frames. the thread of the renderer only
-	static constexpr std::int64_t upload_budget_frame{64ll * 1024 * 1024};
+	static constexpr std::int64_t upload_budget_frame{64LL * 1024 * 1024};
 	std::int64_t upload_budget{upload_budget_frame};
+	// the bytes of the images and the buffers which couldn't be allocated since the last RelieveMemory()
+	std::atomic<std::uint64_t> missingBytes{0};
+	// RelieveMemory(): when it lets go of textures, and how many went since the start. the thread of the renderer only
+	gfx::PressureRelief relief;
+	std::uint64_t relievedCount{0};
 };
 
 // what the images of the renderer need from it
@@ -203,6 +211,11 @@ struct resources
 	// the ray tracing is on (gfx.raytracing): the geometry is built into acceleration structures and read by its device address
 	bool raytracing{false};
 };
+
+// lets go of the textures unused the longest when the device memory comes near its budget, or when something couldn't be allocated; they
+// are made again when they're drawn (gfx.vulkan.releasetextures). called about once a second by the thread of the renderer, between the
+// frames
+void RelieveMemory(texture_bank &Textures, resources const &Resources);
 
 // the vulkan format of the data of a texture and how the data has to be changed for it
 struct texture_format
@@ -227,10 +240,11 @@ struct vulkan14_texture : public texture_source
 	// the texture for a draw of the walks: true when it's made, otherwise it's made by the background threads (or made now, without
 	// them) and the draw goes without it. Draw false: asked for ahead of the draws (the loading screen), not counted as a draw without it
 	bool request_background(bool const Draw = true);
-	// the image is made and taken over by the thread of the renderer
+	// the image is made and taken over by the thread of the renderer, or there was no memory for it: nothing to wait for (the loading
+	// screen), it's tried again when it's drawn
 	bool made() const
 	{
-		return m_made;
+		return m_made || (memoryRetry != 0);
 	}
 	// the thread of the renderer takes over what a background thread made of the texture. unless Force, one with a copy to the gpu
 	// to make is left for a later frame when the copies of the frame reached their budget (pending_textures::upload_budget)
@@ -256,6 +270,7 @@ struct vulkan14_texture : public texture_source
 	{
 		return m_job != job_none;
 	}
+	bool CompressesTga() const override;
 	void destroy() override;
 	// made from the data of a file of which every texel passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()):
 	// its shadows need no test. read after resident()
@@ -292,6 +307,13 @@ struct vulkan14_texture : public texture_source
 	make_result make(bool const Background);
 	// the image of make(), of the data in a format the gpu samples
 	make_result make_image(texture_format const &format, bool const Background);
+	// the driver refused the image, or the staging buffer of the Bytes to fill it with, for Reason: outOfMemory() when the memory ran out,
+	// failed for anything else, which another try wouldn't change
+	make_result refused(VkResult Reason, VkDeviceSize Bytes);
+	// there's no memory for the image, or for the Bytes to fill it with: made later (none), or given up after several times (failed)
+	make_result outOfMemory(VkDeviceSize Bytes);
+	// it's too soon to try again after outOfMemory()
+	bool waitsForMemory() const;
 	// make() by a background thread: the texture waits for publish() by the thread of the renderer
 	void make_job();
 	// waits for the thread making the texture, if there's one
@@ -314,6 +336,16 @@ struct vulkan14_texture : public texture_source
 		job_making
 	};
 	std::atomic<int> m_job{job_none};
+	// changes the state and wakes those waiting for the change (wait_job(), claim())
+	void setJob(job_state const State)
+	{
+		m_job = State;
+		m_job.notify_all();
+	}
+	// outOfMemory(): the tries which failed one after another (whoever makes the texture), and when the next one is due (the ticks of
+	// the steady clock, 0: none failed)
+	std::size_t memoryFailures{0};
+	std::atomic<std::chrono::steady_clock::rep> memoryRetry{0};
 	// what the background thread made: the image and its sampler, its upload when the host didn't fill it, or that the texture failed
 	std::shared_ptr<image> m_madeimage;
 	VkSampler m_madesampler{VK_NULL_HANDLE};

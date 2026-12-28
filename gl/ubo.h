@@ -147,7 +147,7 @@ namespace gl
         glm::vec4 contact_shadow_lamps;
         // x: 1 when the cascades of the sun shadows are fitted to the depth of the view (gfx.shadow.sdsm, opengl46_shadow_fit):
         // a point outside the map of its cascade goes to the next cascade whose map holds it. y: the near plane of the cube shadow
-        // map of a scenery lamp being drawn by the vulkan renderer (shadowcube.vert), 0 otherwise. zw unused
+        // map of a scenery lamp being drawn by the vulkan renderer (shadowcube.vert), 0 otherwise. z: gfx.shadow.blend. w unused
         glm::vec4 shadow_fit;
         // the screen space reflections (gfx.ssr, gfx::screen_reflections), set only for the colour pass of the main view, zero
         // elsewhere: the view space of the pass to the clip space of the frame whose image the history (SSR_HISTORY_TEX) holds, for
@@ -467,7 +467,7 @@ namespace gl
     // one light source, element of light_ssbo.lights[] (GLSL: light_s)
     struct light_element
     {
-        enum type_e
+        enum class type_e : uint32_t
         {
             SPOT = 0,
             POINT,
@@ -1096,7 +1096,7 @@ namespace gl
         uint32_t pad;
     };
 
-    enum instance_cull_job_flags : uint32_t
+    enum class instance_cull_job_flags : uint32_t
     {
         // the sleepers of a track (opengl46_renderer::Render_Sleepers()): the lod goes by the plain distance from the camera of
         // the pass, without the range and size tests of the model instances (the range of the whole track is tested on the cpu)

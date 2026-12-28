@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/grassground.h"
+#include "utilities/globalsession.h"
 
 #include "rendering/renderer.h"
 #include "scene/heightmapterrain.h"
@@ -32,7 +33,11 @@ http://mozilla.org/MPL/2.0/.
 namespace scene
 {
 
-ClassicGrassGround GrassGround;
+ClassicGrassGround &GrassGround()
+{
+	static ClassicGrassGround instance;
+	return instance;
+}
 
 namespace
 {

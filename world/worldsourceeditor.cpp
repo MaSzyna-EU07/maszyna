@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/scenarioindex.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcepatch.h"
+#include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 
 namespace world_source_editor {
@@ -109,6 +110,15 @@ std::string writeText(std::filesystem::path const &path, std::string_view const 
 	if (error || false == WriteFileWhole(path, text))
 		return std::format(R"(the file "{}" can't be written)", path.generic_string());
 	return {};
+}
+
+// the text of a file of the sceneries (its name in their folder, as a package or a record gives it) into the folder of an export, in that
+// folder alone
+std::string exportText(std::filesystem::path const &target, std::string const &name, std::string_view const text) {
+	auto const path{world_source_paths::In(target, name)};
+	if (false == path.has_value())
+		return std::format(R"(the file "{}" isn't written, its name leads out of the folder of the export)", name);
+	return writeText(*path, text);
 }
 
 // what the indexes of the scenarios of the folder of the sceneries list, folded (folded()), and the folders of the packages beside them
@@ -199,22 +209,113 @@ std::optional<std::string> readBytes(std::filesystem::path const &path) {
 
 // the file back with the bytes it had (readBytes()), through a file beside it renamed over it; removed if it wasn't there. returns
 // the empty string on success, the reason of the failure otherwise
-std::string putBytes(std::filesystem::path const &path, std::optional<std::string> const &bytes) {
+std::string putBytes(std::filesystem::path const &path, std::optional<std::string> const &bytes, RenameWait &wait) {
 	std::error_code error;
 	if (false == bytes.has_value()) {
 		std::filesystem::remove(path, error);
 	}
 	else {
+		// its folder too, where a write took it away
+		std::error_code made;
+		std::filesystem::create_directories(path.parent_path(), made);
 		auto temporary{path};
 		temporary += ".tmp";
-		if (WriteFileWhole(temporary, *bytes))
-			std::filesystem::rename(temporary, path, error);
-		else
+		if (false == WriteFileWhole(temporary, *bytes))
 			error = std::make_error_code(std::errc::io_error);
+		else if (false == RenameHeld(temporary, path, error, wait)) {
+			// not left beside the file
+			std::error_code ignored;
+			std::filesystem::remove(temporary, ignored);
+		}
 	}
 	if (error)
 		return std::format(R"("{}": {})", path.generic_string(), error.message());
 	return {};
+}
+
+using FileBytes = std::vector<std::pair<std::filesystem::path, std::optional<std::string>>>;
+
+// the bytes of the file into Files, none where it isn't there. returns the empty string on success, the reason otherwise: a file there
+// which can't be read, or one of which it can't be told whether it is there, would be taken for one that isn't and removed by a take-back
+std::string snapshotFile(std::filesystem::path const &path, FileBytes &files) {
+	std::error_code error;
+	auto const there{std::filesystem::exists(path, error)};
+	if (error)
+		return std::format(R"("{}": {})", path.generic_string(), error.message());
+	if (false == there) {
+		files.emplace_back(path, std::nullopt);
+		return {};
+	}
+	auto bytes{readBytes(path)};
+	if (false == bytes.has_value())
+		return std::format(R"("{}" can't be read)", path.generic_string());
+	files.emplace_back(path, std::move(bytes));
+	return {};
+}
+
+// whether the file holds the bytes already (none: it isn't there), so that a take-back leaves it alone
+bool holds(std::filesystem::path const &path, std::optional<std::string> const &bytes) {
+	std::error_code error;
+	auto const there{std::filesystem::exists(path, error)};
+	if (error)
+		return false;
+	if (false == bytes.has_value())
+		return false == there;
+	return there && readBytes(path) == bytes;
+}
+
+// whether a save writes the package at the folder whole, into the newest version: its package file (of the version Was, none where it
+// can't be read) or a file of a region the save doesn't change (Changed) is of an older version
+bool olderPackage(std::filesystem::path const &folder, world_source::package const &package, std::optional<std::uint32_t> const was,
+                  std::set<std::pair<bool, std::uint64_t>> const &changed) {
+	if (false == was.has_value() || *was < world_source_binary::NewestVersion(world_source_binary::package_type))
+		return true;
+	return std::ranges::any_of(package.runs, [&folder, &changed](world_source::run const &run) {
+		if (changed.contains({run.surroundings, run.region}))
+			return false;
+		std::filesystem::path const name{run.surroundings ? world_source::surroundings_file_name(run.region, true) : world_source::region_file_name(run.region, true)};
+		auto const version{world_source_binary::FileHeaderVersion(folder / name, world_source_binary::region_type)};
+		return false == version.has_value() || *version < world_source_binary::NewestVersion(world_source_binary::region_type);
+	});
+}
+
+// the files of the folder (its package file is there already), their bytes into Files. returns the empty string on success, the reason
+// otherwise: the folder can't be listed whole (a file left out would be taken for one the write made), or a file of it can't be read
+std::string snapshotFolder(std::filesystem::path const &folder, FileBytes &files) {
+	auto const made{files.front().first.lexically_normal()};
+	std::error_code error;
+	for (std::filesystem::recursive_directory_iterator entry{folder, error}; false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}; entry.increment(error)) {
+		std::error_code kind;
+		if (entry->is_regular_file(kind) && entry->path().lexically_normal() != made) {
+			if (auto failure{snapshotFile(entry->path(), files)}; false == failure.empty())
+				return failure;
+		}
+		else if (kind)
+			return std::format(R"("{}": {})", entry->path().generic_string(), kind.message());
+	}
+	if (error)
+		return std::format(R"(the folder "{}" can't be listed: {})", folder.generic_string(), error.message());
+	return {};
+}
+
+// removes the files of the folder which the snapshot (Files) doesn't hold: those a write made. returns the failures, each followed by
+// "; "
+std::string removeMade(std::filesystem::path const &folder, FileBytes const &files, RenameWait &wait) {
+	std::set<std::filesystem::path> held;
+	for (auto const &[path, bytes] : files)
+		held.insert(path.lexically_normal());
+	std::vector<std::filesystem::path> made;
+	std::error_code error;
+	for (std::filesystem::recursive_directory_iterator entry{folder, error}; false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}; entry.increment(error)) {
+		if (std::error_code kind; entry->is_regular_file(kind) && false == held.contains(entry->path().lexically_normal()))
+			made.push_back(entry->path());
+	}
+	std::string failures;
+	for (auto const &path : made) {
+		if (auto const failure{putBytes(path, std::nullopt, wait)}; false == failure.empty())
+			failures += failure + "; ";
+	}
+	return failures;
 }
 
 // the texts of the runs of the group as the editor saved them (texts) with the rotation the file leaves (tailOf()) taken out of the last
@@ -322,6 +423,8 @@ std::string MapStore::Open(std::string const &sceneryFolder, std::string_view co
 	m_repeated.clear();
 	m_backedUp.clear();
 	m_lastWrite.clear();
+	m_storedAs.reset();
+	m_storedAsBefore.reset();
 	{
 		std::scoped_lock const lock{m_textsLock};
 		m_texts.clear();
@@ -362,6 +465,8 @@ std::string MapStore::OpenScenario(std::string const &scenario) {
 	std::scoped_lock const lock{m_textsLock};
 	m_scenario = scenario;
 	m_scenarioBackedUp = false;
+	m_storedAs.reset();
+	m_storedAsBefore.reset();
 	m_texts[scenario] = std::make_shared<std::string const>(std::move(text));
 	return {};
 }
@@ -381,22 +486,17 @@ std::shared_ptr<std::string const> MapStore::Text(std::string const &name) const
 	return text;
 }
 
-std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) {
-	m_lastWrite.clear();
-	m_textsBefore.clear();
-	// the packages with the texts taken, checked whole before any is written
-	std::map<std::size_t, std::pair<world_source::package, std::set<std::pair<bool, std::uint64_t>>>> edited;
-	std::vector<std::pair<std::string, std::string const *>> saved;
-	// the text of the scenario held, stored after the packages; nothing is written when it can't be
-	std::string const *scenario{nullptr};
-	if (false == m_scenario.empty() && std::ranges::any_of(texts, [this](auto const &entry) { return entry.first == m_scenario; })) {
-		if (auto const failure{scenarioOnDisk()}; false == failure.empty())
-			return failure;
-	}
+std::string MapStore::undone(std::string const &failure, std::vector<Snapshot> &snapshots) {
+	if (auto const restored{restore(snapshots)}; false == restored.empty())
+		return std::format("{}; {}", failure, restored);
+	return failure;
+}
+
+std::string MapStore::takeTexts(std::vector<std::pair<std::string, std::string>> const &texts, Edits &edits) const {
 	for (auto const &[name, text] : texts) {
 		if (false == m_scenario.empty() && name == m_scenario) {
 			if (text != *Text(name))
-				scenario = &text;
+				edits.scenario = &text;
 			continue;
 		}
 		auto const place{holder(name)};
@@ -406,7 +506,7 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 			return std::format(R"("{}": the file is held by the packages at more than one place)", name);
 		if (text == *Text(name))
 			continue;
-		auto [entry, added]{edited.try_emplace(place)};
+		auto [entry, added]{edits.packages.try_emplace(place)};
 		if (added)
 			entry->second.first = m_packages[place].package;
 		auto &[package, changed]{entry->second};
@@ -417,31 +517,45 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 		// aren't taken for its source
 		if (auto const file{std::ranges::find(package.files, layer)}; file != package.files.end() && package.stamps.size() == package.files.size())
 			package.stamps[static_cast<std::size_t>(file - package.files.begin())] = {text.size(), 0, world_logic_cache::text_hash(text)};
-		saved.emplace_back(name, &text);
+		edits.saved.emplace_back(name, &text);
 	}
+	return {};
+}
+
+std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) {
+	m_lastWrite.clear();
+	m_textsBefore.clear();
+	// the packages with the texts taken, checked whole before any is written, and the text of the scenario held, stored after them;
+	// nothing is written when it can't be
+	Edits edits;
+	auto &[edited, saved, scenario]{edits};
+	std::string storedAs;
+	if (false == m_scenario.empty() && std::ranges::any_of(texts, [this](auto const &entry) { return entry.first == m_scenario; })) {
+		if (auto const failure{scenarioOnDisk()}; false == failure.empty())
+			return failure;
+	}
+	if (auto const failure{takeTexts(texts, edits)}; false == failure.empty())
+		return failure;
 	std::vector<Snapshot> snapshots;
 	for (auto &[place, entry] : edited) {
 		auto &[package, changed]{entry};
 		if (changed.empty())
 			continue;
-		if (auto const failure{writePackage(place, std::move(package), changed, snapshots)}; false == failure.empty()) {
-			// what this call wrote goes back as it was, byte for byte, so no package is left with a part of the save
-			if (auto const restored{restore(snapshots)}; false == restored.empty())
-				return std::format("{}; {}", failure, restored);
-			return failure;
-		}
+		// what this call wrote goes back as it was, byte for byte, so no package is left with a part of the save
+		if (auto const failure{writePackage(place, std::move(package), changed, snapshots)}; false == failure.empty())
+			return undone(failure, snapshots);
 		written.push_back(m_packages[place].folder);
 	}
 	if (scenario != nullptr) {
-		if (auto const failure{writeScenario(*scenario, snapshots)}; false == failure.empty()) {
-			if (auto const restored{restore(snapshots)}; false == restored.empty())
-				return std::format("{}; {}", failure, restored);
-			return failure;
-		}
+		if (auto const failure{writeScenario(*scenario, snapshots, storedAs)}; false == failure.empty())
+			return undone(failure, snapshots);
 		saved.emplace_back(m_scenario, scenario);
 	}
 	if (snapshots.empty())
 		return {};
+	m_storedAsBefore = m_storedAs;
+	if (scenario != nullptr)
+		m_storedAs = std::move(storedAs);
 	std::scoped_lock const lock{m_textsLock};
 	m_lastWrite = std::move(snapshots);
 	m_textsBefore = m_texts;
@@ -457,6 +571,8 @@ std::string MapStore::TakeBack() {
 	if (snapshots.empty())
 		return {};
 	auto const failure{restore(snapshots)};
+	m_storedAs = std::move(m_storedAsBefore);
+	m_storedAsBefore.reset();
 	std::scoped_lock const lock{m_textsLock};
 	m_texts = std::move(m_textsBefore);
 	m_textsBefore.clear();
@@ -468,11 +584,32 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 	std::filesystem::path const root{folder};
 	// the bytes of the files the write replaces, and a copy of the package file as the editor found it, beside it
 	Snapshot snapshot{place, m_packages[place].package, {}};
-	snapshot.files.emplace_back(root / packageFile, readBytes(root / packageFile));
-	for (auto const &[surroundings, region] : changed) {
-		std::filesystem::path const name{surroundings ? world_source::surroundings_file_name(region, package.binary) : world_source::region_file_name(region, package.binary)};
-		snapshot.files.emplace_back(root / name, readBytes(root / name));
+	// nothing is written where the files can't all be taken back
+	if (auto const failure{snapshotFile(root / packageFile, snapshot.files)}; false == failure.empty())
+		return std::format(R"(the package "{}" isn't saved, its files can't be kept for a take-back: {})", folder, failure);
+	// written whole in the newest version, whatever eu07.ini says, where it was of an older one (a region file of one included): then
+	// every file of it can change, the files of the text form go
+	std::optional<std::uint32_t> was;
+	if (world_source::PackageFile found; snapshot.files.front().second.has_value() && world_source::ReadPackageFile(*snapshot.files.front().second, found).empty())
+		was = static_cast<std::uint32_t>(found.version);
+	auto const whole{olderPackage(root, package, was, changed)};
+	package.binary = true;
+	package.newest = true;
+	std::string unkept;
+	if (whole) {
+		snapshot.whole = root;
+		unkept = snapshotFolder(root, snapshot.files);
 	}
+	else {
+		for (auto const &[surroundings, region] : changed) {
+			std::filesystem::path const name{surroundings ? world_source::surroundings_file_name(region, true) : world_source::region_file_name(region, true)};
+			unkept = snapshotFile(root / name, snapshot.files);
+			if (false == unkept.empty())
+				break;
+		}
+	}
+	if (false == unkept.empty())
+		return std::format(R"(the package "{}" isn't saved, its files can't be kept for a take-back: {})", folder, unkept);
 	if (false == m_backedUp.contains(place)) {
 		if (auto const &bytes{snapshot.files.front().second}; false == bytes.has_value() || false == WriteFileWhole(backupName(root), *bytes))
 			return std::format(R"(the copy of the package file of "{}" can't be made)", folder);
@@ -485,6 +622,7 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 	snapshots.push_back(std::move(snapshot));
 	if (auto const failure{world_source::write(folder, package, nullptr, &changed)}; false == failure.empty())
 		return std::format(R"(the package "{}" can't be written: {})", folder, failure);
+	world_source::LogNewerVersion("package", folder, was, world_source_binary::package_type);
 	m_packages[place].package = std::move(package);
 	return {};
 }
@@ -493,8 +631,10 @@ std::string MapStore::scenarioOnDisk() const {
 	if (std::error_code error; std::filesystem::exists(FileOnDisk(m_sceneryFolder + m_scenario), error))
 		return std::format(R"(the scenario file "{}" is there again; open the scenery anew)", m_scenario);
 	std::string now;
-	if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario)), now)
-	    || world_source::LfLineEnds(now) != world_source::LfLineEnds(*Text(m_scenario)))
+	// as the last save of the editor stored it, or as it was read
+	if (auto const expected{m_storedAs.has_value() ? *m_storedAs : *Text(m_scenario)};
+	    false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario)), now)
+	    || world_source::LfLineEnds(now) != world_source::LfLineEnds(expected))
 		return std::format(R"(the stored scenario of "{}" was changed outside of the editor since the scenery was loaded)", m_scenario);
 	return {};
 }
@@ -511,9 +651,9 @@ std::optional<std::vector<std::string>> MapStore::storedFiles(std::optional<std:
 	return files;
 }
 
-std::string MapStore::writeScenario(std::string const &text, std::vector<Snapshot> &snapshots) {
+std::string MapStore::writeScenario(std::string const &text, std::vector<Snapshot> &snapshots, std::string &storedAs) {
 	auto const stored{FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario))};
-	auto const indexFile{FileOnDisk(scenario_index::FileName(m_sceneryFolder, m_scenario))};
+	std::filesystem::path const indexFile{FileOnDisk(scenario_index::FileName(m_sceneryFolder, m_scenario))};
 	std::vector<world_source::stored_run> runs;
 	if (auto const failure{world_source::StoredScenarioRuns(stored, runs)}; false == failure.empty())
 		return failure;
@@ -530,15 +670,17 @@ std::string MapStore::writeScenario(std::string const &text, std::vector<Snapsho
 				bytes = text;
 				return true;
 			}
-			return world_source::ScenarioText(m_sceneryFolder, name, [](std::string const &path) { return FileOnDisk(path); }, bytes);
+			return world_source_paths::Inside(name) && world_source::ScenarioText(m_sceneryFolder, name, [](std::string const &path) { return FileOnDisk(path); }, bytes);
 		}};
 		if (auto const failure{scenario_index::Make(m_scenario, reader, earlier.held, &earlier, index)}; false == failure.empty())
 			return std::format(R"(the index of "{}" can't be made: {})", m_scenario, failure);
 		index.stored = storedFiles(earlier.stored);
 	}
 	Snapshot snapshot{noPackage, {}, {}};
-	snapshot.files.emplace_back(stored, readBytes(stored));
-	snapshot.files.emplace_back(indexFile, readBytes(indexFile));
+	for (auto const &file : {std::filesystem::path{stored}, indexFile}) {
+		if (auto const failure{snapshotFile(file, snapshot.files)}; false == failure.empty())
+			return std::format(R"(the scenario "{}" isn't saved, its files can't be kept for a take-back: {})", m_scenario, failure);
+	}
 	if (false == m_scenarioBackedUp) {
 		auto backup{stored};
 		backup += ".bak";
@@ -548,8 +690,13 @@ std::string MapStore::writeScenario(std::string const &text, std::vector<Snapsho
 	}
 	snapshots.push_back(std::move(snapshot));
 	world_source::write_counts counts;
-	if (auto const failure{world_source::StoreScenario(stored, m_scenario, text, runs, counts)}; false == failure.empty())
+	// binary as it was read, whatever eu07.ini says: its statements as records, in the newest version
+	auto const was{world_source_binary::FileHeaderVersion(std::filesystem::path{stored}, world_source_binary::scenario_type)};
+	if (auto const failure{world_source::StoreScenario(stored, m_scenario, text, runs, counts, world_source::StoredRecords::newest)}; false == failure.empty())
 		return failure;
+	world_source::LogNewerVersion("stored scenario", m_scenario, was, world_source_binary::scenario_type);
+	if (false == world_source::ReadStoredFile(stored, storedAs))
+		return std::format(R"(the stored scenario of "{}" can't be read back)", m_scenario);
 	if (indexed) {
 		if (auto const failure{scenario_index::Write(indexFile, index)}; false == failure.empty())
 			return failure;
@@ -559,10 +706,18 @@ std::string MapStore::writeScenario(std::string const &text, std::vector<Snapsho
 
 std::string MapStore::restore(std::vector<Snapshot> &snapshots) {
 	std::string failures;
-	for (auto &[place, package, files] : snapshots) {
+	// a wait of its own, though the write may have used up its wait on a file held: the take-back matters more
+	RenameWait wait;
+	for (auto &[place, package, files, whole] : snapshots) {
+		// the files a write of a package whole made, which weren't there before
+		if (false == whole.empty())
+			failures += removeMade(whole, files, wait);
 		// the package file last, over the files of its regions as they were
 		for (auto file{files.rbegin()}; file != files.rend(); ++file) {
-			if (auto const failure{putBytes(file->first, file->second)}; false == failure.empty())
+			// a file which holds its bytes still is left alone: one held by another program isn't reported for nothing
+			if (holds(file->first, file->second))
+				continue;
+			if (auto const failure{putBytes(file->first, file->second, wait)}; false == failure.empty())
 				failures += failure + "; ";
 		}
 		if (place != noPackage)
@@ -606,7 +761,7 @@ std::string MapStore::Export(std::filesystem::path const &scenario, std::filesys
 	++files;
 	for (auto const &[folder, package] : m_packages) {
 		for (auto const &[layer, text] : ExportLayers(package)) {
-			if (auto const failure{writeText(target / relative(m_sceneryFolder, layer), text)}; false == failure.empty())
+			if (auto const failure{exportText(target, relative(m_sceneryFolder, layer), text)}; false == failure.empty())
 				return failure;
 			++files;
 		}
@@ -616,12 +771,12 @@ std::string MapStore::Export(std::filesystem::path const &scenario, std::filesys
 		std::scoped_lock const lock{m_storedLock};
 		stored = m_stored;
 	}
-	for (auto const &name : stored) {
+	for (auto const &storedName : stored) {
 		// as the load read it (read_stored_file()): a template a record named from its definition, the rest from its stored file
-		if (false == world_source_prefab::ReadNoted(m_sceneryFolder, m_sceneryFolder + name, [](std::string const &path) { return FileOnDisk(path); }, bytes)
-		    && false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + name)), bytes))
-			return std::format(R"(the stored file of "{}" can't be read)", name);
-		if (auto const failure{writeText(target / relative(m_sceneryFolder, name), bytes)}; false == failure.empty())
+		if (false == world_source_prefab::ReadNoted(m_sceneryFolder, m_sceneryFolder + storedName, [](std::string const &path) { return FileOnDisk(path); }, bytes)
+		    && false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + storedName)), bytes))
+			return std::format(R"(the stored file of "{}" can't be read)", storedName);
+		if (auto const failure{exportText(target, relative(m_sceneryFolder, storedName), bytes)}; false == failure.empty())
 			return failure;
 		++files;
 	}

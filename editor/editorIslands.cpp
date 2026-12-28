@@ -48,14 +48,14 @@ rect make(glm::vec2 const Min, glm::vec2 const Size)
 struct frame
 {
 	float s;
-	float gap;
+	float spacing;
 	float left;
 	float top;
 	float right;
 	float bottom;
 
 	explicit frame(input const &In)
-	    : s{In.scale}, gap{editor_islands::gap * In.scale}, left{In.work_min.x + margin * In.scale}, top{In.work_min.y + margin * In.scale}, right{std::max(left, In.work_max.x - margin * In.scale)},
+	    : s{In.scale}, spacing{gap * In.scale}, left{In.work_min.x + margin * In.scale}, top{In.work_min.y + margin * In.scale}, right{std::max(left, In.work_max.x - margin * In.scale)},
 	      bottom{std::max(top, In.work_max.y - margin * In.scale)}
 	{
 	}
@@ -81,11 +81,11 @@ void lay_column(layout &Layout, input const &In, frame const &F, glm::vec2 const
 {
 	auto const height{std::max(0.0f, Bottom - Top.y)};
 	auto const least{std::min(tool_least * F.s, height)};
-	auto const most{std::max(least, std::min(height * tool_share, height - F.gap - inspector_least * F.s))};
+	auto const most{std::max(least, std::min(height * tool_share, height - F.spacing - inspector_least * F.s))};
 	auto const wanted{In.tool_content > 0.0f ? In.tool_content : tool_first * F.s};
 	auto const tool{std::clamp(wanted, least, most)};
 	Layout.tool = make(Top, {Width, tool});
-	auto const inspector{Top.y + tool + F.gap};
+	auto const inspector{Top.y + tool + F.spacing};
 	Layout.inspector = make({Top.x, std::min(inspector, Bottom)}, {Width, Bottom - inspector});
 }
 
@@ -102,9 +102,9 @@ void lay_tray(layout &Layout, input const &In, frame const &F, glm::vec2 const S
 		Layout.bank = make({left, top}, {width, height});
 		return;
 	}
-	auto const bank{std::floor(std::max(0.0f, width - F.gap) * bank_share)};
+	auto const bank{std::floor(std::max(0.0f, width - F.spacing) * bank_share)};
 	Layout.bank = make({left, top}, {bank, height});
-	auto const sets{left + bank + F.gap};
+	auto const sets{left + bank + F.spacing};
 	Layout.sets = make({std::min(sets, right), top}, {right - sets, height});
 }
 
@@ -118,23 +118,23 @@ layout compute(input const &In)
 	// a row high, or as high as it was drawn with its tools in more rows
 	auto const capsule{std::min(std::max(capsule_height * f.s, In.capsule_height), f.height())};
 	result.capsule = make({f.left, f.top}, {std::min(In.capsule_width, f.width()), capsule});
-	auto const belowcapsule{std::min(f.top + capsule + f.gap, f.bottom)};
+	auto const belowcapsule{std::min(f.top + capsule + f.spacing, f.bottom)};
 	result.rail = make({f.left, belowcapsule}, {std::min(rail_width * f.s, f.width()), std::min(rail_height * f.s, f.bottom - belowcapsule)});
-	auto const besiderail{std::min(result.rail.max.x + f.gap, f.right)};
+	auto const besiderail{std::min(result.rail.max.x + f.spacing, f.right)};
 	// the column on the right, under the capsule if the capsule would reach into it
 	auto const width{column_width(f, besiderail)};
 	auto const columnleft{f.right - width};
-	result.column_below_capsule = result.capsule.max.x + f.gap > columnleft;
+	result.column_below_capsule = result.capsule.max.x + f.spacing > columnleft;
 	auto const columntop{result.column_below_capsule ? belowcapsule : f.top};
 	// the tray between the rail and the column; where that's too narrow, under the column too, the column stopping above it
-	auto const betweenright{std::max(besiderail, columnleft - f.gap)};
+	auto const betweenright{std::max(besiderail, columnleft - f.spacing)};
 	result.tray_full_width = In.tray && betweenright - besiderail < tray_least_width * f.s;
 	auto columnbottom{f.bottom};
 	auto freebottom{f.bottom};
 	if (In.tray)
 	{
 		lay_tray(result, In, f, {besiderail, result.tray_full_width ? f.right : betweenright}, belowcapsule);
-		freebottom = std::max(belowcapsule, result.bank.min.y - f.gap);
+		freebottom = std::max(belowcapsule, result.bank.min.y - f.spacing);
 		if (result.tray_full_width)
 			columnbottom = std::max(columntop, freebottom);
 	}

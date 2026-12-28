@@ -20,9 +20,9 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/linebreaker.h"
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
+#include "vehicle/pantographselector.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -235,7 +235,7 @@ void TTrain::OnCommand_pantographlowerall(TTrain *Train, command_data const &Com
 
 	if (Train->ggPantAllDownButton.SubModel == nullptr)
 	{
-		// TODO: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
+		// GE#625: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
 		if (Command.action == GLFW_PRESS)
 		{
 			WriteLog("Lower All Pantographs switch is missing, or wasn't defined");
@@ -304,9 +304,7 @@ void TTrain::OnCommand_pantographtoggleselected(TTrain *Train, command_data cons
 
 	if (Command.action == GLFW_PRESS)
 	{
-		// recalculate pantograph state (hujhujhuj)
-		Train->change_pantograph_selection(1);
-		Train->change_pantograph_selection(-1);
+		pantograph_selector::selected_switch_pressed(*Train->occupied, Train->cab_to_end(), Train->m_controlmapper.contains("pantselect_sw:"), Train->m_controlmapper.contains("pantvalves_sw:"));
 
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const state{Train->pantographUnit->pantographAir.valve.is_enabled || Train->pantographUnit->pantographAir.valve.is_active}; // fallback for impulse switches
@@ -407,20 +405,7 @@ void TTrain::OnCommand_pantographlowerselected(TTrain *Train, command_data const
 
 void TTrain::update_pantograph_valves()
 {
-	using enum VehicleEnd;
-	using operation_t::enable;
-	using operation_t::disable;
-
-	auto const &presets{occupied->pantographCircuit.presets.first};
-	auto const &selection{occupied->pantographCircuit.presets.second[cab_to_end()]};
-
-	auto const preset{presets[selection] - '0'};
-	auto const swapends{cab_to_end() != front};
-	// check desired states for both pantographs; value: whether the pantograph should be raised
-	auto const frontstate{preset & (swapends ? 2 : 1)};
-	auto const rearstate{preset & (swapends ? 1 : 2)};
-	occupied->OperatePantographValve(front, frontstate ? enable : disable);
-	occupied->OperatePantographValve(rear, rearstate ? enable : disable);
+	pantograph_selector::set_valves(*occupied, cab_to_end());
 }
 
 void TTrain::change_pantograph_selection(int const Change)

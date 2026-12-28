@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14grass.h"
 #include "utilities/Logs.h"
+#include "utilities/bytes.h"
 
 namespace vk14
 {
@@ -36,7 +37,7 @@ void grass_field::destroy()
 	m_resources = nullptr;
 }
 
-std::shared_ptr<image> grass_field::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, char const *Name) const
+std::shared_ptr<image> grass_field::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::span<std::byte const> const Data, char const *Name) const
 {
 	image_desc desc;
 	desc.format = Format;
@@ -48,7 +49,7 @@ std::shared_ptr<image> grass_field::make_image(VkFormat const Format, std::uint3
 		ErrorLog(std::string("heightmap terrain: no gpu image for the ") + Name);
 		return nullptr;
 	}
-	if (false == m_resources->uploads->upload(result, Data, Size, {{0, {Width, Height, 1}}}, false))
+	if (false == m_resources->uploads->upload(result, Data.data(), Data.size(), {{0, {Width, Height, 1}}}, false))
 	{
 		return nullptr;
 	}
@@ -63,7 +64,7 @@ void grass_field::gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &Sou
 	}
 	auto &chunk{m_chunks[Id]};
 	auto const side{static_cast<std::uint32_t>(Source.cells + 1)};
-	chunk.images[0] = make_image(VK_FORMAT_R32_SFLOAT, side, side, Source.heights, static_cast<VkDeviceSize>(side) * side * sizeof(float), "grass heights");
+	chunk.images[0] = make_image(VK_FORMAT_R32_SFLOAT, side, side, bytes_of(Source.heights, static_cast<std::size_t>(side) * side * sizeof(float)), "grass heights");
 	chunk.samplers[0] = m_resources->sampling->clamp_nearest;
 
 	// the densities of the kinds side by side, as the channels of a texel
@@ -76,12 +77,12 @@ void grass_field::gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &Sou
 	for (std::size_t kind = 0; kind < kinds; ++kind)
 		for (std::size_t i = 0; i < plane; ++i)
 			texels[i * 4 + kind] = Source.density[kind * plane + i];
-	chunk.images[1] = make_image(VK_FORMAT_R8G8B8A8_UNORM, samples, samples, texels.data(), texels.size(), "grass densities");
+	chunk.images[1] = make_image(VK_FORMAT_R8G8B8A8_UNORM, samples, samples, std::as_bytes(std::span{texels}), "grass densities");
 	chunk.samplers[1] = m_resources->sampling->clamp_linear;
 
 	std::uint8_t const none{0};
 	auto const holeside{static_cast<std::uint32_t>((Source.holes > 0 && Source.hole_mask != nullptr) ? Source.holes + 1 : 1)};
-	chunk.images[2] = make_image(VK_FORMAT_R8_UNORM, holeside, holeside, holeside > 1 ? Source.hole_mask : &none, static_cast<VkDeviceSize>(holeside) * holeside, "grass holes");
+	chunk.images[2] = make_image(VK_FORMAT_R8_UNORM, holeside, holeside, bytes_of(holeside > 1 ? Source.hole_mask : &none, static_cast<std::size_t>(holeside) * holeside), "grass holes");
 	chunk.samplers[2] = m_resources->sampling->clamp_linear;
 	// the table is made when the chunk is drawn
 	chunk.images[3].reset();
@@ -152,7 +153,7 @@ grass_field::chunk_images const *grass_field::images(chunk_draw const &Draw)
 		auto map{chunk.images[3]};
 		if (map == nullptr)
 		{
-			map = make_image(VK_FORMAT_R32G32B32A32_SFLOAT, 4, 9, table.data(), sizeof(table), "grass kinds");
+			map = make_image(VK_FORMAT_R32G32B32A32_SFLOAT, 4, 9, std::as_bytes(std::span{table}), "grass kinds");
 		}
 		else if (false == m_resources->uploads->upload(map, table.data(), sizeof(table), {{0, {4, 9, 1}}}, false))
 		{

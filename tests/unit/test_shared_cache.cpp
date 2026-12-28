@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
@@ -31,6 +32,11 @@ constexpr std::uint64_t sourceA { 0x0123'4567'89AB'CDEFULL };
 constexpr std::uint64_t sourceB { 0x0FED'CBA9'8765'4321ULL };
 constexpr std::uint64_t sourceNew { 0xFEDC'BA98'7654'3210ULL };
 
+// the cache of a test couldn't be written
+struct cache_not_written : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 // a cache of the shapes of one section whose only shape has as many source vertices as the variant, with the source hash given
 void writeShapes( std::ostream &output, std::uint32_t const variant, std::uint64_t const source ) {
     shape_blocks::SectionBlock block;
@@ -38,11 +44,11 @@ void writeShapes( std::ostream &output, std::uint32_t const variant, std::uint64
     std::vector<std::pair<world_geometry::tile_id, shape_blocks::SectionBlock>> blocks;
     blocks.emplace_back( *shape_blocks::SectionTile( 6, 250, 250 ), std::move( block ) );
     if( auto const failure { shape_blocks::Write( output, blocks, { "grass" }, engine, source ) }; false == failure.empty() ) {
-        throw std::runtime_error( failure );
+        throw cache_not_written( failure );
     }
 }
 
-shared_cache::Writer shapes( std::uint32_t const variant ) {
+std::function<void( std::ostream & )> shapes( std::uint32_t const variant ) {
     return [ variant ]( std::ostream &output ) { writeShapes( output, variant, 0 ); };
 }
 
@@ -248,7 +254,7 @@ TEST_CASE( "shared cache: the editor re-stamps the index of the scenario saved, 
         contents.header.layer = world_cache::layer_kind::terrain_heights;
         contents.header.engine_hash = engine;
         if( auto const failure { world_cache::write( output, contents ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw cache_not_written( failure );
         } }, sharedHeights ).empty() );
     auto const sharedBytes { read( shared ) };
     auto const heightsBytes { read( sharedHeights ) };

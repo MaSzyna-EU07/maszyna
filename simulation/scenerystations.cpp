@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/scenerystations.h"
 
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/stationnames.h"

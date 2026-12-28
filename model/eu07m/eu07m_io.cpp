@@ -379,7 +379,7 @@ class file_reader {
 	bool read_streams(std::vector<section_entry> const &Sections, model &Model);
 	template <typename Type_> bool unpack_into(section_entry const &Entry, std::vector<Type_> &Output, stream_codec Codec);
 	bool unzstd(section_entry const &Entry, std::size_t Limit, std::vector<std::byte> &Output);
-	bool decode(section_entry const &Entry, std::span<std::byte const> Encoded, void *Output, std::size_t Element, stream_codec Codec);
+	bool decode(section_entry const &Entry, std::span<std::byte const> Encoded, std::span<std::byte> Output, std::size_t Element, stream_codec Codec);
 	bool fail(std::string Error) {
 		m_error = std::move(Error);
 		return false;
@@ -470,11 +470,11 @@ bool file_reader::unzstd(section_entry const &Entry, std::size_t const Limit, st
 	return true;
 }
 
-bool file_reader::decode(section_entry const &Entry, std::span<std::byte const> const Encoded, void *const Output, std::size_t const Element, stream_codec const Codec) {
+bool file_reader::decode(section_entry const &Entry, std::span<std::byte const> const Encoded, std::span<std::byte> const Output, std::size_t const Element, stream_codec const Codec) {
 	auto const count{static_cast<std::size_t>(Entry.size) / Element};
 	auto const *data{reinterpret_cast<unsigned char const *>(Encoded.data())};
-	if (auto const result{Codec == stream_codec::vertices ? meshopt_decodeVertexBuffer(Output, count, Element, data, Encoded.size())
-	                                                      : meshopt_decodeIndexSequence(Output, count, Element, data, Encoded.size())};
+	if (auto const result{Codec == stream_codec::vertices ? meshopt_decodeVertexBuffer(Output.data(), count, Element, data, Encoded.size())
+	                                                      : meshopt_decodeIndexSequence(Output.data(), count, Element, data, Encoded.size())};
 	    result != 0)
 		return fail(std::format("section {} doesn't decode to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	return true;
@@ -498,7 +498,7 @@ template <typename Type_> bool file_reader::unpack_into(section_entry const &Ent
 			return false;
 		auto const encoded{(Entry.flags & section_flags::zstd) != 0 ? std::span<std::byte const>{unpacked} : stored};
 		Output.resize(count);
-		return decode(Entry, encoded, Output.data(), sizeof(Type_), Codec);
+		return decode(Entry, encoded, std::as_writable_bytes(std::span{Output}), sizeof(Type_), Codec);
 	}
 	if ((Entry.flags & section_flags::zstd) == 0) {
 		if (Entry.stored_size != Entry.size)
@@ -813,7 +813,7 @@ read_result file_reader::run_file(std::string const &Path, model &Model, read_op
 	options.verify_hash = false;
 	std::array<std::byte, sizeof(file_header)> head{};
 	auto const headsize{static_cast<std::size_t>(std::min<std::uint64_t>(file.size(), head.size()))};
-	if (false == file.read(0, headsize, head.data()))
+	if (false == file.read(0, std::span{head}.first(headsize)))
 		return {false, "the file can't be read"};
 	file_reader start{std::span<std::byte const>{head}.first(headsize), 0, file.size(), options};
 	file_header header;
@@ -823,7 +823,7 @@ read_result file_reader::run_file(std::string const &Path, model &Model, read_op
 	if (header.toc_offset > header.file_size || tablesize > header.file_size - header.toc_offset)
 		return {false, "the list of the sections lies outside the file"};
 	std::vector<std::byte> table(static_cast<std::size_t>(tablesize));
-	if (false == file.read(header.toc_offset, table.size(), table.data()))
+	if (false == file.read(header.toc_offset, table))
 		return {false, "the file can't be read"};
 	file_reader list{table, header.toc_offset, header.file_size, options};
 	std::vector<section_entry> sections;
@@ -842,7 +842,7 @@ read_result file_reader::run_file(std::string const &Path, model &Model, read_op
 	if (first > last)
 		first = last;
 	std::vector<std::byte> window(static_cast<std::size_t>(last - first));
-	if (false == file.read(first, window.size(), window.data()))
+	if (false == file.read(first, window))
 		return {false, "the file can't be read"};
 	file_reader reader{window, first, header.file_size, options};
 	return reader.read_sections(header, sections, Model);

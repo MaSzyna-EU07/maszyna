@@ -16,7 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "scene/scene.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
@@ -325,9 +326,10 @@ powerpole_node *power_editor::create_pole(powerline::PoleEntry const &Entry)
 	{
 		data.name = std::format("powerpole_{}", ++counter);
 	} while (simulation::PowerPoles.find(data.name) != nullptr || simulation::Instances.find(data.name) != nullptr);
-	auto *pole{new powerpole_node(data)};
-	pole->Define(Entry);
-	pole->mark_dirty();
+	auto made{std::make_unique<powerpole_node>(data)};
+	made->Define(Entry);
+	made->mark_dirty();
+	auto *pole{made.release()};
 	simulation::PowerPoles.insert(pole);
 	pole->Show();
 	m_undo.push_back({.group = m_group, .pole = pole, .created = true});
@@ -345,9 +347,10 @@ powerline_node *power_editor::create_line(powerline::LineDefinition const &Line)
 	{
 		data.name = std::format("powerline_{}", ++counter);
 	} while (simulation::PowerLines.find(data.name) != nullptr);
-	auto *line{new powerline_node(data)};
-	line->Define(Line);
-	line->mark_dirty();
+	auto made{std::make_unique<powerline_node>(data)};
+	made->Define(Line);
+	made->mark_dirty();
+	auto *line{made.release()};
 	simulation::PowerLines.insert(line);
 	line->Show(Global.AirTemperature);
 	m_undo.push_back({.group = m_group, .line = line, .created = true});
@@ -1052,8 +1055,8 @@ bool power_editor::command(editor_commands::command const Id)
 	if (Id != power_pole && Id != power_wire)
 		return false;
 	// from a menu, elsewhere: the power lines become the field of work
-	if (false == e.m_power_open)
-		e.choose_work_area(editor_mode::work_area::power);
+	if (false == e.power_open())
+		e.choose_work_area(WorkArea::power);
 	switch (Id)
 	{
 	case power_pole:
@@ -1226,8 +1229,8 @@ bool power_editor::pick_instance(scene::basic_node const *Node)
 	auto const found{std::ranges::find_if(poles, [Node](powerpole_node const *Pole) { return Pole->Model() == Node && false == Pole->editorRemoved; })};
 	if (found == poles.end())
 		return false;
-	if (false == e.m_power_open)
-		e.choose_work_area(editor_mode::work_area::power);
+	if (false == e.power_open())
+		e.choose_work_area(WorkArea::power);
 	choose_page(page::low);
 	choose_tool(tool::select);
 	select(*found, nullptr);
@@ -1921,7 +1924,7 @@ bool power_editor::selftest_choice(std::string_view const Command, std::istrings
 		Words >> back;
 		auto const &poles{simulation::PowerPoles.sequence()};
 		auto const *pole{back >= 1 && back <= poles.size() ? poles[poles.size() - back] : nullptr};
-		auto const picked{pole != nullptr && e.power_pick_instance(pole->Model())};
+		auto const picked{pole != nullptr && pick_instance(pole->Model())};
 		WriteLog(format("SELFTEST powerpick: %s, %s", pole != nullptr ? pole->name().c_str() : "none", picked ? "selected" : "not taken"));
 		return true;
 	}
@@ -2050,89 +2053,4 @@ void power_editor::render_line_selection(powerline_node &Line)
 	if (ImGui::Button(STR_C("Delete")))
 		delete_selected();
 	ImGui::EndDisabled();
-}
-
-// --- editor_mode: the fixed hooks ---
-
-power_editor &editor_mode::power_tool()
-{
-	if (false == static_cast<bool>(m_power_editor))
-		m_power_editor = std::make_shared<power_editor>(*this);
-	return *m_power_editor;
-}
-
-void editor_mode::power_update()
-{
-	power_tool().update();
-}
-
-void editor_mode::power_click()
-{
-	power_tool().click();
-}
-
-void editor_mode::render_power_tool_options()
-{
-	power_tool().render_tool_options();
-}
-
-void editor_mode::render_power_selection()
-{
-	power_tool().render_selection();
-}
-
-bool editor_mode::power_delete_selected()
-{
-	return power_tool().delete_selected();
-}
-
-bool editor_mode::power_pick_instance(scene::basic_node const *Node)
-{
-	return power_tool().pick_instance(Node);
-}
-
-bool editor_mode::power_undo()
-{
-	return power_tool().undo();
-}
-
-bool editor_mode::power_has_undo() const
-{
-	return m_power_editor && m_power_editor->has_undo();
-}
-
-bool editor_mode::power_on_key(int const Key, int const Action, int const Mods)
-{
-	return power_tool().on_key(Key, Action, Mods);
-}
-
-bool editor_mode::power_command(editor_commands::command const Id)
-{
-	return power_tool().command(Id);
-}
-
-int editor_mode::power_page() const
-{
-	return m_power_editor ? static_cast<int>(m_power_editor->m_page) : 0;
-}
-
-void editor_mode::power_choose_page(int const Page)
-{
-	power_tool().choose_page(static_cast<power_editor::page>(Page));
-}
-
-int editor_mode::power_tool_index() const
-{
-	return m_power_editor ? static_cast<int>(m_power_editor->m_tool) : static_cast<int>(power_editor::tool::pole);
-}
-
-void editor_mode::power_choose_tool(int const Tool)
-{
-	power_tool().choose_tool(static_cast<power_editor::tool>(Tool));
-}
-
-void editor_mode::power_leave() const
-{
-	if (m_power_editor)
-		m_power_editor->leave();
 }

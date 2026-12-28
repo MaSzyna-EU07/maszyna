@@ -1,0 +1,108 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "scratch.h"
+#include "utilities/parser.h"
+#include "world/worldsource.h"
+#include "world/worldsourcebinary.h"
+#include "world/worldsourcelimits.h"
+#include "zstd.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// broken files of a scenery: each ends with its reason, within the limits of world/worldsourcelimits.h
+
+namespace {
+
+std::size_t words(cParser &parser) {
+	std::size_t count{0};
+	while (false == parser.getToken<std::string>().empty())
+		++count;
+	return count;
+}
+
+} // namespace
+
+TEST_CASE("a file which unpacks to far more than it holds is refused before the memory for it is taken") {
+	// 256 MiB of zeros in frames of 1 MiB, as a writer makes them: a few kilobytes
+	constexpr std::size_t frame{1u << 20};
+	constexpr std::uint64_t frames{256};
+	std::string const zeros(frame, '\0');
+	std::string packed(ZSTD_compressBound(frame), '\0');
+	packed.resize(ZSTD_compress(packed.data(), packed.size(), zeros.data(), zeros.size(), 3));
+	world_source_binary::FieldWriter header;
+	header.U32(world_source_binary::file_magic);
+	header.U32(world_source_binary::region_type);
+	header.U32(world_source_binary::version);
+	header.U32(0);
+	header.U64(frames * frame);
+	auto file{header.Bytes()};
+	for (std::uint64_t index = 0; index < frames; ++index)
+		file += packed;
+	CHECK(file.size() < 64 * 1024);
+	std::string fields;
+	CHECK_FALSE(world_source_binary::Unpack(file, world_source_binary::region_type, fields).empty());
+	CHECK(fields.capacity() < frame);
+}
+
+TEST_CASE("a file which includes itself, or two one another, end") {
+	test::scratch_folder const folder{"limits_include"};
+	static_cast<void>(folder.write("a.scm", "one\ninclude a.scm end\ntwo\n"));
+	static_cast<void>(folder.write("b.scm", "one\ninclude c.scm end\n"));
+	static_cast<void>(folder.write("c.scm", "include b.scm end\ntwo\n"));
+	cParser itself{"a.scm", cParser::buffer_FILE, folder.path(), true};
+	// the file and those included in it, each read to its end
+	CHECK(words(itself) == 2 * (world_source_limits::most_include_depth + 1));
+	cParser other{"b.scm", cParser::buffer_FILE, folder.path(), true};
+	CHECK(words(other) == world_source_limits::most_include_depth + 1);
+}
+
+TEST_CASE("files included deeper than those of any scenery are read whole") {
+	test::scratch_folder const folder{"limits_deep"};
+	constexpr int deep{40};
+	for (auto level = 0; level < deep; ++level)
+		static_cast<void>(folder.write(std::format("t{}.inc", level), std::format("(p1)\ninclude t{}.inc (p1) end\n", level + 1)));
+	static_cast<void>(folder.write(std::format("t{}.inc", deep), "(p1)\n"));
+	cParser parser{"include t0.inc a end", cParser::buffer_TEXT, folder.path()};
+	CHECK(words(parser) == deep + 1);
+}
+
+TEST_CASE("a word which each template doubles for the next stays short of its limit") {
+	test::scratch_folder const folder{"limits_doubled_word"};
+	for (auto level = 0; level < 24; ++level)
+		static_cast<void>(folder.write(std::format("t{}.inc", level), std::format("include t{}.inc (p1)(p1) end\n", level + 1)));
+	static_cast<void>(folder.write("t24.inc", "(p1)\n"));
+	cParser parser{"include t0.inc ab end", cParser::buffer_TEXT, folder.path()};
+	auto const word{parser.getToken<std::string>()};
+	CHECK(word.size() > world_source_limits::most_word / 4);
+	CHECK(word.size() <= world_source_limits::most_word);
+}
+
+TEST_CASE("a stored scenario naming a package again and again ends at the limit of its text") {
+	test::scratch_folder const folder{"limits_scenario"};
+	auto const scenery{folder.path("scenery") + "/"};
+	world_source::package package;
+	package.file = scenery + "map/a.scm";
+	package.stands_for = std::string(4 * world_source_limits::mebibyte, ';');
+	package.runs.emplace_back(0, "node -1 0 none model 0 0 0 0 a.t3d none endmodel\n", false, "map/a.scm");
+	package.binary = true;
+	REQUIRE(world_source::write(scenery + "source/a.eu07", package).empty());
+	auto const stored{[&folder, &scenery](std::uint64_t const times) {
+		world_source_binary::FieldWriter fields;
+		fields.Text("a.scn");
+		fields.U64(times);
+		for (std::uint64_t part = 0; part < times; ++part) {
+			fields.U8(1);
+			fields.Text("source/a.eu07");
+		}
+		static_cast<void>(folder.write("scenery/source/files/a.scn.eu07", world_source_binary::Pack(world_source_binary::scenario_type, {fields.Bytes()})));
+		std::string text;
+		return world_source::ReadStoredFile(scenery + "source/files/a.scn.eu07", text) ? text.size() : 0;
+	}};
+	CHECK(stored(2) == 2 * package.stands_for.size());
+	CHECK(stored(80) == 0);
+}

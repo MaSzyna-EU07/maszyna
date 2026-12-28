@@ -35,4 +35,23 @@ std::string_view DetailOf(Feature const &Of, std::string_view Name);
 // would be joined into a line that turns back; a limit of the turn keeps those apart. Without one any two are joined
 std::vector<Feature> JoinLines(std::vector<Feature> const &Lines, double MostTurn = std::numbers::pi);
 
+// areas as one closed outline: their rings one after another, joined by lines there and back, which neither add to its area nor
+// change what's inside it by the even-odd rule. The holes go the other way round than the outer rings
+std::vector<glm::dvec2> OneOutline(std::vector<std::vector<std::vector<glm::dvec2>>> const &Areas);
+
+// places along a line the step apart, as near to it as makes them even; the first and the last are half of it from the ends, so
+// lines going on from one another keep it. A line shorter than half the step has none
+std::vector<glm::dvec2> PlacesAlong(std::vector<glm::dvec2> const &Line, double Step);
+
+// how the rows of an area are turned [rad]: along the longer side of the smallest rectangle round its outer ring
+double RowTurn(std::vector<glm::dvec2> const &Ring);
+
+// the rows of an area, its rings each closed: straight lines turned as given, Between them, where they're inside it. They don't
+// depend on where the area begins, so the rows of the parts it was cut into go on from one another
+std::vector<std::vector<glm::dvec2>> RowsWithin(std::vector<std::vector<glm::dvec2>> const &Rings, double Turn, double Between);
+
+// places of a clump round a point, about the step apart; the first of them is the point itself when it's the only one.
+// Turn [rad]: how the clump is turned, so that not all of them look the same
+std::vector<glm::dvec2> PlacesRound(glm::dvec2 const &Point, std::size_t Count, double Step, double Turn);
+
 } // namespace geo_data

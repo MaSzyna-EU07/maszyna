@@ -375,7 +375,7 @@ class srk_tool final : public editor_tool
 		++m_status_count;
 	}
 	// the action does nothing: why
-	void refuse(std::string const &Why)
+	void refuse(std::string_view const Why)
 	{
 		m_status = Why;
 		m_status_refused = true;

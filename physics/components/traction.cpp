@@ -12,11 +12,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
 #include "simulation/simulation.h"
+#include "utilities/utilities.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
 #include <charconv>
@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include "physics/components/internal.h"
 #include "physics/components/drive.h"
+#include "physics/components/inverterfrequency.h"
 
 
 double TableInterpolation(std::map<double, double> &Map, double Parameter)
@@ -98,7 +99,7 @@ double physics::Vehicle::Current(double n, double U)
 
 	if (brakes.electrodynamic.on && !FuseFlag && brakes.electrodynamic.type == dbrake_automatic && lowVoltage.Is110vAvailable() && lineBreaker.IsClosed()) // hamowanie EP09   //TUHEX
 	{
-		// TODO: zrobic bardziej uniwersalne nie tylko dla EP09
+		// two motors excited apart, in series on the resistor: of MotorParamTable, DynBrakeRes and the TUHEX_ keys of the vehicle
 		MotorCurrent = -std::max(motor_param(0).fi * (Vadd / (Vadd + motor_param(0).Isat) - motor_param(0).fi0), 0.) * n * 2.0 / brakes.electrodynamic.resistance;
 	}
 	else if (RList[MainCtrlActualPos].Bn == 0 || false == lineContactors.IsClosed())
@@ -241,7 +242,7 @@ void physics::Vehicle::MotorFailuresCheck(double const n)
 // rozruch wysoki (true) albo niski (false)
 bool physics::Vehicle::CurrentSwitch(bool const State)
 {
-	// TBD, TODO: split off shunt mode toggle into a separate command? It doesn't make much sense to have these two together like that
+	// TBD, GE#667: split off shunt mode toggle into a separate command? It doesn't make much sense to have these two together like that
 	// the diesels with a shunt mode have no motor overload relay threshold to switch, the switch sets their shunt mode alone.
 	// MaxCurrentSwitch() takes any change of the setting, so asked first it took the first move of the switch (eu07/maszyna#497)
 	if (true == ShuntModeAllow && (EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric))
@@ -361,7 +362,7 @@ void physics::Vehicle::MotorBlowersCheck(double const Timestep)
 		auto const stop{(Vel < 0.5 && std::abs(Im) < 0.5)};
 		auto const disable{blowerIsDisabled(blower, start, stop, Timestep)};
 		blower.is_active =
-		    // TODO: bind properly power source when ld is in place
+		    // GE#611: bind properly power source when ld is in place
 		    MotorBlowerPowerIsAvailable(blower) // power source
 		    // breaker condition disabled until it's implemented in the class data
 		    //         && ( true == blower.breaker )
@@ -575,7 +576,7 @@ double physics::Vehicle::TractionForce(double dt)
 		eAngleValue = std::fmod(eAngleValue, std::numbers::pi * 2.0);
 	// hunter-091012: przeniesione z if DirActive<>0 (zeby po zejsciu z kierunku dalej spadala predkosc wentylatorow)
 	// wentylatory rozruchowe
-	// TBD, TODO: move this to update, it doesn't exactly have much to do with traction
+	// TBD, GE#667: move this to update, it doesn't exactly have much to do with traction
 	auto const &drive{Drive()};
 	drive.UpdateVentilators(*this, dt);
 	auto const PosRatio{drive.UpdateEnginePower(*this)};
@@ -1058,7 +1059,7 @@ void physics::Vehicle::InductionMotorTractionForce(double dt)
 		InductionMotorSpeedControl(dt);
 		InductionMotorBrakeBlending(ActiveInverters, PosRatio, tmp);
 		// NOTE: the commands to operate the sandbox are likely to conflict with other similar ai decisions
-		// TODO: gather these in single place so they can be resolved together
+		// GE#710: gather these in single place so they can be resolved together
 		if (slippingWheels)
 		{
 			PosRatio = 0;
@@ -1329,7 +1330,7 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 		Vadd = std::max(Vadd * (1.0 - 0.2 * dt), 0.007 * (std::abs(EngineVoltage) - (EnginePowerSource.CollectorParameters.MaxV - 100)));
 	Itot = inductionMotor.state.lineCurrent * (0.01 + std::min(0.99, 0.99 - Vadd));
 
-	EnginePower = abs(inductionMotor.state.torqueCurrent * inductionMotor.state.voltage * nPoweredAxles) / 1000;
+	EnginePower = abs(inductionMotor.state.torqueCurrent * inductionMotor.state.voltage * nPoweredAxles * inductionMotor.inverterRatio) / 1000;
 	// power inverters
 	UpdateInverterFrequency();
 
@@ -1374,17 +1375,11 @@ void physics::Vehicle::UpdateInverterFrequency()
 {
 	auto const tmpV{std::abs(inductionMotor.state.supplyFrequency)};
 	auto const useFFEDList = FFEDListSize > 0 && brakes.electrodynamic.on;
-	auto const list = useFFEDList ? FFEDlist : FFlist;
+	auto const &list = useFFEDList ? FFEDlist : FFlist;
 
 	if (auto const listSize = useFFEDList ? FFEDListSize : FFListSize; listSize > 0 && std::abs(inductionMotor.state.fieldCurrent) > 1.0 && tmpV > 0.0001)
 	{
-
-		int i = 0;
-		while (i < listSize - 1 && list[i + 1].v < tmpV)
-		{
-			++i;
-		}
-		inductionMotor.inverterFrequency = (tmpV - list[i].v) / std::max(1.0, list[i + 1].v - list[i].v) * (list[i + 1].freq - list[i].freq) + list[i].freq;
+		inductionMotor.inverterFrequency = inverter_frequency(list, listSize, tmpV);
 	}
 	else
 	{
@@ -1499,8 +1494,7 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 		    false == equipmentFaults.HasAll(EquipmentFault::differentialRelay))
 	{
 		// NOTE: false means the relay is operational
-		// TODO: cleanup, flip the FuseFlag code to match other relays
-		// TODO: check whether the power is required, TBD, TODO: make it configurable?
+		// GE#641: check whether the power is required, TBD, GE#641: make it configurable?
 		reset |= FuseFlag && lowvoltagepower;
 		FuseFlag &= !lowvoltagepower;
 	}
@@ -1509,8 +1503,7 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 		    && false == converter.IsAllowed())
 	{
 		// NOTE: false means the relay is operational
-		// TODO: cleanup, flip the FuseFlag code to match other relays
-		// TODO: check whether the power is required, TBD, TODO: make it configurable?
+		// GE#641: check whether the power is required, TBD, GE#641: make it configurable?
 		reset |= converter.ResetOverloadRelay(lowvoltagepower);
 	}
 
@@ -1651,7 +1644,75 @@ void physics::Vehicle::CompleteDieselElectricDefinition()
 	{
 		WriteLog("ShuntCurrentBlock without ShuntCurrentRelease: the current relay of the shunting drops out only at no current");
 	}
+	completeFieldShuntButton();
+	if (dieselGenerator.HasShuntTables() && false == dieselGenerator.HasTables())
+	{
+		WriteLog("DEGenUIShunt: without DEGenUI the generator has no characteristic, the table isn't read for anything");
+	}
+	completeDEMotor();
 	completeSelectiveDefinition();
+}
+
+// the button of the shunting checked against the rest of the definition, told in the log
+void physics::Vehicle::completeFieldShuntButton()
+{
+	if (fieldShuntButton.IsMalformed())
+	{
+		WriteLog(std::format("ShuntButtonFirst={} ShuntButtonLast={}: no positions of the master controller between them, the vehicle has no button of the shunting",
+		                     fieldShuntButton.config.firstPosition, fieldShuntButton.config.lastPosition));
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (false == fieldShuntButton.Enabled())
+	{
+		return;
+	}
+	if (fieldShuntButton.config.lastPosition > MainCtrlPosNo)
+	{
+		WriteLog(std::format("ShuntButtonLast={}: over the last position of the master controller, {}", fieldShuntButton.config.lastPosition, MainCtrlPosNo));
+	}
+	if (autoRelayType != 0)
+	{
+		// the relays set the shunting: the driver's button has no part then
+		WriteLog("ShuntButtonFirst: the button of the shunting is the driver's, with AutoRelay=No only; the relays shunt the field");
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (CoupledCtrl)
+	{
+		WriteLog("ShuntButtonFirst: with CoupledCtrl=Yes the master controller sets the shunting, the vehicle has no button of the shunting");
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (scndCtrlPosNo <= 0)
+	{
+		WriteLog("ShuntButtonFirst: the vehicle has no stage of shunting (SCPN), the button closes nothing");
+	}
+}
+
+// the motor of DEMotor: checked against the rest of the definition, told in the log
+void physics::Vehicle::completeDEMotor()
+{
+	auto const &config{dieselGenerator.config};
+	auto const defined{dieselGenerator.HasMotor()};
+	if (false == defined && (config.motor.config.fluxSaturation > 0.0 || config.motor.config.froelichSlope > 0.0 || config.motor.config.resistance > 0.0))
+	{
+		WriteLog("DEMotor: needs a curve (FluxSat or FroelichSlope) and a Resistance, the balance takes the motor of MotorParamTable");
+		return;
+	}
+	if (false == defined)
+	{
+		return;
+	}
+	if (false == dieselGenerator.HasTables())
+	{
+		WriteLog("DEMotor: without DEGenUI there is no balance of the generator, the motor isn't read for anything");
+	}
+	if (static_cast<int>(config.fieldShares.size()) <= scndCtrlPosNo)
+	{
+		WriteLog(std::format("DEMotor: {} shares of the field (FieldShare...) for {} stages of shunting (SCPN), the further stages keep the last one",
+		                     config.fieldShares.size() - 1, scndCtrlPosNo));
+	}
 }
 
 int physics::Vehicle::GeneratorPosition() const

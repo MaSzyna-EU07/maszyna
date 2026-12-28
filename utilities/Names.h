@@ -113,6 +113,12 @@ template <typename Type_>
 class basic_table {
 
 public:
+    basic_table() = default;
+    // the table owns its items: a copy of it would delete them again
+    basic_table( basic_table const & ) = delete;
+    basic_table &operator=( basic_table const & ) = delete;
+    basic_table( basic_table && ) = delete;
+    basic_table &operator=( basic_table && ) = delete;
 // destructor
     ~basic_table() {
         for( auto *item : m_items ) {
@@ -193,6 +199,8 @@ public:
 
 		detach(Name);
 	}
+	// the item of the name leaves the table, and is the caller's from now on. its place stays, empty: the names lead to the items by
+	// their places, and the ids handed out are places too, so closing it up would move every item after it. take_out() does close up
 	void detach (std::string const &Name)
 	{
 		auto lookup = m_itemmap.find( Name );
@@ -200,13 +208,11 @@ public:
 			return;
 
 		m_items[lookup->second] = nullptr;
-		// TBD, TODO: remove from m_items?
-
 		m_itemmap.erase(lookup);
 	}
 	uint32_t find_id( std::string const &Name) const {
 		auto lookup = m_itemmap.find( Name );
-		return lookup != m_itemmap.end() ? lookup->second : -1;
+		return lookup != m_itemmap.end() ? static_cast<uint32_t>(lookup->second) : static_cast<uint32_t>(-1);
 	}
 	void purge (Type_ *Item)
 	{

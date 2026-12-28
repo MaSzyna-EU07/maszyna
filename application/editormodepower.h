@@ -9,7 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 // The power lines of the editor (energetyka, Ctrl+Shift+F7): its state and workings. The editor (editormode.h) holds it behind a
 // pointer and calls it through a few fixed hooks, as it does the catenary, so a change here rebuilds only
-// editormodepower.cpp. The tool is a friend of editor_mode and reaches the editor through `e`.
+// editormodepower.cpp, and it reaches the editor through its services (`e`, application/editortool.h). The hooks are in
+// application/editormodehooks.cpp.
 // The field of work has a page for each voltage: nN, the low voltage lines and the street lighting, whose poles and
 // conductors are those of the catalogue (data/powerline_catalog.txt); SN and WN, the medium and the high voltage, empty yet.
 // On nN the poles are put down from the catalogue and the conductors hung from pole to pole (world/powerline_pole.h,
@@ -18,7 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/editorpowerwizard.h"
-#include "application/editormode.h"
+#include "application/editortool.h"
+#include "editor/editorCommands.hpp"
 #include "world/powerline_line.h"
 #include "world/powerline_poleentry.h"
 
@@ -34,12 +36,10 @@ class powerpole_node;
 
 struct power_editor
 {
-	explicit power_editor(editor_mode &Editor) : e{Editor}
+	explicit power_editor(editor_services &Editor) : e{Editor}
 	{
 		draw_lean();
 	}
-	editor_mode &e;
-
 	// the pages of the field of work, by the voltage
 	enum class page
 	{
@@ -83,6 +83,8 @@ struct power_editor
 		float most_lean{1.0f}; // degrees, the most it's off
 	};
 
+  private:
+	editor_services &e;
 	page m_page{page::low};
 	tool m_tool{tool::pole};
 	pole_choice m_choice;
@@ -120,6 +122,7 @@ struct power_editor
 	float m_heading_dragged{0.0f}; // degrees, its heading as it's dragged: the model is made once it's let go
 	power_luminaire_wizard m_wizard; // the window adding a luminaire of a model of the game
 
+  public:
 	// what hanging the run on to a pole would do: why it can't be hung (empty: it can) and what it then holds against
 	struct span_verdict
 	{
@@ -162,6 +165,8 @@ struct power_editor
 	}
 	bool on_key(int Key, int Action, int Mods);
 	bool command(editor_commands::command Id);
+	page chosen_page() const { return m_page; }
+	tool chosen_tool() const { return m_tool; }
 	void choose_page(page Page);
 	void choose_tool(tool Tool);
 	// the run of the conductors ends: the next pole starts a new one

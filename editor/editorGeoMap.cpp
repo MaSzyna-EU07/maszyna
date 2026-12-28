@@ -147,6 +147,24 @@ void drawHint(ImDrawList &Drawlist, ImVec2 const &Origin, glm::vec2 const &Size,
 	Drawlist.AddText(at, IM_COL32(255, 255, 255, 250), Hint.c_str());
 }
 
+// the pixels of the image file, four bytes each, the north edge in the first row; false when it isn't an image
+bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels)
+{
+	int width{0};
+	int height{0};
+	int components{0};
+	// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
+	// keeps the north edge in the first row whatever it is by then
+	stbi_set_flip_vertically_on_load_thread(0);
+	auto *pixels{stbi_load_from_memory(Data.data(), static_cast<int>(Data.size()), &width, &height, &components, 4)};
+	if (pixels == nullptr)
+		return false;
+	Width = width;
+	Height = height;
+	Pixels.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);
+	stbi_image_free(pixels);
+	return true;
+}
 } // namespace
 
 namespace editor_geo
@@ -205,8 +223,7 @@ bool parse_place(std::string const &Text, glm::dvec2 &Point)
 	// with the world map of the foreign sources the whole of Europe, Finland too; else around Poland
 	auto const wide{foreign_map()};
 	auto const latitude = [wide](double const Value) { return wide ? Value >= 34.0 && Value <= 72.0 : Value >= 48.0 && Value <= 56.0; };
-	auto const longitude = [wide](double const Value) { return wide ? Value >= -25.0 && Value <= 45.0 : Value >= 13.0 && Value <= 25.0; };
-	if (latitude(values[0]) && longitude(values[1]))
+	if (auto const longitude = [wide](double const Value) { return wide ? Value >= -25.0 && Value <= 45.0 : Value >= 13.0 && Value <= 25.0; }; latitude(values[0]) && longitude(values[1]))
 		Point = to_puwg(values[0], values[1]);
 	else if (longitude(values[0]) && latitude(values[1]))
 		Point = to_puwg(values[1], values[0]);
@@ -401,14 +418,13 @@ void editor_map::request(glm::vec2 const &Size)
 	auto const high{m_centre + half};
 	if (foreign)
 	{
-		// the future has to wait for its request when it is let go of, as that of the other map does
-		m_request = std::async(std::launch::async, [low, high, width]() { // NOSONAR(cpp:S8460)
+		start(std::packaged_task<image()>{[low, high, width]() {
 			image result;
 			result.low = low;
 			result.high = high;
 			editor_http::client client;
 			editor_foreign::area const area{low.x, low.y, high.x, high.y};
-			if (auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"}; false == editor_foreign::layer(client, kForeignLayer, area, width, result.pixels, cache, result.error, []() { return false; }, true))
+			if (auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"}; false == editor_foreign::layer(client, kForeignLayer, {area, width, result.pixels}, cache, result.error, []() { return false; }, true))
 			{
 				result.pixels.clear();
 				if (result.error.empty())
@@ -419,36 +435,31 @@ void editor_map::request(glm::vec2 const &Size)
 			result.height = width;
 			result.error.clear();
 			return result;
-		});
+		}});
 		return;
 	}
 	auto const bbox{std::format("{:.1f},{:.1f},{:.1f},{:.1f}", low.x, low.y, high.x, high.y)};
-	auto const url{kMapService + "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=osm&STYLES=&SRS=EPSG:2180&BBOX=" + bbox + "&WIDTH=" + std::to_string(width) + "&HEIGHT=" + std::to_string(height) + "&FORMAT=image/png"};
-	m_request = std::async(std::launch::async, [url, low, high, closing = &m_closing]() {
+	auto const url{std::format("{}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=osm&STYLES=&SRS=EPSG:2180&BBOX={}&WIDTH={}&HEIGHT={}&FORMAT=image/png", kMapService, bbox, width, height)};
+	start(std::packaged_task<image()>{[url, low, high, closing = &m_closing, client = &m_client]() {
 		image result;
 		result.low = low;
 		result.high = high;
 		std::vector<std::uint8_t> data;
-		if (thread_local editor_http::client client; false == client.get(url, data, result.error, [closing]() { return closing->load(); }))
+		if (*client == nullptr)
+			*client = std::make_unique<editor_http::client>();
+		if (false == (*client)->get(url, data, result.error, [closing]() { return closing->load(); }))
 			return result;
-		int w{0};
-		int h{0};
-		int components{0};
-		// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
-		// keeps the north edge in the first row whatever it is by then
-		stbi_set_flip_vertically_on_load_thread(0);
-		auto *pixels{stbi_load_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &components, 4)};
-		if (pixels == nullptr)
-		{
+		if (false == decode_image(data, result.width, result.height, result.pixels))
 			result.error = STR("The map service sent no image");
-			return result;
-		}
-		result.width = w;
-		result.height = h;
-		result.pixels.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
-		stbi_image_free(pixels);
 		return result;
-	});
+	}});
+}
+
+void editor_map::start(std::packaged_task<image()> Task)
+{
+	m_request = Task.get_future();
+	// the worker of the request before is done with it: a request starts only once the one before was taken
+	m_worker = std::jthread{std::move(Task)};
 }
 
 void editor_map::upload()

@@ -7,7 +7,7 @@
 
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "simulation/simulationstateserializer.h"
 #include "utilities/parser.h"
 #include "world/Traction.h"
 #include "world/catenary_network.h"
@@ -43,7 +43,8 @@ struct placed_span {
 	std::string name;
 	std::string body;
 	std::size_t refreshed{0};
-	std::vector<catenary::solid_vertex> steel;
+	std::array<std::vector<catenary::solid_vertex>, kRopeLooks> steel;
+	std::array<std::vector<catenary::solid_vertex>, kPaintLooks> paint;
 	std::vector<catenary::solid_vertex> copper;
 	std::array<std::vector<catenary::solid_vertex>, kAluStates> alu;
 	std::vector<catenary::vec3> lines;
@@ -57,6 +58,7 @@ struct span_network {
 
 struct kept_world {
 	bool active{false};
+	bool registers{false}; // catenary_fittings_register gives the points made up
 	std::vector<placed_model> models;
 	std::vector<placed_span> spans;
 	std::unordered_map<TTraction const *, span_network> networks;
@@ -199,6 +201,10 @@ namespace simulation {
 instance_table Instances; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 state_manager State; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 
+// nothing here loads a scenery: no serializer
+state_manager::state_manager() = default;
+state_manager::~state_manager() = default;
+
 TAnimModel *state_manager::create_model(std::string const &src, std::string const &name, glm::dvec3 const &position, scene::layer_handle) { // NOSONAR(cpp:S6009) signature from simulation/simulation.h
 	scene::node_data data;
 	data.name = name;
@@ -217,6 +223,14 @@ void catenary_part_detach(TAnimModel *Model) { // NOSONAR(cpp:S995) signature fr
 		placed->detached = true;
 	}
 }
+
+// no model here has the phases of detail
+bool catenary_model_phases(std::string const &) {
+	return false;
+}
+
+// the settings of the catenary, defined in world/catenary_span.cpp
+catenary_settings CatenarySettings; // NOSONAR(cpp:S5421) the game's own global, stood in for
 
 void catenary_part_delete(TAnimModel *Model) { // NOSONAR(cpp:S995) signature from world/catenary_scene.cpp
 	auto &models{kept().models};
@@ -384,8 +398,9 @@ bool catenary_span_messenger_solid(TTraction const &Traction, double const Lift,
 	return true;
 }
 
-bool catenary_span_attach(TTraction &Traction, std::vector<catenary::solid_vertex> const &Triangles, std::vector<catenary::solid_vertex> const &Copper, // NOSONAR(cpp:S995) signature from world/catenary_span.h
-	std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines) {
+bool catenary_span_attach(TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper, // NOSONAR(cpp:S995) signature from world/catenary_span.h
+	std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
+	std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint) {
 	auto *placed{placedOf(&Traction)};
 	if (placed == nullptr) {
 		return false;
@@ -394,6 +409,7 @@ bool catenary_span_attach(TTraction &Traction, std::vector<catenary::solid_verte
 	placed->copper = Copper;
 	placed->alu = Alu;
 	placed->lines = Lines;
+	placed->paint = Paint;
 	return true;
 }
 
@@ -421,12 +437,19 @@ std::vector<glm::dvec3> catenary_thimble_path(glm::dvec3 const &Eye, glm::dvec3 
 		Eye + Side * Rope + Into * Tip, Eye + Side * Rope + Into * (crimp + 0.02), Eye + Into * (crimp + 0.07)};
 }
 
+void catenary_fittings_register() {
+	if (kept().registers) {
+		CatenaryFittings.point = &madePoint;
+	}
+}
+
 namespace test::catenary_world {
 
 session::session(fittings const Fittings) {
+	CatenaryFittings.point = Fittings == fittings::made ? &madePoint : nullptr;
+	kept().registers = Fittings == fittings::registered;
 	catenary_scene_clear();
 	kept().active = true;
-	CatenaryFittings.point = Fittings == fittings::made ? &madePoint : nullptr;
 }
 
 session::~session() {
@@ -439,6 +462,12 @@ session::~session() {
 	CatenaryFittings.point = nullptr;
 }
 
+std::vector<TAnimModel const *> models() {
+	std::vector<TAnimModel const *> result;
+	std::ranges::transform(kept().models, std::back_inserter(result), [](placed_model const &item) { return item.model.get(); });
+	return result;
+}
+
 std::string dump(bool const Full) {
 	std::string out;
 	for (auto const &placed : kept().models) {
@@ -447,7 +476,13 @@ std::string dump(bool const Full) {
 	}
 	for (auto const &placed : kept().spans) {
 		out += std::format("span {} | {}{}\n", placed.name, placed.body, placed.span->asParallel.empty() ? "" : " with " + placed.span->asParallel);
-		addSolid(out, "steel", placed.steel, Full);
+		addSolid(out, "steel", placed.steel.front(), Full);
+		for (std::size_t look = 1; look < placed.steel.size(); ++look) {
+			addSolid(out, std::format("steel{}", look), placed.steel[look], Full);
+		}
+		for (std::size_t look = 0; look < placed.paint.size(); ++look) {
+			addSolid(out, std::format("paint{}", look), placed.paint[look], Full);
+		}
 		addSolid(out, "copper", placed.copper, Full);
 		for (std::size_t state = 0; state < placed.alu.size(); ++state) {
 			addSolid(out, std::format("alu{}", state), placed.alu[state], Full);
@@ -520,7 +555,7 @@ std::string describeAnchors() {
 		if (auto const *result{catenary_anchor_result(index)}; result != nullptr) {
 			out += std::format("  grounded {} shortening {} warnings {}\n", result->grounded, text(result->shortening), listOf(result->warnings));
 		}
-		if (double shape[4][3]; catenary_anchor_shape(index, shape)) { // NOSONAR(cpp:S5945) the query takes such an array
+		if (catenary_anchor_outline shape{}; catenary_anchor_shape(index, shape)) {
 			for (auto const &point : shape) {
 				out += std::format("  shape {}\n", text(glm::dvec3{point[0], point[1], point[2]}));
 			}

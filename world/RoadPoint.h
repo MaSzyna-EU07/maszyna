@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
 #include "world/Road.h"
+#include "world/RoadPointReading.h"
 
 class TDynamicObject;
 class basic_event;
@@ -76,35 +78,11 @@ class roadpoint_node : public scene::basic_node
 		despawn,
 		crosswalk
 	};
-	struct vehicle_data
-	{
-		std::string folder; // where the vehicle is defined, in the folder of the vehicles
-		std::string skin;
-		std::string type; // name of its definition files
-		int load{0};
-		std::string loadtype;
-
-		bool operator==(vehicle_data const &Other) const = default;
-	};
-	struct state
+	using vehicle_data = roadpoint_reading::Vehicle;
+	// what the entry gives the point (world/RoadPointReading.h), and its kind
+	struct state : roadpoint_reading::Values
 	{
 		kind_type kind{kind_type::crossing};
-		glm::dvec3 position{0.0};
-		// level crossing
-		float clearance{6.f}; // distance along the road from the point to the places the vehicles stop at
-		float warning{800.f}; // how far along the rails a train coming closes the crossing
-		bool stoplines{true}; // lines are painted where the vehicles stop
-		std::string memcell; // name of the memory cell the scenery tells the crossing by; empty: the one named after the crossing
-		// point where vehicles appear
-		float interval{20.f}; // seconds from a vehicle to the next
-		float variation{0.5f}; // part of the interval which is drawn at random
-		float velocity{50.f}; // speed the vehicles appear with, and are told to keep, km/h
-		int count{6}; // how many vehicles of the point can be on the roads at a time. that many are made ready, drawn from the listed ones
-		std::vector<vehicle_data> vehicles;
-		// point where vehicles are taken away
-		float radius{2.f}; // vehicles on lanes this close to the point are taken
-		// pedestrian crossing
-		float length{4.f}; // how much of the road the stripes take along it
 
 		// brings the content to a usable form
 		void normalize();
@@ -120,8 +98,9 @@ class roadpoint_node : public scene::basic_node
 	// constructors
 	explicit roadpoint_node(scene::node_data const &Nodedata);
 	// methods
-	// restores content of the node from provided input stream; reads up to and including the closing statement
-	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the point as its entry is read (roadpoint_reading::Read(), the loader of the records), the position moved by Offset; what the
+	// reading found wrong goes to the log
+	void import_from(roadpoint_reading::Statement const &Statement, glm::dvec3 const &Offset);
 	state const &definition() const
 	{
 		return m_state;
@@ -206,12 +185,6 @@ class roadpoint_node : public scene::basic_node
 	};
 	// methods
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
-	// a property of the point read in import_from(), false where the Token is none it has
-	bool importProperty(std::string const &Token, cParser &Input, int &Copies, bool &Counted);
-	// a vehicle of the point read in import_from(), from its node on; true where the point ends within it
-	bool importVehicle(cParser &Input, std::string const &Type, std::string const &Label);
 	void export_as_text_(std::ostream &Output) const override;
 	void bind_crossing();
 	void bind_stops();
@@ -228,7 +201,7 @@ class roadpoint_node : public scene::basic_node
 	void take_stuck(double const Deltatime);
 	bool obstructed() const;
 	pooled_vehicle const *draw_waiting() const;
-	void update_despawn();
+	void update_despawn() const;
 	void close(bool const Closed);
 	// members
 	state m_state;
@@ -265,10 +238,10 @@ class roadpoint_table : public basic_table<roadpoint_node>
 
   public:
 	// legacy style initialization, to be performed when the lanes of the roads are tied together
-	void InitRoadpoints();
+	void InitRoadpoints() const;
 	// lets go of the lanes and the rails, ahead of a change of the roads, and ties all points anew when it's done
-	void unbind();
-	void bind();
+	void unbind() const;
+	void bind() const;
 	// puts geometry of the points in the scene
 	void create_geometry();
 	// lets go of what a region of the logic about to go away holds (simulation/regionrelease.cpp): the points tied to any of its
@@ -278,7 +251,7 @@ class roadpoint_table : public basic_table<roadpoint_node>
 	// table on come near, and the points whose memory cell came back, tie themselves anew with their next update
 	void bind_added(std::size_t const Firstpath) const;
 	// to be called with each step of the simulation
-	void update(double const Deltatime);
+	void update(double const Deltatime) const;
 	// true if specified vehicle stands in the line of vehicles held by a closed level crossing
 	bool holds(TDynamicObject const &Vehicle) const;
 	// true if specified vehicle is one a spawn point puts on the road again after it was taken off (roadpoint_node::pools())

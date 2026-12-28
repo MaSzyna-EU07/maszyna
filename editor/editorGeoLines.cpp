@@ -14,7 +14,9 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -92,8 +94,7 @@ struct Joints
 		if (Ends.size() != 2 || Ends[0].line == Ends[1].line)
 			return;
 		auto const &left{*lines[Ends[0].line]};
-		auto const &right{*lines[Ends[1].line]};
-		if (left.kind != right.kind || left.details != right.details)
+		if (auto const &right{*lines[Ends[1].line]}; left.kind != right.kind || left.details != right.details)
 			return;
 		if (false == straightEnough(Ends[0], Ends[1]))
 			return;
@@ -156,6 +157,136 @@ std::vector<Feature> JoinLines(std::vector<Feature> const &Lines, double const M
 		if (joints.used[i] == 0)
 			joined.push_back(joints.chainFrom(i, false));
 	return joined;
+}
+
+std::vector<glm::dvec2> OneOutline(std::vector<std::vector<std::vector<glm::dvec2>>> const &Areas)
+{
+	std::vector<glm::dvec2> outline;
+	std::vector<glm::dvec2> starts; // the first point of each ring, the way back goes by them
+	for (auto const &area : Areas)
+	{
+		for (std::size_t index = 0; index < area.size(); ++index)
+		{
+			auto ring{area[index]};
+			if (ring.size() < 3)
+				continue;
+			if (ring.front() != ring.back())
+				ring.push_back(ring.front());
+			double twice{0.0};
+			for (std::size_t i = 1; i < ring.size(); ++i)
+				twice += ring[i - 1].x * ring[i].y - ring[i].x * ring[i - 1].y;
+			if ((twice > 0.0) != (index == 0))
+				std::ranges::reverse(ring);
+			starts.push_back(ring.front());
+			outline.insert(outline.end(), ring.begin(), ring.end());
+		}
+	}
+	for (auto i{starts.size()}; i > 1; --i)
+		outline.push_back(starts[i - 2]);
+	return outline;
+}
+
+std::vector<glm::dvec2> PlacesAlong(std::vector<glm::dvec2> const &Line, double const Step)
+{
+	double length{0.0};
+	for (std::size_t i = 1; i < Line.size(); ++i)
+		length += glm::distance(Line[i - 1], Line[i]);
+	std::vector<glm::dvec2> places;
+	auto const count{Step > 0.0 ? static_cast<std::size_t>(std::round(length / Step)) : 0};
+	if (count == 0)
+		return places;
+	places.reserve(count);
+	auto const even{length / static_cast<double>(count)};
+	double passed{0.0};
+	for (std::size_t i = 1; i < Line.size() && places.size() < count; ++i)
+	{
+		auto const piece{glm::distance(Line[i - 1], Line[i])};
+		auto next{(static_cast<double>(places.size()) + 0.5) * even};
+		while (places.size() < count && next <= passed + piece)
+		{
+			places.push_back(glm::mix(Line[i - 1], Line[i], piece > 0.0 ? (next - passed) / piece : 0.0));
+			next += even;
+		}
+		passed += piece;
+	}
+	return places;
+}
+
+double RowTurn(std::vector<glm::dvec2> const &Ring)
+{
+	auto smallest{std::numeric_limits<double>::max()};
+	double turn{0.0};
+	for (std::size_t i = 1; i < Ring.size(); ++i)
+	{
+		auto const side{Ring[i] - Ring[i - 1]};
+		auto const length{glm::length(side)};
+		if (length <= 0.0)
+			continue;
+		// the smallest rectangle has a side along one of the ring
+		auto const along{side / length};
+		glm::dvec2 low{std::numeric_limits<double>::max()};
+		glm::dvec2 high{std::numeric_limits<double>::lowest()};
+		for (auto const &point : Ring)
+		{
+			auto const from{point - Ring.front()};
+			glm::dvec2 const turned{glm::dot(from, along), from.y * along.x - from.x * along.y};
+			low = glm::min(low, turned);
+			high = glm::max(high, turned);
+		}
+		auto const extent{high - low};
+		if (extent.x * extent.y >= smallest)
+			continue;
+		smallest = extent.x * extent.y;
+		turn = std::atan2(along.y, along.x) + (extent.x < extent.y ? 0.5 * std::numbers::pi : 0.0);
+	}
+	return turn;
+}
+
+std::vector<std::vector<glm::dvec2>> RowsWithin(std::vector<std::vector<glm::dvec2>> const &Rings, double const Turn, double const Between)
+{
+	std::vector<std::vector<glm::dvec2>> rows;
+	if (Between <= 0.0)
+		return rows;
+	glm::dvec2 const along{std::cos(Turn), std::sin(Turn)};
+	glm::dvec2 const across{-along.y, along.x};
+	// where each row crosses the sides of the rings, by the number of the row
+	std::map<std::int64_t, std::vector<double>> crossings;
+	for (auto const &ring : Rings)
+		for (std::size_t i = 1; i < ring.size(); ++i)
+		{
+			auto const from{glm::dot(ring[i - 1], across) / Between};
+			auto const to{glm::dot(ring[i], across) / Between};
+			auto const last{static_cast<std::int64_t>(std::ceil(std::max(from, to)))};
+			for (auto row{static_cast<std::int64_t>(std::ceil(std::min(from, to)))}; row < last; ++row)
+				crossings[row].push_back(glm::dot(glm::mix(ring[i - 1], ring[i], (static_cast<double>(row) - from) / (to - from)), along));
+		}
+	for (auto &[row, places] : crossings)
+	{
+		std::ranges::sort(places);
+		auto const base{across * (static_cast<double>(row) * Between)};
+		for (std::size_t i = 1; i < places.size(); i += 2)
+			if (places[i] > places[i - 1])
+				rows.push_back({base + along * places[i - 1], base + along * places[i]});
+	}
+	return rows;
+}
+
+std::vector<glm::dvec2> PlacesRound(glm::dvec2 const &Point, std::size_t const Count, double const Step, double const Turn)
+{
+	if (Count == 1)
+		return {Point};
+	// a spiral by the golden angle: every place has about the same room, however many of them there are
+	auto const golden{std::numbers::pi * (3.0 - std::sqrt(5.0))};
+	double constexpr reach{0.6}; // of the step: the nearest places of the spiral come out about the step apart
+	std::vector<glm::dvec2> places;
+	places.reserve(Count);
+	for (std::size_t i = 0; i < Count; ++i)
+	{
+		auto const along{static_cast<double>(i)};
+		auto const angle{Turn + along * golden};
+		places.push_back(Point + reach * Step * std::sqrt(along + 0.5) * glm::dvec2{std::cos(angle), std::sin(angle)});
+	}
+	return places;
 }
 
 } // namespace geo_data

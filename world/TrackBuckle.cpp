@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "vehicle/DynObj.h"
 #include "physics/vehicle.h"
@@ -25,9 +25,11 @@ namespace {
 double constexpr check_interval { 60.0 };
 // what the buckling by the heat keeps between the updates
 struct HeatState {
-    // the tracks the temperature can buckle, found at the first check
+    // the tracks the temperature can buckle, found at the first check and again once the tracks of the scenery change
     std::vector<TTrack *> sites;
     bool sitesFound { false };
+    // how many tracks the scenery had then: a region loaded during the game (world.regions) brings more
+    std::size_t trackCount { 0 };
     double clock { 0.0 };
     // the tracks to buckle under a train, done with the next update rather than amid the moves of the vehicles
     std::vector<TTrack *> due;
@@ -39,12 +41,12 @@ HeatState &heating() {
     return kept;
 }
 
-double rail_temperature_now() {
-
-    return track_buckle::rail_temperature( Global.AirTemperature, simulation::Environment.sun().getAngle(), Global.Overcast );
-}
-
 } // namespace
+
+double track_buckle::rail_temperature_now() {
+
+    return rail_temperature( Global.AirTemperature, simulation::Environment.sun().getAngle(), Global.Overcast );
+}
 
 double TTrack::plan_radius( double const Distance, int &Outward ) const {
 
@@ -112,7 +114,7 @@ track_buckle::shape TTrack::resolve_buckle( track_buckle::declared const &Values
 
 bool TTrack::buckle_now( track_buckle::declared const &Values, std::string const &Cause ) {
 
-    if( Global.track_buckling == global_settings::track_buckling_mode::off ) {
+    if( Global.track_buckling == GlobalSimulation::track_buckling_mode::off ) {
         return false;
     }
     if( eType != tt_Normal || iCategoryFlag != 1 || Segment == nullptr ) {
@@ -175,12 +177,14 @@ track_buckle::limits TTrack::buckle_limits() const {
 
 void TTrack::update_buckling( double const Deltatime ) {
 
-    if( Global.track_buckling != global_settings::track_buckling_mode::automatic ) {
+    if( Global.track_buckling != GlobalSimulation::track_buckling_mode::automatic ) {
         return;
     }
     auto &heat { heating() };
-    if( false == heat.sitesFound ) {
+    if( auto const count { simulation::Paths.sequence().size() }; false == heat.sitesFound || count != heat.trackCount ) {
         heat.sitesFound = true;
+        heat.trackCount = count;
+        heat.sites.clear();
         for( auto *track : simulation::Paths.sequence() ) {
             if( track != nullptr && track->buckles_by_heat() ) {
                 heat.sites.push_back( track );
@@ -199,7 +203,7 @@ void TTrack::update_buckling( double const Deltatime ) {
         return;
     }
     heat.clock = 0.0;
-    auto const rail { rail_temperature_now() };
+    auto const rail { track_buckle::rail_temperature_now() };
     for( auto *track : heat.sites ) {
         if( track->is_buckled() ) {
             continue;
@@ -224,7 +228,7 @@ void TTrack::reset_buckling() {
 
 void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
 
-    if( Global.track_buckling != global_settings::track_buckling_mode::automatic || is_buckled() || false == heating().sitesFound ) {
+    if( Global.track_buckling != GlobalSimulation::track_buckling_mode::automatic || is_buckled() || false == heating().sitesFound ) {
         return;
     }
     if( auto const &sites { heating().sites }; std::ranges::find( sites, this ) == sites.end() ) {
@@ -233,7 +237,7 @@ void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
     ++m_buckle_passes;
     auto const *physics { Dynamic.physics };
     auto const train { physics != nullptr && track_buckle::stirs( std::abs( physics->Vel ), physics->brakes.cylinderPressure > 0.5 ) };
-    auto const rise { rail_temperature_now() - m_cwr.neutral };
+    auto const rise { track_buckle::rail_temperature_now() - m_cwr.neutral };
     auto const draw { track_buckle::draw( buckle_key(), Global.random_seed, track_buckle::pass, m_buckle_passes ) };
     m_buckle_armed = ( track_buckle::decide( rise, buckle_limits(), train, draw ) != track_buckle::verdict::none );
 }
@@ -253,7 +257,7 @@ void TTrack::buckle_under_train() {
         return;
     }
     // under the rest of the train, which lifts the track between its bogies
-    auto const rail { rail_temperature_now() };
+    auto const rail { track_buckle::rail_temperature_now() };
     auto outward { 0 };
     auto const radius { plan_radius( 0.5 * Segment->GetLength(), outward ) };
     auto values { track_buckle::natural( outward != 0 && radius < track_buckle::curve_radius ) };

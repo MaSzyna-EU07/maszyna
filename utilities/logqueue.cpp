@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/logqueue.h"
 
-void log_queue::push_log(std::string Line, bool const IsError, note_function const Note)
+void log_queue::push_log(std::string Line, bool const IsError, note_function const &Note)
 {
 	std::scoped_lock lock(m_mutex);
 	if (Note != nullptr)

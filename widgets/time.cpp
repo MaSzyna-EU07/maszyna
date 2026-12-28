@@ -1,11 +1,13 @@
 #include "stdafx.h"
 #include "widgets/time.h"
 
+#include "application/hostonly.h"
+
 #include "environment/climate.h"
 #include "environment/weather.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtime.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 #include <array>
 #include <format>
@@ -49,7 +51,7 @@ climate::station const &scenery_station(world_weather const &Weather)
 
 char const *weather_mode_name()
 {
-	using enum global_settings::weather_mode;
+	using enum GlobalSession::weather_mode;
 	switch (Global.WeatherMode)
 	{
 	case manual:
@@ -74,6 +76,8 @@ ui::time_panel::time_panel() : ui_panel(STR_C("Time and environment"), false)
 
 void ui::time_panel::render_contents()
 {
+	host_only const hostonly;
+	hostonly.line();
 	// the live weather keeps the clock and the date of the system (weather.live.locktime)
 	if (Global.ClockLocked)
 		ImGui::TextDisabled("%s", STR_C("Date and time: the ones of the system, for the live weather (weather.live.locktime)"));
@@ -81,7 +85,7 @@ void ui::time_panel::render_contents()
 		render_time();
 	ImGui::Separator();
 	// the weather set here would change on this machine only, and the random kinds draw from Random() of the simulation:
-	// the machines of a network session would go apart (global_settings::FinalizeConfig())
+	// the machines of a network session would go apart (GlobalSession::FinalizeConfig())
 	auto const shared{Global.network_session()};
 	if (shared)
 		ImGui::TextWrapped("%s", STR_C("A network session: the weather is the one of the scenery, the same on every machine."));
@@ -93,8 +97,13 @@ void ui::time_panel::render_contents()
 	if (ImGui::Button(STR_C("Apply")))
 	{
 		auto const year{static_cast<int>(simulation::Time.data().wYear)};
-		if (false == Global.ClockLocked)
+		// only a time or a date set here: the clock went on since the window was opened, and a change of the weather alone doesn't turn it back
+		if (false == Global.ClockLocked && (time_edited || date_edited))
+		{
 			m_relay.post(user_command::setdatetime, static_cast<double>(year_day(day, month, year)), static_cast<double>(minute), 1, 0);
+			time_edited = false;
+			date_edited = false;
+		}
 		if (false == shared && (weather_edited || snow_edited || kind > 0))
 			apply_weather();
 	}
@@ -102,15 +111,16 @@ void ui::time_panel::render_contents()
 
 void ui::time_panel::render_time()
 {
+	follow_clock();
 	auto const clock{clock_text(minute)};
-	ImGui::SliderInt(STR_C("Time"), &minute, 0, 1439, clock.c_str(), ImGuiSliderFlags_AlwaysClamp);
+	time_edited |= ImGui::SliderInt(STR_C("Time"), &minute, 0, 1439, clock.c_str(), ImGuiSliderFlags_AlwaysClamp);
 
 	std::array<char const *, 12> const months{STR_C("January"), STR_C("February"), STR_C("March"),     STR_C("April"),   STR_C("May"),      STR_C("June"),
 	                                          STR_C("July"),    STR_C("August"),   STR_C("September"), STR_C("October"), STR_C("November"), STR_C("December")};
-	ImGui::Combo(STR_C("Month"), &month, months.data(), static_cast<int>(months.size()));
+	date_edited |= ImGui::Combo(STR_C("Month"), &month, months.data(), static_cast<int>(months.size()));
 	auto const length{days_in(month, static_cast<int>(simulation::Time.data().wYear))};
 	day = std::clamp(day, 1, length);
-	ImGui::SliderInt(STR_C("Day"), &day, 1, length, "%d", ImGuiSliderFlags_AlwaysClamp);
+	date_edited |= ImGui::SliderInt(STR_C("Day"), &day, 1, length, "%d", ImGuiSliderFlags_AlwaysClamp);
 }
 
 void ui::time_panel::render_weather()
@@ -120,7 +130,7 @@ void ui::time_panel::render_weather()
 	if (false == weather.live_status().empty())
 		ImGui::TextWrapped("%s", weather.live_status().c_str());
 	// the terms of the free API of Open-Meteo: its data are under CC BY 4.0, which asks for the source to be named where they're shown
-	if (Global.WeatherMode == global_settings::weather_mode::live)
+	if (Global.WeatherMode == GlobalSession::weather_mode::live)
 		ImGui::TextDisabled("%s", STR_C("Weather data by Open-Meteo.com (CC BY 4.0)"));
 
 	std::array<char const *, static_cast<std::size_t>(climate::preset::count) + 2> kinds{};
@@ -212,12 +222,23 @@ void ui::time_panel::read_weather()
 	snow_edited = false;
 }
 
-void ui::time_panel::open()
+void ui::time_panel::follow_clock()
 {
 	auto const &data = simulation::Time.data();
-	minute = data.wHour * 60 + data.wMinute;
-	month = std::clamp(static_cast<int>(data.wMonth), 1, 12) - 1;
-	day = static_cast<int>(data.wDay);
+	if (false == time_edited)
+		minute = data.wHour * 60 + data.wMinute;
+	if (false == date_edited)
+	{
+		month = std::clamp(static_cast<int>(data.wMonth), 1, 12) - 1;
+		day = static_cast<int>(data.wDay);
+	}
+}
+
+void ui::time_panel::open()
+{
+	time_edited = false;
+	date_edited = false;
+	follow_clock();
 	read_weather();
 	is_open = true;
 }

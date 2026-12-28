@@ -17,7 +17,7 @@ constexpr int cell_parts{8};
 
 TEST_CASE("whois: the parameter divided by 8 is the question, +0 to +48") {
 	using enum question;
-	auto const questions = {train, destination, load, vehicle_type, vehicle_name, next_station, station_after_next};
+	auto const questions = {train, destination, vehicle_load, vehicle_type, vehicle_name, next_station, station_after_next};
 	int offset{0};
 	for (auto const expected : questions) {
 		CAPTURE(offset);

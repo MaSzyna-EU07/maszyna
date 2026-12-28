@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -100,7 +99,7 @@ bool TTrain::find_screen_surface(std::string const &Target, std::string_view con
 	auto const material{Submodel->GetMaterial()};
 	if (material <= 0)
 	{
-		// sub model nie posiada tekstury lub tekstura wymienna - nie obslugiwana
+		// the submodel has no texture or a replaceable one - not supported
 		WriteLog(std::format("{}: invalid texture id {} - Ignoring screen", Kind, material));
 		return false;
 	}
@@ -154,8 +153,9 @@ void TTrain::load_script_screen(cParser &Parser, script_language const Language)
 	}
 	if (texture != nullptr)
 	{
-		// make the surface static so it doesn't get destroyed by garbage collector if the user spends long time outside cab
-		texture->create(true);
+		// the surface isn't released if the user spends long time outside the cab, only after the cab is gone
+		entry.kept_texture = texture->keep();
+		texture->create();
 	}
 	if (false == entry.config.parameters.empty())
 	{
@@ -167,6 +167,25 @@ void TTrain::load_script_screen(cParser &Parser, script_language const Language)
 		submodel->screen_touch_list = entry.touch_list;
 	}
 	m_scriptscreens.emplace_back(std::move(entry));
+}
+
+std::vector<TTrain::SharedScreen> TTrain::SharedScreens() const
+{
+	auto *const model{DynamicObject->mdKabina ? DynamicObject->mdKabina : DynamicObject->mdLowPolyInt};
+	std::vector<SharedScreen> result;
+	// named after the submodel it is on
+	auto const add = [&result, model](std::string const &target, std::shared_ptr<python_rt> const &python, std::shared_ptr<script_screen> const &script, std::shared_ptr<std::vector<glm::vec2>> const &touches)
+	{
+		if (target == "none" || model == nullptr)
+			return;
+		if (auto const *submodel{model->GetFromName(target)}; submodel != nullptr)
+			result.emplace_back(target, python, script, touches, model, submodel->GetMaterial());
+	};
+	for (auto const &screen : m_screens)
+		add(screen.target, screen.rt, nullptr, screen.touch_list);
+	for (auto const &entry : m_scriptscreens)
+		add(entry.config.target, nullptr, entry.screen, entry.touch_list);
+	return result;
 }
 
 const TTrain::screenentry_sequence &TTrain::get_screens()

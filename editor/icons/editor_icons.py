@@ -1098,6 +1098,51 @@ def work_power(d):
     poly(d, [(38, 2), (12, 36), (30, 36), (22, 62), (52, 24), (34, 24), (44, 2)])
 
 
+def work_geotools(d):
+    # a folded map with a pin over it
+    poly(d, [(4, 24), (20, 18), (20, 56), (4, 62)], outline=True, width=W - 8)
+    line(d, [(20, 18), (26, 20)], W - 8)
+    line(d, [(20, 56), (44, 62), (60, 56), (60, 34)], W - 8)
+    line(d, [(44, 62), (44, 42)], W - 8)
+    circle(d, 42, 14, 12)
+    poly(d, [(31, 19), (53, 19), (42, 38)])
+
+
+def map_layers(d):
+    # sheets of a map one over another
+    poly(d, [(32, 4), (60, 18), (32, 32), (4, 18)])
+    line(d, [(4, 32), (32, 46), (60, 32)], W - 6)
+    line(d, [(4, 46), (32, 60), (60, 46)], W - 6)
+
+
+def map_insert(d):
+    # a sheet of the map with an arrow down to the ground
+    poly(d, [(6, 6), (58, 6), (58, 26), (6, 26)], outline=True, width=W - 8)
+    line(d, [(32, 16), (32, 44)], W - 2)
+    poly(d, [(18, 36), (46, 36), (32, 54)])
+    line(d, [(6, 60), (58, 60)], W - 6)
+
+
+def field_photos(d):
+    # a photo on a pin
+    poly(d, [(6, 4), (58, 4), (58, 42), (6, 42)], outline=True, width=W - 6)
+    poly(d, [(12, 38), (26, 18), (36, 30), (42, 24), (54, 38)])
+    circle(d, 46, 14, 4)
+    poly(d, [(22, 44), (42, 44), (32, 62)])
+
+
+def green_strips(d):
+    # a track with the grass standing beside it
+    line(d, [(8, 4), (8, 60)], W - 6)
+    line(d, [(24, 4), (24, 60)], W - 6)
+    for y in (12, 26, 40, 54):
+        line(d, [(4, y), (28, y)], W - 8)
+    for y in (26, 58):
+        line(d, [(46, y), (36, y - 16)], W - 8)
+        line(d, [(48, y), (48, y - 22)], W - 8)
+        line(d, [(50, y), (60, y - 16)], W - 8)
+
+
 def power_low(d):
     # a low voltage line: a pole with the bundle hung on its bracket, sagging off to both sides
     line(d, [(32, 60), (32, 6)], W - 2)
@@ -1172,6 +1217,16 @@ def repository(d):
     circle(d, 46, 16, 8)
 
 
+def context_card(d):
+    # a card of two columns by the cursor which opened it
+    rect(d, 22, 6, 60, 46, outline=True, width=W - 8, radius=4)
+    line(d, [(41, 8), (41, 44)], W - 10)
+    line(d, [(28, 18), (35, 18)], W - 10)
+    line(d, [(28, 28), (35, 28)], W - 10)
+    line(d, [(47, 18), (54, 18)], W - 10)
+    poly(d, [(4, 30), (4, 58), (11, 51), (16, 62), (21, 60), (16, 49), (26, 49)])
+
+
 COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode, save, undo, redo, copy, paste,
                  delete_selection, group, ungroup, fly_to, drop_to_ground, docks, ride, download_first, screenshot,
                  new_scenery, open_scenery, tutorial, settings, history, weather, layers, scene, node_bank, model_sets,
@@ -1180,7 +1235,7 @@ COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode
                  find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
                  chain_continue, cantilever_swap, span_step, road_profile, road_split,
                  track_presets, terrain_paint, terrain_level, terrain_water, terrain_fill, terrain_fields, terrain_restore, wireframe,
-                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version, repository]
+                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version, repository, context_card, work_geotools, map_layers, map_insert, field_photos, green_strips]
 ICONS += COMMAND_ICONS
 
 

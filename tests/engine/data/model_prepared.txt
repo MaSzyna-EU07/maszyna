@@ -9,6 +9,9 @@ at 0 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 1 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -16,7 +19,7 @@ at 0 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 1 level 0.75
+  Light_On04 shown 1 level 1
   Light_Off04 shown 0 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -24,17 +27,25 @@ at 0 light 0.1 clouds 0 0 1 2 3 4 0 0 0
 at 0 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 1 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
   Light_On01 shown 1 level 1
   Light_Off01 shown 0 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -42,18 +53,25 @@ at 0 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
 at 0 light 0.1 clouds 0 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -69,6 +87,9 @@ at 0 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -76,7 +97,7 @@ at 0 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -84,17 +105,25 @@ at 0 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
 at 0 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -102,18 +131,25 @@ at 0 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
 at 0 light 0.6 clouds 0.5 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -129,6 +165,9 @@ at 0 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 1 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -136,7 +175,7 @@ at 0 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 1 level 0.75
+  Light_On04 shown 1 level 1
   Light_Off04 shown 0 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -144,17 +183,25 @@ at 0 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
 at 0 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 1 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
   Light_On01 shown 1 level 1
   Light_Off01 shown 0 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -162,18 +209,25 @@ at 0 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
 at 0 light 0.9 clouds 1.65 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -189,6 +243,9 @@ at 1 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -196,7 +253,7 @@ at 1 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -204,17 +261,25 @@ at 1 light 0.1 clouds 0 0 1 2 3 4 0 0 0
 at 1 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -222,18 +287,25 @@ at 1 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
 at 1 light 0.1 clouds 0 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -249,6 +321,9 @@ at 1 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -256,7 +331,7 @@ at 1 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -264,17 +339,25 @@ at 1 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
 at 1 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -282,18 +365,25 @@ at 1 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
 at 1 light 0.6 clouds 0.5 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -309,6 +399,9 @@ at 1 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -316,7 +409,7 @@ at 1 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -324,17 +417,25 @@ at 1 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
 at 1 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -342,18 +443,25 @@ at 1 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
 at 1 light 0.9 clouds 1.65 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -369,6 +477,9 @@ at 4 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -376,7 +487,7 @@ at 4 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -384,17 +495,25 @@ at 4 light 0.1 clouds 0 0 1 2 3 4 0 0 0
 at 4 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -402,18 +521,25 @@ at 4 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
 at 4 light 0.1 clouds 0 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -429,6 +555,9 @@ at 4 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -436,7 +565,7 @@ at 4 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -444,17 +573,25 @@ at 4 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
 at 4 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -462,18 +599,25 @@ at 4 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
 at 4 light 0.6 clouds 0.5 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -489,6 +633,9 @@ at 4 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -496,7 +643,7 @@ at 4 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -504,17 +651,25 @@ at 4 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
 at 4 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -522,18 +677,25 @@ at 4 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
 at 4 light 0.9 clouds 1.65 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -549,6 +711,9 @@ at 5 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 1 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -556,7 +721,7 @@ at 5 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 1 level 0.75
+  Light_On04 shown 1 level 1
   Light_Off04 shown 0 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -564,17 +729,25 @@ at 5 light 0.1 clouds 0 0 1 2 3 4 0 0 0
 at 5 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 1 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
   Light_On01 shown 1 level 1
   Light_Off01 shown 0 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -582,18 +755,25 @@ at 5 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
 at 5 light 0.1 clouds 0 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -609,6 +789,9 @@ at 5 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -616,7 +799,7 @@ at 5 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -624,17 +807,25 @@ at 5 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
 at 5 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -642,18 +833,25 @@ at 5 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
 at 5 light 0.6 clouds 0.5 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -669,6 +867,9 @@ at 5 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 1 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -676,7 +877,7 @@ at 5 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 1 level 0.75
+  Light_On04 shown 1 level 1
   Light_Off04 shown 0 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -684,17 +885,25 @@ at 5 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
 at 5 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 1 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
   Light_On01 shown 1 level 1
   Light_Off01 shown 0 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -702,18 +911,25 @@ at 5 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
 at 5 light 0.9 clouds 1.65 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -729,6 +945,9 @@ at 22 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 1 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -736,7 +955,7 @@ at 22 light 0.1 clouds 0 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 1 level 0.75
+  Light_On04 shown 1 level 1
   Light_Off04 shown 0 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -744,17 +963,25 @@ at 22 light 0.1 clouds 0 0 1 2 3 4 0 0 0
 at 22 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 1 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
   Light_On01 shown 1 level 1
   Light_Off01 shown 0 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -762,18 +989,25 @@ at 22 light 0.1 clouds 0 3.4 4.4 3.95 4.95 5 0 0 0
 at 22 light 0.1 clouds 0 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -789,6 +1023,9 @@ at 22 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -796,7 +1033,7 @@ at 22 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -804,17 +1041,25 @@ at 22 light 0.6 clouds 0.5 0 1 2 3 4 0 0 0
 at 22 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -822,18 +1067,25 @@ at 22 light 0.6 clouds 0.5 3.4 4.4 3.95 4.95 5 0 0 0
 at 22 light 0.6 clouds 0.5 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 0 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -849,6 +1101,9 @@ at 22 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_On01 coloured 0.5 0.25 1 children true siblings false
   Light_On02 at level 0.4 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 1 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
   Light_On00 shown 0 level 0
   Light_Off00 shown 1 level 1
@@ -856,7 +1111,7 @@ at 22 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
   Light_Off01 shown 0 level 1
   Light_On02 shown 1 level 0.4
   Light_Off03 shown 0 level 1
-  Light_On04 shown 1 level 0.75
+  Light_On04 shown 1 level 1
   Light_Off04 shown 0 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -864,17 +1119,25 @@ at 22 light 0.9 clouds 1.65 0 1 2 3 4 0 0 0
 at 22 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 1 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 1 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
+  Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
   Light_On01 shown 1 level 1
   Light_Off01 shown 0 level 1
-  Light_On02 shown 1 level 0.4
+  Light_On02 shown 1 level 1
   Light_Off03 shown 0 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0
@@ -882,18 +1145,25 @@ at 22 light 0.9 clouds 1.65 3.4 4.4 3.95 4.95 5 0 0 0
 at 22 light 0.9 clouds 1.65 4 -3 3.05 -1.5 6 0 0 0
   winter_variant at level 0 children true siblings false
   summer_variant at level 0 children true siblings false
+  Light_On00 at level 1 children true siblings false
+  Light_Off00 at level 1 children true siblings false
   Light_On00 coloured -1 -1 -1 children true siblings false
+  Light_On01 at level 0 children true siblings false
+  Light_Off01 at level 1 children true siblings false
   Light_On01 coloured 0.5 0.25 1 children true siblings false
+  Light_On02 at level 0 children true siblings false
   Light_On02 coloured -1 -1 -1 children true siblings false
   Light_Off03 at level 1 children true siblings false
+  Light_On04 at level 0 children true siblings false
+  Light_Off04 at level 1 children true siblings false
   Light_On04 coloured -1 -1 -1 children true siblings false
-  Light_On00 shown 1 level 0
+  Light_On00 shown 1 level 1
   Light_Off00 shown 0 level 1
-  Light_On01 shown 0 level 1
+  Light_On01 shown 0 level 0
   Light_Off01 shown 1 level 1
-  Light_On02 shown 0 level 0.4
+  Light_On02 shown 0 level 0
   Light_Off03 shown 1 level 1
-  Light_On04 shown 0 level 0.75
+  Light_On04 shown 0 level 0
   Light_Off04 shown 1 level 1
   winter_variant shown 1 level 0
   summer_variant shown 1 level 0

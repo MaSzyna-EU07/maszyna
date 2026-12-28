@@ -63,7 +63,7 @@ struct export_settings
 // normals and the material which lays it on the bark (<id>_bark.mat)
 bool write_textures(species const &Species, season Season, std::string const &Folder, std::string &Error, bool detailed = false);
 
-// the wind (shaders/ogl46/tree_sway.glsl sways the vertices by the userdata of the model; the functions below are its sums on the
+// the wind (shaders/common/tree_sway.glsl sways the vertices by the userdata of the model; the functions below are its sums on the
 // cpu, kept with it).
 // how a vertex goes in the wind, the userdata it's written with: x m it goes along a wind of 10 m/s, the crown bending the more
 // the higher it is; y m its leaves and twigs flutter; z the phase of the flutter, 0..1; w 2, a vertex of a tree. Up: the height of

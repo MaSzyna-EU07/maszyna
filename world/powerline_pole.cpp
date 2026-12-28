@@ -9,12 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/powerline_pole.h"
+#include "utilities/globalsession.h"
 
 #include "model/AnimModel.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "utilities/Logs.h"
-#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/powerline_node.h"
 #include "model/e3dtext.h"
@@ -66,12 +67,13 @@ std::vector<std::filesystem::path> besideCatalogues()
 	std::error_code error;
 	std::filesystem::recursive_directory_iterator walk{paths::models, std::filesystem::directory_options::follow_directory_symlink | std::filesystem::directory_options::skip_permission_denied,
 	                                                   error};
-	for (; !error && walk != std::filesystem::recursive_directory_iterator{}; walk.increment(error))
+	while (!error && walk != std::filesystem::recursive_directory_iterator{})
 	{
 		if (walk.depth() >= besideDepth)
 			walk.disable_recursion_pending();
 		if (walk->path().filename() == std::filesystem::path{besideName} && walk->is_regular_file(error))
 			found.push_back(walk->path());
+		walk.increment(error);
 	}
 	std::ranges::sort(found);
 	return found;
@@ -456,13 +458,14 @@ PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 
 powerpole_node::powerpole_node(scene::node_data const &Nodedata) : powerline_entry(Nodedata) {}
 
-bool powerpole_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
+bool powerpole_node::ImportFrom(powerline::PoleEntry const &Pole, std::string_view const Error, std::string_view const Place)
 {
-	if (std::string error; false == powerline::ReadPole(Input, Offset, entry, error))
+	if (false == Error.empty())
 	{
-		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in file "{}" (line {}): {})", m_name, Input.Name(), Input.Line(), error));
+		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in {}: {})", m_name, Place, Error));
 		return false;
 	}
+	entry = Pole;
 	// world.planet: the entry stays in the axes of the scenery, where the lines find the fixings of the pole; its model is put onto the
 	// body as it's made while the scenery is read (state_serializer::create_model())
 	location(world_geometry::scenery_point(entry.position));
@@ -598,16 +601,6 @@ std::vector<glm::dvec3> powerpole_node::Fixings() const
 float powerpole_node::radius_() const
 {
 	return 1.0f;
-}
-
-void powerpole_node::serialize_(std::ostream & /*Output*/) const
-{
-	// the poles aren't kept in the binary terrain file: their models are made anew on each load, as the roads are
-}
-
-void powerpole_node::deserialize_(std::istream & /*Input*/)
-{
-	// see serialize_()
 }
 
 void powerpole_node::export_as_text_(std::ostream &Output) const

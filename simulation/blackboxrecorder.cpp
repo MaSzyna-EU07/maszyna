@@ -10,11 +10,13 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/blackboxrecorder.h"
 
+#include "simulation/blackboxcause.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "input/command.h"
 #include "physics/derailment.h"
 #include "vehicle/Driver.h"
+#include "vehicle/blackboxcab.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
 #include "widgets/map_objects.h"
@@ -66,15 +68,16 @@ std::string text_of(std::string_view const Text) {
 }
 
 blackbox::driver driver_of(TDynamicObject const &Vehicle) {
+	using enum blackbox::driver;
 	if (Vehicle.Mechanik == nullptr)
-		return blackbox::driver::none;
-	return Vehicle.Mechanik->AIControllFlag() ? blackbox::driver::ai : blackbox::driver::human;
+		return none;
+	return Vehicle.Mechanik->AIControllFlag() ? ai : human;
 }
 
 // the switches of the user's train: those of its own vehicle, and those of the one with the motors it drives
 std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
 	namespace device = blackbox::cab_devices;
-	auto const on{[](bool const State, std::uint32_t const Bit) { return State ? Bit : 0u; }};
+	auto const on{[](bool const Active, std::uint32_t const Bit) { return Active ? Bit : 0u; }};
 	return on(Occupied.lowVoltage.IsBatteryOn() || Controlling.lowVoltage.IsBatteryOn(), device::battery) | on(Controlling.lineBreaker.IsClosed(), device::main_breaker) |
 	       on(Controlling.pantographs[VehicleEnd::front].is_active, device::pantograph_front) | on(Controlling.pantographs[VehicleEnd::rear].is_active, device::pantograph_rear) |
 	       on(Controlling.converter.IsRunning(), device::converter) | on(Controlling.air.compressor.IsRunning(), device::compressor) | on(Controlling.lineContactors.IsClosed(), device::line_contactors) |
@@ -218,9 +221,8 @@ bool coupled(TDynamicObject const *From, TDynamicObject const *To) {
 		auto const *vehicle{From};
 		auto side{start};
 		// going on away from the first vehicle: through the coupler opposite the one each was reached by
-		for (int step = 0; step < 1000; ++step) {
-			if (vehicle == nullptr)
-				break;
+		int steps{0};
+		while (steps < 1000 && vehicle != nullptr) {
 			auto const *physics{vehicle->physics};
 			auto const &neighbour{physics->Neighbours[side]};
 			if (physics->Couplers[side].CouplingFlag.Empty() || neighbour.vehicle == nullptr)
@@ -229,6 +231,7 @@ bool coupled(TDynamicObject const *From, TDynamicObject const *To) {
 				return true;
 			side = 1 - neighbour.vehicle_end;
 			vehicle = neighbour.vehicle;
+			++steps;
 		}
 	}
 	return false;
@@ -243,6 +246,13 @@ blackbox::vehicle_state state_of(TDynamicObject const &Vehicle, std::uint32_t co
 	state.speed_kmh = static_cast<float>(Vehicle.physics->V() * 3.6);
 	state.driving = driver_of(Vehicle);
 	return state;
+}
+
+// adds where the stop points among the events of an end of a track are and which way the trains they are for go
+void add_stop_points(TSegment const &segment, TTrack::event_sequence const &events, bool const forward, std::vector<std::pair<glm::dvec3, float>> &headings) {
+	for (auto const &[name, event] : events)
+		if (event != nullptr && event->input_command() == TCommandType::cm_PassengerStopPoint)
+			headings.emplace_back(event->input_location(), heading_along(segment, event->input_location(), forward));
 }
 
 } // namespace
@@ -275,18 +285,18 @@ void blackbox_recorder::update(double const Deltatime) {
 		write_cab();
 		m_cabdue = std::max(m_cabdue + cabinterval, m_time);
 	}
-	if (m_time >= m_cameradue) {
+	if (m_time >= m_camera.due) {
 		write_camera();
-		m_cameradue = std::max(m_cameradue + camerainterval, m_time);
+		m_camera.due = std::max(m_camera.due + camerainterval, m_time);
 	}
 	if (m_time >= m_lookdue) {
 		auto const keyframe{m_time >= m_keyframedue};
 		auto const lookstart{std::chrono::steady_clock::now()};
 		look_around(keyframe);
 		auto const looktime{std::chrono::steady_clock::now() - lookstart};
-		m_looktime += looktime;
-		m_looklongest = std::max(m_looklongest, looktime);
-		++m_looks;
+		m_looktimes.total += looktime;
+		m_looktimes.longest = std::max(m_looktimes.longest, looktime);
+		++m_looktimes.count;
 		if (keyframe)
 			m_keyframedue = std::max(m_keyframedue + keyframeinterval, m_time);
 		m_lookdue = std::max(m_lookdue + lookinterval, m_time);
@@ -304,8 +314,8 @@ void blackbox_recorder::close() {
 	m_writer.reset();
 	m_output.close();
 	using milliseconds = std::chrono::duration<double, std::milli>;
-	WriteLog(std::format("Black box: recording closed; {} looks around, {:.3f} ms each on average, the longest {:.3f} ms", m_looks,
-	    m_looks > 0 ? milliseconds{m_looktime}.count() / m_looks : 0.0, milliseconds{m_looklongest}.count()));
+	WriteLog(std::format("Black box: recording closed; {} looks around, {:.3f} ms each on average, the longest {:.3f} ms", m_looktimes.count,
+	    m_looktimes.count > 0 ? milliseconds{m_looktimes.total}.count() / m_looktimes.count : 0.0, milliseconds{m_looktimes.longest}.count()));
 }
 
 void blackbox_recorder::open() {
@@ -327,7 +337,7 @@ void blackbox_recorder::open() {
 	    second_of_day(), text_of(Global.local_start_vehicle), text_of(Global.asVersion), static_cast<float>(cabinterval), static_cast<float>(lookinterval),
 	    static_cast<float>(keyframeinterval)});
 	write_map();
-	for (auto *vehicle : simulation::Vehicles.sequence())
+	for (auto const *vehicle : simulation::Vehicles.sequence())
 		if (vehicle->bEnabled)
 			vehicle_id(vehicle);
 	// the state at the start, the look listing all of it
@@ -342,13 +352,11 @@ void blackbox_recorder::open() {
 // of the second end of a track going from its first end to the second, those of the first end going the other way
 std::vector<std::pair<glm::dvec3, float>> blackbox_recorder::stop_point_headings() {
 	std::vector<std::pair<glm::dvec3, float>> headings;
-	for (auto *track : simulation::Paths.sequence()) {
-		if (track->Segment == nullptr || track->m_editorremoved)
+	for (auto const *track : simulation::Paths.sequence()) {
+		if (track == nullptr || track->Segment == nullptr || track->m_editorremoved)
 			continue;
 		for (auto const forward : {true, false})
-			for (auto const &[name, event] : (forward ? track->m_events2 : track->m_events1))
-				if (event != nullptr && event->input_command() == TCommandType::cm_PassengerStopPoint)
-					headings.emplace_back(event->input_location(), heading_along(*track->Segment, event->input_location(), forward));
+			add_stop_points(*track->Segment, forward ? track->m_events2 : track->m_events1, forward, headings);
 	}
 	return headings;
 }
@@ -362,7 +370,7 @@ void blackbox_recorder::write_map() {
 void blackbox_recorder::write_tracks() {
 	std::uint32_t index{0};
 	for (auto *track : simulation::Paths.sequence()) {
-		if ((track->iCategoryFlag & 1) == 0 || track->m_editorremoved)
+		if (track == nullptr || (track->iCategoryFlag & 1) == 0 || track->m_editorremoved)
 			continue;
 		blackbox::track_data data;
 		data.index = index;
@@ -436,20 +444,9 @@ void blackbox_recorder::write_stop_points() {
 
 namespace {
 
-// cab_flags of the sample
-std::uint8_t cab_flags_of(TController const *Owner, physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
-	return static_cast<std::uint8_t>((FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (Owner != nullptr && Owner->is_active() ? blackbox::cab_flags::ai_valid : 0) |
-	                                 (Controlling.SecuritySystem.is_blinking() ? blackbox::cab_flags::alerter_blinking : 0) |
-	                                 (Controlling.SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (Controlling.SlippingWheels() ? blackbox::cab_flags::wheel_slip : 0) |
-	                                 (Occupied.RadioStopFlag() ? blackbox::cab_flags::radio_stop : 0) | (Occupied.brakes.alarmChain ? blackbox::cab_flags::alarm_chain : 0));
-}
-
-// security_flags of the sample
-std::uint8_t security_flags_of(TSecuritySystem const &Security) {
-	namespace flag = blackbox::security_flags;
-	return static_cast<std::uint8_t>((Security.is_vigilance_blinking() ? flag::vigilance : 0) | (Security.is_cabsignal_blinking() ? flag::cabsignal : 0) |
-	                                 (Security.is_beeping() ? flag::vigilance_beeping : 0) | (Security.is_cabsignal_beeping() ? flag::cabsignal_beeping : 0) |
-	                                 (Security.is_braking() ? flag::braking : 0));
+// cab_flags of the sample which the user and the driver tell; those of the vehicles are added by blackbox::take_vehicles()
+std::uint8_t cab_flags_of(TController const *Owner) {
+	return static_cast<std::uint8_t>((FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (Owner != nullptr && Owner->is_active() ? blackbox::cab_flags::ai_valid : 0));
 }
 
 // the brakes of the whole train: the highest of its cylinders, from the head to the tail
@@ -485,8 +482,6 @@ void blackbox_recorder::write_cab() {
 	auto const *powered{train->Dynamic()->FindPowered()};
 	auto const facing{powered->DirectionGet() * vehicle->DirectionGet()};
 	sample.wheel_speed_kmh = static_cast<float>(facing * std::numbers::pi * powered->physics->WheelDiameter() * powered->physics->nrot() * 3.6);
-	sample.acceleration = static_cast<float>(controlling->AccS());
-	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {
 		sample.movement = movement_of(owner->order_current());
 		sample.light_hint_head = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::front));
@@ -494,7 +489,8 @@ void blackbox_recorder::write_cab() {
 	}
 	sample.odometer_km = static_cast<float>(occupied->DistCounter());
 	sample.driving = driver_of(*vehicle);
-	sample.flags = cab_flags_of(owner, *occupied, *controlling);
+	sample.flags = cab_flags_of(owner);
+	blackbox::take_vehicles(sample, *occupied, *controlling);
 	sample.main_controller = static_cast<std::int8_t>(controlling->MainCtrlPos());
 	sample.scnd_controller = static_cast<std::int8_t>(controlling->ScndCtrlPos());
 	sample.reverser = static_cast<std::int8_t>(controlling->DirActive);
@@ -514,7 +510,6 @@ void blackbox_recorder::write_cab() {
 	sample.lights_tail = outward_lights(owner != nullptr ? owner->Vehicle(VehicleEnd::rear) : vehicle, false);
 	sample.equipped_head = outward_lamps(owner != nullptr ? owner->Vehicle(VehicleEnd::front) : vehicle, true);
 	sample.equipped_tail = outward_lamps(owner != nullptr ? owner->Vehicle(VehicleEnd::rear) : vehicle, false);
-	sample.security = security_flags_of(controlling->SecuritySystem);
 	sample.cab = static_cast<std::int8_t>(occupied->CabOccupied());
 	// what drives the train, the setting of the brakes, the radio, the engine's oil and temperatures
 	sample.engine = engine_of(*controlling);
@@ -567,12 +562,12 @@ void blackbox_recorder::look_around(bool const Keyframe) {
 	auto *train{simulation::Train};
 	auto const uservehicle{train != nullptr && train->Dynamic() != nullptr ? vehicle_id(train->Dynamic()) : blackbox::no_vehicle};
 	auto const userincab{uservehicle != blackbox::no_vehicle && false == FreeFlyModeFlag};
-	if (auto const usercab{uservehicle != blackbox::no_vehicle ? static_cast<std::int8_t>(train->Dynamic()->physics->CabOccupied()) : std::int8_t{0}}; false == m_userknown || uservehicle != m_uservehicle || userincab != m_userincab || usercab != m_usercab) {
+	if (auto const usercab{uservehicle != blackbox::no_vehicle ? static_cast<std::int8_t>(train->Dynamic()->physics->CabOccupied()) : std::int8_t{0}}; false == m_user.known || uservehicle != m_user.vehicle || userincab != m_user.in_cab || usercab != m_user.cab) {
 		m_writer->user_vehicle(m_time, uservehicle, userincab, usercab);
-		m_uservehicle = uservehicle;
-		m_userincab = userincab;
-		m_usercab = usercab;
-		m_userknown = true;
+		m_user.vehicle = uservehicle;
+		m_user.in_cab = userincab;
+		m_user.cab = usercab;
+		m_user.known = true;
 	}
 	if (uservehicle != blackbox::no_vehicle)
 		look_at_timetable(*train->Dynamic(), uservehicle);
@@ -599,46 +594,6 @@ void blackbox_recorder::look_around(bool const Keyframe) {
 	}
 }
 
-namespace {
-
-std::uint8_t cause_of(derail_motion::cause const Cause) {
-	switch (Cause) {
-	case derail_motion::cause::overturned:
-		return blackbox::derailment_causes::overturned;
-	case derail_motion::cause::end_of_track:
-		return blackbox::derailment_causes::end_of_track;
-	case derail_motion::cause::pulled_off:
-		return blackbox::derailment_causes::pulled_off;
-	case derail_motion::cause::collision:
-	case derail_motion::cause::road:
-		return blackbox::derailment_causes::collision;
-	default:
-		return blackbox::derailment_causes::flange_climbed;
-	}
-}
-
-// the cause of the motion off the track closest to what derailed the vehicle: a buckle as the vehicle went
-std::uint8_t cause_of(derailment::reason const Reason, derailment::outcome const Outcome) {
-	switch (Reason) {
-	case derailment::reason::overturned:
-		return blackbox::derailment_causes::overturned;
-	case derailment::reason::buckle:
-		return Outcome == derailment::outcome::overturned ? blackbox::derailment_causes::overturned : blackbox::derailment_causes::flange_climbed;
-	case derailment::reason::end_of_track:
-		return blackbox::derailment_causes::end_of_track;
-	case derailment::reason::pulled_off:
-		return blackbox::derailment_causes::pulled_off;
-	case derailment::reason::collision:
-	case derailment::reason::overriding:
-	case derailment::reason::pushed_off:
-		return blackbox::derailment_causes::collision;
-	default:
-		return blackbox::derailment_causes::flange_climbed;
-	}
-}
-
-} // namespace
-
 void blackbox_recorder::derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
 	std::scoped_lock lock{m_mutex};
 	// before the recording starts (a vehicle derailing in the first frame) the first look writes it
@@ -648,7 +603,8 @@ void blackbox_recorder::derailed(TDynamicObject const *Vehicle, derailment::noti
 }
 
 void blackbox_recorder::write_derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
-	auto &entry{m_vehicles[Vehicle]};
+	// a vehicle put on the scenery a moment ago isn't known yet: it gets its number and its record here
+	auto &entry{entry_of(Vehicle)};
 	if (entry.derailed)
 		return;
 	entry.derailed = true;
@@ -656,7 +612,7 @@ void blackbox_recorder::write_derailed(TDynamicObject const *Vehicle, derailment
 	state.time = m_time;
 	state.vehicle = vehicle_id(Vehicle);
 	state.phase = blackbox::derailment_phases::derailed;
-	state.cause = cause_of(Notice.why, Vehicle->physics->Derailed());
+	state.cause = blackbox::cause_of(Notice.why, Vehicle->physics->Derailed());
 	state.position = Vehicle->GetPosition();
 	state.heading = static_cast<float>(std::atan2(Vehicle->VectorFront().x, Vehicle->VectorFront().z));
 	// as it derailed, along its front as it moves now
@@ -686,7 +642,8 @@ void blackbox_recorder::look_at_derailments() {
 		blackbox::derailment_state state;
 		state.time = m_time;
 		state.vehicle = id;
-		state.cause = cause_of(motion.reason());
+		auto const *notice{vehicle->derailment_notice()};
+		state.cause = blackbox::cause_of(motion.reason(), notice != nullptr ? notice->why : derailment::reason::none);
 		state.position = vehicle->GetPosition();
 		state.heading = static_cast<float>(std::atan2(vehicle->VectorFront().x, vehicle->VectorFront().z));
 		state.speed_kmh = static_cast<float>(vehicle->physics->V() * 3.6);
@@ -694,7 +651,7 @@ void blackbox_recorder::look_at_derailments() {
 		state.roll = static_cast<float>(motion.roll());
 		state.travelled = static_cast<float>(motion.travelled());
 		state.lying = motion.lying();
-		if (auto const *notice{vehicle->derailment_notice()}) {
+		if (notice != nullptr) {
 			state.reason = static_cast<std::uint8_t>(notice->why);
 			state.track = text_of(notice->track);
 		}
@@ -730,8 +687,7 @@ void blackbox_recorder::look_at_coupler(TDynamicObject const &Vehicle, vehicle_e
 	if ((Entry.couplers_known && false == changed) || (false == Entry.couplers_known && now.other == nullptr))
 		return;
 	// both vehicles see a coupling change: the one with the lower number tells it
-	auto const *counterpart{now.other != nullptr ? now.other : before.other};
-	if (counterpart != nullptr) {
+	if (auto const *counterpart{now.other != nullptr ? now.other : before.other}; counterpart != nullptr) {
 		auto const found{m_vehicles.find(counterpart)};
 		if (found != m_vehicles.end() && found->second.id < Entry.id)
 			return;
@@ -749,29 +705,29 @@ void blackbox_recorder::look_at_coupler(TDynamicObject const &Vehicle, vehicle_e
 	m_writer->coupling(change);
 }
 
-void blackbox_recorder::camera(blackbox::camera_state Camera, TDynamicObject const *Owner) {
+void blackbox_recorder::camera(blackbox::camera_state const &Camera, TDynamicObject const *Owner) {
 	std::scoped_lock lock{m_mutex};
-	m_camera = Camera;
-	m_cameraowner = Owner;
-	m_cameraknown = true;
+	m_camera.given = Camera;
+	m_camera.owner = Owner;
+	m_camera.known = true;
 }
 
 void blackbox_recorder::write_camera() {
-	if (false == m_cameraknown)
+	if (false == m_camera.known)
 		return;
-	auto camera{m_camera};
+	auto camera{m_camera.given};
 	camera.time = m_time;
-	camera.vehicle = known_id(m_cameraowner);
-	auto const same{m_camerawrote && camera.mode == m_camerawritten.mode && camera.view == m_camerawritten.view && camera.vehicle == m_camerawritten.vehicle};
+	camera.vehicle = known_id(m_camera.owner);
+	auto const same{m_camera.wrote && camera.mode == m_camera.written.mode && camera.view == m_camera.written.view && camera.vehicle == m_camera.written.vehicle};
 	// In the cab and in the views of the train the camera goes with the train, whose way is written
 	// anyway: only a change of the view counts. The free camera is written as it moves and turns.
 	auto const attached{camera.mode == blackbox::camera_modes::cab || camera.mode == blackbox::camera_modes::external};
-	if (auto const turned{std::abs(std::remainder(camera.heading - m_camerawritten.heading, 2.0f * glm::pi<float>())) > cameraturn ||
-	                  std::abs(camera.pitch - m_camerawritten.pitch) > cameraturn}; same && (attached || (glm::distance(camera.position, m_camerawritten.position) <= cameramove && false == turned)))
+	if (auto const turned{std::abs(std::remainder(camera.heading - m_camera.written.heading, 2.0f * glm::pi<float>())) > cameraturn ||
+	                  std::abs(camera.pitch - m_camera.written.pitch) > cameraturn}; same && (attached || (glm::distance(camera.position, m_camera.written.position) <= cameramove && false == turned)))
 		return;
 	m_writer->camera(camera);
-	m_camerawritten = camera;
-	m_camerawrote = true;
+	m_camera.written = camera;
+	m_camera.wrote = true;
 }
 
 void blackbox_recorder::look_at_vehicles(bool const Keyframe) {
@@ -796,8 +752,20 @@ void blackbox_recorder::look_at_vehicles(bool const Keyframe) {
 		m_writer->vehicles(m_time, Keyframe, states);
 }
 
+void blackbox_recorder::scenery_released(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells) {
+	std::scoped_lock lock{m_mutex};
+	for (auto &entry : m_switches)
+		if (Tracks.contains(entry.track))
+			entry.track = nullptr;
+	for (auto &entry : m_signals)
+		if (Cells.contains(entry.cell))
+			entry.cell = nullptr;
+}
+
 void blackbox_recorder::look_at_switches() {
 	for (auto &entry : m_switches) {
+		if (entry.track == nullptr)
+			continue;
 		auto const state{entry.track->GetSwitchState()};
 		if (state == entry.state || state < 0)
 			continue;
@@ -809,6 +777,8 @@ void blackbox_recorder::look_at_switches() {
 void blackbox_recorder::look_at_signals() {
 	for (std::size_t i = 0; i < m_signals.size(); ++i) {
 		auto &entry{m_signals[i]};
+		if (entry.cell == nullptr)
+			continue;
 		auto const speed1{static_cast<float>(entry.cell->Value1())};
 		auto const speed2{static_cast<float>(entry.cell->Value2())};
 		auto const &command{entry.cell->Text()};
@@ -829,16 +799,16 @@ void blackbox_recorder::look_at_timetable(TDynamicObject const &Vehicle, std::ui
 	auto const &timetable{owner->TrainTimetable()};
 	// the user gone over to a vehicle of another consist: its timetable is written even if it has the same name, and so
 	// is the one of the train the user comes back to; the other cab or a car of the same train keeps it
-	if (false == coupled(&Vehicle, m_timetablevehicle)) {
-		m_timetabletrain.clear();
-		m_timetablestations = 0;
+	if (false == coupled(&Vehicle, m_timetable.vehicle)) {
+		m_timetable.train.clear();
+		m_timetable.stations = 0;
 	}
-	m_timetablevehicle = &Vehicle;
+	m_timetable.vehicle = &Vehicle;
 	// the timetable is cleared at the end of the route, where the train stays the one it was
-	if (timetable.StationCount <= 0 || (timetable.TrainName == m_timetabletrain && timetable.StationCount == m_timetablestations))
+	if (timetable.StationCount <= 0 || (timetable.TrainName == m_timetable.train && timetable.StationCount == m_timetable.stations))
 		return;
-	m_timetabletrain = timetable.TrainName;
-	m_timetablestations = timetable.StationCount;
+	m_timetable.train = timetable.TrainName;
+	m_timetable.stations = timetable.StationCount;
 	blackbox::timetable_data data;
 	data.time = m_time;
 	data.vehicle = Id;
@@ -850,7 +820,7 @@ void blackbox_recorder::look_at_timetable(TDynamicObject const &Vehicle, std::ui
 	auto const minutes{[](int const Hour, float const Minute) { return Hour >= 0 ? static_cast<float>(Hour * 60) + Minute : -1.0f; }};
 	for (int i = 1; i <= timetable.StationCount; ++i) {
 		auto const &line{timetable.TimeTable[i]};
-		data.rows.push_back({text_of(line.StationName), line.km, line.vmax, minutes(line.Ah, line.Am), minutes(line.Dh, line.Dm), line.is_maintenance});
+		data.rows.emplace_back(text_of(line.StationName), line.km, line.vmax, minutes(line.Ah, line.Am), minutes(line.Dh, line.Dm), line.is_maintenance);
 	}
 	m_writer->timetable(data);
 }
@@ -879,6 +849,8 @@ std::uint32_t blackbox_recorder::known_id(TDynamicObject const *Vehicle) {
 }
 
 std::uint32_t blackbox_recorder::signal_of(TMemCell const *Cell) const {
+	if (Cell == nullptr)
+		return blackbox::no_signal;
 	// by the memory cell, not by its position: two signals can have their cells at one point
 	auto const found{std::ranges::find(m_signals, Cell, &signal_entry::cell)};
 	if (found == m_signals.end())
@@ -920,7 +892,7 @@ void blackbox_recorder::station(TDynamicObject const *Vehicle, blackbox::station
 	// a train given its next timetable may come to the first station of it at once, before the next look: the
 	// timetable goes first, or the station would be read against the one before
 	// the vehicle the user is in now, which may have changed since the last look
-	if (auto const *train{simulation::Train}; m_userknown && train != nullptr && train->Dynamic() != nullptr)
+	if (auto const *train{simulation::Train}; m_user.known && train != nullptr && train->Dynamic() != nullptr)
 		look_at_timetable(*train->Dynamic(), vehicle_id(train->Dynamic()));
 	Station.time = m_time;
 	Station.vehicle = vehicle_id(Vehicle);
@@ -937,10 +909,10 @@ void blackbox_recorder::horn_requested(TDynamicObject const *Vehicle, double con
 
 void blackbox_recorder::vehicle_removed(TDynamicObject const *Vehicle) {
 	std::scoped_lock lock{m_mutex};
-	if (Vehicle == m_timetablevehicle)
-		m_timetablevehicle = nullptr;
-	if (Vehicle == m_cameraowner)
-		m_cameraowner = nullptr;
+	if (Vehicle == m_timetable.vehicle)
+		m_timetable.vehicle = nullptr;
+	if (Vehicle == m_camera.owner)
+		m_camera.owner = nullptr;
 	auto const lookup{m_vehicles.find(Vehicle)};
 	if (lookup == m_vehicles.end())
 		return;

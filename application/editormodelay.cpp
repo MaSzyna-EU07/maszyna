@@ -10,6 +10,7 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterrainmodel.h"
 #include "editor/editorSettings.hpp"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -472,7 +473,7 @@ void editor_mode::draw_cursor_ring(glm::dvec3 const &Point) const
 	ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 }
 
-void editor_mode::draw_free_ends(TTrack const *Self, int const Category, std::vector<TTrack const *> const &Exclude) const
+void editor_mode::draw_free_ends(TTrack const *Self, int const Category, std::span<TTrack const *const> const Exclude) const
 {
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
@@ -561,8 +562,7 @@ void editor_mode::point_drag_start(editor_track::point_ref const &Point)
 bool editor_mode::point_drag_begin(TTrack *track)
 {
 	auto &drag{m_point_drag};
-	std::string reason;
-	if (false == editor_track::can_edit_geometry(*track, reason))
+	if (std::string reason; false == editor_track::can_edit_geometry(*track, reason))
 	{
 		ui()->set_status(reason, true);
 		drag = {};
@@ -577,11 +577,10 @@ bool editor_mode::point_drag_begin(TTrack *track)
 	{
 		for (auto const &connection : editor_track::connected_points(*track, editor_track::point_position(*track, m_track_point)))
 		{
-			std::string neighbourreason;
-			if (false == editor_track::can_edit_geometry(*connection.first, neighbourreason))
+			if (std::string neighbourreason; false == editor_track::can_edit_geometry(*connection.first, neighbourreason))
 				continue;
 			m_track_drag_points.emplace_back(connection);
-			if (std::find(m_track_drag.begin(), m_track_drag.end(), connection.first) == m_track_drag.end())
+			if (std::ranges::find(m_track_drag, connection.first) == m_track_drag.end())
 				m_track_drag.emplace_back(connection.first);
 		}
 	}
@@ -634,8 +633,8 @@ void editor_mode::point_drag_update()
 			position = m_track_snap.position;
 	}
 	editor_track::move_point(*track, m_track_point, position);
-	for (auto const &connection : m_track_drag_points)
-		editor_track::move_point(*connection.first, connection.second, position);
+	for (auto const &[moved, point] : m_track_drag_points)
+		editor_track::move_point(*moved, point, position);
 	m_track_dirty = true;
 	commit_track_drag(false);
 }
@@ -721,7 +720,8 @@ void lead_cant(std::vector<segment_data> &Pieces, double const Roll, double cons
 			reach += lengths.back();
 	}
 	auto along{0.0};
-	for (std::size_t i = 0; i < Pieces.size() && along < reach; ++i)
+	std::size_t i{0};
+	while (i < Pieces.size() && along < reach)
 	{
 		auto &piece{Pieces[From_start ? i : Pieces.size() - 1 - i]};
 		auto const nearer{difference * (1.0 - along / reach)};
@@ -729,6 +729,7 @@ void lead_cant(std::vector<segment_data> &Pieces, double const Roll, double cons
 		auto const further{difference * (1.0 - std::min(along / reach, 1.0))};
 		piece.rolls[From_start ? 0 : 1] += static_cast<float>(nearer);
 		piece.rolls[From_start ? 1 : 0] += static_cast<float>(further);
+		++i;
 	}
 }
 
@@ -769,12 +770,10 @@ std::vector<segment_data> editor_mode::extend_pieces() const
 	m_eased_last.reset();
 	std::vector<segment_data> result;
 	auto const &tool{m_extend};
-	editor_track::snap_target target;
-	if (extend_snap(target))
+	if (editor_track::snap_target target; extend_snap(target))
 	{
 		editor_track::branch_link link;
-		std::string reason;
-		if (plan_branch_link(link, reason))
+		if (std::string reason; plan_branch_link(link, reason))
 		{
 			m_join_last = {};
 			return link.pieces;
@@ -801,11 +800,11 @@ std::vector<segment_data> editor_mode::extend_preview() const
 {
 	auto const &tool{m_extend};
 	auto const &io{ImGui::GetIO()};
-	std::vector<double> key{tool.mouse.x, tool.mouse.y, tool.mouse.z, tool.point.x, tool.point.z, io.MousePos.x, io.MousePos.y, tool.snap.position.x, tool.snap.position.z,
-	                        static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.track)), static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.snap.track)), static_cast<double>(tool.path),
-	                        static_cast<double>(tool.active) + 2.0 * tool.atend + 4.0 * io.KeyShift + 8.0 * io.KeyCtrl + 16.0 * io.KeyAlt, m_join_radius, static_cast<double>(m_join_variant),
-	                        static_cast<double>(m_track_layout), static_cast<double>(m_history.size())};
-	if (false == m_extend_memo.fresh(key))
+	if (std::vector<double> key{tool.mouse.x, tool.mouse.y, tool.mouse.z, tool.point.x, tool.point.z, io.MousePos.x, io.MousePos.y, tool.snap.position.x, tool.snap.position.z,
+	                            static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.track)), static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.snap.track)), static_cast<double>(tool.path),
+	                            static_cast<double>(tool.active) + 2.0 * static_cast<double>(tool.atend) + 4.0 * static_cast<double>(io.KeyShift) + 8.0 * static_cast<double>(io.KeyCtrl) + 16.0 * static_cast<double>(io.KeyAlt), m_join_radius, static_cast<double>(m_join_variant),
+	                            static_cast<double>(m_track_layout), static_cast<double>(m_history.size())};
+	    false == m_extend_memo.fresh(key))
 	{
 		m_follow_preview = true;
 		m_extend_memo.keep(std::move(key), extend_pieces());
@@ -1016,7 +1015,7 @@ void editor_mode::finish_crossover(crossover_plan const &plan)
 	std::vector<TTrack *> removed;
 	if (false == place_switch_on_straight(plan.target, plan.shape, origin, plan.along, plan.direction, plan.side, false, states, created, removed, switch_name_for_new()))
 		return;
-	auto *placed{*std::find_if(created.begin(), created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
+	auto *placed{*std::ranges::find_if(created, [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
 	std::vector<TTrack *> inserts;
 	for (auto piece : plan.inserts)
 	{
@@ -1039,8 +1038,7 @@ void editor_mode::finish_crossover(crossover_plan const &plan)
 
 void editor_mode::finish_extend()
 {
-	auto const &io{ImGui::GetIO()};
-	if (glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - m_extend.pressed) < kDragPixels)
+	if (auto const &io{ImGui::GetIO()}; glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - m_extend.pressed) < kDragPixels)
 	{
 		extend_clicked();
 		return;
@@ -1072,7 +1070,8 @@ void editor_mode::finish_extend()
 		created.push_back(editor_track::create_path(*style, piece));
 	give_own_speed(created);
 	editor_track::commit(created);
-	auto const from{m_history.size()};
+	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+	auto const from{history_room(12)};
 	push_track_snapshot({}, created);
 	first_step_done(first_step::laid);
 	if (target.track != nullptr)
@@ -1270,8 +1269,7 @@ bool editor_mode::track_wheel(double const Offset)
 	}
 	if ((false == io.KeyCtrl && false == io.KeyShift) || Offset == 0.0)
 		return false;
-	bool const laying{m_lay.active && false == m_lay.points.empty()};
-	if (false == m_extend.active && false == laying)
+	if (bool const laying{m_lay.active && false == m_lay.points.empty()}; false == m_extend.active && false == laying)
 		return false;
 	int const step{wheel_step(Offset, false == io.KeyCtrl)};
 	if (step == 0)
@@ -1334,8 +1332,7 @@ editor_track::easing ease_at(editor_track::snap_target const &Joint, alignment::
 	if (Joint.track == nullptr || Joint.track->eType != tt_Normal)
 		return editor_track::easing{};
 	auto result{editor_track::ease_out_of(*Joint.track, Joint.position, grade * Sign, design.speed, design.norms)};
-	auto const own{Sign * curvature_at(shape, Chainage)};
-	if (std::abs(own - result.curvature) <= 0.05 * std::abs(result.curvature))
+	if (auto const own{Sign * curvature_at(shape, Chainage)}; std::abs(own - result.curvature) <= 0.05 * std::abs(result.curvature))
 		result.pieces.clear();
 	return result;
 }
@@ -1392,8 +1389,7 @@ std::optional<std::vector<segment_data>> editor_mode::lay_between_eases(lay_line
 {
 	std::vector<segment_data> pieces;
 	auto easeddesign{eased_ends(plan.design, plan.shape, in, out, End)};
-	auto const easedshape{alignment::ease_corners(easeddesign, plan.corners, {}, bends_fit())};
-	if (easedshape.valid)
+	if (auto const easedshape{alignment::ease_corners(easeddesign, plan.corners, {}, bends_fit())}; easedshape.valid)
 	{
 		Length = editor_track::eased_length(in, easedshape.length, out);
 		Error = lines_of(easedshape.warnings);
@@ -1506,8 +1502,7 @@ glm::dvec3 lifted(glm::dvec2 const &Point, double const Height)
 bool lines_meet(glm::dvec2 const &From, glm::dvec2 const &Along, glm::dvec2 const &To, glm::dvec2 const &Arriving, glm::dvec2 &Point)
 {
 	double t;
-	double u;
-	if (false == geometry::lines_cross(From, Along, To, Arriving, t, u) || t <= 0.0 || u <= 0.0)
+	if (double u; false == geometry::lines_cross(From, Along, To, Arriving, t, u) || t <= 0.0 || u <= 0.0)
 		return false;
 	Point = From + Along * t;
 	return true;
@@ -2035,7 +2030,8 @@ void editor_mode::line_curve::turn_to_last_point(double const first, double cons
 	if (tool.whole && editor.m_turned_last > 0.0)
 		angle = std::min(kMost, editor.m_turned_last);
 	auto waited{false};
-	for (int i = 0; i < 8; ++i)
+	auto done{false};
+	for (int i = 0; i < 8 && false == done; ++i)
 	{
 		bool again{true};
 		auto const trial{fit_to(turned(angle), false, again)};
@@ -2050,14 +2046,13 @@ void editor_mode::line_curve::turn_to_last_point(double const first, double cons
 			lowshort = *left;
 			best = trial;
 			bestangle = angle;
-			if (lowshort <= 0.5)
-				break;
+			done = lowshort <= 0.5;
 		}
 		else
 			high = angle;
-		if (false == high.has_value() && low >= kMost)
-			break;
-		angle = high.has_value() ? 0.5 * (low + *high) : std::min(kMost, low + lowshort / ending);
+		done = done || (false == high.has_value() && low >= kMost);
+		if (false == done)
+			angle = high.has_value() ? 0.5 * (low + *high) : std::min(kMost, low + lowshort / ending);
 	}
 	if (false == waited)
 		editor.m_turned_last = bestangle;
@@ -2082,7 +2077,7 @@ bool editor_mode::line_curve::add_bends()
 		return false;
 	}
 	for (auto const &vertex : fit.vertices)
-		bends.emplace_back(bend{lifted(vertex.position, entry.y), vertex, false});
+		bends.emplace_back(lifted(vertex.position, entry.y), vertex, false);
 	if (fit.vertices.empty())
 	{
 		// a straight: the two lines are one
@@ -2171,7 +2166,7 @@ bool editor_mode::line_layout::follow_start_curve()
 			alignment::vertex curve;
 			curve.radius = radius;
 			curve.cant = design.start_cant;
-			bends.emplace_back(bend{lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false});
+			bends.emplace_back(lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false);
 			anchor = lifted(centre + glm::normalize(outward) * radius, Points[1].y);
 			along = turned(*along, side * sweep);
 			return true;
@@ -2448,12 +2443,13 @@ void editor_mode::lay_trim()
 void editor_mode::lay_switch_mode()
 {
 	auto &tool{m_lay};
-	tool.mode = tool.mode == lay_mode::straights ? lay_mode::curve : lay_mode::straights;
-	m_track_layout = tool.mode == lay_mode::curve ? track_layout::arc_straight : track_layout::straight;
-	if (tool.mode == lay_mode::curve)
+	using enum lay_mode;
+	tool.mode = tool.mode == straights ? curve : straights;
+	m_track_layout = tool.mode == curve ? track_layout::arc_straight : track_layout::straight;
+	if (tool.mode == curve)
 		first_step_done(first_step::trace);
-	tool.status = tool.mode == lay_mode::curve ? STR("Curve: click points along the middle of the track, the curve ends at the last one. Tab: back to the straights")
-	                                           : STR("Straights: each point clicked is a bend of the straights, eased with a large curve. Tab: a curve traced on the photo");
+	tool.status = tool.mode == curve ? STR("Curve: click points along the middle of the track, the curve ends at the last one. Tab: back to the straights")
+	                                  : STR("Straights: each point clicked is a bend of the straights, eased with a large curve. Tab: a curve traced on the photo");
 	tool.status_time = ImGui::GetTime();
 }
 
@@ -2571,7 +2567,8 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	// with the points clicked, which the plan fits the curves to again when their transitions or cants change
 	if (plan.shape.valid && false == created.empty() && false == scene::Layers.empty())
 		alignment_store::store(plan.design, plan.shape, 0.0, alignment_store::layer_of(*created.front()), "drawn", 0.0, tool.points);
-	tool.history = m_history.size();
+	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+	tool.history = history_room(12);
 	push_track_snapshot({}, created);
 	first_step_done(first_step::laid);
 	if (plan.shape.valid && false == plan.shape.curves.empty())
@@ -2586,7 +2583,7 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	if (nmt_fit_laid(tool.history, created.back()->m_paths.front().points[segment_data::point::end]))
 		tool.status += "\n" + STR("The grade line of the whole track laid in a row fitted to the terrain model, as the tracks go onto the terrain");
 	m_nmt_state.laying = false;
-	nmt_check_buried(tool.history);
+	terrainModel->CheckBuried(tracks_made_since(tool.history));
 	WriteLog("Editor: " + tool.status, logtype::generic);
 	tool.points.clear();
 	tool.modes.clear();
@@ -2687,6 +2684,31 @@ void editor_mode::lay_back()
 	tool.start = {};
 }
 
+namespace
+{
+
+// the angle of a crossing (1:n, to either side of the axis and either way along it) put in place of Angle when it's nearer to the
+// one asked for. returns: the n of the crossing taken, 0 for none
+double nearest_skew(double const Relative, double &Angle)
+{
+	double ratio{0.0};
+	// the ways along the axis, with the sides of it
+	std::array<std::pair<double, double>, 4> const ways{{{0.0, -1.0}, {0.0, 1.0}, {glm::pi<double>(), -1.0}, {glm::pi<double>(), 1.0}}};
+	for (auto const n : kSkewRatios)
+		for (auto const &[base, side] : ways)
+		{
+			auto const candidate{base + side * std::atan(1.0 / n)};
+			if (std::abs(std::remainder(Relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(Relative - Angle, 2.0 * glm::pi<double>())))
+			{
+				Angle = candidate;
+				ratio = n;
+			}
+		}
+	return ratio;
+}
+
+} // namespace
+
 glm::dvec3 editor_mode::lay_angle_snap(glm::dvec3 const &Mouse, std::string &Label) const
 {
 	Label.clear();
@@ -2705,18 +2727,7 @@ glm::dvec3 editor_mode::lay_angle_snap(glm::dvec3 const &Mouse, std::string &Lab
 		reference = glm::normalize(plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start]));
 		auto const relative{signed_angle(reference, offset / length)};
 		angle = std::round(relative / step) * step;
-		double ratio{0.0};
-		for (auto const n : kSkewRatios)
-			for (auto const base : {0.0, glm::pi<double>()})
-				for (auto const side : {-1.0, 1.0})
-				{
-					auto const candidate{base + side * std::atan(1.0 / n)};
-					if (std::abs(std::remainder(relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(relative - angle, 2.0 * glm::pi<double>())))
-					{
-						angle = candidate;
-						ratio = n;
-					}
-				}
+		auto const ratio{nearest_skew(relative, angle)};
 		auto const name{name_of(*axis)};
 		auto const degrees{glm::degrees(std::abs(std::remainder(angle, glm::pi<double>())))};
 		if (ratio > 0.0)
@@ -2780,7 +2791,7 @@ TTrack const *editor_mode::skew_reference(glm::dvec3 const &From, glm::dvec3 con
 			nearest = track;
 		}
 	};
-	for (auto *section : simulation::Region->sections((From + To) * 0.5, static_cast<float>(std::min(0.5 * length + Reach, 2000.0))))
+	for (auto const *section : simulation::Region->sections((From + To) * 0.5, static_cast<float>(std::min(0.5 * length + Reach, 2000.0))))
 		for (auto const &cell : section->m_cells)
 			for (auto const *track : cell.m_directories.paths)
 				consider(track);
@@ -2800,6 +2811,21 @@ alignment::limits editor_mode::laying_norms() const
 	auto norms{m_route.design.norms};
 	norms.checked = true;
 	return norms;
+}
+
+alignment::transition_shape editor_mode::laying_shape() const
+{
+	return m_route.design.shape;
+}
+
+editor_track::path_style const &editor_mode::laying_style() const
+{
+	return m_lay.style;
+}
+
+void editor_mode::laying(bool const Under)
+{
+	m_nmt_state.laying = Under;
 }
 
 // the points clicked are no track until they're laid: said first, with the keys as buttons
@@ -2937,7 +2963,7 @@ void editor_mode::render_lay_texture(int const Kind, char const *Label, std::str
 		ImGui::EndCombo();
 	}
 	item_tooltip(Kind == 0 ? "Texture of the rails.\nA material dragged from the texture browser can be dropped here" : "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here");
-	if (std::string dropped; material_drop(dropped))
+	if (std::string dropped; MaterialDrop(dropped))
 		Value = dropped;
 	ImGui::PopID();
 }
@@ -2947,8 +2973,8 @@ void editor_mode::render_lay_look()
 {
 	auto &tool{m_lay};
 	ImGui::TextDisabled("%s", STR_C("Look of the new track"));
-	int source{tool.copy_selected ? 1 : 0};
-	if (segmented("laylook", source,
+	if (int source{tool.copy_selected ? 1 : 0};
+	    segmented("laylook", source,
 	              {{0, STR_C("These textures"), "The rails and the trackbed chosen below.\nA track started or finished at a free end always takes them from the track it joins"},
 	               {1, STR_C("Like the selected one"), "Takes the textures and the other parameters from the selected track.\nA track started or finished at a free end always takes them from the track it joins"}}))
 		tool.copy_selected = source == 1;
@@ -3016,7 +3042,7 @@ void editor_mode::render_lay_ui()
 	}
 	if (auto const &plan{tool.plan}; tool.active && plan.shape.valid && false == plan.shape.curves.empty())
 		render_lay_curves(plan);
-	if (auto *track{selected_track()}; track != nullptr)
+	if (auto const *track{selected_track()}; track != nullptr)
 	{
 		std::string reason;
 		if (editor_track::can_edit_geometry(*track, reason))

@@ -11,41 +11,53 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageeventview.h"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <format>
 #include <iterator>
+#include <map>
 #include <utility>
 
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
+#include "tools/package/packagetexts.h"
+#include "world/worldsourceevents.h"
 
 namespace package_tool {
 
 namespace {
 
-constexpr ImVec4 errorColour{1.f, .45f, .4f, 1.f};
-constexpr ImVec4 warningColour{.95f, .8f, .35f, 1.f};
-constexpr ImVec4 quietColour{.65f, .65f, .65f, 1.f};
 constexpr std::string_view newEvent{"event new_event multiple 0 none\nendevent"};
-
-// a line of the colour, wrapped at the edge of the pane
-void wrapped(ImVec4 const &colour, std::string const &text) {
-	ImGui::PushStyleColor(ImGuiCol_Text, colour);
-	ImGui::TextWrapped("%s", text.c_str());
-	ImGui::PopStyleColor();
-}
 
 // what an action says: the warnings after it, when there are any
 ViewStatus outcome(std::string_view const done, std::vector<std::string> const &warnings) {
 	if (warnings.empty())
-		return {std::format("{}, not saved (Ctrl+S).", done), false};
-	return {std::format("{}, not saved (Ctrl+S); {} warning(s), see the view.", done, warnings.size()), false};
+		return {std::format("{}, not saved yet (Ctrl+S).", done), false};
+	return {std::format("{}, not saved yet (Ctrl+S). Warnings: {}, see above the fields.", done, warnings.size()), false};
+}
+
+// the record of each event: the records and the events are both in the order of the texts, a record from the comments ahead of its
+// statement on
+std::vector<std::optional<std::size_t>> recordsOfEvents(Document const &document) {
+	auto const &records{document.Records().Records()};
+	std::vector<std::optional<std::size_t>> result;
+	std::size_t at{0};
+	for (auto const &event : document.Events().Events()) {
+		while (at < records.size() && (records[at].source < event.source || (records[at].source == event.source && records[at].end < event.statement.end)))
+			++at;
+		auto const same{at < records.size() && records[at].source == event.source && records[at].begin <= event.statement.begin && records[at].record.type == world_source_events::event_tag};
+		result.push_back(same ? std::optional{at} : std::nullopt);
+	}
+	return result;
 }
 
 } // namespace
 
 void EventView::Reset() {
 	m_selected.reset();
+	m_form.Reset();
+	m_leave.Reset();
+	m_typed = false;
 	m_adding = false;
 	m_buffer.clear();
 	m_warnings.clear();
@@ -53,33 +65,38 @@ void EventView::Reset() {
 }
 
 void EventView::selectEvent(Document const &document, std::size_t const event) {
+	Reset();
 	m_selected = event;
-	m_adding = false;
 	m_buffer = document.EventText(event);
-	m_warnings.clear();
-	m_refusal.clear();
+	if (auto const records{recordsOfEvents(document)}; records[event].has_value())
+		m_form.SelectRecord(document, *records[event]);
+}
+
+void EventView::SetText(std::string_view const text) {
+	m_buffer = text;
+	m_typed = true;
 }
 
 void EventView::Select(Document const &document, std::string_view const name) {
 	auto const &events{document.Events().Events()};
-	if (auto const found{std::ranges::find_if(events, [name](EventEntry const &entry) { return entry.statement.name == name; })}; found != events.end()) {
+	if (auto const found{std::ranges::find_if(events, [lower = world_source_record::Lowered(name)](EventEntry const &entry) { return entry.statement.name == lower; })}; found != events.end()) {
 		selectEvent(document, static_cast<std::size_t>(found - events.begin()));
 		m_scrollToSelected = true;
 	}
 }
 
 bool EventView::Pending(Document const &document) const {
+	if (m_form.Pending())
+		return true;
 	if (m_adding)
 		return m_buffer != newEvent;
 	return m_selected.has_value() && m_buffer != document.EventText(*m_selected);
 }
 
 void EventView::BeginNew() {
-	m_selected.reset();
+	Reset();
 	m_adding = true;
 	m_buffer = newEvent;
-	m_warnings.clear();
-	m_refusal.clear();
 }
 
 std::optional<ViewStatus> EventView::Apply(Document &document) {
@@ -95,7 +112,7 @@ std::optional<ViewStatus> EventView::Apply(Document &document) {
 		return std::nullopt;
 	if (false == failure.empty()) {
 		m_refusal = failure;
-		return ViewStatus{std::format("The event isn't taken: {}", failure), true};
+		return ViewStatus{std::format("The event can't be taken: {}", failure), true};
 	}
 	auto const done{m_adding ? "The event is added" : "The event is changed"};
 	Reset();
@@ -111,34 +128,92 @@ std::optional<ViewStatus> EventView::Delete(Document &document) {
 	if (false == m_selected.has_value())
 		return std::nullopt;
 	if (auto const failure{document.DeleteEvent(*m_selected)}; false == failure.empty())
-		return ViewStatus{std::format("The event isn't deleted: {}", failure), true};
+		return ViewStatus{std::format("The event can't be deleted: {}", failure), true};
 	Reset();
-	return ViewStatus{"The event is deleted, not saved (Ctrl+S).", false};
+	return ViewStatus{"The event is deleted, not saved yet (Ctrl+S).", false};
 }
 
-std::optional<ViewStatus> EventView::Draw(Document &document, float const bottom) {
-	std::optional<ViewStatus> status;
-	if (ImGui::BeginTable("events", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
-		ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthStretch, .4f);
-		ImGui::TableSetupColumn("statement", ImGuiTableColumnFlags_WidthStretch, .6f);
-		ImGui::TableNextRow();
-		ImGui::TableSetColumnIndex(0);
-		drawList(document, bottom);
-		ImGui::TableSetColumnIndex(1);
-		status = drawStatement(document, bottom);
-		ImGui::EndTable();
-	}
+bool EventView::textShown(Document const &document) const {
+	if (m_adding || m_typed)
+		return true;
+	if (false == m_selected.has_value())
+		return false;
+	return false == m_form.Selected().has_value() || (m_asText && false == document.HoldsRecords());
+}
+
+std::optional<ViewStatus> EventView::Draw(Document &document, Area const &area) {
+	auto const [list, rest]{SplitColumns("##eventsplit", area, m_listShare, Scaled(240.f))};
+	drawList(document, list);
+	auto status{textShown(document) ? drawText(document, rest) : drawForm(document, rest)};
+	if (auto const answered{answerLeave(document)}; answered.has_value())
+		return answered;
 	return status;
 }
 
-void EventView::drawList(Document const &document, float const bottom) {
-	auto const &events{document.Events().Events()};
-	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .6f);
-	InputText("##filter", m_filter, ImGuiInputTextFlags_None);
-	ImGui::SameLine();
-	if (ImGui::Button("New event"))
-		BeginNew();
-	ImGui::TextColored(quietColour, "filter: a name, a type, a name it refers to");
+std::optional<ViewStatus> EventView::drawForm(Document &document, Area const &area) {
+	if (false == m_form.Selected().has_value() && false == m_form.Adding()) {
+		BeginIsland("noevent", area);
+		EmptyState(Text("Event"), Text("Choose an event from the list"),
+		           Text("Events are what happens in the scenery: a signal changes, a sound plays, a switch moves. Click one to see what it does, what it acts on and what sets it off. To make a new one, use Add an "
+		                "event above the list."));
+		EndIsland();
+		return std::nullopt;
+	}
+	auto const before{m_form.Selected()};
+	auto const event{m_selected};
+	auto status{m_form.DrawForm(document, area)};
+	// nothing changed, or the question about the form was answered and the event chosen in the list is the one selected already
+	if ((false == status.has_value() && before == m_form.Selected()) || m_selected != event)
+		return status;
+	followForm(document);
+	return status;
+}
+
+void EventView::followForm(Document const &document) {
+	m_selected.reset();
+	m_buffer.clear();
+	if (m_form.Selected().has_value()) {
+		m_records = recordsOfEvents(document);
+		if (auto const event{std::ranges::find(m_records, m_form.Selected())}; event != m_records.end()) {
+			m_selected = static_cast<std::size_t>(event - m_records.begin());
+			m_buffer = document.EventText(*m_selected);
+			m_scrollToSelected = true;
+		}
+	}
+}
+
+std::string EventView::Unsaved(Document const &document) const {
+	if (m_form.Pending())
+		return m_form.Unsaved();
+	return Pending(document) ? m_buffer : std::string{};
+}
+
+std::optional<ViewStatus> EventView::ApplyPending(Document &document) {
+	if (false == m_form.Pending())
+		return Apply(document);
+	auto status{m_form.Apply(document)};
+	followForm(document);
+	return status;
+}
+
+std::optional<ViewStatus> EventView::drawText(Document &document, Area const &area) {
+	auto const [statement, callers]{SplitColumns("##callersplit", area, m_statementShare, Scaled(220.f))};
+	// the callers first: an action of the text may take the event away
+	drawCallers(document, callers);
+	return drawStatement(document, statement);
+}
+
+std::string EventView::kindOf(Document const &document, std::size_t const event) const {
+	auto const &record{m_records[event]};
+	return record.has_value() ? KeywordOf(document.Records().Records()[*record].record) : document.Events().Events()[event].statement.type;
+}
+
+void EventView::filter(Document const &document) {
+	std::tuple shownOf{document.Events().Serial(), document.Records().Serial(), m_kind, m_filter};
+	if (shownOf == m_shownOf)
+		return;
+	m_shownOf = std::move(shownOf);
+	m_records = recordsOfEvents(document);
 	m_shown = document.Events().Filter(m_filter);
 	// a name of Windows-1250 in the texts, as the filter is typed in UTF-8
 	if (std::string cp1250; Utf8ToCp1250(m_filter, cp1250) && cp1250 != m_filter) {
@@ -147,75 +222,194 @@ void EventView::drawList(Document const &document, float const bottom) {
 		std::ranges::set_union(m_shown, more, std::back_inserter(both));
 		m_shown = std::move(both);
 	}
-	ImGui::BeginChild("eventlist", ImVec2{0.f, bottom - ImGui::GetCursorScreenPos().y}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-	if (m_scrollToSelected && m_selected.has_value()) {
-		auto const row{std::ranges::find(m_shown, *m_selected) - m_shown.begin()};
-		ImGui::SetScrollY(std::max(0.f, static_cast<float>(row) * ImGui::GetTextLineHeightWithSpacing() - ImGui::GetWindowHeight() * .3f));
-		m_scrollToSelected = false;
-	}
-	ImGuiListClipper clipper;
-	clipper.Begin(static_cast<int>(m_shown.size()));
-	std::optional<std::size_t> clicked;
-	while (clipper.Step()) {
-		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
-			auto const index{m_shown[static_cast<std::size_t>(row)]};
-			auto const &entry{events[index]};
-			auto const refused{false == entry.check.refusal.empty()};
-			if (refused)
-				ImGui::PushStyleColor(ImGuiCol_Text, errorColour);
-			auto const label{std::format("{}  {}  ({})##{}", document.ShownName(entry.statement.name), entry.statement.type, document.RunLabel(entry.source), index)};
-			if (ImGui::Selectable(label.c_str(), m_selected == index))
-				clicked = index;
-			if (refused)
-				ImGui::PopStyleColor();
-		}
-	}
-	ImGui::EndChild();
-	if (clicked.has_value())
-		selectEvent(document, *clicked);
+	if (false == m_kind.empty())
+		std::erase_if(m_shown, [this, &document](std::size_t const event) { return kindOf(document, event) != m_kind; });
 }
 
-std::optional<ViewStatus> EventView::drawStatement(Document &document, float const bottom) {
-	if (false == m_selected.has_value() && false == m_adding) {
-		ImGui::TextWrapped("%zu events. Select one to see its statement and what names it, or add a new one.", document.Events().Events().size());
-		return std::nullopt;
+void EventView::beginNewForm(Document const &document) {
+	if (m_asText && false == document.HoldsRecords()) {
+		BeginNew();
+		return;
 	}
-	std::optional<ViewStatus> status;
-	if (ImGui::Button(m_adding ? "Add" : "Apply"))
-		status = Apply(document);
-	if (m_selected.has_value()) {
-		ImGui::SameLine();
-		if (ImGui::Button("Delete"))
-			status = Delete(document);
+	Reset();
+	// of the kind shown, else a multiple, which sets off others
+	auto const &type{world_source_events::EventType()};
+	auto const form{std::ranges::find(type.forms, m_kind, [](world_source_record::Form const &each) { return std::string{each.name}; })};
+	m_form.BeginNew(type, form == type.forms.end() ? static_cast<std::uint32_t>(world_source_events::EventForm::multiple) : static_cast<std::uint32_t>(form - type.forms.begin()));
+}
+
+void EventView::drawKindFilter(Document const &document) {
+	auto const named{[](std::string const &kind) { return std::format("{}  \xC2\xB7  {}", FormText("event", kind), kind); }};
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	if (false == ImGui::BeginCombo("##kind", m_kind.empty() ? Text("all kinds") : named(m_kind).c_str(), ImGuiComboFlags_HeightLarge)) {
+		Describe("The kind shown", "Shows the events of one kind, such as those which change a signal, or all of them.");
+		return;
 	}
-	ImGui::SameLine();
-	if (ImGui::Button("Cancel"))
-		Reset();
-	if (m_selected.has_value()) {
-		auto const &entry{document.Events().Events()[*m_selected]};
-		ImGui::SameLine();
-		ImGui::TextColored(quietColour, "%s", document.RunLabel(entry.source).c_str());
+	std::map<std::string, std::size_t, std::less<>> kinds;
+	for (std::size_t event = 0; event < m_records.size(); ++event)
+		++kinds[kindOf(document, event)];
+	if (ImGui::Selectable(Text("all kinds"), m_kind.empty()))
+		m_kind.clear();
+	for (auto const &[kind, count] : kinds) {
+		if (ImGui::Selectable(std::format("{}  ({})##{}", named(kind), count, kind).c_str(), kind == m_kind))
+			m_kind = kind;
+	}
+	ImGui::EndCombo();
+}
+
+void EventView::drawList(Document const &document, Area const &area) {
+	filter(document);
+	BeginIsland("eventlist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	static constexpr std::array<char const *, 1> labels{"Add an event"};
+	HeadingWithButtons(Text("Events"), CountText(m_shown.size(), document.Events().Events().size()), {}, labels, [this, &document]() {
+		auto const readOnly{false == document.ReadOnly().empty()};
+		ImGui::BeginDisabled(readOnly);
+		if (PlainButton(labels.front()))
+			leave(document, [this, &document]() { beginNewForm(document); });
+		ImGui::EndDisabled();
+		Describe(labels.front(), "Begins a new event of the kind chosen below. You fill in its fields and add it to the package.", readOnly ? "This file can only be read here." : nullptr);
+	});
+	if (false == document.HoldsRecords()) {
+		constexpr std::array<char const *, 2> ways{"As a form", "As text"};
+		m_asText = Segments(ways, m_asText ? 1 : 0) == 1;
+	}
+	drawKindFilter(document);
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	InputTextHint("##filter", Text("Search: a name, a name used"), m_filter, ImGuiInputTextFlags_None);
+	drawRows(document);
+	EndIsland();
+}
+
+void EventView::drawRows(Document const &document) {
+	auto const &events{document.Events().Events()};
+	BeginRows("rows");
+	std::optional<std::size_t> scrollTo;
+	if (m_scrollToSelected && m_selected.has_value()) {
+		auto const place{std::ranges::find(m_shown, *m_selected)};
+		// opened from elsewhere (a reference), and left out of the list by the search: the search ends
+		if (place == m_shown.end()) {
+			m_kind.clear();
+			m_filter.clear();
+		}
+		else {
+			scrollTo = static_cast<std::size_t>(place - m_shown.begin());
+			m_scrollToSelected = false;
+		}
+	}
+	std::optional<std::size_t> clicked;
+	DrawRows(m_shown.size(), scrollTo, [this, &document, &events, &clicked](std::size_t const row) {
+		auto const index{m_shown[row]};
+		auto const &entry{events[index]};
+		auto const kind{kindOf(document, index)};
+		Row shown{.text = document.ShownName(entry.statement.written), .detail = FormText("event", kind)};
+		shown.tooltip = std::format("{}\n{} \xC2\xB7 {}\n{}", shown.text, shown.detail, kind, Message(document.RunLabel(entry.source)));
 		if (false == entry.check.refusal.empty())
-			wrapped(errorColour, std::format("The game's parser doesn't take it: {}", entry.check.refusal));
+			shown.colour = ErrorColour();
+		if (SelectableRow(static_cast<int>(index), shown, m_selected == index))
+			clicked = index;
+	});
+	EndRows();
+	if (clicked.has_value() && clicked != m_selected)
+		leave(document, [this, &document, event{*clicked}]() { selectEvent(document, event); });
+}
+
+void EventView::leave(Document const &document, std::function<void()> go) {
+	if (m_form.Pending())
+		m_form.Leave(std::move(go));
+	else if (Pending(document))
+		m_leave.Ask(std::move(go));
+	else
+		go();
+}
+
+std::optional<ViewStatus> EventView::answerLeave(Document &document) {
+	auto const answer{m_leave.Draw()};
+	if (answer == LeaveQuestion::Answer::none)
+		return std::nullopt;
+	auto const go{m_leave.Take()};
+	std::optional<ViewStatus> status;
+	if (answer == LeaveQuestion::Answer::apply) {
+		// a new event moves the places of those after it: it stays open itself
+		auto const adding{m_adding};
+		status = Apply(document);
+		if (adding || false == m_refusal.empty())
+			return status;
 	}
-	if (false == m_refusal.empty())
-		wrapped(errorColour, std::format("Not taken: {}", m_refusal));
-	for (auto const &warning : m_warnings)
-		wrapped(warningColour, warning);
-	InputMultiline("##statement", m_buffer, ImVec2{-FLT_MIN, (bottom - ImGui::GetCursorScreenPos().y) * .6f}, ImGuiInputTextFlags_AllowTabInput);
-	if (m_selected.has_value())
-		drawCallers(document);
+	if (go)
+		go();
 	return status;
 }
 
-void EventView::drawCallers(Document const &document) const {
-	auto const &entry{document.Events().Events()[*m_selected]};
-	auto const callers{document.Events().Callers(entry.statement.name)};
-	ImGui::Text("Named by %zu:", callers.size());
-	ImGui::BeginChild("callers", ImVec2{0.f, 0.f}, ImGuiChildFlags_Borders);
-	for (auto const &caller : callers)
-		ImGui::Text("%s %s  (%s)", caller.kind.c_str(), document.ShownName(caller.name).c_str(), document.RunLabel(caller.source).c_str());
-	ImGui::EndChild();
+std::optional<ViewStatus> EventView::drawButtons(Document &document) {
+	std::optional<ViewStatus> status;
+	auto const *const apply{m_adding ? "Add" : "Apply"};
+	auto const readOnly{false == document.ReadOnly().empty()};
+	auto const ready{false == readOnly && (m_adding || Pending(document))};
+	auto const *const unready{readOnly ? "This file can only be read here." : "The text hasn't been changed yet."};
+	ImGui::BeginDisabled(false == ready);
+	if (MainButton(apply, ready))
+		status = Apply(document);
+	ImGui::EndDisabled();
+	Describe(apply, "Puts the text into the package, once the game can read it. Save then writes it to the disk.", ready ? nullptr : unready);
+	if (m_selected.has_value()) {
+		ImGui::SameLine();
+		ImGui::BeginDisabled(readOnly);
+		if (PlainButton("Delete"))
+			status = Delete(document);
+		ImGui::EndDisabled();
+		Describe("Delete", "Takes the event out of the package. What refers to it stays, so look at Used by on the right first.", readOnly ? "This file can only be read here." : nullptr);
+	}
+	ImGui::SameLine();
+	if (PlainButton("Cancel"))
+		Reset();
+	Describe("Cancel", "Closes the text and leaves the event as it was.");
+	return status;
+}
+
+std::optional<ViewStatus> EventView::drawStatement(Document &document, Area const &area) {
+	BeginIsland("statement", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	std::string kind{Text("Event as text")};
+	std::string name{Text("New, not added yet")};
+	std::string where;
+	if (m_selected.has_value()) {
+		auto const &entry{document.Events().Events()[*m_selected]};
+		kind = std::format("{} \xC2\xB7 {}", FormText("event", kindOf(document, *m_selected)), entry.statement.type);
+		name = document.ShownName(entry.statement.written);
+		where = Message(document.RunLabel(entry.source));
+	}
+	std::optional<ViewStatus> status;
+	std::vector<char const *> labels{m_adding ? "Add" : "Apply", "Cancel"};
+	if (m_selected.has_value())
+		labels.push_back("Delete");
+	HeadingWithButtons(kind, name, where, labels, [this, &document, &status]() { status = drawButtons(document); });
+	// an action may have closed the event
+	if (m_selected.has_value()) {
+		if (auto const &refusal{document.Events().Events()[*m_selected].check.refusal}; false == refusal.empty())
+			Wrapped(ErrorColour(), Message(std::format("The game can't read this event: {}", refusal)));
+	}
+	if (false == m_refusal.empty())
+		Wrapped(ErrorColour(), Message(std::format("Not taken: {}", m_refusal)));
+	for (auto const &warning : m_warnings)
+		Wrapped(WarningColour(), Message(warning));
+	PushMono();
+	InputMultiline("##statement", m_buffer, ImVec2{-FLT_MIN, ImGui::GetContentRegionAvail().y}, ImGuiInputTextFlags_AllowTabInput);
+	ImGui::PopFont();
+	EndIsland();
+	return status;
+}
+
+void EventView::drawCallers(Document const &document, Area const &area) const {
+	BeginIsland("callers", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	Heading(Text("Links"), Text("What it is linked with"));
+	if (m_selected.has_value()) {
+		auto const callers{document.Events().Callers(document.Events().Events()[*m_selected].statement.name)};
+		BeginRows("rows");
+		SmallHeading(Format("Used by ({})", callers.size()));
+		for (auto const &caller : callers)
+			PlainRow(CallerRow(document, caller));
+		EndRows();
+	}
+	EndIsland();
 }
 
 } // namespace package_tool

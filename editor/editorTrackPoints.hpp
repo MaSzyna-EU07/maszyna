@@ -19,13 +19,15 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 // points along the paths of the tracks of a kind (1 rail, 2 road), every Step metres, with the half of their width
-struct track_points
+class track_points
 {
+  public:
 	static constexpr double bucket{50.0};
 	static constexpr int blockSide{32}; // buckets along the side of a block: the blocks are what a far search walks over
 	struct point
@@ -34,10 +36,6 @@ struct track_points
 		double z;
 		float half;
 	};
-	std::unordered_map<std::uint64_t, std::vector<point>> buckets;
-	// the buckets with points in each block of blockSide x blockSide of them, as their keys
-	std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> blocks;
-	float widest{0.0f};
 
 	static std::uint64_t key(std::int64_t const X, std::int64_t const Z) { return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(X)) << 32) | static_cast<std::uint32_t>(Z); }
 	static std::int64_t cell(double const Value, double const Size) { return static_cast<std::int64_t>(std::floor(Value / Size)); }
@@ -50,7 +48,8 @@ struct track_points
 		points.emplace_back(X, Z, Half);
 		widest = std::max(widest, Half);
 	}
-	void gather(int const Category, double const Step)
+	// Skip: the points left out, none when it isn't given
+	void gather(int const Category, double const Step, std::function<bool(glm::dvec3 const &)> const &Skip = {})
 	{
 		for (auto const *track : simulation::Paths.sequence())
 		{
@@ -65,12 +64,15 @@ struct track_points
 				for (int i = 0; i <= steps; ++i)
 				{
 					auto const p{curve.point(static_cast<double>(i) / steps)};
-					add(p.x, p.z, Category == 1 ? 0.0f : half);
+					if (false == static_cast<bool>(Skip) || false == Skip(p))
+						add(p.x, p.z, Category == 1 ? 0.0f : half);
 				}
 			}
 		}
 	}
 	bool empty() const { return buckets.empty(); }
+	// the points, by the bucket they are in
+	std::unordered_map<std::uint64_t, std::vector<point>> const &all() const { return buckets; }
 	// made ready for many questions with a reach up to Reach: the blocks any point can be that near are marked, so a place far
 	// from every track is told apart with a single lookup
 	void prepare(double const Reach)
@@ -110,6 +112,10 @@ struct track_points
 	}
 
   private:
+	std::unordered_map<std::uint64_t, std::vector<point>> buckets;
+	// the buckets with points in each block of blockSide x blockSide of them, as their keys
+	std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> blocks;
+	float widest{0.0f};
 	std::unordered_set<std::uint64_t> reachable; // the blocks within the prepared reach of a point
 	double prepared{-1.0};
 	struct target

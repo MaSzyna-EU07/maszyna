@@ -49,8 +49,7 @@ class gpu_particles : public gfx::gpu_particles
 	~gpu_particles() override;
 
 	// called once, before anything is made. Frames: the frames in flight
-	void init(VkDevice Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout, allocator &Memory, uploader &Uploads, deletion_queue &Deletions, frame_ring &Ring,
-	          VkDeviceSize Alignment, std::uint32_t Frames, host Host);
+	void init(compute_resources const &Resources, std::uint32_t Frames, host Host);
 	// everything goes (the device is idle)
 	void destroy();
 
@@ -96,6 +95,7 @@ class gpu_particles : public gfx::gpu_particles
 	std::shared_ptr<buffer> m_smokeoutput;
 	std::shared_ptr<buffer> m_smokecommand;
 	readback_ring m_smokereadback;
+	glm::vec4 smokeWind{0.f}; // the wind of the last update of the smoke, for the velocities of its particles
 	// rain and snow
 	std::shared_ptr<buffer> m_precipitationoutput;
 	std::shared_ptr<buffer> m_precipitationcommand;

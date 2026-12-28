@@ -11,15 +11,16 @@ http://mozilla.org/MPL/2.0/.
 // a track (editor/editorCrossing, editor/editorStructure)
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
+#include "editor/editorBridgePlan.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorRoad.hpp"
 #include "editor/editorCrossing.hpp"
 #include "editor/editorStructure.hpp"
 #include "scene/heightmapterrain.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "world/Road.h"
 #include "simulation/simulation.h"
@@ -34,7 +35,9 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <tuple>
@@ -195,7 +198,7 @@ std::string road_key(road_node const &Road)
 }
 
 // the modifiers the roads shape the terrain with: each road's own, and the parts of it (" #n")
-std::vector<std::string> modifiers_of(std::vector<road_node *> const &Pieces, std::vector<heightmap::modifier> const &Modifiers)
+std::vector<std::string> modifiers_of(std::span<road_node *const> const Pieces, std::vector<heightmap::modifier> const &Modifiers)
 {
 	std::vector<std::string> names;
 	for (auto const *road : Pieces)
@@ -290,8 +293,12 @@ void open_ways_out(std::vector<char> &Under, std::vector<char> const &Holed, std
 		// and never under the top of the embankment: a stretch from a structure's opening going on under the track is the
 		// structure itself (its other opening missed between two points of the road, a short wing on a skew one)
 		auto crosses{false};
-		for (auto k = i; k < j && false == crosses; ++k)
+		auto k{i};
+		while (k < j && false == crosses)
+		{
 			crosses = under_formation(Formations, State.point(k / static_cast<double>(steps)), true);
+			++k;
+		}
 		if (before != after && false == crosses)
 			std::fill(Under.begin() + i, Under.begin() + j, 0);
 		i = j;
@@ -323,9 +330,9 @@ struct modifier_parts
 
 } // namespace
 
-std::vector<road_node *> editor_mode::roads_chosen() const
+std::vector<road_node *> RoadTool::roadsChosen() const
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	std::vector<road_node *> pieces;
 	if (tool.every_road)
 	{
@@ -338,9 +345,9 @@ std::vector<road_node *> editor_mode::roads_chosen() const
 	return pieces;
 }
 
-void editor_mode::road_modifiers(road_node const &Road, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks)
+void RoadTool::addModifiers(road_node const &Road, bridge_plan::Decks const &Bridges, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks)
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	auto const &state{Road.definition()};
 	modifier_parts parts{{}, Out};
 	auto &modifier{parts.modifier};
@@ -348,7 +355,7 @@ void editor_mode::road_modifiers(road_node const &Road, std::vector<heightmap::m
 	modifier.slope = std::clamp(static_cast<double>(tool.bankgrade), 0.25, 10.0);
 	modifier.reach = 40.0;
 	modifier.rounding = 1.0;
-	modifier.natural = m_natural;
+	services.shape_naturally(modifier);
 	// past the roadway: the kerbs and what lies beside it, then the bench of flat earth set, so the grade line of the ground is
 	// wider than the road and its edges don't hang over the slope
 	auto const built{built_beside(state)};
@@ -360,17 +367,20 @@ void editor_mode::road_modifiers(road_node const &Road, std::vector<heightmap::m
 	{
 		auto outline{edges.left};
 		outline.insert(outline.end(), edges.right.rbegin(), edges.right.rend());
-		m_streamer.grass(outline, 0, true);
+		streamer.grass(outline, 0, true);
 	}
-	auto const formations{formations_near(m_streamer.modifiers(), edges.low - glm::dvec2{80.0}, edges.high + glm::dvec2{80.0})};
+	auto const formations{formations_near(streamer.modifiers(), edges.low - glm::dvec2{80.0}, edges.high + glm::dvec2{80.0})};
 	// where along the road the ground is cut out (a structure's opening) and where it's the embankment of a track
 	std::vector<char> holed(static_cast<std::size_t>(steps) + 1, 0);
 	std::vector<char> under(static_cast<std::size_t>(steps) + 1, 0);
 	for (int i = 0; i <= steps; ++i)
 	{
 		auto const point{state.point(i / static_cast<double>(steps))};
-		auto const *chunk{m_streamer.terrain_at(point.x, point.z)};
+		auto const *chunk{streamer.terrain_at(point.x, point.z)};
 		holed[i] = chunk != nullptr && chunk->data().hole_at(point.x, point.z) ? 1 : 0;
+		// on a bridge the ground is left alone as well
+		if (Bridges.Carrying(point))
+			holed[i] = 1;
 		under[i] = holed[i] == 0 && under_formation(formations, point) ? 1 : 0;
 	}
 	open_ways_out(under, holed, formations, state);
@@ -402,35 +412,38 @@ void editor_mode::road_modifiers(road_node const &Road, std::vector<heightmap::m
 	parts.flush(false);
 }
 
-void editor_mode::road_terrain(bool const Remove)
+void RoadTool::shapeTerrain(bool const Remove)
 {
-	auto &tool{m_roadtool};
-	auto const pieces{roads_chosen()};
+	auto &tool{toolState};
+	auto const pieces{roadsChosen()};
 	if (pieces.empty())
 	{
 		tool.status = STR_C("Select a road, or tick all the roads");
 		return;
 	}
-	terrain_history_step();
+	services.terrain_history_step();
 	if (Remove)
 	{
-		auto const removed{m_streamer.remove_modifiers(modifiers_of(pieces, m_streamer.modifiers()))};
-		terrain_history_step();
-		forget_ground();
+		auto const removed{streamer.remove_modifiers(modifiers_of(pieces, streamer.modifiers()))};
+		services.terrain_history_step();
+		services.forget_ground();
 		tool.status = format(STR_C("The terrain let go of the roads: %zu modifiers taken away. Ctrl+Z takes it back"), removed);
 		return;
 	}
 	std::vector<heightmap::modifier> modifiers;
 	std::size_t under_tracks{0}; // stretches left alone under the embankments of tracks
+	// a road removed shapes nothing, what it shaped before goes with the rest below
+	auto const bridges{BridgeDecks()};
 	for (auto const *road : pieces)
-		road_modifiers(*road, modifiers, under_tracks);
+		if (false == road->m_editorremoved)
+			addModifiers(*road, bridges, modifiers, under_tracks);
 	// the parts of before go first: the structures may be elsewhere now
-	if (auto const old{modifiers_of(pieces, m_streamer.modifiers())}; false == old.empty())
-		m_streamer.remove_modifiers(old);
+	if (auto const old{modifiers_of(pieces, streamer.modifiers())}; false == old.empty())
+		streamer.remove_modifiers(old);
 	auto const count{modifiers.size()};
-	m_streamer.modifiers(std::move(modifiers));
-	terrain_history_step();
-	forget_ground();
+	streamer.modifiers(std::move(modifiers));
+	services.terrain_history_step();
+	services.forget_ground();
 	tool.status = format(STR_C("The terrain shaped to the roads, pieces: %zu, slopes 1:%.2f. Ctrl+Z takes it back"), count, static_cast<double>(tool.bankgrade));
 	if (under_tracks > 0)
 		tool.status += "\n" + format(STR_C("Left alone under the embankments of tracks at %zu places: the road gets through there in a structure (below)"), under_tracks);
@@ -470,7 +483,10 @@ std::vector<std::size_t> side_by_side(std::vector<track_crossing> const &Crossin
 {
 	std::vector members{First};
 	Taken[First] = true;
-	for (std::size_t m = 0; m < members.size(); ++m)
+	// the ones found on the way are looked around too
+	std::size_t m{0};
+	while (m < members.size())
+	{
 		for (std::size_t j = 0; j < Crossings.size(); ++j)
 		{
 			if (Taken[j])
@@ -486,6 +502,8 @@ std::vector<std::size_t> side_by_side(std::vector<track_crossing> const &Crossin
 				Taken[j] = true;
 			}
 		}
+		++m;
+	}
 	return members;
 }
 
@@ -510,8 +528,7 @@ track_crossing merged_group(std::vector<track_crossing> const &Crossings, std::v
 	}
 	// the middle on the road: the road crosses the line half way between the outer axes there
 	auto const middle{0.5 * (low + high)};
-	auto const way{glm::dot(merged.road, across)};
-	if (std::abs(way) > 1e-6)
+	if (auto const way{glm::dot(merged.road, across)}; std::abs(way) > 1e-6)
 	{
 		auto const along{middle / way};
 		merged.at += glm::dvec3{merged.road.x, merged.grade, merged.road.y} * along;
@@ -589,13 +606,13 @@ void add_stretch_crossings(std::vector<track_crossing> &Result, road_node::state
 			crossing.width = State.span(glm::mix(T0, T1, u)) + 2.0 * Beside;
 			crossing.name = modifier.name;
 			// the same crossing seen from two pieces, or two segments meeting at it
-			if (std::none_of(Result.begin(), Result.end(), [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
+			if (std::ranges::none_of(Result, [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
 				Result.push_back(crossing);
 		}
 	}
 }
 
-std::vector<track_crossing> crossings_of(std::vector<road_node *> const &Pieces, std::vector<heightmap::modifier> const &Modifiers)
+std::vector<track_crossing> crossings_of(std::span<road_node *const> const Pieces, std::vector<heightmap::modifier> const &Modifiers)
 {
 	std::vector<track_crossing> result;
 	for (auto const *road : Pieces)
@@ -635,11 +652,16 @@ std::string file_safe(std::string Text)
 	return Text;
 }
 
+} // namespace
+
 // the folder is the scenery's own, so what's deleted from it is no other scenery's
 std::string structures_folder()
 {
 	return "editor_structures/" + file_safe(std::filesystem::path{Global.SceneryFile}.stem().string()) + "/";
 }
+
+namespace
+{
 
 structure_names names_of(road_node const &Road)
 {
@@ -653,7 +675,7 @@ structure_names names_of(road_node const &Road)
 
 // the piece of a road its structures are named by: the same whichever piece of it is shown in the profile window, as they're
 // built for the whole road (the review of #721)
-road_node const &namedPiece(std::vector<road_node *> const &pieces, road_node const &shown)
+road_node const &namedPiece(std::span<road_node *const> const pieces, road_node const &shown)
 {
 	road_node const *named{&shown};
 	auto key{road_key(shown)};
@@ -769,34 +791,16 @@ std::string refusal_of(track_crossing const &Crossing, crossing::result const &M
 
 } // namespace
 
-std::size_t editor_mode::history_room(std::size_t const Steps)
+void RoadTool::leadSelected()
 {
-	// so many more steps fit without the oldest being dropped while they're made: the count kept stays a place in the history
-	if (m_max_history_size >= 0 && m_history.size() + Steps > static_cast<std::size_t>(m_max_history_size))
-	{
-		auto const over{std::min(m_history.size(), m_history.size() + Steps - static_cast<std::size_t>(m_max_history_size))};
-		m_history.erase(m_history.begin(), m_history.begin() + static_cast<std::ptrdiff_t>(over));
-		++m_history_changes;
-	}
-	return m_history.size();
-}
-
-void editor_mode::history_join_since(std::size_t const Before)
-{
-	for (auto i = Before + 1; i < m_history.size(); ++i)
-		m_history[i].joined = true;
-}
-
-void editor_mode::road_lead_selected()
-{
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto const every{tool.every_road};
 	tool.every_road = false;
-	road_terrain(false);
+	shapeTerrain(false);
 	tool.every_road = every;
 }
 
-std::size_t editor_mode::structures_remove(std::vector<std::string> const &prefixes, std::string const &Folder)
+std::size_t RoadTool::structuresRemove(std::vector<std::string> const &prefixes, std::string const &Folder)
 {
 	std::vector<TAnimModel *> old;
 	for (auto *model : simulation::Instances.sequence())
@@ -804,39 +808,15 @@ std::size_t editor_mode::structures_remove(std::vector<std::string> const &prefi
 			old.push_back(model);
 	if (old.empty())
 		return 0;
-	// the models go in a step of the history which keeps what puts each back
-	EditorSnapshot step;
-	step.action = EditorSnapshot::Action::Array;
-	step.copies_removed = true;
-	for (auto *model : old)
-	{
-		// the holes before the faces closed: the terrain's own step of the history takes that back
+	// the holes before the faces closed: the terrain's own step of the history takes that back
+	for (auto const *model : old)
 		for (auto const &outline : read_holes(Folder + model->name().substr(structure_prefix.size()) + ".holes"))
-			m_streamer.cut_cells(outline, false);
-		if (m_node == model)
-		{
-			m_node = nullptr;
-			ui()->set_node(nullptr);
-		}
-		EditorSnapshot::array_copy copy;
-		copy.uuid = model->uuid;
-		model->export_as_text(copy.serialized);
-		copy.name = model->name();
-		copy.position = model->location();
-		copy.rotation = model->Angles();
-		copy.scale = model->Scale();
-		step.layer = model->layer();
-		step.copies.push_back(std::move(copy));
-		erase_model(model);
-	}
-	terrain_history_step();
-	trim_history();
-	m_history.push_back(std::move(step));
-	g_redo.clear();
+			streamer.cut_cells(outline, false);
+	services.remove_models(old);
 	return old.size();
 }
 
-TAnimModel *editor_mode::structure_write(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made)
+TAnimModel *RoadTool::WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made)
 {
 	std::error_code error;
 	std::filesystem::create_directories(Folder, error);
@@ -855,13 +835,13 @@ TAnimModel *editor_mode::structure_write(std::string const &Folder, std::string 
 	write_holes(Folder + base + ".holes", Made.holes);
 	auto *model{simulation::State.create_model("node 3000 0 none model 0 0 0 0 " + Models + base + ".t3d none endmodel", std::string{structure_prefix} + base, At)};
 	if (model != nullptr)
-		add_to_hierarchy(model);
+		services.add_model(*model);
 	return model;
 }
 
-void editor_mode::structure_files_cleanup()
+void RoadTool::structureFilesCleanup()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto const folder{"models/" + structures_folder()};
 	std::set<std::string, std::less<>> used;
 	for (auto const *model : simulation::Instances.sequence())
@@ -873,7 +853,7 @@ void editor_mode::structure_files_cleanup()
 	for (auto const &entry : std::filesystem::directory_iterator{folder, error})
 	{
 		auto const extension{entry.path().extension().string()};
-		if ((extension == ".t3d" || extension == ".e3d" || extension == ".holes" || extension == ".draft") && false == used.contains(entry.path().stem().string()))
+		if ((extension == ".t3d" || extension == ".e3d" || extension == ".holes" || extension == ".deck" || extension == ".draft") && false == used.contains(entry.path().stem().string()))
 			unused.push_back(entry.path());
 	}
 	for (auto const &path : unused)
@@ -909,9 +889,9 @@ std::string built_status(std::size_t const Crossings, std::size_t const Built, s
 
 } // namespace
 
-void editor_mode::road_structures(bool const Remove)
+void RoadTool::buildStructures(bool const Remove)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (tool.selected == nullptr)
 		return;
 	auto const pieces{editor_road::chain(*tool.selected)};
@@ -922,23 +902,23 @@ void editor_mode::road_structures(bool const Remove)
 	for (auto const *piece : pieces)
 		prefixes.push_back(names_of(*piece).prefix);
 	// all that follows is one step for Ctrl+Z: the terrain, the models taken away and the models made
-	auto const before{history_room(12)};
-	terrain_history_step();
+	auto const before{services.history_room(12)};
+	services.terrain_history_step();
 	// the terrain led to the road goes first: the ground looked at is the embankment of the track, not the cutting the road
 	// made through it; it's led again at the end, stopping at the structures
-	auto const old{modifiers_of(pieces, m_streamer.modifiers())};
+	auto const old{modifiers_of(pieces, streamer.modifiers())};
 	auto const led{false == old.empty()};
 	if (led)
-		m_streamer.remove_modifiers(old);
+		streamer.remove_modifiers(old);
 	// the structures of before go, the holes of them closed
-	auto const removed{structures_remove(prefixes, names.folder)};
+	auto const removed{structuresRemove(prefixes, names.folder)};
 	if (Remove)
 	{
-		terrain_history_step();
-		forget_ground();
+		services.terrain_history_step();
+		services.forget_ground();
 		if (led)
-			road_lead_selected();
-		history_join_since(before);
+			leadSelected();
+		services.history_join_since(before);
 		tool.status = format(STR_C("Structures under the tracks taken away: %zu, their holes closed. Ctrl+Z brings them back"), removed);
 		return;
 	}
@@ -946,10 +926,10 @@ void editor_mode::road_structures(bool const Remove)
 	// to the ground as it will be, their wings ending where its slopes come down to the road
 	if (led)
 	{
-		forget_ground();
-		road_lead_selected();
+		services.forget_ground();
+		leadSelected();
 	}
-	auto const crossings{crossings_of(pieces, m_streamer.modifiers())};
+	auto const crossings{crossings_of(pieces, streamer.modifiers())};
 	auto const options{options_of(tool)};
 	std::vector<std::string> lowered;
 	std::vector<std::string> refused;
@@ -963,12 +943,12 @@ void editor_mode::road_structures(bool const Remove)
 	std::vector<made_one> made_ones;
 	tool.structure_note.clear();
 	// the ground raised over the structures is a touch-up over the formations of the tracks, kept over them
-	auto const touchup{m_streamer.touch_up()};
-	m_streamer.touch_up(true);
+	auto const touchup{streamer.touch_up()};
+	streamer.touch_up(true);
 	for (std::size_t number = 0; number < crossings.size(); ++number)
 	{
 		auto const &c{crossings[number]};
-		auto made{crossing::build(site_of(c, tool, m_streamer), options)};
+		auto made{crossing::build(site_of(c, tool, streamer), options)};
 		if (false == made.built)
 		{
 			refused.push_back(refusal_of(c, made));
@@ -979,42 +959,32 @@ void editor_mode::road_structures(bool const Remove)
 		// the holes by whole cells of the grid, the ground over the structure raised; the model is written once the road has led the
 		// terrain to it again, with the ground of those cells round the holes in it, on the terrain's last heights
 		for (auto const &outline : made.holes)
-			m_streamer.cut_cells(outline, true);
+			streamer.cut_cells(outline, true);
 		for (auto const &area : made.raise)
-			raise_terrain(area.outline, area.height);
+			raiseTerrain(area.outline, area.height);
 		made_ones.emplace_back(number, c.at, c.name, std::move(made));
 	}
-	m_streamer.touch_up(touchup);
-	terrain_history_step();
-	forget_ground();
+	streamer.touch_up(touchup);
+	services.terrain_history_step();
+	services.forget_ground();
 	// only this road led again, stopping at the holes before the faces
 	if (led)
-		road_lead_selected();
-	EditorSnapshot step;
-	step.action = EditorSnapshot::Action::Array;
+		leadSelected();
+	std::vector<TAnimModel *> models;
 	for (auto &one : made_ones)
 	{
-		ground_of_structure(one.made);
-		auto *model{structure_write(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
+		groundOfStructure(one.made);
+		auto *model{WriteStructure(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
 		if (model == nullptr)
 		{
 			refused.push_back(format(STR_C("%s: the model couldn't be written in %s"), one.name.c_str(), names.folder.c_str()));
 			continue;
 		}
-		EditorSnapshot::array_copy copy;
-		copy.model = model;
-		copy.uuid = model->uuid;
-		step.layer = model->layer();
-		step.copies.push_back(std::move(copy));
+		models.push_back(model);
 	}
-	auto const built{step.copies.size()};
-	if (built > 0)
-	{
-		trim_history();
-		m_history.push_back(std::move(step));
-		g_redo.clear();
-	}
-	history_join_since(before);
+	auto const built{models.size()};
+	services.push_models_snapshot(models);
+	services.history_join_since(before);
 	add_reasons(tool.structure_note, refused);
 	tool.status = built_status(crossings.size(), built, lowered, refused.size());
 }
@@ -1029,8 +999,7 @@ heightmap::layer_def dominant_layer(std::vector<heightmap::layer_def> const &Pal
 	if (Chunk == nullptr)
 		return layer;
 	auto const &data{Chunk->data()};
-	auto const index{data.layers[data.dominant_slot()]};
-	if (index != heightmap::no_layer && index < Palette.size())
+	if (auto const index{data.layers[data.dominant_slot()]}; index != heightmap::no_layer && index < Palette.size())
 		layer = Palette[index];
 	return layer;
 }
@@ -1109,20 +1078,19 @@ void add_ground(crossing::result &Made, std::string const &Material, std::map<st
 
 } // namespace
 
-void editor_mode::ground_of_structure(crossing::result &Made)
+void RoadTool::groundOfStructure(crossing::result &Made)
 {
 	// the cells cut out under the holes, each once, by the material covering most of its chunk
 	std::map<std::string, std::vector<crossing::ground_cell>, std::less<>> by_material;
 	std::map<std::string, heightmap::layer_def, std::less<>> layer_of;
 	std::set<std::tuple<int, int, long long, long long>> seen;
-	auto const &palette{m_streamer.manifest().layers};
+	auto const &palette{streamer.manifest().layers};
 	for (auto const &outline : Made.holes)
-		for (auto const &cell : m_streamer.cells_under(outline))
+		for (auto const &cell : streamer.cells_under(outline))
 		{
-			auto const key{std::make_tuple(cell.chunk.first, cell.chunk.second, std::llround(cell.low.x * 100.0), std::llround(cell.low.y * 100.0))};
-			if (false == seen.insert(key).second)
+			if (auto const key{std::make_tuple(cell.chunk.first, cell.chunk.second, std::llround(cell.low.x * 100.0), std::llround(cell.low.y * 100.0))}; false == seen.insert(key).second)
 				continue;
-			auto const layer{dominant_layer(palette, m_streamer.chunk(cell.chunk))};
+			auto const layer{dominant_layer(palette, streamer.chunk(cell.chunk))};
 			by_material[layer.material].emplace_back(cell.low, cell.size, cell.heights);
 			layer_of[layer.material] = layer;
 		}
@@ -1131,22 +1099,22 @@ void editor_mode::ground_of_structure(crossing::result &Made)
 	auto const [largest_cell, most_material]{measure_cells(by_material)};
 	if (false == Made.skirts.empty())
 	{
-		auto const earth_material{m_roadtool.structure_earth.empty() ? most_material : m_roadtool.structure_earth};
+		auto const earth_material{toolState.structure_earth.empty() ? most_material : toolState.structure_earth};
 		auto const reach{1.42 * std::max(largest_cell, 0.5) + 0.6};
 		auto const ground = [this](glm::dvec2 const &P) {
 			double height{0.0};
-			m_streamer.height_at(P.x, P.y, height, true);
+			streamer.height_at(P.x, P.y, height, true);
 			return height;
 		};
 		auto const earth{crossing::skirt(Made.skirts, ground, reach)};
 		if (false == earth.empty() && false == earth_material.empty())
-			add_earth(Made, earth, earth_material, std::clamp(static_cast<double>(m_roadtool.structure_tile), 0.25, 50.0));
+			add_earth(Made, earth, earth_material, std::clamp(static_cast<double>(toolState.structure_tile), 0.25, 50.0));
 	}
 	for (auto const &[material, cells] : by_material)
 		add_ground(Made, material, layer_of, cells);
 }
 
-void editor_mode::raise_terrain(std::vector<glm::dvec2> const &Outline, double const Height)
+void RoadTool::raiseTerrain(std::vector<glm::dvec2> const &Outline, double const Height)
 {
 	if (Outline.size() < 3)
 		return;
@@ -1169,7 +1137,7 @@ void editor_mode::raise_terrain(std::vector<glm::dvec2> const &Outline, double c
 		return in;
 	};
 	auto const target{static_cast<float>(Height)};
-	m_streamer.reshape(low, high, [&inside, &target](double const X, double const Z, float &Ground) {
+	streamer.reshape(low, high, [&inside, &target](double const X, double const Z, float &Ground) {
 		if (Ground >= target || false == inside(X, Z))
 			return false;
 		Ground = target;
@@ -1177,39 +1145,48 @@ void editor_mode::raise_terrain(std::vector<glm::dvec2> const &Outline, double c
 	});
 }
 
-void editor_mode::structure_textures_search(bool const Earth)
+namespace
 {
-	auto &tool{m_roadtool};
+
+// the texture in the file, from the folder of the textures on, if one of the words is in its name
+std::optional<std::string> texture_named(std::filesystem::directory_entry const &Entry, std::vector<char const *> const &Words, std::error_code &error)
+{
+	if (false == Entry.is_regular_file(error))
+		return std::nullopt;
+	if (auto const extension{Entry.path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".mat")
+		return std::nullopt;
+	auto lower{Entry.path().stem().string()};
+	std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+	if (std::ranges::none_of(Words, [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
+		return std::nullopt;
+	return std::filesystem::relative(Entry.path(), "textures", error).replace_extension().generic_string();
+}
+
+} // namespace
+
+void RoadTool::structureTexturesSearch(bool const Earth)
+{
+	auto &tool{toolState};
 	auto &found{Earth ? tool.earth_textures : tool.structure_textures};
 	found.clear();
 	std::vector<char const *> const walls{"beton", "concrete", "cegl", "cegł", "brick", "kamien", "kamień", "stone", "mur", "wall", "wiadukt", "most", "tunel", "przyczol"};
 	std::vector<char const *> const earths{"ziemi", "ziemia", "zwir", "żwir", "kamien", "kamień", "grunt", "gravel", "soil", "dirt", "earth", "stone", "tluczen", "tłucz", "piach", "piasek", "sand"};
 	auto const &words{Earth ? earths : walls};
 	std::error_code error;
-	for (std::filesystem::recursive_directory_iterator it{"textures", std::filesystem::directory_options::skip_permission_denied, error}, end; it != end; it.increment(error))
+	std::filesystem::recursive_directory_iterator it{"textures", std::filesystem::directory_options::skip_permission_denied, error};
+	std::filesystem::recursive_directory_iterator const end;
+	while (it != end && false == static_cast<bool>(error) && found.size() < 400)
 	{
-		if (error)
-			break;
-		if (false == it->is_regular_file(error))
-			continue;
-		if (auto const extension{it->path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
-			continue;
-		auto name{it->path().stem().string()};
-		std::string lower{name};
-		std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-		if (std::ranges::none_of(words, [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
-			continue;
-		if (auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()}; std::ranges::find(found, relative) == found.end())
-			found.push_back(relative);
-		if (found.size() >= 400)
-			break;
+		if (auto const texture{texture_named(*it, words, error)}; texture.has_value() && std::ranges::find(found, *texture) == found.end())
+			found.push_back(*texture);
+		it.increment(error);
 	}
 	std::ranges::sort(found);
 	tool.status = format(Earth ? STR_C("Textures of earth found: %zu") : STR_C("Textures of walls found: %zu"), found.size());
 }
 
 
-void editor_mode::render_structure_preview(crossing::options const &Options)
+void RoadTool::renderStructurePreview(crossing::options const &Options)
 {
 	structure_preview(Options);
 }
@@ -1243,18 +1220,18 @@ void texture_choice(char const *Id, std::vector<std::string> const &Found, std::
 
 } // namespace
 
-void editor_mode::on_profile_road(road_node *Road, std::function<void()> const &What)
+void RoadTool::onProfile(road_node *Road, std::function<void()> const &What)
 {
-	auto *const before{m_roadtool.selected};
-	m_roadtool.selected = Road;
+	auto *const before{toolState.selected};
+	toolState.selected = Road;
 	What();
-	m_roadtool.selected = before;
-	road_profile_sample();
+	toolState.selected = before;
+	profileSample();
 }
 
-void editor_mode::render_road_terrain_options(road_node *Road)
+void RoadTool::renderTerrainOptions(road_node *Road)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	ImGui::SeparatorText(STR_C("Terrain##roadprofile"));
 	ImGui::SetNextItemWidth(120.0f);
 	if (ImGui::InputFloat(STR_C("Bank slope 1:n"), &tool.bankgrade, 0.25f, 0.5f, "%.2f"))
@@ -1267,18 +1244,18 @@ void editor_mode::render_road_terrain_options(road_node *Road)
 	item_tooltip(STR_C("The grass grown on the terrain is taken away under the surface of the road and what's built beside it, so it doesn't stand out of the asphalt"));
 	ImGui::Checkbox(STR_C("All the roads of the scenery##roadterrain"), &tool.every_road);
 	if (ImGui::Button(STR_C("Lead the terrain to the road")))
-		on_profile_road(Road, [this]() { road_terrain(false); });
+		onProfile(Road, [this]() { shapeTerrain(false); });
 	item_tooltip(STR_C("The terrain made flat under the roadway and its sides, with slopes of the grade set for the banks (1:n) down or up to the ground around, "
 	                   "rough as the natural slopes of the track bed are set. It follows the road when it's led again. Ctrl+Z takes it back"));
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Let go##roadterrain")))
-		on_profile_road(Road, [this]() { road_terrain(true); });
+		onProfile(Road, [this]() { shapeTerrain(true); });
 	item_tooltip(STR_C("The terrain no longer shaped by the road (of the selected one, or of all of them). The grass taken from under the road isn't grown again; Ctrl+Z brings it back"));
 }
 
-void editor_mode::render_structure_kind()
+void RoadTool::renderStructureKind()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	std::array<char const *, 8> const types{STR_C("Pipe of corrugated steel"),
 	                                        STR_C("Box culvert (reinforced concrete)"),
 	                                        STR_C("Masonry arch (stone, brick)"),
@@ -1316,9 +1293,9 @@ void editor_mode::render_structure_kind()
 	item_tooltip(STR_C("What stands over each face along the track: an arch has a wall of its masonry, a viaduct and a span of girders a railing of steel, a culvert nothing"));
 }
 
-void editor_mode::render_structure_textures()
+void RoadTool::RenderStructureTextures()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::InputFloat(STR_C("Texture repeats every (m)##structure"), &tool.structure_tile, 0.25f, 1.0f, "%.2f");
 	tool.structure_tile = std::clamp(tool.structure_tile, 0.25f, 50.0f);
@@ -1327,7 +1304,7 @@ void editor_mode::render_structure_textures()
 	texture_choice("##structuretextures", tool.structure_textures, tool.structure_material);
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Look for textures##structure")))
-		structure_textures_search(false);
+		structureTexturesSearch(false);
 	item_tooltip(STR_C("Textures under textures/ with concrete, brick, stone or wall in the name; one texture covers the whole structure"));
 	text_field(STR_C("Texture of the steel##structure"), tool.structure_steel);
 	item_tooltip(STR_C("Of the girders, the railings and the tube; empty: a plain dark colour with no texture"));
@@ -1335,18 +1312,18 @@ void editor_mode::render_structure_textures()
 	texture_choice("##structureearths", tool.earth_textures, tool.structure_earth);
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Look for textures##earth")))
-		structure_textures_search(true);
+		structureTexturesSearch(true);
 	item_tooltip(STR_C("The earth heaped along the wings and the cornices, over the edges where the terrain is cut, down into the terrain round about; "
 	                   "textures with earth, gravel, stone or soil in the name. Empty: the material of the terrain there"));
 }
 
-void editor_mode::render_road_structure_options(road_node *Road)
+void RoadTool::renderStructureOptions(road_node *Road)
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	ImGui::SeparatorText(STR_C("Structure under the track##roadprofile"));
 	ImGui::BeginGroup();
-	render_structure_kind();
-	render_structure_textures();
+	renderStructureKind();
+	RenderStructureTextures();
 	ImGui::EndGroup();
 	ImGui::SameLine();
 	crossing::options shown;
@@ -1356,18 +1333,18 @@ void editor_mode::render_road_structure_options(road_node *Road)
 	shown.spans = tool.structure_spans;
 	shown.fit = tool.structure_fit;
 	shown.parapet = tool.structure_parapet;
-	render_structure_preview(shown);
+	renderStructurePreview(shown);
 	if (ImGui::Button(STR_C("Build the structures under the tracks")))
-		on_profile_road(Road, [this]() { road_structures(false); });
+		onProfile(Road, [this]() { buildStructures(false); });
 	item_tooltip(STR_C("At every crossing of this road with the formation of a track, where the road runs under it at the height set in the profile. "
 	                   "The structures of the road built before are taken away first. Ctrl+Z takes all of it back, the models and the terrain"));
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Take them away##structure")))
-		on_profile_road(Road, [this]() { road_structures(true); });
+		onProfile(Road, [this]() { buildStructures(true); });
 	item_tooltip(STR_C("The structures of this road taken away and the holes before their faces closed. The cells of the terrain round them are closed whole, holes cut there by hand too. Ctrl+Z brings them back"));
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Delete unused files##structure")))
-		structure_files_cleanup();
+		structureFilesCleanup();
 	item_tooltip(STR_C("Deletes the model files of structures in the folder of this scenery which no model in it uses any more. "
 	                   "A structure taken away with its file deleted can't be brought back by Ctrl+Z, so it's done only when asked for"));
 	if (false == tool.structure_note.empty())

@@ -17,12 +17,12 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 
 enum class TGaugeAnimation {
-    // typ ruchu
-    gt_Unknown, // na razie nie znany
-    gt_Rotate, // obrót
-    gt_Move, // przesunięcie równoległe
-    gt_Wiper, // obrót trzech kolejnych submodeli o ten sam kąt (np. wycieraczka, drzwi harmonijkowe)
-    gt_Digital // licznik cyfrowy, np. kilometrów
+    // type of the motion
+    gt_Unknown, // not known yet
+    gt_Rotate, // rotation
+    gt_Move, // parallel shift
+    gt_Wiper, // rotation of three following submodels by the same angle (e.g. a wiper, a folding door)
+    gt_Digital // digital counter, e.g. of kilometres
 };
 
 enum class TGaugeType : int {
@@ -34,7 +34,7 @@ enum class TGaugeType : int {
     pushtoggle_delayed = toggle | push | delayed
 };
 
-// animowany wskaźnik, mogący przyjmować wiele stanów pośrednich
+// an animated gauge which can take many positions in between
 class TGauge { 
 
 public:
@@ -82,6 +82,12 @@ public:
             mirror.m_offset = Offset; } }
     float scale() const {
         return m_scale; }
+    // what the control shows for Value: turns about the y axis of its submodel (turns()), or metres along the z axis (slides())
+    float ScaledValue( float Value ) const;
+    bool turns() const {
+        return m_animation == TGaugeAnimation::gt_Rotate; }
+    bool slides() const {
+        return m_animation == TGaugeAnimation::gt_Move; }
     // returns offset of submodel associated with the button from the model centre
     glm::vec3 model_offset() const;
     TGaugeType type() const;
@@ -96,6 +102,9 @@ public:
         return ( static_cast<int>( type() ) & static_cast<int>( TGaugeType::toggle ) ) != 0; }
     bool is_delayed() const {
         return ( static_cast<int>( type() ) & static_cast<int>( TGaugeType::delayed ) ) != 0; }
+    // whether the submodel is moved by the value, rather than given a scale of 0
+    bool moves() const {
+        return ( m_scale != 0.f ) || has_scaletable() || ( m_interpolatescale && ( m_endscale != 0.f ) ); }
     // true if the gauge was given a non-uniform scale (scaletable:)
     bool has_scaletable() const {
         return false == m_scaletable.empty(); }
@@ -104,7 +113,7 @@ public:
     universal_drag::direction drag() const {
         return universal_drag::effective( m_drag, is_push() ); }
 // members
-    TSubModel *SubModel { nullptr }; // McZapkie-310302: zeby mozna bylo sprawdzac czy zainicjowany poprawnie
+    TSubModel *SubModel { nullptr }; // McZapkie-310302: to be able to check if it was initialised properly
     TSubModel *SubModelOn { nullptr }; // optional submodel visible when the state input is set
 
 private:
@@ -132,8 +141,6 @@ private:
         Load_mapping( cParser &Input, TGauge::scratch_data &Scratchpad );
     static bool
         Load_scaletable( cParser &Input, TGauge::scratch_data &Scratchpad );
-    float
-        GetScaledValue() const;
     void
         UpdateAnimation( TSubModel *Submodel ) const;
     // shows the default or the active state submodel as the state says
@@ -144,13 +151,13 @@ private:
         MirrorCopy() const;
 
 // members
-    TGaugeAnimation m_animation { TGaugeAnimation::gt_Unknown }; // typ ruchu
+    TGaugeAnimation m_animation { TGaugeAnimation::gt_Unknown }; // type of the motion
     TGaugeType m_type { TGaugeType::toggle }; // switch type
     bool m_typedeclared { false }; // the type was given with type: in the definition
-    float m_friction { 0.f }; // hamowanie przy zliżaniu się do zadanej wartości
-    float m_targetvalue { 0.f }; // wartość docelowa
-    float m_value { 0.f }; // wartość obecna
-    float m_offset { 0.f }; // wartość początkowa ("0")
+    float m_friction { 0.f }; // slowing down when close to the target value
+    float m_targetvalue { 0.f }; // target value
+    float m_value { 0.f }; // present value
+    float m_offset { 0.f }; // initial value ("0")
     float m_scale { 1.f }; // scale applied to the value at the start of accepted value range
     float m_endscale { -1.f }; // scale applied to the value at the end of accepted value range
     float m_endvalue { -1.f }; // end value of accepted value range
@@ -160,7 +167,7 @@ private:
 
     char m_datatype { '\0' }; // typ zmiennej parametru: f-float, d-double, i-int, b-bool; none until one is assigned
     union {
-        // wskaźnik na parametr pokazywany przez animację
+        // the parameter shown by the animation
         float const *fData;
         double const *dData { nullptr };
         int const *iData;

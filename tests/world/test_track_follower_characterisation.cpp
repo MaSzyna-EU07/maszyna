@@ -490,6 +490,41 @@ TEST_CASE("axle: over the crossroads after the other axle of the vehicle and the
 	test::check_golden_text("track_follower_crossroads_shared", text);
 }
 
+TEST_CASE("axle: going back in the middle of the crossroads it gets on the road it came by")
+{
+	for (auto const roads : {3, 4})
+	{
+		test::reset_engine();
+		Crossing crossing{roads};
+		Car car{"car"};
+		car.runs(10.0);
+		auto &axle{car.object().Axle0};
+		auto const ways{roads == 4 ? 6 : 3};
+		for (auto end = 0; end < roads; ++end)
+		{
+			for (auto way = -ways; way <= ways; ++way)
+			{
+				CAPTURE(roads);
+				CAPTURE(end);
+				CAPTURE(way);
+				test::wish_way(car, way);
+				axle.Reset(); // Init() keeps how far along its track the axle was
+				crossing.approach(axle, car, end);
+				auto const place{axle.pPosition};
+				auto const direction{axle.GetDirection()};
+				CHECK(axle.Move(8.0, true));
+				CHECK(axle.GetTrack() == crossing.crossing);
+				CHECK(axle.Move(-8.0, true));
+				CHECK(axle.GetTrack() == crossing.roads[end]);
+				CHECK(axle.GetDirection() == direction);
+				CHECK(glm::distance(axle.pPosition, place) < 0.01);
+				car.object().MyTrack->Dynamics.clear();
+				test::take_journal();
+			}
+		}
+	}
+}
+
 TEST_CASE("axle: past the end of the tracks, onto a track which takes the vehicles away, and with no track at all")
 {
 	std::string text;
@@ -536,6 +571,37 @@ TEST_CASE("axle: past the end of the tracks, onto a track which takes the vehicl
 		text += moved(axle, 1.0, true);
 	}
 	test::check_golden_text("track_follower_ends", text);
+}
+
+TEST_CASE("axle: a vehicle taken off the tracks counts its axle out of the sections once, and in again when it's put back")
+{
+	Railway railway;
+	auto &track{railway.straight("track", {0.0, 0.0, 0.0}, {0.0, 0.0, 100.0})};
+	railway.isolate(track, "section");
+	Car car{"car"};
+	auto &axle{car.object().Axle0};
+	auto const *section{track.Isolated.front()};
+	axle.Init(&track, &car.object(), 1.0);
+	CHECK(section->axles() == 1);
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	// a car of a road spawn point, and a vehicle a snapshot puts back
+	axle.Init(&track, &car.object(), 1.0);
+	CHECK(section->axles() == 1);
+	axle.CountOut();
+	CHECK(axle.Place(&track, 0, 10.0, 1.0, 0, 0));
+	CHECK(section->axles() == 1);
+	// already on the track and counted in
+	CHECK(axle.Place(&track, 0, 20.0, 1.0, 0, 0));
+	CHECK(section->axles() == 1);
+	// let go of with its region
+	axle.CountOut();
+	axle.Detach();
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	test::take_journal();
 }
 
 TEST_CASE("axle: long runs of two coupled vehicles through a yard, its switches thrown and the wishes of the drivers changed at random")

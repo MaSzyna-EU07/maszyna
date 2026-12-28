@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/geometrybank.h"
 #include "rendering/grasskind.h"
+#include "utilities/functionref.h"
 
 // heightmap terrain: the ground of a scenery as a grid of square chunks of heights, kept in the folder
 // terrain/<name>/ of the simulator: a description of the terrain (terrain.yaml) and pack files (.tch, terrain chunks)
@@ -103,6 +105,8 @@ struct chunk_data
 	float height(int const Ix, int const Iz) const { return heights[static_cast<std::size_t>(Iz) * side() + Ix]; }
 	// height of the surface at specified world point, the way the full grid is triangulated; points outside are clamped to the chunk
 	double height_at(double const X, double const Z) const;
+	// height of the ground under what the modifiers shape
+	double ground_at(double const X, double const Z) const { return height_in(base.empty() ? heights : base, X, Z); }
 	// as above, from provided heights of the grid points of the chunk
 	double height_in(std::vector<float> const &Heights, double const X, double const Z) const;
 	// a grid point of the triangle height_in() reads a height from, and its share in that height
@@ -163,7 +167,19 @@ struct water_body
 	std::string material; // empty: the default water material
 	float size{0.f}; // metres the texture repeats at; 0: the size given by the material, or 8 m
 	std::vector<glm::dvec2> outline; // x, z
+	// of a stream, whose surface goes down: the outline is one bank and then the other the way back, and these are the levels of the
+	// pairs of its points across the stream, the first and the last, the second and the last but one...; empty: level all over
+	std::vector<double> levels;
+
+	// height of the surface at the point of the outline
+	double level_at(std::size_t const Index) const { return levels.empty() ? level : levels[std::min(Index, outline.size() - 1 - Index)]; }
+	// height of the surface at the place in the water
+	double level_near(glm::dvec2 const &Place) const;
+	// the surface moved to another level, that of a stream all along by as much
+	void move_to(double Level);
 };
+// triangles (indices of the points of the outline, three to a triangle, as triangulate() turns them) covering the water
+std::vector<std::uint32_t> water_triangles(water_body const &Water);
 
 // piece of the ground cut out of the terrain and drawn on its own with a material of its own (a yard, a platform of beaten earth, a
 // field of other crops): the terrain is cut away within the outline, the heights it had there are kept on a grid of the piece, so it
@@ -366,11 +382,16 @@ struct SlopeProbe
 // the probe and interpolated as its ground is, where the probe gives them; where it doesn't, the slope at the offset itself, the
 // natural shape anywhere between the gentlest and the steepest it lets be
 double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
-                      std::function<std::optional<SlopeProbe>(double)> const &Probe);
-bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);
+                      function_ref<std::optional<SlopeProbe>(double)> Probe);
+// false when the file can't be read or a line of it isn't a whole patch, Error then tells which: Patches has all which can be drawn
+bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches, std::string *Error = nullptr);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);
-bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error = nullptr);
-bool save_manifest(std::string const &Path, manifest const &Manifest, std::string *Error = nullptr);
+// the name for a file of the patches no file in the folder has: patches.txt, or patches_2.txt and so on
+std::string UnusedPatchesFile(std::filesystem::path const &Folder);
+// false also when only the file of the patches or some of the entries can't be read, Error then tells the first of them: Manifest has
+// all the rest, but mustn't be written over the file
+bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::string *Error = nullptr);
+bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, std::string *Error = nullptr);
 
 // pack file (.tch), little endian:
 //
@@ -425,7 +446,7 @@ class pack_file
 };
 
 // writes specified chunks (all of the same pack) to the pack file. returns: true on success
-bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_ptr> const &Chunks, bool const Compress, std::string *Error = nullptr);
+bool write_pack(std::filesystem::path const &Path, pack_key const &Key, std::vector<chunk_ptr> const &Chunks, bool const Compress, std::string *Error = nullptr);
 
 // triangles (indices of the points, three to a triangle) covering a simple polygon in the XZ plane
 std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline);

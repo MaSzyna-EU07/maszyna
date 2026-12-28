@@ -195,13 +195,16 @@ renderer.
 
 - Of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` are left beside the new renderers. The shared
   `rendering/renderer.*`, `geometrybank.*`, `particles.*` and the like are used by both.
-- The shaders are in `shaders/ogl46/` and `shaders/vk14/`. `shaders/README.md` says how their SPIR-V is built.
+- The shaders both renderers compile are in `shaders/common/`, those of one of them in `shaders/ogl46/` and `shaders/vk14/`. A file
+  is looked for in `common/` first, so a name is never in `common/` and in the directory of a renderer, and a file never moves back
+  from `common/`. `shaders/README.md` says how a common shader declares its bindings and how the SPIR-V is built.
 - Both renderers offer the same features, as far as their APIs and the hardware allow. A feature the player sees (an effect, a new
-  kind of thing drawn, an `eu07.ini` setting of the picture) goes into both, with its shaders in both trees, in the same PR. What
-  doesn't depend on the API goes into `rendering/common/`, so that both use one copy of it. Where one renderer can't have it (DLSS
-  frame generation, MetalFX, ray queries), or its part is left for a later PR, the comment of the setting in `utilities/Globals.h`
-  and the PR say which renderer has it and why, and the gap goes on the list of #1005. An optimisation of one API that doesn't
-  change the picture (`gfx.vulkan.*`, persistently mapped buffers) needn't be mirrored.
+  kind of thing drawn, an `eu07.ini` setting of the picture) goes into both, with its shaders in `shaders/common/` (the parts
+  which differ in both directories), in the same PR. What doesn't depend on the API goes into `rendering/common/`, so that both
+  use one copy of it. Where one renderer can't have it (DLSS frame generation, MetalFX, ray queries), or its part is left for a
+  later PR, the comment of the setting in `utilities/Globals.h` and the PR say which renderer has it and why, and the gap goes on
+  the list of #1005. An optimisation of one API that doesn't change the picture (`gfx.vulkan.*`, persistently mapped buffers)
+  needn't be mirrored.
 - `master` keeps the old renderers until `staging` goes into it. A renderer change goes to `staging`, like any other change.
 
 ## Building, testing and running
@@ -225,7 +228,8 @@ put them in the `env` of your own `.claude/settings.local.json`, which isn't com
 the checkout (such as `build`), so each worktree builds its own sources.
 
 - The unit tests (`tests/unit`) run at the end of the build, which prints `Unit tests: N/N passed` and fails on any failed case.
-  `-DWITH_TESTS=OFF` builds the game without them.
+  `-DWITH_TESTS=OFF` builds the game without them. With `-DEU07_TESTS_IN_BUILD=OFF` only the target `eu07_check` builds and runs
+  them; run it before a push.
 - A new feature or fix goes on its own branch from `staging`, not on whatever branch is checked out, and its pull request targets
   `staging`. `staging` goes into `master` through one pull request before a release. When something is merged into `master`
   directly, it is merged back into `staging` too, so that a branch from `staging` has it. Say which branch the work lands on
@@ -251,7 +255,7 @@ the checkout (such as `build`), so each worktree builds its own sources.
 
 The code and the game data live apart. The assets (sceneries, vehicles with their `.fiz` and `.mmd`, models, textures, sounds,
 timetables, most of `lang` and the shipped `eu07.ini`) are in a separate SVN repository, `https://svn.eu07.pl/pctga`. It needs an
-account; there is no anonymous checkout. Of `lang/`, only `editor_pl.po` is in this repository. Players install and
+account; there is no anonymous checkout. Of `lang/`, only `editor_pl.po` and `phone_pl.po` are in this repository. Players install and
 launch the game through Steam, GOG and the like, and run new builds on the data they already have.
 
 The official starter is StarterNG (`https://github.com/MaSzyna-EU07/StarterNG`), a separate repository; the older
@@ -278,7 +282,8 @@ picker (`launcher_mode`), not StarterNG.
   node (comments, unknown tokens) than it did before.
 - A new feature that changes what the simulator does or shows with existing sceneries and vehicles can be turned off in
   `eu07.ini`, and turned off, the simulator behaves as it did before the feature. Editor tools and new optional entries of a
-  format are covered by the points above. The key is parsed in `utilities/Globals.cpp` (`global_settings::ConfigParse*`) and
+  format are covered by the points above. The settings come in layers (`utilities/globalsession.h` says how): a new one goes to the
+  highest layer it can, and a file includes the lowest one which has what it reads. The key is parsed in `utilities/Globals.cpp` (`global_settings::ConfigParse*`) and
   written by `global_settings::export_as_text`, which puts the settings in the log at start. `eu07.ini` is read from the user's
   profile (`user_config_path`), and from the game folder only when the profile has none; test the switch in the file that is
   actually read.

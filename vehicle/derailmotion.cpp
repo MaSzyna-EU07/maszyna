@@ -527,43 +527,43 @@ void body::begin(start const &Start, vehicle_shape const &Shape, ground const &G
 	m_shape = Shape;
 	m_scatter = Scatter;
 	// the body a box turning about its middle
-	m_yawgyration = std::max((Shape.length * Shape.length + Shape.width * Shape.width) / 12.0, 1.0);
+	m_way.yawgyration = std::max((Shape.length * Shape.length + Shape.width * Shape.width) / 12.0, 1.0);
 
-	m_pivot = 0.5 * std::max(Shape.contact_spacing, 0.5);
+	m_lean.pivot = 0.5 * std::max(Shape.contact_spacing, 0.5);
 	auto const centre{std::max(Shape.centre_of_gravity, 0.3)};
-	m_lever = centre + Shape.flexibility * std::max(0.0, centre - Shape.roll_centre);
-	m_tipangle = std::atan2(m_pivot, m_lever);
-	m_reach = std::hypot(m_pivot, m_lever);
+	m_lean.lever = centre + Shape.flexibility * std::max(0.0, centre - Shape.roll_centre);
+	m_lean.angle = std::atan2(m_lean.pivot, m_lean.lever);
+	m_lean.reach = std::hypot(m_lean.pivot, m_lean.lever);
 	// the body a box rolling about its middle, carried over to the wheels it tips about
-	m_gyration = m_reach * m_reach + (Shape.width * Shape.width + Shape.height * Shape.height) / 12.0;
+	m_lean.gyration = m_lean.reach * m_lean.reach + (Shape.width * Shape.width + Shape.height * Shape.height) / 12.0;
 
 	m_position = Start.position;
-	m_origin = Start.position;
-	m_front = level(Start.front);
-	m_line = level(Start.line, m_front);
-	m_speed = Start.speed;
+	m_start.origin = Start.position;
+	m_way.front = level(Start.front);
+	m_start.line = level(Start.line, m_way.front);
+	m_pace.forward = Start.speed;
 	// out of the curve, the way it travels
 	auto const direction{Start.speed < 0.0 ? -1.0 : 1.0};
 	auto turn{Start.outward * direction * departure_angle(Start.reason, Start.speed, Start.acceleration)};
 	if (false == straightOn(Start.reason)) {
 		turn += Scatter.departure;
 	}
-	m_front = level(turned(m_front, world_up, turn), m_front);
-	m_axis = level(turned(m_front, world_up, Scatter.yaw), m_front);
+	m_way.front = level(turned(m_way.front, world_up, turn), m_way.front);
+	m_way.axis = level(turned(m_way.front, world_up, Scatter.yaw), m_way.front);
 
 	if (Start.reason == cause::overturned) {
-		m_guided = true;
-		m_outward = Start.outward != 0 ? Start.outward : 1;
-		m_guideacceleration = std::abs(Start.acceleration);
-		m_guidespeed = std::max(std::abs(Start.speed), 0.1);
+		m_guide.on = true;
+		m_guide.outward = Start.outward != 0 ? Start.outward : 1;
+		m_guide.acceleration = std::abs(Start.acceleration);
+		m_guide.speed = std::max(std::abs(Start.speed), 0.1);
 	}
 	else {
-		m_yawrate = Scatter.yaw_rate;
+		m_way.yawrate = Scatter.yaw_rate;
 	}
 	auto const foot{find_footing(Ground)};
-	m_pitch = foot.grade;
-	m_grade = foot.grade;
-	m_cross = foot.cross;
+	m_slope.pitch = foot.grade;
+	m_slope.grade = foot.grade;
+	m_slope.cross = foot.cross;
 	place();
 }
 
@@ -575,44 +575,44 @@ void body::step(double const Dt, double const Distance, double const Speed, grou
 	for (std::size_t end = 0; end < Ends.size(); ++end) {
 		glm::dvec3 const arm{Ends[end].point.x - m_position.x, 0.0, Ends[end].point.z - m_position.z};
 		m_ends[end].force = glm::dvec3{Ends[end].force.x, 0.0, Ends[end].force.z};
-		m_ends[end].along = glm::dot(arm, m_axis);
+		m_ends[end].along = glm::dot(arm, m_way.axis);
 		m_ends[end].across = glm::dot(arm, left_of_heading());
 	}
 	auto const steps{std::max(1, static_cast<int>(std::ceil(Dt / substep - 1e-9)))};
 	auto const dt{Dt / steps};
-	auto const startspeed{m_speed};
+	auto const startspeed{m_pace.forward};
 	// the heading turned about within the step goes the other way along with the rest of the step
 	auto direction{1.0};
 	for (int index = 1; index <= steps; ++index) {
 		auto const speed{std::lerp(startspeed, direction * Speed, static_cast<double>(index) / steps)};
-		auto const reversals{m_reversals};
+		auto const reversals{m_way.reversals};
 		advance(dt, direction * Distance / steps, speed, Ground);
-		if (m_reversals != reversals) {
+		if (m_way.reversals != reversals) {
 			direction = -direction;
 		}
 	}
-	m_speed = direction * Speed;
+	m_pace.forward = direction * Speed;
 	place();
 }
 
 void body::advance(double const Dt, double const Distance, double const Speed, ground const &Ground) {
-	m_position += m_front * Distance + left_of_heading() * (m_lateral * Dt);
-	m_travelled += std::hypot(Distance, m_lateral * Dt);
+	m_position += m_way.front * Distance + left_of_heading() * (m_pace.lateral * Dt);
+	m_pace.travelled += std::hypot(Distance, m_pace.lateral * Dt);
 	m_time += Dt;
 	auto const foot{find_footing(Ground)};
-	m_pitch = foot.grade;
+	m_slope.pitch = foot.grade;
 	// along the way it goes: of the slope along the body and across it
-	m_grade = foot.grade * glm::dot(m_front, m_axis) + foot.cross * glm::dot(m_front, left_of_heading());
-	m_cross = foot.cross;
+	m_slope.grade = foot.grade * glm::dot(m_way.front, m_way.axis) + foot.cross * glm::dot(m_way.front, left_of_heading());
+	m_slope.cross = foot.cross;
 	firm = Ground.Firm(m_position.x, m_position.z);
-	fall(Dt, foot.level, std::hypot(Distance, m_lateral * Dt));
+	fall(Dt, foot.level, std::hypot(Distance, m_pace.lateral * Dt));
 	slide(Dt, foot.cross);
 	tip(Dt, foot.cross, Speed);
 	turn(Dt, Speed);
-	if (m_guided) {
-		m_guidetime += Dt;
-		if (m_tipping >= m_tipangle || std::abs(Speed) < 0.5 || m_guidetime > guidance_time) {
-			m_guided = false;
+	if (m_guide.on) {
+		m_guide.time += Dt;
+		if (m_tip.angle >= m_lean.angle || std::abs(Speed) < 0.5 || m_guide.time > guidance_time) {
+			m_guide.on = false;
 		}
 	}
 }
@@ -627,12 +627,12 @@ body::footing body::find_footing(ground const &Ground) const {
 		auto const reach{std::hypot(Point.x - m_position.x, Point.z - m_position.z)};
 		return Ground.height(Point.x, Point.z, m_position.y + step_up + steepest * reach).value_or(m_position.y);
 	};
-	auto const ahead{m_axis * (0.5 * std::max(m_shape.base, 1.0))};
+	auto const ahead{m_way.axis * (0.5 * std::max(m_shape.base, 1.0))};
 	// upright it stands on its wheels; tipping over, it comes to rest on the side of its body, which reaches out
 	// from the wheels it tips about as far as the body is high
-	auto const lean{std::sin(m_tipping)};
-	auto const middle{left * (m_side * lean * 0.5 * m_shape.height)};
-	auto const span{m_pivot + lean * std::max(0.0, 0.5 * m_shape.height - m_pivot)};
+	auto const lean{std::sin(m_tip.angle)};
+	auto const middle{left * (m_tip.side * lean * 0.5 * m_shape.height)};
+	auto const span{m_lean.pivot + lean * std::max(0.0, 0.5 * m_shape.height - m_lean.pivot)};
 	auto const aside{left * span};
 	auto const frontleft{sample(m_position + middle + ahead + aside)};
 	auto const frontright{sample(m_position + middle + ahead - aside)};
@@ -652,12 +652,12 @@ void body::fall(double const Dt, double const Level, double const Travel) {
 		m_position.y = Level;
 		return;
 	}
-	m_fallspeed -= gravity * Dt;
-	auto const height{m_position.y + m_fallspeed * Dt};
+	m_pace.fall -= gravity * Dt;
+	auto const height{m_position.y + m_pace.fall * Dt};
 	m_grounded = (height <= Level);
 	if (m_grounded) {
 		m_position.y = Level;
-		m_fallspeed = 0.0;
+		m_pace.fall = 0.0;
 	}
 	else {
 		m_position.y = height;
@@ -671,13 +671,13 @@ void body::slide(double const Dt, double const Cross) {
 	}
 	auto const angle{std::atan(Cross)};
 	// down the slope, to the left positive; held by the friction of its weight on the slope
-	m_lateral -= gravity * std::sin(angle) * Dt;
+	m_pace.lateral -= gravity * std::sin(angle) * Dt;
 	auto const held{sidewaysFriction() * gravity * std::cos(angle) * Dt};
-	if (std::abs(m_lateral) <= held) {
-		m_lateral = 0.0;
+	if (std::abs(m_pace.lateral) <= held) {
+		m_pace.lateral = 0.0;
 	}
 	else {
-		m_lateral -= sign_of(m_lateral) * held;
+		m_pace.lateral -= sign_of(m_pace.lateral) * held;
 	}
 }
 
@@ -685,9 +685,9 @@ double body::lateral_load(double const Cross, double const Speed) const {
 	auto const angle{std::atan(Cross)};
 	auto load{0.0};
 	if (m_grounded) {
-		if (m_lateral != 0.0) {
+		if (m_pace.lateral != 0.0) {
 			// sliding across, the friction under its wheels or its side trips it the way it slides
-			load = sign_of(m_lateral) * sidewaysFriction() * gravity * std::cos(angle);
+			load = sign_of(m_pace.lateral) * sidewaysFriction() * gravity * std::cos(angle);
 		}
 		else {
 			// standing on the slope, the weight pulls it down the slope, the friction holds its feet
@@ -696,9 +696,9 @@ double body::lateral_load(double const Cross, double const Speed) const {
 		// going askew, the friction across it trips it too
 		load += m_trip;
 	}
-	if (m_guided) {
-		auto const share{Speed / m_guidespeed};
-		load += m_outward * m_guideacceleration * share * share;
+	if (m_guide.on) {
+		auto const share{Speed / m_guide.speed};
+		load += m_guide.outward * m_guide.acceleration * share * share;
 	}
 	return load;
 }
@@ -711,48 +711,48 @@ void body::tip(double const Dt, double const Cross, double const Speed) {
 	}
 	auto const normal{gravity * std::cos(std::atan(Cross))};
 	auto const load{lateral_load(Cross, Speed)};
-	if (m_side == 0) {
+	if (m_tip.side == 0) {
 		// upright: it starts to tip once the load lifts the wheels of the other side
-		if (std::abs(load) * std::cos(m_tipangle) - normal * std::sin(m_tipangle) <= 0.0) {
+		if (std::abs(load) * std::cos(m_lean.angle) - normal * std::sin(m_lean.angle) <= 0.0) {
 			return;
 		}
-		m_side = load > 0.0 ? 1 : -1;
+		m_tip.side = load > 0.0 ? 1 : -1;
 	}
-	auto const angle{m_tipping - m_tipangle};
-	auto const acceleration{m_reach / m_gyration * (m_side * load * std::cos(angle) + normal * std::sin(angle))};
-	m_tiprate += acceleration * Dt;
-	m_tipping += m_tiprate * Dt;
-	if (m_tipping <= 0.0) {
+	auto const angle{m_tip.angle - m_lean.angle};
+	auto const acceleration{m_lean.reach / m_lean.gyration * (m_tip.side * load * std::cos(angle) + normal * std::sin(angle))};
+	m_tip.rate += acceleration * Dt;
+	m_tip.angle += m_tip.rate * Dt;
+	if (m_tip.angle <= 0.0) {
 		// back on its wheels
-		m_tipping = 0.0;
-		m_tiprate = 0.0;
-		m_side = 0;
+		m_tip.angle = 0.0;
+		m_tip.rate = 0.0;
+		m_tip.side = 0;
 	}
-	else if (m_tipping >= half_turn) {
+	else if (m_tip.angle >= half_turn) {
 		// on its side, where it stays
-		m_tipping = half_turn;
-		m_tiprate = 0.0;
+		m_tip.angle = half_turn;
+		m_tip.rate = 0.0;
 	}
 }
 
 glm::dvec3 body::left_of_heading() const {
-	return left_of(m_axis);
+	return left_of(m_way.axis);
 }
 
 double body::friction_along() const {
 	if (m_reason == cause::road) {
 		// on its tyres, rising to the friction of a body on its side as it tips over
-		return std::lerp(tyreFriction, derailment::overturned_friction, std::clamp(m_tipping / half_turn, 0.0, 1.0));
+		return std::lerp(tyreFriction, derailment::overturned_friction, std::clamp(m_tip.angle / half_turn, 0.0, 1.0));
 	}
-	return sliding_friction(m_tipping, m_guided);
+	return sliding_friction(m_tip.angle, m_guide.on);
 }
 
 double body::friction_across() const {
 	if (m_reason == cause::road) {
 		// across its tyres on the road, across its rims furrowing soft ground, and on its side the friction of the body
-		return std::lerp(firm ? tyreFriction : soilTripFriction, derailment::overturned_friction, std::clamp(m_tipping / half_turn, 0.0, 1.0));
+		return std::lerp(firm ? tyreFriction : soilTripFriction, derailment::overturned_friction, std::clamp(m_tip.angle / half_turn, 0.0, 1.0));
 	}
-	return m_guided ? guided_friction : std::max(lateral_friction, friction_along());
+	return m_guide.on ? guided_friction : std::max(lateral_friction, friction_along());
 }
 
 double body::sidewaysFriction() const {
@@ -764,16 +764,16 @@ double body::friction_share(bool const Front) const {
 }
 
 int body::biting() const {
-	if (m_scatter.dig_in < 0.0 || m_guided || false == m_grounded || m_time < m_scatter.dig_in || m_time >= m_scatter.dig_in + m_scatter.dig_in_time) {
+	if (m_scatter.dig_in < 0.0 || m_guide.on || false == m_grounded || m_time < m_scatter.dig_in || m_time >= m_scatter.dig_in + m_scatter.dig_in_time) {
 		return 0;
 	}
 	// the end it goes towards
-	auto const going{m_speed < 0.0 ? -m_front : m_front};
-	return glm::dot(going, m_axis) >= 0.0 ? 1 : -1;
+	auto const going{m_pace.forward < 0.0 ? -m_way.front : m_way.front};
+	return glm::dot(going, m_way.axis) >= 0.0 ? 1 : -1;
 }
 
 double body::friction() const {
-	auto const along{glm::dot(m_front, m_axis)};
+	auto const along{glm::dot(m_way.front, m_way.axis)};
 	auto const across{1.0 - along * along};
 	auto result{0.5 * (friction_share(true) + friction_share(false)) * (friction_along() * along * along + friction_across() * across)};
 	if (biting() != 0) {
@@ -784,28 +784,28 @@ double body::friction() const {
 }
 
 glm::dvec3 body::velocity() const {
-	return m_front * m_speed + left_of_heading() * m_lateral;
+	return m_way.front * m_pace.forward + left_of_heading() * m_pace.lateral;
 }
 
 void body::kick(glm::dvec3 const &Velocity, double const YawRate) {
 	if (false == m_active) {
 		return;
 	}
-	auto const moving{m_front * m_speed + glm::dvec3{Velocity.x, 0.0, Velocity.z}};
+	auto const moving{m_way.front * m_pace.forward + glm::dvec3{Velocity.x, 0.0, Velocity.z}};
 	if (auto const speed{glm::length(moving)}; speed > 1e-6) {
-		m_front = moving / speed;
-		m_speed = speed;
-		if (glm::dot(m_front, m_axis) < 0.0) {
+		m_way.front = moving / speed;
+		m_pace.forward = speed;
+		if (glm::dot(m_way.front, m_way.axis) < 0.0) {
 			// it goes rear first
-			m_front = -m_front;
-			m_speed = -m_speed;
-			++m_reversals;
+			m_way.front = -m_way.front;
+			m_pace.forward = -m_pace.forward;
+			++m_way.reversals;
 		}
 	}
 	else {
-		m_speed = 0.0;
+		m_pace.forward = 0.0;
 	}
-	m_yawrate = std::clamp(m_yawrate + YawRate, -most_yaw_rate, most_yaw_rate);
+	m_way.yawrate = std::clamp(m_way.yawrate + YawRate, -most_yaw_rate, most_yaw_rate);
 }
 
 void body::nudge(glm::dvec3 const &Offset) {
@@ -822,7 +822,7 @@ void body::crushed(double const Front, double const Rear) {
 }
 
 double body::yaw() const {
-	return angle_between(m_line, m_axis);
+	return angle_between(m_start.line, m_way.axis);
 }
 
 body::drag body::friction_under(double const Speed, double const Yawrate) const {
@@ -835,19 +835,19 @@ body::drag body::friction_under(double const Speed, double const Yawrate) const 
 	auto const along{friction_along()};
 	auto const across{friction_across()};
 	// upright it stands on its bogies (the ends of its base), on its side it lies along all of its length
-	auto const share{std::clamp(m_tipping / half_turn, 0.0, 1.0)};
+	auto const share{std::clamp(m_tip.angle / half_turn, 0.0, 1.0)};
 	auto const base{std::max(m_shape.base, 1.0)};
 	auto const span{std::max(m_shape.length, base)};
-	auto const velocity{m_front * Speed};
+	auto const velocity{m_way.front * Speed};
 	auto const point = [&](double const Along, double const Across, double const Weight) {
 		// the friction under a point of the body: against the way it slides there, along the body and across it as each
 		// holds; slower than the creep, as much as it slides
-		auto const motion{velocity + left * (Yawrate * Along) - m_axis * (Yawrate * Across)};
+		auto const motion{velocity + left * (Yawrate * Along) - m_way.axis * (Yawrate * Across)};
 		auto const speed{std::max(glm::length(motion), creep_speed)};
-		auto const force{-(gravity * Weight) * (along * glm::dot(motion, m_axis) * m_axis + across * glm::dot(motion, left) * left) / speed};
+		auto const force{-(gravity * Weight) * (along * glm::dot(motion, m_way.axis) * m_way.axis + across * glm::dot(motion, left) * left) / speed};
 		result.force += force;
 		// about the vertical, to the left positive
-		result.moment += Along * glm::dot(force, left) - Across * glm::dot(force, m_axis);
+		result.moment += Along * glm::dot(force, left) - Across * glm::dot(force, m_way.axis);
 	};
 	if (share < 1.0) {
 		for (auto const end : {1.0, -1.0}) {
@@ -863,7 +863,7 @@ body::drag body::friction_under(double const Speed, double const Yawrate) const 
 	if (auto const end{biting()}; end != 0) {
 		// the leading end bites into the ballast at one of its wheels, under half of its weight; on its side, at a corner
 		// of its body
-		point(end * 0.5 * std::lerp(base, 0.5 * span, share), m_scatter.dig_in_side * std::lerp(m_pivot, 0.5 * m_shape.height, share), 0.5 * (m_scatter.dig_in_friction - 1.0));
+		point(end * 0.5 * std::lerp(base, 0.5 * span, share), m_scatter.dig_in_side * std::lerp(m_lean.pivot, 0.5 * m_shape.height, share), 0.5 * (m_scatter.dig_in_friction - 1.0));
 	}
 	// the way it slides across, the friction trips it
 	result.trip = -glm::dot(result.force, left);
@@ -877,82 +877,82 @@ void body::turn(double const Dt, double const Speed) {
 	glm::dvec3 push{0.0};
 	if (m_shape.mass > 0.0) {
 		for (auto const &end : m_ends) {
-			auto const arm{m_axis * end.along + left * end.across};
+			auto const arm{m_way.axis * end.along + left * end.across};
 			moment += (arm.z * end.force.x - arm.x * end.force.z) / m_shape.mass;
 			push += end.force / m_shape.mass;
 		}
 	}
-	if (m_guided) {
+	if (m_guide.on) {
 		// on its outer wheels on the rail it goes along the rail
-		m_yawrate = 0.0;
+		m_way.yawrate = 0.0;
 		m_trip = 0.0;
 		return;
 	}
 	// the body: the couplings turn it, and the friction under it where it differs between the ends of a body going
 	// askew; the friction holds it against turning, never turning it back the other way
 	auto const driving{friction_under(Speed, 0.0).moment};
-	auto rate{m_yawrate + (moment + driving) / m_yawgyration * Dt};
-	auto const change{(friction_under(Speed, rate).moment - driving) / m_yawgyration * Dt};
+	auto rate{m_way.yawrate + (moment + driving) / m_way.yawgyration * Dt};
+	auto const change{(friction_under(Speed, rate).moment - driving) / m_way.yawgyration * Dt};
 	rate = ((rate + change) * rate <= 0.0 ? 0.0 : rate + change);
-	if (std::abs(Speed) < creep_speed && m_lateral == 0.0 && std::abs(rate) < 0.01 && m_grounded) {
+	if (std::abs(Speed) < creep_speed && m_pace.lateral == 0.0 && std::abs(rate) < 0.01 && m_grounded) {
 		// at a standstill it doesn't turn as long as the friction under it holds against the couplings
 		// on its bogies at half the base from the middle, lying along the length a quarter of it on average
-		auto const share{std::clamp(m_tipping / half_turn, 0.0, 1.0)};
+		auto const share{std::clamp(m_tip.angle / half_turn, 0.0, 1.0)};
 		auto const arm{std::lerp(0.5 * std::max(m_shape.base, 1.0), 0.25 * std::max(m_shape.length, m_shape.base), share)};
 		if (std::abs(moment) <= gravity * friction_across() * arm) {
 			rate = 0.0;
 		}
 	}
-	m_yawrate = std::clamp(rate, -most_yaw_rate, most_yaw_rate);
-	m_axis = level(turned(m_axis, world_up, m_yawrate * Dt), m_axis);
+	m_way.yawrate = std::clamp(rate, -most_yaw_rate, most_yaw_rate);
+	m_way.axis = level(turned(m_way.axis, world_up, m_way.yawrate * Dt), m_way.axis);
 
 	// the way it travels: the friction of the body going askew turns it towards the body (no further), the couplings
 	// pushing across it turn it their way; the faster it goes, the less
-	auto const drag{friction_under(Speed, m_yawrate)};
+	auto const drag{friction_under(Speed, m_way.yawrate)};
 	m_trip = drag.trip;
 	if (m_grounded && std::abs(Speed) >= turning_speed) {
-		auto const across{left_of(m_front)};
-		auto const off{angle_between(m_front, glm::dot(m_front, m_axis) >= 0.0 ? m_axis : -m_axis)};
+		auto const across{left_of(m_way.front)};
+		auto const off{angle_between(m_way.front, glm::dot(m_way.front, m_way.axis) >= 0.0 ? m_way.axis : -m_way.axis)};
 		auto byfriction{glm::dot(drag.force, across) * Dt / Speed};
 		byfriction = (byfriction * off <= 0.0 ? 0.0 : sign_of(off) * std::min(std::abs(byfriction), std::abs(off)));
 		auto const bypush{glm::dot(push, across) * Dt / Speed};
 		auto const turning{std::clamp(byfriction + bypush, -most_yaw_rate * Dt, most_yaw_rate * Dt)};
-		m_front = level(turned(m_front, world_up, turning), m_front);
+		m_way.front = level(turned(m_way.front, world_up, turning), m_way.front);
 	}
-	if (glm::dot(m_front, m_axis) < 0.0) {
+	if (glm::dot(m_way.front, m_way.axis) < 0.0) {
 		// the body turned past a right angle off the way it goes: it goes rear first, the heading the other way
-		m_front = -m_front;
-		m_speed = -m_speed;
-		++m_reversals;
+		m_way.front = -m_way.front;
+		m_pace.forward = -m_pace.forward;
+		++m_way.reversals;
 	}
 }
 
 double body::roll() const {
 	// the ground rising to the left leans it to the right
-	return tipping() - std::atan(m_cross);
+	return tipping() - std::atan(m_slope.cross);
 }
 
 double body::along() const {
-	return glm::dot(m_position - m_origin, m_line);
+	return glm::dot(m_position - m_start.origin, m_start.line);
 }
 
 double body::across() const {
-	return glm::dot(m_position - m_origin, left_of(m_line));
+	return glm::dot(m_position - m_start.origin, left_of(m_start.line));
 }
 
 bool body::at_rest() const {
-	return m_active && m_grounded && std::abs(m_speed) < 0.01 && m_lateral == 0.0 && m_tiprate == 0.0 && m_yawrate == 0.0 && false == m_guided;
+	return m_active && m_grounded && std::abs(m_pace.forward) < 0.01 && m_pace.lateral == 0.0 && m_tip.rate == 0.0 && m_way.yawrate == 0.0 && false == m_guide.on;
 }
 
 void body::place() {
 	// the plane of the ground under the supports
-	auto const front{glm::normalize(m_axis + world_up * m_pitch)};
-	auto const flatleft{glm::normalize(left_of_heading() + world_up * m_cross)};
+	auto const front{glm::normalize(m_way.axis + world_up * m_slope.pitch)};
+	auto const flatleft{glm::normalize(left_of_heading() + world_up * m_slope.cross)};
 	auto const up{glm::normalize(glm::cross(front, flatleft))};
 	auto const left{glm::cross(up, front)};
 	// tipped about the wheels of its side: turned about the front, the up going over to that side
-	auto const angle{-m_side * m_tipping};
-	auto const pivot{m_position + left * (m_side * m_pivot)};
+	auto const angle{-m_tip.side * m_tip.angle};
+	auto const pivot{m_position + left * (m_tip.side * m_lean.pivot)};
 	auto origin{pivot + turned(m_position - pivot, front, angle)};
 	auto const tippedleft{turned(left, front, angle)};
 	auto const tippedup{turned(up, front, angle)};
@@ -980,14 +980,14 @@ template <typename Body_, typename Visit_> void body::members(Body_ &Body, Visit
 	                    &shape.roll_centre, &shape.mass}) {
 		Visit(*value);
 	}
-	for (auto *value : {&Body.m_pivot, &Body.m_lever, &Body.m_reach, &Body.m_tipangle, &Body.m_gyration}) {
+	for (auto *value : {&Body.m_lean.pivot, &Body.m_lean.lever, &Body.m_lean.reach, &Body.m_lean.angle, &Body.m_lean.gyration}) {
 		Visit(*value);
 	}
 	Visit(Body.m_position);
-	Visit(Body.m_front);
-	Visit(Body.m_axis);
-	Visit(Body.m_yawrate);
-	Visit(Body.m_yawgyration);
+	Visit(Body.m_way.front);
+	Visit(Body.m_way.axis);
+	Visit(Body.m_way.yawrate);
+	Visit(Body.m_way.yawgyration);
 	auto &scatter{Body.m_scatter};
 	for (auto *value : {&scatter.departure, &scatter.yaw, &scatter.yaw_rate, &scatter.friction_front, &scatter.friction_rear, &scatter.dig_in,
 	                    &scatter.dig_in_time, &scatter.dig_in_friction}) {
@@ -995,30 +995,30 @@ template <typename Body_, typename Visit_> void body::members(Body_ &Body, Visit
 	}
 	Visit(scatter.dig_in_side);
 	Visit(Body.m_time);
-	Visit(Body.m_reversals);
+	Visit(Body.m_way.reversals);
 	Visit(Body.m_trip);
 	for (auto &end : Body.m_ends) {
 		Visit(end.force);
 		Visit(end.along);
 		Visit(end.across);
 	}
-	Visit(Body.m_origin);
-	Visit(Body.m_line);
-	Visit(Body.m_fallspeed);
+	Visit(Body.m_start.origin);
+	Visit(Body.m_start.line);
+	Visit(Body.m_pace.fall);
 	Visit(Body.m_grounded);
-	for (auto *value : {&Body.m_lateral, &Body.m_grade, &Body.m_pitch, &Body.m_cross}) {
+	for (auto *value : {&Body.m_pace.lateral, &Body.m_slope.grade, &Body.m_slope.pitch, &Body.m_slope.cross}) {
 		Visit(*value);
 	}
-	Visit(Body.m_side);
-	Visit(Body.m_tipping);
-	Visit(Body.m_tiprate);
-	Visit(Body.m_guided);
-	Visit(Body.m_guideacceleration);
-	Visit(Body.m_guidespeed);
-	Visit(Body.m_outward);
-	Visit(Body.m_guidetime);
-	Visit(Body.m_speed);
-	Visit(Body.m_travelled);
+	Visit(Body.m_tip.side);
+	Visit(Body.m_tip.angle);
+	Visit(Body.m_tip.rate);
+	Visit(Body.m_guide.on);
+	Visit(Body.m_guide.acceleration);
+	Visit(Body.m_guide.speed);
+	Visit(Body.m_guide.outward);
+	Visit(Body.m_guide.time);
+	Visit(Body.m_pace.forward);
+	Visit(Body.m_pace.travelled);
 	Visit(Body.m_pose.position);
 	Visit(Body.m_pose.front);
 	Visit(Body.m_pose.left);

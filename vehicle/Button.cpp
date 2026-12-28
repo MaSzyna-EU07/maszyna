@@ -22,7 +22,7 @@ void TButton::Clear(int i)
     if( i >= 0 ) {
         FeedbackBitSet( i );
     }
-    Update(); // kasowanie bitu Feedback, o ile jakiś ustawiony
+    Update(); // clears the feedback bit, if any is set
 };
 
 bool TButton::Init( std::string const &asName, TModel3d const *pModel, bool bNewOn ) {
@@ -48,7 +48,7 @@ void TButton::Load( cParser &Parser, TDynamicObject const *Owner ) {
     }
     else {
         // new, block type config
-        // TODO: rework the base part into yaml-compatible flow style mapping
+        // GE#687: rework the base part into yaml-compatible flow style mapping
         submodelname = Parser.getToken<std::string>( false );
         while( true == Load_mapping( Parser ) ) {
             // all work done by while()
@@ -118,7 +118,7 @@ TButton::Turn( bool const State ) {
 }
 
 void TButton::Update( bool const Power ) {
-    // TODO: remove passing manually power state when LD is in place
+    // GE#611: remove passing manually power state when LD is in place
 
 
     if( auto const state { Power && ( bData ? *bData : m_state ) }; state != m_state ) {
@@ -132,8 +132,8 @@ void TButton::Update( bool const Power ) {
 
 #ifdef _WIN32
     if (iFeedbackBit) {
-        // jeżeli generuje informację zwrotną
-        if (m_state) // zapalenie
+        // if it gives feedback
+        if (m_state) // turn on
             Console::BitsSet(iFeedbackBit);
         else
             Console::BitsClear(iFeedbackBit);

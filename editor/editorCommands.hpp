@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIconList.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -79,24 +80,23 @@ struct chord
 	bool operator==(chord const &) const = default;
 };
 
-// where a command works: the fields of work of the editor, and the ride along a track, which takes the keys while it goes on
-enum scope : std::uint8_t
-{
-	surroundings = 1 << 0,
-	tracks = 1 << 1,
-	roads = 1 << 2,
-	terrain = 1 << 3,
-	catenary = 1 << 4,
-	ride = 1 << 5,
-	model_editor = 1 << 6, // the field of work of the models (EU07M) of the scenery and of the vehicles
-	power = 1 << 7, // the power lines
-	// all the fields of work
-	everywhere = surroundings | tracks | roads | terrain | catenary | model_editor | power,
-	// where models are edited: not in the tracks, where the same keys work on the tracks
-	models = surroundings | roads | terrain,
-	// the track tools, which the catenary shares
-	track_tools = tracks | catenary,
-};
+// where a command works: the fields of work of the editor, and the ride along a track, which takes the keys while it goes on; one bit
+// each, put together in the scopes of a command
+inline constexpr std::uint16_t surroundings{1 << 0};
+inline constexpr std::uint16_t tracks{1 << 1};
+inline constexpr std::uint16_t roads{1 << 2};
+inline constexpr std::uint16_t terrain{1 << 3};
+inline constexpr std::uint16_t catenary{1 << 4};
+inline constexpr std::uint16_t ride{1 << 5};
+inline constexpr std::uint16_t model_editor{1 << 6}; // the field of work of the models (EU07M) of the scenery and of the vehicles
+inline constexpr std::uint16_t power{1 << 7}; // the power lines
+inline constexpr std::uint16_t geotools{1 << 8}; // the maps
+// all the fields of work
+inline constexpr std::uint16_t everywhere{surroundings | tracks | roads | terrain | catenary | model_editor | power | geotools};
+// where models are edited: not in the tracks, where the same keys work on the tracks
+inline constexpr std::uint16_t models{surroundings | roads | terrain};
+// the track tools, which the catenary shares
+inline constexpr std::uint16_t track_tools{tracks | catenary};
 
 // the menu or the bar a command is listed in, for the menus and the window of the shortcuts
 enum class group : std::uint8_t
@@ -114,7 +114,7 @@ enum class group : std::uint8_t
 	tracks_tools,
 	roads_tools,
 	catenary_tools,
-	ride,
+	ride_tools,
 	power_tools,
 };
 
@@ -129,6 +129,7 @@ enum class command : std::uint16_t
 	area_catenary,
 	area_models,
 	area_power,
+	area_geotools,
 	top_view,
 	orthophoto,
 	log,
@@ -163,6 +164,7 @@ enum class command : std::uint16_t
 	structure_gauge,
 	weather_time,
 	wireframe,
+	context_card,
 	// map
 	orthophoto_first,
 	orthophoto_settings,
@@ -230,6 +232,9 @@ enum class command : std::uint16_t
 	// the power lines
 	power_pole,
 	power_wire,
+	// added later, at the end: the numbers of the commands before it stay (self-test scripts)
+	catenary_hang,
+	catenary_next_remark,
 	count
 };
 
@@ -240,7 +245,7 @@ struct entry
 	char const *description{nullptr}; // what it does, with the units of what it sets; a msgid too
 	editor_icons::icon picture{editor_icons::icon::count};
 	chord key{};
-	std::uint8_t where{everywhere}; // the scopes it works in
+	std::uint16_t where{everywhere}; // the scopes it works in
 	group in{group::general};
 };
 
@@ -249,9 +254,14 @@ std::span<entry const> all();
 // one command
 entry const &of(command const Id);
 // the command a key held with these runs where the scopes active are, nullptr if none
-entry const *find(chord const &Key, std::uint8_t const Active);
+entry const *find(chord const &Key, std::uint16_t const Active);
 // the key as it's written for the user: "F7", "Ctrl+S", "Ctrl+Shift+L"; empty without a key
 std::string text(chord const &Key);
+// a key pressed alone, the camera not flown: the Ctrl+Shift key it stands for, as the keys were before the table (a letter, a
+// digit or End for its own Ctrl+Shift key, O for the top view, V for the speed; A and S stay the camera's), none for the others
+std::optional<chord> from_bare(int const Key);
+// the key as the menus and the window of the shortcuts show it: the key alone where it works alone, else as text() has it
+std::string shown(chord const &Key);
 // the key of a command as text kept for the whole run, for the tables of the tools which hold their keys as C strings
 char const *key_text(command const Id);
 // whether the key keeps to the rules of the keys: F1-F12 alone for the main functions, Del alone, Ctrl only with the keys every
@@ -260,6 +270,6 @@ bool allowed(chord const &Key);
 // whether the command turns something on and off (a window, a view, a mode), shown with a tick in the menus, rather than doing a thing once
 bool toggles(command const Id);
 // the name of the scopes, for the window of the shortcuts and the messages of the tests
-std::string scopes_text(std::uint8_t const Where);
+std::string scopes_text(std::uint16_t const Where);
 
 } // namespace editor_commands

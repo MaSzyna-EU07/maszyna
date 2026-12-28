@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/diagnosticchannel.h"
 
 #include "application/application.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>

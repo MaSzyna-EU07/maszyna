@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/TrackRails.h"
 #include "world/TrackFeatures.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "simulation/simulation.h"
 #include "scene/scene.h"
 
@@ -230,7 +230,7 @@ gauge_line const &rail_line( TTrack const &Track, int const Path, int const Side
     return *line;
 }
 
-track_rails::check_rail_set const &rail_checks( TTrack &Track ) {
+track_rails::check_rail_set const &rail_checks( TTrack const &Track ) {
 
     auto &checks { memo_of( Track ).checks };
     if( false == checks.has_value() ) {

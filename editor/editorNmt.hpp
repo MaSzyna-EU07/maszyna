@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -77,7 +78,7 @@ class editor_nmt
 	// PUWG 2000: where they lie they're taken instead of the service, the rest of the squares come from it. Correction, m:
 	// added to their heights, as between Kronsztadt 86 and EVRF2007. an empty folder: the service only. the squares in the
 	// memory are dropped when it changes, so they're read anew
-	void local(std::string const &Folder, double const Correction);
+	void local(std::string_view Folder, double const Correction);
 	// what was found in the folder, for the window
 	std::string local_status() const;
 
@@ -119,6 +120,29 @@ class editor_nmt
 		double high_north{0.0};
 	};
 
+	// the sheets of the folder
+	struct local_sheets
+	{
+		std::string folder;
+		double correction{0.0};
+		std::vector<sheet> sheets;
+		std::string status;
+		// the place of the scenery the systems of the sheets were told apart for
+		double indexed_north{0.0};
+		double indexed_east{0.0};
+	};
+	// the squares of the download area for the disk cache
+	struct prefetch_queue
+	{
+		std::vector<key> squares;
+		std::size_t next{0};
+		std::deque<key> again; // broken off for a square asked for, taken up before the next ones
+		std::set<key> cached;
+		std::set<key> failed;
+		std::uint32_t generation{0};
+		bool paused{false};
+	};
+
 	key key_of(double const East, double const North) const;
 	void work();
 	bool next_square(key &Square, bool &Prefetching, std::uint32_t &Generation);
@@ -144,24 +168,10 @@ class editor_nmt
 	double m_north{0.0};
 	double m_east{0.0};
 	bool m_stop{false};
-	// the sheets of the folder
-	std::string m_folder;
-	double m_correction{0.0};
-	std::vector<sheet> m_sheets;
-	std::string m_localstatus;
-	// the place of the scenery the systems of the sheets were told apart for
-	double m_indexednorth{0.0};
-	double m_indexedeast{0.0};
+	local_sheets m_local;
 	mutable std::mutex m_sheetmutex; // of the heights read
 	std::deque<std::pair<std::string, std::shared_ptr<std::vector<float> const>>> m_sheetheights;
-	// the squares of the download area for the disk cache
-	std::vector<key> m_prefetch;
-	std::size_t m_prefetch_next{0};
-	std::deque<key> m_prefetch_again; // broken off for a square asked for, taken up before the next ones
-	std::set<key> m_prefetch_cached;
-	std::set<key> m_prefetch_failed;
-	std::uint32_t m_prefetch_generation{0};
-	bool m_prefetch_paused{false};
+	prefetch_queue m_prefetch;
 	void start_workers(); // under the lock
 	std::filesystem::path file_of(key const &Key) const; // in the disk cache
 };

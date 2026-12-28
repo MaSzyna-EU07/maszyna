@@ -24,16 +24,24 @@ namespace
 gfx::vertex_userdata const no_userdata{glm::vec4{0.f, 0.f, 0.f, 1.f}};
 
 // the numbers the data of the banks get, unique across the banks (a bank made where another one was gets a new one)
-std::atomic<std::uint64_t> g_generation{0};
+std::uint64_t next_generation()
+{
+	static std::atomic<std::uint64_t> generation{0};
+	return ++generation;
+}
 
 // set when a variant of a program for the compact layout didn't compile (compact_layout_failed())
-std::atomic<bool> g_compactfailed{false};
+std::atomic<bool> &compact_failed()
+{
+	static std::atomic<bool> failed{false};
+	return failed;
+}
 
 } // namespace
 
 void compact_layout_failed(std::string_view const Program, std::string_view const Reason)
 {
-	if (false == g_compactfailed.exchange(true))
+	if (false == compact_failed().exchange(true))
 	{
 		log_error(std::format("the compact vertex variant of \"{}\" {}; EU07M models are drawn from basic_vertex from now on", Program, Reason));
 	}
@@ -41,7 +49,7 @@ void compact_layout_failed(std::string_view const Program, std::string_view cons
 
 bool compact_layout_usable()
 {
-	return false == g_compactfailed.load();
+	return false == compact_failed().load();
 }
 
 VkPrimitiveTopology topology_of(unsigned int const Type)
@@ -67,7 +75,7 @@ VkPrimitiveTopology topology_of(unsigned int const Type)
 
 vulkan14_geometrybank::~vulkan14_geometrybank()
 {
-	release_();
+	vulkan14_geometrybank::release_();
 }
 
 void vulkan14_geometrybank::create_(gfx::geometry_handle const &Geometry)
@@ -146,7 +154,7 @@ void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::positi
 	Positions.insert(Positions.end(), Chunk.positions.begin(), Chunk.positions.end());
 	Attributes.insert(Attributes.end(), Chunk.attributes.begin(), Chunk.attributes.end());
 	gpu_userdata(Chunk, Chunk.positions.size(), Userdata);
-	if ((Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty())
+	if ((Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty() && (false == Chunk.positions.empty()))
 	{
 		// back to the first vertex
 		Positions.push_back(Chunk.positions.front());
@@ -164,8 +172,9 @@ bool vulkan14_geometrybank::build()
 	}
 	release_();
 
-	// the compact layout when every chunk of the bank is of it (an EU07M model); otherwise its chunks go as basic_vertex
-	m_compact = compact_layout_usable() && (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact(); });
+	// the compact layout when every chunk of the bank is of it (an EU07M model); otherwise its chunks go as basic_vertex. a chunk emptied
+	// (geometry_bank::erase(), the shapes of a tile let go of) is of either
+	m_compact = compact_layout_usable() && (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact() || Chunk.vertices.empty(); });
 	if (false == m_compact)
 	{
 		for (auto &chunk : m_chunks)
@@ -201,7 +210,7 @@ bool vulkan14_geometrybank::build()
 		}
 		place.indexcount = static_cast<std::uint32_t>(indices.size()) - place.indexfirst;
 		place.dirty = false;
-		place.generation = ++g_generation;
+		place.generation = next_generation();
 	}
 	m_layoutdirty = false;
 	m_chunksdirty = false;
@@ -218,6 +227,8 @@ bool vulkan14_geometrybank::build()
 			log_error(std::format("no memory for the geometry of a bank of {} vertices, trying again every second", userdata.size()));
 		}
 		release_();
+		// room for it made by letting go of textures (RelieveMemory())
+		m_resources.pending->missingBytes += userdata.size() * (sizeof(gfx::basic_vertex) + sizeof(gfx::vertex_userdata)) + indices.size() * sizeof(gfx::basic_index);
 		// tried again when it's drawn after a while
 		m_layoutdirty = true;
 		m_failed = true;
@@ -287,7 +298,7 @@ void vulkan14_geometrybank::update()
 			continue;
 		}
 		place.dirty = false;
-		place.generation = ++g_generation;
+		place.generation = next_generation();
 		auto const &chunk{m_chunks[i]};
 		gpu_vertices(chunk, vertices, userdata);
 		vertexparts.emplace_back(place.vertexfirst * sizeof(gfx::basic_vertex), place.vertexcount * sizeof(gfx::basic_vertex));

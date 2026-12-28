@@ -11,7 +11,7 @@ namespace gl
 class query : public object
 {
 public:
-	enum targets
+	enum class targets
 	{
 		SAMPLES_PASSED = 0,
 		ANY_SAMPLES_PASSED,

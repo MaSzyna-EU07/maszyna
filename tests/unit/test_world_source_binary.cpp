@@ -15,8 +15,11 @@ namespace {
 // text of many lines, of the size given, which packs as the text of a scenery does: neither all the same nor random
 std::string sceneryText(std::size_t const size) {
 	std::string text;
-	for (std::size_t line = 0; text.size() < size; ++line)
+	std::size_t line{0};
+	while (text.size() < size) {
 		text += std::format("node 900 0 Wire_{} model {} {} {} none 3 endmodel // {}\n", line, line % 997, (line * 7) % 13, line * 3, line % 5 == 0 ? "a comment" : "");
+		++line;
+	}
 	text.resize(size);
 	return text;
 }

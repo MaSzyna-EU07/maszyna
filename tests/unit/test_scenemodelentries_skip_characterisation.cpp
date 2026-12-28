@@ -5,10 +5,6 @@
 
 #include <cstddef>
 #include <string>
-#include <version>
-
-// without std::from_chars for floating point (__cpp_lib_to_chars) the reader declines every definition, nothing to characterise
-#ifdef __cpp_lib_to_chars
 
 // the way the reader passes over the separators and the line comments between and inside the definitions (entry_reader::skip in
 // scene/scenemodelentries.cpp), at the end of the text, and what it does with a slash which starts no comment
@@ -93,5 +89,3 @@ TEST_CASE("model entries: the separators are passed over, the line breaks among 
 	CHECK(result.length == text.size() - 1);
 	CHECK(result.linebreaks == 4);
 }
-
-#endif

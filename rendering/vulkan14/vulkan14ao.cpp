@@ -14,8 +14,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "rendering/common/passprojection.h"
 #include "rendering/vulkan14/vulkan14commands.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <random>
 
@@ -121,7 +122,7 @@ void vulkan14_renderer::destroy_ao()
 // which needs a perspective projection with the far plane at infinity (the distance of a surface worked out from its depth)
 bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) const
 {
-	if ((Global.gfx_postfx_ao != 2) || (false == Global.gfx_postfx_ao_lighting) || (false == Viewport.main) || Global.bWireFrame || Global.gfx_skippipeline)
+	if ((Global.gfx_postfx_ao != 2) || (false == Global.gfx_postfx_ao_lighting) || (false == screenEffectsView(Viewport)) || Global.bWireFrame || Global.gfx_skippipeline)
 	{
 		return false;
 	}
@@ -129,8 +130,7 @@ bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) cons
 	{
 		return false;
 	}
-	auto const &projection{scene_ubs.projection};
-	return (projection[2][3] != 0.f) && (projection[2][2] == 0.f) && (projection[3][2] > 0.f);
+	return gfx::DepthGivesDistance(scene_ubs.projection);
 }
 
 // the ground truth ambient occlusion of the depth of the scene drawn before the colour (render_scene_depth()), for the shading of the
@@ -175,7 +175,7 @@ bool vulkan14_renderer::compute_ao_lighting(std::size_t const Index)
 // the block of the scene of the colour pass set up to read the occlusion (light_common.glsl, ambient_occlusion())
 void vulkan14_renderer::setup_ao_lighting()
 {
-	scene_ubs.ao_params = glm::vec4{1.f, Global.gfx_postfx_ao_strength, Global.gfx_postfx_ao_cab, 0.f};
+	gfx::SetAmbientOcclusion(scene_ubs);
 	upload_scene_block();
 }
 
@@ -245,7 +245,7 @@ void vulkan14_renderer::render_ao(std::size_t const Index, int const Mode)
 	rendering.pColorAttachments = &attachment;
 	commands->begin_rendering(&rendering);
 	auto &draw{*m_draw};
-	auto const set{m_viewports[Index].main ? vk14::scene_state::set_colour : vk14::scene_state::set_plain};
+	auto const set{m_viewports[Index].main ? vk14::pass_set_kind::set_colour : vk14::pass_set_kind::set_plain};
 	start_draws(targets.post_formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), set, false);
 	draw.glare = true; // no depth
 	draw.cullface = false;

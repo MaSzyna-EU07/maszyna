@@ -12,8 +12,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
+#include "world/worldsource.h"
+#include "world/worldsourcepaths.h"
+#include "world/worldsourcebinary.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <format>
@@ -21,14 +25,32 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <memory>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 
 namespace scenario_index {
 
 namespace {
 
-// the trainset at whose keyword the parser stands, as the launcher reads it (launcher/scenery_scanner.cpp)
-void readTrainset(cParser &parser, std::string_view const file, Trainset &trainset) {
+// the words of the kinds of the names of the logic in the text form, in the order of NameKind
+constexpr std::array<std::string_view, 7> nameKinds{"track", "traction", "memcell", "model", "sound", "event", "launcher"};
+
+// the assignment at whose keyword the parser stands, taken from the bytes as written, quotes and all; the parser is moved past it
+void readAssignment(cParser &parser, std::string_view const bytes, Trainset &trainset) {
+	auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
+	while (parser.peek() != "endassignment") {
+		parser.getTokens();
+		// the file ended before the section did
+		if (parser.peek().empty())
+			return;
+	}
+	trainset.assignment += bytes.substr(begin, static_cast<std::size_t>(parser.TokenEnd()) - begin);
+	trainset.assignment += '\n';
+	parser.getTokens();
+}
+
+// the trainset at whose keyword the parser of the bytes stands, as the launcher reads it (launcher/scenery_scanner.cpp)
+void readTrainset(cParser &parser, std::string_view const bytes, std::string_view const file, Trainset &trainset) {
 	trainset.file = file;
 	trainset.firstLine = static_cast<int>(parser.Line());
 	parser.getTokens(4);
@@ -39,7 +61,12 @@ void readTrainset(cParser &parser, std::string_view const file, Trainset &trains
 		trainset.reversed = true;
 		parser.getTokens();
 	}
-	while (parser.peek() == "node") {
+	// the assignment may stand ahead of the vehicles, among them and after them
+	while (parser.peek() == "node" || parser.peek() == "assignment") {
+		if (parser.peek() == "assignment") {
+			readAssignment(parser, bytes, trainset);
+			continue;
+		}
 		auto &vehicle{trainset.vehicles.emplace_back()};
 		std::string coupling;
 
@@ -70,7 +97,8 @@ void readTrainset(cParser &parser, std::string_view const file, Trainset &trains
 	trainset.lastLine = static_cast<int>(parser.Line());
 }
 
-// the lines of the bytes, split at "\n" as std::getline() splits them, each with its number from 1
+// the lines of the bytes, each with its number from 1, without their line ends of either kind: a text kept with the "\r" isn't the same
+// as that of a file with the other line ends, and the launcher showed one group of scenarios as two
 std::vector<std::pair<int, std::string_view>> lines(std::string_view const bytes) {
 	std::vector<std::pair<int, std::string_view>> result;
 	std::size_t start{0};
@@ -78,7 +106,10 @@ std::vector<std::pair<int, std::string_view>> lines(std::string_view const bytes
 		auto end{bytes.find('\n', start)};
 		if (end == std::string_view::npos)
 			end = bytes.size();
-		result.emplace_back(static_cast<int>(result.size()) + 1, bytes.substr(start, end - start));
+		auto line{bytes.substr(start, end - start)};
+		if (line.ends_with('\r'))
+			line.remove_suffix(1);
+		result.emplace_back(static_cast<int>(result.size()) + 1, line);
 		start = end + 1;
 	}
 	return result;
@@ -100,6 +131,13 @@ std::vector<std::string> plainIncludes(std::string const &bytes) {
 	}
 	return result;
 }
+
+// a statement of the scenario file StarterNG reads (time ... endtime, atmo ... endatmo, config ... endconfig): its line and its tokens as
+// written, separated by spaces
+struct Statement {
+	int line{0};
+	std::string text;
+};
 
 // the statements of the scenario file StarterNG reads, with their tokens as written
 std::vector<Statement> statements(std::string const &bytes) {
@@ -134,12 +172,15 @@ bool sameFile(std::string const &left, std::string const &right) {
 	return ToLower(withSlashes(left)) == ToLower(withSlashes(right));
 }
 
-// the text of the file in the index written before
-FileText const *earlierText(Index const *earlier, std::string const &file) {
-	if (earlier == nullptr)
-		return nullptr;
-	auto const found{std::ranges::find_if(earlier->texts, [&file](FileText const &text) { return sameFile(text.file, file); })};
-	return found != earlier->texts.end() ? std::to_address(found) : nullptr;
+// the trainsets of the file in the index written before
+std::vector<Trainset> earlierTrainsets(Index const *earlier, std::string const &file) {
+	std::vector<Trainset> result;
+	if (earlier != nullptr)
+		std::ranges::copy_if(earlier->trainsets, std::back_inserter(result), [&file](Trainset const &trainset) { return sameFile(trainset.file, file); });
+	// as the scenario names the file now
+	for (auto &trainset : result)
+		trainset.file = file;
+	return result;
 }
 
 std::string formatNumber(float const value) {
@@ -191,6 +232,7 @@ struct TextReader {
 	std::string readVehicle(std::vector<std::string_view> const &parts);
 	std::string readText(std::vector<std::string_view> const &parts);
 	std::string readStored(std::string_view key, std::string_view line);
+	std::string readName(std::vector<std::string_view> const &parts);
 };
 
 std::string TextReader::readLine(std::string_view const line) {
@@ -209,6 +251,7 @@ std::string TextReader::readLine(std::string_view const line) {
 		result.scenario = fields(line, 2).back();
 		return {};
 	}
+	// a statement is of the text a starter reads, put back from the scenario file (StarterText())
 	if (key == "mark" || key == "statement") {
 		auto const parts{fields(line, 3)};
 		int number{0};
@@ -216,8 +259,6 @@ std::string TextReader::readLine(std::string_view const line) {
 			return failure(std::format("a bad {}", key));
 		if (key == "mark")
 			result.marks.emplace_back(number, std::string{parts[2]});
-		else
-			result.statements.emplace_back(number, std::string{parts[2]});
 		return {};
 	}
 	if (key == "held") {
@@ -233,6 +274,8 @@ std::string TextReader::readLine(std::string_view const line) {
 		result.trainsets.back().description = fields(line, 2).back();
 		return {};
 	}
+	if (key == "name")
+		return readName(fields(line, 5));
 	if (key == "trainset")
 		return readTrainset(fields(line, 9));
 	if (key == "vehicle")
@@ -240,6 +283,19 @@ std::string TextReader::readLine(std::string_view const line) {
 	if (key == "text")
 		return readText(fields(line, 3));
 	// a key of a later version of the same format
+	return {};
+}
+
+// a name of the logic: its kind, its region, whether the streaming may make it later and the name
+std::string TextReader::readName(std::vector<std::string_view> const &parts) {
+	std::uint64_t region{0};
+	int streamed{0};
+	if (parts.size() < 5 || false == parseNumber(parts[2], region) || false == parseNumber(parts[3], streamed))
+		return failure("a bad name");
+	auto const kind{std::ranges::find(nameKinds, parts[1])};
+	if (kind == nameKinds.end())
+		return failure("a name of an unknown kind");
+	result.names.emplace_back(static_cast<NameKind>(kind - nameKinds.begin()), std::string{parts[4]}, region, streamed != 0);
 	return {};
 }
 
@@ -287,14 +343,109 @@ std::string TextReader::readText(std::vector<std::string_view> const &parts) {
 	std::size_t size{0};
 	if (parts.size() < 3 || false == parseNumber(parts[2], size) || size > text.size() - std::min(position, text.size()))
 		return failure("a bad text");
+	// of the text a starter reads, put back from the file (StarterText()): passed over
 	auto const bytes{text.substr(position, size)};
-	result.texts.emplace_back(std::string{parts[1]}, std::string{bytes});
 	position += size;
 	lineNumber += static_cast<int>(std::ranges::count(bytes, '\n'));
 	// the line end after the bytes
 	if (position < text.size() && text[position] == '\n')
 		++position;
 	return {};
+}
+
+// the fields of the binary form: a count ahead of each list, lines and counts as uint32, the numbers of the launcher as float32
+void writeTrainset(world_source_binary::FieldWriter &fields, Trainset const &trainset) {
+	fields.Text(trainset.file);
+	fields.U32(static_cast<std::uint32_t>(trainset.firstLine));
+	fields.U32(static_cast<std::uint32_t>(trainset.lastLine));
+	fields.Text(trainset.name);
+	fields.Text(trainset.track);
+	fields.F32(trainset.offset);
+	fields.F32(trainset.velocity);
+	fields.U8(trainset.reversed ? 1 : 0);
+	fields.Text(trainset.description);
+	fields.U32(static_cast<std::uint32_t>(trainset.vehicles.size()));
+	for (auto const &vehicle : trainset.vehicles) {
+		fields.Text(vehicle.name);
+		fields.Text(vehicle.folder);
+		fields.Text(vehicle.skin);
+		fields.Text(vehicle.mmd);
+		fields.F32(vehicle.offset);
+		fields.Text(vehicle.driver);
+		fields.U32(vehicle.coupling);
+		fields.Text(vehicle.parameters);
+		fields.U32(static_cast<std::uint32_t>(vehicle.loadCount));
+		fields.Text(vehicle.loadType);
+	}
+}
+
+void readTrainsetFields(world_source_binary::FieldReader &fields, Trainset &trainset) {
+	trainset.file = fields.Text();
+	trainset.firstLine = static_cast<int>(fields.U32());
+	trainset.lastLine = static_cast<int>(fields.U32());
+	trainset.name = fields.Text();
+	trainset.track = fields.Text();
+	trainset.offset = fields.F32();
+	trainset.velocity = fields.F32();
+	trainset.reversed = fields.U8() != 0;
+	trainset.description = fields.Text();
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		auto &vehicle{trainset.vehicles.emplace_back()};
+		vehicle.name = fields.Text();
+		vehicle.folder = fields.Text();
+		vehicle.skin = fields.Text();
+		vehicle.mmd = fields.Text();
+		vehicle.offset = fields.F32();
+		vehicle.driver = fields.Text();
+		vehicle.coupling = fields.U32();
+		vehicle.parameters = fields.Text();
+		vehicle.loadCount = static_cast<int>(fields.U32());
+		vehicle.loadType = fields.Text();
+	}
+}
+
+void writeTexts(world_source_binary::FieldWriter &fields, std::vector<std::string> const &texts) {
+	fields.U32(static_cast<std::uint32_t>(texts.size()));
+	for (auto const &text : texts)
+		fields.Text(text);
+}
+
+void readTexts(world_source_binary::FieldReader &fields, std::vector<std::string> &texts) {
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
+		texts.emplace_back(fields.Text());
+}
+
+// the text form of the index, the lines of the statements after the marks and those of the texts at its end (StarterText()), the names
+// of the logic where asked
+std::string textOf(Index const &index, std::string_view const statementLines, std::string_view const textLines, bool const names) {
+	std::string text{"// the index of a scenario of MaSzyna for the starters (docs/world-format-eu07.md, section 13): its trainsets, its marks,\n"
+	                 "// the statements a starter reads, the files the packages of its maps hold and the files it includes with trainsets\n"};
+	text += std::format("version\t{}\nscenario\t{}\n", formatVersion, index.scenario);
+	for (auto const &mark : index.marks)
+		text += std::format("mark\t{}\t{}\n", mark.line, mark.text);
+	text += statementLines;
+	for (auto const &file : index.held)
+		text += std::format("held\t{}\n", file);
+	if (index.stored.has_value()) {
+		text += std::format("storedfiles\t{}\n", index.stored->size());
+		for (auto const &file : *index.stored)
+			text += std::format("stored\t{}\n", file);
+	}
+	for (auto const &trainset : index.trainsets) {
+		text += std::format("trainset\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", trainset.file, trainset.firstLine, trainset.lastLine, trainset.name, trainset.track, formatNumber(trainset.offset),
+		                    formatNumber(trainset.velocity), trainset.reversed ? 1 : 0);
+		if (false == trainset.description.empty())
+			text += std::format("description\t{}\n", trainset.description);
+		for (auto const &vehicle : trainset.vehicles)
+			text += std::format("vehicle\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", vehicle.name, vehicle.folder, vehicle.skin, vehicle.mmd, formatNumber(vehicle.offset), vehicle.driver,
+			                    vehicle.coupling, vehicle.parameters, vehicle.loadCount, vehicle.loadType);
+	}
+	if (names) {
+		for (auto const &name : index.names)
+			text += std::format("name\t{}\t{}\t{}\t{}\n", nameKinds[static_cast<std::size_t>(name.kind)], name.region, name.streamed ? 1 : 0, name.name);
+	}
+	text += textLines;
+	return text;
 }
 
 } // namespace
@@ -306,7 +457,7 @@ FileContents ReadText(std::string const &bytes, std::string_view const file) {
 	while (false == parser.eof()) {
 		parser.getTokens();
 		if (parser.peek() == "trainset")
-			readTrainset(parser, file, result.trainsets.emplace_back());
+			readTrainset(parser, bytes, file, result.trainsets.emplace_back());
 	}
 
 	for (auto const &[number, line] : lines(bytes)) {
@@ -333,25 +484,20 @@ std::string Make(std::string const &scenario, FileReader const &read, std::vecto
 	auto own{ReadText(bytes, scenario)};
 	result.marks = std::move(own.marks);
 	result.trainsets = std::move(own.trainsets);
-	result.statements = statements(bytes);
 
+	std::vector<std::string> listed;
 	for (auto const &file : plainIncludes(bytes)) {
 		// a file included again is listed once, whatever the case of its name and its slashes
-		if (std::ranges::any_of(result.texts, [&file](FileText const &text) { return sameFile(text.file, file); }))
+		if (std::ranges::any_of(listed, [&file](std::string const &name) { return sameFile(name, file); }))
 			continue;
+		listed.push_back(file);
 		std::string included;
-		if (false == read(withSlashes(file), included)) {
-			auto const *kept{earlierText(earlier, file)};
-			if (kept == nullptr)
-				continue;
-			included = kept->bytes;
-		}
-		auto contents{ReadText(included, file)};
-		if (contents.trainsets.empty())
-			continue;
-		std::ranges::move(contents.trainsets, std::back_inserter(result.trainsets));
-		result.texts.emplace_back(file, std::move(included));
+		auto trainsets{read(withSlashes(file), included) ? ReadText(included, file).trainsets : earlierTrainsets(earlier, file)};
+		std::ranges::move(trainsets, std::back_inserter(result.trainsets));
 	}
+	// a starter reads the assignments from the text of the file
+	for (auto &trainset : result.trainsets)
+		trainset.assignment.clear();
 
 	std::ranges::sort(held);
 	auto const [first, last]{std::ranges::unique(held)};
@@ -367,48 +513,120 @@ std::string FileName(std::string_view const sceneryFolder, std::string_view scen
 }
 
 std::string Text(Index const &index) {
-	std::string text{"// the index of a scenario of MaSzyna for the starters (docs/world-format-eu07.md, section 13): its trainsets, its marks,\n"
-	                 "// the statements a starter reads, the files the packages of its maps hold and the files it includes with trainsets\n"};
-	text += std::format("version\t{}\nscenario\t{}\n", formatVersion, index.scenario);
-	for (auto const &mark : index.marks)
-		text += std::format("mark\t{}\t{}\n", mark.line, mark.text);
-	for (auto const &statement : index.statements)
-		text += std::format("statement\t{}\t{}\n", statement.line, statement.text);
-	for (auto const &file : index.held)
-		text += std::format("held\t{}\n", file);
-	if (index.stored.has_value()) {
-		text += std::format("storedfiles\t{}\n", index.stored->size());
-		for (auto const &file : *index.stored)
-			text += std::format("stored\t{}\n", file);
-	}
-	for (auto const &trainset : index.trainsets) {
-		text += std::format("trainset\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", trainset.file, trainset.firstLine, trainset.lastLine, trainset.name, trainset.track, formatNumber(trainset.offset),
-		                    formatNumber(trainset.velocity), trainset.reversed ? 1 : 0);
-		if (false == trainset.description.empty())
-			text += std::format("description\t{}\n", trainset.description);
-		for (auto const &vehicle : trainset.vehicles)
-			text += std::format("vehicle\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", vehicle.name, vehicle.folder, vehicle.skin, vehicle.mmd, formatNumber(vehicle.offset), vehicle.driver,
-			                    vehicle.coupling, vehicle.parameters, vehicle.loadCount, vehicle.loadType);
-	}
-	for (auto const &file : index.texts)
-		text += std::format("text\t{}\t{}\n{}\n", file.file, file.bytes.size(), file.bytes);
-	return text;
+	return textOf(index, {}, {}, true);
 }
 
-std::string Parse(std::string_view const text, Index &result) {
+std::string StarterText(Index const &index, FileReader const &read) {
+	std::string statementLines;
+	if (std::string scenario; read(index.scenario, scenario)) {
+		for (auto const &statement : statements(scenario))
+			statementLines += std::format("statement\t{}\t{}\n", statement.line, statement.text);
+	}
+	std::string textLines;
+	std::vector<std::string> put;
+	for (auto const &trainset : index.trainsets) {
+		auto const &file{trainset.file};
+		if (sameFile(file, index.scenario) || std::ranges::any_of(put, [&file](std::string const &name) { return sameFile(name, file); }))
+			continue;
+		put.push_back(file);
+		if (std::string bytes; read(withSlashes(file), bytes))
+			textLines += std::format("text\t{}\t{}\n{}\n", file, bytes.size(), bytes);
+	}
+	return textOf(index, statementLines, textLines, false);
+}
+
+FileReader SceneryFiles(std::string sceneryFolder, std::function<std::string(std::string const &)> onDisk) {
+	return [folder = std::move(sceneryFolder), disk = std::move(onDisk)](std::string const &name, std::string &bytes) {
+		// the name of a file a scenario includes, or of one its index lists
+		return world_source_paths::Inside(name) && world_source::ScenarioText(folder, name, disk, bytes);
+	};
+}
+
+std::string Parse(std::string_view const text, Index &result, std::string *fields) {
 	result = {};
+	if (fields != nullptr)
+		fields->clear();
 	TextReader reader{text, 0, 0, result};
 	while (false == reader.atEnd()) {
-		if (auto const failure{reader.readLine(reader.nextLine())}; false == failure.empty())
+		auto const start{reader.position};
+		auto const line{reader.nextLine()};
+		if (auto const failure{reader.readLine(line)}; false == failure.empty())
 			return failure;
+		// the lines of the statements and the texts a starter reads, the bytes of a text with them, left out
+		if (auto const key{line.substr(0, line.find('\t'))}; fields != nullptr && key != "statement" && key != "text")
+			fields->append(text.substr(start, std::min(reader.position, text.size()) - start));
 	}
 	return {};
+}
+
+std::string Bytes(Index const &index) {
+	world_source_binary::FieldWriter fields;
+	fields.U32(layoutVersion);
+	fields.Text(index.scenario);
+	fields.U32(static_cast<std::uint32_t>(index.marks.size()));
+	for (auto const &mark : index.marks) {
+		fields.U32(static_cast<std::uint32_t>(mark.line));
+		fields.Text(mark.text);
+	}
+	writeTexts(fields, index.held);
+	fields.U8(index.stored.has_value() ? 1 : 0);
+	if (index.stored.has_value())
+		writeTexts(fields, *index.stored);
+	fields.U32(static_cast<std::uint32_t>(index.trainsets.size()));
+	for (auto const &trainset : index.trainsets)
+		writeTrainset(fields, trainset);
+	fields.U32(static_cast<std::uint32_t>(index.names.size()));
+	for (auto const &name : index.names) {
+		fields.U8(static_cast<std::uint8_t>(name.kind));
+		fields.U8(name.streamed ? 1 : 0);
+		fields.U64(name.region);
+		fields.Text(name.name);
+	}
+	return world_source_binary::Pack(world_source_binary::index_type, {fields.Bytes()});
+}
+
+std::string Decode(std::string_view const bytes, Index &result, std::uint32_t *const layoutRead) {
+	result = {};
+	if (layoutRead != nullptr)
+		*layoutRead = 0;
+	if (false == world_source_binary::IsBinary(bytes))
+		return Parse(bytes, result);
+	std::string unpacked;
+	if (auto const failure{world_source_binary::Unpack(bytes, world_source_binary::index_type, unpacked)}; false == failure.empty())
+		return failure;
+	world_source_binary::FieldReader fields{unpacked};
+	auto const layout{fields.U32()};
+	if (layoutRead != nullptr)
+		*layoutRead = layout;
+	if (layout > layoutVersion)
+		return std::format("the index is of the layout {}, newer than this build reads ({})", layout, layoutVersion);
+	result.scenario = fields.Text();
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		auto const line{static_cast<int>(fields.U32())};
+		result.marks.emplace_back(line, std::string{fields.Text()});
+	}
+	readTexts(fields, result.held);
+	if (fields.U8() != 0)
+		readTexts(fields, result.stored.emplace());
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
+		readTrainsetFields(fields, result.trainsets.emplace_back());
+	if (layout >= 2) {
+		for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+			auto const kind{fields.U8()};
+			auto const streamed{fields.U8() != 0};
+			auto const region{fields.U64()};
+			if (kind >= nameKinds.size())
+				return "a name of an unknown kind";
+			result.names.emplace_back(static_cast<NameKind>(kind), std::string{fields.Text()}, region, streamed);
+		}
+	}
+	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
 std::string Write(std::filesystem::path const &path, Index const &index) {
 	std::error_code error;
 	std::filesystem::create_directories(path.parent_path(), error);
-	if (false == WriteFileWhole(path, Text(index)))
+	if (auto const bytes{Bytes(index)}; bytes.empty() || false == WriteFileWhole(path, bytes))
 		return std::format(R"("{}" couldn't be written)", path.generic_string());
 	return {};
 }
@@ -420,7 +638,7 @@ std::string Read(std::filesystem::path const &path, Index &result) {
 	std::string const text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 	if (file.bad())
 		return std::format(R"("{}" can't be read)", path.generic_string());
-	return Parse(text, result);
+	return Decode(text, result);
 }
 
 } // namespace scenario_index

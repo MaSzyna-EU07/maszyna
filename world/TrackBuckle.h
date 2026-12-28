@@ -181,6 +181,9 @@ inline double rail_temperature( double const Air, double const Sun, double const
     return Air + sun_heating * sun * ( 1.0 - std::clamp( Overcast, 0.0, 1.0 ) );
 }
 
+// that of the rails in the weather and at the time of the day now (world/TrackBuckle.cpp)
+double rail_temperature_now();
+
 // the state of the track, from the scenery
 namespace grade {
 inline constexpr int good { 0 }; // concrete sleepers, full ballast shoulder, consolidated
@@ -192,6 +195,7 @@ struct cwr {
     float neutral { neutral_default }; // C
     int grade { grade::average };
     bool worked { false }; // works on the bed lately: weak whatever the grade
+    bool declared { false }; // the scenery says the track is welded
 };
 
 // the rise above the neutral temperature at which the track buckles: from low on under a passing train, which lifts it between the
@@ -281,17 +285,18 @@ inline std::uint64_t scramble( std::uint64_t Value ) {
 }
 
 // what a draw is for, so the draws for one track don't go together
-enum purpose : std::uint64_t {
+enum class purpose : std::uint64_t {
     pass = 1,
     site = 2,
     place = 3,
     way = 4
 };
+using enum purpose;
 
 // a fraction 0 to 1
-inline double draw( std::uint64_t const Name, std::uint32_t const Seed, std::uint64_t const Purpose, std::uint64_t const Number = 0 ) {
+inline double draw( std::uint64_t const Name, std::uint32_t const Seed, purpose const Purpose, std::uint64_t const Number = 0 ) {
 
-    auto const value { scramble( scramble( scramble( Name ^ Purpose ) + Seed ) + Number ) };
+    auto const value { scramble( scramble( scramble( Name ^ static_cast<std::uint64_t>( Purpose ) ) + Seed ) + Number ) };
     // the 53 high bits
     return static_cast<double>( value >> 11 ) / 9007199254740992.0;
 }
@@ -390,6 +395,7 @@ inline cwr read_cwr( std::string_view const Text ) {
 
     auto const fields { read_numbers<3>( Text ) };
     cwr result;
+    result.declared = true;
     if( std::isfinite( fields[ 0 ] ) ) {
         result.neutral = std::clamp( fields[ 0 ], -20.f, 60.f );
     }
@@ -402,9 +408,10 @@ inline cwr read_cwr( std::string_view const Text ) {
     return result;
 }
 
+// the entry itself says the track is welded, so it's written with the default values too
 inline std::string write_cwr( cwr const &Values ) {
 
-    if( Values.neutral == neutral_default && Values.grade == grade::average && false == Values.worked ) {
+    if( false == Values.declared ) {
         return {};
     }
     std::ostringstream text;

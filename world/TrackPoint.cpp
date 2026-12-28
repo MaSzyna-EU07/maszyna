@@ -132,10 +132,16 @@ TrackPoint::TrackPoint(scene::node_data const &Nodedata) : basic_node(Nodedata) 
 void TrackPoint::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
 	std::vector<std::string> problems;
-	definition = ReadTrackPoint(Input, problems);
+	auto read{ReadTrackPoint(Input, problems)};
+	ImportFrom(std::move(read), problems, Offset);
+}
+
+void TrackPoint::ImportFrom(TrackPointDefinition Definition, std::vector<std::string> const &Problems, glm::dvec3 const &Offset)
+{
+	definition = std::move(Definition);
 	// with world.planet the point goes onto the body, as the other points of the scenery do
 	definition.position = world_geometry::scenery_point(definition.position + Offset);
-	for (auto const &problem : problems)
+	for (auto const &problem : Problems)
 		ErrorLog(std::format("Bad scenario: track point \"{}\": {}", m_name, problem));
 	location(definition.position);
 }
@@ -312,19 +318,6 @@ float TrackPoint::radius_() const
 	return 1.f;
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void TrackPoint::serialize_(std::ostream &Output) const
-{
-	// the points aren't kept in the binary terrain file, they're read from the scenery each time
-	static_cast<void>(Output);
-}
-
-// deserialize() subclass details, restores content of the subclass from provided stream
-void TrackPoint::deserialize_(std::istream &Input)
-{
-	static_cast<void>(Input);
-}
-
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void TrackPoint::export_as_text_(std::ostream &Output) const
 {
@@ -357,7 +350,7 @@ void TrackPointTable::CreateModels()
 
 void TrackPointTable::FollowCells() const
 {
-	for (auto *point : m_items)
+	for (auto const *point : m_items)
 		if (point != nullptr)
 			point->FollowCell();
 }

@@ -360,7 +360,7 @@ TerrainSpill::Add( std::size_t const Section, TerrainShapes const &Shapes ) {
 }
 
 bool
-TerrainSpill::Visit( std::function<void( material_handle, std::span<world_vertex const> )> const &Visitor ) {
+TerrainSpill::Visit( function_ref<void( material_handle, std::span<world_vertex const> )> const Visitor ) {
 
     static_assert( std::is_trivially_copyable_v<world_vertex> );
     for( auto const &section : sections ) {

@@ -54,14 +54,15 @@ std::vector<glm::dvec2> cornersOf(std::vector<glm::dvec2> const &Points)
 
 std::optional<Voltage> VoltageOf(std::string_view const Kind)
 {
+	using enum Voltage;
 	if (false == Kind.starts_with("linia elektroenergetyczna"))
 		return std::nullopt;
 	if (Kind.find("średniego") != std::string_view::npos)
-		return Voltage::medium;
+		return medium;
 	if (Kind.find("najwyższego") != std::string_view::npos)
-		return Voltage::highest;
+		return highest;
 	if (Kind.find("wysokiego") != std::string_view::npos)
-		return Voltage::high;
+		return high;
 	return std::nullopt;
 }
 

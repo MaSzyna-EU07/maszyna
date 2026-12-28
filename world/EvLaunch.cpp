@@ -15,16 +15,18 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/EvLaunch.h"
+#include "scene/exactplaces.h"
 #include "world/launcherwords.h"
 #include <format>
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
 #include "Console/Console.h"
+#include "simulation/scenarioshift.h"
 #include "simulation/simulationtime.h"
 
 //---------------------------------------------------------------------------
@@ -62,8 +64,8 @@ int activation_key( std::string const &Token ) {
     }
     // this launcher may be activated by radio message
     std::map<std::string, int, std::less<>> const messages {
-        { "radio_call1", radio_message::call1 },
-        { "radio_call3", radio_message::call3 }
+        { "radio_call1", static_cast<int>( radio_message::call1 ) },
+        { "radio_call3", static_cast<int>( radio_message::call3 ) }
     };
     auto const lookup = messages.find( Token );
     return lookup != messages.end() ? lookup->second :
@@ -76,8 +78,8 @@ int activation_key( std::string const &Token ) {
 std::string activation_key_token( int const Key ) {
 
     if( Key == 0 ) { return "none"; }
-    if( Key == radio_message::call1 ) { return "radio_call1"; }
-    if( Key == radio_message::call3 ) { return "radio_call3"; }
+    if( Key == static_cast<int>( radio_message::call1 ) ) { return "radio_call1"; }
+    if( Key == static_cast<int>( radio_message::call3 ) ) { return "radio_call3"; }
     if( Key < 0 ) { return std::to_string( Key ); }
 
     auto const key { Key & 0xff };
@@ -94,7 +96,7 @@ std::string activation_key_token( int const Key ) {
 std::string activation_time_token( int Hour, int Minute ) {
 
     // NOTE: activation hour might be affected by user-requested time offset
-    if( auto const timeoffset{ static_cast<int>( Global.ScenarioTimeOffset * 60 ) }; timeoffset != 0 ) {
+    if( auto const timeoffset{ scenario_shift::Minutes( Global.ScenarioTimeOffset ) }; timeoffset != 0 ) {
         auto const adjustedtime{ clamp_circular( Hour * 60 + Minute - timeoffset, 24 * 60 ) };
         Hour = adjustedtime / 60 % 24;
         Minute = adjustedtime % 60;
@@ -110,7 +112,12 @@ std::string activation_time_token( int Hour, int Minute ) {
 
 bool TEventLauncher::Load(cParser *parser)
 { // wczytanie wyzwalacza zdarzeń
-    auto const definition { launcher_words::Read( *parser ) };
+    Load( launcher_words::Read( *parser ) );
+    return true;
+}
+
+void TEventLauncher::Load( launcher_words::Definition const &definition )
+{
     dRadius = definition.radius; // promień działania
     if (dRadius > 0.0)
         dRadius *= dRadius; // do kwadratu, pod warunkiem, że nie jest ujemne
@@ -130,7 +137,6 @@ bool TEventLauncher::Load(cParser *parser)
     }
 
     set_activation_time();
-    return true;
 }
 
 // the memory cell, the text and the values the launcher checks before it's set off
@@ -163,19 +169,15 @@ void TEventLauncher::set_activation_time() {
         iHour = int( DeltaTime - iMinute ) / 100; // godzina to setki
         DeltaTime = 0; // bez powtórzeń
         // potentially shift the provided time by requested offset
-        if( auto const timeoffset{ static_cast<int>( Global.ScenarioTimeOffset * 60 ) }; timeoffset != 0 ) {
+        if( auto const timeoffset{ scenario_shift::Minutes( Global.ScenarioTimeOffset ) }; timeoffset != 0 ) {
             auto const adjustedtime{ clamp_circular( iHour * 60 + iMinute + timeoffset, 24 * 60 ) };
             iHour = adjustedtime / 60 % 24;
             iMinute = adjustedtime % 60;
         }
 
         WriteLog(
-            "EventLauncher at "
-            + std::to_string( iHour ) + ":"
-            + ( iMinute < 10 ? "0" : "" ) + std::to_string( iMinute )
-            + " (" + asEvent1Name
-            + ( asEvent2Name != "none" ? " / " + asEvent2Name : "" )
-            + ")" ); // wyświetlenie czasu
+            std::format( "EventLauncher at {}:{:02} ({}{})", iHour, iMinute, asEvent1Name,
+                asEvent2Name != "none" ? " / " + asEvent2Name : std::string {} ) ); // wyświetlenie czasu
     }
 }
 
@@ -187,7 +189,7 @@ bool TEventLauncher::check_activation_key() const {
 
 	bool result = Console::Pressed(key);
 
-	auto modifier = static_cast<char>(iKey >> 8);
+	auto const modifier = iKey >> 8;
 	if (modifier & GLFW_MOD_SHIFT)
 		result &= Global.shiftState;
 	if (modifier & GLFW_MOD_CONTROL)
@@ -263,29 +265,16 @@ TEventLauncher::radius_() const {
     return static_cast<float>(std::sqrt( dRadius ));
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TEventLauncher::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TEventLauncher::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
-}
-
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void
 TEventLauncher::export_as_text_( std::ostream &Output ) const {
     // header
     Output << "eventlauncher ";
     // location
-    Output
-        << location().x << ' '
-        << location().y << ' '
-        << location().z << ' ';
+    {
+        scene::exact_places const exact { Output };
+        Output << location().x << ' ' << location().y << ' ' << location().z << ' ';
+    }
     // activation radius
     Output
         << ( dRadius > 0 ? std::sqrt( dRadius ) : dRadius ) << ' ';

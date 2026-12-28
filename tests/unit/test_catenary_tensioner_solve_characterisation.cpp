@@ -1850,3 +1850,27 @@ TEST_CASE("catenary tensioner: the fixed anchor as solved") {
 TEST_CASE("catenary tensioner: what the solver says of the data it lacks") {
 	checkLines(dumpScenarios(failedScenarios), failedExpected);
 }
+
+TEST_CASE("catenary tensioner: the mount shifted on the pole moves the anchor and the weights by as much, without it as before") {
+	catenary::tensioner_catalog catalog;
+	std::vector<std::string> errors;
+	catalog.parse(linesOf(catalogueText), "catalogue", errors);
+	REQUIRE(errors.empty());
+	auto const solved = [&catalog](std::string_view const Name, double const Shift) {
+		Input input;
+		input.shift = Shift;
+		catenary::tensioner_result result;
+		auto const *device{catalog.device(Name)};
+		REQUIRE(device != nullptr);
+		REQUIRE(catenary::solve_tensioner(catalog, *device, input, result));
+		return result;
+	};
+	auto const fixed{solved("0453", 0.0)};
+	auto const fixedLower{solved("0453", -1.5)};
+	CHECK(fixedLower.height == doctest::Approx(fixed.height - 1.5));
+	CHECK(fixedLower.rope_height == doctest::Approx(fixed.rope_height - 1.5));
+	auto const weights{solved("0461", 0.0)};
+	auto const weightsLower{solved("0461", -0.5)};
+	CHECK(weightsLower.height == doctest::Approx(weights.height - 0.5));
+	CHECK(weightsLower.s == doctest::Approx(weights.s - 0.5));
+}
