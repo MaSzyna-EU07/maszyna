@@ -290,7 +290,7 @@ class RoadTool final : public editor_tool
 	void leadSelected();
 	// the models whose names begin with any of the prefixes taken away in a step of the history, the holes of them closed; how many
 	std::size_t structuresRemove(std::vector<std::string> const &prefixes, std::string const &Folder);
-	// the files of structures of this scenery no model uses deleted
+	// the files of structures of this scenery deleted which no model uses, nor one Ctrl+Z or Ctrl+Y may put back
 	void structureFilesCleanup();
 	// the terrain within the outline raised to the height at least: over a structure under an embankment
 	// the ground of the cells of the grid cut out whole round the holes of a structure, put into its model: the terrain's own

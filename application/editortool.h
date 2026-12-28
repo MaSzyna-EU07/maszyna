@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -267,6 +268,8 @@ class editor_history
 	// room made in the history for so many steps, and its length then; the steps added since that length made one for Ctrl+Z
 	virtual std::size_t history_room(std::size_t Steps) = 0;
 	virtual void history_join_since(std::size_t Before) = 0;
+	// the names of the models Ctrl+Z or Ctrl+Y may put back in the scene, among others
+	virtual std::set<std::string, std::less<>> history_names() const = 0;
 
   protected:
 	~editor_history() = default;

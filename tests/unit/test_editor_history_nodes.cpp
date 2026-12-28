@@ -5,7 +5,11 @@
 #include "model/AnimModel.h"
 #include "scene/scenenode.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <set>
+#include <string>
 #include <vector>
 
 // a node deleted in the editor leaves the steps of the history, those to be done again too (editor_mode::nullify_history_pointers())
@@ -16,6 +20,7 @@ namespace {
 struct step {
 	struct copy {
 		TAnimModel *model { nullptr };
+		std::string name;
 	};
 	struct followed {
 		struct {
@@ -24,6 +29,7 @@ struct step {
 	};
 	std::uint64_t serial { 0 };
 	scene::basic_node *node_ptr { nullptr };
+	std::string node_name;
 	std::vector<copy> copies;
 	std::vector<followed> infra;
 	bool joined { false };
@@ -100,6 +106,19 @@ TEST_CASE("editor history: one step made is told in a history of a single step")
 	// the step before was dropped for this one
 	steps.back().serial = 8;
 	CHECK(history_steps::one_since(steps, 7));
+}
+
+TEST_CASE("editor history: the names of the models a step may put back") {
+	std::vector<step> steps(3);
+	// a model deleted, the copies taken out by a step, one still in the scene, which the step has no name of
+	steps[0].node_name = "structure_a";
+	steps[1].copies.resize(3);
+	steps[1].copies[0].name = "structure_b";
+	steps[1].copies[1].name = "structure_c";
+
+	std::set<std::string, std::less<>> names { "kept" };
+	history_steps::add_names(steps, names);
+	CHECK(names == std::set<std::string, std::less<>> { "kept", "structure_a", "structure_b", "structure_c" });
 }
 
 TEST_CASE("editor history: single steps over the limit go one by one, the oldest first") {

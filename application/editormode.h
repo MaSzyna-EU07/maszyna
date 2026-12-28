@@ -4601,6 +4601,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	std::size_t history_room(std::size_t Steps) override;
 	void history_join_since(std::size_t Before) override;
+	std::set<std::string, std::less<>> history_names() const override;
 	void add_model(TAnimModel &Model) override;
 	void push_models_snapshot(std::vector<TAnimModel *> const &Made) override;
 	void remove_models(std::vector<TAnimModel *> const &Models) override;

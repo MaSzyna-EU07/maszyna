@@ -21694,8 +21694,8 @@ msgstr "Obiekty tej drogi usunięte, dziury przed ich czołami zamknięte. Komó
 msgid "Delete unused files##structure"
 msgstr "Usuń nieużywane pliki##structure"
 
-msgid "Deletes the model files of structures in the folder of this scenery which no model in it uses any more. A structure taken away with its file deleted can't be brought back by Ctrl+Z, so it's done only when asked for"
-msgstr "Usuwa pliki modeli obiektów z folderu tej scenerii, których nie używa już żaden model w niej. Obiektu usuniętego razem z plikiem nie przywróci Ctrl+Z, dlatego dzieje się to tylko na żądanie"
+msgid "Deletes the model files of structures in the folder of this scenery which no model in it uses any more. The files of the structures Ctrl+Z or Ctrl+Y can still bring back stay"
+msgstr "Usuwa pliki modeli obiektów z folderu tej scenerii, których nie używa już żaden model w niej. Pliki obiektów, które Ctrl+Z albo Ctrl+Y może jeszcze przywrócić, zostają"
 
 msgid "electrified"
 msgstr "zelektryfikowana"

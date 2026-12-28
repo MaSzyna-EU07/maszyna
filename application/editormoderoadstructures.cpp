@@ -847,6 +847,10 @@ void RoadTool::structureFilesCleanup()
 	for (auto const *model : simulation::Instances.sequence())
 		if (model != nullptr && model->name().starts_with(structure_prefix))
 			used.insert(model->name().substr(structure_prefix.size()));
+	// one put back by Ctrl+Z or Ctrl+Y is read from its file again
+	for (auto const &name : services.history_names())
+		if (name.starts_with(structure_prefix))
+			used.insert(name.substr(structure_prefix.size()));
 	std::size_t deleted{0};
 	std::error_code error;
 	std::vector<std::filesystem::path> unused;
@@ -1346,7 +1350,7 @@ void RoadTool::renderStructureOptions(road_node *Road)
 	if (ImGui::Button(STR_C("Delete unused files##structure")))
 		structureFilesCleanup();
 	item_tooltip(STR_C("Deletes the model files of structures in the folder of this scenery which no model in it uses any more. "
-	                   "A structure taken away with its file deleted can't be brought back by Ctrl+Z, so it's done only when asked for"));
+	                   "The files of the structures Ctrl+Z or Ctrl+Y can still bring back stay"));
 	if (false == tool.structure_note.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", tool.structure_note.c_str());
 }

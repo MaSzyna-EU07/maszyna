@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editorhistorynodes.h"
 #include "application/editormodeterraintools.h"
 #include "application/editormodecatenary.h"
 #include "application/editormodepower.h"
@@ -23,7 +24,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -226,6 +229,14 @@ void editor_mode::history_join_since(std::size_t const Before)
 {
 	for (auto i = Before + 1; i < m_history.size(); ++i)
 		m_history[i].joined = true;
+}
+
+std::set<std::string, std::less<>> editor_mode::history_names() const
+{
+	std::set<std::string, std::less<>> names;
+	history_steps::add_names(m_history, names);
+	history_steps::add_names(g_redo, names);
+	return names;
 }
 
 void editor_mode::add_model(TAnimModel &Model)
