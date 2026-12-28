@@ -994,7 +994,7 @@ constexpr auto cues { std::to_array<HintCue>( {
           } },
       .isMet = []( CueContext const &cue, float ) { return !cue.occupied->SecuritySystem.is_cabsignal_blinking(); } },
     // coupling adapters
-    // TODO: run also for potential settings-based virtual assistant
+    // GE#629: run also for potential settings-based virtual assistant
     { .hint = couplingadapterattach,
       .act = []( CueContext const &cue, float const end ) { cue.driver.Vehicle( VehicleEnd::front )->attach_coupler_adapter( EndOf( static_cast<int>( end ) ) ); },
       .isMet = []( CueContext const &cue, float const end ) { return frontVehicleCoupler( cue, end ).type() == TCouplerType::Automatic; },

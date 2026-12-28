@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+#include "utilities/functionref.h"
 #include "world/worldsourcebinary.h"
 
 namespace scene {
@@ -115,6 +116,7 @@ private:
 	// the word of the next text or name field as the parser gives it, lowered where Lowering is (Text(), Lowered())
 	std::string_view Word(bool Lowering);
 	std::string ParameterWord(std::uint32_t Number) const;
+	std::string partsPast();
 
 	world_source_binary::FieldReader reader;
 	std::span<std::string const> parameters;
@@ -320,8 +322,8 @@ struct LeftModels {
 LeftModels ModelsLeft(std::span<std::unique_ptr<ReadRegion> const> Regions);
 // gives Make the statements of the region which are Wanted, counted in the census, and those which place them, in the order of its runs;
 // Begin is called as each run begins. of a run with none wanted, nothing
-void VisitStatements(ReadRegion const &Region, std::function<bool(Statement const &)> const &Wanted, std::function<void()> const &Begin,
-                     std::function<void(Statement &)> const &Make);
+void VisitStatements(ReadRegion const &Region, function_ref<bool(Statement const &)> Wanted, function_ref<void()> Begin,
+                     function_ref<void(Statement &)> Make);
 
 // whether a model of the name is looked for
 using NameTest = std::function<bool(std::string_view)>;

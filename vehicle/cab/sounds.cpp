@@ -447,7 +447,7 @@ void TTrain::update_sounds_runningnoise(sound_source &Sound)
 		volume *= 1 + 0.125 * brakeforceratio;
 	}
 	// scale volume by track quality
-	// TODO: track quality and/or environment factors as separate subroutine
+	// GE#685: track quality and/or environment factors as separate subroutine
 	volume *= std::lerp(0.8, 1.2, std::clamp(DynamicObject->MyTrack->iQualityFlag / 20.0, 0.0, 1.0));
 	// for single sample sounds muffle the playback at low speeds
 	if (false == Sound.is_combined())

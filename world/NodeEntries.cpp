@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <utility>
 
 namespace node_entries {
@@ -59,7 +60,7 @@ std::vector<Entry> Read(cParser &Input, std::span<Property const> const Properti
 
 Property const *Find(std::span<Property const> const Properties, std::string_view const Word) {
 	auto const found{std::ranges::find(Properties, Word, &Property::word)};
-	return found == Properties.end() ? nullptr : &*found;
+	return found == Properties.end() ? nullptr : std::to_address(found);
 }
 
 char KindOf(Pools const &Pools, std::size_t const Member) {

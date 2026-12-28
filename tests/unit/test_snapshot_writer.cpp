@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <string>
 
 // the snapshots written in the background (simulation/simulationsnapshotwriter.cpp)
@@ -20,7 +21,7 @@ snapshot::document game(int const Number, int const Cells)
 	snapshot::document document;
 	document.add("snapshot", "5").set("timer", Number).set("entries", Cells + 1);
 	for (auto cell{0}; cell < Cells; ++cell)
-		document.add("memcell", "cell" + std::to_string(cell)).set("text", "a b").set("value1", cell);
+		document.add("memcell", std::format("cell{}", cell)).set("text", "a b").set("value1", cell);
 	return document;
 }
 

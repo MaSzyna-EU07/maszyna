@@ -804,7 +804,7 @@ void gfx::local_lights::add_lamp_points(TSubModel const &Submodel, glm::mat4 con
 bool gfx::local_lights::has_light_points(TModel3d const *Model)
 {
 	// made anew when the model has changed since, as when the editor has added the first light to it
-	auto const version{Model->state_version()};
+	auto const version{Model->ShapeVersion()};
 	if (auto lookup{m_modellights.find(Model)}; (lookup != m_modellights.end()) && (lookup->second.version == version))
 	{
 		return lookup->second.found;
@@ -888,7 +888,7 @@ gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const
 
 gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d const *Model, gfx::geometrybank_manager const &Geometry)
 {
-	auto const version{Model->state_version()};
+	auto const version{Model->ShapeVersion()};
 	if (auto lookup{m_models.find(Model)}; (lookup != m_models.end()) && (lookup->second.version == version))
 	{
 		return lookup->second;

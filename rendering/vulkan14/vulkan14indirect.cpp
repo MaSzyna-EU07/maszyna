@@ -1092,7 +1092,7 @@ bool vulkan14_renderer::shadow_fit(viewport_config const &Viewport, std::array<f
 			unavailable = "no compute passes";
 		}
 	}
-	return cull.shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, m_shadowfitstate);
+	return cull.shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, sunCascades.state);
 }
 
 void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)

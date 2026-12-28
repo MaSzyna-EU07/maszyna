@@ -29,6 +29,8 @@ http://mozilla.org/MPL/2.0/.
 #include "model/tga.h"
 #include "rendering/flip-s3tc.h"
 #include "rendering/common/texturealpha.h"
+#include "rendering/common/blockcompression.h"
+#include "rendering/common/memorypressure.h"
 #include "stb/stb_image.h"
 #include "utilities/winheaders.h"
 
@@ -70,6 +72,15 @@ struct texture_request {
         int maxsize { 0 }; // maxtexturesize when the texture was described
     };
     tga_source tga;
+    // of a tga file the renderer wants compressed (texture_source::CompressesTga()): its texels are made into bc1 (opaque, or
+    // the alpha not used) or bc3 with the whole chain of mipmaps, the colour averaged in linear light for srgb; format is the
+    // format of the data then, and mapcount the count of its levels. set by the main thread before the request is submitted
+    bool compress { false };
+    bool srgb { true };
+    bool alphaIgnored { false };
+    GLint format { 0 };
+    // a thread which can't wait for the compression reads the data (texture_source::complete_data())
+    bool uncompressed { false };
     // handed to the workers (texture_source::prefetch()), and when: the main thread only
     struct submission {
         bool submitted { false };
@@ -162,6 +173,26 @@ struct decoded_texture : texture_source {
     void destroy() override { /* nor one to destroy */ }
 };
 
+// makes the texels a worker read of a tga file into bc1 or bc3 with their mipmaps
+void compressTga( texture_request &Request, unsigned int const Width, unsigned int const Height ) {
+    auto const opaque { Request.alphaIgnored || gfx::TexelsOpaque( Request.data ) };
+    gfx::CompressionSource source;
+    source.texels = Request.data;
+    source.width = Width;
+    source.height = Height;
+    source.order = gfx::TexelOrder::bgra;
+    source.format = ( opaque ? gfx::BlockFormat::bc1 : gfx::BlockFormat::bc3 );
+    source.srgb = Request.srgb;
+    auto compressed { gfx::CompressWithMipmaps( source ) };
+    if( compressed.levels == 0 ) {
+        // nothing to compress: the texels go as they are
+        return;
+    }
+    Request.data = std::move( compressed.data );
+    Request.format = ( opaque ? GL_COMPRESSED_RGB_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT );
+    Request.mapcount = static_cast<int>( compressed.levels );
+}
+
 // decodes the tga file a request asks for
 void read_tga( texture_request &Request ) {
     decoded_texture texture;
@@ -172,7 +203,12 @@ void read_tga( texture_request &Request ) {
     // the texture is described by the size its header gave (texture_source::describe_TGA()): data of another can't be used
     Request.failed = ( texture.data_state != resource_state::good )
                   || ( static_cast<int>( texture.data_width ) != Request.width ) || ( static_cast<int>( texture.data_height ) != Request.height );
-    Request.alphakept.reset(); }
+    Request.alphakept.reset();
+    // read before, and given back unused (texture_bank::drop_read_ahead())
+    Request.format = 0;
+    if( Request.compress && ( false == Request.failed ) ) {
+        compressTga( Request, texture.data_width, texture.data_height );
+    } }
 
 // the alpha test of the shadow maps checked on the data of a dds file, block by block of its format
 std::optional<bool> dds_alpha_kept( texture_request const &Request ) {
@@ -204,12 +240,16 @@ public:
                     m_workers.emplace_back( [ this ]() { work(); } );
                 }
             }
+            if( m_queue.empty() && ( m_busy == 0 ) ) {
+                m_batch = {};
+            }
             m_queue.emplace_back( std::move( Request ) );
         }
         m_queued.notify_one(); }
 
-    // waits until data of the specified request is read. a request no worker has taken yet is carried out right away
-    void wait( std::shared_ptr<texture_request> const &Request ) {
+    // waits until data of the specified request is read. a request no worker has taken yet is carried out right away, a tga file
+    // left as it is unless Compress
+    void wait( std::shared_ptr<texture_request> const &Request, bool const Compress ) {
         std::unique_lock lock( m_mutex );
         if( Request->done ) {
             return;
@@ -217,6 +257,7 @@ public:
         if(auto const lookup { std::ranges::find( m_queue, Request ) }; lookup != std::end( m_queue ) ) {
             m_queue.erase( lookup );
             lock.unlock();
+            Request->compress = ( Request->compress && Compress );
             // the thread waiting for the data doesn't check its alpha: the one which makes the texture does it, if it can wait
             read_or_fail( *Request, false );
             lock.lock();
@@ -264,11 +305,44 @@ private:
             }
             auto request { m_queue.front() };
             m_queue.pop_front();
+            ++m_busy;
             lock.unlock();
             read_or_fail( *request, true );
             lock.lock();
+            --m_busy;
+            noteRead( *request );
             request->done = true;
             m_read.notify_all();
+            if( m_queue.empty() && ( m_busy == 0 ) && ( m_batch.files >= reportedBatch ) && ( m_batch.compressed > 0 ) ) {
+                auto const text { m_batch.text() };
+                m_batch = {};
+                lock.unlock();
+                WriteLog( text );
+                lock.lock();
+            }
+        } }
+
+    // what the workers read since they had nothing to do, logged when it was the textures of a scenery rather than a few of them:
+    // the time tells what the compression of the tga files costs (compresstex)
+    struct batch {
+        std::chrono::steady_clock::time_point start { std::chrono::steady_clock::now() };
+        std::size_t files { 0 };
+        std::size_t compressed { 0 };
+        std::uint64_t texelBytes { 0 }; // of the compressed ones, before
+        std::uint64_t blockBytes { 0 }; // and after
+
+        std::string text() const {
+            auto const seconds { std::chrono::duration<double>( std::chrono::steady_clock::now() - start ).count() };
+            return std::format( "Textures: the data of {} files read in {:.1f} s, {} tga files compressed from {} to {} MiB", files, seconds, compressed, texelBytes >> 20, blockBytes >> 20 ); }
+    };
+    static constexpr std::size_t reportedBatch { 64 };
+
+    void noteRead( texture_request const &Request ) {
+        ++m_batch.files;
+        if( Request.format != 0 ) {
+            ++m_batch.compressed;
+            m_batch.texelBytes += static_cast<std::uint64_t>( Request.width ) * Request.height * 4;
+            m_batch.blockBytes += Request.data.size();
         } }
 
     // a request whose reading throws (no memory for its data, a ktx2 its transcoder refuses) fails, rather than ending the game
@@ -332,6 +406,8 @@ private:
     std::condition_variable m_read; // wakes the main thread waiting for a request
     std::deque<std::shared_ptr<texture_request>> m_queue;
     std::vector<std::jthread> m_workers;
+    std::size_t m_busy { 0 }; // the workers reading
+    batch m_batch;
     bool m_stop { false };
 };
 
@@ -706,7 +782,7 @@ texture_source::warn_of_size() const {
 }
 
 // loads texture data from specified file
-// TODO: wrap it in a workitem class, for the job system deferred loading
+// GE#663: wrap it in a workitem class, for the job system deferred loading
 void
 texture_source::load() {
 	if (data_state == resource_state::good)
@@ -1359,7 +1435,10 @@ texture_source::describe_TGA() {
     request->height = static_cast<int>( height );
     request->tga.maxsize = static_cast<int>( limit );
     data_state = resource_state::loading;
-    prefetch();
+    if( false == CompressesTga() ) {
+        prefetch();
+    }
+    // otherwise once it's known what the material takes of the texture (set_components_hint()), or when it's drawn or read ahead
 }
 
 void
@@ -1561,7 +1640,7 @@ opengl_texture::create( bool const Static ) {
         return false;
     }
 
-    // TODO: consider creating and storing low-res version of the texture if it's ever unloaded from the gfx card,
+    // GE#663: consider creating and storing low-res version of the texture if it's ever unloaded from the gfx card,
     // as a placeholder until it can be loaded again
     if( id == -1 ) {
 
@@ -1601,13 +1680,16 @@ opengl_texture::create( bool const Static ) {
 
 // takes over the data read by a worker thread, waiting for it if needed
 void
-texture_source::complete_data() {
+texture_source::complete_data( bool const Compress ) {
 
     if( request == nullptr ) { return; }
 
     // read right away if nothing asked for the data before
+    if( false == request->submit.submitted ) {
+        request->uncompressed = ( false == Compress );
+    }
     prefetch();
-    texture_loader::instance().wait( request );
+    texture_loader::instance().wait( request, Compress );
     auto const completed { std::move( request ) };
     // in the order the textures are made, not the order the workers read them in
     LogRecorded( completed->logs );
@@ -1624,6 +1706,11 @@ texture_source::complete_data() {
     }
     data.swap( completed->data );
     data_alphakept = completed->alphakept;
+    if( completed->format != 0 ) {
+        // the texels of a tga file made into a compressed format, with the mipmaps
+        data_format = completed->format;
+        data_mapcount = static_cast<unsigned int>( completed->mapcount );
+    }
     data_state = resource_state::good;
     size = data.size() / 1024;
 }
@@ -1643,6 +1730,15 @@ texture_source::prefetch( glm::dvec3 const *Origin ) {
     }
     if( ( request == nullptr ) || ( true == request->submit.submitted ) ) { return; }
 
+    if( request->tga.decoded ) {
+        // what the material takes of the texture is known by now. only the colours are compressed: the blocks show on normal maps
+        // and the other maps of values
+        auto const hint { ( components_hint != 0 ? components_hint : GL_SRGB_ALPHA ) };
+        auto const colour { ( hint == GL_SRGB_ALPHA ) || ( hint == GL_SRGB ) };
+        request->compress = ( ( false == contains( traits, 'r' ) ) && colour && CompressesTga() && ( false == request->uncompressed ) );
+        request->srgb = colour;
+        request->alphaIgnored = ( hint == GL_SRGB );
+    }
     request->submit.submitted = true;
     request->submit.time = std::chrono::steady_clock::now();
     request->submit.ahead = ( Origin != nullptr );
@@ -1684,7 +1780,7 @@ opengl_texture::release() {
     else if( true == Global.ResourceMove && !is_rendertarget ) {
         // if resource move is enabled we don't keep a cpu side copy after upload
         // so need to re-acquire the data before release
-        // TBD, TODO: instead of vram-ram transfer fetch the data 'normally' from the disk using worker thread
+        // TBD, GE#663: instead of vram-ram transfer fetch the data 'normally' from the disk using worker thread
         if( type == "make:" ) {
             // auto generated textures only store a stub
             make_stub();
@@ -1785,6 +1881,10 @@ void
 texture_source::set_components_hint( GLint hint ) {
 
     components_hint = hint;
+    if( CompressesTga() && ( false == busy() ) && ( request != nullptr ) && request->tga.decoded ) {
+        // the data waited for the hint (describe_TGA()). a thread making the texture has asked for it already, and takes the request over
+        prefetch();
+    }
 }
 
 void
@@ -1843,7 +1943,7 @@ texture_source::downsize( GLuint const Format ) {
     while( data_width > max_size() || data_height > max_size() ) {
         // scale down the base texture, if it's larger than allowed maximum
         // NOTE: scaling is uniform along both axes, meaning non-square textures can drop below the maximum
-        // TODO: replace with proper scaling function once we have image middleware in place
+        // GE#663: replace with proper scaling function once we have image middleware in place
         if( data_width < 2 || data_height < 2 ) {
             // can't go any smaller
             break;
@@ -1913,7 +2013,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
 
         // remove scheme indicator
         Filename.erase( 0, Filename.find( ':' ) + 1 );
-        // TODO: extract traits specification from the query
+        // GE#663: extract traits specification from the query
         // clean up slashes
         erase_leading_slashes( Filename );
     }
@@ -1945,7 +2045,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     }
     // if the lookup fails...
     if( isgenerated ) {
-        // TODO: verify presence of the generator script
+        // GE#663: verify presence of the generator script
         locator.first = Filename;
         locator.second = "make:";
     }
@@ -2138,12 +2238,7 @@ texture_bank::release_unneeded() {
         }
         auto const &[ source, timestamp ] { m_textures[ index ] };
         auto &texture { *source };
-        if( ( false == texture.resident() )
-         || ( texture.get_id() == 0 )
-         || ( true == texture.kept() )
-         || ( true == texture.is_rendertarget )
-         || ( texture.type == "make:" )
-         || ( texture.type == "internalsrc:" ) ) {
+        if( false == texture.releasable() ) {
             continue;
         }
         if( m_releasescantime - timestamp < delay ) {
@@ -2159,6 +2254,44 @@ texture_bank::release_unneeded() {
         // released gl names can be given to new textures, the unit cache can't trust them
         released();
     }
+}
+
+// releases the textures unused the longest
+memory_count
+texture_bank::release_longest_unused( std::uint64_t const Bytes, std::chrono::steady_clock::duration const Idle ) {
+
+    // the textures used since the last call have the time it left, or a later one, however long ago that was: they are in use
+    auto const now { std::exchange( m_usetime, resource_timestamp::clock::now() ) };
+    m_garbagecollector.refresh();
+    memory_count result;
+    if( Bytes == 0 ) {
+        return result;
+    }
+    std::vector<gfx::UnusedResource> unused;
+    for( std::size_t index = 1; index < m_textures.size(); ++index ) {
+        auto const &[ source, timestamp ] { m_textures[ index ] };
+        if( ( timestamp == resource_timestamp() ) // drawn by nothing which marks it
+         || ( true == source->busy() )
+         || ( false == source->releasable() ) ) {
+            continue;
+        }
+        // a texture of a vehicle near enough is read again as soon as it goes (mark_as_needed())
+        auto const used { index < m_neededtimes.size() ? std::max( timestamp, m_neededtimes[ index ] ) : timestamp };
+        if( used >= now ) { continue; }
+        unused.emplace_back( index, static_cast<std::uint64_t>( source->size ) * 1024, now - used );
+    }
+    for( auto const index : gfx::LongestUnused( std::move( unused ), Bytes, Idle ) ) {
+        auto &texture { *m_textures[ index ].first };
+        texture.release();
+        // as in release_unneeded()
+        texture.reload_on_use = ( texture.data_state == resource_state::none );
+        ++result.count;
+        result.bytes += static_cast<std::uint64_t>( texture.size ) * 1024;
+    }
+    if( result.count > 0 ) {
+        released();
+    }
+    return result;
 }
 
 // performs a resource sweep
@@ -2259,7 +2392,7 @@ texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, gl
 std::string
 texture_bank::info() const {
 
-    // TODO: cache this data and update only during resource sweep
+    // GE#663: cache this data and update only during resource sweep
     std::size_t totaltexturecount{ m_textures.size() - 1 };
     std::size_t totaltexturesize{ 0 };
 #ifdef EU07_DEFERRED_TEXTURE_UPLOAD

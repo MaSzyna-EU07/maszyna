@@ -81,7 +81,7 @@ State &For(std::string_view const Name) {
 	auto &kept{theStore().kept};
 	if (auto const found{kept.find(Name)}; found != kept.end())
 		return found->second;
-	return kept.emplace(std::string{Name}, State{}).first->second;
+	return kept.try_emplace(std::string{Name}).first->second;
 }
 
 State const *Of(std::string_view const Name) {

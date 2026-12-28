@@ -99,7 +99,7 @@ void network::connection::catch_up()
 
 		if (packet_counter) {
 			packet_counter--;
-			i--; // TODO: it would be better to skip frames in chunks
+			i--; // GE#707: it would be better to skip frames in chunks
 			continue;
 		}
 
@@ -174,7 +174,7 @@ void network::server::add_commands(command_queue::commands_map &&Commands)
 		return;
 	}
 	waiting_size += size;
-	client_commands_queue.push_back({std::move(Commands), size});
+	client_commands_queue.emplace_back(std::move(Commands), size);
 }
 
 void network::server::handle_message(std::shared_ptr<connection> conn, const message &msg)

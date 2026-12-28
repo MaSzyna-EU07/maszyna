@@ -125,12 +125,12 @@ class local_lights
 		glm::vec3 center{0.f}; // middle of the bounds, model space
 		glm::vec3 extent{0.f}; // half the size of the bounds
 		bool has_light_points{false}; // the section holds light points, which light it in place of the one made for it
-		std::uint32_t version{0}; // of a whole model: its state the bounds are of (TModel3d::state_version())
+		std::uint32_t version{0}; // of a whole model: its shape the bounds are of (TModel3d::ShapeVersion())
 	};
-	// whether a model has light points, at a state of the model: the editor adds them and takes them away
+	// whether a model has light points, at a shape of the model: the editor adds them and takes them away
 	struct model_lights
 	{
-		std::uint32_t version{0}; // TModel3d::state_version()
+		std::uint32_t version{0}; // TModel3d::ShapeVersion()
 		bool found{false};
 	};
 	struct cell_data
@@ -184,7 +184,7 @@ class local_lights
 	std::unordered_map<TModel3d const *, model_lights> m_modellights; // whether the model has light points
 	std::unordered_map<scene::basic_cell const *, cell_data> m_cells;
 	std::unordered_map<TSubModel const *, section_data> m_sections; // compartments, by their submodel
-	std::unordered_map<TModel3d const *, section_data> m_models; // bounds of cab models, at the state of the model
+	std::unordered_map<TModel3d const *, section_data> m_models; // bounds of cab models, at the shape of the model
 	TAnimModel const *m_walkowner{nullptr}; // scenery instance whose light points walk() goes through; nullptr for vehicles
 	gfx::geometrybank_manager const *m_walkgeometry{nullptr}; // geometry of the models, for the glowing points of the lamps
 	bool m_editorseen{false}; // the editor was on in the last frame: the instance lists of the cells may have changed

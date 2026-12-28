@@ -54,8 +54,7 @@ std::optional<glm::vec2> sharesOf(glm::vec2 const &first, glm::vec2 const &secon
 		return std::nullopt;
 	glm::vec2 const shares{(place.x * second.y - place.y * second.x) / area, (first.x * place.y - first.y * place.x) / area};
 	// one between two triangles belongs to both
-	float constexpr edge{1e-4f};
-	if (shares.x < -edge || shares.y < -edge || shares.x + shares.y > 1.f + edge)
+	if (float constexpr edge{1e-4f}; shares.x < -edge || shares.y < -edge || shares.x + shares.y > 1.f + edge)
 		return std::nullopt;
 	return shares;
 }
@@ -142,8 +141,8 @@ std::optional<float> Over(Spot const &spot, Corners const &corners, float const 
 	// seen along the way out of the display
 	auto const across{glm::normalize(glm::cross(spot.outwards, std::abs(spot.outwards.y) < 0.9f ? glm::vec3{0.f, 1.f, 0.f} : glm::vec3{1.f, 0.f, 0.f}))};
 	auto const along{glm::cross(spot.outwards, across)};
-	auto const seen = [&across, &along](glm::vec3 const &way) { return glm::vec2{glm::dot(way, across), glm::dot(way, along)}; };
-	if (false == sharesOf(seen(first), seen(second), seen(spot.place - corners[0])).has_value())
+	if (auto const seen = [&across, &along](glm::vec3 const &way) { return glm::vec2{glm::dot(way, across), glm::dot(way, along)}; };
+		false == sharesOf(seen(first), seen(second), seen(spot.place - corners[0])).has_value())
 		return std::nullopt;
 	return distance;
 }

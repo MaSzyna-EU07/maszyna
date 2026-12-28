@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
+#include "utilities/functionref.h"
+
 // a lesson of driving in the cab: one command at a time, the element it is about pointed at, the next one once it is carried out.
 // the lesson is a file next to the scenario, name.lesson.json for name.scn; without it the game is as it always was.
 // what is here knows nothing of the simulation nor of the screen: application/drivinglessonoverlay.h joins them
@@ -62,7 +64,7 @@ std::string file_name(std::string_view Scenario);
 // the text in the given language, in English if there is none in it
 std::string text(texts const &Texts, std::string_view Language);
 // the text with the names in braces replaced by what Key tells for them
-std::string with_keys(std::string_view Text, std::function<std::string(std::string_view)> const &Key);
+std::string with_keys(std::string_view Text, function_ref<std::string(std::string_view)> Key);
 // whether a measured value is in the range of the condition
 bool in_range(condition const &Condition, float Value);
 

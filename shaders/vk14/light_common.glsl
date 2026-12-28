@@ -170,6 +170,66 @@ float calc_shadow()
 	return shadow;
 }
 
+// whether the map of the cascade holds the fragment with the reach of the filter
+bool shadow_cascade_holds(uint cascade)
+{
+	float border = 4.0 / float(textureSize(shadowmap, 0).x);
+	vec2 fitcoords = (lightview[cascade] * vec4(f_pos.xyz, 1.0)).xy;
+	return all(greaterThanEqual(fitcoords, vec2(border))) && all(lessThanEqual(fitcoords, vec2(1.0 - border)));
+}
+
+// share of the sun (the moon) held back before the fragment by the map of a cascade, 0..1
+float calc_shadow_cascade(uint cascade)
+{
+	// Normal offset: sample the shadow map from a point pushed along the surface normal
+	// by a fraction of the cascade's texel footprint. A constant depth bias can't keep up
+	// with large texels (far cascades, small shadow maps) on surfaces at a grazing angle
+	// to the sun, which then show shadow acne stripes. lightview maps view space metres
+	// to [0,1] shadow map coordinates, so its x/y row lengths give texels per metre.
+	vec3 shadownormal = normalize(f_normal);
+	float shadowNdotL = clamp(dot(shadownormal, normalize(-lights[0].dir)), 0.0, 1.0);
+	mat4 shadowview = lightview[cascade];
+	float texelspermetre = min(length(vec3(shadowview[0][0], shadowview[1][0], shadowview[2][0])),
+	                            length(vec3(shadowview[0][1], shadowview[1][1], shadowview[2][1]))) * float(textureSize(shadowmap, 0).x);
+	float texelsize = 1.0 / texelspermetre;
+	vec3 shadowpos = f_pos.xyz + shadownormal * (texelsize * 1.5 * (1.0 - shadowNdotL));
+	vec4 lightpos = shadowview * vec4(shadowpos, 1.0);
+	vec3 coords = lightpos.xyz / lightpos.w;
+	if (coords.z < 0.0)
+		return 0.0f;
+
+	float bias = 0.00005f * float(cascade + 1U);
+
+	// Fast path: 4 textureGather() calls cover a 4x4 texel block. Raw gathered
+	// comparisons must be weighted by the sub-texel position (bilinear weights),
+	// otherwise the result is constant across each shadow map texel and shadow
+	// edges turn into texel-sized stair steps. With per-axis weights
+	// (1-f, 1, 1, f) this equals a 3x3 grid of hardware bilinear PCF taps.
+	vec2 size = vec2(textureSize(shadowmap, 0).xy);
+	vec2 uv = coords.xy * size - 0.5;
+	vec2 base = floor(uv);
+	vec2 f = uv - base;
+	float refz = coords.z + bias;
+	float layer = float(cascade);
+	// the simple shading: the four texels around the point alone, blended as the hardware would
+	if (SIMPLE_SHADING)
+	{
+		vec4 near = textureGather(shadowmap, vec3((base + 1.0) / size, layer), refz);
+		return dot(near, vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y)));
+	}
+	// sampling at texel corners selects blocks with lower-left texel base-1 and base+1
+	vec4 g00 = textureGather(shadowmap, vec3((base + vec2(0.0, 0.0)) / size, layer), refz);
+	vec4 g10 = textureGather(shadowmap, vec3((base + vec2(2.0, 0.0)) / size, layer), refz);
+	vec4 g01 = textureGather(shadowmap, vec3((base + vec2(0.0, 2.0)) / size, layer), refz);
+	vec4 g11 = textureGather(shadowmap, vec3((base + vec2(2.0, 2.0)) / size, layer), refz);
+	// gather component order: x=(0,1) y=(1,1) z=(1,0) w=(0,0)
+	float shadow = dot(g00, vec4(1.0 - f.x, 1.0, 1.0 - f.y, (1.0 - f.x) * (1.0 - f.y)))
+	             + dot(g10, vec4(1.0, f.x, f.x * (1.0 - f.y), 1.0 - f.y))
+	             + dot(g01, vec4((1.0 - f.x) * f.y, f.y, 1.0, 1.0 - f.x))
+	             + dot(g11, vec4(f.y, f.x * f.y, f.x, 1.0));
+	return shadow / 9.0;
+}
+
 float calc_shadow_map()
 {
 	if (SHADOWMAP_ENABLED)
@@ -184,65 +244,27 @@ float calc_shadow_map()
 		// the first further cascade whose map holds it with the reach of the filter, and is lit past the last one
 		if (shadow_fit.x > 0.0)
 		{
-			float border = 4.0 / float(textureSize(shadowmap, 0).x);
 			for (; cascade < MAX_CASCADES; cascade++)
-			{
-				vec2 fitcoords = (lightview[cascade] * vec4(f_pos.xyz, 1.0)).xy;
-				if (all(greaterThanEqual(fitcoords, vec2(border))) && all(lessThanEqual(fitcoords, vec2(1.0 - border))))
+				if (shadow_cascade_holds(cascade))
 					break;
-			}
-			if (cascade >= MAX_CASCADES)
-				return 0.0;
 		}
-		// Normal offset: sample the shadow map from a point pushed along the surface normal
-		// by a fraction of the cascade's texel footprint. A constant depth bias can't keep up
-		// with large texels (far cascades, small shadow maps) on surfaces at a grazing angle
-		// to the sun, which then show shadow acne stripes. lightview maps view space metres
-		// to [0,1] shadow map coordinates, so its x/y row lengths give texels per metre.
-		vec3 shadownormal = normalize(f_normal);
-		float shadowNdotL = clamp(dot(shadownormal, normalize(-lights[0].dir)), 0.0, 1.0);
-		mat4 shadowview = lightview[cascade];
-		float texelspermetre = min(length(vec3(shadowview[0][0], shadowview[1][0], shadowview[2][0])),
-		                            length(vec3(shadowview[0][1], shadowview[1][1], shadowview[2][1]))) * float(textureSize(shadowmap, 0).x);
-		float texelsize = 1.0 / texelspermetre;
-		vec3 shadowpos = f_pos.xyz + shadownormal * (texelsize * 1.5 * (1.0 - shadowNdotL));
-		vec4 lightpos = shadowview * vec4(shadowpos, 1.0);
-		vec3 coords = lightpos.xyz / lightpos.w;
-		if (coords.z < 0.0)
-			return 0.0f;
-		
-		
-
-		float bias = 0.00005f * float(cascade + 1U);
-
-		// Fast path: 4 textureGather() calls cover a 4x4 texel block. Raw gathered
-		// comparisons must be weighted by the sub-texel position (bilinear weights),
-		// otherwise the result is constant across each shadow map texel and shadow
-		// edges turn into texel-sized stair steps. With per-axis weights
-		// (1-f, 1, 1, f) this equals a 3x3 grid of hardware bilinear PCF taps.
-		vec2 size = vec2(textureSize(shadowmap, 0).xy);
-		vec2 uv = coords.xy * size - 0.5;
-		vec2 base = floor(uv);
-		vec2 f = uv - base;
-		float refz = coords.z + bias;
-		float layer = float(cascade);
-		// the simple shading: the four texels around the point alone, blended as the hardware would
-		if (SIMPLE_SHADING)
+		// lit past the last cascade
+		if (cascade >= MAX_CASCADES)
+			return 0.0;
+		float shadow = calc_shadow_cascade(cascade);
+		// the last part of a cascade goes over into the next one, and of the last one into the light (gfx.shadow.blend): the edge
+		// between the texels of two sizes and the end of the shadows don't show. only the fragments in that part read a second map
+		if (shadow_fit.z > 0.0)
 		{
-			vec4 near = textureGather(shadowmap, vec3((base + 1.0) / size, layer), refz);
-			return dot(near, vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y)));
+			float end = sqrt(cascade_end[cascade]);
+			float share = clamp((sqrt(distance) - end * (1.0 - shadow_fit.z)) / (end * shadow_fit.z), 0.0, 1.0);
+			uint next = cascade + 1U;
+			if ((share > 0.0) && (next >= MAX_CASCADES))
+				shadow *= 1.0 - share;
+			else if ((share > 0.0) && shadow_cascade_holds(next))
+				shadow = mix(shadow, calc_shadow_cascade(next), share);
 		}
-		// sampling at texel corners selects blocks with lower-left texel base-1 and base+1
-		vec4 g00 = textureGather(shadowmap, vec3((base + vec2(0.0, 0.0)) / size, layer), refz);
-		vec4 g10 = textureGather(shadowmap, vec3((base + vec2(2.0, 0.0)) / size, layer), refz);
-		vec4 g01 = textureGather(shadowmap, vec3((base + vec2(0.0, 2.0)) / size, layer), refz);
-		vec4 g11 = textureGather(shadowmap, vec3((base + vec2(2.0, 2.0)) / size, layer), refz);
-		// gather component order: x=(0,1) y=(1,1) z=(1,0) w=(0,0)
-		float shadow = dot(g00, vec4(1.0 - f.x, 1.0, 1.0 - f.y, (1.0 - f.x) * (1.0 - f.y)))
-		             + dot(g10, vec4(1.0, f.x, f.x * (1.0 - f.y), 1.0 - f.y))
-		             + dot(g01, vec4((1.0 - f.x) * f.y, f.y, 1.0, 1.0 - f.x))
-		             + dot(g11, vec4(f.y, f.x * f.y, f.x, 1.0));
-		return shadow / 9.0;
+		return shadow;
 	}
 	else
 	{
@@ -320,7 +342,7 @@ vec3 specular_light(vec3 light_dir, vec3 fragnormal, vec3 f0, float roughness, f
     float NdotH = max(dot(fragnormal, H), 0.0);
     float VdotH = max(dot(V, H), 0.0);
     float brdf = D_GGX(NdotH, roughness) * G_Smith(NdotV, NdotL, roughness) / (4.0 * NdotL * NdotV);
-    vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - VdotH, 5.0);
+    vec3 fresnel = f0 + (1.0 - f0) * pow(max(1.0 - VdotH, 0.0), 5.0); // the dot of two unit vectors can come out a little over 1
     return fresnel * (min(brdf, limit) * NdotL * BRDF_PI);
 }
 
@@ -1250,7 +1272,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     coat_weight = matte ? 0.0 : clamp(coat_weight, 0.0, 1.0);
     coat_roughness = max(specular_antialiasing(fragnormal, clamp(coat_roughness, 0.0, 1.0)), MIN_ROUGHNESS);
     vec3 coat_spec = EnvBRDFApprox(vec3(COAT_F0), coat_roughness, NdotV) * coat_weight;
-    float coat_through = 1.0 - coat_weight * (COAT_F0 + (1.0 - COAT_F0) * pow(1.0 - NdotV, 5.0));
+    float coat_through = 1.0 - coat_weight * (COAT_F0 + (1.0 - COAT_F0) * pow(max(1.0 - NdotV, 0.0), 5.0));
     float coat_occlusion = ((occlusion < 1.0) ? ao_specular(occlusion, NdotV, coat_roughness) : 1.0) * horizon * horizon;
     vec3 coat_envcolor = vec3(0.0);
     vec4 coat_scenecolor = vec4(0.0);
