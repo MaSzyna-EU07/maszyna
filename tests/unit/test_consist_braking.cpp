@@ -265,23 +265,23 @@ TEST_CASE("consist braking: the ED brake handed over stays so with the ED brake 
 	unit.cab().brakes.blending.edFadeRate = 5.0;
 	unit.cab().ScndS = true;
 	unit.cab().SetMainCtrlPos(0);
-	auto const run_at = [&unit](double const Speed, double const Seconds) {
-		for (auto time{0.0}; time < Seconds; time += 0.01) {
+	auto const run_at = [&unit](double const Speed, int const Steps) {
+		for (auto count{0}; count < Steps; ++count) {
 			for (auto *car : unit.cars) {
 				car->SetSpeedForTest(Speed);
 			}
 			unit.step(0.005);
 		}
 	};
-	run_at(30.0, 5.0);
+	run_at(30.0, 501);
 	CHECK_FALSE(unit.cab().brakes.blending.edFading);
-	run_at(4.0, 5.0);
+	run_at(4.0, 501);
 	CHECK(unit.cab().brakes.blending.edFading);
-	run_at(6.0, 5.0); // over the 5 km/h it was handed over at
+	run_at(6.0, 501); // over the 5 km/h it was handed over at
 	CHECK(unit.cab().brakes.blending.edFading);
 	CHECK(unit.cab().AnPos() == 0.0);
 	CHECK(unit.cab().brakes.cylinderPressure > 0.5);
-	run_at(7.5, 5.0);
+	run_at(7.5, 501);
 	CHECK_FALSE(unit.cab().brakes.blending.edFading);
 }
 

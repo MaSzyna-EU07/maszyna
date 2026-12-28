@@ -108,19 +108,19 @@ struct hill_start {
 		Unit.brake();
 		Unit.step(5.0);
 		Unit.set_uphill(0.04);
-		auto const run = [&](double const Seconds) {
-			for (auto time{0.0}; time < Seconds; time += 0.1) {
+		auto const run = [&](int const Steps) {
+			for (auto count{0}; count < Steps; ++count) {
 				Unit.step(0.1);
 				position += Unit.speed() * 0.1;
 				back = std::min(back, position);
 			}
 		};
-		run(8.0);
+		run(81); // 8.1 s
 		CHECK(Unit.cab().ShuntMode);
 		CHECK(std::abs(position) < 0.01);
 		Unit.cab().brakes.SetIndependentPosition(0.0);
 		Unit.drive();
-		run(15.0);
+		run(151); // 15.1 s
 		for (auto const *car : Unit.cars) {
 			force += std::abs(car->Ft()) * 0.001;
 		}
@@ -272,17 +272,17 @@ TEST_CASE("36WEa: the spring brakes alone hold 345 people on 40 per mille") {
 		car->brakes.SetIndependentPositionEim(0.0);
 	}
 	auto position{0.0};
-	auto const run = [&](double const Seconds) {
-		for (auto time{0.0}; time < Seconds; time += 0.01) {
+	auto const run = [&](int const Steps) {
+		for (auto count{0}; count < Steps; ++count) {
 			unit.unit.step(unit.line, 0.01);
 			position += unit.cab().V() * 0.01;
 		}
 	};
-	run(30.0);
+	run(3000); // 30 s
 	REQUIRE(unit.cab().brakes.cylinderPressure < 0.1);
 	position = 0.0;
 	unit.line.gradient = -0.04; // uphill
-	run(20.0);
+	run(2000); // 20 s
 	REQUIRE(unit.cab().brakes.cylinderPressure < 0.1);
 	CHECK(std::abs(position) < 0.05);
 }

@@ -59,7 +59,12 @@ struct BrakeBlending
 	// a vehicle no lead one has reached for a second (its control coupling gone, say) has its ED brake fade with the speed again
 	void AgeFading(double const Dt)
 	{
-		if (edFading && (edFadingAge += Dt) > 1.0)
+		if (!edFading)
+		{
+			return;
+		}
+		edFadingAge += Dt;
+		if (edFadingAge > 1.0)
 		{
 			edFading = false;
 		}
