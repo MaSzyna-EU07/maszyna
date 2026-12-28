@@ -273,6 +273,7 @@ class scene_walk
 	// continues the current one), a track in each of the passes of the materials, the sleeper models of the tracks
 	void flushPathBatch(material_handle &Batchmaterial);
 	bool beginPathBatch(material_handle &Batchmaterial, material_handle const Material);
+	bool farTrack(TTrack const &track) const;
 	void renderPathFirst(TTrack *track, material_handle &Batchmaterial);
 	void renderPathSecond(TTrack *track, material_handle &Batchmaterial);
 	void renderPathThird(TTrack const *track, material_handle &Batchmaterial);

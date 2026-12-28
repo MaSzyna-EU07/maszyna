@@ -2876,6 +2876,13 @@ bool scene_walk::beginPathBatch( material_handle &Batchmaterial, material_handle
 	return true;
 }
 
+// whether the track lies too far for the cuts of its rails at the crossings to be seen: a flangeway of 45 mm is less than half a pixel of 1080 lines there
+bool scene_walk::farTrack(TTrack const &track) const
+{
+	double constexpr cuts_range{150.0};
+	return glm::length(track.location() - m_renderpass.pass_camera.position()) > cuts_range * Global.ZoomFactor + track.radius();
+}
+
 // a track of the first pass of the tracks, material 1
 void scene_walk::renderPathFirst( TTrack *track, material_handle &Batchmaterial )
 {
@@ -2896,13 +2903,14 @@ void scene_walk::renderPathFirst( TTrack *track, material_handle &Batchmaterial 
 	case rendermode::color:
 	case rendermode::reflections:
 	{
+		auto &rails{track->DrawnGeometry(false, farTrack(*track))};
 		if (track_environment(track) != e_flat)
 		{
 			// track with light level of its own is drawn on its own
 			flushPathBatch(Batchmaterial);
 			walk_environment(track_environment(track));
 			walk_material(track->m_blendmaterial1 != null_handle ? track->m_blendmaterial1 : track->m_material1);
-			walk_draw(std::begin(track->Geometry1), std::end(track->Geometry1));
+			walk_draw(std::begin(rails), std::end(rails));
 			// restore default lighting
 			walk_environment();
 			break;
@@ -2912,7 +2920,7 @@ void scene_walk::renderPathFirst( TTrack *track, material_handle &Batchmaterial 
 			// the track is drawn with the call of its predecessor
 			--m_renderpass.draw_stats.drawcalls;
 		}
-		m_pathbatch.insert(std::end(m_pathbatch), std::begin(track->Geometry1), std::end(track->Geometry1));
+		m_pathbatch.insert(std::end(m_pathbatch), std::begin(rails), std::end(rails));
 		break;
 	}
 	case rendermode::shadows:
@@ -2964,18 +2972,19 @@ void scene_walk::renderPathSecond( TTrack *track, material_handle &Batchmaterial
 	case rendermode::color:
 	case rendermode::reflections:
 	{
+		auto &rails{track->DrawnGeometry(true, farTrack(*track))};
 		if (track_environment(track) != e_flat)
 		{
 			flushPathBatch(Batchmaterial);
 			walk_environment(track_environment(track));
 			walk_material(track->m_blendmaterial2 != null_handle ? track->m_blendmaterial2 : track->m_material2);
-			walk_draw(std::begin(track->Geometry2), std::end(track->Geometry2));
+			walk_draw(std::begin(rails), std::end(rails));
 			// restore default lighting
 			walk_environment();
 			break;
 		}
 		beginPathBatch(Batchmaterial, track->m_blendmaterial2 != null_handle ? track->m_blendmaterial2 : track->m_material2);
-		m_pathbatch.insert(std::end(m_pathbatch), std::begin(track->Geometry2), std::end(track->Geometry2));
+		m_pathbatch.insert(std::end(m_pathbatch), std::begin(rails), std::end(rails));
 		break;
 	}
 	case rendermode::shadows:
@@ -3069,6 +3078,10 @@ void scene_walk::renderPathThird( TTrack const *track, material_handle &Batchmat
 void scene_walk::renderPathCuts( TTrack *track, material_handle &Batchmaterial )
 {
 	if (false == track->m_visible)
+	{
+		return;
+	}
+	if (farTrack(*track) && false == (track->GeometryFar[0].empty() && track->GeometryFar[1].empty()))
 	{
 		return;
 	}

@@ -139,7 +139,7 @@ class TSwitchExtension
 	glm::dvec3 vTrans; // docelowa translacja przesuwnicy
     material_handle m_material3 = 0; // texture of auto generated switch trackbed
     gfx::geometry_handle Geometry3; // geometry of auto generated switch trackbed
-    bool m_frogs { false }; // the frog and check rails are made from the rails, for switches with no model of them in their includes
+    bool m_frogs { false }; // the key frogs: the blades are shaped with frogs no in eu07.ini too; the frog and check rails need no key
     bool m_movablenose { false }; // the nose of the frog moves over to the rail of the track set, closing its flangeway; no check rails
     double m_bladeheel { 0.0 }; // where the moving blades end along the paths, as the template of the switch gives it; 0: as long as the flangeway needs
     double m_bladethrow { 0.0 }; // how far the tips of the blades move over; 0: the usual throw
@@ -251,6 +251,11 @@ public:
         geometryhandle_sequence cuts;
     };
     std::vector<tread_geometry> GeometryTreads;
+    // the rails of each texture left uncut, drawn far from the camera in place of the ones cut at the crossings, which take several times
+    // the vertices; with the chunks of Geometry1 and Geometry2 cut nowhere among them. empty where none of the rails is cut
+    std::array<geometryhandle_sequence, 2> GeometryFar;
+    // what's drawn with texture 1, or 2
+    geometryhandle_sequence &DrawnGeometry( bool const Second, bool const Far );
 
     std::vector<segment_data> m_paths; // source data for owned paths
     bool m_editorremoved { false };
@@ -734,6 +739,8 @@ private:
     void keepRailLayout( track_rails::rail_layout const &layout );
     void createBallastGeometry( GeometryJob const &job );
     void createPlainRails( RailJob const &rails );
+    void keepRail( int const path, bool const cut, gfx::geometry_handle const &chunk );
+    void dropUselessFar();
     void createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices );
     void createSwitchRails( RailJob const &rails );
     void createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
