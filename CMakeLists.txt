@@ -1126,6 +1126,12 @@ set(GLM_INCLUDE_DIR ${GLM_INCLUDE_DIR} "${DEPS_DIR}/glm/")
 configure_file(${CMAKE_SOURCE_DIR}/eu07.rc.in
                ${CMAKE_BINARY_DIR}/eu07.rc @ONLY)
 
+# the resource of a program or library shipped beside the game: the product and the version of the game, which the code
+# signing requires in every file it signs (docs/code-signing.md), and the icon, if any
+function(eu07_tool_resource OUTPUT TOOL_FILETYPE TOOL_DESCRIPTION TOOL_ICON)
+	configure_file("${CMAKE_SOURCE_DIR}/eu07_tool.rc.in" "${OUTPUT}" @ONLY)
+endfunction()
+
 if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
     set(SOURCES ${SOURCES} ${CMAKE_BINARY_DIR}/eu07.rc)
     set(SOURCES ${SOURCES} eu07.ico)
@@ -1974,7 +1980,7 @@ endif()
 # eu07_starter, the starter of the simulator: checks the processor and the libraries before the start, explains the failures
 # of the start the system reports with a bare error code, and writes the crash dumps of the simulator from outside of it
 if (MSVC)
-	file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/eu07_starter.rc" CONTENT "IDI_ICON1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"\n" @ONLY)
+	eu07_tool_resource("${CMAKE_BINARY_DIR}/eu07_starter.rc" 0x1L "MaSzyna - starter of the simulator" "IDI_ICON1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"")
 	add_executable(eu07_starter WIN32 "starter/eu07_starter.cpp" "utilities/crashdump_writer.cpp" "${CMAKE_BINARY_DIR}/eu07_starter.rc")
 	target_include_directories(eu07_starter PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_compile_definitions(eu07_starter PRIVATE UNICODE _UNICODE "EU07_SIMULATOR_EXE=\"$<TARGET_FILE_NAME:${PROJECT_NAME}>\"")
@@ -1995,7 +2001,8 @@ endif()
 # eu07_wer.dll, the runtime exception helper module of Windows Error Reporting: writes the crash report of a fail fast, which
 # ends the simulator past its own handler (utilities/crashdump_wer.h). beside the executable, where the simulator looks for it
 if (MSVC AND WITHDUMPGEN)
-	add_library(eu07_wer SHARED "utilities/crashdump_wer.cpp" "utilities/crashdump_writer.cpp" "utilities/crashdump_format.cpp")
+	eu07_tool_resource("${CMAKE_BINARY_DIR}/eu07_wer.rc" 0x2L "MaSzyna - crash report helper" "")
+	add_library(eu07_wer SHARED "utilities/crashdump_wer.cpp" "utilities/crashdump_writer.cpp" "utilities/crashdump_format.cpp" "${CMAKE_BINARY_DIR}/eu07_wer.rc")
 	target_include_directories(eu07_wer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_compile_definitions(eu07_wer PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 	# WER loads it into its own process, where no Visual C++ runtime of the game's folder is looked for
@@ -2101,7 +2108,7 @@ if (EU07_BUILD_PACKAGE_TOOL)
 	set(EU07_PACKAGE_SOURCES "tools/package/main.cpp" "tools/package/enginestubs.cpp" "tools/package/packagesettings.cpp" "editor/editorSettings.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp")
 	if (MSVC)
 		# the icon of the program and of the files .eu07 it opens; GLFW gives its windows the icon of this name
-		file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/eu07_package.rc" CONTENT "GLFW_ICON ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"\n" @ONLY)
+		eu07_tool_resource("${CMAKE_BINARY_DIR}/eu07_package.rc" 0x1L "MaSzyna - viewer and editor of the world files" "GLFW_ICON ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"")
 		list(APPEND EU07_PACKAGE_SOURCES "${CMAKE_BINARY_DIR}/eu07_package.rc")
 	endif()
 	# a program of the window (no console opens with it from the explorer), whose commands write to the console it was started from
