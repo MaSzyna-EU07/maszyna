@@ -185,6 +185,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
+	# the panels of a user interface and the picture behind it, in a view of imgui without a window (test_ui_panels_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/application/uipanel.cpp"
+	"${CMAKE_SOURCE_DIR}/application/uibackdrop.cpp"
 	# and which of the lights get shadow maps, on a stand-in of the maps (test_local_shadows_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/localshadows.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
