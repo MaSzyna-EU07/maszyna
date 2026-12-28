@@ -173,11 +173,11 @@ geo_data::Box boxOf(std::pair<glm::dvec2, glm::dvec2> const &World, glm::dvec2 c
 	return {.low = glm::min(one, other) - Wider, .high = glm::max(one, other) + Wider};
 }
 
-// the counties turned into files are kept with the other downloads of the user, for every scenery
+// the counties turned into files are kept with the other downloads of the user, for every scenery. The path is written the way the
+// files are opened by it: in UTF-8 it would name another folder on Windows, for a user whose name isn't in plain letters
 std::string mapFolder()
 {
-	auto const path{user_cache_path("bdot10k").u8string()};
-	return {path.begin(), path.end()};
+	return user_cache_path("bdot10k").string();
 }
 
 void warning(std::string const &Text)
@@ -314,8 +314,11 @@ bool MapImport::fetchCounty(std::string const &Teryt, std::string &Error)
 			fetch.Stop();
 		std::this_thread::sleep_for(std::chrono::milliseconds{50});
 	}
-	Error = fetch.Error();
-	return fetch.Now() == geo_data::Fetch::Stage::done;
+	if (fetch.Now() == geo_data::Fetch::Stage::done)
+		return true;
+	// one told to stop didn't fail, so it has no reason to give; without one the map would be taken for read, with nothing in it
+	Error = fetch.Now() == geo_data::Fetch::Stage::stopped ? STR("stopped") : fetch.Error();
+	return false;
 }
 
 bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out)
