@@ -124,6 +124,53 @@ struct SteelPole
 	}
 };
 
+enum class LatticeShape
+{
+	mast, // a body with arms out of it
+	portal // a body parting in two legs with a window between them, a beam across their tops
+};
+
+// a point of the silhouette of a lattice tower, seen along the line
+struct LatticePoint
+{
+	double across{0.0}; // m from the axis of the tower
+	double up{0.0}; // m over the lowest arm
+};
+
+// the window of a portal: heights over the ground, widths across the line, all m
+struct LatticeWindow
+{
+	double waist{0.0}; // where the body parts in two
+	double crotch{0.0}; // the lowest point of the window
+	double elbow{0.0}; // where the window is the widest
+	double elbowWidth{0.0};
+	double headOuter{0.0}; // between the outer sides of the legs, at the beam
+	double headInner{0.0}; // and between the inner ones
+};
+
+// a lattice tower of a high voltage line. A type made in several heights is an entry a height
+struct LatticePole
+{
+	EntryInfo info;
+	int voltage{0}; // kV
+	LatticeShape shape{LatticeShape::mast};
+	bool tension{false}; // the conductors are tied off at it; otherwise they hang under its strings
+	double hang{0.0}; // m, the lowest arm (the beam) over the ground
+	std::vector<LatticePoint> phases; // where the strings of the phases are fixed
+	std::vector<LatticePoint> earth; // the earth wires
+	double base{0.0}; // m, the side of the body at the ground
+	double waist{0.0}; // m, at the lowest arm (of a portal: where it parts in two)
+	double top{0.0}; // m, at its top (of a portal: of its beam along the line)
+	double armDepth{0.0}; // m, an arm at the body, or the beam, from its lower to its upper side
+	double insulator{0.0}; // m, a string of insulators with its fittings
+	int bundle{1}; // the conductors of a phase, 1 to 3
+	double spacing{0.0}; // m between them
+	double span{0.0}; // m, the span it's designed for; 0: the source doesn't give it
+	std::string phaseWire; // the conductors its source gives it, of the catalogue
+	std::string earthWire;
+	LatticeWindow window; // of a portal
+};
+
 // an arm for a luminaire: a tube up the head of the pole, a bend, then the reach at its tilt
 struct Arm
 {
@@ -232,7 +279,8 @@ enum class PoleFamily
 	spun,
 	zn,
 	lighting,
-	steel
+	steel,
+	lattice // stands on its own foundations, carries its own arms and strings
 };
 
 struct Embedment
@@ -320,6 +368,10 @@ class Catalog
 	{
 		return steelList;
 	}
+	std::vector<LatticePole> const &LatticePoles() const
+	{
+		return latticeList;
+	}
 	std::vector<Arm> const &Arms() const
 	{
 		return armList;
@@ -366,6 +418,7 @@ class Catalog
 	ZnPole const *FindZn(std::string_view Code) const;
 	LightingPole const *FindLighting(std::string_view Code) const;
 	SteelPole const *FindSteel(std::string_view Code) const;
+	LatticePole const *FindLattice(std::string_view Code) const;
 	Arm const *FindArm(std::string_view Code) const;
 	Conductor const *FindConductor(std::string_view Code) const;
 	Luminaire const *FindLuminaire(std::string_view Code) const;
@@ -387,6 +440,7 @@ class Catalog
 	void addZn(Line &Entry);
 	void addLighting(Line &Entry);
 	void addSteel(Line &Entry);
+	void addLattice(Line &Entry);
 	void addArm(Line &Entry);
 	void addConductor(Line &Entry);
 	void addLuminaire(Line &Entry);
@@ -396,13 +450,14 @@ class Catalog
 	void addCrossarm(Line &Entry);
 	void addPhotometry(Line &Entry);
 	void finish(Line &Entry);
-	void checkSources();
+	void checkNames(); // the sources and the conductors the entries name; a tower of a conductor that isn't there is left out
 
 	std::vector<Source> sourceList;
 	std::vector<SpunPole> spunList;
 	std::vector<ZnPole> znList;
 	std::vector<LightingPole> lightingList;
 	std::vector<SteelPole> steelList;
+	std::vector<LatticePole> latticeList;
 	std::vector<Arm> armList;
 	std::vector<Conductor> conductorList;
 	std::vector<Luminaire> luminaireList;
@@ -414,6 +469,7 @@ class Catalog
 	std::vector<Remark> errorList;
 	std::vector<Remark> warningList;
 	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read
+	std::vector<std::pair<std::size_t, std::string>> namedWires; // the conductors the towers name, checked as the sources are
 	bool read{false}; // Parse() has been: the catalogue is read once
 	bool beside{false}; // a catalogue beside the models is read: sources and luminaires only
 };
