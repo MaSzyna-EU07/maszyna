@@ -1044,22 +1044,36 @@ constexpr auto cues { std::to_array<HintCue>( {
 
 } // namespace
 
+auto
+TController::hint_context() {
+
+    static constexpr DriverOperations operations {
+        &TController::ZeroSpeed, &TController::DecSpeed, &TController::IncSpeed,
+        &TController::BrakeLevelSet, &TController::BrakeLevelAdd, &TController::DecBrake, &TController::IncBrake, &TController::LapBrake, &TController::ZeroLocalBrake,
+        &TController::OrderDirectionChange, &TController::ZeroDirection, &TController::Lights };
+    return CueContext {
+        *this, operations, pVehicle, occupied, mvControlling, pantographUnit,
+        BrakeCtrlPosition, fBrakeTime, BrakeSystem, ForcePNBrake,
+        Ready, { IsConsistBraked, IsConsistCharged, IsAnyLineBreakerOpen, IsAnyLineBreakerClosed, IsAnyConverterEnabled, IsAnyConverterExplicitlyEnabled, IsHeatingTemperatureTooLow, ConsistShade },
+        iDirectionOrder, ExchangeTime, AccDesired, AbsAccS, fWarningDuration };
+}
+
+bool
+TController::IsHintMet( driver_hint const Hint, float const Parameter ) {
+
+    auto const cue { std::ranges::find( cues, Hint, &HintCue::hint ) };
+    if( cue == cues.end() || cue->isMet == nullptr ) { return true; }
+    auto const context { hint_context() };
+    return cue->isMet( context, cue->parameter != nullptr ? cue->parameter( context, Parameter ) : 0.f );
+}
+
 void
 TController::cue_action( driver_hint const Action, float const Actionparameter ) {
 
     auto const cue { std::ranges::find( cues, Action, &HintCue::hint ) };
     if( cue == cues.end() ) { return; }
 
-    static constexpr DriverOperations operations {
-        &TController::ZeroSpeed, &TController::DecSpeed, &TController::IncSpeed,
-        &TController::BrakeLevelSet, &TController::BrakeLevelAdd, &TController::DecBrake, &TController::IncBrake, &TController::LapBrake, &TController::ZeroLocalBrake,
-        &TController::OrderDirectionChange, &TController::ZeroDirection, &TController::Lights };
-    auto const context { [this]() {
-        return CueContext {
-            *this, operations, pVehicle, occupied, mvControlling, pantographUnit,
-            BrakeCtrlPosition, fBrakeTime, BrakeSystem, ForcePNBrake,
-            Ready, { IsConsistBraked, IsConsistCharged, IsAnyLineBreakerOpen, IsAnyLineBreakerClosed, IsAnyConverterEnabled, IsAnyConverterExplicitlyEnabled, IsHeatingTemperatureTooLow, ConsistShade },
-            iDirectionOrder, ExchangeTime, AccDesired, AbsAccS, fWarningDuration }; } };
+    auto const context { [this]() { return hint_context(); } };
 
     if( cue->act != nullptr
      && ( aiControlled || ( cue->isTakenOverFromHuman != nullptr && cue->isTakenOverFromHuman( context() ) ) ) ) {

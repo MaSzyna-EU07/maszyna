@@ -176,6 +176,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	glm::mat4 Camera_View_Matrix() const override;
 	glm::mat4 Camera_Projection_Matrix() const override;
 	glm::dvec3 Camera_Position() const override;
+	void Highlight(gfx::highlight const &Highlight) override { m_marked = Highlight; }
 	// maintenance
 	void Update(double const Deltatime) override;
 	// reflex (gfx.reflex): the sleep of the driver before the simulation of the frame
@@ -789,8 +790,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void resolve_colour(std::size_t const Viewport);
 	void push_constants(void const *Constants);
 	// a pipeline of the post-processing (a VkPipeline), nullptr when the shader isn't there. Encode: the colour is encoded by the
-	// shader (OUTPUT_GAMMA), -1: as gfx.shadergamma says
-	void *post_pipeline(char const *Fragment, int const Format, int const Encode = -1);
+	// shader (OUTPUT_GAMMA), -1: as gfx.shadergamma says. Blend: with what is in the image, none by default
+	void *post_pipeline(char const *Fragment, int const Format, int const Encode = -1, vk14::blend_mode const Blend = {});
 	// the screenshot copied with a frame the gpu is done with, saved
 	void update_screenshot();
 	void bind_pass_set();
@@ -871,7 +872,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool bindInsectChunk(glm::mat4 const &modelview, glm::vec4 const &camera, VkDescriptorImageInfo const *descriptors, vk14::draw_constants &constants);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
 	// its own, for the gpu times). Repeated: a bit for each input read texel by texel and repeated (the noise of the ssao)
-	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
+	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0, vk14::blend_mode const Blend = {});
 	bool bind_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, int const Topology);
 	// the images of a viewport for its size and the settings, made anew when they changed (render_scene(), Prewarm_Shaders())
 	bool make_viewport_targets(std::size_t const Index);
@@ -1093,6 +1094,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::string scene_info();
 	void collect_cluster_stats();
 	void render_cluster_heatmap(std::size_t const Viewport);
+	// the glow around the part of the cab asked for (Highlight()), drawn over the output of the viewport. outside a rendering
+	void render_highlight(std::size_t const Viewport);
+	bool prepare_highlight(VkExtent2D const &Extent);
 	// the headlights (opengl46_renderer::headlight_config_s), set by the debug window
 	struct headlight_config
 	{

@@ -182,7 +182,12 @@ std::pair<user_command, user_command> driver_mode::drivermode_input::command_fal
 driver_mode::driver_mode()
 {
 
-	m_userinterface = std::make_shared<driver_ui>();
+	auto const userinterface{std::make_shared<driver_ui>()};
+	userinterface->key_hints([this](user_command const Command) {
+		auto hint{m_input.binding_hints({Command, user_command::none})};
+		return hint.empty() ? m_input.binding_hints(m_input.command_fallback(Command)) : hint;
+	});
+	m_userinterface = userinterface;
 }
 
 // initializes internal data structures of the mode. returns: true on success, false otherwise

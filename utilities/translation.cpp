@@ -39,6 +39,10 @@ void locale::init()
 	if (std::fstream phone("lang/phone_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); phone.is_open())
 		while (parse_translation(phone));
 
+	// and those of the lesson of driving
+	if (std::fstream lesson("lang/lesson_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); lesson.is_open())
+		while (parse_translation(lesson));
+
 	WriteLog(std::format("translation: {} strings and {} plural strings loaded", strings(), plural_strings()));
 }
 
