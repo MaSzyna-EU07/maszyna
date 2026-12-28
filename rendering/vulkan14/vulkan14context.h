@@ -77,14 +77,6 @@ enum class vertex_kind : std::uint8_t
 	scene_compact // the compact streams of the EU07M models: positions, user data, tangent quaternions with texture coordinates
 };
 
-// the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
-struct particle_vertex
-{
-	glm::vec3 position;
-	glm::vec4 color;
-	glm::vec2 texture;
-};
-static_assert(sizeof(particle_vertex) == 36, "the layout of the vertices of the particles");
 
 // the push constants of the pipelines of the scene and of the post-processing (shaders/vk14/common.glsl, draw_constants_block)
 struct draw_constants
@@ -198,6 +190,10 @@ struct viewport_targets
 	std::shared_ptr<image> dlss_motion;
 	std::shared_ptr<image> dlss_exposure;
 	std::shared_ptr<image> dlss_output;
+	// the reactive mask of dlss and fsr (gfx.upscaler.reactivemask, postfx_dlss_reactive.frag), and the copies of the colour it's made of:
+	// before the translucent parts, and in the cab in the rain also before and after its opaque parts; made when they're first needed
+	std::shared_ptr<image> reactiveMask;
+	std::array<std::shared_ptr<image>, 3> reactiveColours;
 	// the colour after the motion blur (hdr)
 	std::shared_ptr<image> blurred;
 	// the temporal anti-aliasing (gfx.antialiasing taa, the main viewport): the two images of the history, written in turn (hdr, the
@@ -314,7 +310,6 @@ struct readback
 	std::shared_ptr<buffer> data;
 	std::uint64_t value{0}; // of the timeline
 	bool pending{false};
-	glm::ivec2 position{0};
 };
 
 // the light of the sky on the gpu (the stage P1, opengl46_sky): the buffers the shading reads (the directional ambient light,
@@ -609,6 +604,8 @@ struct scene_state
 	std::unordered_map<gfx::shader_program const *, std::array<std::shared_ptr<scene_program>, 2>> own_shadows;
 	// the post-processing, by the fragment shader
 	gfx::string_map<std::shared_ptr<shader_code const>> post_fragments;
+	// gfx.upscaler.reactivemask as it was at the start (makePostFragments()), when its shader was loaded: a scenery can set the entry later
+	bool reactiveMask{false};
 	std::shared_ptr<shader_code const> quad;
 	VkPipeline cluster_build{VK_NULL_HANDLE};
 	VkPipeline cluster_cull{VK_NULL_HANDLE};
@@ -845,6 +842,8 @@ struct vulkan14_renderer::context
 	bool skip_frame(render_job &Job, bool Compute, char const *What, char const *&Failure);
 	// the frames left out so far (skip_frame(), the render thread or the main thread without it)
 	std::uint64_t skipped_frames{0};
+	// a frame was left out since the main thread looked last (Render())
+	std::atomic<bool> frameSkipped{false};
 	// the windows of the frame submitted last presented, the frames generated for the main window before it (spread over the time
 	// of a frame when there's the render thread to wait); Id: the id of the present of the main window (0: none); false: the device is lost
 	// (a lost surface is made anew by its swapchain)

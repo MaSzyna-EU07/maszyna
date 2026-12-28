@@ -442,6 +442,13 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
 };
 
 #ifdef STAGE_VERTEX
+// how long before this frame the one the velocities of the colour pass point to was, s: 0 where they point to none (without the
+// temporal anti-aliasing, or without a last frame). both times are wrapped (trees::sway_period): the frame they start anew in takes 0
+float velocity_step()
+{
+    return max(tree_wind.w - tree_wind_past.w, 0.0);
+}
+
 // Per-instance modelview matrices for GPU-instanced draws, element 0 is identity.
 // Draws which aren't instanced have gl_BaseInstance == 0 and gl_InstanceID == 0,
 // so effective_modelview() reduces to model_ubo.modelview. For instanced draws
