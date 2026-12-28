@@ -124,6 +124,7 @@ state_manager::deserialize_begin(std::string const &Scenariofile) {
 bool
 state_manager::deserialize_continue(std::shared_ptr<deserializer_state> state) {
 
+	m_scenerybegun = true;
 	return m_serializer->deserialize_continue(state);
 }
 
@@ -793,7 +794,7 @@ void run_command(command_data const &Command) {
 		break;
 	case snapshotsave:
 		// the command comes to each computer of a network game: its server saves for all
-		if (Command.action == GLFW_PRESS && false == Application.is_client())
+		if (Command.action == GLFW_PRESS && false == Application.is_client() && false == network::mp_client::instance().RefuseSave())
 			snapshot::save_now();
 		break;
 	case quitsimulation:

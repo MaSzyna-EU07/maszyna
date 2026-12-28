@@ -350,6 +350,10 @@ void scenarioloader_mode::enter() {
 
     simulation::is_ready = false;
 	m_shown = false;
+	// a load before may have ended at any of its steps
+	m_closing = 0;
+	m_geometryasked = false;
+	m_geometrytotal = 0;
 	m_sessiontime = std::chrono::steady_clock::now();
     // a file the last load missed may have been put in since; the lookups are made again for this load
     audio::renderer.clear_file_lookups();

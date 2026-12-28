@@ -44,6 +44,15 @@ Json describe(Account const &account)
 	        {"muted", account.muted}, {"dispatcher", account.dispatcher}, {"createdAt", account.createdAt}};
 }
 
+// the fields which aren't there stay as they are
+void readAccount(Json const &request, Account &account)
+{
+	wire::ReadString(request, "login", account.login, 1024);
+	wire::ReadString(request, "email", account.email, 1024);
+	wire::ReadBool(request, "muted", account.muted);
+	wire::ReadBool(request, "dispatcher", account.dispatcher);
+}
+
 Json positionOf(Player const &player)
 {
 	auto cars = Json::array();
@@ -267,10 +276,7 @@ void AdminService::createAccount(Request const &request)
 	Account account;
 	account.id = NewId();
 	account.createdAt = TimeText();
-	account.login = field(request.fields, "login");
-	account.email = field(request.fields, "email");
-	wire::ReadBool(request.fields, "muted", account.muted);
-	wire::ReadBool(request.fields, "dispatcher", account.dispatcher);
+	readAccount(request.fields, account);
 	saveAccount(request, account, true);
 }
 
@@ -282,12 +288,8 @@ void AdminService::updateAccount(Request const &request)
 		answer(request, "not_found");
 		return;
 	}
-	// the fields which aren't there stay as they are
 	auto account{*before};
-	wire::ReadString(request.fields, "login", account.login, 1024);
-	wire::ReadString(request.fields, "email", account.email, 1024);
-	wire::ReadBool(request.fields, "muted", account.muted);
-	wire::ReadBool(request.fields, "dispatcher", account.dispatcher);
+	readAccount(request.fields, account);
 	saveAccount(request, account, false == field(request.fields, "password").empty());
 }
 
@@ -306,13 +308,15 @@ void AdminService::saveAccount(Request const &request, Account const &account, b
 	}
 	bool const isNew{parts.store.FindAccount(account.id) == nullptr};
 	auto const save{[this, request, account, isNew, newPassword](std::string const &passwordHash, Mistake const failed) {
-		auto changed{account};
+		// another administrator may have deleted or changed it while the password was hashed: only what was asked for here is changed
+		auto const *const current{parts.store.FindAccount(account.id)};
+		bool const gone{false == isNew && current == nullptr};
+		auto changed{current != nullptr ? *current : account};
+		readAccount(request.fields, changed);
 		if (newPassword)
 		{
 			changed.passwordHash = passwordHash;
 		}
-		// another administrator may have been quicker while the password was hashed
-		bool const gone{false == isNew && parts.store.FindAccount(account.id) == nullptr};
 		auto result{failed.empty() && gone ? "not_found" : failed};
 		if (result.empty())
 		{

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
+#include "network/mp_json.h"
 #include "network/mp_protocol.h"
 
 namespace network::mp_server
@@ -43,7 +44,7 @@ struct ClientMessage
 	// consist, state
 	double time{0.0};
 	std::vector<remote_vehicle_desc> consist;
-	std::vector<std::string> refusedVehicles;
+	wire::ConsistRest consistRest;
 	std::vector<remote_vehicle_state> states;
 	// chat, dispatcher_event, dispatcher_light
 	std::string text;

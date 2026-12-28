@@ -107,11 +107,6 @@ class Session : public std::enable_shared_from_this<Session>
 		{
 			return;
 		}
-		if (queued > lostBytes)
-		{
-			End();
-			return;
-		}
 		push({FrameHead(Opcode::text, text->size()), text});
 	}
 
@@ -235,6 +230,11 @@ class Session : public std::enable_shared_from_this<Session>
 	void handle(FrameReader::Input const &input)
 	{
 		using enum Opcode;
+		// in the budget of the connection as the messages are; past it the game closes the connection
+		if ((input.opcode == ping || input.opcode == pong) && false == closing)
+		{
+			hub.game->ReceivedControl(id, input.text.size());
+		}
 		switch (input.opcode)
 		{
 		case text:
@@ -267,6 +267,12 @@ class Session : public std::enable_shared_from_this<Session>
 	{
 		if (ended)
 		{
+			return;
+		}
+		// whatever it is: a client which doesn't read doesn't fill the memory
+		if (queued > lostBytes)
+		{
+			End();
 			return;
 		}
 		queued += frame.Size();

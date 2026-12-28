@@ -122,6 +122,47 @@ TEST_CASE("remote occupancy: a hidden vehicle is counted out, and back where it 
 	test::take_journal();
 }
 
+TEST_CASE("remote occupancy: a vehicle shown elsewhere stands there with its body")
+{
+	test::reset_engine();
+	Line line;
+	Car car{"scenery"};
+	auto &vehicle{car.object()};
+
+	REQUIRE(vehicle.PlaceAxles(at(line.first, 40.0, line.first, 30.0)));
+	CHECK(vehicle.GetPosition().z == doctest::Approx(35.0));
+	// hidden on the move
+	car.runs(15.0);
+	vehicle.Hide();
+	REQUIRE(vehicle.ShowAt(at(line.last, 40.0, line.last, 30.0)));
+	CHECK(vehicle.GetPosition().z == doctest::Approx(163.0));
+	CHECK(car.physics().Loc().Y == doctest::Approx(163.0));
+	CHECK(car.physics().V() == 0.0);
+	CHECK(car.physics().Vel == 0.0);
+	// one which wasn't hidden too
+	REQUIRE(vehicle.PlaceAxles(at(line.middle, 40.0, line.middle, 30.0)));
+	CHECK(vehicle.GetPosition().z == doctest::Approx(99.0));
+
+	vehicle.LiftAxles();
+	test::take_journal();
+}
+
+TEST_CASE("remote occupancy: a vehicle counted out as it went through a portal isn't counted out again")
+{
+	test::reset_engine();
+	Line line;
+	Car car{"gone"};
+	auto &vehicle{car.object()};
+
+	REQUIRE(vehicle.PlaceAxles(at(line.first, 40.0, line.first, 30.0)));
+	vehicle.Axle0.CountOut();
+	vehicle.Axle1.CountOut();
+	CHECK(line.counts() == std::array{0, 0, 0});
+	vehicle.LiftAxles();
+	CHECK(line.counts() == std::array{0, 0, 0});
+	test::take_journal();
+}
+
 TEST_CASE("remote occupancy: the axles sent have to be where the body is")
 {
 	test::reset_engine();

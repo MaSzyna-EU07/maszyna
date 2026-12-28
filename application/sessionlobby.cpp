@@ -11,11 +11,13 @@ http://mozilla.org/MPL/2.0/.
 #include "application/sessionlobby.h"
 
 #include "application/application.h"
+#include "application/selfprocess.h"
 #include "imgui/imgui.h"
 #include "network/mp_client.h"
 #include "network/mp_texts.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
+#include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 
@@ -315,6 +317,11 @@ void sessionlobby_ui::renderConnect()
 		}
 		return;
 	}
+	if (simulation::State.scenery_begun())
+	{
+		renderRestart(size);
+		return;
+	}
 	ImGui::BeginDisabled(false == lacking.empty());
 	bool const chosen{ImGui::Button(STR_C("Connect"), size)};
 	ImGui::EndDisabled();
@@ -328,6 +335,31 @@ void sessionlobby_ui::renderConnect()
 	{
 		connect();
 	}
+}
+
+// a scenery whose loading was cut off leaves its vehicles, tracks and events behind, and a run of the program loads only one
+void sessionlobby_ui::renderRestart(ImVec2 const &Size)
+{
+	bool const again{ImGui::Button(STR_C("Start the game again"), Size)};
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Quit"), Size))
+	{
+		Application.queue_quit(true);
+	}
+	if (false == again)
+	{
+		return;
+	}
+	std::string error;
+	auto const started{StartSelf(Global.test.arguments, false, error)};
+	if (false == started.has_value())
+	{
+		ErrorLog(std::format("The game couldn't be started again: {}", error));
+		message = STR("The game couldn't be started again. Close it and start it by yourself.");
+		return;
+	}
+	ReleaseSelfProcess(*started);
+	Application.queue_quit(true);
 }
 
 sessionlobby_mode::sessionlobby_mode() : menu_mode(std::make_shared<sessionlobby_ui>()) {}

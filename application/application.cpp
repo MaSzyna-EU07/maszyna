@@ -1177,7 +1177,7 @@ void eu07_application::exit()
 	};
 	// first, as the scenery and the player are all there yet
 	step("the saved game");
-	simulation::snapshot::autosave_at_exit(CurrentMode() == mode::driver && false == is_client());
+	simulation::snapshot::autosave_at_exit(CurrentMode() == mode::driver && false == is_client() && false == Global.multiplayer.enabled);
 	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
 	log_memory_report("as the program closes");
 	if (scene::basic_section::StreamsShapes())
@@ -2483,6 +2483,14 @@ int eu07_application::init_modes()
 	// local cosmetics only (sound pitch, editor placement), never security related
 	Global.local_random_engine.seed(static_cast<std::mt19937::result_type>(true_random_seed())); // NOSONAR
 
+	if (Global.multiplayer.enabled && (!Global.network_servers.empty() || Global.network_client))
+	{
+		// cleared, so that the session of --ip starts and the loading doesn't wait for the old network
+		ErrorLog("Multiplayer (--ip) cannot run alongside network.server / network.client; disabling legacy network.");
+		Global.network_servers.clear();
+		Global.network_client.reset();
+	}
+
 	if ((!Global.network_servers.empty() || Global.network_client) && Global.SceneryFile.empty())
 	{
 		ErrorLog("launcher mode is currently not supported in network mode");
@@ -2502,14 +2510,7 @@ int eu07_application::init_modes()
 
 bool eu07_application::init_network()
 {
-	if (Global.multiplayer.enabled && (!Global.network_servers.empty() || Global.network_client))
-	{
-		// cleared, so that the session of --ip starts and the loading doesn't wait for the old network
-		ErrorLog("Multiplayer (--ip) cannot run alongside network.server / network.client; disabling legacy network.");
-		Global.network_servers.clear();
-		Global.network_client.reset();
-	}
-	else if (!Global.network_servers.empty() || Global.network_client)
+	if (!Global.network_servers.empty() || Global.network_client)
 	{
 		// create network manager
 		m_network.emplace();

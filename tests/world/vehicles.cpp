@@ -128,6 +128,13 @@ int TDynamicObject::Dettach(int const dir, bool const Enforce)
 }
 void TDynamicObject::update_neighbours() { /* a test sets the neighbours of its vehicles */ } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 
+// the place of the body alone, without what is only drawn
+void TDynamicObject::place_by_axles()
+{
+	vPosition = 0.5 * (Axle1.pPosition + Axle0.pPosition);
+	vFront = glm::normalize(Axle0.pPosition - Axle1.pPosition);
+}
+
 void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 {
 	test::note(std::format("{} placed on {} at {}{}", name(), test::name_of(Track), test::number(fDist), Reversed ? ", turned" : ""));

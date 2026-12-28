@@ -1445,8 +1445,8 @@ void mp_client::park_remote_vehicle(TDynamicObject *v)
 	}
 	if (m_passenger_vehicle == v)
 	{
+		// the player is a passenger of nothing until the driver mode takes the camera off the vehicle, which may be another player's by then
 		m_passenger_vehicle = nullptr;
-		m_is_passenger = false;
 	}
 	v->stop_remote_sounds();
 	v->Hide();
@@ -1485,6 +1485,10 @@ std::vector<TDynamicObject *> mp_client::claimed_scenery(remote_player const &rp
 		if (v == nullptr || v->is_remote_mp || std::ranges::find(local_consist, v) != local_consist.end())
 		{
 			continue;
+		}
+		if (false == v->bEnabled && false == v->IsHidden())
+		{
+			continue; // gone from this scenery for good, through a portal say
 		}
 		if (shadowed(v))
 		{
@@ -1806,6 +1810,30 @@ bool mp_client::RefuseMove()
 	}
 	show_notice(STR("The train can't be moved by hand in a multiplayer session: the server would take it for cheating."), 5.0f);
 	return true;
+}
+
+bool mp_client::RefuseSave()
+{
+	if (!Global.multiplayer.enabled)
+	{
+		return false;
+	}
+	show_notice(STR("The game can't be saved in a multiplayer session: the trains of the other players would be missing in it."), 5.0f);
+	return true;
+}
+
+bool mp_client::RefuseSignalChange()
+{
+	if (!m_running || m_rejected)
+	{
+		return false;
+	}
+	if (is_dispatcher() && !(m_authenticated && m_ws.is_connected()))
+	{
+		show_notice(STR("There is no connection to the server: the switches and signals can't be changed until it's back."), 5.0f);
+		return true;
+	}
+	return has_dispatchers() && !is_dispatcher();
 }
 
 void mp_client::set_passenger_mode(bool passenger, TDynamicObject *target)

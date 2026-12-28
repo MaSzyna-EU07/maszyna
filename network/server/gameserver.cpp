@@ -97,6 +97,24 @@ void GameServer::Connected(ConnectionId const id, std::string const &address)
 	}
 }
 
+bool GameServer::count(ConnectionId const id, Connection &connection, std::size_t const bytes)
+{
+	if (connection.budget.Count(bytes, parts.clock()))
+	{
+		return true;
+	}
+	close(id, closeLimit, "Rate limit exceeded");
+	return false;
+}
+
+void GameServer::ReceivedControl(ConnectionId const id, std::size_t const bytes)
+{
+	if (auto const found{connections.find(id)}; found != connections.end() && false == found->second.closing)
+	{
+		count(id, found->second, bytes);
+	}
+}
+
 void GameServer::Received(ConnectionId const id, std::string_view const text)
 {
 	auto const found{connections.find(id)};
@@ -105,12 +123,11 @@ void GameServer::Received(ConnectionId const id, std::string_view const text)
 		return;
 	}
 	auto &connection{found->second};
-	double const now{parts.clock()};
-	if (false == connection.budget.Count(text.size(), now))
+	if (false == count(id, connection, text.size()))
 	{
-		close(id, closeLimit, "Rate limit exceeded");
 		return;
 	}
+	double const now{parts.clock()};
 	bool const loggedIn{false == connection.player.empty() || connection.admin.has_value()};
 	auto const message{loggedIn || text.size() <= loginMessageBytes ? ParseClientMessage(text) : std::nullopt};
 	if (false == loggedIn)
@@ -121,6 +138,11 @@ void GameServer::Received(ConnectionId const id, std::string_view const text)
 	if (false == message.has_value())
 	{
 		return;
+	}
+	auto *const player{rooms.Find(connection.player)};
+	if (player != nullptr)
+	{
+		player->loading = false; // the ping counts too: a player without a train sends nothing else
 	}
 	if (message->type == "ping")
 	{
@@ -136,12 +158,10 @@ void GameServer::Received(ConnectionId const id, std::string_view const text)
 		}
 		return;
 	}
-	auto *const player{rooms.Find(connection.player)};
 	if (player == nullptr)
 	{
 		return; // kicked, the connection is about to end
 	}
-	player->loading = false;
 	if (inBudget)
 	{
 		handle(id, *player, *message);
@@ -282,6 +302,11 @@ void GameServer::logInPlayer(ConnectionId const id, ClientMessage const &message
 	auto const *const account{parts.store.FindLogin(message.login)};
 	if (false == message.token.empty())
 	{
+		if (account != nullptr && false == rooms.OfAccount(account->id).empty())
+		{
+			// the player's line dropped and the server hasn't noticed yet: the time of the token hasn't begun to run
+			tokens.Extend(account->id, now);
+		}
 		if (account == nullptr || false == tokens.Use(account->id, message.token, now))
 		{
 			// nobody guesses 32 bytes: it's an old one, not a wrong password
@@ -556,15 +581,15 @@ void GameServer::takeConsist(ConnectionId const id, Player &player, ClientMessag
 	{
 		tell("vehicles_taken", claimed.taken);
 	}
-	if (false == message.refusedVehicles.empty())
+	if (false == message.consistRest.refused.empty())
 	{
-		tell("bad_vehicle", message.refusedVehicles);
+		tell("bad_vehicle", message.consistRest.refused);
 	}
 	if (claimed.roomFull)
 	{
 		tell("too_many_vehicles", {});
 	}
-	guardOf(player).SetConsist(claimed.accepted, now);
+	guardOf(player).SetConsist(claimed.accepted, now, message.consistRest.train);
 	if (claimed.accepted == player.consist)
 	{
 		return;

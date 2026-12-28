@@ -343,7 +343,7 @@ std::optional<remote_vehicle_desc> readVehicle(nlohmann::json const &item)
 
 } // namespace
 
-std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, std::vector<std::string> *const refused)
+std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, ConsistRest *const rest)
 {
 	std::vector<remote_vehicle_desc> consist;
 	if (false == vehicles.is_array())
@@ -357,13 +357,17 @@ std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, std
 		{
 			continue;
 		}
+		if (rest != nullptr)
+		{
+			rest->train.push_back(*vehicle);
+		}
 		// its files are named by the paths, and the state of one is found by its name
 		auto const sameName{[&vehicle](remote_vehicle_desc const &other) { return other.name == vehicle->name; }};
 		if (vehicle->name.empty() || std::ranges::any_of(consist, sameName) || false == is_safe_relative_path(vehicle->basedir) || false == is_safe_relative_path(vehicle->type_name))
 		{
-			if (refused != nullptr)
+			if (rest != nullptr)
 			{
-				refused->push_back(clean_text(vehicle->name.empty() ? vehicle->type_name : vehicle->name, limits::nameBytes));
+				rest->refused.push_back(clean_text(vehicle->name.empty() ? vehicle->type_name : vehicle->name, limits::nameBytes));
 			}
 			continue;
 		}

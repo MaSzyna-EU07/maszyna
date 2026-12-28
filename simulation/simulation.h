@@ -112,6 +112,11 @@ public:
 	// starts deserialization from specified file, returns context pointer on success, throws otherwise
 	std::shared_ptr<deserializer_state>
 	    deserialize_begin(std::string const &Scenariofile);
+	// whether a scenery was begun in this run: its vehicles, tracks and events stay to the end of the program, also when its load was
+	// cut off, so no other one can be loaded cleanly after it
+	bool
+	    scenery_begun() const {
+		return m_scenerybegun; }
 	// continues deserialization for given context, amount limited by time, returns true if needs to be called again
 	bool
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
@@ -163,6 +168,7 @@ private:
         place_queued_trainsets();
 // members
     std::unique_ptr<state_serializer> m_serializer;
+    bool m_scenerybegun { false };
     std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
         std::shared_ptr<TMemCell> weather;

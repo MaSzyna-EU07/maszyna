@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <asio.hpp>
+
 #include <chrono>
 #include <deque>
 #include <filesystem>
@@ -327,6 +329,92 @@ TEST_CASE("mp_server: a second login ends the first, and a token takes the place
 	CHECK(server.LogIn(server.Connect(), "Ewa", {{"token", token}, {"password", ""}}) == "token_expired");
 }
 
+TEST_CASE("mp_server: the token of a player who is connected doesn't run out")
+{
+	TestServer server;
+	auto const first{server.Connect()};
+	REQUIRE(server.LogIn(first, "Jan") == "ok");
+	std::string token{server.messages[first].front()["token"]};
+	// after an hour of play the line dropped, and the server hasn't noticed
+	server.Pass(3600.0);
+	auto const second{server.Connect()};
+	REQUIRE(server.LogIn(second, "Jan", {{"token", token}, {"password", ""}}) == "ok");
+	token = server.messages[second].front()["token"];
+	// it runs from the end of the connection
+	server.Pass(3600.0);
+	server.game->Closed(second);
+	server.Pass(850.0);
+	auto const third{server.Connect()};
+	REQUIRE(server.LogIn(third, "Jan", {{"token", token}, {"password", ""}}) == "ok");
+	token = server.messages[third].front()["token"];
+	server.game->Closed(third);
+	server.Pass(950.0);
+	CHECK(server.LogIn(server.Connect(), "Jan", {{"token", token}, {"password", ""}}) == "token_expired");
+}
+
+TEST_CASE("mp_server: a player without a train gets all the states from the first ping on")
+{
+	TestServer server;
+	auto const jan{server.Join("Jan")};
+	server.Say(jan, consist({"loco"}));
+	auto const ewa{server.Join("Ewa")};
+	auto const statesOf{[&server, jan, ewa]() {
+		server.Take(ewa, "player_state");
+		for (int i = 0; i < 20; ++i)
+		{
+			server.Pass(0.05);
+			server.Say(jan, state("loco", 10.0));
+		}
+		return server.Take(ewa, "player_state").size();
+	}};
+	CHECK(statesOf() == 1);
+	server.Say(ewa, {{"type", "ping"}});
+	CHECK(statesOf() == 20);
+}
+
+TEST_CASE("mp_server: a vehicle refused in the middle of a train doesn't stop the train")
+{
+	TestServer server;
+	auto const ewa{server.Join("Ewa")};
+	server.Say(ewa, consist({"middle"}));
+	auto const jan{server.Join("Jan")};
+	auto train = consist({"first", "middle", "last"});
+	for (auto &vehicle : train["vehicles"])
+	{
+		vehicle["length"] = 25.0;
+	}
+	server.Say(jan, train);
+	CHECK(server.Take(jan, "consist_rejected").size() == 1);
+	auto both = state("first", 0.0);
+	both["vehicles"].push_back(state("last", 51.0)["vehicles"][0]);
+	server.Take(ewa, "player_state");
+	server.Say(ewa, {{"type", "ping"}});
+	for (int i = 0; i < 100; ++i)
+	{
+		server.Pass(0.2);
+		server.Say(jan, both);
+	}
+	CHECK(server.Take(ewa, "player_state").size() == 100);
+	CHECK(server.Take(jan, "rejected").empty());
+	CHECK_FALSE(server.closed.contains(jan));
+}
+
+TEST_CASE("mp_server: pings and pongs of the WebSocket are in the budget, before the login too")
+{
+	TestServer server;
+	auto const connection{server.Connect()};
+	for (int i = 0; i < 1000; ++i)
+	{
+		server.game->ReceivedControl(connection, 0);
+	}
+	CHECK_FALSE(server.closed.contains(connection));
+	for (int i = 0; i < 300; ++i)
+	{
+		server.game->ReceivedControl(connection, 0);
+	}
+	CHECK(server.closed[connection] == "Rate limit exceeded");
+}
+
 TEST_CASE("mp_server: what the dispatchers did")
 {
 	TestServer server;
@@ -568,6 +656,23 @@ TEST_CASE("mp_server: the first administrator is made with the setup code, once"
 	CHECK(server.game->SetupCode().empty());
 }
 
+TEST_CASE("mp_server: two administrators change an account at once")
+{
+	TestServer server;
+	auto const one{server.LogInAdmin()};
+	auto const other{server.LogInAdmin()};
+	server.holdWork = true;
+	server.Say(one, {{"type", "admin"}, {"request", 1}, {"do", "account_update"}, {"id", "a-jan"}, {"password", "nowe-haslo-9"}});
+	CHECK(server.Ask(other, {{"do", "account_update"}, {"id", "a-jan"}, {"muted", true}, {"dispatcher", true}})["code"] == "");
+	server.Work();
+	CHECK(server.Take(one, "admin_result")[0]["code"] == "");
+	auto const *const jan{server.store.FindAccount("a-jan")};
+	REQUIRE(jan != nullptr);
+	CHECK(jan->muted);
+	CHECK(jan->dispatcher);
+	CHECK(jan->passwordHash != quickHash(playerPhrase));
+}
+
 TEST_CASE("mp_server: the client of the game and the server talk through a socket")
 {
 	TestServer parts; // for the accounts only
@@ -609,6 +714,33 @@ TEST_CASE("mp_server: the client of the game and the server talk through a socke
 	sockets.Stop();
 	CHECK_FALSE(waitFor("never"));
 	CHECK(ended);
+}
+
+TEST_CASE("mp_server: a client which only sends pings and doesn't read is closed")
+{
+	TestServer parts; // for the accounts only
+	WebSocketServer sockets{{"127.0.0.1", 0, false, [](std::string_view) { /* nobody reads it */ }}};
+	GameServer game{{parts.store, sockets.Out(), sockets.Hashing(), WebSocketServer::Now, [](std::string_view) { /* nobody reads it */ }}};
+	RunningServer const running{sockets, game};
+
+	asio::io_context context;
+	asio::ip::tcp::socket client{context};
+	client.connect({asio::ip::address_v4::loopback(), sockets.Port()});
+	asio::write(client, asio::buffer(std::string{"GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+	                                             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"}));
+	// an empty ping with its mask
+	std::string pings;
+	for (int i = 0; i < 1500; ++i)
+	{
+		pings += std::string{"\x89\x80\x11\x22\x33\x44", 6};
+	}
+	asio::write(client, asio::buffer(pings));
+	// all the server sent until it closed the line
+	std::string received;
+	asio::error_code error;
+	asio::read(client, asio::dynamic_buffer(received), error);
+	CHECK(error == asio::error::eof);
+	CHECK(received.find("Rate limit exceeded") != std::string::npos);
 }
 
 TEST_CASE("mp_server: an address which isn't of this machine")

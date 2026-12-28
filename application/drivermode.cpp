@@ -384,7 +384,7 @@ bool driver_mode::update()
 	simulation::State.process_commands();
 	Timer::subsystem.sim_commands.stop();
 	if (Global.iPause == 0)
-		simulation::snapshot::autosave(deltarealtime, Application.is_client());
+		simulation::snapshot::autosave(deltarealtime, Application.is_client() || Global.multiplayer.enabled);
 
 	// fixed step render time routines
 

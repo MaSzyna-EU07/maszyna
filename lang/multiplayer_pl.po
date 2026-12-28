@@ -72,6 +72,18 @@ msgstr "W grze wieloosobowej nie można przyspieszyć czasu: serwer uznałby to 
 msgid "The train can't be moved by hand in a multiplayer session: the server would take it for cheating."
 msgstr "W grze wieloosobowej nie można przesunąć pociągu ręcznie: serwer uznałby to za oszustwo."
 
+msgid "The game can't be saved in a multiplayer session: the trains of the other players would be missing in it."
+msgstr "W grze wieloosobowej nie można zapisać stanu gry: brakowałoby w nim pociągów innych graczy."
+
+msgid "There is no connection to the server: the switches and signals can't be changed until it's back."
+msgstr "Brak połączenia z serwerem: zwrotnic i sygnałów nie można zmieniać, dopóki nie wróci."
+
+msgid "Start the game again"
+msgstr "Uruchom grę ponownie"
+
+msgid "The game couldn't be started again. Close it and start it by yourself."
+msgstr "Nie udało się ponownie uruchomić gry. Zamknij ją i uruchom samodzielnie."
+
 msgid "Too many vehicles were made for other players in this session, new ones of {} aren't shown."
 msgstr "W tej sesji utworzono już zbyt wiele pojazdów innych graczy, nowe pojazdy gracza {} nie są pokazywane."
 

@@ -38,7 +38,9 @@ class MovementGuard
 
 	// the vehicles the player drives from now on. one new to the player may be anywhere, as the player took another train; one the
 	// player had goes on from its last place, so letting go of a train and taking it again doesn't move it
-	void SetConsist(std::span<remote_vehicle_desc const> consist, double now);
+	// the train: all the player's game has coupled, in its order, with those the player was refused, which hold the others apart;
+	// none when it's the consist itself
+	void SetConsist(std::span<remote_vehicle_desc const> consist, double now, std::span<remote_vehicle_desc const> train = {});
 	// the vehicles of the states which the player drives
 	std::vector<remote_vehicle_state> Own(std::vector<remote_vehicle_state> states) const;
 	// of the states of Own(), the times in seconds
@@ -47,7 +49,7 @@ class MovementGuard
   private:
 	struct Vehicle
 	{
-		double length{0.0};
+		double middle{0.0}; // of the vehicle along the train, the couplings as long as they may be [m]
 		std::optional<glm::dvec3> place; // none until its first state
 		std::optional<double> releasedAt; // while the player doesn't drive it
 		bool returned{false}; // driven again, and no state of it came since

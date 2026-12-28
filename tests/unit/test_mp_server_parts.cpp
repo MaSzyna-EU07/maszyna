@@ -321,6 +321,17 @@ TEST_CASE("mp_server: the movement of a train")
 		CHECK(guard.Check(std::vector{at("loco", 0.0, 0.0), at("wagon", 18.0, 0.0)}, 1.0) == good);
 		CHECK(guard.Check(std::vector{at("loco", 0.0, 0.0), at("wagon", 90.0, 0.0)}, 1.1) == refused);
 	}
+	SUBCASE("a vehicle the player was refused holds the others of the train apart")
+	{
+		std::vector<remote_vehicle_desc> const train{{"loco", "pkp", "", "eu07", false, 16.0}, {"taken", "pkp", "", "a", false, 40.0}, {"wagon", "pkp", "", "a", false, 20.0}};
+		std::vector<remote_vehicle_desc> const own{train[0], train[2]};
+		guard.SetConsist(own, 0.0, train);
+		for (int i = 0; i < 100; ++i)
+		{
+			CHECK(guard.Check(std::vector{at("loco", 0.0, 0.0), at("wagon", 58.0, 0.0)}, 0.5 * i) == good);
+		}
+		CHECK(guard.Check(std::vector{at("loco", 0.0, 0.0), at("wagon", 140.0, 0.0)}, 51.0) == refused);
+	}
 	SUBCASE("only the vehicles of the player count")
 	{
 		CHECK(guard.Own({at("loco", 0.0, 0.0), at("other", 0.0, 0.0)}).size() == 1);
@@ -414,7 +425,8 @@ TEST_CASE("mp_server: the messages of a game are read with their limits")
 		{"name":"b","basedir":"../pkp","typename":"eu07"}]})")};
 	REQUIRE(consist.has_value());
 	CHECK(consist->consist.size() == 1);
-	CHECK(consist->refusedVehicles == std::vector<std::string>{"a", "eu08", "b"});
+	CHECK(consist->consistRest.refused == std::vector<std::string>{"a", "eu08", "b"});
+	CHECK(consist->consistRest.train.size() == 4);
 
 	CHECK(RoomName("Sceneries\\TD.scn") == "td.scn");
 	CHECK(RoomName("td.scn") == "td.scn");

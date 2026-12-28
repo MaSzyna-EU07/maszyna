@@ -40,6 +40,8 @@ class sessionlobby_ui : public ui_layer
 	bool sought(scenery_desc const &Scenery) const;
 	void renderTrains();
 	void renderConnect();
+	// in the place of the button to connect, once a scenery was begun
+	void renderRestart(ImVec2 const &Size);
 	// what is still missing to connect, for the player; empty when nothing is
 	std::string missing() const;
 	void connect();

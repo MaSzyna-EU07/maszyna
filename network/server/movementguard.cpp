@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 
 #include "network/server/serverlimits.h"
 
@@ -46,7 +47,7 @@ double wayIn(double const seconds, double const speed)
 
 MovementGuard::MovementGuard() : reach(slack) {}
 
-void MovementGuard::SetConsist(std::span<remote_vehicle_desc const> const consist, double const now)
+void MovementGuard::SetConsist(std::span<remote_vehicle_desc const> const consist, double const now, std::span<remote_vehicle_desc const> const train)
 {
 	for (auto &[name, vehicle] : vehicles)
 	{
@@ -58,13 +59,23 @@ void MovementGuard::SetConsist(std::span<remote_vehicle_desc const> const consis
 	for (auto const &description : consist)
 	{
 		auto &vehicle{vehicles[description.name]};
-		vehicle.length = description.length;
 		if (vehicle.releasedAt.has_value() && *vehicle.releasedAt < now)
 		{
 			vehicle.returned = true;
 			vehicle.away += now - *vehicle.releasedAt;
 		}
 		vehicle.releasedAt.reset();
+	}
+	double end{0.0};
+	// from its end, so that of two vehicles of one name the first counts, which is the one accepted
+	for (auto const &description : (train.empty() ? consist : train) | std::views::reverse)
+	{
+		double const half{0.5 * (description.length > 0.0 ? description.length : unknownLength)};
+		if (auto const vehicle{vehicles.find(description.name)}; vehicle != vehicles.end() && false == vehicle->second.releasedAt.has_value())
+		{
+			vehicle->second.middle = end + half;
+		}
+		end += 2.0 * half + couplerGap;
 	}
 	std::erase_if(vehicles, [now](auto const &entry) { return entry.second.releasedAt.has_value() && now - *entry.second.releasedAt > rememberedTime; });
 	if (vehicles.size() > rememberedVehicles)
@@ -115,15 +126,12 @@ MovementGuard::Verdict MovementGuard::Check(std::span<remote_vehicle_state const
 	return Verdict::good;
 }
 
-// the vehicles of a train are coupled: the centres of two next to each other can't be further apart than their lengths allow
+// the vehicles of a train are coupled: the middles of two can't be further apart than the lengths of both and of what is between them
+// allow
 bool MovementGuard::isOneTrain(std::span<remote_vehicle_state const> const states) const
 {
-	auto const halfLength{[this](remote_vehicle_state const &state) {
-		double const length{vehicles.at(state.name).length};
-		return 0.5 * (length > 0.0 ? length : unknownLength);
-	}};
-	return std::ranges::adjacent_find(states, [&halfLength](remote_vehicle_state const &first, remote_vehicle_state const &second) {
-		       return glm::distance(first.pos, second.pos) > halfLength(first) + halfLength(second) + couplerGap;
+	return std::ranges::adjacent_find(states, [this](remote_vehicle_state const &first, remote_vehicle_state const &second) {
+		       return glm::distance(first.pos, second.pos) > std::abs(vehicles.at(first.name).middle - vehicles.at(second.name).middle);
 	       }) == states.end();
 }
 

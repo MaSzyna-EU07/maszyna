@@ -14,7 +14,6 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <utility>
 
-#include "network/mp_json.h"
 #include "network/server/credentials.h"
 #include "network/server/serverlimits.h"
 
@@ -54,7 +53,7 @@ bool readConsist(Json const &json, ClientMessage &message)
 	{
 		return false;
 	}
-	message.consist = wire::ReadConsist(*vehicles, &message.refusedVehicles);
+	message.consist = wire::ReadConsist(*vehicles, &message.consistRest);
 	return true;
 }
 

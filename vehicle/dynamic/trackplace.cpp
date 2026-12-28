@@ -47,6 +47,12 @@ bool TDynamicObject::PlaceAxles(std::array<AxlePlace, 2> const &Places)
         leave_track_list(*this);
         track->AddDynamicObject(this);
     }
+    // the body goes with the axles; that of another player's vehicle is where its player says (set_remote_transform()), and one off the
+    // track lies on the ground
+    if (false == is_remote_mp && false == physics->OffTrack.active())
+    {
+        place_by_axles();
+    }
     // the gaps between the couplers and the searches for neighbours go by it
     physics->SetLoc({-vPosition.x, vPosition.z, vPosition.y});
     return true;
@@ -123,4 +129,18 @@ bool TDynamicObject::Show()
     }
     bEnabled = true;
     return true;
+}
+
+bool TDynamicObject::ShowAt(std::array<AxlePlace, 2> const &Places)
+{
+    hiddenPlaces = Places;
+    if (hidden && false == is_remote_mp)
+    {
+        // it stands there, on the track: neither its speed nor its way off the track is from that place
+        physics->SetV(0.0);
+        physics->Vel = 0.0;
+        physics->OffTrack.reset();
+        m_offtrackplaced = false;
+    }
+    return Show();
 }

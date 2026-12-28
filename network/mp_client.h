@@ -129,6 +129,11 @@ public:
 	// whether a session is on, in which a train goes only by driving: the functions of the debug mode which move it elsewhere ask,
 	// and the player is told. the server refuses such a move, and after a few disconnects the player
 	bool RefuseMove();
+	// whether a session is on, in which the game isn't saved: the trains the others drive aren't the scenery's here. the player is told
+	bool RefuseSave();
+	// whether the switches and signals aren't this player's to change now: they are the dispatchers', whose changes have to reach the
+	// others too, so not while the line to the server is down. the dispatcher is told
+	bool RefuseSignalChange();
 	TDynamicObject *passenger_target() const noexcept { return m_passenger_vehicle; }
 	bool is_vehicle_driven_by_remote(TDynamicObject const *v) const;
 

@@ -1165,10 +1165,8 @@ public:
     // removed (vehicle_table::erase_disabled() passes it by) and keeps its driver and its lights. Show() brings it back there
     void Hide();
     bool Show();
-    // Show() at the Places rather than where it was hidden
-    bool ShowAt( std::array<AxlePlace, 2> const &Places ) {
-        hiddenPlaces = Places;
-        return Show(); }
+    // Show() at the Places rather than where it was hidden, standing there
+    bool ShowAt( std::array<AxlePlace, 2> const &Places );
     bool IsHidden() const {
         return hidden; }
     // whether Show() would put it back on the Track

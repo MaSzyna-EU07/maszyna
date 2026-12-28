@@ -48,9 +48,14 @@ bool ReadClampedInt(nlohmann::json const &obj, char const *key, int &out, int mi
 void ReadSeq(nlohmann::json const &obj, std::int64_t &out);
 bool ReadPosition(nlohmann::json const &obj, glm::dvec3 &out);
 
-// the vehicles which can be shown. refused, when given: the names of those left out, without a name of their own in the consist or
-// with a path the games don't take
-std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, std::vector<std::string> *refused = nullptr);
+// what came beside the vehicles of a consist which can be shown
+struct ConsistRest
+{
+	std::vector<std::string> refused; // the names of those left out: without a name of their own in the consist, or with a path the games don't take
+	std::vector<remote_vehicle_desc> train; // all of them in their order, those left out too
+};
+// the vehicles which can be shown
+std::vector<remote_vehicle_desc> ReadConsist(nlohmann::json const &vehicles, ConsistRest *rest = nullptr);
 std::vector<remote_vehicle_state> ReadStates(nlohmann::json const &vehicles);
 nlohmann::json ConsistJson(std::span<remote_vehicle_desc const> consist);
 nlohmann::json StatesJson(std::span<remote_vehicle_state const> states);

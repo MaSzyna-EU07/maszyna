@@ -54,6 +54,16 @@ ImU32 colour_of(glm::vec3 const &Colour)
 	return ImGui::ColorConvertFloat4ToU32(ImVec4{Colour.r, Colour.g, Colour.b, Global.UIBgOpacity});
 }
 
+// the event of a switch or a signal, in a session for the other players too. the line may have dropped since the window was opened
+void launch_event(command_relay const &Relay, std::string const &Name)
+{
+	if (auto &mp = network::mp_client::instance(); !mp.RefuseSignalChange())
+	{
+		Relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Name);
+		mp.send_dispatcher_event(Name);
+	}
+}
+
 // the lines of the paths put into the draw list as runs of points: a run goes on while its segments join, leaves out the points
 // closer than a pixel to the last one it kept, and ends where a segment lies off the surface
 class path_painter
@@ -510,7 +520,9 @@ void ui::map_panel::render_session_note() const
 	auto const &mp = network::mp_client::instance();
 	if (!mp.is_active())
 		return;
-	if (!mp.has_dispatchers())
+	if (mp.is_dispatcher() && !mp.is_authenticated())
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.25f, 1.0f), "%s", STR_C("There is no connection to the server: the switches and signals can't be changed until it's back."));
+	else if (!mp.has_dispatchers())
 		ImGui::TextDisabled("%s", STR_C("No dispatcher in the room: your changes of the switches and signals stay in your game."));
 	else if (mp.is_dispatcher())
 		ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s", STR_C("Dispatcher: your changes of the switches and signals reach all the players."));
@@ -621,7 +633,7 @@ void ui::map_panel::point_at_objects(glm::vec3 const &world_pos)
 		return;
 	}
 	// the switches and signals are the dispatcher's while there is one
-	if (auto const &mp = network::mp_client::instance(); mp.is_active() && mp.has_dispatchers() && !mp.is_dispatcher())
+	if (network::mp_client::instance().RefuseSignalChange())
 		return;
 	if (objects.size() > 1)
 		register_popup(std::make_unique<ui::disambiguation_popup>(*this, std::move(objects)));
@@ -859,8 +871,7 @@ void ui::semaphore_window::render_content()
 
 		if (ImGui::Button(data_name_to_utf8(displayname).c_str()))
 		{
-			m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &item->name());
-			network::mp_client::instance().send_dispatcher_event(item->name());
+			launch_event(m_relay, item->name());
 		}
 	}
 }
@@ -888,8 +899,12 @@ void ui::semaphore_window::render_lamp(TAnimModel &model, int const Lamp) const
 		if (level >= 3.0f)
 			level = 0.0f;
 
-		m_relay.post(user_command::setlight, (double)Lamp, level, GLFW_PRESS, 0, glm::vec3(0.0f), &model.name());
-		network::mp_client::instance().send_dispatcher_light(model.name(), Lamp, level);
+		// the line may have dropped since the window was opened
+		if (auto &mp = network::mp_client::instance(); !mp.RefuseSignalChange())
+		{
+			m_relay.post(user_command::setlight, (double)Lamp, level, GLFW_PRESS, 0, glm::vec3(0.0f), &model.name());
+			mp.send_dispatcher_light(model.name(), Lamp, level);
+		}
 	}
 
 	ImGui::PopStyleColor(2);
@@ -913,15 +928,13 @@ void ui::launcher_window::render_content()
 
 	if (ImGui::Button(open_label.c_str()))
 	{
-		m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->first_event->name());
-		network::mp_client::instance().send_dispatcher_event(m_switch->first_event->name());
+		launch_event(m_relay, m_switch->first_event->name());
 		ImGui::CloseCurrentPopup();
 	}
 
 	if (ImGui::Button(close_label.c_str()))
 	{
-		m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->second_event->name());
-		network::mp_client::instance().send_dispatcher_event(m_switch->second_event->name());
+		launch_event(m_relay, m_switch->second_event->name());
 		ImGui::CloseCurrentPopup();
 	}
 }
@@ -954,8 +967,7 @@ void ui::track_switch_window::render_content()
             continue;
         if (ImGui::Button(names[i].c_str()))
         {
-            m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->action[i]->name());
-            network::mp_client::instance().send_dispatcher_event(m_switch->action[i]->name());
+            launch_event(m_relay, m_switch->action[i]->name());
         }
         for (size_t j = 0; ImGui::IsItemHovered() && j < 4; j++) {
             // the two tracks the path goes between

@@ -133,9 +133,7 @@ void TTrackFollower::Detach()
 
 void TTrackFollower::Lift()
 {
-    if( pCurrentTrack != nullptr && false == probe ) {
-        pCurrentTrack->AxleCounter( -1, Owner );
-    }
+    CountOut();
     Detach();
 }
 
