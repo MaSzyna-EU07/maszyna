@@ -580,7 +580,7 @@ bool TerrainTool::renderChosenWater()
     if (ImGui::IsItemDeactivatedAfterEdit())
     {
         auto changed{water};
-        changed[waterSelected].level = waterSelectedLevel;
+        changed[waterSelected].move_to(waterSelectedLevel);
         streamer.water(std::move(changed));
     }
     item_tooltip("Height of the surface of the chosen water in metres, as the heights of the scenery go; changed once the dragging ends");
@@ -885,8 +885,8 @@ void TerrainTool::drawWater(OverlayPen const &Pen) const
     for (std::size_t i = 0; i < water.size(); ++i)
     {
         std::vector<glm::dvec3> outline;
-        for (auto const &point : water[i].outline)
-            outline.emplace_back(point.x, water[i].level, point.y);
+        for (std::size_t at = 0; at < water[i].outline.size(); ++at)
+            outline.emplace_back(water[i].outline[at].x, water[i].level_at(at), water[i].outline[at].y);
         Pen.polyline(outline, static_cast<int>(i) == waterSelected ? IM_COL32(120, 200, 255, 255) : IM_COL32(60, 120, 220, 160), true, static_cast<int>(i) == waterSelected ? 2.5f : 1.5f);
     }
 }

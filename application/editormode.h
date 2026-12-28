@@ -29,6 +29,12 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodesrk.h"
 #include "application/editormodeatp.h"
 #include "application/editormodekm.h"
+#include "application/editormodephotos.h"
+#include "application/editormodeverge.h"
+#include "editor/editorMapCatalogue.hpp"
+#include "application/editormodefrommap.h"
+#include "editor/editorWaterPlan.hpp"
+#include "editor/editorBridgePlan.hpp"
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
 #include "application/editorroadhistory.h"
@@ -102,6 +108,7 @@ class TDynamicObject;
 struct catenary_editor; // application/editormodecatenary.h
 struct power_editor; // application/editormodepower.h
 class screen_projection; // application/editorprojection.h
+class track_points; // editor/editorTrackPoints.hpp
 class RailMapTool; // application/editormoderails.h
 class RoadTool; // application/editormoderoad.h
 class TerrainTool; // application/editormodeterraintools.h
@@ -148,7 +155,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the commands of the table (editor/editorCommands.hpp): the scopes they work in now, run one, whether one can be run now and
 	// whether what it switches is on; a key pressed with the modifiers held runs the command it belongs to. returns: false if the
 	// command can't be run now (run_command), or no command has the key (command_key)
-	std::uint8_t command_scopes() const;
+	std::uint16_t command_scopes() const;
 	bool run_command(editor_commands::command const Id);
 	void undo_command();
 	void redo_command();
@@ -250,8 +257,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			// the models of the area as they stood before the step, with what was removed or moved since it was filled: the seed
 			// gives back the ones it was filled with, as they were placed
 			std::vector<fill_model> models;
+			// the same as the step left them, where some of the models changed by hand stayed; empty: as the area places them
+			std::vector<fill_model> laid;
 		};
 		std::optional<fill_change> fill;
+		std::optional<std::shared_ptr<VergeBook const>> verge; // the green strips changed too, these were the ones before
 		std::uint64_t serial{next_serial()}; // of each step made, for the revision of the history
 		static std::uint64_t next_serial()
 		{
@@ -1136,7 +1146,43 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	wms_adding m_wms_adding;
 	// the orthophoto and the WMS layers of the user's at the bottom of the layers window, with their settings
 	void render_base_layers();
+	void render_wms_list();
 	void render_wms_adding();
+	static void read_wms_service(wms_adding &Adding, std::string const &Url);
+	// GeoTools (application/editormodegeotools.cpp): the maps to show, picked by what they show, what's laid from their data, the photos,
+	// the green strips along the lines
+	enum class geotools_page
+	{
+		layers,
+		insert,
+		photos,
+		verge
+	};
+	geotools_page m_geotools_page{geotools_page::layers};
+	wms_adding m_wms_service; // the service whose layers are listed on the page of the layers
+	void choose_geotools_page(geotools_page Page);
+	void geotools_tools(std::vector<editor_tool_button> &Buttons);
+	void render_geotools_options();
+	void render_map_layers();
+	void render_map_set(std::size_t Index);
+	void render_map_service();
+	void render_map_service_layers(map_catalogue::Service const &Of, editor_orthophoto::service_info const &Info);
+	// Lowest: a service not shown yet goes under the others rather than over them
+	void turn_map_layers(char const *Url, char const *Title, std::string_view Layers, bool On, bool Lowest);
+	std::string fill_from_map(MapImport::Greenery const &Order);
+	std::size_t water_from_map(MapImport::Water const &Order);
+	// the stretches of a stream there is ground but no water on yet, joined to the water there is
+	void plan_stream(MapImport::Water::Shape const &Of, std::vector<water_plan::Plan> &Out);
+	std::optional<water_plan::Plan> plan_pond(MapImport::Water::Shape const &Of);
+	// the step of the ground within Reach of the line, the chunks of a coarser one than Most made finer first (0: left)
+	double ground_under(std::vector<glm::dvec2> const &Line, double Reach, float Most);
+	MapImport::BridgesMade bridges_from_map(MapImport::Bridges const &Order);
+	// returns: the points of the ground changed
+	std::vector<bridge_plan::GroundPoint> open_under_bridge(bridge_plan::Deck const &Deck, double Thickness, float WaterDepth, bridge_plan::Decks const &All, track_points const &InTheWay);
+	// the bridges made from the map selected, and once one is deleted the ground led over its place again, as before it was put up
+	std::vector<bridge_plan::Opening> bridges_selected() const;
+	void close_under_bridge(bridge_plan::Opening const &Of);
+	std::string tracks_from_map(std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within);
 	// the WMS layers as the settings have them, laid out by the origin and on the ground of the orthophoto, around the camera
 	void update_wms_layers();
 	// the ground the imagery is fitted onto, the same for the orthophoto and the WMS layers
@@ -1221,7 +1267,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the settings of the tool as an area, without its outline, id and label
 	fill_store::area fill_settings() const;
 	// the models the area is filled with, from its seed: the same each time for the same area. returns how many were placed
-	std::size_t place_fill_area(fill_store::area const &Area, std::size_t &Target, std::size_t &Unsupported);
+	// Again: put back as it was, also where a track or a road was laid since: the models which weren't there are taken away after
+	std::size_t place_fill_area(fill_store::area const &Area, std::size_t &Target, std::size_t &Unsupported, bool Again = false);
+	// the same of an area whose models are given one by one: those which stand already stay as they are
+	std::size_t place_fill_plants(fill_store::area const &Area, scene::layer_handle Layer);
 	std::vector<TAnimModel *> fill_area_models(std::string const &Id) const;
 	std::size_t erase_fill_area_models(std::string const &Id);
 	std::vector<glm::dvec3> m_fill_points; // outline vertices (world space) in click order
@@ -3836,6 +3885,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
 	std::shared_ptr<power_editor> m_power_editor;
 	bool m_power_open{false}; // the power lines are the field of work
+	bool m_geotools_open{false}; // the maps are
 	bool power_open() const override { return m_power_open; }
 	power_editor &power_tool();
 	void power_update(); // the hover and what's drawn over the view, each frame while it's the field of work
@@ -4486,6 +4536,56 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	AtpTool m_atp{*this, *this, *this};
 	track_ride m_ride;
 	minimap_tool m_minimap{*this, *this, m_ride};
+	FieldPhotosTool::Host field_photos_host();
+	FieldPhotosTool m_photos{field_photos_host()};
+	// the green strips along the lines (application/editormodevergeground.cpp)
+	VergeTool::Host verge_host();
+	std::vector<track_bed::Axis> verge_beds(VergeTool::Line const &Line) const;
+	VergeTool::Taken verge_taken(track_bed::Axis const &Along) const;
+	VergeTool::Taken verge_too_near(VergeTool::Line const &Line, VergeRoom const &Room);
+	VergeTool::Laid verge_lay(VergeTool::Order const &Order);
+	std::string verge_remove(std::string const &Id, bool Keep);
+	// the strips laid in the scenery, read with its terrain and saved with it
+	std::shared_ptr<VergeBook const> verge_book();
+	bool verge_save(std::string &Error);
+	// the change of the ground made since the last step becomes one of the history, the book as it was with it. The steps of the models
+	// after it are joined to it, so all of it is taken back at once
+	void verge_ground_step(std::shared_ptr<VergeBook const> Before);
+	// the models of the strip laid again, zone by zone: those moved, turned or scaled by hand stay, and none comes back where one was
+	// removed. Areas: those of the models by the zones, before and after
+	struct verge_planting
+	{
+		std::string strip; // its id: only its own areas are touched
+		std::vector<VergeCover> covers;
+		std::vector<verge::Plant> plants;
+		std::string label;
+		bool keep{true};
+	};
+	struct verge_planted
+	{
+		std::size_t left{0}; // changed by hand and left so
+		std::size_t skipped{0}; // over the most a strip has
+		std::size_t most{0};
+	};
+	verge_planted verge_plant(verge_planting const &Order, std::vector<std::string> &Areas);
+	// the parts of it: the models of an area taken away but for those changed by hand, whose places go to ByHand with the m round them
+	// where nothing new is planted; the plants added to the area, each one of the first Drawn of its templates; the area given the
+	// models of the zone, which come first among its templates: returns how many
+	fill_store::area verge_clear_plants(std::string const &Id, bool Keep, std::vector<std::pair<glm::dvec2, double>> &ByHand);
+	std::size_t verge_add_plants(fill_store::area &Area, std::vector<verge::Plant> const &Plants, std::size_t Drawn);
+	std::size_t verge_dress(fill_store::area &Area, VergeCover const &Cover) const;
+	std::vector<std::string> verge_templates(VergeCover::Models const &Models) const;
+	model_set_ref verge_set(VergeCover::Models const &Models) const;
+	std::string verge_check(std::string const &Id);
+	std::shared_ptr<VergeBook const> m_vergeBook{std::make_shared<VergeBook const>()};
+	std::shared_ptr<VergeBook const> m_vergeSaved; // as it's in the files
+	std::string m_vergeOf; // the folder of the terrain it was read from
+	verge::Palette m_vergePalette; // of the terrain, as the files were written with
+	bool m_vergeBroken{false}; // the files couldn't be read whole
+	std::string verge_describe(glm::dvec2 const &Plan);
+	VergeTool m_verge{verge_host()};
+	MapImport::Host map_import_host();
+	MapImport m_mapimport{map_import_host()};
 	// behind a pointer: a change of its header compiles only what uses the tool
 	std::unique_ptr<RailMapTool> m_railmap;
 	std::unique_ptr<RoadTool> roadTool;
@@ -4504,7 +4604,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::unique_ptr<TrackNameList> trackNames;
 	std::unique_ptr<ModelViewer> modelViewer;
 	void openModelView(); // eu07 -model: the model of the file alone at the origin, in place of a scenery
-	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap};
+	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap, &m_photos, &m_verge, &m_mapimport};
 
 	void infra_rebase();
 	void render_infra_search();

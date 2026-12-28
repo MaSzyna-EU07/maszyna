@@ -144,9 +144,9 @@ TEST_CASE("terrain description: a line of the file of patches which isn't a whol
 TEST_CASE("terrain description: what couldn't be read back isn't written") {
 	test::scratch_folder const folder{"manifest_degenerate"};
 	auto manifest{makeManifest()};
-	manifest.water.push_back({});
-	manifest.modifiers.push_back({});
-	manifest.patches.push_back({});
+	manifest.water.emplace_back();
+	manifest.modifiers.emplace_back();
+	manifest.patches.emplace_back();
 	manifest.patches.push_back(manifest.patches.front());
 	manifest.patches.back().outline.resize(2);
 	REQUIRE(heightmap::save_manifest(folder.root() / "terrain.yaml", manifest));

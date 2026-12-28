@@ -11,14 +11,16 @@
 #include "utilities/parser.h"
 
 #include <algorithm>
+#include <format>
 #include <memory>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
-TAnimModel *made(test::Model &Shape, std::string const &Name)
+TAnimModel *made(test::Model &Shape, std::string_view const Name)
 {
 	scene::node_data data;
 	data.name = Name;
@@ -83,6 +85,43 @@ std::vector<std::size_t> places(instance_table &Table, std::vector<TAnimModel co
 	std::vector<std::size_t> result;
 	std::ranges::transform(Models, std::back_inserter(result), [&Table](TAnimModel const *Model) { return Table.place_of(Model); });
 	return result;
+}
+
+// a region of the logic let go of (world.regions): its models leave the table, and the places of the others move; it's then loaded again,
+// some of its parts moved as they were. whether the list was right in between
+bool letGoAndLoaded(instance_table &Table, test::Model &Shape, std::size_t const Keeps)
+{
+	std::vector<TAnimModel *> leaving;
+	for (std::size_t place{0}; auto *model : Table.sequence())
+	{
+		if (model != nullptr && place % 4 == Keeps)
+			leaving.push_back(model);
+		++place;
+	}
+	auto const births{Table.births_of(leaving)};
+	auto const out{Table.take_out([&leaving](TAnimModel const *Model) { return std::ranges::find(leaving, Model) != leaving.end(); })};
+	for (auto const *model : out)
+		delete model; // NOSONAR: taken out of the table, which owned it
+	auto const same{keeps_the_same(Table) && places_right(Table)};
+	std::vector<TAnimModel *> back;
+	for (std::size_t index{0}; index < births.size(); ++index)
+	{
+		back.push_back(made(Shape, ""));
+		Table.insert(back.back());
+		if (index % 2 == 0)
+			back.back()->GetContainer("arm");
+	}
+	Table.settle(back, births);
+	return same;
+}
+
+void updateParts(instance_table &Table)
+{
+	for (auto const *model : Table.altered())
+	{
+		for (auto const &part : model->Animations())
+			part->UpdateModel();
+	}
 }
 
 } // namespace
@@ -165,7 +204,7 @@ TEST_CASE("altered models: the list is what a walk of the table gives, whatever 
 		switch (pick(10))
 		{
 		case 0:
-			table.insert(made(gate, step % 2 == 0 ? std::string{} : "later " + std::to_string(step)));
+			table.insert(made(gate, step % 2 == 0 ? std::string{} : std::format("later {}", step)));
 			break;
 		case 1:
 			if (auto *model{any()}; model != nullptr && table.sequence().size() > 20)
@@ -180,33 +219,8 @@ TEST_CASE("altered models: the list is what a walk of the table gives, whatever 
 				model->SkinSet(static_cast<int>(pick(4)) + 1, null_handle);
 			break;
 		case 4:
-		{
-			// a region of the logic let go of (world.regions): its models leave the table, and the places of the others move
-			auto const keeps{pick(4)};
-			std::vector<TAnimModel *> leaving;
-			for (std::size_t place{0}; auto *model : table.sequence())
-			{
-				if (model != nullptr && place % 4 == keeps)
-					leaving.push_back(model);
-				++place;
-			}
-			auto const births{table.births_of(leaving)};
-			auto const out{table.take_out([&leaving](TAnimModel const *Model) { return std::ranges::find(leaving, Model) != leaving.end(); })};
-			for (auto const *model : out)
-				delete model; // NOSONAR: taken out of the table, which owned it
-			same = keeps_the_same(table) && places_right(table);
-			// and loaded again, some of its parts moved as they were
-			std::vector<TAnimModel *> back;
-			for (std::size_t index{0}; index < births.size(); ++index)
-			{
-				back.push_back(made(gate, ""));
-				table.insert(back.back());
-				if (index % 2 == 0)
-					back.back()->GetContainer("arm");
-			}
-			table.settle(back, births);
+			same = letGoAndLoaded(table, gate, pick(4));
 			break;
-		}
 		case 5:
 			if (auto *model{any()}; model != nullptr)
 				moves(*model, step % 2 == 0 ? "arm" : "leg", 45.f, 2.0);
@@ -225,11 +239,7 @@ TEST_CASE("altered models: the list is what a walk of the table gives, whatever 
 			}
 			break;
 		default:
-			for (auto const *model : table.altered())
-			{
-				for (auto const &part : model->Animations())
-					part->UpdateModel();
-			}
+			updateParts(table);
 			break;
 		}
 		// one read anew has no changed skin, yet stays on the list: the walk is a part of it then

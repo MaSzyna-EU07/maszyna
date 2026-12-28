@@ -25,7 +25,7 @@ struct node {
 	std::uint32_t Owner() const { return owner; }
 	void Owner(std::uint32_t const Value) { owner = Value; }
 	node_data const &data() const { return values; }
-	bool merge(node &Other) {
+	bool merge(node const &Other) {
 		if (owner != Other.owner || (owner != 0 && values.geometry != 0) || values.material != Other.values.material)
 			return false;
 		values.vertices += Other.values.vertices;

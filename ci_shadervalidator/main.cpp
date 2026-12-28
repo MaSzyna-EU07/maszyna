@@ -320,10 +320,20 @@ bool check_vk14(std::string const &Name)
 	return suc;
 }
 
-bool is_stage(std::filesystem::path const &Path)
+bool is_stage(std::string const &Name)
 {
-	auto const ext = Path.extension();
+	auto const ext = std::filesystem::path{Name}.extension();
 	return (ext == ".frag" || ext == ".geom" || ext == ".vert" || ext == ".comp");
+}
+
+// whether every shader is in one place only: the game takes the one of shaders/common/ where the directory of the renderer has a
+// file of the same name, which would then be there for nothing
+bool check_places(gfx::shader_api const Api, std::string const &Directory)
+{
+	auto const unused{gfx::UnusedShadersNote(Api, Directory)};
+	if (false == unused.empty())
+		std::cout << "== " << unused << std::endl;
+	return unused.empty();
 }
 
 // whether glslangValidator compiles a shader for the vulkan environment
@@ -479,13 +489,16 @@ int main(int argc, char *argv[])
 			failed.push_back(directory);
 			continue;
 		}
-		std::vector<std::string> names;
-		for (auto &f : std::filesystem::directory_iterator(directory))
-			if (f.is_regular_file() && is_stage(f.path()))
-				names.push_back(f.path().filename().string());
-		std::sort(names.begin(), names.end());
-		for (auto const &name : names)
+		if (false == check_places(api, directory))
 		{
+			suc = false;
+			failed.push_back(directory);
+		}
+		// those of shaders/common/ too, each compiled for both renderers
+		for (auto const &name : gfx::ShaderSourceNames(api, directory))
+		{
+			if (false == is_stage(name))
+				continue;
 			auto const label{std::string(api == gfx::shader_api::opengl46 ? "ogl46/" : "vk14/") + name};
 			std::cout << "== validating shader " << label << ": " << std::flush;
 			bool ok{false};

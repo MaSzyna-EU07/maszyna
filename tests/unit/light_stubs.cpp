@@ -8,7 +8,9 @@
 #include "scenery_stubs.h"
 
 #include "model/AnimModel.h"
+#include "rendering/common/cabprobe.h"
 #include "rendering/common/moths.h"
+#include "rendering/common/screenreflections.h"
 #include "simulation/simulation.h"
 #include "utilities/Timer.h"
 #include "vehicle/DynObj.h"
@@ -37,6 +39,18 @@ double &test::simulation_time()
 }
 double Timer::GetTime() { return test::simulation_time(); }
 
+double &test::vehicle_speed()
+{
+	static double speed{0.0};
+	return speed;
+}
+
+glm::dvec3 &test::vehicle_movement()
+{
+	static glm::dvec3 movement{0.0};
+	return movement;
+}
+
 namespace simulation
 {
 
@@ -50,11 +64,16 @@ TTrackFollower::~TTrackFollower() = default;
 TAnim::~TAnim() = default;
 TDynamicObject::~TDynamicObject() = default; // for the table of the vehicles; the tests take theirs out of it, they are no objects
 TDimension const &TDynamicObject::Dimensions() const { // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
-	static TDimension const size{3.0, 15.0, 4.5};
+	return test::vehicle_size();
+}
+TDimension &test::vehicle_size()
+{
+	static TDimension size{3.0, 15.0, 4.5};
 	return size;
 }
 double TDynamicObject::radius() const { return 10.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
-double TDynamicObject::GetVelocity() const { return 0.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+double TDynamicObject::GetVelocity() const { return test::vehicle_speed(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+glm::dvec3 TDynamicObject::get_future_movement() const { return test::vehicle_movement(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 float TDynamicObject::CompartmentLightIntensity() const { return 0.5f; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 void TDynamicObject::ABuLittleUpdate(double const ObjSqrDist) { test::light_calls().push_back("vehicle set up at " + test::number(ObjSqrDist)); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 void TDynamicObject::TurnOff() { test::light_calls().emplace_back("vehicle put back"); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
@@ -82,8 +101,6 @@ float scene::shape_node::radius() // NOSONAR(cpp:S5817) signature from scene/sce
 
 TAnimModel::TAnimModel(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 float TAnimModel::radius_() const { return 5.f; }
-void TAnimModel::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TAnimModel::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TAnimModel::RaAnimate(unsigned int const Framestamp) { test::light_calls().push_back("instance " + name() + " animated in frame " + std::to_string(Framestamp)); } // NOSONAR(cpp:S5817) signature from model/AnimModel.h
 void TAnimModel::RaPrepare() { test::light_calls().push_back("instance " + name() + " set up"); } // NOSONAR(cpp:S5817) signature from model/AnimModel.h
 glm::mat4 const &TAnimModel::rotation_scale() { return m_rotationscale; } // NOSONAR(cpp:S5817) signature from model/AnimModel.h
@@ -147,6 +164,18 @@ std::vector<catenary_arcing::arc> &test::catenary_arcs()
 	return arcs;
 }
 std::vector<catenary_arcing::arc> const &catenary_arcing::arcs() { return test::catenary_arcs(); }
+std::vector<catenary_arcing::spark> &test::catenary_sparks()
+{
+	static std::vector<catenary_arcing::spark> sparks;
+	return sparks;
+}
+std::vector<catenary_arcing::spark> const &catenary_arcing::sparks() { return test::catenary_sparks(); }
+std::size_t &test::catenary_revision()
+{
+	static std::size_t revision{0};
+	return revision;
+}
+std::size_t catenary_arcing::revision() { return test::catenary_revision(); }
 catenary_arcing::settings const &catenary_arcing::parameters()
 {
 	static settings const defaults;
@@ -155,6 +184,10 @@ catenary_arcing::settings const &catenary_arcing::parameters()
 
 namespace gfx
 {
+
+// what the shading reads of the view and of the probe of its cab (test_sceneblock.cpp)
+void screen_reflections::clear(gl::scene_ubs &) { test::light_calls().emplace_back("screen reflections cleared"); }
+void cab_probe::clear_scene(gl::scene_ubs &) { test::light_calls().emplace_back("cab probe cleared"); }
 
 moths &Moths()
 {

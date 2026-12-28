@@ -32,7 +32,7 @@ std::vector<std::string> unit_tests_logged_lines();
 
 // the serializer the records are put into the simulation with: the tests make the objects without it
 void world_load_logic::AddEvent(world_load::Context &, basic_event *Event) {
-	delete Event;
+	std::unique_ptr<basic_event> const ended{Event};
 }
 void world_load_logic::AddMemoryCell(world_load::Context &, scene::node_data const &, MemCellWords const &, world_load::Origin const &) {
 	// no simulation
@@ -488,7 +488,7 @@ TEST_CASE("a putvalues event made of its record in a turned and scaled include i
 	}
 	// the place in the include turned by a quarter and stretched along it isn't the one the include merely moves
 	scene::scratch_data moved;
-	moved.location.offset.push({100.0, 5.0, 200.0});
+	moved.location.offset.emplace(100.0, 5.0, 200.0);
 	scene::scratch_data turned;
 	place(turned, {100.0, 5.0, 200.0}, {0.f, 90.f, 0.f}, {1.f, 1.f, 2.f});
 	std::vector<std::string> log;

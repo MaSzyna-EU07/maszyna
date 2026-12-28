@@ -230,7 +230,7 @@ std::string CountText(std::size_t const shown, std::size_t const all) {
 	return shown == all ? std::format("{}", all) : Format("{} of {}", shown, all);
 }
 
-std::string CutMiddle(std::string_view const text, float const width, std::function<float(std::string_view)> const &measure) {
+std::string CutMiddle(std::string_view const text, float const width, function_ref<float(std::string_view)> const measure) {
 	if (measure(text) <= width)
 		return std::string{text};
 	// the most letters which fit, more of them from the end: a path ends with the name of its file

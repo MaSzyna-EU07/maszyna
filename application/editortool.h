@@ -179,7 +179,8 @@ enum class WorkArea
 	terrain,
 	catenary, // the catenary tool of the tracks, as a field of work of its own
 	models,   // the EU07M models of the scenery and of the vehicles
-	power     // the power lines (energetyka), by their voltage: nN, SN, WN
+	power,    // the power lines (energetyka), by their voltage: nN, SN, WN
+	geotools  // the maps: their layers, what's laid from their data, the photos taken in the field
 };
 
 // a key and what it does now, for the hints at the bottom of the view

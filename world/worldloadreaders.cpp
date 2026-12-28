@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "simulation/simulationstateserializer.h"
 #include "utilities/Globals.h"
+#include "utilities/transparenthash.h"
 #include "world/TractionTail.h"
 #include "world/catenary_scene.h"
 #include "world/worldloadscenario.h"
@@ -683,7 +684,7 @@ private:
 
 	std::mutex mutex;
 	std::condition_variable queued;
-	std::unordered_set<std::string> named;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> named;
 	std::deque<std::string> models;
 	bool stop{false};
 	// last, so that they're joined before what they use goes

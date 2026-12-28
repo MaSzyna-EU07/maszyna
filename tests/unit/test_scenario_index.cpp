@@ -22,7 +22,7 @@
 namespace {
 
 // a scenario with a trainset of its own, the maps it includes, and two files of consists, one included twice
-std::string const scenario{"//$n Test scenario\n"
+std::string const testScenario{"//$n Test scenario\n"
                            "//$d The first line\n"
                            "//$d The second line\n"
                            "//$i test.jpg\n"
@@ -59,7 +59,7 @@ std::string const consists{"// the consists\r\n"
 std::string const gone{"trainset Gone1 Track_D 1 0\nnode -1 0 Gone dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
 
 std::map<std::string, std::string, std::less<>> const files{
-    {"test.scn", scenario}, {"maps/track.scm", "node -1 0 rail track normal 100 1.435 0.2 10 20 0 1 flat vis none\n"}, {"maps/consists.scm", consists}, {"maps/nothing.scm", "// nothing\n"}};
+    {"test.scn", testScenario}, {"maps/track.scm", "node -1 0 rail track normal 100 1.435 0.2 10 20 0 1 flat vis none\n"}, {"maps/consists.scm", consists}, {"maps/nothing.scm", "// nothing\n"}};
 
 bool readFile(std::string const &name, std::string &bytes) {
 	if (auto const found{files.find(name == "maps/Consists.scm" ? std::string{"maps/consists.scm"} : name)}; found != files.end()) {
@@ -178,7 +178,7 @@ TEST_CASE("the launcher reads of a file what the index holds of it") {
 
 	// the scenario file, and the file of consists as a scenario of its own, for the launcher to read
 	test::scratch_folder const folder{"scenario_index_launcher"};
-	folder.write("scenery/test.scn", scenario);
+	folder.write("scenery/test.scn", testScenario);
 	folder.write("scenery/consists.scn", consists);
 	ui::vehicles_bank bank;
 	scenery_scanner scanner{bank};
@@ -186,8 +186,8 @@ TEST_CASE("the launcher reads of a file what the index holds of it") {
 		WorkingFolder const working{folder.root()};
 		scanner.scan();
 	}
-	REQUIRE(scanner.scenarios.size() == 2);
-	auto const &scanned{scanner.scenarios[1]};
+	REQUIRE(scanner.Scenarios().size() == 2);
+	auto const &scanned{scanner.Scenarios()[1]};
 	CHECK(scanned.path == std::filesystem::path{"test.scn"});
 	CHECK(scanned.name == "Test scenario");
 	CHECK(scanned.description == "The first line\nThe second line\n");
@@ -196,30 +196,30 @@ TEST_CASE("the launcher reads of a file what the index holds of it") {
 	REQUIRE(scanned.links.size() == 1);
 	CHECK(scanned.links[0] == std::pair<std::string, std::string>{"inne/test/opis.txt", " The description"});
 	checkScanned(scanned.trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin(), index.trainsets.begin() + 1));
-	checkScanned(scanner.scenarios[0].trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin() + 1, index.trainsets.end()));
+	checkScanned(scanner.Scenarios()[0].trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin() + 1, index.trainsets.end()));
 }
 
 TEST_CASE("the launcher lists the scenarios of one group together, whatever the line ends of their files") {
 	std::string crlf;
-	for (auto const character : scenario)
+	for (auto const character : testScenario)
 		crlf += character == '\n' ? std::string{"\r\n"} : std::string{character};
 	test::scratch_folder const folder{"scenario_index_line_ends"};
 	folder.write("scenery/crlf.scn", crlf);
-	folder.write("scenery/lf.scn", scenario);
+	folder.write("scenery/lf.scn", testScenario);
 	ui::vehicles_bank bank;
 	scenery_scanner scanner{bank};
 	{
 		WorkingFolder const working{folder.root()};
 		scanner.scan();
 	}
-	REQUIRE(scanner.scenarios.size() == 2);
-	REQUIRE(scanner.categories.size() == 1);
-	CHECK(scanner.categories.begin()->first == "Tests");
-	CHECK(scanner.categories.begin()->second.size() == 2);
+	REQUIRE(scanner.Scenarios().size() == 2);
+	REQUIRE(scanner.Categories().size() == 1);
+	CHECK(scanner.Categories().begin()->first == "Tests");
+	CHECK(scanner.Categories().begin()->second.size() == 2);
 
 	// the rest of what the lines say is the same too
-	auto const &first{scanner.scenarios[0]};
-	auto const &second{scanner.scenarios[1]};
+	auto const &first{scanner.Scenarios()[0]};
+	auto const &second{scanner.Scenarios()[1]};
 	CHECK(first.name == second.name);
 	CHECK(first.description == second.description);
 	CHECK(first.image_path == second.image_path);
@@ -240,10 +240,10 @@ TEST_CASE("the launcher keeps the empty lines of a description, whatever the lin
 		WorkingFolder const working{folder.root()};
 		scanner.scan();
 	}
-	REQUIRE(scanner.scenarios.size() == 2);
-	CHECK(scanner.scenarios[0].description == "The first paragraph\n\nThe second one\n");
-	CHECK(scanner.scenarios[1].description == "The first paragraph\n\nThe second one\n");
-	CHECK(scanner.scenarios[0].name.empty());
+	REQUIRE(scanner.Scenarios().size() == 2);
+	CHECK(scanner.Scenarios()[0].description == "The first paragraph\n\nThe second one\n");
+	CHECK(scanner.Scenarios()[1].description == "The first paragraph\n\nThe second one\n");
+	CHECK(scanner.Scenarios()[0].name.empty());
 }
 
 TEST_CASE("a file of consists that isn't there keeps its trainsets from the index written before") {
@@ -254,7 +254,7 @@ TEST_CASE("a file of consists that isn't there keeps its trainsets from the inde
 		bytes = gone;
 		return true;
 	}};
-	std::string renamed{scenario};
+	std::string renamed{testScenario};
 	renamed.replace(renamed.find("maps/gone.scm"), 13, "MAPS\\Gone.scm");
 	auto const before{[&withGone, &renamed](std::string const &name, std::string &bytes) {
 		if (name != "test.scn")
@@ -302,11 +302,11 @@ TEST_CASE("the file of the index is read back, a later key passed over and a new
 }
 
 TEST_CASE("the names of the logic go through both forms of the index, and not into the text a starter reads") {
-	using scenario_index::NameKind;
+	using enum scenario_index::NameKind;
 	scenario_index::Index index;
 	REQUIRE(scenario_index::Make("test.scn", readFile, {"maps/track.scm"}, nullptr, index).empty());
-	index.names = {{NameKind::track, "t1", 0x80001234ull}, {NameKind::memoryCell, "cell_a", 0}, {NameKind::model, "sem1", 7, true},
-	               {NameKind::sound, "horn", 8}, {NameKind::event, "ev:1", 9}, {NameKind::launcher, "l1", 10}, {NameKind::traction, "p1", 11}};
+	index.names = {{track, "t1", 0x80001234ULL}, {memoryCell, "cell_a", 0}, {model, "sem1", 7, true},
+	               {sound, "horn", 8}, {event, "ev:1", 9}, {launcher, "l1", 10}, {traction, "p1", 11}};
 
 	scenario_index::Index decoded;
 	REQUIRE(scenario_index::Decode(scenario_index::Bytes(index), decoded).empty());
@@ -350,7 +350,7 @@ std::map<std::string, std::string, std::less<>> assignmentTexts(std::string cons
 	return texts;
 }
 
-std::shared_ptr<ui::vehicle_desc> vehicleWithSkin(ui::vehicles_bank &bank, std::string const &path, std::string const &name) {
+std::shared_ptr<ui::vehicle_desc> vehicleWithSkin(ui::vehicles_bank &bank, std::string const &path, std::string_view const name) {
 	auto vehicle{std::make_shared<ui::vehicle_desc>()};
 	vehicle->path = std::filesystem::path{path};
 	auto skin{std::make_shared<ui::skin_set>()};
@@ -368,8 +368,8 @@ scenery_desc scannedScenario(ui::vehicles_bank &bank, std::string const &text) {
 	scenery_scanner scanner{bank};
 	WorkingFolder const working{folder.root()};
 	scanner.scan();
-	REQUIRE(scanner.scenarios.size() == 1);
-	return scanner.scenarios.front();
+	REQUIRE(scanner.Scenarios().size() == 1);
+	return scanner.Scenarios().front();
 }
 
 } // namespace

@@ -127,11 +127,12 @@ entry.
 |---|---|---|
 | `gfx.antialiasing dlss/dlaa` | | NVIDIA DLSS of the Vulkan renderer: the scene of the main window drawn at `gfx.buffer.percent` of the window with one sample, the jitter of `taa` (more offsets the smaller the image: 8 for each pixel of the window) and anti-aliased and upscaled to the window by DLSS. `dlaa` is DLSS at the full size of the window whatever `gfx.buffer.percent` says. Needs a build with `WITH_DLSS`, a GeForce RTX and its driver; otherwise, and with OpenGL, `taa` is taken at the start (the log says why). Should DLSS fail later, the scene is stretched to the window without anti-aliasing (the negative bias of the mipmaps stays until the restart) |
 | `gfx.antialiasing fsr/fsraa` | | AMD FSR 3.1 of the Vulkan renderer, on any gpu: the same as `dlss` (the same inputs, jitter and exposure of the tonemapping), upscaled by FSR. `gfx.buffer.percent` is kept within 0.33..1.0 (the ratios of the quality modes of FSR, 1.0 to 3.0) and taken as it is; `fsraa` is FSR's native anti-aliasing at the full size of the window. Needs a build with `WITH_FSR` (Windows only) and `amd_fidelityfx_vk.dll` next to the program; otherwise, and with OpenGL, `taa` is taken at the start (the log says why). Should FSR fail later, the scene is stretched to the window without anti-aliasing. No frame generation |
-| `gfx.buffer.percent` | `1.0` | the size of the image the scene of the main window is drawn at, as a part of the size of the window (`0.5`: half its width and half its height; a value over 4 is taken as percents). With `dlss` it's kept within what the DLSS mode nearest to it takes (about 0.33..1.0) and upscaled by it, with `fsr` within 0.33..1.0; with the other modes the image is stretched to the window. Replaces `gfx.framebuffer.width` and `gfx.framebuffer.height`, which aren't read any more. Read at the start |
+| `gfx.buffer.percent` | `1.0` | the size of the image the scene of the main window is drawn at, as a part of the size of the window (`0.5`: half its width and half its height; a value over 4 is taken as percents). With `dlss` it's kept within what the DLSS mode nearest to it takes (about 0.33..1.0) and upscaled by it, with `fsr` within 0.33..1.0; with the other modes the image is stretched to the window. Replaces `gfx.framebuffer.width` and `gfx.framebuffer.height`, which aren't read any more. Read at the start; the image follows the size of the window when that changes later |
 | `gfx.dlss.preset default/j/k/l/m` | `default` | the preset of the DLSS model (the DLSS SDK 310 has these; `default` lets the library pick per mode) |
 | `gfx.dlss.autoexposure yes/no` | `no` | DLSS works the exposure out itself instead of being given the exposure of the tonemapping |
 | `gfx.dlss.lodbias` | `0` | added to the bias of the mipmaps of the textures of the scene with DLSS, `log2(drawn / window) - 1` (less negative against moiré, more for sharper textures) |
 | `gfx.dlss.developer yes/no` | `no` | the development library of DLSS (`ngx_dev/` next to the program): its indicator and the debug keys of the DLSS programming guide (Ctrl+Alt+F12 debug views, Ctrl+Alt+F9 jitter configurations) |
+| `gfx.upscaler.reactivemask yes/no` | `no` | DLSS and FSR (Vulkan) take less of the last frames where smoke, rain, glass, glow and water changed the picture: fewer trails, a little less smooth. Read at the start |
 | `gfx.framegeneration off/x2/x3/x4` | `off` | DLSS Frame Generation of the Vulkan renderer, with `dlss` or `dlaa`: one (`x2`) to three (`x4`) frames made by DLSS between two frames drawn, shown before the frame drawn and spaced over the time of a frame. Needs a GeForce RTX of the 40 series (`x2`) or the 50 series (`x3`, `x4`; a gpu which can't is given the most it can) and `nvngx_dlssg.dll` / `libnvidia-ngx-dlssg.so.<version>` next to the program; otherwise the frames aren't generated (the log says why). Turns on Reflex. The presents are spaced by the render thread (`gfx.vulkan.renderthread`); without it they go at once, which works with vsync. The motion blur is shortened as many times. On macOS 26 or later, on Apple silicon, with `metalfx`, the MetalFX frame interpolator makes one frame between two instead (`x3` and `x4` are taken as `x2`; `docs/macos.md`). Read at the start |
 | `gfx.reflex off/on/boost` | `off` | NVIDIA Reflex of the Vulkan renderer (`VK_NV_low_latency2`): the driver keeps the cpu from running ahead of the gpu, the main loop waits for it before the input of a frame; `boost` keeps the clocks of the gpu up too. On by itself with `gfx.framegeneration`. Read at the start |
 
@@ -142,7 +143,8 @@ git): `cmake -P tools/fetch_dlss_sdk.cmake` takes the headers and the libraries 
 with `nvngx_dlssg.dll` / `libnvidia-ngx-dlssg.so.<version>` of the frame generation, and the development libraries into
 `ngx_dev/`; a program copied elsewhere needs the libraries next to it. The velocities DLSS
 is given are those of `taa`, the sky (which has none drawn) gets the motion of the camera; animated parts of models other
-than wheels (gauges, levers, wipers) have no velocity of their own yet. The debug window of the Vulkan renderer shows the
+than wheels (gauges, levers, wipers), the smoke, the insects and the wires in the wind have no velocity of their
+own yet (the trees, the grass and the people animated by textures have). The debug window of the Vulkan renderer shows the
 mode and the sizes, and can turn the jitter offsets the other way (to check their direction) and drop the history.
 
 FSR needs the headers of the AMD FidelityFX SDK at build time: `cmake -P tools/fetch_fsr_sdk.cmake` takes the headers of its
@@ -562,6 +564,9 @@ are no longer loaded.
   particles grow by `s` metres of size for each metre they go through the air (a jet widens by about 0.3–0.5 per metre),
   on top of `size_change`, so they leave the exhaust as small as `min_size`/`max_size` (the size of the pipe) and widen
   as they rise; `fade_in: t` — they take `t` seconds to show up after they're born, instead of popping up at full opacity.
+  `max_particles: n` is the most particles one source has at a time, 500 without it and at most 8192, times
+  `gfx.smoke.fidelity`. A source which gives off more than its cap replaces its oldest ones, so a dense or a long
+  lived smoke needs a higher cap. The particles cost time, so not higher than the smoke needs.
 - **Rain and snow** are particles in three boxes around the camera (10, 24 and 60 metres), more of them the heavier the
   rain or snow (the overcast above 1). The drops and flakes fall, drift with the wind, the flakes flutter, and each is
   drawn as a streak of its motion against the camera: they slant when the train moves. They are lit like the smoke, so the
