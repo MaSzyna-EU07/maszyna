@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editorpowerwizard.h"
 #include "application/editormodeshared.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"

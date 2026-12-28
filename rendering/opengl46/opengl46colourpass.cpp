@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "rendering/common/vrview.h"
 #include "rendering/editoroverlay.h"
+#include "rendering/particles.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
@@ -101,6 +102,12 @@ void opengl46_renderer::renderColourPass(viewport_config &vp)
 
 	if (!Global.gfx_shadergamma)
 		glDisable(GL_FRAMEBUFFER_SRGB);
+
+	if (vp.main && (false == m_marked.parts.empty()))
+	{
+		markPart(vp, "highlight");
+		Render_highlight(vp, (vp.custom_backbuffer && vp.real_window) ? Global.fb_size : pass.targetSize);
+	}
 
 	renderUi(vp);
 

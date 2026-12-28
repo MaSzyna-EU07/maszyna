@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeometry.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "simulation/simulation.h"
+#include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/Track.h"
 

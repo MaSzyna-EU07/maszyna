@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "editor/editorFormat.hpp"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"

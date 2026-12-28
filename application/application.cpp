@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "simulation/memoryreport.h"
 #include "world/powerline_node.h"
 #include "simulation/simulationsounds.h"

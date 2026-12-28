@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46terrain.h"
 
 #include "rendering/opengl46/opengl46geometrybank.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <array>

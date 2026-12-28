@@ -54,6 +54,9 @@ void opengl46_renderer::walk_program(walk_shader const Program)
 	case pick_surface:
 		m_pick_surface_shader->bind();
 		break;
+	case pick_alpha:
+		m_highlight.alpha_program().bind();
+		break;
 	case line:
 		m_line_shader->bind();
 		break;

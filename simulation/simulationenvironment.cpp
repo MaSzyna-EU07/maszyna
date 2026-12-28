@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 
 #include "simulation/simulationsounds.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Timer.h"
 #include "world/windgust.h"
 #include "world/worldgeometry.h"

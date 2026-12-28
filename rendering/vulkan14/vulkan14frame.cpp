@@ -4103,7 +4103,7 @@ void vulkan14_renderer::drawArcingLines(std::span<gfx::basic_vertex const> const
 
 // a pass of the post-processing: the fragment shader over the whole of the target, reading the images and the exposure. false: it has
 // no pipeline, nothing was drawn
-bool vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass, unsigned const Repeated)
+bool vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass, unsigned const Repeated, vk14::blend_mode const Blend)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -4122,14 +4122,14 @@ bool vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 	{
 		vk14::barriers(commands, uses);
 	}
-	auto const pipeline{post_pipeline(Fragment, static_cast<int>(Target.desc().format))};
+	auto const pipeline{post_pipeline(Fragment, static_cast<int>(Target.desc().format), -1, Blend)};
 	if (pipeline == nullptr)
 	{
 		return false;
 	}
 	VkClearValue clear{};
 	auto attachment{attachment_info(Target.view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, clear)};
-	attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	attachment.loadOp = (Blend != vk14::blend_mode::none ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE);
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
 	rendering.renderArea = {{0, 0}, extent};
@@ -4994,6 +4994,10 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	{
 		render_cluster_heatmap(Index);
 	}
+	if (m_viewports[Index].main && (false == m_marked.parts.empty()))
+	{
+		render_highlight(Index);
+	}
 	vk14::barriers(commands, {vk14::use_of(*targets.output, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, sampled_access)});
 }
 
@@ -5073,7 +5077,7 @@ void vulkan14_renderer::presentTextureWindow(TextureWindow const &Window)
 
 // a pipeline of the post-processing: quad.vert with the fragment shader, to an image of the format. the copy to a window has the
 // colour encoded already (the output of the viewport is srgb, or encoded by the tonemapping with gfx.shadergamma)
-void *vulkan14_renderer::post_pipeline(char const *Fragment, int const Format, int const Encode)
+void *vulkan14_renderer::post_pipeline(char const *Fragment, int const Format, int const Encode, vk14::blend_mode const Blend)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -5089,6 +5093,7 @@ void *vulkan14_renderer::post_pipeline(char const *Fragment, int const Format, i
 	desc.colour_formats = {static_cast<VkFormat>(Format)};
 	auto const gamma{Encode >= 0 ? (Encode > 0) : Global.gfx_shadergamma};
 	desc.specialization = {gamma ? 1u : 0u, Global.gfx_shadowmap_enabled ? 1u : 0u, Global.gfx_envmap_enabled ? 1u : 0u, Global.gfx_postfx_motionblur_enabled ? 1u : 0u, 1u, Global.gfx_extraeffects ? 1u : 0u};
+	desc.blending = Blend;
 	desc.name = Fragment;
 	return reinterpret_cast<void *>(ctx.pipelines.get(desc));
 }

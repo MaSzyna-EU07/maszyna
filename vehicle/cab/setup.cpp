@@ -1459,6 +1459,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 		if (lookup != lights.end())
 		{
 			lookup->second.Load(Parser, DynamicObject);
+			m_controlmapper.place(Label, lookup->second.Model());
 			return true;
 		}
 	}
@@ -1481,6 +1482,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 			auto &button = Cabine[Cabindex].Button(-1); // pierwsza wolna lampka
 			button.Load(Parser, DynamicObject);
 			button.AssignBool(lookup->second);
+			m_controlmapper.place(Label, button.Model());
 			return true;
 		}
 	}
@@ -1989,6 +1991,7 @@ bool TTrain::initializeFloatGauge(cParser &Parser, std::string const &Label, int
 	auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 	gauge.Load(Parser, DynamicObject);
 	gauge.AssignFloat(value);
+	m_controlmapper.place(Label, gauge.SubModel);
 	return true;
 }
 
@@ -2021,6 +2024,7 @@ bool TTrain::initializePressureGauge(cParser &Parser, std::string const &Label, 
 	auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 	gauge.Load(Parser, DynamicObject, 0.1);
 	gauge.AssignDouble(value);
+	m_controlmapper.place(Label, gauge.SubModel);
 	return true;
 }
 
@@ -2039,6 +2043,7 @@ bool TTrain::initializeDoubleGauge(cParser &Parser, std::string const &Label, in
 	auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 	gauge.Load(Parser, DynamicObject);
 	gauge.AssignDouble(value);
+	m_controlmapper.place(Label, gauge.SubModel);
 	return true;
 }
 

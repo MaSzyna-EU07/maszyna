@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "physics/vehicle.h"
 #include <format>
 
@@ -38,6 +38,10 @@ void locale::init()
 	// and those of the window and the page of the timetable on a phone
 	if (std::fstream phone("lang/phone_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); phone.is_open())
 		while (parse_translation(phone));
+
+	// and those of the lesson of driving
+	if (std::fstream lesson("lang/lesson_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); lesson.is_open())
+		while (parse_translation(lesson));
 
 	WriteLog(std::format("translation: {} strings and {} plural strings loaded", strings(), plural_strings()));
 }

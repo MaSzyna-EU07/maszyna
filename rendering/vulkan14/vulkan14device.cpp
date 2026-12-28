@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14memory.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <cstring>
 #include <format>

@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/common/passprojection.h"
 #include "rendering/vulkan14/vulkan14commands.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <random>
 

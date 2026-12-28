@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // what is drawn in a pass besides the scenery and the vehicles: the sky, the grass, the insects, the snow, the particles, the
-// precipitation, the arcing of the catenary, the overlay of the editor
+// precipitation, the arcing of the catenary, the overlay of the editor, the glow around a part of the cab
 
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46renderer.h"
@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/precipitationcone.h"
 #include "rendering/editoroverlay.h"
 #include "rendering/opengl46/opengl46geometrybank.h"
+#include "rendering/particles.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/color.h"
@@ -26,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <iterator>
+#include <utility>
 
 bool opengl46_renderer::Render(world_environment const *Environment)
 {
@@ -417,4 +420,29 @@ void opengl46_renderer::Render_catenary_arcing()
 	::glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	::glEnable(GL_CULL_FACE);
 	::glPopMatrix();
+}
+
+void opengl46_renderer::Render_highlight(viewport_config &Viewport, glm::ivec2 const &Targetsize)
+{
+	glDebug("Render_highlight");
+
+	auto const highlight{std::exchange(m_marked, {})};
+	// there's no depth to read without the pipeline, and the window shows the view of an eye with a headset
+	if (!Viewport.msaa_fb || headsetRuns() || Global.bWireFrame)
+		return;
+	setup_matrices();
+	glm::ivec2 const size{Viewport.width, Viewport.height};
+	auto const area{marked_area(highlight, static_cast<float>(size.x) / static_cast<float>(std::max(size.y, 1)))};
+	if (false == area.has_value() || false == Resolved_Depth_Target(Viewport))
+		return;
+	Viewport.msaa_fb->blit_to(Viewport.clusters_depth_fb.get(), size.x, size.y, GL_DEPTH_BUFFER_BIT, GL_DEPTH_ATTACHMENT);
+	if (false == m_highlight.begin(*Viewport.clusters_depth_tex, size))
+		return;
+	setup_drawing(true);
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	scene_ubo->update(scene_ubs);
+	draw_marked(highlight);
+	std::ranges::copy(gfx::highlight_params(size, *area, highlight.strength), std::begin(model_ubs.param));
+	model_ubo->update(model_ubs);
+	m_highlight.finish(Targetsize);
 }

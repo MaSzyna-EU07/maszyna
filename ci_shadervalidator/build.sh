@@ -17,7 +17,7 @@
 # are made with unique names and removed afterwards.
 # Exit code is 0 when all shaders pass, 1 otherwise; failing shaders are listed at the end.
 #
-# The validator's own stdafx.h and utilities/{Globals,Logs}.h stand in for the game's headers: its directory comes first
+# The validator's own stdafx.h and utilities/{globalgraphics,Logs}.h stand in for the game's headers: its directory comes first
 # on the include path, before the repository root.
 set -e
 cd "$(dirname "$0")"

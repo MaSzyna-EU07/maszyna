@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Train.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "world/RailJoints.h"
@@ -1245,6 +1245,21 @@ editor_mode::selftest_result editor_mode::selftest_scene_include(std::string_vie
 // the keys and the events queued
 editor_mode::selftest_result editor_mode::selftest_scene_keys(std::string_view const command, std::istringstream &words)
 {
+	if (command == "geotools")
+	{
+		// the field of work of the maps with a page of it, and a ready set of the layers turned on or off by its number
+		int page{0};
+		int set{-1};
+		int on{1};
+		words >> page >> set >> on;
+		choose_work_area(work_area::geotools);
+		choose_geotools_page(static_cast<geotools_page>(std::clamp(page, 0, 3)));
+		if (auto const sets{map_catalogue::Sets()}; set >= 0 && set < static_cast<int>(sets.size()))
+			turn_map_layers(sets[set].url, sets[set].title, sets[set].layers, on != 0, false);
+		for (auto const &layer : EditorSettings.wms_layers())
+			WriteLog(std::format("SELFTEST geotools layer {} {} {}", layer.visible, layer.url, layer.layers));
+		return selftest_result::handled;
+	}
 	if (command == "key")
 	{
 		std::string key;

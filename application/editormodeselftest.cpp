@@ -119,6 +119,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   checkspans                           logs whether the text the scenery files hold at each node's place starts and ends it
 //   spread <track> <stop 0..2> <reach>   logs the paths the spread from the track takes
 //   newscenery                           the editor starts again with the wizard of a new scenery
+//   photos open|close|read <folder>|look <n>|over <0..1>|set|state  the field photos (Map, GeoTools): the window, a folder read, the view
+//                                        from a photo, the photo over the view, the pose taken from the camera; state logs them all
 //   mapstate                             logs the orthophoto, the top view and the //$o line of the scenery
 //   palette <0..3>                       the colours of the editor, not saved: 2 and 3 lay out the islands, 0 and 1 the docks
 //   docks                                logs the islands, the kept layout of the docks, the dock of each window of the editor and the free view

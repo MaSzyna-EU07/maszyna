@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/query.h"
 #include "rendering/opengl46/opengl46terrain.h"
 #include "rendering/opengl46/opengl46grass.h"
+#include "rendering/opengl46/opengl46highlight.h"
 #include "rendering/opengl46/opengl46sky.h"
 #include "rendering/opengl46/opengl46weather.h"
 #include "rendering/opengl46/opengl46exposure.h"
@@ -202,6 +203,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
         Camera_Projection_Matrix() const override { return m_colorpass.pass_camera.projection(); }
     glm::dvec3
         Camera_Position() const override { return m_colorpass.pass_camera.position(); }
+    void
+        Highlight( gfx::highlight const &Highlight ) override { m_marked = Highlight; }
     // maintenance methods
     void
         Update( double const Deltatime ) override;
@@ -662,6 +665,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// debug view: tints the finished image of the viewport with the cluster of every pixel. Target is the framebuffer
 	// holding the image (null for the default one), Targetsize its size
 	void Render_cluster_heatmap(viewport_config &vp, gl::framebuffer *Target, glm::ivec2 const &Targetsize);
+	// the glow around the part of the cab asked for (Highlight()), drawn over the finished image in the window
+	void Render_highlight(viewport_config &Viewport, glm::ivec2 const &Targetsize);
+	opengl46_highlight m_highlight;
 	// draws the cube shadow maps of the lamps which need it in this frame (the cab lamp: the cab)
 	void Render_local_shadows();
 	// draws the probe of the occupied cab when it needs it in this frame

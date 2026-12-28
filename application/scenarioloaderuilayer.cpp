@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/scenarioloaderuilayer.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "rendering/renderer.h"
 #include "utilities/translation.h"
 #include "application/uifonts.h"
@@ -246,8 +246,8 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 void scenarioloader_ui::render_()
 {
 	// one bar for all the stages of the loading: it never goes back
-	m_status.progress = std::max(m_status.progress, std::lerp(m_stagestart, m_stageend, std::clamp(m_progress, 0.f, 1.f)));
-	m_status.text = m_progresstext;
+	m_status.progress = std::max(m_status.progress, std::lerp(m_stagestart, m_stageend, std::clamp(progress(), 0.f, 1.f)));
+	m_status.text = progress_text();
 	if (m_thread != nullptr)
 	{
 		m_thread->Show(m_status);
@@ -267,7 +267,7 @@ void scenarioloader_ui::set_stage( float const Start, float const End )
 {
 	m_stagestart = Start;
 	m_stageend = End;
-	m_progress = 0.f;
+	set_progress(0.f, 0.f);
 }
 
 void scenarioloader_ui::begin()

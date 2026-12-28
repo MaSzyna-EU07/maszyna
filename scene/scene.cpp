@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 
 #include "simulation/simulation.h"
+#include "audio/sound.h"
+#include "world/Traction.h"
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
 #include "model/AnimModel.h"
@@ -3699,6 +3701,12 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
                     " \"" + Lines.m_name + "\"" )
             + " placed in location outside region bounds (" + to_string( Lines.m_data.area.center ) + ")" );
     }
+}
+
+bool
+basic_region::works_outside( sound_source const &Sound ) {
+
+    return Sound.range() <= 0.f;
 }
 
 void
