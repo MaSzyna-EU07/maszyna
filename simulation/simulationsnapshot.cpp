@@ -439,17 +439,18 @@ void record::settle() const
 		return Number;
 	};
 	auto const text_of = [&number](kind const Kind, std::string_view const Value) {
+		using enum kind;
 		switch (Kind)
 		{
-		case kind::whole:
+		case whole:
 			return std::to_string(number(Value, 0LL));
-		case kind::natural:
+		case natural:
 			return std::to_string(number(Value, 0ULL));
-		case kind::real:
+		case real:
 			return number_text(number(Value, 0.0));
-		case kind::single:
+		case single:
 			return number_text(number(Value, 0.f));
-		case kind::numbers:
+		case numbers:
 			return numbers_text(numbers_of(Value));
 		default:
 			return std::string(Value);

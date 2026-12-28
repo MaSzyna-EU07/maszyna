@@ -20,7 +20,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "tools/package/packagenames.h"
 #include "tools/package/packagescript.h"
-#include "utilities/transparenthash.h"
 
 // what helps to write a script: the words which can stand at a place, where a name is defined, what uses it, and the names nothing
 // has. a name is one of the script itself, of its package, or of the scenarios which use the file (ReadSceneryNames())
@@ -57,15 +56,13 @@ public:
 	std::vector<ScriptProblem> NameProblems(Script const &script) const;
 
 private:
-	using NamePlaces = std::unordered_map<std::string, std::vector<std::size_t>, transparent_string_hash, std::equal_to<>>;
-
 	std::shared_ptr<SceneryNames const> m_names;
 	std::function<bool(std::string const &)> m_package;
 	// the names the script defines, in small letters, with their places; read anew when it changed
-	mutable NamePlaces m_own;
+	mutable std::unordered_map<std::string, std::vector<std::size_t>> m_own;
 	mutable std::uint64_t m_ownOf{0};
 
-	NamePlaces const &own(Script const &script) const;
+	std::unordered_map<std::string, std::vector<std::size_t>> const &own(Script const &script) const;
 	// the names the statements refer to which nothing has
 	void addUnknown(Script const &script, std::vector<ScriptProblem> &problems) const;
 	void addNames(Script const &script, std::string const &written, std::vector<Completion> &words) const;

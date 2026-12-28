@@ -182,7 +182,7 @@ class MapRoadLayer
 	};
 	// what's told to the player
 	std::vector<Note> const &Notes() const { return m_notes; }
-	std::vector<road_node *> const &Made() const { return m_made; }
+	std::span<road_node const *const> Made() const { return m_made; }
 	// how many junctions were made, and m of road
 	std::size_t Junctions() const { return m_junctionsMade; }
 	double Length() const { return m_length; }
@@ -552,7 +552,7 @@ void MapImport::layRoads(Rectangle const &Within)
 }
 
 // where the rails run across a road just laid
-void MapImport::noteCrossings(std::span<road_node *const> const Roads)
+void MapImport::noteCrossings(std::span<road_node const *const> const Roads)
 {
 	for (auto const *road : Roads)
 	{
