@@ -31,8 +31,9 @@ struct State {
 	bool selected{false}; // its traction selector is on the genset
 	bool standing{false}; // the vehicle stands
 	bool stalled{false}; // it waits for the voltage with its pantographs up, or they have to stay down here
-	bool runnable{false}; // the genset has fuel and no fault
+	bool runnable{false}; // the genset has fuel and no fault, and every engine in multiple goes on without the wire
 	bool asked{false}; // it has been asked to start, by its switch or by the selector where it starts on its own
+	bool coasting{false}; // on a section run without power, where the wire is of no use
 	bool wire{false}; // there's a wire over the pantographs, up or down
 	bool voltage{false}; // the raised pantographs collect the voltage the vehicle needs
 };

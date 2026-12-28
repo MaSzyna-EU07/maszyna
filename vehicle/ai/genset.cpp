@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/aiwire.h"
+#include "vehicle/multipletraction.h"
 #include "vehicle/ai/internal.h"
 
 #include <algorithm>
@@ -89,6 +90,8 @@ void TController::control_genset( ai_power::stall const Stall ) {
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
     // where the pantographs have to stay down there's no voltage to wait for either
     state.stalled = Stall == no_wire || Stall == no_voltage || ( Stall == waiting && state.standing && ( fOverhead2 > 0.0 || iOverheadDown != 0 ) );
+    // there the vehicle would coast on the catenary, and on the genset it keeps its power
+    state.coasting = runsWithoutCurrent();
     state.wire = m_gensettakeover.HasTaken() && state.standing && is_wire_overhead();
 
     switch( m_gensettakeover.Look( state, ElapsedTime ) ) {
@@ -99,7 +102,7 @@ void TController::control_genset( ai_power::stall const Stall ) {
             mvControlling->GensetSwitch( true );
             break;
         }
-        case to_catenary: { switch_traction_source( false, state.voltage ? "the wire has voltage" : "the genset can't run" ); break; }
+        case to_catenary: { switch_traction_source( false, state.runnable ? "the wire has voltage" : "the genset can't run the train" ); break; }
         case none: { break; }
     }
     control_heating_on_genset();
@@ -169,6 +172,9 @@ void TController::switch_traction_source( bool const Genset, std::string_view co
 
 // running on the genset the driver has taken: the pantographs down, or up to try the wire over the standing vehicle
 void TController::control_pantographs_on_genset() {
+
+    // a player who has taken over may well raise them, to go back to the wire
+    if( false == aiControlled ) { return; }
 
     using enum driver_hint;
     if( m_gensettakeover.KeepsPantographsDown() ) {

@@ -30,7 +30,7 @@ TEST_CASE("genset takeover: a vehicle without a genset waits for the voltage as 
 	Driver driver;
 	auto state{stalled};
 	state.fitted = false;
-	for (auto now = 0.0; now < 600.0; now += 1.0) {
+	for (auto now = 0; now < 600; ++now) {
 		REQUIRE(driver.Look(state, now) == Step::none);
 	}
 	CHECK_FALSE(driver.HasTaken());
@@ -66,7 +66,7 @@ TEST_CASE("genset takeover: a genset selected by the scenery stays selected") {
 	auto state{on_genset};
 	state.wire = true;
 	state.voltage = true;
-	for (auto now = 0.0; now < 60.0; now += 1.0) {
+	for (auto now = 0; now < 60; ++now) {
 		REQUIRE(driver.Look(state, now) == Step::none);
 	}
 	CHECK_FALSE(driver.KeepsPantographsDown());
@@ -149,6 +149,28 @@ TEST_CASE("genset takeover: a dead wire is tried once at each stop") {
 	CHECK_FALSE(driver.KeepsPantographsDown());
 }
 
+TEST_CASE("genset takeover: at a stop on a section run without power the wire isn't tried") {
+	auto driver{taken()};
+	auto state{on_genset};
+	state.wire = true;
+	state.coasting = true;
+	CHECK(driver.Look(state, 10.0) == Step::none);
+	CHECK(driver.KeepsPantographsDown());
+	// nor is the voltage the pantographs still collect on their way down taken
+	state.voltage = true;
+	CHECK(driver.Look(state, 11.0) == Step::none);
+	SUBCASE("but a genset which can't run is of no use there either") {
+		state.runnable = false;
+		CHECK(driver.Look(state, 12.0) == Step::to_catenary);
+	}
+	SUBCASE("past the section it is") {
+		state.coasting = false;
+		state.voltage = false;
+		CHECK(driver.Look(state, 12.0) == Step::none);
+		CHECK_FALSE(driver.KeepsPantographsDown());
+	}
+}
+
 TEST_CASE("genset takeover: out of fuel, or with the selector moved by somebody else, it's an electric vehicle again") {
 	auto driver{taken()};
 	auto state{on_genset};
@@ -221,6 +243,47 @@ TEST_CASE("genset takeover: the voltage is looked for at the pantographs of the 
 	CHECK(state.voltage);
 	// the other way round there's no genset
 	CHECK_FALSE(genset_takeover::vehicle_state(pantographs, motorcar.physics()).fitted);
+}
+
+TEST_CASE("genset takeover: an engine in multiple which needs the wire keeps the train off the genset") {
+	using enum Coupling;
+	auto const locomotive{test::definition::fiz("e6act_v2/e6acta").set("BuffCoupl", "AllowedFlag", 255)};
+	auto const dual{test::definition{locomotive}.set("Power", "GensetPower", 370).set("Power", "GensetFuelCapacity", 100).set("AI", "GensetTakeover", "Yes")};
+	auto const runnable = [](test::consist &Train) { return genset_takeover::vehicle_state(Train[0].physics(), Train[0].physics()).runnable; };
+	auto const cable{coupler | brakeHose | control};
+	SUBCASE("one without a genset") {
+		test::consist train;
+		train.add(dual, 1);
+		train.add(locomotive, 0, cable);
+		CHECK_FALSE(runnable(train));
+	}
+	SUBCASE("the last of three") {
+		test::consist train;
+		train.add(dual, 1);
+		train.add(dual, 0, cable);
+		train.add(locomotive, 0, cable);
+		CHECK_FALSE(runnable(train));
+	}
+	SUBCASE("one fed by the high voltage line") {
+		test::consist train;
+		train.add(dual, 1);
+		train.add(locomotive, 0, cable | highVoltage);
+		CHECK(runnable(train));
+	}
+	SUBCASE("one hauled, not driven from the cab") {
+		test::consist train;
+		train.add(dual, 1);
+		train.add(locomotive, 0, coupler | brakeHose);
+		CHECK(runnable(train));
+	}
+	SUBCASE("one with a genset, as long as it has fuel") {
+		test::consist train;
+		train.add(dual, 1);
+		auto &second{train.add(dual, 0, cable).physics()};
+		CHECK(runnable(train));
+		REQUIRE(second.GensetFuel(0.0));
+		CHECK_FALSE(runnable(train));
+	}
 }
 
 TEST_CASE("genset takeover: a genset is asked to start by its switch, or by the selector where it starts on its own") {

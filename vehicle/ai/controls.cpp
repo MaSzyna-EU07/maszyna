@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakingcurve.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
+#include "vehicle/multipletraction.h"
 #include "vehicle/lightenginebrake.h"
 #include "vehicle/signalpassing.h"
 #include "vehicle/timetableservice.h"
@@ -701,12 +702,7 @@ bool TController::IncSpeed()
 		}
         break;
     case TEngineType::ElectricInductionMotor:
-        if( mvControlling->ShuntDriveOn() ) {
-            // left on by a player: in the shunting mode of the drive (ShuntVmax) a train gets nowhere
-            mvControlling->CurrentSwitch( false );
-        }
-        if( mvControlling->tractionCut.WaitsForZero( mvControlling->Vel ) ) {
-            // the traction cut off over a speed comes back only for a controller at zero (TractionCutZero)
+        if( multiple_traction::drives_wait_for_zero( *mvControlling ) ) {
             ZeroSpeed();
             break;
         }

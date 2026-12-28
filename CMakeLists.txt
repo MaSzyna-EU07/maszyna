@@ -1246,6 +1246,7 @@ set(CORE_SOURCES
 "simulation/simulationsnapshotwriter.cpp"
 "vehicle/aipower.cpp"
 "vehicle/gensettakeover.cpp"
+"vehicle/multipletraction.cpp"
 "vehicle/carfollowing.cpp"
 "vehicle/crossingyield.cpp"
 "vehicle/aiwire.cpp"

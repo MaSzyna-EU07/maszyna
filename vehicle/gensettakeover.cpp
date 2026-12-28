@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/gensettakeover.h"
 #include "physics/vehicle.h"
 #include "simulation/simulationsnapshot.h"
+#include "vehicle/multipletraction.h"
 
 #include <algorithm>
 
@@ -70,7 +71,7 @@ Step Driver::lookOnGenset(State const &State, double const Now) {
 		probeStart.reset();
 		probeFailed = false;
 	}
-	else if (State.voltage || false == State.runnable) {
+	else if ((State.voltage && false == State.coasting) || false == State.runnable) {
 		// out of fuel it waits for the voltage as any other
 		return Step::to_catenary;
 	}
@@ -78,7 +79,7 @@ Step Driver::lookOnGenset(State const &State, double const Now) {
 		// a player has stopped it
 		return Step::start;
 	}
-	if (false == State.standing || false == State.wire) {
+	if (false == State.standing || false == State.wire || State.coasting) {
 		probeStart.reset();
 		return Step::none;
 	}
@@ -93,7 +94,7 @@ State vehicle_state(physics::Vehicle const &Controlled, physics::Vehicle const &
 	State state;
 	state.fitted = Controlled.AIHintGensetTakeover();
 	state.selected = Controlled.GensetSelected();
-	state.runnable = Controlled.Genset.has_fuel() && Controlled.Genset.fault == physics::genset_device::fault_t::none;
+	state.runnable = multiple_traction::runs_on_genset(Controlled);
 	state.asked = Controlled.Genset.start_type == start_t::automatic ? state.selected : Controlled.Genset.is_enabled;
 	state.voltage = Pantographs.pantographCircuit.SupplyVoltage() > Pantographs.EnginePowerSource.CollectorParameters.MinV;
 	return state;

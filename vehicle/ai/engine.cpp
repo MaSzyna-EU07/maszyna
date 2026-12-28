@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakingcurve.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
+#include "vehicle/multipletraction.h"
 #include "vehicle/signalpassing.h"
 #include "vehicle/timetableservice.h"
 #include "world/mtable.h"
@@ -306,14 +307,17 @@ ai_power::stall
 TController::power_stall( bool const Poweravailable, double const Pantographpressure ) const {
 
     ai_power::state state;
-    // on a genset the AI may take, running or starting, the vehicle doesn't wait for the wire
+    // on a genset the AI may take, running or starting, the vehicle doesn't wait for the wire, unless an engine in multiple
+    // can't do without it
+    auto const isongenset { runsOnGenset() };
+    auto const waitsforwire { isongenset && false == multiple_traction::runs_on_genset( *mvControlling ) };
     state.collector =
         mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
      && false == (
-            mvControlling->AIHintGensetTakeover()
-         && mvControlling->GensetSelected()
+            isongenset
+         && false == waitsforwire
          && ( mvControlling->Genset.is_active || mvControlling->Genset.is_cranking ) );
-    state.power = Poweravailable;
+    state.power = Poweravailable && false == waitsforwire;
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
     if( pantographUnit->pantographAir.Pressure() >= Pantographpressure ) {
         state.pantographs_up =

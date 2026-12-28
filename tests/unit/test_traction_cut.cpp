@@ -6,6 +6,7 @@
 #include "physics/components/tractioncut.h"
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotmover.h"
+#include "vehicle/multipletraction.h"
 
 // the traction of an induction motor drive cut off over a speed (physics/components/tractioncut.h): the thresholds on
 // their own, then on the game's E6ACT with low ones, so a run reaches them in a few seconds
@@ -329,4 +330,33 @@ TEST_CASE("traction cut: the electrodynamic brake and the open line breaker don'
 		REQUIRE(run_to(loco, 24.0, false, uphill));
 		CHECK(loco->tractionCut.IsTripped());
 	}
+}
+
+TEST_CASE("traction cut: the driver looks after the drives of every engine in multiple") {
+	using enum Coupling;
+	auto const plain{locomotive().set("BuffCoupl", "AllowedFlag", 255)};
+	consist train;
+	auto &leader{train.add(plain, 1).physics()};
+	auto &second{train.add(definition{plain}.set("Engine", "TractionCutSpeed", 20).set("Engine", "TractionCutReset", 15).set("Engine", "TractionCutZero", "Yes").set("Engine", "ShuntVmax", 10), 0, coupler | brakeHose | control).physics()};
+	REQUIRE_FALSE(leader.ShuntDriveOn());
+
+	// the shunting mode a player left on, on the one which has it alone
+	leader.MaxCurrentSwitch(true, range_t::local);
+	second.MaxCurrentSwitch(true, range_t::local);
+	REQUIRE(second.ShuntDriveOn());
+	CHECK_FALSE(multiple_traction::drives_wait_for_zero(leader));
+	CHECK_FALSE(second.ShuntDriveOn());
+	CHECK(leader.CurrentSwitchOn());
+
+	// the traction cut off, and slow enough for it to come back
+	second.tractionCut.Restore(true);
+	second.Vel = 18.0;
+	second.lineBreaker.RestoreSnapshot({true, 0.0});
+	REQUIRE(second.MainCircuitPowered());
+	CHECK_FALSE(multiple_traction::drives_wait_for_zero(leader));
+	second.Vel = 14.0;
+	CHECK(multiple_traction::drives_wait_for_zero(leader));
+	// one with its line breaker open doesn't take the zero, and doesn't hold the train
+	second.lineBreaker.RestoreSnapshot({false, 0.0});
+	CHECK_FALSE(multiple_traction::drives_wait_for_zero(leader));
 }
