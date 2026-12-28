@@ -298,7 +298,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 |---|---|---|---|---|
 | `splinefidelity` | 1–4 | 1 | yes | How finely the curves are cut |
 | `createswitchtrackbeds` | yes/no | yes | – | Ballast under the switches |
-| `frogs` | yes/no | no | – | The rails are cut into frogs where they cross |
+| `frogs` | yes/no | yes | – | The rails of all the switches and tracks are cut into frogs where they cross |
 | `sleeperdistance` | metres | 250 | yes | How far the models of the sleepers are drawn; 0: not at all |
 | `sleepers3d` | model, `none` | none | – | Sleepers and switch timbers laid by the program |
 | `sleepers3dbed` | yes/no | yes | – | Ballast under them |
