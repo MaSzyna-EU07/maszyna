@@ -27,6 +27,10 @@ layout(push_constant) uniform kernel_constants
 	vec3 white_balance;
 	// the colour of the old fog, which the atmosphere replaces by its share
 	vec3 old_color;
+#ifdef FOG_INPUT_CHECK
+	// the number of the frame (gfx.vulkan.fogcheck, fog_inject.comp)
+	float stamp;
+#endif
 	// rgb: the colour of a fog lit by the light under the clouds, a: how far the colour goes to it (a sky covered over)
 	vec4 overcast_fog;
 };
@@ -48,5 +52,9 @@ void main()
 	color = mix(color, overcast_fog.rgb, clamp(overcast_fog.a, 0.0, 1.0));
 	if (any(isnan(color)))
 		color = old_color;
+#ifdef FOG_INPUT_CHECK
+	weather_words[offset + int(index)] = vec4(mix(old_color, color, params.x), stamp);
+#else
 	weather_words[offset + int(index)] = vec4(mix(old_color, color, params.x), 1.0);
+#endif
 }

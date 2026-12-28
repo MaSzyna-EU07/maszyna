@@ -73,7 +73,7 @@ struct horizon_constants
 	glm::vec3 white_balance;
 	float pad1;
 	glm::vec3 old_color;
-	float pad2;
+	float stamp; // read only with gfx.vulkan.fogcheck
 	glm::vec4 overcast_fog;
 };
 struct shadow_constants
@@ -147,6 +147,12 @@ struct integrate_constants
 	glm::mat4 view_to_world;
 	glm::vec4 slicing;
 };
+
+// gfx.vulkan.fogcheck: the number of the frame (1 to 4096) every buffer the fog reads is marked with, which fog_inject.comp compares
+float fog_check_stamp(std::uint64_t const Frame)
+{
+	return static_cast<float>((Frame % 4096) + 1);
+}
 
 } // namespace
 
@@ -381,12 +387,19 @@ void vulkan14_renderer::upload_weather_block()
 {
 	auto &ctx{*m_context};
 	auto constexpr size{offsetof(gl::weather_ubs, fog_horizon)};
-	auto const slice{ctx.ring.allocate(size, ctx.device.caps().limits.minUniformBufferOffsetAlignment)};
+	auto const &limits{ctx.device.caps().limits};
+	// a storage buffer with gfx.vulkan.foghorizonssbo
+	auto const slice{ctx.ring.allocate(size, std::max(limits.minUniformBufferOffsetAlignment, limits.minStorageBufferOffsetAlignment))};
 	if (false == bool(slice))
 	{
 		return;
 	}
 	std::memcpy(slice.data, &m_weatherstate.block(), size);
+	if (Global.gfx_vulkan_fogcheck)
+	{
+		auto const stamp{fog_check_stamp(ctx.framecount)};
+		std::memcpy(slice.data + offsetof(gl::weather_ubs, sky_model) + sizeof(float), &stamp, sizeof(stamp));
+	}
 	m_draw->weather_offset = static_cast<std::uint32_t>(slice.offset);
 	m_draw->set_dirty = true;
 }
@@ -433,6 +446,7 @@ void vulkan14_renderer::update_weather()
 		constants.params = glm::vec4{m_skylight.atmosphere_weight(), m_skylight.sky_scale(), m_skylight.greyness(), 64.f};
 		constants.white_balance = m_skylight.white_balance();
 		constants.old_color = m_fogcolor;
+		constants.stamp = fog_check_stamp(ctx.framecount);
 		constants.overcast_fog = m_skylight.overcast_fog();
 		vk14::memory_barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, compute_stage, storage_write);
 		weather.horizon.dispatch(commands, {vk14::buffer_descriptor(scene.weather_horizon.handle(), 0, sizeof(glm::vec4) * gl::FOG_HORIZON_SAMPLES)}, constants, 1);
@@ -440,7 +454,15 @@ void vulkan14_renderer::update_weather()
 	}
 	else
 	{
-		vk14::update_buffer(commands, scene.weather_horizon, &m_weatherstate.block().fog_horizon[0], sizeof(glm::vec4) * gl::FOG_HORIZON_SAMPLES, 0);
+		auto colors{m_weatherstate.block().fog_horizon};
+		if (Global.gfx_vulkan_fogcheck)
+		{
+			for (auto &color : colors)
+			{
+				color.a = fog_check_stamp(ctx.framecount);
+			}
+		}
+		vk14::update_buffer(commands, scene.weather_horizon, colors.data(), sizeof(colors), 0);
 	}
 
 	if (shadows && weather.shadow_map)
@@ -648,6 +670,10 @@ template <class Context> void draw_fog(Context &ctx, weather_frame const &Frame,
 		auto const fogLevel{std::clamp(static_cast<int>(std::ceil(std::log2(std::max(reach, 2.f)))) - 1, 0, Frame.hidden.levels - 1)};
 		block.occlusion_projection_view = Frame.pyramid.projection_view();
 		block.occlusion = glm::vec4{static_cast<float>(fogLevel + 1), Projection[3][2], 0.f, 0.f};
+	}
+	if (Global.gfx_vulkan_fogcheck)
+	{
+		block.occlusion.z = fog_check_stamp(ctx.framecount);
 	}
 	if (auto const slice{ctx.ring.allocate(sizeof(block), ctx.device.caps().limits.minUniformBufferOffsetAlignment)}; slice)
 	{

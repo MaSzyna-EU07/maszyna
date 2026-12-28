@@ -515,6 +515,8 @@ are no longer loaded.
 | `gfx.fog.lights` | `1.0` | 0..10: the brightness of the lamps and headlights in the fog; 0: none |
 | `gfx.fog.shadows yes/no` | `yes` | the sun and the headlights cast their shadows into the fog (shafts of light) |
 | `gfx.fog.temporal yes/no` | `yes` | the fog volume is blended over frames (smoother, a little lag in quick turns) |
+| `gfx.vulkan.foghorizonssbo yes/no` | `no` | (Vulkan) the shaders read the block of the weather and the colours of the fog towards the horizon from storage buffers instead of uniform ones. A test for the black fog on NVIDIA Pascal cards; the image should be the same. Needs `shaders/vk14` of the same build; the SPIR-V binaries aren't used with it. Read at the start |
+| `gfx.vulkan.fogcheck yes/no` | `no` | (Vulkan) a diagnostic for the same: the volumetric fog (`gfx.fog volumetric`) takes a colour which tells what it was given wrong. Red: its parameters, yellow: the block of the weather, orange: the block of the scene read in its place, magenta: the colours of the horizon, cyan: the noise, blue: a value which isn't a number, green: no light although all of these are right. The usual fog: nothing wrong. Needs `shaders/vk14` of the same build. Read at the start |
 | `gfx.clouds` | `medium` | `no`, or the quality `low`/`medium`/`high`/`ultra` (or 1..4): the resolution and the number of steps of the clouds. `no`: no clouds are drawn, the overcast dims the sun as before |
 | `gfx.clouds.distance` | `40000` | 5000..200000: the farthest the clouds are drawn, metres |
 | `gfx.clouds.shadows yes/no` | `yes` | the clouds cast shadows, see above |

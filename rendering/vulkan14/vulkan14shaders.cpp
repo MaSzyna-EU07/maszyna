@@ -273,6 +273,17 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 		log_info("shaders: the ray traced reflections are on (gfx.raytracing), the SPIR-V binaries aren't used");
 		m_binaries = false;
 	}
+	if (m_binaries && Global.gfx_vulkan_foghorizonssbo)
+	{
+		// the binaries are made with the uniform block
+		log_info("shaders: the block of the weather and the colours of the horizon come from storage buffers (gfx.vulkan.foghorizonssbo), the SPIR-V binaries aren't used");
+		m_binaries = false;
+	}
+	if (Global.gfx_vulkan_fogcheck)
+	{
+		log_info("shaders: the fog shows what it was given wrong (gfx.vulkan.fogcheck): red its parameters, yellow the weather block, orange the weather block read from where the block of the scene is, magenta the colours of the horizon, cyan the noise, blue a value which isn't a number, green no light although all of these are right");
+		m_binaries = false;
+	}
 	if (m_binaries)
 	{
 		using enum gfx::shader_api;
@@ -978,6 +989,14 @@ std::string binding_preamble(bool const Raytracing)
 	define("ENV_GGX_TEX", ENV_GGX_TEX);
 	define("WEATHER_UBO", WEATHER_UBO);
 	define("WEATHER_HORIZON_UBO", WEATHER_HORIZON_UBO);
+	if (Global.gfx_vulkan_foghorizonssbo)
+	{
+		define("WEATHER_STORAGE", 1);
+	}
+	if (Global.gfx_vulkan_fogcheck)
+	{
+		define("FOG_INPUT_CHECK", 1);
+	}
 	define("FOG_VOLUME_TEX", FOG_VOLUME_TEX);
 	define("CLOUD_SHADOW_TEX", CLOUD_SHADOW_TEX);
 	define("CLOUD_SHAPE_TEX", CLOUD_SHAPE_TEX);
