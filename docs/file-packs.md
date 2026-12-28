@@ -17,6 +17,9 @@ parsing:
 | reading bytes | 4% |
 | parsing, building the models, the rest | 14% |
 
+This profile is of 23 Dec 2026, before the load cache (#1183) kept the listings of folders during a load. The share of the questions
+whether files exist is to be measured again.
+
 Measured on Windows 11 with Defender on and an NVMe SSD (WD SN3000), 23 Dec 2026:
 
 | Operation | Time |
@@ -52,14 +55,16 @@ These help with today's data:
 
 - **Reading each small file once a load** (`file.loadcache`, #1183, in `staging`). The load cache keeps the files up to 1 MiB and
   the answers to "does it exist" until the load ends.
-- **Opening ahead** (not in `staging` yet). The game notes which files a load of a scenario opened. The next load of it opens them
-  on 8 threads ahead of the main thread. The whole load hasn't been measured with it yet. It needs no change of the data, but the
-  first load ever of a scenario has no list.
+- **Opening ahead** (`file.openahead`, #1206, in `staging`). The game notes which files a load of a scenario opened. The next load of it opens them
+  on 8 threads ahead of the main thread. `tomaszewo_raj40821` from its version 8 packages, drawn, on fresh copies of the files: 34 s
+  without a list, 11 s with one; 8 s warm. It needs no change of the data, but the first load ever of a scenario has no list. A
+  release could ship lists ready made, used until the player has one of their own. A list is only a hint: a file on it that isn't
+  there fails to open ahead, and the load goes on as it does without the list.
 - **Stores of geometry.** `.ng3d` models keep the geometry their family shares in one `geometry.ng3p` per folder. That takes
   some files and bytes away from the models, but not from the textures and sounds.
 
 Opening ahead hides most of the cost but doesn't remove it: every file is still opened and checked, only on several threads at once,
-and it doesn't help the first load of a new map.
+and without a list shipped it doesn't help the first load of a new map.
 
 ## The proposal
 
@@ -102,21 +107,35 @@ folder" from the loose files and from read-only packs:
 | Index | central directory at the end. For 100,000 entries it is 10 MiB, which a C++ reader turns into a hash map in about 10–20 ms. In Python it took 0.2 s. | index first, sorted, read in one go | per cabinet |
 | Compression per entry | possible, but a compressed entry can't be mapped | zstd per entry, as the `.eu07` packages do | per folder only |
 
-Compressing per entry gains little. Textures (DDS, already block-compressed) and Ogg sounds are four fifths of the bytes and
-don't shrink. The 1,050 text files of tomaszewo go from 1.9 MiB to 0.6 MiB with deflate, which doesn't matter at this scale.
-Storing every entry uncompressed keeps the pack mappable and simple. ZIP64 with stored, aligned entries gives that and stays
+Compression is a question apart from the packs. zstd level 3 takes a random sample of the installed `.dds` to 31–33% and of the
+`.e3d` to 39–40% (two samples, 300 and 500 `.dds`, 150 and 300 `.e3d`), Ogg sounds stay at 98–99%. It can be done inside the files,
+as KTX2 and `.ng3d` do, which works for loose files too. The gain expected is mostly disk space; load times with it aren't measured.
+Storing every entry of a pack as the file is keeps the pack mappable and simple. ZIP64 with stored, aligned entries gives that and stays
 open to authors, and to StarterNG, as .NET reads ZIP by itself. A container of our own would only gain a
 slightly faster index.
 
 ### Who makes the packs
 
-- **The release pipeline.** Steam and GOG get packs, for example one per vehicle family (`dynamic/<family>`), one for the shared
-  `textures/`, `sounds/` and `models/` folders, and one per scenery. The SVN keeps the loose files. This is the cleanest option.
+- **The release pipeline.** Steam and GOG get packs, for example one per vehicle family (`dynamic/<family>`) and one for each of the
+  larger folders of `textures/`, `sounds/` and `models/`. The SVN keeps the loose files. This is the cleanest option.
   The cost per pack open is negligible at this count: about 100 packs against 7,650 files.
 - **The game, as a cache on the player's disk.** This works for any install, but doubles the space: 18 GB of vehicles, and much
   more with sceneries. It is also one more thing to keep in step with the loose files.
 - **Only the small files** (`.mmd`, `.fiz`, `.inc`, `.mat`, sounds). That removes about a third of the opens of tomaszewo (2,500 of 7,650) for a few
   hundred MiB, and leaves the large textures and models loose.
+
+### A damaged or missing pack
+
+One bad pack can take out a whole folder rather than one file, so the layer has to say which one it is and let the game go on:
+
+- **Missing, cut short or with a broken index:** the pack isn't used, and the log names it with the reason. Its files are missing then,
+  as loose files that aren't there are today, and the message to the player names the pack and says to have the store check the
+  files of the game.
+- **A damaged entry:** its CRC-32, which ZIP keeps for each entry, is checked when the entry is read. A wrong one counts as a file
+  that can't be read, and the log names the pack and the entry.
+- **A read error of the disk:** an ordinary read returns an error, a mapped file raises an exception which closes the game unless it is
+  handled. So the entries are read with ordinary reads. Mapping comes only if it is measured to be worth it, and then with that
+  exception handled.
 
 ## What it means for
 
@@ -136,14 +155,23 @@ slightly faster index.
 
 - **The starters.** No change as long as the files they read stay loose. See "Programs outside the game" above.
 
-## For the reviewers to decide
+## Settled in the review
 
-1. Whether packs are wanted at all, or whether opening ahead and the `.ng3p` stores are enough.
-2. ZIP64 (stored and aligned) or a container of our own.
-3. The split of the packs: per family, per folder, per scenery, or one for all.
-4. Who makes them: the release pipeline, the game as a cache, or only for the small files.
-5. Whether Python and Lua read through the layer from the start or stay loose.
-6. How a pack relates to the `.ng3p` stores: whether a family's store could become an entry of its pack.
-7. What is done about old loose files that hide packed ones: only logged and listed by the starter, or also a way to set them
+- **The container:** ZIP64, entries stored and aligned.
+- **The split:** by folder, one pack for each larger folder of vehicles, textures or models, the small ones merged. Not one per scenery, as
+  the sceneries share their files. The files are found by path across all the packs.
+- **Who makes them:** the release pipeline. The SVN keeps the loose files.
+
+## Still to decide
+
+1. Whether packs are wanted at all, or whether opening ahead with lists shipped, and the `.ng3p` stores, are enough. To be decided on a
+   first load of the whole of tomaszewo on current `staging`, measured three ways: loose files without a list, loose files with a
+   list, and a simple prototype with packs.
+
+Only if packs are wanted:
+
+2. Whether Python and Lua read through the layer from the start or stay loose.
+3. How a pack relates to the `.ng3p` stores: whether a family's store could become an entry of its pack.
+4. What is done about old loose files that hide packed ones: only logged and listed by the starter, or also a way to set them
    aside (a folder they're moved into, a switch that ignores loose files under a pack).
-8. Whether `textures.txt`, the vehicle pictures and the `.scn` stay loose in every release, or the starters learn to read the packs.
+5. Whether `textures.txt`, the vehicle pictures and the `.scn` stay loose in every release, or the starters learn to read the packs.
