@@ -1,0 +1,3 @@
+EU07.EXE EU07 (cmake), 86f23d6b8-dirty (committed at 2026-12-28 06:37:17 +0000)
+[    0.001 ]		Failed to open file "eu07.ini"
+[    0.001 ]		Failed to initialize settings! Maybe you're missing eu07.ini file?

@@ -1,0 +1,2 @@
+[    0.001 ]		Failed to open file "eu07.ini"
+[    0.001 ]		Failed to initialize settings! Maybe you're missing eu07.ini file?

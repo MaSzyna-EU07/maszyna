@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iostream>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 
 #ifdef _WIN32
@@ -35,24 +37,41 @@ namespace network::mp_server
 namespace
 {
 
-// the program has no console of its own on Windows: that of the shell it was started from, or a new one
-void openConsole()
+// the program has no console of its own on Windows: that of the shell it was started from, or a new one. true for a new one, which
+// is gone with the program
+bool openConsole()
 {
 #ifdef _WIN32
 	// one the output is sent to a file or a pipe with is left alone
 	if (auto const *const out{GetStdHandle(STD_OUTPUT_HANDLE)}; out != nullptr && out != INVALID_HANDLE_VALUE)
 	{
-		return;
+		return false;
 	}
-	if (FALSE == AttachConsole(ATTACH_PARENT_PROCESS) && FALSE == AllocConsole())
+	bool const attached{AttachConsole(ATTACH_PARENT_PROCESS) != FALSE};
+	if (false == attached && FALSE == AllocConsole())
 	{
-		return;
+		return false;
 	}
 	std::FILE *ignored{nullptr};
 	freopen_s(&ignored, "CONOUT$", "w", stdout);
 	freopen_s(&ignored, "CONOUT$", "w", stderr);
+	freopen_s(&ignored, "CONIN$", "r", stdin);
 	SetConsoleOutputCP(CP_UTF8);
+	return false == attached;
+#else
+	return false;
 #endif
+}
+
+// why the server doesn't run. in a new console the text would vanish at once
+void tellError(std::string const &text, bool const newConsole)
+{
+	std::cerr << text << std::endl;
+	if (newConsole)
+	{
+		std::cerr << "Press Enter to close." << std::endl;
+		std::cin.get();
+	}
 }
 
 constexpr std::chrono::seconds logTime{2}; // for the last lines at the end
@@ -69,19 +88,19 @@ void log(std::string_view const line)
 	logWriter().Write(std::format("{} {}", TimeText(), CleanText(line, 1024)));
 }
 
-// for a server set up without anybody at the panel. false when what is given can't be used
-bool addAdminOfEnvironment(AccountStore &store)
+// for a server set up without anybody at the panel. throws when what is given can't be used
+void addAdminOfEnvironment(AccountStore &store)
 {
 	auto const login{TakeEnvironment("EU07_MP_ADMIN_LOGIN")};
 	auto const password{TakeEnvironment("EU07_MP_ADMIN_PASS")};
 	if (login.empty() || password.empty())
 	{
-		return true;
+		return;
 	}
 	if (store.FindAdminLogin(login) != nullptr)
 	{
 		log("the administrator of EU07_MP_ADMIN_LOGIN is there already, with the password of before");
-		return true;
+		return;
 	}
 	auto mistake{store.CheckAdmin(login)};
 	if (mistake.empty())
@@ -90,13 +109,10 @@ bool addAdminOfEnvironment(AccountStore &store)
 	}
 	if (false == mistake.empty())
 	{
-		std::cerr << std::format("EU07_MP_ADMIN_LOGIN and EU07_MP_ADMIN_PASS can't be used ({}): the password needs at least {} characters, 5 different ones and not the login in it", mistake,
-		                         adminPasswordLength)
-		          << std::endl;
-		return false;
+		throw std::invalid_argument(std::format("EU07_MP_ADMIN_LOGIN and EU07_MP_ADMIN_PASS can't be used ({}): the password needs at least {} characters, 5 different ones and not the login in it", mistake,
+		                                        adminPasswordLength));
 	}
 	store.Save(Admin{NewId(), login, HashPassword(password), TimeText()});
-	return true;
 }
 
 void tellHowToConnect(ServerOptions const &options, std::string const &setupCode)
@@ -129,10 +145,7 @@ void tellHowToConnect(ServerOptions const &options, std::string const &setupCode
 int run(ServerOptions const &options)
 {
 	AccountStore store{options.data};
-	if (false == addAdminOfEnvironment(store))
-	{
-		return EXIT_FAILURE;
-	}
+	addAdminOfEnvironment(store);
 	WebSocketServer sockets{{options.interfaceAddress, options.port, options.behindProxy, log}};
 	GameServer game{{store, sockets.Out(), sockets.Hashing(), WebSocketServer::Now, log, options.playerCollisions}};
 	tellHowToConnect(options, game.SetupCode());
@@ -150,11 +163,11 @@ int run(ServerOptions const &options)
 
 int RunServerProgram(std::span<std::string const> const arguments)
 {
-	openConsole();
+	bool const newConsole{openConsole()};
 	auto const parsed{ParseServerOptions(arguments)};
 	if (false == parsed.options.has_value())
 	{
-		std::cerr << parsed.error << "\nusage: --host <address of the interface> [--port <port>] [--data <folder>] [--player-collisions] [--behind-proxy]" << std::endl;
+		tellError(parsed.error + "\nusage: --host <address of the interface> [--port <port>] [--data <folder>] [--player-collisions] [--behind-proxy]", newConsole);
 		return EXIT_FAILURE;
 	}
 	try
@@ -163,7 +176,7 @@ int RunServerProgram(std::span<std::string const> const arguments)
 	}
 	catch (std::exception const &error) // NOSONAR: cpp:S1181 - whatever it is, it's told and the program ends
 	{
-		std::cerr << error.what() << std::endl;
+		tellError(error.what(), newConsole);
 		return EXIT_FAILURE;
 	}
 }

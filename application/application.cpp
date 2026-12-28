@@ -2014,6 +2014,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [--saved-games]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
 			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
+			if (Global.multiplayer.enabled)
+			{
+				tellStartError(std::format("unknown option {}", token));
+			}
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
