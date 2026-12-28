@@ -29,8 +29,10 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <new>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <sstream>
 #include <string_view>
 #include <thread>
@@ -173,11 +175,11 @@ geo_data::Box boxOf(std::pair<glm::dvec2, glm::dvec2> const &World, glm::dvec2 c
 	return {.low = glm::min(one, other) - Wider, .high = glm::max(one, other) + Wider};
 }
 
-// the counties turned into files are kept with the other downloads of the user, for every scenery
+// the counties turned into files are kept with the other downloads of the user, for every scenery. The path is written the way the
+// files are opened by it: in UTF-8 it would name another folder on Windows, for a user whose name isn't in plain letters
 std::string mapFolder()
 {
-	auto const path{user_cache_path("bdot10k").u8string()};
-	return {path.begin(), path.end()};
+	return user_cache_path("bdot10k").string();
 }
 
 void warning(std::string const &Text)
@@ -314,8 +316,11 @@ bool MapImport::fetchCounty(std::string const &Teryt, std::string &Error)
 			fetch.Stop();
 		std::this_thread::sleep_for(std::chrono::milliseconds{50});
 	}
-	Error = fetch.Error();
-	return fetch.Now() == geo_data::Fetch::Stage::done;
+	if (fetch.Now() == geo_data::Fetch::Stage::done)
+		return true;
+	// one told to stop didn't fail, so it has no reason to give; without one the map would be taken for read, with nothing in it
+	Error = fetch.Now() == geo_data::Fetch::Stage::stopped ? STR("stopped") : fetch.Error();
+	return false;
 }
 
 bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out)
@@ -445,6 +450,26 @@ bool MapImport::readBridges(std::string const &County, std::vector<geo_data::Box
 }
 
 MapImport::Reading MapImport::read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
+{
+	// a reading which fails is told of, the editor goes on with its scenery
+	Reading failed;
+	try
+	{
+		return readArea(Origin, Of, Chunks);
+	}
+	catch (std::bad_alloc const &problem)
+	{
+		// a large area, mostly
+		failed.error = problem.what();
+	}
+	catch (std::runtime_error const &problem)
+	{
+		failed.error = problem.what();
+	}
+	return failed;
+}
+
+MapImport::Reading MapImport::readArea(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
 {
 	Reading made;
 	std::vector<glm::dvec2> places;
@@ -1182,23 +1207,28 @@ void MapImport::renderBridges()
 void MapImport::waysBy(Bridge &Of) const
 {
 	double constexpr along{3.0}; // m
-	auto const add = [&Of](std::vector<glm::dvec2> const &Line, double const Width, Bridge::Carries const What) {
+	auto roads{false};
+	auto tracks{false};
+	auto const add = [&Of](std::vector<glm::dvec2> const &Line, double const Width, bool &Carried) {
 		if (geometry::distance_to_line(Of.line.front(), Line) <= along && geometry::distance_to_line(Of.line.back(), Line) <= along)
-			Of.carries = Of.carries == Bridge::Carries::unknown || Of.carries == What ? What : Bridge::Carries::unknown;
+			Carried = true;
 		else if (std::ranges::any_of(Of.line, [&Line, &Of](glm::dvec2 const &Point) { return geometry::distance_to_line(Point, Line) <= lengthOf(Of.line) + Of.width; }))
 			Of.under.emplace_back(Line, Width);
 	};
 	for (auto const &road : m_roads)
 		if (false == road.about.raised || geometry::distance_to_line(Of.line.front(), road.axis) <= along)
-			add(road.axis, road.about.width, Bridge::Carries::road);
+			add(road.axis, road.about.width, roads);
 	double constexpr trackWidth{4.0}; // m
 	for (auto const &track : m_tracks)
 	{
 		std::vector<glm::dvec2> line;
 		for (auto const &point : track.parts.front())
 			line.push_back(swapped(point, m_origin));
-		add(line, trackWidth, Bridge::Carries::tracks);
+		add(line, trackWidth, tracks);
 	}
+	// of a bridge with both, a street with tram tracks, whichever of them is laid counts
+	if (roads != tracks)
+		Of.carries = roads ? Bridge::Carries::road : Bridge::Carries::tracks;
 }
 
 MapImport::Bridge MapImport::bridgeOf(geo_data::Feature const &Of) const

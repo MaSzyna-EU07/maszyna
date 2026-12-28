@@ -228,6 +228,7 @@ class MapImport final : public editor_tool
 	bool moved() const;
 	// Chunks: the ones to read, of the whole terrain; none: all of the rectangle
 	Reading read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks);
+	Reading readArea(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks);
 	bool readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out);
 	bool findCounties(std::vector<glm::dvec2> const &Places, std::vector<std::string> &Out, std::string &Error);
 	bool fetchCounty(std::string const &Teryt, std::string &Error);
