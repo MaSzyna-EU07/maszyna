@@ -1877,22 +1877,15 @@ void editor_mode::render_equipment_timbers(std::vector<TTrack *> const &Tracks)
 		}, true, "Timber model");
 }
 
-// the rails of the switch cut at its frog, and its movable nose
+// the movable nose of the frog of the switch
 void editor_mode::render_turnout_frogs(TTrack *track)
 {
-	bool frogs{track->SwitchExtension->m_frogs};
 	bool movable{track->SwitchExtension->m_movablenose};
-	char const *const frogtip{"Cuts the rails of the switch at its frog and lays wing rails and check rails.\n"
-	                          "Off for a switch whose include has its own model of them.\nThe game draws them for the players who have the frogs turned on"};
 	char const *const nosetip{"The nose of the frog moves with the blades over to the wing rail of the track set, leaving no gap; the frog has no check rails"};
-	if (frogs)
-		toggle_chips("switchfrogs", {{STR_C("Frog and check rails made from the rails"), &frogs, frogtip}, {STR_C("Movable nose"), &movable, nosetip}});
-	else
-		toggle_chips("switchfrogs", {{STR_C("Frog and check rails made from the rails"), &frogs, frogtip}});
-	if (frogs != track->SwitchExtension->m_frogs || movable != track->SwitchExtension->m_movablenose)
+	toggle_chips("switchfrogs", {{STR_C("Movable nose"), &movable, nosetip}});
+	if (movable != track->SwitchExtension->m_movablenose)
 	{
 		auto const before{editor_track::capture(*track)};
-		track->SwitchExtension->m_frogs = frogs;
 		track->SwitchExtension->m_movablenose = movable;
 		push_track_snapshot({{track, before}});
 		editor_track::commit_parameters(*track);

@@ -168,6 +168,7 @@ std::string const &TController::TrainName() const { absent("TController::TrainNa
 bool TController::PutCommand(std::string, double, double, glm::dvec3 const *, TStopReason) { absent("TController::PutCommand"); }
 std::shared_ptr<TAnimContainer> TAnimModel::GetContainer(std::string const &) { absent("TAnimModel::GetContainer"); }
 void TAnimContainer::EventAssign(basic_event *) { absent("TAnimContainer::EventAssign"); }
+part_motion TAnimContainer::Motion() const { absent("TAnimContainer::Motion"); }
 TModel3d *TModelsManager::GetModel(std::string const &, bool const, bool const, int, bool const) { absent("TModelsManager::GetModel"); }
 
 // the buckling of the rails by the heat, world/TrackBuckle.cpp: the tests read the tracks with it off (Global.track_buckling)
@@ -185,6 +186,7 @@ namespace track_rails {
 void forget() { /* nothing kept */ }
 rail_size measure_rail(gfx::vertex_array const &) { absent("track_rails::measure_rail"); }
 int blade_steps(TTrack const &, int const) { absent("track_rails::blade_steps"); }
+bool cut_rails(TTrack const &) { absent("track_rails::cut_rails"); }
 double blade_length(TTrack const &, int const) { absent("track_rails::blade_length"); }
 TTrack const *runon_track(TTrack const &, int const) { absent("track_rails::runon_track"); }
 double blade_runon(TTrack const &, int const) { absent("track_rails::blade_runon"); }

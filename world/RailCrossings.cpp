@@ -103,8 +103,8 @@ double check_length( double const Slope ) {
     return std::clamp( 0.5 / Slope, 3.6, 9.0 );
 }
 
-// the rails of the track are cut where they cross other rails: plain tracks, and switches whose frog is made from the rails;
-// frogs in eu07.ini turns it on, and the editor shows them always, as they're set there
+// the rails of the track are cut where they cross other rails: plain tracks and switches; frogs no in eu07.ini turns it off,
+// but for the editor, which shows them always
 bool cut_rails( TTrack const &Track ) {
 
     return ( Global.Frogs || Global.editor_session )
@@ -112,7 +112,7 @@ bool cut_rails( TTrack const &Track ) {
         && Track.m_material1 != null_handle
         && false == Track.m_editorremoved
         && ( Track.eType == tt_Normal ? Track.Segment != nullptr :
-             Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->m_frogs && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
+             Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
 }
 
 // a track with rails laid, cut or whole

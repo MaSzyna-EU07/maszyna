@@ -79,6 +79,10 @@ std::string program_log(GLuint const Program)
 bool decide_shader_binaries()
 {
     using enum logtype;
+    if (auto const missing{gfx::MissingCommonShadersNote(gfx::shader_api::opengl46)}; false == missing.empty())
+        ErrorLog("shaders: " + missing, shader);
+    if (auto const unused{gfx::UnusedShadersNote(gfx::shader_api::opengl46)}; false == unused.empty())
+        WriteLog("shaders: " + unused, shader);
     if (false == Global.gfx_shader_binaries)
     {
         WriteLog("shaders: compiled from the sources (gfx.shaders.binaries no)", shader);
@@ -127,7 +131,7 @@ gl::shader::shader(const std::string &filename, const std::string &defines) : na
     }
 
     if (false == source.has_source)
-        throw shader_exception("cannot read shader: " + gfx::shader_source_dir(gfx::shader_api::opengl46) + filename);
+        throw shader_exception(gfx::MissingShaderMessage(gfx::shader_api::opengl46, filename));
     *HandleAddress() = compile_source(source);
 }
 

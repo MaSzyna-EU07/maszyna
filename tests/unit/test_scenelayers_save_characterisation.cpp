@@ -180,8 +180,6 @@ class TestLine : public powerline_entry
 	std::vector<glm::dvec3> points;
 
   private:
-	void serialize_(std::ostream &) const override { /* not kept in a binary file here */ }
-	void deserialize_(std::istream &) override { /* not kept in a binary file here */ }
 	void export_as_text_(std::ostream &Output) const override
 	{
 		Output << "powerline";

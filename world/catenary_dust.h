@@ -30,7 +30,7 @@ namespace catenary_dust {
 // number of the points of the profile of the heights
 int constexpr kProfilePoints { 8 };
 // period of the noise of the dust in the world, m: the position of the camera passed to the shader is wrapped to it (the noise has the same period,
-// so the wrap makes no jump). The same number in shaders/ogl46/dust.glsl and shaders/vk14/dust.glsl (DUST_PERIOD)
+// so the wrap makes no jump). The same number in shaders/common/dust.glsl (DUST_PERIOD)
 double constexpr kPeriod { 4096.0 };
 
 // numbers of the dust: the defaults are written in the simulator, overridden with the file data/traction_dust.txt (read once, when first used;

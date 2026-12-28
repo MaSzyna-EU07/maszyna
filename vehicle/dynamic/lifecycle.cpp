@@ -523,7 +523,7 @@ void TDynamicObject::findCouplingsAndLights() {
 // the parts of the low poly interior: the cabs, the compartments and the inside of the doors
 void TDynamicObject::findInteriorSections() {
     // check the low poly interior for potential compartments of interest, ie ones which can be individually lit
-    // TODO: definition of relevant compartments in the .mmd file
+    // GE#630: definition of relevant compartments in the .mmd file
     TSubModel *submodel { nullptr };
     if( ( submodel = mdLowPolyInt->GetFromName( "cab0" ) ) != nullptr ) {
         Sections.emplace_back( submodel, nullptr, 0, 0.0f );

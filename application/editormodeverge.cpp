@@ -325,8 +325,7 @@ void VergeTool::renderStrips()
 			gone = strip.id;
 		item_tooltip("The ground goes back to what it was before the strips and their models are removed; what was changed by hand stays");
 		ImGui::SameLine();
-		auto const label{std::format("{} ({:.0f} m)", strip.label, glm::distance(strip.from, strip.to))};
-		if (ImGui::Selectable(label.c_str(), strip.id == m_strip))
+		if (auto const label{std::format("{} ({:.0f} m)", strip.label, glm::distance(strip.from, strip.to))}; ImGui::Selectable(label.c_str(), strip.id == m_strip))
 			open(strip);
 		ImGui::PopID();
 	}
@@ -460,8 +459,7 @@ void VergeTool::renderZone(std::size_t const Index)
 void VergeTool::renderGround(VergeCover &Cover) const
 {
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	auto const label{Cover.material.empty() ? STR("Texture: left as it is") : format(STR_C("Texture: %s"), Cover.material.c_str())};
-	if (false == ImGui::BeginCombo("##vergematerial", label.c_str()))
+	if (auto const label{Cover.material.empty() ? STR("Texture: left as it is") : format(STR_C("Texture: %s"), Cover.material.c_str())}; false == ImGui::BeginCombo("##vergematerial", label.c_str()))
 		return;
 	if (ImGui::Selectable(STR_C("left as it is##verge"), Cover.material.empty()))
 		Cover.material.clear();
@@ -632,7 +630,7 @@ void VergeTool::selftestZone(std::istringstream &Words)
 }
 
 // the strips laid, the recipes and the room of the models
-void VergeTool::selftestStrip(std::string const &What, std::istringstream &Words)
+void VergeTool::selftestStrip(std::string_view const What, std::istringstream &Words)
 {
 	std::size_t number{0};
 	auto const book{m_editor.book()};
@@ -685,10 +683,10 @@ editor_selftest_result VergeTool::selftest(std::string const &Command, std::istr
 		lay();
 	else if (what == "probe" && Words >> station >> offset)
 	{
-		auto const at{placeAt(station, offset)};
-		WriteLog(std::format("SELFTEST verge probe {:.1f} {:.1f}: taken {} {}", station, offset, m_taken(at), m_editor.describe(at)));
+		auto const place{placeAt(station, offset)};
+		WriteLog(std::format("SELFTEST verge probe {:.1f} {:.1f}: taken {} {}", station, offset, m_taken(place), m_editor.describe(place)));
 	}
-	WriteLog(std::format("SELFTEST verge: line \"{}\" length {:.1f} section {:.1f} {:.1f} zones {} beds {} dots {} strips {} open \"{}\" status \"{}\"", m_line.has_value() ? m_line->name : "",
+	WriteLog(std::format(R"(SELFTEST verge: line "{}" length {:.1f} section {:.1f} {:.1f} zones {} beds {} dots {} strips {} open "{}" status "{}")", m_line.has_value() ? m_line->name : "",
 	                     m_line.has_value() ? m_line->axis.station.back() : 0.0, m_section.from, m_section.to, m_covers.size(), m_beds.size(), m_dots.size(), m_editor.book()->strips.size(), m_strip, m_status));
 	return editor_selftest_result::handled;
 }

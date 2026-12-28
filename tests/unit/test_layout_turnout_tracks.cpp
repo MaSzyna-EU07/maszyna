@@ -162,7 +162,8 @@ TEST_CASE("layout generator G: switch tracks read back by TTrack::Load: the legs
 		REQUIRE(track->SwitchExtension != nullptr);
 		CHECK(track->SwitchExtension->fVelocity == static_cast<float>(turnout.velocity));
 		CHECK(track->SwitchExtension->m_movablenose == type->movable);
-		CHECK(track->SwitchExtension->m_frogs);
+		// frogs are made at every switch, the key isn't written
+		CHECK_FALSE(track->SwitchExtension->m_frogs);
 		// the legs: both paths from the start, the main one to the end of the main track, the diverging one to its end, to the bit
 		auto const &start{state.find(turnout.start)->position};
 		std::array<glm::dvec3, 2> const ends{state.find(turnout.main_end)->position, state.find(turnout.diverging_end)->position};

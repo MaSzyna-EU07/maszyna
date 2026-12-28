@@ -114,7 +114,7 @@ class VergeTool final : public editor_tool
 	void makePreview();
 	void previewModels(verge::Strip const &Strip, glm::dvec2 const &Low);
 	void selftestZone(std::istringstream &Words);
-	void selftestStrip(std::string const &What, std::istringstream &Words);
+	void selftestStrip(std::string_view What, std::istringstream &Words);
 	glm::dvec2 placeAt(double Station, double Offset) const; // Offset: m to the right of the axis
 
 	Host m_editor;

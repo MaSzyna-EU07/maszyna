@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 // the settings of the picture (the layers of the settings: utilities/globalsession.h)
 struct GlobalGraphics : GlobalSimulation {
     bool CatenaryProcedural{ true }; // przęsła z dopiskiem "type" rysowane wg typu sieci (lina nośna, wieszaki i Y liczone)
-    bool Frogs{ false }; // whether the rails are cut where they cross other rails into frogs, wing rails and check rails; off, they're laid whole as before
+    bool Frogs{ true }; // whether the rails are cut where they cross other rails into frogs, wing rails and check rails; off, they're laid whole as before
     // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
     // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
     bool gfx_terrain_far{ false };
@@ -48,8 +48,8 @@ struct GlobalGraphics : GlobalSimulation {
         float range_vehicles{ 250.f };
     };
     reflectiontune_t reflectiontune;
-    float AnisotropicFiltering{ 8.f }; // requested level of anisotropic filtering. TODO: move it to renderer object
-    float FieldOfView{ 45.f }; // vertical field of view for the camera. TODO: move it to the renderer
+    float AnisotropicFiltering{ 8.f }; // requested level of anisotropic filtering. GE#669: move it to renderer object
+    float FieldOfView{ 45.f }; // vertical field of view for the camera. GE#669: move it to the renderer
     GLint iMaxTextureSize{ 4096 }; // maksymalny rozmiar tekstury
     GLint iMaxCabTextureSize{ 4096 }; // largest allowed texture in vehicle cab
     int iMultisampling{ 2 }; // tryb antyaliasingu: 0=brak,1=2px,2=4px,3=8px,4=16px
@@ -84,6 +84,10 @@ struct GlobalGraphics : GlobalSimulation {
     bool gfx_dlss_autoexposure{ false };
     // gfx.dlss.lodbias: added to the bias of the mipmaps of the textures of the scene dlss is given (log2(render / window) - 1)
     float gfx_dlss_lodbias{ 0.f };
+    // gfx.upscaler.reactivemask: dlss and fsr of the vulkan renderer (the opengl one has no upscaler, metalfx isn't given it) take less of
+    // the last frames where the smoke, the rain, the glass, the glow of the lamps and the water changed the picture, so these leave no trails;
+    // what is seen through them is a little less smooth. off by default: the picture of the two stays as it was. read at the start
+    bool gfxUpscalerReactiveMask{ false };
     // gfx.dlss.developer: the development library of dlss (ngx_dev/ next to the program) with its indicator and debug keys
     bool gfx_dlss_developer{ false };
     // gfx.framegeneration off, x2, x3, x4: the frames shown for each frame drawn (dlss frame generation of the vulkan renderer, with
@@ -303,6 +307,9 @@ struct GlobalGraphics : GlobalSimulation {
     // (vulkan) the pipelines and the textures a draw needs first made by the background threads, the draw left out till then (the
     // cab waits for them); the pipelines of the last session made ahead at the start
     bool gfx_vulkan_asyncresources { true };
+    // (vulkan) the textures unused the longest let go of when the memory of the gpu runs short, and read again when they're drawn
+    // (gfx.vulkan.releasetextures); off, only the resource sweep lets go of them
+    bool gfx_vulkan_releasetextures { true };
     // (vulkan) the cascades of the sun shadows and the shadow maps of the lamps and the headlights walked by threads of their own while
     // the main thread walks the colour pass
     bool gfx_vulkan_parallelpasses { true };
@@ -327,6 +334,9 @@ struct GlobalGraphics : GlobalSimulation {
     // with gfx_shadow_sdsm: how the distances between the nearest and the farthest pixel are split between the cascades,
     // 0: in equal lengths, 1: in equal ratios
     float gfx_shadow_sdsm_split { 0.9f };
+    // the last part of each cascade of the sun shadows, a share of its distance, which goes over into the next cascade, and of
+    // the last one into the light. 0: the cascades meet at an edge
+    float gfx_shadow_blend { 0.f };
     // the far cascades of the sun shadows (all but the nearest) are drawn every this many frames at least, taking turns, and
     // in between only when the map drawn last no longer holds the slice of the view of the cascade; 1: every cascade every frame
     int gfx_shadow_cascade_interval { 2 };

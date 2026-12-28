@@ -576,19 +576,6 @@ void add_trackbed(std::vector<track_property> &list)
 void add_frogs(std::vector<track_property> &list)
 {
 	{
-		auto &property{add(list, "frogs", field::check, section::look, group::frogs, "Frog and check rails made from the rails", "Cuts the rails of the switch at its frog and lays wing rails and check rails.\nOff for a switch whose include has its own model of them.\nThe game draws them for the players who have the frogs turned on")};
-		property.rebuild = true;
-		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
-		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_frogs ? "1" : "0"}; };
-		property.set = [](TTrack const &Track, std::string_view const Text) {
-			auto const withFrogs{Text == "1"};
-			if (withFrogs == Track.SwitchExtension->m_frogs)
-				return false;
-			Track.SwitchExtension->m_frogs = withFrogs;
-			return true;
-		};
-	}
-	{
 		auto &property{add(list, "movablenose", field::check, section::look, group::frogs, "Movable nose", "The nose of the frog moves with the blades over to the wing rail of the track set, leaving no gap; the frog has no check rails")};
 		property.rebuild = true;
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };

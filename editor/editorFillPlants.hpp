@@ -13,8 +13,9 @@ http://mozilla.org/MPL/2.0/.
 // of them were changed by hand. Nothing here knows of the editor or the scene, so it's tested on its own
 // (tests/unit/test_fill_plants.cpp)
 
+#include "utilities/functionref.h"
+
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -63,7 +64,7 @@ struct PlantsLeft
 	std::vector<Plant> plants;
 };
 // standing: how the model of the number stands, none when it's gone. scaled: whether the area scales its models all three ways
-PlantsLeft ChangedByHand(std::vector<glm::dvec3> const &outline, std::vector<Plant> const &plants, bool scaled, std::function<std::optional<Pose>(std::size_t Number)> const &standing);
+PlantsLeft ChangedByHand(std::vector<glm::dvec3> const &outline, std::vector<Plant> const &plants, bool scaled, function_ref<std::optional<Pose>(std::size_t Number)> standing);
 
 // gives the area the templates wanted, in their order; those the plants in it already are of stay after them
 void ChangeTemplates(std::vector<std::string> &templates, std::vector<Plant> &plants, std::vector<std::string> const &wanted);

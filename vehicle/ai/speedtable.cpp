@@ -341,7 +341,7 @@ bool TController::tableUpdateStationArrival( TSpeedPos &point ) {
 
     // perform loading/unloading
     // HACK: manual check if we didn't already do load exchange at this stop
-    // TODO: remove the check once the station system is in place
+    // GE#639: remove the check once the station system is in place
     if( m_lastexchangestop != asNextStop ) {
         m_lastexchangestop = asNextStop;
         m_lastexchangedirection = pVehicle->DirectionGet();
@@ -945,7 +945,7 @@ bool TController::tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex
         SemNextStopIndex = npos; // jeśli minęliśmy semafor od ograniczenia to go kasujemy ze zmiennej sprawdzającej dla skanowania w przód
     }
     switch( point.evEvent->input_command() ) {
-        // TBD, TODO: expand emergency_brake handling to a more generic security system signal
+        // TBD, GE#654: expand emergency_brake handling to a more generic security system signal
         case TCommandType::cm_EmergencyBrake: {
             pVehicle->RadioStop();
             point.Clear(); // signal received, deactivate

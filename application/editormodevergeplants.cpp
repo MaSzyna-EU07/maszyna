@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTrackPoints.hpp"
 #include "model/AnimModel.h"
 #include "utilities/translation.h"
+#include "utilities/transparenthash.h"
 #include "world/Track.h"
 
 #include <algorithm>
@@ -41,7 +42,7 @@ double constexpr crownRoom{1.5}; // m, half the width of a bush at the line of s
 double constexpr eyeStep{10.0}; // m between the places a signal is looked at from
 std::size_t constexpr mostPlants{20000}; // of a strip, as of an area filled
 
-using Models = std::unordered_map<std::string, TAnimModel *>; // by their names
+using Models = std::unordered_map<std::string, TAnimModel *, transparent_string_hash, std::equal_to<>>; // by their names
 
 // the way the trains come to the signal by the path of its track, from the signal back
 std::vector<glm::dvec2> wayBack(standing_signal const &signal, std::size_t const path, double const wanted)
@@ -116,7 +117,7 @@ fill_store::area onlyByHand(fill_store::area area, Models const &standing, std::
 }
 
 // the area of the strip; none when it isn't there any more, or the id is one of another area by now
-fill_store::area const *areaOf(std::string const &strip, std::string const &id)
+fill_store::area const *areaOf(std::string_view const strip, std::string const &id)
 {
 	auto const *known{id.empty() ? nullptr : fill_store::find(id)};
 	return known != nullptr && known->strip == strip ? known : nullptr;
@@ -149,10 +150,10 @@ Models byName(std::vector<TAnimModel *> const &models)
 	return named;
 }
 
-std::string trimmed(std::string const &text)
+std::string trimmed(std::string_view const text)
 {
 	auto const first{text.find_first_not_of(" \t\r")};
-	return first == std::string::npos ? std::string{} : text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+	return first == std::string_view::npos ? std::string{} : std::string{text.substr(first, text.find_last_not_of(" \t\r") - first + 1)};
 }
 
 } // namespace
@@ -212,7 +213,7 @@ fill_store::area editor_mode::verge_clear_plants(std::string const &Id, bool con
 	left.outline.clear();
 	if (Keep)
 		left = onlyByHand(known, standing, ByHand);
-	std::unordered_set<std::string> stay;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> stay;
 	for (auto const &plant : left.plants)
 		stay.insert(fill_store::model_name(Id, plant.number));
 	for (auto const &[name, model] : standing)

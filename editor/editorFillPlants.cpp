@@ -50,7 +50,7 @@ PlantsRead ReadPlants(std::istringstream &line)
 	return read;
 }
 
-PlantsLeft ChangedByHand(std::vector<glm::dvec3> const &outline, std::vector<Plant> const &plants, bool const scaled, std::function<std::optional<Pose>(std::size_t Number)> const &standing)
+PlantsLeft ChangedByHand(std::vector<glm::dvec3> const &outline, std::vector<Plant> const &plants, bool const scaled, function_ref<std::optional<Pose>(std::size_t Number)> const standing)
 {
 	PlantsLeft left;
 	for (std::size_t i = 0; i < std::min(outline.size(), plants.size()); ++i)

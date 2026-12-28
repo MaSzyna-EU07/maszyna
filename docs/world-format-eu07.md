@@ -833,8 +833,8 @@ binary package is the source and `.scn` isn't shipped (section 10).
 
 **E2: double save.**
 
-- Today there is no write interface: `export_as_text` is a virtual method of `basic_node`, and the binary `serialize_` of the logic
-  nodes are mostly stubs. A `node_writer` with two implementations (text and binary) is needed, or a full `serialize_` for `TTrack`,
+- Today there is no write interface: `export_as_text` is a virtual method of `basic_node`, and there is no binary writing of the logic
+  nodes. A `node_writer` with two implementations (text and binary) is needed, or a binary writer for `TTrack`,
   `TTraction`, `TAnimModel`, `TMemCell`, `TEventLauncher`, `road_node`, `sweep_node`, the events (`basic_event`) and `sound_source`.
 - `.scn` still comes from patching by byte spans. Unchanged definitions stay byte for byte, as `AGENTS.md` requires.
 - The source format comes from the region in memory, not from patching. Only the changed regions are written, and only the changed

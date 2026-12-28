@@ -709,7 +709,7 @@ generated_part switch_part(std::string const &Name, std::array<std::vector<gener
 	result.pieces = std::move(Pieces);
 	for (std::size_t i = 0; i < 2; ++i)
 		result.paths[i] = whole_path(result.pieces[i]);
-	auto text{std::format("node -1 0 {} track switch {:.3f} {} {} {} velocity {} frogs ", Name, Length, Options.surface, path_text(result.paths[0]), path_text(result.paths[1]), number_text(Velocity))};
+	auto text{std::format("node -1 0 {} track switch {:.3f} {} {} {} velocity {} ", Name, Length, Options.surface, path_text(result.paths[0]), path_text(result.paths[1]), number_text(Velocity))};
 	if (Type.movable)
 		text += "movablenose ";
 	if (Type.heel > 0.0 || Type.bladethrow > 0.0)

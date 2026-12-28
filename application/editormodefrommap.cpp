@@ -29,8 +29,10 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <new>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <sstream>
 #include <string_view>
 #include <thread>
@@ -173,11 +175,11 @@ geo_data::Box boxOf(std::pair<glm::dvec2, glm::dvec2> const &World, glm::dvec2 c
 	return {.low = glm::min(one, other) - Wider, .high = glm::max(one, other) + Wider};
 }
 
-// the counties turned into files are kept with the other downloads of the user, for every scenery
+// the counties turned into files are kept with the other downloads of the user, for every scenery. The path is written the way the
+// files are opened by it: in UTF-8 it would name another folder on Windows, for a user whose name isn't in plain letters
 std::string mapFolder()
 {
-	auto const path{user_cache_path("bdot10k").u8string()};
-	return {path.begin(), path.end()};
+	return user_cache_path("bdot10k").string();
 }
 
 void warning(std::string const &Text)
@@ -242,10 +244,10 @@ void MapImport::choose(Scope const Which)
 
 bool MapImport::landed(Rectangle const &Of) const
 {
-	auto const first{heightmap::chunk_at(Of.first.x, Of.first.y)};
-	auto const last{heightmap::chunk_at(Of.second.x - 0.01, Of.second.y - 0.01)};
-	for (auto x{first.first}; x <= last.first; ++x)
-		for (auto z{first.second}; z <= last.second; ++z)
+	auto const [firstX, firstZ]{heightmap::chunk_at(Of.first.x, Of.first.y)};
+	auto const [lastX, lastZ]{heightmap::chunk_at(Of.second.x - 0.01, Of.second.y - 0.01)};
+	for (auto x{firstX}; x <= lastX; ++x)
+		for (auto z{firstZ}; z <= lastZ; ++z)
 			if (false == m_editor.chunkThere({x, z}))
 				return false;
 	return true;
@@ -272,7 +274,7 @@ std::string MapImport::trouble() const
 bool MapImport::findCounties(std::vector<glm::dvec2> const &Places, std::vector<std::string> &Out, std::string &Error)
 {
 	m_stage = Stage::counties;
-	std::set<std::string> found;
+	std::set<std::string, std::less<>> found;
 	editor_http::client client;
 	for (auto const &point : Places)
 	{
@@ -314,8 +316,11 @@ bool MapImport::fetchCounty(std::string const &Teryt, std::string &Error)
 			fetch.Stop();
 		std::this_thread::sleep_for(std::chrono::milliseconds{50});
 	}
-	Error = fetch.Error();
-	return fetch.Now() == geo_data::Fetch::Stage::done;
+	if (fetch.Now() == geo_data::Fetch::Stage::done)
+		return true;
+	// one told to stop didn't fail, so it has no reason to give; without one the map would be taken for read, with nothing in it
+	Error = fetch.Now() == geo_data::Fetch::Stage::stopped ? STR("stopped") : fetch.Error();
+	return false;
 }
 
 bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out)
@@ -323,8 +328,7 @@ bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, 
 	m_stage = Stage::reading;
 	auto const each = [this, &Out, &County](std::string_view const Code, std::vector<geo_data::Box> const &Boxes, auto const &Take) {
 		auto const path{geo_data::LayerPath(mapFolder(), County, Code)};
-		std::error_code error;
-		if (false == std::filesystem::exists(path, error))
+		if (std::error_code error; false == std::filesystem::exists(path, error))
 			return true; // the county has none of it
 		geo_data::Contents contents;
 		if (false == geo_data::ReadContents(path, contents, Out.error))
@@ -363,7 +367,7 @@ bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, 
 	std::vector<geo_data::Box> round;
 	for (auto const &box : exact)
 		round.push_back({.low = box.low - orchardMargin, .high = box.high + orchardMargin});
-	auto const orchards = [&named, &exact](std::string const &Kind, std::size_t const Index, Features &&Found) {
+	auto const orchards = [&named, &exact](std::string const &Kind, std::size_t const Index, Features Found) {
 		Features parts;
 		for (auto &orchard : Found)
 		{
@@ -422,8 +426,7 @@ bool MapImport::readWaters(std::string const &County, std::vector<geo_data::Box>
 bool MapImport::readBridges(std::string const &County, std::vector<geo_data::Box> const &Boxes, Reading &Out) const
 {
 	auto const path{geo_data::LayerPath(mapFolder(), County, "BUIN_L")};
-	std::error_code error;
-	if (false == std::filesystem::exists(path, error))
+	if (std::error_code error; false == std::filesystem::exists(path, error))
 		return true;
 	geo_data::Contents contents;
 	if (false == geo_data::ReadContents(path, contents, Out.error))
@@ -447,6 +450,26 @@ bool MapImport::readBridges(std::string const &County, std::vector<geo_data::Box
 }
 
 MapImport::Reading MapImport::read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
+{
+	// a reading which fails is told of, the editor goes on with its scenery
+	Reading failed;
+	try
+	{
+		return readArea(Origin, Of, Chunks);
+	}
+	catch (std::bad_alloc const &problem)
+	{
+		// a large area, mostly
+		failed.error = problem.what();
+	}
+	catch (std::runtime_error const &problem)
+	{
+		failed.error = problem.what();
+	}
+	return failed;
+}
+
+MapImport::Reading MapImport::readArea(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
 {
 	Reading made;
 	std::vector<glm::dvec2> places;
@@ -815,18 +838,19 @@ void MapImport::renderReading()
 {
 	if (m_reading.valid())
 	{
+		using enum Stage;
 		switch (m_stage.load())
 		{
-		case Stage::counties:
+		case counties:
 			ImGui::TextUnformatted(STR_C("Looking up the county..."));
 			break;
-		case Stage::fetching:
+		case fetching:
 			ImGui::Text(STR_C("Fetching the map of the county: %.0f MB"), m_fetched.load());
 			break;
-		case Stage::converting:
+		case converting:
 			ImGui::TextUnformatted(STR_C("Sorting the map of the county..."));
 			break;
-		case Stage::reading:
+		case reading:
 			ImGui::TextUnformatted(STR_C("Reading the map of the area..."));
 			break;
 		}
@@ -894,17 +918,18 @@ double MapImport::sizeOfAll(Pool const &Of) const
 	if (found == m_greenery.end())
 		return 0.0;
 	double size{0.0};
+	using enum Form;
 	for (auto const &feature : found->second | std::views::join)
 		switch (Of.form)
 		{
-		case Form::areas:
-		case Form::orchards:
+		case areas:
+		case orchards:
 			size += sizeOf(feature) / hectare;
 			break;
-		case Form::lines:
+		case lines:
 			size += lengthOf(feature.parts.front()) / kilometre;
 			break;
-		case Form::points:
+		case points:
 			size += 1.0;
 			break;
 		}
@@ -992,10 +1017,10 @@ void MapImport::fillWith(Pool const &Of)
 		auto shape{geo_data::Shape::area};
 		if (Of.form == Form::lines || Of.form == Form::points)
 			shape = Of.form == Form::lines ? geo_data::Shape::line : geo_data::Shape::point;
-		auto const first{heightmap::chunk_at(m_readFor.first.x, m_readFor.first.y)};
-		auto const last{heightmap::chunk_at(m_readFor.second.x, m_readFor.second.y)};
-		for (auto x{first.first}; x <= last.first; ++x)
-			for (auto z{first.second}; z <= last.second; ++z)
+		auto const [firstX, firstZ]{heightmap::chunk_at(m_readFor.first.x, m_readFor.first.y)};
+		auto const [lastX, lastZ]{heightmap::chunk_at(m_readFor.second.x, m_readFor.second.y)};
+		for (auto x{firstX}; x <= lastX; ++x)
+			for (auto z{firstZ}; z <= lastZ; ++z)
 			{
 				auto const corner{heightmap::chunk_corner({x, z})};
 				auto const box{boxOf({corner, corner + heightmap::chunk_size}, m_origin, 0.0)};
@@ -1182,23 +1207,28 @@ void MapImport::renderBridges()
 void MapImport::waysBy(Bridge &Of) const
 {
 	double constexpr along{3.0}; // m
-	auto const add = [&Of](std::vector<glm::dvec2> const &Line, double const Width, Bridge::Carries const What) {
+	auto roads{false};
+	auto tracks{false};
+	auto const add = [&Of](std::vector<glm::dvec2> const &Line, double const Width, bool &Carried) {
 		if (geometry::distance_to_line(Of.line.front(), Line) <= along && geometry::distance_to_line(Of.line.back(), Line) <= along)
-			Of.carries = Of.carries == Bridge::Carries::unknown || Of.carries == What ? What : Bridge::Carries::unknown;
+			Carried = true;
 		else if (std::ranges::any_of(Of.line, [&Line, &Of](glm::dvec2 const &Point) { return geometry::distance_to_line(Point, Line) <= lengthOf(Of.line) + Of.width; }))
-			Of.under.push_back({Line, Width});
+			Of.under.emplace_back(Line, Width);
 	};
 	for (auto const &road : m_roads)
 		if (false == road.about.raised || geometry::distance_to_line(Of.line.front(), road.axis) <= along)
-			add(road.axis, road.about.width, Bridge::Carries::road);
+			add(road.axis, road.about.width, roads);
 	double constexpr trackWidth{4.0}; // m
 	for (auto const &track : m_tracks)
 	{
 		std::vector<glm::dvec2> line;
 		for (auto const &point : track.parts.front())
 			line.push_back(swapped(point, m_origin));
-		add(line, trackWidth, Bridge::Carries::tracks);
+		add(line, trackWidth, tracks);
 	}
+	// of a bridge with both, a street with tram tracks, whichever of them is laid counts
+	if (roads != tracks)
+		Of.carries = roads ? Bridge::Carries::road : Bridge::Carries::tracks;
 }
 
 MapImport::Bridge MapImport::bridgeOf(geo_data::Feature const &Of) const
@@ -1260,7 +1290,7 @@ void MapImport::remark(std::string Text, glm::dvec2 const &At)
 {
 	// told once of a place, however many roads it's true of
 	if (std::ranges::none_of(m_remarks, [&Text, &At](Remark const &Other) { return Other.text == Text && glm::distance(Other.at, At) < 1.0; }))
-		m_remarks.push_back({std::move(Text), At});
+		m_remarks.emplace_back(std::move(Text), At);
 }
 
 void MapImport::renderRemarks()
@@ -1323,17 +1353,18 @@ void MapImport::loadPools()
 	if (false == m_pools.empty())
 		return;
 	// how dense they come to start with is a guess to be set by the eye, not a measure of a real forest
+	using enum Form;
 	m_pools = {{"las", STRN("Forest"), {}, 300.0f, 3.0f, 5.0f},
 	           {"zagajnik", STRN("Young forest"), {}, 500.0f, 2.0f, 5.0f},
 	           {"zadrzewienie", STRN("Trees outside the forest"), {}, 120.0f, 4.0f, 5.0f},
 	           {"krzewy", STRN("Bushes"), {}, 300.0f, 1.5f, 3.0f},
-	           {"rzedy drzew", STRN("Rows of trees"), {}, 0.0f, 8.0f, 2.0f, Form::lines},
-	           {"zywoploty", STRN("Hedges"), {}, 0.0f, 1.5f, 1.5f, Form::lines},
-	           {"drzewa", STRN("Single trees"), {}, 1.0f, 4.0f, 2.0f, Form::points},
-	           {"kepy krzewow", STRN("Clumps of bushes"), {}, 5.0f, 1.5f, 1.5f, Form::points},
-	           {"sady", STRN("Orchards"), {}, 5.0f, 4.0f, 3.0f, Form::orchards},
-	           {"dzialki", STRN("Allotments"), {}, 10.0f, 10.0f, 3.0f, Form::orchards},
-	           {"szkolki", STRN("Nurseries and plantations"), {}, 2.0f, 1.5f, 3.0f, Form::orchards}};
+	           {"rzedy drzew", STRN("Rows of trees"), {}, 0.0f, 8.0f, 2.0f, lines},
+	           {"zywoploty", STRN("Hedges"), {}, 0.0f, 1.5f, 1.5f, lines},
+	           {"drzewa", STRN("Single trees"), {}, 1.0f, 4.0f, 2.0f, points},
+	           {"kepy krzewow", STRN("Clumps of bushes"), {}, 5.0f, 1.5f, 1.5f, points},
+	           {"sady", STRN("Orchards"), {}, 5.0f, 4.0f, 3.0f, orchards},
+	           {"dzialki", STRN("Allotments"), {}, 10.0f, 10.0f, 3.0f, orchards},
+	           {"szkolki", STRN("Nurseries and plantations"), {}, 2.0f, 1.5f, 3.0f, orchards}};
 	for (auto &pool : m_pools)
 		if (auto const kept{EditorSettings.vegetation_pools().find(pool.kind)}; kept != EditorSettings.vegetation_pools().end())
 		{
@@ -1434,7 +1465,7 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 		m_status = m_editor.layTracks(m_tracks, boxOf(m_readFor, m_origin, 0.0));
 	else if (what == "wait" && busy())
 		return editor_selftest_result::again;
-	WriteLog(std::format("SELFTEST frommap {}: trouble \"{}\" ready {} roads {} groups {} tracks {} remarks {} status \"{}\" error \"{}\"", what, trouble(), m_ready, m_roads.size(), m_groups.size(), m_tracks.size(), m_remarks.size(), m_status, m_error));
+	WriteLog(std::format(R"(SELFTEST frommap {}: trouble "{}" ready {} roads {} groups {} tracks {} remarks {} status "{}" error "{}")", what, trouble(), m_ready, m_roads.size(), m_groups.size(), m_tracks.size(), m_remarks.size(), m_status, m_error));
 	if (what == "state")
 	{
 		for (auto const &pool : m_pools)

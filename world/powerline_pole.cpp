@@ -603,16 +603,6 @@ float powerpole_node::radius_() const
 	return 1.0f;
 }
 
-void powerpole_node::serialize_(std::ostream & /*Output*/) const
-{
-	// the poles aren't kept in the binary terrain file: their models are made anew on each load, as the roads are
-}
-
-void powerpole_node::deserialize_(std::istream & /*Input*/)
-{
-	// see serialize_()
-}
-
 void powerpole_node::export_as_text_(std::ostream &Output) const
 {
 	Output << powerline::PoleText(entry, ExportOffset()) << "\n";

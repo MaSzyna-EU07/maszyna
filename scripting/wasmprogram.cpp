@@ -419,8 +419,7 @@ std::int32_t native_resize_lanczos(wasm_exec_env_t Env, std::uint32_t const Sour
 	auto const target{module_image(Env, Target, TargetWidth, TargetHeight)};
 	// each pixel mixes 6 of the image, or as many times more as it is scaled down
 	auto const along_row{static_cast<std::int64_t>(std::max(Width, TargetWidth)) * Height};
-	auto const along_column{static_cast<std::int64_t>(std::max(Height, TargetHeight)) * TargetWidth};
-	if (source.empty() || target.empty() || false == take_work(Env, 6 * (along_row + along_column)))
+	if (auto const along_column{static_cast<std::int64_t>(std::max(Height, TargetHeight)) * TargetWidth}; source.empty() || target.empty() || false == take_work(Env, 6 * (along_row + along_column)))
 	{
 		return 0;
 	}
