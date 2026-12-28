@@ -267,6 +267,14 @@ std::vector<std::string> scenariosWith(Files &files, std::string const &file, st
 	return found;
 }
 
+// whether the events of one name are joined, as the settings of the scenario say
+void readConfig(Words &words, FileNames &names) {
+	for (auto each{words.Next()}; false == each.empty() && Lowered(each) != "endconfig"; each = words.Next()) {
+		if (Lowered(each) == "joinduplicatedevents")
+			names.joinsEvents = words.Next() != "0";
+	}
+}
+
 } // namespace
 
 FileNames ReadNames(std::string_view const text) {
@@ -286,12 +294,8 @@ FileNames ReadNames(std::string_view const text) {
 			names.defined.emplace_back(std::move(name), event ? "event" : "isolated circuit", words.Line());
 			skipTo(event ? "endevent" : "endisolated");
 		}
-		else if (keyword == "config") {
-			for (auto each{words.Next()}; false == each.empty() && Lowered(each) != "endconfig"; each = words.Next()) {
-				if (Lowered(each) == "joinduplicatedevents")
-					names.joinsEvents = words.Next() != "0";
-			}
-		}
+		else if (keyword == "config")
+			readConfig(words, names);
 		else if (keyword == "include") {
 			auto &included{names.included.emplace_back(std::string{words.Next()})};
 			for (auto each{words.Next()}; false == each.empty() && Lowered(each) != "end"; each = words.Next())

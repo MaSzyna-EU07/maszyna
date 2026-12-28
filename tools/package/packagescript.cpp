@@ -729,6 +729,29 @@ bool isAttribute(std::string_view const word) {
 	return std::ranges::find(words, Lowered(word)) != words.end();
 }
 
+// the class of a word by how it is written
+WordClass classWritten(std::string_view const word) {
+	if (word.front() == '"')
+		return WordClass::quoted;
+	if (IsNumber(word) || isHour(word))
+		return WordClass::number;
+	return isAttribute(word) ? WordClass::attribute : WordClass::other;
+}
+
+// the class of a word of a node by its place, from the keyword on
+WordClass classInNode(Script const &script, ScriptPart const &part, std::size_t const first, std::size_t const place) {
+	if (place == 4)
+		return WordClass::type;
+	if (place < 4)
+		return place == 3 ? WordClass::name : WordClass::number;
+	// the folder, the skin and the .fiz of a vehicle
+	if (place < 8 && Lowered(script.Word(part, first + 4)) == "dynamic")
+		return WordClass::file;
+	auto const word{script.Word(part, first + place)};
+	auto const written{classWritten(word)};
+	return written == WordClass::other && word.find_first_of("/\\") != std::string_view::npos ? WordClass::file : written;
+}
+
 // the class of a word by its place in its statement, whose first word is the one of the number
 WordClass classIn(Script const &script, ScriptPart const &part, std::size_t const first, std::size_t const index) {
 	auto const word{script.Word(part, index)};
@@ -738,28 +761,25 @@ WordClass classIn(Script const &script, ScriptPart const &part, std::size_t cons
 		return WordClass::parameter;
 	auto const keyword{Lowered(script.Word(part, first))};
 	auto const place{index - first};
-	if (keyword == "node" && place == 4)
-		return WordClass::type;
-	if (keyword == "node" && place < 4)
-		return place == 3 ? WordClass::name : WordClass::number;
+	if (keyword == "node")
+		return classInNode(script, part, first, place);
 	if (keyword == "event" && place < 3)
 		return place == 1 ? WordClass::name : WordClass::type;
 	if (keyword == "include" && place == 1)
 		return WordClass::file;
 	if (keyword == "trainset" && place < 3 && false == IsNumber(word))
 		return place == 1 ? WordClass::file : WordClass::name;
-	// the folder, the skin and the .fiz of a vehicle
-	if (keyword == "node" && place < 8 && Lowered(script.Word(part, first + 4)) == "dynamic")
-		return WordClass::file;
-	if (word.front() == '"')
-		return WordClass::quoted;
-	if (IsNumber(word) || isHour(word))
-		return WordClass::number;
-	if (isAttribute(word))
-		return WordClass::attribute;
-	if (keyword == "node" && word.find_first_of("/\\") != std::string_view::npos)
-		return WordClass::file;
-	return WordClass::other;
+	return classWritten(word);
+}
+
+// whether a part ended at the place before the edit; next goes past the parts which ended until there
+bool endedAt(std::vector<ScriptPart> const &parts, std::size_t const place, std::size_t &next) {
+	while (next < parts.size() && parts[next].end < place)
+		++next;
+	if (next >= parts.size() || parts[next].end != place || parts[next].words.empty())
+		return false;
+	++next;
+	return true;
 }
 
 } // namespace
@@ -901,13 +921,7 @@ void Script::readParts(std::size_t const first, std::size_t const changeEnd, std
 			if (at < changeEnd || false == apart)
 				continue;
 			// where a part ended here before, the text goes on as it was, and so do the parts
-			auto const before{at - changeEnd + oldChangeEnd};
-			while (next < m_parts.size() && m_parts[next].end < before)
-				++next;
-			if (next < m_parts.size() && m_parts[next].end == before && false == m_parts[next].words.empty()) {
-				++next;
-				met = true;
-			}
+			met = endedAt(m_parts, at - changeEnd + oldChangeEnd, next);
 		}
 		toEnd = words.toEnd;
 		if (at == from)
