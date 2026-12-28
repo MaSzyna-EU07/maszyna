@@ -3,6 +3,7 @@
 #include "drive.h"
 
 #include "physics/brakes.h"
+#include "physics/consistbraking.h"
 
 #include <algorithm>
 #include <cmath>
@@ -155,8 +156,47 @@ TEST_CASE("induction braking: EimEDLevel, the most force by the setting of the d
 	CHECK(force(bdelay_R, bh_FB) == doctest::Approx(200.0).epsilon(0.02)); // without R the whole of Fh
 }
 
+TEST_CASE("induction braking: the air gives what EimEDLevel holds back of a force the blending shares out") {
+	// the force the blending asks of the air: the lever fills the cylinders of this locomotive by itself too
+	struct braked {
+		double electrodynamic; // [kN]
+		double air; // asked for [kN]
+	};
+	auto const brake{[](definition const &Definition) {
+		vehicle locomotive{Definition, 0.0, "test", 1};
+		auto &cab{locomotive.physics()};
+		auto driver{test::driving(locomotive)};
+		REQUIRE(test::start_up(driver, {0.3, 0.0, quiet}));
+		test::release_brakes(cab);
+		test::await_release(driver, {0.3, 0.0, quiet});
+		cab.BrakeDelaySwitch(bdelay_P);
+		cab.IncLocalBrakeLevel(LocalBrakePosNo);
+		physics::ConsistBrakeBlending blending;
+		for (auto step = 0; step < 4000; ++step) {
+			cab.SetSpeedForTest(40.0);
+			locomotive.step({0.3, 0.0, quiet});
+			blending.Update(cab, {&cab}, {}, 0.01);
+			if (step % 100 == 0 && cab.SecuritySystem.is_blinking()) {
+				cab.SecuritySystemReset();
+			}
+		}
+		return braked{-cab.Ft() / 1000.0, blending.Figures()[6]};
+	}};
+	auto const shared{dragon().set("Cntrl", "ScndS", "No")}; // the lever asks for a deceleration, not for a share of Fh
+	auto const whole{brake(shared)};
+	auto const held{brake(definition{shared}.set("EimEDLevel", "P", 60))};
+	REQUIRE(whole.electrodynamic > 80.0);
+	CHECK(held.electrodynamic == doctest::Approx(60.0).epsilon(0.02));
+	CHECK(whole.air == doctest::Approx(0.0).epsilon(1.0));
+	CHECK(held.electrodynamic + held.air == doctest::Approx(whole.electrodynamic + whole.air).epsilon(0.02));
+}
+
 TEST_CASE("induction braking: EimEDLevel holds the lever of the electrodynamic brake too") {
-	vehicle locomotive{dragon().set("EimEDLevel", "P", 130), 0.0, "test", 1};
+	auto blended{false}; // by the blending of the consist, as the game runs it for one vehicle too
+	SUBCASE("alone") {}
+	SUBCASE("with the blending") { blended = true; }
+	vehicle locomotive{dragon().set("Cntrl", "ScndS", "Yes").set("EimEDLevel", "P", 130), 0.0, "test", 1};
+	physics::ConsistBrakeBlending blending;
 	auto &cab{locomotive.physics()};
 	auto driver{test::driving(locomotive)};
 	REQUIRE(test::start_up(driver, {0.3, 0.0, quiet}));
@@ -170,6 +210,9 @@ TEST_CASE("induction braking: EimEDLevel holds the lever of the electrodynamic b
 	for (auto step = 0; step < 1500; ++step) {
 		cab.SetSpeedForTest(40.0);
 		locomotive.step({0.3, 0.0, quiet});
+		if (blended) {
+			blending.Update(cab, {&cab}, {}, 0.01);
+		}
 		if (step % 100 == 0 && cab.SecuritySystem.is_blinking()) {
 			cab.SecuritySystemReset();
 		}

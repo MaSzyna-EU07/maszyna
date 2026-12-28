@@ -1135,11 +1135,16 @@ double physics::Vehicle::TractionSupplyTripVoltage() const
 	return physics::TripVoltage(EnginePowerSource.TripVoltage, EnginePowerSource.CollectorParameters.MaxV);
 }
 
-// a multi-system vehicle set to the system of the voltage it gets, while its line breaker is open
+// a multi-system vehicle set to the system of the voltage it gets, or to none on its genset, while its line breaker is open
 void physics::Vehicle::selectSupplySystem()
 {
-	if (false == supplySystems.Fitted() || lineBreaker.IsClosed() || GensetSelected())
+	if (false == supplySystems.Fitted() || lineBreaker.IsClosed())
 	{
+		return;
+	}
+	if (GensetSelected())
+	{
+		leaveSupplySystem();
 		return;
 	}
 	if (auto const picked{supplySystems.Pick(TractionSupplyVoltage())}; picked != physics::SupplySystems::none && picked != supplySystems.Active())
@@ -1152,6 +1157,17 @@ void physics::Vehicle::setSupplySystem(int const system)
 {
 	auto const &collector{EnginePowerSource.CollectorParameters};
 	setSupplyValues(supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking, inductionMotor.lineCurrentLimiter.reserve}));
+}
+
+// the values of Power: and Engine: back, in a vehicle set to a system
+void physics::Vehicle::leaveSupplySystem()
+{
+	if (supplySystems.Active() == physics::SupplySystems::none)
+	{
+		return;
+	}
+	setSupplyValues(*supplySystems.Base());
+	supplySystems.Leave();
 }
 
 void physics::Vehicle::setSupplyValues(physics::SupplyValues const &values)

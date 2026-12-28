@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // the supply systems of a multi-system vehicle with induction motors, the sections SupplySystem1: .. SupplySystem4: of the
 // .fiz. each says at what voltage it's picked and what of the drive is different on it; the rest stays as Power: and Engine:
 // give it. the vehicle picks the system by the voltage of the wire while its line breaker is open, and keeps it as long as
-// the breaker is closed
+// the breaker is closed. on its genset it has none of them, but what Power: and Engine: give
 
 #pragma once
 
@@ -185,6 +185,9 @@ class SupplySystems
 		active = system;
 		return systems[system].Apply(*base);
 	}
+
+	// the vehicle set to none of them, with what Power: and Engine: give
+	void Leave() { active = none; }
 
   private:
 	std::vector<SupplySystem> systems;

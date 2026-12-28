@@ -3,6 +3,7 @@
 #include "drive.h"
 
 #include "physics/brakes.h"
+#include "physics/consistbraking.h"
 
 #include <algorithm>
 #include <array>
@@ -137,6 +138,34 @@ TEST_CASE("br189: the electrodynamic brake by the setting of the delays (S2 p. 9
 		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(handle));
 		CHECK(-hold(locomotive, 60.0, 3000.0, 40.0) == doctest::Approx(force).epsilon(0.02));
 		CHECK(cab.brakes.cylinderPressure < 0.2); // the electrodynamic brake alone
+	}
+}
+
+TEST_CASE("br189: the lever of the independent brake keeps to the level of the delays, with the blending the game runs for one vehicle too") {
+	struct level {
+		int delays;
+		int lever;
+		double force; // the share of the lever of the 150 kN, up to the level
+	};
+	for (auto const &[delays, lever, force] : {level{bdelay_G, LocalBrakePosNo, 125.0}, level{bdelay_P, LocalBrakePosNo, 125.0}, level{bdelay_R, LocalBrakePosNo, 150.0}, level{bdelay_P, LocalBrakePosNo / 2, 75.0}}) {
+		CAPTURE(delays);
+		CAPTURE(lever);
+		vehicle locomotive{br189(), 0.0, "test", 1};
+		prepare(locomotive, 3000.0);
+		auto &cab{locomotive.physics()};
+		cab.BrakeDelaySwitch(delays);
+		cab.IncLocalBrakeLevel(lever);
+		physics::ConsistBrakeBlending blending;
+		for (auto step = 0; step < 4000; ++step) {
+			cab.SetSpeedForTest(60.0);
+			locomotive.step(wire(3000.0));
+			blending.Update(cab, {&cab}, {}, 0.01);
+			if (step % 100 == 0 && cab.SecuritySystem.is_blinking()) {
+				cab.SecuritySystemReset();
+			}
+		}
+		CHECK(cab.lineBreaker.IsClosed());
+		CHECK(-cab.Ft() / 1000.0 == doctest::Approx(force).epsilon(0.02));
 	}
 }
 

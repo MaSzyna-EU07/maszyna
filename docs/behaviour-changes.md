@@ -1087,8 +1087,9 @@ existing data.
   with a lag of a second, so the brake holds its force into a line whose voltage answers the current; the vehicles without
   them keep the sudden start of the resistors at `MaxVoltage`. Notices: nobody without the keys, whose vehicles brake as before. Needs: the keys.
 - **The electrodynamic brake of induction motors by the setting of the brake delays** (feat/br189-physics). The section
-  `EimEDLevel:` gives the most force of the electrodynamic brake at G, P and R, whether the train brake or the lever of the
-  electrodynamic brake asks for it. The air brake fills up to that force, not to `Fh`. The blending of a unit
+  `EimEDLevel:` gives the most force of the electrodynamic brake at G, P and R, whether the train brake, the lever of the
+  electrodynamic brake or the blending of the consist asks for it. The air brake fills up to that force, not to `Fh`. The
+  blending of a unit
   (`Blending:`, MED) shares its forces by `Fh`, so the section isn't meant for units with it. Notices: nobody without the
   section. Needs: the section.
 - **A limit of the current from the line, set by the driver** (feat/br189-physics). A vehicle with induction motors and
@@ -1110,9 +1111,10 @@ existing data.
   voltages of the motors, the electrodynamic brake and the winding in delta (`Delta=Yes`). The vehicle picks the system by
   the voltage of the wire while its line breaker is open; where two take the voltage, the one whose nominal voltage is
   nearer. A closed breaker keeps the system, and opens at a voltage out of its range (under it only without
-  `PantRequiresMain`, as before; over it at the overvoltage trip). A vehicle with other motors leaves the sections out. `TripVoltage` in `Power:` sets the
+  `PantRequiresMain`, as before; over it at the overvoltage trip). On its genset the vehicle has the values
+  of `Power:` and `Engine:`. A vehicle with other motors leaves the sections out. `TripVoltage` in `Power:` sets the
   overvoltage trip of an induction motor drive (`MaxVoltage` + 200 V before). The screens get `supply_voltage_nominal` [V],
-  0 without the sections. Notices: nobody without the keys. Needs: the sections.
+  0 without the sections and on the genset. Notices: nobody without the keys. Needs: the sections.
 
 ## Sound
 

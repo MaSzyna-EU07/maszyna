@@ -1293,6 +1293,11 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 			PosRatio = -std::max(std::min(edBCP * 1.0 / brakes.config.maxCylinderPressure[0], 1.0) * level, anPos) * vhRamp;
 			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / brakes.config.maxCylinderPressure[0])) * level;
 		}
+		// what the blending of the consist asks for (anPos) is a share of Fh: up to the level, not scaled by it
+		if (inductionMotor.braking.levels.Defined())
+		{
+			PosRatio = std::max(PosRatio, -level);
+		}
 	}
 	return PosRatio;
 }

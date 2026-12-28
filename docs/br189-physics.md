@@ -33,7 +33,8 @@ A BR 189 brakes with 150 kN up to 140 km/h into a line that takes the energy, an
 ## The electrodynamic brake by the setting of the delays (`EimEDLevel:`)
 
 `G`, `P`, `R` [kN]: the most force of the electrodynamic brake at each setting, whether the train brake or its own lever asks
-for it. A setting left out has `Fh`.
+for it. A setting left out has `Fh`. In the game the lever of the independent brake asks for a share of `Fh`: half of it gives
+75 kN, and the whole of it the level.
 
 These are the levels of the basic setting of a BR 189, the same in a full service and in an emergency application (S2 p. 95,
 99). With `eimclf=Yes` in `Engine:` the force follows the setting by a curve, and stops at the level all the same. The networks of DB (90, 90 and 130 kN), OBB (100 kN up to 40 km/h) and RFI (none in an emergency application, S1

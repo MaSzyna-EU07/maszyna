@@ -2381,6 +2381,7 @@ class Vehicle
 	void LoadFIZ_SupplySystem(int number, std::string const &line);
 	void selectSupplySystem();
 	void setSupplySystem(int system);
+	void leaveSupplySystem();
 	void setSupplyValues(physics::SupplyValues const &values);
 	void LoadFIZ_SpeedControl(std::string const &Line);
 	void LoadFIZ_Engine(std::string const &Input);
