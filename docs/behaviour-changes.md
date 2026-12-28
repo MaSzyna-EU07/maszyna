@@ -164,6 +164,10 @@ existing data.
   (`remotetimetable.port` in eu07.ini), which goes on until the simulator closes; with the window never opened nothing
   listens. See `docs/phone-timetable.md`. Notices: whoever opens the window; the firewall may ask. Needs:
   `lang/phone_pl.po` in the `lang` folder of the game for the Polish texts, English without it.
+- **A tap on a phone presses the buttons of the cab which lie over the image of a screen** (feat/phone-cab-buttons), as a click of
+  the mouse there does: the right screen of the Impuls, the screen of the 218Md. Before, only the script of the screen was told of a
+  tap, and these screens did nothing. The buttons on the frame beside the image, as in the Elf, aren't on the phone. Notices:
+  whoever uses the "Phone / tablet" window. Needs: nothing.
 - **The window of the transcripts opens on the right side of the screen.** Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
