@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -818,7 +818,7 @@ void TDynamicObject::renderDepartureSignalSounds() {
     if( physics->Doors.has_warning ) {
         auto const lowvoltagepower { physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() };
         for( auto &doorspeaker : m_doorspeakers ) {
-            // TBD, TODO: per-location door state triggers?
+            // TBD, GE#647: per-location door state triggers?
             if( physics->DepartureSignal()
              && lowvoltagepower
                  ) {
@@ -975,7 +975,7 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
             volume *= 1 + 0.125 * brakeforceratio;
         }
         // scale volume by track quality
-        // TODO: track quality and/or environment factors as separate subroutine
+        // GE#685: track quality and/or environment factors as separate subroutine
         volume *=
             std::lerp(
                 0.8, 1.2,
@@ -1126,12 +1126,9 @@ void TDynamicObject::renderPhysicsEventSounds() {
                     0.8f )
             .play();
     }
-    // door permit
-    if( TestFlag( physics->SoundFlag(), sound::doorpermit ) ) {
-        // NOTE: current implementation doesn't discern between permit for left/right side,
-        // which may be undesired in weird setups with doors only on one side
-        // TBD, TODO: rework into dedicated sound event flag for each door location instance?
-        for( auto &door : m_doorsounds ) {
+    // door permit, heard from the doors of the side it was granted for
+    for( auto &door : m_doorsounds ) {
+        if( TestFlag( physics->SoundFlag(), door.placement == VehicleSide::left ? sound::doorpermitleft : sound::doorpermitright ) ) {
             door.permit_granted.play( sound_flags::exclusive );
         }
     }
@@ -1399,7 +1396,7 @@ TDynamicObject::powertrain_sounds::renderIgnitionSounds( physics::Vehicle const 
     if( engine_state_last != Vehicle.lineBreaker.IsClosed() ) {
 
         if( true == Vehicle.lineBreaker.IsClosed() ) {
-           // TODO: separate engine and main circuit
+           // GE#617: separate engine and main circuit
            // engine activation
             engine_shutdown.stop();
             engine_ignition
@@ -1581,8 +1578,8 @@ TDynamicObject::powertrain_sounds::renderMotorBlowerSounds( physics::Vehicle con
         for( auto &blowersound : motorblowers ) {
             // match the motor blower and the sound source based on whether they're located in the front or the back of the vehicle
             auto const &blower { Vehicle.MotorBlowers[ blowersound.offset().z > 0 ? VehicleEnd::front : VehicleEnd::rear ] };
-            // TODO: for the sounds with provided bookends invoke stop() when the stop is triggered and revolutions start dropping, instead of after full stop
-            if( blower.revolutions > 1 ) {
+            // the samples of a combined sound follow the revolutions down by themselves
+            if( blower.is_heard( blowersound.has_end() && false == blowersound.is_combined() ) ) {
                 // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
                 auto const revolutionmodifier { blower.speed < 0.f && blowersound.has_bookends() ? 1.f : blower.revolutions };
                 blowersound

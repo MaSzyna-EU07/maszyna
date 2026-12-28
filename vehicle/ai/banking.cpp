@@ -29,8 +29,7 @@ std::optional<VehicleEnd> train_end( physics::Vehicle const &Vehicle )
 {
     using enum VehicleEnd;
     auto const infront{ Vehicle.Couplers[ front ].CouplingFlag != Coupling::none };
-    auto const behind{ Vehicle.Couplers[ rear ].CouplingFlag != Coupling::none };
-    if( infront == behind ) { return std::nullopt; }
+    if( auto const behind{ Vehicle.Couplers[ rear ].CouplingFlag != Coupling::none }; infront == behind ) { return std::nullopt; }
     return infront ? front : rear;
 }
 
@@ -38,10 +37,11 @@ std::optional<VehicleEnd> train_end( physics::Vehicle const &Vehicle )
 
 // the order Bank is being carried out, or is what comes after getting the engine ready and coupling it to the train
 bool TController::has_bank_order() const {
+    using enum DriverOrder;
 
     for( auto index{ static_cast<std::size_t>( std::max( 0, OrderPos ) ) }; index < OrderList.size(); ++index ) {
-        if( OrderList[ index ] == DriverOrder::bank ) { return true; }
-        if( OrderList[ index ] != DriverOrder::prepareEngine && OrderList[ index ] != DriverOrder::connect ) { return false; }
+        if( OrderList[ index ] == bank ) { return true; }
+        if( OrderList[ index ] != prepareEngine && OrderList[ index ] != connect ) { return false; }
     }
     return false;
 }
@@ -126,6 +126,7 @@ void TController::update_banking( double const Timedelta ) {
 void TController::bank_power( TController const &Leader ) {
 
     using enum banking::action;
+    using enum driver_hint;
 
     banking::view view;
     view.velocity = occupied->Vel;
@@ -135,16 +136,15 @@ void TController::bank_power( TController const &Leader ) {
     view.leader_pulls = banking::leader_pulls( Leader.mvControlling->Ft(), Leader.mvControlling->V() );
     view.cylinder = occupied->brakes.cylinderPressure;
     view.pipe_drop = std::max( 0.0, occupied->brakes.driverValve->GetRP() - occupied->brakePipe.Pressure() );
-    auto const end{ train_end( *occupied ) };
-    if( end.has_value() && occupied->Couplers[ *end ].CouplingFlag.HasAny( Coupling::brakeHose ) ) {
+    if( auto const end{ train_end( *occupied ) }; end.has_value() && occupied->Couplers[ *end ].CouplingFlag.HasAny( Coupling::brakeHose ) ) {
         auto const &coupler{ occupied->Couplers[ *end ] };
         view.push = ( *end == VehicleEnd::front ? -1.0 : 1.0 ) * coupler.CForce;
         view.push_allowed = banking::allowed_push( fMass, -fAccGravity, mvControlling->Power, Leader.mvControlling->Power, coupler.FmaxB );
     }
     // the reverser set against the train, told to come off, no brake pipe to follow the leader by, or nothing to push
-    auto const direction{ bank_direction( Leader ) };
-    if( direction == 0 || direction != occupied->DirAbsolute || view.push_allowed <= 0.0 || false == has_bank_order() || true == occupied->RadioStopFlag() ) {
-        cue_action( driver_hint::mastercontrollersetzerospeed );
+    if( auto const direction{ bank_direction( Leader ) };
+        direction == 0 || direction != occupied->DirAbsolute || view.push_allowed <= 0.0 || false == has_bank_order() || true == occupied->RadioStopFlag() ) {
+        cue_action( mastercontrollersetzerospeed );
         return;
     }
     if( true == mvControlling->SlippingWheels() ) { return; } // control_wheelslip() deals with it
@@ -153,15 +153,15 @@ void TController::bank_power( TController const &Leader ) {
     AccDesired = action == push ? AccPreferred : 0.0; // and by this one in the asynchronous drives
     switch( action ) {
     case push: {
-        cue_action( driver_hint::tractiveforceincrease );
+        cue_action( tractiveforceincrease );
         break;
     }
     case ease: {
-        cue_action( driver_hint::tractiveforcedecrease );
+        cue_action( tractiveforcedecrease );
         break;
     }
     case power_off: {
-        cue_action( driver_hint::mastercontrollersetzerospeed );
+        cue_action( mastercontrollersetzerospeed );
         break;
     }
     case hold: {

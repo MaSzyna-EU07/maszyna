@@ -1,0 +1,29 @@
+==== chain l1 recomputed
+# # # :: 52 -1356.432 4165.682 -84826.234
+span l1_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_3 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_4 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_5 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+kinds of lines gone 5
+==== chain l2 recomputed
+copper # at # # # :: 7 10296 -176.255 579.746 -11504.186
+node # # none model # # # # components/6601-01.t3d druty_osprzet_new angles # # # endmodel rail # :: 2 240 0 0 0 0 0 0 -174.017 0 153.428
+node # # none model # # # # components/6605-01.t3d druty_osprzet_new angles # # # endmodel rail # :: 1 120 0 0 0 0 0 0 -87.008 0 76.714
+span l2_1 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
+span l2_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
+span l2_3 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
+kinds of lines gone 3
+==== chain l3 recomputed
+# # # :: 52 -1356.492 4165.682 -84825.626
+copper # at # # # :: 7 10296 -176.254 579.746 -11504.186
+span l3_1 # # linked | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 2
+span l3_2 # # linked | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 2
+span l3_3 # # linked | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 2
+kinds of lines gone 3
+==== chain l4 recomputed
+span l4_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 0
+span l4_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 0
+kinds of lines gone 2
+==== all recomputed
+kinds of lines gone 0

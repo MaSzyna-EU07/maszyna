@@ -555,7 +555,7 @@ bool load_layer(http_client &Client, tile_request const &Request, image &Out, bo
 	auto const pixels{std::min(Request.level, hires_pixels)};
 	Out.height = pixels;
 	Out.width = Out.height;
-	if (false == editor_foreign::layer(Client, Request.layer, tile_area(Request.ix, Request.iy, Request.size), pixels, Out.rgba, cache_root() / "foreign", Error, Stop))
+	if (false == editor_foreign::layer(Client, Request.layer, {tile_area(Request.ix, Request.iy, Request.size), pixels, Out.rgba}, cache_root() / "foreign", Error, Stop))
 		return false;
 	if (std::ranges::none_of(Out.rgba, [](std::uint8_t const Value) { return Value != 0; }))
 	{
@@ -1318,7 +1318,7 @@ void editor_orthophoto::schedule(tile_key const &Key, tile &Tile, int Level, std
 {
 	{
 		std::scoped_lock lock(m_mutex);
-		std::erase_if(m_queue, [&](job const &Job) { return Job.key == Key; });
+		std::erase_if(m_queue, [&Key](job const &Job) { return Job.key == Key; });
 		m_queue.emplace_back(Key, Level, Alpha, source{m_config.year, m_config.hires, m_config.layer, m_tile, m_config.service, m_config.layers}, m_generation.load());
 	}
 	Tile.requested = Level;

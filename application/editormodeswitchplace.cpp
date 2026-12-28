@@ -25,6 +25,7 @@ http:
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "world/Event.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 
@@ -372,10 +373,11 @@ void editor_mode::finish_switch_placement()
 	}
 	if (problem.has_value())
 		flash_switch_problem(*problem);
-	auto const steps{m_history.size()};
+	// the last step, not their number: a full history drops one for each it takes
+	auto const step{history_state().first};
 	// laid elsewhere than it was dragged to: told with what it's laid of
 	auto const moved = [&]() {
-		if (false == problem.has_value() || m_history.size() == steps)
+		if (false == problem.has_value() || history_state().first == step)
 			return;
 		tool.status += (tool.status.empty() ? "" : "\n") + problem->text;
 		ui()->set_status(tool.status, true);
@@ -2076,6 +2078,21 @@ void editor_mode::curved_switch_pose(int &Direction, int &Side) const
 	Side = direction.x * offset.y - direction.y * offset.x >= 0.0 ? 1 : -1;
 }
 
+namespace
+{
+
+// takes the shift which puts the end of the switch on the joint, if it is nearer than the nearest one so far and not on it already
+void pull_to_joint(double const Joint, double const End, double &Nearest, double &Shift)
+{
+	if (auto const off{std::abs(Joint - End)}; off > 1e-4 && off < Nearest)
+	{
+		Nearest = off;
+		Shift = Joint - End;
+	}
+}
+
+} // namespace
+
 double editor_mode::curved_switch_start(int const Direction, std::string *What) const
 {
 	auto const &tool{m_switch};
@@ -2099,12 +2116,8 @@ double editor_mode::curved_switch_start(int const Direction, std::string *What) 
 		for (auto const index : {segment_data::point::start, segment_data::point::end})
 		{
 			auto const joint{nearest_station(tool.frame, track->m_paths.front().points[index])};
-			for (auto const end : {first, first + length})
-				if (auto const off{std::abs(joint - end)}; off > 1e-4 && off < nearest)
-				{
-					nearest = off;
-					shift = joint - end;
-				}
+			pull_to_joint(joint, first, nearest, shift);
+			pull_to_joint(joint, first + length, nearest, shift);
 		}
 	}
 	if (shift != 0.0)

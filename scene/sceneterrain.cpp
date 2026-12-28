@@ -64,9 +64,6 @@ further into section-wide pieces depends on the materials, which are known only 
 namespace scene
 {
 
-// defined along with the scenery loader code which filters out legacy switch trackbeds
-extern std::vector<std::string> switchtrackbedtextures;
-
 // data shared by the pieces of a binary terrain file put to use
 struct terrain_source
 {
@@ -364,8 +361,7 @@ terrain_source::material fetch_material(std::string const &Name)
 	{
 		// geometry with blacklisted texture, part of old switch trackbed
 		auto const materialname{GfxRenderer->Material(material.handle)->GetName()};
-		material.skip =
-		    std::ranges::any_of(switchtrackbedtextures, [&](std::string const &Texture) { return contains(materialname, Texture); });
+		material.skip = OldSwitchTrackbedTexture(materialname);
 	}
 	return material;
 }

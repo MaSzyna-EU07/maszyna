@@ -102,16 +102,22 @@ void walk_path(TTrack &Track, int const Path, double const From, bool const Forw
 	}
 }
 
-// the axis from the parameter From of a path on, the way a train runs, for Limit m: each point with the distance to it and the
+// where a walk sets off: the parameter of a path of the track, and the way along it
+struct walk_start
+{
+	int path;
+	double from;
+	bool forward;
+};
+
+// the axis from Start on, the way a train runs, for Limit m: each point with the distance to it and the
 // path it lies on. Enter is told of each track run onto, with the distance to the end of it run onto; it stops the walk
 // returning false
-void walk(TTrack &Track, int const Path, double const From, bool const Forward, double const Limit, walk_output Out,
+void walk(TTrack &Track, walk_start const &Start, double const Limit, walk_output Out,
           std::function<bool(TTrack &, int, bool, double)> const &Enter)
 {
 	auto *track{&Track};
-	auto path{Path};
-	auto forward{Forward};
-	auto from{From};
+	auto [path, from, forward]{Start};
 	double length{0.0};
 	int guard{0};
 	while (guard < 128 && track != nullptr && length < Limit)
@@ -164,7 +170,7 @@ std::vector<glm::dvec3> trace(TTrack &Track, int const Path, bool const Forward,
 	std::vector<double> along;
 	std::vector<std::pair<TTrack *, int>> paths;
 	Cant.clear();
-	walk(Track, Path, Forward ? 0.0 : 1.0, Forward, Limit, {points, along, paths, &Cant}, {});
+	walk(Track, {Path, Forward ? 0.0 : 1.0, Forward}, Limit, {points, along, paths, &Cant}, {});
 	return points;
 }
 
@@ -328,7 +334,7 @@ danger danger_ahead(TTrack &Track, int const Path, glm::dvec3 const &Point, bool
 	auto &result{scan.result};
 	// behind the point: a fouling point there puts it in the fouling zone
 	std::vector<std::pair<TTrack *, int>> backpaths;
-	walk(Track, path, from, false == Forward, Behind, {scan.back, scan.backalong, backpaths, nullptr}, {});
+	walk(Track, {path, from, false == Forward}, Behind, {scan.back, scan.backalong, backpaths, nullptr}, {});
 	for (auto i{scan.back.size()}; i-- > 1;)
 	{
 		result.line.push_back(scan.back[i]);
@@ -337,7 +343,7 @@ danger danger_ahead(TTrack &Track, int const Path, glm::dvec3 const &Point, bool
 	}
 	for (auto &step : scan.backalong)
 		step = -step;
-	walk(Track, path, from, Forward, Limit, {scan.ahead, scan.along, scan.paths, nullptr}, [&scan](TTrack &Next, int const NextPath, bool const Start, double const At) { return scan.enter(Next, NextPath, Start, At); });
+	walk(Track, {path, from, Forward}, Limit, {scan.ahead, scan.along, scan.paths, nullptr}, [&scan](TTrack &Next, int const NextPath, bool const Start, double const At) { return scan.enter(Next, NextPath, Start, At); });
 	if (scan.own)
 		scan.trailing(Track, path);
 	scan.settle();

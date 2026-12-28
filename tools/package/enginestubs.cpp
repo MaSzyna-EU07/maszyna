@@ -36,9 +36,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <iostream>
 
-std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+std::atomic<GlobalSession *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
 
-global_settings &global_settings_detail::make() {
+GlobalSession &global_settings_detail::make() {
 	// the defaults, as before reading eu07.ini: a package is made and read with them (world_source::MapSettings())
 	static global_settings settings;
 	instance.store(&settings, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()
@@ -47,20 +47,23 @@ global_settings &global_settings_detail::make() {
 
 namespace {
 // set on a thread which reads again what was read once already (world/worldsourcechecks.cpp)
-thread_local bool logMuted{false};
+bool &logMuted() {
+	thread_local bool muted{false};
+	return muted;
+}
 } // namespace
 
 void SetLogMuted(bool const Muted) {
-	logMuted = Muted;
+	logMuted() = Muted;
 }
 
 bool LogMuted() {
-	return logMuted;
+	return logMuted();
 }
 
 // the lines of the log: the errors go to the error output (a package that can't be read says why), the rest nowhere
 void WriteLog(const char *str, logtype const, bool const isError) {
-	if (str == nullptr || logMuted)
+	if (str == nullptr || logMuted())
 		return;
 	// the parser of the events says here what it makes of a statement (package_tool::CheckEvent())
 	package_tool::NoteLogLine(str, isError);

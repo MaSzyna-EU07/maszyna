@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -49,7 +49,7 @@ namespace
 // whatever pushes it, and the train behind it stopped at once against it, in a hit no train had
 bool legacy_derailed_slides(physics::Vehicle const &Vehicle)
 {
-	return Global.collisions == global_settings::collision_model::physical && TestFlag(Vehicle.CategoryFlag, 1) && Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) &&
+	return Global.collisions == GlobalSimulation::collision_model::physical && TestFlag(Vehicle.CategoryFlag, 1) && Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) &&
 	       Vehicle.Derailed() == derailment::outcome::none;
 }
 
@@ -409,7 +409,7 @@ void physics::Vehicle::derailByTrack(TTrackParam const &Track)
 			Derail(END_OF_TRACK);
 		// too fast in a curve: the legacy draw in every step (physics.derailment old), or the physical criteria
 		// once the step's distance is known, in stepMovement()
-		if ((Global.derailment == global_settings::derailment_model::old || Global.derailment == global_settings::derailment_model::monitor) && FuzzyLogic(accN / g * (1.0 + 0.1 * (Track.DamageFlag & dtrack_freerail)), TrackW / Dim.H, 1))
+		if ((Global.derailment == GlobalSimulation::derailment_model::old || Global.derailment == GlobalSimulation::derailment_model::monitor) && FuzzyLogic(accN / g * (1.0 + 0.1 * (Track.DamageFlag & dtrack_freerail)), TrackW / Dim.H, 1))
 			Derail(TOO_HIGH_SPEED);
 		// wykolejanie na poszerzeniu toru
 		if (FuzzyLogic(abs(Track.Width - TrackW), TrackW / 10.0, 1))
@@ -427,7 +427,7 @@ void physics::Vehicle::stepMovement(TTrackShape const &Shape, TTrackParam const 
 
 	// przyrost dlugosci czyli przesuniecie
 	dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
-	if (Global.derailment == global_settings::derailment_model::physical || Global.derailment == global_settings::derailment_model::monitor)
+	if (Global.derailment == GlobalSimulation::derailment_model::physical || Global.derailment == GlobalSimulation::derailment_model::monitor)
 	{
 		// over the distance of this step and of the simpler ones of the frame before it
 		check_derailment(Shape, Track, derailmentDistance + std::abs(dL));
@@ -559,18 +559,9 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 	return d;
 };
 
-// updates shared between 'fast' and regular movement computation methods
-void physics::Vehicle::compute_movement_(double const Deltatime)
+// the threshold of the motor overload relay, by its setting and the position of the master controller
+void physics::Vehicle::updateOverloadThreshold()
 {
-
-	// sprawdzanie i ewentualnie wykonywanie->kasowanie poleceń
-	if (loadStatus > 0) // czas doliczamy tylko jeśli trwa (roz)ładowanie
-		LastLoadChangeTime += Deltatime; // czas (roz)ładunku
-
-	RunInternalCommand();
-
-	// relay settings
-	// adjust motor overload relay threshold
 	if (EngineType == TEngineType::ElectricSeriesMotor && imaxHi > imaxLo)
 	{
 		if (motorOverloadRelayHighThreshold)
@@ -588,7 +579,11 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 			}
 		}
 	}
+}
 
+// the fans of the braking resistor
+void physics::Vehicle::updateResistorFans(double const Deltatime)
+{
 	// Uproszczona symulacja wentylatorow rezystora hamowania
 
 	// Prad oddawany na rezystor
@@ -605,6 +600,23 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 		if (brakes.electrodynamic.resistorFansTimer > brakes.electrodynamic.resistorFansSustain)
 			brakes.electrodynamic.resistorFansRunning = false;
 	}
+}
+
+// updates shared between 'fast' and regular movement computation methods
+void physics::Vehicle::compute_movement_(double const Deltatime)
+{
+
+	// sprawdzanie i ewentualnie wykonywanie->kasowanie poleceń
+	if (loadStatus > 0) // czas doliczamy tylko jeśli trwa (roz)ładowanie
+		LastLoadChangeTime += Deltatime; // czas (roz)ładunku
+
+	RunInternalCommand();
+
+	// relay settings
+	// adjust motor overload relay threshold
+	updateOverloadThreshold();
+
+	updateResistorFans(Deltatime);
 
 	// the master controller set directly, not through IncMainCtrl()/DecMainCtrl() (AI, consist): the locked shunt follows it as well
 	ScndCtrlResistiveLockCheck();
@@ -917,6 +929,69 @@ void physics::Vehicle::ComputeMass()
 	totalMass += loadAmount * loadtypeunitweight;
 }
 
+// whether the physics of the vehicle is worth the time: awake when something moves it or next to it
+void physics::Vehicle::updateActivation()
+{
+	using enum wake_cause;
+	using enum VehicleEnd;
+
+	// McZapkie-031103: sprawdzanie czy warto liczyc fizyke i inne updaty
+	// ABu 300105: cos tu mieszalem , dziala teraz troche lepiej, wiec zostawiam
+	// asleep, the brake force is the one of the step it fell asleep in: a vehicle whose brakes have changed since, released
+	// or applied, wakes for the 5 s of LastSwitchingTime, which take the new force into FStand, and sleeps again if it's
+	// still held. none of the causes of the test below, so as "other"
+	if (brakes_changed_asleep())
+		switch_physics(true, other);
+
+	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
+
+	auto const movingvehicleahead{Neighbours[front].vehicle != nullptr &&
+	                              (Neighbours[front].vehicle->physics->Vel > 0.0001 || Neighbours[front].vehicle->physics->accelerating())};
+
+	auto const movingvehiclebehind{Neighbours[rear].vehicle != nullptr &&
+	                               (Neighbours[rear].vehicle->physics->Vel > 0.0001 || Neighbours[rear].vehicle->physics->accelerating())};
+
+	auto const calculatephysics{vehicleisactive || movingvehicleahead || movingvehiclebehind};
+
+	auto cause{neighbour};
+	if (Vel > 0.0001)
+	{
+		cause = speed;
+	}
+	else if (accelerating())
+	{
+		cause = acceleration;
+	}
+	else if (vehicleisactive)
+	{
+		cause = rest;
+	}
+	switch_physics(calculatephysics, cause);
+}
+
+// the friction of a derailed vehicle, in place of the one of its wheels
+void physics::Vehicle::applyDerailedFriction()
+{
+	if (derailOutcome != derailment::outcome::none)
+	{
+		// off the rails by the physical criteria: the vehicle slides on the sleepers and the ballast, or on its side;
+		// off the track on the ground, as far as it tipped over (physics.derailment new)
+		auto const friction{OffTrack.active() ? OffTrack.friction() : derailment::sliding_friction(derailOutcome)};
+		FStand = friction * (totalMass - mred) * g;
+	}
+	else if (legacy_derailed_slides(*this))
+	{
+		// derailed the legacy way with physics.collisions new: the deceleration of g of the legacy model, as a friction
+		FStand = totalMass * g;
+	}
+	else
+	{
+		// HACK: crude way to reduce speed after derailment
+		// TBD, TODO: more accurate approach?
+		FStand *= 1e20;
+	}
+}
+
 // *************************************************************************************************
 // Q: 20160713
 // Obliczanie wypadkowej siły z wszystkich działających sił
@@ -924,9 +999,6 @@ void physics::Vehicle::ComputeMass()
 // TBD, TODO: move some of the calculations out of the method, they're relevant to more than just force calculations
 void physics::Vehicle::ComputeTotalForce(double dt)
 {
-	using enum VehicleEnd;
-	using enum wake_cause;
-
 	Vel = std::abs(travelSpeed) * 3.6; // prędkość w km/h
 
 	if (roadSimple.active)
@@ -936,40 +1008,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		return;
 	}
 
-	// McZapkie-031103: sprawdzanie czy warto liczyc fizyke i inne updaty
-	// ABu 300105: cos tu mieszalem , dziala teraz troche lepiej, wiec zostawiam
-	{
-		// asleep, the brake force is the one of the step it fell asleep in: a vehicle whose brakes have changed since, released
-		// or applied, wakes for the 5 s of LastSwitchingTime, which take the new force into FStand, and sleeps again if it's
-		// still held. none of the causes of the test below, so as "other"
-		if (brakes_changed_asleep())
-			switch_physics(true, other);
-
-		auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
-
-		auto const movingvehicleahead{Neighbours[VehicleEnd::front].vehicle != nullptr &&
-		                              (Neighbours[VehicleEnd::front].vehicle->physics->Vel > 0.0001 || Neighbours[VehicleEnd::front].vehicle->physics->accelerating())};
-
-		auto const movingvehiclebehind{Neighbours[VehicleEnd::rear].vehicle != nullptr &&
-		                               (Neighbours[VehicleEnd::rear].vehicle->physics->Vel > 0.0001 || Neighbours[VehicleEnd::rear].vehicle->physics->accelerating())};
-
-		auto const calculatephysics{vehicleisactive || movingvehicleahead || movingvehiclebehind};
-
-		auto cause{neighbour};
-		if (Vel > 0.0001)
-		{
-			cause = speed;
-		}
-		else if (accelerating())
-		{
-			cause = acceleration;
-		}
-		else if (vehicleisactive)
-		{
-			cause = rest;
-		}
-		switch_physics(calculatephysics, cause);
-	}
+	updateActivation();
 
 	if (false == physicActivation)
 	{
@@ -981,24 +1020,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	FStand += SnowForce();
 	if (true == DamageFlag.HasAll(VehicleDamage::derailed))
 	{
-		if (derailOutcome != derailment::outcome::none)
-		{
-			// off the rails by the physical criteria: the vehicle slides on the sleepers and the ballast, or on its side;
-			// off the track on the ground, as far as it tipped over (physics.derailment new)
-			auto const friction{OffTrack.active() ? OffTrack.friction() : derailment::sliding_friction(derailOutcome)};
-			FStand = friction * (totalMass - mred) * g;
-		}
-		else if (legacy_derailed_slides(*this))
-		{
-			// derailed the legacy way with physics.collisions new: the deceleration of g of the legacy model, as a friction
-			FStand = totalMass * g;
-		}
-		else
-		{
-			// HACK: crude way to reduce speed after derailment
-			// TBD, TODO: more accurate approach?
-			FStand *= 1e20;
-		}
+		applyDerailedFriction();
 	}
 	double old_nrot = abs(nrotValue);
 	nrotValue = v2n(); // przeliczenie prędkości liniowej na obrotową

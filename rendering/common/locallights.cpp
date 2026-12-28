@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <unordered_set>
 
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "rendering/common/arcflicker.h"
 #include "rendering/common/skyocclusion.h"
 #include "utilities/Timer.h"
@@ -227,7 +227,7 @@ void gather_catenary_arcs(glm::dvec3 const &Camera, float const Range, std::vect
 
 } // namespace
 
-void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp)
+void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp)
 {
 	auto const start{std::chrono::steady_clock::now()};
 
@@ -260,13 +260,13 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 	}
 
 	// the moths fly about the lamps of the scenery which shine
-	Moths.update(m_lights, Camera, Framestamp);
+	Moths().update(m_lights, Camera, Framestamp);
 
 	auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()};
 	m_gathertime = (m_gathertime == 0.0 ? elapsed : m_gathertime * 0.95 + elapsed * 0.05);
 }
 
-void gfx::local_lights::gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp)
+void gfx::local_lights::gather_lights(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp)
 {
 	if (Global.gfx_lights_cab)
 	{
@@ -447,7 +447,7 @@ void gfx::local_lights::reset()
 	m_compartmentcount = m_placed;
 	m_vehiclecount = m_compartmentcount;
 	m_scenerycount = m_vehiclecount;
-	Moths.reset();
+	Moths().reset();
 }
 
 void gfx::local_lights::forget(scene::basic_node const *)
@@ -804,7 +804,7 @@ void gfx::local_lights::add_lamp_points(TSubModel const &Submodel, glm::mat4 con
 bool gfx::local_lights::has_light_points(TModel3d const *Model)
 {
 	// made anew when the model has changed since, as when the editor has added the first light to it
-	auto const version{Model->state_version()};
+	auto const version{Model->ShapeVersion()};
 	if (auto lookup{m_modellights.find(Model)}; (lookup != m_modellights.end()) && (lookup->second.version == version))
 	{
 		return lookup->second.found;
@@ -888,7 +888,7 @@ gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const
 
 gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d const *Model, gfx::geometrybank_manager const &Geometry)
 {
-	auto const version{Model->state_version()};
+	auto const version{Model->ShapeVersion()};
 	if (auto lookup{m_models.find(Model)}; (lookup != m_models.end()) && (lookup->second.version == version))
 	{
 		return lookup->second;
@@ -921,7 +921,7 @@ bool gfx::local_lights::cab_bounds(TModel3d const *Cab, gfx::geometrybank_manage
 std::string gfx::local_lights::info() const
 {
 	return std::format("local lights: {} (scenery {}, vehicles {}, compartments {}){}, placed {}, over capacity {}, gather {} ms, moth swarms {}/{}", m_lights.size(), m_scenerycount, m_vehiclecount,
-	                   m_compartmentcount, m_cablampon ? std::format(" + cab lights {}", m_cablights.size()) : std::string{}, m_placed, m_dropped, to_string(m_gathertime, 2), Moths.shown(), Moths.count());
+	                   m_compartmentcount, m_cablampon ? std::format(" + cab lights {}", m_cablights.size()) : std::string{}, m_placed, m_dropped, to_string(m_gathertime, 2), Moths().shown(), Moths().count());
 }
 
 void gfx::local_lights::draw_debug_ui() const
@@ -938,7 +938,7 @@ void gfx::local_lights::draw_debug_ui() const
 	ImGui::Checkbox("moths at the lamps of the scenery", &Global.moths);
 	ImGui::SliderFloat("moths: part of the lamps", &Global.moths_share, 0.f, 1.f);
 	ImGui::SliderFloat("moths: range, m", &Global.moths_range, 0.f, 300.f);
-	ImGui::Text("moth swarms shown %u, made %u", static_cast<unsigned>(Moths.shown()), static_cast<unsigned>(Moths.count()));
+	ImGui::Text("moth swarms shown %u, made %u", static_cast<unsigned>(Moths().shown()), static_cast<unsigned>(Moths().count()));
 	ImGui::Text("gathered %u: scenery %u, vehicles %u, compartments %u, cab %u", static_cast<unsigned>(m_lights.size()), m_scenerycount, m_vehiclecount, m_compartmentcount,
 	            static_cast<unsigned>(m_cablights.size()));
 	ImGui::Text("in the light buffer %u, over capacity %u", m_placed, m_dropped);

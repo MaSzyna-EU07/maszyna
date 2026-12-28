@@ -721,6 +721,22 @@ TEST_CASE("odometer: the files of both kinds of python screens are read, by the 
 	CHECK_FALSE(odometer::legacy_state(vehicles, "", scripts).has_value());
 }
 
+TEST_CASE("odometer: only the plain name of a vehicle has a file of the python screens") {
+	scratch_directory directory{"odometer_legacy_names"};
+	auto const vehicles{directory.path / "dynamic" / "elf_v1"};
+	auto const scripts{directory.path / "scripts"};
+	write_file(vehicles / "kilometry" / "EN76-022_przebieg.txt", "250000.5");
+	write_file(directory.path / "other_przebieg.txt", "777.0");
+	auto const absolute{(directory.path / "other").generic_string()};
+	for (std::string const &name : {absolute, absolute + "a", std::string{"../../other"}, std::string{"../../../other"}, std::string{"..\\..\\other"}, std::string{"../kilometry/EN76-022a"}}) {
+		CAPTURE(name);
+		CHECK_FALSE(odometer::legacy_state(vehicles, name, scripts).has_value());
+		// the vehicle runs with a state made up from its name, as any other without a file
+		CHECK(odometer::starting_state(odometer::store{}, name, vehicles, scripts).source == odometer::origin::guessed);
+	}
+	CHECK(odometer::legacy_state(vehicles, "EN76-022a", scripts).has_value());
+}
+
 // the day a state was last updated, kept in the file so the vehicles not run for long are dropped from it (review of
 // eu07/maszyna#283: the file grew with every vehicle ever run). the tests give the day, the clock of the machine
 // doesn't matter

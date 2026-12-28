@@ -563,8 +563,7 @@ struct command_data {
 };
 
 // command_queues: collects and holds commands from input sources, for processing by their intended recipients
-// NOTE: this won't scale well.
-// TODO: turn it into a dispatcher and build individual command sequences into the items, where they can be examined without lookups
+// each recipient looks its queue up in the map: a few lookups in a frame, some ten nanoseconds each
 
 class command_queue {
 
@@ -629,7 +628,6 @@ namespace simulation {
 using commanddescription_sequence = std::vector<command_description>;
 
 extern command_queue Commands;
-// TODO: add name to command map, and wrap these two into helper object
 extern commanddescription_sequence const Commands_descriptions;
 
 // the commands by their names, for the screens of the cab and the diagnostic channel

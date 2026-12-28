@@ -25,7 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/worldgeometry.h"
@@ -168,7 +168,7 @@ template <typename Install_> void installMarked(TTrack &track, int const end, bo
 void path_table::InitBufferStops() {
 
 	m_bufferstopcount = 0;
-	if (Global.buffer_stops == global_settings::bufferstop_mode::off) {
+	if (Global.buffer_stops == GlobalSimulation::bufferstop_mode::off) {
 		return;
 	}
 	auto const install = [this](TTrack &Track, int const End, bufferstop::definition const &Stop, std::string const &Source) {
@@ -187,7 +187,7 @@ void path_table::InitBufferStops() {
 
 	// the free ends without the attribute, for the models
 	std::vector<free_end> ends;
-	auto const automatic{Global.buffer_stops == global_settings::bufferstop_mode::automatic};
+	auto const automatic{Global.buffer_stops == GlobalSimulation::bufferstop_mode::automatic};
 	for (auto *track : m_items) {
 		if (track == nullptr) {
 			continue;

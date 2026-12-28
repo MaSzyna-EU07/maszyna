@@ -141,8 +141,7 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 	std::size_t i{1};
 	while (i < Arguments.size())
 	{
-		std::string_view const option{Arguments[i]};
-		if (option == "--test")
+		if (std::string_view const option{Arguments[i]}; option == "--test")
 		{
 			result.enabled = true;
 		}

@@ -82,6 +82,27 @@ void snow_cover::set(float const Depth, float const Drift, glm::vec2 const &Wind
 	m_wetness = 0.f;
 }
 
+snow_cover_state snow_cover::state() const
+{
+	return {m_depth, m_density, m_brought, m_fresh, m_wetness, m_drift, m_driftwind, m_blowing, m_falling, m_plaster, m_plasterwind, m_wireice};
+}
+
+void snow_cover::state(snow_cover_state const &State)
+{
+	m_depth = State.depth;
+	m_density = State.density;
+	m_brought = State.brought;
+	m_fresh = State.fresh;
+	m_wetness = State.wetness;
+	m_drift = State.drift;
+	m_driftwind = State.drift_wind;
+	m_blowing = State.blowing;
+	m_falling = State.falling;
+	m_plaster = State.plaster;
+	m_plasterwind = State.plaster_wind;
+	m_wireice = State.wire_ice;
+}
+
 void snow_cover::update(double const Deltatime, snow_weather const &Weather)
 {
 	if (Deltatime <= 0.0)

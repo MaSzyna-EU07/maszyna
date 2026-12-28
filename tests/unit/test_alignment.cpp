@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "editor/editorAlignment.hpp"
 
+#include <optional>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -793,6 +794,28 @@ TEST_CASE("alignment: a curve laid into a curved free end ends at it with its cu
 	CHECK(std::none_of(line.warnings.begin(), line.warnings.end(), [](std::string_view const Warning) { return Warning.find("adjoining track at the end") != std::string::npos; }));
 }
 
+namespace {
+double path_length(segment_data const &Path) { return glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end]); }
+
+// the first of the paths the simulation would take for one of no length: under 5 cm, or with points which aren't numbers
+std::optional<std::size_t> piece_of_no_length(std::vector<segment_data> const &Paths) {
+	for (std::size_t i = 0; i < Paths.size(); ++i) {
+		auto const &points{Paths[i].points};
+		auto const length{path_length(Paths[i])};
+		if (auto const finite{std::isfinite(length) && std::isfinite(points[segment_data::point::control1].x) && std::isfinite(points[segment_data::point::control2].x)}; false == finite || length < 0.05)
+			return i;
+	}
+	return std::nullopt;
+}
+
+std::string arcs_text(alignment::vertex const &Vertex) {
+	std::string text;
+	for (auto const &arc : Vertex.arcs)
+		text += std::format(" [R {:f} L {:f} share {:f}]", arc.radius, arc.transition, arc.share);
+	return text;
+}
+} // namespace
+
 TEST_CASE("alignment: the pieces of a compound curve are never of no length, whatever its arcs and transitions") {
 	std::mt19937 random{20261025}; // NOSONAR: seeded on purpose, so that the test draws the same curves each run; nothing secret is drawn
 	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>(Low, High)(random); };
@@ -826,20 +849,13 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 			joints.emplace_back(at.position.x, at.position.z);
 		}
 		std::vector<std::size_t> intervals;
-		for (auto const &paths : {alignment::pieces_at(line, design, count, joints, intervals), alignment::pieces(line, design, count)})
-			for (std::size_t i = 0; i < paths.size(); ++i) {
-				auto const &path{paths[i]};
-				auto const length{glm::distance(path.points[segment_data::point::start], path.points[segment_data::point::end])};
-				// the simulation takes a path under 5 cm for one of no length
-				if (auto const finite{std::isfinite(length) && std::isfinite(path.points[segment_data::point::control1].x) && std::isfinite(path.points[segment_data::point::control2].x)}; finite && length >= 0.05)
-					continue;
-				++bad;
-				std::string arcs;
-				for (auto const &arc : vertex.arcs)
-					arcs += std::format(" [R {:f} L {:f} share {:f}]", arc.radius, arc.transition, arc.share);
-				MESSAGE("piece " << i << " of " << paths.size() << ": " << length << " m; R " << vertex.radius << " L " << vertex.transition_in << " / " << vertex.transition_out << " cant " << vertex.cant << " share " << vertex.share << arcs << ", count " << count << ", pieces " << design.transition_pieces << " angle " << design.arc_piece_angle);
-				break;
-			}
+		for (auto const &paths : {alignment::pieces_at(line, design, count, joints, intervals), alignment::pieces(line, design, count)}) {
+			auto const wrong{piece_of_no_length(paths)};
+			if (false == wrong.has_value())
+				continue;
+			++bad;
+			MESSAGE("piece " << *wrong << " of " << paths.size() << ": " << path_length(paths[*wrong]) << " m; R " << vertex.radius << " L " << vertex.transition_in << " / " << vertex.transition_out << " cant " << vertex.cant << " share " << vertex.share << arcs_text(vertex) << ", count " << count << ", pieces " << design.transition_pieces << " angle " << design.arc_piece_angle);
+		}
 	}
 	MESSAGE(valid << " valid designs");
 	CHECK(bad == 0);

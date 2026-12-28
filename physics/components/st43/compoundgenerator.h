@@ -40,55 +40,79 @@ class CompoundGenerator
 		double ratedSpeed{1080.0}; // RatedSpeed, of the generator, at which the magnetisation curve is given [rpm]
 		double gearRatio{1.0}; // GearRatio, the revolutions of the generator to those of the engine
 		double gearEfficiency{1.0}; // GearEff, of the gear between them
-		// the electromotive force at RatedSpeed [V] by the excitation F, in amperes of the separate winding:
-		// EmfResidual + EmfSat * tanh(F / EmfKnee) + EmfSlope * F
-		double emfResidual{0.0}; // EmfResidual [V]
-		double emfSaturation{0.0}; // EmfSat [V]
-		double emfKnee{1.0}; // EmfKnee [A]
-		double emfSlope{0.0}; // EmfSlope [V / A]
-		double shuntTurns{0.0}; // ShuntTurns, the excitation an ampere of the shunt winding gives
+		struct Emf
+		{
+			// the electromotive force at RatedSpeed [V] by the excitation F, in amperes of the separate winding:
+			// EmfResidual + EmfSat * tanh(F / EmfKnee) + EmfSlope * F
+			double residual{0.0}; // EmfResidual [V]
+			double saturation{0.0}; // EmfSat [V]
+			double knee{1.0}; // EmfKnee [A]
+			double slope{0.0}; // EmfSlope [V / A]
+		};
+		Emf emf;
+		struct ShuntWinding
+		{
+			double turns{0.0}; // ShuntTurns, the excitation an ampere of the shunt winding gives
+			double resistance{0.0}; // ShuntRes, of the circuit of the shunt winding [ohm]; 0, no shunt winding
+			double time{0.0}; // ShuntTime, of the shunt winding [s]
+			double windingResistance{0.0}; // ShuntWindingRes, of the shunt winding itself at 20 deg C, besides ShuntRes [ohm]
+			double openResistance{0.0}; // ShuntOpenRes, more in the circuit of the shunt winding with the excitation off [ohm]
+		};
+		ShuntWinding shunt;
 		double seriesTurns{0.0}; // SeriesTurns, the excitation an ampere of the armature takes away
-		double armatureResistance{0.0}; // ArmatureRes, of the armature's circuit at ArmatureTemp [ohm]
-		double armatureTemperature{75.0}; // ArmatureTemp [deg C]
+		struct Armature
+		{
+			double resistance{0.0}; // ArmatureRes, of the armature's circuit at ArmatureTemp [ohm]
+			double temperature{75.0}; // ArmatureTemp [deg C]
+			// ArmatureReactionSq: the excitation the reaction of the armature takes away besides SeriesTurns, by the square of
+			// its current [A for (1 kA)^2]
+			double reactionSquare{0.0};
+			// HeatRes, of the armature winding alone at 20 deg C [ohm], which heats it; 0, ArmatureRes heats it, at any temperature
+			double heatResistance{0.0};
+		};
+		Armature armature;
 		double brushDrop{2.0}; // BrushDrop [V]
-		double fieldResistance{0.0}; // FieldRes, of the separate winding at 20 deg C [ohm]
-		double fieldTemperature{20.0}; // FieldTemp, the winding runs at [deg C]
-		double fieldTime{0.0}; // FieldTime, of the separate winding [s]
-		double dampingResistance{0.0}; // DampingRes, across the separate winding [ohm]; 0, none
-		double fixedResistance{0.0}; // FixedRes, of the circuit of the separate winding besides the rheostat [ohm]
-		double startResistance1{0.0}; // StartRes1, in the circuit on the first position only [ohm]
-		double startResistance2{0.0}; // StartRes2, in the circuit on the first two positions [ohm]
-		double groupOutResistance{0.0}; // GroupOutRes, in the circuit with a group of motors disconnected [ohm]
-		double fieldVoltage{170.0}; // FieldVoltage, of the auxiliary network feeding the separate winding [V]
-		// FieldVoltageSpeed, the revolutions of the generator from which the auxiliary generator holds that voltage [rpm]
-		double fieldVoltageSpeed{0.0};
-		double shuntResistance{0.0}; // ShuntRes, of the circuit of the shunt winding [ohm]; 0, no shunt winding
-		double shuntTime{0.0}; // ShuntTime, of the shunt winding [s]
+		struct SeparateWinding
+		{
+			double resistance{0.0}; // FieldRes, of the separate winding at 20 deg C [ohm]
+			double temperature{20.0}; // FieldTemp, the winding runs at [deg C]
+			double time{0.0}; // FieldTime, of the separate winding [s]
+			double voltage{170.0}; // FieldVoltage, of the auxiliary network feeding the separate winding [V]
+			// FieldVoltageSpeed, the revolutions of the generator from which the auxiliary generator holds that voltage [rpm]
+			double voltageSpeed{0.0};
+		};
+		SeparateWinding field;
+		struct FieldCircuit
+		{
+			double damping{0.0}; // DampingRes, across the separate winding [ohm]; 0, none
+			double fixed{0.0}; // FixedRes, of the circuit of the separate winding besides the rheostat [ohm]
+			double start1{0.0}; // StartRes1, in the circuit on the first position only [ohm]
+			double start2{0.0}; // StartRes2, in the circuit on the first two positions [ohm]
+			double groupOut{0.0}; // GroupOutRes, in the circuit with a group of motors disconnected [ohm]
+		};
+		FieldCircuit fieldCircuit;
 		double constantLoss{0.0}; // ConstLoss, of the iron, the bearings and the air at RatedSpeed [W]
-		double temperatureRise{55.0}; // TempRise, of the armature at RatedCurrent [K]
-		double ratedCurrent{1.0}; // RatedCurrent, of the continuous rating [A]
-		double thermalTime{2400.0}; // ThermalTime [s]
+		struct Rating
+		{
+			double temperatureRise{55.0}; // TempRise, of the armature at RatedCurrent [K]
+			double current{1.0}; // RatedCurrent, of the continuous rating [A]
+			double thermalTime{2400.0}; // ThermalTime [s]
+		};
+		Rating rating;
 
 		// what the generator of a locomotive excited by an exciter needs besides, as the EBSc 41/200 of the SM41
 		// (sm41/exciterregulation.h): its separate winding on the voltage of the exciter, UpdateFieldFromExciter()
 		// GeneratorMagnetisation:, the electromotive force at RatedSpeed [V] by the excitation [A of the separate winding],
 		// measured; with it the four Emf keys aren't used
 		std::vector<CurvePoint> magnetisation;
-		// ArmatureReactionSq: the excitation the reaction of the armature takes away besides SeriesTurns, by the square of
-		// its current [A for (1 kA)^2]
-		double armatureReactionSquare{0.0};
 		// WindingsFollowArmature: the separate and the shunt winding at the temperature of the armature, FieldRes and
 		// ShuntWindingRes being theirs at 20 deg C; without it the separate one at FieldTemp
 		bool windingsFollowArmature{false};
-		double shuntWindingResistance{0.0}; // ShuntWindingRes, of the shunt winding itself at 20 deg C, besides ShuntRes [ohm]
-		double shuntOpenResistance{0.0}; // ShuntOpenRes, more in the circuit of the shunt winding with the excitation off [ohm]
 		// SeriesWindingRes, of the series winding at 20 deg C [ohm]: the drop on it feeds the differential winding of the exciter
 		double seriesWindingResistance{0.0};
 		// GeneratorIronLoss:, the losses of the iron and the bearings at RatedSpeed [W] by the electromotive force there [V],
 		// besides ConstLoss
 		std::vector<CurvePoint> ironLoss;
-		// HeatRes, of the armature winding alone at 20 deg C [ohm], which heats it; 0, ArmatureRes heats it, at any temperature
-		double heatResistance{0.0};
 	};
 	Config config;
 
@@ -122,7 +146,7 @@ class CompoundGenerator
 	double Excitation(double const armatureCurrent) const
 	{
 		auto const kiloamperes{0.001 * armatureCurrent};
-		return fieldCurrent + config.shuntTurns * shuntCurrent - config.seriesTurns * armatureCurrent - config.armatureReactionSquare * kiloamperes * kiloamperes;
+		return fieldCurrent + config.shunt.turns * shuntCurrent - config.seriesTurns * armatureCurrent - config.armature.reactionSquare * kiloamperes * kiloamperes;
 	}
 	// the electromotive force at RatedSpeed [V] by the excitation
 	double RatedEmf(double ampereturns) const;

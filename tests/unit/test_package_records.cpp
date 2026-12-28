@@ -19,6 +19,8 @@
 #include "tools/package/packagegui.h"
 #include "tools/package/packageprefabs.h"
 #include "tools/package/packagerecords.h"
+#include "tools/package/packagetexts.h"
+#include "utilities/functionref.h"
 #include "world/worldsource.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceevents.h"
@@ -240,7 +242,7 @@ TEST_CASE("records edited, added and deleted change the bytes of their statement
 	CHECK(read.runs[1].text == regionRun + "node -1 0 cell_c memcell 10 0 20 text 1 2 none endmemcell\n");
 }
 
-TEST_CASE("a package of records (version 7) is edited and saved with its records") {
+TEST_CASE("a package of records is edited and saved with its records") {
 	RecordsScratch folder{"version7"};
 	auto const path{writeRecordsPackage(folder.path, true)};
 	REQUIRE(regionVersion(path) == static_cast<char>(world_source_record::record_version));
@@ -360,7 +362,7 @@ TEST_CASE("an edited definition of a template is stored under its own name, and 
 	body.parameters[0].name = "cell";
 	body.parameters[1].fallback = "empty";
 	std::uint64_t name{0};
-	REQUIRE(package_tool::StoreDefinition(document.SceneryFolder(), body, name) == "");
+	REQUIRE(document.StoreDefinition(body, name) == "");
 	auto const store{fs::path{world_source_prefab::StoreName((scenery / "").generic_string(), name)}};
 	REQUIRE(fs::exists(store));
 	world_source_prefab::Definition stored;
@@ -371,6 +373,39 @@ TEST_CASE("an edited definition of a template is stored under its own name, and 
 	CHECK(stored.declared[0].name == "cell");
 	CHECK(stored.declared[1].fallback == std::optional<std::string>{"empty"});
 	CHECK(name != info.name);
+
+	// a template it includes which this package doesn't name is refused, also once the search for the uses read a package naming it
+	auto others{package};
+	others.runs.clear();
+	others.runs.emplace_back(0, std::string{"include tpl/other.inc other_x end\n"}, false, "scenery/sample/map.scm");
+	world_source_prefab::MakeDefinitions([](std::string const &) -> std::optional<std::uint64_t> { return 0x1234; });
+	auto const othersWritten{world_source::write((scenery / "source" / "other.0a0b0c0f.eu07").string(), others)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	REQUIRE(othersWritten.empty());
+	auto const including{[&body](std::string const &directive) {
+		auto changed{body};
+		std::ranges::move(world_source_record::RecordPieces("\n" + directive), std::back_inserter(changed.pieces));
+		return changed;
+	}};
+	std::uint64_t nested{0};
+	auto const refused{document.StoreDefinition(including("include tpl/other.inc other_y end\n"), nested)};
+	CHECK(refused.find("has no definition") != std::string::npos);
+	REQUIRE(package_tool::FindUses(scenery, "tpl/cell.inc").size() == 2);
+	REQUIRE(world_source_prefab::Noted("tpl/other.inc") == 0x1234);
+	// by what is noted now it would be taken
+	REQUIRE(package_tool::StoreDefinition(scenery, including("include tpl/other.inc other_y end\n"), nested) == "");
+	CHECK(document.StoreDefinition(including("include tpl/other.inc other_y end\n"), nested) == refused);
+	// by its own definitions, not by forgetting the others: a thread reading packages may note them at any moment of the save
+	CHECK(world_source_prefab::Noted("tpl/other.inc") == 0x1234);
+	world_source_prefab::Forget();
+	world_source_prefab::Note("tpl/cell.inc", 0x5678);
+	REQUIRE(document.StoreDefinition(including("include tpl/cell.inc cell_z hello end\n"), nested) == "");
+	std::ifstream nestedInput{fs::path{world_source_prefab::StoreName((scenery / "").generic_string(), nested)}, std::ios::binary};
+	std::string const nestedPacked{std::istreambuf_iterator<char>{nestedInput}, std::istreambuf_iterator<char>{}};
+	REQUIRE(world_source_prefab::Unpack(nestedPacked, nested, stored) == "");
+	REQUIRE(stored.nested.size() == 1);
+	CHECK(stored.nested.front().definition == info.name);
 
 	REQUIRE(document.RepointInstance(1, name) == "");
 	// the save reads the package again first (forgetting what was noted): the definition pointed to stays named
@@ -669,7 +704,7 @@ struct ClickedWindow {
 		}
 		return nullptr;
 	}
-	void Press(std::string_view const part, std::function<ImGuiID(ImGuiWindow &)> const &item) {
+	void Press(std::string_view const part, function_ref<ImGuiID(ImGuiWindow &)> const item) {
 		CAPTURE(part);
 		auto *const found{Part(part)};
 		REQUIRE(found != nullptr);
@@ -1037,6 +1072,82 @@ TEST_CASE("a record deleted takes its statement whole, and leaves whole the comm
 	}
 }
 
+TEST_CASE("a record named none has no name: nothing refers to it, and it is there twice without a warning") {
+	RecordsScratch folder{"nameless"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	world_source::package package;
+	REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+	package.runs[0].text = "node -1 0 none memcell 1 2 3 a 1 2 none endmemcell\nevent ev_a multiple 0 none endevent\ninclude some.inc none end\n";
+	REQUIRE(world_source::write(path.string(), package).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	auto const none{recordNamed(document, "")};
+	REQUIRE(document.Records().Records()[none].record.type == world_source_events::memory_cell_tag);
+	CHECK(document.Records().Referrers(none).empty());
+	CHECK(document.OtherCallers(none).empty());
+	std::vector<std::string> warnings;
+	std::size_t added{0};
+	auto const another{document.Records().Records()[none].record};
+	REQUIRE(document.AddRecord(another, warnings, added) == "");
+	CHECK(warnings == std::vector<std::string>{});
+}
+
+TEST_CASE("an origin or a scale deleted without its pair is told of, until the other one is deleted too") {
+	for (auto const records : {false, true}) {
+		CAPTURE(records);
+		RecordsScratch folder{"pairs"};
+		auto const path{writeRecordsPackage(folder.path, false)};
+		world_source::package package;
+		REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+		package.runs[0].text = "origin 1 2 3\nscale 2 2 2\nevent ev_a logvalues 0 cell_a endevent\nendscale\nendorigin\n";
+		REQUIRE(world_source::write(path.string(), package).empty());
+		package_tool::Document document;
+		REQUIRE(document.Open(path / "package.eu07") == "");
+		if (records)
+			REQUIRE(document.SaveNewest() == "");
+		package_tool::RecordView view;
+		auto const deleteOne{[&view, &document](std::string_view const keyword) {
+			auto const &all{document.Records().Records()};
+			auto const found{std::ranges::find_if(all, [keyword](package_tool::RecordEntry const &entry) { return entry.source == 0 && package_tool::KeywordOf(entry.record) == keyword; })};
+			REQUIRE(found != all.end());
+			view.SelectRecord(document, static_cast<std::size_t>(found - all.begin()));
+			auto const status{view.Delete(document)};
+			REQUIRE(status.has_value());
+			return status->error;
+		}};
+		CHECK(document.Records().PlacementsPaired(0));
+		CHECK(deleteOne("endorigin"));
+		CHECK_FALSE(deleteOne("origin"));
+		CHECK(deleteOne("scale"));
+		CHECK_FALSE(deleteOne("endscale"));
+		CHECK_FALSE(deleteOne("logvalues"));
+	}
+}
+
+TEST_CASE("another type chosen for a new record asks about what was written, and the same one changes nothing") {
+	world_source_checks::Register();
+	package_tool::RecordView view;
+	view.SetType("event");
+	view.BeginNew();
+	auto const *const event{world_source_record::FindType(view.Edited().type)};
+	REQUIRE(event != nullptr);
+	auto const types{world_source_record::Types()};
+	auto const other{std::ranges::find_if(types, [event](auto const *const type) { return type != event; })};
+	REQUIRE(other != types.end());
+	// nothing written yet: changed at once, and the new one has nothing written either
+	view.ChooseType(**other);
+	CHECK(view.Edited().type == (*other)->tag);
+	CHECK_FALSE(view.Pending());
+	view.ChooseType(*event);
+	view.Edited().lead = "// mine\n";
+	auto const written{view.Edited()};
+	view.ChooseType(*event);
+	CHECK(view.Edited() == written);
+	view.ChooseType(**other);
+	CHECK(view.Edited() == written);
+	CHECK(view.Pending());
+}
+
 TEST_CASE("a definition is stored only as the game reads its records: the comments closed, the statements apart, one word for none") {
 	world_source_checks::Register();
 	RecordsScratch folder{"definitionchecks"};
@@ -1122,7 +1233,7 @@ TEST_CASE("the very template named is opened and pointed away, not one whose nam
 	auto const &instances{document.Prefabs().Instances()};
 	REQUIRE(instances.size() == 3);
 	CHECK(instances[0].file == "a/cell.inc");
-	CHECK(instances[1].file.starts_with("cell~"));
+	CHECK(instances[1].file == "cell-2.inc");
 	CHECK(instances[1].parameters == std::vector<std::string>{"y"});
 	CHECK(instances[2].file == instances[1].file);
 	CHECK(instances[2].parameters == std::vector<std::string>{"z"});

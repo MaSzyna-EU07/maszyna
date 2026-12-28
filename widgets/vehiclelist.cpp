@@ -21,7 +21,7 @@ void ui::vehiclelist_panel::render_contents()
             if (!vehicle->Mechanik || vehicle->name() != ToLower(Global.local_start_vehicle))
                 continue;
 
-            m_parent.add_owned_panel(std::make_unique<vehicleparams_panel>(vehicle->name()).release());
+            m_parent.add_owned_panel(std::make_unique<vehicleparams_panel>(vehicle->name()));
         }
 
         m_first_show = false;
@@ -44,7 +44,7 @@ void ui::vehiclelist_panel::render_contents()
 
 		ImGui::PushID(vehicle);
 		if (ImGui::Button(label.c_str())) {
-			m_parent.add_owned_panel(std::make_unique<vehicleparams_panel>(vehicle->name()).release());
+			m_parent.add_owned_panel(std::make_unique<vehicleparams_panel>(vehicle->name()));
 		}
 		ImGui::PopID();
 	}

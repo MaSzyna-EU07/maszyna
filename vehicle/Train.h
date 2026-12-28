@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
 #include "vehicle/cablever.h"
+#include "vehicle/controlparts.h"
+#include "vehicle/cabstate.h"
 #include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
@@ -28,6 +30,8 @@ http://mozilla.org/MPL/2.0/.
 
 #undef snprintf // pyint.h->python
 
+
+class model_box;
 
 const double fCzuwakBlink = 0.15;
 const float fConverterPrzekaznik = 1.5f; // hunter-261211: do przekaznika nadmiarowego przetwornicy
@@ -61,11 +65,11 @@ private:
 };
 
 class control_mapper {
-    using submodelstring_map = std::unordered_map< TSubModel const *, std::string>;
-    submodelstring_map m_controlnames;
+    control_parts::controls<TSubModel> m_controls;
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
     std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
+    std::unordered_map<std::string, TSubModel *, transparent_string_hash, std::equal_to<>> m_places; // the submodels of the controls, the gauges and the lamps
     // the submodels of the control and of its duplicates
     void
         insertNames( TGauge const &Gauge, std::string const &Label );
@@ -74,6 +78,7 @@ public:
         clear();
     void
         insert( TGauge const &Gauge, std::string const &Label );
+    // the name of the control the submodel is, or is a part of
     std::string
         find( TSubModel const *Control ) const;
     bool
@@ -81,6 +86,13 @@ public:
     std::vector<std::pair<std::string, TGauge const *>> const &
         gauges() const {
             return m_gauges; }
+    // remembers the submodel of an element of the cab, the first one of its name
+    void
+        place( std::string const &Label, TSubModel *Submodel ) {
+            if( Submodel != nullptr ) { m_places.try_emplace( Label, Submodel ); } }
+    // the submodel of the element, none for an unknown name
+    TSubModel *
+        submodel( std::string_view Label ) const;
 };
 
 class TTrain {
@@ -117,6 +129,7 @@ class TTrain {
         float pantograph_pressure;
         float hv_voltage;
         std::array<float, 3> hv_current;
+        float engine_voltage;
         float lv_voltage;
 		double distance;
 		std::uint8_t radio_channel;
@@ -153,10 +166,23 @@ class TTrain {
 
 	using screenentry_sequence = std::vector<screen_entry>;
 
+	// a screen of the cab with an image of its own, python or drawn by a script, for showing it elsewhere
+	struct SharedScreen {
+		std::string name;
+		std::shared_ptr<python_rt> python;
+		std::shared_ptr<script_screen> script;
+		// where the points touched go, as those of a click in the cab; made anew with every load of a cab
+		std::shared_ptr<std::vector<glm::vec2>> touches;
+		// the model of the cab and the material on it which shows the image
+		TModel3d const *model{nullptr};
+		int material{0};
+	};
+
     // a screen of the cab drawn by a script (luascreen:, wasmscreen: in the .mmd)
     struct script_screen_entry {
         script_screens::screen_config config;
         dictionary_source parameters; // the config's parameters, pre-processed
+        std::shared_ptr<void> kept_texture; // keeps the surface made as long as the cab is loaded (ITexture::keep())
         std::shared_ptr<script_screen> screen;
         std::shared_ptr<std::vector<glm::vec2>> touch_list;
     };
@@ -185,6 +211,11 @@ class TTrain {
     // the controls of the cab with their labels, each once: its copies are its mirrors()
     std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
         return m_controlmapper.gauges(); }
+    // the submodel of an element of the present cab, by its name in the .mmd: a control, a gauge or a lamp
+    TSubModel *Element( std::string_view const Label ) const {
+        return m_controlmapper.submodel( Label ); }
+    // the box around parts of the present cab in the space of its model, as they are now
+    model_box ElementBox( std::vector<TSubModel *> const &Parts ) const;
     // the levers of the cab a hand can take (vr)
     std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1
@@ -268,6 +299,11 @@ class TTrain {
     bool LoadMMediaFile(std::string const &asFileName);
     std::shared_ptr<dictionary_source> GetTrainState( dictionary_source const &Extraparameters );
     state_t get_state() const;
+    // the voltage across the motors as its gauge shows it, for the cab without that gauge too
+    double EngineVoltage() const;
+    // the lights and the radio of the cab as the player set them, and set at once, with their controls: for a simulation snapshot
+    cab_state CabState() const;
+    void CabState( cab_state const &State );
 	inline float get_radiovolume() const { return m_radiovolume; }
     // basic_table interface
     inline
@@ -341,8 +377,8 @@ class TTrain {
     // update function subroutines
     void update_sounds( double const Deltatime );
     void updateIndependentBrakeSounds( double const Deltatime );
-    void updateFv4aSounds();
-    void updateDriverValveSounds();
+    void updateFv4aSounds(double Deltatime);
+    void updateDriverValveSounds(double Deltatime);
     void updateBlocksSound();
     void updateSpeedSounds();
     void updateRainSound();
@@ -815,6 +851,7 @@ public: // reszta może by?publiczna
     TGauge ggRearRightEndLightButton;
 
     TGauge ggIgnitionKey;
+    bool ignitionKeyByItself{false}; // the key turned after the engine, not by the player (vehicle/ignitionkey.h)
 
     TGauge ggCompressorButton;
     TGauge ggCompressorLocalButton; // controls only compressor of its own unit (et42-specific)
@@ -1191,6 +1228,8 @@ private:
 	bool point_inside(glm::dvec3 const Point) const;
 	glm::dvec3 clamp_inside(glm::dvec3 const &Point) const;
     const screenentry_sequence & get_screens();
+	// the screens of the occupied cab which draw something, in the order of the .mmd: the python ones first
+	std::vector<SharedScreen> SharedScreens() const;
 
 	uint16_t id();
 	bool pending_delete = false;

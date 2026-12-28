@@ -21,6 +21,9 @@ http://mozilla.org/MPL/2.0/.
 #include "widgets/trainingcard.h"
 #include "widgets/perfgraphs.h"
 #include "widgets/cameraview_extcam.h"
+#include "application/phonepanel.h"
+#include "application/drivinglessonoverlay.h"
+#include "launcher/saved_games.h"
 
 class driver_ui : public ui_layer {
 
@@ -41,6 +44,10 @@ public:
     // updates state of UI elements
     void
         update() override;
+    // the lesson of the scenario shows the keys of its commands as they are bound now
+    void
+        key_hints( driving_lesson_overlay::key_hint Hints ) {
+            m_lesson.key_hints( std::move( Hints ) ); }
 
 protected:
     void render_menu_contents() override;
@@ -71,4 +78,7 @@ private:
 	ui::time_panel m_timepanel;
 	ui::weatherphysics_panel m_weatherphysicspanel;
 	ui::cameraview_panel m_cameraviewpanel;
+	PhonePanel m_phonepanel;
+	driving_lesson_overlay m_lesson;
+	ui::pause_saving m_pausesaving;
 };

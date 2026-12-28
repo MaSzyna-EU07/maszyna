@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <numbers>
 #include <string>
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "model/AnimModel.h"
 #include "model/MdlMngr.h"

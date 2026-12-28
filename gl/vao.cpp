@@ -3,6 +3,12 @@
 
 bool gl::vao::use_vao = true;
 
+namespace
+{
+// the attributes of all the layouts: 0-3 of basic_vertex, 4 the user data, 5 the tangent frame of the compact layout
+constexpr GLuint ATTRIBUTES{6};
+} // namespace
+
 gl::vao::vao()
 {
 	if (!use_vao)
@@ -61,14 +67,18 @@ void gl::vao::bind()
 		glBindVertexArray(Handle());
 	}
 	else {
+		unsigned int used{0};
 		for (attrib_params const &param : params) {
+			used |= 1u << static_cast<unsigned int>(param.attrib);
 			param.buffer.bind(ARRAY_BUFFER);
 			glVertexAttribPointer(param.attrib, param.size, param.type, param.normalized ? GL_TRUE : GL_FALSE, param.stride, reinterpret_cast<void*>(static_cast<std::intptr_t>(param.offset)));
 			glEnableVertexAttribArray(param.attrib);
 		}
 
-		for (size_t i = params.size(); i < 5; i++)
-			glDisableVertexAttribArray(static_cast<GLuint>(i));
+		// by their numbers: the compact layout leaves gaps, and an attribute left on would read the buffer of an earlier one
+		for (GLuint i = 0; i < ATTRIBUTES; i++)
+			if ((used & (1u << i)) == 0)
+				glDisableVertexAttribArray(i);
 
 		if (ebo)
 			ebo->bind(ELEMENT_ARRAY_BUFFER);
@@ -84,7 +94,7 @@ void gl::vao::unbind()
 		glBindVertexArray(0);
 	}
 	else {
-		for (size_t i = 0; i < 4; i++)
-			glDisableVertexAttribArray(static_cast<GLuint>(i));
+		for (GLuint i = 0; i < ATTRIBUTES; i++)
+			glDisableVertexAttribArray(i);
 	}
 }

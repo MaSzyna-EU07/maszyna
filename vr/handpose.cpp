@@ -101,8 +101,8 @@ std::optional<glm::mat4> GripPose(bool const Left, hand_joints const &Joints)
 
 std::optional<glm::mat4> PointerPose(glm::vec3 const &Knuckle, glm::vec3 const &Tip, glm::mat4 const &Grip)
 {
-    constexpr float shortest{0.01f}; // m
-    if (false == (glm::distance(Knuckle, Tip) > shortest))
+    if (constexpr float shortest{0.01f}; // m
+        false == (glm::distance(Knuckle, Tip) > shortest))
         return std::nullopt;
     auto const ahead{glm::normalize(Tip - Knuckle)};
     // the thumb is up, unless the finger points along it
@@ -143,6 +143,16 @@ finger_bends WrapFingers(bool const Left, glm::mat4 const &ToThing, float const 
         }
         return false;
     };
+    // the bones out of the palm, felt at their ends and in the middle
+    auto const felt = [&touches](hand_joints const &Joints, std::size_t const Finger) {
+        auto const &bones{hand_joint::fingers[Finger]};
+        for (auto joint{bones.first + 2}; joint <= bones.tip; ++joint)
+        {
+            if (touches(Joints[joint], fingerRadii[Finger]) || touches((Joints[joint] + Joints[joint - 1]) * 0.5f, fingerRadii[Finger]))
+                return true;
+        }
+        return false;
+    };
     finger_bends bends;
     bends.fill(1.f);
     std::array<bool, bends.size()> stopped{};
@@ -155,16 +165,10 @@ finger_bends WrapFingers(bool const Left, glm::mat4 const &ToThing, float const 
         auto const joints{PoseHand(Left, all)};
         for (std::size_t finger = 0; finger < bends.size(); ++finger)
         {
-            // the bones out of the palm, felt at their ends and in the middle
-            auto const &[first, tip]{hand_joint::fingers[finger]};
-            for (auto joint{first + 2}; (joint <= tip) && (false == stopped[finger]); ++joint)
-            {
-                if (touches(joints[joint], fingerRadii[finger]) || touches((joints[joint] + joints[joint - 1]) * 0.5f, fingerRadii[finger]))
-                {
-                    stopped[finger] = true;
-                    bends[finger] = bend;
-                }
-            }
+            if (stopped[finger] || (false == felt(joints, finger)))
+                continue;
+            stopped[finger] = true;
+            bends[finger] = bend;
         }
     }
     return bends;

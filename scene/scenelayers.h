@@ -359,12 +359,12 @@ class node_layers
 	void removed(instance_handle Instance, bool Removed);
 	// registers include directive made in the editor, to be written to the file of specified layer on save.
 	// the directive has to be prepared for the placement in effect at the end of that file. returns: handle to the include
-	instance_handle place(layer_handle Layer, std::string_view File, std::string const &Directive);
+	instance_handle place(layer_handle Layer, std::string_view File, std::string_view Directive);
 	// text of the directive of specified include, as changed in the editor or as it stands in the scenery file.
 	// returns: empty text if the directive can't be read
 	std::string directive(instance_handle Instance) const;
 	// replaces the directive of specified include, the scenery file receives it on save. NOTE: the nodes aren't touched
-	bool modify(instance_handle Instance, std::string const &Directive, std::string_view File = {});
+	bool modify(instance_handle Instance, std::string_view Directive, std::string_view File = {});
 	// takes the models specified include was loaded with out of the scene, once the editor shows its own in their place
 	void rebuilt(instance_handle Instance);
 	// true if specified node was replaced by the editor with a node showing the current state of its include

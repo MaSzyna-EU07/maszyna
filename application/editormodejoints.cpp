@@ -468,14 +468,20 @@ void joints_tool::tracks_committed(std::vector<TTrack *> const &Tracks)
 namespace
 {
 
+// the tracks joined to the track at the position put to the ones checked
+void add_joined_at(TTrack const &Track, glm::dvec3 const &Position, std::set<TTrack *> &Checked)
+{
+	for (auto const &[neighbour, neighbourEnd] : editor_track::connected_points(Track, Position))
+		if (rail(*neighbour))
+			Checked.insert(neighbour);
+}
+
 // the tracks joined at the ends of the paths of the track put to the ones checked
 void add_joined_tracks(TTrack const &Track, std::set<TTrack *> &Checked)
 {
 	for (auto const &path : Track.m_paths)
 		for (auto const index : {segment_data::point::start, segment_data::point::end})
-			for (auto const &[neighbour, neighbourEnd] : editor_track::connected_points(Track, path.points[index]))
-				if (rail(*neighbour))
-					Checked.insert(neighbour);
+			add_joined_at(Track, path.points[index], Checked);
 }
 
 } // namespace

@@ -180,6 +180,16 @@ TEST_CASE("event launcher: an exported launcher reads back as it was") {
 	check_read_back("50 radio_call3 1205 first traintriggered");
 }
 
+TEST_CASE("event launcher: exported to a stream as it comes, a place far from the origin keeps its centimetres") {
+	TEventLauncher launcher{scene::node_data{}};
+	launcher.location({123456.789, 210.25, -98765.432});
+	std::ostringstream text;
+	launcher.export_as_text(text);
+	CHECK(text.str().find(" 123456.789 210.25 -98765.432 ") != std::string::npos);
+	// what is written after it has the digits it had
+	CHECK(text.precision() == std::ostringstream{}.precision());
+}
+
 TEST_CASE("event launcher: the condition of a definition") {
 	std::string text;
 	for (std::string const start : {"50 none -5 first ", "50 none -5 first second "}) {
@@ -204,7 +214,7 @@ TEST_CASE("event launcher: the condition of a definition") {
 
 TEST_CASE("event launcher: the interval and the hour of a definition") {
 	std::string text;
-	for (float const offset : {0.f, 1.5f, -13.25f, 0.01f}) {
+	for (float const offset : {0.f, 1.5f, -13.25f, 0.005f}) { // the last one less than half a minute, which is no shift
 		offset_guard const guard{offset};
 		text += "offset " + test::number(offset) + "\n";
 		for (std::string const time : {"-5", "-0.5", "0", "5", "0.5", "905", "1230", "2359", "2400", "10000"}) {

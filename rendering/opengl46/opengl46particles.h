@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/buffer.h"
 #include "gl/vao.h"
 #include "gl/shader.h"
+#include "rendering/common/smokebillboards.h"
 
 class opengl_camera;
 
@@ -27,16 +28,8 @@ public:
     std::size_t
 	    render( );
 private:
-// types
-	struct particle_vertex {
-		glm::vec3 position; // 3d space
-		glm::vec4 color; // rgba, unsigned byte format
-		glm::vec2 texture; // uv space
-	};
-	using particlevertex_sequence = std::vector<particle_vertex>;
-// methods
 // members
-	particlevertex_sequence m_particlevertices; // geometry data of visible particles, generated on the cpu end
+	std::vector<gfx::SmokeVertex> m_particlevertices; // geometry data of visible particles, generated on the cpu end
 	std::optional<gl::buffer> m_buffer;
 	std::optional<gl::vao> m_vao;
 	std::unique_ptr<gl::program> m_shader;

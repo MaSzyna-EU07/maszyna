@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorgestures.h"
 #include "application/editorcommandmenu.h"
 #include "editor/editorIcons.hpp"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "imgui/imgui.h"
 

@@ -8,6 +8,8 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "utilities/transparenthash.h"
+
 // the textures or the materials made so far, by the name of their file and the traits they were asked for with: the letters after the
 // colon in a name (rails:st, edges clamped both ways), in any order. one file used with other traits is another texture, as the traits
 // are set on the texture itself
@@ -41,5 +43,5 @@ class resource_index
 		letters.erase(repeated, end);
 		return text + ':' + letters;
 	}
-	std::unordered_map<std::string, std::size_t> m_handles;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> m_handles;
 };
