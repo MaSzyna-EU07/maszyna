@@ -85,6 +85,7 @@ bool TSegment::Init(glm::dvec3 NewPoint1, glm::dvec3 NewPoint2, double fNewStep,
 
 bool TSegment::Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 const &NewPoint2, double fNewStep, double fNewRoll1, double fNewRoll2)
 { // universal version (for a curve and a straight)
+    s_revision.fetch_add( 1, std::memory_order_relaxed );
     m_pieces.clear();
     m_starts.clear();
     Point1 = NewPoint1;
@@ -172,6 +173,7 @@ bool TSegment::InitChain(std::vector<std::shared_ptr<TSegment>> Pieces)
 {
     if( Pieces.empty() )
         return false;
+    s_revision.fetch_add( 1, std::memory_order_relaxed );
     m_pieces = std::move( Pieces );
     m_starts.clear();
     fLength = 0.0;
