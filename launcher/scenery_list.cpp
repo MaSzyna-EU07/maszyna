@@ -97,7 +97,7 @@ bool ui::scenerylist_panel::on_key(int key, int /*action*/)
 void ui::scenerylist_panel::draw_scenery_list()
 {
 	// Draw all the scenarios which are not assigned to any category.
-	for (auto &desc : scanner.scenarios) {
+	for (auto &desc : scanner.Scenarios()) {
 		std::string name = desc.path.stem().string();
 		std::string prefix = desc.category;
 		if (prefix.empty() && ImGui::Selectable(name.c_str(), &desc == selected_scenery)) {
@@ -108,7 +108,7 @@ void ui::scenerylist_panel::draw_scenery_list()
 
 	// Render all aggregated scenarios inside categories.
 	bool collapse_open = false;
-	for (auto const &[category, sceneries] : scanner.categories)
+	for (auto const &[category, sceneries] : scanner.Categories())
 	{
 		collapse_open = ImGui::CollapsingHeader(category.c_str());
 		if (!collapse_open)

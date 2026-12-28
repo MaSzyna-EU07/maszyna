@@ -186,8 +186,8 @@ TEST_CASE("the launcher reads of a file what the index holds of it") {
 		WorkingFolder const working{folder.root()};
 		scanner.scan();
 	}
-	REQUIRE(scanner.scenarios.size() == 2);
-	auto const &scanned{scanner.scenarios[1]};
+	REQUIRE(scanner.Scenarios().size() == 2);
+	auto const &scanned{scanner.Scenarios()[1]};
 	CHECK(scanned.path == std::filesystem::path{"test.scn"});
 	CHECK(scanned.name == "Test scenario");
 	CHECK(scanned.description == "The first line\nThe second line\n");
@@ -196,7 +196,7 @@ TEST_CASE("the launcher reads of a file what the index holds of it") {
 	REQUIRE(scanned.links.size() == 1);
 	CHECK(scanned.links[0] == std::pair<std::string, std::string>{"inne/test/opis.txt", " The description"});
 	checkScanned(scanned.trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin(), index.trainsets.begin() + 1));
-	checkScanned(scanner.scenarios[0].trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin() + 1, index.trainsets.end()));
+	checkScanned(scanner.Scenarios()[0].trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin() + 1, index.trainsets.end()));
 }
 
 TEST_CASE("the launcher lists the scenarios of one group together, whatever the line ends of their files") {
@@ -212,14 +212,14 @@ TEST_CASE("the launcher lists the scenarios of one group together, whatever the 
 		WorkingFolder const working{folder.root()};
 		scanner.scan();
 	}
-	REQUIRE(scanner.scenarios.size() == 2);
-	REQUIRE(scanner.categories.size() == 1);
-	CHECK(scanner.categories.begin()->first == "Tests");
-	CHECK(scanner.categories.begin()->second.size() == 2);
+	REQUIRE(scanner.Scenarios().size() == 2);
+	REQUIRE(scanner.Categories().size() == 1);
+	CHECK(scanner.Categories().begin()->first == "Tests");
+	CHECK(scanner.Categories().begin()->second.size() == 2);
 
 	// the rest of what the lines say is the same too
-	auto const &first{scanner.scenarios[0]};
-	auto const &second{scanner.scenarios[1]};
+	auto const &first{scanner.Scenarios()[0]};
+	auto const &second{scanner.Scenarios()[1]};
 	CHECK(first.name == second.name);
 	CHECK(first.description == second.description);
 	CHECK(first.image_path == second.image_path);
@@ -240,10 +240,10 @@ TEST_CASE("the launcher keeps the empty lines of a description, whatever the lin
 		WorkingFolder const working{folder.root()};
 		scanner.scan();
 	}
-	REQUIRE(scanner.scenarios.size() == 2);
-	CHECK(scanner.scenarios[0].description == "The first paragraph\n\nThe second one\n");
-	CHECK(scanner.scenarios[1].description == "The first paragraph\n\nThe second one\n");
-	CHECK(scanner.scenarios[0].name.empty());
+	REQUIRE(scanner.Scenarios().size() == 2);
+	CHECK(scanner.Scenarios()[0].description == "The first paragraph\n\nThe second one\n");
+	CHECK(scanner.Scenarios()[1].description == "The first paragraph\n\nThe second one\n");
+	CHECK(scanner.Scenarios()[0].name.empty());
 }
 
 TEST_CASE("a file of consists that isn't there keeps its trainsets from the index written before") {
@@ -368,8 +368,8 @@ scenery_desc scannedScenario(ui::vehicles_bank &bank, std::string const &text) {
 	scenery_scanner scanner{bank};
 	WorkingFolder const working{folder.root()};
 	scanner.scan();
-	REQUIRE(scanner.scenarios.size() == 1);
-	return scanner.scenarios.front();
+	REQUIRE(scanner.Scenarios().size() == 1);
+	return scanner.Scenarios().front();
 }
 
 } // namespace

@@ -568,13 +568,11 @@ void FieldPhotosTool::renderPhotos()
 			else if (false == photo.directed)
 				label += std::format(" ({})", STR("no direction"));
 			label += std::format("##{}", index);
-			if (ImGui::Selectable(label.c_str(), index == m_selected, ImGuiSelectableFlags_AllowDoubleClick))
-			{
-				if (ImGui::IsMouseDoubleClicked(0))
-					lookFrom(index);
-				else
-					select(index);
-			}
+			auto const clicked{ImGui::Selectable(label.c_str(), index == m_selected, ImGuiSelectableFlags_AllowDoubleClick)};
+			if (clicked && ImGui::IsMouseDoubleClicked(0))
+				lookFrom(index);
+			else if (clicked)
+				select(index);
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s\n%s", photo.file.c_str(), photo.taken.c_str());
 		}

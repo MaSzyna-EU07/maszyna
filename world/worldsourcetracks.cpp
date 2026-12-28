@@ -637,6 +637,20 @@ std::string powerCanonical(Record const &record, std::size_t const place, std::s
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the entries of a list read by their word (a property of a sweep, of a track point): the members each takes, as hexadecimal digits
 
+// the words of a list after the one with their count
+std::string readList(Words &words, Field const &field, std::string &word, Value &list) {
+	auto const count{world_source_record::ReadInteger(word)};
+	if (count < 0 || world_source_record::Word(count) != word)
+		return std::format("a count of the {} which isn't a plain whole number", field.name);
+	list = Value{true, {}, {}, {}};
+	for (std::int64_t item = 0; item < count; ++item) {
+		if (false == words.Take(word))
+			return missing;
+		list.items.emplace_back(word);
+	}
+	return {};
+}
+
 // the values of the members the entry takes: a word each, a group its fields, a list of words their count and the words
 std::string readEntry(Words &words, std::string_view const takes, std::span<Field const> const members, Group &group) {
 	std::string word;
@@ -659,15 +673,9 @@ std::string readEntry(Words &words, std::string_view const takes, std::span<Fiel
 			group[member] = WholeValue(*choice);
 		}
 		else if (field.list) {
-			auto const count{world_source_record::ReadInteger(word)};
-			if (count < 0 || world_source_record::Word(count) != word)
-				return std::format("a count of the {} which isn't a plain whole number", field.name);
-			Value list{true, {}, {}, {}};
-			for (std::int64_t item = 0; item < count; ++item) {
-				if (false == words.Take(word))
-					return missing;
-				list.items.emplace_back(word);
-			}
+			Value list;
+			if (auto failure{readList(words, field, word, list)}; false == failure.empty())
+				return failure;
 			group[member] = std::move(list);
 		}
 		else

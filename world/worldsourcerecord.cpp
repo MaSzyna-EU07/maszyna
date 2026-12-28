@@ -919,39 +919,45 @@ bool scanNode(Tokens &tokens, Found &found) {
 	return true;
 }
 
+// so many words, whatever they are
+bool takeWords(Tokens &tokens, int const count) {
+	for (auto word = 0; word < count; ++word) {
+		if (false == tokens.Next())
+			return false;
+	}
+	return true;
+}
+
+// a word alone, as the loader reads it: an endtrainset without its trainset is one too (calkowo_v2/v2_dekoracje.scm has one); lua and
+// skin (the default skin of the suspensions of the catenary of the file) take a word
+bool standsAlone(std::string_view const keyword) {
+	constexpr std::array<std::string_view, 8> words{"endorigin", "endscale", "group", "endgroup", "firstinit", "lua", "endtrainset", "skin"};
+	return std::ranges::find(words, keyword) != words.end();
+}
+
+// the statement ends with the last word read, where all of it was
+bool endsHere(Tokens const &tokens, Found &found, bool const read) {
+	if (read)
+		found.end = tokens.End();
+	return read;
+}
+
 // the statement starting at the keyword read; false where the text holds something the scan doesn't know (the rest of it then text)
 bool scanStatement(Tokens &tokens, Found &found, bool const fileEnd) {
 	auto const keyword{tokens.Lower()};
 	found.begin = tokens.Begin();
 	found.kind = keyword;
 	found.type = typeOf(keyword, {});
-	if (keyword == "origin" || keyword == "rotate" || keyword == "scale") {
-		for (auto number = 0; number < 3; ++number) {
-			if (false == tokens.Next())
-				return false;
-		}
-		found.end = tokens.End();
-		return true;
-	}
-	// a word alone, as the loader reads it: an endtrainset without its trainset is one too (calkowo_v2/v2_dekoracje.scm has one); lua and
-	// skin (the default skin of the suspensions of the catenary of the file) take a word
-	if (keyword == "endorigin" || keyword == "endscale" || keyword == "group" || keyword == "endgroup" || keyword == "firstinit" || keyword == "lua"
-	    || keyword == "endtrainset" || keyword == "skin") {
-		if ((keyword == "lua" || keyword == "skin") && false == tokens.Next())
-			return false;
-		found.end = tokens.End();
-		return true;
-	}
+	if (keyword == "origin" || keyword == "rotate" || keyword == "scale")
+		return endsHere(tokens, found, takeWords(tokens, 3));
+	if (standsAlone(keyword))
+		return endsHere(tokens, found, takeWords(tokens, keyword == "lua" || keyword == "skin" ? 1 : 0));
 	if (keyword == "include")
 		return scanInclude(tokens, found, fileEnd);
 	// a condition of the old builds (cond !renamedevents endcond, linia61/ruch2011.ctr), whose words this one reads as unknown ones,
 	// each alone: text, up to its end, after which the scan goes on
-	if (keyword == "cond") {
-		if (false == tokens.SkipUntil("endcond"))
-			return false;
-		found.end = tokens.End();
-		return true;
-	}
+	if (keyword == "cond")
+		return endsHere(tokens, found, tokens.SkipUntil("endcond"));
 	if (keyword == "node")
 		return scanNode(tokens, found);
 	auto const end{world_source_prefab::StatementEnd(keyword)};
@@ -960,13 +966,9 @@ bool scanStatement(Tokens &tokens, Found &found, bool const fileEnd) {
 		// and so does the scan (baltyk_euro2012.scn begins with "/$n")
 		found.kind = "a word no statement begins with";
 		found.passedOver = true;
-		found.end = tokens.End();
-		return true;
+		return endsHere(tokens, found, true);
 	}
-	if (end.empty() || false == tokens.SkipUntil(end))
-		return false;
-	found.end = tokens.End();
-	return true;
+	return endsHere(tokens, found, false == end.empty() && tokens.SkipUntil(end));
 }
 
 void countRecord(std::string_view const name, std::size_t const moved) {

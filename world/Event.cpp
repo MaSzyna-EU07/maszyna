@@ -44,8 +44,11 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <iterator>
+#include <memory>
+#include <string_view>
 #include <unordered_set>
 
 void
@@ -1577,11 +1580,9 @@ multi_event::run_() {
                 // normalnie dodać
                 simulation::Events.AddToQuery( childevent, m_activator );
             }
-            else {
+            else if( m_delay >= 5.0 ) {
                 // jeśli ma być rekurencja to musi mieć sensowny okres powtarzania
-                if( m_delay >= 5.0 ) {
-                    simulation::Events.AddToQuery( this, m_activator );
-                }
+                simulation::Events.AddToQuery( this, m_activator );
             }
         }
         if( Global.iMultiplayer
@@ -2090,23 +2091,12 @@ animation_event::run_() {
 		if (!targetcontainer)
 			return true;
 
-		switch( m_animationtype ) {
-		    case 1: { // rotate
-			    targetcontainer->SetRotateAnim(
-				    glm::make_vec3( m_animationparams.data() ),
-				    m_animationparams[ 3 ] );
-				break;
-		    }
-		    case 2: { // translate
-			    targetcontainer->SetTranslateAnim(
-				    glm::make_vec3( m_animationparams.data() ),
-				    m_animationparams[ 3 ] );
-				break;
-		    }
-			// the digital mode (8) isn't supported, the log told so when the event was read
-		    default: {
-			    break;
-		    }
+		// the digital mode (8) isn't supported, the log told so when the event was read
+		if( m_animationtype == 1 ) { // rotate
+			targetcontainer->SetRotateAnim( glm::make_vec3( m_animationparams.data() ), m_animationparams[ 3 ] );
+		}
+		else if( m_animationtype == 2 ) { // translate
+			targetcontainer->SetTranslateAnim( glm::make_vec3( m_animationparams.data() ), m_animationparams[ 3 ] );
 		}
 		return false;
 	});
@@ -2896,6 +2886,45 @@ message_event::export_as_text_( std::ostream &Output ) const {
 
 //---------------------------------------------------------------------------
 
+namespace {
+
+template <typename Event_>
+std::unique_ptr<basic_event>
+made() {
+
+    return std::make_unique<Event_>();
+}
+
+// a type of the events as the sceneries name it, and what makes an event of it
+struct event_type {
+    std::string_view name;
+    std::unique_ptr<basic_event> ( *make )();
+};
+
+constexpr std::array<event_type, 20> event_types { {
+    { "addvalues", &made<updatevalues_event> },
+    { "updatevalues", &made<updatevalues_event> },
+    { "copyvalues", &made<copyvalues_event> },
+    { "getvalues", &made<getvalues_event> },
+    { "putvalues", &made<putvalues_event> },
+    { "whois", &made<whois_event> },
+    { "logvalues", &made<logvalues_event> },
+    { "multiple", &made<multi_event> },
+    { "switch", &made<switch_event> },
+    { "trackvel", &made<track_event> },
+    { "trackbuckle", &made<buckle_event> },
+    { "disconnector", &made<disconnector_event> },
+    { "sound", &made<sound_event> },
+    { "texture", &made<texture_event> },
+    { "animation", &made<animation_event> },
+    { "lights", &made<lights_event> },
+    { "voltage", &made<voltage_event> },
+    { "visible", &made<visible_event> },
+    { "friction", &made<friction_event> },
+    { "message", &made<message_event> } } };
+
+} // namespace
+
 basic_event *
 make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -2913,39 +2942,18 @@ make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 basic_event *
 MakeEvent( std::string_view const type, std::string const &name ) {
 
-    basic_event *event { nullptr };
-
-         if( type == "addvalues" )    { event = new updatevalues_event(); }
-    else if( type == "updatevalues" ) { event = new updatevalues_event(); }
-    else if( type == "copyvalues" )   { event = new copyvalues_event(); }
-    else if( type == "getvalues" )    { event = new getvalues_event(); }
-    else if( type == "putvalues" )    { event = new putvalues_event(); }
-    else if( type == "whois" )        { event = new whois_event(); }
-    else if( type == "logvalues" )    { event = new logvalues_event(); }
-    else if( type == "multiple" )     { event = new multi_event(); }
-    else if( type == "switch" )       { event = new switch_event(); }
-    else if( type == "trackvel" )     { event = new track_event(); }
-    else if( type == "trackbuckle" )  { event = new buckle_event(); }
-    else if( type == "disconnector" ) { event = new disconnector_event(); }
-    else if( type == "sound" )        { event = new sound_event(); }
-    else if( type == "texture" )      { event = new texture_event(); }
-    else if( type == "animation" )    { event = new animation_event(); }
-    else if( type == "lights" )       { event = new lights_event(); }
-    else if( type == "voltage" )      { event = new voltage_event(); }
-    else if( type == "visible" )      { event = new visible_event(); }
-    else if( type == "friction" )     { event = new friction_event(); }
-    else if( type == "message" )      { event = new message_event(); }
-
-    if( event == nullptr ) {
+    auto const known { std::ranges::find( event_types, type, &event_type::name ) };
+    if( known == event_types.end() ) {
         ErrorLog( std::format( R"(Bad event: unrecognized type "{}" specified for event "{}".)", type, name ) );
-        return event;
+        return nullptr;
     }
 
+    auto event { known->make() };
     event->m_name = name;
     if( type == "addvalues" ) {
-        static_cast<updatevalues_event*>( event )->m_input.flags = basic_event::flags::mode_add;
+        static_cast<updatevalues_event*>( event.get() )->m_input.flags = basic_event::flags::mode_add;
     }
-    return event;
+    return event.release();
 }
 
 //---------------------------------------------------------------------------
