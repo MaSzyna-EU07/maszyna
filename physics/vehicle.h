@@ -1459,6 +1459,10 @@ class Vehicle
 	road_motion::Limits const &RoadLimits() const { return roadSimple.limits; }
 	int RoadWay() const { return roadSimple.way; }
 	void compute_movement_(double const Deltatime);
+	void updateOverloadThreshold();
+	void updateResistorFans(double Deltatime);
+	void updateActivation();
+	void applyDerailedFriction();
 	double ShowEngineRotation(int VehN) const;
 
 	// Q *******************************************************************************************
@@ -1510,6 +1514,8 @@ class Vehicle
 	void DoorPermitCommand(double CValue1, double CValue2);
 	void DoorRemoteCommand(bool Open, double CValue1, double CValue2);
 	bool RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view Argument, bool &OK);
+	void HoldLoadExchange();
+	void EndReplacedLoadExchange(VehicleCommand NewCommand);
 	bool RunInternalCommand();
 	void PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation);
 	bool CabActivisation(bool const Enforce = false);
@@ -2028,6 +2034,10 @@ class Vehicle
 	bool LoadFIZ_Text(std::string const &Text); // the same, from text in the .fiz format
 	bool CheckLocomotiveParameters(bool ReadyFlag, int Dir);
 	// the parts of CheckLocomotiveParameters()
+	void LimitControllerPositions();
+	void SetBrakesForLoad();
+	void SetDefaultBrakeDelays();
+	void FindUniversalNoPowerPosition();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
@@ -2051,6 +2061,13 @@ class Vehicle
 	// the engine held at the revolutions of no power whatever the controller says
 	bool dieselEngineHeldIdle() const;
 	double dieselCompressorLoad() const;
+	// the parts of ComputeMovement(): what the vehicle takes of the track, its offset from the axis of the track, the step with
+	// its derailments and collisions, the new speed in it (returns the one before) and the legacy derailments by the track
+	void takeTrack(TTrackShape const &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction);
+	void updateTrackOffset();
+	void stepMovement(TTrackShape const &Shape, TTrackParam const &Track, double dt);
+	double stepSpeed(TTrackShape const &Shape, double dt);
+	void derailByTrack(TTrackParam const &Track);
 	// the parts of DieselElectricGovernedRevolutions() and of DieselElectricTractionForce()
 	void dieselEnsureGovernorRating();
 	void dieselTurnStarter(double setRevolutions, double dt);
@@ -2063,6 +2080,7 @@ class Vehicle
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;
 	void dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit const &circuit, double force);
+	struct CrushHit; // the hit crush_hit() goes through, physics/components/collisions.cpp
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
@@ -2307,6 +2325,7 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
+	bool LoadFIZ_ControlSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool loadFizCircuitSection(std::string const &inputline) const;
 	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
 	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);

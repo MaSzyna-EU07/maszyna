@@ -36,6 +36,10 @@ public:
     void time( int const Hour = -1, int const Minute = -1, int const Second = -1 );
     // switches between static and dynamic daylight calculation
     void on_daylight_change();
+    // has the sun and the moon go by the time zone of the clock, once its date was changed (scenario_time::restore())
+    void take_time_zone() {
+        m_sun.init_time_zone();
+        m_moon.init_time_zone(); }
     // calculates current season of the year based on set simulation date
 	void compute_season( int const Yearday ) const;
     // calculates current weather

@@ -14,7 +14,9 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/vulkan14/vulkan14common.h"
+#include "utilities/bytes.h"
 
+#include <cstddef>
 #include <span>
 
 namespace vk14
@@ -59,9 +61,14 @@ struct push_set
 	bool create_template(VkDevice Device, VkPipelineLayout Layout, std::string const &Name);
 	void destroy(VkDevice Device);
 	// pushes Data (laid out as create() was told)
-	void push(command_stream *Commands, VkPipelineLayout Layout, void const *Data) const;
+	template <typename Type_> void push(command_stream *Commands, VkPipelineLayout Layout, Type_ const *Data) const
+	{
+		push_bytes(Commands, Layout, bytes_of(Data, m_bindings.size() * m_stride));
+	}
 
   private:
+	void push_bytes(command_stream *Commands, VkPipelineLayout Layout, std::span<std::byte const> Data) const;
+
 	std::vector<VkDescriptorSetLayoutBinding> m_bindings;
 	std::size_t m_stride{0};
 };

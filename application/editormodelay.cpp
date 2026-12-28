@@ -10,6 +10,7 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterrainmodel.h"
 #include "editor/editorSettings.hpp"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -1069,7 +1070,8 @@ void editor_mode::finish_extend()
 		created.push_back(editor_track::create_path(*style, piece));
 	give_own_speed(created);
 	editor_track::commit(created);
-	auto const from{m_history.size()};
+	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+	auto const from{history_room(12)};
 	push_track_snapshot({}, created);
 	first_step_done(first_step::laid);
 	if (target.track != nullptr)
@@ -2565,7 +2567,8 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	// with the points clicked, which the plan fits the curves to again when their transitions or cants change
 	if (plan.shape.valid && false == created.empty() && false == scene::Layers.empty())
 		alignment_store::store(plan.design, plan.shape, 0.0, alignment_store::layer_of(*created.front()), "drawn", 0.0, tool.points);
-	tool.history = m_history.size();
+	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+	tool.history = history_room(12);
 	push_track_snapshot({}, created);
 	first_step_done(first_step::laid);
 	if (plan.shape.valid && false == plan.shape.curves.empty())
@@ -2580,7 +2583,7 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	if (nmt_fit_laid(tool.history, created.back()->m_paths.front().points[segment_data::point::end]))
 		tool.status += "\n" + STR("The grade line of the whole track laid in a row fitted to the terrain model, as the tracks go onto the terrain");
 	m_nmt_state.laying = false;
-	nmt_check_buried(tool.history);
+	terrainModel->CheckBuried(tracks_made_since(tool.history));
 	WriteLog("Editor: " + tool.status, logtype::generic);
 	tool.points.clear();
 	tool.modes.clear();
@@ -2689,17 +2692,18 @@ namespace
 double nearest_skew(double const Relative, double &Angle)
 {
 	double ratio{0.0};
+	// the ways along the axis, with the sides of it
+	std::array<std::pair<double, double>, 4> const ways{{{0.0, -1.0}, {0.0, 1.0}, {glm::pi<double>(), -1.0}, {glm::pi<double>(), 1.0}}};
 	for (auto const n : kSkewRatios)
-		for (auto const base : {0.0, glm::pi<double>()})
-			for (auto const side : {-1.0, 1.0})
+		for (auto const &[base, side] : ways)
+		{
+			auto const candidate{base + side * std::atan(1.0 / n)};
+			if (std::abs(std::remainder(Relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(Relative - Angle, 2.0 * glm::pi<double>())))
 			{
-				auto const candidate{base + side * std::atan(1.0 / n)};
-				if (std::abs(std::remainder(Relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(Relative - Angle, 2.0 * glm::pi<double>())))
-				{
-					Angle = candidate;
-					ratio = n;
-				}
+				Angle = candidate;
+				ratio = n;
 			}
+		}
 	return ratio;
 }
 
@@ -2807,6 +2811,21 @@ alignment::limits editor_mode::laying_norms() const
 	auto norms{m_route.design.norms};
 	norms.checked = true;
 	return norms;
+}
+
+alignment::transition_shape editor_mode::laying_shape() const
+{
+	return m_route.design.shape;
+}
+
+editor_track::path_style const &editor_mode::laying_style() const
+{
+	return m_lay.style;
+}
+
+void editor_mode::laying(bool const Under)
+{
+	m_nmt_state.laying = Under;
 }
 
 // the points clicked are no track until they're laid: said first, with the keys as buttons
@@ -2944,7 +2963,7 @@ void editor_mode::render_lay_texture(int const Kind, char const *Label, std::str
 		ImGui::EndCombo();
 	}
 	item_tooltip(Kind == 0 ? "Texture of the rails.\nA material dragged from the texture browser can be dropped here" : "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here");
-	if (std::string dropped; material_drop(dropped))
+	if (std::string dropped; MaterialDrop(dropped))
 		Value = dropped;
 	ImGui::PopID();
 }

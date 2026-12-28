@@ -535,6 +535,7 @@ bool TController::DecBrakeEIM()
 bool TController::IncSpeed()
 { // zwiększenie prędkości; zwraca false, jeśli dalej się nie da zwiększać
     auto OK { false };
+    if( holdsPowerOff() ) { return false; }
     switch (occupied->EngineType)
     {
     case TEngineType::None: // McZapkie-041003: wagon sterowniczy
@@ -542,12 +543,9 @@ bool TController::IncSpeed()
             drivingFlags.incSpeed = true; // ustawienie flagi jazdy
         return false;
     case TEngineType::ElectricSeriesMotor:
-        if (pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector) // jeśli pantografujący
-        {
-            if (fOverhead2 >= 0.0) // a jazda bezprądowa ustawiana eventami (albo opuszczenie)
-                return false; // to nici z ruszania
-            if (iOverheadZero) // jazda bezprądowa z poziomu toru ustawia bity
-                return false; // to nici z ruszania
+        if( pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector && runsWithoutCurrent() ) {
+            // jazda bezprądowa: ustawiana eventami, z poziomu toru albo przed odcinkiem
+            return false;
         }
         // TODO: move all fVoltage assignments to a single, more generic place
         if( mvControlling->EnginePowerSource.SourceType == TPowerSource::Accumulator ) {
@@ -1118,7 +1116,8 @@ void TController::SpeedCntrl(double DesiredSpeed)
 
 void TController::SetTimeControllers()
 {
-    // TBD, TODO: rework this method to use hint system and regardless of driver type
+    // how the ai works the handles held for a time and the controllers of steps in time. nothing here is for the human driver, whose
+    // hints name the effect to reach
     if( false == aiControlled || 0 == occupied->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
@@ -1319,7 +1318,7 @@ void TController::SetTimeControllers()
 
 void TController::CheckTimeControllers()
 {
-    // TODO: rework this method to use hint system and regardless of driver type
+    // the counterpart of SetTimeControllers(), for the ai alone as well
     if( false == aiControlled || 0 == mvControlling->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
@@ -1341,13 +1340,14 @@ void TController::CheckTimeControllers()
 	{
 		if (occupied->EIMCtrlType == 1) //traxx
 		{
-			if (occupied->MainCtrlPos() > 3) occupied->SetMainCtrlPos(5);
+			// the position which holds would keep the power of before, with the cruise control drawing from it
+			if (occupied->MainCtrlPos() > 3) occupied->SetMainCtrlPos(holdsPowerOff() ? 3 : 5);
 			if (occupied->MainCtrlPos() < 3) occupied->SetMainCtrlPos(1);
 		}
 		else if (occupied->EIMCtrlType == 2) //elf
 		{
 			auto const emergencypositions{occupied->EIMCtrlEmergencyPositions()};
-			if (occupied->eimic > 0) occupied->SetMainCtrlPos(3 + emergencypositions);
+			if (occupied->eimic > 0) occupied->SetMainCtrlPos((holdsPowerOff() ? 2 : 3) + emergencypositions);
 			if (occupied->eimic < 0) occupied->SetMainCtrlPos(2 + emergencypositions);
 		}
 	}

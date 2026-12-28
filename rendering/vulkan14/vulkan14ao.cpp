@@ -14,8 +14,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "rendering/common/passprojection.h"
 #include "rendering/vulkan14/vulkan14commands.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <random>
 
@@ -129,8 +130,7 @@ bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) cons
 	{
 		return false;
 	}
-	auto const &projection{scene_ubs.projection};
-	return (projection[2][3] != 0.f) && (projection[2][2] == 0.f) && (projection[3][2] > 0.f);
+	return gfx::DepthGivesDistance(scene_ubs.projection);
 }
 
 // the ground truth ambient occlusion of the depth of the scene drawn before the colour (render_scene_depth()), for the shading of the
@@ -175,7 +175,7 @@ bool vulkan14_renderer::compute_ao_lighting(std::size_t const Index)
 // the block of the scene of the colour pass set up to read the occlusion (light_common.glsl, ambient_occlusion())
 void vulkan14_renderer::setup_ao_lighting()
 {
-	scene_ubs.ao_params = glm::vec4{1.f, Global.gfx_postfx_ao_strength, Global.gfx_postfx_ao_cab, 0.f};
+	gfx::SetAmbientOcclusion(scene_ubs);
 	upload_scene_block();
 }
 

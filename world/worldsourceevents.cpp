@@ -221,10 +221,10 @@ using world_source_record::TextValue;
 using world_source_record::WholeValue;
 
 Value real(std::string_view const word) {
-	return world_source_record::RealValue(world_source_record::ReadReal(word));
+	return world_source_record::NumberValue(word);
 }
 Value integer(std::string_view const word) {
-	return WholeValue(world_source_record::ReadInteger(word));
+	return world_source_record::NumberValue(word, true);
 }
 // a value which is absent where the word is the one given (* or none), in the case the game compares it in
 Value unlessWord(std::string const &word, std::string_view const none, bool const lowerCompared, bool const isReal) {

@@ -1,0 +1,900 @@
+== electric, cold, AI, converter overloaded, converter overloaded, a converter off
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, pantograph air 2.7, wire switched off, wire above the front pantograph, running before the start, pantograph air 2.55
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, pantograph air above the main pipe, valve with a time chamber, no driver's valve, pantograph air with a valve, engine warm
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, AI, valve braking, converter overloaded
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, converteroff, primaryconverteroverloadreset, compressoron, [field shunting], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, main pipe at 4.4, devices dead
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, human, running at 40, a converter on, no vehicle with pantographs, direction back, no driver's valve, compressor off
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, [field shunting], springbrakeoff
+    -> not ready, engine off, reaction 0/0.5, direction -1, action 4, stop 1, asleep
+== diesel, cold, AI, compressor of the coach alone, line breaker first, every line breaker closed, valve with a time chamber, no main reservoir, nothing
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, human, water pump running, rear blowers
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, human, valve shut off, main pipe at 4.4, converter overloaded, running at 40, valve filling
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== diesel, running, AI, compressor of the coach alone, engine warm, valve shut off, no direction, rear cab
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionbackward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== multiple unit, running, AI, running at 40, wire above the front pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== diesel, running, human, water pump running, no main reservoir, direction back, one pantograph drawn, pantograph air 3.7, creeping
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionbackward, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== electric, running, AI, SN61, no main reservoir, compressor of the last vehicle alone, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, valve with a time chamber, pantograph air 2.7, running before the start, pantographs not off the wire, line breaker first, before the start
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== multiple unit, running, human, compressor off, coasting, wire switched off, valve with a time chamber, running at 40, pantograph air 3.55
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== diesel, running, AI, no converter, pantographs told down
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, before the start, spring brake off, compressors of the main circuit, water pump running
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, wire above the rear pantograph, spring brake on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, human, valve with a time chamber, no compressor, pantograph air above the main pipe, wire above the front pantograph, no compressor fitted
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, stopped by a signal, pantograph air 3.7, running before the start
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 2, awake
+== diesel, running, AI, valve with a time chamber, valve with a time chamber, valve filling, compressor off, pantograph compressor on, SN61
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -1], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, human, compressors of the main circuit, spring brake on, pantographs not off the wire, pantographs not off the wire, no compressor
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, rear blowers, before the start, voltage just enough
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, main pipe at 4.4, main pipe at 4.4, pantograph air 2.7, voltage just enough, pantograph air with a valve
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, human, compressor of the last vehicle alone, engine not off the wire
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, human, pantograph air apart, pantographs told down, compressor of the last vehicle alone
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, human, stopped by a signal, compressors of the main circuit
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 2, asleep
+== electric, cold, human, main pipe at 4.4, valve shut off, pantograph air apart
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, creeping, no compressor, pantograph air above the main pipe, line breaker first, devices dead, valve braking
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, [field shunting], trainbrakerelease, springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, pantograph air 2.7, engine cold, spring brake off, rear blowers
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, human, compressor off, before the start, before the start, devices dead
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, line breaker first, running before the start, nothing
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== electric, running, AI, converter overloaded, creeping, engine cold, pantograph compressor on, SN61
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoroff, converteroff, primaryconverteroverloadreset, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, engine not off the wire, engine cold, pantograph air 2.7, every line breaker closed, front blowers, valve with a time chamber
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, frontmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, engine warm, wire above the rear pantograph, valve shut off
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, no compressor fitted, no voltage, pantographs not off the wire, no converter
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, every line breaker closed, running at 40, no voltage
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, devices dead, pantograph air above the main pipe, no direction, rear cab, voltage just enough, valve braking, coasting
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionbackward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== electric, cold, AI, engine not off the wire, creeping, spring brake on, pantograph air apart, creeping
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, cold, human, pantograph air apart, SN61, stopped by a signal
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 2, asleep
+== electric, running, AI, no converter, pantograph compressor on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, AI, no voltage, a converter on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, pantograph air 3.55, valve filling, no driver's valve, engine cold, valve shut off
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, wire above the front pantograph, devices dead, nothing, direction ahead, rear blowers
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, no voltage, no compressor, no driver's valve
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, no driver's valve, no compressor fitted, nothing, water pump running, main pipe at 4.4
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, human, line breaker first, pantograph air above the main pipe, compressor off, pantograph air 3.55
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, running, AI, no main reservoir, pantograph air 3.55, pantographs not off the wire, valve with a time chamber, coasting
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, a converter on, a converter on
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, a line breaker open, before the start, wire above the front pantograph
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== diesel, running, AI, direction ahead, no voltage, a line breaker open, pantograph air 2.55
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, human, no compressor fitted, water pump running, a converter on
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, human, compressor of the coach alone, water pump running, no driver's valve, voltage at the least, no pantographs, SN61
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, nothing, wire above the front pantograph, pantographs told down, spring brake on, wire switched off
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, voltage just enough, pantograph air above the main pipe, spring brake off, creeping, no voltage
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, front blowers, no vehicle with pantographs, no vehicle with pantographs, voltage at the least, water pump running, engine cold
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, no vehicle with pantographs, rolling back at 3, compressor of the coach alone, compressors of the main circuit, wire above the front pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, pantographs not off the wire, no voltage, pantograph air apart, pantograph air 2.55, running at 40, a converter on
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, a converter on, a line breaker open, one pantograph drawn, spring brake on, coasting
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, AI, pantograph air 2.7, compressor off, devices dead, compressors of the main circuit
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, a converter off, no direction, rear cab, wire above the rear pantograph, SN61
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, AI, pantograph air apart, valve with a time chamber, coasting, wire above the front pantograph, direction ahead
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, pantograph air 3.55, pantograph air 3.7, voltage at the least, compressor of the last vehicle alone, compressor off, no pantographs
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, human, a line breaker open, pantograph air 2.55, no direction, rear cab, converter overloaded, main pipe at 4.4, compressor of the last vehicle alone
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionbackward, compressoroff, converteroff, primaryconverteroverloadreset, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== diesel, running, AI, pantograph air 3.7, spring brake off, engine warm, direction ahead, front blowers, wire above the front pantograph
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, frontmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, human, no pantographs, direction back, no vehicle with pantographs
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== electric, running, AI, a converter off, compressor of the coach alone, pantographs not off the wire, wire switched off, valve with a time chamber
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, pantograph compressor on, stopped by a signal
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 2, asleep
+== electric, cold, AI, pantograph air above the main pipe, main pipe at 4.5
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, compressor of the coach alone, engine not off the wire
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, compressor off, compressors of the main circuit, compressor of the last vehicle alone
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, AI, spring brake on, pantograph air 2.55, stopped by a signal, nothing, no converter
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 2, awake
+== electric, running, human, pantograph air 3.55, no compressor
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, human, every line breaker closed, pantograph air apart, compressor off
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, pantographs not off the wire, no vehicle with pantographs, nothing
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, wire above the front pantograph, voltage at the least, pantographs not off the wire
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, SN61, voltage at the least, no main reservoir
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, no converter, a line breaker open, valve with a time chamber, wire above the front pantograph, valve filling, compressors of the main circuit
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, AI, a line breaker open, no vehicle with pantographs, no pantographs
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, AI, valve with a time chamber, wire above the rear pantograph, front blowers, engine warm
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, frontmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, compressors of the main circuit, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, human, pantograph air above the main pipe, engine cold, pantograph air 3.55, compressor of the coach alone, no vehicle with pantographs, wire switched off
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, AI, direction back, a line breaker open, compressor of the coach alone, no main reservoir, compressor of the coach alone
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== diesel, cold, AI, a converter on, main pipe at 4.5, a line breaker open, pantograph air with a valve, no driver's valve
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, direction back, devices dead, pantograph air apart
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== multiple unit, running, human, stopped by a signal, a converter on, voltage at the least, converter overloaded
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 2, asleep
+== electric, cold, AI, no compressor fitted, SN61, engine not off the wire, before the start, spring brake off, running before the start
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, mastercontrollersetidle, linebreakerclose
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, human, pantograph air with a valve, SN61, pantograph compressor on, creeping
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, AI, no compressor fitted, rolling back at 3
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, AI, valve with a time chamber, no control pressure asked, compressor of the last vehicle alone, engine cold, no direction, rear cab
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, rolling back at 3, a converter off, pantograph air 3.7
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, before the start, running before the start, a converter off, wire above the rear pantograph, a line breaker open, voltage at the least
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, valve braking, wire above the rear pantograph, converter overloaded, valve with a time chamber, engine not off the wire, before the start
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== electric, running, AI, pantograph compressor on, no driver's valve, creeping
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, no compressor fitted, voltage at the least
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, engine cold, spring brake on
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, no converter, a converter off, a line breaker open
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, every line breaker closed, SN61, pantograph air 3.7, front blowers, no compressor, no voltage
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, AI, no compressor fitted, running at 40, wire switched off, wire above the front pantograph
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, engine warm, no direction, rear cab, voltage at the least, rolling back at 3
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, valve filling, converter overloaded
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, no converter, valve with a time chamber, pantographs told down, rear blowers, pantograph air 2.7
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, no driver's valve, spring brake on, line breaker first, no pantographs
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, human, devices dead, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, no converter, stopped by a signal, valve shut off, pantograph air 2.7
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 2, awake
+== multiple unit, running, human, a line breaker open, no driver's valve, direction ahead, rear blowers
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, no compressor, pantograph air apart, main pipe at 4.4, compressors of the main circuit
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, waitpressuretoolow, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, cold, AI, no pantographs, one pantograph drawn
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, human, pantograph compressor on, before the start, no main reservoir, stopped by a signal, valve braking
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 2, asleep
+== diesel, running, AI, main pipe at 4.5, direction back
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionbackward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== electric, cold, AI, converter overloaded, engine not off the wire, no vehicle with pantographs, before the start, rolling back at 3, pantograph air above the main pipe
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionbackward, compressoroff, converteroff, primaryconverteroverloadreset, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== multiple unit, running, AI, compressor off, pantograph air above the main pipe, valve filling, a converter off
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -1], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, human, direction ahead, water pump running, wire above the front pantograph, pantograph air 2.55, SN61
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, AI, no compressor fitted, valve filling, one pantograph drawn
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -1], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, pantograph air with a valve, pantograph air 3.7, pantograph air 2.55, running before the start, water pump running
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== electric, running, AI, pantograph air 3.7, engine cold, pantograph air 3.55, pantograph air 2.7
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, human, valve with a time chamber, one pantograph drawn, no direction, rear cab, converter overloaded, pantograph air 2.7
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionbackward, compressoroff, converteroff, primaryconverteroverloadreset, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== electric, running, AI, compressors of the main circuit, valve shut off, pantograph air 3.55
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -2], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, AI, water pump running, pantograph air above the main pipe, voltage at the least, valve braking
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, converter overloaded, wire above the front pantograph, compressor of the coach alone
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, direction back, nothing, engine cold, valve shut off, rolling back at 3, no pantographs
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== multiple unit, running, AI, spring brake off, spring brake off, a converter off, nothing
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, human, no converter, devices dead, running before the start, every line breaker closed, compressor of the coach alone
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== electric, running, AI, pantograph air 2.55, voltage just enough
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, pantograph air with a valve, spring brake off, valve shut off, valve with a time chamber, direction ahead, no voltage
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, pantograph air apart, devices dead, engine not off the wire, one pantograph drawn, a converter off, valve braking
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, running, AI, pantograph air 3.7, pantograph air 3.55, no voltage
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, no main reservoir, valve filling
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, no main reservoir, pantograph air above the main pipe, front blowers, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, human, one pantograph drawn, valve with a time chamber, no control pressure asked, valve shut off, coasting, nothing, running at 40
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== diesel, cold, human, pantograph compressor on, before the start
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== electric, running, AI, spring brake on, valve with a time chamber, pantograph air 3.55, no voltage, valve braking
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, coasting, SN61, water pump running, running before the start, compressor off, one pantograph drawn
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== electric, cold, human, a converter on, direction ahead, pantograph air apart, pantograph air 2.55, a converter off, pantograph air 2.7
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, human, no direction, rear cab, wire above the rear pantograph, before the start, no converter, pantograph air 2.7
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, no vehicle with pantographs, a converter on, SN61
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, nothing, valve braking, stopped by a signal, pantographs not off the wire
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 2, asleep
+== electric, running, human, rear blowers, spring brake on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, human, no compressor fitted, compressors of the main circuit, engine cold, running at 40, running before the start, no direction, rear cab
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, spring brake off, engine cold, water pump running, water pump running, before the start
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, wire above the rear pantograph, wire above the rear pantograph, converter overloaded, water pump running
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, human, spring brake on, front blowers, direction ahead, wire switched off, running before the start, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== electric, running, AI, pantograph air apart, line breaker first, pantograph air 3.7, converter overloaded
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoroff, converteroff, primaryconverteroverloadreset, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, human, compressor off, pantographs told down, stopped by a signal
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 2, asleep
+== diesel, cold, AI, no compressor, every line breaker closed, every line breaker closed, wire switched off, devices dead
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, AI, water pump running, wire above the front pantograph
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, human, voltage at the least, engine not off the wire, pantograph air apart
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, human, pantographs told down, no converter
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, no pantographs, compressor of the coach alone, converter overloaded, no driver's valve
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, human, wire switched off, running at 40, engine warm, direction ahead
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, engine not off the wire, devices dead, SN61
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, mastercontrollersetidle, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, no pantographs, stopped by a signal
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 2, awake
+== multiple unit, cold, AI, valve with a time chamber, line breaker first, engine cold, one pantograph drawn
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, nothing, voltage at the least, wire above the front pantograph
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, no compressor, SN61, running at 40, creeping, main pipe at 4.5
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, human, engine not off the wire, compressor of the coach alone, pantograph compressor on, engine not off the wire, valve with a time chamber
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, a converter on, pantograph air 2.55
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, engine warm, no compressor, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, converter overloaded, no pantographs, no pantographs, pantographs told down, water pump running, before the start
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, front blowers, nothing, pantograph air 3.55, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, main pipe at 4.4, main pipe at 4.4, engine cold
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, valve filling, compressor of the coach alone, no compressor fitted, main pipe at 4.4
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -1], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, converter overloaded, no vehicle with pantographs, pantograph compressor on, engine cold, no direction, rear cab, pantograph air 3.7
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, a line breaker open, main pipe at 4.4
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, pantographs not off the wire, voltage at the least
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, running, human, no voltage, one pantograph drawn, valve with a time chamber, no control pressure asked, engine warm
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, human, no compressor fitted, engine not off the wire, compressor off
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, AI, no pantographs, wire above the front pantograph, wire above the rear pantograph, compressor of the last vehicle alone, direction ahead, converter overloaded
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, compressoroff, converteroff, primaryconverteroverloadreset, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, AI, valve braking, compressor of the last vehicle alone, main pipe at 4.5, compressor of the coach alone, no pantographs, no driver's valve
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, AI, no vehicle with pantographs, pantographs not off the wire, pantograph air with a valve, a line breaker open, running before the start
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== electric, running, human, pantographs not off the wire, compressor of the last vehicle alone, one pantograph drawn, valve with a time chamber, main pipe at 4.4, a line breaker open
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, pantographs not off the wire, pantograph air 2.7, water pump running, creeping, pantographs not off the wire
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, no driver's valve, pantograph air 2.55
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, human, pantograph air 3.7, wire above the rear pantograph, valve with a time chamber, no control pressure asked, valve with a time chamber
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, wire above the rear pantograph, pantograph air 3.55, front blowers, line breaker first, pantograph air above the main pipe, running before the start
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, frontmotorblowerson, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== diesel, running, human, rear blowers, compressor off
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, converter overloaded, pantograph air 3.55
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoroff, converteroff, primaryconverteroverloadreset, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, human, converter overloaded, pantograph air 3.7, pantograph air 2.55, pantographs not off the wire, valve braking, valve with a time chamber
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, compressoroff, converteroff, primaryconverteroverloadreset, [field shunting], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, a converter off, compressor off, valve with a time chamber, pantograph air 3.7
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, compressor of the last vehicle alone, voltage at the least, main pipe at 4.4, wire switched off, valve with a time chamber
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, engine cold, running before the start, valve filling, no driver's valve, engine cold, pantograph air 3.7
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, direction ahead, pantograph air 3.55, spring brake on
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, running, human, pantograph air 2.7, pantograph air 2.7, pantograph air 2.7, rolling back at 3
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, AI, engine cold, line breaker first, nothing
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, running, human, a converter on, direction back
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== electric, running, AI, pantograph compressor on, pantographs not off the wire, SN61
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, main pipe at 4.5, a converter on, direction back
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== diesel, running, AI, no compressor fitted, nothing, rear blowers
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, compressors of the main circuit, valve braking, pantographs told down, running at 40
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, running before the start, wire above the rear pantograph, no driver's valve, voltage at the least, stopped by a signal, devices dead
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 2, asleep
+== electric, cold, human, every line breaker closed, valve shut off, engine cold, no voltage, pantograph air apart
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, human, wire switched off, no compressor, compressor of the coach alone, valve with a time chamber, no control pressure asked, rear blowers, spring brake on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, stopped by a signal, pantograph air apart, front blowers, spring brake on, a converter on, voltage just enough
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, frontmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 2, awake
+== multiple unit, running, AI, a converter on, no compressor fitted, before the start, main pipe at 4.4
+
+    -> not ready, engine off, reaction 7/7, direction 1, action 4, stop 1, asleep
+== diesel, running, AI, engine cold, compressor off
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, running, human, direction back, front blowers
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, frontmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== diesel, running, human, pantograph air above the main pipe, compressor of the last vehicle alone, engine not off the wire, pantograph air apart, running at 40
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== diesel, running, AI, wire above the front pantograph, no driver's valve, direction ahead, a converter on, spring brake on
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, AI, main pipe at 4.4, voltage just enough, a converter off, wire above the rear pantograph, engine cold
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, pantographs told down, pantographs told down, direction ahead, wire switched off, pantograph air 2.7, compressors of the main circuit
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, running, AI, wire above the front pantograph, direction ahead, SN61, no pantographs, engine not off the wire, creeping
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, AI, pantograph air 3.55, direction back, valve braking
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, [field shunting], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== electric, running, human, valve with a time chamber, rear blowers, front blowers
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, frontmotorblowerson, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, engine not off the wire, running before the start, no main reservoir, pantograph air 2.55, voltage just enough, pantograph air apart
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, running before the start, engine not off the wire, engine warm, pantograph air with a valve, pantograph air above the main pipe
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== electric, cold, AI, compressor of the coach alone, engine cold, no driver's valve, rear blowers, no main reservoir, valve shut off
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, AI, front blowers, running before the start
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, frontmotorblowerson, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== diesel, running, AI, SN61, front blowers, no vehicle with pantographs, no voltage
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, frontmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, spring brake off, pantograph compressor on, no main reservoir
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, creeping, pantograph compressor on, no main reservoir, line breaker first, compressor of the last vehicle alone
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, valve shut off, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, human, pantograph air 2.7, no vehicle with pantographs
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, main pipe at 4.4, spring brake on, valve shut off, valve braking, valve shut off, wire above the front pantograph
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, AI, engine warm, main pipe at 4.4, no compressor fitted, valve with a time chamber, no pantographs
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, valve shut off, stopped by a signal, voltage just enough
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -2], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 2, awake
+== electric, running, AI, stopped by a signal, pantograph air 2.55, valve shut off, one pantograph drawn, main pipe at 4.4, pantograph air above the main pipe
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 2, asleep
+== electric, running, AI, main pipe at 4.4, engine cold, spring brake on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, rolling back at 3, running at 40
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== electric, cold, human, a converter off, valve braking
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, human, every line breaker closed, a converter on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, wire switched off, compressors of the main circuit, compressor off
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, wire above the front pantograph, a converter on, no direction, rear cab, creeping, valve braking
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, every line breaker closed, pantograph air with a valve, engine not off the wire
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, valve with a time chamber, no control pressure asked, no main reservoir, engine cold
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, human, valve shut off, water pump running, a line breaker open, water pump running
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, no voltage, pantographs told down, engine cold
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, human, one pantograph drawn, SN61, valve shut off, no voltage
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, no compressor, spring brake on, no compressor fitted
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, human, valve with a time chamber, no control pressure asked, no compressor, no driver's valve
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, a line breaker open, no compressor fitted
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, no converter, voltage just enough, compressor of the coach alone, no direction, rear cab, running at 40, pantograph air with a valve
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== electric, cold, human, pantograph air 2.7, rolling back at 3, no compressor fitted, main pipe at 4.4
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, no main reservoir, coasting, no vehicle with pantographs, spring brake off, rear blowers
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, human, converter overloaded, engine warm
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, human, rear blowers, engine not off the wire, pantograph air 2.55, valve with a time chamber, no control pressure asked, wire above the rear pantograph, a converter on
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, running, AI, main pipe at 4.4, compressors of the main circuit, stopped by a signal
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 2, asleep
+== diesel, running, AI, no converter, no direction, rear cab, no compressor, no compressor, engine warm, engine not off the wire
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionbackward, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== multiple unit, running, AI, pantograph compressor on, engine warm, one pantograph drawn, nothing
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, main pipe at 4.5, pantograph air 3.55, no compressor, wire above the rear pantograph, compressors of the main circuit, no voltage
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, running, AI, front blowers, rear blowers, spring brake on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, frontmotorblowerson, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, human, pantographs not off the wire, wire above the front pantograph, one pantograph drawn, wire above the front pantograph, front blowers, wire switched off
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, AI, no pantographs, voltage just enough, SN61, spring brake on, nothing
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, pantographs not off the wire, valve with a time chamber, no control pressure asked
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, water pump running, front blowers, compressors of the main circuit, engine not off the wire
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, cold, human, valve with a time chamber, no control pressure asked, no voltage, pantographs not off the wire, spring brake on, valve filling
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, no compressor fitted, no driver's valve, direction back, no compressor
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+== multiple unit, running, AI, no pantographs, spring brake off, no vehicle with pantographs, pantographs not off the wire, valve with a time chamber, no driver's valve
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, human, no driver's valve, valve braking
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, human, no driver's valve, spring brake off, a line breaker open, line breaker first, line breaker first
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waittemperaturetoolow, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, stopped by a signal, compressor off, pantograph air 2.55
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 2, asleep
+== diesel, running, AI, pantographs told down, compressor of the last vehicle alone
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, cold, AI, pantographs not off the wire, engine not off the wire, pantograph air above the main pipe, wire switched off, pantograph air 3.7
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, human, rolling back at 3, direction back, line breaker first
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== multiple unit, running, human, rolling back at 3, valve shut off
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -2], trainbrakerelease, springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, valve with a time chamber, a converter on, pantographs not off the wire, pantographs told down
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, every line breaker closed, compressors of the main circuit, valve shut off
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, AI, front blowers, no compressor, direction back, wire above the rear pantograph
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, frontmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== multiple unit, cold, AI, compressor of the coach alone, no converter
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, running, human, before the start, voltage at the least, valve with a time chamber
+
+    -> not ready, engine off, reaction 7/7, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, rear blowers, water pump running, no converter, line breaker first, pantograph air 3.55
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoron, rearmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, pantographs told down, before the start, stopped by a signal, engine not off the wire, pantograph air apart
+
+    -> not ready, engine off, reaction 7/7, direction 0, action 4, stop 2, asleep
+== electric, running, AI, every line breaker closed, engine not off the wire, no pantographs, wire switched off, one pantograph drawn
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, voltage just enough, nothing
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, pantograph air above the main pipe, engine cold, engine warm, direction ahead, converter overloaded, rolling back at 3
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, pantographs not off the wire, pantograph air 2.7, engine not off the wire
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, cold, AI, no voltage, no pantographs, nothing
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, direction back, pantograph air 3.7
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== electric, running, AI, no vehicle with pantographs, pantograph air 3.7, valve with a time chamber, pantograph air 2.55, rolling back at 3
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, cold, AI, one pantograph drawn, wire above the front pantograph, SN61, one pantograph drawn
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, valve braking, valve shut off, spring brake off, stopped by a signal
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 2, asleep
+== diesel, cold, AI, no compressor, compressors of the main circuit, running before the start, rear blowers
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, direction ahead, wire above the front pantograph, pantograph air above the main pipe
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, valve braking, devices dead, compressor off, direction ahead, voltage at the least, a line breaker open
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, cold, AI, one pantograph drawn, before the start, running at 40, rolling back at 3
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, pantograph air 3.7, engine warm
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, cold, human, spring brake on, pantograph air apart, running at 40, before the start, one pantograph drawn
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, every line breaker closed, direction back, pantograph air 2.7, before the start, SN61, no compressor
+
+    -> not ready, engine off, reaction 7/7, direction -1, action 4, stop 1, asleep
+== diesel, running, AI, rear blowers, water pump running, compressors of the main circuit, engine cold, no driver's valve
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, running, AI, spring brake on, no main reservoir, engine warm, compressor of the coach alone, no compressor fitted, voltage at the least
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, cold, AI, rear blowers, no pantographs, pantograph air 3.55, engine warm, pantographs not off the wire, nothing
+batteryon, cabactivation, radiofuseon, radioon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, compressors of the main circuit, one pantograph drawn, no main reservoir, no main reservoir, pantograph air apart, engine warm
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, no main reservoir, spring brake on, stopped by a signal, stopped by a signal, water pump running, no voltage
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 2, asleep
+== electric, running, AI, no pantographs, no compressor
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, running, AI, rear blowers, front blowers, valve braking, a converter on
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, frontmotorblowerson, rearmotorblowerson, [field shunting], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, main pipe at 4.5, pantographs not off the wire
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== electric, cold, AI, a line breaker open, engine cold, no vehicle with pantographs
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== diesel, cold, AI, nothing, pantograph air 2.7, nothing
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, cold, AI, SN61, pantograph air 3.7, valve with a time chamber, no control pressure asked, converter overloaded, rolling back at 3
+batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, cold, AI, SN61, compressor off, coasting, compressor off, voltage just enough, no vehicle with pantographs
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, mastercontrollersetidle, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, engine not off the wire, a converter on, voltage at the least, pantographs not off the wire, wire switched off
+batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== diesel, running, AI, no compressor, rolling back at 3, engine cold
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, cold, AI, engine not off the wire, front blowers, spring brake on, pantograph compressor on, running before the start
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+== electric, cold, human, nothing, SN61, a converter on
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== electric, running, AI, compressor of the last vehicle alone, front blowers
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, frontmotorblowerson, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, human, before the start, line breaker first, line breaker first
+
+    -> not ready, engine off, reaction 7/7, direction 1, action 4, stop 1, asleep
+== diesel, cold, human, engine cold, water pump running, wire above the front pantograph
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+== multiple unit, running, AI, line breaker first, one pantograph drawn, wire above the rear pantograph, line breaker first
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== multiple unit, running, AI, spring brake on, no voltage, wire above the front pantograph, compressor of the last vehicle alone, valve filling
+batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+== multiple unit, running, AI, direction ahead, wire switched off, spring brake on, direction ahead, pantographs told down, pantograph air 2.55
+batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, running, AI, direction ahead, wire above the front pantograph, wire switched off
+batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], [train secured], springbrakeoff
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake

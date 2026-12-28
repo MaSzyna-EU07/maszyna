@@ -171,6 +171,13 @@ class night {
 		return text + info.substr(0, info.find(", placed")) + "\n";
 	}
 	gfx::local_lights &lights() { return m_lights; }
+	// the middle of the box of the cab model
+	glm::vec3 cab_middle(TModel3d const &Cab) {
+		glm::vec3 middle{0.f};
+		glm::vec3 extent{0.f};
+		REQUIRE(m_lights.cab_bounds(&Cab, m_geometry, middle, extent));
+		return middle;
+	}
 
   private:
 	// a zeroed block the size of the vehicle, of which only what the test sets and the lists are read
@@ -494,4 +501,20 @@ TEST_CASE("local lights: the lit compartments") {
 	simulation::Train = nullptr;
 	text += scene.gathered("out of the train");
 	test::check_golden_text("locallights/compartments", text);
+}
+
+TEST_CASE("local lights: the bounds of the cab are kept while only the state of its submodels is set") {
+	night scene;
+	auto &desk{scene.box("desk", {1.f, 0.f, 0.f}, {0.5f, 0.5f, 0.5f})};
+	auto &cab{scene.model(desk)};
+	CHECK(scene.cab_middle(cab).x == doctest::Approx(1.f));
+	// moved with only the state said to be set, so the box shows whether it was worked out again
+	(*desk.fMatrix)(3)[0] = 5.f;
+	auto const version{cab.state_version()};
+	cab.StateSet();
+	CHECK(cab.state_version() != version);
+	CHECK(scene.cab_middle(cab).x == doctest::Approx(1.f));
+	// the submodels changed, as the editor does it
+	cab.state_changed();
+	CHECK(scene.cab_middle(cab).x == doctest::Approx(5.f));
 }

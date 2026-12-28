@@ -26,11 +26,12 @@ http://mozilla.org/MPL/2.0/.
 #pragma GCC diagnostic ignored "-Wregister"
 #endif
 
+#include "utilities/stringhash.h"
+
 #ifdef WITH_PYTHON
 #ifdef _DEBUG
 #undef _DEBUG // bez tego macra Py_DECREF powoduja problemy przy linkowaniu
 #include "Python.h"
-#include "utilities/stringhash.h"
 #define _DEBUG
 #else
 #include "Python.h"
@@ -63,6 +64,9 @@ struct python_rt
 	std::mutex mutex;
 
 	ITexture *shared_tex;
+	// keeps the texture made for as long as a screen shows it or a task draws into it (ITexture::keep()); none for a texture the owner
+	// of the target keeps itself
+	std::shared_ptr<void> kept_texture;
 
 	int format;
 	int components;

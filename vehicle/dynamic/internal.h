@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -42,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "vehicle/dynamic/parallelchecks.h"
+#include "vehicle/dynamic/trackwalk.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
 #include "Console/Console.h"
@@ -55,11 +57,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-
-// Ra: taki zapis funkcjonuje lepiej, ale może nie jest optymalny
-#define vWorldFront glm::vec3(0, 0, 1)
-#define vWorldUp glm::vec3(0, 1, 0)
-#define vWorldLeft glm::cross(vWorldUp, vWorldFront)
 
 // the full turn [rad]
 constexpr double two_pi { 2.0 * std::numbers::pi };
@@ -90,10 +87,6 @@ bool same_way( TTrackFollower const &One, TTrackFollower const &Other );
 // the threads the checks of that many vehicles of the table are worth (vehicle/dynamic/parallelchecks.h): one without
 // physics.parallelchecks
 std::size_t CheckThreads( std::size_t vehicles );
-
-// the track a search along the tracks goes on to past the end of the given one, none where there is no track; the direction of
-// the search (> 0: towards point 2 of the track) turns over where the next track is joined the other way round
-TTrack const *NextTrack( TTrack const *track, int &direction );
 
 // physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_table::update_off_track_contacts()):
 // whether the other one meets it by the rules of the road collisions (vehicle/roadcontact.h), a road vehicle on its lane with the

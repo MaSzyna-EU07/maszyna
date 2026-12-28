@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
 #include "tools/package/packagerecords.h"
+#include "tools/package/packageprefabs.h"
 #include "tools/package/packagetexts.h"
 #include "utilities/parser.h"
 
@@ -295,27 +296,47 @@ bool isNumber(Field const &field) {
 	return field.kind == FieldKind::real || field.kind == FieldKind::integer;
 }
 
+// a word chosen among those of the field
+bool drawChoice(Field const &field, Scalar &value) {
+	if (false == std::holds_alternative<std::int64_t>(value))
+		value = std::int64_t{0};
+	auto &choice{std::get<std::int64_t>(value)};
+	if (auto const current{choice >= 0 && static_cast<std::size_t>(choice) < field.choices.size() ? choiceText(field.choices[static_cast<std::size_t>(choice)]) : std::string{"?"}};
+	    false == ImGui::BeginCombo("##choice", current.c_str()))
+		return false;
+	auto changed{false};
+	for (std::size_t index = 0; index < field.choices.size(); ++index) {
+		if (ImGui::Selectable(choiceText(field.choices[index]).c_str(), static_cast<std::size_t>(choice) == index)) {
+			choice = static_cast<std::int64_t>(index);
+			changed = true;
+		}
+	}
+	ImGui::EndCombo();
+	return changed;
+}
+
 bool drawPlain(FormLayout const &layout, Field const &field, Scalar &value) {
+	using enum world_source_record::FieldKind;
 	// a number needs no more than its digits, its unit is beside it; a word has the width of the column
 	auto width{layout.ValueWidth()};
 	if (isNumber(field))
 		width = std::min(width, Scaled(170.f));
-	else if (field.kind == FieldKind::choice)
+	else if (field.kind == choice)
 		width = std::min(width, Scaled(300.f));
 	ImGui::SetNextItemWidth(width);
 	switch (field.kind) {
-	case FieldKind::text:
-	case FieldKind::name: {
+	case text:
+	case name: {
 		if (false == std::holds_alternative<std::string>(value))
 			value = std::string{};
 		return InputText("##text", std::get<std::string>(value), ImGuiInputTextFlags_None);
 	}
-	case FieldKind::real: {
+	case real: {
 		if (false == std::holds_alternative<double>(value))
 			value = 0.0;
 		return drawNumber("##real", std::get<double>(value), ImGuiInputTextFlags_None);
 	}
-	case FieldKind::flag: {
+	case flag: {
 		if (false == std::holds_alternative<std::int64_t>(value))
 			value = std::int64_t{0};
 		auto on{std::get<std::int64_t>(value) != 0};
@@ -324,23 +345,8 @@ bool drawPlain(FormLayout const &layout, Field const &field, Scalar &value) {
 		value = std::int64_t{on ? 1 : 0};
 		return true;
 	}
-	case FieldKind::choice: {
-		if (false == std::holds_alternative<std::int64_t>(value))
-			value = std::int64_t{0};
-		auto &choice{std::get<std::int64_t>(value)};
-		if (auto const current{choice >= 0 && static_cast<std::size_t>(choice) < field.choices.size() ? choiceText(field.choices[static_cast<std::size_t>(choice)]) : std::string{"?"}};
-		    false == ImGui::BeginCombo("##choice", current.c_str()))
-			return false;
-		auto changed{false};
-		for (std::size_t index = 0; index < field.choices.size(); ++index) {
-			if (ImGui::Selectable(choiceText(field.choices[index]).c_str(), static_cast<std::size_t>(choice) == index)) {
-				choice = static_cast<std::int64_t>(index);
-				changed = true;
-			}
-		}
-		ImGui::EndCombo();
-		return changed;
-	}
+	case choice:
+		return drawChoice(field, value);
 	default: {
 		if (false == std::holds_alternative<std::int64_t>(value))
 			value = std::int64_t{0};
@@ -518,6 +524,12 @@ bool drawGroupTitle(FormLayout const &layout, std::string const &title, bool con
 	return open;
 }
 
+// in the place of the values of a list which has none, where none can be added
+void nothingThere() {
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextDisabled("%s", Text("empty"));
+}
+
 // the button which adds an optional field which isn't there
 bool addAbsent(Field const &field, Value &value) {
 	if (false == QuietButton("+ add"))
@@ -595,7 +607,7 @@ bool drawShortGroups(FormLayout const &layout, Field const &field, Value &value)
 	}
 	if (false == layout.Editable()) {
 		if (value.groups.empty())
-			ImGui::NewLine();
+			nothingThere();
 		return changed;
 	}
 	if (false == value.groups.empty())
@@ -884,8 +896,12 @@ bool drawItems(FormLayout const &layout, Field const &field, Value &value) {
 		value.items.erase(value.items.begin() + static_cast<std::ptrdiff_t>(*removed));
 		changed = true;
 	}
-	if (false == layout.Editable())
+	if (false == layout.Editable()) {
+		// an empty list has a row all the same, or the next field would be drawn over its label
+		if (value.items.empty())
+			nothingThere();
 		return changed;
+	}
 	ImGui::SetCursorPosX(layout.values);
 	if (QuietButton("+ add")) {
 		value.items.push_back(valueOfKind(field));
@@ -1079,6 +1095,10 @@ bool DrawFields(Record &record, FormUse const use, std::span<world_source_prefab
 
 namespace {
 
+bool isBlank(std::string_view const text) {
+	return text.find_first_not_of(" \t\r\n") == std::string_view::npos;
+}
+
 // the slot of a template's parameter in place of the number of a list of vertices, as its record writes it; empty for none
 std::string numberSlotText(Value const &value, std::size_t const number) {
 	auto const found{std::ranges::find(value.numberSlots, number, &world_source_record::NumberSlot::number)};
@@ -1124,17 +1144,41 @@ bool drawVertexRow(std::span<Field const> const columns, Value &value, std::size
 	return changed;
 }
 
+// a whole row of the table, in the colour of the chosen one or of the one at fault, with its button; whether a number of it changed
+bool drawVertex(std::span<Field const> const columns, Value &value, std::size_t const vertex, VertexTable &table, std::optional<std::size_t> &removed) {
+	ImGui::PushID(static_cast<int>(vertex));
+	ImGui::TableNextRow();
+	if (table.fault == vertex)
+		ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImVec4{ErrorColour().x, ErrorColour().y, ErrorColour().z, .35f}));
+	else if (table.selected == vertex)
+		ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_Header));
+	auto clicked{false};
+	auto const changed{drawVertexRow(columns, value, vertex, table.editable, clicked)};
+	if (clicked)
+		table.selected = vertex;
+	ImGui::TableSetColumnIndex(static_cast<int>(columns.size()) + 1);
+	if (table.editable && RemoveButton("##remove"))
+		removed = vertex;
+	ImGui::PopID();
+	return changed;
+}
+
 } // namespace
 
 bool DrawVertices(Field const &field, Value &value, VertexTable &table) {
 	auto const columns{field.Group()};
+	auto const ofNormal{[](Field const &column) { return column.name.starts_with("normal"); }};
+	if (std::ranges::any_of(columns, ofNormal))
+		Tick("The normals too", table.normals);
 	if (columns.empty() || false == ImGui::BeginTable("vertices", static_cast<int>(columns.size()) + 2, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg, ImVec2{0.f, table.height}))
 		return false;
 	auto const rows{value.numbers.size() / columns.size()};
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, Scaled(32.f));
+	// a coordinate of a map has more digits than a part of a normal or of the texture
 	for (auto const &column : columns)
-		ImGui::TableSetupColumn(column.unit.empty() ? FieldText(column).c_str() : std::format("{} [{}]", FieldText(column), Text(std::string{column.unit})).c_str());
+		ImGui::TableSetupColumn(column.unit.empty() ? FieldText(column).c_str() : std::format("{} [{}]", FieldText(column), Text(std::string{column.unit})).c_str(), ImGuiTableColumnFlags_WidthStretch | (ofNormal(column) && false == table.normals ? ImGuiTableColumnFlags_Disabled : ImGuiTableColumnFlags_None),
+		                        column.unit.empty() ? 1.f : 1.5f);
 	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 	ImGui::TableHeadersRow();
 	auto const rowHeight{std::trunc(ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().CellPadding.y)};
@@ -1146,23 +1190,8 @@ bool DrawVertices(Field const &field, Value &value, VertexTable &table) {
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(rows));
 	while (clipper.Step()) {
-		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
-			auto const vertex{static_cast<std::size_t>(row)};
-			ImGui::PushID(row);
-			ImGui::TableNextRow();
-			if (table.fault == vertex)
-				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImVec4{ErrorColour().x, ErrorColour().y, ErrorColour().z, .35f}));
-			else if (table.selected == vertex)
-				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_Header));
-			auto clicked{false};
-			changed = drawVertexRow(columns, value, vertex, table.editable, clicked) || changed;
-			if (clicked)
-				table.selected = vertex;
-			ImGui::TableSetColumnIndex(static_cast<int>(columns.size()) + 1);
-			if (table.editable && RemoveButton("##remove"))
-				removed = vertex;
-			ImGui::PopID();
-		}
+		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row)
+			changed = drawVertex(columns, value, static_cast<std::size_t>(row), table, removed) || changed;
 	}
 	ImGui::EndTable();
 	if (false == removed.has_value())
@@ -1173,7 +1202,9 @@ bool DrawVertices(Field const &field, Value &value, VertexTable &table) {
 }
 
 Row CallerRow(Document const &document, EventCaller const &caller) {
-	Row row{.text = document.ShownName(caller.name), .detail = Message(caller.kind)};
+	// a template which names it: by its name, as the window has it everywhere
+	auto const isTemplate{caller.kind == "include" && world_source_record::Lowered(caller.name).ends_with(".inc")};
+	Row row{.text = document.ShownName(isTemplate ? TemplateTitle(caller.name) : caller.name), .detail = isTemplate ? std::string{Text("template of a prefab")} : Message(caller.kind)};
 	row.tooltip = std::format("{}\n{}\n{}", row.text, row.detail, Message(document.RunLabel(caller.source)));
 	return row;
 }
@@ -1186,6 +1217,9 @@ std::string KindHeading(Record const &record) {
 
 void RecordView::Reset() {
 	m_selected.reset();
+	m_scriptOf.reset();
+	m_scriptChanged.reset();
+	m_scriptFailure.clear();
 	m_adding = false;
 	m_original = {};
 	m_edited = {};
@@ -1244,11 +1278,16 @@ void RecordView::SelectPlace(Document const &document, std::size_t const place) 
 }
 
 bool RecordView::Pending() const {
-	return (m_adding || m_selected.has_value()) && m_edited != m_original;
+	return (m_adding || m_selected.has_value()) && (m_scriptChanged.has_value() || false == m_scriptFailure.empty() || m_edited != m_original);
 }
 
 std::string RecordView::Unsaved() const {
-	return Pending() ? world_source_record::Statement(m_edited) : std::string{};
+	if (false == Pending())
+		return {};
+	// what is typed in its script and not made of it yet
+	if (m_scriptChanged.has_value() || false == m_scriptFailure.empty())
+		return m_script.Written();
+	return world_source_record::Statement(m_edited);
 }
 
 void RecordView::BeginNew() {
@@ -1270,7 +1309,82 @@ void RecordView::BeginNew(world_source_record::Type const &type, std::uint32_t c
 	m_edited = m_original;
 }
 
+void RecordView::ChooseType(world_source_record::Type const &type) {
+	if (type.tag == m_edited.type)
+		return;
+	Leave([this, chosen = &type]() {
+		BeginNew(*chosen, 0);
+		m_chooseType = true;
+	});
+}
+
+void RecordView::ShowAsScript(bool const show) {
+	if (show == m_asScript || (false == show && false == takeScript().empty()))
+		return;
+	m_asScript = show;
+	m_scriptOf.reset();
+}
+
+void RecordView::loadScript() {
+	m_scriptOf = m_edited;
+	m_scriptChanged.reset();
+	m_scriptFailure.clear();
+	m_script.SetCompact(true);
+	// blank lines ahead of the statement say nothing here
+	auto shown{m_edited};
+	if (isBlank(shown.lead))
+		shown.lead.clear();
+	m_script.SetRuns({{{}, world_source_record::Statement(shown)}}, true);
+	// the points of a list are what the object is
+	m_script.OpenFirstFold();
+}
+
+std::string RecordView::takeScript() {
+	if (m_script.TakeChanged())
+		m_scriptChanged = std::chrono::steady_clock::now();
+	if (false == m_scriptChanged.has_value())
+		return m_scriptFailure;
+	m_scriptChanged.reset();
+	m_scriptFailure.clear();
+	auto const pieces{world_source_record::RecordPieces(m_script.WrittenRuns().front())};
+	static_cast<void>(world_source_record::TakeCensus());
+	auto const isRecord{[](world_source_record::Piece const &piece) { return piece.record.has_value(); }};
+	auto const isLeft{[](world_source_record::Piece const &piece) { return false == piece.record.has_value() && false == isBlank(piece.text); }};
+	auto const found{std::ranges::find_if(pieces, isRecord)};
+	if (std::ranges::count_if(pieces, isRecord) != 1 || std::ranges::any_of(pieces, isLeft))
+		m_scriptFailure = "this isn't one whole object";
+	else if (found->record->type != m_edited.type && false == m_adding)
+		m_scriptFailure = "this is another kind of object: add a new one, and delete this";
+	else {
+		auto written{*found->record};
+		if (isBlank(written.lead) && isBlank(m_edited.lead))
+			written.lead = m_edited.lead;
+		if (written != m_edited) {
+			m_edited = std::move(written);
+			edited();
+		}
+	}
+	m_scriptOf = m_edited;
+	return m_scriptFailure;
+}
+
+void RecordView::drawScript(bool const readOnly) {
+	// another object, or one changed in its form
+	if (false == m_scriptOf.has_value() || *m_scriptOf != m_edited)
+		loadScript();
+	if (false == m_scriptFailure.empty())
+		Wrapped(ErrorColour(), Message(std::format("The object can't be taken: {}", m_scriptFailure)));
+	m_script.Draw({}, {}, readOnly, {ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail()});
+	auto const now{std::chrono::steady_clock::now()};
+	if (m_script.TakeChanged())
+		m_scriptChanged = now;
+	if (m_scriptChanged.has_value() && now - *m_scriptChanged > std::chrono::milliseconds{400})
+		static_cast<void>(takeScript());
+}
+
 std::optional<ViewStatus> RecordView::Apply(Document &document) {
+	if (auto const failure{takeScript()}; false == failure.empty())
+		return ViewStatus{std::format("The object can't be taken: {}", failure), true};
 	std::vector<std::string> warnings;
 	std::string failure;
 	auto record{m_selected.value_or(0)};
@@ -1297,9 +1411,12 @@ std::optional<ViewStatus> RecordView::Apply(Document &document) {
 std::optional<ViewStatus> RecordView::Delete(Document &document) {
 	if (false == m_selected.has_value())
 		return std::nullopt;
+	auto const entry{document.Records().Records()[*m_selected]};
 	if (auto const failure{document.DeleteRecord(*m_selected)}; false == failure.empty())
 		return ViewStatus{std::format("The object can't be deleted: {}", failure), true};
 	Reset();
+	if (IsPairedPlacement(entry.record) && false == document.Records().PlacementsPaired(entry.source))
+		return ViewStatus{"Deleted, not saved yet. An origin or a scale is now left without its pair, which moves what the game reads after it: delete the other one too, or undo the changes.", true};
 	return ViewStatus{"The object is deleted with the comments ahead of it, not saved yet (Ctrl+S).", false};
 }
 
@@ -1372,6 +1489,8 @@ void RecordView::drawList(Document const &document, Area const &area) {
 	InputTextHint("##filter", Text("Search: a name, a type, a name used"), m_filter, ImGuiInputTextFlags_None);
 	if (auto const &unplaced{document.Records().Unplaced()}; false == unplaced.empty())
 		Wrapped(WarningColour(), Format("Parts of the package whose objects couldn't be read: {} (the first: {})", unplaced.size(), Message(document.RunLabel(unplaced.front()))));
+	if (auto const instances{document.Prefabs().Instances().size()}; instances > 0)
+		Wrapped(QuietColour(), Format("and {} prefabs placed on the map, in the view Prefabs", instances));
 	BeginRows("rows");
 	std::optional<std::size_t> scrollTo;
 	if (m_scrollToSelected && m_selected.has_value()) {
@@ -1445,6 +1564,20 @@ std::optional<ViewStatus> RecordView::drawButtons(Document &document) {
 	return status;
 }
 
+namespace {
+
+// the types of the records in their list; the one chosen, null for none
+world_source_record::Type const *drawTypes(world_source_record::Type const &type) {
+	world_source_record::Type const *chosen{nullptr};
+	for (auto const *each : world_source_record::Types()) {
+		if (ImGui::Selectable(Text(std::string{each->name}).c_str(), each == &type))
+			chosen = each;
+	}
+	return chosen;
+}
+
+} // namespace
+
 void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form) {
 	auto const layout{layoutOf(m_edited, FormUse::record)};
 	if (m_adding && m_chooseType) {
@@ -1452,12 +1585,8 @@ void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_so
 		toValue(layout);
 		ImGui::SetNextItemWidth(std::min(layout.ValueWidth(), Scaled(380.f)));
 		if (ImGui::BeginCombo("##newtype", Text(std::string{type.name}).c_str())) {
-			for (auto const *each : world_source_record::Types()) {
-				if (ImGui::Selectable(Text(std::string{each->name}).c_str(), each == &type)) {
-					m_edited = NewRecord(*each, 0);
-					edited();
-				}
-			}
+			if (auto const *chosen{drawTypes(type)}; chosen != nullptr)
+				ChooseType(*chosen);
 			ImGui::EndCombo();
 		}
 	}
@@ -1542,7 +1671,16 @@ std::optional<ViewStatus> RecordView::drawForm(Document &document, Area const &a
 	}
 	auto status{drawFormHeading(document)};
 	// an action may have closed the record, or put it back as the package has it
-	if (m_adding || m_selected.has_value()) {
+	auto const open{m_adding ? false == m_chooseType : m_selected.has_value()};
+	if (open) {
+		constexpr std::array<char const *, 2> faces{"Form", "Script"};
+		ShowAsScript(Segments(faces, m_asScript ? 1 : 0) == 1);
+	}
+	if (open && m_asScript) {
+		drawCheck(document);
+		drawScript(false == document.ReadOnly().empty());
+	}
+	else if (open) {
 		drawCheck(document);
 		auto const statement{m_showStatement ? ImGui::GetTextLineHeight() * 7.f + 2.f * ImGui::GetFrameHeightWithSpacing() : ImGui::GetFrameHeightWithSpacing()};
 		ImGui::BeginChild("fields", ImVec2{0.f, std::max(ImGui::GetContentRegionAvail().y - statement, ImGui::GetFrameHeight())});

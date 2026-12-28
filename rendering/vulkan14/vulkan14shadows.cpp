@@ -131,13 +131,13 @@ void local_shadow_maps::gpu_release_headlights()
 
 void local_shadow_maps::gpu_begin_cab(std::size_t const Slot)
 {
-	m_target = draw_target{m_cab.get(), (Slot < m_cabviews.size()) ? m_cabviews[Slot] : VK_NULL_HANDLE, static_cast<std::uint32_t>(m_size), 0x3f, true, true};
+	m_target = draw_target{m_cab.get(), (Slot < m_cabviews.size()) ? m_cabviews[Slot] : VK_NULL_HANDLE, static_cast<std::uint32_t>(cab_size()), 0x3f, true, true};
 }
 
 void local_shadow_maps::gpu_begin_lamp(int const Scenerycube, int const Workingcube, bool const Vehicles)
 {
 	auto const cube{Vehicles ? Workingcube : Scenerycube};
-	m_target = draw_target{m_lamps.get(), (static_cast<std::size_t>(cube) < m_lampviews.size()) ? m_lampviews[cube] : VK_NULL_HANDLE, static_cast<std::uint32_t>(m_lampssize), 0x3f, (false == Vehicles), true};
+	m_target = draw_target{m_lamps.get(), (static_cast<std::size_t>(cube) < m_lampviews.size()) ? m_lampviews[cube] : VK_NULL_HANDLE, static_cast<std::uint32_t>(lamps_size()), 0x3f, (false == Vehicles), true};
 	if (Vehicles && m_lamps && (m_commands != nullptr))
 	{
 		// the vehicles go over the scenery: the copy of the scenery part
@@ -146,7 +146,7 @@ void local_shadow_maps::gpu_begin_lamp(int const Scenerycube, int const Workingc
 		region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
 		region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<std::uint32_t>(Scenerycube * 6), 6};
 		region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<std::uint32_t>(Workingcube * 6), 6};
-		region.extent = {static_cast<std::uint32_t>(m_lampssize), static_cast<std::uint32_t>(m_lampssize), 1};
+		region.extent = {static_cast<std::uint32_t>(lamps_size()), static_cast<std::uint32_t>(lamps_size()), 1};
 		VkCopyImageInfo2 copy{};
 		copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
 		copy.srcImage = m_lamps->handle();
@@ -161,7 +161,7 @@ void local_shadow_maps::gpu_begin_lamp(int const Scenerycube, int const Workingc
 
 void local_shadow_maps::gpu_begin_headlight(std::size_t const Slot)
 {
-	m_target = draw_target{m_headlights.get(), (Slot < m_headlightviews.size()) ? m_headlightviews[Slot] : VK_NULL_HANDLE, static_cast<std::uint32_t>(m_headlightssize), 0, true, false};
+	m_target = draw_target{m_headlights.get(), (Slot < m_headlightviews.size()) ? m_headlightviews[Slot] : VK_NULL_HANDLE, static_cast<std::uint32_t>(headlights_size()), 0, true, false};
 }
 
 } // namespace vk14

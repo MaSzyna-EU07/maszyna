@@ -79,32 +79,32 @@ TEST_CASE("grass clumps: a plane of grass.inc is a clump, the ground and a wall 
 }
 
 TEST_CASE("grass clumps: a clump met again is one, the planes of the clumps go into squares of 16 m") {
-	scene::GrassClumps.Clear();
+	scene::GrassClumps().Clear();
 	std::vector<world_vertex> vertices;
 	addClump(vertices, {100.0, 7.0, 200.0});
 	// its triangles all found at one place, kept once
 	for (std::size_t first = 0; first < vertices.size(); first += 3)
-		scene::GrassClumps.Add(scene::ClassicGrassClumps::PlaneOf(&vertices[first])->foot, 0);
-	CHECK(scene::GrassClumps.Count() == 1);
-	scene::GrassClumps.Add({100.1, 7.0, 200.0}, 0); // the same clump twice in the scenery, as Calkowo has a few
-	CHECK(scene::GrassClumps.Count() == 1);
-	scene::GrassClumps.Add({100.5, 7.0, 200.0}, 0);
-	CHECK(scene::GrassClumps.Count() == 2);
+		scene::GrassClumps().Add(scene::ClassicGrassClumps::PlaneOf(&vertices[first])->foot, 0);
+	CHECK(scene::GrassClumps().Count() == 1);
+	scene::GrassClumps().Add({100.1, 7.0, 200.0}, 0); // the same clump twice in the scenery, as Calkowo has a few
+	CHECK(scene::GrassClumps().Count() == 1);
+	scene::GrassClumps().Add({100.5, 7.0, 200.0}, 0);
+	CHECK(scene::GrassClumps().Count() == 2);
 	CHECK(scene::ClassicGrassClumps::Square({100.0, 7.0, 200.0}) == scene::ClassicGrassClumps::Square({111.0, 0.0, 207.0}));
 	CHECK(scene::ClassicGrassClumps::Square({100.0, 7.0, 200.0}) != scene::ClassicGrassClumps::Square({113.0, 7.0, 200.0}));
 	CHECK(scene::ClassicGrassClumps::Square({-1.0, 0.0, 5.0}) != scene::ClassicGrassClumps::Square({1.0, 0.0, 5.0}));
-	scene::GrassClumps.Clear();
-	CHECK(scene::GrassClumps.Count() == 0);
+	scene::GrassClumps().Clear();
+	CHECK(scene::GrassClumps().Count() == 0);
 }
 
 TEST_CASE("grass clumps: the clumps near the camera make chunks of grass, dense at a clump, none away from it") {
-	scene::GrassClumps.Clear();
-	scene::GrassClumps.Add({100.0, 7.0, 100.0}, 0);
-	scene::GrassClumps.Add({1000.0, 3.0, 1000.0}, 0); // far away
+	scene::GrassClumps().Clear();
+	scene::GrassClumps().Add({100.0, 7.0, 100.0}, 0);
+	scene::GrassClumps().Add({1000.0, 3.0, 1000.0}, 0); // far away
 
 	std::vector<gfx::grass_kind> kinds(3); // of the heightmap terrain
 	std::vector<gfx::grass_chunk> chunks;
-	scene::GrassClumps.Publish({90.0, 8.0, 90.0}, 70.0, kinds, chunks);
+	scene::GrassClumps().Publish({90.0, 8.0, 90.0}, 70.0, kinds, chunks);
 	CHECK(kinds.size() == 5);
 	REQUIRE(chunks.size() == 1);
 	auto const &chunk{chunks.front()};
@@ -124,17 +124,17 @@ TEST_CASE("grass clumps: the clumps near the camera make chunks of grass, dense 
 	// the same version again, so the renderer doesn't make its textures anew
 	std::vector<gfx::grass_kind> again(3);
 	std::vector<gfx::grass_chunk> repeated;
-	scene::GrassClumps.Publish({90.0, 8.0, 90.0}, 70.0, again, repeated);
+	scene::GrassClumps().Publish({90.0, 8.0, 90.0}, 70.0, again, repeated);
 	REQUIRE(repeated.size() == 1);
 	CHECK(repeated.front().version == chunk.version);
 
 	// a kind of grass added to the heightmap terrain moves the kinds of the clumps: a new version, so the renderer takes them anew
 	std::vector<gfx::grass_kind> more(4);
 	std::vector<gfx::grass_chunk> moved;
-	scene::GrassClumps.Publish({90.0, 8.0, 90.0}, 70.0, more, moved);
+	scene::GrassClumps().Publish({90.0, 8.0, 90.0}, 70.0, more, moved);
 	REQUIRE(moved.size() == 1);
 	CHECK(moved.front().version != chunk.version);
 	CHECK(moved.front().kinds[0] == 4);
 	CHECK(densityAt(moved.front(), 0, {100.0, 100.0}) == 255);
-	scene::GrassClumps.Clear();
+	scene::GrassClumps().Clear();
 }

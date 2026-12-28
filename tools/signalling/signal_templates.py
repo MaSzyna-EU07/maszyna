@@ -140,8 +140,11 @@ def report_signs(root):
         for key, event in placed_events(root, files, within, events):
             found[key] = found.get(key, False) or event in words
     counts = collections.Counter((key[2], launched) for key, launched in found.items())
-    for command in sorted({command for command, _ in counts}, key=lambda command: -counts[(command, True)] - counts[(command, False)]):
-        print('%-44s in the scenarios %5d, launched %5d' % (command, counts[(command, True)] + counts[(command, False)], counts[(command, True)]))
+    totals = collections.Counter()
+    for (command, _), count in counts.items():
+        totals[command] += count
+    for command, total in totals.most_common():
+        print('%-44s in the scenarios %5d, launched %5d' % (command, total, counts[(command, True)]))
 
 
 def events_of(text):

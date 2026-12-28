@@ -15,13 +15,14 @@ http://mozilla.org/MPL/2.0/.
 // counts as laid by a path lying at its ends, not by its name.
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormoderails.h"
 #include "application/editormodeshared.h"
 #include "application/editormodetrackshared.h"
 #include "application/editorprojection.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorGroundFollow.hpp"
+#include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorTrack.hpp"
 #include "environment/georeference.h"
 #include "scene/scene.h"
@@ -41,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <sstream>
+#include <utility>
 
 namespace
 {
@@ -127,7 +129,7 @@ bool near_chord(glm::dvec2 const &From, glm::dvec2 const &Run, glm::dvec2 const 
 	return glm::distance(At, From + Run * share) < kAcross && std::abs(glm::dot(Run, Heading)) > kAlong * std::sqrt(length2);
 }
 
-// whether the path runs under the place in the plan, along the heading, as rails_missed() tells a track of the line
+// whether the path runs under the place in the plan, along the heading, as isMissed() tells a track of the line
 bool path_under(segment_data const &Path, glm::dvec2 const &At, glm::dvec2 const &Heading)
 {
 	auto const start{plan_of(Path.points[segment_data::point::start])};
@@ -206,112 +208,113 @@ char const *electrified_name(int const Code)
 
 } // namespace
 
-std::string editor_mode::rails_folder() const
+std::string RailMapTool::Folder() const
 {
-	return m_streamer.directory() + "tory/";
+	return EditorTerrain.directory() + "tory/";
 }
 
-glm::dvec2 editor_mode::rails_world(glm::dvec2 const &Map) const
+glm::dvec2 RailMapTool::worldOf(glm::dvec2 const &Map) const
 {
 	// the origin of the scenery: x north, y east of PUWG 1992; the scenery's x runs west and z north
 	auto const origin{georeference::scenery_origin().value_or(glm::dvec2{0.0})};
 	return {origin.y - Map.x, Map.y - origin.x};
 }
 
-void editor_mode::rails_read()
+void RailMapTool::readMap()
 {
-	m_rails_read = true;
-	m_rails_data = {};
-	m_rails_lines.clear();
-	m_rails_plans.clear();
+	mapRead = true;
+	mapData = {};
+	mapLines.clear();
+	designs.clear();
 	std::size_t files{0};
 	std::string problems;
 	std::error_code error;
-	for (auto const &entry : std::filesystem::directory_iterator{rails_folder(), error})
+	for (auto const &entry : std::filesystem::directory_iterator{Folder(), error})
 	{
 		if (entry.path().extension() != ".geojson")
 			continue;
 		std::string reason;
-		if (rail_data::read_geojson(read_text(entry.path()), m_rails_data, reason))
+		if (rail_data::read_geojson(read_text(entry.path()), mapData, reason))
 			++files;
 		else
 			problems += "\n" + entry.path().filename().string() + ": " + reason;
 	}
-	rails_make_lines();
-	m_rails_status = files == 0 ? std::string{STR_C("No map of the lines read")} : format(STR_C("Read %zu files: %zu sections of lines, %zu stations; %zu stretches to design"), files, m_rails_data.sections.size(), m_rails_data.stations.size(), m_rails_lines.size());
-	m_rails_status += problems;
-	WriteLog("Editor: " + m_rails_status);
+	makeLines();
+	status = files == 0 ? std::string{STR_C("No map of the lines read")} : format(STR_C("Read %zu files: %zu sections of lines, %zu stations; %zu stretches to design"), files, mapData.sections.size(), mapData.stations.size(), mapLines.size());
+	status += problems;
+	WriteLog("Editor: " + status);
 }
 
-void editor_mode::rails_make_lines()
+void RailMapTool::makeLines()
 {
-	m_rails_lines.clear();
-	m_rails_plans.clear();
-	m_rails_cut = m_rails.data;
-	for (auto const &chain : rail_data::chains_of(m_rails_data))
-		for (auto &stretch : rail_data::stretches_of(chain, m_rails.data))
+	mapLines.clear();
+	designs.clear();
+	cutWith = settings.data;
+	placedBy = georeference::scenery_origin();
+	for (auto const &chain : rail_data::chains_of(mapData))
+		for (auto &stretch : rail_data::stretches_of(chain, settings.data))
 		{
-			rails_line line;
+			MapLine line;
 			for (auto const &bend : stretch.bends)
-				line.bends.push_back(rails_world(bend));
+				line.bends.push_back(worldOf(bend));
 			for (auto point{stretch.first}; point <= stretch.last; ++point)
-				line.points.push_back(rails_world(chain.points[point]));
+				line.points.push_back(worldOf(chain.points[point]));
 			line.stretch = std::move(stretch);
-			m_rails_lines.push_back(std::move(line));
+			mapLines.push_back(std::move(line));
 		}
 }
 
-void editor_mode::rails_area(glm::dvec2 &Low, glm::dvec2 &High) const
+void RailMapTool::area(glm::dvec2 &Low, glm::dvec2 &High) const
 {
-	auto const [chunkX, chunkZ]{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
-	auto const radius{std::max(0, m_rails.radius)};
+	auto const [chunkX, chunkZ]{heightmap::chunk_at(view.camera_position().x, view.camera_position().z)};
+	auto const radius{std::max(0, settings.radius)};
 	Low = glm::dvec2{static_cast<double>(chunkX - radius), static_cast<double>(chunkZ - radius)} * heightmap::chunk_size;
 	High = Low + glm::dvec2{static_cast<double>(2 * radius + 1) * heightmap::chunk_size};
 }
 
-std::vector<std::size_t> editor_mode::rails_lines_in_area() const
+std::vector<std::size_t> RailMapTool::linesInArea() const
 {
 	glm::dvec2 low;
 	glm::dvec2 high;
-	rails_area(low, high);
+	area(low, high);
 	std::vector<std::size_t> found;
-	for (std::size_t i = 0; i < m_rails_lines.size(); ++i)
-		if (crosses(m_rails_lines[i].bends, low, high))
+	for (std::size_t i = 0; i < mapLines.size(); ++i)
+		if (crosses(mapLines[i].bends, low, high))
 			found.push_back(i);
 	return found;
 }
 
-bool editor_mode::rails_current(rails_plan const &Plan) const
+bool RailMapTool::isCurrent(LinePlan const &Plan) const
 {
-	return Plan.spacing == m_rails.spacing && Plan.piece == m_rails.piece && Plan.norms == laying_norms() && Plan.shape == m_route.design.shape;
+	return Plan.spacing == settings.spacing && Plan.piece == settings.piece && Plan.norms == rules.laying_norms() && Plan.shape == rules.laying_shape();
 }
 
-void editor_mode::rails_design()
+void RailMapTool::designTracks()
 {
-	auto const lines{rails_lines_in_area()};
-	auto const norms{laying_norms()};
-	auto const offset{0.5 * static_cast<double>(m_rails.spacing)};
+	auto const lines{linesInArea()};
+	auto const norms{rules.laying_norms()};
+	auto const offset{0.5 * static_cast<double>(settings.spacing)};
 	// the stretches designed before with the same settings are kept: designing one takes a while
-	std::vector<rails_plan> plans;
+	std::vector<LinePlan> plans;
 	for (auto const lineIndex : lines)
 	{
-		if (auto const kept{std::ranges::find(m_rails_plans, lineIndex, &rails_plan::line)}; kept != m_rails_plans.end() && rails_current(*kept))
+		if (auto const kept{std::ranges::find(designs, lineIndex, &LinePlan::line)}; kept != designs.end() && isCurrent(*kept))
 		{
 			plans.push_back(*kept);
 			continue;
 		}
-		auto const &line{m_rails_lines[lineIndex]};
-		rails_plan plan;
+		auto const &line{mapLines[lineIndex]};
+		LinePlan plan;
 		plan.line = lineIndex;
-		plan.spacing = m_rails.spacing;
-		plan.piece = m_rails.piece;
+		plan.spacing = settings.spacing;
+		plan.piece = settings.piece;
 		plan.norms = norms;
-		plan.shape = m_route.design.shape;
+		plan.shape = rules.laying_shape();
 		plan.design = rail_design::design_of(line.bends, line.stretch.speed, norms, plan.shape);
 		if (plan.design.shape.valid)
 		{
 			plan.deviation = rail_design::deviation_of(plan.design.shape, line.points);
-			plan.axis = rail_design::pieces_of(plan.design, m_rails.piece);
+			plan.axis = rail_design::pieces_of(plan.design, settings.piece);
 			plan.speeds = rail_design::speeds_of(plan.design, plan.axis, line.stretch.speed);
 			plan.tracks = {plan.axis};
 			auto left{rail_design::beside(plan.axis, offset)};
@@ -322,18 +325,18 @@ void editor_mode::rails_design()
 		}
 		plans.push_back(std::move(plan));
 	}
-	m_rails_plans = std::move(plans);
-	rails_count();
-	auto const failed{std::ranges::count_if(m_rails_plans, [](rails_plan const &Plan) { return false == Plan.design.shape.valid; })};
-	m_rails_status = format(STR_C("Designed %zu stretches of the area, %zu of them couldn't be"), m_rails_plans.size(), static_cast<std::size_t>(failed));
-	WriteLog("Editor: " + m_rails_status);
+	designs = std::move(plans);
+	countWaiting();
+	auto const failed{std::ranges::count_if(designs, [](LinePlan const &Plan) { return false == Plan.design.shape.valid; })};
+	status = format(STR_C("Designed %zu stretches of the area, %zu of them couldn't be"), designs.size(), static_cast<std::size_t>(failed));
+	WriteLog("Editor: " + status);
 }
 
 // whether the piece is laid: a path of the rails lies with its ends at the ends of the piece, or runs under its middle along it, in
 // the plan. Not by the name of the piece, which is its number in a division the next session can make otherwise; and a track
 // laid before with other pieces, other stretches or other settings isn't laid again over it: the run ends where it ends, and that
 // end meets it or is counted as missed
-bool editor_mode::rails_laid(segment_data const &Piece) const
+bool RailMapTool::isLaid(segment_data const &Piece) const
 {
 	auto const start{plan_of(Piece.points[segment_data::point::start])};
 	auto const end{plan_of(Piece.points[segment_data::point::end])};
@@ -341,19 +344,19 @@ bool editor_mode::rails_laid(segment_data const &Piece) const
 	auto const along{point_on(Piece, 0.51) - point_on(Piece, 0.49)};
 	piece_place const place{start, end, point_on(Piece, 0.5), glm::length(along) > 1e-9 ? glm::normalize(along) : heading_at(Piece, false)};
 	auto const middle{0.5 * (start + end)};
-	double ground{Camera.Pos.y};
-	m_streamer.height_at(middle.x, middle.y, ground);
+	double ground{view.camera_position().y};
+	EditorTerrain.height_at(middle.x, middle.y, ground);
 	auto const reach{0.5 * glm::distance(start, end) + kJointSearch};
 	return std::ranges::any_of(simulation::Region->sections({middle.x, ground, middle.y}, static_cast<float>(reach)),
 	                           [&place](scene::basic_section const *Section) { return laid_in(*Section, place); });
 }
 
 // the pieces of the plan lying in the area and not laid yet, as runs of ones following one another: first and last
-std::vector<std::pair<std::size_t, std::size_t>> editor_mode::rails_runs(rails_plan const &Plan) const
+std::vector<std::pair<std::size_t, std::size_t>> RailMapTool::runsOf(LinePlan const &Plan) const
 {
 	glm::dvec2 low;
 	glm::dvec2 high;
-	rails_area(low, high);
+	area(low, high);
 	std::vector<std::pair<std::size_t, std::size_t>> runs;
 	// a stretch which couldn't be designed has no tracks
 	if (Plan.tracks.empty() || Plan.tracks.front().size() < Plan.axis.size())
@@ -363,7 +366,7 @@ std::vector<std::pair<std::size_t, std::size_t>> editor_mode::rails_runs(rails_p
 	std::optional<std::size_t> open;
 	for (std::size_t i = 0; i < Plan.axis.size(); ++i)
 	{
-		auto const wanted{within(middle_of(Plan.axis[i]), low, high) && false == rails_laid(laid[i])};
+		auto const wanted{within(middle_of(Plan.axis[i]), low, high) && false == isLaid(laid[i])};
 		if (wanted && false == open.has_value())
 			open = i;
 		if (false == wanted && open.has_value())
@@ -377,23 +380,23 @@ std::vector<std::pair<std::size_t, std::size_t>> editor_mode::rails_runs(rails_p
 	return runs;
 }
 
-void editor_mode::rails_count()
+void RailMapTool::countWaiting()
 {
-	auto const [chunkX, chunkZ]{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
-	m_rails_counted = {chunkX, chunkZ, m_rails.radius};
-	for (auto &plan : m_rails_plans)
+	auto const [chunkX, chunkZ]{heightmap::chunk_at(view.camera_position().x, view.camera_position().z)};
+	counted = {chunkX, chunkZ, settings.radius};
+	for (auto &plan : designs)
 	{
 		plan.waiting = 0;
-		for (auto const &[first, last] : rails_runs(plan))
+		for (auto const &[first, last] : runsOf(plan))
 			plan.waiting += last - first + 1;
 	}
 }
 
 // the free end of a track at the place in the plan, whatever its height: the track a run goes on from, or comes to
-std::optional<editor_track::snap_target> editor_mode::rails_joint(glm::dvec2 const &At) const
+std::optional<editor_track::snap_target> RailMapTool::jointAt(glm::dvec2 const &At) const
 {
-	double ground{Camera.Pos.y};
-	m_streamer.height_at(At.x, At.y, ground);
+	double ground{view.camera_position().y};
+	EditorTerrain.height_at(At.x, At.y, ground);
 	glm::dvec3 const place{At.x, ground, At.y};
 	for (auto const &end : editor_track::free_ends(nullptr, ::track_mode::kRailCategory, place, kJointSearch, {}))
 		if (glm::distance(plan_of(end.position), At) <= kJointReach)
@@ -403,10 +406,10 @@ std::optional<editor_track::snap_target> editor_mode::rails_joint(glm::dvec2 con
 
 // a free end of the rails on the line near the place, but not at it: the track laid there before was cut into other pieces, or
 // into other stretches, and the run doesn't meet it
-bool editor_mode::rails_missed(glm::dvec2 const &At, glm::dvec2 const &Heading) const
+bool RailMapTool::isMissed(glm::dvec2 const &At, glm::dvec2 const &Heading) const
 {
-	double ground{Camera.Pos.y};
-	m_streamer.height_at(At.x, At.y, ground);
+	double ground{view.camera_position().y};
+	EditorTerrain.height_at(At.x, At.y, ground);
 	auto const ends{editor_track::free_ends(nullptr, ::track_mode::kRailCategory, {At.x, ground, At.y}, kJointSearch, {})};
 	return std::ranges::any_of(ends, [&At, &Heading](editor_track::snap_target const &End) {
 		auto const away{plan_of(End.position) - At};
@@ -420,7 +423,7 @@ bool editor_mode::rails_missed(glm::dvec2 const &At, glm::dvec2 const &Heading) 
 
 // the heights of the pieces of a run of the axis: a grade line of the norms fitted to the ground under it, going on from
 // the tracks laid before at its ends where there are some; returns how many of its ends missed a track laid before
-std::size_t editor_mode::rails_heights(std::vector<segment_data> &Run, double const Speed, double const Offset) const
+std::size_t RailMapTool::fitHeights(std::vector<segment_data> &Run, double const Speed, double const Offset) const
 {
 	auto const nan{std::numeric_limits<double>::quiet_NaN()};
 	ground_follow::ends ends{0.0, nan, 0.0, nan};
@@ -431,30 +434,30 @@ std::size_t editor_mode::rails_heights(std::vector<segment_data> &Run, double co
 		auto const heading{heading_at(piece, AtEnd)};
 		// of a double line the left track is the one looked for: the axis has no track of its own
 		auto const spot{at + glm::dvec2{-heading.y, heading.x} * Offset};
-		if (auto const joint{rails_joint(spot)}; joint.has_value())
+		if (auto const joint{jointAt(spot)}; joint.has_value())
 		{
 			Height = joint->position.y;
 			Grade = AtEnd ? grade_of(joint->direction) : -grade_of(joint->direction);
 			return;
 		}
-		if (rails_missed(spot, heading))
+		if (isMissed(spot, heading))
 			++missed;
-		Height = bed_height({at.x, Camera.Pos.y, at.y}, heading, nullptr);
+		Height = rules.bed_height({at.x, view.camera_position().y, at.y}, heading, nullptr);
 	};
 	end_of(false, ends.height0, ends.grade0);
 	end_of(true, ends.height1, ends.grade1);
-	auto grading{laying_grading(nullptr)};
+	auto grading{rules.laying_grading(nullptr)};
 	grading.settings.speed = Speed;
-	auto const bed = [this](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions) { return bed_heights(Points, Directions, nullptr); };
+	auto const bed = [this](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions) { return rules.bed_heights(Points, Directions, nullptr); };
 	ground_follow::follow(Run, ends, bed, grading);
 	return missed;
 }
 
 // the pieces of one track of a run made paths of the scenery, named after their places on the line
-void editor_mode::rails_create(rails_plan const &Plan, std::vector<segment_data> const &Pieces, std::size_t const Track, std::size_t const First, std::vector<TTrack *> &Created) const
+void RailMapTool::createPaths(LinePlan const &Plan, std::vector<segment_data> const &Pieces, std::size_t const Track, std::size_t const First, std::vector<TTrack *> &Created) const
 {
-	auto const &name{m_rails_lines[Plan.line].stretch.name};
-	auto style{m_lay.style};
+	auto const &name{mapLines[Plan.line].stretch.name};
+	auto style{rules.laying_style()};
 	for (std::size_t i = 0; i < Pieces.size(); ++i)
 	{
 		style.velocity = Plan.speeds[First + i];
@@ -468,75 +471,75 @@ void editor_mode::rails_create(rails_plan const &Plan, std::vector<segment_data>
 	}
 }
 
-std::size_t editor_mode::rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const
+std::size_t RailMapTool::layPlan(LinePlan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const
 {
 	auto const offset{Plan.pair ? 0.5 * static_cast<double>(Plan.spacing) : 0.0};
-	auto const speed{m_rails_lines[Plan.line].stretch.speed};
+	auto const speed{mapLines[Plan.line].stretch.speed};
 	std::size_t laid{0};
-	for (auto const &[first, last] : rails_runs(Plan))
+	for (auto const &[first, last] : runsOf(Plan))
 	{
 		std::vector<segment_data> run(Plan.axis.begin() + static_cast<std::ptrdiff_t>(first), Plan.axis.begin() + static_cast<std::ptrdiff_t>(last) + 1);
-		Missed += rails_heights(run, speed, offset);
+		Missed += fitHeights(run, speed, offset);
 		if (Plan.pair)
 		{
-			rails_create(Plan, rail_design::beside(run, offset), 0, first, Created);
-			rails_create(Plan, rail_design::beside(run, -offset), 1, first, Created);
+			createPaths(Plan, rail_design::beside(run, offset), 0, first, Created);
+			createPaths(Plan, rail_design::beside(run, -offset), 1, first, Created);
 		}
 		else
-			rails_create(Plan, run, 0, first, Created);
+			createPaths(Plan, run, 0, first, Created);
 		laid += run.size();
 	}
 	return laid;
 }
 
-void editor_mode::rails_lay()
+void RailMapTool::layTracks()
 {
 	// the plans are of the area and the settings they were designed for: the camera moved on, or the settings changed, they're
 	// designed again (the ones still current kept)
 	if (auto const designed = [this](std::size_t const Line) {
-		    auto const plan{std::ranges::find(m_rails_plans, Line, &rails_plan::line)};
-		    return plan != m_rails_plans.end() && rails_current(*plan);
+		    auto const plan{std::ranges::find(designs, Line, &LinePlan::line)};
+		    return plan != designs.end() && isCurrent(*plan);
 	    };
-	    false == std::ranges::all_of(rails_lines_in_area(), designed))
-		rails_design();
+	    false == std::ranges::all_of(linesInArea(), designed))
+		designTracks();
 	// the tracks take only their heights from the ground: the terrain is shaped under them by the tools of the terrain
-	m_nmt_state.laying = true;
+	rules.laying(true);
 	std::vector<TTrack *> created;
 	std::size_t pieces{0};
 	std::size_t missed{0};
-	for (auto const &plan : m_rails_plans)
+	for (auto const &plan : designs)
 	{
 		if (plan.design.shape.valid)
-			pieces += rails_lay_plan(plan, created, missed);
+			pieces += layPlan(plan, created, missed);
 	}
 	if (false == created.empty())
 	{
 		editor_track::commit(created);
-		push_track_snapshot({}, created);
+		history.push_track_snapshot({}, created);
 	}
-	m_nmt_state.laying = false;
-	rails_count();
+	rules.laying(false);
+	countWaiting();
 	double length{0.0};
 	for (auto const *track : created)
 		length += track->Length();
-	m_rails_status = created.empty() ? std::string{STR_C("Nothing to lay: the tracks of the lines of the area lie there already, or no line goes through it")}
+	status = created.empty() ? std::string{STR_C("Nothing to lay: the tracks of the lines of the area lie there already, or no line goes through it")}
 	                                 : format(STR_C("Laid %zu paths, %.1f km of track, along %zu pieces of the lines. Ctrl+Z takes it back"), created.size(), length / 1000.0, pieces);
 	if (missed > 0)
-		m_rails_status += "\n" + format(STR_C("%zu ends of the tracks laid now don't meet the tracks laid there before: these were made with other pieces or other settings of the stretches"), missed);
+		status += "\n" + format(STR_C("%zu ends of the tracks laid now don't meet the tracks laid there before: these were made with other pieces or other settings of the stretches"), missed);
 	if (scene::Layers.active() == null_handle)
-		m_rails_status += "\n" + std::string{STR_C("The scenery isn't opened for editing, the new track won't be saved")};
-	WriteLog("Editor: " + m_rails_status);
+		status += "\n" + std::string{STR_C("The scenery isn't opened for editing, the new track won't be saved")};
+	WriteLog("Editor: " + status);
 }
 
-void editor_mode::draw_rails_plan(rails_pen const &Line, rails_plan const &Plan) const
+void RailMapTool::drawPlan(LinePen const &Line, LinePlan const &Plan) const
 {
-	auto const &line{m_rails_lines[Plan.line]};
+	auto const &line{mapLines[Plan.line]};
 	if (false == Plan.design.shape.valid)
 	{
 		Line(line.bends, kBadColour, 3.0f);
 		return;
 	}
-	glm::dvec2 const camera{Camera.Pos.x, Camera.Pos.z};
+	glm::dvec2 const camera{view.camera_position().x, view.camera_position().z};
 	auto const astray{Plan.deviation.worst > kFar};
 	for (auto const &track : Plan.tracks)
 		for (std::size_t i = 0; i < track.size(); ++i)
@@ -548,18 +551,22 @@ void editor_mode::draw_rails_plan(rails_pen const &Line, rails_plan const &Plan)
 		}
 }
 
-void editor_mode::draw_rails_preview(ImDrawList *Drawlist) const
+void RailMapTool::draw_overlay() const
 {
-	if (false == m_rails_read || false == georeference::scenery_origin().has_value())
+	if (false == shown || false == mapRead)
 		return;
+	// the lines placed by another origin wait for the window, which places them anew
+	if (auto const origin{georeference::scenery_origin()}; false == origin.has_value() || origin != placedBy)
+		return;
+	auto *drawlist{ImGui::GetBackgroundDrawList()};
 	screen_projection const projection;
 	// a place of the plan on the screen, Above m over the ground; false where it isn't seen
 	auto const seen = [this, &projection](glm::dvec2 const &Place, double const Above, ImVec2 &Screen) {
-		double ground{Camera.Pos.y};
-		m_streamer.height_at(Place.x, Place.y, ground);
+		double ground{view.camera_position().y};
+		EditorTerrain.height_at(Place.x, Place.y, ground);
 		return projection.project(glm::dvec3{Place.x, ground + Above, Place.y}, Screen);
 	};
-	rails_pen const pen{[Drawlist, &seen](std::vector<glm::dvec2> const &Points, unsigned int const Colour, float const Thickness) {
+	LinePen const pen{[drawlist, &seen](std::vector<glm::dvec2> const &Points, unsigned int const Colour, float const Thickness) {
 		ImVec2 before;
 		auto drawn{false};
 		for (auto const &point : Points)
@@ -567,17 +574,17 @@ void editor_mode::draw_rails_preview(ImDrawList *Drawlist) const
 			ImVec2 at;
 			auto const visible{seen(point, 0.3, at)};
 			if (visible && drawn)
-				Drawlist->AddLine(before, at, Colour, Thickness);
+				drawlist->AddLine(before, at, Colour, Thickness);
 			before = at;
 			drawn = visible;
 		}
 	}};
 	glm::dvec2 low;
 	glm::dvec2 high;
-	rails_area(low, high);
+	area(low, high);
 	pen({low, {high.x, low.y}, high, {low.x, high.y}, low}, kAreaColour, 2.0f);
-	glm::dvec2 const camera{Camera.Pos.x, Camera.Pos.z};
-	for (auto const &line : m_rails_lines)
+	glm::dvec2 const camera{view.camera_position().x, view.camera_position().z};
+	for (auto const &line : mapLines)
 	{
 		auto const nearest{std::ranges::min_element(line.bends, {}, [&camera](glm::dvec2 const &Bend) { return glm::distance(Bend, camera); })};
 		auto const away{glm::distance(*nearest, camera)};
@@ -585,21 +592,21 @@ void editor_mode::draw_rails_preview(ImDrawList *Drawlist) const
 			continue;
 		pen(line.bends, kMapColour, 1.5f);
 		if (ImVec2 at; away < kLabelReach && seen(*nearest, 2.0, at))
-			Drawlist->AddText(at, kMapColour, format("%s  %.0f km/h", line.stretch.name.c_str(), line.stretch.speed).c_str());
+			drawlist->AddText(at, kMapColour, format("%s  %.0f km/h", line.stretch.name.c_str(), line.stretch.speed).c_str());
 	}
-	for (auto const &plan : m_rails_plans)
-		draw_rails_plan(pen, plan);
-	for (auto const &station : m_rails_data.stations)
+	for (auto const &plan : designs)
+		drawPlan(pen, plan);
+	for (auto const &station : mapData.stations)
 	{
-		auto const place{rails_world(station.at)};
+		auto const place{worldOf(station.at)};
 		if (ImVec2 at; glm::distance(place, camera) < kLabelReach && seen(place, 6.0, at))
-			Drawlist->AddText(at, kAreaColour, station.name.c_str());
+			drawlist->AddText(at, kAreaColour, station.name.c_str());
 	}
 }
 
-void editor_mode::render_rails_lines()
+void RailMapTool::renderLines()
 {
-	auto const lines{rails_lines_in_area()};
+	auto const lines{linesInArea()};
 	ImGui::TextUnformatted(format(STR_C("Stretches of lines through the area: %zu"), lines.size()).c_str());
 	if (lines.empty() || false == ImGui::BeginTable("##railslines", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
 		return;
@@ -611,7 +618,7 @@ void editor_mode::render_rails_lines()
 	ImGui::TableHeadersRow();
 	for (auto const index : lines)
 	{
-		auto const &stretch{m_rails_lines[index].stretch};
+		auto const &stretch{mapLines[index].stretch};
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
 		ImGui::TextUnformatted(stretch.name.c_str());
@@ -627,12 +634,12 @@ void editor_mode::render_rails_lines()
 	ImGui::EndTable();
 }
 
-void editor_mode::render_rails_plans()
+void RailMapTool::renderPlans()
 {
 	// the camera gone to another chunk, or the radius changed: other pieces wait to be laid
-	if (auto const [chunkX, chunkZ]{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)}; m_rails_counted != std::array<int, 3>{chunkX, chunkZ, m_rails.radius})
-		rails_count();
-	if (m_rails_plans.empty() || false == ImGui::BeginTable("##railsplans", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
+	if (auto const [chunkX, chunkZ]{heightmap::chunk_at(view.camera_position().x, view.camera_position().z)}; counted != std::array<int, 3>{chunkX, chunkZ, settings.radius})
+		countWaiting();
+	if (designs.empty() || false == ImGui::BeginTable("##railsplans", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
 		return;
 	ImGui::TableSetupColumn(STR_C("Stretch##railsplan"));
 	ImGui::TableSetupColumn(STR_C("m##railsplan"));
@@ -641,12 +648,12 @@ void editor_mode::render_rails_plans()
 	ImGui::TableSetupColumn(STR_C("From the map (m)##railsplan"));
 	ImGui::TableSetupColumn(STR_C("To lay##railsplan"));
 	ImGui::TableHeadersRow();
-	for (auto const &plan : m_rails_plans)
+	for (auto const &plan : designs)
 	{
 		auto const &shape{plan.design.shape};
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
-		ImGui::TextUnformatted(m_rails_lines[plan.line].stretch.name.c_str());
+		ImGui::TextUnformatted(mapLines[plan.line].stretch.name.c_str());
 		ImGui::TableNextColumn();
 		if (false == shape.valid)
 		{
@@ -668,9 +675,8 @@ void editor_mode::render_rails_plans()
 	                   "on average and at the worst; red where that's far, to be looked at on the orthophoto before it's laid. To lay: pieces within the area not laid yet, of all of the stretch"));
 }
 
-void editor_mode::render_rails_settings()
+void RailMapTool::renderSettings()
 {
-	auto &settings{m_rails};
 	ImGui::SetNextItemWidth(160.0f);
 	ImGui::SliderInt(STR_C("Chunks round the one under the camera##rails"), &settings.radius, 0, 12);
 	item_tooltip(STR_C("The area the tracks are laid in: the chunk of the terrain under the camera and as many chunks round it; drawn yellow on the ground"));
@@ -693,11 +699,11 @@ void editor_mode::render_rails_settings()
 	settings.data.simplify = std::clamp(static_cast<double>(simplify), 0.5, 20.0);
 	item_tooltip(STR_C("How far a point of the map has to lie from the straight through its neighbours to be a bend of the line: lower follows the map closer, "
 	                   "and takes its inaccuracies for curves"));
-	if (false == (settings.data == m_rails_cut))
-		rails_make_lines();
+	if (false == (settings.data == cutWith))
+		makeLines();
 }
 
-void editor_mode::render_rails_ui()
+void RailMapTool::renderPanel()
 {
 	ImGui::TextWrapped("%s", STR_C("The lines of a railway map laid as tracks: designed by the norms from the axes of the map, with the speeds, the cants and the transition curves, "
 	                               "their heights a grade line fitted to the ground. The tracks of stations, the switches and the shaping of the terrain under the tracks aren't made here yet"));
@@ -706,41 +712,43 @@ void editor_mode::render_rails_ui()
 		ImGui::TextWrapped("%s", STR_C("The terrain doesn't know where it lies (PUWG 1992): set its origin first"));
 		return;
 	}
-	if (false == m_rails_read)
-		rails_read();
+	if (false == mapRead)
+		readMap();
+	else if (georeference::scenery_origin() != placedBy)
+		makeLines(); // the origin was corrected: the lines go to their places by the new one, what was designed is dropped
 	if (ImGui::Button(STR_C("Read the map again##rails")))
-		rails_read();
+		readMap();
 	item_tooltip(STR_C("The files .geojson (PUWG 1992, EPSG:2180) of the folder tory/ beside the terrain of the scenery: the axes of the lines with LN, km_s, km_e, v_k, NT, EL"));
 	ImGui::SameLine();
-	ImGui::TextDisabled("%s", rails_folder().c_str());
-	if (m_rails_lines.empty())
+	ImGui::TextDisabled("%s", Folder().c_str());
+	if (mapLines.empty())
 	{
-		ImGui::TextWrapped("%s", m_rails_status.c_str());
+		ImGui::TextWrapped("%s", status.c_str());
 		return;
 	}
-	render_rails_settings();
-	render_rails_lines();
+	renderSettings();
+	renderLines();
 	if (main_button(STR_C("Design the tracks of the area##rails"), ImVec2(-FLT_MIN, 0.0f)))
-		rails_design();
+		designTracks();
 	item_tooltip(STR_C("Each stretch of a line going through the area is designed whole, which takes up to some seconds a stretch; the tracks are shown green, "
 	                   "orange where a curve makes them slower than the line, red where they lie far from the map"));
-	render_rails_plans();
-	ImGui::BeginDisabled(m_rails_plans.empty());
+	renderPlans();
+	ImGui::BeginDisabled(designs.empty());
 	if (main_button(STR_C("Lay the tracks of the area##rails"), ImVec2(-FLT_MIN, tall_button_height())))
-		rails_lay();
+		layTracks();
 	ImGui::EndDisabled();
 	item_tooltip(STR_C("The pieces of the tracks designed which lie within the area are laid, the ones laid before left as they are; they go on from the tracks "
 	                   "laid in the areas next to it. Ctrl+Z takes all of it back"));
-	if (false == m_rails_status.empty())
-		ImGui::TextWrapped("%s", m_rails_status.c_str());
+	if (false == status.empty())
+		ImGui::TextWrapped("%s", status.c_str());
 }
 
-void editor_mode::render_rails_window()
+void RailMapTool::render_windows()
 {
-	if (false == m_rails_open)
+	if (false == shown)
 		return;
 	ImGui::SetNextWindowSize(ImVec2(420.0f, 520.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin(STR_C("Tracks from a railway map###rails"), &m_rails_open))
-		render_rails_ui();
+	if (ImGui::Begin(STR_C("Tracks from a railway map###rails"), &shown))
+		renderPanel();
 	ImGui::End();
 }

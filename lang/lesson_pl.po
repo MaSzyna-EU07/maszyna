@@ -1,0 +1,16 @@
+# the lesson of driving in the cab (application/drivinglessonoverlay.cpp)
+
+msgid "Stop the lesson"
+msgstr "Przerwij lekcję"
+
+msgid "Lesson completed"
+msgstr "Lekcja ukończona"
+
+msgid "Move the mouse to look around"
+msgstr "Porusz myszą, żeby się rozejrzeć"
+
+msgid "Hold the right mouse button to look around"
+msgstr "Przytrzymaj prawy przycisk myszy, żeby się rozejrzeć"
+
+msgid "SPACE"
+msgstr "SPACJA"

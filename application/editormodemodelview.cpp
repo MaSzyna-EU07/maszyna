@@ -10,14 +10,14 @@ http://mozilla.org/MPL/2.0/.
 // eu07 -model: a model opened from Explorer, shown alone in the editor
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormodemodelview.h"
 #include "application/editoruilayer.h"
 #include "application/modelview.h"
 #include "model/AnimModel.h"
 #include "model/MdlMngr.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
@@ -51,8 +51,12 @@ void applySkin(TAnimModel &Model, std::string const &Skin)
 	struct texture_path
 	{
 		std::string kept{Global.asCurrentTexturePath};
+		texture_path() = default;
+		texture_path(texture_path const &) = delete;
+		texture_path &operator=(texture_path const &) = delete;
 		~texture_path() { Global.asCurrentTexturePath = kept; }
-	} const restored;
+	};
+	texture_path const restored;
 	Global.asCurrentTexturePath = model_view::TextureFolder(std::filesystem::path{Global.model_view});
 	auto const present = [](std::string const &Material) {
 		std::error_code error;
@@ -91,9 +95,9 @@ void renderModelFailure(std::vector<std::string> const &Problems)
 	auto const high{editor_ui::view_max()};
 	ImGui::SetNextWindowPos(ImVec2((low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowBgAlpha(0.92f);
-	auto const flags{ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-	                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav};
-	if (ImGui::Begin("##modelfailure", nullptr, flags))
+	if (auto const flags{ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+	                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav};
+	    ImGui::Begin("##modelfailure", nullptr, flags))
 	{
 		std::filesystem::path const file{Global.model_view};
 		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 36.f);
@@ -109,7 +113,7 @@ void renderModelFailure(std::vector<std::string> const &Problems)
 
 } // namespace
 
-void editor_mode::open_model_view()
+TAnimModel *ModelViewer::Open()
 {
 	std::filesystem::path const file{Global.model_view};
 	auto const vehicle{model_view::VehicleSkins(file)};
@@ -127,51 +131,44 @@ void editor_mode::open_model_view()
 		if (false == (line.error || line.shownAsError))
 			continue;
 		// the log is in the code page of the data, the interface in utf-8
-		if (auto text{data_text_to_utf8(line.text)}; std::ranges::find(m_model_view.problems, text) == m_model_view.problems.end())
-			m_model_view.problems.push_back(std::move(text));
+		if (auto text{data_text_to_utf8(line.text)}; std::ranges::find(view.problems, text) == view.problems.end())
+			view.problems.push_back(std::move(text));
 	}
-	choose_work_area(work_area::models);
-	ui()->ShowModelOnly();
+	workspace.choose_work_area(WorkArea::models);
+	workspace.ui()->ShowModelOnly();
 	if (placed != nullptr && placed->Model() != nullptr && placed->Model()->GetSMRoot() != nullptr)
-		m_model_view.facts = eu07m_model_panel::FactsOf(*placed->Model());
+		view.facts = eu07m_model_panel::FactsOf(*placed->Model());
 	// a model which gives nothing to draw couldn't be read either
-	if (false == m_model_view.facts.has_value() || m_model_view.facts->triangles == 0)
+	if (false == view.facts.has_value() || view.facts->triangles == 0)
 	{
-		m_model_view.failed = true;
-		ui()->set_status(format(STR_C("The model %s couldn't be read, the log says why"), data_text_to_utf8(Global.model_view).c_str()), true);
+		view.failed = true;
+		workspace.ui()->set_status(format(STR_C("The model %s couldn't be read, the log says why"), data_text_to_utf8(Global.model_view).c_str()), true);
 		WriteLog("Editor: the model " + Global.model_view + " couldn't be read");
-		return;
+		return nullptr;
 	}
-	m_model_view.model = placed;
+	view.model = placed;
 	if (skin.empty())
 	{
 		placed->SkinSet(1, neutralSkin());
-		m_model_view.neutral = true;
+		view.neutral = true;
 	}
 	else
 	{
 		applySkin(*placed, skin);
-		m_model_view.skins = vehicle.empty() ? std::vector{skin} : vehicle;
+		view.skins = vehicle.empty() ? std::vector{skin} : vehicle;
 	}
 	// the sceneries of its data give the skins it is used with, found on a thread of their own
 	if (auto const root{model_view::DataRoot(file)}; root.has_value())
 	{
-		m_model_view.scan = std::async(std::launch::async, [root = *root, name = model_view::SceneryName(file)]() {
+		view.scan = std::async(std::launch::async, [root = *root, name = model_view::SceneryName(file)]() {
 			return model_view::SceneSkins(root, name);
 		});
 	}
-	m_node = placed;
-	ui()->set_node(m_node);
-	Camera.m_owner = nullptr;
-	FreeFlyModeFlag = true;
-	// the windows of the scenery closed after the field of work, which opens the window of the node bank
-	ui()->ShowModelOnly();
-	WriteLog("Editor: the model " + Global.model_view + " shown alone");
+	return placed;
 }
 
-void editor_mode::update_model_view(double const Delta)
+std::optional<ModelViewer::CameraPose> ModelViewer::Update(double const Delta)
 {
-	auto &view{m_model_view};
 	if (view.scan.valid() && view.scan.wait_for(std::chrono::seconds{0}) == std::future_status::ready)
 	{
 		for (auto &skin : view.scan.get())
@@ -190,7 +187,7 @@ void editor_mode::update_model_view(double const Delta)
 	if (false == view.framed)
 	{
 		if (view.model == nullptr)
-			return;
+			return std::nullopt;
 		view.shown = 0.0;
 		view.framed = true;
 		view.centre = view.model->location() + 0.5 * (view.facts->low + view.facts->high);
@@ -204,26 +201,25 @@ void editor_mode::update_model_view(double const Delta)
 	{
 		// the mouse used in the window stops it; what comes in before the window has settled (where the cursor was) doesn't
 		view.shown += Delta;
-		auto const &io{ImGui::GetIO()};
-		if (view.shown > settle_time && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f || io.MouseWheel != 0.f || ImGui::IsAnyMouseDown()))
+		if (auto const &io{ImGui::GetIO()};
+		    view.shown > settle_time && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f || io.MouseWheel != 0.f || ImGui::IsAnyMouseDown()))
 		{
 			view.orbit = false;
 			WriteLog("Editor: the camera stops going round the model");
-			return;
+			return std::nullopt;
 		}
 		view.turn += orbit_speed * Delta;
 		// from a little above, three quarters round at the start
 		glm::dvec3 const from{std::sin(view.turn), 0.35, std::cos(view.turn)};
-		Camera.Pos = view.centre + glm::normalize(from) * view.distance;
-		auto const look{glm::normalize(view.centre - Camera.Pos)};
-		Camera.Angle = glm::vec3(static_cast<float>(std::asin(std::clamp(look.y, -1.0, 1.0))), static_cast<float>(std::atan2(-look.x, -look.z)), 0.0f);
-		Global.pCamera = Camera;
+		auto const position{view.centre + glm::normalize(from) * view.distance};
+		auto const look{glm::normalize(view.centre - position)};
+		return CameraPose{position, glm::vec3(static_cast<float>(std::asin(std::clamp(look.y, -1.0, 1.0))), static_cast<float>(std::atan2(-look.x, -look.z)), 0.0f)};
 	}
+	return std::nullopt;
 }
 
-bool editor_mode::render_model_view()
+bool ModelViewer::Render()
 {
-	auto &view{m_model_view};
 	if (Global.model_view.empty())
 		return true;
 	ImGui::TextUnformatted(data_text_to_utf8(std::filesystem::path{Global.model_view}.filename().string()).c_str());
@@ -236,19 +232,16 @@ bool editor_mode::render_model_view()
 		renderModelFailure(view.problems);
 		return false;
 	}
-	if (false == view.problems.empty())
+	if (false == view.problems.empty() && ImGui::TreeNode("##problems", "%s", format(STR_C("Problems while loading (%zu)"), view.problems.size()).c_str()))
 	{
-		if (ImGui::TreeNode("##problems", "%s", format(STR_C("Problems while loading (%zu)"), view.problems.size()).c_str()))
-		{
-			for (auto const &problem : view.problems)
-				ImGui::TextWrapped("%s", problem.c_str());
-			ImGui::TreePop();
-		}
+		for (auto const &problem : view.problems)
+			ImGui::TextWrapped("%s", problem.c_str());
+		ImGui::TreePop();
 	}
 	if (view.model == nullptr)
 		return true;
 	// of the model as it's edited; one which can't be edited (no .t3d) has them of its loading
-	auto facts{ui()->model_panel().Facts()};
+	auto facts{workspace.ui()->model_panel().Facts()};
 	if (false == facts.has_value())
 		facts = view.facts;
 	if (facts.has_value())
@@ -256,8 +249,8 @@ bool editor_mode::render_model_view()
 		auto const size{facts->high - facts->low};
 		ImGui::TextDisabled("%s", format(STR_C("%.2f x %.2f x %.2f m, %zu triangles close up"), size.x, size.z, size.y, facts->triangles).c_str());
 	}
-	auto const current{view.skin < view.skins.size() ? std::filesystem::path{view.skins[view.skin]}.filename().string() : std::string{STR("none found")}};
-	if (ImGui::BeginCombo(STR_C("Texture"), current.c_str()))
+	if (auto const current{view.skin < view.skins.size() ? std::filesystem::path{view.skins[view.skin]}.filename().string() : std::string{STR("none found")}};
+	    ImGui::BeginCombo(STR_C("Texture"), current.c_str()))
 	{
 		for (std::size_t index = 0; index < view.skins.size(); ++index)
 		{

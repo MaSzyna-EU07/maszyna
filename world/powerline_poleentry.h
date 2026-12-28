@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_model.h"
 
 #include <string>
+#include <string_view>
 
 #include <glm/glm.hpp>
 
@@ -51,6 +52,14 @@ std::string FamilyName(PoleFamily Family);
 // reads the content of an entry, past its keyword up to and including endpowerpole. The position is moved by Offset.
 // false and Error set when the entry is broken: the rest of it is skipped up to endpowerpole
 bool ReadPole(cParser &Input, glm::dvec3 const &Offset, PoleEntry &Pole, std::string &Error);
+
+// the rules of ReadPole(), which the loader of the records shares (world/worldloadtracks.h): the family and the fitting of their words
+// (lower case; the error, or empty), the setting of a lamp of its word (tilt, roll, turn; nullptr for another), and what is wrong with a
+// pole read whole (the error, or empty)
+std::string SetFamily(PoleEntry &Pole, std::string_view Name);
+std::string SetFitting(PoleEntry &Pole, std::string_view Kind);
+double *LampSetting(LampSpec &Lamp, std::string_view Setting);
+std::string PoleProblem(PoleEntry const &Pole);
 
 // the content of an entry: the keyword, the place (less Offset), what the pole is made of and endpowerpole
 std::string PoleText(PoleEntry const &Pole, glm::dvec3 const &Offset);

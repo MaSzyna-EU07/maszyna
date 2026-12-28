@@ -113,6 +113,7 @@ gamepad_input::poll() {
         button.state = state;
         ++idx;
     }
+    changeMode( heldMode() );
 
     // poll axes state
     idx = 0;
@@ -314,42 +315,40 @@ gamepad_input::bindButton( input_button &Button, cParser &Entry, std::unordered_
     }
 }
 
-void
-gamepad_input::clearAccumulators() {
+int
+gamepad_input::heldMode() const {
 
-    for( auto &axis : m_inputaxes ) {
-        axis.accumulator = 0.0f;
+    auto mode { -1 };
+    for( auto const &button : m_inputbuttons ) {
+        if( button.state == GLFW_PRESS && button.mode >= 0 ) {
+            mode = button.mode;
+        }
     }
+    return mode;
 }
 
 void
-gamepad_input::on_button( int const Button, int const Action ) {
+gamepad_input::changeMode( int const Mode ) {
 
-    auto const &button { m_inputbuttons[ Button ] };
+    if( Mode == m_mode ) { return; }
 
-    if( button.mode >= 0 ) {
-
-        switch( Action ) {
-            case GLFW_PRESS: {
-                clearAccumulators();
-                [[fallthrough]];
-            }
-            case GLFW_REPEAT: {
-                m_mode = Button;
-                break;
-            }
-            case GLFW_RELEASE: {
-                if( m_mode == Button ) {
-                    m_mode = -1;
-                    clearAccumulators();
-                }
-                break;
-            }
-            default: {
-                break;
+    for( auto &axis : m_inputaxes ) {
+        // process_axes() sees only the bindings of the present mode: a command held by the stick in the one before would never end
+        if( auto const lookup { axis.bindings.find( m_mode ) }; lookup != axis.bindings.end() && lookup->second.type == input_type::threestate ) {
+            auto const held { axis.accumulator < 0.0f ? lookup->second.command2 : lookup->second.command1 };
+            if( axis.accumulator != 0.0f && held != user_command::none ) {
+                postSimple( held, GLFW_RELEASE );
             }
         }
+        axis.accumulator = 0.0f;
     }
+    m_mode = Mode;
+}
+
+void
+gamepad_input::on_button( int const Button, int const Action ) const {
+
+    auto const &button { m_inputbuttons[ Button ] };
 
     if( button.binding != user_command::none ) {
 
@@ -359,7 +358,6 @@ gamepad_input::on_button( int const Button, int const Action ) {
             0,
             Action,
             // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-            // TODO: pass correct entity id once the missing systems are in place
             0 );
     }
 }
@@ -465,7 +463,6 @@ gamepad_input::process_axes() {
                 param2,
                 std::get<2>( commandparams ),
                 // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-                // TODO: pass correct entity id once the missing systems are in place
                 0 );
             lastparams = std::tie( param1, param2 );
         }

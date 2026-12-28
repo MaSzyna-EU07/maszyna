@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "editor/editorFormat.hpp"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -273,6 +273,7 @@ std::string TController::PutTimetableText( std::string_view const text, double c
 // the guard and the stops of the timetable being replaced
 void TController::clearTimetableState() {
     tsGuardSignal = sound_source { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // wywalenie kierownika
+    drivingFlags.shuntPastStop = false; // the stops are those of the new timetable
     m_lastexchangestop.clear();
     m_stopflags = {};
 }
@@ -327,6 +328,7 @@ void TController::putCommandShuntVelocity( double const newValue1, double const 
         drivingFlags.stopHere = false; // podjeżanie do semaforów zezwolone
     else
         drivingFlags.stopHere = true; // ma stać w miejscu
+    drivingFlags.shuntHold = ( newValue1 == 0.0 ); // a moving one is to stop, too
     if (fabs(newValue1) > 2.0) // o ile wartość jest sensowna (-1 nie jest konkretną wartością)
         fShuntVelocity = fabs(newValue1); // zapamiętanie obowiązującej prędkości dla manewrów
 }
@@ -342,6 +344,7 @@ void TController::putCommandWaitForOrders( double const newValue1 ) {
 // command Change_direction
 void TController::putCommandChangeDirection( double const newValue1, glm::dvec3 const *newLocation ) {
     DriverOrders o = OrderCurrentGet(); // co robił przed zmianą kierunku
+    drivingFlags.shuntHold = false; // it stops to turn round anyway, and goes on as it did before
     if (false == iEngineActive)
         OrderNext(DriverOrder::prepareEngine); // trzeba odpalić silnik najpierw
     if (newValue1 == 0.0)
@@ -419,9 +422,22 @@ void TController::putCommandShuntUncouple() {
 
 // commands Shunt and Loose_shunt
 void TController::putCommandShunt( std::string_view const newCommand, double const newValue1, double const newValue2 ) {
+    using enum DriverOrder;
+
+    // the W4 of the next stop would turn the shunting driver into one of a train, at every scan of the table while they stand there.
+    // it doesn't count for a train told to shunt where it stands at it, nor for an engine told to leave its vehicles, wherever that is:
+    // it isn't the train of the timetable without them. a train on its way to its first station by shunting still becomes one there.
+    // a driver not driving yet (preparing the engine) doesn't look at the W4, so the table tells whether they stand at it
+    auto const isdriving { OrderCurrentGet().HasAny( shunt | looseShunt | obeyTrain | bank ) };
+    auto const isatstop { occupied->Vel < EU07_AI_MOVEMENT && ( isdriving ? IsAtPassengerStop : TableStandsAtStopPoint() ) };
+    if( auto const leavesvehicles { newValue1 >= 0.0 && newValue2 == 0.0 && pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] };
+        ( isatstop || leavesvehicles ) && TrainParams.StationIndex < TrainParams.StationCount ) {
+        drivingFlags.shuntPastStop = true;
+    }
+    drivingFlags.shuntHold = false;
     drivingFlags.stopHere = false; // podjeżanie do semaforów zezwolone
     if( false == iEngineActive ) {
-        OrderNext( DriverOrder::prepareEngine ); // trzeba odpalić silnik najpierw
+        OrderNext( prepareEngine ); // trzeba odpalić silnik najpierw
     }
     if (newValue2 != 0) // jeśli podany jest sprzęg
     {
@@ -441,10 +457,10 @@ void TController::putCommandShunt( std::string_view const newCommand, double con
     }
     // (nie dotyczy Connect)
     if( newValue1 < -2.5 ) { // jeśli -3 to potem jazda pociągowa
-        OrderNext( newCommand == "Shunt" ? DriverOrder::obeyTrain : DriverOrder::bank );
+        OrderNext( newCommand == "Shunt" ? obeyTrain : bank );
     }
     else { // otherwise continue shunting
-        OrderNext( newCommand == "Shunt" ? DriverOrder::shunt : DriverOrder::looseShunt );
+        OrderNext( newCommand == "Shunt" ? shunt : looseShunt );
     }
     CheckVehicles(); // sprawdzić światła
     iVehicleCount = static_cast<int>( std::floor( newValue1 ) );
@@ -936,7 +952,6 @@ bool TController::IsOccupiedByAnotherConsist( TTrack const *Track, double const 
 void
 TController::UpdateChangeDirection() {
     using enum DriverOrder;
-    // GE#624: rework into driver mode independent routine
     if( false == OrderCurrentGet().HasAll(changeDirection) ) { return; }
 
     if( true == aiControlled && occupied->Vel < EU07_AI_NOMOVEMENT ) {
@@ -945,6 +960,13 @@ TController::UpdateChangeDirection() {
 		Activation(); // ustawienie zadanego wcześniej kierunku i ewentualne przemieszczenie AI
 		// Change_direction (tylko dla AI)
     }
+    else if( iEngineActive
+     && occupied->Vel < EU07_AI_NOMOVEMENT
+     && iDirection != iDirectionOrder ) {
+        // the human driver changes the direction, or the cab, by themselves. with the engine off the hints of its start come first
+        cue_action( driver_hint::mastercontrollersetreverserunlock );
+        cue_action( driver_hint::directionother );
+    }
     // shared part of the routine, implement if direction matches what was requested
     if( occupied->Vel < EU07_AI_NOMOVEMENT
      && iDirection == iDirectionOrder ) {
@@ -952,6 +974,9 @@ TController::UpdateChangeDirection() {
         // which would normally overwrite the old limit, so we reset signal value manually here
         VelSignal = -1;
         VelSignalNext = -1;
+        // the same with the vehicle ahead: until the next scan it is the one now left behind, and with it for an obstacle
+        // the driver would take the new way for closed, too, and turn back at once (check_route_behind())
+        Obstacle = neighbour_data();
         PrepareEngine();
         JumpToNextOrder(); // następnie robimy, co jest do zrobienia (Shunt albo Obey_train)
         if( OrderCurrentGet() & (shunt | looseShunt | connect) && false == drivingFlags.stopHere ) {
@@ -968,11 +993,9 @@ void
 TController::UpdateLooseShunt() {
     using enum VehicleEnd;
     // when loose shunting try to detect situations where engaged brakes in a consist to be pushed prevent movement
-    // GE#624: run also for potential settings-based virtual assistant
-    auto const autobrakerelease { ( true == aiControlled ) };
-
-    if( autobrakerelease
-     && Obstacle.distance < 1.0
+    // the ai releases them, the human driver is told to
+    isPushedConsistBraked = false;
+    if( Obstacle.distance < 1.0
      && AccDesired > 0.1
      && occupied->Vel < 1.0 ) {
 
@@ -980,13 +1003,21 @@ TController::UpdateLooseShunt() {
         auto const direction { ( vehicle->Prev() != nullptr ? front : rear ) };
         while( vehicle != nullptr ) {
             if( vehicle->physics->brakes.cylinderPressure > 0.2 ) {
-                vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
-                vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
+                if( aiControlled ) {
+                    vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
+                    vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
+                }
+                else {
+                    isPushedConsistBraked = true;
+                }
             }
             // NOTE: we trust the consist to be arranged in a valid chain
             // TBD, GE#665: traversal direction validation?
             vehicle = direction == front ? vehicle->Prev() : vehicle->Next();
         }
+    }
+    if( isPushedConsistBraked ) {
+        cue_action( driver_hint::pushedconsistrelease );
     }
 }
 

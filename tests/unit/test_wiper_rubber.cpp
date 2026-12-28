@@ -214,17 +214,19 @@ TEST_CASE("wiper rubber: the materials of a cab are looked at again when the wea
 	auto *glass{root.get()};
 	glass->eType = GL_TRIANGLES;
 	glass->m_material = 1;
-	auto *wall{new TSubModel};
+	// a submodel after the one given, which frees it
+	auto const follow{[](TSubModel &Before) {
+		Before.Next = std::make_unique<TSubModel>().release();
+		return Before.Next;
+	}};
+	auto *wall{follow(*glass)};
 	wall->eType = GL_TRIANGLES;
 	wall->m_material = 2;
-	glass->Next = wall;
-	auto *piece{new TSubModel};
+	auto *piece{follow(*wall)};
 	piece->eType = GL_TRIANGLES;
 	piece->m_material = 1;
-	wall->Next = piece;
-	auto *frame{new TSubModel};
+	auto *frame{follow(*piece)};
 	frame->m_material = 3;
-	piece->Next = frame;
 
 	auto const looks{gfx::wiper_rubber::LookAt(root.get(), access)};
 	REQUIRE(looks.size() == 2);

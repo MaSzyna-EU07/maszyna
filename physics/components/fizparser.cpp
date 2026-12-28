@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -1302,6 +1302,13 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		return true;
 	}
 
+	return LoadFIZ_ControlSection(inputline, fizlines);
+}
+
+// the sections of LoadFIZ_Section() of the controls, the electric devices and the engines
+bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	auto &reading{fizTables()};
 	if (issection("TurboPos:", inputline))
 	{
 

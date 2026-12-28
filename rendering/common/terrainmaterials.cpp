@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/common/shadersource.h"
 #include "simulation/simulationtime.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>

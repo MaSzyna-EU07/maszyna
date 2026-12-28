@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/Classes.h"
+#include "utilities/parser.h"
 #include "scene/scene.h"
+#include "vehicle/smoke.h"
 #include "vehicle/snowwake.h"
 #include "rendering/common/stringmap.h"
 
@@ -225,9 +227,10 @@ private:
     } m_owner { nullptr }; // optional, scene item carrying this source
     glm::dvec3 m_offset; // meters, 3d space; relative position of the source, either from the owner or the region centre
     float m_spawnrate { 0.f }; // number of particles to spawn per second
+    int m_particlecap { smoke::default_particle_cap }; // max_particles: the most particles at a time, times the smoke fidelity
     particle_emitter m_emitter;
 //    bool m_inheritvelocity { false }; // whether spawned particle should receive velocity of its owner
-    // TODO: replace modifiers with configurable interpolator item allowing keyframe-based changes over time
+    // GE#623: replace modifiers with configurable interpolator item allowing keyframe-based changes over time
     fixedstep_modifier<float> m_sizemodifier; // particle billboard size
 //    fixedstep_modifier<glm::vec3> m_colormodifier; // particle billboard color and opacity
     fixedstep_modifier<float> m_opacitymodifier;
@@ -251,8 +254,8 @@ private:
     // m from the camera up to which such a source throws all its particles, and from which none (snow_wake::Detail)
     float m_detailfull { 0.f };
     float m_detailnone { 0.f };
-    // such a source taken back from its vehicle (snow_wake::SourcePool): it throws no more, the particles it threw live out
-    // their time. one never lent to a vehicle has none and is passed over
+    // such a source taken back from its vehicle (snow_wake::SourcePool), or one whose node was deleted: it throws no more, the
+    // particles it threw live out their time. one never lent to a vehicle has none and is passed over
     bool m_resting { false };
     // the vector of m_span along the world axes now
     glm::vec3 span() const;
@@ -287,6 +290,9 @@ public:
         insert( std::string const &Sourcetemplate, TDynamicObject const *Vehicle, glm::dvec3 const Location );
     bool
         insert( std::string const &Sourcetemplate, TAnimModel const *Node, glm::dvec3 const Location );
+    // the sources of the Node, which is about to be destroyed, throw no more; the particles they threw live out their time
+    void
+        forget( TAnimModel const *Node );
     // adds a vehicle to those throwing up a cloud of snow (vehicle/snowwake.h): it stirs the haze, and while it's within the reach
     // of the particles from the camera, among the nearest, it's lent one of the sources of them, at Location relative to the
     // vehicle with their births spread over Length m along it. the sources are made with the first such vehicle, all at once,

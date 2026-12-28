@@ -62,6 +62,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::area_catenary, STRN("Catenary"), STRN("The field of work of the catenary: poles with cantilevers, gantries and the wires between them."), icon::work_catenary, fkey(6), everywhere, group::work_areas},
     {command::area_models, STRN("Models"), STRN("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"), icon::work_models, fkey(7), everywhere, group::work_areas},
     {command::area_power, STRN("Power lines"), STRN("The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting; SN, the medium voltage; WN, the lattice towers of the high voltage. Each with its poles and conductors."), icon::work_power, fkey(8), everywhere, group::work_areas},
+    {command::area_geotools, STRN("GeoTools"), STRN("The field of work of the maps: the layers of the map services shown on the ground, the roads, the forests and the tracks laid from the map, the photos taken in the field with a phone."), icon::work_geotools, fkey(10), everywhere, group::work_areas},
     {command::top_view, STRN("Top view, orthographic"), STRN("Switches between the perspective camera and the view straight down without perspective, as on a map. Pressed again, it brings the camera back as it was. In the top view the wheel zooms."), icon::ortho, cs('A'), everywhere, group::view},
     {command::orthophoto, STRN("Orthophoto"), STRN("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."), icon::orthophoto, {keys::grave_accent, held::nothing}, everywhere, group::map},
     {command::log, STRN("Log"), STRN("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."), icon::log, fkey(9), everywhere, group::windows},
@@ -247,7 +248,7 @@ entry const &of(command const Id)
 	return table[static_cast<std::size_t>(Id)];
 }
 
-entry const *find(chord const &Key, std::uint8_t const Active)
+entry const *find(chord const &Key, std::uint16_t const Active)
 {
 	if (Key.key == 0)
 		return nullptr;
@@ -370,12 +371,12 @@ bool toggles(command const Id)
 	return std::ranges::find(once, Id) == once.end();
 }
 
-std::string scopes_text(std::uint8_t const Where)
+std::string scopes_text(std::uint16_t const Where)
 {
 	if ((Where & everywhere) == everywhere)
 		return "everywhere";
 	std::string result;
-	auto const add = [&result, Where](std::uint8_t const Bit, char const *Name) {
+	auto const add = [&result, Where](std::uint16_t const Bit, char const *Name) {
 		if ((Where & Bit) == 0)
 			return;
 		if (false == result.empty())
@@ -389,6 +390,7 @@ std::string scopes_text(std::uint8_t const Where)
 	add(catenary, "catenary");
 	add(model_editor, "models");
 	add(power, "power lines");
+	add(geotools, "GeoTools");
 	add(ride, "ride");
 	return result;
 }

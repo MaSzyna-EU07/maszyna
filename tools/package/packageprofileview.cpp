@@ -245,6 +245,17 @@ std::optional<ViewStatus> ProfileView::take(Document &document, Node const &node
 	return ViewStatus{document.Dirty() ? "Changed, not saved yet (Ctrl+S)." : "The same as on the disk.", false};
 }
 
+void ProfileView::addPoint(std::vector<double> &numbers) {
+	auto const last{numbers.size() / numbersOfPoint};
+	auto const from{std::min(m_table.selected.value_or(last), last == 0 ? 0 : last - 1)};
+	std::vector point(numbersOfPoint, 0.);
+	if (last > 0)
+		std::copy_n(numbers.begin() + static_cast<std::ptrdiff_t>(from * numbersOfPoint), numbersOfPoint, point.begin());
+	auto const place{last == 0 ? 0 : from + 1};
+	numbers.insert(numbers.begin() + static_cast<std::ptrdiff_t>(place * numbersOfPoint), point.begin(), point.end());
+	Select(place + 1);
+}
+
 std::optional<ViewStatus> ProfileView::drawTable(Document &document, Node const &node, Area const &area) {
 	auto &numbers{m_record->values.front().numbers};
 	auto changed{false};
@@ -255,21 +266,12 @@ std::optional<ViewStatus> ProfileView::drawTable(Document &document, Node const 
 		auto const *const blocked{readOnly.empty() ? nullptr : readOnly.c_str()};
 		ImGui::BeginDisabled(blocked != nullptr);
 		if (PlainButton("Add a point")) {
-			// after the point chosen, or at the end, where that point is
-			auto const last{numbers.size() / numbersOfPoint};
-			auto const from{std::min(m_table.selected.value_or(last), last == 0 ? 0 : last - 1)};
-			std::vector point(numbersOfPoint, 0.);
-			if (last > 0)
-				std::copy_n(numbers.begin() + static_cast<std::ptrdiff_t>(from * numbersOfPoint), numbersOfPoint, point.begin());
-			auto const place{last == 0 ? 0 : from + 1};
-			numbers.insert(numbers.begin() + static_cast<std::ptrdiff_t>(place * numbersOfPoint), point.begin(), point.end());
-			Select(place + 1);
+			addPoint(numbers);
 			changed = true;
 		}
 		Describe("Add a point", "Adds a point after the chosen one, at the same place. The first half of the points is the rail, the second the blade of a switch, so add one to each.", blocked);
 		ImGui::SameLine();
-		if (PlainButton("Edit as text"))
-			m_textAsked = true;
+		m_textAsked = PlainButton("Edit as text") || m_textAsked;
 		ImGui::EndDisabled();
 		Describe("Edit as text", "Shows the points as lines of five numbers, to paste or change many at once.", blocked);
 	});

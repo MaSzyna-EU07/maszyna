@@ -218,8 +218,8 @@ TEST_CASE("a tape patched with the edits of numbers is the tape recorded from th
 	SUBCASE("each segment") {
 		std::vector<world_logic_cache::segment> segmentsa;
 		std::vector<world_logic_cache::segment> segmentsb;
-		REQUIRE(world_logic_cache::split_tape(a.tape, a.files, a.includes, a.table, segmentsa).empty());
-		REQUIRE(world_logic_cache::split_tape(b.tape, b.files, b.includes, b.table, segmentsb).empty());
+		REQUIRE(world_logic_cache::split_tape({a.tape, a.files, a.includes}, a.table, segmentsa).empty());
+		REQUIRE(world_logic_cache::split_tape({b.tape, b.files, b.includes}, b.table, segmentsb).empty());
 		REQUIRE(segmentsa.size() == segmentsb.size());
 		REQUIRE(std::ranges::count_if(segmentsa, [](world_logic_cache::segment const &Part) { return Part.shared != 0; }) == 2);
 		// the map, cut in two, is held whole by neither of its runs, so that neither is taken over for the whole include by a load of

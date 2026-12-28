@@ -3,7 +3,7 @@
 
 #include "application/application.h"
 #include "rendering/common/shadersource.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <format>
@@ -80,8 +80,7 @@ bool null_renderer::Init( GLFWwindow *Window )
     // (they cap it at the device's limit too, which can't lower it: maxtexturesize is clamped to 8192 when it's parsed, and gl 4.6 and
     // vulkan 1.4 give at least that)
     Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
-    // texture_bank owns the textures its factory makes, which it takes as raw pointers, as with the vulkan renderer
-    textureBank = std::make_unique<texture_bank>( []() -> texture_source * { return new DescribedTexture(); } ); // NOSONAR: texture_bank owns it
+    textureBank = std::make_unique<texture_bank>( []() { return std::make_unique<DescribedTexture>(); } );
     materialBank.emplace();
     return true;
 }

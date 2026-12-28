@@ -21,6 +21,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "world/TractionTail.h"
 
+namespace traction_reading {
+struct Statement;
+}
+
 class TTractionPowerSource;
 namespace gfx
 {
@@ -72,6 +76,8 @@ class TTraction : public scene::basic_node
     explicit TTraction( scene::node_data const &Nodedata );
 
     void Load( cParser *parser, glm::dvec3 const &pOrigin );
+    // the span made of the words of its statement as read (traction_reading::Read()), from the text or from its record alike
+    void Load( traction_reading::Statement const &statement, glm::dvec3 const &pOrigin );
     // the points of the scenery the span was read from, pPoint1 to pPoint4 (Index 0 to 3) before world.planet put them onto the body:
     // the catenary works out its spans in the axes of the scenery, as on the plane. the points of the span themselves when it wasn't
     // put onto a body
@@ -89,7 +95,7 @@ class TTraction : public scene::basic_node
     std::vector<glm::dvec3>
         endpoints() const;
     // creates geometry data in specified geometry bank. returns: number of created elements, or NULL
-    // NOTE: deleting nodes doesn't currently release geometry data owned by the node. TODO: implement erasing individual geometry chunks and banks
+    // NOTE: deleting nodes doesn't currently release geometry data owned by the node.
     std::size_t create_geometry( gfx::geometrybank_handle const &Bank );
     void line_vertices( gfx::vertex_array &Vertices );
     // the wind blowing the wires of the span aside (physics.weather.wirewind, weather_physics::wire_sway()): the horizontal unit
@@ -131,10 +137,6 @@ private:
     glm::vec3 wire_color() const;
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
-    // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const override;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
 

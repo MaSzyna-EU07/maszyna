@@ -59,6 +59,7 @@ class opengl46_gpu_particles : public gfx::gpu_particles
 	std::unique_ptr<gl::ssbo> m_smokeoutput;
 	std::unique_ptr<gl::ssbo> m_smokecommand;
 	std::unique_ptr<gl::readback> m_smokereadback;
+	glm::vec4 smokeWind{0.f}; // the wind of the last update of the smoke, for the velocities of its particles
 	gl::gpu_timer m_simulatetimer;
 	gl::gpu_timer m_smoketimer;
 

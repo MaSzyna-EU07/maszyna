@@ -35,13 +35,14 @@ enum class question {
 // +48 was made the whois_name | whois_load combination with the alternative bit clear (#167). a question given +56
 // would change what the sceneries using it now get. the bits above +56 are not read
 constexpr question question_of(int const Flags) {
+	using enum question;
 	if ((Flags & question_bits) == (name | load))
-		return question::station_after_next;
+		return station_after_next;
 	if ((Flags & name) != 0)
-		return (Flags & alternative) != 0 ? question::next_station : question::vehicle_name;
+		return (Flags & alternative) != 0 ? next_station : vehicle_name;
 	if ((Flags & load) != 0)
-		return (Flags & alternative) != 0 ? question::vehicle_type : question::vehicle_load;
-	return (Flags & alternative) != 0 ? question::destination : question::train;
+		return (Flags & alternative) != 0 ? vehicle_type : vehicle_load;
+	return (Flags & alternative) != 0 ? destination : train;
 }
 
 } // namespace whois

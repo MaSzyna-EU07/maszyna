@@ -1,0 +1,33 @@
+{
+  "description": "A line of tracks without names with an SM42 running along it at 60 s, a launcher without a name counting ticks and an event in the queue. The scenery changes after the snapshot is taken: a new event, a memory cell and a launcher. None of them is of any matter to the snapshot, which has to load. At the end only the new cell is in one of the two runs only.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_changed_scenery.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 60,
+    "until": 180,
+    "tolerances": {
+      "memcells": 1
+    },
+    "changes": [
+      {
+        "replace": "// --- a place for something new, before the tracks of the line",
+        "with": "// --- a place for something new, before the tracks of the line\nnode -1 0 autotest_new_cell memcell 0 0 0 new 0 0 none endmemcell\nevent autotest_new updatevalues 0 autotest_new_cell * 1 0 endevent\nnode -1 0 none eventlauncher 0 0 0 -1 none -1000 autotest_new end"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "everything the snapshot needs is where it was"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "0 left out"
+    }
+  ],
+  "timeout": 600
+}

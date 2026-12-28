@@ -77,7 +77,7 @@ class local_lights
 	// when it's farther), for the frame about to be drawn. it sets the state of the
 	// shared models of the instances and vehicles it goes through, as the render does before it draws each of them.
 	// Geometry: the geometry the models were loaded to, for the bounds of compartments and cabs; Framestamp: the number of the frame
-	void gather(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp);
+	void gather(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp);
 	// forgets the lights and everything kept about the scene, which is about to be replaced (a scenery being loaded)
 	void reset();
 	// a node of the scene is about to go: the lists of the lit instances of the cells, which may hold it, are made anew when the
@@ -125,12 +125,12 @@ class local_lights
 		glm::vec3 center{0.f}; // middle of the bounds, model space
 		glm::vec3 extent{0.f}; // half the size of the bounds
 		bool has_light_points{false}; // the section holds light points, which light it in place of the one made for it
-		std::uint32_t version{0}; // of a whole model: its state the bounds are of (TModel3d::state_version())
+		std::uint32_t version{0}; // of a whole model: its shape the bounds are of (TModel3d::ShapeVersion())
 	};
-	// whether a model has light points, at a state of the model: the editor adds them and takes them away
+	// whether a model has light points, at a shape of the model: the editor adds them and takes them away
 	struct model_lights
 	{
-		std::uint32_t version{0}; // TModel3d::state_version()
+		std::uint32_t version{0}; // TModel3d::ShapeVersion()
 		bool found{false};
 	};
 	struct cell_data
@@ -155,7 +155,7 @@ class local_lights
 	void gather_section(scene::basic_section &Section, glm::dvec3 const &Camera, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
 	void gather_instance(TAnimModel *Instance, glm::dvec3 const &Camera, float const Brightness, unsigned int const Framestamp);
 	// the lights of the frame, unordered: what gather() collects with the clustered lights on
-	void gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
+	void gather_lights(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
 	void gather_vehicles(glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Range, float const Darkness);
 	// the arcs at the pantographs (physics.weather.arcs) within the range
 	void gather_pantograph_arcs(glm::dvec3 const &Camera, float const Range);
@@ -184,7 +184,7 @@ class local_lights
 	std::unordered_map<TModel3d const *, model_lights> m_modellights; // whether the model has light points
 	std::unordered_map<scene::basic_cell const *, cell_data> m_cells;
 	std::unordered_map<TSubModel const *, section_data> m_sections; // compartments, by their submodel
-	std::unordered_map<TModel3d const *, section_data> m_models; // bounds of cab models, at the state of the model
+	std::unordered_map<TModel3d const *, section_data> m_models; // bounds of cab models, at the shape of the model
 	TAnimModel const *m_walkowner{nullptr}; // scenery instance whose light points walk() goes through; nullptr for vehicles
 	gfx::geometrybank_manager const *m_walkgeometry{nullptr}; // geometry of the models, for the glowing points of the lamps
 	bool m_editorseen{false}; // the editor was on in the last frame: the instance lists of the cells may have changed

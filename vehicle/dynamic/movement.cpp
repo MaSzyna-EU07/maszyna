@@ -41,7 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -459,7 +459,7 @@ bool TDynamicObject::FastUpdate(double dt)
         return false;
 
     // NOTE: coordinate system swap
-    // TODO: replace with regular glm vectors
+    // GE#694: replace with regular glm vectors
     TLocation const l {
         -vPosition.x,
          vPosition.z,
@@ -515,6 +515,26 @@ std::string switch_name( TTrack const *Switch ) {
     return ( Switch != nullptr ? Switch->name() : std::string{ "(none)" } );
 }
 
+// the bogies of the vehicle took different ways of the switch, the leading one the way ahead
+void log_forked_bogies( TTrack const *track, physics::Vehicle const &vehicle, bool const forwards, int const way, int const ahead ) {
+
+    WriteLog(
+        std::format(
+            "Switch \"{}\"{} under {}: running forked, its {} bogie took way {}, the {} one way {}",
+            switch_name( track ), track->run_through() ? ", run through before," : " thrown", vehicle.Name,
+            forwards ? "rear" : "front", way, forwards ? "front" : "rear", ahead ) );
+}
+
+// the vehicle took another way of the switch than the one coupled at its end, which took the way ahead
+void log_forked_couplings( TTrack const *track, physics::Vehicle const &vehicle, VehicleEnd const end, int const way, int const ahead ) {
+
+    WriteLog(
+        std::format(
+            "Switch \"{}\"{} under {}: running forked, it took way {}, {} coupled at its {} way {}",
+            switch_name( track ), track->run_through() ? ", run through before," : " thrown", vehicle.Name,
+            way, vehicle.Neighbours[ end ].vehicle->physics->Name, end == VehicleEnd::front ? "front" : "rear", ahead ) );
+}
+
 } // namespace
 
 bool vehicle_dynamic::same_way( TTrackFollower const &One, TTrackFollower const &Other ) {
@@ -544,11 +564,7 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
         auto const ahead { path_ahead( leading, trailingentry ) };
         if( switch_fork::forked( trailing.GetPath(), ahead ) ) {
             m_forkbogies = { trailingentry, false };
-            WriteLog(
-                std::format(
-                    "Switch \"{}\"{} under {}: running forked, its {} bogie took way {}, the {} one way {}",
-                    switch_name( trailingentry ), trailingentry->run_through() ? ", run through before," : " thrown", physics->Name,
-                    forwards ? "rear" : "front", trailing.GetPath(), forwards ? "front" : "rear", *ahead ) );
+            log_forked_bogies( trailingentry, *physics, forwards, trailing.GetPath(), *ahead );
         }
     }
     if( leadingentry != nullptr ) {
@@ -558,13 +574,82 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
             auto const ahead { path_ahead( *other, leadingentry ) };
             if( switch_fork::forked( leading.GetPath(), ahead ) ) {
                 m_forkends[ end ] = { leadingentry, false };
-                WriteLog(
-                    std::format(
-                        "Switch \"{}\"{} under {}: running forked, it took way {}, {} coupled at its {} way {}",
-                        switch_name( leadingentry ), leadingentry->run_through() ? ", run through before," : " thrown", physics->Name,
-                        leading.GetPath(), physics->Neighbours[ end ].vehicle->physics->Name, end == front ? "front" : "rear", *ahead ) );
+                log_forked_couplings( leadingentry, *physics, end, leading.GetPath(), *ahead );
             }
         }
+    }
+}
+
+// the side of the vehicle the vector points to: 1 the left one, -1 the right one
+int TDynamicObject::fork_side( glm::dvec3 const &Vector ) const {
+
+    return ( glm::dot( Vector, vLeft ) >= 0.0 ? 1 : -1 );
+}
+
+// the bogies on the two ways of a switch
+void TDynamicObject::update_fork_bogies() {
+
+    if( vehicle_dynamic::same_way( Axle0, Axle1 ) ) {
+        m_forkbogies = {};
+        return;
+    }
+    if( m_forkbogies.told ) {
+        return;
+    }
+    auto const front { switch_fork::turn( Axle0.vAngles.z, modelRot.z ) };
+    auto const rear { switch_fork::turn( Axle1.vAngles.z, modelRot.z ) };
+    // the tightest curve the vehicle is built for, by its definition
+    auto const tightest { physics->Rmin() > 0.0 ? physics->Rmin() : switch_fork::minimum_curve };
+    auto const state { switch_fork::bogies( front, rear, fAxleDist, tightest ) };
+    if( false == state.past() ) {
+        return;
+    }
+    // the side the bogie turned farther heads to, along the way of the vehicle
+    auto const frontfarther { std::abs( front ) >= std::abs( rear ) };
+    auto const heading { frontfarther ? Axle0.vAngles.z : Axle1.vAngles.z };
+    // the heading is in the plan of the scenery, the vectors of the vehicle in the world
+    auto track { world_geometry::plan_world_vector( glm::dvec3 { -std::sin( heading ), 0.0, std::cos( heading ) } ) };
+    if( glm::dot( track, vFront ) < 0.0 ) {
+        track = -track;
+    }
+    fork_past(
+        m_forkbogies, fork_side( track ),
+        std::format(
+            "its bogies on the two ways of switch \"{}\": the {} one turned {:.1f} deg under the body, more than the {:.1f} deg of bogies {:.1f} m apart"
+            " in a {:.0f} m curve (the other bogie {:.2f} m off the line of its track), at {:.0f} km/h",
+            switch_name( m_forkbogies.Switch ), frontfarther ? "front" : "rear",
+            glm::degrees( state.value ), glm::degrees( state.limit ), fAxleDist, tightest,
+            fAxleDist * std::sin( state.value ), physics->Vel ) );
+}
+
+// the end of the vehicle and of the one coupled with it on the two ways of a switch
+void TDynamicObject::update_fork_end( VehicleEnd const end, fork_watch &watch ) {
+
+    auto const *otheraxle { coupled_axle( end ) };
+    if( auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
+        otheraxle == nullptr
+     || vehicle_dynamic::same_way( ownaxle, *otheraxle ) ) {
+        watch = {};
+        return;
+    }
+    if( watch.told ) {
+        return;
+    }
+    auto const *other { physics->Neighbours[ end ].vehicle };
+    auto const otherend { physics->Couplers[ end ].ConnectedEnd() };
+    auto const &own { vCoulpler[ end ] };
+    auto const &theirs { other->vCoulpler[ otherend ] };
+    // in the plan of the scenery, as the headings are
+    auto const ownplan { world_geometry::plan_point( own ) };
+    auto const theirplan { world_geometry::plan_point( theirs ) };
+    auto const state { switch_fork::coupling( switch_fork::end_offset( ownplan.x, ownplan.z, modelRot.z, theirplan.x, theirplan.z, other->modelRot.z ) ) };
+    if( state.past() ) {
+        fork_past(
+            watch, fork_side( own - theirs ),
+            std::format(
+                "it and {} coupled at its {} end on the two ways of switch \"{}\": the ends {:.2f} m apart sideways, more than the {:.2f} m of the buffer heads,"
+                " at {:.0f} km/h",
+                other->physics->Name, end == VehicleEnd::front ? "front" : "rear", switch_name( watch.Switch ), state.value, state.limit, physics->Vel ) );
     }
 }
 
@@ -575,38 +660,9 @@ void TDynamicObject::update_forks() {
      && m_forkends[ VehicleEnd::rear ].Switch == nullptr ) {
         return;
     }
-    auto const sideof = [ this ]( glm::dvec3 const &Vector ) {
-        return ( glm::dot( Vector, vLeft ) >= 0.0 ? 1 : -1 ); };
     // the bogies on the two ways: the body between them turns them under it
     if( m_forkbogies.Switch != nullptr ) {
-        if( vehicle_dynamic::same_way( Axle0, Axle1 ) ) {
-            m_forkbogies = {};
-        }
-        else if( false == m_forkbogies.told ) {
-            auto const front { switch_fork::turn( Axle0.vAngles.z, modelRot.z ) };
-            auto const rear { switch_fork::turn( Axle1.vAngles.z, modelRot.z ) };
-            // the tightest curve the vehicle is built for, by its definition
-            auto const tightest { physics->Rmin() > 0.0 ? physics->Rmin() : switch_fork::minimum_curve };
-            auto const state { switch_fork::bogies( front, rear, fAxleDist, tightest ) };
-            if( state.past() ) {
-                // the side the bogie turned farther heads to, along the way of the vehicle
-                auto const frontfarther { std::abs( front ) >= std::abs( rear ) };
-                auto const heading { frontfarther ? Axle0.vAngles.z : Axle1.vAngles.z };
-                // the heading is in the plan of the scenery, the vectors of the vehicle in the world
-                auto track { world_geometry::plan_world_vector( glm::dvec3 { -std::sin( heading ), 0.0, std::cos( heading ) } ) };
-                if( glm::dot( track, vFront ) < 0.0 ) {
-                    track = -track;
-                }
-                fork_past(
-                    m_forkbogies, sideof( track ),
-                    std::format(
-                        "its bogies on the two ways of switch \"{}\": the {} one turned {:.1f} deg under the body, more than the {:.1f} deg of bogies {:.1f} m apart"
-                        " in a {:.0f} m curve (the other bogie {:.2f} m off the line of its track), at {:.0f} km/h",
-                        switch_name( m_forkbogies.Switch ), frontfarther ? "front" : "rear",
-                        glm::degrees( state.value ), glm::degrees( state.limit ), fAxleDist, tightest,
-                        fAxleDist * std::sin( state.value ), physics->Vel ) );
-            }
-        }
+        update_fork_bogies();
     }
     // the coupled vehicles on the two ways: their ends part sideways
     for( auto const end : VehicleEnds ) {
@@ -614,32 +670,7 @@ void TDynamicObject::update_forks() {
         if( watch.Switch == nullptr ) {
             continue;
         }
-        auto const *otheraxle { coupled_axle( end ) };
-        if( auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
-            otheraxle == nullptr
-         || vehicle_dynamic::same_way( ownaxle, *otheraxle ) ) {
-            watch = {};
-            continue;
-        }
-        if( watch.told ) {
-            continue;
-        }
-        auto const *other { physics->Neighbours[ end ].vehicle };
-        auto const otherend { physics->Couplers[ end ].ConnectedEnd() };
-        auto const &own { vCoulpler[ end ] };
-        auto const &theirs { other->vCoulpler[ otherend ] };
-        // in the plan of the scenery, as the headings are
-        auto const ownplan { world_geometry::plan_point( own ) };
-        auto const theirplan { world_geometry::plan_point( theirs ) };
-        auto const state { switch_fork::coupling( switch_fork::end_offset( ownplan.x, ownplan.z, modelRot.z, theirplan.x, theirplan.z, other->modelRot.z ) ) };
-        if( state.past() ) {
-            fork_past(
-                watch, sideof( own - theirs ),
-                std::format(
-                    "it and {} coupled at its {} end on the two ways of switch \"{}\": the ends {:.2f} m apart sideways, more than the {:.2f} m of the buffer heads,"
-                    " at {:.0f} km/h",
-                    other->physics->Name, end == VehicleEnd::front ? "front" : "rear", switch_name( watch.Switch ), state.value, state.limit, physics->Vel ) );
-        }
+        update_fork_end( end, watch );
     }
 }
 
@@ -676,7 +707,7 @@ void TDynamicObject::fork_past( fork_watch &Watch, int const Side, std::string c
         return;
     }
     switch( Global.derailment ) {
-        case global_settings::derailment_model::physical: {
+        case GlobalSimulation::derailment_model::physical: {
             Watch.told = true;
             if( Watch.Switch->run_through()
              && switch_fork::configured_rules().splits ) {
@@ -688,7 +719,7 @@ void TDynamicObject::fork_past( fork_watch &Watch, int const Side, std::string c
             }
             break;
         }
-        case global_settings::derailment_model::monitor: {
+        case GlobalSimulation::derailment_model::monitor: {
             // the vehicle runs on forked, as it did before; the log tells what physics.derailment new does
             Watch.told = true;
             WriteLog( "derailment monitor: " + physics->Name + " derailed running forked, " + Why );
