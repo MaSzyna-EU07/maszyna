@@ -49,6 +49,13 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the track bed and the slopes cut out along the formation modifiers
 	"${CMAKE_SOURCE_DIR}/editor/editorTrackBed.cpp"
+	# and the zones of the verge beside it
+	"${CMAKE_SOURCE_DIR}/editor/editorVerge.cpp"
+	# with the strips laid and what they made of the ground
+	"${CMAKE_SOURCE_DIR}/editor/editorVergeMemory.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorVergeStore.cpp"
+	# and the models planted in them
+	"${CMAKE_SOURCE_DIR}/editor/editorFillPlants.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of
@@ -128,11 +135,17 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the objects of the topographic database: the GML of a layer, its file of tiles, the cutting to a rectangle (test_geo_data.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoData.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoLines.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorWaterPlan.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorBridgePlan.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRailSource.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadNetwork.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorMapCatalogue.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorPowerData.cpp"
 	# and the towns and villages of Poland found by name (test_places.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
+	# and the photos taken in the field: their EXIF, the file they are kept in (test_field_photos.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorFieldPhotos.cpp"
 	# and the server of the diagnostic channel, the lines of the tools on this machine
 	"${CMAKE_SOURCE_DIR}/application/diagnosticserver.cpp"
 	# the timetable served to phones, and the addresses it is found at (test_phone_server.cpp)

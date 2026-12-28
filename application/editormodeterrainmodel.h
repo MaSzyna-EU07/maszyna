@@ -46,6 +46,11 @@ class TerrainModelTool final : public editor_tool
 	editor_nmt const &Model() const { return nmt; }
 	void Locate();
 	std::vector<nmt_place> TrackPlaces(double const Step) const;
+	// the places of one path alone; usual: the bed of a track with none of its own
+	double UsualBed() const;
+	void PathPlaces(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result) const;
+	// m, the shoulder the formation of the places goes on past the foot of the ballast
+	double Shoulder() const;
 	// the height the ground will have where the terrain is made ahead of the track laid, else the height of the model with the offset of the scenery where its square is in: the ground where there's no
 	// terrain made yet, as under the base map of the top view
 	bool Ground(double const X, double const Z, double &Height) const;
@@ -246,7 +251,6 @@ class TerrainModelTool final : public editor_tool
 	void offerTerrain();
 	// added to the height of the model at the place: the offset of the scenery, drawn to the tracks near them
 	double offsetAt(double const X, double const Z) const;
-	void pathPlaces(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result) const;
 	double pendingLevel(glm::dvec2 const &camera) const;
 	// the same along the edges the chunk shares with the chunks beside it in memory
 	std::optional<double> seamOffset(heightmap::chunk_key const &Key, bool &Foreign) const;
@@ -256,7 +260,6 @@ class TerrainModelTool final : public editor_tool
 	// doesn't follow the model (Foreign), as one made by hand
 	std::optional<double> terrainOffset(std::vector<glm::dvec2> const &Points, bool &Foreign) const;
 	void underAnchors();
-	double usualBed() const;
 	void renderBand(bool const tracks, bool const busy);
 	void renderFormation(bool const tracks, bool const busy);
 	void renderLoad(bool const busy);
