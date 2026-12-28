@@ -25,7 +25,12 @@ struct cloud_layer_s
 	vec4 extra;
 };
 
+// WEATHER_STORAGE: gfx.vulkan.foghorizonssbo, the same data read as storage buffers
+#ifdef WEATHER_STORAGE
+layout(std140, set = PASS_SET, binding = WEATHER_UBO) readonly buffer weather_ssbo
+#else
 layout(std140, set = PASS_SET, binding = WEATHER_UBO) uniform weather_ubo
+#endif
 {
 	// x: extinction of the haze at the ground reference (1/m), y: 1 / its scale height, z: extinction the sky is not fogged
 	// with (the atmosphere has that haze already), w: albedo of the fog
@@ -81,9 +86,8 @@ layout(std140, set = PASS_SET, binding = WEATHER_UBO) uniform weather_ubo
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];
 };
 
-// WEATHER_HORIZON_STORAGE: gfx.vulkan.foghorizonssbo, the same data read as a storage buffer
-#ifdef WEATHER_HORIZON_STORAGE
-layout(std430, set = PASS_SET, binding = WEATHER_HORIZON_UBO) readonly buffer weather_horizon_ssbo
+#ifdef WEATHER_STORAGE
+layout(std140, set = PASS_SET, binding = WEATHER_HORIZON_UBO) readonly buffer weather_horizon_ssbo
 #else
 layout(std140, set = PASS_SET, binding = WEATHER_HORIZON_UBO) uniform weather_horizon_ubo
 #endif

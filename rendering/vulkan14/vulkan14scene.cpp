@@ -190,8 +190,10 @@ VkDescriptorType pass_binding_type(std::uint32_t const Binding)
 	{
 	case SCENE_UBO:
 	case CLUSTER_UBO:
-	case WEATHER_UBO:
 		return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+	case WEATHER_UBO:
+		// as WEATHER_STORAGE of the shaders (vk14::binding_preamble())
+		return Global.gfx_vulkan_foghorizonssbo ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 	case DRAW_SSBO:
 	case INSTANCE_SSBO:
 	case LIGHT_SSBO:
@@ -207,7 +209,6 @@ VkDescriptorType pass_binding_type(std::uint32_t const Binding)
 	case ATMOSPHERE_UBO:
 		return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	case WEATHER_HORIZON_UBO:
-		// as WEATHER_HORIZON_STORAGE of the shaders (vk14::binding_preamble())
 		return Global.gfx_vulkan_foghorizonssbo ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	default:
 		return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
