@@ -14,11 +14,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <asio.hpp>
 
+#include <array>
 #include <chrono>
 #include <deque>
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -972,6 +974,54 @@ TEST_CASE("mp_server: a client which only sends pings and doesn't read is closed
 	asio::read(client, asio::dynamic_buffer(received), error);
 	CHECK(error == asio::error::eof);
 	CHECK(received.find("Rate limit exceeded") != std::string::npos);
+}
+
+TEST_CASE("mp_server: a player who reads slowly misses states, one who doesn't read is left")
+{
+	bool droppable{true};
+	SUBCASE("states")
+	{
+		droppable = true;
+	}
+	SUBCASE("messages which can't be left out")
+	{
+		droppable = false;
+	}
+	constexpr int count{1000};
+	auto const text{std::make_shared<std::string const>(64 * 1024, 'x')};
+	TestServer parts; // for the accounts only
+	WebSocketServer sockets{{"127.0.0.1", 0, false, [](std::string_view) { /* nobody reads it */ }}};
+	GameServer game{{parts.store, sockets.Out(), sockets.Hashing(), WebSocketServer::Now, [](std::string_view) { /* nobody reads it */ }}};
+	// on the thread of the server, once the client is there
+	std::promise<void> connected;
+	std::promise<void> sent;
+	sockets.Hashing().Run([&connected]() { connected.get_future().wait(); },
+	                      [&sockets, &sent, &text, droppable](bool) {
+		                      for (int i = 0; i < count; ++i)
+		                      {
+			                      sockets.Out().Send(1, text, droppable);
+		                      }
+		                      sockets.Out().Send(1, std::make_shared<std::string const>("the last one"), false);
+		                      sent.set_value();
+	                      });
+	RunningServer const running{sockets, game};
+	asio::io_context context;
+	asio::ip::tcp::socket client{context};
+	client.connect({asio::ip::address_v4::loopback(), sockets.Port()});
+	asio::write(client, asio::buffer(std::string{"GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+	                                             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"}));
+	std::string received;
+	asio::read_until(client, asio::dynamic_buffer(received), "\r\n\r\n");
+	connected.set_value();
+	sent.get_future().wait();
+	asio::error_code error;
+	std::array<char, 64 * 1024> part{};
+	while (false == error.operator bool() && received.find("the last one") == std::string::npos)
+	{
+		received.append(part.data(), client.read_some(asio::buffer(part), error));
+	}
+	CHECK(received.size() < text->size() * count / 2);
+	CHECK(error.operator bool() != droppable);
 }
 
 TEST_CASE("mp_server: the address is told by a proxy on this machine only")
