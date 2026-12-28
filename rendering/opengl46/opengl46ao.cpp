@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46ao.h"
 
 #include "model/Texture.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
@@ -139,21 +139,3 @@ std::string opengl46_ao::info_times()
 	return text;
 }
 
-void opengl46_ao::draw_debug_ui(bool const Available) const
-{
-	if (!Available)
-	{
-		ImGui::TextUnformatted("ambient occlusion: off at the start, set gfx.postfx.ao in eu07.ini");
-		return;
-	}
-	std::array const modes{"off", "older ssao", "ground truth (gtao)"};
-	ImGui::Combo("ambient occlusion (gfx.postfx.ao)", &Global.gfx_postfx_ao, modes.data(), static_cast<int>(modes.size()));
-	if (Global.gfx_postfx_ao != 2)
-		return;
-	ImGui::SliderFloat("ao radius (m)", &Global.gfx_postfx_ao_radius, 0.1f, 10.f, "%.2f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SliderFloat("ao strength", &Global.gfx_postfx_ao_strength, 0.f, 4.f);
-	ImGui::SliderFloat("ao bounce albedo", &Global.gfx_postfx_ao_bounce, 0.f, 1.f);
-	ImGui::SliderInt("ao slices", &Global.gfx_postfx_ao_slices, 1, 8);
-	ImGui::SliderInt("ao steps per side", &Global.gfx_postfx_ao_steps, 1, 16);
-	ImGui::Checkbox("ao in the ambient light, not over the image (gfx.postfx.ao.lighting)", &Global.gfx_postfx_ao_lighting);
-}

@@ -63,6 +63,8 @@ private:
 	mutable std::uint64_t m_ownOf{0};
 
 	std::unordered_map<std::string, std::vector<std::size_t>> const &own(Script const &script) const;
+	// the names the statements refer to which nothing has
+	void addUnknown(Script const &script, std::vector<ScriptProblem> &problems) const;
 	void addNames(Script const &script, std::string const &written, std::vector<Completion> &words) const;
 };
 

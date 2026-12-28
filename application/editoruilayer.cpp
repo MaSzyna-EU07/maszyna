@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorcommandmenu.h"
 #include "application/editormodeshared.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 #include "scene/scenenode.h"
 #include "scene/scenelayers.h"
@@ -201,7 +201,7 @@ bool docks_empty(unsigned int const Dockspace)
 
 bool editor_ui::islands()
 {
-	return layout_of(ui_layer::m_palette) == layout_mode::islands;
+	return layout_of(palette_set()) == layout_mode::islands;
 }
 
 editor_islands::rect const &editor_ui::island_rect(island const Which)
@@ -416,7 +416,7 @@ void editor_ui::place_new_windows()
 void editor_ui::island_shadow()
 {
 	// behind every window: the islands lift off the 3d view
-	ui_style::DrawShadow(*ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport()), ImGui::GetWindowPos(), ImGui::GetWindowSize(), ImGui::GetStyle().WindowRounding, island_scale(), ui_layer::m_palette == ui_style::dark);
+	ui_style::DrawShadow(*ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport()), ImGui::GetWindowPos(), ImGui::GetWindowSize(), ImGui::GetStyle().WindowRounding, island_scale(), ui_layer::palette_set() == ui_style::dark);
 }
 
 void editor_ui::before_frame()
@@ -578,7 +578,7 @@ bool rail_button(char const *Id, char const *Tooltip, char const *Description, b
 	Draw(list, ImVec2(position.x + side * 0.5f, position.y + side * 0.5f), s, colour);
 	if (hovered)
 		ImGui::SetTooltip("%s", Tooltip);
-	ui::rest_description(Description, Tooltip, ui_layer::font_bold);
+	ui::rest_description(Description, Tooltip, ui_look::font_bold);
 	return clicked;
 }
 
@@ -1407,6 +1407,8 @@ char const *editor_ui::toolOptionsName(nodebank_panel::edit_mode const Mode, wor
 		return STR_C("Models");
 	if (Active == workspace::power)
 		return STR_C("Power lines");
+	if (Active == workspace::geotools)
+		return STR_C("GeoTools");
 	switch (Mode)
 	{
 	case nodebank_panel::ADD:
@@ -1456,7 +1458,7 @@ void editor_ui::render_tool_options()
 		ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
 	using enum workspace;
-	auto const active{m_workspace == terrain || m_workspace == models || ((m_workspace == roads || m_workspace == power) && current != nodebank_panel::TRACK) ? m_workspace : none};
+	auto const active{m_workspace == terrain || m_workspace == models || ((m_workspace == roads || m_workspace == power || m_workspace == geotools) && current != nodebank_panel::TRACK) ? m_workspace : none};
 	// a field of work without tool options of its own has the window left out
 	if ((active != none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
 	{
@@ -1491,7 +1493,7 @@ void editor_ui::render_tool_options()
 
 void editor_ui::island_heading(char const *Kind, char const *Name)
 {
-	ui_style::IslandHeading(Kind, Name, ui_layer::font_bold);
+	ui_style::IslandHeading(Kind, Name, ui_look::font_bold);
 }
 
 void editor_ui::renderSelection()

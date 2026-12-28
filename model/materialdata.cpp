@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 #include <format>
 #include <functional>

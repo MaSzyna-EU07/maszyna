@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/sound.h"
 #include "audio/soundrecordings.h"
 #include "audio/soundvariants.h"
+#include "scene/exactplaces.h"
 #include "utilities/parser.h"
 #include "utilities/datanumber.h"
 #include "utilities/Globals.h"
@@ -474,10 +475,10 @@ sound_source::export_as_text( std::ostream &Output ) const {
     Output
         << "sound ";
     // location
-    Output
-        << m_offset.x << ' '
-        << m_offset.y << ' '
-        << m_offset.z << ' ';
+    {
+        scene::exact_places const exact { Output };
+        Output << m_offset.x << ' ' << m_offset.y << ' ' << m_offset.z << ' ';
+    }
     // sound data
     auto soundfile { audio::renderer.buffer( sound( sound_id::main ).buffer ).name };
     if( soundfile.find( paths::sounds ) == 0 ) {
@@ -623,7 +624,7 @@ sound_source::play_definition( int const Flags ) {
         m_pitchvariation = 0.01f * static_cast<float>( LocalRandom( 97.5, 102.5 ) );
     }
     // determine sound category
-    // TBD, TODO: user-configurable
+    // TBD, GE#668: user-configurable
     if (m_owner)
     {
         m_properties.category = sound_category::vehicle;
@@ -790,7 +791,7 @@ sound_source::update( audio::openal_source &Source ) {
     if( m_owner != nullptr
      && false == m_owner->bEnabled ) {
         // terminate the sound if the owner is gone
-        // TBD, TODO: replace with a listener pattern to receive vehicle removal and cab change events and such?
+        // TBD, GE#668: replace with a listener pattern to receive vehicle removal and cab change events and such?
         m_stop = true;
     }
 
@@ -1118,7 +1119,7 @@ sound_source::update_crossfade( sound_handle const Chunk ) {
     }
     if( chunkindex < m_soundchunks.size() - 1 ) {
         // chunks other than the last can have fadeout
-        // TODO: cache widths in the chunk data struct?
+        // GE#668: cache widths in the chunk data struct?
         // fadeout point of this chunk and activation threshold of the next are the same
         // fadein range of the next chunk and the fadeout of the processed one are the same
         auto const fadeoutwidth { chunkdata.fadeout - m_soundchunks[ chunkindex + 1 ].second.fadein };
@@ -1329,7 +1330,7 @@ sound_source::update_soundproofing() {
     if( soundproofingstamp == m_properties.soundproofing_stamp ) { return false; }
 
     // listener location has changed, calculate new location-based gain factor
-    // TBD, TODO: clean up parameters for soundproofing() call -- make ambient separate, explicit placement
+    // TBD, GE#668: clean up parameters for soundproofing() call -- make ambient separate, explicit placement
     m_properties.soundproofing = EU07_SOUNDPROOFING_NONE; // default proofing for environment sounds and free listener
     if( m_placement != sound_placement::general ) {
         auto const isambient { ( m_placement == sound_placement::external && m_owner == nullptr && m_range < -1 ? 1 : 0 ) };

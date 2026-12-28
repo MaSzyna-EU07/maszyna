@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 
 #include "simulation/simulationsounds.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Timer.h"
 #include "world/windgust.h"
 #include "world/worldgeometry.h"
@@ -155,9 +155,9 @@ world_environment::init() {
     m_weather.init();
     m_precipitation.init();
     {
-        auto const rainsoundoverride { simulation::Sound_overrides.find( "weather.rainsound:" ) };
+        auto const rainsoundoverride { simulation::Sound_overrides().find( "weather.rainsound:" ) };
         m_rainsound.deserialize(
-            rainsoundoverride != simulation::Sound_overrides.end() ? rainsoundoverride->second : "rain-sound-loop",
+            rainsoundoverride != simulation::Sound_overrides().end() ? rainsoundoverride->second : "rain-sound-loop",
             sound_type::single );
     }
     m_wind = basic_wind{

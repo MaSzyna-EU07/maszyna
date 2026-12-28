@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/openglcamera.h"
 #include "model/Texture.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 namespace
@@ -145,7 +145,6 @@ void opengl46_grass::gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &
 	auto &chunk{m_textures[Id]};
 	auto const side{Source.cells + 1};
 	chunk.heights = make_texture(GL_R32F, side, side, GL_NEAREST);
-	::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	::glTextureSubImage2D(chunk.heights, 0, 0, 0, side, side, GL_RED, GL_FLOAT, Source.heights);
 
 	// the densities of the kinds side by side, as the channels of a texel
@@ -164,9 +163,11 @@ void opengl46_grass::gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &
 	std::uint8_t const none{0};
 	auto const holeside{(Source.holes > 0 && Source.hole_mask != nullptr) ? Source.holes + 1 : 1};
 	chunk.holes = make_texture(GL_R8, holeside, holeside, GL_LINEAR);
+	GLint alignment{0};
+	::glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
 	::glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	::glTextureSubImage2D(chunk.holes, 0, 0, 0, holeside, holeside, GL_RED, GL_UNSIGNED_BYTE, holeside > 1 ? Source.hole_mask : &none);
-	::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	::glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 }
 
 std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const &View, function_ref<void(glm::mat4 const &)> const Modelview)

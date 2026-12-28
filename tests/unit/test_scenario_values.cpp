@@ -25,7 +25,7 @@ namespace {
 std::string valuesOf(world_source_record::Record const &Record) {
 	world_source_binary::FieldWriter fields;
 	world_source_record::Write(fields, Record);
-	auto const bytes{fields.Bytes()};
+	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	static_cast<void>(reader.U32());
 	static_cast<void>(reader.U32());
@@ -128,6 +128,15 @@ TEST_CASE("camera gives the same place, turn and number from its text and from i
 		CHECK(fromText == record);
 		CHECK(applied([&fromText] { ApplyCamera(fromText); }) == applied([&record] { ApplyCamera(record); }));
 	}
+	// a camera without a number of its own is the next one
+	statement_text unnumbered{"camera -5.5 2 300 0 90 0 endcamera"};
+	CHECK(ReadCamera(unnumbered.parser).number == -1);
+	// one which isn't closed ends with the file, with the values it has
+	statement_text unclosed{"camera 1 2 3 4 5 6"};
+	auto const values{ReadCamera(unclosed.parser)};
+	CHECK(values.position == glm::dvec3{1.0, 2.0, 3.0});
+	CHECK(values.angles == glm::dvec3{4.0, 5.0, 6.0});
+	CHECK(values.number == -1);
 }
 
 TEST_CASE("sky, time and lua give the same values from their text and from their records") {
@@ -281,7 +290,7 @@ TEST_CASE("a count of a scenario record past its bytes ends where the bytes do")
 		writer.U8(0);
 		writer.U64(5);
 		writer.U32(counted);
-		auto const bytes{writer.Bytes()};
+		auto const &bytes{writer.Bytes()};
 		world_load::Fields fields{bytes};
 		auto const values{TimeOf(fields)};
 		CHECK(fields.Failed());
@@ -290,7 +299,7 @@ TEST_CASE("a count of a scenario record past its bytes ends where the bytes do")
 	{
 		world_source_binary::FieldWriter writer;
 		writer.U32(counted);
-		auto const bytes{writer.Bytes()};
+		auto const &bytes{writer.Bytes()};
 		world_load::Fields fields{bytes};
 		PassOldOf(fields);
 		CHECK(fields.Failed());
@@ -311,7 +320,7 @@ TEST_CASE("a count of a scenario record past its bytes ends where the bytes do")
 		writer.U8(0);
 		writer.U8(0); // no lead
 		writer.U32(counted);
-		auto const bytes{writer.Bytes()};
+		auto const &bytes{writer.Bytes()};
 		world_load::Fields fields{bytes};
 		auto const record{TrainsetOf(fields)};
 		CHECK(fields.Failed());

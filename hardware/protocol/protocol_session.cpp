@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "hardware/registry/hardware_symbol_registry.h"
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "vehicle/Train.h"
 

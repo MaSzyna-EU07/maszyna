@@ -15,7 +15,7 @@ namespace
 struct scenery_folder
 {
 	std::string before{Global.asCurrentSceneryPath};
-	explicit scenery_folder(std::string const &Path) { Global.asCurrentSceneryPath = Path; }
+	explicit scenery_folder(std::string_view const Path) { Global.asCurrentSceneryPath = Path; }
 	~scenery_folder() { Global.asCurrentSceneryPath = before; }
 	scenery_folder(scenery_folder const &) = delete;
 	scenery_folder &operator=(scenery_folder const &) = delete;

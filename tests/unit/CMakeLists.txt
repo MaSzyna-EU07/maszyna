@@ -49,6 +49,13 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the track bed and the slopes cut out along the formation modifiers
 	"${CMAKE_SOURCE_DIR}/editor/editorTrackBed.cpp"
+	# and the zones of the verge beside it
+	"${CMAKE_SOURCE_DIR}/editor/editorVerge.cpp"
+	# with the strips laid and what they made of the ground
+	"${CMAKE_SOURCE_DIR}/editor/editorVergeMemory.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorVergeStore.cpp"
+	# and the models planted in them
+	"${CMAKE_SOURCE_DIR}/editor/editorFillPlants.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of
@@ -100,6 +107,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/utilities/childprocess.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and the compression of the tga textures into bc1 and bc3
+	"${CMAKE_SOURCE_DIR}/rendering/common/blockcompression.cpp"
 	# and the sides the casters of a cascade of the sun shadows are left out by
 	"${CMAKE_SOURCE_DIR}/rendering/common/castersides.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
@@ -128,11 +137,17 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the objects of the topographic database: the GML of a layer, its file of tiles, the cutting to a rectangle (test_geo_data.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoData.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoLines.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorWaterPlan.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorBridgePlan.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRailSource.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadNetwork.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorMapCatalogue.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorPowerData.cpp"
 	# and the towns and villages of Poland found by name (test_places.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
+	# and the photos taken in the field: their EXIF, the file they are kept in (test_field_photos.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorFieldPhotos.cpp"
 	# and the server of the diagnostic channel, the lines of the tools on this machine
 	"${CMAKE_SOURCE_DIR}/application/diagnosticserver.cpp"
 	# the timetable served to phones, and the addresses it is found at (test_phone_server.cpp)
@@ -185,8 +200,32 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
-	# and which of the lights get shadow maps, on a stand-in of the maps (test_local_shadows_characterisation.cpp)
+	# and the cascades of the sun shadows, with the cameras they're drawn from (test_shadow_fit.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadowfit.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/openglcamera.cpp"
+	# and the projections and the cameras of the passes, the cascades set up with them (test_pass_views.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/passprojection.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/passcamera.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/suncascades.cpp"
+	# and the sun, the moon and the colour of the shadows (test_celestial.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/celestial.cpp"
+	# and the point of the scene under the cursor of the editor (test_cursor_point.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/cursorpoint.cpp"
+	# and the draw ranges following the frame rate (test_draw_distance.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/drawdistance.cpp"
+	# and the parameters of the materials in the model block (test_material_params.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/materialparams.cpp"
+	# and the lights in the light buffer, with the shadow maps they read (test_light_block.cpp,
+	# test_local_shadows_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/lightblock.cpp"
+	# the panels of a user interface and the picture behind it, in a view of imgui without a window (test_ui_panels_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/application/uipanel.cpp"
+	"${CMAKE_SOURCE_DIR}/application/uibackdrop.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/localshadows.cpp"
+	# and what both renderers put in the block of the scene (test_sceneblock.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/sceneblock.cpp"
+	# and the cone of the rain and the snow (test_precipitation_cone.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/precipitationcone.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
@@ -237,6 +276,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/temporalaa.cpp"
 	# the hints for the driver and what the AI does for them (test_driver_hints_characterisation.cpp), with the rest of the driver stood in for
 	"${CMAKE_SOURCE_DIR}/application/driverhints.cpp"
+	# the lesson of driving in the cab: its file, its steps and where it points (test_driving_lesson.cpp)
+	"${CMAKE_SOURCE_DIR}/application/drivinglesson.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"

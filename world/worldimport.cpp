@@ -302,17 +302,18 @@ glm::dvec2 GeodeticToGrid(TransverseMercator const &Projection, double const Lat
 
 scenery_placement PlacementOf(body const &Body, SceneryGeoreference const &Georeference) {
 	scenery_placement result{Body, DefaultAnchor()};
+	using enum SceneryGrid;
 	switch (Georeference.grid) {
-	case SceneryGrid::puwg1992: {
-		auto const place{GridToGeodetic(puwg1992, Georeference.east, Georeference.north)};
+	case puwg1992: {
+		auto const place{GridToGeodetic(puwg1992_projection, Georeference.east, Georeference.north)};
 		result.Placement = {place.latitude, place.longitude, place.convergence, 0.0};
 		break;
 	}
-	case SceneryGrid::eu07424:
+	case eu07424:
 		result.Placement = eu07_424_anchor();
 		result.shift = eu07_424_grid_point(Georeference.east, Georeference.north, glm::dvec3{0.0});
 		break;
-	case SceneryGrid::none:
+	case none:
 		break;
 	}
 	return result;

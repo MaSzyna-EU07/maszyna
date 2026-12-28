@@ -49,7 +49,7 @@ bool tile_instance( TAnimModel const &Instance );
 // while the instance is drawn (TAnimModel::RaAnimate()), are put at its end at once: nothing waits for it, and the state of the instance
 // is kept as the tile goes. returns: whether a part with an event at its end still moves; it moves on undrawn (TAnimModel::acAnimList),
 // and the tile waits for it
-bool SettleParts( TAnimModel &Instance );
+bool SettleParts( TAnimModel const &Instance );
 // takes the instance into a tile of the surroundings, while the scenery loads; Local: its point in the axes of the scenery, which on the
 // plane is its location. returns: true if it went into one, and then the caller deletes the instance; false if it stays as it is
 // (world.chunks off, the editor, a curved body the scenery wasn't put onto, a name, lights, smoke, a platform)
@@ -72,6 +72,10 @@ void finish_chunks( std::string const &File );
 bool stream_surroundings();
 // the tiles of the surroundings of a package made from its records: Package its folder, Files the names of their files in it
 void add_surroundings( std::string const &Package, std::vector<std::string> const &Files );
+// the files of those tiles, each the folder of its package and its name in it, in their order; and the tiles of some of these places
+// (in rising order) taken out of the streaming, as they were made with the scenery. ahead of add_shows()
+std::vector<std::pair<std::string, std::string>> SurroundingsFiles();
+void leave_out_surroundings( std::vector<std::size_t> const &Places );
 // the regions of the logic of a package made from its records but for what of them only shows (world_load::Part::logic): their files
 // are read again as the camera comes near, as those of the tiles are, and their statements which only show made, with what places them;
 // the models of the tiles among them are let go of as it leaves. only their names are kept, of those with anything which only shows

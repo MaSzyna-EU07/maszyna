@@ -409,12 +409,6 @@ public:
 // destructor
     virtual ~basic_node() = default;
 // methods
-    // sends content of the class to provided stream
-    void
-        serialize( std::ostream &Output ) const;
-    // restores content of the class from provided stream
-    void
-        deserialize( std::istream &Input );
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
@@ -480,10 +474,6 @@ private:
 // methods
     // radius() subclass details, calculates node's bounding radius
     virtual float radius_() const;
-    // serialize() subclass details, sends content of the subclass to provided stream
-    virtual void serialize_( std::ostream &Output ) const = 0;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    virtual void deserialize_( std::istream &Input ) = 0;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     virtual void export_as_text_( std::ostream &Output ) const = 0;
 };

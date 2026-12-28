@@ -13,7 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTerrainStreamer.hpp"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "scene/scene.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "world/powerline_pole.h"
 
@@ -245,16 +246,6 @@ float powerline_node::radius_() const
 		reach = std::max(reach, glm::length(point.position - location()));
 	}
 	return static_cast<float>(reach);
-}
-
-void powerline_node::serialize_(std::ostream & /*Output*/) const
-{
-	// the lines aren't kept in the binary terrain file: they're made anew on each load, as the roads are
-}
-
-void powerline_node::deserialize_(std::istream & /*Input*/)
-{
-	// see serialize_()
 }
 
 void powerline_node::export_as_text_(std::ostream &Output) const

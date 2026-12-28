@@ -12,6 +12,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterraintools.h"
+#include "application/editormoderoad.h"
+#include "application/editormoderails.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
@@ -19,7 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSettings.hpp"
 #include "model/AnimModel.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "imgui/imgui.h"
 #include "application/uidescription.h"
@@ -276,6 +279,19 @@ void editor_mode::power_tools(std::vector<tool_button> &Buttons)
 	Buttons.back().description = STR_C(editor_commands::of(editor_commands::command::power_wire).description);
 }
 
+void editor_mode::geotools_tools(std::vector<tool_button> &Buttons)
+{
+	using enum geotools_page;
+	Buttons.emplace_back(icon::map_layers, STR_C("Map layers"), nullptr, STR_C("Maps shown on the ground: roads, tracks, forests, parcels, networks, old maps, the relief"), m_geotools_page == layers,
+	                     [this]() { choose_geotools_page(layers); });
+	Buttons.emplace_back(icon::map_insert, STR_C("Insert from the map"), nullptr, STR_C("Roads, forests, bushes and tracks laid from the map on the chunk under the camera or in an area drawn"), m_geotools_page == insert,
+	                     [this]() { choose_geotools_page(insert); });
+	Buttons.emplace_back(icon::field_photos, STR_C("Field photos"), nullptr, STR_C("The photos taken with a phone along the line, as pins where they were taken"), m_geotools_page == photos,
+	                     [this]() { choose_geotools_page(photos); });
+	Buttons.emplace_back(icon::green_strips, STR_C("Green strips"), nullptr, STR_C("The textures of the ground, the 3D grass and the bushes along a line, in zones from the edge of the track bed"), m_geotools_page == verge,
+	                     [this]() { choose_geotools_page(verge); });
+}
+
 void editor_mode::surroundingsTools(std::vector<tool_button> &Buttons)
 {
 	struct mode
@@ -337,8 +353,8 @@ void editor_mode::trackTools(std::vector<tool_button> &Buttons)
 	add(track_tab::lineside, false);
 	// From data: the lines of a railway map designed by the norms and laid as tracks
 	Buttons.emplace_back(icon::profile, STR_C("Railway map"), nullptr,
-	                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_rails_open,
-	                   [this]() { m_rails_open = !m_rails_open; }, true);
+	                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_railmap->IsOpen(),
+	                   [this]() { m_railmap->Toggle(); }, true);
 	auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_gauge.is_open()};
 	auto const more{EditorSettings.track_tools_more()};
 	Buttons.emplace_back(icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, gauge"), more, [more]() {
@@ -381,11 +397,11 @@ void editor_mode::catenaryTools(std::vector<tool_button> &Buttons)
 
 void editor_mode::roadTools(std::vector<tool_button> &Buttons)
 {
-	auto &tool{m_roadtool};
-	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"), tool.tool == 0, [this]() { road_choose_tool(0); });
-	Buttons.emplace_back(icon::road, STR_C("Build"), nullptr, STR_C("LMB: start a road, then each next point; on a loose end, the side of a road or a junction it's joined to them"), tool.tool == 1, [this]() { road_choose_tool(1); });
-	Buttons.emplace_back(icon::place, STR_C("Place"), nullptr, STR_C("Level crossings, and the points where vehicles appear on the roads or are taken off them"), tool.tool == 2, [this]() { road_choose_tool(2); });
-	if (tool.tool == 2)
+	auto &tool{*roadTool};
+	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"), tool.Chosen() == 0, [&tool]() { tool.Choose(0); });
+	Buttons.emplace_back(icon::road, STR_C("Build"), nullptr, STR_C("LMB: start a road, then each next point; on a loose end, the side of a road or a junction it's joined to them"), tool.Chosen() == 1, [&tool]() { tool.Choose(1); });
+	Buttons.emplace_back(icon::place, STR_C("Place"), nullptr, STR_C("Level crossings, and the points where vehicles appear on the roads or are taken off them"), tool.Chosen() == 2, [&tool]() { tool.Choose(2); });
+	if (tool.Chosen() == 2)
 	{
 		// what the place tool puts
 		std::array const kinds = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
@@ -395,27 +411,23 @@ void editor_mode::roadTools(std::vector<tool_button> &Buttons)
 		                                    STR_C("LMB on a road puts a pedestrian crossing across it.")};
 		for (int index = 0; index < static_cast<int>(std::size(kinds)); ++index)
 		{
-			Buttons.emplace_back(icon::count, kinds[index], nullptr, nullptr, tool.placekind == index, [&tool, index]() { tool.placekind = index; }, index == 0);
+			Buttons.emplace_back(icon::count, kinds[index], nullptr, nullptr, tool.PlacedKind() == index, [&tool, index]() { tool.ChoosePlaced(index); }, index == 0);
 			Buttons.back().description = descriptions[index];
 		}
 	}
 	Buttons.emplace_back(icon::road_profile, STR_C("Profile"), editor_commands::key_text(editor_commands::command::roads_profile), STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
-	                   m_road_profile.open, [this]() { road_profile_window_toggle(); }, true);
-	Buttons.emplace_back(icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true);
+	                   tool.ProfileShown(), [&tool]() { tool.ToggleProfile(); }, true);
+	Buttons.emplace_back(icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.LanesShown(), [&tool]() { tool.ToggleLanes(); }, true);
 }
 
 void editor_mode::terrainTools(std::vector<tool_button> &Buttons)
 {
+	using terrain_tool = TerrainTool::ToolKind;
 	// what the left button does on the terrain
-	// another tool than the fields: the field picked with "Outline it again" no longer waits for its outline, which the fill can use up
 	auto const choose = [this](terrain_tool const Tool) {
-		return [this, Tool]() {
-			if (Tool != terrain_tool::fields)
-				m_patch_reoutline.clear();
-			m_terrain_tool = Tool;
-		};
+		return [this, Tool]() { terrainTool->Choose(Tool); };
 	};
-	auto const chosen = [this](terrain_tool const Tool) { return m_terrain_tool == Tool; };
+	auto const chosen = [this](terrain_tool const Tool) { return terrainTool->Chosen() == Tool; };
 	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB picks the models, as in the surroundings"), chosen(terrain_tool::none), choose(terrain_tool::none));
 	Buttons.emplace_back(icon::sculpt, STR_C("Sculpt"), nullptr, STR_C("LMB raises the terrain under the brush, Shift+LMB lowers it"), chosen(terrain_tool::sculpt), choose(terrain_tool::sculpt));
 	Buttons.emplace_back(icon::smooth, STR_C("Smooth"), nullptr, STR_C("LMB evens the terrain out under the brush"), chosen(terrain_tool::smooth), choose(terrain_tool::smooth));
@@ -438,7 +450,7 @@ void editor_mode::terrainTools(std::vector<tool_button> &Buttons)
 	auto const orthophoto{m_orthophoto.enabled()};
 	Buttons.emplace_back(icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
 	                   [this, orthophoto]() { choose_orthophoto(false == orthophoto); }, true);
-	auto const advanced{m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::restore || orthophoto_settings_open()};
+	auto const advanced{chosen(terrain_tool::spacing) || chosen(terrain_tool::restore) || orthophoto_settings_open()};
 	Buttons.emplace_back(icon::more, terrain_tools_more() ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more(),
 	                   []() { terrain_tools_more() = false == terrain_tools_more(); }, true);
 	if (false == terrain_tools_more() && false == advanced)
@@ -469,6 +481,9 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		break;
 	case power:
 		power_tools(Buttons);
+		break;
+	case geotools:
+		geotools_tools(Buttons);
 		break;
 	case roads:
 		roadTools(Buttons);
@@ -759,7 +774,7 @@ void editor_mode::render_mode_plate()
 		char const *description;
 	};
 	// the descriptions as those of the row of the work modes of the flat palettes, see render_workspaces()
-	std::array<area, 7> const areas{{
+	std::array<area, 8> const areas{{
 	    {STR_C("Surroundings"), work_area::surroundings, icon::work_surroundings, editor_commands::key_text(editor_commands::command::area_surroundings), STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
 	    {STR_C("Tracks"), work_area::tracks, icon::work_tracks, editor_commands::key_text(editor_commands::command::area_tracks), STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
 	    {STR_C("Roads"), work_area::roads, icon::work_roads, editor_commands::key_text(editor_commands::command::area_roads), STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
@@ -767,6 +782,7 @@ void editor_mode::render_mode_plate()
 	    {STR_C("Catenary"), work_area::catenary, icon::work_catenary, editor_commands::key_text(editor_commands::command::area_catenary), STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
 	    {STR_C("Models"), work_area::models, icon::work_models, editor_commands::key_text(editor_commands::command::area_models), STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts")},
 	    {STR_C("Power lines"), work_area::power, icon::work_power, editor_commands::key_text(editor_commands::command::area_power), STR_C("The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors")},
+	    {STR_C("GeoTools"), work_area::geotools, icon::work_geotools, editor_commands::key_text(editor_commands::command::area_geotools), STR_C("The maps and what is made from them: the layers of the map services, the roads, the forests and the tracks laid from the map, the photos taken in the field")},
 	}};
 	auto const s{scale()};
 	auto const dark{EditorSettings.palette() == 3};

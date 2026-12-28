@@ -4,7 +4,7 @@
 #include "application/application.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationsnapshotworld.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 launcher_mode::launcher_mode()
 {

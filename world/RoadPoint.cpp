@@ -24,7 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
@@ -932,7 +932,7 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 	{
 		for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
 		{
-			simulation::Particles.insert(sourcename, vehicle, offset);
+			simulation::particles().insert(sourcename, vehicle, offset);
 		}
 	}
 	// the table of the vehicles owns it from now on, also when its name is taken
@@ -1295,18 +1295,6 @@ float roadpoint_node::radius_() const
 		return m_state.clearance + 5.f;
 	}
 	return m_state.kind == kind_type::crosswalk ? static_cast<float>(m_halfwidth) + m_state.length : m_state.radius;
-}
-
-// serialize() subclass details, sends content of the subclass to provided stream
-void roadpoint_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-// deserialize() subclass details, restores content of the subclass from provided stream
-void roadpoint_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
 }
 
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream

@@ -83,8 +83,6 @@ class powerpole_node : public powerline_entry
 
   private:
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 	bool fileOfModel();
 	void makeInstance();

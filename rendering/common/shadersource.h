@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 // them ahead of time, which the renderers load before they compile the source.
 //
 // each api has a directory of sources and one of binaries: shaders/ogl46/ and shaders/ogl46bin/ for opengl 4.6,
-// shaders/vk14/ and shaders/vk14bin/ for vulkan 1.4. a binary is named after its source, <file>.spv, and a variant of the
+// shaders/vk14/ and shaders/vk14bin/ for vulkan 1.4. the sources which are the same for both are in shaders/common/. a file, named
+// by the renderer or by an include in any of the directories, is looked for in shaders/common/ first and then in the directory of
+// the api, so no name is in both of them. a binary is named after its source, <file>.spv, and a variant of the
 // shader (the defines of the renderer, e.g. MODEL_DRAWS) <file>.<DEFINE>.spv. the sources can be compiled by glslc as they are
 // (shaders/compile_spirv.py), which also writes the manifest of the binaries: the sources each binary was compiled from, so a
 // binary older than its sources isn't taken.
@@ -141,7 +143,7 @@ struct shader_source
 	// the source with the preamble put after #version and the includes expanded, for a compiler of the source. the files are
 	// told apart in the messages of the compiler by their numbers in files (#line <line> <number>)
 	std::string text;
-	// the file and its includes, relative to the directory of the sources, by their numbers
+	// the names of the file and of its includes, by their numbers
 	std::vector<std::string> files;
 	shader_texture_conf texture_conf;
 	shader_param_conf param_conf;
@@ -152,6 +154,20 @@ char const *shader_api_name(shader_api Api);
 // the directories of the sources and of the binaries of an api: shaders/ogl46/, shaders/ogl46bin/ ...
 std::string shader_source_dir(shader_api Api);
 std::string shader_binary_dir(shader_api Api);
+// the files of the sources of an api. basedir in all of these: the directory of the sources of the api, shader_source_dir() when
+// empty; the common directory is the one beside it.
+// the path of the file name: in the common directory when it's there, in the directory of the api otherwise (there or not)
+std::string ShaderSourcePath(shader_api api, std::string const &name, std::string const &basedir = {});
+// the names of all of them, those of the common directory and those of the api, sorted
+std::vector<std::string> ShaderSourceNames(shader_api api, std::string const &basedir = {});
+// what to say of the files in the directory of the api which aren't used, as the common directory has files of the same names: left
+// by an older version of the game this one was copied over, or changed there by someone who doesn't know they moved. empty: none
+std::string UnusedShadersNote(shader_api api, std::string const &basedir = {});
+// what to say when the common directory isn't there: the shaders an older version left in the directory of the api would be drawn
+// with, or some are missing. empty: it's there
+std::string MissingCommonShadersNote(shader_api api, std::string const &basedir = {});
+// what's said of a shader which isn't there, and of the common directory when that is what is missing
+std::string MissingShaderMessage(shader_api api, std::string const &name, std::string const &basedir = {});
 // the stage of a file by its extension (.vert, .frag, .geom, .comp). throws shader_exception for another one
 shader_stage shader_stage_of(std::string const &Name);
 // the define the files set for their stage: STAGE_VERTEX ...

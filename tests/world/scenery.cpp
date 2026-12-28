@@ -12,6 +12,7 @@
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/RoadPoint.h"
+#include "utilities/parser.h"
 
 #include <algorithm>
 #include <format>
@@ -25,9 +26,13 @@ road_table Roads; // NOSONAR(cpp:S5421)
 memory_table Memory; // NOSONAR(cpp:S5421)
 vehicle_table Vehicles; // NOSONAR(cpp:S5421)
 roadpoint_table Roadpoints; // NOSONAR(cpp:S5421)
-particle_manager Particles; // NOSONAR(cpp:S5421)
 scene::basic_region *Region{nullptr}; // NOSONAR(cpp:S5421)
 TTrain *Train{nullptr}; // NOSONAR(cpp:S5421)
+
+particle_manager &particles() {
+	static particle_manager instance;
+	return instance;
+}
 
 } // namespace simulation
 
@@ -68,8 +73,6 @@ segment_data lane_path(segment_data const &Axis, double const Aside, bool const 
 
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 float road_node::radius_() const { return 0.f; }
-void road_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void road_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void road_node::export_as_text_(std::ostream &) const { /* never written here */ }
 
 bool road_node::state::changing() const
@@ -147,8 +150,6 @@ void owned_shapes::hide() { m_section = nullptr; }
 // the memory cells ---------------------------------------------------------------------------------------------------------
 
 TMemCell::TMemCell(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
-void TMemCell::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TMemCell::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TMemCell::export_as_text_(std::ostream &) const { /* never written here */ }
 
 void TMemCell::UpdateValues(std::string_view const szNewText, double const fNewValue1, double const fNewValue2, int const CheckMask)
@@ -177,6 +178,7 @@ void basic_event::deserialize(cParser &, scene::scratch_data &) { /* never read 
 void basic_event::setTargets(std::vector<std::string> const &) { /* never read here */ }
 void basic_event::run() { /* never run here */ }
 void basic_event::export_as_text(std::ostream &) const { /* never written here */ }
+std::vector<std::string> basic_event::target_names() const { return {}; }
 void basic_event::LeadRepeatedName(bool const Lead) { leadsName = Lead; }
 bool basic_event::is_instant() const { return false; }
 void basic_event::send_command(TController &) { /* sends none */ }

@@ -3,6 +3,18 @@
 
 #include "rendering/nullrenderer.h"
 
+namespace
+{
+
+// a texture with an object made of it, as those of the renderers which draw
+struct MadeTexture : public DescribedTexture
+{
+	size_t get_id() const override { return 1; }
+	bool resident() const override { return true; }
+};
+
+} // namespace
+
 // the texture of a cab screen is kept made for as long as the cab, or a task still drawing into it, holds it (ITexture::keep())
 
 TEST_CASE("a texture is kept as long as anyone holds what keep() gave")
@@ -45,4 +57,35 @@ TEST_CASE("a static texture is kept with no one holding it")
 	texture.is_static = true;
 	texture.keep().reset();
 	CHECK(texture.kept());
+}
+
+TEST_CASE("a texture kept isn't among those let go of for want of memory")
+{
+	MadeTexture texture;
+	texture.type = ".dds";
+	CHECK(texture.releasable());
+
+	auto cab{texture.keep()};
+	CHECK_FALSE(texture.releasable());
+	cab.reset();
+	CHECK(texture.releasable());
+
+	texture.is_static = true;
+	CHECK_FALSE(texture.releasable());
+}
+
+TEST_CASE("a texture with nothing to let go of, or with no file to be read from again, isn't let go of")
+{
+	DescribedTexture const none;
+	CHECK_FALSE(none.releasable());
+
+	MadeTexture target;
+	target.is_rendertarget = true;
+	CHECK_FALSE(target.releasable());
+
+	MadeTexture generated;
+	generated.type = "make:";
+	CHECK_FALSE(generated.releasable());
+	generated.type = "internalsrc:";
+	CHECK_FALSE(generated.releasable());
 }

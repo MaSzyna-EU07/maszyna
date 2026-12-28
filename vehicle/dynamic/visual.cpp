@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -471,12 +471,12 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
     // the submodels set below are shared with whatever else is drawn with the same models
     for( auto *model : { mdModel, mdLoad, mdLowPolyInt, mdKabina } ) {
         if( model != nullptr ) {
-            model->state_changed();
+            model->StateSet();
         }
     }
     for( auto *model : mdAttachments ) {
         if( model != nullptr ) {
-            model->state_changed();
+            model->StateSet();
         }
     }
 

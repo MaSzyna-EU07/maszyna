@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace fill_store
 {
@@ -46,6 +47,11 @@ bool &storeLoaded()
 // format of the lines, coordinates in the space of the file:
 //   area <id> seed <seed> density <per ha> spacing <m> scale <min> <max> rotation <random|fixed> <deg> ground <0|1>
 //     set <kind> <id> objects <count> label <text to the end of the line>
+//   clear <m from the tracks and the roads>, only where some is kept; an older version passes it over
+//   rows <count> <index of a point of the outline>..., only of rows of models: where each of them starts
+//   points <count>, only of models at each point of the outline: how many
+//   plants <green strip> <count> <number template turn size yaw scale gone>..., only of models whose places are given one by one:
+//     the one at each point of the outline
 //   outline <count> <x y z>...
 //   template <node template to the end of the line>
 //   end
@@ -75,6 +81,19 @@ void mark(scene::layer_handle const Layer)
 		header += format(" scale %.3f %.3f rotation %s %.3f", entry.scale_min, entry.scale_max, entry.random_rotation ? "random" : "fixed", entry.rotation);
 		header += format(" ground %d set %d %d objects %zu label %s", entry.models_as_ground ? 1 : 0, entry.set_kind, entry.set_id, entry.objects, entry.label.c_str());
 		lines.push_back(std::move(header));
+		if (entry.clearance > 0.0f)
+			lines.push_back(std::format("clear {:.3f}", entry.clearance));
+		if (false == entry.rows.empty())
+		{
+			auto rows{std::format("rows {}", entry.rows.size())};
+			for (auto const start : entry.rows)
+				rows += std::format(" {}", start);
+			lines.push_back(std::move(rows));
+		}
+		if (entry.at_point > 0)
+			lines.push_back(std::format("points {}", entry.at_point));
+		if (false == entry.plants.empty())
+			lines.push_back("plants " + WritePlants(entry.strip, entry.plants));
 		auto outline{format("outline %zu", entry.outline.size())};
 		for (auto const &point : entry.outline)
 		{
@@ -126,6 +145,22 @@ struct AreaReader
 		entry.label = trimmed(rest);
 	}
 
+	void readRows(std::istringstream &line)
+	{
+		std::size_t count{0};
+		line >> count;
+		std::size_t start{0};
+		while (entry.rows.size() < count && line >> start)
+			entry.rows.push_back(start);
+	}
+
+	void readPlants(std::istringstream &line)
+	{
+		auto read{ReadPlants(line)};
+		entry.strip = std::move(read.strip);
+		entry.plants = std::move(read.plants);
+	}
+
 	void readOutline(std::istringstream &line)
 	{
 		std::size_t count{0};
@@ -152,7 +187,12 @@ struct AreaReader
 	void readEnd()
 	{
 		open = false;
-		if (entry.outline.size() >= 3)
+		if (entry.plants.size() != entry.outline.size())
+		{
+			entry.plants.clear();
+			entry.strip.clear();
+		}
+		if (entry.outline.size() >= LeastPoints(entry))
 			storedAreas().push_back(std::move(entry));
 	}
 
@@ -163,6 +203,14 @@ struct AreaReader
 		line >> keyword;
 		if (keyword == "area")
 			readArea(line);
+		else if (keyword == "clear" && open)
+			line >> entry.clearance;
+		else if (keyword == "rows" && open)
+			readRows(line);
+		else if (keyword == "points" && open)
+			line >> entry.at_point;
+		else if (keyword == "plants" && open)
+			readPlants(line);
 		else if (keyword == "outline" && open)
 			readOutline(line);
 		else if (keyword == "template" && open)
@@ -173,6 +221,18 @@ struct AreaReader
 };
 
 } // namespace
+
+std::vector<std::vector<glm::dvec3>> RowsOf(area const &Area)
+{
+	std::vector<std::vector<glm::dvec3>> rows;
+	for (std::size_t i = 0; i < Area.rows.size(); ++i)
+	{
+		auto const end{std::min(i + 1 < Area.rows.size() ? Area.rows[i + 1] : Area.outline.size(), Area.outline.size())};
+		if (Area.rows[i] < end)
+			rows.emplace_back(Area.outline.begin() + static_cast<std::ptrdiff_t>(Area.rows[i]), Area.outline.begin() + static_cast<std::ptrdiff_t>(end));
+	}
+	return rows;
+}
 
 void reset()
 {
