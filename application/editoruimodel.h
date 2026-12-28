@@ -483,6 +483,8 @@ class eu07m_model_panel
 	// what the press under the cursor hit: the part along the ray under the cursor first, as the depth the renderer reads there holds
 	// the ground alone; else the point of the ground and the part holding it
 	PickHit pickHit() const;
+	// the press hit the vehicle shown before the node of the scenery picked under the cursor
+	bool hidesNode(scene::basic_node const &Node) const;
 	// the light source of the node, the first one when it has more
 	std::optional<std::uint32_t> light_of(std::uint32_t Node) const;
 	// the name of the part in words: the part of the vehicle it is, or the name of its node
