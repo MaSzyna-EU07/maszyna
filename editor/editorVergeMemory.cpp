@@ -256,8 +256,7 @@ void handDown(Trace &over, Trace const &gone, Trace const &still)
 	over.same.samples = samples;
 	for (std::size_t sample = 0; sample < over.made.Count(); ++sample)
 	{
-		auto const covered{false == gone.before.SameAt(gone.made, sample) && holds(over, sample) && over.before.SameAt(gone.made, sample)};
-		if (false == covered || (still.before.SameAt(gone.before, sample) && still.made.SameAt(gone.made, sample)))
+		if (auto const covered{false == gone.before.SameAt(gone.made, sample) && holds(over, sample) && over.before.SameAt(gone.made, sample)}; false == covered || (still.before.SameAt(gone.before, sample) && still.made.SameAt(gone.made, sample)))
 			continue;
 		auto const same{over.before.SameAt(over.made, sample)};
 		over.before.Copy(gone.before, sample);
@@ -350,8 +349,7 @@ class Reader
 		std::uint64_t value{0};
 		for (std::size_t i = 0; i < part.size(); ++i)
 			value |= static_cast<std::uint64_t>(part[i]) << (8 * i);
-		auto const number{static_cast<std::int64_t>(value)};
-		if (number >= least && number <= most)
+		if (auto const number{static_cast<std::int64_t>(value)}; number >= least && number <= most)
 			return number;
 		m_sound = false;
 		return least;
@@ -627,7 +625,7 @@ Palette PaletteOf(heightmap::manifest const &manifest)
 	return palette;
 }
 
-std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory const *> const &memories, Palette const &palette)
+std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory const *, std::less<>> const &memories, Palette const &palette)
 {
 	Writer writer;
 	putNames(writer, palette.paint);
@@ -657,7 +655,7 @@ std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory const *> co
 	return bytes;
 }
 
-std::optional<std::map<std::string, MemoryRead>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette)
+std::optional<std::map<std::string, MemoryRead, std::less<>>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette)
 {
 	auto const plain{unpacked(bytes)};
 	if (false == plain.has_value())
@@ -665,7 +663,7 @@ std::optional<std::map<std::string, MemoryRead>> ReadMemories(std::vector<std::u
 	Reader reader{*plain};
 	auto const paint{takeNames(reader, palette.paint)};
 	auto const grass{takeNames(reader, palette.grass)};
-	std::map<std::string, MemoryRead> memories;
+	std::map<std::string, MemoryRead, std::less<>> memories;
 	auto const count{reader.Count()};
 	for (std::size_t i = 0; i < count && reader.Sound(); ++i)
 	{

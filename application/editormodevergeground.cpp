@@ -164,7 +164,7 @@ class VergeLayer
 	std::size_t Left() const { return m_kept; } // samples changed by hand, about a square metre each
 	std::set<Key> const &NoTexture() const { return m_noTexture; }
 	std::set<Key> const &NoGrass() const { return m_noGrass; }
-	std::set<std::string> const &NoKind() const { return m_noKind; } // the kinds of grass which aren't there
+	std::set<std::string, std::less<>> const &NoKind() const { return m_noKind; } // the kinds of grass which aren't there
 
   private:
 	// what the strip has at a sample of a chunk
@@ -213,8 +213,8 @@ class VergeLayer
 	{
 		auto any{false};
 		withShares(key, at, [this, &any](std::vector<double> const &Shares) {
-			for (std::size_t zone = 0; zone < Shares.size() && false == any; ++zone)
-				any = m_covers[zone].grass != VergeCover::Grass::left && Shares[zone] > 0.0;
+			for (std::size_t zone = 0; zone < Shares.size(); ++zone)
+				any = any || (m_covers[zone].grass != VergeCover::Grass::left && Shares[zone] > 0.0);
 		});
 		return any;
 	}
@@ -267,8 +267,7 @@ class VergeLayer
 		};
 		if (false == reaches(key, amount))
 			return;
-		auto const &data{m_streamer.chunk(key, true)->data()};
-		if (data.slot_of(m_layers[zone]) < 0 && data.layer_count() >= heightmap::max_chunk_layers)
+		if (auto const &data{m_streamer.chunk(key, true)->data()}; data.slot_of(m_layers[zone]) < 0 && data.layer_count() >= heightmap::max_chunk_layers)
 		{
 			m_noTexture.insert(key);
 			return;
@@ -296,8 +295,7 @@ class VergeLayer
 		};
 		if (false == reaches(key, amount))
 			return;
-		auto const &data{m_streamer.chunk(key, true)->data()};
-		if (data.grass_slot_of(m_kinds[zone]) < 0 && data.grass_count() >= heightmap::max_chunk_grass)
+		if (auto const &data{m_streamer.chunk(key, true)->data()}; data.grass_slot_of(m_kinds[zone]) < 0 && data.grass_count() >= heightmap::max_chunk_grass)
 		{
 			m_noGrass.insert(key);
 			return;
@@ -319,7 +317,7 @@ class VergeLayer
 	std::size_t m_unknown{0};
 	std::set<Key> m_noTexture;
 	std::set<Key> m_noGrass;
-	std::set<std::string> m_noKind;
+	std::set<std::string, std::less<>> m_noKind;
 	std::vector<Place> m_places; // of the chunk being laid
 };
 
@@ -332,10 +330,10 @@ std::set<Key> chunksAlong(track_bed::Axis const &axis, verge::Section const &sec
 	{
 		if (axis.station[k] < section.from - margin || axis.station[k] > section.to + margin)
 			continue;
-		auto const first{heightmap::chunk_at(axis.points[k].x - section.across, axis.points[k].y - section.across)};
-		auto const last{heightmap::chunk_at(axis.points[k].x + section.across, axis.points[k].y + section.across)};
-		for (auto z{first.second}; z <= last.second; ++z)
-			for (auto x{first.first}; x <= last.first; ++x)
+		auto const [firstX, firstZ]{heightmap::chunk_at(axis.points[k].x - section.across, axis.points[k].y - section.across)};
+		auto const [lastX, lastZ]{heightmap::chunk_at(axis.points[k].x + section.across, axis.points[k].y + section.across)};
+		for (auto z{firstZ}; z <= lastZ; ++z)
+			for (auto x{firstX}; x <= lastX; ++x)
 				keys.emplace(x, z);
 	}
 	return keys;
@@ -373,8 +371,7 @@ std::vector<track_bed::Axis> editor_mode::verge_beds(VergeTool::Line const &Line
 	for (auto const &place : places)
 	{
 		// each path starts with a place of its own: the next one of the same track is told by the gap
-		auto const goesOn{before != nullptr && before->track == place.track && before->path == place.path};
-		if (false == goesOn || false == place.shapes || false == nearby.Holds(PlanOf(place.position)))
+		if (auto const goesOn{before != nullptr && before->track == place.track && before->path == place.path}; false == goesOn || false == place.shapes || false == nearby.Holds(PlanOf(place.position)))
 			finish();
 		if (place.shapes && nearby.Holds(PlanOf(place.position)))
 			run.emplace_back(PlanOf(place.position), place.formation, place.half_width - shoulder);

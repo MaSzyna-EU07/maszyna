@@ -202,7 +202,7 @@ class Planner
 	// the points of the link from the end given on
 	Line pointsFrom(LinkEnd const &End) const;
 	Line trimmed(std::size_t At) const;
-	void remark(Fault What, glm::dvec2 const &At, std::size_t Road) { m_made.remarks.push_back({What, At, Road}); }
+	void remark(Fault What, glm::dvec2 const &At, std::size_t Road) { m_made.remarks.emplace_back(What, At, Road); }
 
 	std::vector<Road> const &m_roads;
 	Ground const &m_ground;
@@ -263,8 +263,7 @@ void Planner::split()
 		for (std::size_t i = 0; i < road.axis.size(); ++i)
 		{
 			part.push_back(road.axis[i]);
-			auto const &use{uses[keyOf(road.axis[i])]};
-			if (i == 0 || i + 1 == road.axis.size() || (use.ends == 0 && (road.raised || use.within < 2)))
+			if (auto const &use{uses[keyOf(road.axis[i])]}; i == 0 || i + 1 == road.axis.size() || (use.ends == 0 && (road.raised || use.within < 2)))
 				continue;
 			addLink(index, std::exchange(part, {road.axis[i]}));
 		}
@@ -441,7 +440,7 @@ std::vector<Stretch> Planner::freeOf(Link const &Of) const
 				(laidAt(middle) == stretches.back().laid ? low : high) = middle;
 			}
 			stretches.back().to = high;
-			stretches.push_back({high, high, false == stretches.back().laid});
+			stretches.emplace_back(high, high, false == stretches.back().laid);
 		}
 		stretches.back().to = place;
 	}
@@ -685,8 +684,7 @@ bool Planner::settleOnce()
 	for (std::size_t i = 0; i < m_links.size(); ++i)
 	{
 		auto const nodes{m_links[i].nodes};
-		auto const waits{std::ranges::any_of(nodes, [&touched](std::size_t const Node) { return Node != none && touched[Node] != 0; })};
-		if (m_links[i].gone || waits || false == makeRoom(i))
+		if (auto const waits{std::ranges::any_of(nodes, [&touched](std::size_t const Node) { return Node != none && touched[Node] != 0; })}; m_links[i].gone || waits || false == makeRoom(i))
 			continue;
 		changed = true;
 		// what's round it is worked out anew before anything else is changed there
@@ -874,10 +872,9 @@ RunEnd Planner::endOf(LinkEnd const &Of, glm::dvec2 const &At, glm::dvec2 const 
 {
 	auto const &link{m_links[Of.link]};
 	auto const side{std::size_t{Of.atEnd ? 1U : 0U}};
-	auto const node{link.nodes[side]};
-	if (node != none && m_junctionOf[node] != none)
+	if (auto const node{link.nodes[side]}; node != none && m_junctionOf[node] != none)
 	{
-		m_made.junctions[m_junctionOf[node]].arms.push_back({link.road, At, Away});
+		m_made.junctions[m_junctionOf[node]].arms.emplace_back(link.road, At, Away);
 		return {.kind = EndKind::junction, .junction = m_junctionOf[node], .at = At, .away = Away};
 	}
 	auto end{link.open[side]};

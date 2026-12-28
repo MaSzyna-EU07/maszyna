@@ -544,7 +544,7 @@ TEST_CASE("bridge from the map: the ground led to a road is parted by it, the gr
 	CHECK(parts->back().points.front().position.x == doctest::Approx(40.0 - deck.Earth()).epsilon(0.02));
 	CHECK(parts->back().points.back().half_width == doctest::Approx(5.0));
 	// a name there is isn't given again
-	auto const other{bridge_plan::Parted(road, deck, [](std::string const &Name) { return Name == "nmt tor" || Name == "nmt tor #1"; })};
+	auto const other{bridge_plan::Parted(road, deck, [](std::string_view const Name) { return Name == "nmt tor" || Name == "nmt tor #1"; })};
 	REQUIRE(other.has_value());
 	CHECK(other->back().name == "nmt tor #2");
 	// parted already: left as it is
