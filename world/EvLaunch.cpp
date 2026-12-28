@@ -265,19 +265,6 @@ TEventLauncher::radius_() const {
     return static_cast<float>(std::sqrt( dRadius ));
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TEventLauncher::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TEventLauncher::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
-}
-
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void
 TEventLauncher::export_as_text_( std::ostream &Output ) const {

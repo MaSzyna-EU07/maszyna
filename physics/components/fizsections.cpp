@@ -374,6 +374,12 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		air.config.leakRate *= 0.01;
 	}
 
+	// the main pipe fed from the brake pipe while the vehicle is hauled dead, and the reservoir of the air springs
+	physics::fiz::ReadNotNegative(brakes.config.haulSupplyArea, "HaulSupply", line);
+	physics::fiz::ReadNotNegative(air.suspension.config.volume, "SuspVolume", line);
+	physics::fiz::ReadNotNegative(air.suspension.config.minPressure, "SuspMinPress", line);
+	physics::fiz::ReadPositive(air.suspension.config.valveArea, "SuspArea", line);
+
 	extract_value(ReleaserEnabledOnlyAtNoPowerPos, "ReleaserPowerPosLock", line, EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric ? "yes" : "no");
 
 	if (air.compressor.config.minPressureCabB > 0.0)
@@ -951,6 +957,8 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 
 	extract_value(brakes.holding.deceleration, "SBD", line, "");
 	extract_value(brakes.holding.releaseDelay, "SBDReleaseDelay", line, ""); // the holding brake waits for the power demand this long, s
+	physics::fiz::ReadPositive(brakes.holding.speed, "HoldingSpeed", line);
+	physics::fiz::ReadNotNegative(brakes.holding.releaseForce, "HoldingRelease", line);
 	extract_value(brakes.spring.releasesParking, "ReleaseParkingBySpringBrake", line, "");
 	extract_value(brakes.spring.releasesParkingWithDoorOpen, "ReleaseParkingBySpringBrakeWhenDoorIsOpen", line, "");
 	extract_value(brakes.spring.cutsOffDrive, "SpringBrakeCutsOffDrive", line, "");
@@ -1098,6 +1106,8 @@ void physics::Vehicle::LoadFIZ_Blending(std::string const &line)
 	extract_value(brakes.blending.edForceFactor, "MED_FrEDFactor", line, "");
 	extract_value(brakes.blending.edFirstDelay, "MED_FirstDelayED", line, "");
 	extract_value(brakes.blending.edNextDelay, "MED_ScndDelayED", line, "");
+	physics::fiz::ReadNotNegative(brakes.blending.edFadeRate, "EdFadeRate", line);
+	physics::fiz::ReadNotNegative(brakes.blending.edFadeDelay, "EdFadeDelay", line);
 }
 
 void physics::Vehicle::LoadFIZ_DCEMUED(std::string const &line)
@@ -1641,6 +1651,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.traction.maxCurrent, "Imax", Input, "");
 	extract_value(inductionMotor.braking.cylinderPressureGain, "abed", Input, "");
 	extract_value(inductionMotor.braking.maxEpDeceleration, "edep", Input, "");
+	extract_value(inductionMotor.braking.losses, "EDLosses", Input, "");
 	extract_value(inductionMotor.logForce, "eimclf", Input, "");
 	extract_value(inductionMotor.inverterCount, "InvNo", Input, "");
 	extract_value(inductionMotor.inverterControlCouplings, "InvCtrCplFlag", Input, "");

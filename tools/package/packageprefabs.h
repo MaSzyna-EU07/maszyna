@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "tools/package/packageevents.h"
 #include "tools/package/packagerecords.h"
+#include "utilities/transparenthash.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 
@@ -113,7 +114,7 @@ std::vector<PackageUse> FindPackageUses(std::filesystem::path const &sceneryFold
 
 // the names the packages and the stored scenarios of a folder of sceneries use templates by, in small letters, each with its definitions
 // (0 for one a scenario uses, whose definition its text doesn't say)
-using TemplateNames = std::unordered_map<std::string, std::vector<std::uint64_t>>;
+using TemplateNames = std::unordered_map<std::string, std::vector<std::uint64_t>, transparent_string_hash, std::equal_to<>>;
 TemplateNames ReadTemplateNames(std::filesystem::path const &sceneryFolder);
 // why the definition can't be used by the name: it isn't one of a template, a file has it, which the game would read, or another
 // definition does. empty where it can

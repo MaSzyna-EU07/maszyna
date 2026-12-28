@@ -83,7 +83,8 @@ private:
 			else if (comment()) {
 				auto const line{m_text[m_at + 1] == '/'};
 				auto const close{m_text.find(line ? "\n" : "*/", m_at + 2)};
-				m_at = close == std::string_view::npos ? m_text.size() : close + (line ? 1 : 2);
+				auto const after{line ? 1 : 2};
+				m_at = close == std::string_view::npos ? m_text.size() : close + after;
 			}
 			else
 				return;
@@ -221,7 +222,7 @@ public:
 private:
 	fs::path m_folder;
 	bool m_unread{false};
-	std::unordered_map<std::string, std::optional<FileNames>> m_names;
+	std::unordered_map<std::string, std::optional<FileNames>, transparent_string_hash, std::equal_to<>> m_names;
 };
 
 // the scenarios of the folder: *.scn, and those stored alone
@@ -266,6 +267,14 @@ std::vector<std::string> scenariosWith(Files &files, std::string const &file, st
 	return found;
 }
 
+// whether the events of one name are joined, as the settings of the scenario say
+void readConfig(Words &words, FileNames &names) {
+	for (auto each{words.Next()}; false == each.empty() && Lowered(each) != "endconfig"; each = words.Next()) {
+		if (Lowered(each) == "joinduplicatedevents")
+			names.joinsEvents = words.Next() != "0";
+	}
+}
+
 } // namespace
 
 FileNames ReadNames(std::string_view const text) {
@@ -285,12 +294,8 @@ FileNames ReadNames(std::string_view const text) {
 			names.defined.emplace_back(std::move(name), event ? "event" : "isolated circuit", words.Line());
 			skipTo(event ? "endevent" : "endisolated");
 		}
-		else if (keyword == "config") {
-			for (auto each{words.Next()}; false == each.empty() && Lowered(each) != "endconfig"; each = words.Next()) {
-				if (Lowered(each) == "joinduplicatedevents")
-					names.joinsEvents = words.Next() != "0";
-			}
-		}
+		else if (keyword == "config")
+			readConfig(words, names);
 		else if (keyword == "include") {
 			auto &included{names.included.emplace_back(std::string{words.Next()})};
 			for (auto each{words.Next()}; false == each.empty() && Lowered(each) != "end"; each = words.Next())

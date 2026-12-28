@@ -834,19 +834,6 @@ TTraction::radius_() const {
     return radius;
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TTraction::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TTraction::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
-}
-
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void
 TTraction::export_as_text_( std::ostream &Output ) const {

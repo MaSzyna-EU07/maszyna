@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/debugwindows.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "rendering/common/drawdistance.h"
 #include "rendering/nullrenderer.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
@@ -546,6 +547,7 @@ bool vulkan14_renderer::context::skip_frame(render_job &Job, bool const Compute,
 	}
 	Job.windows.clear();
 	Job.skipped = true;
+	frameSkipped = true;
 	// said the first time, then now and then while it goes on
 	++skipped_frames;
 	if ((skipped_frames % 600) == 1)
@@ -1275,7 +1277,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	// until the stages of the plan bring them, these parts of the simulator aren't there with vulkan
 	vk14::log_info("not available with vulkan yet: the map panel, panels in their own windows (R5b)");
 	// the settings of eu07.ini which only the opengl renderer takes; everything else of gfx.* is taken here as there
-	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.bufferstreaming, "
+	vk14::log_info("settings of the opengl renderer without effect with vulkan: gfx.bufferstreaming, "
 	               "gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the targets are fixed), gfx.gldebug "
 	               "(gfx.vulkan.validation instead)");
 	// the colour pass draws the walk its depth pass recorded, as the opengl renderer does (replayScene()); the debug window switches it too
@@ -1538,37 +1540,6 @@ float vulkan14_renderer::Framerate()
 
 // maintenance
 
-namespace
-{
-
-// the draw ranges made longer or shorter by how the frame rate the work alone would allow compares with the wanted one
-void adjustDistanceFactor(float const Workframerate)
-{
-	if (Global.targetfps != 0.0f)
-	{
-		float fps_diff = Global.targetfps - Workframerate;
-		if (fps_diff > 0.0f)
-			Global.fDistanceFactor = std::max(0.5f, Global.fDistanceFactor - 0.05f);
-		else
-			Global.fDistanceFactor = std::min(Global.gfx_distance_factor_max, Global.fDistanceFactor + 0.05f);
-	}
-	// legacy framerate parameters
-	else if (Global.fFpsAverage != 0.f)
-	{
-		auto const fps_diff = Workframerate - Global.fFpsAverage;
-		if (fps_diff < -Global.fFpsDeviation)
-		{
-			Global.fDistanceFactor = std::min(std::max(1.0f, Global.fDistanceFactor - 0.05f), Global.gfx_distance_factor_max);
-		}
-		else if (fps_diff > Global.fFpsDeviation)
-		{
-			Global.fDistanceFactor = std::min(std::min(3.0f, Global.fDistanceFactor + 0.05f), Global.gfx_distance_factor_max);
-		}
-	}
-}
-
-} // namespace
-
 void vulkan14_renderer::updateEnvironment()
 {
 	// update resources if there was environmental change
@@ -1592,6 +1563,7 @@ void vulkan14_renderer::updateEnvironment()
 		}
 		// the seasonal variants of the models are shown and hidden anew: the walks kept by the gpu culling go
 		m_walkrecords.clear();
+		std::ranges::for_each(m_walkers, [](auto const &Walker) { Walker->m_walkrecords.clear(); });
 	}
 }
 
@@ -1615,7 +1587,7 @@ void vulkan14_renderer::Update(double const Deltatime)
 	auto const workframerate{1000.f / Timer::subsystem.mainloop_total.average()};
 
 	// adjust draw ranges etc, based on recent performance (opengl46_renderer::Update())
-	adjustDistanceFactor(workframerate);
+	gfx::AdjustDistanceFactor(workframerate);
 
 	if (Global.UpdateMaterials)
 	{
@@ -1632,10 +1604,14 @@ void vulkan14_renderer::Update(double const Deltatime)
 	{
 		update_texture_release();
 	}
+	if (m_context && m_context->textures && (true == simulation::is_ready))
+	{
+		vk14::RelieveMemory(*m_context->textures, m_context->resources);
+	}
 	if (Prefetches_Textures() && (true == simulation::is_ready) && (m_colorpass.draw_range > 0.f))
 	{
 		// the data read ahead for textures nothing drew since, or ahead of the camera which went far from there, let go of
-		auto const cullRange{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + 500.0};
+		auto const cullRange{static_cast<double>(m_colorpass.draw_range) + 500.0};
 		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * cullRange);
 	}
 	save_pipeline_cache();

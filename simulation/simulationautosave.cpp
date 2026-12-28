@@ -32,7 +32,7 @@ constexpr double longest_frame{1.0};
 
 using file_time = std::optional<std::filesystem::file_time_type>;
 
-file_time time_of(std::string const &File)
+file_time time_of(std::filesystem::path const &File)
 {
 	std::error_code error;
 	auto const time{std::filesystem::last_write_time(File, error)};
@@ -64,11 +64,12 @@ bool saves_itself(global_settings const &Settings, command_line const &Requests)
 
 save_kind next_save(bool const Writing, bool const Asked, bool const Due)
 {
+	using enum save_kind;
 	if (Writing)
-		return save_kind::none;
+		return none;
 	if (Asked)
-		return save_kind::by_player;
-	return Due ? save_kind::by_itself : save_kind::none;
+		return by_player;
+	return Due ? by_itself : none;
 }
 
 std::string autosave_file(std::string const &Folder)

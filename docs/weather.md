@@ -166,7 +166,7 @@ The snow falls, lies, drifts and melts with the weather (`environment/snowcover.
   its thickness and density. Nothing reads it yet; it is there for the look of the catenary and the contact of the pantographs.
 
 Both renderers, OpenGL 4.6 and Vulkan, draw the snow with `gfx.snow drifts` (or `surfaces`, see below), the same way and from the
-same shaders (`snow.glsl`, `snow_drift.comp`, `snow_settle.comp`, `snow_surface.*` of `shaders/ogl46/` and `shaders/vk14/`;
+same shaders (`snow.glsl`, `snow_drift.comp`, `snow_settle.comp`, `snow_surface.*` of `shaders/common/`;
 what is worked out when is `gfx::SnowDrifts` of `rendering/common/snowdrifts.h`). It is off by default (`gfx.snow no`): the
 existing sceneries look as they did until the player turns it on. The snow in the physics (`physics.snow`, off by default too: the
 snow lying on the tracks holds the trains back) is the same with either renderer.

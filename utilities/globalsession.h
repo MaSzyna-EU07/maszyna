@@ -48,7 +48,7 @@ struct extraviewport_config {
 struct GlobalSession {
 // members
     // data items
-    // TODO: take these out of the settings
+    // GE#669: take these out of the settings
 
     std::chrono::steady_clock::time_point startTimestamp;
     bool shiftState{ false }; //m7todo: brzydko
@@ -79,11 +79,11 @@ struct GlobalSession {
     int iSlowMotion{ 0 }; // info o malym FPS: 0-OK, 1-wyłączyć multisampling, 3-promień 1.5km, 7-1km
     basic_light DayLight;
     float SunAngle{ 0.f }; // angle of the sun relative to horizon
-    double fLuminance{ 1.0 }; // jasność światła do automatycznego zapalania // TODO: Why double?
+    double fLuminance{ 1.0 }; // jasność światła do automatycznego zapalania // GE#669: Why double?
     double fTimeAngleDeg{ 0.0 }; // godzina w postaci kąta
     std::array<float, 6> fClockAngleDeg; // kąty obrotu cylindrów dla zegara cyfrowego
     std::string LastGLError;
-    float ZoomFactor{ 1.f }; // determines current camera zoom level. TODO: move it to the renderer
+    float ZoomFactor{ 1.f }; // determines current camera zoom level. GE#669: move it to the renderer
     bool CabWindowOpen{ false }; // controls sound attenuation between cab and outside
     bool ControlPicking{ true }; // indicates controls pick mode is active
     int iPause{ 0 }; // globalna pauza ruchu: b0=start,b1=klawisz,b2=tło,b3=lagi,b4=wczytywanie

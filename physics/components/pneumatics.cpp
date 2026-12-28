@@ -1018,6 +1018,19 @@ void physics::Vehicle::UpdateScndPipePressure(double dt)
 		air.AddAir(dV / 1000.0);
 		mainPipe.reservoir->Flow(-dV);
 	}
+	if (pulleeMode && brakes.config.haulSupplyArea > 0.0 && brakePipe.Pressure() > mainPipe.Pressure())
+	{
+		// hauled dead with the brake pipe alone: its air feeds the main pipe, through a cock and a check valve
+		auto const dV{PF(brakePipe.Pressure(), mainPipe.Pressure(), brakes.config.haulSupplyArea) * dt};
+		brakePipe.reservoir->Flow(dV);
+		mainPipe.reservoir->Flow(-dV);
+	}
+	if (air.suspension.Takes(mainPipe.Pressure()))
+	{
+		auto const dV{PF(air.suspension.Pressure(), mainPipe.Pressure(), air.suspension.config.valveArea) * dt};
+		air.suspension.AddAir(dV);
+		mainPipe.reservoir->Flow(-dV);
+	}
 	// the air the main reservoir hoses carry to and from the neighbours comes once all vehicles have stepped, UpdatePipeCouplers()
 	mainPipe.SetCouplersPending(true);
 	mainPipe.reservoir->Act();

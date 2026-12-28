@@ -85,6 +85,7 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     //+0x80000000: animacja z eventem, wykonywana poza wyświetlaniem
     //+0x100: pierwszy stopień IK - obrócić w stronę pierwszego potomnego (dziecka)
     //+0x200: drugi stopień IK - dostosować do pozycji potomnego potomnego (wnuka)
+    int restKinds{0}; // the kinds (+1 the rotation, +2 the shift) back at rest since the submodel was set last (PrepareModel())
     basic_event *evDone{nullptr}; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
     // the shift and the turn of UpdateModel(), the turn by a quaternion of PrepareModel()
     void shiftStep();
@@ -92,6 +93,14 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     void quaternionStep();
     // a part with an event at the end of its animation moves on while its model isn't drawn as well: puts it on the list of those
     void moveUndrawn();
+    // the time of the simulation the part was last moved on at. one without an event moves only as its model is drawn, and catches
+    // up with the time it was out of sight: a barrier closed meanwhile is seen closed, not beginning to close
+    double lastMove{0.0};
+    double missedTime() const;
+    void catchUp();
+    void startMove();
+    // where the part is and where it goes as of the last time it was moved on
+    part_motion currentMotion() const;
   public:
     // wyświetlania
 	TAnimContainer();
@@ -106,12 +115,15 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     void PrepareModel();
     void UpdateModel();
     bool InMovement() const; // czy w trakcie animacji?
-    inline
+    // the part came to its end out of sight: InMovement() goes on until the model is drawn, but it won't move any more. never one with
+    // an event at the end, which is moved on in every frame
+    bool ArrivedUnseen() const;
+    // the angle and the shift of a turntable for its track, by now: the time its model wasn't drawn counted in, as in Motion()
     double AngleGet() const {
-        return vRotateAngles.z; }; // jednak ostatnia, T3D ma inny układ
-    inline
+        return Motion().angles.z; } // jednak ostatnia, T3D ma inny układ
     glm::dvec3 TransGet() const {
-        return glm::dvec3(-vTranslation.x, vTranslation.z, vTranslation.y); }; // zmiana, bo T3D ma inny układ
+        auto const shift { Motion().shift };
+        return { -shift.x, shift.z, shift.y }; } // zmiana, bo T3D ma inny układ
     inline
     void WillBeAnimated() {
         if (pSubModel)
@@ -331,16 +343,12 @@ public:
 
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
-    // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const override;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
     std::string exportedModel() const;
     std::string exportedSkin() const;
     void exportLights( std::ostream &Output ) const;
-    void keepMissingLight( std::string_view Block, int Index, std::string const &Word );
+    void keepMissingLight( std::string_view Block, int Index, std::string_view Word );
 
 // members
 	std::shared_ptr<TAnimContainer> pRoot; // pojemniki sterujące, tylko dla aniomowanych submodeli
@@ -373,7 +381,7 @@ public:
 
     std::string asText; // tekst dla wyświetlacza znakowego
     std::string m_skintoken; // replacable skin the way the definition of the node gave it, kept for the export
-    // TODO: wrap into a light state struct, remove fixed element count
+    // GE#615: wrap into a light state struct, remove fixed element count
     int iNumLights { 0 };
     std::array<TSubModel *, iMaxNumLights> LightsOn {}; // Ra: te wskaźniki powinny być w ramach TModel3d
     std::array<TSubModel *, iMaxNumLights> LightsOff {};

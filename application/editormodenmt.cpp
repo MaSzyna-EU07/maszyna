@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
+#include "editor/editorBridgePlan.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorFormationNames.hpp"
 #include "editor/editorGeometry.hpp"
@@ -261,7 +262,7 @@ void TerrainModelTool::RenderFollowSwitch()
 }
 
 // how deep the bed of the tracks of the scenery is mostly
-double TerrainModelTool::usualBed() const
+double TerrainModelTool::UsualBed() const
 {
 	std::vector<double> depths;
 	for (auto const *track : simulation::Paths.sequence())
@@ -272,7 +273,7 @@ double TerrainModelTool::usualBed() const
 }
 
 // the places along a path of the track
-void TerrainModelTool::pathPlaces(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result) const
+void TerrainModelTool::PathPlaces(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result) const
 {
 	auto const rails{static_cast<double>(track->rail_height())};
 	auto const *source{ballast_source(track, path)};
@@ -325,20 +326,25 @@ void TerrainModelTool::markOver(std::vector<nmt_place> &result) const
 			result[i].shapes = false;
 }
 
+double TerrainModelTool::Shoulder() const
+{
+	return std::max(0.5, static_cast<double>(terrain.chunk_settings().spacing));
+}
+
 std::vector<nmt_place> TerrainModelTool::TrackPlaces(double const Step) const
 {
 	std::vector<nmt_place> result;
 	// a track with no trackbed of its own, as the switches of the older sceneries whose bed is an include, lies in the bed of
 	// the others
-	auto const usual{usualBed()};
+	auto const usual{UsualBed()};
 	auto const shallower{std::max(0.0, EditorSettings.nmt_shallower())};
-	auto const shoulder{std::max(0.5, static_cast<double>(terrain.chunk_settings().spacing))};
+	auto const shoulder{Shoulder()};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || false == rail(*track))
 			continue;
 		for (std::size_t path = 0; path < track->m_paths.size(); ++path)
-			pathPlaces(track, path, Step, usual, shallower, shoulder, result);
+			PathPlaces(track, path, Step, usual, shallower, shoulder, result);
 	}
 	// a track passing over another one by more than the clearance, as at a flyover whose bridge is a model: where the slopes of its
 	// embankment would bury the track below, it stands on a bridge, and the ground there is the lower track's
@@ -351,6 +357,10 @@ std::vector<nmt_place> TerrainModelTool::TrackPlaces(double const Step) const
 				continue;
 			mark_bridged(bridged, place);
 		}
+	// nor over the bridges made from the map
+	if (auto const decks{BridgeDecks()}; false == decks.All().empty())
+		for (auto &place : result)
+			place.shapes = place.shapes && false == decks.Carrying({place.position.x, place.formation, place.position.z});
 	return result;
 }
 

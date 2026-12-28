@@ -1297,18 +1297,6 @@ float roadpoint_node::radius_() const
 	return m_state.kind == kind_type::crosswalk ? static_cast<float>(m_halfwidth) + m_state.length : m_state.radius;
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void roadpoint_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-// deserialize() subclass details, restores content of the subclass from provided stream
-void roadpoint_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
-}
-
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void roadpoint_node::export_as_text_(std::ostream &Output) const
 {

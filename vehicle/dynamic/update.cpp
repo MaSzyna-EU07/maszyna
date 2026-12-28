@@ -168,7 +168,7 @@ void TDynamicObject::UpdateMovement( double const dt, double const dt1 )
     off_track_watch const watch { offTrackTimed ? this : nullptr };
     // przekazanie pozycji do fizyki
     // NOTE: coordinate system swap
-    // TODO: replace with regular glm vectors
+    // GE#694: replace with regular glm vectors
     TLocation const l {
         -vPosition.x,
          vPosition.z,
@@ -660,7 +660,7 @@ void TDynamicObject::moveByPhysics( double const moveLength, double const dt1 )
 // how loud the clatter is by the quality of the track and its surroundings
 double TDynamicObject::clatterVolume() const
 {
-    // TODO: track quality and/or environment factors as separate subroutine
+    // GE#685: track quality and/or environment factors as separate subroutine
     auto const volume =
         std::lerp(
             0.8, 1.2,

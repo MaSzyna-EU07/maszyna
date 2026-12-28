@@ -301,7 +301,7 @@ void heightmap_ground(glm::dvec3 const &Point, ground_probe &Probe)
 	{
 		if ((water.outline.size() >= 3) && inside(water.outline, scenery.x, scenery.z))
 		{
-			Probe.surface(plan_height(water.level), true);
+			Probe.surface(plan_height(water.level_near({scenery.x, scenery.z})), true);
 		}
 	}
 }

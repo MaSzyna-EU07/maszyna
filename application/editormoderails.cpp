@@ -208,7 +208,7 @@ char const *electrified_name(int const Code)
 
 } // namespace
 
-std::string RailMapTool::folder() const
+std::string RailMapTool::Folder() const
 {
 	return EditorTerrain.directory() + "tory/";
 }
@@ -229,7 +229,7 @@ void RailMapTool::readMap()
 	std::size_t files{0};
 	std::string problems;
 	std::error_code error;
-	for (auto const &entry : std::filesystem::directory_iterator{folder(), error})
+	for (auto const &entry : std::filesystem::directory_iterator{Folder(), error})
 	{
 		if (entry.path().extension() != ".geojson")
 			continue;
@@ -720,7 +720,7 @@ void RailMapTool::renderPanel()
 		readMap();
 	item_tooltip(STR_C("The files .geojson (PUWG 1992, EPSG:2180) of the folder tory/ beside the terrain of the scenery: the axes of the lines with LN, km_s, km_e, v_k, NT, EL"));
 	ImGui::SameLine();
-	ImGui::TextDisabled("%s", folder().c_str());
+	ImGui::TextDisabled("%s", Folder().c_str());
 	if (mapLines.empty())
 	{
 		ImGui::TextWrapped("%s", status.c_str());

@@ -291,7 +291,7 @@ basic_cell::update_sounds() const {
     for( auto *sound : m_sounds ) {
         sound->play_event();
     }
-    // TBD, TODO: move to sound renderer
+    // TBD, GE#670: move to sound renderer
     for( auto const *path : m_paths ) {
         // dźwięki pojazdów, również niewidocznych
         path->RenderDynSounds();
@@ -3875,7 +3875,7 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
     auto drawRange { mainDrawRange().load() };
     if( drawRange <= 0.f ) {
         // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
-        drawRange = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
+        drawRange = Global.BaseDrawRange * Global.fDistanceFactor;
     }
     auto const ring { static_cast<double>( drawRange ) + EU07_SECTIONSIZE };
     auto const edgeDistance = [ &Point ]( basic_section const &Section ) {
@@ -4096,7 +4096,7 @@ cut_side( world_vertex &Point, world_vertex const &Begin, world_vertex const &En
 } // namespace
 
 // trims provided shape to fit into a section, adds trimmed part at the end of provided list
-// NOTE: legacy function. TBD, TODO: clean it up?
+// NOTE: legacy function. TBD, GE#670: clean it up?
 bool
 basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shapes, bool const Plane ) {
 
