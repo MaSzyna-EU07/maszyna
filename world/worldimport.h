@@ -162,7 +162,7 @@ struct TransverseMercator {
 };
 // PUWG 1992 (EPSG:2180): the GRS80 ellipsoid, the central meridian 19 E, the scale 0.9993, the false easting 500 km and the false
 // northing -5300 km
-inline constexpr TransverseMercator puwg1992{6'378'137.0, 1.0 / 298.257'222'101, 19.0 * std::numbers::pi / 180.0, 0.9993, 500'000.0, -5'300'000.0};
+inline constexpr TransverseMercator puwg1992_projection{6'378'137.0, 1.0 / 298.257'222'101, 19.0 * std::numbers::pi / 180.0, 0.9993, 500'000.0, -5'300'000.0};
 // a point of the grid of a projection on the ellipsoid: the latitude and the longitude in radians, and the convergence of the meridians
 // there, the azimuth of the north of the grid in radians clockwise from the true north: positive east of the central meridian in the
 // northern hemisphere

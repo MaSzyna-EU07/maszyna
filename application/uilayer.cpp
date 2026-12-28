@@ -223,7 +223,7 @@ ImWchar const *common_cjk_ranges(ImFontAtlas &Atlas)
 	{
 		ImFontGlyphRangesBuilder builder;
 		builder.AddRanges(Atlas.GetGlyphRangesChineseSimplifiedCommon());
-		auto const translated{Translations.translated_texts()};
+		auto const translated{Translations().translated_texts()};
 		builder.AddText(translated.data(), translated.data() + translated.size());
 		std::ifstream file("lang/trivia_" + Global.asLang + ".json", std::ios::binary);
 		std::string const trivia{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};

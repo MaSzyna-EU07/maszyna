@@ -551,7 +551,7 @@ void scene_walk::Render(scene::basic_region *Region)
 		std::ranges::sort( m_cellqueue,
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
-		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkSceneView())
+		if (scene::FarTerrain().Active() && false == scene::sections_on_tiles() && walkSceneView())
 		{
 			renderFarTerrain(*Region, section_range);
 		}
@@ -1023,7 +1023,7 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 	{
 		std::ranges::copy_if(m_sectionqueue, std::back_inserter(drawn), [this](scene::basic_section const *Section) { return std::ranges::find(m_sectionswaiting, Section) == m_sectionswaiting.end(); });
 	}
-	scene::FarTerrain.Collect(camera, leftOutSections(Region, m_sectionswaiting.empty() ? m_sectionqueue : drawn, {column, row}, reach, visible), visible, farTerrain);
+	scene::FarTerrain().Collect(camera, leftOutSections(Region, m_sectionswaiting.empty() ? m_sectionqueue : drawn, {column, row}, reach, visible), visible, farTerrain);
 	for (auto const *shape : farTerrain)
 	{
 		::glPushMatrix();

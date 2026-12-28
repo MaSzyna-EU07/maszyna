@@ -1038,10 +1038,11 @@ bool editor_mode::route_lay_crossovers(editor_track::chain const &chain)
 		show_track_tab(tab);
 		route_refresh_chain();
 		route.relaying = true;
-		auto const steps{m_history.size()};
+		// the last step, not their number: a full history drops one for each it takes
+		auto const step{history_state().first};
 		route_apply();
 		route.relaying = false;
-		if (m_history.size() == steps)
+		if (history_state().first == step)
 		{
 			undo_last();
 			return true;

@@ -209,7 +209,7 @@ TEST_CASE("track text: the fouling points are written back (known lost: read and
 	CHECK(trip.text.find(" fouling2 ukres_b ") != std::string::npos);
 }
 
-TEST_CASE("track text: a name with the isolated circuit after @ keeps its letters (known lost: the one before the @)" * doctest::should_fail()) {
+TEST_CASE("track text: a name with the isolated circuit after @ keeps its letters") {
 	test::track_reading const reading;
 	round_trip const trip{entry("known_lost.scn", "tor1@iso1")};
 	// the circuit is taken out of the name and written as an attribute, which reads the same

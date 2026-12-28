@@ -71,7 +71,10 @@ auto gfx_renderer::Terrain_Material(material_handle const, std::vector<gfx::terr
 
 // the translations: the English messages back as they are ----------------------------------------------------------------
 
-locale Translations; // NOSONAR the engine's extern global, utilities/translation.h
+locale &Translations() {
+	static locale translations;
+	return translations;
+}
 
 const char *locale::lookup_n(const char *singular, const char *plural, long long n) { return n == 1 ? singular : plural; } // NOSONAR signature from utilities/translation.h
 

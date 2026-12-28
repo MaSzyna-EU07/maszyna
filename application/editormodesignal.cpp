@@ -1634,7 +1634,7 @@ void editor_mode::signal_gizmo_begin()
 	gizmo.instance = m_instance;
 	gizmo.from = *standing;
 	gizmo.frame = frame_of(include_models(m_instance, standing->include.location));
-	gizmo.history = m_history.size();
+	gizmo.history = history_state().first;
 	gizmo.directives.clear();
 	for (auto const &mark : standing->indicators)
 		if (scene::Layers.tracked(mark.instance) && scene::Layers.removable(mark.instance))
@@ -1647,7 +1647,7 @@ void editor_mode::signal_gizmo_step()
 	if (gizmo.instance == 0 || gizmo.instance != m_instance)
 		return;
 	// none before the gizmo made its step: grabbed and let go it changes nothing
-	if (m_history.size() != gizmo.history + 1)
+	if (false == one_step_since(gizmo.history))
 		return;
 	std::vector<std::pair<scene::instance_handle, std::string>> carried;
 	signal_indicators_follow(gizmo.from, gizmo.frame, carried);
@@ -1665,7 +1665,7 @@ void editor_mode::signal_gizmo_end()
 	auto const history{gizmo.history};
 	gizmo.instance = 0;
 	gizmo.directives.clear();
-	if (m_history.size() != history + 1 || false == m_history.back().tracks.empty() || false == scene::Layers.tracked(instance) || false == scene::Layers.removable(instance))
+	if (false == one_step_since(history) || false == m_history.back().tracks.empty() || false == scene::Layers.tracked(instance) || false == scene::Layers.removable(instance))
 	{
 		signal_refresh(true);
 		return;
