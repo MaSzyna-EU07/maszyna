@@ -17,8 +17,8 @@ parsing:
 | reading bytes | 4% |
 | parsing, building the models, the rest | 14% |
 
-This profile is of 23 Dec 2026, before the load cache (#1183) kept the listings of folders during a load. The share of the questions
-whether files exist is to be measured again.
+This profile is of 23 Dec 2026, before the load cache (#1183) kept the listings of folders during a load. Measured again on
+28 Dec, the questions whether files exist take 3% of a cold load and 15% of a warm one (see "The three ways compared").
 
 Measured on Windows 11 with Defender on and an NVMe SSD (WD SN3000), 23 Dec 2026:
 
@@ -128,9 +128,12 @@ slightly faster index.
 
 One bad pack can take out a whole folder rather than one file, so the layer has to say which one it is and let the game go on:
 
-- **Missing, cut short or with a broken index:** the pack isn't used, and the log names it with the reason. Its files are missing then,
-  as loose files that aren't there are today, and the message to the player names the pack and says to have the store check the
-  files of the game.
+- **Cut short or with a broken index:** the pack isn't used, and the log names it with the reason. Its files are missing then, as loose
+  files that aren't there are today, and the message to the player names the pack and says to have the store check the files of the
+  game.
+- **Missing altogether:** the game can only tell when something says that the pack should be there. So a release has a list of its packs,
+  as a small file beside them, and the game checks it at the start and names each one that isn't there. Without the list the player
+  would see only the files that weren't found.
 - **A damaged entry:** its CRC-32, which ZIP keeps for each entry, is checked when the entry is read. A wrong one counts as a file
   that can't be read, and the log names the pack and the entry.
 - **A read error of the disk:** an ordinary read returns an error, a mapped file raises an exception which closes the game unless it is
@@ -155,6 +158,36 @@ One bad pack can take out a whole folder rather than one file, so the layer has 
 
 - **The starters.** No change as long as the files they read stay loose. See "Programs outside the game" above.
 
+## The three ways compared
+
+The first load of the whole of `tomaszewo_raj40821` from its version 8 packages, drawn (Vulkan, RTX 5060 Laptop, NVMe, Defender on), on
+the code of `staging` c629d282b, 28 Dec 2026. Cold means freshly written copies of the files. Seconds from the start of the program to
+"Scenario loading time" in the log, all with one build: a throwaway prototype of the layer, its packs on or off.
+
+| | Cold, each run | Cold, mean | Warm, mean |
+|---|---|---|---|
+| loose files, no list | 46.1, 48.9, 48.8 | 47.9 | 11.0 |
+| loose files, with a list (`file.openahead`) | 14.4, 15.8, 16.6, 16.7, 17.2 | 16.2 | 10.4 |
+| packs, no list | 15.5, 17.1, 17.4, 19.2 | 17.3 | 10.1 |
+| packs, the threads of the list read the bytes ahead too | 14.7, 15.1 | 14.9 | – |
+| loose files, the threads of the list read the bytes ahead too | 16.3, 16.4 | 16.3 | – |
+
+- **Packs are not faster than loose files with a list.** The difference is within the spread of the runs. Both take a third of the time of
+  loose files without one.
+- **Packs need no list,** so they give that already on the first load ever of a scenario. A list shipped with the release may give the
+  same; that isn't measured. The list here came from an earlier load on the same machine, with the same data.
+- **Packs with the bytes read ahead** were the fastest, by about 1.3 s against loose files with a list, from two runs.
+- **What is left on the main thread** in both is 2–2.5 s of opening files. These are most likely the 971 `.eu07` files of the scenery, which
+  neither the list nor the packs of the prototype held.
+- **Whether files exist** takes 1.0–1.4 s of the main thread, 3% of a cold load without a list, 10–12% of the other cold ones and 15% of a warm
+  one. Packs barely lower it.
+
+The prototype read textures, `.e3d` models, sounds and the text files of the vehicles from 41 packs (30,496 files, 8.1 GB, ZIP64, stored,
+aligned to 4 KiB). It favours packs a little: it didn't check the CRC of the entries, and its packs held only the files of this load and
+the small ones beside them. Every counted run had the same 1,265 models and 1,250 error lines, with no build or other game running.
+Other disks, other antivirus programs and a machine just restarted aren't measured. The times differ from the 34 s and 11 s above, which
+count the load alone and are from other copies of the files, so they compare only within this table.
+
 ## Settled in the review
 
 - **The container:** ZIP64, entries stored and aligned.
@@ -164,9 +197,9 @@ One bad pack can take out a whole folder rather than one file, so the layer has 
 
 ## Still to decide
 
-1. Whether packs are wanted at all, or whether opening ahead with lists shipped, and the `.ng3p` stores, are enough. To be decided on a
-   first load of the whole of tomaszewo on current `staging`, measured three ways: loose files without a list, loose files with a
-   list, and a simple prototype with packs.
+1. Whether packs are wanted at all, or whether opening ahead with lists shipped, and the `.ng3p` stores, are enough. By the
+   measurement above packs don't make a load faster than a list does; what speaks for them is that they need no list, fewer files on
+   the disk, and the answer "it isn't there" from an index. A list shipped with a release is the smaller step and is still to be measured.
 
 Only if packs are wanted:
 
