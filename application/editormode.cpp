@@ -8702,6 +8702,12 @@ bool editor_mode::pick_for_tool(scene::basic_node const *node)
         m_atp.SelectPoint(point);
         return true;
     }
+    // the lights and the signs of a junction belong to it
+    if (simulation::Junctions.of_model(node) != nullptr)
+    {
+        ui()->set_status(STR_C("The lights and the signs belong to the junction: click its surface to change them"), true);
+        return true;
+    }
     // the model of a power pole: the power lines tool takes the pole
     if (power_pick_instance(node))
         return true;

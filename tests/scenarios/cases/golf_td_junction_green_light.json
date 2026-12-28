@@ -1,0 +1,28 @@
+{
+  "description": "A car comes to the traffic lights of a junction on green: road a has it for the first 54 s. It goes through without stopping.",
+  "base_scenery": "td.scn",
+  "time": "10:33",
+  "fragment": "td_road_lights.scn",
+  "vars": {
+    "control": "lights 60 stopline 1 stopline 2 stopline 3 stopline 4",
+    "trainsets": [
+      "trainset none autotest_road_a:f1 60.0 40.0",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 40,
+  "expect": "timeout",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "keeps_moving",
+      "moving_speed": 20,
+      "min_speed": 5,
+      "until_distance": 180
+    }
+  ]
+}

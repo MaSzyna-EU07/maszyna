@@ -630,7 +630,7 @@ TEST_CASE("a junction becomes a record with its arms and its properties in their
 	static_cast<void>(made(JunctionType(), "node -1 0 Skrzyzowanie_1 junction 10 0 20 arm 10 0 30 0 1 2 1 3.5 arm 20 0 20 1 0 1 1 3.25 arm 0 0 20 -1 0 2 2 3.5 surface Asfalt/Dark "
 	                                       "texlength 5 texangle 30 markings White side sidewalk 2.5 chodnik kerb 0.12 slope 1 0.4 kerbs 0.15 Kraweznik stopline 1 priority 2 main "
 	                                       "crosswalk 3 4 cornerbank 1 1.5 0.3 2 0.4 bankmaterial trawa median island wysepka armmedian 1 0.5 turns 1 1 ls velocity 40 friction 0.8 "
-	                                       "environment flat endjunction"));
+	                                       "environment flat signs lights 25 endjunction"));
 	static_cast<void>(made(JunctionType(), "node 500 0 j2 junction 0 0 0 endjunction"));
 	// a word the game passes over with an error in the log is left out
 	auto const record{made(JunctionType(), "node -1 0 j junction 0 0 0 strange velocity 30 endjunction")};
