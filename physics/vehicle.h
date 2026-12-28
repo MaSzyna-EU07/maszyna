@@ -1519,6 +1519,7 @@ class Vehicle
 	void DoorRemoteCommand(bool Open, double CValue1, double CValue2);
 	bool RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view Argument, bool &OK);
 	void HoldLoadExchange();
+	bool exchanging_load_by_command() const;
 	void EndReplacedLoadExchange(VehicleCommand NewCommand);
 	bool RunInternalCommand();
 	void PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation);
