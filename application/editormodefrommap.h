@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -245,8 +246,10 @@ class MapImport final : public editor_tool
 	void remark(std::string Text, glm::dvec2 const &At);
 	void noteCrossings(std::span<road_node *const> Roads);
 	void finishLaying();
+	std::deque<Features> cutByChunks(Features const &Of, geo_data::Shape Shape) const;
 	void fillWith(Pool const &Of);
 	void plantNext();
+	Water::Shape waterOf(geo_data::Feature const &Of, bool Stream) const;
 	void makeWaters(bool Streams);
 	void makeNextWater();
 	bool bridgeWanted(geo_data::Feature const &Bridge) const;
@@ -269,6 +272,7 @@ class MapImport final : public editor_tool
 
 	void renderArea();
 	void renderReading();
+	void renderRoadGroup(std::size_t Index);
 	void renderRoads();
 	void renderGreenery();
 	void renderPool(Pool &Of);
@@ -278,6 +282,8 @@ class MapImport final : public editor_tool
 	void renderRemarks();
 	void loadPools();
 	void keepPools() const;
+	void selftestArea(std::string_view What, std::istringstream &Words);
+	void selftestState() const;
 
 	Host m_editor;
 	bool m_shown{false};
