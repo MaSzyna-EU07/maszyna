@@ -11,8 +11,10 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormoderoad.h"
 #include "application/editorprojection.h"
 #include "application/editoruilayer.h"
+#include "application/uidescription.h"
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
+#include "editor/editorContextClick.hpp"
 #include "application/editorcommandmenu.h"
 #include "editor/editorCommands.hpp"
 #include "editor/editorFormat.hpp"
@@ -2760,10 +2762,11 @@ road_barrier::entry fresh_barrier(road_node::state const &Road, bool const Left)
 
 // the barriers standing along the selected piece. they're changed apart from its layout: a change is made to that piece alone,
 // and it leaves the lanes as they are, so vehicles on the road don't stand in its way
-void RoadTool::renderBarriers()
+void RoadTool::renderBarriers(bool const Bare)
 {
 	auto const &tool{toolState};
-	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers")))
+	// Bare: inside the menu of the right click, which is the header already
+	if (tool.selected == nullptr || (false == Bare && false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers"))))
 		return;
 	auto const &road{tool.selected->definition()};
 	auto barriers{road.barriers};
@@ -3344,6 +3347,158 @@ bool RoadTool::renderLayout(road_node::state &State)
 	if (road_lanes_layout(State))
 		changed = true;
 	return changed;
+}
+
+void RoadTool::ContextPress()
+{
+	auto &context{contextMenu};
+	auto const &io{ImGui::GetIO()};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	context.ground = camera + GfxRenderer->Mouse_Position();
+	context.armed = glm::distance(context.ground, camera) <= kReach;
+	context.pressed = std::chrono::steady_clock::now();
+	context.angle = services.camera_angle();
+	context.mouse = {io.MousePos.x, io.MousePos.y};
+}
+
+void RoadTool::ContextRelease()
+{
+	auto &context{contextMenu};
+	if (false == context.armed)
+		return;
+	context.armed = false;
+	// a click by the time and the turn of the camera alone, as the menu of the tracks
+	if (editor_context::IsClick({std::chrono::steady_clock::now() - context.pressed, glm::length(services.camera_angle() - context.angle), 0.0}))
+		context.pending = true;
+}
+
+void RoadTool::RenderContext()
+{
+	auto &tool{toolState};
+	auto &context{contextMenu};
+	// what the actions of the menu say is in the options of the tool, which can be closed: the status bar says it too
+	auto const report{[this, before = tool.status]() {
+		if (toolState.status != before)
+			services.ui()->set_status(toolState.status, false);
+	}};
+	if (context.pending)
+	{
+		context.pending = false;
+		if (tool.window && tool.tool == 0)
+		{
+			tool.mouse = context.ground;
+			if (auto *under{editor_road::nearest(context.ground, 1.5)}; under != nullptr)
+			{
+				tool.points.clear();
+				tool.marker = nullptr;
+				selectRoad(under);
+				selectJunction(nullptr);
+				ImGui::OpenPopup("##roadcontext");
+				ImGui::SetNextWindowPos(ImVec2(context.mouse.x, context.mouse.y));
+			}
+			else
+				tool.status = STR_C("No road here");
+		}
+	}
+	if (false == ImGui::BeginPopup("##roadcontext"))
+	{
+		report();
+		return;
+	}
+	auto *road{tool.selected};
+	if (road == nullptr || false == tool.window)
+	{
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+	std::string reason;
+	bool const editable{editor_road::can_edit(*road, &reason)};
+	auto const &layout{road->definition()};
+	ImGui::TextDisabled("%s  (%.1f m, %d + %d)", road->name().c_str(), layout.length(), layout.forward, layout.backward);
+	ImGui::Separator();
+	// the properties of the piece clicked, to be taken over by another one
+	if (ImGui::MenuItem(STR_C("Take the properties")))
+		copiedLayout = layout;
+	item_tooltip("Remembers the lanes, the surface, the kerbs and the rest of the layout of this piece, not its course nor its banks");
+	if (ImGui::MenuItem(STR_C("Paste the properties"), nullptr, false, editable && copiedLayout.has_value()))
+	{
+		tool.settings = road_layout::pasted(*copiedLayout, layout);
+		applySettings();
+		tool.varied = tool.settings.changing();
+	}
+	item_tooltip("Gives the piece clicked the remembered layout; when the changes go to the whole road, the rest of it gets what this changed in the piece");
+	ImGui::Separator();
+	// the sections of the layout, each on its own and as the road window has it
+	auto const section = [this, &tool](char const *Name, char const *Description, auto const &Draw) {
+		auto const open{ImGui::BeginMenu(Name)};
+		ui::rest_description(Description);
+		if (false == open)
+			return;
+		ImGui::Dummy(ImVec2(360.0f, 0.0f)); // the width the fields need
+		if (Draw(tool.settings))
+			applySettings();
+		ImGui::EndMenu();
+	};
+	section(STR_C("Surface"), STR_C("The material of the surface of the piece, its type, the texture and the markings."), [this](road_node::state &State) { return renderSurface(State); });
+	section(STR_C("Lanes"), STR_C("How many lanes the piece has in each direction, and the rules of the traffic on them."), [this](road_node::state &State) {
+		auto changed{renderLaneCounts(State)};
+		return road_traffic_layout(State) || changed;
+	});
+	section(STR_C("Sides, kerbs and banks"), STR_C("What lies beside the surface: the shoulders, the kerbs and the banks led to the ground."), [this](road_node::state &State) {
+		bool changed{false};
+		std::array const sidenames{STR_C("Left side"), STR_C("Right side")};
+		for (int side = 0; side < 2; ++side)
+		{
+			ImGui::PushID(side);
+			changed = renderSide(sidenames[side], State.sides[side]) || changed;
+			ImGui::PopID();
+		}
+		changed = renderKerbs(State) || changed;
+		changed = road_shoulder_layout(State) || changed;
+		// a bank led to the ground by its button is made on its own
+		return renderBanks(State, changed) ? false : changed;
+	});
+	auto const barriers{ImGui::BeginMenu(STR_C("Barriers"))};
+	ui::rest_description(STR_C("The safety barriers which stand along the piece."));
+	if (barriers)
+	{
+		ImGui::Dummy(ImVec2(360.0f, 0.0f));
+		renderBarriers(true);
+		ImGui::EndMenu();
+	}
+	ImGui::Separator();
+	if (ui::command_menu_item(editor_commands::command::roads_split, editable))
+	{
+		tool.mouse = context.ground; // update() has moved it to what's under the entry
+		Split();
+	}
+	if (ui::command_menu_item(editor_commands::command::roads_profile, true))
+		profileWindowOpen();
+	if (ImGui::MenuItem(STR_C("Terrain to the road")))
+		leadSelected(); // this road only, also with all the roads chosen in the window
+	item_tooltip("The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside");
+	if (ImGui::MenuItem(STR_C("Build from here")))
+	{
+		Choose(1);
+		tool.ring = false; // a road starts here, not a roundabout
+		clickStart(context.ground);
+	}
+	item_tooltip("Takes the build tool and starts a road at this spot, from the end of the road if it is the end that was clicked");
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Look at it")))
+	{
+		auto const &axis{layout.axis};
+		auto const middle{(axis.points[segment_data::point::start] + axis.points[segment_data::point::end]) * 0.5};
+		services.focus_sphere(middle, std::max(20.0, layout.length() * 0.6));
+	}
+	if (ImGui::MenuItem(STR_C("Copy the name"), nullptr, false, false == road->name().empty()))
+		ImGui::SetClipboardText(road->name().c_str());
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Delete"), "Del", false, editable))
+		Delete();
+	report();
+	ImGui::EndPopup();
 }
 
 void RoadTool::Choose(int const Tool)

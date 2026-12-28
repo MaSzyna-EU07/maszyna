@@ -168,6 +168,9 @@ existing data.
   the mouse there does: the right screen of the Impuls, the screen of the 218Md. Before, only the script of the screen was told of a
   tap, and these screens did nothing. The buttons on the frame beside the image, as in the Elf, aren't on the phone. Notices:
   whoever uses the "Phone / tablet" window. Needs: nothing.
+- **The two displays of the Vectron are two screens on a phone** (#1507), the diagnostic one and the ETCS one, each a choice of
+  its own. They lie so close to each other on one texture that they were taken for one display. The screens of the other vehicles
+  are divided as before. Notices: whoever uses the "Phone / tablet" window in the Vectron. Needs: nothing.
 - **The window of the transcripts opens on the right side of the screen.** (#1461) Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
@@ -1534,6 +1537,23 @@ existing data.
 
 ## Editor
 
+- **The menus of the editor are put in order: what is about the looks is in the View menu, and the windows of the right column
+  can be closed.** The View menu has five submenus: Camera (the top view, its speed, the keys which move it, the cursor drawn
+  into the picture), Show (what is drawn over the scenery: the names and the colours of the tracks, the lanes, the gauge, the
+  wireframe, the plain names, the gizmo, the catenary), Map and underlay (the minimap, going to a place, the orthophoto),
+  Weather and renderer (the weather and the time, the settings of the renderer) and Interface (the colours of the editor, the card of
+  the right click and all the windows). The Map and the Windows menus of the bar are gone, their entries are in these; the
+  plain names went from the Tools menu to Show, and the camera movement and the gizmo are in the menu as well as in the
+  settings window. This leaves the bar to the big blocks of functions which come next (each gets its place in the menu
+  where it belongs, not a menu of its own). The tool options and the selection of the right column have a button to close them
+  and come back from View > Interface > Windows; with the tool options closed the selection takes the whole column, with
+  the selection closed the tool options stay as high as their content, and with both closed the view takes the column. The menu of a road (a short click of the right
+  button on a piece of a road, with the road window open and the select tool) takes and pastes the layout of a piece and has
+  its surface, lanes, sides and barriers as sections of the road window, and the menu of a track has its events, which can be
+  added, renamed and taken off; a name of an event is one word without spaces, ; , | or quotes, without // or /*, and not a
+  number alone, and is written in lower case, as the loader reads it; the Events section of the track window now holds
+  to the same, where it took any text. Notices: everyone who uses the editor (the entries
+  moved). Needs: nothing.
 - **The editor: the power lines (F8) have the pages SN and WN.** WN puts down the lattice towers of the 110, 220 and 400 kV
   lines (series B2, C3, H52, Y52, E33) with their strings of long rod insulators, and hangs their phases, bundles and earth
   wires with the sag worked out as for the nN lines. SN (15 kV) puts down the concrete poles with a crossarm and the bare

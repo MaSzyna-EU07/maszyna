@@ -246,6 +246,8 @@ class editor_view
 	// the camera put there at once and left standing, a flight to another place given up
 	virtual void place_camera(glm::dvec3 const &Position, glm::vec3 const &Angle) = 0;
 	virtual void fly_to(glm::dvec3 const &Target, glm::dvec3 const &Look, double const Distance, double const Duration = 0.6) = 0;
+	// flown to where the whole sphere is seen, from the side the camera looks from now
+	virtual void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6) = 0;
 	virtual void focus_track(TTrack &Track, int const Path, glm::dvec3 const &Point) = 0;
 	virtual editor_track_tab current_track_tab() const = 0;
 	virtual void show_track_tab(editor_track_tab const Wanted) = 0;

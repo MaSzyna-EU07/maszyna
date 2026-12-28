@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -73,6 +74,11 @@ class RoadTool final : public editor_tool
 	bool IsLifting() const { return toolState.lifting; }
 	bool Delete();
 	bool Split();
+	// the menu of the piece of road a click of the right mouse button lands on, with the select tool: the button pressed and let go,
+	// and the menu itself, drawn once a frame
+	void ContextPress();
+	void ContextRelease();
+	void RenderContext();
 	// Esc: what's going on given up. ToolToo: with the window open and nothing to give up, the tool gives way to the selection
 	void Escape(bool ToolToo);
 	// a step of the history undone or redone. returns: the record of the opposite step
@@ -316,7 +322,7 @@ class RoadTool final : public editor_tool
 	void selectRoad(road_node *Road);
 	void selectJunction(junction_node *Junction);
 	void applySettings();
-	void renderBarriers();
+	void renderBarriers(bool Bare = false);
 	void barriersApply(std::vector<road_barrier::entry> const &Barriers);
 	// sets the width of the road at the selected points, or the height of each of them
 	void pointWidth(float const Width);
@@ -345,6 +351,17 @@ class RoadTool final : public editor_tool
 	// Firstgrade, Lastgrade: slopes the road has to start and end with, nullptr for none
 	void leadOverGround(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh) const;
 	ToolState toolState;
+	struct ContextMenu
+	{
+		glm::dvec3 ground{0.0};
+		std::chrono::steady_clock::time_point pressed;
+		glm::vec3 angle{0.f};
+		glm::vec2 mouse{0.f};
+		bool armed{false};
+		bool pending{false};
+	};
+	ContextMenu contextMenu;
+	std::optional<road_node::state> copiedLayout; // taken from a piece to be pasted on another
 
 	editor_services &services;
 	editor_road_history &history;
