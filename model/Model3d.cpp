@@ -227,23 +227,13 @@ void TSubModel::SetSelfIllum(float const Threshold, bool const Includechildren, 
 	}
 }
 
-int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Trianglevertices) const
-{ // szukanie punktu stycznego do (pt), zwraca numer wierzchołka, a nie trójkąta
-	int facecount = m_geometry.vertex_count / 3;
-	for (int faceidx = Startface; faceidx < facecount; ++faceidx)
+int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, std::vector<int> const &Next, int const Vertex, unsigned int const Mask)
+{ // szukanie punktu stycznego, zwraca numer wierzchołka, a nie trójkąta
+	for (auto next{Next[Vertex]}; next >= 0; next = Next[next])
 	{
-		// pętla po trójkątach, od trójkąta (f)
-		if ((Masks[faceidx] & Mask) == 0)
+		if (next / 3 != Vertex / 3 && (Masks[next / 3] & Mask) != 0)
 		{
-			continue;
-		}
-		// jeśli wspólna maska powierzchni
-		for (int vertexidx = 0; vertexidx < 3; ++vertexidx)
-		{
-			if (Trianglevertices[3 * faceidx + vertexidx].position == Position)
-			{
-				return 3 * faceidx + vertexidx;
-			}
+			return next;
 		}
 	}
 	return -1; // nie znaleziono stycznego wierzchołka
@@ -682,6 +672,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 						auto facenormal = glm::cross(vertex->position - (vertex + 1)->position, vertex->position - (vertex + 2)->position);
 						facenormals.emplace_back(glm::length2(facenormal) > 0.0f ? glm::normalize(facenormal) : glm::vec3());
 					}
+					auto const nextvertices{gfx::vertices_at_same_place(Vertices, m_geometry.vertex_count)};
 					glm::vec3 vertexnormal; // roboczy wektor normalny
 					for (int targetidx = 0; targetidx < m_geometry.vertex_count; ++targetidx)
 					{
@@ -707,7 +698,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 									vertexnormal += facenormals[adjacenvertextidx / 3];
 								}
 								// i szukanie od kolejnego trójkąta
-								adjacenvertextidx = SeekFaceNormal(sg, adjacenvertextidx / 3 + 1, sg[faceidx], vertex->position, Vertices);
+								adjacenvertextidx = SeekFaceNormal(sg, nextvertices, adjacenvertextidx, sg[faceidx]);
 							}
 							// Ra 15-01: należało by jeszcze uwzględnić skalowanie wprowadzane przez transformy, aby normalne po przeskalowaniu były jednostkowe
 							if (glm::length2(vertexnormal) == 0.0f)

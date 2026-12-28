@@ -15,7 +15,9 @@
 #include <atomic>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -254,6 +256,29 @@ TEST_CASE("tangents: across the normal and never NaN, also where the texture run
 	CHECK(alike(tangent({0.f, 0.f, 1.f}), {0.f, 1.f, 0.f, 1.f}));
 	CHECK(alike(tangent({1.f, 0.f, 0.f}), {0.f, 0.f, 1.f, 1.f}));
 	CHECK(alike(tangent({0.f, 0.f, 0.f}), {1.f, 0.f, 0.f, 1.f})); // no normal either
+}
+
+TEST_CASE("vertices at the same place: each points to the next one, as a search through all of them finds it") {
+	std::mt19937 engine{1394}; // NOSONAR: the same vertices in each run of the test
+	std::uniform_int_distribution<int> coordinate{-1, 1};
+	gfx::vertex_array vertices;
+	for (int idx = 0; idx < 300; ++idx)
+		vertices.push_back(vertex({static_cast<float>(coordinate(engine)), 0.5f * static_cast<float>(coordinate(engine)), static_cast<float>(coordinate(engine))}, {0.f, 1.f, 0.f}, {0.f, 0.f}));
+	vertices[7].position = {0.f, -0.f, 0.f}; // the sign of a zero makes no difference
+	vertices[9].position = {-0.f, 0.f, -0.f};
+	vertices[20].position.y = std::numeric_limits<float>::quiet_NaN(); // the same place as none, not even its own
+	vertices[21].position = vertices[20].position;
+	auto const next{gfx::vertices_at_same_place(vertices, 290)};
+	REQUIRE(next.size() == 290);
+	for (int idx = 0; idx < 290; ++idx) {
+		auto found{idx + 1};
+		while (found < 290 && vertices[found].position != vertices[idx].position)
+			++found;
+		CAPTURE(idx);
+		CHECK(next[idx] == (found < 290 ? found : -1));
+	}
+	CHECK(next[20] == -1);
+	CHECK(gfx::vertices_at_same_place(vertices, 0).empty());
 }
 
 TEST_CASE("indices: alike vertices joined, the first of them kept, in the order they come in") {
