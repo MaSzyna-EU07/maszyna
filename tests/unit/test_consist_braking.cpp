@@ -2,12 +2,15 @@
 #include "doctest.h"
 #include "consist.h"
 #include "drive.h"
+#include "logcapture.h"
+#include "scratch.h"
 
 #include "physics/consistbraking.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
 #include <vector>
 
 // the blending of the brakes of a consist driven by induction motors (physics::ConsistBrakeBlending, the MED of the
@@ -311,6 +314,77 @@ TEST_CASE("consist braking: the ED brake handed over by time gives nothing under
 	CHECK(force_at(4.9) < 0.001);
 	CHECK(unit.cab().brakes.blending.edFading);
 	CHECK(unit.cab().brakes.cylinderPressure > 0.5); // the EP brake gives all of it
+}
+
+namespace {
+
+constexpr auto fade_ignored{"EdFadeRate ignored"};
+
+bool logged(test::log_capture const &Log, std::string const &Text) {
+	auto const lines{Log.lines()};
+	return std::ranges::any_of(lines, [&Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+}
+
+// the ED brake of a Vectron, which has a lever of its own for it, at full with the speed held: its force at each of the speeds [kN]
+std::vector<double> lever_braking(definition const &Definition) {
+	test::consist train;
+	train.add(Definition, 1);
+	test::track const line{1.0, 0.0, test::catenary_3kv};
+	auto &loco{train[0].physics()};
+	REQUIRE(test::start_up(test::driving(train), line));
+	test::release_brakes(loco);
+	train[0].hold_brake_pipe(5.0);
+	std::vector<physics::Vehicle *> const cars{&loco};
+	physics::ConsistBrakeBlending blending;
+	REQUIRE(loco.DynamicBrakeLevelSet(1.0));
+	std::vector<double> forces;
+	for (auto const speed : {30.0, 9.0, 7.0, 6.0}) {
+		for (auto count{0}; count < 1000; ++count) {
+			loco.SetSpeedForTest(speed);
+			train.step(line, 0.01);
+			blending.Update(loco, cars, {}, 0.01);
+		}
+		CHECK_FALSE(loco.brakes.blending.edFading);
+		forces.push_back(-loco.inductionMotor.state.maxForce);
+	}
+	return forces;
+}
+
+} // namespace
+
+TEST_CASE("consist braking: the ED brake with a lever of its own isn't handed over by time, whatever the order of the .fiz") {
+	auto const plain{definition::fiz("vectron_v1/wariant_7w")};
+	auto both{plain};
+	both.set("Blending", "EdFadeRate", 0.7);
+	// the same with the section of the blending read before the one with the lever
+	auto text{both.text()};
+	auto const start{text.find("Blending:")};
+	REQUIRE(start != std::string::npos);
+	REQUIRE(start > text.find("SplitEDPneumaticBrake"));
+	auto const end{text.find('\n', start)};
+	auto const section{text.substr(start, end - start)};
+	text.erase(start, section.size());
+	test::scratch_folder const folder{"ed_fade_split"};
+	auto const turned{definition::source(folder.write("turned.fiz", section + "\n" + text))};
+
+	auto const expected{lever_braking(plain)};
+	REQUIRE(expected.front() > 50.0);
+	REQUIRE(expected[2] > 1.0); // some of it left between Vh0 and Vh1
+	for (auto const &fading : {both, turned}) {
+		test::log_capture const log;
+		test::vehicle loco{fading};
+		REQUIRE(loco->brakes.electrodynamic.splitFromPneumatic);
+		CHECK(loco->brakes.blending.edFadeRate == 0.0);
+		CHECK(logged(log, fade_ignored));
+		CHECK(lever_braking(fading) == expected);
+	}
+	// without the lever the key stays, and nothing is logged
+	auto joint{both};
+	joint.set("Cntrl", "SplitEDPneumaticBrake", "No");
+	test::log_capture const log;
+	test::vehicle loco{joint};
+	CHECK(loco->brakes.blending.edFadeRate == 0.7);
+	CHECK_FALSE(logged(log, fade_ignored));
 }
 
 TEST_CASE("consist braking: a vehicle the blending no longer reaches has its ED brake fade with the speed again") {

@@ -96,6 +96,14 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		Genset = genset_device{};
 	}
 
+	// the ED brake with a lever of its own takes its demand from the lever, which the handing over by time doesn't lower.
+	// checked here, with the whole definition read, whatever the order of its sections
+	if (brakes.electrodynamic.splitFromPneumatic && brakes.blending.edFadeRate > 0.0)
+	{
+		WriteLog("EdFadeRate ignored: the ED brake with a lever of its own (SplitEDPneumaticBrake) fades with the speed");
+		brakes.blending.edFadeRate = 0.0;
+	}
+
 	// NOTE: legacy compatibility behaviour for vehicles without defined heating power source
 	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector && HeatingPowerSource.SourceType == TPowerSource::NotDefined)
 	{
