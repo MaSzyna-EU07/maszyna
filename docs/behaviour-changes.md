@@ -73,7 +73,7 @@ existing data.
   leaves it, as before, and not when a player who joined does. Without the entry in eu07.ini the setting was on, and is off now.
   Notices: whoever has `inactivepause yes`; hosts of a network game without the entry, whose game no longer pauses. Needs:
   `inactivepause yes` in eu07.ini for the pause; the eu07.ini of the package has `no`.
-- **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new). A side view from the model with a
+- **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new, #1342). A side view from the model with a
   transparent background, a 32-bit `.bmp` 120 pixels high (`-height`) in the scale of the ones drawn by hand, saved in
   `textures/mini` (`-output`). Without options every miniature the `textures.txt` files name and which isn't there yet;
   `-force` replaces the ones there too, `-folder pkp/303e_v1` keeps to a folder, `-consist <file>` draws the vehicles of
@@ -147,7 +147,7 @@ existing data.
   `config` block of a scenery no longer changes `fmradio.stations`, `sceneryfile` and `multiplelogs`, which only eu07.ini
   sets. Notices: authors of private sceneries which name files elsewhere on the disk. Needs: such files copied into the
   folder of the game.
-- **A link of a scenario opens a document or a web page.** The buttons of the built-in launcher made of the lines `//$f` open
+- **A link of a scenario opens a document or a web page.** (#1382) The buttons of the built-in launcher made of the lines `//$f` open
   a document from the folder of the simulator (pdf, html, txt, a picture, a text or a spreadsheet of an office), found in any
   case of its name, or an address with `http://` or `https://`. Anything else isn't opened, with a line in the log
   (`Bad link: "..."`). Notices: authors of scenarios whose link names a file of another kind. Needs: nothing.
@@ -168,7 +168,7 @@ existing data.
   the mouse there does: the right screen of the Impuls, the screen of the 218Md. Before, only the script of the screen was told of a
   tap, and these screens did nothing. The buttons on the frame beside the image, as in the Elf, aren't on the phone. Notices:
   whoever uses the "Phone / tablet" window. Needs: nothing.
-- **The window of the transcripts opens on the right side of the screen.** Before, it opened in the same place as the scenario and
+- **The window of the transcripts opens on the right side of the screen.** (#1461) Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
 - **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
@@ -548,13 +548,13 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
-- **The commands of a network session keep to their ranges.** An obstacle is deleted from the map only if it was put in from the
+- **The commands of a network session keep to their ranges.** (#1383) An obstacle is deleted from the map only if it was put in from the
   map, the weather, the clock and the moves of a consist take the values the windows of the game offer, or a little beyond them,
   and frames sent faster than the connection takes them come whole and in their order. Commands of the clients above what one
   frame can take wait for the next frames. An address of `network.server` or
   `network.client` which isn't a number of an address and a port stops the start with a text which says so. Notices: players of
   networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
-- **In a network game the players who join drive, and the host looks after the game.** A player who joined gets into the vehicles,
+- **In a network game the players who join drive, and the host looks after the game.** (#1455) A player who joined gets into the vehicles,
   drives them and works on the train as before, and may pause. The weather, the date and time, the events of the scenery (also
   by the keys of the scenery and from the map: signals, switches, obstacles, orders to the drivers of the AI), the debug mode and
   saving the state of the simulation are the host's: the server passes such commands of the others over and names each of them
@@ -563,7 +563,7 @@ existing data.
   (messages of Windows, `zmq.address`) have the rights of its player, so one which sets signals belongs on the host's machine.
   `input/commandrights.h` lists who may give each command. The version of the protocol stays. Notices: players of networked
   sessions. Needs: nothing.
-- **A WebAssembly screen has the limits of a Lua one.** Its memory goes up to 128 MB, and the image functions and the files read in
+- **A WebAssembly screen has the limits of a Lua one.** (#1383) Its memory goes up to 128 MB, and the image functions and the files read in
   one call have a limit as well (docs/script_screens_doc.md). A module over them is switched off, with the reason in the log.
   Notices: authors of WebAssembly screens. Needs: nothing.
 - **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
@@ -593,7 +593,7 @@ existing data.
   the diagnostic channel know, and only the error log told of it. `none` isn't among them any more, because it is no
   command. Notices: authors of screens.
   Needs: nothing.
-- **The mode buttons of a gamepad choose the mode of their number.** `button4 mode 1` in `eu07_input-gamepad.ini` chose
+- **The mode buttons of a gamepad choose the mode of their number.** (#1357) `button4 mode 1` in `eu07_input-gamepad.ini` chose
   mode 4, the number of the button, so a mode could only sit on the button of its own number. Notices: a file written around
   it, with the axes given the number of the button. A mode button let go before the stick also lets go of the horn or of the
   brake the stick held, which went on.
@@ -620,10 +620,11 @@ existing data.
 - **A `.fiz` with a `Trans` without both numbers of teeth gives a transmission of 1:1** (#1347), and the log tells of
   numbers out of range. Notices: vehicle authors. Needs: nothing.
 - **A load given by the scenery has its own sound and is seen as it grows** (#1345). With the commands `Load` and
-  `UnLoad` the sounds of the loading and the unloading were swapped, and the passengers seen in the compartments didn't
-  follow the amount until the next stop at a station. A vehicle which leaves before the end is no longer loading
-  (#1346): the sound stops, and doors with a time to close (`DoorStayOpen`) close after it again. Notices: players at
-  loading places. Needs: nothing.
+  `UnLoad` the sounds of the loading and the unloading were swapped, and the pieces of the load, as the passengers seen in
+  the compartments, didn't follow the amount until the next exchange at a station. The pieces of a load of another kind
+  show at once. A vehicle which leaves before the end, or gets another command, is no longer loading (#1346): the sound
+  stops, and doors with a time to close (`DoorStayOpen`) close after it again. Notices: players at loading places, and on
+  sceneries with these commands. Needs: nothing.
 - **A road vehicle which goes back in the middle of a junction returns to the road it came by** (#1364). It was put on
   the road at the other end of its way. With `world.planet yes` the ways through the junctions stay in their place
   (#1349). Notices: players on sceneries with road traffic. Needs: nothing.
@@ -635,9 +636,6 @@ existing data.
 - **A scenario starts at the minute asked for** (#1350), not one before it, and its timetables and launchers go by the
   same clock. **The date goes on past midnight**, for the sky, the black box and the screens of the cab. Notices:
   players who shift the hours of a scenario or drive through midnight. Needs: nothing.
-- **The pieces of a load follow its amount with the `Load=` and `UnLoad=` commands of a scenery** (#1369), and those of a
-  load of another kind show at once. They stayed hidden or shown until the next exchange at a station. Notices: players on
-  sceneries with these commands, by the vehicles whose load is shown in pieces. Needs: nothing.
 - **Hail in a METAR report doesn't turn a storm into a snowfall** (#1367). `GR`, `GS` and `PL` go with the rain or the
   snow of the report, and alone with the temperature. Notices: players with the live weather in summer. Needs: nothing.
 - **Past a section insulator without a power source the wires take the source of the chain** (#1365), as the editor
@@ -722,7 +720,7 @@ existing data.
 - **The first image after a snapshot is loaded without a vehicle of the player is lit right**: it was drawn before the light
   of the day was worked out, black and white, for a moment. Notices: players who load snapshots to watch the scenery.
   Needs: nothing.
-- **A saved game goes on with the AI driving the player's train when the AI drove it** ([Shift]+[Q]). Before, the player always
+- **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
   its timetable. Older saved games tell who drove too, and load the same way. Notices: players who load saved games. Needs: nothing.
@@ -730,7 +728,7 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
-- **A saved game keeps the timetable an event gave, the date and the grip of the rails.** A train given a timetable of a folder
+- **A saved game keeps the timetable an event gave, the date and the grip of the rails.** (#1380) A train given a timetable of a folder
   (`Timetable:folder/name`) while the scenery ran had none after loading, and now has it with the shift of its hours. The sun and
   the trees are those of the day of the save, also with the clocks changed since, the grip set by an event of the kind `friction`
   comes back, and an AI driver charging the brakes before it starts goes on with that. The grip is the one of the save also when
@@ -908,7 +906,7 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
-- **The game saves itself every five minutes of play**, and when it's left, to `autosave_1.snapshot`, `autosave_2.snapshot` and
+- **The game saves itself every five minutes of play** (#1381), and when it's left, to `autosave_1.snapshot`, `autosave_2.snapshot` and
   `autosave_3.snapshot` in the folder of the saved games: the oldest of the three is written over, whatever scenery it's from. The
   games the player saves are never touched. It doesn't when the player has no vehicle or its train is off the rails, in the editor, with
   `--test` or `--snapshot-at`, on a computer joined to a network game, and on the way out of a game played for less than a minute. Notices: players;
@@ -917,7 +915,7 @@ existing data.
   once in a run, so for another game the simulator closes and starts again with the list, after a question which can save the game
   first. A game which couldn't be saved then isn't left. On a computer joined to a network game both are off, and
   [Ctrl]+[Shift]+[F9] saves on the server only; before, each of the computers wrote a file. Notices: players. Needs: nothing.
-- **Saving a game no longer holds the picture until the file is written.** The state is taken between two frames, and the file is
+- **Saving a game no longer holds the picture until the file is written.** (#1386) The state is taken between two frames, and the file is
   put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The time
   the taking of the state holds the game for isn't made up for: the train goes on from where it was. The log says how long both
   took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.
@@ -1141,7 +1139,7 @@ existing data.
   simulation started at the full minute, up to 59 s behind the clock of the system; now it starts at its second, still
   behind by the time the scenery takes to load. Notices: the start against the timetable, up to 59 s later than before.
   With the time of the scenery or `scenario.time.override` nothing changes. Needs: nothing.
-- **A part of the new catenary cut off from its substation has no voltage** (this branch, `siec-odcieta-bez-pradu`). Behind an open
+- **A part of the new catenary cut off from its substation has no voltage** (#1463). Behind an open
   disconnector, or with the substation named in its chains and no feeder going into it, the vehicles got the nominal voltage of
   the chain; the editor showed it grey, with no supply, all along. Now they get 0 V. A substation with a capital letter in its name
   is found under the name the spans have (they are read in lower case); its chains counted as ones with no substation before. A net with no substation, section cabin or
@@ -1168,7 +1166,7 @@ existing data.
   short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
   authors of the new catenary (#703).
   Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
-- **A cable between two disconnectors of the catenary** (this branch, `siec-kabel-odlacznikow`). The cable of a disconnector can go to
+- **A cable between two disconnectors of the catenary** (#1464). The cable of a disconnector can go to
   another one instead of a feeder of a substation: `to cable <disconnector>` in the entry of either of the two, "Cable to" in the
   editor. The catenary at one of them then feeds that at the other while both are closed, through the resistance of the cable (its length in the plan, two aluminium
   cables of 500 mm²) and with no breaker of its own, as with a bypass cable to a side line that has no feeder; one earthed is a break and shorts its
@@ -1227,9 +1225,6 @@ existing data.
   `soundmain: [ a.wav b.wav ]` of a contactor or a coupler. One was drawn as the vehicle was loaded and played to the end
   of the run. A loop, a sound with `soundbegin:` and one given by `soundset:` keep the recording drawn at the load. A
   recording of the set which isn't there no longer silences it. Notices: players in vehicles with such sets. Needs: nothing.
-- **A vehicle loaded or unloaded by the `Load=` or `UnLoad=` command of a scenery sounds as it should** (#1369). The sound
-  of the loading was played for the unloading and the other way round. Notices: players on sceneries with these commands.
-  Needs: nothing.
 - **The sounds of the ETCS come from the cab** (#1344), not from the middle of the vehicle. Notices: players in the cab
   of the Impuls family, of the Vectrons and of one EP09. Needs: nothing.
 - **The closing sound of the motor blowers plays from its beginning** (#1370). It could start at a random
@@ -1466,8 +1461,8 @@ existing data.
   megabytes, to the cache of the user. An area filled with a distance kept has a line `clear` in its file, rows a line
   `rows`, single plants a line `points`. An older version doesn't know these lines: it shows the models as they stand, but takes
   the rows and the points for outlines of ordinary areas, and once any area in that file is changed and saved with it, the lines
-  are gone, with the areas of fewer than three points. Notices: scenery authors. Needs: nothing.
-- **Green strips along a line** (GeoTools, Green strips). The textures of the ground, the 3D grass and bushes or trees are laid
+  are gone, with the areas of fewer than three points. Notices: scenery authors. Needs: nothing. (#1476)
+- **Green strips along a line** (#1476; GeoTools, Green strips). The textures of the ground, the 3D grass and bushes or trees are laid
   along a section of a line in zones, side by side from the edge of the track bed outwards: each with its width, texture, kind of
   grass, models, transition and uneven border. The line is taken by the camera: with the km where it has a kilometrage, else along
   the tracks joined to the nearest one. Fields and other surfaces drawn by hand, roads, water, other tracks and the ground under
@@ -1485,7 +1480,7 @@ existing data.
   strip has 20000 models at most: its models are areas of the area fill with a line `plants` in their file, which an older
   version treats as the lines `rows` and `points` above. Without the two files the strips are only ground and models like any other.
   Notices: scenery authors. Needs: a scenery with a heightmap.
-- **Field photos on the scenery** (GeoTools, Field photos). A folder of photos from a phone is read, and
+- **Field photos on the scenery** (#1476; GeoTools, Field photos). A folder of photos from a phone is read, and
   each photo becomes a small camera where its EXIF says it was taken, looking the way it was taken. A click shows it in a small
   window, a double click puts the camera there with the field of view of the photo. The place, the direction, the tilt and
   the height over the ground can be corrected. Kept next to the scenery in `<scenery>.zdjecia`, with the names of the photos,
@@ -1531,6 +1526,9 @@ existing data.
   the SHP. Needs: nothing; groups moved and stop markers changed before are worth a look.
 - **A value typed for one signal no longer goes to another** (#1358), and a signal moved beside a track of a template or
   of a locked layer keeps the track which reads it. Notices: scenery authors. Needs: nothing.
+- **The bridges put in from the map leave out the roads removed in the editor** (#1492), also those whose laying was undone
+  with [Ctrl]+[Z]. A bridge could take its place, height and width from such a road. Notices: scenery authors who use
+  GeoTools. Needs: nothing.
 - **The forest data asked for TreeGenX are used** (#1360), also by the menu and with the window closed, and the trees go
   where they were asked for. Notices: whoever plants by the forest data. Needs: nothing.
 - **The number and the km of a switch can be cleared, and new or copied switch templates get a name of their own**
@@ -1580,7 +1578,7 @@ existing data.
   suspension `number`, `sign2`, `foundation_lift`; in an anchor `file`, `shift`, `number`, `foundation_lift`, `safety`; in a
   gantry `reversed`, `number`, the beam `none`. The release logs an error for them. A catenary saved without these features is
   read by it as before. Notices: authors who give such a scenery to players of the release. Needs: the next release.
-- **"Span colours by the circuit" has a colour for each feeder of a substation** (this branch, `siec-kolory-odplywow`). All that one substation
+- **"Span colours by the circuit" has a colour for each feeder of a substation** (#1465). All that one substation
   fed was in one colour, so the two sides of an open disconnector between its feeders looked connected. A section up to the busbars of the
   substations and the cabins has the colour of the feeder its current comes in by now, as on the sectioning diagrams. Notices:
   authors of catenary. Needs: nothing.
@@ -1658,6 +1656,8 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` WiperList `Angle1` .. `Angle4`, `.mmd` `animwipers: <arm>[\|<arm2>[\|<blade>]] ...` | The sweep of each wiper as given instead of every other one turned the other way; the parts of the wipers by their names in the model instead of `animwiperprefix:`. `animwipers:` needs one entry for each wiper the model animates (their count in `animations:`); with fewer, the next keyword is read as a part name. | SM42 (`wycieraczka01..04`). | feat/pneumatic-wipers |
 | load model: submodels `ciagly_00`, `ciagly_01`, ... and `ciagly_00_daleko`, ..., load name ending in `_<metres>` | A load longer than one wagon (long welded rails), laid along the coupled wagons carrying the same load and bending with the track; each wagon draws the pieces lying over it. The number at the end of the load name is the length of a bundle, without it one bundle covers the row. How the pieces are to be modelled is in `vehicle/continuousload.h`. | A rail model and the wagons carrying it (Rs). | #1034 |
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
+| `data/smokesource_*.txt` `max_particles: <n>` | The most particles one source of the smoke has at a time, 500 without the key or with a number under 1, and 8192 at most, times `gfx.smoke.fidelity`. A source which gives off more than its cap replaces its oldest ones, so a dense or a long lived smoke needs a higher cap; the particles cost time. | The templates of such smoke. | #1489 |
+| `.mmd` `internaldata:` `destinationsigntype: electronic\|printed` | The kind of the destination sign. An `electronic` one is blank without power and on a carriage left without an engine; a `printed` one shows its destination all the time, also when it is lit from behind and the light is off. Without the key a sign is electronic if its submodel gives light. Any other word is reported in `errors.txt`. | Vehicles with a printed sign lit from behind. | #1490 |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
