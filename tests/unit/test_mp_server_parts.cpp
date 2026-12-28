@@ -41,13 +41,13 @@ std::string hex(Digest const &digest)
 }
 
 // a folder of the test, gone with it
-struct Folder
+struct TestFolder
 {
 	std::filesystem::path path{std::filesystem::temp_directory_path() / ("eu07_mp_test_" + NewId())};
-	Folder() = default;
-	Folder(Folder const &) = delete;
-	Folder &operator=(Folder const &) = delete;
-	~Folder()
+	TestFolder() = default;
+	TestFolder(TestFolder const &) = delete;
+	TestFolder &operator=(TestFolder const &) = delete;
+	~TestFolder()
 	{
 		std::error_code ignored;
 		std::filesystem::remove_all(path, ignored);
@@ -143,7 +143,7 @@ TEST_CASE("mp_server: the rules of the logins and the passwords")
 
 TEST_CASE("mp_server: the accounts are kept in the files and a damaged file isn't written over")
 {
-	Folder const folder;
+	TestFolder const folder;
 	auto const hash{"000102030405060708090a0b0c0d0e0f:" + std::string(128, 'a')};
 	{
 		AccountStore store{folder.path};
@@ -172,7 +172,7 @@ TEST_CASE("mp_server: the accounts are kept in the files and a damaged file isn'
 
 TEST_CASE("mp_server: a change which can't be written isn't made")
 {
-	Folder const folder;
+	TestFolder const folder;
 	AccountStore store{folder.path};
 	// a folder in the place of the temporary file: also the user root can't write it
 	std::filesystem::create_directories(folder.path / "accounts.json.tmp");

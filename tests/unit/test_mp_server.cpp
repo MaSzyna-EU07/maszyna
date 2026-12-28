@@ -139,7 +139,7 @@ struct TestServer : Outbox, Worker
 		std::vector<Json> found;
 		for (auto const &message : std::exchange(messages[connection], {}))
 		{
-			if (message["type"] == type)
+			if (message["type"].get<std::string>() == type)
 			{
 				found.push_back(message);
 			}
