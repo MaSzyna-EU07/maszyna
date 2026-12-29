@@ -72,6 +72,7 @@ segment_data lane_path(segment_data const &Axis, double const Aside, bool const 
 // the roads ----------------------------------------------------------------------------------------------------------------
 
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
+road_node::~road_node() = default;
 float road_node::radius_() const { return 0.f; }
 void road_node::export_as_text_(std::ostream &) const { /* never written here */ }
 
@@ -91,6 +92,14 @@ bool road_node::state::lane_at(std::size_t const Lane, int const End) const
 	auto const lane{static_cast<int>(Lane)};
 	auto const &short_of{missing[End]};
 	return lane < backward ? lane >= short_of[1] : lane < backward + forward - short_of[0];
+}
+
+// no bays for the buses here: a lane is led to by the path it starts with
+bool road_table::busstop_holds(TDynamicObject const &) const { return false; }
+std::array<TTrack *, 2> road_node::bay_tracks(TTrack const *) const { return {}; }
+TTrack *road_node::lane_track_before(std::size_t const Lane, double const) const
+{
+	return lane_track(Lane, Lane >= static_cast<std::size_t>(m_state.backward) ? 0 : 1);
 }
 
 void road_node::define(state const &State)

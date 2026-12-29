@@ -957,6 +957,9 @@ class Vehicle
 		load_attributes(std::string const &Name, float const Offsetmin) : name(Name), offset_min(Offsetmin) {}
 	};
 	std::vector<load_attributes> LoadAttributes;
+	// a road vehicle of the public transport, which stops in the bays for the buses: PublicTransport of the .fiz, or without it
+	// one which takes as many passengers as a bus does
+	bool IsPublicTransport() const;
 	float const &MaxLoad() const { return maxLoad; } /*masa w T lub ilosc w sztukach - ladownosc*/
 	void SetMaxLoad(float const Value) { maxLoad = Value; }
 	double OverLoadFactor = 0.0; /*ile razy moze byc przekroczona ladownosc*/
@@ -2325,6 +2328,7 @@ class Vehicle
 	double eimicAnalog = 0;
 	double actFlowSpeed = 0.0;
 	float maxLoad = 0.f;
+	std::optional<bool> publicTransport; // PublicTransport of the .fiz, none without it
 	bool eventFlag = false;
 	int soundFlag = 0;
 	float loadAmount = 0.f;

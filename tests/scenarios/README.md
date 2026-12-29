@@ -397,7 +397,9 @@ The file is in the syntax of the scenery files: entries of the form
 scenery had and a hash of their names. Most tracks have no name and are named by their place in the scenery (`#12`),
 and one added early in a file moves the places of all after it. So where each track the snapshot names stands is in the
 entries `trackplace`, the other things named by their places are in `modelplace`, `wireplace`, `sourceplace` and
-`launcherplace`, and the events it names in `usedevent`. Loaded over a scenery which gives other numbers, the log says which
+`launcherplace`, and the events it names in `usedevent`. The orders of the
+roads for the drivers (`...order` with `...place`) aren't events of the scenery: they are looked for by their names where they stood, and
+a driver whose order isn't there looks at the road ahead anew. Loaded over a scenery which gives other numbers, the log says which
 ones differ, and what the snapshot needs is looked for: the tracks where they stood, the vehicles and the events by their
 names, a vehicle of the type it was (`type`). When one isn't there, two tracks stand in the place of one, or a new vehicle stands where one of the snapshot does, the
 snapshot isn't loaded and the log says why. Launchers, sources, wires and models without a name which aren't found are left
@@ -916,6 +918,17 @@ the crossroads, 50 m short. In `golf_td_signal_before_crossroads` the signal sta
 of the road, and the car has to stop before the crossroads. In `golf_td_signal_behind_crossroads` (fragment
 `td_road_signal_behind_crossroads.scn`) the car runs away from the crossroads and the signal is on the road before them, behind
 the car: it has to keep its speed.
+
+`berliet_td_bus_bay_queue` (fragment `td_bus_bay.scn`): two buses and a queue at a bay beside a road with room for one bus. The first
+bus stands in the bay for 60 s and goes on, the second waits for it on the lane, and the cars of a spawn point held up behind it
+stay on the road, though they stand there longer than the 15 s after which such a car is taken off. `berliet_td_bus_bay_second` is the
+same seen from the second bus, which has 60 s of its own in the bay. In `berliet_td_bus_bay_short` (fragment `td_bus_bay_short.scn`) the
+bay is the shortest one the buses drive into; a bus used to stand there for good.
+`snapshot_td_bus_bay_ahead` and `snapshot_td_bus_bay_standing` save two buses on their way to that bay, and one in it with the other
+waiting; `snapshot_td_junction_order` saves the car of `golf_td_junction_way` ahead of the junction.
+`golf_td_bus_bay_slowed` (fragment `td_bus_bay_slowed.scn`): cars with no gap between them pass a bay while the bus waits to come
+back to the lane, so they are slowed down to 20 km/h there. The car under test has to drive on at the speed of the road past the bay,
+with another bay ahead of it; the cars used to keep to 20 km/h.
 
 `golf_td_turn_to_signal` (fragment `td_road_turn_signal.scn`): a Golf turns out of a road from the side at crossroads whose main
 road is 40 m long, on a way of about 23 m, and has to stop at the signal at stop past them. The AI used to measure the crossroads
