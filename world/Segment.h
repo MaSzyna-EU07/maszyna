@@ -210,7 +210,7 @@ public:
     // how many times a path was made, for what is kept of them: the ones of a turntable are made anew as it turns
     static std::uint64_t
         revision() {
-            return s_revision.load( std::memory_order_relaxed ); }
+            return s_revision; }
     // call before Init, it sets the density of the geometry
     void
         set_uneven( bool const Uneven, int const Path = 0 ) {

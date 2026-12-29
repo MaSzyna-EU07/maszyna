@@ -39,6 +39,8 @@ gfx::far_grass_paint gfx::FarGrassPaint(int const, std::uint8_t const *, std::ar
 
 // the tracks, which aren't drawn ------------------------------------------------------------------------------------------
 
+int TTrack::s_layoutstamp{0};
+std::uint64_t TTrack::s_changestamp{0};
 double TTrack::ActiveLength() const { return 0.0; }
 void TTrack::ConnectPrevPrev(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::ConnectPrevNext(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h

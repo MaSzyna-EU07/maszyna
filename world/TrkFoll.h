@@ -164,6 +164,6 @@ public:
     TTrack *m_facingentry = nullptr; // the switch it ran onto from the points, until the vehicle takes it
     bool probe = false; // see MakeProbe()
     std::vector<Passage> *passages = nullptr;
-    mutable kept_bend m_bend;
+    mutable kept_bend m_bend; // NOSONAR: only the vehicle of the axle reads it, on one thread at a time
 };
 //---------------------------------------------------------------------------

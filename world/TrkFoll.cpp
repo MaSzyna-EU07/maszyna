@@ -548,8 +548,8 @@ glm::dvec3 TTrackFollower::UnevenBend() const {
     if( false == Global.test.enabled || Global.physics_parallelupdate || world_geometry::current_view() != nullptr ) {
         return pCurrentSegment->uneven_bend( fCurrentDistance );
     }
-    std::array<std::uint64_t, 4> const stamp { static_cast<std::uint64_t>( TTrack::layout_stamp() ), TTrack::change_stamp(), basic_event::runs(), TSegment::revision() };
-    if( m_bend.segment != pCurrentSegment.get() || m_bend.distance != fCurrentDistance || m_bend.stamp != stamp ) {
+    if( std::array<std::uint64_t, 4> const stamp { static_cast<std::uint64_t>( TTrack::layout_stamp() ), TTrack::change_stamp(), basic_event::runs(), TSegment::revision() };
+        m_bend.segment != pCurrentSegment.get() || m_bend.distance != fCurrentDistance || m_bend.stamp != stamp ) {
         m_bend = { pCurrentSegment.get(), fCurrentDistance, stamp, pCurrentSegment->uneven_bend( fCurrentDistance ) };
     }
     return m_bend.value;
