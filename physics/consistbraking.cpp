@@ -184,8 +184,12 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) ||
         Lead.brakes.emergencyValve.flow > 0)
         state.demand = state.amax * state.mass; // safety loop - full service braking
+    if (Lead.IsMainCtrlEmergencyLoop())
+        // the emergency brake position of a controller which leaves the brake pipe charged: the friction brakes without the limit of
+        // the service braking (MED_amax)
+        state.demand = std::max(state.demand, state.FmaxPN / state.massAtMaxPressure * state.mass);
     // not while the ED brake is handed over: the EP one has to give the whole demand until it comes back
-    if (Lead.ScndS && Lead.brakes.blending.edFadeTime < 0.0 &&
+    else if (Lead.ScndS && Lead.brakes.blending.edFadeTime < 0.0 &&
         Lead.Vel > Lead.inductionMotor.braking.fullSpeed && state.FmaxED > 0)
     {
         state.demand = std::min(state.LBR * state.FmaxED, state.FfulED);
@@ -285,7 +289,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
             Lead.brakes.blending.edDelayTimer = state.FrED > 0 ? -Lead.brakes.blending.edNextDelay : -Lead.brakes.blending.edFirstDelay;
         }
     }
-    if (Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB)
+    if ((Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB) || Lead.IsMainCtrlEmergencyLoop())
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) {
         state.edDemand = 0; // safety loop - without ED
         state.wantedED = 0;
@@ -361,7 +365,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
 
         saturated[i] = false;
         edShare[i] = static_cast<float>(state.FmaxED > 0 ? state.edDemand / state.FmaxED : 0);
-        vehicle->SetAnPos(Lead.ScndS && false == state.fading ? state.LBR : edShare[i]);
+        vehicle->SetAnPos(Lead.ScndS && false == Lead.IsMainCtrlEmergencyLoop() && false == state.fading ? state.LBR : edShare[i]);
         vehicle->brakes.blending.SetFading( state.fading );
         epForces[ i ] = static_cast<float>( state.pnDemand * vehicle->NAxles() ) / static_cast<float>( state.axles );
         ++i;

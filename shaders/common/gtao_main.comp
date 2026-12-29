@@ -11,9 +11,11 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-// depth of the scene at full resolution: reversed, 1 at the near plane, 0 at infinity (the sky)
+// depth of the scene at full resolution, for its size alone
 layout(KERNEL_BINDING(0, 0)) uniform sampler2D depth_tex;
 layout(KERNEL_BINDING(1, 0), r8) writeonly uniform image2D ao_target;
+// the depth of the pixels of the half size target (gtao_depth.comp): reversed, 1 at the near plane, 0 at infinity (the sky)
+layout(KERNEL_BINDING(2, 2)) uniform sampler2D half_depth_tex;
 
 KERNEL_CONSTANTS_BEGIN
 KERNEL_CONSTANT(0, mat4, inv_projection)
@@ -30,12 +32,10 @@ const float HALF_PI = 1.57079633;
 // share of the radius over which the weight of an occluder falls to nothing
 const float FALLOFF_RANGE = 0.615;
 
-// depth of the pixel of the half size target: the top left one of the four full size pixels it covers, so the
-// application (postfx_ssao_apply.frag) finds the same depth for it
+// every texel asked for is inside the target
 float half_depth(ivec2 texel)
 {
-	ivec2 full_size = textureSize(depth_tex, 0);
-	return texelFetch(depth_tex, clamp(texel * 2, ivec2(0), full_size - 1), 0).r;
+	return texelFetch(half_depth_tex, texel, 0).r;
 }
 
 vec3 view_position(ivec2 texel, float depth)

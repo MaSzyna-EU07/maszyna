@@ -285,6 +285,7 @@ class MapImport final : public editor_tool
 	void loadPools();
 	void keepPools() const;
 	void selftestArea(std::string_view What, std::istringstream &Words);
+	void selftestPools(std::string_view What, std::istringstream &Words);
 	void selftestState() const;
 
 	Host m_editor;

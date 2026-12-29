@@ -260,7 +260,7 @@ TEST_CASE("tangents: across the normal and never NaN, also where the texture run
 
 TEST_CASE("vertices at the same place: each points to the next one, as a search through all of them finds it") {
 	std::mt19937 engine{1394}; // NOSONAR: the same vertices in each run of the test
-	std::uniform_int_distribution<int> coordinate{-1, 1};
+	std::uniform_int_distribution coordinate{-1, 1};
 	gfx::vertex_array vertices;
 	for (int idx = 0; idx < 300; ++idx)
 		vertices.push_back(vertex({static_cast<float>(coordinate(engine)), 0.5f * static_cast<float>(coordinate(engine)), static_cast<float>(coordinate(engine))}, {0.f, 1.f, 0.f}, {0.f, 0.f}));

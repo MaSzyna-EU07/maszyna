@@ -696,6 +696,8 @@ void scene_walk::renderCellVehicles(scene::basic_cell const &Cell)
 			// the cab is seen from the inside
 			if (dynamic == m_shadowskipvehicle)
 				continue;
+			if ((shadowVehiclesApart != nullptr) && std::ranges::binary_search(*shadowVehiclesApart, dynamic))
+				continue;
 			Render(dynamic);
 		}
 	}

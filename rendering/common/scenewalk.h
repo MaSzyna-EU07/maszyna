@@ -823,6 +823,8 @@ class scene_walk
 	bool m_cabprobelit{false};
 	// the shadow pass draws the kept scenery part of the map of a lamp: no vehicles, and not the model of the lamp itself
 	bool m_cubescenery{false};
+	// the vehicles the shadow pass leaves out, drawn over the kept scenery of a cascade of the sun; in the order of their addresses
+	std::vector<TDynamicObject *> const *shadowVehiclesApart{nullptr};
 	TAnimModel const *m_cubeskipinstance{nullptr};
 	// the shadow pass leaves this vehicle out (the one the headlights of the map being drawn belong to), and so does the walk of the
 	// reflection mode (the vehicle of the cab, for the ray traced reflections of the vulkan renderer)

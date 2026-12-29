@@ -585,7 +585,7 @@ TDynamicObject::FindPantographCarrier() {
 
 //---------------------------------------------------------------------------
 
-int TDynamicObject::RouteWish(TTrack *tr)
+int TDynamicObject::RouteWish(TTrack const *tr) const
 { // zapytanie do AI, po którym
     // segmencie (-6..6) jechać na
     // skrzyżowaniu (tr)

@@ -1455,6 +1455,26 @@ void MapImport::selftestState() const
 		WriteLog(std::format("SELFTEST frommap remark {:.1f} {:.1f} {}", remark.at.x, remark.at.y, remark.text));
 }
 
+// what the areas are planted with, by one of the words set and plant; nothing for the other words
+void MapImport::selftestPools(std::string_view const What, std::istringstream &Words)
+{
+	if (What == "set" && m_pools.size() > 3)
+	{
+		// the group of the node bank every kind is planted with
+		int group{0};
+		Words >> group;
+		for (auto &pool : m_pools)
+			pool.models = {.kind = model_set_ref::source::nodebank, .id = group};
+	}
+	else if (What == "plant" && m_ready)
+	{
+		std::string kind;
+		std::getline(Words >> std::ws, kind);
+		if (auto const pool{std::ranges::find(m_pools, std::string_view{kind}, [](Pool const &Of) { return std::string_view{Of.kind}; })}; pool != m_pools.end())
+			fillWith(*pool);
+	}
+}
+
 editor_selftest_result MapImport::selftest(std::string const &Command, std::istringstream &Words)
 {
 	if (Command != "frommap")
@@ -1463,6 +1483,7 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 	Words >> what;
 	loadPools();
 	selftestArea(what, Words);
+	selftestPools(what, Words);
 	if (what == "read")
 	{
 		m_asked = true;
@@ -1479,21 +1500,6 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 	}
 	else if (what == "roads" && m_ready)
 		startLaying();
-	else if (what == "set" && m_pools.size() > 3)
-	{
-		// the group of the node bank every kind is planted with
-		int group{0};
-		Words >> group;
-		for (auto &pool : m_pools)
-			pool.models = {.kind = model_set_ref::source::nodebank, .id = group};
-	}
-	else if (what == "plant" && m_ready)
-	{
-		std::string kind;
-		std::getline(Words >> std::ws, kind);
-		if (auto const pool{std::ranges::find(m_pools, std::string_view{kind}, [](Pool const &Of) { return std::string_view{Of.kind}; })}; pool != m_pools.end())
-			fillWith(*pool);
-	}
 	else if (what == "water" && m_ready)
 	{
 		std::string kind;

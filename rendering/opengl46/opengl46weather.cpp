@@ -468,18 +468,15 @@ void opengl46_weather::draw_sky(glm::mat4 const &Projection, glm::mat4 const &Vi
 
 	GLboolean depthmask;
 	glGetBooleanv(GL_DEPTH_WRITEMASK, &depthmask);
-	auto const depthtest{glIsEnabled(GL_DEPTH_TEST)};
 	auto const cull{glIsEnabled(GL_CULL_FACE)};
+	// at the far end of the depth, so not over what was drawn there already
 	glDepthMask(GL_FALSE);
-	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_CULL_FACE);
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_ONE, GL_SRC_ALPHA);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	glDepthMask(depthmask);
-	if (depthtest)
-		glEnable(GL_DEPTH_TEST);
 	if (cull)
 		glEnable(GL_CULL_FACE);
 }
