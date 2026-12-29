@@ -490,7 +490,14 @@ public:
     double snow_drawn( double const Distance ) const;
     // wheels went over the track from First to Last
     void snow_driven( double const First, double const Last );
-    // changes each time wheels cleared something of the snow drawn on any of the tracks
+    DrawnSnow const &drawn_snow() const {
+        return m_snowdrawn; }
+    void drawn_snow( DrawnSnow const &Snow ) {
+        m_snowdrawn = Snow; }
+    // whether wheels cleared something of the snow drawn on the track since snow_drives() was Drives
+    bool snow_driven_since( std::uint32_t const Drives ) const {
+        return m_snowdrive > Drives; }
+    // goes up each time wheels cleared something of the snow drawn on any of the tracks
     static std::uint32_t snow_drives() {
         return m_snowdrives; }
     // the wheels of a vehicle go over the place at Distance: they take off a part of what lies on the heads of the rails
@@ -599,6 +606,7 @@ private:
     using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
     track_snow m_snow;
     DrawnSnow m_snowdrawn;
+    std::uint32_t m_snowdrive { 0 }; // snow_drives() as wheels last cleared something of it
     inline static std::uint32_t m_snowdrives { 0 };
     track_wheels m_wheels;
 // methods

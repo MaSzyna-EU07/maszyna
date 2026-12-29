@@ -395,7 +395,9 @@ class sky_occlusion
 	// comes, every second, and as the trains clear it, at once (update_track_snow())
 	std::vector<float> m_surfaces;
 	std::vector<track_ref> m_trackrefs;
-	double m_tracksnowtime{0.0};
+	std::vector<std::vector<std::uint32_t>> m_tracktexels; // of every slot those with a place on a track
+	double m_tracksnowtime{0.0}; // of the last reading of all of them
+	double m_tracksnowdriven{0.0}; // of the last reading, be it of the tracks cleared alone
 	std::uint32_t m_tracksnowdrives{0}; // TTrack::snow_drives() then
 	void update_track_snow();
 	bool track_snow_shown() const;

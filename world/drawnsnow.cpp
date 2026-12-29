@@ -11,10 +11,12 @@ http://mozilla.org/MPL/2.0/.
 #include "world/drawnsnow.h"
 
 #include <algorithm>
-#include <limits>
 
 bool DrawnSnow::Clear(double const First, double const Last, double const Brought)
 {
+	// no snow since the start, and none now
+	if (m_stretches.empty() && (Brought < STEP))
+		return false;
 	if (std::ranges::any_of(m_stretches, [First, Last, Brought](Stretch const &Other) { return (Other.from <= First) && (Other.to >= Last) && (Other.brought >= Brought - STEP); }))
 		return false;
 	Stretch cleared{First, Last, Brought};
@@ -61,7 +63,7 @@ void DrawnSnow::Restore(track_snow const &Passages)
 {
 	m_stretches.clear();
 	if (Passages.before > 0.0)
-		m_stretches.push_back({0.0, std::numeric_limits<double>::infinity(), Passages.before});
+		m_stretches.push_back({0.0, WHOLE, Passages.before});
 	if (Passages.from <= Passages.to)
 		Clear(Passages.from - 1.0, Passages.to + 1.0, Passages.now);
 }

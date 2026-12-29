@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 void TDynamicObject::snow_on_track( TTrackParam &Track ) {
 
@@ -72,13 +73,18 @@ void TDynamicObject::clear_drawn_snow( double const Distance ) {
 
     // the test mode draws nothing. with gfx.snow put on in the game, the tracks are cleared by the vehicles going over them from then on
     if( ( false == Global.physics_snow ) || ( Global.gfx_snow == 0 ) || Global.test.enabled || ( Distance == 0.0 ) || physics->OffTrack.active() ) { return; }
-    auto const reach { WheelReach( physics->BDist(), physics->ADist(), physics->Dim.L ) };
+    WheelBase const base { physics->BDist(), physics->ADist(), physics->Dim.L, physics->AxleArangement.find_first_of( "C3" ) != std::string::npos };
+    ListedWheels ahead;
+    ListedWheels behind;
+    for( auto const &axle : m_axlesounds ) {
+        ( axle.offset >= 0.0 ? ahead : behind ).Add( std::abs( axle.offset ) );
+    }
     m_wheelprobe.MakeProbe( this, &m_wheelpassages );
-    for( auto const *axle : { &Axle0, &Axle1 } ) {
+    for( auto const &[ axle, wheels ] : { std::pair { &Axle0, &ahead }, std::pair { &Axle1, &behind } } ) {
         // the tracks of the trains; the roads keep their snow as they are
         if( auto const *track { axle->GetTrack() }; ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
         m_wheelpassages.clear();
-        SweepWheels( *axle, m_wheelprobe, reach, Distance );
+        SweepWheels( *axle, m_wheelprobe, WheelReach( base, *wheels ), Distance );
         for( auto const &passage : m_wheelpassages ) {
             passage.track->snow_driven( passage.from, passage.to );
         }

@@ -1464,8 +1464,10 @@ existing data.
 - **The snow on the tracks lies right up to the wheels** (#NNN). With `gfx.snow` and `physics.snow` it was drawn gone up
   to a metre past the pivots of the bogies: short of the first wheels of a vehicle with long bogies, and past those of one
   with two axles; behind a moving one it went up to a second later, and it came back under vehicles standing for over 30 s once
-  one of them moved. Now it goes by the wheels themselves, by the metre of the maps it is drawn from, within about a tenth of
-  a second, and stays gone until more falls. Notices: players in the snow. Needs: nothing.
+  one of them moved. Now it goes by the wheels themselves, by the half a metre or the metre of the maps it is drawn from
+  (`gfx.skyvisibility`), read twenty times a second where wheels clear it (at a lower frame rate less often), and stays gone until
+  more falls; a snapshot keeps it. The wheels are where the `wheel_clatter:` of the `.mmd` has them if that agrees with the `Bd` of
+  the `.fiz`, otherwise by its `Ad`. On a switch both ways are cleared at once, as before. Notices: players in the snow. Needs: nothing.
 - **OpenGL: with a second window on another monitor (`extraviewport`) the smoke, the rain and the snow are worked out on
   the processor** (#1353), as those of the graphics card broke the picture of the main window. Notices: players with a
   second window, by simpler smoke, rain and snow. Needs: nothing.

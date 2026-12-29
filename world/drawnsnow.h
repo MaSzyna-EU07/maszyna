@@ -25,25 +25,35 @@ class DrawnSnow
 	// m of the snow brought within which it counts as the same, what the maps show of it (sky_occlusion::update_track_snow())
 	static constexpr double STEP{0.005};
 
-	// wheels went over First..Last with so much snow Brought until then. returns: whether anything was left there to clear
-	bool Clear(double First, double Last, double Brought);
-	// the snow which had been brought when wheels last went over the place at Distance, 0 where none did
-	double BroughtAt(double Distance) const;
-	// what a saved simulation knows of it: the passages of the physics, by the metre these count as cleared around them, about as far
-	// as the wheels stand from the pivots
-	void Restore(track_snow const &Passages);
-	std::size_t Count() const
-	{
-		return m_stretches.size();
-	}
+	// m to the end of any track
+	static constexpr double WHOLE{1.0e9};
 
-  private:
 	struct Stretch
 	{
 		double from{0.0};
 		double to{0.0};
 		double brought{0.0};
+		bool operator==(Stretch const &) const = default;
 	};
+
+	// wheels went over First..Last with so much snow Brought until then. returns: whether anything was left there to clear
+	bool Clear(double First, double Last, double Brought);
+	// the snow which had been brought when wheels last went over the place at Distance, 0 where none did
+	double BroughtAt(double Distance) const;
 	// along the track, none over another
+	std::vector<Stretch> const &Stretches() const
+	{
+		return m_stretches;
+	}
+	// those of a saved simulation
+	void Restore(std::vector<Stretch> const &Stretches)
+	{
+		m_stretches = Stretches;
+	}
+	// what one saved without them knows: the passages of the physics, by the metre these count as cleared around them, about as far
+	// as the wheels stand from the pivots
+	void Restore(track_snow const &Passages);
+
+  private:
 	std::vector<Stretch> m_stretches;
 };

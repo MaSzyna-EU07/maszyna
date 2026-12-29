@@ -287,6 +287,43 @@ void set_passages(record &Entry, track_snow const &Snow, track_wheels const &Whe
 		Entry.set("wheels", text_of(std::array<double, 4>{Wheels.whole, Wheels.from, Wheels.to, Wheels.touched}));
 }
 
+// the stretches one after another, three numbers each
+void set_drawn_snow(record &Entry, DrawnSnow const &Snow)
+{
+	std::vector<double> numbers;
+	for (auto const &stretch : Snow.Stretches())
+		numbers.insert(numbers.end(), {stretch.from, stretch.to, stretch.brought});
+	if (false == numbers.empty())
+		Entry.set("drawnsnow", numbers_text(numbers));
+}
+
+std::optional<DrawnSnow> read_drawn_snow(record const &Entry)
+{
+	auto const *text{Entry.find("drawnsnow")};
+	if (text == nullptr)
+		return std::nullopt;
+	auto const numbers{text_numbers(*text)};
+	std::vector<DrawnSnow::Stretch> stretches;
+	auto end{-longest};
+	for (std::size_t index{0}; index + 2 < numbers.size(); index += 3)
+	{
+		DrawnSnow::Stretch const stretch{numbers[index], numbers[index + 1], numbers[index + 2]};
+		// written so that not a number fails too
+		if (false == (stretch.from >= end && stretch.to >= stretch.from && stretch.to <= longest && stretch.brought >= 0.0 && stretch.brought <= longest))
+			break;
+		end = stretch.to;
+		stretches.push_back(stretch);
+	}
+	if (stretches.empty() || stretches.size() * 3 != numbers.size())
+	{
+		Entry.refuse("drawnsnow", "its numbers can't be read or are out of their range");
+		return std::nullopt;
+	}
+	DrawnSnow snow;
+	snow.Restore(stretches);
+	return snow;
+}
+
 std::optional<track_snow> read_track_snow(record const &Entry)
 {
 	auto const snow{read_numbers(Entry, "snow", 5, -longest, longest)};

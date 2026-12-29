@@ -3377,7 +3377,7 @@ double TTrack::snow_drawn( double const Distance ) const {
 void TTrack::snow_driven( double const First, double const Last ) {
 
     if( m_snowdrawn.Clear( std::min( First, Last ), std::max( First, Last ), simulation::Environment.weather().snow().brought() ) ) {
-        ++m_snowdrives;
+        m_snowdrive = ++m_snowdrives;
     }
 }
 
