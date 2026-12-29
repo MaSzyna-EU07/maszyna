@@ -58,6 +58,8 @@ wait 10
 expect laywait 0
 expect laypanel laid shown
 expect laid clicks 2
+# the line goes on from the end laid, however far the model of the terrain lifted the tracks
+expect laycontinue 1
 tap esc
 wait 5
 # at the station: the first point clicked before the terrain came, guessed; the terrain made under it then, the point takes its height.

@@ -141,3 +141,21 @@ TEST_CASE("scenario index: the words of the text as the parser splits them") {
 	CHECK(scenery_text::lowered("Tor_A:Event1 \xC5\xBB") == "tor_a:event1 \xC5\xBB");
 	CHECK(scenery_text::same_file("Mapa\\Tory.SCM", "mapa/tory.scm"));
 }
+
+TEST_CASE("scenario index: a scenario sharing the file of the tracks, not the scenario open, is found by that file") {
+	test::scratch_folder const folder{"scenario_index_shared"};
+	folder.write("a.scn", "include m.scm end\n");
+	folder.write("b.scn", "include m.scm end\ntrainset none t1 10 0\nendtrainset\n");
+	folder.write("c.scn", "include other.scm end\n");
+	folder.write("other.scm", "node -1 0 x memcell 0 0 0 endmemcell\n");
+	folder.write("m.scm", "node -1 0 t1 track normal 100 1.435 0.15 25 20 0 flat vis rail 6 ballast 0.2 0.5 1.1 0 0 0 0 0 0 0 0 0 0 0 0 100 0 0 endtrack\n");
+	auto const index{project::index_scenarios(folder.root(), std::string{"a.scn"} + scenery_text::map_separator + "m.scm")};
+	REQUIRE(index.scenarios.size() == 2);
+	CHECK(index.scenarios[1].scenario == "b.scn");
+	REQUIRE(index.scenarios[1].references.size() == 1);
+	CHECK(index.scenarios[1].references.front().name == "t1");
+	CHECK(index.scenarios[1].references.front().use == project::reference_use::trainset);
+	CHECK(scenery_text::is_map_file("a.scn|m.scm", "M.scm"));
+	CHECK_FALSE(scenery_text::is_map_file("a.scn|m.scm", "m.sc"));
+	CHECK_FALSE(scenery_text::is_map_file("", ""));
+}

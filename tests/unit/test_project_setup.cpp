@@ -83,3 +83,17 @@ TEST_CASE("project setup: kept in the project file as it was written, read back 
 	REQUIRE(none.project.has_value());
 	CHECK_FALSE(none.project->setup.has_value());
 }
+
+TEST_CASE("project setup: a gauge the model can't keep is left out of the record read, the ones it knows are taken") {
+	for (auto const *text : {"setup gauge 1067", "setup gauge 1435.4", "setup gauge 300", "setup gauge 0"}) {
+		CAPTURE(text);
+		auto const read{project_setup::read(std::string_view{text})};
+		REQUIRE(read.has_value());
+		CHECK(read->gauge == 1435);
+	}
+	for (auto const gauge : project_setup::gauges) {
+		auto const read{project_setup::read(std::string_view{"setup gauge " + std::to_string(gauge)})};
+		REQUIRE(read.has_value());
+		CHECK(read->gauge == gauge);
+	}
+}

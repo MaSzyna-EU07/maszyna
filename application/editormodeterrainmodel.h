@@ -90,8 +90,13 @@ class TerrainModelTool final : public editor_tool
 	// tracks laid nor around the camera, in the scenery open; the settings stay as they are for the other sceneries
 	void DeclineOffer();
 	bool IsDeclined() const { return state.declined; }
-	void SetDeclined(bool const Declined) { state.declined = Declined; }
-	// the terrain of the download area made around the camera by itself: as the settings have it, unless declined for this scenery
+	void SetDeclined(bool const Declined)
+	{
+		state.declined = Declined;
+		state.accepted = false;
+	}
+	// the terrain of the download area made around the camera by itself: as the settings have it, unless the offer was taken or
+	// declined for this scenery
 	bool IsAreaOn() const;
 	// the place picked in the terrain window: the terrain model and the orthophoto take it
 	void PlaceScenery(glm::dvec2 const &Point);
@@ -165,6 +170,7 @@ class TerrainModelTool final : public editor_tool
 		// the answer Without terrain for the scenery open: nothing of the model is made around the camera by itself, whatever the
 		// settings, which stay as they were for the other sceneries
 		bool declined{false};
+		bool accepted{false}; // the terrain of the offer taken for this scenery, whatever the settings say
 		bool follow{true}; // a track with its formation edited takes it along, the formation led anew
 		bool grown{false}; // the chunks waiting were all asked for by growing: the formations aren't made anew after them
 		bool reshape{false}; // the formations of the tracks laid anew once the chunks waiting are made, as the tracks are put onto the terrain

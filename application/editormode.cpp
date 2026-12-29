@@ -2294,6 +2294,7 @@ void editor_mode::load_orthophoto_settings()
             if (mark.north != 0.0 || mark.east != 0.0)
                 marked_origin = glm::dvec2{mark.north, mark.east};
             marked_aligned = mark.aligned;
+            config.layer = mark.layer;
         }
     }
     // //$g of the scenery file first: an origin the editor remembers for a scenery of the same name made elsewhere doesn't move it. One

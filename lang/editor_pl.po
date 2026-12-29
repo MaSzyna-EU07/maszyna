@@ -37347,6 +37347,10 @@ msgstr "koniec linii na wysokości {1} m, jej węzeł na {2} m: linia modelu zac
 msgid "the spacing in the curve at vertex {1} isn't widened by {2} mm: its transitions can't take it"
 msgstr "rozstaw w łuku przy wierzchołku {1} nie jest poszerzony o {2} mm: jego krzywe przejściowe na to nie pozwalają"
 
+#: editor/layout/layoutTurnout.cpp
+msgid "the grade line breaks under it, where no slip nor crossing is laid"
+msgstr "leży na załomie profilu, na którym nie układa się rozjazdu krzyżowego ani skrzyżowania"
+
 msgid "the curve at vertex {1} would be of a radius of {2} m alongside"
 msgstr "łuk przy wierzchołku {1} miałby obok promień {2} m"
 

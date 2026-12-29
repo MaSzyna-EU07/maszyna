@@ -3144,7 +3144,7 @@ bool editor_road::settle_crossing(road_node &Road, record &Record, level_crossin
 		return false;
 	}
 	auto const &starts{Result.starts};
-	// what goes into each stretch: the pieces before and past it keep what's outside of it, the ones inside are laid again
+	// what goes into each stretch: the pieces it reaches keep what's outside of it, the ones inside are laid again
 	std::vector<std::pair<road_node *, road_node::state>> changes;
 	std::vector<road_node::state> created;
 	std::vector<road_node *> removed;
@@ -3152,6 +3152,18 @@ bool editor_road::settle_crossing(road_node &Road, record &Record, level_crossin
 		if (false == same_state(Node->definition(), State))
 			changes.emplace_back(Node, State);
 	};
+	// what's left of the pieces by the stretches together, two of which may lie on one piece: the first part of a piece stays its road's,
+	// the others are roads of their own
+	std::vector<bool> used(chain.size(), false);
+	for (auto const &kept : level_crossing::kept_parts(Result.pieces))
+	{
+		auto const rest{part(oriented[kept.source], kept.from, kept.to)};
+		if (used[kept.source])
+			created.push_back(rest);
+		else
+			change(chain[kept.source].road, rest);
+		used[kept.source] = true;
+	}
 	for (auto const &[from, to] : Result.stretches)
 	{
 		std::vector<level_crossing::designed_piece const *> pieces;
@@ -3184,23 +3196,11 @@ bool editor_road::settle_crossing(road_node &Road, record &Record, level_crossin
 		auto const *after{pieces.back()->to < 1.0 - 1e-6 ? &oriented[last] : last + 1 < oriented.size() ? &oriented[last + 1] : nullptr};
 		std::vector<road_node *> pool;
 		for (auto index{first}; index <= last; ++index)
+		{
+			if (used[index])
+				continue;
 			pool.push_back(chain[index].road);
-		if (pieces.front()->from > 1e-6)
-		{
-			// the piece the stretch starts in keeps its part before it
-			change(chain[first].road, part(oriented[first], 0.0, pieces.front()->from));
-			pool.erase(pool.begin());
-		}
-		if (pieces.back()->to < 1.0 - 1e-6)
-		{
-			auto const rest{part(oriented[last], pieces.back()->to, 1.0)};
-			if (false == pool.empty() && pool.back() == chain[last].road)
-			{
-				change(chain[last].road, rest);
-				pool.pop_back();
-			}
-			else
-				created.push_back(rest);
+			used[index] = true;
 		}
 		std::size_t next{0};
 		for (auto const *piece : pieces)

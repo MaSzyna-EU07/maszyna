@@ -2263,10 +2263,9 @@ void TerrainModelTool::AcceptOffer()
 	// the terrain goes on under the tracks as they're laid and around the camera, also after the scenery before went without it; the
 	// model of the download area is put into the cache again if that stopped it
 	state.grow = true;
+	// for this scenery only: nobody was asked, so the settings stay as the user has them
 	state.declined = false;
-	EditorSettings.terrain_while_laying(true);
-	EditorSettings.terrain_model().area = true;
-	EditorSettings.save();
+	state.accepted = true;
 	if (nmt.prefetched().total == 0 && false == prefetched.empty())
 		nmt.prefetch(prefetched);
 }
@@ -2281,6 +2280,7 @@ void TerrainModelTool::DeclineOffer()
 	// the settings stay as they were, for the sceneries opened later
 	state.grow = false;
 	state.declined = true;
+	state.accepted = false;
 	nmt.prefetch({});
 	// nor the squares asked for meanwhile, as the aerial photos asked for them to lie on, nor the chunks waiting for them
 	nmt.cancel();
@@ -2290,7 +2290,7 @@ void TerrainModelTool::DeclineOffer()
 
 bool TerrainModelTool::IsAreaOn() const
 {
-	return false == state.declined && EditorSettings.terrain_model().area;
+	return false == state.declined && (state.accepted || EditorSettings.terrain_model().area);
 }
 
 void TerrainModelTool::RenderOfferLine()

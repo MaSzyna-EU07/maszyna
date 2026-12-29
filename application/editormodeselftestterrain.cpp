@@ -978,24 +978,24 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view 
 		auto const &model{EditorSettings.terrain_model()};
 		// as the first L in a new scenery: the line of the offer in the panel of the laying, the terrain loaded in the background where
 		// the scenery is placed, no question asked
+		auto const kept{std::pair{EditorSettings.terrain_while_laying(), model.area}};
 		if (answer == "open")
 			terrainModel->StartOffer();
 		else if (answer == "flat")
 		{
-			auto const kept{std::pair{EditorSettings.terrain_while_laying(), model.area}};
 			m_selftest.terrain_kept = std::pair{terrainModel->GrowsWhileLaying(), terrainModel->IsDeclined()};
 			terrainModel->DeclineOffer();
-			// the settings as they were: the answer is for this scenery alone
-			if (std::pair{EditorSettings.terrain_while_laying(), model.area} != kept)
-			{
-				editor_selftest::fail();
-				WriteLog("SELFTEST FAIL nmtquestion flat: the settings of the terrain changed");
-			}
 		}
 		else if (answer == "restore" && m_selftest.terrain_kept.has_value())
 		{
 			terrainModel->SetGrowsWhileLaying(m_selftest.terrain_kept->first);
 			terrainModel->SetDeclined(m_selftest.terrain_kept->second);
+		}
+		// the settings as they were: the offer and its answer are for this scenery alone
+		if (std::pair{EditorSettings.terrain_while_laying(), model.area} != kept)
+		{
+			editor_selftest::fail();
+			WriteLog("SELFTEST FAIL nmtquestion " + answer + ": the settings of the terrain changed");
 		}
 		WriteLog(format("SELFTEST nmtquestion %s: prompt %d, loading %d, terrain while laying %d, around the camera %d", answer.c_str(), terrainModel->IsOffering() ? 1 : 0, terrainModel->IsOfferLoading() ? 1 : 0, terrainModel->GrowsWhileLaying() ? 1 : 0, terrainModel->IsAreaOn() ? 1 : 0));
 		return selftest_result::handled;

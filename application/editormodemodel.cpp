@@ -411,7 +411,13 @@ void editor_mode::model_open()
 		std::replace_if(name.begin(), name.end(), [](char const C) { return C == '/' || C == '\\' || C == ':'; }, '_');
 		store = user_cache_path("scenario_index/" + name + ".txt");
 	}
-	model().index.request(folder, map, store);
+	// the files the tracks are in with the scenario's: another scenario sharing them names their tracks without including this one
+	auto &files_of_tracks{model().index_map};
+	files_of_tracks = map;
+	for (scene::layer_handle layer{2}; scene::Layers.valid(layer); ++layer)
+		if (auto const &file{scene::Layers.layer(layer)}; file.items[static_cast<std::size_t>(scene::layer_item::track)] > 0)
+			files_of_tracks += scenery_text::map_separator + file.name;
+	model().index.request(folder, files_of_tracks, store);
 	ui()->set_status(format(STR_C("Editing on the model: %zu lines, kept in the file of the tracks"), model().session.network().lines().size()));
 }
 
@@ -1366,7 +1372,7 @@ void editor_mode::model_check_users(std::vector<std::string> Names, std::functio
 		if (Go)
 			Then();
 	};
-	model().index.request(model().session.folder(), model().session.map(), model().store);
+	model().index.request(model().session.folder(), model().index_map, model().store);
 	// the index ready already: answered now
 	model_update();
 }

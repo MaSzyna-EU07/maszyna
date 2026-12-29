@@ -50,7 +50,7 @@ class include_graph
 			auto const key{scenery_text::lowered(name)};
 			if (false == seen.insert(key).second)
 				continue;
-			if (scenery_text::same_file(name, Map) || name.find("(p") != std::string::npos)
+			if (scenery_text::is_map_file(Map, name) || name.find("(p") != std::string::npos)
 				return true;
 			if (SkipTerrain && name != Root && key.find("_ter.scm") != std::string::npos)
 				continue;

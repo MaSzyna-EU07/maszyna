@@ -158,6 +158,16 @@ struct design_result
 	double largest_break{0.0};
 };
 design_result design(design_input const &Input);
+// a part of a piece of the road given left as it was, from and to its curve parameter
+struct kept_part
+{
+	std::size_t source{0};
+	double from{0.0};
+	double to{1.0};
+};
+// what's left of the pieces the stretches laid anew take a part of: before, between and past them, in the order of the road; none of a
+// piece they take whole, nor of one they don't reach
+std::vector<kept_part> kept_parts(std::vector<designed_piece> const &Pieces);
 // two tracks side by side facing each other across the road: the road goes straight between their heads, the outer panels between them
 // bent onto that line (world/RoadCrossing.h)
 using road_crossing::facing_gap;

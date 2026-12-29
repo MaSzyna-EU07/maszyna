@@ -560,3 +560,45 @@ TEST_CASE("layout turnout kinds G: the project file keeps the double switches, s
 	}
 	CHECK(project::write(*read.project) == text);
 }
+
+TEST_CASE("layout turnout kinds: over a break of the grade line a double switch keeps its tracks at the heights of the main one, a slip and a crossing are refused") {
+	for (auto const *name : {"Rpd 49E1-190-1:9/1:9", "Rkpd 60E1-190-1:9", "Skrz 49E1-1:9"}) {
+		CAPTURE(name);
+		auto const type{layout::turnout_type_of(name)};
+		REQUIRE(type.has_value());
+		auto const twofold{type->kind == turnout_kind::twofold};
+		// the break in the middle of the second part of a double switch, of the whole of the others
+		auto const at{100.0 + (twofold ? 0.5 * (type->stagger + type->length) : 0.5 * type->length)};
+		layout::model model;
+		auto broken{straight()};
+		auto const length{glm::length(broken.end - broken.start)};
+		broken.grades = {{at, broken.start.y, 2000.0}};
+		broken.end.y = broken.start.y + (length - at) * 0.004;
+		auto const laid{model.execute(broken)};
+		CAPTURE(reasons_of(laid));
+		REQUIRE(laid.done);
+		auto const made{model.execute(layout::insert_turnout{model.state().lines().begin()->first, 100.0, name, 1, 1})};
+		CAPTURE(reasons_of(made));
+		REQUIRE(made.done == twofold);
+		if (false == twofold) {
+			CHECK(reasons_of(made).find("the grade line breaks under it") != std::string::npos);
+			continue;
+		}
+		check_structure(model.state());
+		auto const &turnout{model.state().turnouts().begin()->second};
+		auto const &main{model.state().find(turnout.main)->solved};
+		auto const &main2{model.state().find(turnout.main2)->solved};
+		REQUIRE(main2.profile.size() == 3);
+		auto const main_height = [&](double const S) { return S <= main.length ? main.elevation(S) : main2.elevation(std::min(S - main.length, main2.length)); };
+		auto const &diverging{model.state().find(turnout.diverging)->solved};
+		for (double s = 0.0; s <= diverging.length; s += 1.0) {
+			CAPTURE(s);
+			CHECK(diverging.elevation(s) == doctest::Approx(main_height(s)).epsilon(1e-6));
+		}
+		auto const &diverging2{model.state().find(turnout.diverging2)->solved};
+		for (double s = 0.0; s <= diverging2.length; s += 1.0) {
+			CAPTURE(s);
+			CHECK(diverging2.elevation(s) == doctest::Approx(main_height(main.length + s)).epsilon(1e-6));
+		}
+	}
+}

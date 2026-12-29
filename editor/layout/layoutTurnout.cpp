@@ -199,6 +199,24 @@ class track_builder
 		result.end = {glm::dvec3{m_origin.x, EndHeight, m_origin.y}, m_direction, last.curvature(last.length), Cant, Grade};
 		return result;
 	}
+	// the track laid from the frame at the heights of the main track beside it: at its grade, broken where it breaks
+	solved_line finish(turnout_frame const &Frame)
+	{
+		std::vector<profile_point> breaks;
+		for (std::size_t i = 0; i + 1 < Frame.breaks.size(); ++i)
+			if (Frame.breaks[i].chainage < m_chainage - 1e-3)
+				breaks.push_back(Frame.breaks[i]);
+		if (breaks.empty())
+			return finish(Frame.position, Frame.heading, Frame.cant, Frame.grade, Frame.position.y + Frame.grade * m_chainage);
+		// the grade past the last break: of the main track up to the next one, or up to its end, which the frame keeps last
+		auto const &last{breaks.back()};
+		auto const &next{Frame.breaks[breaks.size()]};
+		auto const grade{(next.elevation - last.elevation) / (next.chainage - last.chainage)};
+		auto result{finish(Frame.position, Frame.heading, Frame.cant, Frame.grade, last.elevation + grade * (m_chainage - last.chainage))};
+		result.profile.insert(result.profile.begin() + 1, breaks.begin(), breaks.end());
+		result.end.grade = grade;
+		return result;
+	}
 
   private:
 	glm::dvec2 m_origin;
@@ -206,6 +224,23 @@ class track_builder
 	double m_chainage{0.0};
 	solved_line m_result;
 };
+
+// the breaks of the grade line of the main track run from its start or from its end, Offset on along the turnout, and its end, the last
+void add_breaks(solved_line const &Main, int const Along, double const Offset, std::vector<profile_point> &Into)
+{
+	auto points{Main.profile};
+	if (Along < 0)
+	{
+		std::ranges::reverse(points);
+		for (auto &point : points)
+			point.chainage = Main.length - point.chainage;
+	}
+	for (std::size_t i = 1; i < points.size(); ++i)
+	{
+		points[i].chainage += Offset;
+		Into.push_back(points[i]);
+	}
+}
 
 // the frame at the node the main track goes on from
 turnout_frame frame_at(network const &Network, node_id const Node, line_id const Main)
@@ -240,6 +275,7 @@ turnout_frame frame_at(network const &Network, node_id const Node, line_id const
 	result.curvature = std::abs(curvature) < kStraight ? 0.0 : curvature;
 	result.main = &solved;
 	result.main_from = result.along > 0 ? 0.0 : solved.length;
+	add_breaks(solved, result.along, 0.0, result.breaks);
 	// the curvature changing under it: on a transition curve, or across the end of one
 	result.varying = std::ranges::any_of(solved.elements, [&](element const &Each) {
 		return std::abs(Each.curvature_start - Each.curvature_end) > kStraight || std::abs(Each.curvature_start * result.along - result.curvature) > kStraight;
@@ -446,8 +482,7 @@ solved_line lay_on_transition(turnout_frame const &Frame, turnout_type const &Ty
 		result.errors.push_back(std::format("{}: no diverging track", Type.name));
 		return result;
 	}
-	auto const rise{Frame.grade * build.chainage()};
-	return build.finish(Frame.position, Frame.heading, Frame.cant, Frame.grade, Frame.position.y + rise);
+	return build.finish(Frame);
 }
 
 // why the curvature of the track changes its sign along it, empty where it doesn't: turning to the hand and the other way
@@ -588,6 +623,9 @@ bool check_layout(network const &Network, turnout const &Turnout, turnout_type c
 	// the kinds which aren't bent: their main tracks on straights, a symmetric switch at the end of a straight
 	if (auto const bent{bent_refusal(Network, Turnout, Type)}; false == bent.empty())
 		Reasons.push_back(std::format("{}: {}", name, bent));
+	// a slip and a crossing lie in one plane, their tracks crossing at one height
+	if ((kind == turnout_kind::slip || kind == turnout_kind::crossing) && main->solved.profile.size() > 2)
+		Reasons.push_back(std::format("{}: the grade line breaks under it, where no slip nor crossing is laid", name));
 	return Reasons.size() == count;
 }
 
@@ -662,7 +700,15 @@ std::string bent_refusal(network const &Network, turnout const &Turnout, turnout
 
 turnout_frame frame_of(network const &Network, turnout const &Turnout)
 {
-	return frame_at(Network, Turnout.start, Turnout.main);
+	auto result{frame_at(Network, Turnout.start, Turnout.main)};
+	// the first switch of a double one may reach past the start of the second one: on along its main track
+	auto const *second{Network.find(Turnout.main2)};
+	if (result.main == nullptr || second == nullptr || false == second->solved.valid())
+		return result;
+	// the end of the first part isn't a break: the grade goes on over it
+	result.breaks.pop_back();
+	add_breaks(second->solved, result.along, result.main->length, result.breaks);
+	return result;
 }
 
 turnout_frame second_frame_of(network const &Network, turnout const &Turnout)
@@ -765,8 +811,7 @@ solved_line lay_diverging(turnout_frame const &Frame, turnout_type const &Type, 
 		result.errors.push_back(std::format("{}: no diverging track", Type.name));
 		return result;
 	}
-	auto const rise{Frame.grade * build.chainage()};
-	return build.finish(Frame.position, Frame.heading, Frame.cant, Frame.grade, Frame.position.y + rise);
+	return build.finish(Frame);
 }
 
 laid_tracks lay_tracks(network const &Network, turnout const &Turnout, turnout_type const &Type)
