@@ -18,5 +18,5 @@ void main()
 	uint cell = gl_GlobalInvocationID.x;
 	if ((water_slots[slot].z < 0.5) || (cell >= uint(WATER_GRID * WATER_GRID)))
 		return;
-	water_cells[water_grid_base(slot) + cell] = 0u;
+	water_words[water_grid_base(slot) + cell] = 0u;
 }
