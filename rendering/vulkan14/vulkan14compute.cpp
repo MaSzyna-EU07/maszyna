@@ -289,7 +289,7 @@ bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::s
 		{
 			return false;
 		}
-		sets.push_back(m_set.layout);
+		sets.push_back(m_set.layout());
 	}
 	VkPushConstantRange const constants{VK_SHADER_STAGE_COMPUTE_BIT, 0, COMPUTE_PUSH_CONSTANTS};
 	m_layout = make_pipeline_layout(Device, sets, std::array{constants}, Name);

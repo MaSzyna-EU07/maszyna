@@ -1606,7 +1606,10 @@ jobs:
 
           # an older build can get here last, as when the approval of its signing took longer: the release of a newer commit
           # of the branch stays. One of a commit which is on the branch no more (a force push) is replaced
-          compare() { gh api "repos/$GH_REPO/compare/$1...$2" --jq .status 2>/dev/null || true; }
+          compare() {
+            local base="$1" head="$2"
+            gh api "repos/$GH_REPO/compare/$base...$head" --jq .status 2>/dev/null || true
+          }
           published="$(gh release view "$tag" --json targetCommitish --jq .targetCommitish 2>/dev/null || true)"
           if [ -n "$published" ] && [ "$(compare "$SHA" "$published")" = ahead ]; then
             case "$(compare "$published" "$BRANCH")" in

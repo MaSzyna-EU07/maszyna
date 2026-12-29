@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <future>
 #include <iterator>
+#include <thread>
 #include <utility>
 
 namespace
@@ -60,7 +61,11 @@ LoadingPicture gradientPicture()
 
 LoadingPicture ReadLoadingPicture(std::string const &name)
 {
-	return std::async(std::launch::async, &decode, name).get();
+	// on a thread of its own, waited for
+	std::packaged_task<LoadingPicture()> reading{[&name] { return decode(name); }};
+	auto picture{reading.get_future()};
+	std::jthread const reader{std::move(reading)};
+	return picture.get();
 }
 
 void LoadingScene::MakeImages(ImageMaker const maker)

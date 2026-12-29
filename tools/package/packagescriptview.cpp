@@ -343,8 +343,7 @@ void ScriptView::SetRuns(std::vector<ScriptRun> const &runs, bool const anew) {
 void ScriptView::GoToRun(std::size_t run) {
 	auto const &text{m_script.Text()};
 	for (auto place{text.find("/*\x01")}; place != std::string::npos; place = text.find("/*\x01", place + 1)) {
-		auto const mark{m_shown.MarkAt(text, place)};
-		if (false == mark.has_value() || false == mark->first->heading)
+		if (auto const mark{m_shown.MarkAt(text, place)}; false == mark.has_value() || false == mark->first->heading)
 			continue;
 		if (run-- == 0) {
 			m_cursor = place;
