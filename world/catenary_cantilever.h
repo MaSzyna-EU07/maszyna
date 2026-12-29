@@ -537,14 +537,6 @@ struct cantilever_result {
 // the reason goes to Result.warnings then
 bool solve_cantilever( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_input const &Input, cantilever_result &Result );
 
-// cantilever on a mast. Axes as in solve_cantilever (zero on the axis of the contact wires, Y horizontal towards the mast, Z up);
-// the axis of the mast lies at Y = Distance, the rail head at Z = RailHead (usually negative), the messenger wire at Messenger.
-// The attachments of the insulators come from the mountings of the mast: the heights from the scheme (the attachment of the stay follows the messenger wire when it hangs
-// higher than in the scheme), the distance from the axis from the depth of the mast at the height of the mounting and from the mounting points. The axis of the screws
-// of the mounting of the stay doesn't go over mount_max of the mast. The mast, mountings, backs, the hinge and the rod go to Result.parts too.
-bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, cantilever_result &Result );
-
 // umbrella: the second cantilever on the same mast, on its opposite side. The heights of the mountings (stay, strut, steady) counted from the
 // rail head; a mounting of the list Shared goes to the given height as a half of a two-sided mounting (without a back; the roles of Nuts get
 // the half with nuts, i.e. "twin" of the mounting). The heights computed by the solver go to Result.values as "mount.<role>".
@@ -563,6 +555,12 @@ struct cantilever_umbrella {
     // lean of the mast with its mountings towards the track [degrees], a rotation about the axis along the track through the base of the mast (rail head)
     double lean { 0.0 };
 };
+
+// cantilever on a mast. Axes as in solve_cantilever (zero on the axis of the contact wires, Y horizontal towards the mast, Z up);
+// the axis of the mast lies at Y = Distance, the rail head at Z = RailHead (usually negative), the messenger wire at Messenger.
+// The attachments of the insulators come from the mountings of the mast: the heights from the scheme (the attachment of the stay follows the messenger wire when it hangs
+// higher than in the scheme), the distance from the axis from the depth of the mast at the height of the mounting and from the mounting points. The axis of the screws
+// of the mounting of the stay doesn't go over mount_max of the mast. The mast, mountings, backs, the hinge and the rod go to Result.parts too.
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
     double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     cantilever_umbrella const &Umbrella, cantilever_result &Result );

@@ -106,15 +106,15 @@ struct catenary_solid {
 // a span whose turn hasn't come yet keeps what it has – the solids of the distance before, or none (its lines are drawn then)
 catenary_solid catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera, bool Spread = false );
 // span after a change of its neighbours (e.g. in the editor): the lines computed anew, the solids will be made anew
-void catenary_span_refresh( TTraction &Traction );
+void catenary_span_refresh( TTraction const &Traction );
 // releases the lines and the solids of a span before it is removed
-void catenary_span_release( TTraction &Traction );
+void catenary_span_release( TTraction const &Traction );
 // attaches to the solids of a span a solid from outside of it (rope of the anchoring at its end; triangles in the axes of the scenery), drawn
 // along with it from near, of steel. An empty list detaches it. false when the span isn't drawn by the type of the catenary
 // Copper - solids in the colour of the wires (cords 9811). Without a default argument: an empty vector of an incomplete type as a default argument
 // is checked by MSVC already at the declaration and doesn't compile (C2036) in files without world/catenary_network.h
 // Lines - cords as sections (pairs of points), drawn from afar in the lines of the span
-bool catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
+bool catenary_span_attach( TTraction const &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
     std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
     std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint );
 

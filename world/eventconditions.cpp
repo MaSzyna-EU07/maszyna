@@ -99,7 +99,7 @@ basic_event::event_conditions::Read( cParser &Input ) {
             test.kind = trackFree;
         }
         else if( token == "propability" || token == "probability") { //remove propability in few years after changing old scenery scripts 01.2021
-            test.kind = probability;
+            test.kind = withChance;
             Input.getTokens();
             Input >> test.probability;
         }
@@ -131,7 +131,7 @@ basic_event::event_conditions::Load( std::span<ConditionTest const> const Tests,
                 flags |= flags::track_free;
                 break;
             }
-            case test_kind::probability: {
+            case test_kind::withChance: {
                 flags |= flags::probability;
                 chance = test.probability;
                 break;

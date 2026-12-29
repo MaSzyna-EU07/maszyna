@@ -269,7 +269,7 @@ outlet_map collect_outlets( name_map<bool> &used ) {
 
 // the disconnector Name a feeder of a substation in the file File goes through: the one of that file, otherwise the first of another
 // one, as with the cables between them; catenary_disconnector_size() - none
-std::size_t disconnector_of_feeder( std::string const &Name, std::string const &File ) {
+std::size_t disconnector_of_feeder( std::string_view const Name, std::string_view const File ) {
     auto found { catenary_disconnector_size() };
     for( std::size_t index = 0; index < catenary_disconnector_size(); ++index ) {
         if( auto const *item { catenary_disconnector_get( index ) }; item == nullptr || item->name != Name ) { continue; }
@@ -404,9 +404,9 @@ void add_cable( std::size_t const A, std::size_t const B, span_numbers const &in
     if( false == cable_end_of( A, first, index, a ) || false == cable_end_of( B, second, index, b ) ) { return; }
     auto const length { std::hypot( b.place[ 0 ] - a.place[ 0 ], b.place[ 2 ] - a.place[ 2 ] ) };
     auto const resistance { length * catenary_power::current_settings().aluminium / kFeederCableSection };
-    links.push_back( { first.name + "-" + second.name, a.span, a.end, b.span, b.end, ( first.state == 0 && second.state == 0 ) ? 0 : 1, resistance } );
-    if( first.state == 2 ) { links.push_back( { first.name, b.span, b.end, a.span, a.end, 2 } ); }
-    if( second.state == 2 ) { links.push_back( { second.name, a.span, a.end, b.span, b.end, 2 } ); }
+    links.emplace_back( first.name + "-" + second.name, a.span, a.end, b.span, b.end, ( first.state == 0 && second.state == 0 ) ? 0 : 1, resistance );
+    if( first.state == 2 ) { links.emplace_back( first.name, b.span, b.end, a.span, a.end, 2 ); }
+    if( second.state == 2 ) { links.emplace_back( second.name, a.span, a.end, b.span, b.end, 2 ); }
 }
 
 // a disconnector with a cable: of the feeder which points at it, to another disconnector, or of the power source of its span
@@ -553,7 +553,10 @@ void refresh() {
         if( State().spancount == 0 && State().tractioncount == simulation::Traction.sequence().size() ) { return; }
         // spans added or removed without a report: the number doesn't agree. going through all the wires of a large scenery takes long
         // for every step, so with as many of them in the scenery as before only once in a while
-        if( State().tractioncount == simulation::Traction.sequence().size() && --State().countdue > 0 ) { return; }
+        if( State().tractioncount == simulation::Traction.sequence().size() ) {
+            --State().countdue;
+            if( State().countdue > 0 ) { return; }
+        }
         State().countdue = kCountEvery;
         std::size_t count { 0 };
         for( auto const *span : simulation::Traction.sequence() ) {
