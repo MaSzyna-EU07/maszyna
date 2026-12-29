@@ -86,6 +86,15 @@ class VergeTool final : public editor_tool
 		glm::dvec3 at{0.0};
 		std::uint32_t colour{0};
 	};
+	// the strip as it would come out, in dots over the ground
+	struct Preview
+	{
+		bool shown{true};
+		bool due{false}; // it's to be made anew
+		bool modelsWait{false}; // it has yet to show the models: the templates of the signals are being read
+		glm::dvec2 of{0.0}; // where the camera was
+		std::vector<Dot> dots;
+	};
 
 	void forgetOther();
 	void takeLine();
@@ -130,13 +139,9 @@ class VergeTool final : public editor_tool
 	std::string m_recipeName;
 	std::string m_status;
 
-	bool m_preview{true};
-	bool m_previewDue{false};
+	Preview m_preview;
 	bool m_roomDue{false};
-	bool m_modelsWait{false}; // the preview has yet to show the models: the templates of the signals are being read
-	glm::dvec2 m_previewOf{0.0}; // where the camera was
 	std::vector<track_bed::Axis> m_beds; // as the line was taken
 	Taken m_taken;
 	Taken m_tooNear;
-	std::vector<Dot> m_dots;
 };

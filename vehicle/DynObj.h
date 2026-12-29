@@ -1443,7 +1443,7 @@ public:
     template <typename UnaryFunction_>
     void for_each( CouplingSet const couplings, UnaryFunction_ const Function );
     // zapytanie do AI, po którym segmencie skrzyżowania jechać
-    int RouteWish(TTrack *tr);
+    int RouteWish(TTrack const *tr) const;
     // whether the vehicle, on the fork of a lane beside a bay for the buses or heading for it, turns into the bay
     bool TakesBay( TTrack const &Fork ) const;
     void DestinationSet(std::string const &to, std::string const &numer);

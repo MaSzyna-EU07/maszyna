@@ -250,9 +250,38 @@ std::string chooseFolder()
 
 } // namespace
 
-FieldPhotosTool::~FieldPhotosTool()
+PhotoPicture::~PhotoPicture()
 {
-	releasePicture();
+	release();
+}
+
+void PhotoPicture::release()
+{
+	if (m_texture != 0 && GfxRenderer && GfxRenderer->GetImguiRenderer() != nullptr)
+		GfxRenderer->GetImguiRenderer()->Release_Image(m_texture);
+	m_texture = 0;
+	m_size = glm::ivec2{0};
+	m_file.clear();
+}
+
+void PhotoPicture::Update(field_photos::Photo const *const Wanted)
+{
+	if (ready(m_loading))
+	{
+		auto const picture{m_loading.get()};
+		release();
+		m_file = m_loadingFile;
+		auto *renderer{GfxRenderer ? GfxRenderer->GetImguiRenderer() : nullptr};
+		if (renderer != nullptr && false == picture.rgba.empty())
+		{
+			m_texture = renderer->Create_Image(picture.rgba.data(), picture.width, picture.height, {.mipmaps = true});
+			m_size = {picture.width, picture.height};
+		}
+	}
+	if (Wanted == nullptr || m_loading.valid() || Of(*Wanted))
+		return;
+	m_loadingFile = Wanted->file;
+	m_loading = std::async(std::launch::async, [photo = *Wanted] { return field_photos::LoadPicture(photo, pictureMost); });
 }
 
 void FieldPhotosTool::SetOpen(bool const Open)
@@ -337,39 +366,9 @@ void FieldPhotosTool::finishScan()
 		keep();
 }
 
-void FieldPhotosTool::releasePicture()
-{
-	if (m_texture != 0 && GfxRenderer && GfxRenderer->GetImguiRenderer() != nullptr)
-		GfxRenderer->GetImguiRenderer()->Release_Image(m_texture);
-	m_texture = 0;
-	m_size = glm::ivec2{0};
-	m_shownFile.clear();
-}
-
-// the picture of the photo selected, read on a thread of its own, one at a time
-void FieldPhotosTool::loadPicture()
-{
-	if (ready(m_loading))
-	{
-		auto const picture{m_loading.get()};
-		releasePicture();
-		m_shownFile = m_loadingFile;
-		auto *renderer{GfxRenderer ? GfxRenderer->GetImguiRenderer() : nullptr};
-		if (renderer != nullptr && false == picture.rgba.empty())
-		{
-			m_texture = renderer->Create_Image(picture.rgba.data(), picture.width, picture.height, {.mipmaps = true});
-			m_size = {picture.width, picture.height};
-		}
-	}
-	if (m_selected >= m_photos.size() || m_loading.valid() || m_photos[m_selected].file == m_shownFile)
-		return;
-	m_loadingFile = m_photos[m_selected].file;
-	m_loading = std::async(std::launch::async, [photo = m_photos[m_selected]] { return field_photos::LoadPicture(photo, pictureMost); });
-}
-
 double FieldPhotosTool::viewOf() const
 {
-	return field_photos::FieldOfView(m_photos[m_selected].focalLength, m_size.x, m_size.y);
+	return field_photos::FieldOfView(m_photos[m_selected].focalLength, m_picture.Size().x, m_picture.Size().y);
 }
 
 glm::dvec2 FieldPhotosTool::planOf(glm::dvec2 const &Place) const
@@ -474,8 +473,8 @@ void FieldPhotosTool::update()
 	m_origin.reset();
 	if (auto const origin{georeference::scenery_origin()}; origin.has_value())
 		m_origin = glm::dvec2{origin->y, origin->x};
-	loadPicture();
-	if (m_viewDue && m_size.x > 0 && m_selected < m_photos.size() && m_photos[m_selected].file == m_shownFile)
+	m_picture.Update(m_selected < m_photos.size() ? &m_photos[m_selected] : nullptr);
+	if (m_viewDue && m_picture.Size().x > 0 && m_selected < m_photos.size() && m_picture.Of(m_photos[m_selected]))
 	{
 		if (false == m_fieldOfView.has_value())
 			m_fieldOfView = Global.FieldOfView;
@@ -633,16 +632,16 @@ void FieldPhotosTool::renderPanel()
 	{
 		renderPanelBar();
 		auto const room{ImGui::GetContentRegionAvail()};
-		if (m_photos[m_selected].file != m_shownFile)
+		if (false == m_picture.Of(m_photos[m_selected]))
 			ImGui::TextDisabled("%s", STR_C("Opening the photo..."));
-		else if (m_texture == 0)
+		else if (m_picture.Texture() == 0)
 			ImGui::TextWrapped("%s", STR_C("The photo can't be opened: it was moved, deleted or is broken. If its folder was moved, read the folder at its new place"));
 		else if (room.x > 1.0f && room.y > 1.0f)
 		{
-			auto const scale{std::min(room.x / static_cast<float>(m_size.x), room.y / static_cast<float>(m_size.y))};
-			ImVec2 const size{static_cast<float>(m_size.x) * scale, static_cast<float>(m_size.y) * scale};
+			auto const scale{std::min(room.x / static_cast<float>(m_picture.Size().x), room.y / static_cast<float>(m_picture.Size().y))};
+			ImVec2 const size{static_cast<float>(m_picture.Size().x) * scale, static_cast<float>(m_picture.Size().y) * scale};
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (room.x - size.x) * 0.5f);
-			ImGui::Image(static_cast<ImTextureID>(m_texture), size);
+			ImGui::Image(static_cast<ImTextureID>(m_picture.Texture()), size);
 		}
 	}
 	ImGui::End();
@@ -673,14 +672,14 @@ void FieldPhotosTool::renderPanelBar()
 // the photo over the middle of the view, as large as what it shows is there
 void FieldPhotosTool::drawOverPicture() const
 {
-	if (false == m_panelOpen || m_over <= 0.0f || m_texture == 0 || Global.EditorOrtho || m_selected >= m_photos.size() || m_photos[m_selected].file != m_shownFile)
+	if (false == m_panelOpen || m_over <= 0.0f || m_picture.Texture() == 0 || Global.EditorOrtho || m_selected >= m_photos.size() || false == m_picture.Of(m_photos[m_selected]))
 		return;
 	auto const &screen{ImGui::GetIO().DisplaySize};
 	auto const half = [](double const Degrees) { return std::tan(glm::radians(Degrees) * 0.5); };
 	auto const height{screen.y * static_cast<float>(half(viewOf()) / half(Global.FieldOfView / Global.ZoomFactor))};
-	auto const width{height * static_cast<float>(m_size.x) / static_cast<float>(m_size.y)};
+	auto const width{height * static_cast<float>(m_picture.Size().x) / static_cast<float>(m_picture.Size().y)};
 	ImVec2 const low{(screen.x - width) * 0.5f, (screen.y - height) * 0.5f};
-	ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())->AddImage(static_cast<ImTextureID>(m_texture), low, ImVec2(low.x + width, low.y + height), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, m_over)));
+	ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())->AddImage(static_cast<ImTextureID>(m_picture.Texture()), low, ImVec2(low.x + width, low.y + height), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, m_over)));
 }
 
 void FieldPhotosTool::renderPins()
@@ -810,7 +809,7 @@ void FieldPhotosTool::dragPin(std::size_t const Index, screen_projection const &
 
 void FieldPhotosTool::selftestState() const
 {
-	WriteLog(std::format("SELFTEST photos {} left out \"{}\" selected {} reading {} picture {}x{} over {:.2f} view {:.2f}", m_photos.size(), m_leftOut, m_selected == none ? -1 : static_cast<int>(m_selected), m_scan.valid(), m_size.x, m_size.y, m_over, Global.FieldOfView));
+	WriteLog(std::format("SELFTEST photos {} left out \"{}\" selected {} reading {} picture {}x{} over {:.2f} view {:.2f}", m_photos.size(), m_leftOut, m_selected == none ? -1 : static_cast<int>(m_selected), m_scan.valid(), m_picture.Size().x, m_picture.Size().y, m_over, Global.FieldOfView));
 	screen_projection const projection;
 	for (auto const &photo : m_photos)
 	{

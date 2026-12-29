@@ -24,6 +24,33 @@ http://mozilla.org/MPL/2.0/.
 class screen_projection; // application/editorprojection.h
 struct ImVec2;
 
+// the picture of the photo looked at: read on a thread of its own, one at a time, and kept as a texture
+class PhotoPicture
+{
+  public:
+	PhotoPicture() = default;
+	~PhotoPicture();
+	PhotoPicture(PhotoPicture const &) = delete;
+	PhotoPicture &operator=(PhotoPicture const &) = delete;
+
+	// takes the picture read, and starts reading the one of the photo Wanted (none: nullptr) where it isn't here yet
+	void Update(field_photos::Photo const *Wanted);
+	// whether it's the one of the photo, which may have been one that can't be read: there's no texture then
+	bool Of(field_photos::Photo const &Photo) const { return Photo.file == m_file; }
+	std::uint64_t Texture() const { return m_texture; }
+	// 0 without a texture
+	glm::ivec2 const &Size() const { return m_size; }
+
+  private:
+	void release();
+
+	std::future<field_photos::Picture> m_loading;
+	std::string m_loadingFile;
+	std::string m_file; // the one the texture is of, or the one which can't be read
+	std::uint64_t m_texture{0};
+	glm::ivec2 m_size{0};
+};
+
 // GeoTools, Field photos: the photos taken with a phone along the line, as pins over the scenery. A photo is looked at in a small
 // window at the bottom of the view, with the camera put where it was taken from and looking the same way; what the phone got wrong
 // is corrected by hand. Kept next to the scenery, in <scenery>.zdjecia; nothing of it goes into the scenery
@@ -40,9 +67,6 @@ class FieldPhotosTool final : public editor_tool
 	};
 
 	explicit FieldPhotosTool(Host Editor) : m_editor{std::move(Editor)} {}
-	~FieldPhotosTool() override;
-	FieldPhotosTool(FieldPhotosTool const &) = delete;
-	FieldPhotosTool &operator=(FieldPhotosTool const &) = delete;
 
 	void update() override;
 	void render_windows() override;
@@ -68,8 +92,6 @@ class FieldPhotosTool final : public editor_tool
 	void keep();
 	void startScan();
 	void finishScan();
-	void loadPicture();
-	void releasePicture();
 	void select(std::size_t Index);
 	void lookFrom(std::size_t Index);
 	void setFromCamera(std::size_t Index);
@@ -112,11 +134,7 @@ class FieldPhotosTool final : public editor_tool
 	std::string m_leftOut; // what of the folder read isn't on the list, and why
 	std::string m_status;
 
-	std::future<field_photos::Picture> m_loading;
-	std::string m_loadingFile;
-	std::string m_shownFile; // the one the texture is of, or the one which can't be read
-	std::uint64_t m_texture{0};
-	glm::ivec2 m_size{0}; // of the picture shown, 0 with none
+	PhotoPicture m_picture;
 	float m_over{0.0f}; // how much of the photo is seen over the view
 	bool m_viewDue{false}; // the field of view is to be set once the picture is there
 	std::optional<float> m_fieldOfView; // of the camera before a photo was looked through

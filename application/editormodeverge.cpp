@@ -152,7 +152,7 @@ void VergeTool::forgetOther()
 	m_line.reset();
 	m_strip.clear();
 	m_beds.clear();
-	m_dots.clear();
+	m_preview.dots.clear();
 	m_status.clear();
 }
 
@@ -163,7 +163,7 @@ void VergeTool::start(Line Of)
 	m_beds = m_editor.beds(*m_line);
 	m_taken = m_editor.taken(*m_line);
 	m_status.clear();
-	m_previewDue = true;
+	m_preview.due = true;
 	m_roomDue = true;
 }
 
@@ -171,7 +171,7 @@ void VergeTool::takeLine()
 {
 	m_strip.clear();
 	m_line.reset();
-	m_dots.clear();
+	m_preview.dots.clear();
 	auto line{m_editor.lineBy(m_editor.cameraPosition())};
 	if (false == line.has_value())
 	{
@@ -197,7 +197,7 @@ void VergeTool::takeLine()
 
 void VergeTool::open(VergeStrip const &Strip)
 {
-	m_dots.clear();
+	m_preview.dots.clear();
 	auto line{m_editor.lineBy({Strip.at.x, 0.0, Strip.at.y})};
 	if (false == line.has_value())
 	{
@@ -229,7 +229,7 @@ void VergeTool::lay()
 	if (false == laid.id.empty())
 		m_strip = std::move(laid.id);
 	m_status = std::move(laid.status);
-	m_previewDue = true;
+	m_preview.due = true;
 	WriteLog("Editor: green strips - " + m_status);
 }
 
@@ -260,7 +260,7 @@ void VergeTool::apply(VergeRecipe const &Recipe)
 	for (auto &cover : m_covers)
 		if (false == cover.material.empty() && false == m_editor.textureThere(cover.material))
 			cover.material.clear();
-	m_previewDue = true;
+	m_preview.due = true;
 	m_roomDue = true;
 }
 
@@ -294,8 +294,8 @@ void VergeTool::RenderPage()
 	renderZones();
 	renderRoom();
 	ImGui::Separator();
-	if (ImGui::Checkbox(STR_C("Show the zones on the ground##verge"), &m_preview))
-		m_previewDue = true;
+	if (ImGui::Checkbox(STR_C("Show the zones on the ground##verge"), &m_preview.shown))
+		m_preview.due = true;
 	ImGui::Checkbox(STR_C("Leave what was changed by hand##verge"), &m_keep);
 	item_tooltip("Laid again or removed, the strips leave the ground painted by hand since, and the models moved or removed. Off, those go too");
 	ImGui::BeginDisabled(false == m_line.has_value() || m_section.to <= m_section.from);
@@ -384,12 +384,12 @@ void VergeTool::renderZones()
 	if (gone.has_value())
 	{
 		m_covers.erase(m_covers.begin() + static_cast<std::ptrdiff_t>(*gone));
-		m_previewDue = true;
+		m_preview.due = true;
 	}
 	if (ImGui::Button(STR_C("Add a zone")))
 	{
 		m_covers.push_back(coverOf(3.0, 1.0, 0.5));
-		m_previewDue = true;
+		m_preview.due = true;
 	}
 }
 
@@ -403,7 +403,7 @@ void VergeTool::renderRoom()
 	changed |= ImGui::Checkbox(STR_C("Keep the signals in sight##verge"), &m_room.signals);
 	item_tooltip("No model between a signal and a train coming up to it, from as far as WTB-E10 \xC2\xA7 9 asks at least: 400 m for semaphores, 200 m for block and warning signals, 50 m for shunting and stop signals. Only for the signals whose track is known");
 	m_roomDue = m_roomDue || changed;
-	m_previewDue = m_previewDue || changed;
+	m_preview.due = m_preview.due || changed;
 	ImGui::TreePop();
 }
 
@@ -434,7 +434,7 @@ void VergeTool::renderSection()
 	changed |= ImGui::Checkbox(STR_C("Left side##verge"), &m_section.sides[1]);
 	changed |= sliderOf(STR_C("Farthest from the line##verge"), m_section.across, 5.0, 150.0, "%.0f m");
 	item_tooltip("From the axis of the line, over the other tracks beside it: at a station the strips start past the outer tracks");
-	m_previewDue = m_previewDue || changed;
+	m_preview.due = m_preview.due || changed;
 }
 
 void VergeTool::renderZone(std::size_t const Index)
@@ -453,7 +453,7 @@ void VergeTool::renderZone(std::size_t const Index)
 	// the grass which grows and the models stand in the same clumps
 	if (cover.grass == VergeCover::Grass::grown || cover.Plants())
 		changed |= renderClumps(cover);
-	m_previewDue = m_previewDue || changed;
+	m_preview.due = m_preview.due || changed;
 }
 
 void VergeTool::renderGround(VergeCover &Cover) const
@@ -525,13 +525,13 @@ void VergeTool::renderModels(VergeCover &Cover)
 		ImGui::SetNextItemWidth(130.0f);
 		ImGui::DragFloatRange2(STR_C("Scale##verge"), &Cover.models.scaleLeast, &Cover.models.scaleMost, 0.01f, 0.1f, 5.0f, "%.2f", "%.2f", ImGuiSliderFlags_AlwaysClamp);
 	}
-	m_previewDue = m_previewDue || changed;
+	m_preview.due = m_preview.due || changed;
 }
 
 void VergeTool::previewModels(verge::Strip const &Strip, glm::dvec2 const &Low)
 {
-	m_modelsWait = waitsForSignals();
-	if (m_modelsWait)
+	m_preview.modelsWait = waitsForSignals();
+	if (m_preview.modelsWait)
 		return;
 	if (m_roomDue)
 		m_tooNear = m_editor.tooNear(*m_line, m_room);
@@ -541,20 +541,20 @@ void VergeTool::previewModels(verge::Strip const &Strip, glm::dvec2 const &Low)
 		if (m_editor.modelsOf(m_covers[plant.zone].models) == 0 || m_taken(plant.at) || m_tooNear(plant.at))
 			continue;
 		if (auto const height{m_editor.height(plant.at)}; height.has_value())
-			m_dots.emplace_back(glm::dvec3{plant.at.x, *height + 0.5, plant.at.y}, IM_COL32(255, 255, 255, 255));
+			m_preview.dots.emplace_back(glm::dvec3{plant.at.x, *height + 0.5, plant.at.y}, IM_COL32(255, 255, 255, 255));
 	}
 }
 
 void VergeTool::makePreview()
 {
 	auto const camera{m_editor.cameraPosition()};
-	m_previewOf = {camera.x, camera.z};
-	m_previewDue = false;
-	m_dots.clear();
+	m_preview.of = {camera.x, camera.z};
+	m_preview.due = false;
+	m_preview.dots.clear();
 	verge::Strip const strip{m_line->axis, m_beds, m_section, shapesOf(m_covers), m_seed};
 	auto const across{static_cast<int>(2.0 * previewReach / previewStep)};
 	// on a grid of the world, so the dots stay where they are as the camera goes
-	auto const low{glm::floor((m_previewOf - previewReach) / previewStep) * previewStep};
+	auto const low{glm::floor((m_preview.of - previewReach) / previewStep) * previewStep};
 	for (int place = 0; place < across * across; ++place)
 	{
 		auto const at{low + previewStep * glm::dvec2{place % across, place / across}};
@@ -569,7 +569,7 @@ void VergeTool::makePreview()
 			continue;
 		auto const colour{zoneColours[static_cast<std::size_t>(most - shares.begin()) % zoneColours.size()]};
 		auto const alpha{static_cast<ImU32>(60.0 + 160.0 * *most)};
-		m_dots.emplace_back(glm::dvec3{at.x, *height + 0.05, at.y}, (colour & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT));
+		m_preview.dots.emplace_back(glm::dvec3{at.x, *height + 0.05, at.y}, (colour & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT));
 	}
 	if (plants())
 		previewModels(strip, low);
@@ -579,16 +579,16 @@ void VergeTool::render_windows()
 {
 	if (m_open)
 		forgetOther();
-	if (false == m_open || false == m_preview || false == m_line.has_value())
+	if (false == m_open || false == m_preview.shown || false == m_line.has_value())
 		return;
 	auto const camera{m_editor.cameraPosition()};
-	if (m_modelsWait && false == waitsForSignals())
-		m_previewDue = true;
-	if (m_previewDue || glm::distance(m_previewOf, glm::dvec2{camera.x, camera.z}) > previewMoved)
+	if (m_preview.modelsWait && false == waitsForSignals())
+		m_preview.due = true;
+	if (m_preview.due || glm::distance(m_preview.of, glm::dvec2{camera.x, camera.z}) > previewMoved)
 		makePreview();
 	screen_projection const projection;
 	auto *draw{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	for (auto const &dot : m_dots)
+	for (auto const &dot : m_preview.dots)
 	{
 		ImVec2 at;
 		if (false == projection.project(dot.at, at))
@@ -626,7 +626,7 @@ void VergeTool::selftestZone(std::istringstream &Words)
 		cover.models.group = group;
 	}
 	m_covers[index] = cover;
-	m_previewDue = true;
+	m_preview.due = true;
 }
 
 // the strips laid, the recipes and the room of the models
@@ -669,7 +669,7 @@ editor_selftest_result VergeTool::selftest(std::string const &Command, std::istr
 	else if (glm::dvec2 at{0.0}; what == "at" && Words >> at.x >> at.y)
 		WriteLog(std::format("SELFTEST verge at {:.2f} {:.2f}: {}", at.x, at.y, m_editor.describe(at)));
 	else if (what == "preview")
-		Words >> m_preview;
+		Words >> m_preview.shown;
 	else if (what == "keep" || what == "room" || what == "recipe" || what == "open" || what == "remove" || what == "check")
 		selftestStrip(what, Words);
 	else if (false == m_line.has_value())
@@ -677,7 +677,7 @@ editor_selftest_result VergeTool::selftest(std::string const &Command, std::istr
 	else if (what == "section")
 	{
 		Words >> m_section.from >> m_section.to >> m_section.sides[0] >> m_section.sides[1];
-		m_previewDue = true;
+		m_preview.due = true;
 	}
 	else if (what == "lay")
 		lay();
@@ -687,6 +687,6 @@ editor_selftest_result VergeTool::selftest(std::string const &Command, std::istr
 		WriteLog(std::format("SELFTEST verge probe {:.1f} {:.1f}: taken {} {}", station, offset, m_taken(place), m_editor.describe(place)));
 	}
 	WriteLog(std::format(R"(SELFTEST verge: line "{}" length {:.1f} section {:.1f} {:.1f} zones {} beds {} dots {} strips {} open "{}" status "{}")", m_line.has_value() ? m_line->name : "",
-	                     m_line.has_value() ? m_line->axis.station.back() : 0.0, m_section.from, m_section.to, m_covers.size(), m_beds.size(), m_dots.size(), m_editor.book()->strips.size(), m_strip, m_status));
+	                     m_line.has_value() ? m_line->axis.station.back() : 0.0, m_section.from, m_section.to, m_covers.size(), m_beds.size(), m_preview.dots.size(), m_editor.book()->strips.size(), m_strip, m_status));
 	return editor_selftest_result::handled;
 }
