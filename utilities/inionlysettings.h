@@ -62,10 +62,15 @@ class ini_only_settings
 	};
 	feedback m_feedback;
 	int m_remote_timetable_port;
-	bool m_python_enabled;
-	bool m_luascreens_enabled;
-	bool m_lua_fulllibraries;
-	bool m_wasm_enabled;
+	// the runtimes of the scripts, and the sandbox of Lua
+	struct script_runtimes
+	{
+		bool python;
+		bool luascreens;
+		bool lua_fulllibraries;
+		bool wasm;
+	};
+	script_runtimes m_scripts;
 	int m_odometer_expiry;
 	// what a test run loads
 	struct test_loading

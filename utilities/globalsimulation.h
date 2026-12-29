@@ -29,19 +29,18 @@ struct GlobalSimulation : GlobalSession {
     float FrictionWeatherFactor{ 1.f };
     bool bLiveTraction{ true };
     bool FullPhysics{ true }; // full calculations performed for each simulation step
-    bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
+    bool physics_sleepheld{ true }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
     bool physics_snow{ false }; // physics.snow: the snow lying on the tracks holds the vehicles back (TTrack::snow_at()); off (the default) as before
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
-    bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
+    bool physics_roadlod{ true }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     // road vehicles the AI drives with nobody in them go by a light model instead of the forces of the train model, see
-    // physics/roadmotion.h and TDynamicObject::roadSimpleEligible(). off by default
-    bool physics_roadsimple{ false };
-    bool physics_parallelupdate{ false }; // the update of the vehicles in stages, the movement of their physics on the threads, see vehicle_table::update_staged()
+    // physics/roadmotion.h and TDynamicObject::roadSimpleEligible()
+    bool physics_roadsimple{ true };
+    bool physics_parallelupdate{ true }; // the update of the vehicles in stages, the movement of their physics on the threads, see vehicle_table::update_staged()
     // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
-    // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off (the default, as it changes
-    // how AI trains drive; 5000 is the distance measured in the PR). see vehicle_table::update()
-    double physics_lod{ 0.0 };
+    // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off. see vehicle_table::update()
+    double physics_lod{ 5000.0 };
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
     bool bnewAirCouplers{ true };
@@ -148,7 +147,7 @@ struct GlobalSimulation : GlobalSession {
 	// physics.parallelchecks: the checks of every vehicle the update of the vehicles makes, for the pairs at the switches and the
 	// crossings, the derailments to tell and the buffer stops ahead, on the threads of performance.multithreading when the
 	// vehicles are many (vehicle/dynamic/parallelchecks.h); the results are those of one thread
-	bool physics_parallelchecks = false;
+	bool physics_parallelchecks = true;
 	bool control_coupling_engine_check = true; // no multiple-unit control between electric and diesel traction vehicles (eu07/maszyna#520)
 	int autosave_minutes{5}; // autosave: the game saves itself each that many minutes of play and when it's left, 0 for never
 };

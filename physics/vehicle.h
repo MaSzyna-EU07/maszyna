@@ -1553,8 +1553,13 @@ class Vehicle
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
-	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency)
+	// rows of the UCList of the EIMCtrlType 3, its first ones, which are the emergency brake (0 or 1): UniCtrlEmergency
+	int UniCtrlEmergencyPositions() const;
+	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency, 3 with UniCtrlEmergency)
 	bool IsMainCtrlEmergencyPos() const;
+	// whether it is in one which leaves the brake pipe charged (UniCtrlEmergency=Blending): the blending of the brakes of the consist
+	// applies the friction brake in full
+	bool IsMainCtrlEmergencyLoop() const;
 	// the master controller position sent to the coupled vehicles ("MainCtrl"), the same with and without
 	// EIMCtrlMainEmergency: the Elf's positions without the emergency brake one, which goes as the full braking
 	int MainCtrlPosForCoupled() const;
@@ -1890,6 +1895,8 @@ class Vehicle
 	physics::SupplySystems const &SupplySystemsFitted() const { return supplySystems; }
 	void SetLineCurrentLimit(double Current); // [A], 0 for no limit; of this vehicle alone, the command LineCurrentLimit is for a train
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
+	double WorkingTractionPower() const; // [kW] at the wheels, of the inverters of the vehicle which work
+	double TrainTractionPowerLimit() const; // [kW] at the wheels, the vehicle's part of TrainPmax, the largest double without it
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
 	// whether the main circuit feeds what runs on it (the converter, a compressor, the heating, the motor and resistor
 	// blowers, the traction motors): the line breaker closed, and where it closes ahead of the pantographs and holds
@@ -2067,6 +2074,8 @@ class Vehicle
 	void SetBrakesForLoad();
 	void SetDefaultBrakeDelays();
 	void FindUniversalNoPowerPosition();
+	void CheckUniversalEmergency();
+	void CheckUniversalEmergencyBrake();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
@@ -2283,6 +2292,13 @@ class Vehicle
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
+	// UniCtrlEmergency: whether the first row of the UCList is an emergency brake, and what it brakes with
+	enum class UniversalEmergency {
+		none,
+		brakePipe, // the brake pipe vented
+		blending // the friction brakes of the consist through their blending, the brake pipe left charged
+	};
+	UniversalEmergency uniCtrlEmergency{UniversalEmergency::none};
 	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
 	double aiHintLocalBrakeAccFactor{1.05};

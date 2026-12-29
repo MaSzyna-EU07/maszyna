@@ -34,6 +34,7 @@ void opengl46_ao::init()
 	};
 	try
 	{
+		depthProgram = make_compute("gtao_depth.comp");
 		m_main_program = make_compute("gtao_main.comp");
 		m_denoise_program = make_compute("gtao_denoise.comp");
 		gl::shader vertex("quad.vert");
@@ -44,6 +45,7 @@ void opengl46_ao::init()
 	{
 		// off before the viewports are made, which then have no targets for it
 		ErrorLog(std::format("ambient occlusion not available: {}", e.what()));
+		depthProgram.reset();
 		m_main_program.reset();
 		m_denoise_program.reset();
 		m_apply_program.reset();
@@ -53,7 +55,7 @@ void opengl46_ao::init()
 	m_vao = std::make_unique<gl::vao>();
 }
 
-void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Raw, opengl_texture const &Smooth, glm::mat4 const &Projection)
+void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Halfdepth, opengl_texture &Raw, opengl_texture const &Smooth, glm::mat4 const &Projection)
 {
 	if (m_denoise_program == nullptr)
 		return;
@@ -64,8 +66,14 @@ void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Raw, opengl_tex
 	auto const groups_x{static_cast<GLuint>((Raw.get_width() + GROUP_SIZE - 1) / GROUP_SIZE)};
 	auto const groups_y{static_cast<GLuint>((Raw.get_height() + GROUP_SIZE - 1) / GROUP_SIZE)};
 
-	// horizon search
+	// the depth
 	Depth.bind(0);
+	glBindImageTexture(0, Halfdepth.id, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+	depthProgram->dispatch(groups_x, groups_y);
+	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+
+	// horizon search
+	Halfdepth.bind(2);
 	glProgramUniformMatrix4fv(m_main_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
 	glProgramUniform2f(m_main_program->Handle(), 1, Global.gfx_postfx_ao_radius, Projection[0][0] * 0.5f * static_cast<float>(Raw.get_width()));
 	glProgramUniform4f(m_main_program->Handle(), 2, Projection[0][3], Projection[1][3], Projection[2][3], Projection[3][3]);

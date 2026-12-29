@@ -855,6 +855,12 @@ signal, becomes a train there and waits. In `sm42_td_shunt_next_w4` the engine, 
 signal for trains, and then by a shunting signal to the W4 of the next station: it has to stop there and wait, as the order
 given at the first station ended with the run as a train.
 
+`eu07_td_vehicle_without_length` puts an EU07 whose definition gives no length (`Dimensions:` without `L`, as when the
+`.fiz` can't find the file it includes) on a track of td.scn with an `eventall0` which runs 3 s later. The vehicle is left
+out with an error in the log, and launches no event. Before the fix it was put on the track, launched the event and was
+deleted, and the event ran with a vehicle which was gone. The physicslog is off, as the runner ends a case with one at the
+first `Bad vehicle` in the log.
+
 `sm42_td_uncouple_past_signal` (fragment `td_uncouple_past_signal.scn`) is the uncoupling of the SM42 at Debica on
 L053 poranek (step 10 of `deb_sm42_stat`) on td.scn. An SM42 with no timetable stands turned at the far end of `tor1k`,
 three wagons loaded with gravel (51 m of train) behind it towards the exit signal `stacja1_j`, which stays at stop (no
@@ -869,6 +875,12 @@ the wagons' brake application and never closed the gap: no `uncoupled` in the lo
 Now the locomotive is released, eases into the wagons and uncouples within a second. The wagons are loaded so that the
 stop leaves the gap above 0.01 m: with a coach and an empty wagon the buffers came to rest 0.009 m apart and the
 coupler let go at once.
+
+`6dg_td_uncouple_braked` is the same with a 6Dg, whose locomotive brake is a part of its master controller
+(`IntegratedLocBrake=yes`), and with the order 5 s after the stop (`vars.delay`), when the driver has already put that brake
+on, as at Baltyk Glowny in `baltyk_skm1`. The AI took the controller off braking to push the buffers in, but the lever of the
+locomotive brake still stood at full, and for that the controller was put back to braking at once: the 6Dg stood braked for
+good, 0.023 m from its wagons, and the station with it. Ordered at the stop it uncoupled before the brake came on.
 
 The `*_td_crew_*` cases (eu07/maszyna#510, fragment `td_crew.scn`) are about the crew command of a
 `putvalues` event, `Crew:<vehicle> <cab> <flags>`: cab 1 or -1 puts an AI driver in cab A or B of

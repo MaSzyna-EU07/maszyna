@@ -38,8 +38,8 @@ class opengl46_ao
 	// gfx.postfx.ao switched off
 	void init();
 	// ground truth ambient occlusion from the depth of the scene drawn with the given projection: Raw gets the result of
-	// the horizon search, Smooth the smoothed one. both half the size of Depth
-	void compute(opengl_texture &Depth, opengl_texture &Raw, opengl_texture const &Smooth, glm::mat4 const &Projection);
+	// the horizon search, Smooth the smoothed one, Halfdepth the depth of the pixels they are worked out for. all half the size of Depth
+	void compute(opengl_texture &Depth, opengl_texture &Halfdepth, opengl_texture &Raw, opengl_texture const &Smooth, glm::mat4 const &Projection);
 	// multiplies the image of the framebuffer by the occlusion. Mode: Global.gfx_postfx_ao. the viewport has to be set
 	// to the size of Depth. leaves the framebuffer bound
 	void apply(int const Mode, opengl_texture &Depth, opengl_texture &Occlusion, gl::framebuffer &Target, glm::mat4 const &Projection);
@@ -49,6 +49,7 @@ class opengl46_ao
 	std::string info_times();
 
   private:
+	std::unique_ptr<gl::program> depthProgram;
 	std::unique_ptr<gl::program> m_main_program;
 	std::unique_ptr<gl::program> m_denoise_program;
 	std::unique_ptr<gl::program> m_apply_program;
