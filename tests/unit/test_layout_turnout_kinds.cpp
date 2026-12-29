@@ -591,12 +591,14 @@ TEST_CASE("layout turnout kinds: over a break of the grade line a double switch 
 		REQUIRE(main2.profile.size() == 3);
 		auto const main_height = [&](double const S) { return S <= main.length ? main.elevation(S) : main2.elevation(std::min(S - main.length, main2.length)); };
 		auto const &diverging{model.state().find(turnout.diverging)->solved};
-		for (double s = 0.0; s <= diverging.length; s += 1.0) {
+		for (int metre = 0; metre <= diverging.length; ++metre) {
+			auto const s{static_cast<double>(metre)};
 			CAPTURE(s);
 			CHECK(diverging.elevation(s) == doctest::Approx(main_height(s)).epsilon(1e-6));
 		}
 		auto const &diverging2{model.state().find(turnout.diverging2)->solved};
-		for (double s = 0.0; s <= diverging2.length; s += 1.0) {
+		for (int metre = 0; metre <= diverging2.length; ++metre) {
+			auto const s{static_cast<double>(metre)};
 			CAPTURE(s);
 			CHECK(diverging2.elevation(s) == doctest::Approx(main_height(main.length + s)).epsilon(1e-6));
 		}

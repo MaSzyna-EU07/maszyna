@@ -791,7 +791,8 @@ TEST_CASE("layout turnouts: over a break of the grade line the diverging track g
 		auto const &main{model.state().find(turnout.main)->solved};
 		auto const &diverging{model.state().find(turnout.diverging)->solved};
 		REQUIRE(main.profile.size() == 3);
-		for (double s = 0.0; s <= diverging.length; s += 1.0) {
+		for (int metre = 0; metre <= diverging.length; ++metre) {
+			auto const s{static_cast<double>(metre)};
 			CAPTURE(s);
 			auto const beside{std::min(s, main.length)};
 			CHECK(diverging.elevation(s) == doctest::Approx(main.elevation(direction > 0 ? beside : main.length - beside)).epsilon(1e-6));
