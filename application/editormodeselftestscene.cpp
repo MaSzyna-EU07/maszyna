@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodemerge.h"
 #include "application/editormoderoad.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
@@ -555,6 +556,26 @@ editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view 
 	{
 		// "Export to .scn" of the File menu, of a scenery whose maps the packages of the world source hold
 		WriteLog(std::string{"SELFTEST exportscn: "} + (exportScn() ? "exported" : "not exported"));
+		return selftest_result::handled;
+	}
+	if (command == "merge")
+	{
+		// "merge <scenery> <name>": "Merge sceneries..." with the scenery chosen and merged under the name; "merge wait" until it is
+		// done, "merge open" the window alone
+		std::string scenery;
+		std::string name;
+		words >> scenery >> name;
+		if (scenery == "open")
+			m_merge->Open();
+		else if (scenery == "make")
+			m_merge->Merge();
+		else if (scenery == "wait")
+			return m_merge->Idle() ? selftest_result::handled : selftest_result::again;
+		else
+		{
+			m_merge->Choose(scenery);
+			m_merge->NameResult(name);
+		}
 		return selftest_result::handled;
 	}
 	if (command == "sourcecompilewait")
