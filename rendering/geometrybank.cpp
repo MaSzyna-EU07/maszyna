@@ -234,7 +234,7 @@ void calculate_tangents(vertex_array &vertices, index_array const &indices, int 
 
 std::vector<int> vertices_at_same_place( vertex_array const &Vertices, std::size_t const Count ) {
 
-    std::vector<int> next( Count, -1 );
+    std::vector next( Count, -1 );
     // the vertices ordered by their places, the ones of a place by their numbers
     std::vector<int> order;
     order.reserve( Count );

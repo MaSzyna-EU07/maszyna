@@ -731,11 +731,12 @@ bool isAttribute(std::string_view const word) {
 
 // the class of a word by how it is written
 WordClass classWritten(std::string_view const word) {
+	using enum WordClass;
 	if (word.front() == '"')
-		return WordClass::quoted;
+		return quoted;
 	if (IsNumber(word) || isHour(word))
-		return WordClass::number;
-	return isAttribute(word) ? WordClass::attribute : WordClass::other;
+		return number;
+	return isAttribute(word) ? attribute : other;
 }
 
 // the class of a word of a node by its place, from the keyword on

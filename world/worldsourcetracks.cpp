@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/worldsourcetracks.h"
+#include "utilities/functionref.h"
 
 #include <algorithm>
 #include <array>
@@ -405,7 +406,7 @@ std::string visibleCanonical(std::size_t const place, std::size_t const visible,
 // a word the game reads as a number in a way of its own (a stream, which reads "undefined" as 0), or a number with an exponent
 // (-7.62939e-005, which the record writes in its fixed form, read as a whole number otherwise), at a place where the record holds the
 // number the game reads of it: that number, as the record writes it
-std::string numberCanonical(std::vector<std::string> (*const words)(Record const &), Record const &record, std::size_t const place, std::string_view const word) {
+std::string numberCanonical(function_ref<std::vector<std::string>(Record const &)> const words, Record const &record, std::size_t const place, std::string_view const word) {
 	// a number of a template put together of a parameter and words, as its record writes it: (pN) in place of the sentinel
 	if (auto const slot{numberText(word)}; slot.has_value())
 		return world_source_record::Word(*slot);
