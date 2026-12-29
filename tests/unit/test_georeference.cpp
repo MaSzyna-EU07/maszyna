@@ -5,6 +5,7 @@
 #include "scratch.h"
 #include "utilities/Globals.h"
 
+#include <filesystem>
 #include <iterator>
 #include <string>
 
@@ -21,7 +22,7 @@ struct scenery_folder
 	scenery_folder &operator=(scenery_folder const &) = delete;
 };
 
-std::string text_of(std::string const &Name)
+std::string text_of(std::filesystem::path const &Name)
 {
 	auto const stream{georeference::SceneryStream(Name)};
 	return {std::istreambuf_iterator<char>(*stream), std::istreambuf_iterator<char>()};
@@ -32,7 +33,7 @@ std::string text_of(std::string const &Name)
 TEST_CASE("georeference: a file of the scenery is read from the folder of the scenery only, whatever the case of its name")
 {
 	test::scratch_folder const folder{"georeference_files"};
-	auto const outside{folder.write("outside.inc", "outside")};
+	std::filesystem::path const outside{folder.write("outside.inc", "outside")};
 	folder.write("scenery/Main.scn", "main");
 	folder.write("scenery/irt/part.inc", "part");
 	scenery_folder const scenery{folder.path() + "scenery/"};
@@ -54,12 +55,12 @@ TEST_CASE("georeference: a file of the scenery is read from the folder of the sc
 TEST_CASE("georeference: the scenario itself may be given by its full path")
 {
 	test::scratch_folder const folder{"georeference_scenario"};
-	auto const scenario{folder.write("elsewhere/main.scn", "//$g PUWG1992 552 720\n")};
+	std::filesystem::path const scenario{folder.write("elsewhere/main.scn", "//$g PUWG1992 552 720\n")};
 	scenery_folder const scenery{folder.path() + "scenery/"};
-	CHECK(georeference::MainFileGeoreference(scenario).grid == world_geometry::SceneryGrid::puwg1992);
+	CHECK(georeference::MainFileGeoreference(scenario.string()).grid == world_geometry::SceneryGrid::puwg1992);
 	CHECK(text_of(scenario).empty());
 	auto const before{Global.SceneryFile};
-	Global.SceneryFile = scenario;
+	Global.SceneryFile = scenario.string();
 	CHECK_FALSE(text_of(scenario).empty());
 	Global.SceneryFile = before;
 }

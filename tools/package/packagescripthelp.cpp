@@ -175,9 +175,8 @@ void ScriptHelp::addUnknown(Script const &script, std::vector<ScriptProblem> &pr
 	for (auto const &part : script.Parts()) {
 		for (auto const &[word, refers] : part.references) {
 			auto const written{unquoted(script.Word(part, word))};
-			auto const lower{Lowered(written)};
 			// the cells the game keeps itself have names of their own
-			if (false == isChecked(refers) || lower.find("(p") != std::string::npos || lower.starts_with("__simulation.") || names.contains(lower) || m_names->Find(lower) != nullptr || (m_package && m_package(lower)))
+			if (auto const lower{Lowered(written)}; false == isChecked(refers) || lower.find("(p") != std::string::npos || lower.starts_with("__simulation.") || names.contains(lower) || m_names->Find(lower) != nullptr || (m_package && m_package(lower)))
 				continue;
 			problems.emplace_back(Severity::warning, part.begin + part.words[word].begin, part.begin + part.words[word].end, std::format("nothing is called \"{}\" in the scenarios which use this file", written));
 		}

@@ -69,7 +69,7 @@ bool opengl46_renderer::Shadow_Fit(viewport_config const &Viewport, std::array<f
 	if (Global.gfx_shadow_sdsm && (unavailable == nullptr))
 	{
 		// takes in what came back
-		m_shadowfit.latest();
+		m_shadowfit.take_newest();
 	}
 	return m_shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, sunCascades.State());
 }

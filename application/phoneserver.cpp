@@ -620,7 +620,7 @@ PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::stri
 		std::string reasons;
 		for (auto const &reason : impl->rejected)
 			reasons += (reasons.empty() ? "" : "; ") + reason;
-		throw std::runtime_error{reasons};
+		throw NoFreePort{reasons};
 	}
 	impl->port = impl->acceptor.local_endpoint().port();
 	impl->Accept();

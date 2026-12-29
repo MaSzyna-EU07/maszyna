@@ -1,0 +1,96 @@
+// Newag E6MST "Dragon 2" (ET43) on 3 kV DC: the physics file proposed for the SVN, for the keys of docs/dragon-physics.md. The
+// 25 kV AC system isn't in it. D2: the operating manual of the E6MST (NS/E6/3761/19, 2021); D1: the operating manual of the E6ACT (DTR
+// 015920-3, volume 2, 2013).
+// The pages are those of the PDF. t: from the text, c: read off a curve, w: worked out from those, a: assumed.
+// Not in it: Load:, LightsList: and ffList:, which go with the model and the sounds.
+
+
+// M t D2 p. 26; Vmax, PWR t D2 p. 24; Mred w from AIM; SandCap w: the volumes of D2 p. 408 at 1.5 t/m3 (a). AutoSand t D2 p. 182: no sand
+// by itself
+Param. Category=train M=118000 Mred=10650 Vmax=120 PWR=5000 SandCap=790 AutoSand=No
+// L, H, W t D2 p. 24; Cx w from the resistance of the locomotive, D2 p. 33
+Dimensions: L=20.34 H=4.265 W=3.075 Cx=0.511
+// D t D2 p. 26; Rmin (and Axle) t D2 p. 24; Ad t D2 p. 47; Bd c D2 p. 47: off its drawing; AIM a: 230 kg m2 a wheelset and 20 a rotor;
+// Tw a: the normal gauge
+Wheels: D=1.250 AIM=4160 Tw=1.435 Axle=Co'Co' Ad=3.90 Bd=10.30 Rmin=150 BearingType=Roll AdhesionModel=Polach
+// SpeedMuA, SpeedMuB, SpeedMuC a: as the E6ACT's, 0.25 + 7.5/(100 + 2v), D1 p. 10
+Polach: SpeedMuA=0.25 SpeedMuB=3.75 SpeedMuC=50
+// FmaxC t D2 p. 29: the coupler; kB, DmaxB, FmaxB, kC, DmaxC, beta, AllowedFlag a
+BuffCoupl. CType=Screw kB=9200 DmaxB=0.105 FmaxB=1000 kC=5300 DmaxC=0.15 FmaxC=1350 beta=0.6 AllowedFlag=39
+
+// MaxBP t D2 p. 214; BCM w to give 102 kN, t D2 p. 190, with that; MaxLBP a: as MaxBP; NBpA, BCN, BCR, BCD, BSA, BRE a; BCS w: the
+// cylinders push from 0.3 bar (a). HiPP t D2 p. 110; LoPP t D2 p. 109; Vv, BVV t D2 p. 116; MinCP, MaxCP, MinCP2 t D2 p. 113;
+// CompressorSpeed w: one compressor of 2000 l/min, D2 p. 27. UBB1 (the overcharge), UBB2 (the releaser), UBB3 (the limit of the
+// electrodynamic brake, D2 p. 190): the functions t, the numbers of the buttons a. EmergencyCutsOffHandle w: an emergency braking
+// empties the pipe, D2 p. 377-378; LPOff, HandlePipeUnlockPos t D2 p. 382: filled again from RP or REL only, held up to 4.5 bar; LPOn a
+Brake: BrakeValve=EStED NBpA=4 BM=Disk2 MaxBP=2.9 MaxLBP=2.9 BCN=12 BCR=0.100 BCD=0.03 BCS=0.942 BSA=0 BCM=4.057 BRE=0.95 HiPP=5.0 LoPP=3.4 Vv=1.000 BVV=200 MinCP=8.3 MaxCP=10.2 CompressorSpeed=0.0305 CompressorPower=Converter UBB1=8 UBB2=1 UBB3=64 MinCP2=7.5 EmergencyCutsOffHandle=Yes LPOn=3.0 LPOff=4.5 HandlePipeUnlockPos=0
+// MBF w: 58 kN, to hold on 45 per mille with 2 % over, a: as the E6ACT's, though on every
+// wheelset (t D2 p. 26) and there on four; the game counts Mred into the weight. Volume, MaxSP, ResetP, MinFP, PressOff, PressOn,
+// ValveOnArea, ValveOffArea, MTC a
+SpringBrake: Volume=10 MBF=3.97 MaxSP=5.5 ResetP=4.8 MinFP=4.5 PressOff=4.5 PressOn=4.0 ValveOnArea=0.0002 ValveOffArea=0.0005 MTC=4
+
+// HGDP1 w: 5.4 bar in the filling position, D2 p. 211; OMP (by hand), OMPAuto (after a braking) t D2 p. 110; BPFillRate w: 3.5 to 4.9 bar in
+// 5 s, D2 p. 110; OPD a. InactiveCabFlag w: a cab switched off brakes as in an emergency, D2 p. 215. BDelay1, BDelay2, BDelay3, BDelay4 a:
+// the middle of the ranges of UIC 540; DBPN, MCPN a: the real levers have no steps; SCPN w from VelStep; EIMCtrlType, MaxTachoSpeed a; PantAutoValve
+// t D2 p. 64. BCPN and the table: the positions t D2 p. 211-212, their pressures t D2 p. 109-110, the other numbers of it a
+Cntrl. BrakeSystem=Pneumatic BCPN=3 BDelay1=17 BDelay2=4 BDelay3=50 BDelay4=22 BrakeDelays=GP BrakeOpModes=PN ASB=Automatic BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes SplitEDPneumaticBrake=Yes DBPN=10 HAO=No HMO=No HGDP1=0.4 OMP=0.4 OPD=0.002 OMPAuto=0.2 BPFillRate=0.28 MCPN=10 SCPN=24 AutoRelay=No InactiveCabFlag=1 EIMCtrlType=0 ConverterStart=Automatic PantCompressorStart=Mixed PantAutoValve=Yes MaxTachoSpeed=140
+-1 0.5 -1 12 Pneumatic
+0 0.5 -1 4 Pneumatic
+1 0.5 -1 4 Pneumatic
+2 0.34 -1 4 Pneumatic
+3 0 -1 8 Pneumatic
+
+// AwareDelay, AwareMinSpeed, SoundSignalDelay, EmergencyBrakeDelay t D2 p. 289
+Security: AwareSystem=Active,CabSignal AwareDelay=60 AwareMinSpeed=10 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 CabDependent=Yes RadioStop=Yes
+
+// ImaxHi w: the AI sands from 3/4 of it, which is 5 % (a) over the 415 A the game takes for the full force
+Circuit: ImaxHi=580
+
+// LMaxVoltage t D2 p. 30; LMaxCurrent a
+Light: Light=Generator LGeneratorEngine=ElectricInductionMotor LMaxVoltage=24 LMaxCurrent=100
+
+// MaxVoltage c D2 p. 363; MinV t D2 p. 364, InsetV a: as MinV; MaxCurrent, MaxH, MinPress t D2 p. 29; CollectorsNo, PhysicalLayout, MinH, CSW,
+// MaxPress a
+Power: EnginePower=CurrentCollector CollectorsNo=2 PhysicalLayout=3 PantType=WBL85 MinH=0.3 MaxH=2.65 CSW=1.6 MaxVoltage=4000 MaxCurrent=2200 MinV=2000 InsetV=2000 OverVoltProt=No MinPress=4.5 MaxPress=6.0
+
+// Trans t D2 p. 28: 4.81; Volt t D2 p. 25; InvNo t D2 p. 25: an inverter for each motor; F0, a1, Pmax c D2 p. 33, the short-time curve; Fh,
+// Vh0, Vh1 t D2 p. 210; Ph w from the curve of D2 p. 34. The motor: Uzmax t D2 p. 28; cfu, fcfu w from 2150 V at 1299 rpm, D2 p. 28; cim w
+// from an efficiency of 0.94 (a); dfic, dfmax w from the rating with a slip of 0.5 Hz and a pull-out moment of 2.2 (a). Uzh a: as
+// Uzmax; p a; icif a; DU, I0, abed a; Imax w: the full power at 3 kV. EDInverterLoss c D2 p. 34: half the inverters give half
+// the curve; EDLimitPN t D2 p. 190; EDEmergencyOff a: D2 p. 215 has only the valves on the desk open the line breaker, the E6ACT's
+// manual has the brake off; at 3.0 bar a
+Engine: EngineType=ElectricInductionMotor Trans=100:481 Volt=3000 p=2 cfu=49.09 fcfu=49.09 cim=14.22 dfic=826 dfmax=1.1 icif=0.665 Uzmax=2150 Uzh=2150 DU=20 I0=20 F0=409.9 a1=0.828 Pmax=4794 Imax=1776 Fh=150 Ph=3670 Vh0=5 Vh1=7 abed=1 InvNo=6 EDInverterLoss=Proportional EDEmergencyOff=3.0 EDLimitPN=102
+
+// c D2 p. 33: km/h, kW at the wheels
+PmaxList:
+0 4794
+98 4794
+100 4735
+104 4696
+108 4741
+112 4680
+116 4644
+120 4615
+END-PML
+
+// c D2 p. 34: km/h, kN at the wheels; under 66 km/h the 150 kN of the text (Fh) come first
+EDFList:
+0 154.6
+60 154.6
+80 139.7
+100 124.9
+120 110.0
+END-EDF
+
+// c D2 p. 363: V, the share of the power
+PvsU:
+2000 0
+2700 0.9
+3000 1
+3900 1
+4000 0
+END-PVU
+
+// VelStep t D2 p. 142; MaxVel t D2 p. 24; SpeedCtrlDelay, InitPwr, MaxPwrVel, StartVel, PwrStep, MinPwr, MaxPwr, MinVel, Offset, kPpos, kPneg,
+// kIpos, kIneg, PowerUpSpeed, PowerDownSpeed a
+SpeedControl: SpeedCtrl=Yes SpeedCtrlDelay=0.5 OverrideManual=No BrakeIntervention=No InitPwr=1.0 MaxPwrVel=-1 StartVel=-1 VelStep=5 PwrStep=0.01 MinPwr=0.0 MaxPwr=1.0 MinVel=0 MaxVel=120 Offset=0 kPpos=0.2 kPneg=0.2 kIpos=0.02 kIneg=0.02 PowerUpSpeed=0.25 PowerDownSpeed=0.5

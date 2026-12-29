@@ -148,7 +148,7 @@ bool isNamed(std::string_view const file, std::string_view const name) {
 	auto const path{world_source_record::Lowered(file)};
 	auto const last{path.find_last_of("/\\")};
 	auto const own{std::string_view{path}.substr(last == std::string::npos ? 0 : last + 1)};
-	return path == name || own == name || own.substr(0, own.rfind('.')) == name;
+	return path == name || own == name || (own.rfind('.') == name.size() && own.starts_with(name));
 }
 
 } // namespace

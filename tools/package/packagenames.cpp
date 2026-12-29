@@ -107,7 +107,8 @@ void readNode(Words &words, FileNames &names) {
 	}
 	if (end.empty())
 		return;
-	for (auto word{words.Next()}; false == word.empty(); word = words.Next()) {
+	auto word{words.Next()};
+	while (false == word.empty()) {
 		auto const lower{Lowered(word)};
 		if (lower == end)
 			return;
@@ -116,6 +117,7 @@ void readNode(Words &words, FileNames &names) {
 			std::string circuit{words.Next()};
 			names.defined.emplace_back(std::move(circuit), "isolated circuit", words.Line());
 		}
+		word = words.Next();
 	}
 }
 
@@ -269,9 +271,11 @@ std::vector<std::string> scenariosWith(Files &files, std::string const &file, st
 
 // whether the events of one name are joined, as the settings of the scenario say
 void readConfig(Words &words, FileNames &names) {
-	for (auto each{words.Next()}; false == each.empty() && Lowered(each) != "endconfig"; each = words.Next()) {
+	auto each{words.Next()};
+	while (false == each.empty() && Lowered(each) != "endconfig") {
 		if (Lowered(each) == "joinduplicatedevents")
 			names.joinsEvents = words.Next() != "0";
+		each = words.Next();
 	}
 }
 
@@ -284,9 +288,9 @@ FileNames ReadNames(std::string_view const text) {
 		for (auto word{words.Next()}; false == word.empty() && Lowered(word) != end;)
 			word = words.Next();
 	}};
-	for (auto word{words.Next()}; false == word.empty(); word = words.Next()) {
-		auto const keyword{Lowered(word)};
-		if (keyword == "node")
+	auto word{words.Next()};
+	while (false == word.empty()) {
+		if (auto const keyword{Lowered(word)}; keyword == "node")
 			readNode(words, names);
 		else if (keyword == "event" || keyword == "isolated") {
 			auto const event{keyword == "event"};
@@ -301,6 +305,7 @@ FileNames ReadNames(std::string_view const text) {
 			for (auto each{words.Next()}; false == each.empty() && Lowered(each) != "end"; each = words.Next())
 				included.parameters.emplace_back(each);
 		}
+		word = words.Next();
 	}
 	return names;
 }
@@ -352,11 +357,13 @@ SceneryNames ReadSceneryNames(fs::path const &folder, std::string const &file, s
 }
 
 fs::path SceneryFolderOfFile(fs::path const &file) {
-	for (auto folder{file.parent_path()}; folder.has_relative_path() && folder != folder.parent_path(); folder = folder.parent_path()) {
+	auto folder{file.parent_path()};
+	while (folder.has_relative_path() && folder != folder.parent_path()) {
 		if (folder.filename() == "source")
 			return folder.parent_path();
 		if (Lowered(PathText(folder.filename())) == "scenery")
 			return folder;
+		folder = folder.parent_path();
 	}
 	return {};
 }
@@ -373,7 +380,8 @@ std::vector<NameUse> FindNameUses(fs::path const &folder, std::vector<std::strin
 			continue;
 		Words words{*text};
 		std::string before;
-		for (auto word{words.Next()}; false == word.empty() && uses.size() < most; word = words.Next()) {
+		auto word{words.Next()};
+		while (false == word.empty() && uses.size() < most) {
 			auto lower{Lowered(word)};
 			// not where an event of the name is defined, and a line once
 			if (lower == wanted && before != "event" && (uses.empty() || uses.back().file != file || uses.back().line != words.Line())) {
@@ -385,6 +393,7 @@ std::vector<NameUse> FindNameUses(fs::path const &folder, std::vector<std::strin
 				uses.emplace_back(file, words.Line(), std::move(line));
 			}
 			before = std::move(lower);
+			word = words.Next();
 		}
 	}
 	return uses;

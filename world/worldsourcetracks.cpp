@@ -969,7 +969,7 @@ std::string readKeyed(Words &words, std::span<std::string_view const> const keys
 
 // the entries of a list of a part each, as their words and the members they take say; Optional: the members of a part read by its own
 // reader in place of readPowerPart() (the settings of a lamp, the pole and the anchor of a point), which gives its failure
-using PowerOptional = std::string (*)(Words &words, std::size_t part, Group &group);
+using PowerOptional = function_ref<std::string(Words &words, std::size_t part, Group &group)>;
 std::string readPowerParts(Words &words, std::span<std::string_view const> const parts, std::span<std::string_view const> const takes,
                            std::span<Field const> const members, PowerOptional const optional, Value &list) {
 	std::string word;

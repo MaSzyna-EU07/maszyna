@@ -80,6 +80,7 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 	extract_value(vmax, "Vmax", line, "0");
 	extract_value(Power, "PWR", line, "0");
 	extract_value(SandCapacity, "SandCap", line, "0");
+	extract_value(sandsBySlip, "AutoSand", line, "");
 	extract_value(trainHeating.config.power, "HeatingP", line, "0");
 	extract_value(LightPower, "LightP", line, "0");
 
@@ -347,6 +348,7 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	*/
 	extract_value(air.compressor.config.minPressure, "MinCP", line, "");
 	extract_value(air.compressor.config.maxPressure, "MaxCP", line, "");
+	physics::fiz::ReadNotNegative(air.compressor.config.secondPressure, "MinCP2", line);
 	extract_value(air.compressor.config.minPressureCabB, "MinCP_B", line, "");
 	extract_value(air.compressor.config.maxPressureCabB, "MaxCP_B", line, "");
 	extract_value(air.compressor.config.tankValve, "CompressorTankValve", line, "");
@@ -821,6 +823,8 @@ void physics::Vehicle::LoadFIZ_CntrlTrainBrake(std::string const &line)
 	extract_value(brakes.config.driverValveSettings.genericParameter2, "HGDP2", line, "");
 	extract_value(brakes.config.driverValveSettings.overloadMaxPressure, "OMP", line, "");
 	extract_value(brakes.config.driverValveSettings.overloadPressureDecrease, "OPD", line, "");
+	physics::fiz::ReadNotNegative(brakes.config.driverValveSettings.automaticOverloadPressure, "OMPAuto", line);
+	physics::fiz::ReadNotNegative(brakes.config.driverValveSettings.fillRate, "BPFillRate", line);
 	// brakelochandle
 	{
 		std::map<std::string, TBrakeHandle, std::less<>> locbrakehandles{{"FD1", FD1}, {"Knorr", Knorr}, {"Westinghouse", West}};
@@ -1630,6 +1634,22 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	LoadFIZ_DieselElectricDynamicBrake(Input);
 }
 
+// Engine: how the electrodynamic brake of an induction motor drive gives way: with inverters out, to the driver's limit, in an emergency
+void physics::Vehicle::LoadFIZ_EngineInductionBraking(std::string const &Input)
+{
+	auto &braking{inductionMotor.braking};
+	if (auto const loss{ToLower(extract_value("EDInverterLoss", Input))}; loss == "proportional")
+	{
+		braking.inverterLoss = InverterLossBraking::proportional;
+	}
+	else if (false == loss.empty() && loss != "off")
+	{
+		WriteLog(std::format("EDInverterLoss={} ignored: it has to be Off or Proportional, Off kept", loss));
+	}
+	physics::fiz::ReadNotNegative(braking.driverLimit, "EDLimitPN", Input);
+	physics::fiz::ReadNotNegative(braking.emergencyPressure, "EDEmergencyOff", Input);
+}
+
 // Engine: of an induction motor drive
 void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 {
@@ -1667,6 +1687,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.traction.maxCurrent, "Imax", Input, "");
 	extract_value(inductionMotor.braking.cylinderPressureGain, "abed", Input, "");
 	extract_value(inductionMotor.braking.maxEpDeceleration, "edep", Input, "");
+	LoadFIZ_EngineInductionBraking(Input);
 	extract_value(inductionMotor.braking.losses, "EDLosses", Input, "");
 	extract_value(inductionMotor.logForce, "eimclf", Input, "");
 	extract_value(inductionMotor.inverterCount, "InvNo", Input, "");

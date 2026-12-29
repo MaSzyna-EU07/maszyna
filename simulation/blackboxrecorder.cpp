@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <ctime>
 #include <utility>
@@ -151,7 +152,7 @@ std::string scenery_stem(std::string_view const Scenery) {
 }
 
 std::string local_time(char const *Format) {
-	auto const now{std::time(nullptr)};
+	auto const now{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())};
 	std::tm local{};
 #ifdef _WIN32
 	localtime_s(&local, &now);
