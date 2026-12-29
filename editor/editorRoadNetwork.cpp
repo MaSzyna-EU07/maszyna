@@ -333,7 +333,7 @@ std::vector<double> crossingsOf(Line const &Points, std::pair<glm::dvec2, glm::d
 			if (is != was)
 			{
 				// halved down to the edge itself, for both sides of it to get the same place
-				auto const [low, high]{halved(static_cast<double>(k - 1) / steps, t, 40, [&](double const Middle) { return inside(glm::mix(Points[i - 1], Points[i], Middle)) == was; })};
+				auto const [low, high]{halved(static_cast<double>(k - 1) / steps, t, 40, [&inside, &Points, i, was](double const Middle) { return inside(glm::mix(Points[i - 1], Points[i], Middle)) == was; })};
 				places.push_back(before + 0.5 * (low + high) * length);
 			}
 			was = is;

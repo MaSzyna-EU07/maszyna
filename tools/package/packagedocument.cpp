@@ -1799,8 +1799,7 @@ std::optional<std::string> nameInFile(std::string const &bytes, fs::path const &
 		if (auto found{nameInDefinition(bytes, file, name, isDefinition)}; isDefinition)
 			return found;
 	}
-	world_source::StoredRegion region;
-	if (world_source::ReadStoredRegion(bytes, region).empty())
+	if (world_source::StoredRegion region; world_source::ReadStoredRegion(bytes, region).empty())
 		return nameInRegion(region, name);
 	return nameInText(file, store.parent_path().parent_path(), name);
 }

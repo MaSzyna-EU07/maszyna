@@ -140,7 +140,7 @@ class Builder
 
 	double under(double const Along) const { return m_deck.At(Along).y - m_made.thickness; }
 
-	void deck()
+	void deck() const
 	{
 		std::vector<double> stations;
 		auto along{0.0};
@@ -520,7 +520,7 @@ std::vector<Edge> edgesBetween(heightmap::corridor_point const &From, heightmap:
 		heightmap::corridor_point const point{glm::mix(From.position, To.position, share), std::lerp(From.formation, To.formation, share), std::lerp(From.half_width, To.half_width, share)};
 		auto const is{carried(By, point)};
 		if (is != was)
-			edges.push_back({is ? before : point, is});
+			edges.emplace_back(is ? before : point, is);
 		before = point;
 		was = is;
 	}

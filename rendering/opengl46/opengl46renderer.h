@@ -67,6 +67,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/sceneblock.h"
 #include "rendering/common/suncascades.h"
 #include "rendering/common/settledsize.h"
+#include "utilities/functionref.h"
 
 #include <cstdint>
 #include <functional>
@@ -1195,9 +1196,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		float background { 0.f };
 	};
 	// draws the lit model into the hdr preview target, marking in its stencil the pixels covered by the model
-	void Preview_Color( preview_draw const &Draw, preview_view const &View, bool const Shadows );
+	void Preview_Color( function_ref<void( bool )> Draw, preview_view const &View, bool const Shadows );
 	// draws the shadow map of the model within Extent metres of Centre, seen from the sun by a camera at Eye
-	void Preview_Shadows( preview_draw const &Draw, glm::dvec3 const &Centre, float const Extent, glm::dvec3 const &Eye );
+	void Preview_Shadows( function_ref<void( bool )> Draw, glm::dvec3 const &Centre, float const Extent, glm::dvec3 const &Eye );
 	// the light of a preview: the sun shining towards the model from Tosun
 	void Preview_Light( glm::dvec3 const &Tosun );
 	// the hdr preview target through the tonemapping, into the ldr one
