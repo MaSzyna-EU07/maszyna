@@ -90,6 +90,7 @@ struct genset_device : public basic_device
 	double traction_share{1.0}; // GensetPmaxRatio, part of the power the traction may take
 	double fuel_rate{250.0}; // GensetNomFuelConsRate, fuel burnt for its electric output [g/kWh]
 	double fuel_capacity{0.0}; // GensetFuelCapacity, its tank [l]; 0 = no tank, it never runs dry
+	bool feeds_heating{false}; // GensetHeating, what the heating and the high voltage line take of it leaves the traction less
 	// state
 	double timer{0.0}; // of the start [s]
 	bool is_cranking{false};
@@ -104,12 +105,15 @@ struct genset_device : public basic_device
 	// ld outputs
 	double revolutions{0.0}; // [rev/s]
 	double voltage{0.0}; // [V]
-	double output{0.0}; // the electric power it gives the traction of its vehicle [kW]
+	double auxiliary_load{0.0}; // what is taken of it beside the traction of its vehicle [kW]
+	double output{0.0}; // the electric power it gives, the traction of its vehicle and the rest [kW]
 	double fuel_flow{0.0}; // [l/h]
 	double fuel_used{0.0}; // since the vehicle was loaded [l]
 	bool fitted() const { return power > 0.0; }
 	// the power the genset gives at its present revolutions [kW]
 	double available_power() const { return revolutions_max > 0.0 ? power * std::clamp(revolutions / revolutions_max, 0.0, 1.0) : 0.0; }
+	// the power left for the traction of its vehicle, the auxiliaries served first [kW]
+	double traction_power() const { return std::max(0.0, available_power() - auxiliary_load) * traction_share; }
 	bool has_tank() const { return fuel_capacity > 0.0; }
 	bool has_fuel() const { return false == has_tank() || fuel_level > 0.0; }
 	// a tenth of the tank or less left

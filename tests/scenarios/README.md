@@ -675,7 +675,7 @@ as its `.fiz` the `e6acta.fiz.inc` that `e6actad.fiz` includes (`fiz_from`), wit
 `Cntrl.` line and `GensetPower=520 GensetVoltage=3000 GensetIdleRPM=700 GensetMaxRPM=1800 GensetStartTime=8
 GensetSpinUpTime=3 GensetPmaxRatio=0.85` to the `Power:` line. `event0` of the start track gives the standing vehicle, once,
 `PutValues` `MainSwitch 0`, `TractionMode 1` (the selector on the genset) and `GensetSwitch 1`, a second apart, as the
-vehicle holds one command at a time. The AI knows nothing of the genset: it closes the line breaker once the genset runs
+vehicle holds one command at a time. The AI leaves a genset selected by the scenery alone: it closes the line breaker once the genset runs
 and drives the timetable on it, at most 520 kW x 0.85 = 442 kW at the wheels (`traction_power`).
 `e6actad_catenary_td_timetable` is the same variant without the events: it stays on the catenary and takes several
 times that, which shows the check tells the two apart.
@@ -688,6 +688,17 @@ check where the train ends.
 Its `.mmd` is the `e6acta.mmd.inc` that `e6actad.mmd` includes (`mmd_from`), with `(p1)` replaced by `e6actad` and the
 sounds of a genset (`genset:`, `gensetinc:`, `gensetignition:`, `gensetshutdown:`, samples of the BR285's MTU engines)
 put before `endsounds` (`mmd_replace`). The test mode plays no sound, so the case checks only that they load.
+`e6actad_genset_takeover` (fragment `td_genset_takeover.scn`) is the AI taking the genset by itself: the same E6ACTad, with
+three coaches, stands past the end of the overhead wire with nobody switching it. It waits for the voltage, goes over to
+the genset, drives 1600 m to a signal at stop under a wire and goes back to the catenary there. Its vehicle has the keys of it,
+`GensetHeating=Yes` (`Power:`) and `GensetTakeover=Yes` (`AI:`). `e6actad_genset_takeover_heating` is the same with a genset
+of 100 kW, of which the heating of the coaches takes 80: the AI switches the heating off to get the train away.
+In `e6actad_genset_selected` the scenery puts the traction selector on the genset (`start_event` of the fragment) and nobody
+starts it: the AI does. In `e6actad_genset_powerless_section` the line before the wire is marked to be run with the
+pantographs down (`no_power` of the fragment): on the genset the AI keeps the power on there.
+`e6actad_shunt_drive_left_on` (fragment `td_timetable_shuntdrive.scn`) and `e6actad_traction_cut_zero` are the E6ACTad on the
+timetable of td.scn with the cut-offs of the traction over a speed: with the shunting mode (`ShuntVmax`) left on, which the AI
+switches off, and with a traction which comes back only after a controller at zero (`TractionCutZero`), which the AI sees to.
 
 `td_camera_not_closed`: a camera of the scenery with no `endcamera`. It takes the rest of the file, the log tells so, and the run
 ends with an error, as there's no vehicle to test. The loading used to hang there, which ends the case with `wall_timeout`.

@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
+#include "vehicle/gensettakeover.h"
 #include "vehicle/ainotching.h"
 
 namespace speed_target { struct position; }
@@ -461,6 +462,9 @@ private:
     // the same for the vehicles other than those with series motors, which took power on such a section before: these too are to take
     // none, unless they go too slowly to run through it
     bool holdsPowerOff() const;
+    // the traction is fed by the genset of a vehicle whose AI may take it (AI: GensetTakeover), so a section run without power
+    // asks for nothing but the pantographs down
+    bool runsOnGenset() const;
     bool runsWithPantographsDown() const {
         return fOverhead2 > 0.0 || iOverheadDown != 0 || powerlessAhead == powerless_section::Running::lowered; }
     void control_pantographs_setup( int const Setup );
@@ -969,9 +973,23 @@ private:
     void prepare_devices();
     void prepare_brakes();
     bool is_engine_prepared() const;
-    // tells in the log, once, of standing with the pantographs up and no voltage (eu07/maszyna#421)
-    void report_power_stall( bool const Poweravailable, double const Pantographpressure );
+    // standing with the pantographs up and no voltage (eu07/maszyna#421), and telling of it in the log, once
+    ai_power::stall power_stall( bool const Poweravailable, double const Pantographpressure ) const;
+    void report_power_stall( ai_power::stall const Stall );
     ai_power::reporter m_powerstall; // the reports of report_power_stall()
+    // the driver of a dual-mode vehicle changing between the wire and the genset by itself (vehicle/ai/genset.cpp). Stall is
+    // what power_stall() found
+    void control_genset( ai_power::stall const Stall );
+    void switch_traction_source( bool const Genset, std::string_view const Reason );
+    void control_heating_on_genset();
+    void control_train_heating();
+    double train_heating_power() const;
+    void switch_engine_heating( bool const Heaters, bool const Coupled );
+    void control_pantographs_on_genset();
+    bool is_wire_overhead() const;
+    double traction_voltage() const;
+    double traction_min_voltage() const;
+    genset_takeover::Driver m_gensettakeover;
     void close_line_breaker();
     bool ReleaseEngine();
     void Doors( bool const Open, int const Side = 0 );
