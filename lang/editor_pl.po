@@ -21886,6 +21886,495 @@ msgstr "Fale co około (m)##roadkind"
 msgid "What's seen of the road rises and falls, the same way over the same ground, so its pieces meet; the vehicles go by its axis. Where it meets an even road or a junction there's a step of up to that much"
 msgstr "To, co widać z drogi, faluje, tak samo nad tym samym miejscem, więc kawałki się stykają; pojazdy jadą po osi. Na styku z równą drogą albo skrzyżowaniem jest uskok do tej wysokości"
 
+msgid "Bus bays##busbays"
+msgstr "Zatoki autobusowe##busbays"
+
+msgid "Add on the left##busbay"
+msgstr "Dodaj po lewej##busbay"
+
+msgid "Add on the right##busbay"
+msgstr "Dodaj po prawej##busbay"
+
+msgid "A bay for the buses to stop in, on either side of the road or on both. The edge of the road is led around it\nwith its kerb, sidewalk, shoulder and bank, and a safety barrier is broken along it. A bay longer than the piece\ngoes on along the pieces next to it. It keeps 15 m from a junction, and clear of the other roads and bays.\nLeft and right are told facing along the axis of the piece, as its sides are"
+msgstr "Zatoka, w której stają autobusy, po jednej albo drugiej stronie drogi, albo po obu. Krawędź drogi omija ją\nrazem z krawężnikiem, chodnikiem, poboczem i skarpą, a bariera ochronna ma wzdłuż niej przerwę. Zatoka dłuższa niż\nodcinek ciągnie się na sąsiednich. Trzyma 15 m od skrzyżowania i nie wchodzi na inne drogi ani zatoki.\nLewą i prawą stronę liczy się, patrząc wzdłuż osi odcinka, tak jak jego strony"
+
+msgid "Remove the bay##busbay"
+msgstr "Usuń zatokę##busbay"
+
+msgid "Left side##busbay"
+msgstr "Lewa strona##busbay"
+
+msgid "Right side##busbay"
+msgstr "Prawa strona##busbay"
+
+msgid "Side##busbay"
+msgstr "Strona##busbay"
+
+msgid "Middle at [m]##busbay"
+msgstr "Środek na [m]##busbay"
+
+msgid "Distance from the start of the axis of the piece to the middle of the part the buses stop at"
+msgstr "Odległość od początku osi odcinka do środka części, na której stają autobusy"
+
+msgid "Stopping length [m]##busbay"
+msgstr "Długość postoju [m]##busbay"
+
+msgid "Depth [m]##busbay"
+msgstr "Głębokość [m]##busbay"
+
+msgid "Way in [m]##busbay"
+msgstr "Wjazd [m]##busbay"
+
+msgid "Way out [m]##busbay"
+msgstr "Wyjazd [m]##busbay"
+
+msgid "Shelter##busbay"
+msgstr "Wiata##busbay"
+
+msgid "No shelter##busbay"
+msgstr "Bez wiaty##busbay"
+
+msgid "Shelter with glass panes##busbay"
+msgstr "Wiata z szybami##busbay"
+
+msgid "Shelter of corrugated steel##busbay"
+msgstr "Wiata z blachy falistej##busbay"
+
+msgid "Other model##busbay"
+msgstr "Inny model##busbay"
+
+msgid "a file under models/"
+msgstr "plik w models/"
+
+msgid "From the edge to the shelter [m]##busbay"
+msgstr "Od krawędzi do wiaty [m]##busbay"
+
+msgid "From the edge of the bay to the middle of the shelter"
+msgstr "Od krawędzi zatoki do środka wiaty"
+
+msgid "Put the shelter back in its place##busbay"
+msgstr "Postaw wiatę z powrotem na miejscu##busbay"
+
+msgid "The shelter is an ordinary model of the scenery: it goes along with a change of the bay, and can be moved and turned by hand.\nThis puts it behind the middle of the bay again, for example after the road was moved"
+msgstr "Wiata jest zwykłym modelem scenerii: idzie za zmianą zatoki, można ją też przesunąć i obrócić ręcznie.\nTo stawia ją znów za środkiem zatoki, na przykład po przesunięciu drogi"
+
+msgid "The buses stop here##busbay"
+msgstr "Autobusy się tu zatrzymują##busbay"
+
+msgid "The shelter of this bay is gone: its model was deleted, or it was given a name with a colon. Pick a shelter again, or none"
+msgstr "Wiaty tej zatoki już nie ma: jej model usunięto albo dostał nazwę z dwukropkiem. Wybierz wiatę jeszcze raz albo wybierz brak wiaty"
+
+msgid "Bridges##roadbridges"
+msgstr "Mosty i wiadukty##roadbridges"
+
+msgid "Add a bridge##roadbridge"
+msgstr "Dodaj most##roadbridge"
+
+msgid "A bridge under this piece of the road: over the roads and tracks which go under it, or where it's the highest over the ground.\nRaise the road first, by its points. The supports go down to the ground and keep clear of what's under the bridge,\nand the terrain shaped to the road is let go of under it. Bridges of two pieces which meet are one bridge"
+msgstr "Most pod tym odcinkiem drogi: nad drogami i torami, które pod nim przechodzą, albo tam, gdzie droga jest najwyżej nad ziemią.\nNajpierw podnieś drogę za jej punkty. Podpory schodzą do ziemi i omijają to, co jest pod mostem,\na teren dopasowany do drogi zostaje pod nim odpuszczony. Mosty dwóch odcinków, które się stykają, są jednym mostem"
+
+msgid "Bridge %d, from %.0f to %.0f m"
+msgstr "Most %d, od %.0f do %.0f m"
+
+msgid "Fit the supports##roadbridge"
+msgstr "Dopasuj podpory##roadbridge"
+
+msgid "Chooses the number of spans anew, so no support stands on a road or a track under the bridge, and the depth of the deck for it"
+msgstr "Dobiera na nowo liczbę przęseł, tak żeby żadna podpora nie stała na drodze ani torze pod mostem, i do niej grubość pomostu"
+
+msgid "Remove the bridge##roadbridge"
+msgstr "Usuń most##roadbridge"
+
+msgid "Starts at [m]##roadbridge"
+msgstr "Początek na [m]##roadbridge"
+
+msgid "Ends at [m]##roadbridge"
+msgstr "Koniec na [m]##roadbridge"
+
+msgid "Concrete slab##roadbridge"
+msgstr "Płyta betonowa##roadbridge"
+
+msgid "Steel girders##roadbridge"
+msgstr "Dźwigary stalowe##roadbridge"
+
+msgid "Kind##roadbridge"
+msgstr "Rodzaj##roadbridge"
+
+msgid "Spans##roadbridge"
+msgstr "Przęsła##roadbridge"
+
+msgid "Depth of the deck [m]##roadbridge"
+msgstr "Grubość pomostu [m]##roadbridge"
+
+msgid "Nothing##roadbridge"
+msgstr "Nic##roadbridge"
+
+msgid "Steel railing##roadbridge"
+msgstr "Balustrada stalowa##roadbridge"
+
+msgid "Concrete wall##roadbridge"
+msgstr "Murek betonowy##roadbridge"
+
+msgid "On the edges##roadbridge"
+msgstr "Na krawędziach##roadbridge"
+
+msgid "Concrete##roadbridge"
+msgstr "Beton##roadbridge"
+
+msgid "Over %s: %.2f m of clearance, too little"
+msgstr "Nad %s: %.2f m prześwitu, za mało"
+
+msgid "Over %s: %.2f m of clearance"
+msgstr "Nad %s: %.2f m prześwitu"
+
+msgid "A support stands too close to %s"
+msgstr "Podpora stoi za blisko: %s"
+
+msgid "An abutment stands too close to %s"
+msgstr "Przyczółek stoi za blisko: %s"
+
+msgid "A bus bay lies on the bridge"
+msgstr "Na moście leży zatoka autobusowa"
+
+msgid "The bridge would get under a bus bay: a bay can't lie on a bridge"
+msgstr "Most wszedłby pod zatokę autobusową, a zatoka nie może leżeć na moście"
+
+msgid "There's a bridge there already"
+msgstr "W tym miejscu jest już most"
+
+msgid "Bridge added up to the end of the piece. Where the road goes on over something, add one to the next piece: they'll be one bridge"
+msgstr "Most dodany aż do końca odcinka. Jeśli droga dalej biegnie nad czymś, dodaj most na następnym odcinku: będą jednym mostem"
+
+msgid "Bridge added, but no road or track goes under this piece: set where it starts and ends"
+msgstr "Most dodany, ale pod tym odcinkiem nie ma drogi ani toru: ustaw, gdzie się zaczyna i kończy"
+
+msgid "Bridge added, Ctrl+Z takes it back"
+msgstr "Most dodany, Ctrl+Z cofa"
+
+msgid "Bridge changed, Ctrl+Z takes it back"
+msgstr "Most zmieniony, Ctrl+Z cofa"
+
+msgid "The supports of the bridge fitted, Ctrl+Z takes it back"
+msgstr "Podpory mostu dopasowane, Ctrl+Z cofa"
+
+msgid "There's no place for the supports clear of what's under the bridge: a single span was left"
+msgstr "Nie ma miejsca na podpory obok tego, co jest pod mostem: zostało jedno przęsło"
+
+msgid "Bridge removed, Ctrl+Z brings it back"
+msgstr "Most usunięty, Ctrl+Z przywraca"
+
+msgid "The bay would lie on a bridge"
+msgstr "Zatoka leżałaby na moście"
+
+msgid "Road signs##roadsigns"
+msgstr "Znaki drogowe##roadsigns"
+
+msgid "Sign##newroadsign"
+msgstr "Znak##newroadsign"
+
+msgid "Sign##roadsign"
+msgstr "Znak##roadsign"
+
+msgid "At [m]##newroadsign"
+msgstr "Na [m]##newroadsign"
+
+msgid "At [m]##roadsign"
+msgstr "Na [m]##roadsign"
+
+msgid "Distance from the start of the axis of the piece"
+msgstr "Odległość od początku osi odcinka"
+
+msgid "Add on the left##roadsign"
+msgstr "Dodaj po lewej##roadsign"
+
+msgid "Add on the right##roadsign"
+msgstr "Dodaj po prawej##roadsign"
+
+msgid "The sign stands past the sidewalk, the shoulder and the barrier, facing the traffic of its side.\nIt's an ordinary model of the scenery, so it can be moved and turned by hand as well.\nThe signs are for show: the traffic goes by the speed limit and the junctions set in the roads"
+msgstr "Znak staje za chodnikiem, poboczem i barierą, przodem do ruchu po swojej stronie.\nTo zwykły model scenerii, więc można go też przesunąć i obrócić ręcznie.\nZnaki są tylko do oglądania: ruch trzyma się ograniczenia prędkości i skrzyżowań ustawionych w drogach"
+
+msgid "There are no road signs in textures/znaki and models/znaki"
+msgstr "W textures/znaki i models/znaki nie ma znaków drogowych"
+
+msgid "Warning signs (A)"
+msgstr "Znaki ostrzegawcze (A)"
+
+msgid "Prohibitions (B)"
+msgstr "Znaki zakazu (B)"
+
+msgid "Mandatory signs (C)"
+msgstr "Znaki nakazu (C)"
+
+msgid "Information signs (D)"
+msgstr "Znaki informacyjne (D)"
+
+msgid "At level crossings (G)"
+msgstr "Przy przejazdach kolejowych (G)"
+
+msgid "%s, on the left at %.0f m"
+msgstr "%s, po lewej na %.0f m"
+
+msgid "%s, on the right at %.0f m"
+msgstr "%s, po prawej na %.0f m"
+
+msgid "To the other side##roadsign"
+msgstr "Na drugą stronę##roadsign"
+
+msgid "Turn round##roadsign"
+msgstr "Obróć##roadsign"
+
+msgid "Remove the sign##roadsign"
+msgstr "Usuń znak##roadsign"
+
+msgid "A sign can't stand on a bridge"
+msgstr "Znak nie może stać na moście"
+
+msgid "The sign would stand on the road \"%s\""
+msgstr "Znak stanąłby na drodze „%s”"
+
+msgid "There's no model for the sign %s"
+msgstr "Nie ma modelu dla znaku %s"
+
+msgid "Sign added, Ctrl+Z takes it back"
+msgstr "Znak dodany, Ctrl+Z cofa"
+
+msgid "Sign changed, Ctrl+Z takes it back"
+msgstr "Znak zmieniony, Ctrl+Z cofa"
+
+msgid "bend to the right##sign"
+msgstr "zakręt w prawo##sign"
+
+msgid "bend to the left##sign"
+msgstr "zakręt w lewo##sign"
+
+msgid "bends, the first to the right##sign"
+msgstr "zakręty, pierwszy w prawo##sign"
+
+msgid "bends, the first to the left##sign"
+msgstr "zakręty, pierwszy w lewo##sign"
+
+msgid "crossroads##sign"
+msgstr "skrzyżowanie dróg##sign"
+
+msgid "crossroads with a minor road##sign"
+msgstr "skrzyżowanie z drogą podporządkowaną##sign"
+
+msgid "give way##sign"
+msgstr "ustąp pierwszeństwa##sign"
+
+msgid "level crossing with barriers##sign"
+msgstr "przejazd kolejowy z zaporami##sign"
+
+msgid "level crossing without barriers##sign"
+msgstr "przejazd kolejowy bez zapór##sign"
+
+msgid "uneven road##sign"
+msgstr "nierówna droga##sign"
+
+msgid "road narrows##sign"
+msgstr "zwężenie jezdni##sign"
+
+msgid "roadworks##sign"
+msgstr "roboty na drodze##sign"
+
+msgid "slippery road##sign"
+msgstr "śliska jezdnia##sign"
+
+msgid "pedestrian crossing ahead##sign"
+msgstr "przejście dla pieszych##sign"
+
+msgid "children##sign"
+msgstr "dzieci##sign"
+
+msgid "wild animals##sign"
+msgstr "zwierzęta dzikie##sign"
+
+msgid "tram##sign"
+msgstr "tramwaj##sign"
+
+msgid "traffic lights##sign"
+msgstr "sygnały świetlne##sign"
+
+msgid "other danger##sign"
+msgstr "inne niebezpieczeństwo##sign"
+
+msgid "closed to all vehicles##sign"
+msgstr "zakaz ruchu##sign"
+
+msgid "no entry##sign"
+msgstr "zakaz wjazdu##sign"
+
+msgid "no lorries##sign"
+msgstr "zakaz wjazdu samochodów ciężarowych##sign"
+
+msgid "stop##sign"
+msgstr "stop##sign"
+
+msgid "no left turn##sign"
+msgstr "zakaz skrętu w lewo##sign"
+
+msgid "no right turn##sign"
+msgstr "zakaz skrętu w prawo##sign"
+
+msgid "no U-turn##sign"
+msgstr "zakaz zawracania##sign"
+
+msgid "no overtaking##sign"
+msgstr "zakaz wyprzedzania##sign"
+
+msgid "speed limit##sign"
+msgstr "ograniczenie prędkości##sign"
+
+msgid "end of a speed limit##sign"
+msgstr "koniec ograniczenia prędkości##sign"
+
+msgid "no parking##sign"
+msgstr "zakaz postoju##sign"
+
+msgid "no stopping##sign"
+msgstr "zakaz zatrzymywania się##sign"
+
+msgid "no pedestrians##sign"
+msgstr "zakaz ruchu pieszych##sign"
+
+msgid "end of the prohibitions##sign"
+msgstr "koniec zakazów##sign"
+
+msgid "speed limit zone##sign"
+msgstr "strefa ograniczonej prędkości##sign"
+
+msgid "end of a speed limit zone##sign"
+msgstr "koniec strefy ograniczonej prędkości##sign"
+
+msgid "right turn ahead##sign"
+msgstr "nakaz jazdy w prawo za znakiem##sign"
+
+msgid "left turn ahead##sign"
+msgstr "nakaz jazdy w lewo za znakiem##sign"
+
+msgid "straight on##sign"
+msgstr "nakaz jazdy prosto##sign"
+
+msgid "pass on the right##sign"
+msgstr "nakaz jazdy z prawej strony znaku##sign"
+
+msgid "roundabout##sign"
+msgstr "ruch okrężny##sign"
+
+msgid "cycle way##sign"
+msgstr "droga dla rowerów##sign"
+
+msgid "footway##sign"
+msgstr "droga dla pieszych##sign"
+
+msgid "road with the right of way##sign"
+msgstr "droga z pierwszeństwem##sign"
+
+msgid "end of the right of way##sign"
+msgstr "koniec drogi z pierwszeństwem##sign"
+
+msgid "one-way road##sign"
+msgstr "droga jednokierunkowa##sign"
+
+msgid "dead end##sign"
+msgstr "droga bez przejazdu##sign"
+
+msgid "pedestrian crossing##sign"
+msgstr "przejście dla pieszych##sign"
+
+msgid "bus stop##sign"
+msgstr "przystanek autobusowy##sign"
+
+msgid "tram stop##sign"
+msgstr "przystanek tramwajowy##sign"
+
+msgid "car park##sign"
+msgstr "parking##sign"
+
+msgid "residential zone##sign"
+msgstr "strefa zamieszkania##sign"
+
+msgid "end of a residential zone##sign"
+msgstr "koniec strefy zamieszkania##sign"
+
+msgid "built-up area##sign"
+msgstr "obszar zabudowany##sign"
+
+msgid "end of a built-up area##sign"
+msgstr "koniec obszaru zabudowanego##sign"
+
+msgid "marker post, 3 stripes, on the right##sign"
+msgstr "słupek wskaźnikowy, 3 kreski, po prawej##sign"
+
+msgid "marker post, 2 stripes, on the right##sign"
+msgstr "słupek wskaźnikowy, 2 kreski, po prawej##sign"
+
+msgid "marker post, 1 stripe, on the right##sign"
+msgstr "słupek wskaźnikowy, 1 kreska, po prawej##sign"
+
+msgid "marker post, 3 stripes, on the left##sign"
+msgstr "słupek wskaźnikowy, 3 kreski, po lewej##sign"
+
+msgid "marker post, 2 stripes, on the left##sign"
+msgstr "słupek wskaźnikowy, 2 kreski, po lewej##sign"
+
+msgid "marker post, 1 stripe, on the left##sign"
+msgstr "słupek wskaźnikowy, 1 kreska, po lewej##sign"
+
+msgid "The buses driven by the computer turn into the bay, stand there for 60 s and come back to the lane once the traffic lets them.\nA bus is a vehicle with PublicTransport=Yes in its .fiz, or without that key a road vehicle for 15 passengers or more"
+msgstr "Autobusy prowadzone przez komputer wjeżdżają do zatoki, stoją w niej 60 s i wracają na pas, gdy ruch na to pozwoli.\nAutobus to pojazd z PublicTransport=Yes w .fiz, a bez tego klucza pojazd drogowy na co najmniej 15 pasażerów"
+
+msgid "The buses pass the bay by: the piece gains or loses lanes"
+msgstr "Autobusy omijają zatokę: na tym odcinku przybywa albo ubywa pasów"
+
+msgid "The buses pass the bay by: it has to lie on this piece whole, be 2.5 m deep, with 10 m to stop and 10 m to drive in and out, and not across from another bay on the same lane, nor less than 20 m after one"
+msgstr "Autobusy omijają zatokę: musi w całości leżeć na tym odcinku, mieć 2,5 m głębokości, 10 m na postój i po 10 m na wjazd i wyjazd, i nie może leżeć naprzeciw innej zatoki przy tym samym pasie ani mniej niż 20 m za nią"
+
+msgid "Bus bays changed, Ctrl+Z takes it back"
+msgstr "Zatoki autobusowe zmienione, Ctrl+Z cofa"
+
+msgid "Bus bays changed, but the shelter is on a locked layer and stays as it was"
+msgstr "Zatoki autobusowe zmienione, ale wiata jest na zablokowanej warstwie i zostaje, jak była"
+
+msgid "The bay was moved along the road to fit on it, Ctrl+Z takes it back"
+msgstr "Zatoka przesunięta wzdłuż drogi, żeby się na niej zmieściła, Ctrl+Z cofa"
+
+msgid "The bay would lie over another bay"
+msgstr "Zatoka zaszłaby na inną zatokę"
+
+msgid "\"%s\" deleted, but a shelter of its bus bays is on a locked layer and stays"
+msgstr "Usunięto „%s”, ale wiata z jego zatoki jest na zablokowanej warstwie i zostaje"
+
+msgid "The bay would reach past an end of the road or be closer than 15 m to a junction, or its middle would leave this piece"
+msgstr "Zatoka wyszłaby za koniec drogi albo znalazła się bliżej niż 15 m od skrzyżowania, albo jej środek opuściłby ten odcinek"
+
+msgid "There's no free place for the bay along this piece: it can't lie over another bay or road, reach past an end of the road or be closer than 15 m to a junction"
+msgstr "Na tym odcinku nie ma wolnego miejsca na zatokę: nie może zajść na inną zatokę ani drogę, wyjść za koniec drogi ani leżeć bliżej niż 15 m od skrzyżowania"
+
+msgid "The bay would get into the road \"%s\" or its sidewalk"
+msgstr "Zatoka weszłaby na drogę „%s” albo jej chodnik"
+
+msgid "It reaches past an end of the road, or it's closer than 15 m to a junction"
+msgstr "Wychodzi za koniec drogi albo leży bliżej niż 15 m od skrzyżowania"
+
+msgid "The shelter stands on the sidewalk: move it further from the edge"
+msgstr "Wiata stoi na chodniku: odsuń ją od krawędzi"
+
+msgid "Bay %d, on the left at %.0f m"
+msgstr "Zatoka %d, po lewej na %.0f m"
+
+msgid "Bay %d, on the right at %.0f m"
+msgstr "Zatoka %d, po prawej na %.0f m"
+
+msgid "Structures and equipment"
+msgstr "Obiekty i wyposażenie"
+
+msgid "There's no model %s to be put in"
+msgstr "Nie ma modelu %s do wstawienia"
+
+msgid "The shelter is back in its place, Ctrl+Z takes it back"
+msgstr "Wiata stoi z powrotem na miejscu, Ctrl+Z cofa"
+
 msgid "Safety barriers##barriers"
 msgstr "Bariery ochronne##barriers"
 
@@ -34827,6 +35316,10 @@ msgstr "bankmaterial"
 msgctxt "eu07-package"
 msgid "barrier"
 msgstr "barrier"
+
+msgctxt "eu07-package"
+msgid "busbay"
+msgstr "busbay"
 
 msgctxt "eu07-package"
 msgid "bend"

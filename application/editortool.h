@@ -413,6 +413,11 @@ class editor_models
 	// a model just made, known by its id from now on
 	virtual void add_model(TAnimModel &Model) = 0;
 	virtual void push_models_snapshot(std::vector<TAnimModel *> const &Made) = 0; // one step of the history, none for no models
+	// the model is about to be changed, or was just made: one step of the history for each
+	virtual void model_changes(TAnimModel &Model) = 0;
+	virtual void model_added(TAnimModel &Model) = 0;
+	// one step of the history; Joined: it's undone together with the one before it
+	virtual void delete_model(TAnimModel *Model, bool const Joined) = 0;
 	// one step of the history, after the one of the terrain changed before
 	virtual void remove_models(std::vector<TAnimModel *> const &Models) = 0;
 

@@ -1088,6 +1088,17 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 	return Genset.is_enabled != initialstate;
 }
 
+// the limit of the current from the line set to a value, 0 taking it off, in a vehicle fitted with one. the command of a
+// scenery (LineCurrentLimit) takes it to all the locomotives driven together, which have one setting; no control of a cab
+// gives it
+void physics::Vehicle::SetLineCurrentLimit(double const Current)
+{
+	if (auto &limiter{inductionMotor.lineCurrentLimiter}; limiter.Fitted())
+	{
+		limiter.Set(Current);
+	}
+}
+
 // the fuel in the tank of the genset of a dual-mode vehicle, as a scenery sets it (GensetFuel); false without a genset
 // or without a tank. a genset which ran dry starts again once it's asked to anew
 bool physics::Vehicle::GensetFuel(double const Litres)
@@ -1117,6 +1128,61 @@ double physics::Vehicle::TractionSupplyVoltage() const
 double physics::Vehicle::TractionSupplyMinVoltage() const
 {
 	return GensetSelected() ? 0.5 * Genset.voltage_nominal : EnginePowerSource.CollectorParameters.MinV;
+}
+
+// over it the overvoltage trip of an induction motor drive opens the line breaker
+double physics::Vehicle::TractionSupplyTripVoltage() const
+{
+	return physics::TripVoltage(EnginePowerSource.TripVoltage, EnginePowerSource.CollectorParameters.MaxV);
+}
+
+// a multi-system vehicle set to the system of the voltage it gets, or to none on its genset, while its line breaker is open
+void physics::Vehicle::selectSupplySystem()
+{
+	if (false == supplySystems.Fitted() || lineBreaker.IsClosed())
+	{
+		return;
+	}
+	if (GensetSelected())
+	{
+		leaveSupplySystem();
+		return;
+	}
+	if (auto const picked{supplySystems.Pick(TractionSupplyVoltage())}; picked != physics::SupplySystems::none && picked != supplySystems.Active())
+	{
+		setSupplySystem(picked);
+	}
+}
+
+void physics::Vehicle::setSupplySystem(int const system)
+{
+	auto const &collector{EnginePowerSource.CollectorParameters};
+	setSupplyValues(supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking, inductionMotor.lineCurrentLimiter.reserve}));
+}
+
+// the values of Power: and Engine: back, in a vehicle set to a system
+void physics::Vehicle::leaveSupplySystem()
+{
+	if (supplySystems.Active() == physics::SupplySystems::none)
+	{
+		return;
+	}
+	setSupplyValues(*supplySystems.Base());
+	supplySystems.Leave();
+}
+
+void physics::Vehicle::setSupplyValues(physics::SupplyValues const &values)
+{
+	auto &collector{EnginePowerSource.CollectorParameters};
+	collector.MinV = values.minVoltage;
+	collector.MaxV = values.maxVoltage;
+	EnginePowerSource.MaxVoltage = values.maxVoltage;
+	EnginePowerSource.TripVoltage = values.tripVoltage;
+	inductionMotor.motor = values.motor;
+	inductionMotor.converter = values.converter;
+	inductionMotor.traction = values.traction;
+	inductionMotor.braking = values.braking;
+	inductionMotor.lineCurrentLimiter.reserve = values.currentReserve;
 }
 
 // the power the traction may take [kW, at the wheels]: the genset's share at its present revolutions on the genset,

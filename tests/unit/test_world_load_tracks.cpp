@@ -411,7 +411,8 @@ TEST_CASE("a road read from its record has the axis and the entries the game rea
 	    "node 600 0 Droga_1 road 0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 lanes 2 1 lanesto 1 1 width 3.25 velocity 50 taper 1 0.8 lane f1 velocity 40 "
 	    "change f1 b1 none surface Asfalt/Dark surfacetype paved texlength 5 texangle 15 side both sidewalk 2 chodnik kerb 0.12 slope 1 0.4 "
 	    "markings white friction 0.8 environment flat weight 50 median island 1 1.5 wysepka medianround 2 2 kerbs left 0.15 kraweznik "
-	    "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout crossing rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad",
+	    "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal "
+	    "busbay right:60:24:20:12:3:2.5:none:nostop bridge 20:-1:slab:2:0.8:0:0:0:wall:beton crossing endroad",
 	    "node -1 0 r2 road 1 2 3 4 0.5 0.5 0.5 -0.5 -0.5 -0.5 10 2 30 -4 150 Lanes 1 0 endroad"};
 	for (auto const &statement : statements) {
 		INFO(statement);

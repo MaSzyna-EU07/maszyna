@@ -50,11 +50,11 @@ std::string read_text(std::string const &Path, bool &Found)
 }
 
 // the directory of the sources both apis take, beside the one of an api: shaders/common/ for shaders/ogl46/
-std::string commonDirectory(std::string const &basedir)
+std::string commonDirectory(std::string_view const basedir)
 {
 	auto const nameend{basedir.find_last_not_of("/\\")};
 	auto const parent{basedir.find_last_of("/\\", nameend)};
-	return (parent == std::string::npos ? std::string{} : basedir.substr(0, parent + 1)) + "common/";
+	return (parent == std::string::npos ? std::string{} : std::string{basedir.substr(0, parent + 1)}) + "common/";
 }
 
 // where the file name of the sources is: in the common directory when that has it, whatever the directory of the api holds, and in
@@ -63,8 +63,11 @@ std::string commonDirectory(std::string const &basedir)
 std::string sourcePath(std::string const &basedir, std::string const &name)
 {
 	auto common{commonDirectory(basedir) + name};
-	std::error_code error;
-	return std::filesystem::is_regular_file(common, error) ? common : basedir + name;
+	if (std::error_code error; std::filesystem::is_regular_file(common, error))
+	{
+		return common;
+	}
+	return basedir + name;
 }
 
 // what's said when the common directory isn't there at all, empty when it is

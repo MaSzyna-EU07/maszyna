@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/RailJoints.h"
 #include "world/TrackBuckle.h"
+#include "world/Road.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
@@ -49,6 +50,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "scene/sceneterrain.h"
+#include "editor/editorRoad.hpp"
 #include "editor/editorSpeed.hpp"
 #include "editor/sceneryJournal.hpp"
 

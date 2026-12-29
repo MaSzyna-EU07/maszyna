@@ -303,6 +303,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void redo_last();
 	// a single step of the history, see undo_last()
 	void undo_one();
+	// true if the step on the end of the history gives a road other ways for the buses while it has vehicles on it; says so in the panel
+	bool bus_paths_in_use(std::vector<EditorSnapshot> const &Steps, bool const Undo);
 	void drop_step(std::size_t const Step);
 	std::string refused(std::string Text);
 	// a switch not laid: told in the panel of the switch tool, which shows the text returned, and by the cursor
@@ -467,11 +469,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_clips::clip m_tutorial_clip;
 	// deletes what's selected: a road piece or point, a signal, an include of a scenery template, a model, tracks (Del)
 	void delete_selected();
-	void delete_model(TAnimModel *Model, bool const Joined);
+	void delete_model(TAnimModel *Model, bool const Joined) override;
 
 	// more models selected at once, in the surroundings: m_node is the one the gizmo is on, the others are in m_selection.
 	// Shift+LMB adds a model or takes it out; a model of a group stands for the whole group
 	std::vector<scene::basic_node *> m_selection;
+	std::vector<scene::basic_node *> m_touched; // what the step being taken back or done again has changed so far, without the nodes it deleted
 	std::vector<scene::basic_node *> selected_nodes() const; // m_node first
 	std::vector<scene::basic_node *> selection_with_groups() const; // and the other models of their groups
 	void select_node(scene::basic_node *Node, bool const Additive);
@@ -5125,6 +5128,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void history_join_since(std::size_t Before) override;
 	void add_model(TAnimModel &Model) override;
 	void push_models_snapshot(std::vector<TAnimModel *> const &Made) override;
+	void model_changes(TAnimModel &Model) override;
+	void model_added(TAnimModel &Model) override;
 	void remove_models(std::vector<TAnimModel *> const &Models) override;
 	void shape_naturally(heightmap::modifier &Modifier) const override;
 	std::unique_ptr<GoToWindow> goToWindow;

@@ -260,6 +260,38 @@ void editor_mode::push_models_snapshot(std::vector<TAnimModel *> const &Made)
 	g_redo.clear();
 }
 
+void editor_mode::model_changes(TAnimModel &Model)
+{
+	push_snapshot(&Model);
+}
+
+void editor_mode::model_added(TAnimModel &Model)
+{
+	add_to_hierarchy(&Model);
+	push_snapshot(&Model, EditorSnapshot::Action::Add);
+}
+
+// whether the step on the end of the history gives a road other ways for the buses while it has vehicles on it
+bool editor_mode::bus_paths_in_use(std::vector<EditorSnapshot> const &Steps, bool const Undo)
+{
+	for (auto step{Steps.rbegin()}; step != Steps.rend(); ++step)
+	{
+		// of the steps made together the ones done again have the mark of it from the second on, the ones taken back up to the last but one
+		if (false == Undo && step != Steps.rbegin() && false == step->joined)
+			break;
+		if (auto const refusal{RoadTool::BusPathsInUse(step->roads)}; false == refusal.empty())
+		{
+			roadTool->Tell(refusal);
+			// the panel of the roads is there only in its own area
+			ui()->set_status(refusal, true);
+			return true;
+		}
+		if (Undo && false == step->joined)
+			break;
+	}
+	return false;
+}
+
 void editor_mode::remove_models(std::vector<TAnimModel *> const &Models)
 {
 	// the models go in a step of the history which keeps what puts each back

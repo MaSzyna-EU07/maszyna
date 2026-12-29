@@ -1,0 +1,57 @@
+// BR 189 / ES64F4 (Siemens), cztery systemy zasilania, warianty z Polska (H, M, O; D, I, P - pantografy)
+// S1 = instrukcja (4)E44010-B0552-U990 w. 2.0; S2 = A6Z00035888841 indeks B. Liczby po "s." to strony PDF.
+// Kody: A dokumentacja, O odczyt wykresu, W wyliczone, I identyfikacja, L inne zrodlo, Z zalozenie, K kabina/interfejs gry (nie fizyka).
+// Wymaga kodu z galezi feat/br189-physics (PhRes, ResistorFansByCurrent, EimEDLevel, LineCurrentLimit, SupplySystem, TripVoltage, MredWeight); starszy program pomija te klucze.
+// Z es64f4.fiz.inc wzieto tylko ustawienia (K).
+// M 87 t (A, S1 s.26-30), Mred (W, Z-01), piasek 500 kg (A); MredWeight=No: nacisk kol i pochylenie licza 87 t, masa wirujaca tylko bezwladnosc
+Param. Category=train M=87000 Mred=8600 MredWeight=No Vmax=140 PWR=6000 SandCap=500
+// L, W, H (A, S1 s.26-30); Cx dobrane do oporu kwadratowego Z-09 przy ciezarze 87 t (L)
+Dimensions: L=19.580 H=4.245 W=3.000 Cx=0.1229
+// D 1,210 m: kola w polowie zuzyte (W; 1250/1170 A) - podstawa wykresow S1 s.38; rozstawy i Rmin (A); AIM = 4(Jz + Jw i^2) (Z-01)
+Wheels: D=1.210 AIM=3147 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.9 Bd=9.9 Rmin=80
+// p_C P/G 2,7 bar (A, S1 s.74); R 3,8 bar (A, S2 s.103) = MaxBP/RM, RV=0: od kazdej predkosci; bezposredni 3,3 bar (A, S1 s.61-64)
+// 4 tarcze i 2 cylindry na zestaw (A); BCR umowne, BCM i BCS: K = 28.27 kN/bar przy 120 km/h, p0 = 0,34 bar (Z-08)
+// ZG 1000 l, 8,5/10 bar, zbiornik R 150 l (A, S1 s.61-64); CompressorSpeed Z-06 (wydajnosci SL20-5-65 brak w dokumentach)
+Brake: BrakeValve=EStED NBpA=4 MaxBP=2.7 RM=0.7105 RV=0 MaxLBP=3.3 BCN=8 BCR=0.127 BCD=0.04 BCS=1.723 BCM=2.769 BRE=1 BSA=0 BM=Disk2 HiPP=5.0 LoPP=3.5 BVV=150 Vv=1.0 CompressorSpeed=0.0372 CompressorPower=Converter MinCP=8.5 MaxCP=10 HandlePipeUnlockPos=9 EmergencyCutsOffHandle=Yes
+// masa hamujaca 46 t (A, S1 s.26-30) -> 33.0 kN (W); zbiornik 57 l, 5,5 bar, luzny 4,8 / docisniety 0,8 bar (A, S1 s.61-64, 92)
+SpringBrake: Volume=57 MBF=3.18 MaxSP=5.5 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=0.8 ValveOnArea=0.0002 ValveOffArea=0.0002 ValvePNBArea=0.002 MTC=4
+// sprzeg i zderzaki: brak danych w dokumentach (B-10); wartosci ze wzoru BR 285 (L)
+BuffCoupl. CType=Screw kB=9200 DmaxB=0.105 FmaxB=1000 kC=5300 DmaxC=0.15 FmaxC=850 beta=0.6 AllowedFlag=103 ControlType=ES64F4
+// kabina (K): nastawnik, zawor FbrV, blendowanie; BDelay: czasy cylindra G 18/45, P/R 4/15 s (S1 s.73-74, UIC 540 wg Z-08)
+Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=10 BDelay1=18 BDelay2=4 BDelay3=45 BDelay4=15 ASB=Automatic LocalBrake=PneumaticBrake MCPN=15 SCPN=28 SpeedCtrlDelay=0.5 AutoRelay=No MainInitTime=10 MainStart=Manual IniCDelay=0.5 SCDelay=0.1 BrakeDelays=GPR BrakeHandle=MHZ_K8P LocBrakeHandle=FD1 ScndS=Yes SBD=0 ConverterStart=Automatic ConverterStartDelay=10 PantCompressorStart=Automatic PantAutoValve=Yes EIMCtrlType=0 DirChangeMaxPos=0 PantEPValveStart=Manual SpringBrakeCutsOffDrive=Yes
+-1 0.8 -1 20 Pneumatic
+0 0.5 -1 2 Pneumatic
+1 0.46 -1 2 Pneumatic
+2 0.42 -1 2 Pneumatic
+3 0.38 -1 2 Pneumatic
+4 0.34 -1 2 Pneumatic
+5 0.29 -1 2 Pneumatic
+6 0 -1 40 Pneumatic
+
+// Sifa (A, S1 s.191-193): pedal trzymany 30 s albo puszczony, sygnal po 2,5 s, hamowanie po dalszych 2,5 s, od 5 km/h; wejscie odwrocone:
+// przycisk wcisniety = pedal puszczony; SHP i radio-stop (A, S1 s.40, 43-49)
+Security: AwareSystem=Active,Sifa,CabSignal,SeparateAcknowledge AwareDelay=30 AwareMinSpeed=5 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 MaxHoldTime=0 RadioStop=Yes
+// bateria 110 V (A, S1 s.26-30)
+Light: Light=Generator LGeneratorEngine=ElectricSeriesMotor LMaxVoltage=110 LMaxCurrent=155
+Clima: Heating=Main
+// 3 kV: 2,0-4,2 kV (A, S1 s.26-30): wylacznik przy 4200 V; MaxVoltage 3900 V = prog przerywacza opornika (O, S1 s.39)
+// slizg 1950 mm (A, S1 s.40), czesc robocza i wysokosci: B-10 (K)
+Power: EnginePower=CurrentCollector CollectorsNo=2 MaxVoltage=3900 TripVoltage=4200 MaxCurrent=4000 MinV=2000 MinH=0.38 MaxH=2.4 CSW=1.4 PhysicalLayout=3
+// i 107/17 = 6,294 (A, S1 s.37); F0 300 kN (A), a1 (O, S1 s.38), Pmax 6000 kW na 3 kV (A, S1 s.26-30); silnik 2216 V, 2270 1/min, 1633 kW, p=2 (A, S1 s.103)
+// cfu = 2216/(75,67+0,77) (W); cim: sprawnosc toru 0.902 z rys. 16-11 S1 s.281 (I); dfmax, dfic, icif (Z-03); I0 60 A (Z-04)
+// Imax: pelna moc od 2842 V (W, Z-05); Fh 150 kN, pelna od 5,6 km/h (A/O); Ph: oddawanie do sieci 150 kN do 140 km/h (O, S1 s.38), PhRes 2600 kW opornik (A, S1 s.39)
+// ResistorFansByCurrent: wentylatory chodza, gdy opornik bierze prad; bez Imaxrpc i BRVto (brak danych, Z): od pierwszego ampera i bez wybiegu
+// abed: pelne hamowanie zespolone daje caly poziom z EimEDLevel (W); InvNo 4 (A: regulacja pojedynczej osi); TransEff nie podano celowo
+// LineCurrentLimit: nastawa maszynisty (A, S2 s.239-240), zakres (Z); LineCurrentReserve z I0 = 120 A, pobor pomocniczych z rys. 16-11 S1 s.281 (Z-02)
+Engine: EngineType=ElectricInductionMotor Volt=3000 Trans=17:107 dfic=1069 dfmax=1.62 p=2 cfu=29 cim=8.327 icif=0.656 Uzmax=2216 Uzh=2216 DU=0 I0=60 fcfu=29 F0=300 a1=0.35 Pmax=6000 Fh=150 Ph=6400 PhRes=2600 ResistorFansByCurrent=Yes Vh0=0 Vh1=5.6 Imax=2400 InvNo=4 Flat=Yes abed=1.2222 LineCurrentLimit=2400 LineCurrentLimitMin=200 LineCurrentReserve=60
+// poziomy ED [kN] (A, S2 s.95 i 99, ustawienie zasadnicze: hamowanie pelne, nagle i samym ED); sieci DB, OBB i RFI maja inne (B-14); S1 s.73 ma w naglym G/P 100
+EimEDLevel: G=125 P=125 R=150
+// systemy zasilania (A, S1 s.26-30, 37-39): napiecia, moc, opornik; na 1,5 kV uzwojenia w trojkat (A, S1 s.103)
+// Imax w AC: pelna moc od 0,9 napiecia znamionowego (Z); I0: 180 kW (Z-04); Uzmax na 1,5 kV = sqrt(6)/pi*1500 (W), Uzh = 2216/sqrt(3) (W); LineCurrentReserve: 360 kW pomocniczych bez I0 (Z-02)
+SupplySystem1: Volt=15000 MinV=10500 MaxVoltage=18500 Pmax=6400 Imax=538 I0=12 PhRes=0 LineCurrentReserve=12
+SupplySystem2: Volt=25000 MinV=17500 MaxVoltage=29500 Pmax=6400 Imax=322 I0=7.2 PhRes=0 LineCurrentReserve=7.2
+SupplySystem3: Volt=3000 MinV=2000 MaxVoltage=3900 TripVoltage=4200
+SupplySystem4: Volt=1500 MinV=1000 MaxVoltage=1950 TripVoltage=2000 Pmax=4200 Imax=3224 I0=120 Uzmax=1170 Uzh=1279 Ph=4200 PhRes=2200 LineCurrentReserve=120 Delta=Yes
+// kabina (K); predkosc zadana 0-140 km/h (A)
+Switches: Pantograph=Impulse
+SpeedControl: SpeedCtrl=Yes OverrideManual=No InitPwr=1.0 MaxPwrVel=-1 StartVel=-1 VelStep=5 PwrStep=0.01 MinPwr=0.0 MaxPwr=1.0 MinVel=0 MaxVel=140 Offset=0 kPpos=0.1 kPneg=0.2 kIpos=0.03 kIneg=0.03 BrakeIntervention=No SpeedCtrlType=Time SpeedCtrlDelay=0.5

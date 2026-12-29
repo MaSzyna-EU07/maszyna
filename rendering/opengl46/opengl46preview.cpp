@@ -142,7 +142,7 @@ void opengl46_renderer::Preview_Model(TAnimModel *Instance, float const Squaredi
 	::glPopMatrix();
 }
 
-void opengl46_renderer::Preview_Color(preview_draw const &Draw, preview_view const &View, bool const Shadows)
+void opengl46_renderer::Preview_Color(function_ref<void(bool)> const Draw, preview_view const &View, bool const Shadows)
 {
 	m_renderpass.draw_mode = rendermode::color;
 	m_renderpass.pass_camera.position() = View.eye;
@@ -218,7 +218,7 @@ void opengl46_renderer::Preview_Color(preview_draw const &Draw, preview_view con
 	setup_shadow_empty_map();
 }
 
-void opengl46_renderer::Preview_Shadows(preview_draw const &Draw, glm::dvec3 const &Centre, float const Extent, glm::dvec3 const &Eye)
+void opengl46_renderer::Preview_Shadows(function_ref<void(bool)> const Draw, glm::dvec3 const &Centre, float const Extent, glm::dvec3 const &Eye)
 {
 	// one map covering the whole model, seen from the sun
 	m_renderpass.draw_mode = rendermode::shadows;

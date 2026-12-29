@@ -728,6 +728,31 @@ private:
     std::string asModel;
 
   private:
+    // the place of an axle on the fork of a lane beside a bay for the buses, along the way of the traffic
+    struct ForkPlace {
+        double along; // m from the start of the fork
+        double length; // m of the way the axle is on
+        double direction; // 1 facing the way of the traffic, -1 the other way
+    };
+    static ForkPlace PlaceOnFork( TTrackFollower const &Axle, TTrack const &Fork );
+  public:
+    // m the axle the vehicle is counted by has to the end of the way through the fork of a lane beside a bay for the buses; the axle has
+    // to be on the fork
+    double LeftOfFork( TTrack const &Fork ) const {
+        auto const place { PlaceOnFork( LeadingAxle(), Fork ) };
+        return place.length - place.along; }
+    // m from the axle the vehicle is counted by to its front end: on the move that's the rear axle, the front one of a vehicle which was
+    // just put on the road (pickEventAxle())
+    double FrontOverhang() const;
+  private:
+    // the axle the vehicle is counted by, and the other one
+    TTrackFollower const &LeadingAxle() const { return iAxleFirst ? Axle1 : Axle0; }
+    TTrackFollower const &TrailingAxle() const { return iAxleFirst ? Axle0 : Axle1; }
+    // whether the end of the vehicle at specified coupler is clear of the way of the fork for a vehicle of specified width
+    bool ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int const Coupler, double const Width ) const;
+    // ABuFindObject() for such a fork, over the way of it into the bay or the one of the lane: Direction 1 looks the way of the
+    // traffic, -1 back
+    TDynamicObject *FindOnFork( int &Foundcoupler, double &Distance, TTrack const &Fork, bool const Intobay, int const Direction, int const Mycoupler, bool const InLine ) const;
     // Path: on a switch, the way of it the search goes over (-1 not known, or not a switch): physics.collisions new, a vehicle
     // on the other way beside this one isn't ahead of it (vehicle/flankcontact.h). on a crossroads, the code of the way the
     // search goes by (world/crossways.h)
@@ -1394,6 +1419,8 @@ public:
     void for_each( CouplingSet const couplings, UnaryFunction_ const Function );
     // zapytanie do AI, po którym segmencie skrzyżowania jechać
     int RouteWish(TTrack *tr);
+    // whether the vehicle, on the fork of a lane beside a bay for the buses or heading for it, turns into the bay
+    bool TakesBay( TTrack const &Fork ) const;
     void DestinationSet(std::string const &to, std::string const &numer);
     // blanks electronic destination sign at the end of the service; physical signs stay until changed
     void DestinationClear();

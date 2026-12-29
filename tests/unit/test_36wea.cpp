@@ -75,7 +75,7 @@ struct unit_36wea {
 		cab().SetMainCtrlPos(0);
 		cab().brakes.SetIndependentPosition(LocalBrakePosNo);
 	}
-	void set_speed(double const Velocity) {
+	void set_speed(double const Velocity) const {
 		for (auto *car : cars) {
 			car->SetSpeedForTest(Velocity * way);
 		}
