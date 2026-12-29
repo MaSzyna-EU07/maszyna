@@ -6,6 +6,7 @@
 #include "editor/editorPhotoFollow.hpp"
 #include "editor/editorTrace.hpp"
 #include "photo_noise.h"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <chrono>
@@ -44,7 +45,7 @@ axis_line laid_out(glm::dvec2 const Start, double const Degrees, std::vector<pie
 	line.ways.push_back(heading_of(angle));
 	line.along.push_back(0.0);
 	for (auto const &p : Pieces)
-		for (double s = ds; s <= p.length + 1e-9; s += ds) {
+		for (auto const s : stepped(ds, p.length + 1e-9, ds)) {
 			auto const k{p.k0 + (p.k1 - p.k0) * (s - 0.5 * ds) / p.length};
 			// positive curvature to the left of the way: the angle from north to the east grows to the right
 			angle -= k * ds;
@@ -369,6 +370,19 @@ TEST_CASE("photo follow: a track ending in a field is followed to its end") {
 	CHECK(run.length < 200.5);
 }
 
+TEST_CASE("photo follow: a track closed in a ring is followed once round") {
+	world w;
+	auto const round{2.0 * pi * 200.0};
+	w.tracks.push_back(laid_out({0.0, 0.0}, 0.0, {{round, 1.0 / 200.0, 1.0 / 200.0}}));
+	auto const [low, high] = bounds_of(w.tracks, 20.0);
+	auto const photo{photographed(w, low, high, 10)};
+	auto const run{run_along(photo, w.tracks[0], 10.0)};
+	MESSAGE("ring of " << round << " m: " << run.length << " m, end " << static_cast<int>(run.ending));
+	CHECK(run.ending == photo_follow::end::closed);
+	CHECK(run.length > round - 25.0);
+	CHECK(run.length < round + 10.0);
+}
+
 TEST_CASE("photo follow: a track laid already stops it") {
 	world w;
 	w.tracks.push_back(laid_out({0.0, 0.0}, 0.0, {{300.0, 0.0, 0.0}}));
@@ -434,7 +448,7 @@ TEST_CASE("photo follow: the real photo of Mostówka, by hand" * doctest::skip()
 	};
 	std::vector<std::pair<double, double>> const main_read{{-40.0, -0.67}, {1140.0, -0.15}};
 	std::vector<std::pair<double, double>> const two_read{{220.0, -5.60}, {320.0, -5.55}, {420.0, -5.50}, {520.0, -5.52}, {620.0, -5.47}, {720.0, -5.45}, {820.0, -5.37}, {900.0, -5.45}};
-	char const *const endings[]{"lost", "laid", "edge", "stopped"};
+	char const *const endings[]{"lost", "laid", "edge", "closed", "stopped"};
 	struct case_of {
 		char const *name;
 		std::vector<std::pair<double, double>> const *read;

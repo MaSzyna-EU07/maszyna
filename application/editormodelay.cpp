@@ -2821,8 +2821,9 @@ bool editor_mode::lay_follow()
 	lay_follow_stop();
 	auto walk{std::make_shared<lay_tool::photo_walk>()};
 	walk->points = tool.points;
+	walk->photo = m_orthophoto.reader(12);
 	// the thread holds the state of the walk by itself: the tool may let it go before it's done
-	walk->result = std::async(std::launch::async, [walk = walk.get(), photo = m_orthophoto.reader(12), stop = laid_tracks_test(), from, way, rails]() -> std::optional<photo_follow::result> {
+	walk->result = std::async(std::launch::async, [walk = walk.get(), photo = walk->photo, stop = laid_tracks_test(), from, way, rails]() -> std::optional<photo_follow::result> {
 		auto const source = [photo](glm::dvec2 const &Centre, double const Half) { return photo->patch(Centre, Half, true); };
 		// the last point on the axis of a track seen on the photo: the run starts there, the way the track runs nearer to the cursor
 		photo_snap::settings snap;
@@ -2837,7 +2838,7 @@ bool editor_mode::lay_follow()
 		settings.rails = rails;
 		return photo_follow::follow(source, start.point, start.direction, settings, stop, [walk](double const Along) {
 			walk->along = Along;
-			return false == walk->stop;
+			return false == walk->stopped;
 		});
 	});
 	tool.photo_going = std::move(walk);
@@ -2848,7 +2849,7 @@ void editor_mode::lay_follow_stop()
 {
 	if (auto const &walk{m_lay.photo_going}; walk != nullptr)
 	{
-		walk->stop = true;
+		walk->stop();
 		walk->result.wait();
 	}
 	m_lay.photo_going = nullptr;
@@ -2965,6 +2966,7 @@ std::string editor_mode::photo_run_text(lay_tool::photo_run const &Run)
 	{
 	case laid: return format(STR_C("from the photo %.0f m · reached a track laid"), Run.length) + bridges;
 	case edge: return format(STR_C("from the photo %.0f m · end: the edge of the photo"), Run.length) + bridges;
+	case closed: return format(STR_C("from the photo %.0f m · back on the track it followed"), Run.length) + bridges;
 	case stopped: return format(STR_C("from the photo %.0f m · stopped"), Run.length) + bridges;
 	default: return format(STR_C("from the photo %.0f m · end: no track seen"), Run.length) + bridges;
 	}
@@ -3591,7 +3593,7 @@ void editor_mode::lay_escape()
 	// a run along the photo going on is stopped where it is, what it found kept
 	if (m_lay.photo_going != nullptr)
 	{
-		m_lay.photo_going->stop = true;
+		m_lay.photo_going->stop();
 		return;
 	}
 	auto &tool{m_lay};

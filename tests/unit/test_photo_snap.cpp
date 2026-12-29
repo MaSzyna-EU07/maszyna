@@ -6,6 +6,7 @@
 #include "doctest.h"
 #include "editor/editorPhotoSnap.hpp"
 #include "photo_noise.h"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <chrono>
@@ -221,8 +222,8 @@ TEST_CASE("photo snap: a field, a road along it and the shadow of a tree have no
 		auto const photo{photographed(world, {0.0, 0.0}, 16.0, pixel, 4.0, 3)};
 		int snapped{0};
 		int tried{0};
-		for (double x = -6.0; x <= 6.0; x += 1.5)
-			for (double z = -6.0; z <= 6.0; z += 1.5) {
+		for (auto const x : stepped(-6.0, 6.0, 1.5))
+			for (auto const z : stepped(-6.0, 6.0, 1.5)) {
 				++tried;
 				for (auto const heading : {false, true}) {
 					photo_snap::settings settings;
@@ -351,7 +352,7 @@ TEST_CASE("photo snap: the real photo of Mostówka, by hand" * doctest::skip()) 
 			int tried{0}, found{0}, wrong{0};
 			double sum{0.0}, squares{0.0}, worst{0.0}, slowest{0.0};
 			std::vector<std::pair<double, double>> snapped; // t, l of the axis found
-			for (double t = track.from; t <= track.to; t += 20.0)
+			for (auto const t : stepped(track.from, track.to, 20.0))
 				for (auto const off : {-0.8, -0.3, 0.4, 0.9}) {
 					++tried;
 					auto const truth{between(track.l, t)};

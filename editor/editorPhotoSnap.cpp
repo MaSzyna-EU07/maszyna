@@ -14,6 +14,9 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
+
+#include "utilities/stepped.h"
 
 namespace photo_snap
 {
@@ -21,7 +24,7 @@ namespace photo_snap
 namespace
 {
 
-constexpr double pi{3.14159265358979323846};
+constexpr double pi{std::numbers::pi};
 constexpr double missing{std::numeric_limits<double>::quiet_NaN()};
 
 // the rails are seen a little further apart than their axes: the shadow beside each, the edge of the sleepers. Looked for from this
@@ -403,18 +406,18 @@ std::optional<double> sleeper_end(turned_patch const &Patch, std::vector<double>
 {
 	auto const at = [&](double const Off) { return Rhythm[Patch.column(Side * Off)]; };
 	double top{0.0};
-	for (auto off = 0.95; off <= 1.25; off += Patch.across)
+	for (auto const off : stepped(0.95, 1.25, Patch.across))
 		top = std::max(top, at(off));
 	auto const level{0.5 * top};
 	if (level < 0.25 * Inside)
 		return std::nullopt;
-	for (auto off = 1.0; off + 0.35 < Patch.half; off += Patch.across)
+	for (auto const off : stepped(1.0, Patch.half - 0.35 - 1e-9, Patch.across))
 	{
 		auto const here{at(off)};
 		auto const next{at(off + Patch.across)};
 		if (here < level || next >= level)
 			continue;
-		for (auto beyond = off + Patch.across; beyond < off + 0.3; beyond += Patch.across)
+		for (auto const beyond : stepped(off + Patch.across, off + 0.3 - 1e-9, Patch.across))
 			if (at(beyond) > 1.2 * level)
 				return std::nullopt;
 		return off + (here - level) / std::max(here - next, 1e-9) * Patch.across;
@@ -460,7 +463,7 @@ sleepers sleepers_of(turned_patch const &Patch, double const Least)
 	double best{0.0};
 	double spacing{0.6};
 	double phase{0.0};
-	for (auto d = kSleepersLeast; d <= kSleepersMost; d += 0.005)
+	for (auto const d : stepped(kSleepersLeast, kSleepersMost, 0.005))
 	{
 		double c{0.0};
 		double s{0.0};
@@ -566,7 +569,7 @@ double heads_from_shadows(turned_patch const &Patch, glm::dvec2 const &Way, doub
 	// the shadows once more: the middle of the darkest pair within a few centimetres
 	double shadows{0.0};
 	double darkest{-1.0};
-	for (auto off = -0.12; off <= 0.1201; off += 0.01)
+	for (auto const off : stepped(-0.12, 0.1201, 0.01))
 		if (auto const dark{std::min(-at(off - 0.5 * Rails), -at(off + 0.5 * Rails))}; dark > darkest)
 		{
 			darkest = dark;
@@ -579,7 +582,7 @@ double heads_from_shadows(turned_patch const &Patch, glm::dvec2 const &Way, doub
 	};
 	std::array<side, 2> sides;
 	for (int k = 0; k < 2; ++k)
-		for (auto off = kHeadFrom; off <= kHeadTo; off += 0.005)
+		for (auto const off : stepped(kHeadFrom, kHeadTo, 0.005))
 		{
 			auto const there{shadows + (k == 0 ? -off : off)};
 			if (auto const light{std::max(0.0, at(there - 0.5 * Rails)) + std::max(0.0, at(there + 0.5 * Rails))}; light > sides[k].light)
@@ -604,12 +607,13 @@ bool guard_rails_in(turned_patch const &Patch, double const Rails)
 	if (lines.empty())
 		return false;
 	auto const dark_at = [&](double const Off) { return -lines[Patch.column(Off)]; };
+	auto const beside{stepped(-0.12, 0.1201, 0.02)};
 	auto rails{0.0};
-	for (auto off = -0.12; off <= 0.1201; off += 0.02)
+	for (auto const off : beside)
 		rails = std::max(rails, std::min(dark_at(off - 0.5 * Rails), dark_at(off + 0.5 * Rails)));
 	auto inner{0.0};
-	for (auto in = 0.24; in <= 0.46; in += 0.02)
-		for (auto off = -0.12; off <= 0.1201; off += 0.02)
+	for (auto const in : stepped(0.24, 0.46, 0.02))
+		for (auto const off : beside)
 			inner = std::max(inner, std::min(dark_at(off - 0.5 * Rails + in), dark_at(off + 0.5 * Rails - in)));
 	return inner > 0.45 * rails && inner > 1.0;
 }
@@ -750,12 +754,11 @@ result find_axis(raster const &Photo, glm::dvec2 const &Cursor, settings const &
 		{
 			auto const base{std::atan2(Settings.heading->x, Settings.heading->y)};
 			auto const spread{Settings.spread * pi / 180.0};
-			for (auto a = -spread; a <= spread + 1e-9; a += 0.5 * step)
+			for (auto const a : stepped(-spread, spread + 1e-9, 0.5 * step))
 				angles.push_back(base + a);
 		}
 		else
-			for (auto a = 0.0; a < pi - 1e-9; a += step)
-				angles.push_back(a);
+			angles = stepped(0.0, pi - 2e-9, step);
 		auto candidates{axes_at(rough, Cursor, angles, coarse, length - 1.0, Settings, 0.7 * Settings.strength)};
 		if (candidates.size() > 7)
 			candidates.resize(7);

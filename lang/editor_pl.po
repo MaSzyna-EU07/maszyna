@@ -38400,3 +38400,6 @@ msgstr "ze zdjęcia %.0f m · zatrzymane"
 
 msgid " · guard rails on %.0f m"
 msgstr " · odbojnice na %.0f m"
+
+msgid "from the photo %.0f m · back on the track it followed"
+msgstr "ze zdjęcia %.0f m · z powrotem na torze, którym szedł"

@@ -187,6 +187,8 @@ class editor_orthophoto
 		// the photo around a point of the world (x, z), Half m every way, in the pixels of the image where the point is. Empty where there's
 		// none; Wait: read or downloaded first, else asked for in the background and empty till it comes
 		photo_snap::raster patch(glm::dvec2 const &Centre, double Half, bool Wait);
+		// what is read or downloaded for a patch waited for is given up: the reader answers with no photo from then on
+		void stop() { m_stop = true; }
 		// a photo of the self-test in place of the tiles
 		void fixed(std::optional<photo_snap::raster> Photo) { m_fixed = std::move(Photo); }
 		bool reads(config const &Config) const;

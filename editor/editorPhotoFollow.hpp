@@ -52,6 +52,7 @@ enum class end
 	lost, // the track not seen any more, longer than the gap
 	laid, // a track laid, or a free end, reached
 	edge, // the edge of the photo
+	closed, // back on the track it followed already: a loop
 	stopped // given up by the caller
 };
 

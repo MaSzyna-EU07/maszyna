@@ -29,7 +29,7 @@ public:
 	double even() { return static_cast<double>(m_random()) / 4294967296.0; }
 
 private:
-	std::mt19937 m_random;
+	std::mt19937 m_random; // NOSONAR: the noise of drawn photos, of a given seed on purpose so that a test is the same each time
 	double m_sigma;
 	double m_spare{0.0};
 	bool m_has_spare{false};

@@ -12,8 +12,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
 #include <ranges>
+
+#include "utilities/stepped.h"
 
 namespace photo_follow
 {
@@ -21,7 +24,7 @@ namespace photo_follow
 namespace
 {
 
-constexpr double pi{3.14159265358979323846};
+constexpr double pi{std::numbers::pi};
 // the patch of the photo read around each point: the strip across the track and the parts of it either way along it, and the turn
 constexpr double kPatch{9.0};
 // the sharpest bend the track is led on with: 1/m
@@ -42,6 +45,11 @@ constexpr double kWagonsSeen{0.6};
 // m not seen from which on it's caught again by its sleepers too, not by a pair of lines alone
 constexpr double kCaughtBySleepers{25.0};
 constexpr double kSeenToEdge{25.0};
+// m along the run from which on a place it passed before is told as such
+constexpr double kLoop{100.0};
+// the points which tell how the track bends; before there are as many it may turn off the way led to by so many times more
+constexpr std::size_t kTellBend{8};
+constexpr double kUntold{1.8};
 
 double angle_of(glm::dvec2 const &Way)
 {
@@ -211,8 +219,9 @@ std::optional<double> wagon_middle(photo_snap::raster const &Photo, glm::dvec2 c
 	};
 	std::optional<double> best;
 	auto clearest{least};
-	for (auto wide = 2.4; wide <= 3.2; wide += 0.05)
-		for (auto middle = Usual - Reach; middle <= Usual + Reach; middle += across)
+	auto const middles{stepped(Usual - Reach, Usual + Reach, across)};
+	for (auto const wide : stepped(2.4, 3.2, 0.05))
+		for (auto const middle : middles)
 			if (auto const clear{std::min(edge_at(middle - 0.5 * wide), edge_at(middle + 0.5 * wide))}; clear > clearest)
 			{
 				clearest = clear;
@@ -229,6 +238,16 @@ struct follower
 	progress const &told;
 	result run;
 
+	// the run back on what it followed before, either way: a track closed in a loop, or a balloon at its end
+	bool back_on_itself(glm::dvec2 const &Guess, glm::dvec2 const &Way, double const Along) const
+	{
+		return std::ranges::any_of(run.found, [&](point const &Before) {
+			auto const from{Guess - Before.position};
+			return Along - Before.along > kLoop && std::abs(glm::dot(from, Before.direction)) < options.probe && std::abs(from.x * Before.direction.y - from.y * Before.direction.x) < 1.0 &&
+			       std::abs(glm::dot(Before.direction, Way)) > 0.98;
+		});
+	}
+
 	// a step ends the run
 	bool ends(glm::dvec2 const &Guess, glm::dvec2 const &Way, double const Along)
 	{
@@ -236,6 +255,8 @@ struct follower
 			run.ending = end::stopped;
 		else if (Along > options.free && stop && stop(Guess, Way))
 			run.ending = end::laid;
+		else if (back_on_itself(Guess, Way, Along))
+			run.ending = end::closed;
 		else if (auto const seen{photo(Guess, 1.0)}; seen.values.empty())
 			run.ending = end::edge;
 		else
@@ -258,7 +279,7 @@ struct follower
 	// further on at the same azimuth, till the track is caught again; false: the run ended
 	bool straight_on(lead const &Leading)
 	{
-		for (auto ahead = 2.0 * options.step; ahead <= options.gap; ahead += options.probe)
+		for (auto const ahead : stepped(2.0 * options.step, options.gap, options.probe))
 		{
 			auto const [guess, way]{Leading.at(ahead)};
 			if (ends(guess, way, run.found.back().along + ahead))
@@ -336,7 +357,7 @@ struct follower
 	{
 		return led_by([this, &Beside](std::vector<point> const &) -> std::optional<std::pair<glm::dvec2, glm::dvec2>> {
 			auto const leading{lead_of(Beside.found, options.back)};
-			for (auto ahead = options.step; ahead <= 40.0; ahead += options.step)
+			for (auto const ahead : stepped(options.step, 40.0, options.step))
 			{
 				auto const [there, on]{leading.at(ahead)};
 				auto const near_by{ahead <= options.step};
@@ -415,7 +436,10 @@ result follow(photo_source const &Photo, glm::dvec2 const &Start, glm::dvec2 con
 		if (walk.ends(guess, way, run.found.back().along + Settings.step))
 			break;
 		++run.looked;
-		if (auto const axis{axis_near(Photo, guess, way, Settings.rails, Settings.lateral, Settings.turn)}; axis.has_value())
+		auto axis{axis_near(Photo, guess, way, Settings.rails, Settings.lateral, Settings.turn)};
+		if (false == axis.has_value() && run.found.size() < kTellBend)
+			axis = axis_near(Photo, guess, way, Settings.rails, kUntold * Settings.lateral, kUntold * Settings.turn);
+		if (axis.has_value())
 		{
 			run.found.push_back(point_of(*axis, run.found.back()));
 			continue;

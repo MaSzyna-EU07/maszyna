@@ -968,7 +968,7 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 	else if (kind == "photofollow")
 	{
 		// the run along the photo made last (Space): why it ended, how long it is, the points it added; or how many runs there are
-		static char const *const endings[]{"lost", "laid", "edge", "stopped"};
+		static char const *const endings[]{"lost", "laid", "edge", "closed", "stopped"};
 		std::string which;
 		words >> which;
 		auto const &runs{m_lay.photo_runs};
@@ -985,7 +985,7 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 		{
 			std::string wanted;
 			words >> wanted;
-			auto const got{endings[std::clamp(static_cast<int>(runs.back().ending), 0, 3)]};
+			auto const got{endings[std::clamp(static_cast<int>(runs.back().ending), 0, 4)]};
 			if (false == malformed(what, words))
 				expectation(wanted == got, what, got, wanted);
 		}

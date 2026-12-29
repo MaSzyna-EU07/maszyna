@@ -2415,9 +2415,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		{
 			std::vector<glm::dvec3> points;
 			std::atomic<double> along{0.0};
-			std::atomic<bool> stop{false};
+			std::atomic<bool> stopped{false};
+			std::shared_ptr<editor_orthophoto::grey_reader> photo;
 			std::chrono::steady_clock::time_point began{std::chrono::steady_clock::now()};
 			std::future<std::optional<photo_follow::result>> result; // none: the last point isn't on a track seen on the photo
+			// between two steps, and in the middle of the download of a tile
+			void stop()
+			{
+				stopped = true;
+				photo->stop();
+			}
 		};
 		std::shared_ptr<photo_walk> photo_going;
 		std::vector<segment_data> preview;
