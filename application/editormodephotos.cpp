@@ -280,8 +280,11 @@ void PhotoPicture::Update(field_photos::Photo const *const Wanted)
 	}
 	if (Wanted == nullptr || m_loading.valid() || Of(*Wanted))
 		return;
+	std::packaged_task<field_photos::Picture()> reading{[photo = *Wanted] { return field_photos::LoadPicture(photo, pictureMost); }};
+	auto loading{reading.get_future()};
+	m_reader = std::jthread{std::move(reading)};
+	m_loading = std::move(loading);
 	m_loadingFile = Wanted->file;
-	m_loading = std::async(std::launch::async, [photo = *Wanted] { return field_photos::LoadPicture(photo, pictureMost); });
 }
 
 void FieldPhotosTool::SetOpen(bool const Open)

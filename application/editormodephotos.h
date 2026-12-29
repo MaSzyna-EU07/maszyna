@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <future>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 class screen_projection; // application/editorprojection.h
@@ -45,6 +46,7 @@ class PhotoPicture
 	void release();
 
 	std::future<field_photos::Picture> m_loading;
+	std::jthread m_reader; // reads it; declared after the future, so it is joined first
 	std::string m_loadingFile;
 	std::string m_file; // the one the texture is of, or the one which can't be read
 	std::uint64_t m_texture{0};

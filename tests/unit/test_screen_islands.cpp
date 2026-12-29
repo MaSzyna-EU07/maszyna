@@ -12,8 +12,10 @@ namespace
 // the two triangles of a rectangle of texture coordinates
 void addQuad(std::vector<screen_islands::Triangle> &triangles, glm::vec2 const low, glm::vec2 const high)
 {
-	triangles.emplace_back(std::array{low, glm::vec2{high.x, low.y}, high});
-	triangles.emplace_back(std::array{low, high, glm::vec2{low.x, high.y}});
+	screen_islands::Triangle const upper{low, glm::vec2{high.x, low.y}, high};
+	screen_islands::Triangle const lower{low, high, glm::vec2{low.x, high.y}};
+	triangles.push_back(upper);
+	triangles.push_back(lower);
 }
 
 } // namespace
