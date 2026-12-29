@@ -38,8 +38,8 @@ void screenshot_manager::screenshot_save_thread( std::unique_ptr<char[]> img, in
 	std::string filename = std::format("{}/{}_{}.png", Global.screenshot_dir, datetime, perf);
 
 	// written under another name and renamed, so whoever waits for the file never reads half of it
-	std::string const partial{std::format("{}.part", filename)};
-	bool saved{png_image_write_to_file(&png, partial.c_str(), 0, img.get(), stride, nullptr) == 1};
+	std::filesystem::path const partial{std::format("{}.part", filename)};
+	bool saved{png_image_write_to_file(&png, partial.string().c_str(), 0, img.get(), stride, nullptr) == 1};
 	if (saved)
 	{
 		std::error_code renamed;

@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "application/uilayer.h"
 #include "utilities/crashdump.h"
+#include <chrono>
 #include <deque>
 
 namespace
@@ -36,9 +37,8 @@ std::string filename_date() {
     ::SYSTEMTIME st;
 
 #ifdef __unix__
-    timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    std::tm const tm = local_tm(ts.tv_sec);
+    auto const now{std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now())};
+    std::tm const tm = local_tm(std::chrono::system_clock::to_time_t(now));
     std::tm const *tms = &tm;
     st.wYear = static_cast<uint16_t>(tms->tm_year + 1900);
     st.wMonth = static_cast<uint16_t>(tms->tm_mon + 1);
@@ -47,7 +47,7 @@ std::string filename_date() {
     st.wHour = static_cast<uint16_t>(tms->tm_hour);
     st.wMinute = static_cast<uint16_t>(tms->tm_min);
     st.wSecond = static_cast<uint16_t>(tms->tm_sec);
-    st.wMilliseconds = static_cast<uint16_t>(ts.tv_nsec / 1000000);
+    st.wMilliseconds = static_cast<uint16_t>((now - std::chrono::floor<std::chrono::seconds>(now)).count());
 #elif _WIN32
     ::GetLocalTime( &st );
 #endif

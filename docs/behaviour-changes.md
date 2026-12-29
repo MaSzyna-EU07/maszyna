@@ -467,6 +467,31 @@ existing data.
 - **Taking over the cab of an AI driver on the move no longer ends the game** (#1393). The other vehicles of the train kept
   the driver deleted at the takeover, and the game closed at the next event of a track. They belong to the driver of the
   player now. Notices: players who walk to a cab the AI drives, as from the rear vehicle of an EN57. Needs: nothing.
+- **The AI goes on with the genset of a dual-mode vehicle where the wire gives no voltage** (feat/gama-physics), but only
+  one with `GensetTakeover=Yes` (`AI:`) beside its `GensetPower`. Standing for 10 s with the pantographs up and no voltage,
+  or where they have to stay down, with fuel in the genset, no fault, and no engine in multiple that needs the wire (one without a
+  genset which can run, nor a high voltage line from this one), it opens the line breaker, turns the traction selector to the genset, starts it,
+  lowers the pantographs and drives on with the power it gives. At a stop under a wire it raises them, and with voltage
+  there goes back to the catenary and stops the genset; a wire without voltage is tried for 20 s, once at each stop. Both
+  times are assumptions. It takes the genset only standing: a train losing the wire on the move coasts to a stop first. A
+  genset selected by the scenery or a player stays selected, but the AI counts it as power now: it prepares and starts such
+  a vehicle away from the wire, takes half of `GensetVoltage` for the least voltage in place of `MinV`, and doesn't report
+  that it waits for the wire while the genset runs or starts, unless such an engine in multiple does. On a section run without power (`overhead` 0 or above) it keeps
+  the power on while on the genset, which takes nothing from the wire; where they have to be down, the pantographs are. A stop there is no place to try the wire. A player who takes over
+  such a train isn't told to lower the pantographs. One selected but not started it starts after the same 10 s, and
+  from one which can't run it goes back to a wire with voltage. With `GensetHeating=Yes`, where the heating takes more than half of the power of the genset
+  (six coaches of 40 kW on one of 370 kW, the last one not counted), what is left hardly moves the train, so the AI switches
+  the heating off, the coaches' too, says so in the log, and switches it on again back on the catenary, also
+  where a player goes back there. The traction of another motor car on the line isn't counted as heating. The half is an
+  assumption too. The AI doesn't lower its speed to `GensetVmax`, the train just gets no traction over it. The log says of
+  each change. Notices: trains of vehicles with the key, none in the game yet. All the others, those with `GensetPower` alone
+  too, are driven as before. Needs: the key.
+- **The AI switches the shunting mode of an induction motor drive off** (feat/gama-physics), on every engine in multiple. Left on by a player
+  (`ShuntVmax`, the switch `maxcurrent_sw:`), it would hold a train of the AI at the speed of shunting. Notices: vehicles
+  with `ShuntVmax`, none in the game yet. Needs: nothing.
+- **The AI takes the controller to zero for the traction to come back** (feat/gama-physics), once a vehicle with
+  `TractionCutZero=Yes`, any of those in multiple, has slowed down to `TractionCutReset`; kept on power, it would run without traction for good. It
+  doesn't keep its speed under `TractionCutSpeed`. Notices: vehicles with the key, none in the game yet. Needs: nothing.
 
 ## Cab controls
 
@@ -665,6 +690,12 @@ existing data.
   left meets the snow there again. Notices: players with `physics.snow yes`, by heavier trains, longer starts and wheelslip
   in deep snow, and longer braking. Needs: `physics.snow yes` (off by default), for the grip and the brakes
   `physics.weather yes` too.
+- **The full braking position of the Elf asks for all of the ED and EP braking at once** (#1540, eu07/maszyna#738), with
+  the brake pipe left charged. The brakes worked so already, but the demand behind them went up with time as in the
+  ordinary braking position: the driver's aid showed it, and back in the holding position the braking fell to what the
+  demand had reached. Now 100% stays there until the releasing position lets it go. The ordinary braking still goes up
+  with time. Notices: players in the Elfs, who get the full braking until they release it even after a short touch of that
+  position. The AI doesn't use it. Needs: nothing.
 - **The switch of the current of the automatic start works again in a coupled locomotive or EN57 unit** (#1347) which
   got that command from the other one with the same setting on: it was set back at once. Notices: players in coupled
   vehicles after a change of cabs. Needs: nothing.
@@ -792,6 +823,11 @@ existing data.
 - **The first image after a snapshot is loaded without a vehicle of the player is lit right**: it was drawn before the light
   of the day was worked out, black and white, for a moment. Notices: players who load snapshots to watch the scenery.
   Needs: nothing.
+- **A game saved without a vehicle of the player goes on where the free camera was.** Its place and direction are kept, and what is around
+  it is loaded before the first image. Before, the camera was at the first camera of the scenery, or at the point 0, 0, 0 of one
+  without cameras. With the player in a vehicle, seen from outside too, the game goes on in the cab as ever. Older saved games load as
+  before, and older versions of the game load the new ones without the camera. Notices: players who save while watching the scenery, or
+  after their vehicle was removed. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
@@ -1295,6 +1331,16 @@ existing data.
   place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
   `world.planet.ecef` places the scenery as it did.
   Needs: nothing.
+- **The heating loads the genset of a dual-mode vehicle with `GensetHeating=Yes`** (`Power:`, feat/gama-physics). With the
+  traction selector on the genset the power of the heating, its own and that of the coaches on the high voltage line, and what a powered
+  car fed through that line takes, is given first: the traction has `GensetPmaxRatio` of what is left. The genset burns
+  fuel for it, sounds and smokes by it, and speeds up from idle when it doesn't give enough there. Without the key it is
+  counted nowhere, as before, so a train is heated for free. The compressor, the fans and the converter load it no more than before (through
+  `GensetPmaxRatio`), as the simulator knows no power of theirs, nor does a heating with a generator of its own or a line
+  fed by another vehicle at a higher voltage; the last car of the high voltage line isn't counted, as
+  it isn't on the catenary; more taken than the genset gives is cut in its output, not
+  shown as a falling voltage. Notices: vehicles with the key, none in the game yet; all the others, those
+  with `GensetPower` alone too, run as before. Needs: the key.
 - **A lines node without `endline`, or a material of a triangles node without `endmaterial`, ends where the text
   ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
@@ -1932,6 +1978,8 @@ All optional; without the key everything is as before. The data files are in the
 | `.mmd` `internaldata:` `destinationsigntype: electronic\|printed` | The kind of the destination sign. An `electronic` one is blank without power and on a carriage left without an engine; a `printed` one shows its destination all the time, also when it is lit from behind and the light is off. Without the key a sign is electronic if its submodel gives light. Any other word is reported in `errors.txt`. | Vehicles with a printed sign lit from behind. | #1490 |
 | `<name>.lesson.json` beside `<name>.scn` | A lesson of driving in the cab, see Cab controls. What a step and the end can have is in `application/drivinglesson.h`, the names in the file in `drivinglesson.cpp`. | Missions which are to teach. | #1456 |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
+| `.fiz` Power `GensetHeating=Yes`, AI `GensetTakeover=Yes` | Vehicles with `GensetPower` only, each key for itself: the heating and the high voltage line load the genset (see Physics and scenery); the AI takes the genset by itself where the wire gives no voltage, and goes back (see AI). | Gama 111Ed (`docs/gama111ed_v1/gama111ed.fiz`). | feat/gama-physics |
+| `.fiz` Engine `TractionCutSpeed`, `TractionCutReset` (km/h), `TractionCutZero=Yes`; `ShuntVmax` (km/h), `ShuntForceRatio` (0..1, default 1); Power `GensetVmax` (km/h) | Induction motor drives (`EngineType=ElectricInductionMotor`) only: over these speeds there is no traction, while the electrodynamic brake works as before. The three thresholds don't depend on each other. `TractionCutSpeed` always holds; the traction comes back under `TractionCutReset` (without it, under `TractionCutSpeed`), with `TractionCutZero=Yes` only once no power was asked for under that speed with the line breaker closed, braking or not. `ShuntVmax` gives the drive a shunting mode, set by the switch of the motor overload relay threshold (`maxcurrent_sw:`) along the train, with the share `ShuntForceRatio` of the force. `GensetVmax` holds with the traction selector on the genset (`GensetPower`). The force falls and comes back at the rate of the drive. | Gama 111Ed (`GensetVmax=40`, `docs/gama111ed-physics.md`). Meant for the BR 189 and the Dragon too, whose numbers come with their own files. | feat/gama-physics |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
 | `.fiz` `Alternator:`, `AlternatorLimit:` ... `END-ALT`, FieldRegulator `Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`, FieldWeakening `OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` | The main circuit of a diesel-electric on an alternator with a rectifier, see Physics and scenery and `docs/sp32-physics.md`. | `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. | #780 |

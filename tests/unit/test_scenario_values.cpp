@@ -214,27 +214,29 @@ TEST_CASE("a trainset gives the same header, vehicles and assignment from its te
 	auto &parser{text.parser};
 	TrainsetRecord fromText;
 	fromText.header = ReadTrainset(parser);
-	for (auto token{parser.getToken<std::string>()}; token != "endtrainset"; token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (token != "endtrainset") {
 		REQUIRE_FALSE(token.empty());
 		if (token == "reversed") {
 			fromText.reversed = true;
-			continue;
 		}
-		if (token == "assignment") {
+		else if (token == "assignment") {
 			fromText.assignment = ReadAssignment(parser);
-			continue;
 		}
-		auto &placed{fromText.vehicles.emplace_back()};
-		parser.getTokens(3);
-		parser >> placed.node.rangeMax >> placed.node.rangeMin >> placed.node.name;
-		static_cast<void>(parser.getToken<std::string>());
-		auto ended{false};
-		placed.vehicle = ReadVehicle(parser, true, ended);
-		if (false == ended && parser.getToken<std::string>() != "enddynamic") {
-			// read by the loader once the vehicle is made: the word ahead of it, then the destination, then on to enddynamic
-			placed.vehicle.destination = parser.getToken<std::string>();
-			CHECK(parser.getToken<std::string>() == "enddynamic");
+		else {
+			auto &placed{fromText.vehicles.emplace_back()};
+			parser.getTokens(3);
+			parser >> placed.node.rangeMax >> placed.node.rangeMin >> placed.node.name;
+			static_cast<void>(parser.getToken<std::string>());
+			auto ended{false};
+			placed.vehicle = ReadVehicle(parser, true, ended);
+			if (false == ended && parser.getToken<std::string>() != "enddynamic") {
+				// read by the loader once the vehicle is made: the word ahead of it, then the destination, then on to enddynamic
+				placed.vehicle.destination = parser.getToken<std::string>();
+				CHECK(parser.getToken<std::string>() == "enddynamic");
+			}
 		}
+		token = parser.getToken<std::string>();
 	}
 	// each vehicle on its line, from that of the trainset
 	fromText.lines = {2, 3, 4};

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/trees/treespecies.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,6 +59,6 @@ image leaf_atlas(species const &Species, glm::ivec3 const &First, glm::ivec3 con
 std::string texture_name(species const &Species, std::string_view Part);
 
 // writes an uncompressed 24 bit TGA, aside first and renamed, so a texture half written is never read
-bool write_tga(image const &Image, std::string const &Path, std::string &Error);
+bool write_tga(image const &Image, std::filesystem::path const &Path, std::string &Error);
 
 } // namespace trees

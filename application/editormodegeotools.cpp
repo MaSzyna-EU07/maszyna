@@ -74,6 +74,9 @@ void editor_mode::render_geotools_options()
 	using enum geotools_page;
 	switch (m_geotools_page)
 	{
+	case external:
+		render_external_data();
+		break;
 	case layers:
 		render_map_layers();
 		break;

@@ -81,11 +81,13 @@ std::optional<glm::vec2> sharesOf(glm::vec2 const &first, glm::vec2 const &secon
 // adds the part, taking in every one it meets, and those met after growing
 template <typename Meet> void add(std::vector<Part> &parts, Part part, Meet const &meet)
 {
-	for (auto found{std::ranges::find_if(parts, [&part, &meet](Part const &other) { return meet(part, other); })}; found != parts.end();
-	     found = std::ranges::find_if(parts, [&part, &meet](Part const &other) { return meet(part, other); }))
+	auto const met = [&parts, &part, &meet] { return std::ranges::find_if(parts, [&part, &meet](Part const &other) { return meet(part, other); }); };
+	auto found{met()};
+	while (found != parts.end())
 	{
 		part = joined(part, *found);
 		parts.erase(found);
+		found = met();
 	}
 	parts.push_back(part);
 }

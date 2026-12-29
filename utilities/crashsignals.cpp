@@ -185,8 +185,7 @@ void handle_crash_signal(int const Signal, siginfo_t *Info, void *) {
 namespace crash_signals {
 
 void install(std::string_view const Version) {
-	static std::atomic<bool> installed{false};
-	if (installed.exchange(true))
+	if (static std::atomic<bool> installed{false}; installed.exchange(true))
 		return;
 
 	version_text().set(Version);

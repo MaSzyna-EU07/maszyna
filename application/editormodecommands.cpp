@@ -206,7 +206,7 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case context_card:
 		return EditorSettings.context_card();
 	case orthophoto_settings:
-		return m_orthophoto_window;
+		return external_data_open();
 	case tutorial:
 		return m_first_steps_open;
 	case editor_settings:
@@ -413,7 +413,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		orthophoto_hurry();
 		return true;
 	case orthophoto_settings:
-		m_orthophoto_window = false == m_orthophoto_window;
+		open_external_data();
 		return true;
 	case drop_instances:
 		drop_model_instances();

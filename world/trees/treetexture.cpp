@@ -308,21 +308,21 @@ std::string texture_name(species const &Species, std::string_view const Part)
 	return std::format("{}_{}", Species.id, Part);
 }
 
-bool write_tga(image const &Image, std::string const &Path, std::string &Error)
+bool write_tga(image const &Image, std::filesystem::path const &Path, std::string &Error)
 {
 	if ((Image.width <= 0) || (Image.height <= 0) || (Image.rgb.size() != static_cast<std::size_t>(Image.width) * static_cast<std::size_t>(Image.height) * 3))
 	{
-		Error = std::format("no picture to write to {}", Path);
+		Error = std::format("no picture to write to {}", Path.string());
 		return false;
 	}
 	std::error_code made;
-	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), made);
-	auto const part{Path + ".part"};
+	std::filesystem::create_directories(Path.parent_path(), made);
+	auto const part{std::filesystem::path{Path}.concat(".part")};
 	{
 		std::ofstream out{part, std::ios::binary | std::ios::trunc};
 		if (false == out.good())
 		{
-			Error = std::format("can't write {}", part);
+			Error = std::format("can't write {}", part.string());
 			return false;
 		}
 		// uncompressed true colour, the first row at the top
@@ -345,14 +345,14 @@ bool write_tga(image const &Image, std::string const &Path, std::string &Error)
 		out.write(reinterpret_cast<char const *>(bgr.data()), static_cast<std::streamsize>(bgr.size()));
 		if (false == out.good())
 		{
-			Error = std::format("can't write {}", part);
+			Error = std::format("can't write {}", part.string());
 			return false;
 		}
 	}
 	std::filesystem::rename(part, Path, made);
 	if (made)
 	{
-		Error = std::format("can't put {} in place: {}", Path, made.message());
+		Error = std::format("can't put {} in place: {}", Path.string(), made.message());
 		return false;
 	}
 	return true;

@@ -52,4 +52,22 @@ bool driven_by_ai(document const &Document, std::string_view const Vehicle)
 	return driver != drivers.end() && (*driver)->text("ai") == "1";
 }
 
+void set_free_camera(record &Entry, free_camera const &Camera)
+{
+	Entry.set("x", Camera.position.x).set("y", Camera.position.y).set("z", Camera.position.z);
+	Entry.set("pitch", Camera.angle.x).set("yaw", Camera.angle.y).set("roll", Camera.angle.z);
+}
+
+std::optional<free_camera> read_free_camera(document const &Document)
+{
+	auto const entries{Document.of("camera")};
+	if (entries.empty())
+		return std::nullopt;
+	auto const &entry{*entries.front()};
+	free_camera camera;
+	auto const placed{entry.get("x", camera.position.x) && entry.get("y", camera.position.y) && entry.get("z", camera.position.z)};
+	auto const turned{entry.get("pitch", camera.angle.x) && entry.get("yaw", camera.angle.y) && entry.get("roll", camera.angle.z)};
+	return placed && turned ? std::optional{camera} : std::nullopt;
+}
+
 } // namespace simulation::snapshot

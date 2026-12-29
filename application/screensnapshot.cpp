@@ -36,6 +36,13 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
+// thrown in place of an image which couldn't be made
+class NotDrawn : public std::runtime_error
+{
+  public:
+	using std::runtime_error::runtime_error;
+};
+
 // sharp enough for the small print of a screen, at a tenth of the raw size
 int constexpr quality{85};
 
@@ -229,7 +236,7 @@ std::function<std::string()> Take(Monitor const &monitor, std::uint64_t &serial)
 	return [drawn = std::move(image), post = std::move(steps), part = monitor.part] {
 		auto done{drawn};
 		if (false == script_screens::apply_post(done, post))
-			throw std::runtime_error{"the post-processing of the image of a screen failed"};
+			throw NotDrawn{"the post-processing of the image of a screen failed"};
 		return jpegOf(screen_islands::Crop({done.width, done.height, std::move(done.pixels)}, part));
 	};
 }
