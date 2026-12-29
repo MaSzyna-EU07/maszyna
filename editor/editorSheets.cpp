@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <charconv>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <map>
 #include <set>
 #include <tuple>
@@ -135,9 +135,7 @@ bool editor_sheets::sheet::touches(glm::dvec2 const &Low, glm::dvec2 const &High
 
 std::string editor_sheets::survey::name() const
 {
-	char text[64];
-	std::snprintf(text, sizeof(text), "%d_%.2f_%s", year, cell, laser ? "laser" : "photo");
-	return text;
+	return std::format("{}_{:.2f}_{}", year, cell, laser ? "laser" : "photo");
 }
 
 double editor_sheets::survey::megabytes() const
@@ -203,9 +201,6 @@ std::vector<std::string> editor_sheets::parse_layers(std::string_view const Xml)
 std::vector<editor_sheets::survey> editor_sheets::group(std::vector<sheet> const &Sheets, std::vector<glm::dvec2> const &Area)
 {
 	std::map<std::tuple<int, double, bool>, survey> found;
-	auto const within = [](std::vector<glm::dvec2> const &Points, std::vector<glm::dvec2> const &Polygon) {
-		return std::ranges::any_of(Points, [&Polygon](glm::dvec2 const &Point) { return geometry::point_in_polygon(Polygon, Point); });
-	};
 	// how much of the area they cover, by points of it
 	glm::dvec2 low{Area.front()};
 	glm::dvec2 high{low};
@@ -220,12 +215,29 @@ std::vector<editor_sheets::survey> editor_sheets::group(std::vector<sheet> const
 		for (int x = 0; x < steps; ++x)
 			if (auto const point{low + (high - low) * glm::dvec2{(x + 0.5) / steps, (y + 0.5) / steps}}; geometry::point_in_polygon(Area, point))
 				points.push_back(point);
-	// only the sheets which reach the area: the index gives those of the box around it, which for a line are many more
+	// only the sheets the squares of the area need: the index gives those of the box around it, which for a line are many more. A
+	// square has a pixel of its neighbours around it
+	auto const squares{geometry::squares_in(Area, square_side)};
+	std::set<std::pair<int, int>> wider;
+	for (auto const &[east, north] : squares)
+		for (int i = 0; i < 9; ++i)
+			wider.emplace(east + i % 3 - 1, north + i / 3 - 1);
+	auto const reaches = [](sheet const &Sheet) {
+		return [&Sheet](std::pair<int, int> const &Square) {
+			glm::dvec2 const corner{Square.first * square_side, Square.second * square_side};
+			return Sheet.touches(corner - glm::dvec2{1.0}, corner + glm::dvec2{square_side + 1.0});
+		};
+	};
 	for (auto const &item : Sheets)
 	{
-		if (false == within(points, item.outline) && false == within(item.outline, Area) && false == within(Area, item.outline))
+		if (std::ranges::none_of(wider, reaches(item)))
 			continue;
 		auto &into{found[{item.year, item.cell, item.laser}]};
+		if (std::ranges::none_of(squares, reaches(item)))
+		{
+			into.beside.push_back(item);
+			continue;
+		}
 		into.year = item.year;
 		into.cell = item.cell;
 		into.laser = item.laser;
@@ -240,8 +252,10 @@ std::vector<editor_sheets::survey> editor_sheets::group(std::vector<sheet> const
 		})};
 		item.covered = points.empty() ? 0.0 : static_cast<double>(inside) / static_cast<double>(points.size());
 		// sheets which only touch the box around the area aren't of any use
-		if (inside > 0)
-			result.push_back(std::move(item));
+		if (inside == 0)
+			continue;
+		item.squares.assign(wider.begin(), wider.end());
+		result.push_back(std::move(item));
 	}
 	std::ranges::sort(result, [](survey const &A, survey const &B) { return std::tuple{-A.year, A.error, A.cell} < std::tuple{-B.year, B.error, B.cell}; });
 	return result;
@@ -368,8 +382,10 @@ void editor_sheets::index::work(std::stop_token const &Stop, std::vector<glm::dv
 		low = glm::min(low, point);
 		high = glm::max(high, point);
 	}
-	char box[128];
-	std::snprintf(box, sizeof(box), "&BBOX=%.0f,%.0f,%.0f,%.0f,EPSG:2180&COUNT=%d", low.y, low.x, high.y, high.x, most_sheets);
+	// the squares at its edge reach past it, those next to them further, with a pixel around
+	low -= glm::dvec2{2.0 * square_side + 1.0};
+	high += glm::dvec2{2.0 * square_side + 1.0};
+	auto const box{std::format("&BBOX={:.0f},{:.0f},{:.0f},{:.0f},EPSG:2180&COUNT={}", low.y, low.x, high.y, high.x, most_sheets)};
 	std::vector<std::string> requests;
 	std::vector<sheet> sheets;
 	std::string error;
@@ -381,7 +397,7 @@ void editor_sheets::index::work(std::stop_token const &Stop, std::vector<glm::dv
 			if (false == client.get(std::string{service} + "?SERVICE=WFS&REQUEST=GetCapabilities", data, error, stop))
 				break;
 			for (auto const &layer : parse_layers({reinterpret_cast<char const *>(data.data()), data.size()}))
-				requests.push_back(std::string{service} + "?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&SRSNAME=EPSG:2180&TYPENAMES=" + layer + box);
+				requests.push_back(std::format("{}?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&SRSNAME=EPSG:2180&TYPENAMES={}{}", service, layer, box));
 		}
 	}
 	if (error.empty() && requests.empty())

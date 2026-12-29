@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -113,7 +115,7 @@ public:
 	void terrain_model_offset(std::string const &Scenery, double Offset, bool Fitted);
 	// the year of the terrain model chosen for the scenery (editor_sheets::survey::name); empty: the model of the service
 	std::string terrain_survey(std::string const &Scenery) const;
-	void terrain_survey(std::string const &Scenery, std::string const &Name);
+	void terrain_survey(std::string const &Scenery, std::string_view const Name);
 	bool track_tools_more() const { return m_track_tools_more; }
 	void track_tools_more(bool Show) { m_track_tools_more = Show; }
 	// the ballast of the railway drawn in the top view
@@ -160,7 +162,7 @@ private:
 	bool m_terrain_while_laying{true};
 	terrain_model_settings m_terrain_model;
 	std::map<std::string, std::pair<double, bool>> m_terrain_model_offsets;
-	std::map<std::string, std::string> m_terrain_surveys;
+	std::map<std::string, std::string, std::less<>> m_terrain_surveys;
 	int m_top_tracks{0}; // the railway in the top view: whole, without the ballast, the rails alone
 	std::uint32_t m_top_rails{0xffff6e28}; // colour of the rails alone, as ImGui keeps it: ABGR
 	lay_heights m_heights{lay_heights::points};

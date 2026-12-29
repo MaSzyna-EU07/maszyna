@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -136,9 +137,7 @@ std::vector<std::uint8_t> write(Square const &From, int const Column, int const 
 			out.push_back(static_cast<std::uint8_t>(Value >> (8 * i)));
 	};
 	auto const real = [&put](double const Value) {
-		std::uint64_t bits{0};
-		std::memcpy(&bits, &Value, sizeof(bits));
-		put(bits, 8);
+		put(std::bit_cast<std::uint64_t>(Value), 8);
 	};
 	// type 3: a 16-bit number, 4: a 32-bit one, 12: doubles, elsewhere in the file
 	auto const entry = [&put](std::uint32_t const Tag, std::uint32_t const Type, std::uint32_t const Count, std::uint32_t const Value) {

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 #include <glm/glm.hpp>
@@ -100,8 +101,8 @@ class terrain_streamer
 	heightmap::chunk_ptr chunk(chunk_key const &Key);
 	// what's shaped from now on is made of the terrain model of the name (heightmap::chunk_data::origin) rather than by hand; empty: by
 	// hand again
-	void shaping_origin(std::string const &Origin) { m_origin = Origin; }
-	void origin(chunk_key const &Key, std::string const &Origin);
+	void shaping_origin(std::string_view const Origin) { m_origin = Origin; }
+	void origin(chunk_key const &Key, std::string_view const Origin);
 	// changes the point spacing of the chunk at (Cx, Cz), heights resampled; Paint: paint samples along a side less one
 	// the chunk gets, 0 keeps the ones it has. returns: true if the chunk changed
 	bool spacing(int Cx, int Cz, float Spacing, int Paint = 0);

@@ -2,7 +2,9 @@
 #include "doctest.h"
 #include "editor/editorSheets.hpp"
 
+#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -61,11 +63,42 @@ TEST_CASE("terrain sheets: by the year, the newest first, with the part of the a
 }
 
 TEST_CASE("terrain sheets: of the box around a slanting line only the sheets which reach it") {
-	auto const sheets{parse_index(member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", west) + member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", east))};
-	// a triangle in the box of both, over the first one alone
-	auto const surveys{group(sheets, {{10.0, 10.0}, {90.0, 10.0}, {10.0, 90.0}})};
+	auto const sheet_at = [](std::string const &West, std::string const &East, std::string const &South, std::string const &North) {
+		return member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", South + " " + West + " " + South + " " + East + " " + North + " " + East + " " + North + " " + West + " " + South + " " + West);
+	};
+	// a triangle over the first one alone; the second lies in its box, past the squares it touches
+	std::vector<glm::dvec2> const area{{100.0, 100.0}, {2900.0, 100.0}, {100.0, 2900.0}};
+	auto const surveys{group(parse_index(sheet_at("0", "2000", "0", "2000") + sheet_at("2600", "4000", "2600", "4000")), area)};
 	REQUIRE(surveys.size() == 1);
 	CHECK(surveys[0].sheets.size() == 1);
+}
+
+TEST_CASE("terrain sheets: a square at the edge of the area is made whole, of the sheets past the area too") {
+	// the area ends at 1400, its last square at 1500 and the pixel beside it at 1501
+	std::vector<glm::dvec2> const area{{100.0, 100.0}, {1400.0, 100.0}, {1400.0, 400.0}, {100.0, 400.0}};
+	auto const sheets{parse_index(member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", "0 0 0 1450 500 1450 500 0 0 0") + member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", "0 1450 0 3000 500 3000 500 1450 0 1450") +
+	                              member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", "0 1600 0 3000 500 3000 500 1600 0 1600"))};
+	auto const surveys{group(sheets, area)};
+	REQUIRE(surveys.size() == 1);
+	CHECK(surveys[0].sheets.size() == 2);
+	CHECK(surveys[0].covered == doctest::Approx(1.0));
+}
+
+TEST_CASE("terrain sheets: the squares next to those of the area have their sheets too, apart from its own") {
+	// the area touches the square 0,0 alone; a chunk of the terrain at its edge reaches into the square 1,0
+	std::vector<glm::dvec2> const area{{100.0, 100.0}, {490.0, 100.0}, {490.0, 400.0}, {100.0, 400.0}};
+	auto const sheets{parse_index(member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", "0 0 0 510 500 510 500 0 0 0") + member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", "0 510 0 990 500 990 500 510 0 510") +
+	                              member("2025", asc, "1.00", "PL-1992", "PL-EVRF2007-NH", "0 1010 0 2000 500 2000 500 1010 0 1010"))};
+	auto const surveys{group(sheets, area)};
+	REQUIRE(surveys.size() == 1);
+	CHECK(surveys[0].sheets.size() == 1);
+	REQUIRE(surveys[0].beside.size() == 1);
+	CHECK(surveys[0].beside[0].outline[0].x == doctest::Approx(510.0));
+	// whole for the nine squares around, in the order they're looked up in; not for those further away
+	CHECK(surveys[0].squares.size() == 9);
+	CHECK(std::ranges::is_sorted(surveys[0].squares));
+	CHECK(std::ranges::binary_search(surveys[0].squares, std::pair{1, 0}));
+	CHECK_FALSE(std::ranges::binary_search(surveys[0].squares, std::pair{2, 0}));
 }
 
 TEST_CASE("terrain sheets: a grid read, its heights between the pixels") {

@@ -49,6 +49,49 @@ double constexpr photos_size{4.0};
 double constexpr fine_photos_size{52.0};
 double constexpr terrain_size{4.0};
 
+// some of the points of the chunk, before what was shaped on them. Without its edges, which are shared: they change with the chunk beside
+std::vector<glm::dvec3> points_inside(heightmap::chunk_data const &Chunk)
+{
+	auto const &ground{Chunk.base.empty() ? Chunk.heights : Chunk.base};
+	auto const low{Chunk.corner()};
+	auto const step{std::max(1, Chunk.cells / 25)};
+	std::vector<glm::dvec3> result;
+	for (int z = step; z < Chunk.cells; z += step)
+		for (int x = step; x < Chunk.cells; x += step)
+			result.emplace_back(low.x + x * Chunk.spacing(), ground[static_cast<std::size_t>(z) * Chunk.side() + x], low.y + z * Chunk.spacing());
+	return result;
+}
+
+ImU32 sheet_colour(editor_nmt::sheet_state const State)
+{
+	using enum editor_nmt::sheet_state;
+	if (State == stored)
+		return IM_COL32(110, 220, 125, 210);
+	if (State == running)
+		return IM_COL32(90, 170, 255, 230);
+	return IM_COL32(255, 200, 80, 210);
+}
+
+// the sheets with their states in the order they're drawn in. They share their edges: the one being downloaded over those there
+// already, and these over the ones which wait
+std::vector<std::pair<editor_sheets::sheet const *, editor_nmt::sheet_state>> sheets_in_order(std::vector<editor_sheets::sheet> const &Sheets, editor_nmt::sheet_states const &States)
+{
+	using enum editor_nmt::sheet_state;
+	std::vector<std::pair<editor_sheets::sheet const *, editor_nmt::sheet_state>> result;
+	for (auto const &sheet : Sheets)
+	{
+		auto const found{States.find(sheet.file())};
+		result.emplace_back(&sheet, found == States.end() ? waiting : found->second);
+	}
+	auto const rank = [](auto const &Entry) {
+		if (Entry.second == waiting)
+			return 0;
+		return Entry.second == stored ? 1 : 2;
+	};
+	std::ranges::stable_sort(result, {}, rank);
+	return result;
+}
+
 std::string size_text(double const Megabytes)
 {
 	return Megabytes >= 1000.0 ? format("%.1f GB", Megabytes / 1000.0) : format("%.0f MB", std::max(1.0, Megabytes));
@@ -518,11 +561,11 @@ void editor_mode::render_external_photos()
 	item_tooltip("Detailed photos take about 13 times as much room on the disk");
 }
 
-bool editor_mode::render_photo_year(editor_orthophoto::config &Config)
+bool editor_mode::render_photo_year(editor_orthophoto::config &Config) const
 {
 	auto changed{false};
 	// newest imagery, or the newest imagery taken up to the end of the selected year
-	int const thisyear = static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now())}.year());
+	auto const thisyear = static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now())}.year());
 	auto const label{Config.year != 0 ? std::to_string(Config.year) : STR("Newest")};
 	ImGui::SetNextItemWidth(120.0f);
 	if (false == ImGui::BeginCombo(STR_C("Photo year"), label.c_str()))
@@ -562,26 +605,37 @@ void editor_mode::update_terrain_years()
 	{
 		years.scenery = m_orthophoto_scenery;
 		years.chosen = std::as_const(EditorSettings).terrain_survey(years.scenery);
-		m_nmt.survey(years.chosen, nullptr);
+		m_nmt.survey(terrain_year(), nullptr);
 		years.area.clear();
 	}
 	// the index is asked only when it's of use: a year is chosen, or the list is there to be looked at
 	auto const &area{m_orthophoto.area()};
+	if (false == years.chosen.empty() && years.taken && years.index.current() == editor_sheets::index::state::failed && ImGui::GetTime() >= years.retry_at)
+		years.area.clear();
 	if (area != years.area && (m_external_open || false == years.chosen.empty()))
 	{
 		years.area = area;
 		years.surveys.clear();
 		years.taken = false;
+		// no squares of the new area made of the sheets listed for the one before
+		if (false == years.chosen.empty())
+			m_nmt.survey(terrain_year(), nullptr);
 		years.index.look(area);
 	}
 	using enum editor_sheets::index::state;
 	if (years.taken || years.index.current() == looking)
 		return;
 	years.taken = true;
+	years.retry_at = ImGui::GetTime() + 60.0;
 	years.surveys = years.index.surveys();
 	WriteLog(format("Editor: NMT - the index of the sheets: %zu years for the area%s", years.surveys.size(), years.index.current() == failed ? (", error: " + years.index.error()).c_str() : ""), logtype::generic);
 	if (false == years.chosen.empty())
 		choose_terrain_year(years.chosen);
+}
+
+std::string editor_mode::terrain_year() const
+{
+	return m_orthophoto.area().empty() ? std::string{} : m_terrain_years.chosen;
 }
 
 void editor_mode::choose_terrain_year(std::string const &Name)
@@ -589,7 +643,7 @@ void editor_mode::choose_terrain_year(std::string const &Name)
 	auto &years{m_terrain_years};
 	years.chosen = Name;
 	auto const found{std::ranges::find_if(years.surveys, [&Name](editor_sheets::survey const &Survey) { return Survey.name() == Name; })};
-	m_nmt.survey(Name, found == years.surveys.end() ? nullptr : std::make_shared<editor_sheets::survey const>(*found));
+	m_nmt.survey(terrain_year(), found == years.surveys.end() ? nullptr : std::make_shared<editor_sheets::survey const>(*found));
 	// the squares of the area looked up again, of this model
 	m_nmt_prefetched.clear();
 	m_nmt.prefetch({});
@@ -602,7 +656,8 @@ void editor_mode::render_terrain_years()
 	years.pointed = -1;
 	auto const text_of = [](editor_sheets::survey const &Survey) { return format(STR_C("%d, grid %g m"), Survey.year, Survey.cell); };
 	auto const used{std::ranges::find_if(years.surveys, [&years](editor_sheets::survey const &Survey) { return Survey.name() == years.chosen; })};
-	auto label{years.chosen.empty() ? STR("Any year, the fastest") : years.chosen.substr(0, 4)};
+	auto const in_use{terrain_year()};
+	auto label{in_use.empty() ? STR("Any year, the fastest") : in_use.substr(0, 4)};
 	if (used != years.surveys.end())
 		label = text_of(*used);
 	auto const open{ImGui::BeginCombo("##terrainyear", label.c_str(), ImGuiComboFlags_HeightLarge)};
@@ -650,11 +705,17 @@ void editor_mode::render_terrain_years()
 	EditorSettings.save();
 }
 
-void editor_mode::render_terrain_year_state()
+void editor_mode::render_terrain_year_state() const
 {
 	auto const &years{m_terrain_years};
+	if (false == std::as_const(EditorSettings).downloads().terrain || terrain_year().empty())
+		return;
+	using enum editor_sheets::index::state;
+	auto const state{years.index.current()};
+	if (state == failed)
+		wrapped(colour_bad, fault_text(years.index.error()));
 	// nothing would come: another year has to be chosen
-	if (std::as_const(EditorSettings).downloads().terrain && false == years.chosen.empty() && false == m_orthophoto.area().empty() && years.index.current() == editor_sheets::index::state::ready && m_nmt.sheets().empty())
+	else if (state == ready && years.taken && m_nmt.sheets().empty())
 		wrapped(colour_wait, STR("This year isn't there for this area, choose another one"));
 }
 
@@ -673,25 +734,10 @@ void editor_mode::draw_terrain_sheets() const
 	auto const cursor{std::as_const(*this).cursor_ground()};
 	auto const pointed{m_orthophoto.to_puwg({cursor.x, cursor.z})};
 	auto const over_view{false == ImGui::GetIO().WantCaptureMouse};
-	auto const state_of = [&states](editor_sheets::sheet const &Sheet) {
-		auto const found{states.find(Sheet.file())};
-		return found == states.end() ? editor_nmt::sheet_state::waiting : found->second;
-	};
-	// the sheets share their edges: the one being downloaded over those there already, and these over the ones which wait
-	std::vector<editor_sheets::sheet const *> order;
-	for (auto const state : {editor_nmt::sheet_state::waiting, editor_nmt::sheet_state::stored, editor_nmt::sheet_state::running})
-		for (auto const &sheet : shown->sheets)
-			if (state_of(sheet) == state)
-				order.push_back(&sheet);
-	for (auto const *item : order)
+	for (auto const &[item, state] : sheets_in_order(shown->sheets, states))
 	{
 		auto const &sheet{*item};
-		auto const state{state_of(sheet)};
-		auto colour{IM_COL32(255, 200, 80, 210)};
-		if (state == editor_nmt::sheet_state::stored)
-			colour = IM_COL32(110, 220, 125, 210);
-		else if (state == editor_nmt::sheet_state::running)
-			colour = IM_COL32(90, 170, 255, 230);
+		auto const colour{sheet_colour(state)};
 		auto const under{over_view && geometry::point_in_polygon(sheet.outline, pointed)};
 		for (std::size_t i = 0; i < sheet.outline.size(); ++i)
 			projection.line(drawlist, area_point(m_orthophoto.to_world(sheet.outline[i])), area_point(m_orthophoto.to_world(sheet.outline[(i + 1) % sheet.outline.size()])), colour, under ? 3.5f : 1.5f);
@@ -714,6 +760,26 @@ std::string editor_mode::terrain_origin_text() const
 	return format(STR_C("The terrain under the camera: %s"), year.c_str()) + (data.by_hand ? STR(", changed by hand") : std::string{});
 }
 
+std::vector<heightmap::chunk_key> editor_mode::area_chunks() const
+{
+	auto low{m_orthophoto.to_world(m_orthophoto.area().front())};
+	auto high{low};
+	for (auto const &point : m_orthophoto.area())
+	{
+		auto const corner{m_orthophoto.to_world(point)};
+		low = glm::min(low, corner);
+		high = glm::max(high, corner);
+	}
+	auto const [west, north]{heightmap::chunk_at(low.x, low.y)};
+	auto const [east, south]{heightmap::chunk_at(high.x, high.y)};
+	std::vector<heightmap::chunk_key> result;
+	for (int z = north; z <= south; ++z)
+		for (int x = west; x <= east; ++x)
+			if (auto const corner{heightmap::chunk_corner({x, z})}; in_download_area(corner, corner + glm::dvec2{heightmap::chunk_size}))
+				result.emplace_back(x, z);
+	return result;
+}
+
 void editor_mode::render_terrain_remake()
 {
 	if (auto const text{terrain_origin_text()}; false == text.empty())
@@ -725,22 +791,7 @@ void editor_mode::render_terrain_remake()
 	if (ImGui::Button(STR_C("Make the terrain anew of this year...")))
 	{
 		remake = {};
-		std::vector<glm::dvec2> corners;
-		for (auto const &point : m_orthophoto.area())
-			corners.push_back(m_orthophoto.to_world(point));
-		auto low{corners.front()};
-		auto high{low};
-		for (auto const &point : corners)
-		{
-			low = glm::min(low, point);
-			high = glm::max(high, point);
-		}
-		auto const first{heightmap::chunk_at(low.x, low.y)};
-		auto const last{heightmap::chunk_at(high.x, high.y)};
-		for (int z = first.second; z <= last.second; ++z)
-			for (int x = first.first; x <= last.first; ++x)
-				if (auto const corner{heightmap::chunk_corner({x, z})}; in_download_area(corner, corner + glm::dvec2{heightmap::chunk_size}))
-					remake.keys.emplace_back(x, z);
+		remake.keys = area_chunks();
 		ImGui::OpenPopup("##terrainremake");
 	}
 	ImGui::EndDisabled();
@@ -789,15 +840,7 @@ void editor_mode::terrain_remake_look()
 		if (false == chunk->by_hand && chunk->origin.empty())
 		{
 			// made before it was kept where the terrain is of: told by its heights, by hand where that can't be
-			auto const &ground{chunk->base.empty() ? chunk->heights : chunk->base};
-			std::vector<glm::dvec3> points;
-			auto const low{chunk->corner()};
-			auto const step{std::max(1, chunk->cells / 25)};
-			// without the edges, which are shared: they change with the chunk beside
-			for (int z = step; z < chunk->cells; z += step)
-				for (int x = step; x < chunk->cells; x += step)
-					points.emplace_back(low.x + x * chunk->spacing(), ground[static_cast<std::size_t>(z) * chunk->side() + x], low.y + z * chunk->spacing());
-			plain = chunk->adjust.empty() && m_nmt.service_ground(points).value_or(false);
+			plain = chunk->adjust.empty() && m_nmt.service_ground(points_inside(*chunk)).value_or(false);
 		}
 		(plain ? remake.plain : remake.by_hand).push_back(key);
 	}

@@ -888,7 +888,8 @@ editor_mode::nmt_chunk editor_mode::add_chunk_from_nmt(heightmap::chunk_key cons
 	// the points of a chunk there already are kept as they are
 	auto const present{m_streamer.exists(Key) ? m_streamer.chunk(Key) : nullptr};
 	auto const cells{present != nullptr ? present->cells : heightmap::cells_for(m_terrain_spacing)};
-	auto const origin{m_terrain_years.chosen.empty() ? std::string{heightmap::origin_service} : m_terrain_years.chosen};
+	auto const survey{m_nmt.survey_name()};
+	auto const origin{survey.empty() ? std::string{heightmap::origin_service} : survey};
 	auto const side{static_cast<std::size_t>(cells) + 1};
 	auto const step{heightmap::chunk_size / cells};
 	std::vector<double> heights(side * side, m_terrain_baseheight);
@@ -1921,7 +1922,8 @@ void editor_mode::area_start(bool const Anew)
 	auto high{m_orthophoto.to_puwg({-around, around})};
 	if (auto const &area{m_orthophoto.area()}; false == area.empty())
 	{
-		low = high = area.front();
+		low = area.front();
+		high = low;
 		for (auto const &point : area)
 		{
 			low = glm::min(low, point);

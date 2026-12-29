@@ -1127,7 +1127,7 @@ heightmap::chunk_ptr terrain_streamer::chunk(chunk_key const &Key)
 	return found != nullptr ? found->shared() : nullptr;
 }
 
-void terrain_streamer::origin(chunk_key const &Key, std::string const &Origin)
+void terrain_streamer::origin(chunk_key const &Key, std::string_view const Origin)
 {
 	if (auto const found{m_chunks.find(Key)}; found != m_chunks.end())
 	{

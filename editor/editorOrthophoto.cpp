@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -132,7 +133,7 @@ std::string wms_url(tile_request const &Request, bool Hires, int Pixels, bool Pn
 	url += Png ? "&FORMAT=image/png&TRANSPARENT=TRUE" : "&FORMAT=image/jpeg";
 	url += "&WIDTH=" + std::to_string(Pixels) + "&HEIGHT=" + std::to_string(Pixels);
 	// WMS 1.3.0 uses the axis order of the CRS, which for EPSG:2180 is northing first
-	url += "&BBOX=" + std::to_string(minn) + "," + std::to_string(mine) + "," + std::to_string(minn + span) + "," + std::to_string(mine + span);
+	url += std::format("&BBOX={},{},{},{}", minn, mine, minn + span, mine + span);
 	if (Request.year)
 		url += "&TIME=" + time_parameter(Request.year);
 	return url;
@@ -1957,12 +1958,12 @@ std::deque<editor_orthophoto::job>::iterator editor_orthophoto::nearest_job()
 	for (auto it = m_queue.begin(); it != m_queue.end(); ++it)
 	{
 		// a 4K image is 64 MB decoded: that many at most at once, the standard tiles by all the workers
-		if (m_running.count(it->key) > 0 || (it->level >= hires_pixels && m_running_hires >= camera_workers))
+		if (m_running.contains(it->key) || (it->level >= hires_pixels && m_running_hires >= camera_workers))
 			continue;
 		long long const dx = it->key.first - m_focus.first;
 		long long const dy = it->key.second - m_focus.second;
 		// the tiles hurried (Ctrl+~) before all the others, the nearest of them first
-		long long const d = dx * dx + dy * dy - (m_urgent.count(it->key) > 0 ? (1LL << 40) : 0LL);
+		long long const d = dx * dx + dy * dy - (m_urgent.contains(it->key) ? (1LL << 40) : 0LL);
 		if (d < bestdistance)
 		{
 			bestdistance = d;
@@ -2035,7 +2036,7 @@ void editor_orthophoto::fetch_area(http_client &Client, editor_download::ticket 
 	{
 		if (stop())
 			return;
-		ErrorLog("Editor orthophoto: tiles from " + std::to_string(missing.front().iy) + "_" + std::to_string(missing.front().ix) + " of the download area failed: " + error);
+		ErrorLog(std::format("Editor orthophoto: tiles from {}_{} of the download area failed: {}", missing.front().iy, missing.front().ix, error));
 		for (auto const &tile : missing)
 			report(tile, false);
 		request_failed();
@@ -2050,7 +2051,7 @@ void editor_orthophoto::fetch_area(http_client &Client, editor_download::ticket 
 		report(tile, ok);
 		if (ok)
 			continue;
-		ErrorLog("Editor orthophoto: tile " + std::to_string(tile.iy) + "_" + std::to_string(tile.ix) + " of the download area failed: " + error);
+		ErrorLog(std::format("Editor orthophoto: tile {}_{} of the download area failed: {}", tile.iy, tile.ix, error));
 		request_failed();
 	}
 }
@@ -2106,7 +2107,7 @@ void editor_orthophoto::load_job(http_client &Client, job const &Job)
 	if (m_stop)
 		return;
 	if (!out.ok && error != "superseded")
-		ErrorLog(std::string("Editor orthophoto: tile ") + std::to_string(Job.key.second) + "_" + std::to_string(Job.key.first) + " failed: " + error);
+		ErrorLog(std::format("Editor orthophoto: tile {}_{} failed: {}", Job.key.second, Job.key.first, error));
 	if (out.ok && Job.alpha < 255)
 		for (std::size_t i = 3; i < picture.rgba.size(); i += 4)
 			picture.rgba[i] = static_cast<std::uint8_t>((picture.rgba[i] * Job.alpha + 127u) / 255u);

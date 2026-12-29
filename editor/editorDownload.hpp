@@ -135,7 +135,10 @@ class queue
 	// a request which brought nothing at all: after a few of them in a row the service is left alone for a while, longer each time
 	void request_failed(ticket const &Ticket, double const Now)
 	{
-		if (Ticket.generation != m_generation || ++m_failures < failures_to_hold)
+		if (Ticket.generation != m_generation)
+			return;
+		++m_failures;
+		if (m_failures < failures_to_hold)
 			return;
 		m_failures = 0;
 		m_held_until = Now + m_hold;

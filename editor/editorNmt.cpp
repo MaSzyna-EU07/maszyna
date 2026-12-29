@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -30,6 +31,8 @@ namespace
 {
 
 namespace fs = std::filesystem;
+
+static_assert(editor_sheets::square_side == editor_nmt::square_size, "the sheets are listed for the squares made of them");
 
 // the model at 1 m of the WCS service of geoportal.gov.pl; the name of the model is read from its capabilities
 char const *const service{"https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WCS/DigitalTerrainModelFormatTIFF"};
@@ -523,7 +526,7 @@ editor_nmt::block editor_nmt::fetch_block(editor_http::client &Client, std::vect
 		if (Error.empty())
 			Error = STRN("The service gave no terrain model");
 		if (false == Stop())
-			WriteLog("Editor: NMT squares from " + std::to_string(low.first) + "," + std::to_string(low.second) + " not fetched: " + Error, logtype::generic);
+			WriteLog(std::format("Editor: NMT squares from {},{} not fetched: {}", low.first, low.second, Error), logtype::generic);
 		return block::failed;
 	}
 	// the rows go from the north
@@ -556,15 +559,14 @@ std::string editor_nmt::coverage(editor_http::client &Client, editor_http::stop_
 
 bool editor_nmt::download(editor_http::client &Client, glm::ivec2 const &Corner, glm::ivec2 const &Size, std::vector<std::uint8_t> &Data, std::string &Error, editor_http::stop_check const &Stop)
 {
-	auto const bbox{std::to_string(Corner.x) + "," + std::to_string(Corner.y) + "," + std::to_string(Corner.x + Size.x) + "," + std::to_string(Corner.y + Size.y)};
-	auto const url{std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=" + coverage(Client, Stop) + "&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX=" + bbox +
-	               "&WIDTH=" + std::to_string(Size.x) + "&HEIGHT=" + std::to_string(Size.y) + "&FORMAT=GEOTIFF"};
+	auto const url{std::format("{}?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE={}&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX={},{},{},{}&WIDTH={}&HEIGHT={}&FORMAT=GEOTIFF", service, coverage(Client, Stop), Corner.x, Corner.y,
+	                           Corner.x + Size.x, Corner.y + Size.y, Size.x, Size.y)};
 	return Client.get(url, Data, Error, Stop);
 }
 
-void editor_nmt::survey(std::string const &Name, std::shared_ptr<editor_sheets::survey const> const &Survey)
+void editor_nmt::survey(std::string_view const Name, std::shared_ptr<editor_sheets::survey const> const &Survey)
 {
-	std::map<std::string, sheet_state> states;
+	sheet_states states;
 	if (Survey != nullptr)
 		for (auto const &item : Survey->sheets)
 		{
@@ -583,6 +585,12 @@ void editor_nmt::survey(std::string const &Name, std::shared_ptr<editor_sheets::
 		m_squares.clear();
 	}
 	m_wake.notify_all();
+}
+
+std::string editor_nmt::survey_name() const
+{
+	std::scoped_lock lock{m_mutex};
+	return m_model.name;
 }
 
 std::optional<bool> editor_nmt::service_ground(std::vector<glm::dvec3> const &Points) const
@@ -617,17 +625,17 @@ std::optional<bool> editor_nmt::service_ground(std::vector<glm::dvec3> const &Po
 		return std::nullopt;
 	// the heights are kept in the files in steps
 	double constexpr same{0.06};
-	auto const [least, most]{std::ranges::minmax(differences)};
-	return most - least < same;
+	auto const range{std::ranges::minmax(differences)};
+	return range.max - range.min < same;
 }
 
-std::map<std::string, editor_nmt::sheet_state> editor_nmt::sheets() const
+editor_nmt::sheet_states editor_nmt::sheets() const
 {
 	std::scoped_lock lock{m_mutex};
 	return m_sheets;
 }
 
-void editor_nmt::note_sheet(std::string const &File, sheet_state const State)
+void editor_nmt::note_sheet(std::string_view const File, sheet_state const State)
 {
 	std::scoped_lock lock{m_mutex};
 	if (auto const found{m_sheets.find(File)}; found != m_sheets.end())
@@ -643,16 +651,13 @@ std::filesystem::path editor_nmt::stored_file(model const &Model, key const &Key
 std::shared_ptr<editor_sheets::grid const> editor_nmt::sheet(editor_http::client &Client, editor_sheets::sheet const &Sheet, std::string &Error, editor_http::stop_check const &Stop)
 {
 	auto const file{Sheet.file()};
-	std::shared_ptr<std::mutex> own;
-	{
+	// the locks are never taken out of the map, so the one of the sheet stays where it is
+	auto const lock_of = [this, &file]() -> std::mutex & {
 		std::scoped_lock lock{m_mutex};
-		auto &found{m_sheet_locks[file]};
-		if (found == nullptr)
-			found = std::make_shared<std::mutex>();
-		own = found;
-	}
+		return m_sheet_locks[file];
+	};
 	// another worker may be on it already: it's there then
-	std::scoped_lock reading{*own};
+	std::scoped_lock reading{lock_of()};
 	{
 		std::scoped_lock lock{m_mutex};
 		if (auto const found{std::ranges::find(m_grids, file, [](auto const &Entry) { return Entry.first; })}; found != m_grids.end())
@@ -667,14 +672,13 @@ std::shared_ptr<editor_sheets::grid const> editor_nmt::sheet(editor_http::client
 	if (false == read_file(path, data) || false == parse())
 	{
 		note_sheet(file, sheet_state::running);
-		auto const came{Client.get(Sheet.url, data, Error, Stop)};
-		if (false == came || false == parse())
+		if (false == Client.get(Sheet.url, data, Error, Stop) || false == parse())
 		{
 			note_sheet(file, sheet_state::waiting);
 			if (Error.empty())
 				Error = STRN("The service gave no terrain model");
 			if (false == Stop())
-				WriteLog("Editor: NMT sheet " + file + " not fetched: " + Error, logtype::generic);
+				WriteLog(std::format("Editor: NMT sheet {} not fetched: {}", file, Error), logtype::generic);
 			return nullptr;
 		}
 		write_file(path, data);
@@ -686,6 +690,53 @@ std::shared_ptr<editor_sheets::grid const> editor_nmt::sheet(editor_http::client
 	if (m_grids.size() > grids_kept)
 		m_grids.pop_front();
 	return result;
+}
+
+void editor_nmt::free_sheet_first(editor_http::client &Client, model const &Model, std::span<editor_sheets::sheet> const Needed, editor_http::stop_check const &Stop)
+{
+	auto const states{sheets()};
+	auto const is = [&states](editor_sheets::sheet const &Sheet, sheet_state const State) {
+		auto const found{states.find(Sheet.file())};
+		return found != states.end() && found->second == State;
+	};
+	if (auto const free{std::ranges::find_if(Needed, [&is](editor_sheets::sheet const &Sheet) { return false == is(Sheet, sheet_state::running); })}; free != Needed.end())
+	{
+		std::iter_swap(Needed.begin(), free);
+		return;
+	}
+	// all it needs is on its way to others: another one of the area meanwhile, rather than an idle wait. One which doesn't come is
+	// told of with the square which needs it
+	auto const other{std::ranges::find_if(Model.survey->sheets, [&is](editor_sheets::sheet const &Sheet) { return is(Sheet, sheet_state::waiting); })};
+	if (other == Model.survey->sheets.end())
+		return;
+	std::string ignored;
+	sheet(Client, *other, ignored, Stop);
+}
+
+void editor_nmt::lay_sheet(editor_sheets::sheet const &Sheet, editor_sheets::grid const &Grid, square &Into)
+{
+	auto const lowered{Sheet.evrf ? editor_sheets::evrf_over_kron : 0.f};
+	for (int row = 0; row < Into.height; ++row)
+		for (int column = 0; column < Into.width; ++column)
+		{
+			auto &height{Into.heights[static_cast<std::size_t>(row) * Into.width + column]};
+			// the values lie in the middles of the pixels
+			auto const at{editor_sheets::in_system(Sheet, {Into.east + (column + 0.5) * Into.pixel, Into.north - (row + 0.5) * Into.pixel})};
+			if (float value; height <= no_data && Grid.at(at.x, at.y, value))
+				height = value - lowered;
+		}
+}
+
+void editor_nmt::fill_gaps(square const &From, square &Into)
+{
+	for (int row = 0; row < Into.height; ++row)
+		for (int column = 0; column < Into.width; ++column)
+			if (auto &height{Into.heights[static_cast<std::size_t>(row) * Into.width + column]}; height <= no_data)
+			{
+				auto const x{std::clamp(static_cast<int>((Into.east + (column + 0.5) * Into.pixel - From.east) / From.pixel), 0, From.width - 1)};
+				auto const y{std::clamp(static_cast<int>((From.north - Into.north + (row + 0.5) * Into.pixel) / From.pixel), 0, From.height - 1)};
+				height = From.heights[static_cast<std::size_t>(y) * From.width + x];
+			}
 }
 
 std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_survey(editor_http::client &Client, model const &Model, key const &Key, editor_http::stop_check const &Stop)
@@ -704,7 +755,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_survey(editor_http::
 	result->east = Key.first * square_size - border * cell;
 	result->north = (Key.second + 1) * square_size + border * cell;
 	result->heights.assign(static_cast<std::size_t>(pixels) * pixels, no_data - 1.f);
-	auto const failed = [&result](std::string const &Error) {
+	auto const failed = [&result](std::string_view const Error) {
 		result->failed = true;
 		result->error = Error;
 		result->failed_at = seconds();
@@ -712,43 +763,23 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_survey(editor_http::
 	};
 	if (Model.survey == nullptr)
 		return failed(STRN("The index of the terrain sheets isn't read yet"));
+	// away from the area nobody knows what sheets there are: the ground of the service, not kept as the one of the year
+	if (false == std::ranges::binary_search(Model.survey->squares, Key))
+		return fetch_service(Client, Key, Stop);
 	glm::dvec2 const low{result->east, result->north - pixels * cell};
 	auto const high{low + glm::dvec2{pixels * cell}};
 	std::vector<editor_sheets::sheet> needed;
-	std::ranges::copy_if(Model.survey->sheets, std::back_inserter(needed), [&low, &high](editor_sheets::sheet const &Sheet) { return Sheet.touches(low, high); });
+	for (auto const *sheets : {&Model.survey->sheets, &Model.survey->beside})
+		std::ranges::copy_if(*sheets, std::back_inserter(needed), [&low, &high](editor_sheets::sheet const &Sheet) { return Sheet.touches(low, high); });
 	// the sheets no other worker is downloading first, each looked at as its turn comes: waiting for the same one, they came one at a time
 	for (std::size_t i = 0; i < needed.size(); ++i)
 	{
-		auto const states{sheets()};
-		auto const is = [&states](editor_sheets::sheet const &Sheet, sheet_state const State) {
-			auto const found{states.find(Sheet.file())};
-			return found != states.end() && found->second == State;
-		};
-		auto const free{std::find_if(needed.begin() + static_cast<std::ptrdiff_t>(i), needed.end(), [&is](editor_sheets::sheet const &Sheet) { return false == is(Sheet, sheet_state::running); })};
-		if (free != needed.end())
-			std::iter_swap(needed.begin() + static_cast<std::ptrdiff_t>(i), free);
-		else if (auto const other{std::ranges::find_if(Model.survey->sheets, [&is](editor_sheets::sheet const &Sheet) { return is(Sheet, sheet_state::waiting); })}; other != Model.survey->sheets.end())
-		{
-			// all it needs is on its way to others: another one of the area meanwhile, rather than an idle wait. One which doesn't
-			// come is told of with the square which needs it
-			std::string ignored;
-			sheet(Client, *other, ignored, Stop);
-		}
-		auto const &item{needed[i]};
+		free_sheet_first(Client, Model, std::span{needed}.subspan(i), Stop);
 		std::string error;
-		auto const grid{sheet(Client, item, error, Stop)};
+		auto const grid{sheet(Client, needed[i], error, Stop)};
 		if (grid == nullptr)
 			return failed(error);
-		auto const lowered{item.evrf ? editor_sheets::evrf_over_kron : 0.f};
-		for (int row = 0; row < pixels; ++row)
-			for (int column = 0; column < pixels; ++column)
-			{
-				auto &height{result->heights[static_cast<std::size_t>(row) * pixels + column]};
-				// the values lie in the middles of the pixels
-				auto const at{editor_sheets::in_system(item, {result->east + (column + 0.5) * cell, result->north - (row + 0.5) * cell})};
-				if (float value; height <= no_data && grid->at(at.x, at.y, value))
-					height = value - lowered;
-			}
+		lay_sheet(needed[i], *grid, *result);
 	}
 	// what the sheets don't cover from the model of the service, its nearest pixel
 	if (std::ranges::any_of(result->heights, [](float const Value) { return Value <= no_data; }))
@@ -756,14 +787,8 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_survey(editor_http::
 		auto const base{fetch_service(Client, Key, Stop)};
 		if (base->failed && false == base->outside)
 			return failed(base->error);
-		for (int row = 0; row < pixels && false == base->failed; ++row)
-			for (int column = 0; column < pixels; ++column)
-				if (auto &height{result->heights[static_cast<std::size_t>(row) * pixels + column]}; height <= no_data)
-				{
-					auto const x{std::clamp(static_cast<int>((result->east + (column + 0.5) * cell - base->east) / base->pixel), 0, base->width - 1)};
-					auto const y{std::clamp(static_cast<int>((base->north - result->north + (row + 0.5) * cell) / base->pixel), 0, base->height - 1)};
-					height = base->heights[static_cast<std::size_t>(y) * base->width + x];
-				}
+		if (false == base->failed)
+			fill_gaps(*base, *result);
 	}
 	write_file(file, editor_geotiff::write(*result, 0, 0, pixels));
 	return result;
@@ -839,7 +864,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(editor_http:
 			error = STRN("The service gave no terrain model");
 	}
 	if (false == Stop())
-		WriteLog("Editor: NMT square " + std::to_string(Key.first) + "," + std::to_string(Key.second) + " not fetched: " + error, logtype::generic);
+		WriteLog(std::format("Editor: NMT square {},{} not fetched: {}", Key.first, Key.second, error), logtype::generic);
 	result->failed = true;
 	result->error = error;
 	result->failed_at = seconds();

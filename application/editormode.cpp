@@ -5169,7 +5169,7 @@ void editor_mode::render_workspaces()
 	    {STR_C("Terrain"), work_area::terrain, editor_icons::icon::work_terrain, STR_C("Heightmap terrain: chunks, sculpting, painting, water, the tracks and the ground")},
 	    {STR_C("External data"), work_area::external, editor_icons::icon::orthophoto, STR_C("The aerial photos and the terrain model from the internet: where the scenery lies, the download area, what's downloaded and how far it got")},
 	};
-	char const *const keys[] = {"F2", "F3", "F4", "F5", "F6"};
+	std::array const keys{"F2", "F3", "F4", "F5", "F6"};
 	auto const current{current_work_area()};
 	auto const &style{ImGui::GetStyle()};
 	auto *list{ImGui::GetWindowDrawList()};

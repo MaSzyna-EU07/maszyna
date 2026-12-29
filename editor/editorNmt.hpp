@@ -13,12 +13,15 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -75,7 +78,9 @@ class editor_nmt
 	// the sheets of one year taken instead of the model of the service, which fills only what they don't cover. Name: of the
 	// survey, empty: the service alone; without the Survey, not found in the index yet, only the squares on the disk are given.
 	// The squares in the memory are dropped, the heights in EVRF2007 brought down to those of the service
-	void survey(std::string const &Name, std::shared_ptr<editor_sheets::survey const> const &Survey);
+	void survey(std::string_view const Name, std::shared_ptr<editor_sheets::survey const> const &Survey);
+	// of the survey in use
+	std::string survey_name() const;
 	enum class sheet_state
 	{
 		waiting,
@@ -85,7 +90,8 @@ class editor_nmt
 	// the ground at the points of the scenery (x, z) is the model of the service, all of it higher or lower by the same: nobody shaped
 	// it since. By the squares on the disk only; none: they aren't there
 	std::optional<bool> service_ground(std::vector<glm::dvec3> const &Points) const;
-	std::map<std::string, sheet_state> sheets() const; // by the names of their files
+	using sheet_states = std::map<std::string, sheet_state, std::less<>>; // by the names of their files
+	sheet_states sheets() const;
 	editor_download::progress prefetched() const;
 
 	// side of a square of the grid, m
@@ -123,8 +129,13 @@ class editor_nmt
 	std::shared_ptr<square const> fetch_survey(editor_http::client &Client, model const &Model, key const &Key, editor_http::stop_check const &Stop);
 	// a sheet from the disk, else downloaded; the last few kept in the memory. null: it didn't come
 	std::shared_ptr<editor_sheets::grid const> sheet(editor_http::client &Client, editor_sheets::sheet const &Sheet, std::string &Error, editor_http::stop_check const &Stop);
+	// of the sheets a square still needs one no other worker is downloading put first; none: one the square doesn't need is downloaded
+	void free_sheet_first(editor_http::client &Client, model const &Model, std::span<editor_sheets::sheet> const Needed, editor_http::stop_check const &Stop);
+	// the heights of the sheet, and of the square of the service, where the square has none yet
+	static void lay_sheet(editor_sheets::sheet const &Sheet, editor_sheets::grid const &Grid, square &Into);
+	static void fill_gaps(square const &From, square &Into);
 	std::filesystem::path stored_file(model const &Model, key const &Key) const;
-	void note_sheet(std::string const &File, sheet_state const State);
+	void note_sheet(std::string_view const File, sheet_state const State);
 	// the squares of the download area into the disk cache
 	void fetch_area(editor_http::client &Client, editor_download::ticket const &Ticket);
 	void fetch_area_square(editor_http::client &Client, editor_download::ticket const &Ticket, key const &Key, editor_http::stop_check const &Stop);
@@ -147,8 +158,8 @@ class editor_nmt
 	std::set<key> m_queued;
 	std::map<key, std::shared_ptr<square const>> m_squares;
 	model m_model;
-	std::map<std::string, sheet_state> m_sheets;
-	std::map<std::string, std::shared_ptr<std::mutex>> m_sheet_locks; // a sheet is downloaded and read by one worker
+	sheet_states m_sheets;
+	std::map<std::string, std::mutex, std::less<>> m_sheet_locks; // a sheet is downloaded and read by one worker
 	std::deque<std::pair<std::string, std::shared_ptr<editor_sheets::grid const>>> m_grids;
 	std::string m_coverage; // the name of the model in the service, read from its capabilities once
 	double m_north{0.0};

@@ -620,7 +620,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the map the area is drawn on, the one the wizard of a new scenery has
 	void render_area_map();
 	void render_external_photos();
-	bool render_photo_year(editor_orthophoto::config &Config);
+	bool render_photo_year(editor_orthophoto::config &Config) const;
 	// one bar and one sentence for both downloads
 	void render_external_state();
 	// of what's to be downloaded, 0..1; none: nothing is
@@ -632,11 +632,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_external_terrain();
 	// the years the terrain model can be had of, the one used, and its sheets on the view
 	void render_terrain_years();
-	void render_terrain_year_state();
+	void render_terrain_year_state() const;
 	void choose_terrain_year(std::string const &Name);
+	// the year in use: the one chosen, none without an area, for which there are no sheets to look for
+	std::string terrain_year() const;
 	void update_terrain_years();
 	// the terrain there is already made anew of the model chosen, the chunks changed by hand only when asked for
 	void render_terrain_remake();
+	std::vector<heightmap::chunk_key> area_chunks() const;
 	void terrain_remake_look();
 	void terrain_remake_start();
 	std::string terrain_origin_text() const;
@@ -995,6 +998,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string chosen;
 		std::string scenery;
 		int pointed{-1};
+		double retry_at{0.0}; // the index which couldn't be read is asked for again
 	} m_terrain_years;
 	struct terrain_remake
 	{
@@ -3217,6 +3221,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_join(std::string const &command, std::istringstream &words);
 	selftest_result selftest_signal(std::string const &command, std::istringstream &words);
 	selftest_result selftest_terrain(std::string const &command, std::istringstream &words);
+	void selftest_remake(std::string_view const Which);
 	selftest_result selftest_props(std::string const &command, std::istringstream &words);
 	selftest_result selftest_monkey(std::string const &command, std::istringstream &words);
 	selftest_result selftest_dispatch(std::string const &command, std::istringstream &words);

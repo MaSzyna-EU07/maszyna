@@ -51,6 +51,23 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include "application/editormodeselftest.h"
 
+void editor_mode::selftest_remake(std::string_view const Which)
+{
+	if (m_terrain_remake.keys.empty())
+	{
+		for (int z = -4; z < 4; ++z)
+			for (int x = -4; x < 4; ++x)
+				m_terrain_remake.keys.emplace_back(x, z);
+		while (m_terrain_remake.next < m_terrain_remake.keys.size())
+			terrain_remake_look();
+	}
+	m_terrain_remake.all = Which == "all";
+	WriteLog(format("SELFTEST remake: %zu plain, %zu by hand; %s", m_terrain_remake.plain.size(), m_terrain_remake.by_hand.size(), terrain_origin_text().c_str()));
+	if (Which != "state")
+		terrain_remake_start();
+	m_terrain_remake = {};
+}
+
 editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &command, std::istringstream &words)
 {
 	if (command == "orthophoto")
@@ -115,19 +132,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			// all | plain: as the button and the question of it do; state logs what it would take
 			std::string which;
 			words >> which;
-			if (m_terrain_remake.keys.empty())
-			{
-				for (int z = -4; z < 4; ++z)
-					for (int x = -4; x < 4; ++x)
-						m_terrain_remake.keys.emplace_back(x, z);
-				while (m_terrain_remake.next < m_terrain_remake.keys.size())
-					terrain_remake_look();
-			}
-			m_terrain_remake.all = which == "all";
-			WriteLog(format("SELFTEST remake: %zu plain, %zu by hand; %s", m_terrain_remake.plain.size(), m_terrain_remake.by_hand.size(), terrain_origin_text().c_str()));
-			if (which != "state")
-				terrain_remake_start();
-			m_terrain_remake = {};
+			selftest_remake(which);
 		}
 		else if (step == "years")
 			for (auto const &survey : m_terrain_years.surveys)
