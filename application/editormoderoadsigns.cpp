@@ -69,8 +69,7 @@ std::vector<std::string> signs_on_disk()
 	std::error_code error;
 	for (std::filesystem::directory_iterator it{"textures/znaki", error}; false == static_cast<bool>(error) && it != std::filesystem::directory_iterator{}; it.increment(error))
 	{
-		auto const extension{plain(it->path().extension())};
-		if (extension != ".dds" && extension != ".mat" && extension != ".png" && extension != ".tga")
+		if (auto const extension{plain(it->path().extension())}; extension != ".dds" && extension != ".mat" && extension != ".png" && extension != ".tga")
 			continue;
 		auto const code{plain(it->path().stem())};
 		if (code.empty())
@@ -149,7 +148,7 @@ std::vector<RoadTool::PlacedSign> RoadTool::signsBeside() const
 		// past an end of the piece a sign is of the next one
 		if (std::abs(offset.x * tangent.x + offset.z * tangent.z) > 0.5 || std::hypot(offset.x, offset.z) > road.reach_beside(station, onleft) + sign_reach)
 			continue;
-		signs.push_back({model, code_of(*model), onleft, static_cast<float>(station)});
+		signs.emplace_back(model, code_of(*model), onleft, static_cast<float>(station));
 	}
 	std::ranges::sort(signs, {}, &PlacedSign::at);
 	return signs;
@@ -207,7 +206,7 @@ std::vector<RoadTool::PlacedSign> const &RoadTool::signsListed()
 
 void RoadTool::renderSigns()
 {
-	auto &tool{toolState};
+	auto const &tool{toolState};
 	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Road signs##roadsigns")))
 		return;
 	signCombo(STR_C("Sign##newroadsign"), signChoice.code);
@@ -248,8 +247,8 @@ void RoadTool::renderSigns()
 // returns: true if the sign was changed
 bool RoadTool::renderSign(PlacedSign const &Sign)
 {
-	auto const title{format(Sign.onleft ? STR_C("%s, on the left at %.0f m") : STR_C("%s, on the right at %.0f m"), sign_label(Sign.code).c_str(), Sign.at)};
-	if (false == ImGui::TreeNodeEx((title + "###" + Sign.model->name()).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth))
+	if (auto const title{format(Sign.onleft ? STR_C("%s, on the left at %.0f m") : STR_C("%s, on the right at %.0f m"), sign_label(Sign.code).c_str(), Sign.at)};
+	    false == ImGui::TreeNodeEx((title + "###" + Sign.model->name()).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth))
 		return false;
 	auto changed{false};
 	auto code{Sign.code};
@@ -298,8 +297,7 @@ bool RoadTool::signChangeable(PlacedSign const &Sign)
 // tells why a sign can't stand at a place, empty if it can
 std::string RoadTool::signIssue(double const Station, glm::dvec3 const &Position) const
 {
-	auto const &state{toolState.selected->definition()};
-	if (road_bridge::overlaps(state.bridges, state.length(), Station - 0.5, Station + 0.5))
+	if (auto const &state{toolState.selected->definition()}; road_bridge::overlaps(state.bridges, state.length(), Station - 0.5, Station + 0.5))
 		return STR_C("A sign can't stand on a bridge");
 	if (auto const *road{editor_road::occupying(Position, *toolState.selected)}; road != nullptr)
 		return format(STR_C("The sign would stand on the road \"%s\""), road->name().c_str());
@@ -316,8 +314,12 @@ TAnimModel *RoadTool::signCreate(std::string const &Code, glm::dvec3 const &Posi
 	{
 		name = std::format("{}{}", sign_prefix, ++counter);
 	} while (simulation::Instances.find(name) != nullptr);
-	auto *model{file.empty() || TModelsManager::find_on_disk(file).empty() ? nullptr
-	                                                                        : simulation::State.create_model("node 1000 0 none model 0 0 0 0 " + file + ".t3d znaki/" + Code + " endmodel", name, Position, Like != nullptr ? Like->layer() : scene::layer_handle{null_handle})};
+	TAnimModel *model{nullptr};
+	if (false == file.empty() && false == TModelsManager::find_on_disk(file).empty())
+	{
+		auto const layer{Like != nullptr ? Like->layer() : scene::layer_handle{null_handle}};
+		model = simulation::State.create_model("node 1000 0 none model 0 0 0 0 " + file + ".t3d znaki/" + Code + " endmodel", name, Position, layer);
+	}
 	if (model == nullptr)
 	{
 		toolState.status = format(STR_C("There's no model for the sign %s"), Code.c_str());
