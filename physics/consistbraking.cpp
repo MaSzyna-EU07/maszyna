@@ -42,6 +42,7 @@ struct physics::ConsistBrakeBlending::Step {
     double fadeSpeed { 0.0 }; // the most of the speeds the ED brakes of the consist give their full force above [km/h]
     double wantedED { 0.0 }; // what the demand leaves to the ED brakes, before their delays and the handing over [N]
     bool fading { false }; // the ED brake is handed over by time
+    double tractionLimit { 1.0 }; // the share of their force the motors may give, less than 1 with the holding brake on
 };
 
 // the consist with induction motors driven and braked as a whole, its braking split between the ED and the EP brakes
@@ -210,6 +211,8 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         auto const sbd { ( Lead.brakes.spring.isActive && Lead.brakes.spring.releasesParking ? 0.0 : Lead.brakes.holding.deceleration ) };
         state.demand = std::max( state.demand, sbd * state.mass );
     }
+    // under way (ShuntMode off) the brake is out of it, and the motors follow the demand at once
+    state.tractionLimit = Lead.ShuntMode ? Lead.brakes.holding.TractionAllowed() : 1.0;
 }
 
 bool physics::ConsistBrakeBlending::HoldsGrade(Vehicle const &Lead)
@@ -378,6 +381,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
         ++i;
         vehicle->ShuntMode = Lead.ShuntMode;
         vehicle->ShuntModeAllow = Lead.ShuntModeAllow;
+        vehicle->brakes.holding.tractionLimit = state.tractionLimit;
     }
     SpreadOverLimits( state, Consist );
     i = 0;

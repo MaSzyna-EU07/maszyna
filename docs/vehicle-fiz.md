@@ -377,7 +377,7 @@ up to an empty line or another section, are the table of the brake pressures.
 | `SplitEDPneumaticBrake` | no | A lever of its own for the ED brake |
 | `DBPN` | 10 | Its positions, 10 for a number under 1 |
 | `LocalBrakeTraxx` | no | Local brake as in the Traxx |
-| `SBD`, `SBDReleaseDelay` | 0 | Deceleration of the holding brake [m/s²], and how long the power has to be demanded before it lets go [s] |
+| `SBD`, `SBDReleaseDelay` | 0 | Deceleration of the holding brake [m/s²], and how long the power has to be demanded before it lets go [s]. With that delay the motors stay off until then, unless `HoldingRelease` has the brake wait for them |
 
 A vehicle starts with the brake set to `P`; to `G` when `BrakeDelays` has it and no `R`, to `R` when it has `R` and no `G`.
 

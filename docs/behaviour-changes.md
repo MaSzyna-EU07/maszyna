@@ -1339,6 +1339,12 @@ existing data.
   2 km/h over that speed, and nothing is asked of it under `Vh0`. With `SplitEDPneumaticBrake=Yes` in `Cntrl.` the key
   is ignored, with a line in the log: the ED brake follows its own lever there. Notices: nobody without the key.
   Needs: the keys in the .fiz of the vehicles.
+- **The motors of a unit stay off until its holding brake lets go** (eu07/maszyna#576). With `SBDReleaseDelay` in `Cntrl.`
+  the motors took the first 1% of the demand at once, against the brake, and the inverters were heard as soon as the
+  lever moved. Now they have no current until the delay is over, and then come in from nothing, up to 40% of their force
+  in a second. The demand in the cab shows as before, and under way nothing changes. A brake with `HoldingRelease`
+  waits for the motors, so they aren't held back there. Notices: players starting off in the Elf, the only one
+  with the key so far. Needs: nothing; `SBDReleaseDelay=2.0` in the Elf files has the brake let go when it does in the real EN76.
 - **The holding brake of a unit can come in at a speed of its own, and wait for the motors to hold the grade**
   (feat/36wea-physics). `HoldingSpeed` in `Cntrl.` is the speed it comes in under, 0.5 km/h without it; it's off over
   twice of that. With `HoldingRelease` it lets go only once the motors give that many times the force the grade pulls
