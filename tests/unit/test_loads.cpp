@@ -233,3 +233,55 @@ TEST_CASE("loads: a command wakes a wagon whose physics sleeps, for as long as t
 		CHECK_FALSE(wagon->PhysicActivation());
 	}
 }
+
+TEST_CASE("loads: the driver of a vehicle doesn't take a command of the load away before its end") {
+	// TController::UpdateCommand(), a few times a second: a command the vehicle can't do is read by the driver and cleared
+	vehicle wagon{definition::fiz("3wl_v2/3wl")};
+	auto const amount{20.0 * wagon->LoadSpeed};
+	auto taken{0};
+	auto const run_with_driver = [&wagon, &taken](double const Seconds) {
+		for (auto step{0}; step < static_cast<int>(Seconds * 2.0); ++step) {
+			wagon.run(0.5);
+			if (wagon->command_left_for_driver()) {
+				++taken;
+				wagon->CommandIn.Command = VehicleCommand::none;
+			}
+		}
+	};
+
+	SUBCASE("loaded and unloaded by one command each") {
+		wagon->PutCommand("Load=coal", amount, 0, wagon->Loc());
+		run_with_driver(10.0);
+		CHECK(wagon->LoadStatus() == 2);
+		run_with_driver(50.0);
+		CHECK(wagon->LoadAmount() == doctest::Approx(amount).epsilon(0.05));
+		CHECK(wagon->CommandIn.Command == VehicleCommand::none);
+
+		wagon->PutCommand("UnLoad=coal", 2.0 * amount, 0, wagon->Loc());
+		run_with_driver(60.0);
+		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
+		CHECK(taken == 0);
+	}
+	SUBCASE("a load the vehicle doesn't take is read by the driver, as before") {
+		wagon->PutCommand("Load=passengers", amount, 0, wagon->Loc());
+		run_with_driver(1.0);
+		CHECK(taken == 1);
+		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
+	}
+	SUBCASE("so is one for another place") {
+		wagon->PutCommand("Load=coal", amount, 5.0, TLocation{100.0, 0.0, 0.0});
+		run_with_driver(1.0);
+		CHECK(taken == 1);
+	}
+	SUBCASE("a vehicle which leaves before the end keeps what it got, and the command is gone") {
+		wagon->PutCommand("Load=coal", amount, 0, wagon->Loc());
+		run_with_driver(5.0);
+		auto const loaded{wagon->LoadAmount()};
+		REQUIRE(loaded > 0.f);
+		wagon->SetSpeedForTest(5.0);
+		run_with_driver(2.0);
+		CHECK(taken == 1);
+		CHECK((wagon->LoadStatus() & (1 | 2)) == 0);
+		CHECK(wagon->LoadAmount() == doctest::Approx(loaded).epsilon(0.1));
+	}
+}
