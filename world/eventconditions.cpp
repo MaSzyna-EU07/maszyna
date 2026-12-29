@@ -121,23 +121,24 @@ basic_event::event_conditions::Read( cParser &Input ) {
 void
 basic_event::event_conditions::Load( std::span<ConditionTest const> const Tests, std::string_view const Eventname ) {
 
+    using enum test_kind;
     for( auto const &test : Tests ) {
         switch( test.kind ) {
-            case test_kind::trackOccupied: {
+            case trackOccupied: {
                 flags |= flags::track_busy;
                 break;
             }
-            case test_kind::trackFree: {
+            case trackFree: {
                 flags |= flags::track_free;
                 break;
             }
-            case test_kind::withChance: {
+            case withChance: {
                 flags |= flags::probability;
                 chance = test.probability;
                 break;
             }
-            case test_kind::memCompare:
-            case test_kind::memCompareEx: {
+            case memCompare:
+            case memCompareEx: {
                 loadMemCompare( test );
                 break;
             }
