@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <future>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -28,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "interfaces/ITexture.h"    // texture_handle
 #include "utilities/Classes.h"      // material_handle
 #include "rendering/geometrybank.h" // gfx::geometry_handle
+#include "editor/editorPhotoSnap.hpp"   // photo_snap::raster
 
 namespace editor_http
 {
@@ -171,6 +174,49 @@ class editor_orthophoto
 	void detach_scene();
 	// true for geometry created by the layer, so ground queries can skip it
 	static bool owns(gfx::geometry_handle const &Geometry);
+	// the photo read for the tracks seen on it (editor/editorPhotoSnap), grey, apart from the tiles shown and whatever they're shown at:
+	// the 4K image of a tile where the service has one, else the standard one, from the disk cache or downloaded. For any thread
+	class grey_reader
+	{
+	  public:
+		// Tiles: the images kept in the memory at most, 16 MB each
+		grey_reader(config const &Config, std::size_t Tiles);
+		~grey_reader();
+		grey_reader(grey_reader const &) = delete;
+		grey_reader &operator=(grey_reader const &) = delete;
+		// the photo around a point of the world (x, z), Half m every way, in the pixels of the image where the point is. Empty where there's
+		// none; Wait: read or downloaded first, else asked for in the background and empty till it comes
+		photo_snap::raster patch(glm::dvec2 const &Centre, double Half, bool Wait);
+		// a photo of the self-test in place of the tiles
+		void fixed(std::optional<photo_snap::raster> Photo) { m_fixed = std::move(Photo); }
+		bool reads(config const &Config) const;
+
+	  private:
+		using key = std::pair<int, int>;
+		struct picture
+		{
+			int size{0}; // pixels a side, 0: no photo there
+			std::vector<std::uint8_t> grey;
+			std::uint64_t used{0};
+		};
+		std::shared_ptr<picture const> get(key const &Key, bool Wait);
+		std::shared_ptr<picture> read(key const &Key) const;
+		void keep(key const &Key, std::shared_ptr<picture> const &Picture);
+		config m_config;
+		std::size_t m_most;
+		std::optional<photo_snap::raster> m_fixed;
+		std::mutex m_mutex;
+		std::map<key, std::shared_ptr<picture>> m_pictures;
+		std::set<key> m_asked;
+		std::uint64_t m_use{0};
+		std::atomic<bool> m_stop{false};
+		std::vector<std::future<void>> m_loading;
+	};
+	// the reader of the photo as it's set now, for the cursor; and one of its own for a search over a long way
+	photo_snap::raster grey_patch(glm::dvec2 const &Centre, double Half);
+	std::shared_ptr<grey_reader> reader(std::size_t Tiles) const;
+	// a photo of the world in place of the tiles, for the self-test
+	void grey_override(std::optional<photo_snap::raster> Photo) { m_grey_override = std::move(Photo); }
 
 	// main thread, once per frame: schedules tiles around the camera and uploads finished ones
 	void update(glm::dvec3 const &Camera);
@@ -349,6 +395,9 @@ class editor_orthophoto
 	std::uint8_t m_alpha{255};         // in effect
 	std::uint8_t m_alpha_pending{255}; // latest requested
 	double m_alpha_changed{0.0};       // when the requested value last changed
+
+	std::optional<photo_snap::raster> m_grey_override;
+	std::shared_ptr<grey_reader> m_grey;
 
 	std::vector<glm::dvec2> m_area;  // PUWG, empty: no area
 	std::set<tile_key> m_area_tiles; // the tiles it touches

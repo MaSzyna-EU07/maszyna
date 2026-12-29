@@ -625,6 +625,18 @@ void expect_laid(std::string const &What, std::istringstream &Words, std::vector
 			return;
 		expectation(line.offsets.size() <= most, What, std::to_string(line.offsets.size()), format("at most %zu", most));
 	}
+	else if (which == "departure")
+	{
+		// the points clicked off the line laid by no more than this
+		double most{0.0};
+		Words >> most;
+		if (malformed(What, Words))
+			return;
+		double worst{0.0};
+		for (auto const offset : line.offsets)
+			worst = std::max(worst, std::abs(offset));
+		expectation(worst <= most, What, format("%.3f m", worst), format("at most %.3f m", most));
+	}
 	else if (which == "length")
 	{
 		double wanted{0.0};
@@ -920,6 +932,81 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 		if (false == malformed(what, words))
 			expectation(wanted == now, what, now, wanted);
 	}
+	else if (kind == "photosnap")
+	{
+		// the cursor of the laying traced on the photo snapped onto the axis of a track seen on it: where, within the tolerance; or none
+		std::string first;
+		words >> first;
+		auto const &photo{m_lay.photo};
+		if (first == "none")
+		{
+			if (false == malformed(what, words))
+				expectation(false == photo.has_value(), what, photo.has_value() ? format("snapped to %.3f %.3f", photo->point.x, photo->point.y) : std::string{"none"}, "none");
+		}
+		else
+		{
+			double x{0.0};
+			double z{0.0};
+			double tolerance{0.0};
+			try
+			{
+				x = std::stod(first);
+			}
+			catch (...)
+			{
+				words.setstate(std::ios::failbit);
+			}
+			words >> z >> tolerance;
+			if (false == malformed(what, words))
+			{
+				auto const off{photo.has_value() ? glm::distance(photo->point, glm::dvec2{x, z}) : -1.0};
+				expectation(photo.has_value() && off <= tolerance, what, photo.has_value() ? format("%.3f %.3f (%.3f m off)", photo->point.x, photo->point.y, off) : std::string{"none"},
+				            format("%.3f %.3f +- %.3f", x, z, tolerance));
+			}
+		}
+	}
+	else if (kind == "photofollow")
+	{
+		// the run along the photo made last (Space): why it ended, how long it is, the points it added; or how many runs there are
+		static char const *const endings[]{"lost", "laid", "edge", "stopped"};
+		std::string which;
+		words >> which;
+		auto const &runs{m_lay.photo_runs};
+		if (which == "runs")
+		{
+			std::size_t wanted{0};
+			words >> wanted;
+			if (false == malformed(what, words))
+				expectation(runs.size() == wanted, what, std::to_string(runs.size()), std::to_string(wanted));
+		}
+		else if (runs.empty())
+			expectation(false, what, "no run along the photo", "one");
+		else if (which == "end")
+		{
+			std::string wanted;
+			words >> wanted;
+			auto const got{endings[std::clamp(static_cast<int>(runs.back().ending), 0, 3)]};
+			if (false == malformed(what, words))
+				expectation(wanted == got, what, got, wanted);
+		}
+		else if (which == "length")
+		{
+			double wanted{0.0};
+			double tolerance{0.0};
+			words >> wanted >> tolerance;
+			if (false == malformed(what, words))
+				expect_near(what, runs.back().length, wanted, tolerance);
+		}
+		else if (which == "clicks")
+		{
+			std::size_t least{0};
+			words >> least;
+			if (false == malformed(what, words))
+				expectation(runs.back().count >= least, what, std::to_string(runs.back().count), format("at least %zu", least));
+		}
+		else
+			expectation(false, what, "no photofollow " + which, "runs, end, length or clicks");
+	}
 	else if (kind == "layguessed")
 	{
 		// the points clicked whose height is a guess, no ground under them yet
@@ -946,7 +1033,7 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 		if (false == expect_shown(kind, what, words, shown))
 			expectation(false, what, "no expectation " + kind,
 			            "cant, joint, records, shaped, speed, gauge, track, route, norms, findings, height, lift, includes, status, statuslacks, refusal, statusline, laycursor, terrain, tool, window, "
-			            "selected, laypanel, switchpanel, steps, laid, laykeys, laycontinue, laywait, layguessed or layheights");
+			            "selected, laypanel, switchpanel, steps, laid, laykeys, laycontinue, laywait, layguessed, layheights or photosnap");
 	}
 	return selftest_result::handled;
 }

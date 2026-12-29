@@ -448,6 +448,8 @@ set(SOURCES
 "editor/editorAlignment.cpp"
 "editor/editorTrace.cpp"
 "editor/editorTraceStation.cpp"
+"editor/editorPhotoSnap.cpp"
+"editor/editorPhotoFollow.cpp"
 "editor/editorClickHeights.cpp"
 "editor/editorLevelCrossing.cpp"
 "editor/editorCrossing.cpp"

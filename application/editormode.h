@@ -62,6 +62,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorAlignment.hpp"
 #include "editor/editorTrace.hpp"
 #include "editor/editorTraceStation.hpp"
+#include "editor/editorPhotoFollow.hpp"
 #include "editor/editorClickHeights.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
@@ -2372,6 +2373,53 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		editor_track::snap_target start; // free end the track starts from, if any
 		glm::dvec3 mouse{0.0};
 		editor_track::snap_target mouse_snap;
+		// tracing the photo, the cursor snapped onto the axis of the track seen on it near the cursor (editor/editorPhotoSnap): the
+		// point, the way the track runs there, how well the axis is known. None where the photo shows no track there, Shift held, or a
+		// free end or a track laid is reached instead
+		struct photo_axis
+		{
+			glm::dvec2 point{0.0};
+			glm::dvec2 direction{0.0, 1.0};
+			double sigma{0.0};
+			double strength{0.0};
+		};
+		std::optional<photo_axis> photo;
+		// what the photo was asked last, for the cursor which didn't move not to ask it again: where the cursor was, the way the line
+		// ran to it, the answer
+		struct photo_question
+		{
+			glm::dvec2 cursor{0.0};
+			glm::dvec2 heading{0.0};
+			std::optional<photo_axis> answer;
+			photo_snap::result::miss why{photo_snap::result::miss::none};
+			double took{0.0}; // ms
+		};
+		std::optional<photo_question> photo_asked;
+		photo_snap::result::miss photo_miss{photo_snap::result::miss::none};
+		bool photo_free{false}; // Alt held over the photo: the cursor where it is
+		// the runs along the track on the photo from a point (Space, editor/editorPhotoFollow): the points they added, from the first of
+		// them on, the axis walked, why it ended, how long; Backspace takes a run back whole
+		struct photo_run
+		{
+			std::size_t first{0};
+			std::size_t count{0};
+			std::vector<glm::dvec2> walked;
+			photo_follow::end ending{photo_follow::end::lost};
+			double length{0.0};
+			double guard_rails{0.0}; // m of it with guard rails, as on bridges
+			double took{0.0}; // ms the walk took
+		};
+		std::vector<photo_run> photo_runs;
+		// the run going on, on a thread of its own with the photo read for it alone: the points clicked it goes on from, how far it is
+		struct photo_walk
+		{
+			std::vector<glm::dvec3> points;
+			std::atomic<double> along{0.0};
+			std::atomic<bool> stop{false};
+			std::chrono::steady_clock::time_point began{std::chrono::steady_clock::now()};
+			std::future<std::optional<photo_follow::result>> result; // none: the last point isn't on a track seen on the photo
+		};
+		std::shared_ptr<photo_walk> photo_going;
 		std::vector<segment_data> preview;
 		std::string preview_error;
 		double preview_length{0.0};
@@ -2604,6 +2652,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	trace::tracer const &tracer_of(std::vector<glm::dvec2> const &Points, std::vector<double> const &Sigmas, std::optional<trace::hold> const &Start, trace::settings const &Settings) const;
 	// the view glides on to bring the last point nearer to its middle
 	void lay_glide();
+	// the cursor of the laying traced on the photo snapped onto the axis of the track seen on it near it, where the photo shows one
+	void lay_photo_snap();
+	// m between the axes of the two rails of the track laid, as the photo shows them
+	double photo_rails() const;
+	// the track on the photo followed from the last point clicked the way of the cursor, its points added as clicks (Space); false: none
+	bool lay_follow();
+	// the run going on taken over once it's done, its points added; Wait: waited for
+	void lay_follow_done(bool Wait = false);
+	void lay_follow_stop();
+	// the tracks laid, as points along them in the plan: a run along the photo stops at one of them
+	std::function<bool(glm::dvec2 const &, glm::dvec2 const &)> laid_tracks_test() const;
+	// what a run along the photo tells at its end
+	static std::string photo_run_text(lay_tool::photo_run const &Run);
+	// the noise of a click at the point: where the cursor was snapped onto the axis of a track on the photo, as well as that's known
+	double lay_click_sigma(glm::dvec3 const &Point) const;
 	// the least radius of the norms the tracks are laid to, for the kind of the track given
 	double least_radius(norms::track_kind const Track) const;
 	// the stretch the cursor moves along is fitted on a thread, the frames drawn meanwhile with the fit done last
@@ -4076,6 +4139,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_traced_point(ImDrawList *drawlist, std::size_t const Index, ImVec2 const &Screen) const;
 	void draw_lay_station(screen_projection const &projection, ImDrawList *drawlist) const;
 	void draw_traced_leg(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_photo_runs(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_photo_axis(screen_projection const &projection, ImDrawList *drawlist) const;
 	void draw_lay_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
 	void draw_detour_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
 	track_tab shown_track_tab() const;

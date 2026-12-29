@@ -7197,7 +7197,10 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	     {{"LMB", "With the photo on, the lay tool traces it: click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"},
 	      {"LMB", "Straights and curves are recognised by themselves, very gentle ones and compound ones too. The labels tell what was understood: a straight and its length, a curve and its radius"},
 	      {"LMB", "An orange label: the curve is sharper than the rules allow at the speed of the line, so it is laid slower there, as the label says"},
-	      {"Backspace", "Takes back the last point. A point gone yellow is one the line could not follow: take it back and click again"},
+	      {"LMB", "The cursor holds to the middle of the track seen on the photo: a cyan diamond and the rails found, the label tells how well it's known. Where no track shows, the point is where you click"},
+	      {"Alt", "Holds the point where the cursor is, not on the track seen on the photo"},
+	      {"Space", "Follows the track on the photo from the last point, the way of the cursor, straight on through the turnouts and under trains, till it can't be seen or a track laid: its points are added as clicks. Esc stops it"},
+	      {"Backspace", "Takes back the last point, or the whole run of Space. A point gone yellow is one the line could not follow: take it back and click again"},
 	      {"Enter", "Lays the track. The next clicks carry it on from its end; Esc ends it"},
 	      {"Tab", "Switches to the bends: each point a corner of straights, rounded with a curve. Without the photo laying starts with the bends"},
 	      {"wheel", "The wheel alone zooms, as everywhere; a click near the edge of the view moves the view on"}},
@@ -8678,6 +8681,12 @@ bool editor_mode::models_key(int const Key, int const Action)
 
 bool editor_mode::tool_key(int const Key, int const Action, int const Mods)
 {
+    // Space laying with the photo on: the track followed on it from the last point, the way of the cursor; told why not where it can't
+    if (ui()->mode() == nodebank_panel::TRACK && Key == GLFW_KEY_SPACE && Action == GLFW_PRESS && (Mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && m_lay.active && m_typed.empty() && m_orthophoto.enabled())
+    {
+        lay_follow();
+        return true;
+    }
     if (ui()->mode() == nodebank_panel::TRACK && is_press(Action) && (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && typed_key(Key))
         return true;
 

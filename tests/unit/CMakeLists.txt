@@ -386,6 +386,10 @@ add_executable(${TRACK_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorTrace.cpp"
 	# and the stations traced on the photo: the turnouts fitted to the points, the tracks alongside, the heads (test_trace_station.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorTraceStation.cpp"
+	# and the axis of a track seen on the photo, the cursor of the laying snapped onto it (test_photo_snap.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorPhotoSnap.cpp"
+	# and a track followed along the photo from one point of it (test_photo_follow.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorPhotoFollow.cpp"
 	# and the heights of the tracks laid, and of the points clicked laying them
 	"${CMAKE_SOURCE_DIR}/editor/editorGroundFollow.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorClickHeights.cpp"

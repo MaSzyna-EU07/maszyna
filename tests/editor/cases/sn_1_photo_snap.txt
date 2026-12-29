@@ -1,0 +1,47 @@
+# The cursor of the laying traced on the photo snapped onto the axis of the track seen on it: two tracks 5 m apart on a photo drawn
+# by the case (photosynth: the fixture has no photo), 25 cm a pixel, then 6 cm. The cursor beside the first goes onto its axis, Alt
+# held it stays where it is, half way between them it snaps onto neither, by the second onto the second; points clicked off the axis
+# either way are laid as a straight on it. The empty ground north-east of the fixture (x 2000.., z 9200..)
+wait 5
+tap f3
+wait 2
+tap l
+wait 2
+laymode traced
+# the tracks run 20 degrees from north, the first through 2000 9200, the second 5 m to its side
+photosynth 0.25 100 2027.36 9275.18 20 0 5.0
+# 0.9 m off the first, 10 m along it
+layhover 2004.266 9209.089
+expect photosnap 2003.420 9209.397 0.12
+layhover 2004.266 9209.089 alt
+expect photosnap none
+# half way between the two
+layhover 2009.190 9217.939
+expect photosnap none
+# 1.2 m off the second, on the side of the first
+layhover 2013.831 9226.891
+expect photosnap 2014.959 9226.481 0.12
+# clicked off the axis either way, laid on it: a straight
+layhover 2013.023 9237.827 click
+expect photosnap 2013.681 9237.588 0.12
+layhover 2027.925 9274.970 click
+layhover 2040.291 9313.037 click
+layhover 2055.193 9350.180 click
+expect photosnap 2054.723 9350.351 0.12
+layenter
+wait 2
+expect laid curves 0
+expect laid clicks 4
+expect laid departure 0.1
+tap esc
+wait 2
+# the 4K photo: 6 cm a pixel
+photosynth 0.0625 30 2003.420 9209.397 20 0 5.0
+layhover 2004.266 9209.089
+expect photosnap 2003.420 9209.397 0.06
+layhover 2009.190 9217.939
+expect photosnap none
+photosynth off
+layhover 2004.266 9209.089
+expect photosnap none
+quit
