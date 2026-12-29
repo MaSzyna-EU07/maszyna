@@ -1950,7 +1950,11 @@ void apply_owners(document const &Document, vehicle_set const &Left)
 void capture_player(document &Document)
 {
 	if (Train == nullptr || Train->Dynamic() == nullptr)
+	{
+		// there's no cab to go on in, so the player goes on where they look from
+		set_free_camera(Document.add("camera", "free"), {Global.pCamera.Pos, Global.pCamera.Angle});
 		return;
+	}
 	auto const *vehicle{Train->Dynamic()};
 	// by its name, which is what the simulator is started in a vehicle with. the cab the player is in is the one the
 	// vehicle has occupied, which its entry keeps (caboccupied); a file written before has it here too, as cab, unread
@@ -2315,6 +2319,7 @@ template <typename Function_> void apply_each(document const &Document, std::str
 struct schedule {
 	command_line requests;
 	std::optional<document> pending; // the one to load, read ahead for its header
+	std::optional<free_camera> camera; // the free camera of the one to load
 	std::size_t written{0}; // how many of the saves are done
 	bool player{false}; // the one to load was picked by the player in the launcher (request_saved_game())
 	bool refused{false}; // and it wasn't put over its scenery, which the player is to be told
@@ -2822,8 +2827,12 @@ void request(command_line const &Requests)
 	std::ranges::stable_sort(schedule.requests.saves, {}, &command_line::save_request::time);
 	schedule.written = 0;
 	schedule.pending.reset();
+	schedule.camera.reset();
 	if (false == Requests.load.empty())
+	{
 		schedule.pending = load(Requests.load);
+		schedule.camera = read_free_camera(*schedule.pending);
+	}
 }
 
 // the snapshot to load, if it's to be used
@@ -3024,6 +3033,12 @@ std::string requested_player_vehicle()
 		return {};
 	auto const players{pending->of("player")};
 	return players.empty() ? std::string{} : players.front()->name;
+}
+
+free_camera start_camera()
+{
+	auto const &kept{requested().camera};
+	return kept.has_value() && accepted_pending() != nullptr ? *kept : free_camera{Global.FreeCameraInit[0], Global.FreeCameraInitAngle[0]};
 }
 
 bool requested_whole_logic()

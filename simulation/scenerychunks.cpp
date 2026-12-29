@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/scenerychunks.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "simulation/simulationstateserializer.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -750,7 +751,7 @@ void finish_surroundings( state_serializer &Serializer ) {
             vehicle = found->GetPosition();
         }
     }
-    stream.camera = scene::stream_start( vehicle, Global.FreeCameraInit[ 0 ], world_geometry::session_scenery_placement() );
+    stream.camera = scene::stream_start( vehicle, snapshot::start_camera().position, world_geometry::session_scenery_placement() );
     make_ring( chunks, *stream.camera );
     stream.startreads = stream.reads;
     auto const logic { static_cast<std::size_t>( std::ranges::count_if( stream.tiles, []( stream_tile const &Tile ) { return Tile.logic; } ) ) };
@@ -762,7 +763,7 @@ void finish_surroundings( state_serializer &Serializer ) {
         "World tiles: {} of the {} files of the tiles of the surroundings read and made before the first frame, {} model instances in them; {} statements made once and kept, with {} model instances; in {} ms, around {:.0f} {:.0f} of the plane ({})",
         stream.startreads, stream.tiles.size() - logic, stream.madecount, stream.keptstatements, stream.keptcount,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count(),
-        stream.camera->x, stream.camera->z, vehicle.has_value() ? Global.local_start_vehicle : std::string { "the first camera" } ) );
+        stream.camera->x, stream.camera->z, vehicle.has_value() ? Global.local_start_vehicle : std::string { "the free camera" } ) );
 }
 
 void update_chunks() {
