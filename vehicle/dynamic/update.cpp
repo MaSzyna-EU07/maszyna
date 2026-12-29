@@ -789,6 +789,7 @@ void TDynamicObject::forgetAxlePlaces()
 {
     for( auto &axle : m_axlesounds ) {
         axle.under = nullptr;
+        axle.sinceSwitch = -1.0;
     }
 }
 
@@ -817,8 +818,9 @@ bool TDynamicObject::followAxleClatter( double const dDOMoveLen )
     if( physics->Vel <= 0 ) {
         return false;
     }
-    // with sound.switchclatter each axle goes by the rails under itself, which needn't be those under the centre of the vehicle
-    auto const followed { counted && ( dRailLength > 0.0 || Global.switchClatter ) };
+    // with sound.switchclatter each axle goes by the rails under itself, which needn't be those under the centre of the vehicle, and the frog
+    // of a switch is there whatever its entry has for the sound
+    auto const followed { Global.switchClatter ? ( counted || MyTrack->eType == tt_Switch ) : ( counted && dRailLength > 0.0 ) };
     auto const volume { clatterVolume() };
     auto axleindex { 0 };
     auto const directioninconsist { (

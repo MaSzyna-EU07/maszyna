@@ -170,6 +170,14 @@ TEST_CASE("wheel clatter: a gap is run over going either way, and not on a step 
 	CHECK_FALSE( rail_clatter::PassesAny( gaps, 5.5, 5.5 ) );
 }
 
+TEST_CASE("wheel clatter: an axle ahead of its follower counts the rails from the end of the switch, as the one behind it")
+{
+	// 1.5 m and 26.5 m past the switch on rails of 25 m; going back the count runs down from the length of a rail
+	CHECK( rail_clatter::CountedPast( 1.5, 25.0, true ) == doctest::Approx( 1.5 ) );
+	CHECK( rail_clatter::CountedPast( 26.5, 25.0, true ) == doctest::Approx( 1.5 ) );
+	CHECK( rail_clatter::CountedPast( 1.5, 25.0, false ) == doctest::Approx( 23.5 ) );
+}
+
 TEST_CASE("wheel clatter: the trim of the clatter heard inside keeps the power of all the axles together")
 {
 	// the axles of an EU07 heard from its front cab, with the reference distance of a clatter of range 55 m behind the cab's soundproofing

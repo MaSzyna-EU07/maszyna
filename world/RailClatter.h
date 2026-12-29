@@ -99,6 +99,13 @@ inline bool PassesAny( std::span<double const> gaps, double const from, double c
     return std::ranges::any_of( gaps, [ from, to ]( double const at ) { return Passes( from, to, at ); } );
 }
 
+// the place along a rail of an axle that has Run past the end of a switch, where the rails start, going Forward along the vehicle or back
+inline double CountedPast( double const run, double const railLength, bool const forward ) {
+
+    auto const place { std::fmod( run, railLength ) };
+    return forward ? place : railLength - place;
+}
+
 // the volume of a sound at the Distance from its listener against its full volume, as OpenAL's inverse distance clamped model gives it
 inline double Fade( double const distance, double const reference, double const rolloff ) {
 

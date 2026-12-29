@@ -717,7 +717,12 @@ TDynamicObject::axlePassedRails( axle_sounds &axle, TTrackFollower const &follow
             if( lastUnder != nullptr && lastUnder->ClatterGroup() != nullptr ) {
                 axle.distance = ( move * direction >= 0.0 ? 0.0 : railLength );
             }
+            else if( axle.sinceSwitch >= 0.0 ) {
+                // it ran off the switch while its follower was still on it
+                axle.distance = rail_clatter::CountedPast( axle.sinceSwitch + std::abs( move ), railLength, move * direction >= 0.0 );
+            }
         }
+        axle.sinceSwitch = -1.0;
         return atSwitch;
     }
     if( axle.railLength <= 0.0 ) {
@@ -751,6 +756,8 @@ TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int con
         Axle.inswitch = inswitch;
         Axle.distance = railphase;
         Axle.atjoints = true;
+        // the rails are counted anew once the axle goes by them again
+        Axle.railLength = 0.0;
         return passed;
     }
     Axle.atjoints = false;
@@ -769,7 +776,18 @@ bool
 TDynamicObject::axlePassedGap( axle_sounds &axle, double const move ) const {
 
     auto const &follower { axle.offset >= 0.0 ? Axle0 : Axle1 };
-    return passedSwitchFeature( axle, follower, axle.offset - std::copysign( 0.5 * fAxleDist, axle.offset ), std::abs( move ) );
+    auto *lastUnder { axle.under };
+    auto const passed { passedSwitchFeature( axle, follower, axle.offset - std::copysign( 0.5 * fAxleDist, axle.offset ), std::abs( move ) ) };
+    if( axle.under == nullptr || axle.under->ClatterGroup() != nullptr ) {
+        axle.sinceSwitch = -1.0;
+    }
+    else if( lastUnder != nullptr && lastUnder->ClatterGroup() != nullptr ) {
+        axle.sinceSwitch = 0.0;
+    }
+    else if( axle.sinceSwitch >= 0.0 ) {
+        axle.sinceSwitch += std::abs( move );
+    }
+    return passed;
 }
 
 bool

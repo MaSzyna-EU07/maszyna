@@ -484,6 +484,7 @@ private:
         int path { 0 }; // the path of that track the axle runs on
         double along { 0.0 }; // the place of the axle along that track
         double railLength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
+        double sinceSwitch { -1.0 }; // how far the axle has run past the end of a switch while it goes by the joints of its follower's track, -1: it hasn't
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
