@@ -941,15 +941,6 @@ void delete_thread_upload(GLuint const Texture, GLsync const Fence)
 }
 } // namespace
 
-std::optional<texture_thread_upload> texture_thread_spares::Take()
-{
-	if (m_textures.size() < 2)
-		return std::nullopt;
-	auto const oldest{m_textures.front()};
-	m_textures.erase(m_textures.begin());
-	return oldest;
-}
-
 void opengl_texture::delete_thread_textures()
 {
 	std::scoped_lock lock{m_threaduploadmutex};
