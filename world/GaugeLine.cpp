@@ -43,11 +43,17 @@ double lateral( gauge_line const &Line, int const Side, glm::dvec3 const &Point,
 
     glm::dvec3 point;
     glm::dvec3 tangent;
-    for( int step = 0; step < 8; ++step ) {
+    auto found { false };
+    for( int step = 0; step < 8 && false == found; ++step ) {
         Line.at( Distance, point, tangent );
-        Distance += glm::dot( plan( Point - point ), glm::normalize( plan( tangent ) ) );
+        auto const next { Distance + glm::dot( plan( Point - point ), glm::normalize( plan( tangent ) ) ) };
+        // the steps after one which stays where it was would all give the same
+        found = ( next == Distance );
+        Distance = next;
     }
-    Line.at( Distance, point, tangent );
+    if( false == found ) {
+        Line.at( Distance, point, tangent );
+    }
     return -glm::dot( plan( Point - point ), plan( Line.normal( Distance, Side ) ) );
 }
 

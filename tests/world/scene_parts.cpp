@@ -59,6 +59,8 @@ void TTrack::get_map_active_paths(map_colored_paths &) const { /* not drawn */ }
 glm::vec3 TTrack::get_nearest_point(glm::dvec3 const &) const { return glm::vec3{0.f}; }
 bool TTrack::sort_by_material(TTrack const *, TTrack const *) { return false; }
 bool track_rails::PlanAheadStep(TTrack &) { return false; }
+// nothing is kept of the rails here
+void track_rails::forget() {}
 
 // the wires ----------------------------------------------------------------------------------------------------------------
 

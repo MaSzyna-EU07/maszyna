@@ -398,9 +398,8 @@ geometry_bank::replace( gfx::vertex_array &Vertices, userdata_array &Userdata, g
     auto &chunk = gfx::geometry_bank::chunk( Geometry );
     make_plain( chunk );
 
-    if( ( Offset == 0 )
-     && ( Vertices.size() == chunk.vertices.size() ) ) {
-        // check first if we can get away with a simple swap...
+    if( Offset == 0 ) {
+        // the whole chunk: a simple swap
         chunk.vertices.swap( Vertices );
 		chunk.userdata.swap( Userdata );
     }
