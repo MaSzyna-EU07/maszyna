@@ -1686,9 +1686,9 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
-- **Puddles on the ploughed and the harrowed fields in a downpour** (#NNN). A rain of an intensity over 0.55 leaves dark puddles a
-  few metres across in random places of the bare soil, which reflect the sky and soak in over an hour or two after it; before,
-  the fields looked the same in any rain. By the texture: `uprawy/zaorane`, `uprawy/zbronowane`, `farm02`, `farm03`, `farm08` and
+- **Puddles on the ploughed and the harrowed fields in a downpour** (#1562). A rain of an intensity over 0.55 leaves dark puddles a
+  few metres across in random places of the bare soil, which reflect the sky and soak in over a few hours after it; before,
+  the fields had none. By the texture: `uprawy/zaorane`, `uprawy/zbronowane`, `farm02`, `farm03`, `farm08` and
   `field_plowed_*`. Notices: players in heavy rain. Needs: nothing; `gfx.puddles no` leaves them out.
 
 ## Editor

@@ -202,11 +202,13 @@ surfaces in the open, as the physics has them on the rails: darker and glossier 
 bridge, in a tunnel or under the snow.
 
 A downpour (an intensity of the rain over 0.55, the most of them from 0.85 on) leaves puddles a few metres across in random places of
-the ploughed and the harrowed fields, in both renderers (`gfx.puddles`, on by default). They come up in some ten minutes and soak in
-over an hour or two once the rain eases, or stand there from the start when the scenery starts in a downpour. The fields are told by
+the ploughed and the harrowed fields, in both renderers (`gfx.puddles`, on by default). They come up in some ten minutes and stand
+there from the start when the scenery starts in a downpour. Once the rain is over they soak in within some two or three hours, more
+slowly the more it still rains, and not at all in a frost (they go on looking like water then). The fields are told by
 their texture: `uprawy/zaorane` and `uprawy/zbronowane` of the terrain, `farm02`, `farm03`, `farm08` and `field_plowed_*` of the older
-sceneries (the last one is what the `farm` materials show in the autumn). A simulation snapshot doesn't keep them, and
-with `world.planet` they come out coarse.
+sceneries (the last one is what the `farm` materials show in the autumn). Outside of the layers of the terrain
+the material has to use the shader `default`, `default_1` or `normalmap`, without `weathering` or a tint. A simulation snapshot doesn't
+keep them (they are those of the weather the scenery starts with), and with `world.planet` they come out coarse.
 
 ## Snow thrown up by the trains
 
