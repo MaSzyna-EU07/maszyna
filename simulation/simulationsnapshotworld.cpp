@@ -3113,7 +3113,11 @@ bool load_pending(schedule &Schedule)
 		// the simulation goes on, it doesn't start: with nobody to wait for in a cab the drivers and the scenery
 		// take the first frame as any other, the way they took it in the run the snapshot comes from
 		if (Global.local_start_vehicle == "ghostview")
+		{
 			start_ready();
+			if (auto const &camera{Schedule.camera}; camera.has_value())
+				WriteLog(std::format("snapshot: the free camera is where it was, at {:.1f} {:.1f} {:.1f}", camera->position.x, camera->position.y, camera->position.z));
+		}
 		WriteLog(std::format("snapshot: \"{}\" loaded, the simulation goes on from {:.2f} s: {} entries put in place, {} left out", Schedule.requests.load,
 		                     Timer::GetTime(), summary.entries, summary.skipped));
 	}

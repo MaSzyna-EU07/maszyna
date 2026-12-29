@@ -1181,7 +1181,8 @@ same file again, by its folder and not by the name of the train in it, and to le
 
 `ini` and `load_ini` in the section are settings of the first run and of the one from the snapshot only, over the `ini` of
 the case. `snapshot_td_time_offset` saves a game moved two hours ahead, on a day in January, and loads it with neither in the
-settings: the clock, the timetable and a launcher which hasn't fired yet have to stay those of the saved game.
+settings: the clock, the timetable and a launcher which hasn't fired yet have to stay those of the saved game. `snapshot_td_free_camera` has the free camera in another place in each
+of the two: with no vehicle of the player, the camera has to be where it was in the saved game.
 
 `snapshot_td_switch_dead_end` (fragment `td_off_track.scn`) takes its snapshot after a locomotive ran off the end of a switch thrown
 to a way nothing is joined to, while the way the switch is loaded at goes on: the end is the one of the way it was thrown to.
