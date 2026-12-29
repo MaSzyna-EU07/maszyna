@@ -67,6 +67,7 @@ void consist::update_neighbours() {
 void consist::step(track const &Track, double Dt) {
 	for (auto const &vehicle : m_vehicles) {
 		vehicle->begin_step();
+		vehicle->physics().SetMoveLength(0.0);
 	}
 	update_neighbours();
 	for (int iteration = 1; iteration < Track.iterations; ++iteration) {
@@ -74,7 +75,11 @@ void consist::step(track const &Track, double Dt) {
 			vehicle->forces(Dt);
 		}
 		for (std::size_t i = 0; i < m_vehicles.size(); ++i) {
-			m_positions[i] += m_vehicles[i]->fast_move(Track, Dt, TLocation{m_positions[i], 0.0, 0.0});
+			auto const moved{m_vehicles[i]->fast_move(Track, Dt, TLocation{m_positions[i], 0.0, 0.0})};
+			m_positions[i] += moved;
+			// TDynamicObject::FastMove(): the couplers take the moves since the neighbours were found
+			auto &physics{m_vehicles[i]->physics()};
+			physics.SetMoveLength(physics.MoveLength() + moved);
 		}
 		update_brake_pipes(Dt);
 	}
