@@ -55,13 +55,17 @@ class TTrainParameters
     double LastStationLatency;
     std::shared_ptr<timetable::Card const> card; // the drawing of the timetable, if its file has one
     int Direction; /*direction of the run by the kilometres of the line*/
-    // the text the timetable was read from by LoadTTtext(), for a snapshot to read it again; empty for a timetable
-    // of a file, which is read again from its file
-    std::string sourceText;
-    // the name LoadTTfile() read the timetable by, with its folder, for a snapshot to read it again: the file may give the
-    // train another one. empty for a timetable given as text, or none
-    std::string sourceFile;
-    int sourceShift{ 0 }; // the shift of the times it was read with [min]
+    // what the timetable was read from, for a snapshot to read it again
+    struct Source
+    {
+        // the text LoadTTtext() read; empty for a timetable of a file, which is read again from its file
+        std::string text;
+        // the name LoadTTfile() read it by, with its folder: the file may give the train another one. empty for a timetable
+        // given as text, or none
+        std::string file;
+        int shift{ 0 }; // the shift of the times it was read with [min]
+    };
+    Source source;
     double CheckTrainLatency() const;
     std::string ShowRelation() const;
     // the relation and the name of given station for the player: utf-8, with the letters the timetable has
@@ -88,7 +92,7 @@ class TTrainParameters
     void UpdateVelocity(int StationCount, double vActual);
     bool LoadTTfile(std::string const &scnpath, int iPlus, double vmax);
     // reads the timetable from the text, as LoadTTfile() reads it from its file, its times shifted by so many minutes, and
-    // keeps both (sourceText, sourceShift). returns: the conversion error, 0 when read
+    // keeps both (source). returns: the conversion error, 0 when read
     int LoadTTtext(std::string_view text, int shift);
     bool DirectionChange() const;
     void StationIndexInc();

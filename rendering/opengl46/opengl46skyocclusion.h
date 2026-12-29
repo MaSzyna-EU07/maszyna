@@ -44,7 +44,7 @@ class opengl46_sky_occlusion : public gfx::sky_occlusion
 	}
 	int side() const
 	{
-		return m_side;
+		return map_side();
 	}
 
   private:

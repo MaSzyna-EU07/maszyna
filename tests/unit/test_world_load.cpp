@@ -95,9 +95,16 @@ Value readValue(world_load::Fields &fields, Field const &field) {
 std::vector<Value> readAll(Record const &record, std::span<std::string const> const parameters = {}) {
 	auto const bytes{valuesOf(record)};
 	world_load::Fields fields{bytes, parameters};
+	// a field of a newer layout than the record is written in isn't in its bytes
+	world_source_binary::FieldWriter written;
+	world_source_record::Write(written, record);
+	auto const &head{written.Bytes()};
+	world_source_binary::FieldReader reader{head};
+	static_cast<void>(reader.U32());
+	auto const layout{reader.U32()};
 	std::vector<Value> values;
 	for (auto const &field : world_source_record::FormOf(record)->fields)
-		values.push_back(readValue(fields, field));
+		values.push_back(field.since > layout ? world_source_record::AbsentValue() : readValue(fields, field));
 	CHECK_FALSE(fields.Failed());
 	return values;
 }

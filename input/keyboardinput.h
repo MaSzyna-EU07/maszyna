@@ -110,10 +110,14 @@ protected:
     bool
         speeds_up( int const Modifier, std::initializer_list<int> Movements ) const;
 
-// members
-	bindingsetup_sequence m_bindingsetups;
-    std::set<user_command> m_recalled; // the commands the file of the bindings lists
-    std::string bindingsFile { "eu07_input-keyboard.ini" }; // where the bindings were read from, and are saved to
+    // the commands the file of the bindings lists
+    std::set<user_command> &
+        recalled() {
+            return m_recalled; }
+    // where the bindings were read from, and are saved to
+    std::string const &
+        bindings_file() const {
+            return bindingsFile; }
 
 private:
 // types
@@ -139,6 +143,9 @@ private:
         movement_key( int const Key, int const Action );
 
 // members
+    bindingsetup_sequence m_bindingsetups;
+    std::set<user_command> m_recalled; // recalled()
+    std::string bindingsFile { "eu07_input-keyboard.ini" }; // bindings_file()
     user_command m_command { user_command::none }; // last, if any, issued command
     usercommand_map m_bindings;
     std::unordered_map<int, int> m_modsforkeys; // modifiers that were used with the active keys

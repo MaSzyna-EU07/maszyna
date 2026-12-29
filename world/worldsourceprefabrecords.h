@@ -30,6 +30,8 @@ namespace world_source_prefab_records {
 struct Body {
 	std::vector<world_source_prefab::Declaration> parameters;
 	std::vector<world_source_record::Piece> pieces;
+	// that of the definition (world_source_prefab::Definition::category), which an edited body keeps
+	std::optional<budget_category::Category> category{};
 
 	friend bool operator==(Body const &, Body const &) = default;
 };

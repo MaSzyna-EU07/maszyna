@@ -465,7 +465,7 @@ bool vulkan14_renderer::makeSceneLayout(context &ctx, std::string &Reason)
 	VkPushConstantRange const graphicsconstants{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, PUSH_CONSTANTS_SIZE};
 	// the ray traced reflections: the scenery around the camera, set RT_SET of the scene, which the shaders of the scene read when they
 	// were made with REFLECTION_RAYS (vk14::binding_preamble())
-	std::vector scenesets{scene.pass_layout, scene.material_set.layout};
+	std::vector scenesets{scene.pass_layout, scene.material_set.layout()};
 	if (ctx.device.raytracing_enabled())
 	{
 		scene.raytracing = std::make_unique<vk14::ray_tracing>();
@@ -504,7 +504,7 @@ bool vulkan14_renderer::makePostLayout(context &ctx, std::string &Reason)
 		Reason = "no layout of the post-processing";
 		return false;
 	}
-	scene.post_layout = vk14::make_pipeline_layout(device, std::array{scene.post_set.layout}, std::array{graphicsconstants}, "post-processing");
+	scene.post_layout = vk14::make_pipeline_layout(device, std::array{scene.post_set.layout()}, std::array{graphicsconstants}, "post-processing");
 	if ((scene.post_layout == VK_NULL_HANDLE) || (false == scene.post_set.create_template(device, scene.post_layout, "post-processing images")))
 	{
 		Reason = "no layout of the pipelines of the post-processing";
@@ -530,7 +530,7 @@ bool vulkan14_renderer::makeClusterLayout(context &ctx, std::string &Reason)
 		return false;
 	}
 	VkPushConstantRange const computeconstants{VK_SHADER_STAGE_COMPUTE_BIT, 0, PUSH_CONSTANTS_SIZE};
-	scene.cluster_layout = vk14::make_pipeline_layout(device, std::array{scene.cluster_set.layout}, std::array{computeconstants}, "light clusters");
+	scene.cluster_layout = vk14::make_pipeline_layout(device, std::array{scene.cluster_set.layout()}, std::array{computeconstants}, "light clusters");
 	if ((scene.cluster_layout == VK_NULL_HANDLE) || (false == scene.cluster_set.create_template(device, scene.cluster_layout, "cluster buffers")))
 	{
 		Reason = "no layout of the compute passes of the light clusters";
@@ -1380,7 +1380,7 @@ void vulkan14_renderer::update_pass_sets()
 }
 
 // the bindings of the pass sets, or of those of a culling: the same but for the instance buffer, its output
-void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
+void vulkan14_renderer::write_pass_sets(vk14::instance_cull const *Cull)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -1388,7 +1388,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 	auto const count{static_cast<std::uint32_t>(vk14::pass_set_count)};
 	using namespace vk14::bindings;
 	auto const &pass_images{scene.pass_images};
-	auto const *sets{Cull != nullptr ? Cull->sets.data() : scene.pass_sets.data()};
+	auto const *sets{Cull != nullptr ? Cull->pass_sets().data() : scene.pass_sets.data()};
 	VkDescriptorBufferInfo const sceneblock{ctx.ring.handle(), 0, sizeof(gl::scene_ubs)};
 	VkDescriptorBufferInfo const draws{scene.draws.ring.handle(), 0, scene.draws.window};
 	VkDescriptorBufferInfo const instances{Cull != nullptr ? VkDescriptorBufferInfo{Cull->output_buffer(), 0, Cull->output_size()} : VkDescriptorBufferInfo{scene.instances.ring.handle(), 0, scene.instances.window}};
@@ -1485,7 +1485,7 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 	update_pass_sets();
 	if (auto const stale = [&]() {
 			std::scoped_lock lock(ctx.passsets_mutex);
-			return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
+			return Cull->pass_sets_stale(scene.pass_generation);
 		};
 		stale())
 	{
@@ -1493,21 +1493,22 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 		gfx::walk_sync::change change{m_main != nullptr};
 		std::scoped_lock lock(ctx.passsets_mutex);
 		auto const device{ctx.device.handle()};
-		if (Cull->set_pool != VK_NULL_HANDLE)
+		if (Cull->pass_pool() != VK_NULL_HANDLE)
 		{
-			ctx.deletions.push(ctx.uploads.current_value(), [device, pool = Cull->set_pool]() { vkDestroyDescriptorPool(device, pool, nullptr); });
+			ctx.deletions.push(ctx.uploads.current_value(), [device, pool = Cull->pass_pool()]() { vkDestroyDescriptorPool(device, pool, nullptr); });
 		}
-		Cull->set_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), Cull->sets.data());
-		if (Cull->set_pool == VK_NULL_HANDLE)
+		auto sets{Cull->pass_sets()};
+		auto const setpool{make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), sets.data())};
+		Cull->take_pass_sets(setpool, sets);
+		if (setpool == VK_NULL_HANDLE)
 		{
 			draw.cull_sets = nullptr;
 			return;
 		}
 		write_pass_sets(Cull);
-		Cull->sets_generation = scene.pass_generation;
-		Cull->sets_output = Cull->output_buffer();
+		Cull->pass_sets_written(scene.pass_generation);
 	}
-	draw.cull_sets = Cull->sets.data();
+	draw.cull_sets = Cull->pass_sets().data();
 	draw.set_dirty = true;
 }
 

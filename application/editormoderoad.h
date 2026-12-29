@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorRoad.hpp"
 #include "editor/editorTerrainStreamer.hpp"
 #include "scene/heightmapterrain.h"
+#include "utilities/functionref.h"
 #include "world/Road.h"
 #include "world/RoadBarrier.h"
 #include "world/RoadBridge.h"
@@ -350,10 +351,10 @@ class RoadTool final : public editor_tool
 	void renderBusbayWarnings(road_busbay::entry const &Bay);
 	std::vector<std::string> busbayLook(road_node const &Road, road_busbay::entry const &Bay) const;
 	bool busbayTry(road_busbay::entry Bay, bool Forbuses);
-	bool renderBusbayShape(road_busbay::entry &Bay, road_node::state const &Road);
+	bool renderBusbayShape(road_busbay::entry &Bay, road_node::state const &Road) const;
 	void renderBusbayShelter(std::size_t Index, road_busbay::entry const &Bay);
 	void busbayAdd(bool Onleft);
-	void busbayChange(std::size_t Index, road_busbay::entry Bay);
+	void busbayChange(std::size_t Index, road_busbay::entry const &Bay);
 	void busbayRemove(std::size_t Index);
 	void busbayShelter(std::size_t Index, std::string const &File);
 	void busbayShelterBack(std::size_t Index);
@@ -368,7 +369,7 @@ class RoadTool final : public editor_tool
 	std::vector<std::string> bridgeNotes(road_bridge::entry const &Bridge);
 	std::vector<std::string> bridgeLook(road_node const &Road, road_bridge::entry const &Bridge) const;
 	void bridgeFeet(road_node const &Road, road_bridge::entry &Bridge) const;
-	void bridgesEdit(std::function<bool(std::vector<road_bridge::entry> &)> const &Change);
+	void bridgesEdit(function_ref<bool(std::vector<road_bridge::entry> &)> Change);
 	void bridgeAdd();
 	road_bridge::entry bridgeFresh(road_node const &Road, std::pair<double, double> Under) const;
 	void bridgeChange(std::size_t Index, road_bridge::entry const &Bridge);

@@ -264,9 +264,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     Relation2 = "";
     RelationLabel1 = "";
     RelationLabel2 = "";
-    sourceText.clear();
-    sourceFile.clear();
-    sourceShift = 0;
+    source = {};
     for (auto &tableline : TimeTable)
     {
         tableline = TMTableLine();
@@ -401,8 +399,8 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
 // wczytanie pliku-tabeli z rozkładem przesuniętym o (fPlus); (vMax) nie ma znaczenia
 {
     int conversionerror = 0;
-    sourceFile = TrainName; // the file may give the train another name
-    sourceShift = iPlus;
+    source.file = TrainName; // the file may give the train another name
+    source.shift = iPlus;
     if (TrainName == "")
     { // jeśli pusty rozkład
         // UpdateVelocity(StationCount,vMax); //ograniczenie do prędkości startowej
@@ -411,7 +409,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     {
         conversionerror = loadTimetable( *this, scnpath, vmax );
     }
-    sourceText.clear();
+    source.text.clear();
     return finishLoading( conversionerror, iPlus );
 }
 
@@ -421,9 +419,9 @@ int TTrainParameters::LoadTTtext(std::string_view const text, int const shift)
     data.TrainName = TrainName;
     auto const conversionError{read_timetable_text(text, data)};
     takeTimetable(*this, data);
-    sourceText = text;
-    sourceFile.clear();
-    sourceShift = shift;
+    source.text = text;
+    source.file.clear();
+    source.shift = shift;
     finishLoading(conversionError, shift);
     return conversionError;
 }

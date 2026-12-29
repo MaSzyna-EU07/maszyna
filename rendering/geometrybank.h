@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <iterator>
 #include <mutex>
 #include <string>
 
@@ -212,7 +213,7 @@ public:
     // for drawing (indirect_source())
     auto draw_group() const -> std::uint32_t;
     // draws geometry stored in supplied list of chunks
-    template <typename Iterator_>
+    template <std::input_iterator Iterator_>
     auto draw( Iterator_ First, Iterator_ Last, gfx::stream_units const &Units, unsigned int const Streams = basic_streams ) ->std::size_t {
             std::size_t count { 0 };
             while( First != Last ) {
@@ -329,11 +330,15 @@ protected:
     auto chunk( gfx::geometry_handle const Geometry ) const -> geometry_chunk const & {
             return m_chunks[ Geometry.chunk - 1 ]; }
 
+    // the chunks in the order they were made in, the one of a handle at its number less one
+    auto chunks() -> geometrychunk_sequence & {
+            return m_chunks; }
+    auto chunks() const -> geometrychunk_sequence const & {
+            return m_chunks; }
+
     // a chunk of the compact layout turned into one of basic_vertex, before it's changed (replace(), append(), erase())
     void make_plain( geometry_chunk &Chunk ) const;
 
-// members:
-    geometrychunk_sequence m_chunks;
     // the buffers made of the chunks by one of the threads drawing the bank at a time (vulkan), and the data of a streamed bank taken
     // or let go of meanwhile by none of them
     std::mutex &build_mutex() const { return m_buildmutex; }
@@ -355,6 +360,7 @@ private:
     auto retry_due_() const -> bool;
 
 // members:
+    geometrychunk_sequence m_chunks; // chunks()
     std::shared_ptr<geometry_source const> m_source; // of a streamed bank
     std::atomic<gfx::residency> m_residency { gfx::residency::resident };
     std::atomic<std::uint32_t> m_failedat { 0 }; // geometry_streamer::now() the last load failed at

@@ -164,6 +164,9 @@ std::vector<pack_model> const &pack_models();
 std::vector<pack_model> pack_models( std::filesystem::path const &Root );
 // the beams of the track placed anew, as instances of the parts of the model; with the fastenings, or those left for later
 void lay( TTrack &Track, bool const Fastened = true );
+// a piece of the rails of the tracks around the track, which its fastenings go by, found ahead. returns: whether all of them are
+// found, so that fasten() has little left to do
+bool find_rails( TTrack const &Track );
 // the fastenings left out laid on the beams of the track
 void fasten( TTrack &Track );
 // the beams of the tracks around the track to be placed again, as they depend on where it runs

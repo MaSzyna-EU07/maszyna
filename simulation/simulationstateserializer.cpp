@@ -1217,6 +1217,10 @@ make_prefab_definition( std::string const &File ) {
         world_source_prefab::CountTextUses( bytes );
         return std::nullopt;
     }
+    // what the template is, for the settings of the picture, where its name tells
+    if( auto const category { budget_category::CategoryOf( File ) }; category != budget_category::Category::none ) {
+        definition.category = category;
+    }
     auto const hash { world_source_prefab::Name( definition ) };
     // its body as records, without the text, where no statement of it stays text (world.prefab.records)
     if( true == Global.world_prefab_records && true == world_source_prefab_records::ToRecords( definition ) ) {
