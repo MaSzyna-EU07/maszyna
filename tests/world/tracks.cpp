@@ -6,6 +6,7 @@
 #include "engine.h"
 
 #include "vehicle/DynObj.h"
+#include "world/trackrunoff.h"
 
 #include <algorithm>
 #include <format>
@@ -123,6 +124,7 @@ TTrack *TTrack::NullCreate(int const dir)
 	auto const to{from - 450.0 * glm::normalize(way)};
 	track.Segment = std::make_shared<TSegment>(&track);
 	track.Segment->Init(from, to, 5.0);
+	track.iCategoryFlag = track_run_off::flags_past(*this);
 	track.trPrev = this;
 	track.iPrevDirection = dir;
 	(dir == 0 ? trPrev : trNext) = &track;

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/Track.h"
 #include "world/crossways.h"
+#include "world/trackrunoff.h"
 #include <algorithm>
 #include <iterator>
 #include "world/worldgeometry.h"
@@ -337,6 +338,7 @@ TTrack * TTrack::NullCreate(int dir)
 	glm::dvec3 p2; // będziem tworzyć trajektorię lotu
     if (iCategoryFlag & 1)
     { // tylko dla kolei
+        trk->iCategoryFlag = track_run_off::flags_past( *this ); // the last one in a row takes the vehicle away
         trk->iDamageFlag = 128; // wykolejenie
         trk->fVelocity = 0.0; // koniec jazdy
         trk->Init(); // utworzenie segmentu
