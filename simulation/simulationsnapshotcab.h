@@ -12,9 +12,13 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshot.h"
 #include "vehicle/cabstate.h"
 
+#include <glm/glm.hpp>
+
+#include <optional>
 #include <string_view>
 
-// the lights and the radio of the cab of the player in a simulation snapshot, in the entry "player", and who drove the vehicle
+// where the player was in a simulation snapshot: the lights and the radio of the cab, in the entry "player", and who drove the vehicle;
+// without a vehicle, the free camera, in the entry "camera"
 namespace simulation::snapshot {
 
 void set_cab(record &Entry, cab_state const &State);
@@ -23,5 +27,17 @@ cab_state read_cab(record const &Entry, cab_state Now);
 // whether the AI drove the vehicle of the name when the snapshot was taken: its entry "driver" says so. not without one, nor with one
 // which doesn't tell
 bool driven_by_ai(document const &Document, std::string_view Vehicle);
+
+struct free_camera {
+	glm::dvec3 position{0.0}; // [m]
+	glm::vec3 angle{0.f}; // pitch, yaw, roll [radians]
+
+	bool operator==(free_camera const &) const = default;
+};
+
+void set_free_camera(record &Entry, free_camera const &Camera);
+// the free camera of the snapshot. none in one taken with the player in a vehicle or written before the camera was kept, nor when a
+// number of it is missing or refused (refuse()): half of a place is none
+std::optional<free_camera> read_free_camera(document const &Document);
 
 } // namespace simulation::snapshot

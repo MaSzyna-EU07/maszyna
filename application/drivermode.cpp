@@ -487,7 +487,8 @@ void driver_mode::enter()
 
 	TDynamicObject const *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
 
-	Camera.Init(Global.FreeCameraInit[0], Global.FreeCameraInitAngle[0], nullptr);
+	auto const start{simulation::snapshot::start_camera()};
+	Camera.Init(start.position, start.angle, nullptr);
 	Global.pCamera = Camera;
 	Global.pDebugCamera = DebugCamera;
 

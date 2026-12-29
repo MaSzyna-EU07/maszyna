@@ -1,0 +1,26 @@
+{
+  "description": "Simulation snapshot on td.scn with no vehicle of the player: the free camera stands where the settings of the first run put it, and the run from the snapshot, whose settings put it elsewhere, has to have it there again.",
+  "base_scenery": "td.scn",
+  "time": "10:33",
+  "fragment": "td_timetable.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic"
+  },
+  "snapshot": {
+    "at": 10,
+    "until": 20,
+    "ini": [
+      "freefly yes 250.5 20.5 -400.5"
+    ],
+    "load_ini": [
+      "freefly yes 10 5 10"
+    ]
+  },
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "snapshot: the free camera is where it was, at 250\\.5 20\\.5 -400\\.5"
+    }
+  ],
+  "timeout": 600
+}
