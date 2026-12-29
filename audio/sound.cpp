@@ -205,17 +205,25 @@ std::optional<int> chunk_threshold( std::string const &Key, cParser const &Input
     return number.value;
 }
 
-// a chunk of the sound read from Files at the Threshold, none for a key without a number
+// a chunk of the sound with the set of Files, the one drawn for the load first, at the Threshold; none for a key without a number
 template<typename Chunks_>
-void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::string const &Files ) {
+void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::vector<std::string> const &Files ) {
     if( false == Threshold.has_value() ) {
         return;
     }
+    std::vector<audio::buffer_handle> recordings;
+    recordings.reserve( Files.size() );
+    for( auto const &file : Files ) {
+        recordings.emplace_back( audio::renderer.fetch_buffer( file ) );
+    }
+    // a file which isn't there would silence the chunk
+    std::erase( recordings, null_handle );
+    auto const buffer { recordings.empty() ? audio::buffer_handle { null_handle } : recordings.front() };
     Chunks.emplace_back( typename Chunks_::value_type {
         // sound data
-        { audio::renderer.fetch_buffer( Files ), {} },
+        { buffer, {} },
         // chunk data
-        { *Threshold, 0, 0, 1.f } } );
+        { *Threshold, 0, 0, 1.f, sound_recordings::to_draw_from( std::move( recordings ), audio::buffer_handle { null_handle } ) } } );
 }
 
 } // namespace
@@ -254,7 +262,7 @@ sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
         if( indexstart != std::string::npos ) {
             // NOTE: we'll sort the chunks at the end of deserialization
             auto const threshold { chunk_threshold( key, Input ) };
-            add_chunk( m_soundchunks, threshold, deserialize_random_set( Input, "\n\r\t ,;" ) );
+            add_chunk( m_soundchunks, threshold, deserialize_shuffled_set( Input, "\n\r\t ,;" ) );
         }
     }
     else if( key == "pitchvariation:" ) {
@@ -679,6 +687,7 @@ sound_source::play_combined() {
     // combined sound consists of table od samples, each sample associated with certain range of values of controlling variable
     // current value of the controlling variable is passed to the source with pitch() call
     auto const soundpoint { compute_combined_point() };
+    std::optional<double> drawn; // the number the recordings of this playing are drawn by
     for( std::uint32_t idx = 0; idx < m_soundchunks.size(); ++idx ) {
 
         auto const &[chunkbuffer, chunkdata]{ m_soundchunks[ idx ] };
@@ -693,8 +702,28 @@ sound_source::play_combined() {
             continue;
         }
 
+        draw_chunk_recording( idx, drawn );
         play_chunk( idx );
     }
+}
+
+// draws the recording for a new playing of the chunk from its set
+void
+sound_source::draw_chunk_recording( std::uint32_t const Index, std::optional<double> &Drawn ) {
+
+    auto &[chunkbuffer, chunkdata]{ m_soundchunks[ Index ] };
+    if( false == sound_recordings::drawn_anew(
+            chunkdata.recordings.size(),
+            TestFlag( m_flags, sound_flags::looping ),
+            sound( sound_id::begin ).buffer != null_handle ) ) {
+        return;
+    }
+    if( false == Drawn.has_value() ) {
+        // one number for the whole playing: two chunks crossfaded at this value and given the same set play the same recording.
+        // not the shared run seed, see draw_recording()
+        Drawn = LocalRandom();
+    }
+    chunkbuffer.buffer = chunkdata.recordings[ sound_recordings::index( chunkdata.recordings.size(), *Drawn ) ];
 }
 
 void

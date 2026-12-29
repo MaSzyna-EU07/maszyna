@@ -200,6 +200,7 @@ private:
         float fadein; // actual activation point for the given chunk
         float fadeout; // actual end point of activation range for the given chunk
         float pitch; // base pitch of the chunk
+        std::vector<audio::buffer_handle> recordings {}; // the chunk was given as a set: all recordings of it which were found
     };
 
     using soundchunk_pair = std::pair<sound_data, chunk_data>;
@@ -286,6 +287,9 @@ private:
         play_basic();
     void
         play_combined();
+    // draws the recording for a new playing of the chunk from its set, by the number drawn for all chunks of the playing
+    void
+        draw_chunk_recording( std::uint32_t const Index, std::optional<double> &Drawn );
     // plays the chunk of the combined sound, the first one with the opening bookend before it if there's one
     void
         play_chunk( std::uint32_t const Index );

@@ -200,7 +200,7 @@ start, the middle (looped) and the end. The numbers always go in this order, and
 | `soundmain:` | random set | The main sample. One of the set is drawn for every playing; a loop, or a sound with `soundbegin:`, keeps the one drawn at the load |
 | `soundbegin:`, `soundend:` | random set | Played before and after the main one. The same sample as the main one is left out |
 | `soundset:` | three samples | Start, main and end in one key. Each may be a random set |
-| `soundN:` | random set | A table of samples: this one from the value N on, for example `sound30:` |
+| `soundN:` | random set | A table of samples: this one from the value N on, for example `sound30:`. One of the set is drawn for every playing, as for `soundmain:` |
 | `pitchN:` | number | The pitch of the sample N against its neighbours in the table: between two samples the pitch passes from one to the other. Has to stand after its `soundN:`. Zero or less is taken as 1 |
 | `crossfade:` | 0–100 | The part of the range of a table sample taken by the passage to the next one [%] |
 | `pitchvariation:` | 0–1 | Random change of the pitch, half of it either way |
