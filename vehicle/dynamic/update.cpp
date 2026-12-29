@@ -828,8 +828,9 @@ bool TDynamicObject::followAxleClatter( double const dDOMoveLen )
             1 :
             -1 ) };
     for( auto &axle : m_axlesounds ) {
-        // the joint at an end of a switch is there whatever the track beside it has for the sound
-        auto const atswitchend { axle_passed_switch_end( axle ) };
+        // the joint at an end of a switch is there whatever the track beside it has for the sound. Where the axles are followed over a double
+        // slip as one, its joints are at its own ends, not at those of its parts
+        auto const atswitchend { axle_passed_switch_end( axle, followed && Global.switchClatter ) };
         auto const atjoint { followed && axle_passed_joint( axle, dDOMoveLen, directioninconsist ) };
         // where the axle goes by the joints of the track, the gaps of the switches are run over besides them
         auto const atgap { followed && Global.switchClatter && axle.atjoints && axlePassedGap( axle, dDOMoveLen ) };

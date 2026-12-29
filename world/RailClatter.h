@@ -267,6 +267,25 @@ Place<Member> PlaceAt( Layout const &layout, Member const track, int const path,
     return {};
 }
 
+// whether a double slip goes on past the End of its Part (as in SwitchJoint, 0 its start), on a short plain track leading to it, so that the
+// slip has its joint at the far end of that track and none here. Not where that track or the one beyond it is without clatter: the axles
+// aren't followed with the vehicle on it, and the joint at the far end would be missed. The Layout tells besides of leadsToSlip( track ),
+// whether it's such a short track, and silent( track ), whether it's without clatter
+template <typename Member, typename Layout>
+bool SlipGoesOn( Layout const &layout, Member const part, int const end ) {
+
+    if( end != 0 ) {
+        return false;
+    }
+    auto const beside { layout.neighbour( part, 0, 0 ) };
+    if( beside == decltype( beside ) {} || false == layout.leadsToSlip( beside ) || layout.silent( beside ) ) {
+        return false;
+    }
+    return std::ranges::none_of( std::array { 0, 1 }, [ &layout, beside ]( int const side ) {
+        auto const beyond { layout.neighbour( beside, 0, side ) };
+        return beyond != decltype( beyond ) {} && layout.silent( beyond ); } );
+}
+
 // a stretch of a path an axle ran over
 template <typename Member>
 struct Stretch {

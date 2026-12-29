@@ -488,8 +488,8 @@ private:
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
-    // whether it has just passed the joint at an end of a switch
-    bool axle_passed_switch_end( axle_sounds &Axle ) const;
+    // whether it has just passed the joint at an end of a switch. With slipAsOne not where a double slip goes on past the end of its part
+    bool axle_passed_switch_end( axle_sounds &Axle, bool const slipAsOne ) const;
     // sound.switchclatter: the axle counts the rails of the plain track under itself, and clatters on the joints where a switch or a double slip
     // meets other tracks and on the gaps of their frogs and crossings
     static bool axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction );

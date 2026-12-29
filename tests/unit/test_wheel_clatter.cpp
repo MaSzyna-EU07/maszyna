@@ -439,3 +439,38 @@ TEST_CASE("wheel clatter: a step through a switch whose paths both lead to the n
 	// as an axle placed there runs onto it
 	CHECK( rail_clatter::PlaceAt( layout, 1, 0, 105.0, ChainPlace {} ).path == 1 );
 }
+
+TEST_CASE("wheel clatter: a double slip has no joint where the short track leading to it meets its part")
+{
+	// two parts of a double slip: one with a short track of the slip between it and the line, the other with the line right at its start
+	enum class Slip { none, line, lead, partBehindLead, partAtLine };
+	struct SlipLayout {
+		Slip without { Slip::none }; // the track without clatter
+
+		Slip neighbour( Slip const track, int, int const end ) const
+		{
+			if (track == Slip::lead) {
+				return end == 0 ? Slip::line : Slip::partBehindLead;
+			}
+			if (end != 0) {
+				return Slip::none;
+			}
+			if (track == Slip::partBehindLead) {
+				return Slip::lead;
+			}
+			return track == Slip::partAtLine ? Slip::line : Slip::none;
+		}
+		bool leadsToSlip( Slip const track ) const { return track == Slip::lead; }
+		bool silent( Slip const track ) const { return track == without; }
+	};
+	SlipLayout layout;
+	CHECK( rail_clatter::SlipGoesOn( layout, Slip::partBehindLead, 0 ) );
+	// the joint at the line is the slip's own, as are those at the ends of the blades
+	CHECK_FALSE( rail_clatter::SlipGoesOn( layout, Slip::partAtLine, 0 ) );
+	CHECK_FALSE( rail_clatter::SlipGoesOn( layout, Slip::partBehindLead, 4 ) );
+	// beside a track without clatter the joint at the far end of the short track can be missed, so the one at the part stays
+	layout.without = Slip::line;
+	CHECK_FALSE( rail_clatter::SlipGoesOn( layout, Slip::partBehindLead, 0 ) );
+	layout.without = Slip::lead;
+	CHECK_FALSE( rail_clatter::SlipGoesOn( layout, Slip::partBehindLead, 0 ) );
+}

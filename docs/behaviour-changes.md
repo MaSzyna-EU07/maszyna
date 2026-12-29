@@ -1397,7 +1397,8 @@ existing data.
   axle counts the rails of the track under itself, so the axles behind the centre no longer clatter all at once where the
   rail length changes, as at every switch. On a switch or a double slip the clatter falls on its joints with the other
   tracks and on the gaps of its frogs and crossings, besides the joints `gfx.railjoints` gives it; a double slip laid as
-  four parts `X_a` … `X_d` is taken as one. Inside a vehicle its far axles are heard louder against the near ones, and all of them together as loud
+  four parts `X_a` … `X_d` is taken as one, with the short tracks leading to it, and has no clatter where they meet
+  its parts, unless the track there is one without clatter. Inside a vehicle its far axles are heard louder against the near ones, and all of them together as loud
   as before. Notices: everyone, on every scenery, at switches and in the cab. Needs: nothing. `sound.switchclatter no`
   brings back the old clatter on the track and `sound.clatterinside no` the old loudness inside.
 - **A caption goes away at its own end when sounds overlap** (#1191, eu07/maszyna#606). A caption which came later and ended
