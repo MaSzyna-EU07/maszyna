@@ -80,6 +80,11 @@ basic_event *test::someEvent()
 // the models of the game ---------------------------------------------------------------------------------------------------
 
 TModel3d::~TModel3d() = default;
+bool TModel3d::LoadFromText(std::string const &, std::string const &) // NOSONAR(cpp:S6009) signature from model/Model3d.h
+{
+	return false;
+}
+
 bool TModel3d::LoadFromFile(std::string const &FileName, bool) // NOSONAR(cpp:S6009) signature from model/Model3d.h
 {
 	m_filename = FileName;

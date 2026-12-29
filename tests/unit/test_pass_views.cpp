@@ -91,10 +91,10 @@ TEST_CASE("pass projection: a minimised window has a projection without NaN") {
 }
 
 TEST_CASE("pass projection: the orthographic view of the editor is for its main viewport only") {
-	test::setting<bool> const editor{EditorModeFlag, true};
-	test::setting<bool> const ortho{Global.EditorOrtho, true};
+	test::setting const editor{EditorModeFlag, true};
+	test::setting const ortho{Global.EditorOrtho, true};
 	test::setting const extent{Global.EditorOrthoExtent, 100.f};
-	test::setting<glm::ivec2> const window{Global.window_size, glm::ivec2{1000, 500}};
+	test::setting const window{Global.window_size, glm::ivec2{1000, 500}};
 	glm::mat4 projection{2.f};
 	glm::mat4 frustum{2.f};
 	gfx::EditorOrthoProjection(false, 1000.f, projection, frustum);
@@ -166,7 +166,7 @@ TEST_CASE("sun cascades: the map holds the slice of the view, with whole texels 
 	gfx::CascadeSlice slice;
 	slice.Add(view, receivers);
 	CHECK(slice.Camera() == place);
-	auto const points{slice.points};
+	auto const &points{slice.Points()};
 	gfx::SunCascades cascades;
 	auto const sun{glm::normalize(glm::vec3{0.4f, -1.f, 0.3f})};
 	auto const cascade{cascades.SetUp(slice, sun, 48.f, 2048.f)};

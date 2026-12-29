@@ -1,0 +1,6 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a road of two pieces away from the tracks, with a bay for the buses near the start of the second one with 10 m to stop, the least a bay for the buses can have.
+node -1 0 autotest_road1 road 900 0 0 0 0 0 0 0 0 0 900 0 200 0 0 lanes 1 1 width 3.5 velocity 50 surface asphaltdark1 texlength 4 markings white friction 0.85 environment flat endroad
+node -1 0 autotest_road2 road 900 0 200 0 0 0 0 0 0 0 900 0 600 0 0 lanes 1 1 width 3.5 velocity 50 surface asphaltdark1 texlength 4 markings white friction 0.85 environment flat busbay right:60:24:10:12:3:2.5:none endroad
+FirstInit
+{{trainsets}}

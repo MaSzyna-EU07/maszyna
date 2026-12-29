@@ -1,0 +1,45 @@
+{
+  "description": "Two buses and a queue at a bay with room for one bus (world/RoadBusStop.h): the first bus turns into the bay, stands there for 60 s and goes on; the second waits on the lane until the first has gone. The cars behind it, put on the road by a spawn point, stand longer than the 15 s such a vehicle is given, on the piece of road before the one with the bay too, and stay on the road. The stop of the second bus is checked by berliet_td_bus_bay_second.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bus_bay.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road1:f1 170 40",
+      "node -1 0 {{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 140 40",
+      "node -1 0 second_{{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "duration": 230,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 58,
+      "max_distance": 130
+    },
+    {
+      "type": "starts_again",
+      "after": 60,
+      "min_speed": 20,
+      "within": 60
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "taken off the road"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailed"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "collided"
+    }
+  ]
+}

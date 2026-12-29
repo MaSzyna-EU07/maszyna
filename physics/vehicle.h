@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/dieselelectricmaincircuit.h"
 #include "physics/components/shuntresistancerelay.h"
 #include "physics/components/dieselcooling.h"
+#include "physics/components/supplysystem.h"
 #include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
@@ -278,6 +279,8 @@ struct TPowerParameters
 	double MaxVoltage{0.0};
 	/// <summary>Maximum source current [A].</summary>
 	double MaxCurrent{0.0};
+	/// <summary>Voltage over which the overvoltage trip of an induction motor drive opens the line breaker [V]; 0: 200 V over the most of the collector.</summary>
+	double TripVoltage{0.0};
 	/// <summary>Internal resistance [Ω].</summary>
 	double IntR{0.001};
 	/// <summary>Type of source (selects which union member is meaningful).</summary>
@@ -673,6 +676,7 @@ class Vehicle
 	double const &Mass() const { return emptyMass; }
 	double Power = 0.0; /*max. predkosc kontrukcyjna, masa wlasna, moc*/
 	double const &Mred() const { return mred; } /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
+	double WeighedMass() const { return mredWeighs ? totalMass : totalMass - mred; } // the mass its weight goes by [kg]
 	double const &TotalMass() const { return totalMass; } /*wyliczane przez ComputeMass*/
 	// [m/s²] the most the traction force may speed the vehicle up with, 0 for no limit: what the AI driver of a road vehicle
 	// lets it have (TController::Update(), car_following::briskAcceleration), held in ComputeTotalForce()
@@ -953,6 +957,9 @@ class Vehicle
 		load_attributes(std::string const &Name, float const Offsetmin) : name(Name), offset_min(Offsetmin) {}
 	};
 	std::vector<load_attributes> LoadAttributes;
+	// a road vehicle of the public transport, which stops in the bays for the buses: PublicTransport of the .fiz, or without it
+	// one which takes as many passengers as a bus does
+	bool IsPublicTransport() const;
 	float const &MaxLoad() const { return maxLoad; } /*masa w T lub ilosc w sztukach - ladownosc*/
 	void SetMaxLoad(float const Value) { maxLoad = Value; }
 	double OverLoadFactor = 0.0; /*ile razy moze byc przekroczona ladownosc*/
@@ -1229,7 +1236,7 @@ class Vehicle
 		Vel = std::abs(Value);
 		nrotValue = v2n();
 	}
-	double TotalMassxg = 0.0; /*totalMass*g*/
+	double TotalMassxg = 0.0; /*WeighedMass()*g*/
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
 	ByEnd<int> const &LitLights() const { return litLights; }
@@ -1696,10 +1703,23 @@ class Vehicle
 	void SpeedControlByTime(double dt);
 	void SpeedControlByPosition(double dt);
 	void InductionMotorBrakeBlending(double ActiveInverters, double &PosRatio, double &tmp);
+	double EDShare(double Demand, double SpeedRamp) const;
+	bool ElectrodynamicLosses() const;
+	double GearEfficiency() const;
+	void TakeElectrodynamicLosses();
 	void InductionMotorDynamicBrakeFlag();
 	double InductionMotorBrakeRatio(double ActiveInverters, double edBCP);
 	void InductionMotorDrive(double dt);
 	void InductionMotorForceLimits();
+	// the braking energy of the induction motors, shared between the line and the braking resistors
+	double electrodynamicLevelShare() const;
+	double electrodynamicForceDemanded(double edBCP) const;
+	double brakingResistorShare() const;
+	double electrodynamicPowerLimit() const;
+	void updateBrakingResistorShare(double dt);
+	void followResistorShare(double dt);
+	double brakingResistorCurrent() const;
+	double lineCurrentReturned() const;
 	void UpdateInverterFrequency();
 	void InductionMotorOff();
 	// the dynamic brake of a diesel-electric vehicle: the effort following the demand, the force it gives at the speed
@@ -1860,6 +1880,10 @@ class Vehicle
 	double TractionSourceVoltage() const; // of the vehicle's own source the traction selector picks: the pantographs' or the genset's
 	double TractionSupplyVoltage() const; // what the traction circuit gets: the own source's, or the train's high voltage line's
 	double TractionSupplyMinVoltage() const; // below it the line breaker opens (undervoltage)
+	double TractionSupplyTripVoltage() const; // over it the line breaker opens (overvoltage), with an induction motor drive
+	// the supply systems of a multi-system vehicle, and the one it's set to
+	physics::SupplySystems const &SupplySystemsFitted() const { return supplySystems; }
+	void SetLineCurrentLimit(double Current); // [A], 0 for no limit; of this vehicle alone, the command LineCurrentLimit is for a train
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
 	// whether the main circuit feeds what runs on it (the converter, a compressor, the heating, the motor and resistor
@@ -2042,6 +2066,7 @@ class Vehicle
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
 	double InitialScndPipePress(double HosePressure) const;
+	double InitialSuspensionPress(double Share) const;
 	void SetReadyToDepart();
 	void SetBraked();
 	std::string EngineDescription(int what) const;
@@ -2192,6 +2217,7 @@ class Vehicle
 	bool waterCircuitsLink{false};
 	bool enableModernDimmerValue{false};
 	double mred = 0.0;
+	bool mredWeighs = true; // MredWeight: the rotating masses count in the weight, as they always did; No: in the inertia alone
 	bool delayCtrlFlag = false;
 	int crushreportsValue{0};
 	bool epFuse = true;
@@ -2267,6 +2293,7 @@ class Vehicle
 	bool departureSignalOn = false;
 	double emptyMass = 0.0;
 	traction_mode tractionModeSetting{traction_mode::catenary};
+	physics::SupplySystems supplySystems;
 	double motorMoment = 0.0;
 	// the switches and the controllers the cab, the AI and the scenery change only through the operations above
 	double travelSpeed = 0.0;
@@ -2301,6 +2328,7 @@ class Vehicle
 	double eimicAnalog = 0;
 	double actFlowSpeed = 0.0;
 	float maxLoad = 0.f;
+	std::optional<bool> publicTransport; // PublicTransport of the .fiz, none without it
 	bool eventFlag = false;
 	int soundFlag = 0;
 	float loadAmount = 0.f;
@@ -2357,6 +2385,13 @@ class Vehicle
 	void LoadFIZ_Clima(std::string const &line);
 	void LoadFIZ_Power(std::string const &Line);
 	void LoadFIZ_Genset(std::string const &Line);
+	void LoadFIZ_LineCurrentLimit(std::string const &Input);
+	void LoadFIZ_EimEDLevel(std::string const &line);
+	void LoadFIZ_SupplySystem(int number, std::string const &line);
+	void selectSupplySystem();
+	void setSupplySystem(int system);
+	void leaveSupplySystem();
+	void setSupplyValues(physics::SupplyValues const &values);
 	void LoadFIZ_SpeedControl(std::string const &Line);
 	void LoadFIZ_Engine(std::string const &Input);
 	void LoadFIZ_EngineDiesel(std::string const &Input);

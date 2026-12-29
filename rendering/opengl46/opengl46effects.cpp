@@ -90,7 +90,7 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 	auto const sun{gfx::PlaceOf(Environment->sun())};
 	auto const moon{gfx::PlaceOf(Environment->moon())};
 	auto const drawbody{[this, &bodies]() {
-		glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(bodies.body.size()), glm::value_ptr(bodies.body[0]));
+		glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(bodies.Body().size()), glm::value_ptr(bodies.Body()[0]));
 		model_ubo->update(model_ubs);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	}};

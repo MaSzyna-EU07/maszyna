@@ -2011,6 +2011,24 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 	return result;
 };
 
+bool TModel3d::LoadFromText(std::string const &Name, std::string const &Text)
+{
+	m_filename = Name;
+	// no binary copy is made of it
+	asBinary = "";
+	iFlags |= 0x0200; // as from a text file
+	cParser parser(Text, cParser::buffer_TEXT);
+	ParseText(parser, false);
+	Init();
+	m_lightpoints = has_light_points(Root);
+	auto const result{Root != nullptr && iSubModelsCount > 0};
+	if (false == result)
+	{
+		ErrorLog("Bad model: failed to load generated 3d model \"" + Name + "\"");
+	}
+	return result;
+}
+
 // E3D serialization
 // http://rainsted.com/pl/Format_binarny_modeli_-_E3D
 

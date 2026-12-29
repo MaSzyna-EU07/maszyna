@@ -75,9 +75,13 @@ class CelestialBodies
 	void SetMoon(SunPlace const &Sun, MoonPlace const &Moon, bool Bright, gl::model_ubs &Model);
 
 	// the uniforms (or the push constants) of celestial.frag
-	std::array<glm::vec4, 3> body{};
+	std::array<glm::vec4, 3> const &Body() const
+	{
+		return body;
+	}
 
   private:
+	std::array<glm::vec4, 3> body{};
 	glm::mat4 view;
 	glm::vec2 zenith; // the vertical of the sky on the quads
 	bool clouds;

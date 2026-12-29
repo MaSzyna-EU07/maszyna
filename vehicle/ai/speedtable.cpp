@@ -979,6 +979,59 @@ bool TController::tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex
     return false;
 }
 
+namespace {
+
+// the order of a level crossing or a junction the point is of; none if it's of anything else
+road_order const *
+road_order_of( TSpeedPos const &point ) {
+    return typeid( *point.evEvent ) == typeid( road_order ) ? static_cast<road_order const *>( point.evEvent ) : nullptr;
+}
+
+bool
+is_order_of_lights( TSpeedPos const &point ) {
+    auto const *order { road_order_of( point ) };
+    return order != nullptr && order->sign() == road_order::sign_kind::lights;
+}
+
+} // namespace
+
+// lets a car too close to stop as the light turned yellow go on: the order is for the ones behind it. done as the order is read, before the
+// scan of the route, which ends at a stop. returns true for such a car
+bool
+TController::exempt_from_order( TSpeedPos &Point ) const {
+    if( false == Point.flags.HasAll( SpeedPointFlag::enabled | SpeedPointFlag::event ) ) { return false; }
+    auto const *order { road_order_of( Point ) };
+    if( order == nullptr || false == order->exempts( pVehicle ) ) { return false; }
+    Point.fVelNext = -1.0;
+    return true;
+}
+
+// a car too far past the line to wait there drives on: the order isn't read any more, so nothing would ever lift its stop. a closed level
+// crossing still holds the car
+void
+TController::release_passed_order( TSpeedPos const &Point ) {
+    if( VelSignalLast != 0.0 || road_order_of( Point ) == nullptr ) { return; }
+    if( is_order_of_lights( Point ) || Point.fVelNext != 0.0 ) {
+        VelSignalLast = -1.0;
+    }
+}
+
+// how far ahead the car has to stop at the signs or the lights of a junction [m]
+std::optional<double>
+TController::closed_junction_ahead() const {
+    std::optional<double> nearest;
+    for( auto const &point : sSpeedTable ) {
+        if( false == point.flags.HasAll( SpeedPointFlag::enabled | SpeedPointFlag::event )
+         || point.fDist < 0.0 || point.fVelNext != 0.0 ) {
+            continue;
+        }
+        if( auto const *order { road_order_of( point ) }; order != nullptr && order->sign() != road_order::sign_kind::none ) {
+            nearest = std::min( nearest.value_or( point.fDist ), point.fDist );
+        }
+    }
+    return nearest;
+}
+
 // an event ahead of the head of the train. returns true when the event is done with
 bool TController::tableUpdateEventAhead( TSpeedPos &point, int const pointIndex ) {
     // bail out early for signals which activate when passed
@@ -998,7 +1051,9 @@ bool TController::tableUpdateEventAhead( TSpeedPos &point, int const pointIndex 
     if( point.IsProperSemaphor( OrderCurrentGet() ) ) {
         // special rule for cars: ignore stop signals at distance too short to come to a stop
         // as trying to stop in such situation is likely to place the car on train tracks
+        // the traffic lights of a junction are left out: they've told already the ones too close to go on. one a bit too fast stops past the line
         if( is_car()
+         && false == is_order_of_lights( point )
          && point.fVelNext != -1.0
          && point.fVelNext < 1.0
          && point.fDist < -0.5 + std::min(fBrakeDist * 0.2, occupied->Vel * 0.2) ) {
@@ -1080,6 +1135,16 @@ void TController::tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos con
 
 // a signal behind the head of the train. returns true when the signal is done with
 bool TController::tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex ) {
+    // the speed a road asks for ahead of a place (a bus coming back from its bay) ends there: nothing farther on would end it, as a
+    // signal does, and the vehicle would keep to it for as long as there's a junction ahead
+    if( point.fVelNext > 0.0 && typeid( *point.evEvent ) == typeid( road_order ) ) {
+        if( VelSignalLast == 0.0 ) {
+            // it told the vehicle to stop before that
+            VelSignalLast = -1.0;
+        }
+        point.Clear();
+        return true;
+    }
     // for human-driven vehicles ignore the signal if it was passed by sufficient distance
     if( false == aiControlled
      && point.fDist < -1 * std::max(fLength + 100, 250.0) ) {

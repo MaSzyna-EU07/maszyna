@@ -620,6 +620,21 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 		GensetSwitch(CValue1 > 0.5, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
+	else if (Command == lineCurrentLimit)
+	{
+		SetLineCurrentLimit(CValue1);
+		if (CValue2 == 0.0)
+		{
+			// from a scenery, which has no direction to give: to both ends, through the control cables alone. the couplings of
+			// the command aren't set then, and none of them would let it through any coupler
+			SendCtrlToNext(Command, CValue1, 1.0, Coupling::control);
+			OK = SendCtrlToNext(Command, CValue1, -1.0, Coupling::control);
+		}
+		else
+		{
+			OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
+		}
+	}
 	else if (Command == gensetFuel)
 	{
 		// for this vehicle only, as a scenery refuels it

@@ -1754,7 +1754,7 @@ void vulkan14_renderer::setupShadowView(renderpass_config &Config, pass_view &Vi
 		setup_pass(conf, receiverview, rendermode::color, 0.f, zfar + static_cast<float>(gl::MAX_CASCADES), true);
 		slice.Add(worldview.pass_camera, receiverview.pass_camera);
 	}
-	auto cascade{sunCascades.SetUp(std::move(slice), m_sunlight.direction, zfar - (Znear > 1.f ? Znear : 0.f), static_cast<float>(m_context->scene.shadow_size))};
+	auto cascade{sunCascades.SetUp(slice, m_sunlight.direction, zfar - (Znear > 1.f ? Znear : 0.f), static_cast<float>(m_context->scene.shadow_size))};
 	auto &camera = Config.pass_camera;
 	camera.position() = cascade.position;
 	camera.projection() = cascade.projection;
@@ -3429,10 +3429,10 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 	auto const sun{gfx::PlaceOf(Environment->sun())};
 	auto const moon{gfx::PlaceOf(Environment->moon())};
 	bodies.SetSun(sun, m_skylight.sun_disc_color(gfx::CelestialBodies::SunColour(sun.elevation)), glm::vec3{m_sunlight.diffuse}, model_ubs);
-	drawBody(bodies.body);
+	drawBody(bodies.Body());
 	walk_texture(0, m_moontexture);
 	bodies.SetMoon(sun, moon, mainview, model_ubs);
-	drawBody(bodies.body);
+	drawBody(bodies.Body());
 	// clouds of the weather and the fog over the sky: of the main view in its colour pass, of the panorama around the camera in the
 	// other views and in the faces of the environment map
 	render_sky_weather(scene_ubs.projection, mainview && screenEffectsView(*m_current_viewport));

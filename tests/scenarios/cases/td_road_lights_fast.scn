@@ -1,0 +1,11 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: four roads of the road editor laid on their own around
+// x -2800, z 0, 60 m up, meet at right angles at a junction. a and c lead along x, b and d along z. autotest_road_a and
+// autotest_road_b run towards the junction. the case says what the junction has
+// (control) and which cars run (trainsets). as td_road_lights.scn, but road a is 690 m long and fast: 90 km/h, 50 at the junction
+node -1 0 autotest_road_a road -3500.0 60.0 0.0 0 0 0 0 0 0 0 -2810.0 60.0 0.0 0 0 lanes 1 1 width 3.5 velocity 90 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_road_b road -2800.0 60.0 -200.0 0 0 0 0 0 0 0 -2800.0 60.0 -10.0 0 0 lanes 1 1 width 3.5 velocity 40 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_road_c road -2790.0 60.0 0.0 0 0 0 0 0 0 0 -2590.0 60.0 0.0 0 0 lanes 1 1 width 3.5 velocity 40 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_road_d road -2800.0 60.0 10.0 0 0 0 0 0 0 0 -2800.0 60.0 210.0 0 0 lanes 1 1 width 3.5 velocity 40 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_junction junction -2800.0 60.0 0.0 arm -2810.0 60.0 0.0 -1 0 1 1 3.5 arm -2800.0 60.0 -10.0 0 -1 1 1 3.5 arm -2790.0 60.0 0.0 1 0 1 1 3.5 arm -2800.0 60.0 10.0 0 1 1 1 3.5 {{control}} velocity 50 surface none markings none endjunction
+
+{{trainsets}}

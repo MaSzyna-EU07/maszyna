@@ -589,7 +589,15 @@ void physics::Vehicle::updateResistorFans(double const Deltatime)
 	// Prad oddawany na rezystor
 
 	// Wlacz wentylator jesli prad rekuperacji przekroczy maksymalny dla pasywnego chlodzenia rezystora
-	if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0)
+	auto const needed{[this]() {
+		if (brakes.electrodynamic.resistorFansByCurrent)
+		{
+			return brakingResistorCurrent() > brakes.electrodynamic.resistorPassiveMaxCurrent;
+		}
+		double const Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent);
+		return Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0;
+	}};
+	if (needed())
 	{
 		brakes.electrodynamic.resistorFansTimer = 0;
 		brakes.electrodynamic.resistorFansRunning = true;
@@ -852,7 +860,7 @@ void physics::Vehicle::ComputeConstans(void)
 	double HideModifier;
 	double Curvature; // Ra 2014-07: odwrotność promienia
 
-	TotalMassxg = totalMass * g; // TotalMass*g
+	TotalMassxg = WeighedMass() * g; // [N], the rotating masses in it or not by MredWeight
 	BearingF = DamageFlag.HasAny(VehicleDamage::bearing) ? 2.0 : 0;
 
 	HideModifier = 0;

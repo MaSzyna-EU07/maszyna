@@ -1,0 +1,13 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a road of two pieces away from the tracks, with a bay for the buses near the start of the second one that has room for one bus.
+// the vehicles of the case (vars.trainsets) run along its lanes, the second bus and the queue behind it reaching back to the first piece.
+node -1 0 autotest_road1 road 900 0 0 0 0 0 0 0 0 0 900 0 200 0 0 lanes 1 1 width 3.5 velocity 50 surface asphaltdark1 texlength 4 markings white friction 0.85 environment flat endroad
+node -1 0 autotest_road2 road 900 0 200 0 0 0 0 0 0 0 900 0 600 0 0 lanes 1 1 width 3.5 velocity 50 surface asphaltdark1 texlength 4 markings white friction 0.85 environment flat busbay right:60:24:20:12:3:2.5:none endroad
+FirstInit
+{{trainsets}}
+// the cars behind the buses come from here: they are taken off the road when they stand still for no reason
+node -1 0 autotest_cars spawn 898.25 0 40 interval 6 variation 0 velocity 50 count 4
+node -1 0 autotest_car1 dynamic road\golf none golf none 0 headdriver 0 0 enddynamic
+node -1 0 autotest_car2 dynamic road\golf none golf none 0 headdriver 0 0 enddynamic
+endspawn
+node -1 0 autotest_cars_end despawn 898.25 0 590 radius 2 enddespawn

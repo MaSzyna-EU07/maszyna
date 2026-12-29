@@ -38,9 +38,9 @@ glm::dvec3 CascadeSlice::Camera() const
 	return cameras / static_cast<double>(std::max<std::size_t>(count, 1));
 }
 
-SunCascades::View SunCascades::SetUp(CascadeSlice Slice, glm::vec3 const &Sun, float const Depth, float const Mapsize)
+SunCascades::View SunCascades::SetUp(CascadeSlice const &Slice, glm::vec3 const &Sun, float const Depth, float const Mapsize)
 {
-	auto &points{Slice.points};
+	auto points{Slice.Points()};
 	auto const lightrotation{shadow_fit::light_rotation(Sun)};
 	camera = Slice.Camera();
 	// ...a cascade fitted to the depth of the view (gfx.shadow.sdsm) covers the area of the pixels it takes, within the slice of the
@@ -88,7 +88,7 @@ SunCascades::View SunCascades::SetUp(CascadeSlice Slice, glm::vec3 const &Sun, f
 	// ... and bake the adjustment into the projection matrix
 	view.projection = glm::translate(glm::mat4{1.f}, glm::vec3{adjustment, 0.f}) * view.projection;
 	// the casters whose shadows can't fall on that view are left out, with the map of an earlier frame kept only while they hold it
-	receivers = std::move(Slice.receivers);
+	receivers = Slice.Receivers();
 	sidemargin = CasterMargin(drawnsize, Mapsize);
 	view.sides = CasterSides(receivers, camera, lightrotation, sidemargin + reach, cFrustum::max_sides);
 	return view;
