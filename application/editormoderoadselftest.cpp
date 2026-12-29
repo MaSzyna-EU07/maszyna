@@ -35,8 +35,8 @@ std::string shelter_text(TAnimModel const *Model)
 {
 	if (Model == nullptr)
 		return {};
-	auto const *const file{Model->Model() != nullptr ? Model->Model()->NameGet().c_str() : "without a model"};
-	return format(" %s at %.2f %.2f %.2f turned %.1f", file, Model->location().x, Model->location().y, Model->location().z, Model->Angles().y);
+	std::string const file{Model->Model() != nullptr ? Model->Model()->NameGet() : "without a model"};
+	return format(" %s at %.2f %.2f %.2f turned %.1f", file.c_str(), Model->location().x, Model->location().y, Model->location().z, Model->Angles().y);
 }
 
 // gives a setting of a bridge, told by its name in the script, another value
