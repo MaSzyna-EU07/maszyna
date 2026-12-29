@@ -145,7 +145,8 @@ constexpr std::uint32_t SPEC_ENVMAP_ENABLED = 2;
 constexpr std::uint32_t SPEC_MOTIONBLUR_ENABLED = 3;
 constexpr std::uint32_t SPEC_POSTFX_ENABLED = 4;
 constexpr std::uint32_t SPEC_EXTRAEFFECTS_ENABLED = 5;
-constexpr std::uint32_t SPEC_COUNT = 6;
+constexpr std::uint32_t SPEC_SIMPLE_SHADING = 6; // gfx.shading simple
+constexpr std::uint32_t SPEC_COUNT = 7;
 
 } // namespace vk14::bindings
 

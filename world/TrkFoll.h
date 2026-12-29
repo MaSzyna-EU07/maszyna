@@ -67,6 +67,9 @@ public:
     // on a switch: the way the axle ran onto, which it keeps whichever way the switch is thrown under it (-1 off a switch)
     inline int GetPath() const {
         return iPath; };
+    // on a crossroads: the number of the way the axle goes over, negative against its points
+    inline int GetCrossWay() const {
+        return iSegment; };
     // the way the axle ran over the switch the last time it did, none if it isn't remembered
     inline std::optional<int> PathOf( TTrack const *Switch ) const {
         return m_paths.path_of( Switch ); };

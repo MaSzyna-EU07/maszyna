@@ -358,7 +358,7 @@ void opengl46_renderer::drawScenePrepass( GLuint &boundinstances )
 void opengl46_renderer::useSceneHeader( std::uint32_t const Header, std::uint32_t &Current )
 {
 	if( Header != Current ) {
-		light_ssbo->update( m_sceneheaders[ Header ].data(), 0, std::tuple_size_v<light_header> );
+		light_header_ubo->update( m_sceneheaders[ Header ] );
 		Current = Header;
 	}
 }
@@ -436,7 +436,7 @@ void opengl46_renderer::Render_Scene_Colour()
 	}
 	if( header + 1 != m_sceneheaders.size() ) {
 		// the header the walk ended with
-		light_ssbo->update( m_sceneheaders.back().data(), 0, std::tuple_size_v<light_header> );
+		light_header_ubo->update( m_sceneheaders.back() );
 	}
 	if( boundinstances != m_instancestream->buffer() ) {
 		Bind_Instance_Stream();

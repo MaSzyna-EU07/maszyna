@@ -452,6 +452,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 
 | Key | Value | Default | Starter | What it does |
 |---|---|---|---|---|
+| `gfx.shading` | word | `full` | – | `simple`: the light of the surfaces worked out in a shorter way, for weak cards; turns off what it can't draw (`gfx.ssr`, `gfx.raytracing`, `gfx.contactshadows`, `gfx.postfx.ao.lighting`, `gfx.cabprobe`, `gfx.lights.shadows`) |
 | `gfx.shadowmap.enabled` | yes/no | yes | yes | Shadows of the sun |
 | `shadowtune` | size – range – | 2048 – 250 – | yes | Size of the map, 512–8192, and the range in metres, at least 75 for a map up to 2048 and more for a larger one. The second and the fourth number are read and not used |
 | `gfx.shadow.angle.min` | 0.2–1 | 0.2 | yes | The lowest the sun is taken for the shadows; the sign doesn't matter, 0 too gives 0.2 |

@@ -256,6 +256,12 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadLayout.cpp"
 	# and the safety barriers along the roads
 	"${CMAKE_SOURCE_DIR}/world/RoadBarrier.cpp"
+	# and the bays for the buses beside them
+	"${CMAKE_SOURCE_DIR}/world/RoadBusBay.cpp"
+	"${CMAKE_SOURCE_DIR}/world/RoadBusService.cpp"
+	# and the bridges under them, and which model a road sign stands on
+	"${CMAKE_SOURCE_DIR}/world/RoadBridge.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadSign.cpp"
 	# and the program of the traffic lights of the junctions
 	"${CMAKE_SOURCE_DIR}/world/JunctionSignals.cpp"
 	"${CMAKE_SOURCE_DIR}/world/JunctionLightsModel.cpp"

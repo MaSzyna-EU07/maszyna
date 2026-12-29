@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <atomic>
 #include <chrono>
+#include <limits>
 #include <numbers>
 #include <vector>
 #include <deque>
@@ -242,6 +243,13 @@ struct terrain_block {
     std::uint32_t size { 0 };
 };
 
+// the wire over a pantograph, as far as it was looked for
+struct found_wire {
+
+    TTraction *wire { nullptr };
+    double height { std::numeric_limits<double>::max() }; // over the base point of the pantograph [m]
+};
+
 // basic element of rudimentary partitioning scheme for the section. fixed size, no further subdivision
 // TBD, GE#670: replace with quadtree scheme?
 class basic_cell {
@@ -258,6 +266,9 @@ public:
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
         update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const;
+    // the lowest wire of the cell over the pantograph at Place, within Halfwidth of its middle, when it's lower than the one found already
+    void
+        wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
@@ -571,6 +582,9 @@ public:
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
         update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const;
+    // the lowest wire of the section over the pantograph at Place, as basic_cell::wire_above()
+    void
+        wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
@@ -893,6 +907,10 @@ public:
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
         update_traction( TDynamicObject *Vehicle, int const Pantographindex );
+    // the lowest wire over the pantograph at Place, within Halfwidth of its middle, nullptr with none: the one update_traction()
+    // would give it, found without touching the pantograph
+    TTraction *
+        wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth ) const;
     // checks whether there's a contact wire, not broken, over specified point of a track with heading Front, within reach of
     // a pantograph there: over its slide of half width Halfwidth, between Minheight and Maxheight above the point. the
     // geometry is the one the pantographs find their wire with (ai_wire::span_contact), with the vertical up

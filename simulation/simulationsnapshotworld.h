@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include "simulation/simulationsnapshot.h"
 
 #include <chrono>
@@ -140,5 +142,7 @@ TDynamicObject *find_vehicle(std::string const &Reference);
 // an event is named by its name and, among the events sharing that name, its place
 int event_sibling(basic_event const *Event);
 basic_event *find_event(std::string const &Name, int Sibling);
+// the order for the drivers of road vehicles of that name which stands at that place on a lane, nullptr if there's none anymore
+basic_event *find_road_order(std::string_view Name, glm::dvec3 const &Location);
 
 } // namespace simulation::snapshot

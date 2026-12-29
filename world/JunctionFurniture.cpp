@@ -208,7 +208,7 @@ std::vector<junction_node::furniture_data> Show(std::vector<Piece> const &Pieces
 		simulation::Region->erase(instance);
 		instance->Angles(glm::vec3{0.f, static_cast<float>(piece.heading), 0.f});
 		simulation::Region->insert(instance);
-		result.push_back({instance, piece.arm, lamps, piece.left});
+		result.emplace_back(instance, piece.arm, lamps, piece.left);
 	}
 	if (false == result.empty())
 	{

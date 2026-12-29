@@ -1135,6 +1135,16 @@ void TController::tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos con
 
 // a signal behind the head of the train. returns true when the signal is done with
 bool TController::tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex ) {
+    // the speed a road asks for ahead of a place (a bus coming back from its bay) ends there: nothing farther on would end it, as a
+    // signal does, and the vehicle would keep to it for as long as there's a junction ahead
+    if( point.fVelNext > 0.0 && typeid( *point.evEvent ) == typeid( road_order ) ) {
+        if( VelSignalLast == 0.0 ) {
+            // it told the vehicle to stop before that
+            VelSignalLast = -1.0;
+        }
+        point.Clear();
+        return true;
+    }
     // for human-driven vehicles ignore the signal if it was passed by sufficient distance
     if( false == aiControlled
      && point.fDist < -1 * std::max(fLength + 100, 250.0) ) {

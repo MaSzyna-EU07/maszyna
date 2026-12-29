@@ -84,7 +84,7 @@ void release_brakes(physics::Vehicle &Cab) {
 	}
 }
 
-void await_release(driven Driven, track const &Track) {
+void await_release(driven const &Driven, track const &Track) {
 	auto &distributor{*Driven.controlling.brakes.distributor};
 	for (auto second = 0; second < 300 && (distributor.GetEDBCP() > 0.05 || distributor.GetVRP() < 4.95); ++second) {
 		drive(Driven, Track, 1.0);

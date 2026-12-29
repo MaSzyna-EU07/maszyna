@@ -493,10 +493,12 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     // dopiero tutaj jest ustalany kierunek segmentu na skrzyżowaniu
     // NOTE: a human driver no longer picks the route with the arrow keys, as that broke multiplayer;
     // the track draws it from its route weights for everyone
+    // at a bay for the buses the ones driven by the AI turn into it, and nobody else does
+    auto const stops { state.track->m_busroute != 0 && aiControlled && pVehicle->physics->IsPublicTransport() };
     // with no track before the crossroads the scan starts on them, and the vehicle has its way already
     auto const route {
         tLast != nullptr ?
-            state.track->CrossSegment( state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection, state.track->RouteDraw() ) :
+            state.track->CrossSegment( state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection, stops ? state.track->m_busroute : state.track->RouteDraw() ) :
             state.startRoute };
     sSpeedTable[iLast].crossRoute = signedNibble( ( static_cast<unsigned>( sSpeedTable[iLast].crossRoute ) | static_cast<unsigned>( route ) ) & 0xf ); // ostatnie 4 bity pola flag
     sSpeedTable[iLast].flags = sSpeedTable[iLast].flags.Without(SpeedPointFlag::reverse); // usunięcie flagi kierunku, bo może być błędna

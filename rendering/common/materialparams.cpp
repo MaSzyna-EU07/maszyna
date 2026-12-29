@@ -25,13 +25,14 @@ namespace
 // the colour a parameter of a material defaults to: one of the three, or Other for the parameters which take none of them
 glm::vec4 defaultColour(gfx::shader_param_default const Parameter, glm::vec4 const &Ambient, glm::vec4 const &Diffuse, glm::vec4 const &Specular, glm::vec4 const &Other)
 {
+	using enum gfx::shader_param_default;
 	switch (Parameter)
 	{
-	case gfx::shader_param_default::ambient:
+	case ambient:
 		return Ambient;
-	case gfx::shader_param_default::diffuse:
+	case diffuse:
 		return Diffuse;
-	case gfx::shader_param_default::specular:
+	case specular:
 		return Specular;
 	default:
 		return Other;

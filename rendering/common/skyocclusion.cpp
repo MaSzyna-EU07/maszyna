@@ -760,6 +760,7 @@ int sky_occlusion::slot_of(glm::ivec2 const &Tile) const
 
 void sky_occlusion::neutral(int const Slot)
 {
+	m_slots[Slot].occludes = false;
 	auto const px{m_layout.tile_texels};
 	auto const x0{(Slot % m_layout.tiles) * px};
 	auto const z0{(Slot / m_layout.tiles) * px};
@@ -785,6 +786,7 @@ void sky_occlusion::apply(tile_result &Result)
 	if (target.generation != Result.generation)
 		return;
 	target.state = slot_state::ready;
+	target.occludes = Result.occludes;
 	auto const px{m_layout.tile_texels};
 	auto const x0{(Result.slot % m_layout.tiles) * px};
 	auto const z0{(Result.slot / m_layout.tiles) * px};
@@ -1086,7 +1088,9 @@ void sky_occlusion::setup_scene(gl::scene_ubs &Scene, glm::dvec3 const &Camera) 
 	auto const reach{m_layout.tile * static_cast<float>(m_layout.tiles / 2 - 1)};
 	Scene.sky_occlusion_params = glm::vec4{static_cast<float>(size), static_cast<float>(m_side), reach * 0.8f, reach * 0.2f};
 	// the camera of the pass may be another one (an extra view): what is away from the camera the maps follow fades out
-	Scene.sky_occlusion_center = glm::vec4{static_cast<float>(m_camera.x - camera.x), static_cast<float>(m_camera.z - camera.z), 0.f, 0.f};
+	// z: whether anything in the maps holds the light back. away from the tunnels nothing does, and the shaders don't read them
+	auto const occludes{std::ranges::any_of(m_slots, &slot::occludes)};
+	Scene.sky_occlusion_center = glm::vec4{static_cast<float>(m_camera.x - camera.x), static_cast<float>(m_camera.z - camera.z), occludes ? 1.f : 0.f, 0.f};
 	Scene.sky_occlusion_frame = glm::mat4{glm::mat3{m_frame}};
 }
 
@@ -1919,7 +1923,10 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 			// away from the tunnels (Global.gfx_skyvisibility_tunnels) the texel is in the open, fading into it at the edge of the mask
 			auto const weight{m_mask[source]};
 			if (has_top(t0) && (weight > 0.f))
+			{
 				search.texel(x, z, heights, value);
+				Result.occludes = true;
+			}
 			fade_out(weight, heights, value);
 			auto const target{static_cast<std::size_t>(z) * px + x};
 			for (int c = 0; c < 4; ++c)

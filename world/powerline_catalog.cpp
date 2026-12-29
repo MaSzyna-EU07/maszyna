@@ -809,8 +809,7 @@ void Catalog::addLattice(Line &Entry)
 		Entry.error(std::format("pole_lattice {}: its strings reach the ground, or its body is narrower at the foot than at the waist", pole.info.code));
 		return;
 	}
-	auto const highest{std::ranges::max(pole.phases, {}, &LatticePoint::up).up + pole.armDepth};
-	if (std::ranges::any_of(pole.earth, [highest](LatticePoint const &Wire) { return Wire.up < highest; }))
+	if (auto const highest{std::ranges::max(pole.phases, {}, &LatticePoint::up).up + pole.armDepth}; std::ranges::any_of(pole.earth, [highest](LatticePoint const &Wire) { return Wire.up < highest; }))
 	{
 		Entry.error(std::format("pole_lattice {}: an earth wire is lower than the top of the highest arm", pole.info.code));
 		return;

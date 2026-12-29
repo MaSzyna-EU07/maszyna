@@ -45,6 +45,18 @@ TEST_CASE("fiz: changes made by a test reach the vehicle") {
 	CHECK(vehicle{definition{eu07}.remove("Param", "Vmax")}->Vmax() != doctest::Approx(125.0));
 }
 
+TEST_CASE("fiz: a bus is told by PublicTransport, or without it by the passengers it takes") {
+	auto const bus{definition::fiz("road/man/nl293")};
+	CHECK(vehicle{bus}->IsPublicTransport());
+	CHECK_FALSE(vehicle{definition{bus}.set("Param", "PublicTransport", "No")}->IsPublicTransport());
+	CHECK_FALSE(vehicle{definition{bus}.set("Load", "MaxLoad", 4)}->IsPublicTransport());
+	CHECK_FALSE(vehicle{definition{bus}.set("Load", "LoadAccepted", "Coal")}->IsPublicTransport());
+	// a minibus which says so
+	CHECK(vehicle{definition{bus}.set("Load", "MaxLoad", 4).set("Param", "PublicTransport", "Yes")}->IsPublicTransport());
+	// a rail vehicle never is one
+	CHECK_FALSE(vehicle{definition{definition::fiz("4e_v1/4e")}.set("Param", "PublicTransport", "Yes")}->IsPublicTransport());
+}
+
 TEST_CASE("fiz: the kind of drive is named by the word it is read from") {
 	auto const wagon{definition::load("wagon")};
 	for (std::string const word : {"Dumb", "WheelsDriven", "ElectricSeriesMotor", "ElectricInductionMotor", "DieselEngine", "SteamEngine", "DieselElectric", "Main"}) {

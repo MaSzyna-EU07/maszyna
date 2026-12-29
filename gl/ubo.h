@@ -203,7 +203,8 @@ namespace gl
         // x the size of the maps, metres, y their texels across, z the distance from the middle of the maps (the larger of the ones
         // along x and z) the occlusion fades out from, w the distance it fades over
         glm::vec4 sky_occlusion_params;
-        // xy the middle of the maps (the main camera they follow) less the camera of the pass, world x and z, metres; zw unused
+        // xy the middle of the maps (the main camera they follow) less the camera of the pass, world x and z, metres; z 1
+        // when a texel of the maps holds the light back, 0 when none does and they needn't be read; w unused
         glm::vec4 sky_occlusion_center;
         // the drawing of the probe of the cab (cabprobe.glsl), set for it only: the sun (the moon) coming in through the windows. xyz
         // the direction towards it in the space of the probe, w 1 when it lights the probe (CAB_PROBE_MASK_TEX holds the cab); rgb its
@@ -462,6 +463,9 @@ namespace gl
 
     // binding points of the shader storage blocks: layout(std430, binding = ...) in glsl_common
     const GLuint LIGHT_SSBO_BINDING = 0;
+    // uniform block of the header of light_data and of its first light, the sun (light_header): what changes from object to object
+    // within a pass, written to its own place for every change
+    const GLuint LIGHT_HEADER_UBO_BINDING = 8;
 
     // one light source, element of light_ssbo.lights[] (GLSL: light_s)
     struct light_element
@@ -555,6 +559,8 @@ namespace gl
     static_assert(offsetof(light_data, env_ggx) == 40, "bad layout of light_data");
     static_assert(offsetof(light_data, lights) == 48, "bad layout of light_data");
     static_assert(sizeof(light_data) == 48 + sizeof(light_element) * MAX_LIGHTS, "bad size of light_data");
+    // the bytes of light_data in the block of LIGHT_HEADER_UBO_BINDING (std140 lays them out as std430 does)
+    constexpr std::size_t LIGHT_HEADER_SIZE = offsetof(light_data, lights) + sizeof(light_element);
 
     // light clusters (see gl/cluster_grid.h): the view frustum is cut into CLUSTER_GRID_X x CLUSTER_GRID_Y screen
     // tiles and CLUSTER_GRID_Z depth slices, spaced exponentially between the near and far plane of the pass.

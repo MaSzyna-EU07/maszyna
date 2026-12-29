@@ -1,0 +1,45 @@
+{
+  "description": "The bay of berliet_td_bus_bay_queue seen from the second bus: it waits on the lane while the first one stands in the bay, which has room for one bus, then turns into the bay and has 60 s of its own.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bus_bay.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road1:f1 170 40",
+      "node -1 0 first_{{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 140 40",
+      "node -1 0 {{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "duration": 230,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 30
+    },
+    {
+      "type": "stops",
+      "moving_speed": 10,
+      "stop_speed": 0.5,
+      "hold": 58,
+      "nth": 2
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "taken off the road"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailed"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "collided"
+    }
+  ]
+}

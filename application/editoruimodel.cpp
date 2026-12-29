@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "model/eu07m/eu07m_build.h"
 #include "model/eu07m/eu07m_convert.h"
+#include "model/nearestbox.h"
 #include "scene/scenenode.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -2574,11 +2575,20 @@ std::optional<std::uint32_t> eu07m_model_panel::lightingParent(std::optional<std
 	{
 		return lamp;
 	}
-	auto const distance = [this, &where, &Point](std::uint32_t const Part) {
-		auto const origin{glm::dvec3{(*where * model_space(*m_submodels[Part]))[3]}};
-		return glm::length(origin - Point);
-	};
-	return *std::ranges::min_element(parts, {}, distance);
+	// by where their geometry is: the lamps of a vehicle often have one origin, that of the model
+	std::vector<BoxedPoint> boxes;
+	boxes.reserve(parts.size());
+	for (auto const part : parts)
+	{
+		BoxedPoint lamp{.point = point_of(glm::inverse(*where * model_space(*m_submodels[part])), Point)};
+		if (auto const &bounds{m_boxes[part]}; bounds.has_value())
+		{
+			lamp.low = bounds->first;
+			lamp.high = bounds->second;
+		}
+		boxes.push_back(lamp);
+	}
+	return parts[NearestBox(boxes)];
 }
 
 bool eu07m_model_panel::render_remove(std::uint32_t const Index)
@@ -3954,8 +3964,8 @@ bool eu07m_model_panel::pick(scene::basic_node const *Picked)
 	{
 		return false;
 	}
-	// a vehicle isn't a node of the scenery: a click on it hits none
-	if (auto const ours{m_target.instance != nullptr ? Picked == m_target.instance : Picked == nullptr}; false == ours)
+	// a vehicle isn't a node of the scenery: a click on it hits none, or the node behind it
+	if (auto const ours{m_target.instance != nullptr ? Picked == m_target.instance : ((Picked == nullptr) || hidesNode(*Picked))}; false == ours)
 	{
 		return false;
 	}
@@ -5896,6 +5906,16 @@ std::string eu07m_model_panel::ClickForTest(glm::vec2 const Point)
 	lastHit = part;
 	lastHitAt = pressAt;
 	return part.has_value() ? nameOf(*part) : std::string{};
+}
+
+bool eu07m_model_panel::hidesNode(scene::basic_node const &Node) const
+{
+	glm::dvec3 origin;
+	glm::dvec3 direction;
+	screen_projection{}.ray(ImVec2(pressAt.x, pressAt.y), origin, direction);
+	auto const hit{nodeOnRay(origin, direction)};
+	// only a model can stand before the vehicle: the ground and the tracks are under it
+	return hit.has_value() && ((instance_of(&Node) == nullptr) || (glm::distance(origin, hit->second) < glm::distance(origin, Node.location())));
 }
 
 eu07m_model_panel::PickHit eu07m_model_panel::pickHit() const
