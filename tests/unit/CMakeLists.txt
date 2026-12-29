@@ -40,6 +40,11 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorFouling.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
+	# and the sheets of the terrain model by their year
+	"${CMAKE_SOURCE_DIR}/editor/editorSheets.cpp"
+	# and the files of the heightmap terrain (test_heightmap_origin.cpp)
+	"${CMAKE_SOURCE_DIR}/scene/heightmapterrain.cpp"
+	"${DEPS_DIR}/zstd/zstd.c"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
@@ -53,7 +58,7 @@ if (WITH_WASM)
 	target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/scripting/wasmprogram.cpp")
 	target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_wamr)
 endif()
-target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${DEPS_DIR}/doctest")
+target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${DEPS_DIR}/doctest" "${DEPS_DIR}/zstd")
 # the names the tests CAPTURE are often C strings, shown as text rather than pointers
 target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
 # the folders of the tests that write files (the scripts of test_script_screen_host.cpp) are made in the build folder,

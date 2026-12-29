@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 #include <glm/glm.hpp>
@@ -96,6 +97,12 @@ class terrain_streamer
 	// a chunk made elsewhere, at the place its key says; its layers are indices of the palette
 	bool add_chunk(std::shared_ptr<heightmap::chunk_data> Data);
 	void remove_chunk(int Cx, int Cz);
+	// the chunk as it is, read from its file if it isn't in memory; null: there's none
+	heightmap::chunk_ptr chunk(chunk_key const &Key);
+	// what's shaped from now on is made of the terrain model of the name (heightmap::chunk_data::origin) rather than by hand; empty: by
+	// hand again
+	void shaping_origin(std::string_view const Origin) { m_origin = Origin; }
+	void origin(chunk_key const &Key, std::string_view const Origin);
 	// changes the point spacing of the chunk at (Cx, Cz), heights resampled; Paint: paint samples along a side less one
 	// the chunk gets, 0 keeps the ones it has. returns: true if the chunk changed
 	bool spacing(int Cx, int Cz, float Spacing, int Paint = 0);
@@ -266,6 +273,9 @@ class terrain_streamer
 	bool paint_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, bool Load, std::function<double(double X, double Z)> const &Amount);
 	// chunk loaded right away from its pack file, for editing far from the camera
 	editor_terrain *load_now(chunk_key const &Key);
+	// the ground of the chunk shaped within the rectangle: who did it
+	void note_origin(heightmap::chunk_data &Data, glm::dvec2 const &Min, glm::dvec2 const &Max) const;
+	std::string m_origin;
 	// chunks in memory or in the files overlapping the rectangle, loaded if needed
 	std::vector<editor_terrain *> chunks_in(glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Load);
 	// leads the heights of the chunk from its base heights through the modifiers, within the rectangle

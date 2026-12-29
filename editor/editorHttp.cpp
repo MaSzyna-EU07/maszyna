@@ -39,6 +39,7 @@ struct client::platform
 	HINTERNET session{nullptr};
 #elif defined(EU07_WITH_CURL)
 	CURL *curl{nullptr};
+	long answer{20}; // s
 #endif
 };
 
@@ -239,7 +240,7 @@ class transfer
 
 } // namespace
 
-client::client() :
+client::client(int const Answer) :
 	m_platform(std::make_unique<platform>())
 {
 	wchar_t const *agent = L"MaSzyna-editor";
@@ -249,7 +250,7 @@ client::client() :
 	if (m_platform->session == nullptr) // automatic proxy needs windows 8.1+
 		m_platform->session = ::WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
 	if (m_platform->session != nullptr)
-		::WinHttpSetTimeouts(m_platform->session, 10000, 10000, 15000, 20000);
+		::WinHttpSetTimeouts(m_platform->session, 10000, 10000, 15000, Answer * 1000);
 }
 
 client::~client()
@@ -337,9 +338,10 @@ std::string const &certificates_file()
 }
 } // namespace
 
-client::client() :
+client::client(int const Answer) :
 	m_platform(std::make_unique<platform>())
 {
+	m_platform->answer = Answer;
 	static std::once_flag initialized;
 	std::call_once(initialized, []() { ::curl_global_init(CURL_GLOBAL_DEFAULT); });
 	m_platform->curl = ::curl_easy_init();
@@ -403,7 +405,7 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 	::curl_easy_setopt(m_platform->curl, CURLOPT_NOSIGNAL, 1L);
 	::curl_easy_setopt(m_platform->curl, CURLOPT_CONNECTTIMEOUT, 10L);
 	::curl_easy_setopt(m_platform->curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_LOW_SPEED_TIME, 20L);
+	::curl_easy_setopt(m_platform->curl, CURLOPT_LOW_SPEED_TIME, m_platform->answer);
 	::curl_easy_setopt(m_platform->curl, CURLOPT_WRITEFUNCTION, write);
 	::curl_easy_setopt(m_platform->curl, CURLOPT_WRITEDATA, &received);
 	::curl_easy_setopt(m_platform->curl, CURLOPT_NOPROGRESS, 0L);
@@ -429,7 +431,7 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 
 #else
 
-client::client() = default;
+client::client(int const) {}
 client::~client() = default;
 
 bool client::get(std::string const &, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &)

@@ -50,6 +50,7 @@ template <typename Type_> void parse(std::string const &Text, Type_ &Out)
 
 const std::string origin_prefix{"ortho_origin@"};
 const std::string offset_prefix{"nmt_offset@"};
+const std::string survey_prefix{"nmt_year@"};
 
 // settings are whitespace separated key/value pairs, so the scenery name used in the key can't contain spaces
 std::string scenery_key(std::string const &Prefix, std::string const &Scenery)
@@ -108,6 +109,7 @@ bool editorSettings::load()
 	if (!stream.is_open())
 		return false;
 
+	std::optional<bool> photos;
 	std::string key, value;
 	while (stream >> key >> value)
 	{
@@ -131,6 +133,10 @@ bool editorSettings::load()
 			m_orthophoto.in_scene = (value == "1");
 		else if (key == "ortho_on")
 			m_orthophoto.on = (value == "1");
+		else if (key == "download_photos")
+			photos = (value == "1");
+		else if (key == "download_terrain")
+			m_downloads.terrain = (value == "1");
 		else if (key == "platform_edge")
 			parse(value, m_platform_edge);
 		else if (key == "signal_offset")
@@ -221,6 +227,8 @@ bool editorSettings::load()
 			parse(value.substr(separator + 1), east);
 			m_orthophoto_origins[key] = {north, east};
 		}
+		else if (key.starts_with(survey_prefix))
+			m_terrain_surveys[key] = value;
 		else if (key.rfind(offset_prefix, 0) == 0)
 		{
 			// offset;fitted
@@ -232,6 +240,8 @@ bool editorSettings::load()
 			m_terrain_model_offsets[key] = {offset, value.substr(separator + 1) == "1"};
 		}
 	}
+	// not chosen yet: whoever turned the photos off had none downloaded ahead either
+	m_downloads.photos = photos.value_or(m_orthophoto.on.value_or(true));
 	return true;
 }
 
@@ -267,6 +277,8 @@ bool editorSettings::save()
 	stream << "nodebank_card " << m_nodebank_card << "\n";
 	stream << "colours " << m_palette << "\n";
 	stream << "first_steps " << (m_first_steps ? 1 : 0) << "\n";
+	stream << "download_photos " << (m_downloads.photos ? 1 : 0) << "\n";
+	stream << "download_terrain " << (m_downloads.terrain ? 1 : 0) << "\n";
 	stream << "terrain_offer " << (m_terrain_offer ? 1 : 0) << "\n";
 	stream << "terrain_buried_ask " << (m_terrain_buried_ask ? 1 : 0) << "\n";
 	stream << "track_tools_all " << (m_track_tools_more ? 1 : 0) << "\n";
@@ -287,6 +299,8 @@ bool editorSettings::save()
 	stream << std::fixed << std::setprecision(3);
 	for (auto const &origin : m_orthophoto_origins)
 		stream << origin.first << " " << origin.second.first << ";" << origin.second.second << "\n";
+	for (auto const &[scenery, survey] : m_terrain_surveys)
+		stream << scenery << " " << survey << "\n";
 	for (auto const &offset : m_terrain_model_offsets)
 		stream << offset.first << " " << offset.second.first << ";" << (offset.second.second ? 1 : 0) << "\n";
 	return true;
@@ -305,6 +319,20 @@ bool editorSettings::orthophoto_origin(std::string const &Scenery, double &North
 void editorSettings::orthophoto_origin(std::string const &Scenery, double North, double East)
 {
 	m_orthophoto_origins[scenery_key(origin_prefix, Scenery)] = {North, East};
+}
+
+std::string editorSettings::terrain_survey(std::string const &Scenery) const
+{
+	auto const found{m_terrain_surveys.find(scenery_key(survey_prefix, Scenery))};
+	return found == m_terrain_surveys.end() ? std::string{} : found->second;
+}
+
+void editorSettings::terrain_survey(std::string const &Scenery, std::string_view const Name)
+{
+	if (Name.empty())
+		m_terrain_surveys.erase(scenery_key(survey_prefix, Scenery));
+	else
+		m_terrain_surveys[scenery_key(survey_prefix, Scenery)] = Name;
 }
 
 bool editorSettings::terrain_model_offset(std::string const &Scenery, double &Offset, bool &Fitted) const

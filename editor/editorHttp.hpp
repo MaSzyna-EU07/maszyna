@@ -26,7 +26,8 @@ using stop_check = std::function<bool()>;
 class client
 {
   public:
-	client();
+	// Answer: s the service is waited for before the request counts as failed
+	explicit client(int const Answer = 20);
 	~client();
 	client(client const &) = delete;
 	client &operator=(client const &) = delete;
@@ -37,6 +38,10 @@ class client
 	struct platform;
 	std::unique_ptr<platform> m_platform;
 };
+
+// s for the services of geoportal.gov.pl: asked by a few workers at once they often take over 20 s to begin the answer, which then
+// came to nothing and was asked for again
+int constexpr geoportal_answer{90};
 
 // whether this build can fetch anything
 bool available();

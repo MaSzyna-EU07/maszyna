@@ -622,7 +622,7 @@ void editor_mode::nmt_finish_fit()
 	state.samples = differences.size();
 	state.status = format(STR_P("The tracks lie %+.2f m against the terrain model (%zu place, they differ by %.2f m around it)", "The tracks lie %+.2f m against the terrain model (%zu places, they differ by %.2f m around it)", state.samples), state.offset, state.samples, state.spread);
 	if (state.spread > 10.0)
-		state.status += STR(". That's far too much: the place of the scenery is likely wrong, check the orthophoto");
+		state.status += STR(". That's far too much: the place of the scenery is likely wrong, check it in External data (F6)");
 	WriteLog("Editor: NMT - " + state.status, logtype::generic);
 	if (false == state.under)
 		return;
@@ -885,7 +885,11 @@ editor_mode::nmt_chunk editor_mode::add_chunk_from_nmt(heightmap::chunk_key cons
 	auto const high{low + glm::dvec2{heightmap::chunk_size}};
 	if (false == nmt_ready(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}))
 		return nmt_chunk::waiting;
-	auto const cells{heightmap::cells_for(m_terrain_spacing)};
+	// the points of a chunk there already are kept as they are
+	auto const present{m_streamer.exists(Key) ? m_streamer.chunk(Key) : nullptr};
+	auto const cells{present != nullptr ? present->cells : heightmap::cells_for(m_terrain_spacing)};
+	auto const survey{m_nmt.survey_name()};
+	auto const origin{survey.empty() ? std::string{heightmap::origin_service} : survey};
 	auto const side{static_cast<std::size_t>(cells) + 1};
 	auto const step{heightmap::chunk_size / cells};
 	std::vector<double> heights(side * side, m_terrain_baseheight);
@@ -930,16 +934,19 @@ editor_mode::nmt_chunk editor_mode::add_chunk_from_nmt(heightmap::chunk_key cons
 	if (false == m_streamer.exists(Key))
 	{
 		m_streamer.add_chunk(Key.first, Key.second, m_terrain_spacing, height);
+		m_streamer.origin(Key, origin);
 		return nmt_chunk::made;
 	}
 	// a chunk of flat ground there already takes the heights of the model under the formations laid on it, which stay: the ground
 	// under them shaped, not a touch-up over them
 	auto const touchup{m_streamer.touch_up()};
 	m_streamer.touch_up(false);
+	m_streamer.shaping_origin(origin);
 	m_streamer.reshape(low, high, [&](double const X, double const Z, float &Height) {
 		Height = height(X, Z);
 		return true;
 	});
+	m_streamer.shaping_origin({});
 	m_streamer.touch_up(touchup);
 	return nmt_chunk::made;
 }
@@ -1087,6 +1094,8 @@ void editor_mode::nmt_area_terrain()
 	};
 	if (false == area.run_only.value_or(EditorSettings.terrain_model().area))
 		return held("turned off");
+	if (false == EditorSettings.downloads().terrain)
+		return held("the terrain model turned off");
 	if (m_orthophoto.area().empty())
 		return held("no area");
 	if (m_area_paused)
@@ -1160,6 +1169,7 @@ void editor_mode::nmt_area_terrain()
 			else if (now - area.waiting > 5.0)
 			{
 				area.waiting = -1.0;
+				area.passed_over = true;
 				++area.next;
 			}
 			return;
@@ -1195,6 +1205,13 @@ void editor_mode::nmt_area_terrain()
 			area.empty.insert(key);
 		return;
 	}
+	// the ones whose model is still on its way, minutes for the sheets of a year, tried again without waiting for the camera to move
+	if (area.next >= area.keys.size() && std::exchange(area.passed_over, false))
+	{
+		area.next = 0;
+		area.waiting = -1.0;
+		area.resume = now + 5.0;
+	}
 	// the square done: the photos laid onto the new ground once, not after each chunk
 	if (area.next >= area.keys.size() && std::exchange(area.refit, false))
 	{
@@ -1210,16 +1227,7 @@ void editor_mode::nmt_area_terrain()
 void editor_mode::nmt_update()
 {
 	auto &state{m_nmt_state};
-	// the squares of the model in the download area to the disk cache, as the area promises the model with the photos: the area is in
-	// PUWG 1992 already, so it needs neither the model placed (its panel opened) nor the terrain of the scenery begun
-	if (auto const &wanted{m_orthophoto.area()}; wanted != m_nmt_prefetched)
-	{
-		m_nmt_prefetched = wanted;
-		m_nmt.prefetch(wanted);
-		// the terrain around the camera looked at again within the new area
-		m_area_terrain.listed = false;
-		m_area_terrain.empty.clear();
-	}
+	update_downloads();
 	nmt_offer();
 	nmt_follow_tracks();
 	// the terrain of the download area, when nothing else is done with the model: it tells what holds it
@@ -1340,7 +1348,7 @@ void editor_mode::nmt_grow()
 {
 	auto &state{m_nmt_state};
 	auto const now{ImGui::GetTime()};
-	if (false == state.grow || now - state.grow_time < 0.5)
+	if (false == state.grow || false == EditorSettings.downloads().terrain || now - state.grow_time < 0.5)
 		return;
 	state.grow_time = now;
 	// around the cursor of the tool laying the tracks, the terrain under them once they're laid: from the first point placed, or as a
@@ -1610,8 +1618,10 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	if (false == placed)
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("First the place of the scenery on the map: F5 Terrain, Terrain model (NMT), step 1"));
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("First show where the scenery lies"));
 		ImGui::PopTextWrapPos();
+		if (ImGui::Button(STR_C("External data (F6)")))
+			change_place();
 	}
 	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
 	// The tracks fitted already stay as they are: a track laid or changed since goes onto the model, all of them only when asked
@@ -1891,31 +1901,56 @@ void editor_mode::draw_nmt_pending() const
 // ---------------------------------------------------------------------------------------------
 // the download area
 
-void editor_mode::area_start()
+void editor_mode::area_start(bool const Anew)
 {
+	load_orthophoto_settings();
+	// drawn over a scenery which lies nowhere the area would lie nowhere too
+	if (false == scenery_placed())
+	{
+		ui()->set_status(STR("First show where the scenery lies: step 1"), true);
+		return;
+	}
 	auto &drawing{m_area_drawing};
 	drawing = {};
 	drawing.active = true;
-	// the area there is taken up to be changed
-	for (auto const &point : m_orthophoto.area())
-		drawing.points.push_back(m_orthophoto.to_world(point));
-	// drawn over the orthophoto of the top view, unless the user turned it off
-	if (false == m_orthophoto.enabled() && false == m_orthophoto_chosen)
-		m_orthophoto.enabled(true);
-	if (false == Global.EditorOrtho)
-		toggle_ortho();
+	if (false == Anew)
+		for (auto const &point : m_orthophoto.area())
+			drawing.points.push_back(m_orthophoto.to_world(point));
+	// the map shows the area there is, or the surroundings of the scenery
+	double constexpr around{3000.0};
+	auto low{m_orthophoto.to_puwg({around, -around})};
+	auto high{m_orthophoto.to_puwg({-around, around})};
+	if (auto const &area{m_orthophoto.area()}; false == area.empty())
+	{
+		low = area.front();
+		high = low;
+		for (auto const &point : area)
+		{
+			low = glm::min(low, point);
+			high = glm::max(high, point);
+		}
+	}
+	m_area_map.fit(low, high);
+	ui()->set_status({}, false);
 	WriteLog("Editor: drawing the download area");
 }
 
 void editor_mode::area_finish(bool const Keep)
 {
 	auto &drawing{m_area_drawing};
-	if (Keep && drawing.points.size() >= 3)
+	if (Keep)
 	{
+		// not taken as it is: it's drawn on, and told why
+		if (auto const problem{area_problem()}; false == problem.empty())
+		{
+			ui()->set_status(problem, true);
+			return;
+		}
 		std::vector<glm::dvec2> polygon;
 		for (auto const &point : drawing.points)
 			polygon.push_back(m_orthophoto.to_puwg(point));
 		m_orthophoto.area(std::move(polygon));
+		ui()->set_status({}, false);
 		WriteLog(format("Editor: the download area of %zu points, %d tiles of the orthophoto", drawing.points.size(), m_orthophoto.stats().area_tiles));
 	}
 	drawing = {};
@@ -1959,6 +1994,9 @@ void editor_mode::area_click(bool const Shift)
 void editor_mode::area_update()
 {
 	auto &drawing{m_area_drawing};
+	// another field of work takes the mouse over: the area there was stays
+	if (drawing.active && current_work_area() != work_area::external)
+		area_finish(false);
 	if (false == drawing.active || drawing.dragged < 0)
 		return;
 	if (false == ImGui::IsMouseDown(0) || drawing.dragged >= static_cast<int>(drawing.points.size()))
@@ -1979,20 +2017,20 @@ void editor_mode::draw_download_area() const
 	else
 		for (auto const &point : m_orthophoto.area())
 			points.push_back(m_orthophoto.to_world(point));
-	// shown while it's drawn and with the settings of the orthophoto open
-	if (points.empty() || (false == drawing.active && false == orthophoto_settings_open()))
+	// shown among the external data, also while it's drawn
+	if (points.empty() || false == m_external_open)
 		return;
+	if (false == drawing.active)
+		draw_terrain_sheets();
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList()};
 	// the tiles of the area which failed: those in the cache or waiting left clear, the green over all the cached ones got in the way
-	if (false == drawing.active && orthophoto_settings_open())
-		for (auto const &square : m_orthophoto.area_squares())
+	if (false == drawing.active)
+		for (auto const &[low, high] : m_orthophoto.area_failed())
 		{
-			if (square.state != 2)
-				continue;
 			std::array<ImVec2, 4> corners;
 			auto seen{true};
-			glm::dvec2 const at[]{square.low, {square.high.x, square.low.y}, square.high, {square.low.x, square.high.y}};
+			std::array<glm::dvec2, 4> const at{low, glm::dvec2{high.x, low.y}, high, glm::dvec2{low.x, high.y}};
 			for (int i = 0; i < 4 && seen; ++i)
 				seen = projection.project(area_point(at[i]), corners[i]);
 			if (seen)
@@ -2021,14 +2059,6 @@ void editor_mode::draw_download_area() const
 	}
 }
 
-void editor_mode::area_square(int const Side)
-{
-	auto const centre{m_orthophoto.to_puwg({Camera.Pos.x, Camera.Pos.z})};
-	auto const half{Side * 500.0};
-	m_orthophoto.area({{centre.x - half, centre.y - half}, {centre.x + half, centre.y - half}, {centre.x + half, centre.y + half}, {centre.x - half, centre.y + half}});
-	WriteLog(format("Editor: the download area a square of %d km around the camera, %d tiles of the orthophoto", Side, m_orthophoto.stats().area_tiles));
-}
-
 bool editor_mode::in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High) const
 {
 	auto const &area{m_orthophoto.area()};
@@ -2037,117 +2067,6 @@ bool editor_mode::in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High
 	// the square in PUWG: the easting grows to the west of the scenery, the northing with z
 	auto const &config{m_orthophoto.settings()};
 	return geometry::square_touches(area, config.east - High.x, config.north + Low.y, High.x - Low.x);
-}
-
-void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &Stats)
-{
-	auto &drawing{m_area_drawing};
-	ImGui::TextUnformatted(STR_C("Download area"));
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("A polygon drawn on the map: what the settings ask for inside it, the orthophoto and the terrain model,\n"
-		                              "goes to the disk cache in the background, and nothing outside it is downloaded, also around the camera"));
-	if (drawing.active)
-	{
-		ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", STR_C("Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\n"
-		                                                              "a point dragged moves, Shift+click removes it"));
-		ImGui::Text(STR_C("%zu points"), drawing.points.size());
-		ImGui::SameLine();
-		if (drawing.points.size() >= 3 && ImGui::Button(STR_C("Done")))
-			area_finish(true);
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Cancel")))
-			area_finish(false);
-		return;
-	}
-	auto const &area{m_orthophoto.area()};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", area.empty() ? STR_C("None: the photos are downloaded around the camera, wherever it goes")
-	                                       : STR_C("The aerial photos and the shape of the ground are downloaded only inside it; outside it there are none"));
-	ImGui::PopTextWrapPos();
-	if (ImGui::Button(area.empty() ? STR_C("Draw on the map") : STR_C("Draw again")))
-		area_start();
-	if (false == area.empty())
-	{
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Remove")))
-			m_orthophoto.area({});
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("No range: the photos around the camera, wherever it goes. The photos downloaded already stay on the disk"));
-	}
-	// a square around the camera, in place of the one drawn: what the wizard of a new scenery gives. Where the scenery lies on
-	// the map must be known for it, or the square would lie anywhere
-	auto const &config{m_orthophoto.settings()};
-	auto const located{config.north != 0.0 || config.east != 0.0};
-	ImGui::BeginDisabled(false == located);
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted(STR_C("Square around the camera:"));
-	for (auto const side : {1, 2, 5, 10})
-	{
-		ImGui::SameLine();
-		if (ImGui::SmallButton(format(STR_C("%d x %d km##areasquare"), side, side).c_str()))
-		{
-			// the area there is, drawn with care, or one this large, replaced only with a yes
-			m_area_square = side;
-			if (area.empty() && side < 10)
-				area_square(side);
-			else
-				ImGui::OpenPopup("##areasquare");
-		}
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", located ? format(STR_C("The range of the photos a square of %d x %d km, the camera in its middle"), side, side).c_str() : STR_C("Enter the origin of this scenery first"));
-	}
-	ImGui::EndDisabled();
-	if (ImGui::BeginPopup("##areasquare"))
-	{
-		auto const size{static_cast<double>(m_area_square) * m_area_square};
-		ImGui::Text(STR_C("The range of the photos a square of %d x %d km around the camera?"), m_area_square, m_area_square);
-		if (false == area.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("It replaces the area there is now, which can't be taken back"));
-		if (size >= 50.0)
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("%.0f sq km: the download takes long and needs a lot of disk space"), size);
-		if (ImGui::Button(STR_C("Replace")))
-		{
-			area_square(m_area_square);
-			ImGui::CloseCurrentPopup();
-		}
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Cancel")))
-			ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
-	}
-	if (area.empty())
-		return;
-	ImGui::Text(STR_C("Area: %d of %d tiles in the cache, %d failed"), Stats.area_cached, Stats.area_tiles, Stats.area_failed);
-	ImGui::SameLine();
-	if (ImGui::SmallButton(m_area_paused ? STR_C("Resume") : STR_C("Pause")))
-	{
-		m_area_paused = false == m_area_paused;
-		m_orthophoto.area_paused(m_area_paused);
-		m_nmt.prefetch_paused(m_area_paused);
-	}
-	if (auto const terrain{m_nmt.prefetched()}; terrain.total > 0)
-	{
-		ImGui::Text(STR_C("Terrain model: %d of %d squares in the cache, %d failed"), terrain.cached, terrain.total, terrain.failed);
-		// the ones there are only looked up again
-		if (terrain.failed > 0)
-		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton((std::string{STR_C("Retry")} + "##terrainarea").c_str()))
-				m_nmt.prefetch(m_nmt_prefetched);
-		}
-	}
-	auto &model{EditorSettings.terrain_model()};
-	if (ImGui::Checkbox(STR_C("The terrain of the scenery around the camera"), &model.area))
-		EditorSettings.save();
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Makes the terrain from the terrain model within the area, around the camera wherever it goes,\n"
-		                              "a chunk at a time while the editor is idle. The terrain there is already isn't touched.\n"
-		                              "The chunks made wait in memory until the scenery is saved (Ctrl+S)."));
-	if (model.area && m_area_terrain.made > 0)
-	{
-		ImGui::SameLine();
-		ImGui::TextDisabled("%s", format(STR_P("%zu chunk made", "%zu chunks made", m_area_terrain.made), m_area_terrain.made).c_str());
-	}
 }
 
 void editor_mode::render_nmt_banner()
@@ -2280,7 +2199,7 @@ void editor_mode::render_nmt_buried()
 void editor_mode::render_empty_scenery_hint()
 {
 	// the panel of the empty scenery of the tracks shown, in this frame or the last: it says the same
-	if (m_lay.active || m_terrain_open || m_nmt_state.prompt || m_streamer.resident() > 0 || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetFrameCount() - m_empty_hint_frame <= 1)
+	if (m_lay.active || m_terrain_open || m_external_open || m_nmt_state.prompt || m_streamer.resident() > 0 || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetFrameCount() - m_empty_hint_frame <= 1)
 		return;
 	auto const &tracks{simulation::Paths.sequence()};
 	if (std::any_of(tracks.begin(), tracks.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved && rail(*Track); }))
@@ -2324,25 +2243,20 @@ void editor_mode::render_outside_area_hint()
 	if (ImGui::Begin("##outsidearea", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking))
 	{
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.35f, 1.0f), "%s", STR_C("The camera is outside the range: no aerial photos and no terrain model here"));
+		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.35f, 1.0f), "%s", STR_C("The camera is outside the area: no photos and no terrain model here"));
 		ImGui::SameLine();
-		if (ImGui::SmallButton(orthophoto_settings_open() ? STR_C("Draw the range again") : STR_C("Range settings...")))
+		if (m_external_open)
 		{
-			if (orthophoto_settings_open())
-				area_start();
-			else
-			{
-				ui()->show_layers();
-				m_orthophoto_window = true;
-			}
+			if (ImGui::SmallButton(STR_C("Change the area")))
+				area_start(false);
 		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The range is the download area in Map > Orthophoto settings...; drawn again it can take this place in"));
+		else if (ImGui::SmallButton(STR_C("External data (F6)")))
+			open_external_data();
 		ImGui::SameLine();
 		if (ImGui::SmallButton("x##outsidearea"))
 			m_outside_area_closed = true;
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Hidden until the camera is back inside the range and out again"));
+			ImGui::SetTooltip("%s", STR_C("Hidden until the camera is back inside the area and out again"));
 	}
 	ImGui::End();
 }
@@ -2422,86 +2336,30 @@ void editor_mode::render_nmt_ui()
 	state.shown = ImGui::GetFrameCount();
 	nmt_locate();
 	auto const busy{nmt_busy()};
-	step_heading(1, STR_C("Location"));
-	if (false == m_nmt.placed() || state.moving)
-	{
-		if (render_nmt_place(state.moving, true))
-			state.moving = false;
-		if (false == m_nmt.placed())
-			return;
-	}
-	else
-	{
-		auto const &config{m_orthophoto.settings()};
-		auto const degrees{editor_geo::to_degrees({config.east, config.north})};
-		ImGui::AlignTextToFramePadding();
-		ImGui::Text(STR_C("%.5f N, %.5f E"), degrees.x, degrees.y);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("X %.0f, Y %.0f in PUWG 1992, the coordinates of the Polish maps; the place is shared with the orthophoto"), config.north, config.east);
-		ImGui::SameLine();
-		ImGui::BeginDisabled(busy);
-		if (ImGui::SmallButton(STR_C("Change...")))
-		{
-			glm::dvec2 const point{config.east, config.north};
-			m_nmt_map.pick(point);
-			m_nmt_map.show(point, 8.0);
-			std::snprintf(state.place, sizeof(state.place), "%.6f, %.6f", degrees.x, degrees.y);
-			state.moving = true;
-		}
-		ImGui::EndDisabled();
-	}
-
 	auto const tracks{std::any_of(simulation::Paths.sequence().begin(), simulation::Paths.sequence().end(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); })};
-	// the progress shown at the step whose button began it
-	auto const tracks_busy{state.stage != nmt_state::automatic::idle || (state.fitting && state.under)};
-	if (tracks)
+	if (false == m_nmt.placed() || false == tracks)
 	{
-		step_heading(2, STR_C("Tracks and terrain"));
-		if (tracks_busy)
-			render_nmt_progress(false);
-		else
-			render_nmt_all_tracks(true);
-		ImGui::Spacing();
-		if (busy && false == tracks_busy)
-			render_nmt_progress(false);
-	}
-	else
-	{
-		// no tracks yet: the model as it is around the camera, a square of it
-		step_heading(2, STR_C("Load"));
+		// where it lies and what's downloaded is set in one place
 		if (busy)
 			render_nmt_progress(false);
-		else
-		{
-			if (main_button(STR_C("Load around the camera"), ImVec2(-FLT_MIN, tall_button_height())))
-			{
-				if (m_streamer.resident() == 0)
-					state.offset = 0.0;
-				nmt_make(nmt_keys_around());
-			}
-			item_tooltip("Loads the terrain model as it is around the camera, with the height offset above; the tracks stay where they are");
-			if (begin_fields("##nmtload", 0.5f))
-			{
-				field_row("Area");
-				segmented("nmtarea", m_terrain_add_count, {{2, "0.5 km", "A square of 500 m around the camera"}, {4, "1 km", "A square of 1 km around the camera"}, {8, "2 km", "A square of 2 km around the camera"}});
-				ImGui::EndTable();
-			}
-		}
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", STR_C("A chunk there is already is never made anew"));
-		ImGui::PopTextWrapPos();
+		ImGui::TextWrapped("%s", STR_C("The real terrain comes from the internet, it's set in External data"));
+		if (main_button(STR_C("External data (F6)"), ImVec2(-FLT_MIN, tall_button_height())))
+			open_external_data();
+		return;
+	}
+	if (state.stage != nmt_state::automatic::idle || (state.fitting && state.under))
+		render_nmt_progress(false);
+	else
+	{
+		render_nmt_all_tracks(true);
+		ImGui::Spacing();
+		if (busy)
+			render_nmt_progress(false);
 	}
 	if (ImGui::TreeNode(STR_C("Settings")))
 	{
-		if (toggle_chips("nmtgrow", {{STR_C("Terrain of the model right away while laying"), &state.grow,
-		                              "Where the terrain of the scenery ends, the terrain model is made under the tracks as they're laid, around the cursor from the first point placed; "
-		                              "the chunks there are stay as they are. Off, it's made only when asked for"}}) >= 0)
-		{
-			EditorSettings.terrain_while_laying(state.grow);
-			EditorSettings.save();
-		}
 		// with tracks the model as it is is a card of step 2, the band of it and the square around the camera are here
-		if (tracks && begin_fields("##nmtoffset", 0.5f))
+		if (begin_fields("##nmtoffset", 0.5f))
 		{
 			field_row("Band along the tracks (m)");
 			ImGui::InputDouble("##nmtbandwidth", &state.band, 50.0, 250.0, "%.0f");
@@ -2517,14 +2375,6 @@ void editor_mode::render_nmt_ui()
 			ImGui::EndDisabled();
 			item_tooltip("Compares the formation of the tracks with the terrain model and moves the model up or down to meet them, as a scenery built at height 0 needs");
 			ImGui::EndTable();
-		}
-		if (tracks)
-		{
-			ImGui::BeginDisabled(busy);
-			if (ImGui::Button(STR_C("Load around the camera"), ImVec2(-FLT_MIN, 0.0f)))
-				nmt_make(nmt_keys_around());
-			item_tooltip("Loads the terrain model as it is around the camera, with the height offset above; the tracks stay where they are");
-			ImGui::EndDisabled();
 		}
 		ImGui::TreePop();
 	}
@@ -2543,18 +2393,6 @@ void editor_mode::render_nmt_ui()
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", state.error.c_str());
 		ImGui::PopTextWrapPos();
 	}
-	bool again{false};
-	if (auto const error{m_nmt.error(&again)}; false == error.empty())
-	{
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR(error).c_str());
-		ImGui::PopTextWrapPos();
-		if (again && ImGui::Button(STR_C("Try again")))
-			m_nmt.retry();
-		if (again)
-			item_tooltip("The squares of the model the service didn't give are asked for again; it happens by itself every 15 s too");
-	}
-	ImGui::TextDisabled("%s", STR_C("Terrain model: GUGiK, geoportal.gov.pl"));
 }
 
 void editor_mode::nmt_place_scenery(glm::dvec2 const &Point)
@@ -2590,12 +2428,15 @@ void editor_mode::nmt_offer()
 void editor_mode::nmt_accept_offer()
 {
 	auto &state{m_nmt_state};
-	if (false == m_nmt.placed() && m_nmt_map.picked())
-		nmt_place_scenery(m_nmt_map.point());
+	state.prompt = false;
+	if (false == m_nmt.placed())
+	{
+		open_external_data();
+		return;
+	}
 	// no tracks to fit to: the heights of the model as they are
 	state.offset = 0.0;
 	nmt_make(nmt_keys_around());
-	state.prompt = false;
 }
 
 void editor_mode::render_nmt_prompt()
@@ -2609,23 +2450,17 @@ void editor_mode::render_nmt_prompt()
 	ImGui::SetNextWindowSize(ImVec2(520.0f * Global.ui_scale, 0.0f));
 	if (false == ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize))
 		return;
-	ImGui::TextWrapped("%s", STR_C("The scenery has no terrain yet. Load the terrain model and the aerial photos around here? The tracks laid then go along the real ground."));
-	bool const placed{m_nmt.placed()};
-	if (false == placed)
-		render_nmt_place(false, false);
-	auto const known{placed || m_nmt_map.picked()};
+	ImGui::TextWrapped("%s", STR_C("The scenery has no terrain yet. Take the real terrain of the place? The tracks laid then go along the real ground."));
 	ImGui::Spacing();
 	auto const gap{std::round(ImGui::GetFontSize() * 0.6f)};
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f)};
-	if (ground_card("##terrain", STR_C("Load the terrain"), STR_C("The terrain model and the aerial photos of geoportal.gov.pl around here; the tracks go along the real ground"), true, known, width))
+	if (ground_card("##terrain", STR_C("Real terrain"), m_nmt.placed() ? STR_C("The terrain and the aerial photos around here; the tracks go along the real ground") : STR_C("First you show on a map where the scenery lies, in External data (F6)"), true, true, width))
 	{
 		nmt_accept_offer();
 		ImGui::CloseCurrentPopup();
 	}
-	if (false == known)
-		item_tooltip("Pick where the scenery lies first");
 	ImGui::SameLine(0.0f, gap);
-	if (ground_card("##flat", STR_C("Without terrain"), STR_C("The tracks lie on the flat plane at the height 0; the terrain can be loaded later in Terrain (F5)"), false, true, width))
+	if (ground_card("##flat", STR_C("Without terrain"), STR_C("The tracks lie on the flat plane at the height 0; the real terrain can be taken later in External data (F6)"), false, true, width))
 	{
 		state.prompt = false;
 		ImGui::CloseCurrentPopup();

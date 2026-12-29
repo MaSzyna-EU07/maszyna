@@ -51,6 +51,23 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include "application/editormodeselftest.h"
 
+void editor_mode::selftest_remake(std::string_view const Which)
+{
+	if (m_terrain_remake.keys.empty())
+	{
+		for (int z = -4; z < 4; ++z)
+			for (int x = -4; x < 4; ++x)
+				m_terrain_remake.keys.emplace_back(x, z);
+		while (m_terrain_remake.next < m_terrain_remake.keys.size())
+			terrain_remake_look();
+	}
+	m_terrain_remake.all = Which == "all";
+	WriteLog(format("SELFTEST remake: %zu plain, %zu by hand; %s", m_terrain_remake.plain.size(), m_terrain_remake.by_hand.size(), terrain_origin_text().c_str()));
+	if (Which != "state")
+		terrain_remake_start();
+	m_terrain_remake = {};
+}
+
 editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &command, std::istringstream &words)
 {
 	if (command == "orthophoto")
@@ -85,6 +102,46 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 				polygon.push_back(m_orthophoto.to_puwg(point));
 		m_orthophoto.area(polygon);
 		WriteLog(format("SELFTEST orthoarea: %zu points, %d tiles", m_orthophoto.area().size(), m_orthophoto.stats().area_tiles));
+		return selftest_result::handled;
+	}
+	if (command == "externaldata")
+	{
+		// the field of work opened, or a step of the drawing of the area in it, as its buttons and the clicks in the view do them
+		std::string step;
+		words >> step;
+		if (step == "open")
+			open_external_data();
+		else if (step == "draw" || step == "move")
+			area_start(step == "draw");
+		else if (step == "corner")
+		{
+			glm::dvec2 point{0.0};
+			words >> point.x >> point.y;
+			m_area_drawing.points.push_back(point);
+		}
+		else if (step == "done" || step == "cancel")
+			area_finish(step == "done");
+		else if (step == "year")
+		{
+			std::string name;
+			words >> name;
+			choose_terrain_year(name);
+		}
+		else if (step == "remake")
+		{
+			// all | plain: as the button and the question of it do; state logs what it would take
+			std::string which;
+			words >> which;
+			selftest_remake(which);
+		}
+		else if (step == "years")
+			for (auto const &survey : m_terrain_years.surveys)
+				WriteLog(format("SELFTEST externaldata year %s: %zu sheets, %.0f MB, error %.2f, %.0f%% of the area", survey.name().c_str(), survey.sheets.size(), survey.megabytes(), survey.error, survey.covered * 100.0));
+		auto const photos{photos_download()};
+		auto const terrain{terrain_download()};
+		WriteLog(format("SELFTEST externaldata %s: open %d, drawing %d with %zu corners, area of %zu; photos condition %d, %d of %d, failed %d; terrain condition %d, %d of %d, failed %d", step.c_str(), m_external_open ? 1 : 0,
+		                m_area_drawing.active ? 1 : 0, m_area_drawing.points.size(), m_orthophoto.area().size(), static_cast<int>(photos.condition), photos.progress.stored, photos.progress.total, photos.progress.failed,
+		                static_cast<int>(terrain.condition), terrain.progress.stored, terrain.progress.total, terrain.progress.failed));
 		return selftest_result::handled;
 	}
 	if (command == "orthoareapause")
@@ -175,6 +232,10 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 				EditorSettings.terrain_while_laying(state.grow);
 				EditorSettings.save();
 			}
+			else if (key == "downloadphotos")
+				EditorSettings.downloads().photos = value != 0.0;
+			else if (key == "downloadterrain")
+				EditorSettings.downloads().terrain = value != 0.0;
 			else if (key == "area")
 				m_area_terrain.run_only = value != 0.0; // for the run only: the setting isn't touched, so no save keeps it
 		}
@@ -218,7 +279,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		auto const stats{m_orthophoto.stats()};
 		auto const terrain{m_nmt.prefetched()};
 		WriteLog(format("SELFTEST orthostats: shown %d, loading %d, failed %d; area %d of %d in the cache, %d failed%s; requests %d, uploads %d, stale %d; terrain area %d of %d, %d failed",
-		                stats.resident, stats.loading, stats.failed, stats.area_cached, stats.area_tiles, stats.area_failed, stats.area_paused ? ", paused" : "", stats.requests, stats.uploads, stats.stale, terrain.cached,
+		                stats.resident, stats.loading, stats.failed, stats.area.stored, stats.area.total, stats.area.failed, stats.area_paused ? ", paused" : "", stats.requests, stats.uploads, stats.stale, terrain.stored,
 		                terrain.total, terrain.failed));
 		return selftest_result::handled;
 	}
@@ -599,7 +660,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	}
 	if (command == "terrainmode")
 	{
-		m_terrain_open = true;
+		terrain_workspace(true);
 		WriteLog("SELFTEST terrainmode");
 		return selftest_result::handled;
 	}
