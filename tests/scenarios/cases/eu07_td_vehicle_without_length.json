@@ -1,0 +1,47 @@
+{
+  "description": "A vehicle whose definition gives no length, as one whose .fiz can't find the file it includes: it's left out of the scenery before it's put on the track, so it launches no event of the track. It used to be taken off the track and deleted with the event it launched waiting in the queue, and the simulator crashed when the event ran.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bad_number.scn",
+  "vehicle_variants": [
+    {
+      "name": "nolength",
+      "from": "pkp/4e_v1/4e",
+      "replace": [
+        [
+          "Dimensions: L=15.915 ",
+          "Dimensions: "
+        ]
+      ]
+    }
+  ],
+  "track_events": {
+    "tdo_n35": "eventall0 autotest_later"
+  },
+  "vars": {
+    "type": "4e",
+    "extra": [
+      "node -1 0 autotest_cell memcell 0 0 0 none 0 0 none endmemcell",
+      "event autotest_later updatevalues 3 autotest_cell run 0 0 endevent",
+      "trainset none tdo_n35 50.0 0.0",
+      "node -1 0 autotest_nolength dynamic pkp\\4e_v1 4e-004 {{variant_nolength}} 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null"
+  ],
+  "expect": "timeout",
+  "duration": 10,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Bad vehicle: \"autotest_nolength\" has no length in definition file"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "EVENT (ADDED TO QUEUE|LAUNCHED) by autotest_nolength"
+    }
+  ]
+}

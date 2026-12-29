@@ -855,6 +855,11 @@ signal, becomes a train there and waits. In `sm42_td_shunt_next_w4` the engine, 
 signal for trains, and then by a shunting signal to the W4 of the next station: it has to stop there and wait, as the order
 given at the first station ended with the run as a train.
 
+`eu07_td_vehicle_without_length` puts an EU07 whose definition gives no length (`Dimensions:` without `L`, as when the
+`.fiz` can't find the file it includes) on a track of td.scn with an `eventall0` which runs 3 s later. The vehicle is left
+out with an error in the log, and launches no event. Before the fix it was put on the track, launched the event and was
+deleted, and the event ran with a vehicle which was gone.
+
 `sm42_td_uncouple_past_signal` (fragment `td_uncouple_past_signal.scn`) is the uncoupling of the SM42 at Debica on
 L053 poranek (step 10 of `deb_sm42_stat`) on td.scn. An SM42 with no timetable stands turned at the far end of `tor1k`,
 three wagons loaded with gravel (51 m of train) behind it towards the exit signal `stacja1_j`, which stays at stop (no
