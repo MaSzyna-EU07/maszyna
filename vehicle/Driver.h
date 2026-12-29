@@ -531,6 +531,8 @@ private:
     void control_releaser();
     void control_main_pipe();
     void update_brake_charging();
+    // the locked brake pipe is unlocked by the handle in the charging position only, which is where it is
+    bool holds_handle_unlocking_pipe() const;
     bool is_brake_charging_done() const;
     double consist_max_crp() const;
     bool is_departure_blocked( double const Delay ) const;

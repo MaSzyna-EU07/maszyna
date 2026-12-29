@@ -980,6 +980,13 @@ is under 3 bar (`brake_releaser::decide`): both charge the pipe, leave (20 km/h 
 Przystanek after 1392 m. `test.standstill 900` keeps the standing from ending the test, and the cases end at 820 s,
 after the stop and before the next leg.
 
+`6dg_td_turn_back_moving` (fragment `td_turn_back_moving.scn`) is a 6Dg with three loaded wagons told to change direction on
+the move, twice, as in `baltyk_skm1`. Each time the AI stops with an emergency application, which empties the brake pipe and
+locks it (`LPOn`). The 6Dg has no button for that, only its handle in the charging position unlocks the pipe
+(`HandlePipeUnlockPos=-0.5`). The first charge leaves the control reservoirs a little over 5 bar, and after the second stop the AI
+took that for a charge already done: it put the handle back at once and stood for good, the pipe at 0.1 bar. Now the handle
+stays there till the pipe is unlocked.
+
 `et22_coal_td_bank_engine` (eu07/maszyna#49): a second ET22 couples to a coal train on a gradient of 10 per mille and helps
 to push it from one signal to the next, where it comes off. `snapshot_td_bank_engine` takes a simulation snapshot while it
 pushes: its driver has to go on banking in the simulation loaded from it.
