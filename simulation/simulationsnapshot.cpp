@@ -593,13 +593,13 @@ bool read_entry(cParser &Input, document &Document)
 }
 
 // the text of the file, or what keeps it from being read, in Problem
-std::optional<std::string> text_of_file(std::string const &File, std::string &Problem)
+std::optional<std::string> text_of_file(std::filesystem::path const &File, std::string &Problem)
 {
-	Problem = std::format("file \"{}\" can't be opened", File);
+	Problem = std::format("file \"{}\" can't be opened", File.string());
 	std::error_code error;
 	if (auto const size{std::filesystem::file_size(File, error)}; false == static_cast<bool>(error) && size > largest_file)
 	{
-		Problem = std::format("file \"{}\" has {} bytes, more than any the game writes", File, size);
+		Problem = std::format("file \"{}\" has {} bytes, more than any the game writes", File.string(), size);
 		return std::nullopt;
 	}
 	std::ifstream input(File, std::ios::binary);

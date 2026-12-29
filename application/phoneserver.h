@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,13 @@ struct PhoneTouch
 	int screen{0};
 	float x{0.f};
 	float y{0.f};
+};
+
+// thrown by the server which can't have any port, with the reason of every one
+class NoFreePort : public std::runtime_error
+{
+  public:
+	using std::runtime_error::runtime_error;
 };
 
 // the timetable and the screens of the cab shown to phones and tablets of the local network: a small http server on a thread

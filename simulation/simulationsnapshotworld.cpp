@@ -2511,7 +2511,7 @@ void tell(written_file const &Written)
 document capture()
 {
 	gather_times().clear();
-	auto const gather = [](std::string_view const Part, document &Document, void (*Capture)(document &)) {
+	auto const gather = [](std::string_view const Part, document &Document, auto const &Capture) {
 		auto const start{std::chrono::steady_clock::now()};
 		Capture(Document);
 		gather_times().emplace_back(Part, milliseconds_since(start));

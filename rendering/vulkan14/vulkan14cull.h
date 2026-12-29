@@ -239,7 +239,7 @@ class shadow_fitter : public gfx::shadow_fit
 	void measure(command_stream *Commands, depth_source const &Depth, view const &View, unsigned int Frame, std::uint32_t Slot, std::uint64_t Value);
 	// takes in the newest measurement the gpu has finished (Completed: the value of the timeline it reached), and returns the
 	// newest one taken in so far
-	result const *latest(std::uint64_t Completed);
+	result const *take_newest(std::uint64_t Completed);
 
   private:
 	compute_kernel m_depthkernel;

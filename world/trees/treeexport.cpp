@@ -442,25 +442,25 @@ void writeLevel(std::ostream &Out, tree_mesh const &Level, species const &Specie
 // name, beside the model (material_manager::find_on_disk()). written aside and renamed, so a material half written is never read
 bool writeBarkMaterial(species const &Species, std::string const &Folder, std::string &Error)
 {
-	auto const material{Folder + texture_name(Species, "bark") + ".mat"};
+	std::filesystem::path const material{Folder + texture_name(Species, "bark") + ".mat"};
 	std::error_code error;
 	if (std::filesystem::exists(material, error))
 		return true;
-	auto const part{material + ".part"};
+	auto const part{std::filesystem::path{material} += ".part"};
 	{
 		std::ofstream out{part, std::ios::binary | std::ios::trunc};
 		// no reflection: the shader takes it from the alpha of the normals, which the map hasn't, and the bark would mirror the sky
 		out << std::format("shader: normalmap\ntexture_diffuse: {}\ntexture_normalmap: {}\nparam_reflection: 0\n", texture_name(Species, "bark"), texture_name(Species, "bark_normal"));
 		if (false == out.good())
 		{
-			Error = std::format("can't write {}", part);
+			Error = std::format("can't write {}", part.string());
 			return false;
 		}
 	}
 	std::filesystem::rename(part, material, error);
 	if (error)
 	{
-		Error = std::format("can't put {} in place: {}", material, error.message());
+		Error = std::format("can't put {} in place: {}", material.string(), error.message());
 		return false;
 	}
 	return true;

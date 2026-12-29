@@ -40,7 +40,7 @@ class opengl46_shadow_fit : public gfx::shadow_fit
 	// texture unit 0 is used (the unit cache is reset), framebuffer bindings are left alone
 	void measure(GLuint const Depth, GLuint const Source, int const Width, int const Height, view const &View, unsigned int const Frame);
 	// takes in the newest measurement the gpu has finished, if any, and returns the newest one taken in so far
-	result const *latest();
+	result const *take_newest();
 	// the time of the passes, for the debug panel
 	std::string info_times();
 
