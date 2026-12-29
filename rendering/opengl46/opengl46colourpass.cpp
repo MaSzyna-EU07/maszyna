@@ -386,7 +386,7 @@ void opengl46_renderer::setupCabProbe(viewport_config const &vp)
 	if (false == vp.sceneView())
 		return;
 	auto const *cab{gfx::CabProbeVehicle()};
-	m_cabprobe.setup_scene(scene_ubs, cab, m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()});
+	m_cabprobe.setup_scene(scene_ubs, cab, m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()}, m_cablamplit);
 	m_cabprobelit = (scene_ubs.cab_probe_box.w > 0.f);
 	if (m_cabprobelit)
 		scene_ubo->update(scene_ubs);

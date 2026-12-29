@@ -198,9 +198,9 @@ struct stop_run {
 			if (unit.cab().Vel > 8.0) {
 				continue;
 			}
-			auto const deceleration{(before - unit.cab().V()) / 0.1};
-			least = std::min(least, deceleration);
-			most = std::max(most, deceleration);
+			auto const slowing{(before - unit.cab().V()) / 0.1};
+			least = std::min(least, slowing);
+			most = std::max(most, slowing);
 			handedOver = unit.cab().brakes.blending.edFadeTime >= 0.0;
 		}
 		edLeft = -std::min(unit.cab().inductionMotor.state.maxForce, 0.0);
@@ -320,9 +320,9 @@ namespace {
 
 constexpr auto fade_ignored{"EdFadeRate ignored"};
 
-bool logged(test::log_capture const &Log, std::string const &Text) {
+bool logged(test::log_capture const &Log, std::string_view const Text) {
 	auto const lines{Log.lines()};
-	return std::ranges::any_of(lines, [&Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
 }
 
 // the ED brake of a Vectron, which has a lever of its own for it, at full with the speed held: its force at each of the speeds [kN]
@@ -334,7 +334,7 @@ std::vector<double> lever_braking(definition const &Definition) {
 	REQUIRE(test::start_up(test::driving(train), line));
 	test::release_brakes(loco);
 	train[0].hold_brake_pipe(5.0);
-	std::vector<physics::Vehicle *> const cars{&loco};
+	std::vector const cars{&loco};
 	physics::ConsistBrakeBlending blending;
 	REQUIRE(loco.DynamicBrakeLevelSet(1.0));
 	std::vector<double> forces;

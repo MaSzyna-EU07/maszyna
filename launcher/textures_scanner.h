@@ -88,20 +88,5 @@ public:
 	std::map<std::filesystem::path, std::shared_ptr<vehicle_desc>> vehicles;
 	std::map<std::string, vehicle_group, std::less<>> group_map;
 	void scan_textures();
-
-private:
-	void parse_entry(const std::string &line);
-	void parse_category_entry(const std::string &param);
-	void parse_controllable_entry(const std::string &target, const std::string &param);
-	void parse_coupling_rule(const std::string &target, const std::string &param);
-	void parse_texture_rule(const std::string &target, const std::string &param);
-	void parse_texture_info(const std::string &target, const std::string &param, std::shared_ptr<skin_meta> meta);
-
-	std::shared_ptr<skin_meta> parse_meta(const std::string &str) const;
-	std::shared_ptr<vehicle_desc> get_vehicle(const std::string &name);
-
-	vehicle_type ctx_type = vehicle_type::unknown;
-	std::filesystem::path ctx_path;
-	std::string ctx_model;
 };
 }

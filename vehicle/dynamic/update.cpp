@@ -341,8 +341,8 @@ bool TDynamicObject::pantographUp( int const Index ) const
 
 bool TDynamicObject::wirePowered() const
 {
-    auto const &source { physics->EnginePowerSource };
-    if( ( pants == nullptr )
+    if( auto const &source { physics->EnginePowerSource };
+        ( pants == nullptr )
      || ( source.SourceType != TPowerSource::CurrentCollector )
      || source.CollectorParameters.FakePower
      || physics->GensetSelected() ) {

@@ -2109,7 +2109,7 @@ void vulkan14_renderer::render_view_sky(viewport_config const &vp)
 	// the probe of the cab, which the parts of the cab drawn in the colour pass of the main view read
 	if (sceneView(vp))
 	{
-		scene.cabprobe.setup_scene(scene_ubs, gfx::CabProbeVehicle(), m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()});
+		scene.cabprobe.setup_scene(scene_ubs, gfx::CabProbeVehicle(), m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()}, m_cablamplit);
 		m_cabprobelit = (scene_ubs.cab_probe_box.w > 0.f);
 		if (m_cabprobelit)
 		{
