@@ -2264,7 +2264,8 @@ definition, never for each instance.
   data and without it. The text form of a package holds neither the categories nor the marks. Builds which read up to version 8 refuse a
   package or a definition of version 9.
 - **The load from the records** (`world.load.records`) notes the categories as the load from the text does. The reader of the records of
-  models takes layout 1 only yet, so a marked model goes the text way, where the mark isn't seen.
+  models takes both layouts, so a marked model is made of its record like any other, in the definition of a prefab too. It reads past the
+  mark, which the text doesn't have either: nothing is left out yet, so nothing asks a loaded model for it.
 - **For the renderer.** What is left out is a matter of the settings, not of the format. Only a model nothing refers to may be: an
   animal, a car or a fence may be moved by an event.
 
