@@ -313,6 +313,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void walk_cull_face(bool const Enabled) override;
 	void walk_two_sided(bool const Enabled) override;
 	void walk_decal(bool const Enabled) override;
+	void walk_untraced(bool const Enabled) override;
 	void walk_glare(bool const Enabled) override;
 	void walk_additive(bool const Enabled) override;
 	void walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry) override;

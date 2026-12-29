@@ -1034,6 +1034,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("SPEC_POSTFX_ENABLED", SPEC_POSTFX_ENABLED);
 	define("SPEC_EXTRAEFFECTS_ENABLED", SPEC_EXTRAEFFECTS_ENABLED);
 	define("SPEC_SIMPLE_SHADING", SPEC_SIMPLE_SHADING);
+	define("SPEC_SCENE_UNTRACED", SPEC_SCENE_UNTRACED);
 	define("SPEC_COUNT", SPEC_COUNT);
 	// the constants of the game the blocks of the shaders are sized by, the same as for the opengl renderer (gl/ubo.h)
 	define("MAX_LIGHTS", static_cast<unsigned int>(gl::MAX_LIGHTS), "U");

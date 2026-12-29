@@ -388,7 +388,11 @@ constexpr DepthBias keptBias{prepassBias.constant + 2.f, prepassBias.slope + 1.f
 DepthBias colourDepthBias(int const Kind)
 {
 	DepthBias bias;
-	if ((Kind & 2) != 0)
+	if ((Kind & 4) != 0)
+	{
+		bias = prepassBias;
+	}
+	else if ((Kind & 2) != 0)
 	{
 		bias = keptBias;
 	}
@@ -400,10 +404,14 @@ DepthBias colourDepthBias(int const Kind)
 	return bias;
 }
 
-// which bias a draw of the colour pass tests its depth with: 0 none, 1 a decal, 2 its depth kept from the prepass, 3 both
-int colourDepthKind(bool const Kept, bool const Decal)
+// which bias a draw of the colour pass tests its depth with: 0 none, 1 a decal, 2 its depth kept from the prepass, 3 both; with 4 of the
+// grass and the trees (scene_program::foliage), whose kept depth has to be the very one the prepass drew. as near or nearer lets through
+// all of the triangle where the alpha test cut it out of the prepass, layer over layer: a meadow in front of the camera ran the shader
+// of its material several times for each pixel of the window, only to discard what it found
+int colourDepthKind(bool const Kept, bool const Decal, bool const Foliage)
 {
-	return (Kept ? 2 : 0) | (Decal ? 1 : 0);
+	auto const exact{Kept && Foliage};
+	return (exact ? 4 : 0) | (Kept ? 2 : 0) | (Decal ? 1 : 0);
 }
 
 } // namespace
@@ -1871,6 +1879,7 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 	program->vertex_name = vertexname;
 	program->vertices = vk14::vertex_kind::scene;
 	program->name = "mat_" + name;
+	program->foliage = name.starts_with("sunlessnormalmap") || name.starts_with("shadowlessnormalmap");
 	// the directives of the material, of both stages as the opengl program has them
 	for (auto const *stage : {program->vertex.get(), program->fragment.get()})
 	{
@@ -2274,6 +2283,15 @@ void vulkan14_renderer::walk_cull_face(bool const Enabled)
 void vulkan14_renderer::walk_two_sided(bool const Enabled)
 {
 	m_draw->twosided = Enabled;
+}
+
+void vulkan14_renderer::walk_untraced(bool const Enabled)
+{
+	if (m_draw)
+	{
+		// the shaders of the shadows have no reflection to leave out, and need no pipelines of their own for it
+		m_draw->untraced = Enabled && (false == m_draw->shadows);
+	}
 }
 
 void vulkan14_renderer::walk_decal(bool const Enabled)
@@ -2820,7 +2838,7 @@ vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const>
 	desc.samples = Targets.samples;
 	desc.view_mask = Targets.view_mask;
 	auto const settings{State.settings};
-	desc.specialization = {settings & 1u, (settings >> 1) & 1u, (settings >> 2) & 1u, (settings >> 3) & 1u, (settings >> 4) & 1u, (settings >> 5) & 1u, (settings >> 6) & 1u};
+	desc.specialization = {settings & 1u, (settings >> 1) & 1u, (settings >> 2) & 1u, (settings >> 3) & 1u, (settings >> 4) & 1u, (settings >> 5) & 1u, (settings >> 6) & 1u, (settings >> 7) & 1u};
 	desc.name = Name;
 	if (gfx::IsGuardedFragment(Fragment->name))
 		desc.guard = vk14::PipelineGuard::driverCrash;
@@ -2896,7 +2914,7 @@ bool pipeline_record_valid(vk14::scene_pipeline_record const &Record, std::uint3
 	};
 	return (Vertices <= static_cast<std::uint32_t>(vk14::vertex_kind::scene_compact)) && (Topology <= static_cast<std::uint32_t>(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)) &&
 	       (Record.blending <= static_cast<std::uint32_t>(vk14::blend_mode::no_colour)) && format(Record.colour[0]) && format(Record.colour[1]) && format(Record.depth) &&
-	       std::has_single_bit(Record.samples) && (Record.samples <= 8) && (Record.view_mask <= 0x3fu) && (Record.settings < 128u);
+	       std::has_single_bit(Record.samples) && (Record.samples <= 8) && (Record.view_mask <= 0x3fu) && (Record.settings < 256u);
 }
 
 // the number of pipelines the list keeps; the oldest go
@@ -3071,7 +3089,7 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 	auto const primitiveclass{topology_class(topology)};
 	// the settings of the game the shaders take as specialization constants
 	auto const motion{Targets.colours > 1};
-	auto const settings{scene_pipeline_settings(Targets)};
+	auto const settings{scene_pipeline_settings(Targets) | (draw.untraced ? 128u : 0u)};
 	auto const key{scene_pipeline_key(Targets, Blend, primitiveclass, settings)};
 	VkPipeline pipeline{VK_NULL_HANDLE};
 	if ((draw.lastprogram == &Program) && (draw.lastkey == key))
@@ -3466,7 +3484,12 @@ void vulkan14_renderer::apply_draw_state(bool const Triangles)
 	{
 		return;
 	}
-	auto const biasKind{colourDepthKind(kept, draw.decal)};
+	auto const biasKind{colourDepthKind(kept, draw.decal, (draw.program != nullptr) && draw.program->foliage)};
+	if (auto const equal{(biasKind & 4) != 0 ? 1 : 0}; equal != draw.depthEqual)
+	{
+		draw.commands->set_depth_compare_op(equal != 0 ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL);
+		draw.depthEqual = equal;
+	}
 	if (biasKind != draw.depthBias)
 	{
 		draw.commands->set_depth_bias_enable(biasKind != 0 ? VK_TRUE : VK_FALSE);

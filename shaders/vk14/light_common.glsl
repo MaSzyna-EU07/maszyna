@@ -1347,14 +1347,14 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         }
         float baseweight = cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) * coat_through;
         float coatweight = cubemap_share * dot(coat_spec, vec3(1.0 / 3.0));
-        bool tracing = !SIMPLE_SHADING && outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0));
+        bool tracing = !SIMPLE_SHADING && !SCENE_UNTRACED && outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0));
         if (tracing && (coatweight >= baseweight) && (coatweight > REFLECTION_SCENE_WEIGHT))
             coat_scenecolor = reflection_scene(fragnormal, coat_roughness, coatweight);
         else if (tracing && (baseweight > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness, baseweight);
 #else
         float sceneweight = cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0));
-        if (!SIMPLE_SHADING && outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (sceneweight > REFLECTION_SCENE_WEIGHT))
+        if (!SIMPLE_SHADING && !SCENE_UNTRACED && outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (sceneweight > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness, sceneweight);
 #endif
     }
