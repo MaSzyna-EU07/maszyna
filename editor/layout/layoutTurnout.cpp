@@ -623,9 +623,6 @@ bool check_layout(network const &Network, turnout const &Turnout, turnout_type c
 	// the kinds which aren't bent: their main tracks on straights, a symmetric switch at the end of a straight
 	if (auto const bent{bent_refusal(Network, Turnout, Type)}; false == bent.empty())
 		Reasons.push_back(std::format("{}: {}", name, bent));
-	// a slip and a crossing lie in one plane, their tracks crossing at one height
-	if ((kind == turnout_kind::slip || kind == turnout_kind::crossing) && main->solved.profile.size() > 2)
-		Reasons.push_back(std::format("{}: the grade line breaks under it, where no slip nor crossing is laid", name));
 	return Reasons.size() == count;
 }
 
@@ -681,6 +678,10 @@ std::string bent_refusal(network const &Network, turnout const &Turnout, turnout
 {
 	if (Type.bendable())
 		return {};
+	// a slip and a crossing lie in one plane, their tracks crossing at one height
+	if (Type.kind == turnout_kind::slip || Type.kind == turnout_kind::crossing)
+		if (auto const *main{Network.find(Turnout.main)}; main != nullptr && main->solved.profile.size() > 2)
+			return "the grade line breaks under it, where no slip nor crossing is laid";
 	auto bent{false};
 	if (Type.kind == turnout_kind::symmetric)
 		bent = std::abs(frame_of(Network, Turnout).curvature) >= kStraight;

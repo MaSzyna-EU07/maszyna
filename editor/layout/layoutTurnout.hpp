@@ -122,7 +122,8 @@ turnout_frame frame_of(network const &Network, turnout const &Turnout);
 turnout_frame second_frame_of(network const &Network, turnout const &Turnout);
 
 // why the turnout of a kind which isn't bent can't lie where it does: its main track in a curve (ST-T1-A6 11.4 pkt 4 a, b; table 11.8 has
-// no rule for a symmetric switch); empty where it can, or it's an ordinary switch, which is bent
+// no rule for a symmetric switch), or a slip or a crossing over a break of the grade line; empty where it can, or it's an ordinary switch,
+// which is bent and follows the grade line
 std::string bent_refusal(network const &Network, turnout const &Turnout, turnout_type const &Type);
 
 // the main track of the bending, signed as table 11.8 takes it: above 0 bent the way the diverging track leaves to, below 0 the other way,

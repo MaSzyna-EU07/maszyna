@@ -758,7 +758,7 @@ std::vector<norms::finding> findings_of(network const &Network, std::vector<chai
 			auto const middle{finding.chainage + 0.5 * finding.length};
 			if (class_at(middle - 1e-6) != own && class_at(middle + 1e-6) != own)
 				continue;
-			auto const same{std::ranges::find_if(result, [&finding](norms::finding const &Each) { return Each.what == finding.what && std::abs(Each.chainage - finding.chainage) < 1e-6; })};
+			auto const same{std::ranges::find_if(result, [&finding](norms::finding const &Each) { return Each.what == finding.what && Each.element == finding.element && std::abs(Each.chainage - finding.chainage) < 1e-6; })};
 			if (same == result.end())
 				result.push_back(finding);
 			else if (finding.level > same->level)

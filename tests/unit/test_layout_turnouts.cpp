@@ -834,7 +834,8 @@ TEST_CASE("layout turnouts: a line on from another of another class is judged by
 			auto const &lines{model.state().lines()};
 			auto const found{std::ranges::find_if(lines, [](auto const &Each) { return false == Each.second.shape.vertices.empty(); })};
 			REQUIRE(found != lines.end());
-			CHECK(cants_told(model, found->first) == (track == norms::track_kind::side ? 1 : 0));
+			// told of the curve and of both its transitions, which reach its cant
+			CHECK(cants_told(model, found->first) == (track == norms::track_kind::side ? 3 : 0));
 		}
 	}
 }
