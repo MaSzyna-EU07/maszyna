@@ -115,7 +115,7 @@ std::string vulkan14_renderer::scene_info()
 	debug_stats shadowstats;
 	for (std::size_t cascade = 0; cascade < m_shadowpass.size(); ++cascade)
 	{
-		if ((cascade >= sunCascades.state.kept.size()) || (false == sunCascades.state.kept[cascade]))
+		if ((cascade >= sunCascades.State().kept.size()) || (false == sunCascades.State().kept[cascade]))
 		{
 			shadowstats += m_shadowpass[cascade].draw_stats;
 		}
@@ -124,7 +124,7 @@ std::string vulkan14_renderer::scene_info()
 	auto const line = [](char const *Name, int const Colour, int const Shadows) {
 		return std::string(Name) + to_string(Colour, 7) + " +" + to_string(Shadows, 7) + " =" + to_string(Colour + Shadows, 7) + "\n";
 	};
-	auto const cascades{gfx::SunShadowsInfo(sunCascades.state, static_cast<int>(scene.shadow_size))};
+	auto const cascades{gfx::SunShadowsInfo(sunCascades.State(), static_cast<int>(scene.shadow_size))};
 	std::string text{std::format("triangles: {}\n{}{}{} instanced:{} +{} ={} ({} batches)\n", to_string(static_cast<int>(m_geometry.primitives_count()), 7),
 	                             line("vehicles:  ", colour.dynamics, shadowstats.dynamics), line("models:    ", colour.models, shadowstats.models),
 	                             line("drawcalls: ", colour.drawcalls, shadowstats.drawcalls), to_string(colour.instances, 7), to_string(shadowstats.instances, 7),
@@ -208,7 +208,7 @@ void vulkan14_renderer::draw_debug_sun_shadows()
 {
 	ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
 	ImGui::Checkbox("the textures without translucent texels drawn without the alpha test (also in the depth prepass)", &m_shadowskipalphatest);
-	gfx::SunShadowsPanel(sunCascades.state, static_cast<int>(m_context->scene.shadow_size));
+	gfx::SunShadowsPanel(sunCascades.State(), static_cast<int>(m_context->scene.shadow_size));
 }
 
 void vulkan14_renderer::draw_debug_sky()

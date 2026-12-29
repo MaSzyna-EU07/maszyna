@@ -168,7 +168,7 @@ std::vector<std::optional<double>> valuesOf(std::vector<std::vector<Carried>> co
 {
 	std::vector<std::optional<double>> values;
 	for (auto const &ways : Found)
-		values.push_back(ways.empty() ? std::nullopt : std::optional<double>{Value(ways.front())});
+		values.push_back(ways.empty() ? std::nullopt : std::optional{Value(ways.front())});
 	return values;
 }
 

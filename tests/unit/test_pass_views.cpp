@@ -215,8 +215,8 @@ TEST_CASE("sun cascades: a far one keeps its map while it holds the slice, the n
 	// the maps kept in a frame are those which weren't drawn
 	cascades.Begin({0.f, 12.f, 60.f, 150.f}, glm::dvec3{0.0}, {});
 	cascades.Drawn(0, 13, true);
-	CHECK_FALSE(cascades.state.kept[0]);
-	CHECK(cascades.state.kept[1]);
+	CHECK_FALSE(cascades.State().kept[0]);
+	CHECK(cascades.State().kept[1]);
 }
 
 TEST_CASE("sun cascades: a map in parts is taken from its scenery where the vehicles are and were") {

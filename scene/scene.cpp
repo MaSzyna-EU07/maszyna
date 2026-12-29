@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "world/worldcache.h"
 #include "world/worldgeometry.h"
 #include "world/worldtiles.h"
 #include "world/worldimport.h"
@@ -2782,7 +2783,7 @@ writeShapeBlocks( std::map<section_key, std::unique_ptr<basic_section>> const &S
     }
     if( auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, blocks, names.names, Engine, Source ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } } ) };
         false == error.empty() ) {
         ErrorLog( "Bad shape cache: \"" + Filename + "\" couldn't be written: " + error );
@@ -3202,7 +3203,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     std::string shared;
     auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &table, &order, &head, &pack ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, table, order, head, pack ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } }, shared ) };
     if( false == packer.Failure().empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
@@ -3338,7 +3339,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     std::string shared;
     if( auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &surfaces, &Terrain, &names, Engine, &summary ]( std::ostream &Output ) {
         if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, 0, summary ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } }, shared ) };
         false == error.empty() ) {
         ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );

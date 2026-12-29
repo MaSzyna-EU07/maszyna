@@ -65,7 +65,7 @@ double consist_length(TDynamicObject const &Vehicle)
 }
 
 // true if the vehicle on the fork of a bay heads for the bay
-bool heads_for_bay(TDynamicObject &Vehicle, TTrack *Track)
+bool heads_for_bay(TDynamicObject const &Vehicle, TTrack const *Track)
 {
 	return Track->m_busroute != 0 && std::abs(Vehicle.RouteWish(Track)) == Track->m_busroute;
 }
@@ -144,7 +144,7 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 	auto *track{m_paths.beside};
 	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
 	{
-		for (auto *vehicle : track->Dynamics)
+		for (auto const *vehicle : track->Dynamics)
 		{
 			if (vehicle != nullptr && false == heads_for_bay(*vehicle, track))
 				judge({reach + track->Length() - vehicle->RaTranslationGet() - vehicle->FrontOverhang(), std::abs(vehicle->physics->V())});
@@ -167,7 +167,7 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 // receives where it is from the start of that part, so less than 0
 TDynamicObject const *stop::bus_on_fork(double &Along) const
 {
-	for (auto *vehicle : m_paths.fork->Dynamics)
+	for (auto const *vehicle : m_paths.fork->Dynamics)
 	{
 		if (vehicle == nullptr || false == driven(*vehicle) || false == heads_for_bay(*vehicle, m_paths.fork))
 			continue;
@@ -219,7 +219,7 @@ TDynamicObject const *stop::next_bus(double &Left) const
 	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
 	{
 		TDynamicObject const *next{nullptr};
-		for (auto *vehicle : track->Dynamics)
+		for (auto const *vehicle : track->Dynamics)
 		{
 			if (vehicle != nullptr && driven(*vehicle) && heads_for_bay(*vehicle, m_paths.fork) && (next == nullptr || vehicle->RaTranslationGet() > next->RaTranslationGet()))
 				next = vehicle;
@@ -244,7 +244,7 @@ double stop::taken_length() const
 		if (vehicle != nullptr)
 			taken += vehicle->physics->Dim.L + bus_gap;
 	}
-	for (auto *vehicle : m_paths.fork->Dynamics)
+	for (auto const *vehicle : m_paths.fork->Dynamics)
 	{
 		if (vehicle != nullptr && heads_for_bay(*vehicle, m_paths.fork))
 			taken += vehicle->physics->Dim.L + bus_gap;
