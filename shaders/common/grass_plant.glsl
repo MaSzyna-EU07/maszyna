@@ -176,7 +176,7 @@ float snow_over(vec3 root)
 	vec3 world = mat3(inv_view) * (modelview * vec4(root, 1.0)).xyz;
 	vec3 mapped = mat3(sky_occlusion_frame) * world;
 	vec2 place = mapped.xz;
-	// past the maps, and where they aren't worked out yet: as on the open flat ground
+	// from where the surface has sunk into the ground whole, and where the maps aren't worked out yet: as on the open flat ground
 	if (snow_edge(place) <= 0.0)
 		return open;
 	int side = int(sky_occlusion_params.y + 0.5);

@@ -1,5 +1,6 @@
 // where the surface of the drifts (snow_surface.vert, snow_surface.frag) is drawn over the ground, which the grass (grass_plant.glsl) goes by as well. a
-// place is relative to the camera of the pass, m across the ground, in the axes of the maps. needs snow.glsl (its noise)
+// place is relative to the camera of the pass, m across the ground, in the axes of the maps. needs common.glsl
+// and snow.glsl (its noise)
 
 // how much of the snow the surface lies on: towards the edge of the maps it sinks into the ground, and the thin snow is left to the
 // surfaces under it the farther the more, so the two don't fight over the depth
