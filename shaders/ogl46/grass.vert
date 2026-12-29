@@ -31,7 +31,7 @@ layout(location = 19) uniform vec4 grass_dry[4];
 // gfx.grass.shade, the blades shaded by the sward
 layout(location = 23) uniform vec4 grass_season;
 // the plants of the kinds: colour of the head (linear rgb) and the archetype; length, width, droop and awns of the head;
-// translucency, sheen; the distances of the kind (as grass_lod) and the power of the share its blades grow wider by
+// translucency, sheen, how far the grass is dormant (gfx.grass.winter); the distances of the kind (as grass_lod) and the power of the share its blades grow wider by
 layout(location = 24) uniform vec4 grass_head[4];
 layout(location = 28) uniform vec4 grass_headshape[4];
 layout(location = 32) uniform vec4 grass_light[4];

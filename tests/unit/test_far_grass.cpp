@@ -27,6 +27,12 @@ glm::vec4 texel(std::vector<float> const &table, int const width, int const colu
 	return glm::vec4{table[at], table[at + 1], table[at + 2], table[at + 3]};
 }
 
+// the colour of a field of the kind on a day of the year, with gfx.grass.winter
+glm::vec3 coloured(gfx::grass_kind const &kind, int const day) {
+	auto const season{gfx::GrassSeason(day)};
+	return gfx::FarGrassColour(kind, season, gfx::GrassDormancy(season));
+}
+
 // a chunk of 2 x 2 grass samples painted full with a meadow and a crop, on a summer day
 struct meadow_and_crop {
 	gfx::far_grass_paint paint;
@@ -53,8 +59,8 @@ struct meadow_and_crop {
 
 TEST_CASE("far grass: a meadow is green in summer and turns to its dry colour in winter") {
 	auto const kind{meadow()};
-	auto const summer{gfx::FarGrassColour(kind, gfx::GrassSeason(180))};
-	auto const winter{gfx::FarGrassColour(kind, gfx::GrassSeason(20))};
+	auto const summer{coloured(kind, 180)};
+	auto const winter{coloured(kind, 20)};
 	CHECK(summer.g > summer.r);
 	CHECK(winter.r > winter.g * 0.9f);
 	// between the roots and the tips, nearer the tips
@@ -63,8 +69,41 @@ TEST_CASE("far grass: a meadow is green in summer and turns to its dry colour in
 	// a kind which doesn't follow the seasons keeps its colour
 	auto evergreen{kind};
 	evergreen.seasonal = 0.f;
-	auto const kept{gfx::FarGrassColour(evergreen, gfx::GrassSeason(20))};
-	CHECK(kept.g == doctest::Approx(gfx::FarGrassColour(evergreen, gfx::GrassSeason(200)).g));
+	auto const kept{coloured(evergreen, 20)};
+	CHECK(kept.g == doctest::Approx(coloured(evergreen, 200).g));
+}
+
+TEST_CASE("far grass: dormant from the late autumn till the early spring") {
+	for (int const day : {1, 20, 65, 330, 345, 366}) {
+		CAPTURE(day);
+		CHECK(gfx::GrassDormancy(gfx::GrassSeason(day)) == doctest::Approx(1.f));
+	}
+	for (int const day : {110, 135, 180, 240, 275}) {
+		CAPTURE(day);
+		CHECK(gfx::GrassDormancy(gfx::GrassSeason(day)) == doctest::Approx(0.f));
+	}
+	auto const kind{meadow()};
+	auto const winter{coloured(kind, 20)};
+	// without gfx.grass.winter it only dries out, as before
+	CHECK(gfx::FarGrassColour(kind, gfx::GrassSeason(20), 0.f).r > winter.r);
+	// a muddy green, darker than straw: four brown blades and a lush green one
+	auto const summer{coloured(kind, 180)};
+	CHECK(winter.r / winter.g > 1.5f * summer.r / summer.g);
+	auto const lush{glm::mix(kind.base, kind.tip * glm::mix(glm::vec3{1.f}, glm::vec3{1.08f, 1.22f, 0.85f}, 0.6f), 0.7f)};
+	auto const muddy{(winter - lush * 0.2f) / 0.8f};
+	CHECK(muddy.r > muddy.g * 1.15f);
+	CHECK(winter.g > winter.b);
+	CHECK(winter.r < kind.dry.r * 0.8f);
+	auto straw{kind};
+	straw.base = kind.dry * 0.45f;
+	straw.tip = kind.dry;
+	auto const dead{coloured(straw, 20)};
+	CHECK(winter.g / winter.r > dead.g / dead.r);
+	// the crops follow their own colours
+	auto crop{kind};
+	crop.archetype = 1;
+	crop.seasonal = 0.f;
+	CHECK(coloured(crop, 20).g == doctest::Approx(coloured(crop, 180).g));
 }
 
 TEST_CASE("far grass: the table keeps the layers and adds the kinds, their distances and the densities") {

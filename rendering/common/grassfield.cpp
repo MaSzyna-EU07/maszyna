@@ -77,7 +77,7 @@ struct chunk_kinds
 		Draw.lods = lods;
 	}
 
-	chunk_kinds(std::vector<gfx::grass_kind> const &Kinds, std::array<int, 4> const &Indices, glm::vec4 const &Frame)
+	chunk_kinds(std::vector<gfx::grass_kind> const &Kinds, std::array<int, 4> const &Indices, glm::vec4 const &Frame, float const Dormant)
 	{
 		for (auto const index : Indices)
 			if (index >= 0 && index < static_cast<int>(Kinds.size()) && GrassKindDrawn(Kinds[index], Global.gfx_grass_crops))
@@ -98,7 +98,7 @@ struct chunk_kinds
 			dry[i] = glm::vec4{kind.dry, kind.seasonal};
 			head[i] = glm::vec4{kind.head, static_cast<float>(kind.archetype)};
 			headshape[i] = glm::vec4{kind.head_length, kind.head_width, kind.head_droop, kind.awns};
-			light[i] = glm::vec4{kind.translucency, kind.sheen, 0.f, 0.f};
+			light[i] = glm::vec4{kind.translucency, kind.sheen, Dormant, 0.f};
 			lods[i] = GrassKindLod(kind, Frame, Global.gfx_grass_crops);
 			archetype[i] = kind.archetype;
 			share[static_cast<glm::length_t>(i)] = drawnDensity(kind) / densest;
@@ -378,7 +378,7 @@ grass_field::chunk_draw &grass_field::begin_chunk(std::uint64_t const Id, chunk 
 void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, function_ref<bool(scene::bounding_area const &)> const Visible)
 {
 	// the kinds of the chunk, the share of the blades of each against its densest, and the plants and the distances of each
-	chunk_kinds const kinds(m_kinds, Chunk.kinds, m_frame.lod);
+	chunk_kinds const kinds(m_kinds, Chunk.kinds, m_frame.lod, Global.grassWinter ? GrassDormancy(glm::vec3{m_frame.season}) : 0.f);
 	if (kinds.densest <= 0.f)
 		return;
 	auto const tallest{kinds.tallest + blade_reach};

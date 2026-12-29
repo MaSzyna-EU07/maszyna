@@ -1686,6 +1686,12 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **The grass is brown and muddy green in winter, with some lush blades in it** (#NNN). From the late autumn till the early
+  spring (it comes in over October and November and goes in March) four blades in five are brown or, where they dried out
+  less, a muddy green, and every fifth stays a lush green; before, all of them turned the colour of straw. The ground
+  beyond the blades (`gfx.grass.far`) has the colour of both. The grass of the terrain and the blades on the ground of the older
+  sceneries (`gfx.grass.ground`) have it, the crops and the kinds which don't follow the seasons don't. Notices: players.
+  Needs: nothing; `gfx.grass.winter no` brings the old colours back.
 
 ## Editor
 

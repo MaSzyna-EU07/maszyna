@@ -25,6 +25,11 @@ namespace gfx
 // fresh in May, drying out from August, the dry grass lying lower towards winter
 glm::vec3 GrassSeason(int const Yearday);
 
+// how far the grass is dormant at the time of the year Season (as GrassSeason()), 0..1: from the late autumn (it starts in
+// October, whole by the middle of November) till the early spring (gone at the start of April). a share of the blades
+// (GRASS_LUSH) keeps its lush green then, the rest turns brown and muddy green, as grass_plant.glsl has them
+float GrassDormancy(glm::vec3 const &Season);
+
 // the distances of the grass of a frame (as grass_field::frame_draw::lod: where it thins out, where it fades, where it ends) by
 // gfx.grass.distance and gfx.grass.fadedistance
 glm::vec4 GrassFrameLod(float const Distance, float const FadeDistance);
@@ -41,8 +46,9 @@ bool GrassKindIsCrop(gfx::grass_kind const &Kind);
 bool GrassKindDrawn(gfx::grass_kind const &Kind, float const Crops);
 
 // the colour of a field of the kind seen from afar (linear rgb), at the time of the year Season (as GrassSeason()): the tops of
-// the blades over their roots, dried out and greened up as the blades of grass_plant.glsl are on average, the heads of a crop
-glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season);
+// the blades over their roots, dried out and greened up as the blades of grass_plant.glsl are on average, the heads of a crop.
+// Dormant: GrassDormancy(), 0 without gfx.grass.winter
+glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season, float const Dormant);
 
 // the share of the colour of a field of blades of grass seen from afar which gfx.grass.shade leaves: what a blade reflects of
 // the colour of its kind and the shade of the sward at the height the field is seen at, as grass_plant.glsl has them
@@ -67,6 +73,7 @@ far_grass_paint FarGrassPaint(int const Samples, std::uint8_t const *Density, st
 struct far_grass_frame
 {
 	glm::vec3 season{0.f}; // GrassSeason()
+	float dormant{0.f}; // GrassDormancy(), 0 without gfx.grass.winter
 	glm::vec4 lod{0.f}; // of the grass of the frame, as grass_field::frame_draw::lod
 	float crops{1.f}; // gfx.grass.crops
 	float density{1.f}; // gfx.grass.density
