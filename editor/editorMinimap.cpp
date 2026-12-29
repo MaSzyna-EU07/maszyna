@@ -230,12 +230,12 @@ bool editor_minimap::controls(bool const Placed)
 		return false;
 	if (layers.empty())
 	{
-		ImGui::TextWrapped("%s", STR_C("No map layers: the map comes from the map lines of editor/foreign_sources.txt (OpenStreetMap, topographic maps). Put the file in the folder of the simulator and reload the sources in the orthophoto settings."));
+		ImGui::TextWrapped("%s", STR_C("No map layers: the map comes from the map lines of editor/foreign_sources.txt (OpenStreetMap, topographic maps). Put the file in the folder of the simulator and reload the sources in External data (GeoTools)."));
 		return false;
 	}
 	if (false == Placed)
 	{
-		ImGui::TextWrapped("%s", STR_C("The scenery has no place on the map: set its origin in PUWG 1992 in the orthophoto settings."));
+		ImGui::TextWrapped("%s", STR_C("The scenery has no place on the map: show where it lies in External data (GeoTools)."));
 		return false;
 	}
 	// the layer: the one picked, at first the Polish topographic maps of geoportal.gov.pl (topo_pl), else OpenStreetMap,

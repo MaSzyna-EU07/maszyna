@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <format>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -27,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <charconv>
 #include <sstream>
@@ -36,11 +38,16 @@ namespace
 
 namespace fs = std::filesystem;
 
+static_assert(editor_sheets::square_side == editor_nmt::square_size, "the sheets are listed for the squares made of them");
+
 // the model at 1 m of the WCS service of geoportal.gov.pl; the name of the model is read from its capabilities
 char const *const service{"https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WCS/DigitalTerrainModelFormatTIFF"};
 char const *const fallback_coverage{"DTM_PL-KRON86-NH_TIFF"};
 char const *const game_cache_folder{"editor/cache/nmt/grid1"}; // in the game folder: older builds kept the squares there
-int constexpr worker_count{2}; // the service is quick, but isn't to be hammered
+int constexpr worker_count{4};
+int constexpr area_worker_count{3}; // of them for the download area at most: one is always there for the terrain asked for
+int constexpr area_block{4}; // squares a side fetched with one request, 2002 pixels of the 4096 the service gives at most
+std::size_t constexpr grids_kept{4}; // sheets of the survey in the memory, some 20 MB each
 int constexpr border{1}; // pixels of the neighbouring squares fetched around a square, so the heights interpolate across its edges
 float constexpr no_data{-1000.f}; // the model gives far lower values outside of the country
 double constexpr retry_after{15.0}; // s, a square the service didn't give is asked for again
@@ -56,6 +63,12 @@ fs::path cache_root()
 {
 	auto const root{user_cache_path("nmt")};
 	return root.empty() ? fs::path{game_cache_folder} : root / "grid1";
+}
+
+// a sheet of a year as it was downloaded
+fs::path sheet_file(std::string_view const Name)
+{
+	return cache_root().parent_path() / "sheets" / Name;
 }
 
 bool read_file(fs::path const &Path, std::vector<std::uint8_t> &Out)
@@ -202,6 +215,28 @@ bool read_asc_header(std::string const &Text, std::map<std::string, double, std:
 	       (Header.contains("yllcorner") || Header.contains("yllcenter"));
 }
 
+// the answer of the service for a place it has no model of
+bool outside_model(std::vector<std::uint8_t> const &Data)
+{
+	std::string const text(Data.begin(), Data.end());
+	return text.find("outside requested coverage") != std::string::npos;
+}
+
+// what the square has no height for from another one of the place, its nearest pixel; they may be of different pixels
+template <typename Square> void fill_missing(Square &Out, Square const &Base)
+{
+	for (int row = 0; row < Out.height; ++row)
+		for (int column = 0; column < Out.width; ++column)
+		{
+			auto &height{Out.heights[static_cast<std::size_t>(row) * Out.width + column]};
+			if (height > no_data)
+				continue;
+			auto const x{std::clamp(static_cast<int>((Out.east + (column + 0.5) * Out.pixel - Base.east) / Base.pixel), 0, Base.width - 1)};
+			auto const y{std::clamp(static_cast<int>((Base.north - Out.north + (row + 0.5) * Out.pixel) / Base.pixel), 0, Base.height - 1)};
+			height = Base.heights[static_cast<std::size_t>(y) * Base.width + x];
+		}
+}
+
 // where the model of GUGiK has nothing (outside Poland): the heights of the other countries and the world-wide ones
 // (editor_foreign), into a copy of the square; the square as it was when they have nothing either
 template <typename Square>
@@ -292,6 +327,7 @@ void editor_nmt::place(double const North, double const East)
 	if (false == m_local.folder.empty() && (m_local.indexed_north != North || m_local.indexed_east != East))
 	{
 		index_sheets();
+		++m_model.count;
 		m_queue.clear();
 		m_queued.clear();
 		m_squares.clear();
@@ -310,12 +346,21 @@ void editor_nmt::local(std::string_view const Folder, double const Correction)
 		m_local.status.clear();
 		if (false == m_local.folder.empty())
 			index_sheets();
+		++m_model.count;
 		m_queue.clear();
 		m_queued.clear();
 		m_squares.clear();
 	}
 	std::scoped_lock lock{m_sheetmutex};
 	m_sheetheights.clear();
+}
+
+bool editor_nmt::from_folder(glm::dvec2 const &Min, glm::dvec2 const &Max) const
+{
+	std::scoped_lock lock{m_mutex};
+	glm::dvec2 const low{m_east - Max.x, m_north + Min.y};
+	glm::dvec2 const high{m_east - Min.x, m_north + Max.y};
+	return std::ranges::any_of(m_local.sheets, [&low, &high](sheet const &Item) { return Item.high_east > low.x && Item.low_east < high.x && Item.high_north > low.y && Item.low_north < high.y; });
 }
 
 std::string editor_nmt::local_status() const
@@ -627,20 +672,26 @@ template <typename Square, typename Sheet> bool fillFrom(Square &Out, std::vecto
 
 } // namespace
 
+std::vector<editor_nmt::sheet> editor_nmt::folder_sheets(key const &Key) const
+{
+	auto const low_east{Key.first * square_size - border};
+	auto const low_north{Key.second * square_size - border};
+	auto const high_east{low_east + square_size + 2 * border};
+	auto const high_north{low_north + square_size + 2 * border};
+	std::vector<sheet> result;
+	std::scoped_lock lock{m_mutex};
+	std::ranges::copy_if(m_local.sheets, std::back_inserter(result),
+	                     [&](sheet const &Item) { return Item.high_east > low_east && Item.low_east < high_east && Item.high_north > low_north && Item.low_north < high_north; });
+	return result;
+}
+
 std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool &Missing)
 {
-	std::vector<sheet> sheets;
+	auto const sheets{folder_sheets(Key)};
 	double correction;
 	{
 		std::scoped_lock lock{m_mutex};
 		correction = m_local.correction;
-		auto const low_east{Key.first * square_size - border};
-		auto const low_north{Key.second * square_size - border};
-		auto const high_east{low_east + square_size + 2 * border};
-		auto const high_north{low_north + square_size + 2 * border};
-		for (auto const &item : m_local.sheets)
-			if (item.high_east > low_east && item.low_east < high_east && item.high_north > low_north && item.low_north < high_north)
-				sheets.push_back(item);
 	}
 	Missing = true;
 	if (sheets.empty())
@@ -772,19 +823,11 @@ std::filesystem::path editor_nmt::file_of(key const &Key) const
 
 void editor_nmt::prefetch(std::vector<glm::dvec2> const &Polygon)
 {
-	std::vector<key> keys;
-	if (can_download())
-		for (auto const &square : geometry::squares_in(Polygon, square_size))
-			keys.emplace_back(square);
+	auto const squares{can_download() ? geometry::squares_in(Polygon, square_size) : std::vector<key>{}};
 	{
 		std::scoped_lock lock{m_mutex};
-		m_prefetch.squares = std::move(keys);
-		m_prefetch.next = 0;
-		m_prefetch.again.clear();
-		m_prefetch.cached.clear();
-		m_prefetch.failed.clear();
-		++m_prefetch.generation;
-		if (false == m_prefetch.squares.empty())
+		m_prefetch.squares.set(squares);
+		if (false == squares.empty())
 			start_workers();
 	}
 	m_wake.notify_all();
@@ -799,10 +842,25 @@ void editor_nmt::prefetch_paused(bool const Paused)
 	m_wake.notify_all();
 }
 
-editor_nmt::prefetch_state editor_nmt::prefetched() const
+void editor_nmt::prefetch_focus(glm::dvec2 const &Puwg)
 {
 	std::scoped_lock lock{m_mutex};
-	return {static_cast<int>(m_prefetch.cached.size()), static_cast<int>(m_prefetch.squares.size()), static_cast<int>(m_prefetch.failed.size())};
+	m_prefetch.focus = key_of(Puwg.x, Puwg.y);
+}
+
+void editor_nmt::prefetch_retry()
+{
+	{
+		std::scoped_lock lock{m_mutex};
+		m_prefetch.squares.retry();
+	}
+	m_wake.notify_all();
+}
+
+editor_download::progress editor_nmt::prefetched() const
+{
+	std::scoped_lock lock{m_mutex};
+	return m_prefetch.squares.state(seconds());
 }
 
 std::size_t editor_nmt::waiting() const
@@ -867,104 +925,449 @@ void editor_nmt::clear()
 	m_squares.clear();
 }
 
-// waits for a square to fetch: one asked for, or one of the download area while none is. false: the end of the work
-bool editor_nmt::next_square(key &Square, bool &Prefetching, std::uint32_t &Generation)
+// waits for something to do: a square asked for, or squares of the download area while none is. false: the end of the work
+bool editor_nmt::next(key &Square, editor_download::ticket &Area)
 {
 	std::unique_lock lock{m_mutex};
-	auto const prefetchable = [this]() { return false == m_prefetch.paused && (false == m_prefetch.again.empty() || m_prefetch.next < m_prefetch.squares.size()); };
-	m_wake.wait(lock, [this, &prefetchable]() { return m_stop || false == m_queue.empty() || prefetchable(); });
-	if (m_stop)
-		return false;
-	Prefetching = m_queue.empty();
-	if (false == Prefetching)
+	auto const area_ready = [this]() {
+		return false == m_prefetch.paused && m_prefetch.workers < area_worker_count && (m_model.name.empty() || m_model.survey != nullptr) && m_prefetch.squares.ready(seconds());
+	};
+	Area.squares.clear();
+	while (false == m_stop)
 	{
-		Square = m_queue.front();
-		m_queue.pop_front();
-		return true;
+		if (false == m_queue.empty())
+		{
+			Square = m_queue.front();
+			m_queue.pop_front();
+			return true;
+		}
+		if (area_ready())
+			// of a survey each square by itself: they come of its sheets, not of one request
+			Area = m_prefetch.squares.take(m_prefetch.focus, m_model.name.empty() ? area_block : 1, seconds());
+		if (false == Area.squares.empty())
+		{
+			++m_prefetch.workers;
+			return true;
+		}
+		// looked at every second also with nobody waking it: the squares which failed come up again with time
+		m_wake.wait_for(lock, std::chrono::seconds(1));
 	}
-	// a square of the download area, while none is asked for; one broken off before first
-	if (false == m_prefetch.again.empty())
-	{
-		Square = m_prefetch.again.front();
-		m_prefetch.again.pop_front();
-	}
-	else
-		Square = m_prefetch.squares[m_prefetch.next++];
-	Generation = m_prefetch.generation;
-	return true;
-}
-
-// a square of the download area put into the disk cache only, the file there not read
-void editor_nmt::prefetch_square(key const &Square, std::uint32_t const Generation)
-{
-	std::error_code fault;
-	std::string error;
-	bool yielded{false};
-	auto const ok{fs::exists(file_of(Square), fault) || false == fetch(Square, error, &yielded)->failed};
-	std::scoped_lock lock{m_mutex};
-	if (Generation != m_prefetch.generation)
-		return;
-	if (yielded)
-		m_prefetch.again.push_back(Square);
-	else
-		(ok ? m_prefetch.cached : m_prefetch.failed).insert(Square);
+	return false;
 }
 
 void editor_nmt::work()
 {
+	editor_http::client client{editor_http::geoportal_answer};
 	key square;
-	bool prefetching{false};
-	std::uint32_t generation{0};
-	while (next_square(square, prefetching, generation))
+	editor_download::ticket area;
+	while (next(square, area))
 	{
-		if (prefetching)
+		if (area.squares.empty())
 		{
-			prefetch_square(square, generation);
+			fetch_asked(client, square);
 			continue;
 		}
-		std::string error;
-		auto fetched{fetch(square, error)};
-		{
-			auto const pixels{static_cast<int>(square_size) + 2 * border};
-			fetched = fill_foreign(fetched, square.first * square_size - border, square.second * square_size - border + pixels, pixels, error, [this]() {
-				std::scoped_lock lock{m_mutex};
-				return m_stop;
-			});
-		}
+		fetch_area(client, area);
 		{
 			std::scoped_lock lock{m_mutex};
-			if (false == m_queued.contains(square))
-				continue; // cleared meanwhile
-			m_queued.erase(square);
-			m_squares[square] = std::move(fetched);
+			--m_prefetch.workers;
 		}
+		m_wake.notify_all();
 	}
 }
 
-std::shared_ptr<editor_nmt::square const> editor_nmt::fetch(key const &Key, std::string &Error, bool *Yielded)
+editor_nmt::model editor_nmt::chosen() const
 {
-	bool folder;
-	{
+	std::scoped_lock lock{m_mutex};
+	return m_model;
+}
+
+// a square asked for: into the memory
+void editor_nmt::fetch_asked(editor_http::client &Client, key const &Key)
+{
+	auto const count{chosen().count};
+	// another survey or another folder chosen meanwhile: given up
+	auto const superseded = [this, count]() {
 		std::scoped_lock lock{m_mutex};
-		folder = false == m_local.sheets.empty();
+		return m_stop || count != m_model.count;
+	};
+	auto fetched{fetch(Client, Key, superseded)};
+	if (superseded())
+		return;
+	auto const pixels{static_cast<int>(square_size) + 2 * border};
+	std::string error;
+	fetched = fill_foreign(fetched, Key.first * square_size - border, Key.second * square_size - border + pixels, pixels, error, superseded);
+	std::scoped_lock lock{m_mutex};
+	if (count != m_model.count || false == m_queued.contains(Key))
+		return; // cleared meanwhile
+	m_queued.erase(Key);
+	m_squares[Key] = std::move(fetched);
+}
+
+// squares of the download area put into the disk cache only, the files there not read
+void editor_nmt::fetch_area(editor_http::client &Client, editor_download::ticket const &Ticket)
+{
+	// given up as soon as another area is drawn, or none is to be downloaded any more
+	auto const stop = [this, &Ticket]() {
+		std::scoped_lock lock{m_mutex};
+		return m_stop || Ticket.generation != m_prefetch.squares.generation();
+	};
+	auto const model{chosen()};
+	std::vector<key> missing;
+	for (auto const &key : Ticket.squares)
+	{
+		std::error_code fault;
+		if (fs::exists(stored_file(model, key), fault))
+		{
+			std::scoped_lock lock{m_mutex};
+			m_prefetch.squares.report(Ticket, key, editor_download::outcome::stored, seconds());
+		}
+		else if (false == model.name.empty() || fs::exists(fs::path{game_cache_folder} / file_of(key).filename(), fault) || false == folder_sheets(key).empty())
+			fetch_area_square(Client, Ticket, key, stop); // of the sheets, or kept by an older build: moved
+		else
+			missing.push_back(key);
 	}
-	if (false == folder)
-		return fetch_service(Key, Error, Yielded);
-	bool missing;
+	if (missing.size() > 1)
+	{
+		std::string error;
+		auto const result{fetch_block(Client, missing, error, stop)};
+		if (stop())
+			return;
+		if (result != block::outside)
+		{
+			std::scoped_lock lock{m_mutex};
+			for (auto const &key : missing)
+				m_prefetch.squares.report(Ticket, key, result == block::stored ? editor_download::outcome::stored : editor_download::outcome::failed, seconds(), error);
+			if (result == block::failed)
+				m_prefetch.squares.request_failed(Ticket, seconds());
+			return;
+		}
+	}
+	// one, or some of them outside of the model: each on its own, to tell which
+	for (auto const &key : missing)
+	{
+		if (stop())
+			return;
+		fetch_area_square(Client, Ticket, key, stop);
+	}
+}
+
+void editor_nmt::fetch_area_square(editor_http::client &Client, editor_download::ticket const &Ticket, key const &Key, editor_http::stop_check const &Stop)
+{
+	using enum editor_download::outcome;
+	auto const square{fetch(Client, Key, Stop)};
+	if (Stop())
+		return;
+	std::scoped_lock lock{m_mutex};
+	if (false == square->failed)
+		m_prefetch.squares.report(Ticket, Key, stored, seconds());
+	else if (square->outside)
+		m_prefetch.squares.report(Ticket, Key, nothing, seconds());
+	else
+	{
+		m_prefetch.squares.report(Ticket, Key, failed, seconds(), square->error);
+		m_prefetch.squares.request_failed(Ticket, seconds());
+	}
+}
+
+editor_nmt::block editor_nmt::fetch_block(editor_http::client &Client, std::vector<key> const &Squares, std::string &Error, editor_http::stop_check const &Stop)
+{
+	auto low{Squares.front()};
+	auto high{low};
+	for (auto const &[east, north] : Squares)
+	{
+		low = {std::min(low.first, east), std::min(low.second, north)};
+		high = {std::max(high.first, east), std::max(high.second, north)};
+	}
+	auto constexpr side{static_cast<int>(square_size)};
+	auto constexpr pixels{side + 2 * border};
+	glm::ivec2 const size{(high.first - low.first + 1) * side + 2 * border, (high.second - low.second + 1) * side + 2 * border};
+	std::vector<std::uint8_t> data;
+	square whole;
+	if (auto const came{download(Client, {low.first * side - border, low.second * side - border}, size, data, Error, Stop) && editor_geotiff::read(data, whole, no_data - 1.f)};
+	    false == came || whole.width != size.x || whole.height != size.y)
+	{
+		if (outside_model(data))
+			return block::outside;
+		if (Error.empty())
+			Error = STRN("The service gave no terrain model");
+		if (false == Stop())
+			WriteLog(std::format("Editor: NMT squares from {},{} not fetched: {}", low.first, low.second, Error), logtype::generic);
+		return block::failed;
+	}
+	// the rows go from the north
+	for (auto const &key : Squares)
+		if (false == write_file(file_of(key), editor_geotiff::write(whole, (key.first - low.first) * side, (high.second - key.second) * side, pixels)))
+		{
+			Error = editor_download::not_written;
+			return block::failed;
+		}
+	return block::stored;
+}
+
+// the sheets of the folder where they lie, else the model chosen; the edge of the sheets filled from it
+std::shared_ptr<editor_nmt::square const> editor_nmt::fetch(editor_http::client &Client, key const &Key, editor_http::stop_check const &Stop)
+{
+	bool missing{true};
 	auto local{fetch_local(Key, missing)};
 	if (local == nullptr)
-		return fetch_service(Key, Error, Yielded);
+		return fetch_model(Client, Key, Stop);
 	if (missing)
-	{
-		// the edge of the sheets: the rest of the square from the service
-		auto const serviceResult{fetch_service(Key, Error, Yielded)};
-		auto const matching{false == serviceResult->failed && serviceResult->width == local->width && serviceResult->height == local->height && std::abs(serviceResult->east - local->east) < 0.01 && std::abs(serviceResult->north - local->north) < 0.01};
-		for (std::size_t i = 0; matching && i < local->heights.size(); ++i)
-			if (local->heights[i] <= no_data)
-				local->heights[i] = serviceResult->heights[i];
-		Error.clear();
-	}
+		if (auto const rest{fetch_model(Client, Key, Stop)}; false == rest->failed)
+			fill_missing(*local, *rest);
 	return local;
+}
+
+std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_model(editor_http::client &Client, key const &Key, editor_http::stop_check const &Stop)
+{
+	auto const model{chosen()};
+	return model.name.empty() ? fetch_service(Client, Key, Stop) : fetch_survey(Client, model, Key, Stop);
+}
+
+void editor_nmt::survey(std::string_view const Name, std::shared_ptr<editor_sheets::survey const> const &Survey)
+{
+	survey_sheets sheets;
+	if (Survey != nullptr)
+		for (auto const &item : Survey->sheets)
+		{
+			std::error_code fault;
+			sheets.states[item.file()] = fs::exists(sheet_file(item.file()), fault) ? sheet_state::stored : sheet_state::waiting;
+		}
+	{
+		std::scoped_lock lock{m_mutex};
+		++m_model.count;
+		m_model.name = Name;
+		m_model.survey = Survey;
+		// the locks stay: a worker may hold one
+		m_survey.states = std::move(sheets.states);
+		m_survey.grids.clear();
+		m_queue.clear();
+		m_queued.clear();
+		m_squares.clear();
+	}
+	m_wake.notify_all();
+}
+
+std::map<std::string, editor_nmt::sheet_state, std::less<>> editor_nmt::sheets() const
+{
+	std::scoped_lock lock{m_mutex};
+	return m_survey.states;
+}
+
+void editor_nmt::note_sheet(std::string_view const File, sheet_state const State)
+{
+	std::scoped_lock lock{m_mutex};
+	if (auto const found{m_survey.states.find(File)}; found != m_survey.states.end())
+		found->second = State;
+}
+
+std::filesystem::path editor_nmt::stored_file(model const &Model, key const &Key) const
+{
+	auto const file{file_of(Key)};
+	return Model.name.empty() ? file : cache_root().parent_path() / ("year_" + Model.name) / file.filename();
+}
+
+namespace
+{
+
+// the height between the middles of the pixels, as editor_nmt::height() has it; none where the model has no data
+template <typename Square> std::optional<double> height_between(Square const &Grid, glm::dvec2 const &At)
+{
+	auto const column{std::clamp((At.x - Grid.east) / Grid.pixel - 0.5, 0.0, Grid.width - 1.001)};
+	auto const row{std::clamp((Grid.north - At.y) / Grid.pixel - 0.5, 0.0, Grid.height - 1.001)};
+	auto const c{static_cast<int>(column)};
+	auto const r{static_cast<int>(row)};
+	auto const value = [&Grid, c, r](int const Dc, int const Dr) { return static_cast<double>(Grid.heights[static_cast<std::size_t>(r + Dr) * Grid.width + c + Dc]); };
+	if (std::min({value(0, 0), value(1, 0), value(0, 1), value(1, 1)}) <= no_data)
+		return std::nullopt;
+	return std::lerp(std::lerp(value(0, 0), value(1, 0), column - c), std::lerp(value(0, 1), value(1, 1), column - c), row - r);
+}
+
+} // namespace
+
+std::string editor_nmt::survey_name() const
+{
+	return chosen().name;
+}
+
+std::optional<bool> editor_nmt::service_ground(std::vector<glm::dvec3> const &Points) const
+{
+	double north{0.0};
+	double east{0.0};
+	{
+		std::scoped_lock lock{m_mutex};
+		north = m_north;
+		east = m_east;
+	}
+	std::map<key, square> squares;
+	double least{std::numeric_limits<double>::max()};
+	double most{std::numeric_limits<double>::lowest()};
+	for (auto const &point : Points)
+	{
+		glm::dvec2 const at{east - point.x, north + point.z};
+		auto const own{key_of(at.x, at.y)};
+		auto const [found, fresh]{squares.try_emplace(own)};
+		auto &grid{found->second};
+		if (std::vector<std::uint8_t> data; fresh && (false == read_file(file_of(own), data) || false == editor_geotiff::read(data, grid, no_data - 1.f)))
+			return std::nullopt;
+		auto const height{height_between(grid, at)};
+		if (false == height.has_value())
+			continue;
+		auto const difference{point.y - *height};
+		least = std::min(least, difference);
+		most = std::max(most, difference);
+	}
+	// no point with the ground of the service under it
+	if (least > most)
+		return std::nullopt;
+	// the heights are kept in the files in steps
+	double constexpr same{0.06};
+	return most - least < same;
+}
+
+std::shared_ptr<editor_sheets::grid const> editor_nmt::survey_sheet(editor_http::client &Client, editor_sheets::sheet const &Sheet, std::string &Error, editor_http::stop_check const &Stop)
+{
+	auto const file{Sheet.file()};
+	// the locks are never taken out of the map, so the one of the sheet stays where it is
+	auto const lock_of = [this, &file]() -> std::mutex & {
+		std::scoped_lock lock{m_mutex};
+		return m_survey.locks[file];
+	};
+	// another worker may be on it already: it's there then
+	std::scoped_lock reading{lock_of()};
+	{
+		std::scoped_lock lock{m_mutex};
+		if (auto const found{std::ranges::find(m_survey.grids, file, [](auto const &Entry) { return Entry.first; })}; found != m_survey.grids.end())
+			return found->second;
+	}
+	if (Stop())
+		return nullptr;
+	auto const path{sheet_file(file)};
+	auto result{std::make_shared<editor_sheets::grid>()};
+	std::vector<std::uint8_t> data;
+	auto const parse = [&data, &result]() { return editor_sheets::read({reinterpret_cast<char const *>(data.data()), data.size()}, *result); };
+	if (false == read_file(path, data) || false == parse())
+	{
+		note_sheet(file, sheet_state::running);
+		if (auto const came{Client.get(Sheet.url, data, Error, Stop)}; false == came || false == parse())
+		{
+			note_sheet(file, sheet_state::waiting);
+			if (Error.empty())
+				Error = STRN("The service gave no terrain model");
+			if (false == Stop())
+				WriteLog(std::format("Editor: NMT sheet {} not fetched: {}", file, Error), logtype::generic);
+			return nullptr;
+		}
+		write_file(path, data);
+	}
+	note_sheet(file, sheet_state::stored);
+	editor_sheets::place(Sheet, *result);
+	std::scoped_lock lock{m_mutex};
+	m_survey.grids.emplace_back(file, result);
+	if (m_survey.grids.size() > grids_kept)
+		m_survey.grids.pop_front();
+	return result;
+}
+
+// the sheets no other worker is downloading first, each looked at as its turn comes: waiting for the same one, they came one at a time
+void editor_nmt::free_sheet_first(editor_http::client &Client, model const &Model, std::vector<editor_sheets::sheet> &Needed, std::size_t const Index, editor_http::stop_check const &Stop)
+{
+	auto const states{sheets()};
+	auto const is = [&states](editor_sheets::sheet const &Sheet, sheet_state const State) {
+		auto const found{states.find(Sheet.file())};
+		return found != states.end() && found->second == State;
+	};
+	auto const turn{Needed.begin() + static_cast<std::ptrdiff_t>(Index)};
+	if (auto const free{std::find_if(turn, Needed.end(), [&is](editor_sheets::sheet const &Sheet) { return false == is(Sheet, sheet_state::running); })}; free != Needed.end())
+	{
+		std::iter_swap(turn, free);
+		return;
+	}
+	// all it needs is on its way to others: another one of the area meanwhile, rather than an idle wait. One which doesn't come is
+	// told of with the square which needs it
+	if (auto const other{std::ranges::find_if(Model.survey->sheets, [&is](editor_sheets::sheet const &Sheet) { return is(Sheet, sheet_state::waiting); })}; other != Model.survey->sheets.end())
+	{
+		std::string ignored;
+		survey_sheet(Client, *other, ignored, Stop);
+	}
+}
+
+namespace
+{
+
+// the heights the square has none for yet from the sheet
+template <typename Square> void lay_sheet(Square &Out, editor_sheets::sheet const &Sheet, editor_sheets::grid const &Grid)
+{
+	auto const lowered{Sheet.evrf ? editor_sheets::evrf_over_kron : 0.f};
+	for (int row = 0; row < Out.height; ++row)
+		for (int column = 0; column < Out.width; ++column)
+		{
+			auto &height{Out.heights[static_cast<std::size_t>(row) * Out.width + column]};
+			if (height > no_data)
+				continue;
+			// the values lie in the middles of the pixels
+			auto const at{editor_sheets::in_system(Sheet, {Out.east + (column + 0.5) * Out.pixel, Out.north - (row + 0.5) * Out.pixel})};
+			if (float value; Grid.at(at.x, at.y, value))
+				height = value - lowered;
+		}
+}
+
+// the square with no data, for the reason; asked for again after a while
+template <typename Square> std::shared_ptr<Square const> failed_square(std::shared_ptr<Square> const &Out, std::string_view const Error)
+{
+	Out->failed = true;
+	Out->error = Error;
+	Out->failed_at = seconds();
+	return Out;
+}
+
+} // namespace
+
+std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_survey(editor_http::client &Client, model const &Model, key const &Key, editor_http::stop_check const &Stop)
+{
+	auto result{std::make_shared<square>()};
+	auto const file{stored_file(Model, Key)};
+	if (std::vector<std::uint8_t> data; read_file(file, data) && editor_geotiff::read(data, *result, no_data - 1.f))
+		return result;
+	// as fine as the sheets are, a pixel of each neighbour around it
+	auto const cell{Model.survey != nullptr && Model.survey->cell <= 0.5 ? 0.5 : 1.0};
+	auto const pixels{static_cast<int>(square_size / cell) + 2 * border};
+	result->width = pixels;
+	result->height = pixels;
+	result->pixel = cell;
+	result->east = Key.first * square_size - border * cell;
+	result->north = (Key.second + 1) * square_size + border * cell;
+	result->heights.assign(static_cast<std::size_t>(pixels) * pixels, no_data - 1.f);
+	if (Model.survey == nullptr)
+		return failed_square(result, STRN("The index of the terrain sheets isn't read yet"));
+	// away from the area nobody knows what sheets there are: the ground of the service, not kept as the one of the year
+	if (false == std::ranges::binary_search(Model.survey->squares, Key))
+		return fetch_service(Client, Key, Stop);
+	glm::dvec2 const low{result->east, result->north - pixels * cell};
+	auto const high{low + glm::dvec2{pixels * cell}};
+	std::vector<editor_sheets::sheet> needed;
+	for (auto const *sheets : {&Model.survey->sheets, &Model.survey->beside})
+		std::ranges::copy_if(*sheets, std::back_inserter(needed), [&low, &high](editor_sheets::sheet const &Sheet) { return Sheet.touches(low, high); });
+	for (std::size_t i = 0; i < needed.size(); ++i)
+	{
+		free_sheet_first(Client, Model, needed, i, Stop);
+		std::string error;
+		auto const grid{survey_sheet(Client, needed[i], error, Stop)};
+		if (grid == nullptr)
+			return failed_square(result, error);
+		lay_sheet(*result, needed[i], *grid);
+	}
+	// what the sheets don't cover from the model of the service
+	if (std::ranges::any_of(result->heights, [](float const Value) { return Value <= no_data; }))
+	{
+		auto const base{fetch_service(Client, Key, Stop)};
+		if (base->failed && false == base->outside)
+			return failed_square(result, base->error);
+		if (false == base->failed)
+			fill_missing(*result, *base);
+	}
+	write_file(file, editor_geotiff::write(*result, 0, 0, pixels));
+	return result;
 }
 
 namespace
@@ -1006,45 +1409,34 @@ template <typename Square> bool readOld(fs::path const &File, Square &Out)
 	return true;
 }
 
-// the name of the model from the capabilities of the service; nothing when it didn't give them
-std::optional<std::string> askCoverage(editor_http::client &Client, editor_http::stop_check const &Stop)
-{
-	std::vector<std::uint8_t> capabilities;
-	if (std::string unused; false == Client.get(std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCapabilities", capabilities, unused, Stop))
-		return std::nullopt;
-	return coverage_of(std::string(capabilities.begin(), capabilities.end()));
-}
-
-// a few tries at the square, put into the file as well; Error tells why there's none
-template <typename Square>
-bool download(editor_http::client &Client, std::string const &Url, fs::path const &File, Square &Out, std::string &Error, editor_http::stop_check const &Stop)
-{
-	std::vector<std::uint8_t> data;
-	for (int attempt = 0; attempt < 3; ++attempt)
-	{
-		if (Client.get(Url, data, Error, Stop) && editor_geotiff::read(data, Out, no_data - 1.f))
-		{
-			write_file(File, data);
-			Error.clear();
-			return true;
-		}
-		if (Stop())
-			return false;
-		if (std::string const text(data.begin(), data.end()); text.find("outside requested coverage") != std::string::npos)
-		{
-			Error = STRN("The place lies outside of the terrain model of Poland: check the location of the scenery");
-			Out.outside = true;
-			return false;
-		}
-		if (Error.empty())
-			Error = STRN("The service gave no terrain model");
-	}
-	return false;
-}
-
 } // namespace
 
-std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &Key, std::string &Error, bool *Yielded)
+// the name of the model in the service, of its capabilities
+std::string editor_nmt::coverage(editor_http::client &Client, editor_http::stop_check const &Stop)
+{
+	{
+		std::scoped_lock lock{m_mutex};
+		if (false == m_coverage.empty())
+			return m_coverage;
+	}
+	std::vector<std::uint8_t> capabilities;
+	// for this request only: the capabilities are asked for again with the next one
+	if (std::string unused; false == Client.get(std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCapabilities", capabilities, unused, Stop))
+		return fallback_coverage;
+	auto const result{coverage_of(std::string(capabilities.begin(), capabilities.end()))};
+	std::scoped_lock lock{m_mutex};
+	m_coverage = result;
+	return result;
+}
+
+bool editor_nmt::download(editor_http::client &Client, glm::ivec2 const &Corner, glm::ivec2 const &Size, std::vector<std::uint8_t> &Data, std::string &Error, editor_http::stop_check const &Stop)
+{
+	auto const url{std::format("{}?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE={}&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX={},{},{},{}&WIDTH={}&HEIGHT={}&FORMAT=GEOTIFF", service,
+	                           coverage(Client, Stop), Corner.x, Corner.y, Corner.x + Size.x, Corner.y + Size.y, Size.x, Size.y)};
+	return Client.get(url, Data, Error, Stop);
+}
+
+std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(editor_http::client &Client, key const &Key, editor_http::stop_check const &Stop)
 {
 	auto result{std::make_shared<square>()};
 	auto const file{file_of(Key)};
@@ -1052,63 +1444,28 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 		return result;
 	if (false == can_download())
 	{
-		Error = STRN("This build can't fetch from the internet");
-		result->failed = true;
 		result->outside = true;
-		result->error = Error;
-		return result;
-	}
-	editor_http::client client;
-	// the download of the area gives way to the squares asked for: the terrain under the track laid isn't kept waiting for it
-	auto const yield = [this, Yielded]() {
-		std::scoped_lock lock{m_mutex};
-		return Yielded != nullptr && false == m_queue.empty();
-	};
-	auto const stop = [this, &yield]() {
-		{
-			std::scoped_lock lock{m_mutex};
-			if (m_stop)
-				return true;
-		}
-		return yield();
-	};
-	std::string coverage;
-	{
-		std::scoped_lock lock{m_mutex};
-		coverage = m_coverage;
-	}
-	if (coverage.empty())
-	{
-		if (auto const asked{askCoverage(client, stop)})
-		{
-			coverage = *asked;
-			std::scoped_lock lock{m_mutex};
-			m_coverage = coverage;
-		}
-		else
-		{
-			// for this square only: the capabilities are asked for again with the next one
-			coverage = fallback_coverage;
-		}
+		return failed_square(result, STRN("This build can't fetch from the internet"));
 	}
 	// the square with a pixel of each neighbour around it
-	auto const pixels{static_cast<int>(square_size) + 2 * border};
-	auto const east{Key.first * square_size - border};
-	auto const north{Key.second * square_size - border};
-	auto const bbox{std::format("{:.0f},{:.0f},{:.0f},{:.0f}", east, north, east + pixels, north + pixels)};
-	if (auto const url{std::format("{}?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE={}&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX={}&WIDTH={}&HEIGHT={}&FORMAT=GEOTIFF", service, coverage, bbox, pixels, pixels)};
-	    download(client, url, file, *result, Error, stop))
-		return result;
-	if (Yielded != nullptr && yield())
+	auto constexpr side{static_cast<int>(square_size)};
+	auto constexpr pixels{side + 2 * border};
+	std::string error;
+	std::vector<std::uint8_t> data;
+	for (int attempt = 0; attempt < 3 && false == result->outside && false == Stop(); ++attempt)
 	{
-		// broken off, not failed: downloaded again later
-		*Yielded = true;
-		result->failed = true;
-		return result;
+		if (download(Client, {Key.first * side - border, Key.second * side - border}, {pixels, pixels}, data, error, Stop) && editor_geotiff::read(data, *result, no_data - 1.f))
+		{
+			write_file(file, data);
+			return result;
+		}
+		result->outside = outside_model(data);
+		if (result->outside)
+			error = STRN("The place lies outside of the terrain model of Poland: check the location of the scenery");
+		else if (error.empty())
+			error = STRN("The service gave no terrain model");
 	}
-	WriteLog(std::format("Editor: NMT square {},{} not fetched: {}", Key.first, Key.second, Error), logtype::generic);
-	result->failed = true;
-	result->error = Error;
-	result->failed_at = seconds();
-	return result;
+	if (false == Stop())
+		WriteLog(std::format("Editor: NMT square {},{} not fetched: {}", Key.first, Key.second, error), logtype::generic);
+	return failed_square(result, error);
 }
