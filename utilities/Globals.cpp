@@ -1010,13 +1010,27 @@ constexpr auto removedSettings{std::to_array<removed_setting>({
     {"gfx.framebuffer.height", ", use gfx.buffer.percent"},
 })};
 
+// reads the value of a plain setting, of whichever type it is
+struct plain_reader
+{
+	global_settings &settings;
+	cParser &parser;
+	bool lowercase;
+
+	template <typename T>
+	void operator()(T global_settings::*const Setting) const
+	{
+		ParseOne(parser, settings.*Setting, 1, lowercase);
+	}
+};
+
 // the readers of the tables: false for a key which isn't in theirs
 bool readPlain(std::span<plain_setting const> const Table, global_settings &Settings, cParser &Parser, std::string_view const Key, bool const Lowercase)
 {
 	auto const row{std::ranges::find(Table, Key, &plain_setting::key)};
 	if (row == Table.end())
 		return false;
-	std::visit([&Settings, &Parser, Lowercase](auto const Setting) { ParseOne(Parser, Settings.*Setting, 1, Lowercase); }, row->setting);
+	std::visit(plain_reader{Settings, Parser, Lowercase}, row->setting);
 	return true;
 }
 
