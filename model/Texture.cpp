@@ -768,7 +768,7 @@ void opengl_texture::upload_from_thread(size_t width, size_t height, const uint8
 	}
 	if (spare.has_value() && spare->fence != nullptr)
 	{
-		// what the drawing context drew with it comes first. the fence is on its way to the gpu: a frame ended since it was made
+		// what the drawing context drew with it comes first
 		glWaitSync(spare->fence, 0, GL_TIMEOUT_IGNORED);
 		glDeleteSync(spare->fence);
 		spare->fence = nullptr;
@@ -857,7 +857,11 @@ bool opengl_texture::commit_thread_upload()
 		shown.width = data_width;
 		shown.height = data_height;
 		if (glFenceSync)
+		{
 			shown.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+			// the worker waits for the fence in its own context, which can't send it to the gpu for this one (OpenGL 4.6, 4.1.2)
+			glFlush();
+		}
 		std::scoped_lock lock{m_threaduploadmutex};
 		m_threadspares.Add(shown);
 	}
