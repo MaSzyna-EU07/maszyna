@@ -46,3 +46,6 @@ class field_puddles
 // whether a texture shows a bare field, ploughed or harrowed, by its name: uprawy/zaorane and uprawy/zbronowane of the terrain, and
 // of the classic ground farm02, farm03, farm08 and field_plowed_*, which the other farm textures show in the autumn
 bool BareField(std::string_view Texture);
+
+// what tells the shaders such a material, in place of the red of its tint (FIELD_MARK of puddles.glsl)
+float constexpr FIELD_MARK{-1.f};

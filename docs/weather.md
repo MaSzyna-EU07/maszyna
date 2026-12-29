@@ -205,7 +205,8 @@ A downpour (an intensity of the rain over 0.55, the most of them from 0.85 on) l
 the ploughed and the harrowed fields, in both renderers (`gfx.puddles`, on by default). They come up in some ten minutes and soak in
 over an hour or two once the rain eases, or stand there from the start when the scenery starts in a downpour. The fields are told by
 their texture: `uprawy/zaorane` and `uprawy/zbronowane` of the terrain, `farm02`, `farm03`, `farm08` and `field_plowed_*` of the older
-sceneries (the last one is what the `farm` materials show in the autumn). A simulation snapshot doesn't keep them.
+sceneries (the last one is what the `farm` materials show in the autumn). A simulation snapshot doesn't keep them, and
+with `world.planet` they come out coarse.
 
 ## Snow thrown up by the trains
 

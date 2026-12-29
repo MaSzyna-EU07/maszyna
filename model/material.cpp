@@ -344,11 +344,12 @@ void opengl_material::finalize(bool Loadnow)
         default_param( paramname, entry );
     }
     bareField = ( textures[ 0 ] != null_handle ) && BareField( GfxRenderer->Texture( textures[ 0 ] ).get_name() );
-    // the shaders which lay the puddles on a material by its param read it where a tint would have its colour (FIELD_SOIL)
+    // the shaders which lay the puddles on a material by its param (FIELD_SOIL) read it where a tint would have its colour. the others
+    // have a value of their own there, or don't look at it
     if( auto const weathering { shader->param_conf.find( "weathering" ) };
         bareField && ( weathering != shader->param_conf.end() ) && ( weathering->second.offset == 3 )
      && std::isnan( params[ weathering->second.location ].x ) ) {
-        params[ weathering->second.location ].x = 1.f;
+        params[ weathering->second.location ].x = FIELD_MARK;
     }
 
     for (auto const &[texturename, entry] : shader->texture_conf)

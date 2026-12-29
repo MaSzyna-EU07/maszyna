@@ -1027,7 +1027,6 @@ bool snow_receiver = true;
 float snow_foliage = -1.0;
 
 #include "snow.glsl"
-#include "puddles.glsl"
 
 // the snow over the surface of the fragment: its colour, normal (view space) and gloss. how much of it covers the surface, 0..1
 float apply_snow(inout vec3 fragnormal, inout vec3 texturecolor, inout float reflectivity, inout float specularity)
@@ -1086,34 +1085,7 @@ void apply_wet(vec3 fragnormal, float snow, inout vec3 texturecolor, inout float
     reflectivity = mix(reflectivity, max(reflectivity, 0.25), covered * 0.8);
 }
 
-// the puddles on the soil of the fields (puddles.glsl): flat dark water which reflects the sky, wet soil around it. none on a slope, under
-// a roof or a bridge, nor under the snow lying (Snow: how much of it covers the surface)
-void apply_puddles(float snow, inout vec3 fragnormal, inout vec3 texturecolor, inout float reflectivity, inout float specularity)
-{
-    vec3 up = local_up();
-    vec3 world = mat3(inv_view) * f_pos.xyz;
-    vec3 ground = normalize(mat3(inv_view) * f_normal);
-    float level = smoothstep(0.95, 0.985, dot(ground, up)) * field_soil * (1.0 - clamp(snow, 0.0, 1.0));
-    if (level <= 0.0)
-        return;
-    level *= 1.0 - sky_occlusion_cover(world + ground * 0.05);
-    // metres a pixel covers on the ground: some thousandth of the distance, stretched the lower the ground is seen
-    float pixel = length(world) * 0.001 / sqrt(max(abs(dot(normalize(world), up)), 0.02));
-    vec2 puddle = field_puddle(camera_hi.xz + (camera_lo.xyz + world).xz, pixel) * level;
-    if (puddle.x <= 0.001)
-        return;
-    texturecolor *= mix(1.0, 0.6, puddle.x);
-    texturecolor = mix(texturecolor, texturecolor * 0.6 + vec3(0.012, 0.010, 0.007), puddle.y);
-    if (puddle.y <= 0.001)
-        return;
-    matte = false;
-    fragnormal = normalize(mix(fragnormal, transpose(mat3(inv_view)) * up, puddle.y));
-    float roughness = clamp(1.0 - glossiness / max(abs(param[1].w), 1.0), 0.04, 1.0);
-    glossiness = (1.0 - mix(roughness, 0.06, puddle.y)) * max(abs(param[1].w), 1.0);
-    specularity = mix(specularity, 0.5, puddle.y);
-    metalic *= 1.0 - puddle.y;
-    reflectivity = mix(reflectivity, 1.0, puddle.y);
-}
+#include "puddles.glsl"
 
 // the snow on the leaves of an alpha tested material at Uv of Tex: their normals lie flat on planes standing upright, the snow
 // can't be laid on them by the slope. it lies on the upper edges of the clumps of leaves instead, where the texture is clear a
@@ -1180,11 +1152,15 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     if ((false == sunless) && snow_receiver && (cab_interior < 0.5) && (surface_state.x + surface_state.y > 0.01))
         apply_wet(fragnormal, snowcover, texturecolor, reflectivity, specularity);
 #ifdef FIELD_SOIL
-    // the param is there without a weathering or a tint of the material, whose colour it would be
-    field_soil = ((param[2].w == 0.0) && (param[2].x == 1.0)) ? 1.0 : 0.0;
+    field_soil = (param[2].x == FIELD_MARK) ? 1.0 : 0.0;
 #endif
-    if ((false == sunless) && (field_soil > 0.0) && (cab_interior < 0.5) && (sky_model.z > 0.001))
-        apply_puddles(snowcover, fragnormal, texturecolor, reflectivity, specularity);
+    if (sky_model.z > 0.001)
+    {
+        // read before the branches which differ between the pixels
+        float across = min(length(dFdx(f_pos.xyz)), length(dFdy(f_pos.xyz)));
+        if ((false == sunless) && (field_soil > 0.0) && (cab_interior < 0.5))
+            apply_puddles(snowcover, across, fragnormal, texturecolor, reflectivity, specularity);
+    }
 #ifdef PBR_SURFACE
     pbr_roughness = 1.0 - glossiness / max(abs(param[1].w), 1.0);
 #endif

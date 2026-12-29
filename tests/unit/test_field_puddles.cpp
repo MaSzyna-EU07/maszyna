@@ -5,6 +5,13 @@
 
 #include "environment/fieldpuddles.h"
 
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <regex>
+#include <sstream>
+#include <string>
+
 namespace {
 
 snow_weather rain(float const Intensity, float const Temperature = 10.f) {
@@ -12,6 +19,15 @@ snow_weather rain(float const Intensity, float const Temperature = 10.f) {
 	weather.rainfall = Intensity;
 	weather.temperature = Temperature;
 	return weather;
+}
+
+std::filesystem::path const shaders{std::filesystem::path{EU07_GAME_DATA} / ".." / "shaders" / "common"};
+
+std::string text_of(std::filesystem::path const &File) {
+	std::ifstream const file{File};
+	std::stringstream text;
+	text << file.rdbuf();
+	return text.str();
 }
 
 } // namespace
@@ -73,4 +89,23 @@ TEST_CASE("field puddles: the bare fields by their texture") {
 		CAPTURE(name);
 		CHECK_FALSE(BareField(name));
 	}
+}
+
+TEST_CASE("field puddles: no shader with them has a param of its own where the mark of a field is") {
+	auto marked{0};
+	// #pragma param(name, the param, the first component, how many, the default)
+	std::regex const param{R"(#pragma\s+param\s*\(\s*(\w+)\s*,\s*2\s*,\s*0\s*,)"};
+	for (auto const &entry : std::filesystem::directory_iterator{shaders}) {
+		auto const text{text_of(entry.path())};
+		if (text.find("#define FIELD_SOIL") == std::string::npos)
+			continue;
+		++marked;
+		CAPTURE(entry.path().filename().string());
+		CHECK(entry.path().extension() == ".frag");
+		std::smatch found;
+		if (std::regex_search(text, found, param))
+			CHECK(found[1].str() == "tint");
+	}
+	CHECK(marked == 3);
+	CHECK(text_of(shaders / "puddles.glsl").find(std::format("const float FIELD_MARK = {:.1f};", FIELD_MARK)) != std::string::npos);
 }

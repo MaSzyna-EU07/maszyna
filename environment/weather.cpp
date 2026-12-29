@@ -1857,6 +1857,7 @@ void world_weather::take_live_report(live_weather::report const &Report)
 	{
 		settle_water(Report.past_days);
 		settle_water_fog();
+		m_puddles.Settle(surface_weather());
 	}
 	auto const place_text{std::format("{:.4f}, {:.4f}", Report.place.x, Report.place.y)};
 	m_live.status = std::string{"Open-Meteo at "} + place_text + ": " + Report.metar;
