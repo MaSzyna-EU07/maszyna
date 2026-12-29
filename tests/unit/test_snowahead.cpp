@@ -4,7 +4,8 @@
 
 #include <algorithm>
 
-// the snow an axle runs into (vehicle/snowahead.h), on a track which the passage clears as TTrack::snow_cleared() does
+// the snow an axle runs into (vehicle/snowahead.h), on a track which one passage clears as TTrack::snow_cleared() does it (without
+// the end of a passage, after 30 s with no wheels)
 
 namespace {
 

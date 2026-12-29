@@ -18,8 +18,8 @@ namespace snow_ahead {
 // m before the axle the snow is read at. at the axle itself there is none to find: in a frame it moves far less than the slack
 // TTrack::snow_at() takes around what the passage cleared the frame before
 inline constexpr double REACH{1.5};
-// m at either end of a track the snow isn't read in: the wheels come to a track and leave it in steps, up to 2 m for a fast train at
-// a low frame rate, so the leading axle may have left some of it uncleared there, which the ones behind don't meet
+// m at either end of a track the snow isn't read in: the wheels come to a track and leave it in steps of a frame (2 m at 144 km/h
+// and 20 frames a second), so the leading axle may have left some of it uncleared there, which the ones behind don't meet
 inline constexpr double ENDS{2.0};
 
 class Axle {
