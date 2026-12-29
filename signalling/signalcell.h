@@ -55,6 +55,11 @@ struct CellContext
 // the cell telling the indication of a signal of the kind; none where the signal has no cell (a repeater, a cancelled signal)
 std::optional<SignalCell> CellOf(Indication const &Told, SignalKind Kind, CellContext const &Context);
 
+// the number of the event which has a warning disc or a repeater (os1, sp1) announce the signal, as the templates of the signals
+// launch it: 1 the stop, 2 the line speed, 3 100 km/h, 4 a lower speed. a signal which lets no train go on is announced as one at
+// stop. a disc or a repeater passes on what it announces itself
+int AnnouncingEvent(Indication const &Told, SignalKind Kind);
+
 // what is asked of a signal
 struct SignalRequest
 {

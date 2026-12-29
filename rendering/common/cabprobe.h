@@ -78,8 +78,9 @@ class cab_probe
 		return m_valid && (Vehicle != nullptr) && (Vehicle == m_vehicle);
 	}
 	// the fields of the block of the scene the colour pass of the main view reads the probe with: the cab of Vehicle drawn, seen from
-	// Camera (world space) with the rotation of the view View. cleared when the probe doesn't hold the cab
-	void setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle, glm::dvec3 const &Camera, glm::mat3 const &View) const;
+	// Camera (world space) with the rotation of the view View. Lamplit: the lamp of the cab is among the lights, not in the ambient
+	// light. cleared when the probe doesn't hold the cab
+	void setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle, glm::dvec3 const &Camera, glm::mat3 const &View, bool Lamplit) const;
 	// the fields cleared, for the passes other than the colour pass of the main view
 	static void clear_scene(gl::scene_ubs &Scene);
 	// size of a face of the maps, 0 when there are none
@@ -110,11 +111,11 @@ class cab_probe
 	virtual void gpu_begin() = 0;
 	virtual void gpu_end() = 0;
 
-	int m_size{0};
-
   private:
 	void allocate(int const Size);
 	void release();
+
+	int m_size{0};
 
 	int m_level{-1};
 	bool m_valid{false};

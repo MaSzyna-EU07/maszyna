@@ -9,6 +9,7 @@ struct uart_config {
     std::string port;
     int baud;
     float updatetime;
+    float stallwait { 5.f }; // seconds to the next try to send to a device which took nothing; not in the settings
 
     float mainbrakemin = 0.0f;
     float mainbrakemax = 65535.0f;

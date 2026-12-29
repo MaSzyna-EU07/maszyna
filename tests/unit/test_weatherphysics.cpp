@@ -256,7 +256,7 @@ TEST_CASE("weather physics: a freezing fog in a wind lays hard rime on the wires
 TEST_CASE("weather physics: a kind of the ice left out by the settings doesn't grow") {
 	using kind = snow_cover::ice_kind;
 	snow_cover snow;
-	snow.wire_ice_kinds[static_cast<int>(kind::glaze)] = false;
+	snow.set_wire_ice_kind(kind::glaze, false);
 	snow_weather rain;
 	rain.temperature = -2.f;
 	rain.wet_bulb = psychrometry::wet_bulb(-2.f, rain.humidity);

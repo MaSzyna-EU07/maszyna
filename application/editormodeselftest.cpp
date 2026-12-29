@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 
+#include "application/editormoderoad.h"
 #include "application/editormodeselftest.h"
 
 editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &command, std::istringstream &words)
@@ -59,7 +60,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 	for (auto *tool : m_tools)
 		if (auto const result{tool->selftest(command, words)}; result != unhandled)
 			return result;
-	return unhandled;
+	return roadTool->selftest(command, words);
 }
 
 // the script is a text file, one action a line:
@@ -93,6 +94,13 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        pick=<x>,<y>,<z> (a point of the scene picked as the reference point), go (0, 1)
 //   selectinclude <x> <z>                the include placed nearest the point
 //   includeparam <index> <value>         a parameter of the selected include set as its field sets it; logs the models shown
+//   busbay <x> <y> <z> <left|right|remove|at <m>|length <m>|depth <m>|shelter <model|none>|rename <name>|stop|nostop|status>   the road under the
+//                                        point picked, a bay for the buses added on that side, or the last one of it changed, or its
+//                                        shelter given another name; logs the bays with the models of their shelters
+//   roadbridge <x> <y> <z> <add|remove|fit|from <m>|to <m>|spans <n>|depth <m>|girders <0|1>|rails <0..2>|status>   the road under the
+//                                        point picked, a bridge added to it, or the first one of it changed; logs the bridges
+//   roadsign <x> <y> <z> <left <code> <m>|right <code> <m>|code <code>|at <m>|over|turn|remove|status>   the road under the point picked,
+//                                        a sign put beside it, or the first one of it changed; logs the signs of the road
 //   addmodel <x> <z>                     the model instance nearest the point added to the selection, or taken out (Shift+LMB)
 //   selection                            logs the selected models, with the models of their groups
 //   moveselection <x> <y> <z>            the selection moved by the offset, as the gizmo moves it
@@ -108,7 +116,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   eventrun <name>                      runs the event at once, its targets found first, as the simulation does (the editor runs none)
 //   channel <node> <name> <value>        sets a channel of the model of the instance (EU07M)
 //   clip <node> <name> [speed]           starts an animation clip of the model of the instance (EU07M), by the simulation time
-//   simtime <seconds>                    the simulation time moved on, which stands in the editor, the wind with it (the sway of the
+//   simtime <seconds>                    the simulation time moved on, which stands in the editor, the wind and the fireworks with it (the sway of the
 //                                        trees and of the grass goes by them)
 //   animate <node> <submodel> <x> <y> <z>   turns a submodel of a model instance to the angles, as an animation event does (the
 //                                        editor doesn't run the events); the animation goes by the simulation time
@@ -119,6 +127,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   checkspans                           logs whether the text the scenery files hold at each node's place starts and ends it
 //   spread <track> <stop 0..2> <reach>   logs the paths the spread from the track takes
 //   newscenery                           the editor starts again with the wizard of a new scenery
+//   photos open|close|read <folder>|look <n>|over <0..1>|set|state  the field photos (Map, GeoTools): the window, a folder read, the view
+//                                        from a photo, the photo over the view, the pose taken from the camera; state logs them all
 //   mapstate                             logs the orthophoto, the top view and the //$o line of the scenery
 //   palette <0..3>                       the colours of the editor, not saved: 2 and 3 lay out the islands, 0 and 1 the docks
 //   docks                                logs the islands, the kept layout of the docks, the dock of each window of the editor and the free view
@@ -180,7 +190,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   routefit                             every curve fitted to the points clicked, or to the old track where none are kept, as its button
 //   alignments                           logs the alignments kept in the scenery and the element under each path
 //   digitizeall                          every line not digitized yet kept in the scenery, as the button of the route design does it
-//   splitkind <kind>, nudgekind <kind> <dx> <dz>   the first path over an element of the kind split in two, or moved
+//   splitkind <kind>, nudgekind <kind> <dx> <dz>   the first path over an element of the kind split in two, or moved; selected: the one selected
 //   switchplace <template> <x> <z> <direction> <side>   the catalogue template whose label starts so put into the straight
 //                                        nearest the point, or into the curve (switchcurve); slipplace <template> <x> <z>
 //   switchpieces <R> <n> [name]          logs the diverging path made of pieces of each switch: length, the arc R of 1:n against the axis
@@ -200,7 +210,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   press <key>, release <key>, tap <key>   a key held, let go, or both (ctrl, shift, alt, esc, enter, backspace, del, space, tab, a..z, 0..9, f1..f12)
 //   softcursor <0|1>                     the cursor drawn into the picture, for screenshots
 //   type <text>                          the characters typed into the text field with the focus
-//   screenshot
+//   screenshot [ui]                      the picture of the view; with ui that of the window, the interface included, where the renderer has it
+//   contextcard [on|off]                 the switch of the card of the right click set, unsaved; then logs it, whether the card shows and of what
 //   save
 //   layermerge <file> <file>             the layer of the first file merged into the layer of the second, as the layers panel does
 //   layer list | active <file> | lock <file> <0|1>   the layers logged, or one made active, locked or unlocked as the layers panel does
@@ -219,7 +230,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   trackheights <file>                  the heights of the ends of all the paths and how each track stands to the terrain model
 //   profiledump <file>                   the route open in the profile tool to the file: its heights and the points of its grade line
 //   fittedstate [reload]                logs how many tracks have their grade line fitted, and which; reload: read again from the //$t lines
-//   trackterrain <pull|restore> <track>...   the terrain drawn to the tracks, or their formations taken out of it, as the panel of the tracks
+//   trackterrain <pull|restore|list> [track]...   the terrain drawn to the tracks (none: the one selected), or their formations taken out of
+//                                        it, as the panel of the tracks; list: the names of the formations and the other modifiers logged
 //   terrainhash                          a hash of the heights of the terrain chunks in memory, to compare the ground two builds made
 //   rebuildall                           the geometry of every path in the sections made already laid anew, the time it took logged,
 //                                        and the 3d sleepers of all the tracks laid anew, timed apart

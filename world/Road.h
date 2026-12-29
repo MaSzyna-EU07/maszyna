@@ -12,7 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 
 #include <array>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -22,7 +25,12 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "world/Segment.h"
 #include "world/RoadSurfaceType.h"
+#include "world/JunctionSignals.h"
 #include "world/RoadBarrier.h"
+#include "world/NodeEntries.h"
+#include "world/RoadBridge.h"
+#include "world/RoadBusBay.h"
+#include "world/RoadBusStop.h"
 
 namespace scene
 {
@@ -30,6 +38,7 @@ struct scratch_data;
 class basic_section;
 }
 class road_order;
+class TAnimModel;
 
 // geometry a node puts in the scene as shapes of its own, apart from the shapes of the scenery, so it can take it back
 class owned_shapes
@@ -67,7 +76,9 @@ class owned_shapes
 // lanesto <along the axis> <against the axis>: lanes the piece has at the end of its axis, where these aren't the ones it starts with,
 // texangle <degrees>: the image of the surface laid flat over the world and turned by that much, not along the road (left out: along the road),
 // rough <metres up and down> <metres a wave>: an uneven road, such as a dirt one (left out: even),
-// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>: a safety barrier, see world/RoadBarrier.h; can be repeated
+// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>: a safety barrier, see world/RoadBarrier.h; can be repeated,
+// busbay <side>:<at>:<start>:<length>:<end>:<depth>:<gap>:<shelter>[:nostop]: a bay for the buses, see world/RoadBusBay.h; can be repeated,
+// bridge <from>:<to>:<kind>:<spans>:<depth>:<start>:<middle>:<end>:<railing>:<material>: a bridge the road goes over, see world/RoadBridge.h; can be repeated
 class road_node : public scene::basic_node
 {
 
@@ -125,10 +136,7 @@ class road_node : public scene::basic_node
 		std::array<float, 2> width{0.f, 0.f}; // at the start and at the end of the axis
 		std::array<float, 2> drop{0.f, 0.f}; // how far below the edge of the road it ends; negative if it rises
 
-		bool operator==(bank_data const &Other) const
-		{
-			return set == Other.set && width == Other.width && drop == Other.drop;
-		}
+		bool operator==(bank_data const &Other) const = default;
 	};
 	// everything the scenery says about the road. the lanes go left to right when facing along the axis:
 	// the ones going against it, outermost first, then the ones going along it
@@ -174,6 +182,10 @@ class road_node : public scene::basic_node
 		std::array<std::array<int, 2>, 2> missing{};
 		// safety barriers standing along the piece. each piece has its own; where the barriers of two pieces meet they're one barrier
 		std::vector<road_barrier::entry> barriers;
+		// bays for the buses whose middles are at this piece; they can reach over the pieces next to it
+		std::vector<road_busbay::entry> busbays;
+		// bridges the road goes over
+		std::vector<road_bridge::entry> bridges;
 
 		// brings the content to a usable form: values within their limits, an entry for each lane and for each pair of neighbours
 		void normalize();
@@ -228,17 +240,29 @@ class road_node : public scene::basic_node
 		// part of the axis, as values of its curve parameter, over which a piece which gains or loses lanes leads the lanes it has
 		// at one end to the lanes it has at the other. before it and past it there's a short path for each lane the piece has at that end
 		std::array<double, 2> change_range() const;
+		// the ways of the buses through the bays of the piece, see road_busbay::ways(); none on a piece which gains or loses lanes
+		std::vector<road_busbay::way> bay_ways() const;
+		// shape of a part of such a way, laid out in the direction of travel. Leg: 0 into the bay, 1 along it, 2 back to the lane
+		segment_data bay_path(road_busbay::way const &Way, std::size_t const Leg) const;
+		// true if the traffic beside the edge of specified side goes the way of the axis
+		bool goes_along(bool const Onleft) const;
+		// width of the kerb with the sidewalk or the shoulder on specified side
+		double lining_width(bool const Onleft) const;
 		// length of the axis
 		double length() const;
 		// position on the axis and direction of the axis, for specified value of the curve parameter
 		glm::dvec3 point(double const T) const;
 		glm::dvec3 tangent(double const T) const;
+		// a place beside the road: Station metres along the axis and Offset metres to the left of it, in the plane of the roadway.
+		// Outwards: receives the level direction across the road, to the left
+		glm::dvec3 beside(double const Station, double const Offset, glm::dvec3 &Outwards) const;
 	};
 	// constructors
 	explicit road_node(scene::node_data const &Nodedata);
 	// methods
-	// restores content of the node from provided input stream; reads up to and including the closing 'endroad'
-	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the road of its axis and its entries as they are read (track_reading::ReadPath(), node_entries::Read() of
+	// node_entries::RoadProperties, the loader of the records), the ends of the axis moved by Offset; what is wrong with them goes to the log
+	void import_from(track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, glm::dvec3 const &Offset);
 	state const &definition() const
 	{
 		return m_state;
@@ -249,7 +273,7 @@ class road_node : public scene::basic_node
 	// creates paths of the lanes and hands them over to the simulation
 	void create_lanes();
 	// makes the paths which lead the lanes the piece has at one end to the lanes it has at the other, where these differ.
-	// to be called once the lanes are joined with the lanes of the neighbours
+	// to be called once the lanes are joined with the lanes of the neighbours. the ways through the bays for the buses are made too
 	void create_links();
 	// links lanes of opposite directions at an end of the road which leads nowhere, so the vehicles can turn back
 	void close_ends();
@@ -258,7 +282,8 @@ class road_node : public scene::basic_node
 	std::vector<TTrack *> release_lanes();
 	std::vector<TTrack *> release_turns();
 	// paths of the lanes, and the ones made to close the loose ends. the former go in the order of the lanes;
-	// on a piece which gains or loses lanes these are the short paths left of each such lane at the ends of the piece
+	// on a piece which gains or loses lanes these are the short paths left of each such lane at the ends of the piece,
+	// and a lane the buses leave for a bay is cut where they leave it and come back
 	std::vector<TTrack *> const &tracks() const
 	{
 		return m_tracks;
@@ -268,7 +293,19 @@ class road_node : public scene::basic_node
 	{
 		return Lane < m_lanetracks[End].size() ? m_lanetracks[End][Lane] : nullptr;
 	}
-	// paths leading from the lanes at one end to the lanes at the other, on a piece which gains or loses lanes
+	// path of a lane which leads to a place on the axis, as a value of its curve parameter: the last one which starts before it, the
+	// way the traffic goes. on a piece which gains or loses lanes it's the one the traffic gets on the piece by
+	TTrack *lane_track_before(std::size_t const Lane, double const T) const;
+	// the part of a bay the buses stand on and the way out of it, for the path of the lane Beside it; none for any other
+	std::array<TTrack *, 2> bay_tracks(TTrack const *Beside) const;
+	// shapes of the parts the lanes are cut into by the bays for the buses, but for the one the traffic gets on the piece by, with the number
+	// of the lane; for display. ways() are the ways of the buses there
+	std::vector<std::pair<std::size_t, segment_data>> lane_parts() const;
+	// what the buses in the bays and the traffic beside them are told, to be called with each step of the simulation
+	void update_busbays(double const Deltatime);
+	// true if the vehicle may stand for the sake of a bus in a bay of the piece
+	bool busstop_holds(TDynamicObject const &Vehicle) const;
+	// paths leading from the lanes at one end to the lanes at the other, on a piece which gains or loses lanes, and the ones of the bays
 	std::vector<TTrack *> const &links() const
 	{
 		return m_links;
@@ -278,13 +315,34 @@ class road_node : public scene::basic_node
 	{
 		return m_ways;
 	}
-	std::vector<TTrack *> const &turns() const
+	std::span<TTrack const *const> turns() const
 	{
 		return m_turns;
 	}
+	~road_node() override;
 	// true if there's a vehicle on any path of the road
 	bool occupied() const;
-	// generates geometry of the surface, the sides and the markings
+	// the bays for the buses along the piece: its own, and the ones of other pieces which reach over it
+	// Without: a bay to leave out, of this piece or of another
+	std::vector<road_busbay::span> bays(road_busbay::entry const *Without = nullptr) const;
+	// true if specified bay of this piece would lie over another one, on this piece or on the ones it reaches over. Without: as in bays()
+	bool bay_overlaps(road_busbay::entry const &Bay, road_busbay::entry const *Without = nullptr) const;
+	// the other pieces the bays of this one reach over
+	std::vector<road_node const *> bay_pieces() const;
+	// where a bay of this piece lies along each piece it reaches over, this one first
+	std::vector<std::pair<road_node const *, road_busbay::span>> bay_spans(road_busbay::entry const &Bay) const;
+	// how much of specified bay of this piece lies where it can't be, before it and past it: past an end of the road, or closer to
+	// a junction than road_busbay::junction_clearance
+	std::array<double, 2> bay_excess(road_busbay::entry const &Bay) const;
+	// distance from the axis to the end of all that's built along that side of the road at a place along it: the kerb, the sidewalk or
+	// the shoulder and the barriers, with the bays for the buses; the bank isn't counted
+	double reach_beside(double Station, bool Onleft) const;
+	// the same with the bays() of the road given, for the one who asks about many places along it
+	double reach_beside(double Station, bool Onleft, std::vector<road_busbay::span> const &Bays) const;
+	// the bays keep their shelter when its model gets another name
+	void rename_shelter(std::string const &From, std::string const &To);
+	// generates geometry of the surface, the sides and the markings. the bays of other pieces shape it too, see bays(): after a change
+	// of one of these, or of how they're joined, it's to be made anew
 	std::vector<scene::shape_node> create_shapes() const;
 	// puts geometry of the road in the scene as shapes of its own, which can be taken back
 	void show();
@@ -300,28 +358,52 @@ class road_node : public scene::basic_node
 		return m_merged;
 	}
 	// members
+	static constexpr double joint{0.25}; // ends of two pieces this close are taken for joined
 	bool m_editorremoved{false}; // removed in the editor; kept around so the removal can be undone
 
   private:
+	// what's said about the lanes, kept until all the entries are read
+	struct pending_data;
 	// methods
+	// keeps the road on the list of the ones with a bay for the buses, once it has one
+	void note_busbays();
+	// a property of the lanes, kept in Pending or set at once; of the sides, the kerbs, the banks and the median; of the surface; false
+	// where the entry is none of these
+	bool import_lane_property(node_entries::Entry const &Entry, pending_data &Pending);
+	bool import_side_property(node_entries::Entry const &Entry, std::string const &Label);
+	bool import_surface_property(node_entries::Entry const &Entry, std::string const &Label);
 	// radius() subclass details, calculates node's bounding radius
 	float radius_() const override;
-	// serialize() subclass details, sends content of the subclass to provided stream
-	void serialize_(std::ostream &Output) const override;
-	// deserialize() subclass details, restores content of the subclass from provided stream
-	void deserialize_(std::istream &Input) override;
 	// export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 	void export_as_text_(std::ostream &Output) const override;
 	// creates a path for the vehicles and registers it with the simulation
 	TTrack *create_track(std::string const &Name, segment_data const &Path, float const Width, float const Velocity);
 	// the same for a path put together by the caller, the way the scenery defines one
-	TTrack *create_track(std::string const &Name, std::string const &Definition);
+	TTrack *create_track(std::string_view const Name, std::string const &Definition);
+	// the parts of create_links()
+	void create_links(int Direction, std::array<double, 2> const &Range);
+	// the parts of a lane the buses leave for the bays, and the paths through one of these
+	void create_bay_lane(std::size_t const Lane, std::string const &Name);
+	void create_bay_links(std::size_t const Index);
+	TTrack *create_fork(std::string const &Name, std::size_t Lane, std::vector<segment_data> const &Ways, TTrack *Head, std::vector<TTrack *> const &Tails);
 	// members
 	state m_state;
 	std::vector<TTrack *> m_tracks;
 	std::array<std::vector<TTrack *>, 2> m_lanetracks; // path of each lane at the start and at the end of the axis
 	std::vector<TTrack *> m_links;
 	std::vector<segment_data> m_ways;
+	// a way through a bay, with the paths of the lane before it, beside it and past it
+	struct bay_lane
+	{
+		road_busbay::way way;
+		std::string name;
+		std::array<TTrack *, 3> tracks{};
+		std::array<TTrack *, 2> bay{}; // the part the buses stand on, the way out
+		TTrack *fork{nullptr};
+	};
+	std::vector<bay_lane> m_baylanes;
+	std::vector<road_busstop::stop> m_busstops;
+	std::vector<road_order *> m_busorders; // two for each stop; kept for good, as a driver may still hold on to one
 	std::vector<TTrack *> m_turns;
 	bool m_merged{false};
 	owned_shapes m_shapes; // geometry put in the scene by show()
@@ -341,6 +423,9 @@ class road_node : public scene::basic_node
 // crosswalk <arm> <length>, median <gap|painted|island> <material>
 // a junction of two roads is drawn as a stretch of road, on which the lanes of one are led to the lanes of the other.
 // that's what a road which changed its lanes used to take; such a junction found in a scenery is loaded as a piece of road instead, see as_road()
+// a lane whose turns are l has lights with an arrow, and a phase of its own when it would cross the traffic from the opposite side.
+// signs: the signs of the right of way stand beside the roads, lights <green light [s]>: so do the traffic lights, which the vehicles go by;
+// between 22 and 6 the yellow lights flash and the signs count. left out: neither, the junction is as the priorities say but has nothing standing beside it
 // the arms don't have to be level with each other: the surface is spanned between their ends and the centre.
 // the junction also tells the vehicles when to wait: the ones which have to give way wait for the ones with the right of way,
 // and where neither has it, for the ones coming from their right, or from the opposite side when turning left across their way
@@ -356,6 +441,13 @@ class junction_node : public scene::basic_node
 		priority, // the others give way
 		yield, // gives way
 		stop // stops, then gives way
+	};
+	// what tells the drivers who goes first
+	enum class traffic_control
+	{
+		none, // nothing to be seen
+		signs, // the signs of the right of way
+		lights // the traffic lights, and the signs for when they're out
 	};
 	// ways a lane can be left by
 	enum turn_flags : int
@@ -419,11 +511,31 @@ class junction_node : public scene::basic_node
 		bool stopped{false}; // it made its stop at the stop sign
 		double waited{0.0}; // how long it's been standing there
 		double idle{0.0}; // how long it's been standing there since it was let through
+		bool leftonly{false}; // only the left turn can be made from the lane: it goes by the lights with the arrow
+		int phase{-1}; // of the traffic lights it goes in by; -1: without them, or at night
+		junction_signals::Watch light; // whether the traffic lights hold it
+	};
+	// a model standing beside a road of the junction
+	struct furniture_data
+	{
+		TAnimModel *instance{nullptr};
+		std::size_t arm{0};
+		bool lights{false};
+		bool left{false}; // the lights with the arrow, for the lanes only the left turn can be made from
+	};
+	// what the traffic lights of a road show
+	struct arm_aspects
+	{
+		junction_signals::Aspect main{junction_signals::Aspect::red};
+		junction_signals::Aspect left{junction_signals::Aspect::red}; // to the lanes only the left turn can be made from
+		bool operator==(arm_aspects const &) const = default;
 	};
 	struct state
 	{
 		glm::dvec3 centre{0.0};
 		std::vector<arm_data> arms;
+		traffic_control control{traffic_control::none};
+		float green{junction_signals::usualGreen}; // [s] how long each phase of the traffic lights lasts
 		std::string surface{"asphaltdark1"};
 		float texturelength{4.f};
 		// texangle: the image of the surface laid flat over the world, turned by this many degrees, the same way at every piece
@@ -450,6 +562,8 @@ class junction_node : public scene::basic_node
 		void normalize();
 		// width of the road at specified arm
 		double arm_width(std::size_t const Arm) const;
+		bool has_left_exit(std::size_t const Arm) const;
+		bool left_only(std::size_t const Arm, int const Lane) const;
 		// where a lane of an arm meets the junction; the lanes of each kind are counted from the middle of the road, starting with 1
 		glm::dvec3 lane_point(std::size_t const Arm, bool const Incoming, int const Lane) const;
 		// arms in the order they're met going around the junction
@@ -461,8 +575,9 @@ class junction_node : public scene::basic_node
 	// constructors
 	explicit junction_node(scene::node_data const &Nodedata);
 	// methods
-	// restores content of the node from provided input stream; reads up to and including the closing 'endjunction'
-	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the junction of its centre and its entries as they are read (node_entries::Read() of node_entries::JunctionProperties, the loader of
+	// the records), moved by Offset; what is wrong with them goes to the log
+	void import_from(glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, glm::dvec3 const &Offset);
 	state const &definition() const
 	{
 		return m_state;
@@ -506,15 +621,24 @@ class junction_node : public scene::basic_node
 	{
 		return m_merged;
 	}
+	// puts the lights and the signs in the scene; hide() takes them back
+	void show_furniture();
+	// true if the model is one of the lights and the signs of the junction
+	bool owns(scene::basic_node const *Node) const;
 	// members
 	bool m_editorremoved{false};
 
   private:
+	// what's said about the arms, kept until all the entries are read
+	struct pending_data;
 	// methods
+	// a property of the arms, kept in Pending; of the surface and the corners, set at once; false where the entry is none of these
+	bool import_arm_property(node_entries::Entry const &Entry, pending_data &Pending);
+	bool import_surface_property(node_entries::Entry const &Entry, std::string const &Label);
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
+	// shows what the traffic lights have come to
+	void update_lights();
 	// creates a path through the junction from provided definition and registers it with the simulation
 	TTrack *create_track(std::string const &Definition, std::size_t const Index);
 	// geometry of a junction of two roads
@@ -528,6 +652,10 @@ class junction_node : public scene::basic_node
 	std::vector<gate_data> m_gates;
 	std::vector<road_order *> m_orders; // orders for the drivers, used again each time the gates are made. never freed, as a driver can hold on to one
 	double m_scan{0.0}; // time left to the next look at the traffic
+	std::vector<arm_data> m_lightarms; // the arms as the lights leave them: none has the right of way over another
+	junction_signals::Program m_program; // of the traffic lights
+	std::vector<arm_aspects> m_aspects; // what the lights show, for each arm; empty when not known yet
+	std::vector<furniture_data> m_furniture;
 	bool m_quiet{false}; // there was no traffic the last time
 	bool m_merged{false};
 	owned_shapes m_shapes;
@@ -543,6 +671,10 @@ class road_table : public basic_table<road_node>
 	void InitLanes() const;
 	// the same, to be performed once the junctions are done: closes the ends of the roads which lead nowhere
 	void InitRoads() const;
+	// to be called with each step of the simulation
+	void update(double const Deltatime) const;
+	// true if the vehicle may stand for the sake of a bus in a bay
+	bool busstop_holds(TDynamicObject const &Vehicle) const;
 	// generates geometry of the roads and puts it in the scene
 	void create_geometry(scene::scratch_data &Scratchpad) const;
 };
@@ -558,6 +690,8 @@ class junction_table : public basic_table<junction_node>
 	void update(double const Deltatime) const;
 	// generates geometry of the junctions and puts it in the scene
 	void create_geometry(scene::scratch_data &Scratchpad) const;
+	// the junction the model stands at as one of its lights and signs, nullptr if there's none
+	junction_node *of_model(scene::basic_node const *Node) const;
 };
 
 //---------------------------------------------------------------------------

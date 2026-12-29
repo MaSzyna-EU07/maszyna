@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/workerpool.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/utilities.h"
 
 #include <random>
@@ -92,7 +92,7 @@ void worker_pool::grow(std::size_t const Workers)
 	}
 }
 
-void worker_pool::run(std::size_t const Count, std::size_t const Threads, std::function<void(std::size_t)> const &Work)
+void worker_pool::run(std::size_t const Count, std::size_t const Threads, function_ref<void(std::size_t)> const Work)
 {
 	auto const threads{std::min({Threads, capacity(), Count, static_cast<std::size_t>(seat_mask)})};
 	if (threads <= 1)
@@ -169,7 +169,7 @@ void worker_pool::wake(std::uint64_t const Job, std::size_t Count) const
 	}
 }
 
-void worker_pool::work(std::function<void(std::size_t)> const &Work, std::size_t const Count)
+void worker_pool::work(function_ref<void(std::size_t)> const Work, std::size_t const Count)
 {
 	try
 	{

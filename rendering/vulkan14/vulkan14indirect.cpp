@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/texturealpha.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -239,8 +239,8 @@ void buildOcclusion(Context &ctx, Commands const &commands, Targets const &Views
 {
 	auto &scene{ctx.scene};
 	vk14::barriers(commands, {vk14::use_of(*Views.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)});
-	if (scene.cull.hiz.build(commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), Views.depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(Views.extent.width),
-	                         static_cast<int>(Views.extent.height)))
+	if (scene.cull.hiz.build(commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(),
+	                         {Views.depth->view(), ctx.sampling.clamp_nearest, glm::ivec2{Views.extent.width, Views.extent.height}}))
 	{
 		Occlusion = scene.cull.hiz.occlusion(ctx.sampling.clamp_nearest, Projection);
 		scene.cull.hiz.made_in(Mainview ? ctx.framecount : vk14::hiz_pyramid::no_frame, Projection * glm::mat4{glm::mat3{Modelview}});
@@ -715,7 +715,7 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	return true;
 }
 
-vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14::instance_cull &Cull, command_set const Set)
+vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14::instance_cull const &Cull, command_set const Set)
 {
 	auto &draw{*m_draw};
 	auto const &scene{m_context->scene};
@@ -764,7 +764,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14:
 	return counts;
 }
 
-vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::instance_cull &Cull, command_set const Set)
+vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::instance_cull const &Cull, command_set const Set)
 {
 	auto &draw{*m_draw};
 	auto const &scene{m_context->scene};
@@ -847,7 +847,7 @@ int vulkan14_renderer::prepass_draw_class(indirect_draw const &Entry, texture_ha
 	return 2;
 }
 
-vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set)
+vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14::instance_cull const &Cull, command_set const Set)
 {
 	auto const &scene{m_context->scene};
 	indirect_counts counts;
@@ -1092,7 +1092,7 @@ bool vulkan14_renderer::shadow_fit(viewport_config const &Viewport, std::array<f
 			unavailable = "no compute passes";
 		}
 	}
-	return cull.shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, m_shadowfitstate);
+	return cull.shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, sunCascades.State());
 }
 
 void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
@@ -1123,6 +1123,6 @@ void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
 	gfx::shadow_fit::view const view{m_colorpass.pass_camera.position(), m_colorpass.pass_camera.projection(), glm::mat3{m_colorpass.pass_camera.modelview()},
 	                                 gfx::shadow_fit::light_rotation(m_sunlight.direction), gfx::shadow_fit::fixed_splits().back()};
 	ctx.passes.begin_pass("sun shadows fitted to the depth");
-	cull.shadowfit.measure(commands, targets.depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), view, m_framestamp, ctx.slot, ctx.timelinevalue + 1);
+	cull.shadowfit.measure(commands, {targets.depth->view(), ctx.sampling.clamp_nearest, glm::ivec2{targets.extent.width, targets.extent.height}}, view, m_framestamp, ctx.slot, ctx.timelinevalue + 1);
 	ctx.passes.end_pass();
 }

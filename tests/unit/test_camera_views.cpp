@@ -475,3 +475,21 @@ TEST_CASE("camera views: the drive-by view and the view beside the cab stand alo
 	check_turned(cameraviews::beside_eye(turned(camera), turned(position), turned(left), width, up),
 	             cameraviews::beside_eye(camera, position, left, width));
 }
+
+TEST_CASE("camera of the views fixed to a vehicle: out of its body, through the nearest side, end or the roof")
+{
+	auto const moved{[](glm::dvec3 const &Offset) { return cameraviews::outside_body(Offset, 3.0, 4.0, 20.0); }};
+	auto const same{[](glm::dvec3 const &A, glm::dvec3 const &B) { return glm::length(A - B) < 1e-9; }};
+	// where the views start, and beyond the ends: left alone
+	for (glm::dvec3 const &offset : {glm::dvec3{4.5, 5.0, -8.0}, glm::dvec3{-1.95, 0.9, 3.0}, glm::dvec3{0.0, 1.0, 10.5}, glm::dvec3{0.0, 4.3, 0.0}})
+	{
+		CHECK(same(moved(offset), offset));
+	}
+	CHECK(same(moved({1.5, 2.0, 3.0}), {1.7, 2.0, 3.0}));
+	CHECK(same(moved({-1.5, 2.0, 3.0}), {-1.7, 2.0, 3.0}));
+	CHECK(same(moved({0.2, 3.9, 3.0}), {0.2, 4.2, 3.0}));
+	CHECK(same(moved({0.2, 2.0, 9.9}), {0.2, 2.0, 10.2}));
+	CHECK(same(moved({0.2, 2.0, -9.9}), {0.2, 2.0, -10.2}));
+	CHECK(same(moved({1.0, -0.5, 3.0}), {1.7, -0.5, 3.0})); // from under the floor to the side
+	CHECK(same(moved(moved({0.2, 2.0, 9.9})), moved({0.2, 2.0, 9.9})));
+}

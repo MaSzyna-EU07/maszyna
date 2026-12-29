@@ -64,6 +64,13 @@ glm::dvec3 place_on(TTrack const &Track, double const Distance)
 	return from + glm::normalize(points[segment_data::point::end] - from) * Distance;
 }
 
+// counts them in the isolated sections of the Track, as the vehicles of the game do
+void put_axles(TDynamicObject &Vehicle, TTrack &Track)
+{
+	Vehicle.Axle0.Init(&Track, &Vehicle, 1.0);
+	Vehicle.Axle1.Init(&Track, &Vehicle, 1.0);
+}
+
 } // namespace
 
 // the vehicles -------------------------------------------------------------------------------------------------------------
@@ -73,7 +80,7 @@ TDynamicObject::~TDynamicObject() = default;
 TDynamicObject *TDynamicObject::Prev(CouplingSet const) const { return couplings()[this].previous; }
 TDynamicObject *TDynamicObject::Next(CouplingSet const) const { return couplings()[this].next; }
 double TDynamicObject::GetVelocity() const { return physics->Vel; }
-int TDynamicObject::RouteWish(TTrack *tr) // NOSONAR: signature from vehicle/DynObj.h
+int TDynamicObject::RouteWish(TTrack const *tr) const // NOSONAR: signature from vehicle/DynObj.h
 {
 	test::note(std::format("{} asked for its way across {}", name(), tr->name()));
 	return wishes()[this];
@@ -81,9 +88,9 @@ int TDynamicObject::RouteWish(TTrack *tr) // NOSONAR: signature from vehicle/Dyn
 
 bool TDynamicObject::bDynamicRemove{false}; // NOSONAR(cpp:S5421) a member of the class of the game, set by the code tested
 
-double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name, // NOSONAR: signature from vehicle/DynObj.h
-                            TTrack *Track, double fDist, std::string DriverType, double fVel, std::string const &TrainName, float Load, // NOSONAR: as above
-                            std::string const &LoadType, bool Reversed, std::string) // NOSONAR: as above
+double TDynamicObject::Init(std::string const &Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name, // NOSONAR: signature from vehicle/DynObj.h
+                            TTrack *Track, double fDist, std::string DriverType, double fVel, std::string_view TrainName, float Load, // NOSONAR: as above
+                            std::string const &LoadType, bool Reversed, std::string const &) // NOSONAR: as above
 {
 	test::note(std::format(R"(made {}: {} {} {} on {} at {} with {} at {} km/h, train "{}", {} of "{}"{})", Name, BaseDir, asReplacableSkin, Type_Name, test::name_of(Track), test::number(fDist), DriverType,
 	                       fVel, TrainName, Load, LoadType, Reversed ? ", turned" : ""));
@@ -95,6 +102,7 @@ double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::s
 	auto &made{made_vehicles()};
 	physics = made.physics.emplace_back(std::make_unique<physics::Vehicle>(fVel / 3.6, Type_Name, Name, 0)).get();
 	physics->Dim.L = 4.0;
+	put_axles(*this, *Track);
 	Track->AddDynamicObject(this);
 	vPosition = place_on(*Track, fDist);
 	if (Type_Name == "broken")
@@ -116,6 +124,7 @@ double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::s
 void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 {
 	test::note(std::format("{} placed on {} at {}{}", name(), test::name_of(Track), test::number(fDist), Reversed ? ", turned" : ""));
+	put_axles(*this, *Track);
 	Track->AddDynamicObject(this);
 	vPosition = place_on(*Track, fDist);
 }
@@ -132,12 +141,14 @@ nameoffset_sequence const &TModel3d::find_smoke_sources()
 AirCoupler::AirCoupler() = default;
 AirCoupler::~AirCoupler() = default;
 TAnim::~TAnim() = default;
-sound_source::sound_source(sound_placement const, float const) {}
+sound_source::sound_source(sound_placement const, float const Range) : m_range(Range) {}
+float sound_source::range() const { return m_range; }
+glm::dvec3 sound_source::location() const { return {m_offset}; }
 sound_source::~sound_source() = default;
 
 // the drivers --------------------------------------------------------------------------------------------------------------
 
-TController::TController(bool const, TDynamicObject *NewControll, bool const, bool const primary) : pVehicle(NewControll)
+TController::TController(bool const Ai, TDynamicObject *NewControll, bool const, bool const primary) : aiControlled(Ai), pVehicle(NewControll)
 {
 	drivingFlags.primary = primary;
 	iDirection = direction_of_next_driver();

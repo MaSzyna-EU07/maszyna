@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 namespace physics
 {
 
-// TODO: implement jumper_cable, the control cable exchanging signals with the adjacent vehicle (paired flags swap ends when front meets front or back meets back)
+// GE#611: implement jumper_cable, the control cable exchanging signals with the adjacent vehicle (paired flags swap ends when front meets front or back meets back)
 // basic approximation of a generic device
 // TBD: inheritance or composition?
 struct basic_device
@@ -30,7 +30,7 @@ struct basic_device
 	// ld inputs
 	bool is_enabled{false}; // device is allowed/requested to operate
 	bool is_disabled{false}; // device is requested to stop
-	// TODO: add remaining inputs; start conditions and potential breakers
+	// GE#611: add remaining inputs; start conditions and potential breakers
 	// ld outputs
 	bool is_active{false}; // device is working
 };
@@ -52,12 +52,14 @@ struct cooling_fan : public basic_device
 	// ld outputs
 	float revolutions{0.f}; // current fan rpm
 	float stop_timer{0.f}; // current time, when shut off condition is active
+	// whether it's heard to work: with a recording of the stop only till it's switched off, as that has the slowing down in it
+	bool is_heard(bool const HasStopRecording) const { return revolutions > 1.f && (is_active || false == HasStopRecording); }
 };
 
 // basic approximation of a fuel pump
 struct fuel_pump : public basic_device
 {
-	// TODO: fuel consumption, optional automatic engine start after activation
+	// GE#611: fuel consumption, optional automatic engine start after activation
 };
 
 // basic approximation of an oil pump
@@ -129,7 +131,7 @@ struct genset_device : public basic_device
 struct water_pump : public basic_device
 {
 	// ld inputs
-	// TODO: move to breaker list in the basic device once implemented
+	// GE#611: move to breaker list in the basic device once implemented
 	bool breaker{false}; // device is allowed to operate
 };
 

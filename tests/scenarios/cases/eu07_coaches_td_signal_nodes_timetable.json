@@ -4,27 +4,27 @@
   "replace": [
     [
       "include ss5zpcpby.inc stacja1_a -2 -0.2 236 180 a-12 stacja1_toa end",
-      "origin -2 -0.2 236\nrotate 0 180 0\nnode 1000 0 stacja1_a model 0 0 0 0 sem/ps_5_l_zpcpb_ks_ds_03.t3d tabl/a-12 lights 0 0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_a signal -2 -0.2 236 180 kind main lamps zpcpb traits entry model lamps stacja1_a endsignal"
+      "origin -2 -0.2 236\nrotate 0 180 0\nnode 1000 0 stacja1_a model 0 0 0 0 sem/ps_5_l_zpcpb_ks_ds_03.t3d tabl/a-12 lights 0 0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_a signal -2 -0.2 236 180 kind main place entry lamps zpcpb model lamps stacja1_a endsignal"
     ],
     [
       "include ss4zcpby.inc stacja1_b 7.5 0 466 0 b-2m end",
-      "origin 7.5 0 466\nrotate 0 0 0\nnode 1000 0 stacja1_b model 0 0 0 0 sem/ps_4_l_zcpb_ks_ds_03.t3d tabl/b-2m lights  0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_b signal 7.5 0 466 0 kind main lamps zcpb traits exit model lamps stacja1_b endsignal"
+      "origin 7.5 0 466\nrotate 0 0 0\nnode 1000 0 stacja1_b model 0 0 0 0 sem/ps_4_l_zcpb_ks_ds_03.t3d tabl/b-2m lights  0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_b signal 7.5 0 466 0 kind main place exit lamps zcpb model lamps stacja1_b endsignal"
     ],
     [
       "include ss3czbi.inc stacja1_c 2.7 0 466 0 c-1m end",
-      "origin 2.7 0 466\nrotate 0 0 0\nnode 1000 0 stacja1_c model 0 0 0 0 sem/ps_3_p_czb_ks_ds_03.t3d tabl/c-1m lights 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_c signal 2.7 0 466 0 kind main lamps czb traits exit shunting model lamps stacja1_c endsignal"
+      "origin 2.7 0 466\nrotate 0 0 0\nnode 1000 0 stacja1_c model 0 0 0 0 sem/ps_3_p_czb_ks_ds_03.t3d tabl/c-1m lights 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_c signal 2.7 0 466 0 kind main place exit lamps czb traits shunting model lamps stacja1_c endsignal"
     ],
     [
       "include ss4zcpbs.inc stacja1_j 2.7 0 1316 180 j-2m end",
-      "origin 2.7 0 1316\nrotate 0 180 0\nnode 1000 0 stacja1_j model 0 0 0 0 sem/ps_4_p_zcpb_ks_ds_03.t3d tabl/j-2m lights  0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_j signal 2.7 0 1316 180 kind main lamps zcpb traits exit model lamps stacja1_j endsignal"
+      "origin 2.7 0 1316\nrotate 0 180 0\nnode 1000 0 stacja1_j model 0 0 0 0 sem/ps_4_p_zcpb_ks_ds_03.t3d tabl/j-2m lights  0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_j signal 2.7 0 1316 180 kind main place exit lamps zcpb model lamps stacja1_j endsignal"
     ],
     [
       "include ss3czby.inc stacja1_k -2 0 1316 180 k-1m end",
-      "origin -2 0 1316\nrotate 0 180 0\nnode 1000 0 stacja1_k model 0 0 0 0 sem/ps_3_l_czb_ks_ds_03.t3d tabl/k-1m lights 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_k signal -2 0 1316 180 kind main lamps czb traits exit shunting model lamps stacja1_k endsignal"
+      "origin -2 0 1316\nrotate 0 180 0\nnode 1000 0 stacja1_k model 0 0 0 0 sem/ps_3_l_czb_ks_ds_03.t3d tabl/k-1m lights 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_k signal -2 0 1316 180 kind main place exit lamps czb traits shunting model lamps stacja1_k endsignal"
     ],
     [
       "include ss5zpcpby.inc stacja1_p 3 0 1536 0 p-12 stacja1_top end",
-      "origin 3 0 1536\nrotate 0 0 0\nnode 1000 0 stacja1_p model 0 0 0 0 sem/ps_5_l_zpcpb_ks_ds_03.t3d tabl/p-12 lights 0 0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_p signal 3 0 1536 0 kind main lamps zpcpb traits entry model lamps stacja1_p endsignal"
+      "origin 3 0 1536\nrotate 0 0 0\nnode 1000 0 stacja1_p model 0 0 0 0 sem/ps_5_l_zpcpb_ks_ds_03.t3d tabl/p-12 lights 0 0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_p signal 3 0 1536 0 kind main place entry lamps zpcpb model lamps stacja1_p endsignal"
     ],
     [
       "include ts2zpy_shp.inc stacja1_toa 63.4 0 -237 150 toa end",

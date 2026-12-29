@@ -17,6 +17,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <vector>
 
+namespace traction_reading {
+struct PowerSource;
+}
+
 class TTractionPowerSource : public scene::basic_node {
 
     friend class debug_panel;
@@ -27,6 +31,8 @@ public:
 // methods
     void Init(double const u, double const i);
     bool Load(cParser *parser);
+    // the power source made of the words of its statement as read (traction_reading::ReadPowerSource()), from the text or its record
+    void Load(traction_reading::PowerSource const &source);
     bool Update(double dt);
     double CurrentGet(double res);
     void VoltageSet(double const v) {
@@ -52,10 +58,6 @@ public:
 
 private:
 // methods
-    // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const override;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
 

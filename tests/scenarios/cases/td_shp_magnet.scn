@@ -1,0 +1,10 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// on the line from Stacja1 to Stacja2 (flat, curves of 600 m, no signal in sight): a consist without a timetable, so
+// its AI driver shunts, runs at 30 km/h on koniec, its front 90 m past point 1 of the track, towards Stacja2.
+trainset none koniec 90.0 30.0
+{{consist}}
+endtrainset
+
+// the SHP magnet, an event the train reads from the track: event2 of tdo_n194 (the case's track_events), at point 1
+// of that track
+event autotest_shp PutValues 0 none 65.667 0.2 1808.25 CabSignal -1 -1 endevent

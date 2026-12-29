@@ -93,9 +93,10 @@ class kept_maps final : public gfx::sky_occlusion {
 	std::string text() const {
 		std::string text;
 		std::uint64_t hash{0xcbf29ce484222325ULL};
-		for (int z = 0; z < m_side; ++z) {
-			for (int x = 0; x < m_side; ++x) {
-				auto const &texel{m_texels[static_cast<std::size_t>(z) * m_side + x]};
+		auto const side{map_side()};
+		for (int z = 0; z < side; ++z) {
+			for (int x = 0; x < side; ++x) {
+				auto const &texel{m_texels[static_cast<std::size_t>(z) * side + x]};
 				for (auto const value : texel) {
 					hash = (hash ^ std::bit_cast<std::uint32_t>(value)) * 0x100000001b3ULL;
 				}
@@ -566,6 +567,62 @@ TEST_CASE("sky occlusion: the camera moves") {
 	test::check_golden_text("skyocclusion/camera", text, tolerance);
 }
 
+// a camera faster than the gathers leaves most of the square empty; the tiles are still gathered one in a frame, not all at once in
+// one frame held up by them (as they are at the start and after a jump)
+TEST_CASE("sky occlusion: the camera flies past the gathers") {
+	sky_scene scene;
+	scene.build();
+	scene.frames(3);
+	auto const gathered = [&scene]() {
+		auto const info{scene.maps->info()};
+		auto const from{info.find("gathered ") + std::string_view{"gathered "}.size()};
+		return std::stoi(info.substr(from, info.find(' ', from) - from));
+	};
+	auto most{0};
+	for (auto frame{0}; frame < 24; ++frame) {
+		// one or two columns of tiles of 32 m in a frame
+		scene.camera.x += 40.0;
+		auto const before{gathered()};
+		scene.frame();
+		most = std::max(most, gathered() - before);
+	}
+	CHECK(most == 1);
+	// a jump: the whole square at once
+	scene.camera.z += 5000.0;
+	auto const before{gathered()};
+	scene.frame();
+	CHECK(gathered() - before == 64);
+}
+
+// on a curved body the maps are laid out anew about the camera every 10 km of its way: a camera flying on has them gathered one tile
+// in a frame too, a jump of the camera all at once
+TEST_CASE("sky occlusion: the camera flies past the anchor of the maps") {
+	sky_scene scene{true};
+	scene.build();
+	scene.frames(3);
+	auto const gathered = [&scene]() {
+		auto const info{scene.maps->info()};
+		auto const from{info.find("gathered ") + std::string_view{"gathered "}.size()};
+		return std::stoi(info.substr(from, info.find(' ', from) - from));
+	};
+	scene.camera.x = 9800.0;
+	scene.frames();
+	auto most{0};
+	for (auto frame{0}; frame < 4; ++frame) {
+		// past 10 km from where the maps were laid out, 100 m in a frame
+		scene.camera.x += 100.0;
+		auto const before{gathered()};
+		scene.frame();
+		most = std::max(most, gathered() - before);
+	}
+	CHECK(most == 1);
+	// a jump past the reach of the anchor: the whole square at once
+	scene.camera.x += 20000.0;
+	auto const before{gathered()};
+	scene.frame();
+	CHECK(gathered() - before == 64);
+}
+
 TEST_CASE("sky occlusion: the maps come and go") {
 	std::string text;
 	test::log_capture const log;
@@ -610,7 +667,8 @@ TEST_CASE("sky occlusion: the maps come and go") {
 	scene.maps->clear();
 	text += scene.seen("no textures", false) + lamp();
 	scene.frames(2);
-	text += scene.seen("no textures in the next frames", false) + lamp() + std::format("level {}\n", Global.gfx_skyvisibility);
+	auto const seenLater{scene.seen("no textures in the next frames", false)};
+	text += std::format("{}{}level {}\n", seenLater, lamp(), Global.gfx_skyvisibility);
 	for (auto const &line : log.lines()) {
 		text += "log " + line + "\n";
 	}

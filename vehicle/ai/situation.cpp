@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -218,12 +218,12 @@ void TController::controlPantographsRaised( int const shuntPantographSetup, bool
 
 // the pantographs of a moving vehicle
 void TController::controlPantographsMoving( int const shuntPantographSetup, bool const useRegularPantographLayout ) {
-    if( fOverhead2 >= 0.0 || iOverheadZero ) {
+    if( runsWithoutCurrent() ) {
         // jeśli jazda bezprądowa albo z opuszczonym pantografem
         cue_action( driver_hint::mastercontrollersetzerospeed );
     }
 
-    if( fOverhead2 > 0.0 || iOverheadDown ) {
+    if( runsWithPantographsDown() ) {
         // jazda z opuszczonymi pantografami
         if( pantographUnit->pantographs[ VehicleEnd::front ].is_active ) {
             cue_action( driver_hint::frontpantographvalveoff );
@@ -413,6 +413,12 @@ void TController::controlRadioRestore( double const timeDelta ) {
 
 void
 TController::control_security_system( double const Timedelta ) {
+    if( aiControlled
+     && occupied->SecuritySystem.is_passive_device()
+     && false == occupied->SecuritySystem.is_pressed() ) {
+        // a passive vigilance device is held pressed the whole drive (AwareSystem=Passive); a person holds it himself
+        occupied->SecuritySystem.acknowledge_press();
+    }
     if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
         using driver_hint::trainbrakerelease;
         using driver_hint::directionforward;
@@ -606,7 +612,7 @@ TController::control_compartment_lights() {
 void
 TController::UpdateCommand() {
 
-    if( occupied->CommandIn.Command != VehicleCommand::none && false == occupied->RunInternalCommand() ) {
+    if( occupied->command_left_for_driver() ) {
 		// rozpoznaj komende bo lokomotywa jej nie rozpoznaje
 		RecognizeCommand(); // samo czyta komendę wstawioną do pojazdu?
 	}
@@ -659,6 +665,61 @@ void
 TController::scan_route( double const Range ) {
 
     TableCheck( Range );
+    scanPowerlessSection();
+}
+
+bool
+TController::holdsPowerOff() const {
+
+    return Global.AIPowerlessAhead
+        && pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
+        && runsWithoutCurrent()
+        && powerless_section::Before( powerless_section::Running::coasting, 0.0, occupied->Vel ) != powerless_section::Running::usual;
+}
+
+powerless_section::Running
+TController::powerlessUnderTrain() const {
+    // We8 and We2 hold from the head of the train on, wherever its pantographs are (Ie-1 par. 17 ust. 20). driven from a control car, the
+    // head can be long past the section when the pantographs get to it
+    auto passed { powerless_section::Running::usual };
+    auto asked { powerless_section::Running::usual };
+    for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+        if( auto const *track { vehicle->RaTrackGet() }; track != nullptr ) {
+            passed = std::max( passed, powerless_section::AskedBy( track->fOverhead ) );
+        }
+        // an engine hauled dead takes no power, and one banking the train has its own driver
+        if( vehicle->iOverheadMask != 0 && vehicle->is_connected( pVehicle, Coupling::control ) ) {
+            asked = passed;
+        }
+    }
+    return asked;
+}
+
+powerless_section::Running
+TController::powerlessAt( TSpeedPos const &Point ) const {
+
+    if( false == Global.AIPowerlessAhead
+     || false == Point.flags.HasAll( SpeedPointFlag::track )
+     || Point.trTrack == nullptr
+     || Point.fDist <= -pVehicles[ VehicleEnd::front ]->physics->Dim.L ) {
+        return powerless_section::Running::usual;
+    }
+    return powerless_section::AskedBy( Point.trTrack->fOverhead );
+}
+
+void
+TController::scanPowerlessSection() {
+
+    powerlessAhead = powerless_section::Running::usual;
+    if( false == Global.AIPowerlessAhead
+     || pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) {
+        return;
+    }
+    powerlessAhead = powerless_section::Before( powerlessUnderTrain(), 0.0, occupied->Vel );
+    // a stretch with the pantographs down can follow one without current only, and they need more time to come down
+    for( auto const &point : sSpeedTable ) {
+        powerlessAhead = std::max( powerlessAhead, powerless_section::Before( powerlessAt( point ), point.fDist, occupied->Vel ) );
+    }
 }
 
 void
@@ -694,7 +755,7 @@ TController::determine_proximity_ranges() {
     }
     case DriverOrder::shunt: {
         // na jaką odleglość i z jaką predkością ma podjechać
-        // TODO: test if we can use the distances calculation of DriverOrder::obeyTrain
+        // GE#665: test if we can use the distances calculation of DriverOrder::obeyTrain
         fMinProximityDist = std::min( 5 + iVehicles, 25 );
         fMaxProximityDist = std::min( 10 + iVehicles, 50 );
         // HACK: modern vehicles might brake slower at low speeds, increase safety margin as crude counter
@@ -721,6 +782,9 @@ TController::determine_proximity_ranges() {
         fVelMinus = 0.5; // margines prędkości powodujący załączenie napędu
         break;
     }
+    // banking the train ends where a run as a train does; the ranges of the order before it, e.g. of coupling, let it run
+    // past a signal at stop and into the vehicles ahead (eu07/maszyna#589)
+    case DriverOrder::bank:
     case DriverOrder::obeyTrain: {
         // na jaka odleglosc i z jaka predkoscia ma podjechac do przeszkody
         // jeśli pociąg
@@ -758,10 +822,6 @@ TController::determine_proximity_ranges() {
             // dopuszczalne przekroczenie prędkości na ograniczeniu bez hamowania
             fVelPlus = std::min( 10.0, occupied->Vel * 0.1 );
         }
-        break;
-    }
-    case DriverOrder::bank: {
-        // TODO: implement
         break;
     }
     default: {

@@ -13,9 +13,9 @@
 #include <format>
 #include <utility>
 
-std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+std::atomic<GlobalSession *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
 
-global_settings &global_settings_detail::make()
+GlobalSession &global_settings_detail::make()
 {
 	static global_settings settings;
 	instance.store(&settings, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()
@@ -78,6 +78,8 @@ void ErrorLog(std::string const &Text, logtype const Type) { WriteLog(Text.c_str
 void Error(std::string const &Text, bool const) { WriteLog(Text.c_str(), logtype::generic, true); }
 void WriteLog(std::string_view const Text, logtype const Type, bool const isError) { WriteLog(std::string{Text}.c_str(), Type, isError); }
 void ErrorLog(std::string_view const Text, logtype const Type) { WriteLog(std::string{Text}.c_str(), Type, true); }
+// no test turns the log off
+bool LogMuted() { return false; }
 
 // the scene and its drawing: none, but for what a test puts there -------------------------------------------------------------
 

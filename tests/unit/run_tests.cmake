@@ -1,6 +1,8 @@
 # runs the unit tests at the end of building the game: cmake -DTESTS=<test binary> -DGAME=<game binary> -P run_tests.cmake
 # prints a one line summary when they pass, the full report when they don't. a failure fails the build and
-# removes the game binary, so the next build links it again and reruns the tests
+# removes the game binary, so the next build links it again and reruns the tests.
+# the target eu07_check (EU07_TESTS_IN_BUILD off) gives the folder of the game instead, -DGAME_FOLDER=<folder>: nothing
+# is removed then
 
 # the path goes into a ctest file below, where a backslash would be an escape
 file(TO_CMAKE_PATH "${TESTS}" TESTS)
@@ -8,8 +10,10 @@ file(TO_CMAKE_PATH "${TESTS}" TESTS)
 # the tests load the libraries the game loads (lua51.dll for the Lua screens): on Windows they're looked for next to
 # the game binary as well, where they are for running the game, since nothing puts them next to the tests
 if(CMAKE_HOST_WIN32)
-	get_filename_component(game_folder "${GAME}" DIRECTORY)
-	file(TO_NATIVE_PATH "${game_folder}" game_folder)
+	if(GAME)
+		get_filename_component(GAME_FOLDER "${GAME}" DIRECTORY)
+	endif()
+	file(TO_NATIVE_PATH "${GAME_FOLDER}" game_folder)
 	set(ENV{PATH} "${game_folder};$ENV{PATH}")
 endif()
 
@@ -36,7 +40,9 @@ string(REGEX MATCH "passing the current filters: *([0-9]+)" _ "${report}")
 set(cases "${CMAKE_MATCH_1}")
 if(NOT result EQUAL 0 OR cases STREQUAL "")
 	message("${report}")
-	file(REMOVE "${GAME}")
+	if(GAME)
+		file(REMOVE "${GAME}")
+	endif()
 	message(FATAL_ERROR "Unit tests: didn't run (${result}), see above. -DWITH_TESTS=OFF builds the game without them")
 endif()
 
@@ -117,7 +123,9 @@ else()
 	message("${reports}")
 	# what the failed ranges wrote themselves, and what ctest saw of one that crashed or didn't start: those left no summary
 	message("${runs}")
-	file(REMOVE "${GAME}")
+	if(GAME)
+		file(REMOVE "${GAME}")
+	endif()
 	if(NOT unfinished STREQUAL "" OR failed EQUAL 0)
 		message(FATAL_ERROR "Unit tests: didn't finish (${result}, ranges: ${unfinished}), see above. -DWITH_TESTS=OFF builds the game without them")
 	endif()

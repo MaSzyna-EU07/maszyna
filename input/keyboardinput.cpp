@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <system_error>
 #include "input/keyboardinput.h"
 #include "input/movementaxis.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
@@ -229,7 +229,7 @@ void keyboard_input::recall_entry( cParser &Entry, user_command const Command, k
         Entry >> bindingkeyname;
 
         // Parse command description, starting with "//".
-        // TODO: At some point, rewind this and add translation keys instead for multilingual support.
+        // GE#622: At some point, rewind this and add translation keys instead for multilingual support.
         // This can't be done now as by default this would destroy all command descriptions,
         // which are used by Starter.
         // Do this when szczawik's Starter becomes deprecated or implements command descriptions in some other way.
@@ -268,7 +268,7 @@ void keyboard_input::yield_default( user_command const Command ) {
     }
     WriteLog(
         "Keyboard binding: \"" + simulation::Commands_descriptions[ static_cast<std::size_t>( Command ) ].name + "\" is left without a key, its default one is bound to \""
-        + simulation::Commands_descriptions[ static_cast<std::size_t>( taken->first ) ].name + "\" in eu07_input-keyboard.ini" );
+        + simulation::Commands_descriptions[ static_cast<std::size_t>( taken->first ) ].name + "\" in " + fs::path( bindingsFile ).filename().string() );
     std::get<int>( own->second ) = 0;
 }
 
@@ -343,7 +343,7 @@ keyboard_input::key( int const Key, int const Action ) {
     // store key state
     input::keys[ Key ] = static_cast<char>( Action );
 
-    if( true == is_movement_key( Key ) ) {
+    if( true == movement_key( Key, Action ) ) {
         // if the received key was one of movement keys, it's been handled and we don't need to bother further
         return true;
     }
@@ -371,7 +371,6 @@ keyboard_input::key( int const Key, int const Action ) {
 
     // NOTE: basic keyboard controls don't have any parameters
     // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-    // TODO: pass correct entity id once the missing systems are in place
 	m_relay.post( lookup->second, 0, 0, Action, 0 );
     m_command = Action == GLFW_RELEASE ? user_command::none : lookup->second;
 
@@ -401,6 +400,7 @@ keyboard_input::bind() {
     m_bindingscache.right = binding( moveright );
     m_bindingscache.up = binding( moveup );
     m_bindingscache.down = binding( movedown );
+    m_movementsheld.clear();
 }
 
 int
@@ -414,32 +414,92 @@ keyboard_input::binding( user_command const Command ) const {
     return -1;
 }
 
+int
+keyboard_input::movement_binding( int const Key ) const {
+
+    auto const ismovement { [ this ]( int const Binding ) {
+        return Binding == m_bindingscache.forward || Binding == m_bindingscache.back || Binding == m_bindingscache.left || Binding == m_bindingscache.right || Binding == m_bindingscache.up || Binding == m_bindingscache.down; } };
+
+    if( auto const modified {
+            Key
+            | ( input::key_shift ? keymodifier::shift : 0 )
+            | ( input::key_ctrl ? keymodifier::control : 0 ) };
+        ismovement( modified ) ) {
+        return modified;
+    }
+    // a command of its own bound with these modifiers doesn't take the key away from the movement bound without any
+    return ismovement( Key ) ? Key : -1;
+}
+
 bool
-keyboard_input::is_movement_key( int const Key ) const {
+keyboard_input::movement_key( int const Key, int const Action ) {
 
-    bool const ismovementkey =
-        Key == m_bindingscache.forward || Key == m_bindingscache.back || Key == m_bindingscache.left || Key == m_bindingscache.right || Key == m_bindingscache.up || Key == m_bindingscache.down;
+    if( Action == GLFW_PRESS ) {
+        // a new press, also of a key whose release never came
+        m_movementsheld.erase( Key );
+    }
+    else if( auto const held { m_movementsheld.find( Key ) }; held != m_movementsheld.end() ) {
+        // until it's let go it stays the movement it was pressed as, whatever happens to the modifiers meanwhile
+        if( Action == GLFW_RELEASE ) {
+            m_movementsheld.erase( held );
+        }
+        return true;
+    }
+    else if( m_modsforkeys.contains( Key ) ) {
+        // pressed as a command already: it stays one
+        return false;
+    }
+    auto const binding { movement_binding( Key ) };
+    if( binding == -1 ) { return false; }
+    if( Action != GLFW_RELEASE ) {
+        m_movementsheld[ Key ] = binding;
+    }
+    return true;
+}
 
-    return ismovementkey;
+bool
+keyboard_input::is_movement_held( int const Binding ) const {
+    // a movement left without a key has -1 here, one bound to none has 0
+    if( Binding <= 0 ) { return false; }
+
+    auto const key { Binding & ~( keymodifier::shift | keymodifier::control ) };
+    if( input::keys[ key ] == GLFW_RELEASE ) { return false; }
+
+    if( auto const held { m_movementsheld.find( key ) }; held != m_movementsheld.end() ) {
+        return held->second == Binding;
+    }
+    // held since before this keyboard was in use
+    return key == Binding && false == m_modsforkeys.contains( key );
+}
+
+bool
+keyboard_input::speeds_up( int const Modifier, std::initializer_list<int> const Movements ) const {
+
+    if( false == ( Modifier == keymodifier::shift ? Global.shiftState : Global.ctrlState ) ) { return false; }
+
+    return std::ranges::none_of( Movements, [ this, Modifier ]( int const Binding ) {
+        return ( Binding & Modifier ) != 0 && is_movement_held( Binding ); } );
 }
 
 void
 keyboard_input::poll() {
 
-    auto const isheld { []( int const Key ) { return input::keys[ Key ] != GLFW_RELEASE; } };
+    auto const isheld { [ this ]( int const Binding ) { return is_movement_held( Binding ); } };
+    std::initializer_list<int> const horizontal { m_bindingscache.forward, m_bindingscache.back, m_bindingscache.left, m_bindingscache.right };
+    auto const horizontalrate { speeds_up( keymodifier::shift, horizontal ) ? 1.f : 2.0f / 3.0f };
 
     glm::vec2 const movementhorizontal {
         // x-axis
-        ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
+        horizontalrate *
         input::movement_axis( isheld, m_bindingscache.left, -1.f, m_bindingscache.right, 1.f ),
         // z-axis
-        ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
+        horizontalrate *
         input::movement_axis( isheld, m_bindingscache.forward, 1.f, m_bindingscache.back, -1.f ) };
 
     if( movementhorizontal.x != 0.f || movementhorizontal.y != 0.f
      || m_movementhorizontal.x != 0.f || m_movementhorizontal.y != 0.f ) {
         m_relay.post(
-            true == Global.ctrlState ? user_command::movehorizontalfast : user_command::movehorizontal,
+            speeds_up( keymodifier::control, horizontal ) ? user_command::movehorizontalfast : user_command::movehorizontal,
             movementhorizontal.x,
             movementhorizontal.y,
             GLFW_PRESS,
@@ -448,15 +508,16 @@ keyboard_input::poll() {
 
     m_movementhorizontal = movementhorizontal;
 
+    std::initializer_list<int> const vertical { m_bindingscache.up, m_bindingscache.down };
     float const movementvertical {
         // y-axis
-        ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
+        ( speeds_up( keymodifier::shift, vertical ) ? 1.f : 2.0f / 3.0f ) *
         input::movement_axis( isheld, m_bindingscache.up, 1.f, m_bindingscache.down, -1.f ) };
 
     if( movementvertical != 0.f
      || m_movementvertical != 0.f ) {
         m_relay.post(
-            true == Global.ctrlState ? user_command::moveverticalfast : user_command::movevertical,
+            speeds_up( keymodifier::control, vertical ) ? user_command::moveverticalfast : user_command::movevertical,
             movementvertical,
             0,
             GLFW_PRESS,

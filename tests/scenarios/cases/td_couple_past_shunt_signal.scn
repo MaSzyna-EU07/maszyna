@@ -1,0 +1,78 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a line of its own, away from the tracks of td.scn: 2200 m level. a shunter stands 550 m from its start, gets the order to
+// couple or to shunt ({{order}}) and has ahead of it, one after another: a shunting signal which lets it go, 250 m away, two
+// coaches past the signal (their far end {{coaches}} m from it), and a signal at stop past them. behind it, for the other way,
+// a signal of the line lets trains go
+node -1 0 cp_0 track normal 300.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 0.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 300.0 0.0
+0
+event1 cp_line_info
+endtrack
+node -1 0 cp_1 track normal 200.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 300.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 500.0 0.0
+0
+endtrack
+node -1 0 cp_2 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 600.0 0.0
+0
+event0 autotest_wake
+endtrack
+node -1 0 cp_3 track normal 200.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 800.0 0.0
+0
+event2 cp_shunt_info
+endtrack
+node -1 0 cp_4 track normal 700.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 800.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1500.0 0.0
+0
+event2 cp_stop_info
+endtrack
+node -1 0 cp_5 track normal 700.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 2200.0 0.0
+0
+endtrack
+// what the AI reads of a signal: a memory cell and the event that reads it
+node -1 0 cp_line_mem memcell -2997.3 60.00 300.0 SetVelocity 60.0 60.0 none endmemcell
+event cp_line_info getvalues 5.0 cp_line_mem endevent
+node -1 0 cp_shunt_mem memcell -2997.3 60.00 800.0 ShuntVelocity 25.0 25.0 none endmemcell
+event cp_shunt_info getvalues 5.0 cp_shunt_mem endevent
+node -1 0 cp_stop_mem memcell -2997.3 60.00 1500.0 SetVelocity 0.0 0.0 none endmemcell
+event cp_stop_info getvalues 5.0 cp_stop_mem endevent
+// event0 of the track runs over and over while the engine stands there; the memory cell lets the order be given once
+node -1 0 autotest_ordered memcell 0 0 0 ordered 0 0 none endmemcell
+event autotest_wake multiple 0 autotest_ordered autotest_order autotest_order_given condition memcompare * 0 * endevent
+event autotest_order PutValues 0 none 0 0 0 {{order}} endevent
+event autotest_order_given UpdateValues 0 autotest_ordered * 1 * endevent
+
+trainset none cp_2 50.0 0.1
+node -1 0 {{vehicle}} dynamic pkp\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic
+endtrainset
+
+trainset none cp_4 {{coaches}} 0.0
+node -1 0 {{vehicle}}_c1 dynamic pkp\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic
+node -1 0 {{vehicle}}_c2 dynamic pkp\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic
+endtrainset

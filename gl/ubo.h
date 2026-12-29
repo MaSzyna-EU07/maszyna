@@ -147,7 +147,7 @@ namespace gl
         glm::vec4 contact_shadow_lamps;
         // x: 1 when the cascades of the sun shadows are fitted to the depth of the view (gfx.shadow.sdsm, opengl46_shadow_fit):
         // a point outside the map of its cascade goes to the next cascade whose map holds it. y: the near plane of the cube shadow
-        // map of a scenery lamp being drawn by the vulkan renderer (shadowcube.vert), 0 otherwise. zw unused
+        // map of a scenery lamp being drawn by the vulkan renderer (shadowcube.vert), 0 otherwise. z: gfx.shadow.blend. w unused
         glm::vec4 shadow_fit;
         // the screen space reflections (gfx.ssr, gfx::screen_reflections), set only for the colour pass of the main view, zero
         // elsewhere: the view space of the pass to the clip space of the frame whose image the history (SSR_HISTORY_TEX) holds, for
@@ -183,7 +183,8 @@ namespace gl
         // xyz half the size of the box of the cab, w 1 when the probe is there
         glm::vec4 cab_probe_box;
         // x the share of the light of the lamps the cab reflects which lights it again (gfx.cabprobe.bounce), y 1 when the cab reflects
-        // itself (gfx.cabprobe.reflections), z the last level of the mipmaps of the probe, w unused
+        // itself (gfx.cabprobe.reflections), z the last level of the mipmaps of the probe, w 1 when the
+        // ambient light of the cab holds the light of its lamp (it isn't among the lights)
         glm::vec4 cab_probe_params;
         // the drawing of the probe (cabprobe.glsl), set for it only: the lights of the cab (gfx::local_lights::cab_lights()), the
         // brightest first, each: xyz the light in the space of the probe, w 1 / its range squared (0: no more lights); rgb its light,
@@ -203,7 +204,8 @@ namespace gl
         // x the size of the maps, metres, y their texels across, z the distance from the middle of the maps (the larger of the ones
         // along x and z) the occlusion fades out from, w the distance it fades over
         glm::vec4 sky_occlusion_params;
-        // xy the middle of the maps (the main camera they follow) less the camera of the pass, world x and z, metres; zw unused
+        // xy the middle of the maps (the main camera they follow) less the camera of the pass, world x and z, metres; z 1
+        // when a texel of the maps holds the light back, 0 when none does and they needn't be read; w unused
         glm::vec4 sky_occlusion_center;
         // the drawing of the probe of the cab (cabprobe.glsl), set for it only: the sun (the moon) coming in through the windows. xyz
         // the direction towards it in the space of the probe, w 1 when it lights the probe (CAB_PROBE_MASK_TEX holds the cab); rgb its
@@ -462,11 +464,14 @@ namespace gl
 
     // binding points of the shader storage blocks: layout(std430, binding = ...) in glsl_common
     const GLuint LIGHT_SSBO_BINDING = 0;
+    // uniform block of the header of light_data and of its first light, the sun (light_header): what changes from object to object
+    // within a pass, written to its own place for every change
+    const GLuint LIGHT_HEADER_UBO_BINDING = 8;
 
     // one light source, element of light_ssbo.lights[] (GLSL: light_s)
     struct light_element
     {
-        enum type_e
+        enum class type_e : uint32_t
         {
             SPOT = 0,
             POINT,
@@ -555,6 +560,8 @@ namespace gl
     static_assert(offsetof(light_data, env_ggx) == 40, "bad layout of light_data");
     static_assert(offsetof(light_data, lights) == 48, "bad layout of light_data");
     static_assert(sizeof(light_data) == 48 + sizeof(light_element) * MAX_LIGHTS, "bad size of light_data");
+    // the bytes of light_data in the block of LIGHT_HEADER_UBO_BINDING (std140 lays them out as std430 does)
+    constexpr std::size_t LIGHT_HEADER_SIZE = offsetof(light_data, lights) + sizeof(light_element);
 
     // light clusters (see gl/cluster_grid.h): the view frustum is cut into CLUSTER_GRID_X x CLUSTER_GRID_Y screen
     // tiles and CLUSTER_GRID_Z depth slices, spaced exponentially between the near and far plane of the pass.
@@ -974,6 +981,10 @@ namespace gl
     // of the step of the simulation (water_ubs) and the texture unit of the mask of the wipers the map is baked from. the storage
     // point is used by nothing else, bound with the colour passes
     const GLuint WATER_SSBO_BINDING = 5;
+    // the same storage as vectors (water_vectors_ssbo), only for the passes of the simulation, which bind it right before their
+    // dispatches: a point shared with the other compute passes. with the five blocks of common.glsl their programs have seven
+    // storage blocks, opengl guarantees eight
+    const GLuint WATER_VECTORS_SSBO_BINDING = 9;
     // the drops and the rivulets of the cells of the glasses with rain (mat_rain_windscreen, rain_cells.comp, rain_cells.glsl): worked
     // out once a frame for every cell, so a glass only reads them. RAIN_CELLS_COUNT uvec4, as rain_cells.glsl lays them out
     const GLuint RAIN_CELLS_SSBO_BINDING = 7;
@@ -1021,6 +1032,28 @@ namespace gl
     const size_t WATER_LAYER_OFFSET = WATER_LAYER_INFO_OFFSET + WATER_LAYER_INFO_SIZE * WATER_SLOTS;
     const size_t WATER_LAYER_SIZE = 16 * static_cast<size_t>(WATER_LAYER_TEXELS);
     const size_t WATER_STORAGE_SIZE = WATER_LAYER_OFFSET + WATER_LAYER_SIZE;
+    // the same places as the shaders reach them (water.glsl): the storage bound whole as an array of vectors and as one of words,
+    // both without a size, a part at the vector or the word it starts with. the parts aren't bound as ranges, so the alignment
+    // the driver wants of the offsets of storage buffers doesn't matter
+    const GLuint WATER_HEADER_VECTOR = static_cast<GLuint>(WATER_HEADER_OFFSET / 16);
+    const GLuint WATER_DROPS_VECTOR = static_cast<GLuint>(WATER_DROPS_OFFSET / 16);
+    const GLuint WATER_AXES_VECTOR = static_cast<GLuint>(WATER_AXES_OFFSET / 16);
+    const GLuint WATER_BLADES_VECTOR = static_cast<GLuint>(WATER_BLADES_OFFSET / 16);
+    const GLuint WATER_EXTRA_VECTOR = static_cast<GLuint>(WATER_EXTRA_OFFSET / 16);
+    const GLuint WATER_COUNTS_WORD = static_cast<GLuint>(WATER_COUNTS_OFFSET / 4);
+    const GLuint WATER_STATE_WORD = static_cast<GLuint>(WATER_STATE_OFFSET / 4);
+    const GLuint WATER_TARGET_WORD = static_cast<GLuint>(WATER_TARGET_OFFSET / 4);
+    const GLuint WATER_GATHER_WORD = static_cast<GLuint>(WATER_GATHER_OFFSET / 4);
+    const GLuint WATER_CELLS_WORD = static_cast<GLuint>(WATER_CELLS_OFFSET / 4);
+    const GLuint WATER_TRAIL_WORD = static_cast<GLuint>(WATER_TRAIL_OFFSET / 4);
+    const GLuint WATER_SNOW_WORD = static_cast<GLuint>(WATER_SNOW_OFFSET / 4);
+    const GLuint WATER_LAYER_INFO_WORD = static_cast<GLuint>(WATER_LAYER_INFO_OFFSET / 4);
+    const GLuint WATER_LAYER_WORD = static_cast<GLuint>(WATER_LAYER_OFFSET / 4);
+    static_assert(((WATER_COUNTS_OFFSET | WATER_DROPS_OFFSET | WATER_AXES_OFFSET | WATER_BLADES_OFFSET) % 16 == 0) &&
+                  ((WATER_STATE_OFFSET | WATER_TARGET_OFFSET | WATER_GATHER_OFFSET | WATER_EXTRA_OFFSET) % 16 == 0) &&
+                  ((WATER_CELLS_OFFSET | WATER_TRAIL_OFFSET | WATER_SNOW_OFFSET | WATER_LAYER_INFO_OFFSET | WATER_LAYER_OFFSET) % 16 == 0),
+                  "a part of the storage of the water doesn't start at a whole vector");
+    static_assert(WATER_STORAGE_SIZE / 4 <= 0xffffffffu, "the words of the storage of the water don't fit the indices of the shaders");
     // the parts of a glass in the storage: its drops and what the passes keep of them, its map (the axes the second part), its
     // cells and its paths, its header and its counts, its two maps of the snow, the layer of the snow (the one of the cab, laid
     // anew whichever glass it goes to), (offset, size) in bytes
@@ -1095,7 +1128,7 @@ namespace gl
         uint32_t pad;
     };
 
-    enum instance_cull_job_flags : uint32_t
+    enum class instance_cull_job_flags : uint32_t
     {
         // the sleepers of a track (opengl46_renderer::Render_Sleepers()): the lod goes by the plain distance from the camera of
         // the pass, without the range and size tests of the model instances (the range of the whole track is tested on the cpu)
@@ -1171,7 +1204,7 @@ namespace gl
                             INSTANCE_COMMAND_SSBO_BINDING, MODEL_DRAW_SSBO_BINDING, SHADOW_FIT_SSBO_BINDING, PARTICLE_SSBO_BINDING,
                             PARTICLE_SOURCE_SSBO_BINDING, PARTICLE_OWNER_SSBO_BINDING, PARTICLE_OUTPUT_SSBO_BINDING, PARTICLE_COMMAND_SSBO_BINDING,
                             TIMBER_LOCAL_SSBO_BINDING, TIMBER_RANGE_SSBO_BINDING, TIMBER_OUTPUT_SSBO_BINDING, TIMBER_ORIGIN_SSBO_BINDING,
-                            WATER_SSBO_BINDING, RAIN_CELLS_SSBO_BINDING}) < MAX_SSBO_BINDINGS,
+                            WATER_SSBO_BINDING, WATER_VECTORS_SSBO_BINDING, RAIN_CELLS_SSBO_BINDING}) < MAX_SSBO_BINDINGS,
                   "a storage buffer binding point past what integrated Intel graphics offer");
 
 #pragma pack(pop)

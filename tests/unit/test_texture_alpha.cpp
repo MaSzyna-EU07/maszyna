@@ -3,6 +3,7 @@
 #include "rendering/common/texturealpha.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <vector>
 
 // which textures the shadow maps draw without the alpha test: every texel has to pass it, so a block which can decode to a
@@ -26,7 +27,8 @@ std::vector<std::uint8_t> bc7_mode6(unsigned const Alpha0, unsigned const Alpha1
 		{
 			if (((Value >> bit) & 1u) != 0)
 			{
-				block[(Offset + bit) >> 3] |= static_cast<std::uint8_t>(1u << ((Offset + bit) & 7u));
+				auto &packed{block[(Offset + bit) >> 3]};
+				packed = std::to_integer<std::uint8_t>(std::byte{packed} | std::byte{1} << ((Offset + bit) & 7u));
 			}
 		}
 	};

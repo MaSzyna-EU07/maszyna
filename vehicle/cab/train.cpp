@@ -346,6 +346,8 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("genset_fuel_capacity", genset.fuel_capacity);
 	dict->insert("genset_fault", static_cast<int>(genset.fault));
 	dict->insert("traction_mode", controlled->GensetSelected() ? 1 : 0);
+	dict->insert("line_current_limit", controlled->inductionMotor.lineCurrentLimiter.Setting());
+	dict->insert("supply_voltage_nominal", controlled->SupplySystemsFitted().NominalVoltage());
 
 	// induction motor state data
 	std::array<char const *, 10> const TXTT{"fd", "fdt", "fdb", "pd", "pdt", "pdb", "itothv", "1", "2", "3"};
@@ -441,6 +443,22 @@ void TTrain::SetRadioChannel(int const Channel)
 	Dynamic()->Mechanik->SetRadioChannel(Channel);
 }
 
+double TTrain::EngineVoltage() const
+{
+	if (controlled->brakes.electrodynamic.on)
+	{
+		// under the dynamic brake the gauge shows a reading made of the current of the motors
+		return std::abs(controlled->Im * 5);
+	}
+	auto const &circuit = controlled->RList[controlled->MainCtrlActualPos];
+	if (circuit.Mn <= 0 || std::abs(controlled->Im) <= 0)
+	{
+		return 0.0;
+	}
+	int const x = controlled->TrainType() == train_type::et42 && controlled->Imax == controlled->ImaxHi() ? 1 : 2;
+	return x * (std::abs(controlled->EngineVoltage) - circuit.R * std::abs(controlled->Im)) / circuit.Mn;
+}
+
 TTrain::state_t TTrain::get_state() const
 {
 	using enum VehicleSide;
@@ -473,6 +491,7 @@ TTrain::state_t TTrain::get_state() const
 	    static_cast<float>(pantographUnit->pantographAir.Pressure()),
 	    fHVoltage,
 	    {fHCurrent[controlled->TrainType() == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
+	    static_cast<float>(EngineVoltage()),
 	    ggLVoltage.GetValue(),
 	    occupied->DistCounter(),
 	    static_cast<std::uint8_t>(RadioChannel()),
@@ -550,7 +569,7 @@ void TTrain::set_train_brake_speed(TDynamicObject *Vehicle, int const Speed)
 {
 
 	// visual feedback
-	// TODO: add setting indicator to vehicle class, for external lever/indicator
+	// GE#679: add setting indicator to vehicle class, for external lever/indicator
 	if (true == Vehicle->physics->BrakeDelaySwitch(Speed) && Vehicle == DynamicObject)
 	{
 		if (ggBrakeProfileCtrl.SubModel != nullptr)
@@ -575,7 +594,7 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 	{
 		using enum VehicleEnd;
 		// crude implementation of the button affecting entire unit for multi-unit engines
-		// TODO: rework it into part of standard command propagation system
+		// GE#680: rework it into part of standard command propagation system
 		if (controlled->Couplers[front].Connected != nullptr && true == controlled->Couplers[front].CouplingFlag.HasAll(Coupling::permanent))
 		{
 			controlled->Couplers[front].Connected->lineContactors.ForceOpen(State);
@@ -587,7 +606,7 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 	}
 }
 
-// locates nearest vehicle belonging to the consist
+// locates nearest vehicle belonging to the consist, or to no train at all
 TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos) const
 {
 	if (!freefly)
@@ -597,7 +616,6 @@ TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos
 	auto *vehicle{DynamicObject->ABuScanNearestObject(pos, DynamicObject->GetTrack(), 1, 1500, couplerindex)};
 	if (vehicle == nullptr)
 		vehicle = DynamicObject->ABuScanNearestObject(pos, DynamicObject->GetTrack(), -1, 1500, couplerindex);
-	// TBD, TODO: perform owner test for the located vehicle
 	return vehicle;
 }
 
@@ -815,13 +833,22 @@ void seatDriver(TDynamicObject &Vehicle)
 		Vehicle.Controller = Humandriver;
 	}
 }
+
+// whether the AI drives the train the vehicle is in, from this vehicle or from another one. the player walking through such a train
+// leaves it the cab it drives from: the one they come to may face the other way, and taken over it would turn the motors of the whole
+// train round
+bool isDrivenByAi(TDynamicObject const &Vehicle)
+{
+	auto const isAi{[](TController const *Driver) { return Driver != nullptr && Driver->AIControllFlag(); }};
+	return isAi(Vehicle.ctOwner) || isAi(Vehicle.Mechanik);
+}
 } // namespace
 
 void TTrain::MoveToVehicle(TDynamicObject *target)
 {
 	// > Ra: to nie może być tak robione, to zbytnia proteza jest
 	// indeed, too much hacks...
-	// TODO: cleanup
+	// GE#686: cleanup
 	TTrain *target_train = simulation::Trains.find(target->name());
 	if (target_train)
 	{
@@ -834,7 +861,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			leaveManualCab(*this, target);
 
 			target_train->Occupied()->brakes.pipeLimiterPressure = target_train->Occupied()->brakePipe.Pressure();
-			target_train->Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
+			target_train->Occupied()->CabActivisationAuto(false == isDrivenByAi(*target_train->Dynamic())); // załączenie rozrządu (wirtualne kabiny)
 			seatDriver(*target_train->Dynamic());
 		}
 		else
@@ -875,7 +902,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			seatDriver(*Dynamic());
 
 			Occupied()->brakes.pipeLimiterPressure = Occupied()->brakePipe.Pressure();
-			Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
+			Occupied()->CabActivisationAuto(false == isDrivenByAi(*Dynamic())); // załączenie rozrządu (wirtualne kabiny)
 		}
 		else
 		{
@@ -888,7 +915,8 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 		{
 			auto const filename{Occupied()->TypeName + ".mmd"};
 			LoadMMediaFile(filename);
-			initializeCabOrFallback(Occupied()->CabActive, filename);
+			// the cab the player is in, which isn't the active one when the AI drives
+			initializeCabOrFallback(Occupied()->CabOccupied(), filename);
 		}
 
 		Dynamic()->ABuSetModelShake({}); // zerowanie przesunięcia przed powrotem?
@@ -927,7 +955,7 @@ glm::dvec3 TTrain::clamp_inside(glm::dvec3 const &Point) const
 	        safe_clamp(Point.z, (double)Cabine[iCabn].CabPos1.z, (double)Cabine[iCabn].CabPos2.z)};
 }
 
-void TTrain::radio_message(sound_source *Message, int const Channel)
+void TTrain::radio_message(sound_source const *Message, int const Channel)
 {
 
 	if (auto const soundrange{Message->range()}; soundrange > 0 && glm::length2(Message->location() - glm::dvec3{DynamicObject->GetPosition()}) > sq(soundrange))
@@ -948,7 +976,8 @@ uint16_t TTrain::id()
 {
 	if (vid == 0)
 	{
-		vid = ++simulation::prev_train_id;
+		static std::uint16_t last_id{0}; // given to the train which asked for one before
+		vid = ++last_id;
 		WriteLog(std::format("net: assigning id {} to vehicle {}", vid, Dynamic()->name()), logtype::net);
 	}
 	return vid;

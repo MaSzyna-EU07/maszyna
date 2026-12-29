@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/jointjolt.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -28,14 +29,17 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/odometer.h"
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
+#include "vehicle/aiwire.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <format>
 #include <random>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -169,7 +173,7 @@ void TDynamicObject::UpdateMovement( double const dt, double const dt1 )
     off_track_watch const watch { offTrackTimed ? this : nullptr };
     // przekazanie pozycji do fizyki
     // NOTE: coordinate system swap
-    // TODO: replace with regular glm vectors
+    // GE#694: replace with regular glm vectors
     TLocation const l {
         -vPosition.x,
          vPosition.z,
@@ -236,9 +240,9 @@ bool TDynamicObject::finishUpdate( double const dt, double const dt1, UpdateStag
 
     // compartment lights
     // if the vehicle has a controller, we base the light state on state of the controller otherwise we check the vehicle itself
-    if( ctOwner != nullptr  ? SectionLightsActive != physics->CompartmentLights.is_active :
-	    Mechanik != nullptr ? SectionLightsActive != physics->CompartmentLights.is_active :
-	                          SectionLightsActive ) { // without controller switch the lights off
+    if( ctOwner != nullptr || Mechanik != nullptr ?
+            SectionLightsActive != physics->CompartmentLights.is_active :
+            SectionLightsActive ) { // without controller switch the lights off
         toggle_lights();
     }
 
@@ -302,6 +306,8 @@ void TDynamicObject::EndKinematic()
 {
     kinematic.active = false;
     kinematic.resumed = true;
+    kinematic.deadtime.reset();
+    kinematic.unwatched = 0.0;
     // the tracks the axles were on when the consist went kinematically are far behind, and may have been let go of (world.regions)
     forgetAxlePlaces();
     // the wires the pantographs touched when the consist went kinematically are far behind: they're looked for anew where the
@@ -329,6 +335,78 @@ void TDynamicObject::resumePantographs()
         }
         pantograph->ReachWire();
     }
+}
+
+bool TDynamicObject::pantographUp( int const Index ) const
+{
+    return physics->pantographs[ PantographEnd( Index ) ].is_active && ( pants[ Index ].fParamPants->PantWys >= 0.0 );
+}
+
+bool TDynamicObject::wirePowered() const
+{
+    if( auto const &source { physics->EnginePowerSource };
+        ( pants == nullptr )
+     || ( source.SourceType != TPowerSource::CurrentCollector )
+     || source.CollectorParameters.FakePower
+     || physics->GensetSelected() ) {
+        return false;
+    }
+    return std::ranges::any_of( std::views::iota( 0, iAnimType[ ANIM_PANTS ] ), [ this ]( int const Index ) { return pantographUp( Index ); } );
+}
+
+double TDynamicObject::wireVoltage() const
+{
+    auto voltage { 0.0 };
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; ++i ) {
+        if( false == pantographUp( i ) ) { continue; }
+        // not the search of vehicle_table::update_traction(): the arms stay where they were, and it would break them on a wire lower
+        // than that
+        auto const &pantograph { *pants[ i ].fParamPants };
+        auto *wire { simulation::Region->wire_above(
+            ai_wire::place_on_vehicle( vPosition, VectorFront(), VectorUp(), VectorLeft(), pantograph.vPos ), pantograph.fWidth + pantograph.fWidthExtra ) };
+        if( wire != nullptr ) {
+            voltage = std::max( voltage, wire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0 ) );
+        }
+        else if( false == Global.bLiveTraction ) {
+            // as updatePantographVoltage() has it
+            voltage = std::max( voltage, 0.95 * physics->EnginePowerSource.MaxVoltage );
+        }
+    }
+    return voltage;
+}
+
+std::optional<double> TDynamicObject::KinematicDeadTime() const
+{
+    if( kinematic.active ) {
+        return kinematic.deadtime;
+    }
+    if( false == wirePowered() ) {
+        return std::nullopt;
+    }
+    return physics->pantographCircuit.SupplyVoltage() >= physics->EnginePowerSource.CollectorParameters.MinV ? 0.0 : std::numeric_limits<double>::infinity();
+}
+
+void TDynamicObject::WatchKinematicSupply()
+{
+    double constexpr interval { 1.0 }; // [s]
+    if( false == kinematic.active ) {
+        // its last tick
+        return;
+    }
+    kinematic.unwatched += kinematic.time;
+    if( kinematic.deadtime.has_value() && ( kinematic.unwatched < interval ) ) {
+        return;
+    }
+    if( false == wirePowered() ) {
+        kinematic.deadtime.reset();
+    }
+    else if( wireVoltage() >= physics->EnginePowerSource.CollectorParameters.MinV ) {
+        kinematic.deadtime = 0.0;
+    }
+    else {
+        kinematic.deadtime = kinematic.deadtime.value_or( 0.0 ) + kinematic.unwatched;
+    }
+    kinematic.unwatched = 0.0;
 }
 
 bool TDynamicObject::PlaceKinematic()
@@ -469,7 +547,6 @@ void TDynamicObject::updateTrackParameters( bool const Ahead )
     else {
         computeTrackShape( ts );
     }
-    // TTrackParam tp;
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202
     // the rails are read before the snow is pushed off them, as the axles meet them (rails_on_track())
@@ -523,23 +600,19 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
             if( NoVoltTime <= 0.2 ) {
                 tmpTraction.TractionVoltage = physics->pantographCircuit.SupplyVoltage();
             }
-            else {
-                // jeśli jedzie
-                if( physics->Vel > 0.5 ) {
-                    // Ra 2014-07: doraźna blokada logowania zimnych lokomotyw - zrobić to trzeba inaczej
-                    if( physics->pantographs[VehicleEnd::front].is_active
-                     || physics->pantographs[VehicleEnd::rear].is_active ) {
-                        if( physics->lineBreaker.IsClosed() // Ra 15-01: logować tylko, jeśli WS załączony
-                         && physics->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
-                         && false == physics->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
-                            // Ra 15-01: bezwzględne współrzędne pantografu nie są dostępne więc lepiej się tego nie zaloguje
-                            ErrorLog(
-                                "Bad traction: " + physics->Name
-                                + " lost power for " + to_string( NoVoltTime, 2 ) + " sec. at "
-                                + to_string(vPosition) );
-                        }
-                    }
-                }
+            // jeśli jedzie
+            // Ra 2014-07: doraźna blokada logowania zimnych lokomotyw - zrobić to trzeba inaczej
+            else if( physics->Vel > 0.5
+                  && ( physics->pantographs[VehicleEnd::front].is_active
+                    || physics->pantographs[VehicleEnd::rear].is_active )
+                  && physics->lineBreaker.IsClosed() // Ra 15-01: logować tylko, jeśli WS załączony
+                  && physics->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
+                  && false == physics->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
+                // Ra 15-01: bezwzględne współrzędne pantografu nie są dostępne więc lepiej się tego nie zaloguje
+                ErrorLog(
+                    "Bad traction: " + physics->Name
+                    + " lost power for " + to_string( NoVoltTime, 2 ) + " sec. at "
+                    + to_string(vPosition) );
             }
         }
     }
@@ -612,24 +685,19 @@ void TDynamicObject::distributeInductionBraking( double const dt1 )
 void TDynamicObject::switchOffMainsWithoutBattery()
 {
     // fragment "z EXE Kursa"
-    if( physics->lineBreaker.IsClosed() ) { // nie wchodzić w funkcję bez potrzeby
-        if( false == (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
-/*
-           NOTE: disabled on account of multi-unit setups, where the unmanned unit wouldn't be affected
-            && ( Controller == Humandriver )
-*/
-            && physics->EngineType != TEngineType::DieselEngine
-            && physics->EngineType != TEngineType::WheelsDriven ) { // jeśli bateria wyłączona, a nie diesel ani drezyna reczna
-            if( physics->MainSwitch( false, physics->TrainType() == train_type::emu ? range_t::unit : range_t::local ) ) {
-                // wyłączyć zasilanie
-                // NOTE: we turn off entire EMU, but only the affected unit for other multi-unit consists
-                physics->RaiseEventFlag();
-                // drop pantographs
-                // NOTE: this isn't universal behaviour
-                // TODO: have this dependent on .fiz-driven flag
-                // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
-            }
-        }
+    if( physics->lineBreaker.IsClosed() // nie wchodzić w funkcję bez potrzeby
+     && false == (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
+     // NOTE: whoever drives, on account of multi-unit setups, where the unmanned unit wouldn't be affected
+     && physics->EngineType != TEngineType::DieselEngine
+     && physics->EngineType != TEngineType::WheelsDriven // jeśli bateria wyłączona, a nie diesel ani drezyna reczna
+     && physics->MainSwitch( false, physics->TrainType() == train_type::emu ? range_t::unit : range_t::local ) ) {
+        // wyłączyć zasilanie
+        // NOTE: we turn off entire EMU, but only the affected unit for other multi-unit consists
+        physics->RaiseEventFlag();
+        // drop pantographs
+        // NOTE: this isn't universal behaviour
+        // TODO: have this dependent on .fiz-driven flag
+        // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
     }
 }
 
@@ -670,7 +738,29 @@ void TDynamicObject::moveByPhysics( double const moveLength, double const dt1 )
     }
 }
 
-// the clatter of the wheels over the rail joints, and the jolts they give
+// how loud the clatter is by the quality of the track and its surroundings
+double TDynamicObject::clatterVolume() const
+{
+    // GE#685: track quality and/or environment factors as separate subroutine
+    auto const volume =
+        std::lerp(
+            0.8, 1.2,
+            std::clamp(
+                MyTrack->iQualityFlag / 10.0,
+                0.0, 1.5 ) );
+    switch( MyTrack->eEnvironment ) {
+        case e_tunnel: {
+            return volume * 1.3;
+        }
+        case  e_bridge: {
+            return volume * 1.5;
+        }
+        default: {
+            return volume;
+        }
+    }
+}
+
 void TDynamicObject::trimClatterInside()
 {
     if( false == Global.clatterInside || m_axlesounds.empty() || Global.pCamera.m_owner != this || FreeFlyModeFlag ) {
@@ -702,6 +792,7 @@ void TDynamicObject::forgetAxlePlaces()
     }
 }
 
+// the clatter of the wheels over the rail joints, and the jolts they give
 void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 {
     // McZapkie-260202
@@ -716,39 +807,46 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 
 bool TDynamicObject::followAxleClatter( double const dDOMoveLen )
 {
-    if( MyTrack->fSoundDistance == -1 ) {
-        return false;
-    }
-    if( MyTrack->fSoundDistance != dRailLength ) {
+    auto const counted { MyTrack->fSoundDistance != -1 };
+    if( counted && MyTrack->fSoundDistance != dRailLength ) {
         if( dRailLength > 0.0 ) {
             resetAxleCounts();
         }
         dRailLength = MyTrack->fSoundDistance;
     }
-    // with sound.switchclatter each axle goes by the rails under itself, which needn't be those under the centre of the vehicle
-    if( ( dRailLength <= 0.0 && false == Global.switchClatter ) || physics->Vel <= 0 ) {
+    if( physics->Vel <= 0 ) {
         return false;
     }
+    // with sound.switchclatter each axle goes by the rails under itself, which needn't be those under the centre of the vehicle
+    auto const followed { counted && ( dRailLength > 0.0 || Global.switchClatter ) };
     auto const volume { clatterVolume() };
     auto axleindex { 0 };
-    auto directioninconsist { 1 };
-    if( ctOwner != nullptr && ctOwner->Vehicle()->DirectionGet() != DirectionGet() ) {
-        directioninconsist = -1;
-    }
+    auto const directioninconsist { (
+        ctOwner == nullptr || ctOwner->Vehicle()->DirectionGet() == DirectionGet() ?
+            1 :
+            -1 ) };
     for( auto &axle : m_axlesounds ) {
-        if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
+        // the joint at an end of a switch is there whatever the track beside it has for the sound
+        auto const atswitchend { axle_passed_switch_end( axle ) };
+        auto const atjoint { followed && axle_passed_joint( axle, dDOMoveLen, directioninconsist ) };
+        // where the axle goes by the joints of the track, the gaps of the switches are run over besides them
+        auto const atgap { followed && Global.switchClatter && axle.atjoints && axlePassedGap( axle, dDOMoveLen ) };
+        if( ( atswitchend || atjoint || atgap )
          && physics->Vel > 0.1 ) {
             // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
-            auto const clatterPitch { static_cast<float>( true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0 ) };
+            auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
+            // louder over a wider gap between the rails under the axle. The gap of a frog doesn't go by the heat
+            auto const &follower { axle.offset >= 0.0 ? Axle0 : Axle1 };
+            auto const gapvolume { axle.atjoints && ( atswitchend || atjoint ) ? follower.GetTrack()->joint_clatter() : 1.0 };
             axle.clatter
-                .pitch( clatterPitch )
-                .gain( static_cast<float>( volume ) )
+                .pitch( static_cast<float>( frequency ) )
+                .gain( static_cast<float>( volume * gapvolume ) )
                 .play();
             applyJointJolt( axleindex );
         }
         ++axleindex;
     }
-    return true;
+    return followed;
 }
 
 void TDynamicObject::resetAxleCounts()
@@ -760,31 +858,6 @@ void TDynamicObject::resetAxleCounts()
         }
         axle.atjoints = false;
     }
-}
-
-double TDynamicObject::clatterVolume() const
-{
-    // TODO: track quality and/or environment factors as separate subroutine
-    auto volume =
-        std::lerp(
-            0.8, 1.2,
-            std::clamp(
-                MyTrack->iQualityFlag / 10.0,
-                0.0, 1.5 ) );
-    switch( MyTrack->eEnvironment ) {
-        case e_tunnel: {
-            volume *= 1.3;
-            break;
-        }
-        case  e_bridge: {
-            volume *= 1.5;
-            break;
-        }
-        default: {
-            break;
-        }
-    }
-    return volume;
 }
 
 void TDynamicObject::placeAxleRails( TTrack const &track )
@@ -819,7 +892,7 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
 {
     if (physics->Vel != 0)
     { // McZapkie-050402: krecenie kolami:
-        glm::dvec3 old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
+        auto old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
 
         dWheelAngle[0] += 360.0 / std::numbers::pi * physics->V() * dt1 /
                           physics->WheelDiameterL; // przednie toczne
@@ -836,6 +909,21 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
     }
 }
 
+namespace {
+
+// whether the pantograph of the given index has its strip at the wire
+bool touches_wire( TAnimPant const &pantograph, physics::Vehicle const &vehicle, int const index ) {
+
+    if( Global.bLiveTraction == false ) {
+        return pantograph.PantWys >= 1.2;
+    }
+    return pantograph.hvPowerWire != nullptr
+        && true == vehicle.pantographs[PantographEnd( index )].is_active
+        && pantograph.PantTraction - pantograph.PantWys < 0.01; // tolerancja niedolegania
+}
+
+} // namespace
+
 // the pantographs, or the valve gear of a steam engine, and the supply of a vehicle that fakes it
 void TDynamicObject::updateCurrentCollectors( double const dt1 )
 {
@@ -851,17 +939,8 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         auto activepantographs { 0 };
         for( int idx = 0; idx < iAnimType[ ANIM_PANTS ]; ++idx ) {
             auto const *pantograph { pants[ idx ].fParamPants };
-            if( Global.bLiveTraction == false ) {
-                if( pantograph->PantWys >= 1.2 ) {
-                    ++activepantographs;
-                }
-            }
-            else {
-                if( pantograph->hvPowerWire != nullptr
-                 && true == physics->pantographs[PantographEnd( idx )].is_active
-                 && pantograph->PantTraction - pantograph->PantWys < 0.01 ) { // tolerancja niedolegania
-                    ++activepantographs;
-                }
+            if( touches_wire( *pantograph, *physics, idx ) ) {
+                ++activepantographs;
             }
         }
         auto const fPantCurrent { fCurrent / std::max( 1, activepantographs ) };
@@ -872,11 +951,10 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         } // koniec pętli po pantografach
         playPantographDropSounds();
     }
-    else if (physics->EnginePowerSource.SourceType == TPowerSource::InternalSource)
-        if (physics->EnginePowerSource.PowerType == TPowerType::SteamPower)
-        // if (smPatykird1[0])
-        { // Ra: animacja rozrządu parowozu, na razie nieoptymalizowane
-        }
+    else if (physics->EnginePowerSource.SourceType == TPowerSource::InternalSource
+          && physics->EnginePowerSource.PowerType == TPowerType::SteamPower)
+    { // Ra: animacja rozrządu parowozu, na razie nieoptymalizowane
+    }
 
 	if (physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
 	        && physics->EnginePowerSource.CollectorParameters.FakePower) {
@@ -931,119 +1009,69 @@ double wire_along( TDynamicObject const &Vehicle, TAnimPant const &Pantograph ) 
 
 } // namespace
 
+// a pantograph touching a wire: its voltage, the current drawn through it, taken off fCurrent, and the sound of its contact
+void TDynamicObject::drawFromWire( TAnimPant &Pantograph, bool const front, double const fPantCurrent, double &fCurrent )
+{
+    auto &circuit { physics->pantographCircuit };
+    auto const lastvoltage { front ? circuit.FrontVoltage() : circuit.RearVoltage() };
+    // HACK: with no voltage yet retrieve the wire voltage for calculations down the road without blowing up the supply
+    auto const voltage { Pantograph.hvPowerWire->VoltageGet( circuit.SupplyVoltage(), lastvoltage == 0.0 ? 0.0 : fPantCurrent, wire_along( *this, Pantograph ) ) };
+    if( front ) { circuit.SetFrontVoltage( voltage ); }
+    else { circuit.SetRearVoltage( voltage ); }
+    auto const powered { ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) > 0.0 };
+    if( lastvoltage != 0.0 && powered ) {
+        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
+    }
+    // the contact back after a break of the ice isn't the pantograph coming up to the wire
+    auto const broken { Pantograph.contact_broken };
+    if( powered ) {
+        Pantograph.contact_broken = false;
+    }
+    // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
+    if( lastvoltage == 0.0 && false == broken && powered ) {
+        playPantographContactSounds( front ? VehicleEnd::front : VehicleEnd::rear );
+    }
+}
+
 // the voltage at one pantograph, from the wire it touches, and the energy drawn through it metered
 void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double const PantDiff, bool const icebreak, double const fPantCurrent, double &fCurrent, double const dt1 )
 {
-    auto const wireAlong { wire_along( *this, *p ) };
-    switch (i) // numer pantografu
-    { // trzeba usunąć to rozróżnienie
-    case 0:
-        if (Global.bLiveTraction == false
-         && p->hvPowerWire == nullptr ) {
-            // jeśli nie ma drutu, może pooszukiwać
-            physics->pantographCircuit.SetFrontVoltage(p->PantWys >= 1.2 ?
-                    0.95 * physics->EnginePowerSource.MaxVoltage :
-                    0.0);
+    if( i != 0 && i != 1 ) {
+        return; // pozostałe na razie nie obsługiwane
+    }
+    // numer pantografu; trzeba usunąć to rozróżnienie
+    auto const front { i == 0 };
+    auto &circuit { physics->pantographCircuit };
+    auto const setvoltage = [ &circuit, front ]( double const Voltage ) {
+        if( front ) { circuit.SetFrontVoltage( Voltage ); }
+        else { circuit.SetRearVoltage( Voltage ); } };
+    if( false == Global.bLiveTraction
+     && nullptr == p->hvPowerWire ) {
+        // jeśli nie ma drutu, może pooszukiwać
+        setvoltage(p->PantWys >= 1.2 ?
+                0.95 * physics->EnginePowerSource.MaxVoltage :
+                0.0);
+    }
+    else if( true == physics->pantographs[ front ? VehicleEnd::front : VehicleEnd::rear ].is_active
+          && PantDiff < 0.01 // tolerancja niedolegania
+          && false == icebreak // no contact while the break lasts
+          && nullptr != p->hvPowerWire ) {
+        drawFromWire( *p, front, fPantCurrent, fCurrent );
+    }
+    else {
+        setvoltage(0.0);
+    }
+    ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) * fPantCurrent * dt1 / 3600000.0;
+}
+
+// the sounds of the pantographs of the given end coming up to the wire
+void TDynamicObject::playPantographContactSounds( VehicleEnd const End )
+{
+    for( auto &pantograph : m_pantographsounds ) {
+        if( pantograph.heard_at == End ) {
+            pantograph.sPantUp.play( sound_flags::exclusive );
         }
-        else if( true == physics->pantographs[VehicleEnd::front].is_active
-              && PantDiff < 0.01 ) // tolerancja niedolegania
-        {
-            if( true == icebreak ) {
-                // no contact while the break lasts
-                physics->pantographCircuit.SetFrontVoltage(0.0);
-            }
-            else if (p->hvPowerWire) {
-                auto const lastvoltage { physics->pantographCircuit.FrontVoltage() };
-                // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
-                if( lastvoltage == 0.0 ) {
-                    // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
-                }
-                else {
-                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent, wireAlong ));
-                    if( physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
-                    }
-                }
-                // the contact back after a break of the ice isn't the pantograph coming up to the wire
-                auto const broken { p->contact_broken };
-                if( physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                    p->contact_broken = false;
-                }
-                // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
-                if( lastvoltage == 0.0
-                 && false == broken
-                 && physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                    for( auto &pantograph : m_pantographsounds ) {
-                        if( pantograph.sPantUp.offset().z > 0 ) {
-                            // limit to pantographs located in the front half of the vehicle
-                            pantograph.sPantUp.play( sound_flags::exclusive );
-                        }
-                    }
-                }
-            }
-            else
-                physics->pantographCircuit.SetFrontVoltage(0.0);
-        }
-        else
-            physics->pantographCircuit.SetFrontVoltage(0.0);
-        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.FrontVoltage() * fPantCurrent * dt1 / 3600000.0;
-        break;
-    case 1:
-        if( false == Global.bLiveTraction
-         && nullptr == p->hvPowerWire ) {
-            // jeśli nie ma drutu, może pooszukiwać
-            physics->pantographCircuit.SetRearVoltage(p->PantWys >= 1.2 ?
-                    0.95 * physics->EnginePowerSource.MaxVoltage :
-                    0.0);
-        }
-        else if ( true == physics->pantographs[VehicleEnd::rear].is_active
-               && PantDiff < 0.01 )
-        {
-            if( true == icebreak ) {
-                // no contact while the break lasts
-                physics->pantographCircuit.SetRearVoltage(0.0);
-            }
-            else if (p->hvPowerWire) {
-                auto const lastvoltage { physics->pantographCircuit.RearVoltage() };
-                // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
-                if( lastvoltage == 0.0 ) {
-                    // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
-                }
-                else {
-                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent, wireAlong ));
-                    if( physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
-                    }
-                }
-                // the contact back after a break of the ice isn't the pantograph coming up to the wire
-                auto const broken { p->contact_broken };
-                if( physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                    p->contact_broken = false;
-                }
-                // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
-                if( lastvoltage == 0.0
-                 && false == broken
-                 && physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                    for( auto &pantograph : m_pantographsounds ) {
-                        if( pantograph.sPantUp.offset().z < 0 ) {
-                            // limit to pantographs located in the rear half of the vehicle
-                            pantograph.sPantUp.play( sound_flags::exclusive );
-                        }
-                    }
-                }
-            }
-            else
-                physics->pantographCircuit.SetRearVoltage(0.0);
-        }
-        else {
-//            Global.iPause ^= 2;
-            physics->pantographCircuit.SetRearVoltage(0.0);
-        }
-        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.RearVoltage() * fPantCurrent * dt1 / 3600000.0;
-        break;
-    } // pozostałe na razie nie obsługiwane
+    }
 }
 
 // iskrzenie pantografu (catenary_arcing): punkt styku ślizgu z przewodem, łuk przy oblodzeniu, przejściu sekcji i oderwaniu pod prądem
@@ -1166,6 +1194,16 @@ bool TDynamicObject::pantographArmsDriven() const
         && ( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() );
 }
 
+// the sounds of the pantographs of the given end dropping
+void TDynamicObject::playPantographDropSounds( VehicleEnd const End )
+{
+    for( auto &pantograph : m_pantographsounds ) {
+        if( pantograph.heard_at == End ) {
+            pantograph.sPantDown.play( sound_flags::exclusive );
+        }
+    }
+}
+
 // the sound of the pantographs dropping, at the end whose pantograph went down
 void TDynamicObject::playPantographDropSounds()
 {
@@ -1178,12 +1216,7 @@ void TDynamicObject::playPantographDropSounds()
         }
         else {
             // pantograph dropping
-            for( auto &pantograph : m_pantographsounds ) {
-                if( pantograph.sPantDown.offset().z > 0 ) {
-                    // limit to pantographs located in the front half of the vehicle
-                    pantograph.sPantDown.play( sound_flags::exclusive );
-                }
-            }
+            playPantographDropSounds( front );
         }
         m_pantographsoundstate[ front ] = physics->pantographs[ front ].is_active;
     }
@@ -1194,12 +1227,7 @@ void TDynamicObject::playPantographDropSounds()
         }
         else {
             // pantograph dropping
-            for( auto &pantograph : m_pantographsounds ) {
-                if( pantograph.sPantDown.offset().z < 0 ) {
-                    // limit to pantographs located in the front half of the vehicle
-                    pantograph.sPantDown.play( sound_flags::exclusive );
-                }
-            }
+            playPantographDropSounds( rear );
         }
         m_pantographsoundstate[ rear ] = physics->pantographs[ rear ].is_active;
     }
@@ -1390,19 +1418,18 @@ void TDynamicObject::TurnOff()
 //---------------------------------------------------------------------------
 void TDynamicObject::RadioStop()
 { // zatrzymanie pojazdu
-    if( Mechanik ) {
-        // o ile ktoś go prowadzi
-		if( physics->SecuritySystem.radiostop_available()
-         && physics->Radio()
-         && physics->RadioFuse() ) {
-            // jeśli pojazd ma RadioStop i jest on aktywny
-			glm::dvec3 pos = static_cast<glm::dvec3>(vPosition);
-            Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, stopRadio );
-            // add onscreen notification for human driver
-            // TODO: do it selectively for the 'local' driver once the multiplayer is in
-            if( false == Mechanik->AIControllFlag() ) {
-                ui::Transcripts.AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
-            }
+    if( Mechanik // o ile ktoś go prowadzi
+     && physics->SecuritySystem.radiostop_available()
+     && physics->Radio()
+     && physics->RadioFuse() ) {
+        // jeśli pojazd ma RadioStop i jest on aktywny
+		auto pos = static_cast<glm::dvec3>(vPosition);
+        Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, TStopReason::stopRadio );
+        // add onscreen notification for the driver of this game; those of the other games get it there
+        if( false == Mechanik->AIControllFlag()
+         && simulation::Train != nullptr
+         && simulation::Train->Dynamic() == this ) {
+            ui::Transcripts().AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
         }
     }
 };
@@ -1461,18 +1488,16 @@ bool TDynamicObject::roadSimpleEligible() const
     }
     auto const speed { std::abs( physics->V() ) };
     auto const margin { physics->RoadSimple() ? 1.0 : takeBack };
-    for( auto const end : VehicleEnds ) {
-        if( physics->Couplers[ end ].Connected != nullptr ) {
+    return std::ranges::all_of( VehicleEnds, [ this, speed, margin ]( VehicleEnd const End ) {
+        if( physics->Couplers[ End ].Connected != nullptr ) {
             return false;
         }
-        auto const &neighbour { physics->Neighbours[ end ] };
+        auto const &neighbour { physics->Neighbours[ End ] };
         if( neighbour.vehicle == nullptr ) {
-            continue;
+            return true;
         }
         auto const closing { speed + std::abs( neighbour.vehicle->physics->V() ) };
-        if( neighbour.distance < margin * ( nearGap + closing * nearTime ) ) {
-            return false;
-        }
-    }
-    return true;
+        // not less, rather than at least: a distance that isn't a number keeps the light model as before
+        return !( neighbour.distance < margin * ( nearGap + closing * nearTime ) );
+    } );
 }

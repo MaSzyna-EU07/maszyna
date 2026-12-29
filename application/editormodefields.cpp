@@ -12,13 +12,13 @@ http://mozilla.org/MPL/2.0/.
 // made wavy (furrows, strips of fields, hills); the slopes of the formation modifiers made natural
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorParcel.hpp"
 #include "environment/georeference.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 
@@ -139,7 +139,7 @@ struct crop_preset
 	float bend;
 	float seasonal;
 	// the ground
-	bool field; // the cultivated field of terrain_waves, or rolling hills
+	bool field; // the cultivated field of WaveSettings, or rolling hills
 	float rows; // metres, of the rows from the furrow to the ridge
 	float row_length; // metres, from a row to the next
 	float roughness;
@@ -261,7 +261,7 @@ heightmap::grass_def crop_kind(crop_preset const &Preset)
 	return kind;
 }
 
-// the angle of the longest side of Outline, degrees as terrain_waves::angle, kept within -90..90: the rows run either way along it
+// the angle of the longest side of Outline, degrees as WaveSettings::angle, kept within -90..90: the rows run either way along it
 float longestSide(std::vector<glm::dvec2> const &Outline)
 {
 	double longest{0.0};
@@ -383,20 +383,20 @@ field_spec read_field(std::string const &Text)
 } // namespace
 
 
-void editor_mode::render_fields_ui()
+void TerrainTool::renderFieldsUi()
 {
-	auto &settings{m_field};
-	auto const &layers{m_streamer.manifest().layers};
+	auto &settings{fieldSettings};
+	auto const &layers{streamer.manifest().layers};
 	ImGui::TextWrapped("%s", STR_C("LMB adds a point of the outline, Shift+LMB takes the last one back. The field gets the material chosen in the palette and is "
 	                               "kept in the list below, where its material can be changed later"));
 	if (false == layers.empty())
 	{
-		auto const &chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
+		auto const &chosen{layers[std::clamp(paletteEntry, 0, static_cast<int>(layers.size()) - 1)]};
 		ImGui::Text(STR_C("Material: %s (chosen in the palette above)"), chosen.material.c_str());
 	}
-	ImGui::Text(STR_C("Outline: %zu points"), m_paint_outline.size());
+	ImGui::Text(STR_C("Outline: %zu points"), paintOutline.size());
 	item_tooltip("LMB adds a point of the outline, Shift+LMB takes the last one back; from the third point on it's closed");
-	render_parcel_options();
+	renderParcelOptions();
 	int kind{settings.separate ? 1 : 0};
 	ImGui::RadioButton(STR_C("Painted into the terrain##fields"), &kind, 0);
 	item_tooltip("The material goes into the paint of the chunks: no seam, the edge blends into the ground around; a chunk holds up to 8 materials");
@@ -405,7 +405,7 @@ void editor_mode::render_fields_ui()
 	item_tooltip("The ground is cut away within the outline and the field drawn over the hole as a mesh of its own, following the heights of the terrain:\n"
 	             "it doesn't take one of the 8 materials of a chunk, but its edge is sharp and the seam can show");
 	settings.separate = kind == 1;
-	render_crop_options();
+	renderCropOptions();
 	ImGui::SeparatorText(STR_C("Edge"));
 	if (false == settings.separate)
 	{
@@ -422,41 +422,41 @@ void editor_mode::render_fields_ui()
 		ImGui::DragFloat(STR_C("Waves of the noise (m)##fields"), &settings.noise_scale, 0.1f, 0.5f, 50.0f, "%.1f");
 		settings.noise_scale = std::max(0.5f, settings.noise_scale);
 		item_tooltip("About how long the waves of the edge are: small - frayed, large - gently wavy");
-		if (m_crop <= 0)
-			grass_choice(STR_C("3D grass under it##fields"), settings.grass);
+		if (cropChosen <= 0)
+			grassChoice(STR_C("3D grass under it##fields"), settings.grass);
 	}
 	ImGui::SetNextItemWidth(120.0f);
-	ImGui::SliderFloat(STR_C("Texture turned by (deg)##fields"), &m_paint_rotation, -180.0f, 180.0f, "%.0f");
-	// the field takes the angle of the entry of the palette and this one on top of it (cut_out_field), where the Fill tool takes this one alone
-	if (m_crop > 0)
+	ImGui::SliderFloat(STR_C("Texture turned by (deg)##fields"), &paintRotation, -180.0f, 180.0f, "%.0f");
+	// the field takes the angle of the entry of the palette and this one on top of it (cutOutField), where the Fill tool takes this one alone
+	if (cropChosen > 0)
 		item_tooltip("With a crop: turned from along the rows by this much (0: the rows of the texture along the rows of the field)");
 	else
 		item_tooltip("Degrees the texture of the field is turned by, on top of the angle the chosen material has in the palette. Ctrl+click to type it");
-	render_waves_options();
+	renderWavesOptions();
 	ImGui::Spacing();
-	ImGui::BeginDisabled(m_paint_outline.size() < 3 || layers.empty());
+	ImGui::BeginDisabled(paintOutline.size() < 3 || layers.empty());
 	if (main_button(STR_C("Cut out the field"), ImVec2(-FLT_MIN, tall_button_height())))
-		cut_out_field();
+		cutOutField();
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("%s", STR_C("Makes the field of the outline with the settings above and puts it on the list below; it takes an outline of 3 points at least. Ctrl+Z puts it back"));
 	if (ImGui::Button(STR_C("Clear the outline##fields"), ImVec2(-FLT_MIN, 0.0f)))
 	{
-		m_paint_outline.clear();
-		m_patch_reoutline.clear(); // the next cut is a new field
+		paintOutline.clear();
+		patchReoutline.clear(); // the next cut is a new field
 	}
 	item_tooltip("Drops all the points of the outline; a field put back with Outline it again stays as it was");
-	render_patches_list();
+	renderPatchesList();
 }
 
-void editor_mode::render_natural_slopes_ui()
+void TerrainTool::renderNaturalSlopesUi()
 {
-	auto &settings{m_field};
+	auto &settings{fieldSettings};
 	ImGui::SeparatorText(STR_C("Track bed and slopes"));
-	render_track_bed_options();
+	renderTrackBedOptions();
 
 	ImGui::SeparatorText(STR_C("Natural slopes"));
-	auto &natural{m_natural};
+	auto &natural{naturalShape};
 	ImGui::TextWrapped("%s", STR_C("The embankments and the cuttings of the formation modifiers not drawn with a ruler: the formation and the edges of the track bed "
 	                               "stay as designed, the slopes and their foot wander, get gentler here and there and meet the ground softly"));
 	auto drag = [](char const *Label, double &Value, float Speed, float Low, float High, char const *Format, char const *Tip) {
@@ -486,43 +486,43 @@ void editor_mode::render_natural_slopes_ui()
 		ImGui::DragFloat(STR_C("m##natural"), &settings.radius, 10.0f, 100.0f, 20000.0f, "%.0f");
 		item_tooltip("Metres from the camera a modifier has to come within to be changed");
 	}
-	ImGui::BeginDisabled(m_streamer.modifiers().empty());
+	ImGui::BeginDisabled(streamer.modifiers().empty());
 	if (main_button(STR_C("Make the slopes natural"), ImVec2(-FLT_MIN, tall_button_height())))
-		naturalise_slopes(true);
+		naturaliseSlopes(true);
 	item_tooltip("The terrain under the modifiers is shaped anew; Ctrl+Z takes it back");
 	if (ImGui::Button(STR_C("Back to the slopes as designed"), ImVec2(-FLT_MIN, 0.0f)))
-		naturalise_slopes(false);
+		naturaliseSlopes(false);
 	item_tooltip("The slopes of the same modifiers drawn as designed again, the terrain shaped anew; Ctrl+Z takes it back");
 	ImGui::EndDisabled();
 }
 
 
-void editor_mode::cut_out_field()
+void TerrainTool::cutOutField()
 {
-	auto const &layers{m_streamer.manifest().layers};
-	if (m_paint_outline.size() < 3 || layers.empty())
+	auto const &layers{streamer.manifest().layers};
+	if (paintOutline.size() < 3 || layers.empty())
 		return;
-	auto const &settings{m_field};
+	auto const &settings{fieldSettings};
 	// a copy: painting the field turned adds a layer to the list, which may move it
-	auto const chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
+	auto const chosen{layers[std::clamp(paletteEntry, 0, static_cast<int>(layers.size()) - 1)]};
 	heightmap::surface_patch patch;
 	patch.material = chosen.material;
 	patch.size = chosen.size;
-	patch.rotation = static_cast<float>(std::remainder(static_cast<double>(chosen.rotation + m_paint_rotation), 360.0));
+	patch.rotation = static_cast<float>(std::remainder(static_cast<double>(chosen.rotation + paintRotation), 360.0));
 	patch.follow = true;
 	patch.paint = false == settings.separate;
 	patch.feather = settings.feather;
 	patch.noise = settings.noise;
 	patch.noise_scale = settings.noise_scale;
 	patch.grass = settings.grass;
-	for (auto const &point : m_paint_outline)
+	for (auto const &point : paintOutline)
 		patch.outline.emplace_back(point.x, point.z);
 	// the kind of grass a crop adds, the waves of the ground and the field are one step of the undo
-	terrain_history_step();
-	auto patches{m_streamer.patches()};
+	services.terrain_history_step();
+	auto patches{streamer.patches()};
 	// the outline of a field put back to be drawn again: that field gets it, the rest of it as it was
-	auto const again{std::ranges::find_if(patches, [this](heightmap::surface_patch const &Other) { return Other.name == m_patch_reoutline; })};
-	m_patch_reoutline.clear();
+	auto const again{std::ranges::find_if(patches, [this](heightmap::surface_patch const &Other) { return Other.name == patchReoutline; })};
+	patchReoutline.clear();
 	if (again != patches.end())
 	{
 		auto const old{*again};
@@ -533,39 +533,39 @@ void editor_mode::cut_out_field()
 		// the field keeps its crop and its ruts, so the rows of the ground and the ruts pressed into it run as its painted ruts do:
 		// the angle, the drift, the headland and the spacing of the tramlines of the field where it has them, else the way a new
 		// field would get them; the waves set in the panel are left as they were
-		auto const panel{m_waves};
+		auto const panel{waveSettings};
 		if (false == old.field.empty())
 		{
 			auto const spec{read_field(old.field)};
-			m_waves.angle = static_cast<float>(spec.angle);
-			m_waves.drift = static_cast<float>(spec.drift);
-			m_waves.headland = static_cast<float>(spec.headland);
-			m_waves.tramlines = static_cast<float>(spec.tramlines);
+			waveSettings.angle = static_cast<float>(spec.angle);
+			waveSettings.drift = static_cast<float>(spec.drift);
+			waveSettings.headland = static_cast<float>(spec.headland);
+			waveSettings.tramlines = static_cast<float>(spec.tramlines);
 		}
-		else if (m_waves.kind == terrain_waves::field && m_waves.auto_direction)
-			m_waves.angle = longestSide(patch.outline);
-		if (m_waves.on && apply_waves(patch.outline))
-			forget_ground();
-		m_waves = panel;
+		else if (waveSettings.kind == WaveSettings::field && waveSettings.auto_direction)
+			waveSettings.angle = longestSide(patch.outline);
+		if (waveSettings.on && applyWaves(patch.outline))
+			services.forget_ground();
+		waveSettings = panel;
 		auto const &name{patch.name};
 		patches[index] = patch;
 		if (false == patch.paint)
 		{
-			m_streamer.cut_field(old.outline, false);
-			recut_separate_over(m_streamer, patches, old); // the others; this one already has its new outline in the list
-			m_streamer.cut_field(patch.outline, true);
-			m_streamer.patches(std::move(patches));
-			forget_ground();
+			streamer.cut_field(old.outline, false);
+			recut_separate_over(streamer, patches, old); // the others; this one already has its new outline in the list
+			streamer.cut_field(patch.outline, true);
+			streamer.patches(std::move(patches));
+			services.forget_ground();
 		}
 		else
-			repaint_patches(std::move(patches), {index}, {old});
-		terrain_history_step();
-		m_patch_selected = static_cast<int>(index);
-		m_paint_outline.clear();
-		m_terrain_status = format(STR_C("%s outlined again, Ctrl+Z puts it back"), name.c_str());
+			repaintPatches(std::move(patches), {index}, {old});
+		services.terrain_history_step();
+		patchSelected = static_cast<int>(index);
+		paintOutline.clear();
+		status = format(STR_C("%s outlined again, Ctrl+Z puts it back"), name.c_str());
 		return;
 	}
-	sow_crop(patch);
+	sowCrop(patch);
 	// a name not taken yet
 	for (int number = static_cast<int>(patches.size()) + 1;; ++number)
 	{
@@ -575,30 +575,30 @@ void editor_mode::cut_out_field()
 	}
 	auto const name{patch.name};
 	auto const separate{false == patch.paint};
-	if (m_waves.on && apply_waves(patch.outline))
-		forget_ground();
+	if (waveSettings.on && applyWaves(patch.outline))
+		services.forget_ground();
 	auto const outline{patch.outline};
 	patches.push_back(std::move(patch));
 	auto const index{patches.size() - 1};
 	if (separate)
 	{
 		// the ground cut away under it, the field drawn over the hole with the heights the terrain has there
-		m_streamer.cut_field(outline, true);
-		m_streamer.patches(std::move(patches));
-		forget_ground();
+		streamer.cut_field(outline, true);
+		streamer.patches(std::move(patches));
+		services.forget_ground();
 	}
 	else
-		repaint_patches(std::move(patches), {index});
-	terrain_history_step();
-	m_patch_selected = static_cast<int>(index);
-	m_paint_outline.clear();
-	m_terrain_status = format(STR_C("Cut out as %s with %s, Ctrl+Z puts it back"), name.c_str(), chosen.material.c_str());
+		repaintPatches(std::move(patches), {index});
+	services.terrain_history_step();
+	patchSelected = static_cast<int>(index);
+	paintOutline.clear();
+	status = format(STR_C("Cut out as %s with %s, Ctrl+Z puts it back"), name.c_str(), chosen.material.c_str());
 }
 
 
 namespace
 {
-// the kind of the waves chosen in the list, with the sizes it usually has; Waves: editor_mode::terrain_waves
+// the kind of the waves chosen in the list, with the sizes it usually has; Waves: TerrainTool::WaveSettings
 template <typename Waves> void chooseWaveKind(Waves &waves, int const i)
 {
 	waves.kind = i;
@@ -672,9 +672,9 @@ template <typename Waves> void renderWaveProfile(Waves &waves)
 }
 } // namespace
 
-void editor_mode::render_waves_options()
+void TerrainTool::renderWavesOptions()
 {
-	auto &waves{m_waves};
+	auto &waves{waveSettings};
 	ImGui::SeparatorText(STR_C("Waves of the ground"));
 	ImGui::Checkbox(STR_C("Make the ground under the surface wavy"), &waves.on);
 	item_tooltip("The heights of the terrain within the outline get the waves chosen below, fading in from the edge: a field ploughed into furrows, a meadow of gentle hills, a hollow. Ctrl+Z takes them back with the surface");
@@ -684,33 +684,33 @@ void editor_mode::render_waves_options()
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::DragFloat(STR_C("Height (m)##waves"), &waves.height, 0.01f, -5.0f, 5.0f, "%.2f");
 	item_tooltip("From the bottom of a wave to its top; for the hollow how deep its middle goes, negative: a mound");
-	if (waves.kind != terrain_waves::hollow)
+	if (waves.kind != WaveSettings::hollow)
 	{
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::DragFloat(STR_C("Length of a wave (m)##waves"), &waves.length, 0.1f, 0.5f, 300.0f, "%.1f");
 		waves.length = std::clamp(waves.length, 0.5f, 300.0f);
 		item_tooltip("From one top to the next: furrows 0.7-2 m, the beds of a garden 1.5-3 m, hills 20-100 m");
 	}
-	if (waves.kind == terrain_waves::field)
-		render_field_layout();
-	if (waves.kind == terrain_waves::furrows || waves.kind == terrain_waves::waves || waves.kind == terrain_waves::grid || waves.kind == terrain_waves::strips ||
-	    (waves.kind == terrain_waves::field && false == waves.auto_direction))
+	if (waves.kind == WaveSettings::field)
+		renderFieldLayout();
+	if (waves.kind == WaveSettings::furrows || waves.kind == WaveSettings::waves || waves.kind == WaveSettings::grid || waves.kind == WaveSettings::strips ||
+	    (waves.kind == WaveSettings::field && false == waves.auto_direction))
 	{
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::SliderFloat(STR_C("Direction (deg)##waves"), &waves.angle, -180.0f, 180.0f, "%.0f");
-		// along = (cos, sin) in x, z (apply_waves); x of the scenery points west and z north, so the angle goes from the west towards the
+		// along = (cos, sin) in x, z (applyWaves); x of the scenery points west and z north, so the angle goes from the west towards the
 		// north: clockwise seen from above
 		item_tooltip("Which way the furrows or the ridges of the waves run, in degrees from the x axis of the scenery towards its z axis (from the west towards the north, clockwise seen from above); the texture turned by the same angle lies along them");
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("as the texture")))
-			waves.angle = m_paint_rotation;
+			waves.angle = paintRotation;
 		item_tooltip("The direction takes the angle of Texture turned by above");
 	}
-	if (waves.kind != terrain_waves::hollow)
+	if (waves.kind != WaveSettings::hollow)
 		renderWaveProfile(waves);
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::SliderFloat(STR_C("Roughness##waves"), &waves.roughness, 0.0f, 1.0f, "%.2f");
-	// the clods are +-0.2 m times the roughness (apply_waves): up to 20 cm up and as much down
+	// the clods are +-0.2 m times the roughness (applyWaves): up to 20 cm up and as much down
 	item_tooltip("Clods and hummocks of about 3 m over the whole surface, the ground raised and lowered by up to 20 cm: a ploughed field, a trodden pasture.\n"
 	             "The terrain under the surface gets a point every metre for them (and for waves shorter than 15 m), the files grow");
 	ImGui::SetNextItemWidth(120.0f);
@@ -759,8 +759,8 @@ double deepestInside(std::vector<glm::dvec2> const &outline, glm::dvec2 const &l
 	return deepest;
 }
 
-// the waves of the ground within an outline, as apply_waves works them out of the settings before it reshapes the terrain,
-// and the height they move a point of the terrain by. Waves: editor_mode::terrain_waves
+// the waves of the ground within an outline, as applyWaves works them out of the settings before it reshapes the terrain,
+// and the height they move a point of the terrain by. Waves: TerrainTool::WaveSettings
 template <typename Waves> struct WaveShaper
 {
 	Waves waves;
@@ -1015,11 +1015,11 @@ bool refineChunks(terrain_streamer &streamer, heightmap::chunk_key const &first,
 }
 } // namespace
 
-bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
+bool TerrainTool::applyWaves(std::vector<glm::dvec2> const &Outline)
 {
-	auto const flat{std::abs(m_waves.height) < 0.001f && m_waves.roughness < 0.001f};
-	auto const lands{m_waves.land_height >= 0.001f && m_waves.lands >= 1.0f};
-	if (auto const ruts{m_waves.ruts >= 0.001f && m_waves.tramlines >= 1.0f}; Outline.size() < 3 ||(flat && (m_waves.kind != terrain_waves::field || (false == lands && false == ruts))))
+	auto const flat{std::abs(waveSettings.height) < 0.001f && waveSettings.roughness < 0.001f};
+	auto const lands{waveSettings.land_height >= 0.001f && waveSettings.lands >= 1.0f};
+	if (auto const ruts{waveSettings.ruts >= 0.001f && waveSettings.tramlines >= 1.0f}; Outline.size() < 3 ||(flat && (waveSettings.kind != WaveSettings::field || (false == lands && false == ruts))))
 		return false;
 	glm::dvec2 low{std::numeric_limits<double>::max()};
 	glm::dvec2 high{-std::numeric_limits<double>::max()};
@@ -1028,40 +1028,40 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 		low = glm::min(low, point);
 		high = glm::max(high, point);
 	}
-	auto const shaper{waveShaper(m_waves, Outline, low, high)};
+	auto const shaper{waveShaper(waveSettings, Outline, low, high)};
 	auto const first{heightmap::chunk_at(low.x, low.y)};
-	if (auto const last{heightmap::chunk_at(high.x, high.y)}; refineChunks(m_streamer, first, last, shaper.spacingNeeded()))
+	if (auto const last{heightmap::chunk_at(high.x, high.y)}; refineChunks(streamer, first, last, shaper.spacingNeeded()))
 	{
 		// as after Point spacing: the tiles of the ground made from the old grid
-		forget_ground_in(heightmap::chunk_corner(first), heightmap::chunk_corner(last) + glm::dvec2{heightmap::chunk_size});
+		host.forget_ground_in(heightmap::chunk_corner(first), heightmap::chunk_corner(last) + glm::dvec2{heightmap::chunk_size});
 	}
-	return m_streamer.reshape(low, high, [&shaper](double const X, double const Z, float &Height) { return shaper.raise(X, Z, Height); });
+	return streamer.reshape(low, high, [&shaper](double const X, double const Z, float &Height) { return shaper.raise(X, Z, Height); });
 }
 
-bool editor_mode::paint_patch(heightmap::surface_patch const &Patch)
+bool TerrainTool::paintPatch(heightmap::surface_patch const &Patch)
 {
-	if (auto const &layers{m_streamer.manifest().layers}; Patch.outline.size() < 3 || layers.empty())
+	if (auto const &layers{streamer.manifest().layers}; Patch.outline.size() < 3 || layers.empty())
 		return false;
 	// the material as the palette has it, turned and repeated as the surface wants it: another entry of the palette when it differs
 	std::uint16_t layer{0};
 	if (false == Patch.material.empty())
-		layer = m_streamer.layer(Patch.material, Patch.size, Patch.rotation);
-	auto const painted{m_streamer.fill(Patch.outline, Patch.feather, layer, 1.0, Patch.noise, Patch.noise_scale)};
+		layer = streamer.layer(Patch.material, Patch.size, Patch.rotation);
+	auto const painted{streamer.fill(Patch.outline, Patch.feather, layer, 1.0, Patch.noise, Patch.noise_scale)};
 	// the 3D grass: the texture alone wouldn't do, the blades would go on growing over the gravel
 	if (Patch.grass >= -1)
 	{
-		m_streamer.grass(Patch.outline, 0, true);
-		if (Patch.grass >= 0 && Patch.grass < static_cast<int>(m_streamer.grass_kinds().size()))
-			grow_patch_grass(Patch);
+		streamer.grass(Patch.outline, 0, true);
+		if (Patch.grass >= 0 && Patch.grass < static_cast<int>(streamer.grass_kinds().size()))
+			growPatchGrass(Patch);
 	}
 	if (Patch.paint && false == Patch.field.empty())
-		paint_tramlines(Patch);
+		paintTramlines(Patch);
 	return painted;
 }
 
-bool editor_mode::grass_choice(char const *Label, int &Choice) const
+bool TerrainTool::grassChoice(char const *Label, int &Choice) const
 {
-	auto const &kinds{m_streamer.grass_kinds()};
+	auto const &kinds{streamer.grass_kinds()};
 	auto const name = [&](int const Value) {
 		if (Value == -2)
 			return STR("left as it grows");
@@ -1185,28 +1185,29 @@ std::vector<std::size_t> paintOrder(std::vector<heightmap::surface_patch> const 
 }
 } // namespace
 
-void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared)
+void TerrainTool::repaintPatches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared)
 {
 	auto const order{paintOrder(All, Changed, Cleared)};
-	m_streamer.patches(All);
+	streamer.patches(All);
 	for (auto const &gone : Cleared)
 	{
 		auto base{gone};
 		base.material.clear(); // the first material of the palette, as the ground was
 		base.size = 0.f;
 		base.rotation = 0.f;
+		base.field.clear(); // no crop on it: neither its ruts nor its grass
 		// the grass back as the terrain grows it most: the first kind of the palette, where it was taken away
 		if (gone.grass != -2)
-			base.grass = m_streamer.grass_kinds().empty() ? -1 : 0;
-		paint_patch(base);
+			base.grass = streamer.grass_kinds().empty() ? -1 : 0;
+		paintPatch(base);
 	}
 	std::size_t failed{0};
 	for (auto const index : order)
-		if (false == paint_patch(All[index]))
+		if (false == paintPatch(All[index]))
 			++failed;
 	if (failed > 0)
 		WriteLog(format("Editor: %zu surfaces painted nothing: no chunk under them, or no room for another material in a chunk (8 at most)", failed));
-	forget_ground();
+	services.forget_ground();
 }
 
 namespace
@@ -1396,9 +1397,9 @@ void renderOutlineAgain(heightmap::surface_patch const &patch, terrain_streamer 
 }
 } // namespace
 
-void editor_mode::render_patches_list()
+void TerrainTool::renderPatchesList()
 {
-    auto const &patches = m_streamer.patches();
+    auto const &patches = streamer.patches();
     if (patches.empty())
         return;
     ImGui::Text(STR_C("Fields: %zu"), patches.size());
@@ -1412,18 +1413,18 @@ void editor_mode::render_patches_list()
     if (false == words.empty())
     {
         ImGui::TextDisabled(STR_C("%zu shown"), shown.size());
-        auto const &layers = m_streamer.manifest().layers;
+        auto const &layers = streamer.manifest().layers;
         ImGui::SameLine();
         ImGui::BeginDisabled(layers.empty() || shown.empty());
         if (ImGui::SmallButton(STR_C("Material of the palette to all shown")))
         {
             // a copy: painting the fields may add a layer to the list, which may move it
-            auto const chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
+            auto const chosen = layers[std::clamp(paletteEntry, 0, static_cast<int>(layers.size()) - 1)];
             auto all{patches};
             std::vector<std::size_t> changed;
             giveMaterial(all, changed, shown, chosen);
-            repaint_patches(std::move(all), changed);
-            m_terrain_status = format(STR_C("%s given to %zu surfaces, Ctrl+Z takes it back"), chosen.material.c_str(), shown.size());
+            repaintPatches(std::move(all), changed);
+            status = format(STR_C("%s given to %zu surfaces, Ctrl+Z takes it back"), chosen.material.c_str(), shown.size());
             ImGui::EndDisabled();
             return;
         }
@@ -1431,33 +1432,33 @@ void editor_mode::render_patches_list()
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("%s", STR_C("The material chosen in the palette, with its repeat and rotation, to all the surfaces the filter shows"));
     }
-    if (auto const dropped{renderPatchEntries(patches, shown, m_patch_selected, m_patch_reoutline, [](std::string &Name) { return material_drop(Name); })}; dropped)
+    if (auto const dropped{renderPatchEntries(patches, shown, patchSelected, patchReoutline, [](std::string &Name) { return MaterialDrop(Name); })}; dropped)
     {
         auto changed{patches};
         changed[dropped->first].material = dropped->second;
-        repaint_patches(std::move(changed), {dropped->first});
-        m_patch_selected = static_cast<int>(dropped->first);
+        repaintPatches(std::move(changed), {dropped->first});
+        patchSelected = static_cast<int>(dropped->first);
         return;
     }
-    if (m_patch_selected < 0 || m_patch_selected >= static_cast<int>(patches.size()))
+    if (patchSelected < 0 || patchSelected >= static_cast<int>(patches.size()))
         return;
     // the copy edited is kept from frame to frame while a widget is held, so a drag ends with the values dragged to; taken
     // anew from the list otherwise (another field chosen, an undo)
-    if (false == ImGui::IsAnyItemActive() || m_patch_edited != m_patch_selected)
+    if (false == ImGui::IsAnyItemActive() || patchEdited != patchSelected)
     {
-        m_patch_edit = patches[m_patch_selected];
-        m_patch_edited = m_patch_selected;
+        patchEdit = patches[patchSelected];
+        patchEdited = patchSelected;
     }
-    auto &patch{m_patch_edit};
+    auto &patch{patchEdit};
     bool changed{renderPatchMaterial(patch)};
-    if (std::string name; material_drop(name))
+    if (std::string name; MaterialDrop(name))
     {
         patch.material = name;
         changed = true;
     }
-    changed |= renderPatchValues(patch, m_streamer.manifest().layers, m_terrain_layer);
+    changed |= renderPatchValues(patch, streamer.manifest().layers, paletteEntry);
     if (patch.paint)
-        changed |= grass_choice(STR_C("3D grass under it##patch"), patch.grass);
+        changed |= grassChoice(STR_C("3D grass under it##patch"), patch.grass);
     if (changed)
     {
         patch.size = std::max(0.0f, patch.size);
@@ -1465,41 +1466,41 @@ void editor_mode::render_patches_list()
         patch.noise = std::max(0.0f, patch.noise);
         patch.noise_scale = std::max(0.5f, patch.noise_scale);
         auto all{patches};
-        all[m_patch_selected] = patch;
-        repaint_patches(std::move(all), {static_cast<std::size_t>(m_patch_selected)});
+        all[patchSelected] = patch;
+        repaintPatches(std::move(all), {static_cast<std::size_t>(patchSelected)});
         return;
     }
-    renderOutlineAgain(patch, m_streamer, m_paint_outline, m_patch_reoutline);
+    renderOutlineAgain(patch, streamer, paintOutline, patchReoutline);
     ImGui::SameLine();
     auto const give_back{ImGui::Button(STR_C("Give back to the terrain##patch"))};
     item_tooltip("Takes the field away: a painted one leaves the first material of the palette under it, a surface of its own closes its hole");
     if (give_back)
     {
-        auto const gone = patches[m_patch_selected];
+        auto const &gone = patches[patchSelected];
         auto all{patches};
-        all.erase(all.begin() + m_patch_selected);
-        m_patch_selected = -1;
+        all.erase(all.begin() + patchSelected);
+        patchSelected = -1;
         if (gone.paint)
         {
             // the first material of the palette over it again, the ones around get their edges back
-            repaint_patches(std::move(all), {}, {gone});
-            m_terrain_status = STR_C("Surface removed, the ground under it has the first material of the palette again");
+            repaintPatches(std::move(all), {}, {gone});
+            status = STR_C("Surface removed, the ground under it has the first material of the palette again");
             return;
         }
-        m_streamer.cut_field(gone.outline, false);
-        recut_separate_over(m_streamer, all, gone);
-        m_streamer.patches(std::move(all));
-        forget_ground();
-        m_terrain_status = STR_C("Surface removed, the hole under it closed");
+        streamer.cut_field(gone.outline, false);
+        recut_separate_over(streamer, all, gone);
+        streamer.patches(std::move(all));
+        services.forget_ground();
+        status = STR_C("Surface removed, the hole under it closed");
     }
 }
 
-void editor_mode::naturalise_slopes(bool const Natural)
+void TerrainTool::naturaliseSlopes(bool const Natural)
 {
-	auto const &settings{m_field};
-	glm::dvec2 const camera{Camera.Pos.x, Camera.Pos.z};
+	auto const &settings{fieldSettings};
+	glm::dvec2 const camera{services.camera_position().x, services.camera_position().z};
 	std::vector<heightmap::modifier> changed;
-	for (auto const &modifier : m_streamer.modifiers())
+	for (auto const &modifier : streamer.modifiers())
 	{
 		if (modifier.points.size() < 2)
 			continue;
@@ -1510,32 +1511,32 @@ void editor_mode::naturalise_slopes(bool const Natural)
 				continue;
 		}
 		auto copy{modifier};
-		copy.natural = Natural ? m_natural : heightmap::modifier::natural_shape{};
+		copy.natural = Natural ? naturalShape : heightmap::modifier::natural_shape{};
 		changed.push_back(std::move(copy));
 	}
 	if (changed.empty())
 	{
-		m_terrain_status = STR_C("No formation modifier there");
+		status = STR_C("No formation modifier there");
 		return;
 	}
 	auto const count{changed.size()};
-	m_streamer.modifiers(std::move(changed));
-	forget_ground();
-	m_terrain_status = format(Natural ? STR_C("The slopes of %zu modifiers made natural, the terrain shaped anew. Ctrl+Z takes it back")
+	streamer.modifiers(std::move(changed));
+	services.forget_ground();
+	status = format(Natural ? STR_C("The slopes of %zu modifiers made natural, the terrain shaped anew. Ctrl+Z takes it back")
 	                                  : STR_C("The slopes of %zu modifiers as designed again. Ctrl+Z takes it back"),
 	                          count);
-	WriteLog("Editor: " + m_terrain_status);
+	WriteLog("Editor: " + status);
 }
 
-void editor_mode::sow_crop(heightmap::surface_patch &Patch)
+void TerrainTool::sowCrop(heightmap::surface_patch &Patch)
 {
 	// the rows along the longest side, the texture along the rows (the rows of the textures of the fields run up the picture)
-	if (m_waves.on && m_waves.kind == terrain_waves::field && m_waves.auto_direction)
-		m_waves.angle = longestSide(Patch.outline);
+	if (waveSettings.on && waveSettings.kind == WaveSettings::field && waveSettings.auto_direction)
+		waveSettings.angle = longestSide(Patch.outline);
 	auto const &presets{crop_presets()};
-	if (m_crop <= 0 || m_crop > static_cast<int>(presets.size()))
+	if (cropChosen <= 0 || cropChosen > static_cast<int>(presets.size()))
 		return;
-	auto const &preset{presets[m_crop - 1]};
+	auto const &preset{presets[cropChosen - 1]};
 	// the texture of the crop where the game has it (textures/uprawy of tools/zielsko/uprawy.py), else the material of the palette
 	if (GfxRenderer->Fetch_Material(preset.material) != null_handle)
 	{
@@ -1543,38 +1544,38 @@ void editor_mode::sow_crop(heightmap::surface_patch &Patch)
 		Patch.size = preset.size;
 	}
 	if (preset.field)
-		Patch.rotation = static_cast<float>(std::remainder(static_cast<double>(m_waves.angle) + 90.0 + m_paint_rotation, 360.0));
+		Patch.rotation = static_cast<float>(std::remainder(static_cast<double>(waveSettings.angle) + 90.0 + paintRotation, 360.0));
 	Patch.grass = -1;
 	if (preset.height > 0.f)
 	{
 		// its grass from the palette, added the first time
-		auto const &kinds{m_streamer.grass_kinds()};
+		auto const &kinds{streamer.grass_kinds()};
 		if (auto const found{crop_kind_of(kinds, preset)}; found != kinds.end())
 			Patch.grass = static_cast<int>(found - kinds.begin());
 		else
-			Patch.grass = m_streamer.add_grass_kind(crop_kind(preset));
+			Patch.grass = streamer.add_grass_kind(crop_kind(preset));
 	}
-	if (m_waves.on && m_waves.kind == terrain_waves::field && m_waves.tramlines >= 1.0f && Patch.paint)
+	if (waveSettings.on && waveSettings.kind == WaveSettings::field && waveSettings.tramlines >= 1.0f && Patch.paint)
 	{
 		// the soil of the ruts: the harrowed soil of the crops, or the field soil the game has had all along
 		std::string_view const soil{GfxRenderer->Fetch_Material("uprawy/zbronowane") != null_handle ? "uprawy/zbronowane" : "farm03"};
-		Patch.field = std::format("tram={} angle={} head={} drift={} soil={}", m_waves.tramlines, m_waves.angle, m_waves.headland, m_waves.drift, soil);
+		Patch.field = std::format("tram={} angle={} head={} drift={} soil={}", waveSettings.tramlines, waveSettings.angle, waveSettings.headland, waveSettings.drift, soil);
 	}
 	// the stalks sown, where the crop has a plant of its own
-	if (Patch.grass >= 0 && preset.sown > 0.f && m_crop_sown > 0.f)
-		Patch.field += std::format("{}dens={}", Patch.field.empty() ? "" : " ", m_crop_sown);
+	if (Patch.grass >= 0 && preset.sown > 0.f && cropSown > 0.f)
+		Patch.field += std::format("{}dens={}", Patch.field.empty() ? "" : " ", cropSown);
 }
 
-void editor_mode::choose_crop(int const Crop)
+void TerrainTool::chooseCrop(int const Crop)
 {
-	m_crop = Crop;
+	cropChosen = Crop;
 	if (Crop <= 0 || Crop > static_cast<int>(crop_presets().size()))
 		return;
 	auto const &preset{crop_presets()[Crop - 1]};
-	m_crop_sown = preset.sown;
-	auto &waves{m_waves};
+	cropSown = preset.sown;
+	auto &waves{waveSettings};
 	waves.on = true;
-	waves.kind = preset.field ? terrain_waves::field : terrain_waves::hills;
+	waves.kind = preset.field ? WaveSettings::field : WaveSettings::hills;
 	waves.height = preset.rows;
 	waves.length = preset.row_length;
 	waves.roughness = preset.roughness;
@@ -1582,25 +1583,25 @@ void editor_mode::choose_crop(int const Crop)
 	waves.lands = preset.lands;
 	waves.land_height = preset.lands > 0.f ? 0.12f : 0.f;
 	waves.headland = preset.headland;
-	waves.shape = terrain_waves::smooth;
+	waves.shape = WaveSettings::smooth;
 	waves.variation = 0.35f;
 	waves.edge = preset.field ? 2.0f : 6.0f;
-	m_field.feather = preset.field ? 1.0f : 3.0f;
-	m_field.noise = preset.field ? 0.4f : 1.5f;
+	fieldSettings.feather = preset.field ? 1.0f : 3.0f;
+	fieldSettings.noise = preset.field ? 0.4f : 1.5f;
 }
 
-void editor_mode::render_crop_options()
+void TerrainTool::renderCropOptions()
 {
 	auto const &presets{crop_presets()};
 	auto const name = [&presets](int const Crop) { return Crop <= 0 ? STR_C("none: the material of the palette") : STR_C(presets[Crop - 1].name); };
 	ImGui::SeparatorText(STR_C("Crop##fields"));
 	ImGui::SetNextItemWidth(220.0f);
-	if (ImGui::BeginCombo(STR_C("Sown with##fields"), name(m_crop)))
+	if (ImGui::BeginCombo(STR_C("Sown with##fields"), name(cropChosen)))
 	{
 		for (int crop = 0; crop <= static_cast<int>(presets.size()); ++crop)
 		{
-			if (ImGui::Selectable(name(crop), crop == m_crop))
-				choose_crop(crop);
+			if (ImGui::Selectable(name(crop), crop == cropChosen))
+				chooseCrop(crop);
 			if (crop > 0 && ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C(presets[crop - 1].about));
 		}
@@ -1608,9 +1609,9 @@ void editor_mode::render_crop_options()
 	}
 	item_tooltip("The field gets the texture of the crop instead of the material of the palette, its 3D grass (added to the grass palette the first time) "
 	             "and the shape of the ground below; the texture lies along the rows. Each of them can be changed below before cutting out");
-	if (m_crop <= 0)
+	if (cropChosen <= 0)
 		return;
-	auto const &preset{presets[m_crop - 1]};
+	auto const &preset{presets[cropChosen - 1]};
 	if (GfxRenderer->Fetch_Material(preset.material) != null_handle)
 		ImGui::TextColored(ImVec4(0.96f, 0.79f, 0.24f, 1.0f), STR_C("Texture: %s"), preset.material);
 	else
@@ -1618,30 +1619,30 @@ void editor_mode::render_crop_options()
 	if (preset.sown > 0.f)
 	{
 		ImGui::SetNextItemWidth(160.0f);
-		ImGui::DragFloat(STR_C("Stalks sown (per m2)##fields"), &m_crop_sown, 5.0f, 10.0f, preset.density, "%.0f");
+		ImGui::DragFloat(STR_C("Stalks sown (per m2)##fields"), &cropSown, 5.0f, 10.0f, preset.density, "%.0f");
 		item_tooltip("How dense the crop stands in this field, up to the most its kind of the grass palette can have. A poor soil or the edge of a field: fewer");
 	}
 	if (ImGui::Button(STR_C("Update the crops of the grass palette##fields")))
-		update_crop_kinds();
+		updateCropKinds();
 	item_tooltip("The kinds of the grass palette named as the crops take the plants of the crops as they are now: the ear, the colours, the light of the canopy, the reach. "
 	             "The fields sown with them change with them");
 }
 
-void editor_mode::update_crop_kinds()
+void TerrainTool::updateCropKinds()
 {
-	auto const &kinds{m_streamer.grass_kinds()};
+	auto const &kinds{streamer.grass_kinds()};
 	for (auto const &preset : crop_presets())
 	{
 		if (preset.height <= 0.f)
 			continue;
 		if (auto const found{crop_kind_of(kinds, preset)}; found != kinds.end())
-			m_streamer.grass_kind(static_cast<std::uint16_t>(found - kinds.begin()), crop_kind(preset));
+			streamer.grass_kind(static_cast<std::uint16_t>(found - kinds.begin()), crop_kind(preset));
 	}
 }
 
-void editor_mode::render_field_layout()
+void TerrainTool::renderFieldLayout()
 {
-	auto &waves{m_waves};
+	auto &waves{waveSettings};
 	ImGui::Checkbox(STR_C("Rows along the longest side##waves"), &waves.auto_direction);
 	item_tooltip("The direction of the rows taken from the outline when it's cut out, as a farmer drives along the longest side; off: the direction below");
 	ImGui::SetNextItemWidth(120.0f);
@@ -1671,14 +1672,14 @@ void editor_mode::render_field_layout()
 	}
 }
 
-void editor_mode::grow_patch_grass(heightmap::surface_patch const &Patch)
+void TerrainTool::growPatchGrass(heightmap::surface_patch const &Patch)
 {
 	auto const kind{static_cast<std::uint16_t>(Patch.grass)};
-	auto const most{m_streamer.grass_kinds()[kind].density};
+	auto const most{streamer.grass_kinds()[kind].density};
 	auto const sown{read_field(Patch.field).sown};
 	if (sown <= 0.0 || most <= 0.f)
 	{
-		m_streamer.grass(Patch.outline, kind, false);
+		streamer.grass(Patch.outline, kind, false);
 		return;
 	}
 	// the stalks sown, as a share of the most the kind has
@@ -1686,13 +1687,13 @@ void editor_mode::grow_patch_grass(heightmap::surface_patch const &Patch)
 	glm::dvec2 low;
 	glm::dvec2 high;
 	Patch.bounds(low, high);
-	m_streamer.grass_where(low, high, kind, false, [&Patch, share](double const X, double const Z) {
+	streamer.grass_where(low, high, kind, false, [&Patch, share](double const X, double const Z) {
 		double edge;
 		return insideBy(Patch.outline, {X, Z}, edge) ? share : 0.0;
 	});
 }
 
-void editor_mode::paint_tramlines(heightmap::surface_patch const &Patch)
+void TerrainTool::paintTramlines(heightmap::surface_patch const &Patch)
 {
 	auto const spec{read_field(Patch.field)};
 	if (spec.tramlines < 1.0)
@@ -1702,7 +1703,7 @@ void editor_mode::paint_tramlines(heightmap::surface_patch const &Patch)
 	glm::dvec2 high;
 	Patch.bounds(low, high);
 	// the soil in the ruts, as wide as the paint samples let it be, half of the way
-	auto const soil{m_streamer.layer(spec.soil, 0.f, Patch.rotation)};
+	auto const soil{streamer.layer(spec.soil, 0.f, Patch.rotation)};
 	auto const inRut = [&layout, &Patch](double const Width, double const Strength) {
 		return [&layout, &Patch, Width, Strength](double const X, double const Z) {
 			double edge;
@@ -1711,58 +1712,58 @@ void editor_mode::paint_tramlines(heightmap::surface_patch const &Patch)
 			return layout.rut({X, Z}, edge, Width) * Strength;
 		};
 	};
-	m_streamer.paint_where(low, high, soil, inRut(0.75, 0.5));
+	streamer.paint_where(low, high, soil, inRut(0.75, 0.5));
 	// thinned, not bare: from afar a darker stripe through the crop, not holes in it
-	m_streamer.grass_where(low, high, 0, true, inRut(0.5, 0.65));
+	streamer.grass_where(low, high, 0, true, inRut(0.5, 0.65));
 }
 
-void editor_mode::render_parcel_options()
+void TerrainTool::renderParcelOptions()
 {
-	parcel_answer();
+	parcelAnswer();
 	ImGui::SeparatorText(STR_C("From data##fields"));
-	ImGui::Checkbox(STR_C("A cadastral parcel (click it)##parcel"), &m_parcel_click);
+	ImGui::Checkbox(STR_C("A cadastral parcel (click it)##parcel"), &parcelClick);
 	item_tooltip("A click on the ground takes the outline of the parcel there from the cadastre (ULDK of GUGiK), Shift+click adds the "
 	             "parcel next to it or takes one away. Needs the scenery laid on the map (its origin in PUWG 1992)");
-	if (false == m_parcel_click)
+	if (false == parcelClick)
 		return;
 	ImGui::SetNextItemWidth(180.0f);
-	ImGui::InputTextWithHint("##parcelnumber", "021903_2.0003.176/5", m_parcel_number.data(), m_parcel_number.size());
+	ImGui::InputTextWithHint("##parcelnumber", "021903_2.0003.176/5", parcelNumber.data(), parcelNumber.size());
 	ImGui::SameLine();
-	if (ImGui::Button(STR_C("Fetch by the number##parcel")) && m_parcel_number[0] != '\0')
-		parcel_fetch({}, std::string{m_parcel_number.data()}, Global.shiftState);
+	if (ImGui::Button(STR_C("Fetch by the number##parcel")) && parcelNumber[0] != '\0')
+		parcelFetch({}, std::string{parcelNumber.data()}, Global.shiftState);
 	item_tooltip("The full number of the parcel: the district (TERYT), the precinct and the parcel; with Shift held it's added");
-	for (auto const &id : m_parcel_ids)
+	for (auto const &id : parcelIds)
 		ImGui::BulletText("%s", id.c_str());
-	if (false == m_parcel_status.empty())
-		ImGui::TextWrapped("%s", m_parcel_status.c_str());
+	if (false == parcelStatus.empty())
+		ImGui::TextWrapped("%s", parcelStatus.c_str());
 }
 
-void editor_mode::parcel_fetch(glm::dvec3 const &World, std::string const &Number, bool const Add)
+void TerrainTool::parcelFetch(glm::dvec3 const &World, std::string const &Number, bool const Add)
 {
 	auto const origin{georeference::scenery_origin()};
 	if (false == origin.has_value())
 	{
-		m_parcel_status = STR("The scenery isn't laid on the map (no origin in PUWG 1992): set its origin first");
+		parcelStatus = STR("The scenery isn't laid on the map (no origin in PUWG 1992): set its origin first");
 		return;
 	}
 	// the world x runs to the west and z to the north of the origin (north, east)
 	auto const north0{origin->x};
 	auto const east0{origin->y};
-	m_parcel_add = Add;
-	m_parcel_request.start(Number.empty() ? parcel::url_at(east0 - World.x, north0 + World.z) : parcel::url_of(Number));
-	m_parcel_status = STR_C("Asking for the parcel...");
+	parcelAdd = Add;
+	parcelRequest.start(Number.empty() ? parcel::url_at(east0 - World.x, north0 + World.z) : parcel::url_of(Number));
+	parcelStatus = STR_C("Asking for the parcel...");
 }
 
-void editor_mode::parcel_answer()
+void TerrainTool::parcelAnswer()
 {
 	parcel::found found;
 	std::string error;
 	std::string url;
-	if (false == m_parcel_request.take(found, error, url))
+	if (false == parcelRequest.take(found, error, url))
 		return;
 	if (false == error.empty())
 	{
-		m_parcel_status = format(STR_C("No parcel: %s"), error.c_str());
+		parcelStatus = format(STR_C("No parcel: %s"), error.c_str());
 		WriteLog("Editor: parcel " + url + ": " + error);
 		return;
 	}
@@ -1771,9 +1772,9 @@ void editor_mode::parcel_answer()
 		return;
 	auto const north0{origin->x};
 	auto const east0{origin->y};
-	auto const Add{m_parcel_add};
-	auto parcels{Add ? m_parcels : std::vector<std::vector<glm::dvec2>>{}};
-	auto ids{Add ? m_parcel_ids : std::vector<std::string>{}};
+	auto const Add{parcelAdd};
+	auto parcels{Add ? parcelsTaken : std::vector<std::vector<glm::dvec2>>{}};
+	auto ids{Add ? parcelIds : std::vector<std::string>{}};
 	// the one taken already is taken away again
 	if (auto const known{std::ranges::find(ids, found.id)}; known != ids.end())
 	{
@@ -1790,20 +1791,20 @@ void editor_mode::parcel_answer()
 		ring = parcels.front();
 	else if (parcels.size() > 1 && false == parcel::merge(parcels, ring))
 	{
-		m_parcel_status = format(STR_C("%s doesn't touch the parcels taken before along a side: not added"), found.id.c_str());
+		parcelStatus = format(STR_C("%s doesn't touch the parcels taken before along a side: not added"), found.id.c_str());
 		return;
 	}
-	m_parcels = std::move(parcels);
-	m_parcel_ids = std::move(ids);
-	m_paint_outline.clear();
+	parcelsTaken = std::move(parcels);
+	parcelIds = std::move(ids);
+	paintOutline.clear();
 	for (auto const &point : ring)
 	{
 		glm::dvec3 const at{east0 - point.x, 0.0, point.y - north0};
 		double height{0.0};
-		m_streamer.height_at(at.x, at.z, height);
-		m_paint_outline.emplace_back(at.x, height, at.z);
+		streamer.height_at(at.x, at.z, height);
+		paintOutline.emplace_back(at.x, height, at.z);
 	}
-	m_parcel_status = m_parcel_ids.empty() ? std::string{} : format(STR_C("%zu parcels, %zu points"), m_parcel_ids.size(), m_paint_outline.size());
+	parcelStatus = parcelIds.empty() ? std::string{} : format(STR_C("%zu parcels, %zu points"), parcelIds.size(), paintOutline.size());
 	WriteLog(std::format("Editor: parcel {}, {} points", found.id, found.ring.size()));
 }
 

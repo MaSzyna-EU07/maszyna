@@ -48,7 +48,7 @@ double heading_at(std::vector<track_point> const &Track, double const Station)
 		return Track.front().heading;
 	if (Station >= Track.back().station)
 		return Track.back().heading;
-	auto const next{std::lower_bound(Track.begin(), Track.end(), Station, [](track_point const &Point, double const Value) { return Point.station < Value; })};
+	auto const next{std::ranges::lower_bound(Track, Station, {}, &track_point::station)};
 	auto const previous{std::prev(next)};
 	auto const span{std::max(1e-9, next->station - previous->station)};
 	return previous->heading + (next->heading - previous->heading) * (Station - previous->station) / span;
@@ -60,7 +60,7 @@ double cant_at(std::vector<track_point> const &Track, double const Station)
 		return Track.front().cant;
 	if (Station >= Track.back().station)
 		return Track.back().cant;
-	auto const next{std::lower_bound(Track.begin(), Track.end(), Station, [](track_point const &Point, double const Value) { return Point.station < Value; })};
+	auto const next{std::ranges::lower_bound(Track, Station, {}, &track_point::station)};
 	auto const previous{std::prev(next)};
 	auto const span{std::max(1e-9, next->station - previous->station)};
 	return previous->cant + (next->cant - previous->cant) * (Station - previous->station) / span;
@@ -127,8 +127,7 @@ CurvatureSpan curvatureSpan(std::vector<track_point> const &Track, double const 
 // a main track bent: against the limits of the basic switch in table 11.9 and the ratios which may be bent
 void checkBent(switch_report &Report, CurvatureSpan const &Main, CurvatureSpan const &Branch, double const Radius, double const Ratio, double const Straight)
 {
-	auto const limit{std::ranges::find_if(kBent, [Radius](bent_limit const &Limit) { return std::abs(Limit.radius - Radius) < 2.0; })};
-	if (limit == std::end(kBent))
+	if (auto const limit{std::ranges::find_if(kBent, [Radius](bent_limit const &Limit) { return std::abs(Limit.radius - Radius) < 2.0; })}; limit == std::end(kBent))
 		Report.notes.emplace_back(format(STR_C("The basic switch of R %.0f m isn't in table 11.9, its limiting curvature isn't checked"), Radius));
 	else
 	{
@@ -145,6 +144,24 @@ void checkBent(switch_report &Report, CurvatureSpan const &Main, CurvatureSpan c
 	// bent up to the frog, the frog and both tracks over it straight, the curvature jumping there
 	if (Straight > 0.5)
 		Report.warnings.emplace_back(format(STR_C("Bent up to the frog, as the DB bends the switches with a straight frog: both tracks keep straight over its last %.1f m, the curvature jumps there; table 11.9 lists no such bent switch"), Straight));
+}
+
+// mm of the cant deficiency the curvature may change by at once at the speed, table 9.15
+double allowedDeficiency(double const Speed)
+{
+	if (Speed <= 60.0)
+		return 130.0;
+	if (Speed <= 100.0)
+		return 100.0;
+	return Speed <= 160.0 ? 80.0 : 60.0;
+}
+
+// the least length of an element of a track connection at the speed, table 9.16
+double leastElement(double const Speed)
+{
+	if (Speed <= 60.0)
+		return 6.0;
+	return Speed <= 100.0 ? 0.15 * Speed : 0.25 * Speed;
 }
 
 } // namespace
@@ -276,8 +293,8 @@ exit_report check_exit(double const Curvature, double const Straight, std::vecto
 {
 	exit_report report;
 	// table 9.15 and table 9.16, track connections
-	report.allowed = Speed <= 60.0 ? 130.0 : Speed <= 100.0 ? 100.0 : Speed <= 160.0 ? 80.0 : 60.0;
-	report.element = Speed <= 60.0 ? 6.0 : Speed <= 100.0 ? 0.15 * Speed : 0.25 * Speed;
+	report.allowed = allowedDeficiency(Speed);
+	report.element = leastElement(Speed);
 	// mm of the cant deficiency the change of the curvature makes at once: 11.8 V^2 / R at the standard gauge
 	auto const sudden = [&](double const Before, double const After) { return Gauge * Speed * Speed / (9.81 * 3.6 * 3.6) * std::abs(After - Before); };
 	// 1/m, a change of the curvature as large at once is a sudden one

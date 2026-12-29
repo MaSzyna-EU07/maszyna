@@ -235,4 +235,27 @@ std::optional<std::string> classic_tree_text(std::string_view const File, std::v
 	return std::format("origin {} {} {}\nrotate 0 0 0\n{}\nrotate 0 0 0\nendorigin\n", Parameters[1], Parameters[2], Parameters[3], *node);
 }
 
+std::optional<placement> ClassicModelTree(std::string_view const Model, std::string_view const Texture, float const HeightScale, double const X, double const Z, pool_settings const &Settings)
+{
+	// the heights of the quads of the two models, metres
+	auto key{texture_key(Model)};
+	if (std::string_view constexpr folder{"models/"}; key.starts_with(folder))
+		key.erase(0, folder.size());
+	auto quads{0.f};
+	if (key == "tree")
+		quads = 14.9054f;
+	else if (key == "tree_small")
+		quads = 5.04492f;
+	else
+		return std::nullopt;
+	auto const height{quads * HeightScale};
+	if (false == std::isfinite(height) || height <= 0.f)
+		return std::nullopt;
+	auto const species{classic_species(Texture)};
+	if (false == species.has_value())
+		return std::nullopt;
+	// to a centimetre: the same tree gets the same variant however its place was read
+	return place(*species, height, form::open, text_hash(std::format("{:.2f} {:.2f}", X, Z)), Settings);
+}
+
 } // namespace trees

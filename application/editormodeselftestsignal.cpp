@@ -462,6 +462,11 @@ void editor_mode::selftest_signal_rename(selftest_value_map &values)
 		return;
 	}
 	select_include(standing->include.instance);
+	if (m_include.values.empty())
+	{
+		WriteLog("SELFTEST signalrename: signal " + values["name"] + " has no parameters");
+		return;
+	}
 	m_include.values[0] = values["to"];
 	apply_include();
 	m_include_gesture = false;

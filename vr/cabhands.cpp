@@ -3,13 +3,14 @@
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "vehicle/Train.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace
@@ -83,13 +84,14 @@ bool pushes(std::size_t const Part, hand_shape const Shape)
 {
     constexpr std::size_t knuckles{5}; // after the tips
     constexpr std::size_t palm{13};
+    using enum hand_shape;
     switch (Shape)
     {
-    case hand_shape::pointing:
+    case pointing:
         return Part == 0;
-    case hand_shape::fist:
+    case fist:
         return (Part >= knuckles) && (Part < palm);
-    case hand_shape::open:
+    case open:
         return (Part < knuckles) || (Part == palm);
     default:
         return true;
@@ -183,12 +185,12 @@ void cab_hands::listControls()
 
 void cab_hands::listControl(TGauge const &Gauge, cab_binding const &Binding)
 {
-    auto const listed{std::ranges::any_of(graspables, [&Gauge](graspable const &Entry) { return Entry.lever.gauge == &Gauge; })};
-    if (listed || (partOf(Gauge) == nullptr))
+    if (auto const listed{std::ranges::any_of(graspables, [&Gauge](graspable const &Entry) { return Entry.lever.gauge == &Gauge; })};
+        listed || (partOf(Gauge) == nullptr))
         return;
     auto const &shape{shapeOf(Gauge)};
     auto const frame{frameOf(Gauge)};
-    pushables.push_back(pushable{&Gauge, Binding, frame, glm::vec3{frame * glm::vec4{shape.centre, 1.f}}, shape.radius * scaleOf(frame)});
+    pushables.emplace_back(&Gauge, Binding, frame, glm::vec3{frame * glm::vec4{shape.centre, 1.f}}, shape.radius * scaleOf(frame));
     if (Gauge.is_push() || (false == (Gauge.turns() || longSlide(Gauge))))
         return;
     // a knob goes a position at a time, a switch or a blind there and back by the same command
@@ -222,7 +224,7 @@ void cab_hands::listScreens()
     if ((parts.size() == screens.size()) && std::ranges::equal(parts, screens, {}, &TSubModel::screen_touch_list, &screen::touches))
         return;
     screens.clear();
-    for (auto *part : parts)
+    for (auto const *part : parts)
     {
         auto const &geometry{part->m_geometry.handle};
         if (geometry == null_handle)
@@ -279,6 +281,22 @@ glm::mat4 cab_hands::frameOf(TGauge const &Gauge)
     return shapeOf(Gauge).rest * motion(Gauge, Gauge.ScaledValue(Gauge.GetValue()));
 }
 
+namespace
+{
+// the place on the triangles nearest to the point, with how far it is times Scale; the first of those as near
+std::pair<glm::vec3, float> nearestPlace(std::vector<glm::vec3> const &Triangles, glm::vec3 const &Point, float const Scale)
+{
+    std::pair<glm::vec3, float> nearest{Point, std::numeric_limits<float>::max()};
+    for (std::size_t corner = 0; corner + 2 < Triangles.size(); corner += 3)
+    {
+        auto const place{lever_grip::Nearest(Point, Triangles[corner], Triangles[corner + 1], Triangles[corner + 2])};
+        if (auto const distance{glm::distance(place, Point) * Scale}; distance < nearest.second)
+            nearest = {place, distance};
+    }
+    return nearest;
+}
+} // namespace
+
 // what's within the reach of a hand at Hand, whose fingers meet at Fingers (in the cab): the nearest lever, or a tight control where
 // there's no lever
 std::optional<cab_hands::reach> cab_hands::nearest(glm::vec3 const &Hand, glm::vec3 const &Fingers)
@@ -299,13 +317,9 @@ std::optional<cab_hands::reach> cab_hands::nearest(glm::vec3 const &Hand, glm::v
             glm::vec3 const point{inverse * glm::vec4{fingers ? Fingers : Hand, 1.f}};
             if ((glm::distance(point, shape.centre) - shape.radius) * scale > within)
                 continue;
-            for (std::size_t corner = 0; corner + 2 < shape.triangles.size(); corner += 3)
-            {
-                auto const place{lever_grip::Nearest(point, shape.triangles[corner], shape.triangles[corner + 1], shape.triangles[corner + 2])};
-                auto const distance{glm::distance(place, point) * scale};
-                if ((distance < within) && ((false == found.has_value()) || (distance < found->distance)))
-                    found = reach{i, distance, place, fingers};
-            }
+            auto const [place, distance]{nearestPlace(shape.triangles, point, scale)};
+            if ((distance < within) && ((false == found.has_value()) || (distance < found->distance)))
+                found = reach{i, distance, place, fingers};
         }
     }
     return found;
@@ -413,6 +427,20 @@ void cab_hands::letGo(hand_state &Hand)
     Hand.grip.reset();
 }
 
+// the lever stays in the hand while the hand is closed and the control is in the cab, with the ends it has now
+void cab_hands::keepGrip(hand_state &Hand)
+{
+    // the ends of a knob are a position from where it is
+    auto const entry{std::ranges::find_if(graspables, [&Hand](graspable const &Entry) { return Entry.lever.gauge == Hand.grip->lever.gauge; })};
+    if ((false == (Hand.closed || (Hand.grip->tight && Hand.pinched))) || (entry == graspables.end()))
+    {
+        letGo(Hand);
+        return;
+    }
+    Hand.grip->lever.low = entry->lever.low;
+    Hand.grip->lever.high = entry->lever.high;
+}
+
 // the lever in the hand, or the one the hand can take
 // Closes, Pinches: it closed, or its thumb and index finger did, in this frame
 void cab_hands::updateGrip(std::size_t const Hand, hand const &Input, bool const Closes, bool const Pinches, state &Output)
@@ -421,19 +449,7 @@ void cab_hands::updateGrip(std::size_t const Hand, hand const &Input, bool const
     auto const pose{toCab * Input.pose};
     glm::vec3 const fingers{toCab * glm::vec4{Input.fingers, 1.f}};
     if (hand.grip)
-    {
-        // the ends of a knob are a position from where it is
-        auto const entry{std::ranges::find_if(graspables, [&hand](graspable const &Entry) { return Entry.lever.gauge == hand.grip->lever.gauge; })};
-        if ((false == (hand.closed || (hand.grip->tight && hand.pinched))) || (entry == graspables.end()))
-        {
-            letGo(hand);
-        }
-        else
-        {
-            hand.grip->lever.low = entry->lever.low;
-            hand.grip->lever.high = entry->lever.high;
-        }
-    }
+        keepGrip(hand);
     if (false == hand.grip.has_value())
     {
         auto const found{nearest(glm::vec3{pose[3]}, fingers)};
@@ -624,15 +640,15 @@ std::optional<cab_hands::screen_touch> cab_hands::screenAt(std::size_t const Par
             auto const &places{screen.places};
             auto const inwards{-glm::normalize(hand_push::Outwards(first, next, last))};
             constexpr float tapDepth{0.002f}; // m
-            found.emplace(screen_touch{screen.touches, Part, places[corner] * (1.f - second - third) + places[corner + 1] * second + places[corner + 2] * third,
-                                       hand_push::way{Place, inwards, false, tapDepth}});
+            found.emplace(screen.touches, Part, places[corner] * (1.f - second - third) + places[corner + 1] * second + places[corner + 2] * third,
+                          hand_push::way{Place, inwards, false, tapDepth});
         }
     }
     return found;
 }
 
 // a finger at a screen: true when there's one. a tap is a touch, the finger has to go away before the next one
-bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Before, hand_parts const &Parts, hand_shape const Shape, state &Output)
+bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Before, hand_parts const &Parts, hand_shape const Shape, state &Output) const
 {
     for (std::size_t i = 0; (i < tipCount * samples) && (false == Hand.onScreen.has_value()); ++i)
     {
@@ -667,10 +683,12 @@ void cab_hands::updatePush(hand_state &Hand, hand const &Input, state &Output)
     if (false == Hand.pushed.has_value())
     {
         auto found{false};
-        for (std::size_t i = 0; (i < parts.size() * samples) && (false == found); ++i)
+        for (std::size_t i = 0; i < parts.size() * samples; ++i)
         {
             auto const part{i / samples};
             found = pushes(part, Input.shape) && touches(Hand, part, onWay(before[part], parts[part], i % samples));
+            if (found)
+                break;
         }
         if (false == found)
             return;

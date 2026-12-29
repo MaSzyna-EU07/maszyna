@@ -9,11 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterrainmodel.h"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorSettings.hpp"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "world/Track.h"
 
 #include <algorithm>
@@ -38,7 +39,7 @@ glm::dvec3 editor_mode::cursor_terrain(double const Height) const
 	{
 		std::vector<char> found;
 		auto ground{ground_heights({glm::dvec3{point.x, std::max(point.y, static_cast<double>(Global.pCamera.Pos.y)), point.z}}, true, &found).front()};
-		if (found[0] == 0 && false == nmt_ground(point.x, point.z, ground))
+		if (found[0] == 0 && false == terrainModel->Ground(point.x, point.z, ground))
 			ground = nearby_ground(point);
 		if (std::isnan(ground))
 			return point;
@@ -60,7 +61,7 @@ double editor_mode::nearby_ground(glm::dvec3 const &Point) const
 		for (int i = 0; i < 12; ++i)
 		{
 			auto const angle{glm::two_pi<double>() * i / 12.0};
-			probes.emplace_back(glm::dvec3{Point.x + radius * std::cos(angle), ceiling, Point.z + radius * std::sin(angle)});
+			probes.emplace_back(Point.x + radius * std::cos(angle), ceiling, Point.z + radius * std::sin(angle));
 		}
 		std::vector<char> found;
 		auto const heights{ground_heights(probes, true, &found)};
@@ -99,7 +100,7 @@ std::vector<double> editor_mode::bed_heights(std::vector<glm::dvec3> const &Poin
 	std::vector<char> found;
 	auto heights{ground_heights(probes, true, &found)};
 	for (std::size_t i = 0; i < probes.size(); ++i)
-		if (found[i] == 0 && nmt_ground(probes[i].x, probes[i].z, heights[i]))
+		if (found[i] == 0 && terrainModel->Ground(probes[i].x, probes[i].z, heights[i]))
 			found[i] = 1;
 	std::vector result(Points.size(), std::numeric_limits<double>::quiet_NaN());
 	for (std::size_t i = 0; i < Points.size(); ++i)
@@ -166,6 +167,8 @@ glm::dvec3 editor_mode::lay_bed(glm::dvec3 const &Point) const
 	// level: on at the height the laying goes on from, the first point on the ground
 	if (EditorSettings.heights() == editorSettings::lay_heights::level && false == tool.points.empty())
 		return {Point.x, tool.points.back().y, Point.z};
-	TTrack const *style{tool.start.track != nullptr ? tool.start.track : tool.copy_selected ? selected_track() : nullptr};
+	TTrack const *style{tool.start.track};
+	if (style == nullptr && tool.copy_selected)
+		style = selected_track();
 	return {Point.x, bed_height(Point, tool.points.empty() ? glm::dvec2{0.0} : plan_of(Point - tool.points.back()), style), Point.z};
 }

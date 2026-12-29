@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
@@ -288,7 +288,7 @@ std::string editor_mode::missing_drive_variant(int const Family, bool const Righ
 	return format(Rightswitch ? STR_C("The drive %s has no variant for a right-hand switch with the drive %s") : STR_C("The drive %s has no variant for a left-hand switch with the drive %s"), m_switch.drives[Family].name.c_str(), Driveright ? STR_C("on the right") : STR_C("on the left"));
 }
 
-bool editor_mode::place_switch_drive(TTrack &Switch)
+bool editor_mode::place_switch_drive(TTrack const &Switch)
 {
 	auto &tool{m_switch};
 	scan_switch_drives();
@@ -381,7 +381,7 @@ std::vector<std::string> const &editor_mode::drive_switches(std::string const &F
 	if (Variants.contains(File))
 		return single;
 	// a template changed is read again with the next revision of the templates, one which couldn't be read in the next frame
-	return m_drive_templates.of(File, EditorIncludes.revision(), ImGui::GetFrameCount(), editor_includes::switched_tracks);
+	return m_drive_templates.of(File, EditorIncludes.revision(), ImGui::GetFrameCount(), &editor_includes::switched_tracks);
 }
 
 std::map<std::string, std::pair<int, int>, std::less<>> editor_mode::drive_variants() const
@@ -520,7 +520,7 @@ void editor_mode::apply_switch_drive_choice(TTrack &Switch)
 		m_switch.status = format(STR_C("Switch %s without a drive now"), Switch.name().c_str());
 }
 
-bool editor_mode::flip_switch_drive(TTrack &Switch)
+bool editor_mode::flip_switch_drive(TTrack const &Switch)
 {
 	return replace_switch_drive(Switch, -1, true);
 }

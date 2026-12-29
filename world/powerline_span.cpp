@@ -181,6 +181,18 @@ std::optional<double> ClearanceIn(Conductor const &Wire, double const Ruling, Wi
 	return LeastClearance(Length, Rise, CatenaryParameter(Wire, stress, State.load), FromGround, ToGround);
 }
 
+std::optional<double> HeightIn(Conductor const &Wire, double const Ruling, WireState const &State, double const Length, double const Rise, double const Along)
+{
+	auto const curve{SpanCurve(Length, Rise, CatenaryParameter(Wire, StressAt(Wire, Ruling, State.temperature, State.load), State.load), 65)};
+	if (curve.empty())
+	{
+		return std::nullopt;
+	}
+	auto const place{std::clamp(Along / Length, 0.0, 1.0) * static_cast<double>(curve.size() - 1)};
+	auto const index{std::min(static_cast<std::size_t>(place), curve.size() - 2)};
+	return std::lerp(curve[index].up, curve[index + 1].up, place - static_cast<double>(index));
+}
+
 double GreatestTension(Conductor const &Wire, double const Ruling, double const Temperature)
 {
 	double tension{0.0};

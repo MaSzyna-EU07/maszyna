@@ -17,7 +17,7 @@ std::shared_ptr<network::message> read(std::string const &Bytes) {
 
 std::string command_message(std::uint32_t const Commands, std::uint32_t const Sequence, std::uint32_t const Command) {
 	std::ostringstream stream;
-	sn_utils::ls_uint16(stream, network::message::REQUEST_COMMAND);
+	sn_utils::ls_uint16(stream, static_cast<std::uint16_t>(network::message::REQUEST_COMMAND));
 	sn_utils::ls_uint32(stream, Commands);
 	sn_utils::ls_uint32(stream, 0); // recipient
 	sn_utils::ls_uint32(stream, Sequence);
@@ -52,7 +52,7 @@ TEST_CASE("network: a message of an unknown type is dropped") {
 TEST_CASE("network: counts past the end of the message don't run on") {
 	// four billion commands and four billion entries announced, none there: dropped at once rather than read for ever
 	std::ostringstream stream;
-	sn_utils::ls_uint16(stream, network::message::REQUEST_COMMAND);
+	sn_utils::ls_uint16(stream, static_cast<std::uint16_t>(network::message::REQUEST_COMMAND));
 	sn_utils::ls_uint32(stream, 0xFFFFFFFF);
 	CHECK(read(stream.str()) == nullptr);
 	CHECK(read(command_message(1, 0xFFFFFFFF, 0).substr(0, 14)) == nullptr);

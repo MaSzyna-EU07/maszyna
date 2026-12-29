@@ -321,7 +321,8 @@ public:
 		switch (ammeter)
 		{ // do asynchronicznych
 		case 1:
-			return vehicle.WindingRes() * vehicle.Mm() / vehicle.Vadd;
+			// Vadd, the share of the braking resistors, gets to none in a vehicle with the keys of it (PhRes, RecupOff, RecupVMax)
+			return vehicle.Vadd != 0.0 ? vehicle.WindingRes() * vehicle.Mm() / vehicle.Vadd : 0.0;
 		case 2:
 			return vehicle.inductionMotor.forceShare * vehicle.WindingRes();
 		default:
@@ -334,12 +335,12 @@ public:
 	}
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
-		// TODO: check if we can use instead the code for electricseriesmotor
+		// GE#667: check if we can use instead the code for electricseriesmotor
 		// nie wchodzić w funkcję bez potrzeby
 		// (a line breaker closed ahead of the pantographs holds without voltage)
 		// (the source by the traction selector of a dual-mode vehicle: the pantographs or the genset)
 		if (vehicle.lineBreaker.IsClosed() && ((vehicle.TractionSupplyVoltage() < vehicle.TractionSupplyMinVoltage() && false == vehicle.lineBreaker.config.pantographsRequireIt) ||
-		                      vehicle.TractionSupplyVoltage() > vehicle.EnginePowerSource.CollectorParameters.MaxV + 200))
+		                      vehicle.TractionSupplyVoltage() > vehicle.TractionSupplyTripVoltage()))
 		{
 			vehicle.MainSwitch(false, vehicle.TrainType() == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
 		}
@@ -509,7 +510,7 @@ public:
 		// NOTE: for this type RventRot is the speed of motor blowers; we also update radiator fans while at it
 		if (true == vehicle.lineBreaker.IsClosed())
 		{
-			// TBD, TODO: currently ignores RVentType, fix this?
+			// TBD, GE#633: currently ignores RVentType, fix this?
 			vehicle.RventRot += std::clamp(vehicle.enrot - vehicle.RventRot, -100.0, 50.0) * dt;
 		}
 		else
@@ -544,7 +545,7 @@ public:
 	}
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
-		// TODO: move this to the auto relay check when the electric engine code paths are unified
+		// GE#667: move this to the auto relay check when the electric engine code paths are unified
 		// the overspeed relay holding its cut (OverspeedExcitationOff) keeps them open
 		// the position which closes them: the first one, or that the main circuit of the vehicle's own parts says
 		// (ExcitationSteps:). they close on it only, and stay closed over it

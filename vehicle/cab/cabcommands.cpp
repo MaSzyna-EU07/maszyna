@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Train.h"
+#include "input/commandbounds.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/holdcoillever.h"
@@ -383,7 +384,8 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
+		// a passive device (AwareSystem=Passive) is held before the reverser leaves neutral, too
+		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0 || Train->occupied->SecuritySystem.is_passive_device())
 			Train->occupied->SecuritySystem.acknowledge_press();
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -652,7 +654,7 @@ void TTrain::OnCommand_cabactivationenable(TTrain *Train, command_data const &Co
 
 void TTrain::OnCommand_cabactivationdisable(TTrain *Train, command_data const &Command)
 {
-	// TBD, TODO: ewentualnie zablokować z FIZ, np. w samochodach się nie odłącza akumulatora
+	// TBD, GE#673: ewentualnie zablokować z FIZ, np. w samochodach się nie odłącza akumulatora
 	if (Command.action == GLFW_PRESS)
 	{
 		// visual feedback
@@ -756,7 +758,7 @@ void TTrain::OnCommand_vehicleboost(TTrain *Train, const command_data &Command)
 	if (Command.action == GLFW_RELEASE || !DebugModeFlag)
 		return;
 
-	double boost = Command.param1 != 0.0 ? Command.param1 : 2.78;
+	double const boost{Command.param1 != 0.0 ? command_bounds::Boost(Command.param1) : 2.78};
 
 	if (Train->DynamicObject == nullptr)
 	{

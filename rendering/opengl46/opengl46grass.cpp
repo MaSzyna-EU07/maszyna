@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/openglcamera.h"
 #include "model/Texture.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 namespace
@@ -145,7 +145,6 @@ void opengl46_grass::gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &
 	auto &chunk{m_textures[Id]};
 	auto const side{Source.cells + 1};
 	chunk.heights = make_texture(GL_R32F, side, side, GL_NEAREST);
-	::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	::glTextureSubImage2D(chunk.heights, 0, 0, 0, side, side, GL_RED, GL_FLOAT, Source.heights);
 
 	// the densities of the kinds side by side, as the channels of a texel
@@ -164,12 +163,14 @@ void opengl46_grass::gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &
 	std::uint8_t const none{0};
 	auto const holeside{(Source.holes > 0 && Source.hole_mask != nullptr) ? Source.holes + 1 : 1};
 	chunk.holes = make_texture(GL_R8, holeside, holeside, GL_LINEAR);
+	GLint alignment{0};
+	::glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
 	::glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	::glTextureSubImage2D(chunk.holes, 0, 0, 0, holeside, holeside, GL_RED, GL_UNSIGNED_BYTE, holeside > 1 ? Source.hole_mask : &none);
-	::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	::glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 }
 
-std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview)
+std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const &View, function_ref<void(glm::mat4 const &)> const Modelview)
 {
 	if (false == prepare(Camera.position(), [&Camera](scene::bounding_area const &Area) { return Camera.visible(Area); }) || false == init())
 		return 0;
@@ -217,7 +218,7 @@ std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const 
 	return triangles();
 }
 
-std::size_t opengl46_grass::RenderInsects(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, gfx::FieldInsects const &Insects, bool const Atlas)
+std::size_t opengl46_grass::RenderInsects(glm::mat4 const &View, function_ref<void(glm::mat4 const &)> const Modelview, gfx::FieldInsects const &Insects, bool const Atlas)
 {
 	if ((false == Insects.Any()) || chunk_draws().empty() || (false == initInsects()) || (m_vao == nullptr))
 		return 0;
@@ -273,7 +274,7 @@ std::size_t opengl46_grass::RenderInsects(glm::mat4 const &View, std::function<v
 	return triangles;
 }
 
-std::size_t opengl46_grass::RenderInsectPlaces(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::InsectPlace> const &Places, gfx::FieldInsects const &Insects)
+std::size_t opengl46_grass::RenderInsectPlaces(glm::mat4 const &View, function_ref<void(glm::mat4 const &)> const Modelview, std::vector<gfx::InsectPlace> const &Places, gfx::FieldInsects const &Insects)
 {
 	if (Places.empty() || (false == initInsects()))
 		return 0;
@@ -303,7 +304,7 @@ std::size_t opengl46_grass::RenderInsectPlaces(glm::mat4 const &View, std::funct
 	return triangles;
 }
 
-std::size_t opengl46_grass::RenderMoths(glm::mat4 const &View, glm::dvec3 const &Camera, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::moths::DrawnSwarm> const &Swarms)
+std::size_t opengl46_grass::RenderMoths(glm::mat4 const &View, glm::dvec3 const &Camera, function_ref<void(glm::mat4 const &)> const Modelview, std::vector<gfx::moths::DrawnSwarm> const &Swarms)
 {
 	if (Swarms.empty() || (false == initMoths()))
 		return 0;

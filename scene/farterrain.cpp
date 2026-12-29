@@ -22,7 +22,11 @@ http://mozilla.org/MPL/2.0/.
 
 namespace scene {
 
-FarTerrainTiles FarTerrain;
+FarTerrainTiles &FarTerrain()
+{
+	static FarTerrainTiles instance;
+	return instance;
+}
 
 namespace {
 

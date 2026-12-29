@@ -192,3 +192,30 @@ TEST_CASE("smoke: a vehicle without a genset spawns as before") {
 	vehicle->DirAbsolute = 0;
 	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, source, update) > source.rate * update);
 }
+
+TEST_CASE("smoke: a source has as many particles as it spawns while one fades away, up to the cap") {
+	CHECK(smoke::particle_limit(20.f, -0.25f, 500.f) == 80);
+	CHECK(smoke::particle_limit(20.f, 0.25f, 500.f) == 80);
+	CHECK(smoke::particle_limit(200.f, -0.25f, 500.f) == 500);
+	CHECK(smoke::particle_limit(0.f, -0.25f, 500.f) == 0);
+}
+
+TEST_CASE("smoke: the cap of a template (eu07/maszyna#623)") {
+	// no key in the template
+	CHECK(smoke::particle_cap(0) == 500);
+	CHECK(smoke::particle_cap(-20) == 500);
+	CHECK(smoke::particle_cap(1) == 1);
+	CHECK(smoke::particle_cap(2000) == 2000);
+	CHECK(smoke::particle_cap(1000000) == smoke::highest_particle_cap);
+	// a source of 60 particles per second which live for 20 seconds: the default cuts it short, a higher cap doesn't
+	CHECK(smoke::particle_limit(60.f, -0.05f, static_cast<float>(smoke::particle_cap(0))) == 500);
+	CHECK(smoke::particle_limit(60.f, -0.05f, static_cast<float>(smoke::particle_cap(2000))) == 1200);
+}
+
+TEST_CASE("smoke: a source without opacity_change has the particles of the cap (eu07/maszyna#603)") {
+	CHECK(smoke::particle_limit(20.f, 0.f, 500.f) == 500);
+	CHECK(smoke::particle_limit(20.f, -0.f, 500.f) == 500);
+	// next to none, a count no int holds
+	CHECK(smoke::particle_limit(20.f, -1e-12f, 500.f) == 500);
+	CHECK(smoke::particle_limit(0.f, 0.f, 500.f) == 0);
+}

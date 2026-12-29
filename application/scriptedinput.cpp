@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/application.h"
 #include "application/uilayer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "editor/editorFormat.hpp"
@@ -96,7 +96,7 @@ std::size_t bytesAfter(unsigned char const Lead)
 
 } // namespace
 
-char const *selftest_script(char const *Variable)
+char const *selftest_script([[maybe_unused]] char const *Variable)
 {
 #if WITH_EDITOR_SELFTESTS
 	return std::getenv(Variable);

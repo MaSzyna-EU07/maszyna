@@ -13,22 +13,61 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/transparenthash.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
+#include "world/worldload.h"
+#include "model/modelwords.h"
 #include "simulation/regionrelease.h"
+#include "simulation/scenariovalues.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
+#include "scene/scenemodelentries.h"
 #include "scene/prefabcensus.h"
 
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <string_view>
 #include <vector>
+
+struct MemCellWords;
+namespace launcher_words {
+struct Definition;
+}
+namespace track_reading {
+struct Statement;
+struct Path;
+}
+namespace traction_reading {
+struct Statement;
+struct PowerSource;
+}
+namespace sweep_reading {
+struct Statement;
+}
+class sweep_node;
+class TrackPoint;
+struct TrackPointDefinition;
+class powerline_node;
+class powerpole_node;
+class roadpoint_node;
+class road_node;
+namespace roadpoint_reading {
+struct Statement;
+}
+namespace node_entries {
+struct Entry;
+}
+namespace powerline {
+struct LineDefinition;
+struct PoleEntry;
+}
 
 namespace simulation {
 
@@ -59,6 +98,16 @@ struct deserializer_state {
 	std::vector<binding_source> bindingsources;
 	// the pairs of regions holding nodes of the same name, bound at the write only when something refers to that name
 	std::vector<binding_source> repeatednames;
+	// the statements of one model instance which would be one of the surroundings but for its name: the statement, the name and its tile.
+	// the source of the world format puts those whose name nothing refers to into the surroundings (unreferred_models())
+	struct named_model {
+		std::size_t statement { 0 };
+		std::string name;
+		std::uint64_t tile { 0 };
+	};
+	std::vector<named_model> namedmodels;
+	// the Lua scripts the scenario runs, as its lua statements name them, which may refer to those names
+	std::vector<std::string> luafiles;
 	// the statements isolated ... endisolated recorded, with the regions of their tracks
 	std::vector<std::pair<std::size_t, std::vector<std::uint64_t>>> isolatedstatements;
 	// the statement that made each node (by the address of its scene::basic_node) and each sound recorded: what refers to it goes by
@@ -111,12 +160,21 @@ struct deserializer_state {
 	// whether the load wrote it, which leaves the caches to a load which reads it
 	std::string binaryTerrain;
 	bool binaryTerrainWritten { false };
+	// with world.load.records: the packages whose includes were passed over, read, to be made from their records ahead of the statement
+	// read after them (heldtoken, held while they're made)
+	std::vector<std::unique_ptr<world_load::PackageLoad>> recordpackages;
+	std::optional<std::string> heldtoken;
+	// while they're made: of each model and skin, the instance made first, whose model and skin the next ones take (TAnimModel::Load())
+	std::unordered_map<std::string, TAnimModel const *> modeltwins;
+	bool recordsloaded { false };
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;
 	std::unordered_map<
 	    std::string,
-	    deserializefunctionbind> functionmap;
+	    deserializefunctionbind,
+	    transparent_string_hash,
+	    std::equal_to<>> functionmap;
 
 	deserializer_state(std::string const &File, cParser::buffertype const Type, const std::string &Path, bool const Loadtraction)
 	    : scenariofile(File), input(File, Type, Path, Loadtraction) { }
@@ -131,6 +189,24 @@ struct deserializer_state {
 	~deserializer_state();
 };
 
+// what a terrain directive leaves to be read after it, for one of its text terrain files: the editor data its binary file holds, as
+// text, or the text file itself (File, from the scenery folder), read the way any other scenery file is
+struct terrain_followup {
+	std::string text;
+	std::string file;
+};
+
+// with world.regions: what a region let go of keeps: the state of its objects, their births in the tables, what they count in the
+// fingerprint of a snapshot, its statements and the isolated sections to be bound again when it loads anew
+struct released_region {
+	region_release::region_state state;
+	region_release::region_births births;
+	region_release::region_tally tally;
+	std::vector<std::size_t> statements;
+	std::vector<TIsolated *> unbound;
+	bool chunked { false };
+};
+
 class state_serializer {
 
 public:
@@ -142,20 +218,119 @@ public:
 	// continues deserialization for given context, amount limited by time, returns true if needs to be called again
 	bool
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
+	// a model instance of the values of a record (world/worldloadreaders.cpp), made and inserted as deserialize_node() makes and
+	// inserts one of the words: its node (the ranges and the name, lower case, none as empty), where it is and its turn about the
+	// vertical, before the placement, and what follows them. Place: where it is defined, for the log
+	struct model_record {
+		scene::node_data node;
+		glm::dvec3 location { 0.0 };
+		float angle { 0.f };
+		model_words::record_values values;
+	};
+	void MakeModel( model_record Model, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	// the placement of what follows, of the values of an origin, an endorigin, a scale, an endscale and a rotate, as the text way reads
+	// them (deserialize_origin() and the rest). Place: where the statement is, for the log
+	void LoadOrigin( glm::dvec3 const &Offset, scene::scratch_data &Scratchpad );
+	void LoadEndOrigin( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadEndScale( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadRotate( glm::vec3 const &Rotation, scene::scratch_data &Scratchpad );
+	// the statements of a scenario, of the values the text way reads (simulation/scenariovalues.h) or the reader of their records: a
+	// trainset opened (Before: the place for the message of a trainset still open, which it closes), the word reversed, the assignment,
+	// its end; the time; FirstInit, which makes the scene of what came before it; a vehicle, nullptr where it can't be made (logged),
+	// and one made put into the scene. Place: where the statement is, for the log
+	void LoadTrainset( scenario_values::Trainset const &Values, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place, std::function<std::string()> const &Before );
+	void LoadReversed( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) const;
+	void LoadAssignment( scenario_values::Assignment const &Values, scene::scratch_data &Scratchpad ) const;
+	void LoadEndTrainset( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadTime( scenario_values::Time const &Values, scene::scratch_data &Scratchpad );
+	void LoadFirstInit( scene::scratch_data &Scratchpad );
+	void LoadLua( scenario_values::Lua const &Values );
+	TDynamicObject * MakeVehicle( scenario_values::Vehicle const &Values, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::function<std::string()> const &Place );
+	void AddVehicle( TDynamicObject &Vehicle, std::function<std::string()> const &Place ) const;
+	// the name of a node as the loader keeps it: none is no name
+	static std::string NodeName( std::string Name );
+	// the objects of the statements read, made and put into the scene as the text way makes them of its words (deserialize_node(),
+	// deserialize_isolated()), with the placement of the scratchpad. Place: where the statement is, for the log. returns: the object made,
+	// null where it is left out (a track of an unknown type, the catenary not loaded)
+	TTrack *LoadTrack( track_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	TTraction *LoadTraction( traction_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	TTractionPowerSource *LoadPowerSource( traction_reading::PowerSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	sweep_node *LoadSweep( sweep_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	TrackPoint *LoadTrackPoint( TrackPointDefinition Definition, std::vector<std::string> const &Problems, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	// a road of its axis and its entries as they are read (track_reading::ReadPath(), node_entries::Read())
+	road_node *LoadRoad( track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
+	// a junction of its centre and its entries as they are read (node_entries::Read()); a junction of two roads is made the road it is.
+	// returns the node made
+	scene::basic_node *LoadJunction( glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, scene::node_data Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
+	// a point of the roads (a crossing, a spawn point, a despawn point, a crosswalk) as it is read (roadpoint_reading::Read())
+	roadpoint_node *LoadRoadPoint( roadpoint_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
+	// a power line or a pole as it is read, moved by the offset of the scratchpad (powerline::ReadLine(), powerline::ReadPole()), or the
+	// error of its reading, told as of End (where the reading stopped)
+	powerline_node *LoadPowerLine( powerline::LineDefinition Definition, std::string_view Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view End );
+	powerpole_node *LoadPowerPole( powerline::PoleEntry const &Definition, std::string_view Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view End );
+	// an entry of the catenary of its words (catenary_scene_entry()), of the file (the layer) it belongs to
+	void LoadCatenary( std::vector<std::string> const &Tokens, std::string const &File, scene::scratch_data &Scratchpad );
+	// the directive catenary of the name of its file
+	void LoadCatenaryFile( std::string const &Filename, scene::scratch_data &Scratchpad );
+	// an isolated circuit of its name and the names of its tracks, in lower case as the parser gives them
+	void LoadIsolated( std::string const &Name, std::vector<std::string> const &Tracks );
+	// the shapes, the lines and the terrain of the values read, from the text or from a record (world/worldload.h), as the text way
+	// makes them: File, the file the shape is written in (its terrain, the switches left out); Place, where the lines are, for the log;
+	// Input, the parser of the text, which the tape being recorded follows; a record has none. LoadTerrain() gives back what is to be
+	// read after the directive, in the order of its files, which the text way passes to the parser
+	void LoadShape( scene::node_words::ShapeSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view File );
+	void LoadLines( scene::node_words::LinesSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view Place );
+	std::vector<terrain_followup> LoadTerrain( std::vector<std::string> const &Files, scene::scratch_data &Scratchpad, cParser *Input );
+	// the heightmap terrain by the words of its directive: its name the first of them
+	void LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data &Scratchpad, cParser *Input );
+	// the statements of the text, read by the parser as a scenery file holds them, with the placement and the group of the scratchpad:
+	// the text way of a load from records (world/worldload.h), for a record no reader takes, a text of a run, an include
+	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())
+	void
+	    deserialize_text( std::string const &Text, scene::scratch_data &Scratchpad, std::string const &Package, include_substitute::run_place const &Place );
+    // what the statements of a tile of the surroundings made while the streaming makes them (simulation/scenerychunks.h): the model
+    // instances of the surroundings, which go into the region alone and are let go of with the tile, and whether anything which stays
+    // in the scene was made (shapes, lines, 3d terrain, an instance of another kind)
+    struct tile_made {
+        std::vector<TAnimModel *> models;
+        // the named instances the streaming makes and lets go of (world_load::Streamed()): in the tables, as those of the scenery file
+        std::vector<TAnimModel *> named;
+        // the instances which stay in the scene as those of the scenery file do (a lamp, smoke, a platform), in the tables: made the first
+        // time alone, the statement made again leaves them out
+        std::size_t kept { 0 };
+        // the statement stays whole: made once (a node of the text way of another kind than a model, triangles or lines)
+        bool stays { false };
+        // the statement was made before (the tile or region is made anew): what it logs was logged then, once for its place
+        bool again { false };
+    };
+    // the statements made from now on note there what they make; nullptr: they don't any more
+    void
+        make_into( tile_made *Made ) { m_tilemade = Made; }
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
 	// create new model from node stirng
 	// the model goes to the layer given, or to the active one with none given
-	TAnimModel * create_model(std::string const &src, std::string const &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
+	TAnimModel * create_model(std::string const &src, std::string_view name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
 	// places the vehicles, given as their node statements, as a trainset on the path, while the simulation runs. returns: the vehicles made
-	std::vector<TDynamicObject *> insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed = false);
+	std::vector<TDynamicObject *> insert_trainset(std::string_view Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed = false);
 	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), while the simulation runs.
 	// nothing is placed if the definition holds anything else, or names a track which doesn't exist or a vehicle name in use.
 	// returns: the vehicles made
 	std::vector<TDynamicObject *> insert_trainsets(std::string const &Definition);
+    // what the text of a statement and its record of version 8 (world/worldloadlogic.cpp) both end in: the object made of the values
+    // read, and put into the simulation. Place, where the statement is (cParser::Place(), world_load::Origin::Text()), goes to the
+    // log; Span is its text, invalid for a record
+    void add_event( basic_event *Event );
+    TMemCell * make_memorycell( scene::node_data const &Nodedata, MemCellWords const &Words, scene::scratch_data const &Scratchpad );
+    void add_memorycell( TMemCell *Cell, std::string_view Place, scene::source_span const &Span );
+    TEventLauncher * make_eventlauncher( scene::node_data const &Nodedata, glm::dvec3 const &Location, launcher_words::Definition const &Definition, scene::scratch_data const &Scratchpad );
+    void add_eventlauncher( TEventLauncher *Launcher, std::string_view Place, scene::source_span const &Span );
+    sound_source * make_sound( scene::node_data const &Nodedata, glm::dvec3 const &Location, scene::scratch_data const &Scratchpad );
+    void add_sound( sound_source *Sound, std::string_view Place );
 	// create new eventlauncher from node stirng
-	TEventLauncher * create_eventlauncher(std::string const &src, std::string const &name, const glm::dvec3 &position);
+	TEventLauncher * create_eventlauncher(std::string const &src, std::string_view name, const glm::dvec3 &position);
 	// creates model instances defined by an include directive placed or changed in the scenery editor, to show the outcome.
 	// everything else the included template defines is left out, and takes effect when the saved scenery is loaded.
 	// Context: placement in effect at the location of the directive. returns: number of created models and of skipped statements
@@ -169,16 +344,6 @@ public:
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &late_regions() const { return m_lateregions; }
 	// with world.regions: loads every region of the logic still waiting, at once. nothing for a scenery loaded whole
 	void load_waiting_regions();
-	// with world.regions: what a region let go of keeps: the state of its objects, their births in the tables, what they count in the
-	// fingerprint of a snapshot, its statements and the isolated sections to be bound again when it loads anew
-	struct released_region {
-		region_release::region_state state;
-		region_release::region_births births;
-		region_release::region_tally tally;
-		std::vector<std::size_t> statements;
-		std::vector<TIsolated *> unbound;
-		bool chunked { false };
-	};
 	// with world.regions: the regions let go of, for a snapshot
 	std::map<std::uint64_t, released_region> const &released_regions() const { return m_released; }
 	// with world.regions: lets go of again the regions a snapshot put over the scenery had let go of, with the state they kept then. a
@@ -200,8 +365,22 @@ private:
     // Terrainblocks: the shapes are kept in the cache of the shapes rather than on the tape (world.terrain), so the tape is replayed only
     // with that cache current
     static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks, bool const Classicterrain, bool const Worldsource );
+    // with world.load.records: makes the packages the includes of the scenario stand for from their records, ahead of the statement read
+    // after their include, a slice of the time of a step at a time. returns: whether they are made
+    bool make_packages( deserializer_state &State );
+    // at FirstInit, ahead of what looks for the models by their names: makes the models left to the streaming which more refers to than
+    // the index of the scenario knew, and leaves what else only shows of the regions of the packages to it (add_shows())
+    void make_referred_models( std::string const &Scenariofile );
+    // the models of the names looked for which lie in the tiles of the surroundings, as nothing referred to them when the scenario was
+    // compiled: made at the start, their tiles leaving them out
+    void make_surroundings_models( std::string const &Scenariofile );
+    // binds the functions of the keywords of the statements to the parser and the scratchpad of the state
+    void bind_statements( deserializer_state &State );
     // the statement the keyword begins
     void deserialize_statement( deserializer_state &State, std::string const &Token );
+    // reads the statements of the scenery one by one, noting them while the tape is recorded. returns: whether the time of the call ran out
+    // before the last of them
+    bool deserialize_statements( deserializer_state &Loading, std::chrono::steady_clock::time_point const Started );
     // replays the statements of the tape in the order of the state
     bool deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
     // replays the statement of the table of the state, of the given index
@@ -251,6 +430,36 @@ private:
     void deserialize_endgroup( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_light( cParser &Input, scene::scratch_data &Scratchpad );
 	void deserialize_node( cParser &Input, scene::scratch_data &Scratchpad );
+    // a node statement whose header is read: what it's read from and into, the common data, the line it begins at, for the errors, its
+    // place in the file, for scenery opened for editing, and the text of its header as written
+    struct node_statement {
+        cParser &input;
+        scene::scratch_data &scratchpad;
+        scene::node_data const &data;
+        std::size_t line { 0 };
+        std::streamoff begin { 0 };
+        std::string_view header;
+    };
+    // the nodes by their types, for deserialize_node(). returns: false for a node which couldn't be loaded
+    bool read_vehicle( node_statement const &Node );
+    bool read_track( node_statement const &Node );
+    bool read_road( node_statement const &Node );
+    bool read_catenary_node( node_statement const &Node );
+    bool read_sweep( node_statement const &Node );
+    bool read_junction( node_statement const &Node );
+    bool read_roadpoint( node_statement const &Node );
+    bool read_trackpoint( node_statement const &Node );
+    bool read_powerline( node_statement const &Node );
+    bool read_powerpole( node_statement const &Node );
+    bool read_traction( node_statement const &Node );
+    bool read_tractionpowersource( node_statement const &Node );
+    bool read_model( node_statement const &Node );
+    bool read_triangles( node_statement const &Node );
+    bool read_lines( node_statement const &Node );
+    bool read_memcell( node_statement const &Node );
+    bool read_signal( node_statement const &Node );
+    bool read_eventlauncher( node_statement const &Node );
+    bool read_sound( node_statement const &Node );
     void deserialize_origin( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_endorigin( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_scale( cParser &Input, scene::scratch_data &Scratchpad );
@@ -268,13 +477,10 @@ private:
     void deserialize_editorterrain( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_reversed( cParser &Input, scene::scratch_data &Scratchpad );
-    TTrack * deserialize_path( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
-    TTraction * deserialize_traction( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
-    TTractionPowerSource * deserialize_tractionpowersource( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
-    TMemCell * deserialize_memorycell( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+    TMemCell * deserialize_memorycell( cParser &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata );
     void deserialize_signal( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::size_t Line );
     static void insert_signal_event( basic_event *Event );
-    TEventLauncher * deserialize_eventlauncher( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+    TEventLauncher * deserialize_eventlauncher( cParser &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata );
 	// Local, when given: where the instance is in the axes of the scenery, which on the plane is its location
 	TAnimModel * deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, glm::dvec3 *Local = nullptr );
 	// the 3d terrain model of the node: imported as shapes of the region, or passed over where its shapes come from elsewhere (the binary
@@ -284,12 +490,31 @@ private:
 	bool importTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
+	// the first instances of the models of a run, by their appearances, which the next ones are set up after; those of the classic trees
+	// drawn as TreeGenX by the variant
+	struct model_twins {
+		std::vector<TAnimModel const *> plain;
+		std::map<std::string, TAnimModel const *, std::less<>> trees;
+	};
+	struct model_place {
+		std::size_t line{0};
+		scene::source_span span;
+	};
+	// makes the instance of an entry of such a run
+	void place_model_entry( cParser const &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata, scene::model_entry_block const &Block, scene::model_entry const &Entry, model_twins &Twins, model_place const &Place );
 	// makes model instance defined by a scenery file a part of the simulation; Local: where it is in the axes of the scenery
-	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, cParser const &Input, std::size_t Line, scene::source_span const &Span );
+	// Place: where it is defined, for the log
+	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, std::function<std::string()> const &Place, scene::source_span const &Span );
+    // an instance of a tile the streaming makes which stays in the scene (tile_made::kept): counted the first time, deleted when the
+    // statement is made again, as the one made the first time stays. returns: whether it was deleted
+    bool keptPart( TAnimModel *Instance );
 	// what the statement just read made of the surroundings, while the tape is recorded
 	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
-    sound_source * deserialize_sound( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+    sound_source * deserialize_sound( cParser &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata );
+    // shows the model of a node statement of an included template, whose keyword was read (preview_include()), and passes over any other
+    // node. returns: number of created models and of skipped statements
+    std::pair<int, int> preview_node( cParser &Input, scene::scratch_data &Scratchpad, scene::layer_handle Layer, scene::instance_handle Instance );
     void init_time();
     // skips content of stream until specified token
     void skip_until( cParser &Input, std::string_view Token );
@@ -311,20 +536,34 @@ private:
     // the census of the prefabs of that load (deserializer_state::census), while deserialize_continue() runs; nullptr otherwise
     scene::prefab_census::Census *prefabCensus { nullptr };
     // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
-    // surroundings, whether it is a node of geometry, and whether one whose shapes went to the cache of the shapes (world.terrain)
+    // surroundings, or the tile and the name of the first if it would be one but for its name, whether it is a node of geometry, and
+    // whether one whose shapes went to the cache of the shapes (world.terrain)
     struct statement_made {
         std::size_t models { 0 };
         std::uint64_t tile { 0 };
+        std::uint64_t namedTile { 0 };
+        std::string name;
         bool geometry { false };
         bool cachedShapes { false };
-    } m_statementmade;
+    };
+    statement_made m_statementmade;
+    // while the streaming makes a tile of the surroundings, what its statement made (make_into())
+    tile_made *m_tilemade { nullptr };
+    // whether the statement being made is made again by the streaming: a fault of the data it has is logged once
+    bool made_again() const { return m_tilemade != nullptr && m_tilemade->again; }
+    // while the packages are made from their records: the instances whose model and skin the next ones take (make_packages())
+    std::unordered_map<std::string, TAnimModel const *> *m_modeltwins { nullptr };
+    // till FirstInit: the regions of the logic whose models the streaming makes later, and the Lua scripts the scenario ran
+    std::vector<std::unique_ptr<world_load::ReadRegion>> m_leftregions;
+    std::vector<std::string> m_luafiles;
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
     struct region_source {
         std::shared_ptr<deserializer_state> state;
         std::map<std::uint64_t, std::vector<std::size_t>> waiting;
         double sincecheck { 0.0 };
-    } m_regions;
+    };
+    region_source m_regions;
     // with world.regions: the groups of regions loaded after the start (late_regions())
     std::optional<std::vector<std::vector<std::uint64_t>>> m_lateregions;
     // with world.regions: what the statements of each region loaded made, the statements which made it, and whether the region loaded

@@ -318,6 +318,8 @@ chain 'c1' range=-1/0 power='zas1' voltage=3300 current=2500 resistivity=0.02 ma
   parallel='p1' anchors='a1'/'a2' contact anchors='a3'/'a4' middle='s2' device='0408' heights=(6.5 6.6) messenger_from=[s2>s3 s1>s2] suspensions=[s1 s2 s3]
 chain '' range=100/0 power='z' voltage=3000 current=4500 resistivity=0.01 material='cu' thickness=3 state=0 type='' hangers=(0.4 4 3 0.04)
   parallel='' anchors=''/'' contact anchors=''/'' middle='' device='0406' heights=(0 0) messenger_from=[] suspensions=[s1 s2]
+chain 'c17' range=100/0 power='late' voltage=3000 current=4500 resistivity=0.01 material='m' thickness=3 state=0 type='t' hangers=(0.4 4 3 0.04)
+  parallel='p' anchors=''/'' contact anchors=''/'' middle='s1' device='0406' heights=(0 0) messenger_from=[] suspensions=[s3 s2 s1]
 error: Bad catenary file "chains.inc", suspension "c4": the chain has no "power"
 error: Bad catenary file "chains.inc", suspension "c5": a chain needs at least two suspensions
 error: Bad catenary file "chains.inc", suspension "c6": "voltage" needs a number
@@ -345,7 +347,6 @@ error: Bad catenary file "chains.inc", suspension "c16": "middle_height" needs a
 error: Bad catenary file "chains.inc", suspension "c16": "middle_height" needs a number
 error: Bad catenary file "chains.inc", suspension "c16": "hangers" needs a number
 error: Bad catenary file "chains.inc", suspension "c16": "hangers" needs a number
-error: Bad catenary file "chains.inc", suspension "c17": the chain has no "power"
 error: Bad catenary file "chains.inc", suspension "c19": missing "endchain"
 error: Bad catenary file "chains.inc", suspension "c3": chain refers to suspension "missing1" which isn't in the file; the chain is left out
 error: Bad catenary file "chains.inc", suspension "c18": chain refers to suspension "suspensions" which isn't in the file; the chain is left out
@@ -789,6 +790,35 @@ TEST_CASE("catenary suspension file: the suspensions as parsed") {
 
 TEST_CASE("catenary suspension file: the chains as parsed") {
 	checkLines(dumpParsed(chainsText, "chains.inc"), chainsExpected);
+}
+
+TEST_CASE("catenary suspension file: \"power\" and the other words of a chain after the list of its suspensions") {
+	auto const parsed = [](std::string const &chain, std::vector<std::string> &errors) {
+		catenary::suspension_file file;
+		catenary::parse_suspensions(tokensOf("node 10 0 a suspension support p messenger m endsuspension node 10 0 b suspension support p messenger m endsuspension "
+		                                     "node 10 0 type suspension support p messenger m endsuspension node 10 0 c chain " + chain + " endchain"),
+			"order", file, errors);
+		return file;
+	};
+	std::vector<std::string> errors;
+	auto const before{parsed("power z voltage 1500 type T suspensions a b", errors)};
+	REQUIRE(before.chains.size() == 1);
+	for (auto const *order : {"voltage 1500 type T suspensions a b power z", "suspensions a b power z voltage 1500 type T", "suspensions a b voltage 1500 type T power z"}) {
+		CAPTURE(order);
+		auto const after{parsed(order, errors)};
+		REQUIRE(after.chains.size() == 1);
+		CHECK(dumpChain(after.chains.front()) == dumpChain(before.chains.front()));
+	}
+	CHECK(errors.empty());
+	// with the power given before the list every word of it is a name, as it always was
+	auto const named{parsed("power z suspensions a type b", errors)};
+	REQUIRE(named.chains.size() == 1);
+	CHECK(named.chains.front().suspensions == std::vector<std::string>{"a", "type", "b"});
+	CHECK(errors.empty());
+	// no power at all is told of as before
+	CHECK(parsed("suspensions a b", errors).chains.empty());
+	REQUIRE(errors.size() == 1);
+	CHECK(errors.front().ends_with("the chain has no \"power\""));
 }
 
 TEST_CASE("catenary suspension file: the gantries as parsed") {

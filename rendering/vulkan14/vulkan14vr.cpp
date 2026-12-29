@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "model/Model3d.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/crashreporter.h"
 
@@ -43,7 +43,7 @@ void vulkan14_renderer::startVr()
 		Global.gfx_vulkan_renderthread = false;
 	}
 	// the temporal anti-aliasing and the upscalers keep the history of one view: the eyes go without them, as with opengl
-	using enum global_settings::antialiasing_mode;
+	using enum GlobalGraphics::antialiasing_mode;
 	if ((Global.gfx_antialiasing != off) && (Global.gfx_antialiasing != msaa))
 	{
 		vk14::log_info("vr: the eyes are drawn with multisampling, not the temporal anti-aliasing or an upscaler (gfx.antialiasing)");
@@ -62,7 +62,7 @@ void vulkan14_renderer::dropVr()
 	}
 	Global.gfx_vulkan_renderthread = beforeVr->renderthread;
 	Global.gfx_shadergamma = beforeVr->shadergamma;
-	using enum global_settings::antialiasing_mode;
+	using enum GlobalGraphics::antialiasing_mode;
 	// the instance and the device are made without what the upscalers need by now
 	auto const upscaled{(beforeVr->antialiasing != off) && (beforeVr->antialiasing != msaa) && (beforeVr->antialiasing != taa)};
 	Global.gfx_antialiasing = upscaled ? taa : beforeVr->antialiasing;
@@ -84,14 +84,14 @@ void vulkan14_renderer::setupVrViewports()
 	left.height = size.y;
 	left.output_width = 0;
 	left.output_height = 0;
-	left.proj_type = viewport_config::vr_left;
+	left.proj_type = viewport_config::vp_type::vr_left;
 	auto &right{m_viewports.emplace_back()};
 	right.width = size.x;
 	right.height = size.y;
 	right.shadow = true;
 	right.window = viewport_config::noWindow;
 	right.draw_range = 1.f;
-	right.proj_type = viewport_config::vr_right;
+	right.proj_type = viewport_config::vp_type::vr_right;
 }
 
 void vulkan14_renderer::setupVrEye(viewport_config &Viewport) const
@@ -105,7 +105,7 @@ void vulkan14_renderer::setupVrEye(viewport_config &Viewport) const
 	Global.pCamera.Angle.z = 0.0;
 }
 
-// the hidden area mesh (opengl46_renderer::Render_pass()): black, nearer than anything (the depth is reversed), without velocity
+// the hidden area mesh (opengl46_renderer::drawHiddenArea()): black, nearer than anything (the depth is reversed), without velocity
 void vulkan14_renderer::renderVrMask(viewport_config const &Viewport)
 {
 	if ((false == headsetRuns()) || (false == Viewport.eye()))
@@ -160,7 +160,7 @@ bool vulkan14_renderer::vrWindowView(viewport_config const &Viewport, VkExtent2D
 		return false;
 	}
 	auto const view{vrBackend->WindowView(static_cast<float>(Extent.width) / static_cast<float>(Extent.height))};
-	for (glm::length_t column = 0; column < view.length(); ++column)
+	for (glm::length_t column = 0; column < glm::mat3::length(); ++column)
 	{
 		Constants.data[static_cast<std::size_t>(column)] = glm::vec4{view[column], 0.f};
 	}

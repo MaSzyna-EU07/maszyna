@@ -41,8 +41,6 @@ class scenerylist_panel : public ui_panel
 	bool on_key(int key, int action);
 
 private:
-	driverkeyboard_input keyboard;
-
 	struct vehicle_moved {
 		trainset_desc &source;
 		dynamic_desc &dynamic;
@@ -60,15 +58,14 @@ private:
 	std::function<void()> m_drop;
 
 	void draw_scenery_list();
-	void draw_scenery_info();
+	void draw_scenery_info() const;
 	void draw_scenery_image();
 	void draw_launch_box();
 	void draw_trainset_box();
-	bool launch_simulation();
+	bool launch_simulation() const;
 	void add_replace_entry(const trainset_desc &trainset) const;
 	void draw_summary_tooltip(const dynamic_desc &dyn_desc) const;
 
-	void open_link(const std::string &link) const;
 	void draw_trainset(trainset_desc &trainset);
 	void draw_droptarget(trainset_desc &trainset, int position);
 	void drop_new_vehicle(trainset_desc &trainset, int position, skin_set const *Skin);

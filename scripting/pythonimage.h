@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // the image a Python screen drew, taken straight from the memory of Pillow rather than through a copy made by python. Pillow
 // (its recent versions) shows it through the Arrow C data interface: https://arrow.apache.org/docs/format/CDataInterface.html
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -45,6 +46,10 @@ struct ArrowArray
 	void (*release)(ArrowArray *);
 	void *privateData;
 };
+
+// whether there is an image to be uploaded: Bytes of memory with all its pixels, of 4 bytes each. A screen whose script failed the first
+// time has none yet, and a texture can't be made without a size
+bool IsImage(int Width, int Height, std::size_t Bytes);
 
 // the pixels of an image of 4 bytes a pixel, row by row from the top without gaps; nullptr when the memory shown is anything else
 std::uint8_t const *FindPixels(ArrowSchema const &Schema, ArrowArray const &Array, int Width, int Height);

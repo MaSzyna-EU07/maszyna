@@ -40,12 +40,14 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/dieselgovernor.h"
 #include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
+#include "physics/components/fieldshuntbutton.h"
 #include "physics/components/motordisconnector.h"
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
 #include "physics/components/dieselelectricmaincircuit.h"
 #include "physics/components/shuntresistancerelay.h"
 #include "physics/components/dieselcooling.h"
+#include "physics/components/supplysystem.h"
 #include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
@@ -155,7 +157,7 @@ struct TBoilerType
 	double MaxPressure;
 };
 /// <summary>Pantograph (current collector) model identifier.</summary>
-enum TPantType
+enum class TPantType
 {
 	/// <summary>AKP-4E pantograph (PKP single-arm).</summary>
 	AKP_4E,
@@ -277,6 +279,8 @@ struct TPowerParameters
 	double MaxVoltage{0.0};
 	/// <summary>Maximum source current [A].</summary>
 	double MaxCurrent{0.0};
+	/// <summary>Voltage over which the overvoltage trip of an induction motor drive opens the line breaker [V]; 0: 200 V over the most of the collector.</summary>
+	double TripVoltage{0.0};
 	/// <summary>Internal resistance [Ω].</summary>
 	double IntR{0.001};
 	/// <summary>Type of source (selects which union member is meaningful).</summary>
@@ -330,7 +334,7 @@ struct TScheme
 	bool AutoSwitch = false; /*czy dana pozycja nastawniana jest recznie czy autom.*/
 	int ScndAct = 0; /*jesli ma bocznik w nastawniku, to ktory bocznik na ktorej pozycji*/
 };
-using TSchemeTable = TScheme[ResArraySize + 2]; /*tablica rezystorow rozr., z pozycja po ostatniej (czytana jako nastepna)*/
+using TSchemeTable = std::array<TScheme, ResArraySize + 2>; /*tablica rezystorow rozr., z pozycja po ostatniej (czytana jako nastepna)*/
 struct TDEScheme
 {
 	double RPM = 0.0; /*obroty diesla*/
@@ -338,13 +342,13 @@ struct TDEScheme
 	double Umax = 0.0; /*napiecie maksymalne*/
 	double Imax = 0.0; /*prad maksymalny*/
 };
-using TDESchemeTable = TDEScheme[33]; /*tablica WWList dla silnikow spalinowych*/
+using TDESchemeTable = std::array<TDEScheme, 33>; /*tablica WWList dla silnikow spalinowych*/
 struct TFFScheme
 {
 	double v = 0.0; // parametr wejsciowy
 	double freq = 0.0; // wyjscie: czestotliwosc falownika
 };
-using TFFSchemeTable = TFFScheme[33];
+using TFFSchemeTable = std::array<TFFScheme, 33>;
 
 struct TShuntScheme
 {
@@ -353,13 +357,13 @@ struct TShuntScheme
 	double Pmin = 0.0;
 	double Pmax = 0.0;
 };
-using TShuntSchemeTable = TShuntScheme[33];
+using TShuntSchemeTable = std::array<TShuntScheme, 33>;
 struct TMPTRelay
 { /*lista przekaznikow bocznikowania*/
 	double Iup = 0.0;
 	double Idown = 0.0;
 };
-using TMPTRelayTable = TMPTRelay[MotorParametersArraySize + 1]; // indexed like MotorParam
+using TMPTRelayTable = std::array<TMPTRelay, MotorParametersArraySize + 1>; // indexed like MotorParam
 
 struct TMotorParameters
 {
@@ -396,6 +400,9 @@ class TSecuritySystem
 	bool pressed = false;
 	bool enabled = false;
 	bool is_sifa = false; // Sifa-like pedal device, with inverted input for convenient keyboard usage
+	// a passive device, held pressed (AwareSystem=Passive): let go with the direction controller out of neutral, it brakes
+	// after AwareDelay, as the WNC-5 of the SM42 (S. Bolewski, E. Kowalczyk, "Lokomotywy spalinowe serii SM42", p. 128)
+	bool is_passive = false;
 	bool separate_acknowledge = false; // cabsignal reset button is separate from vigilance
 	bool cabsignal_lock = false;
 	bool vigilance_suspended = false; // the vigilance device switched off by the shunt mode of the vehicle, see AwareOffInShuntMode
@@ -423,6 +430,8 @@ class TSecuritySystem
 	double StandMaxSpeed = 0.0;
 
 	void reset_standing(double dt);
+	// the time towards the alarm: of a passive device, while it's let go; of an active one, while running
+	void count_vigilance(double dt);
 
   public:
 	void set_enabled(bool e);
@@ -446,6 +455,9 @@ class TSecuritySystem
 	// the vehicle has the cab signal (AwareSystem=CabSignal), which the SHP points along the track set off
 	bool HasCabSignal() const { return cabsignal_enabled; }
 	bool has_separate_acknowledge() const;
+	// the device is one held pressed, AwareSystem=Passive
+	bool is_passive_device() const { return is_passive; }
+	bool is_pressed() const { return pressed; }
 	void load(std::string const &line, double vmax);
 	// what the device keeps from one step to the next, its timers and latches: read and put back by a snapshot of the simulation
 	std::vector<double> state() const;
@@ -521,13 +533,14 @@ struct TCoupling
 	// the circuit of the power coupling given, nullptr for a coupling which isn't one
 	power_coupling *power(Coupling const kind)
 	{
+		using enum Coupling;
 		switch (kind)
 		{
-		case Coupling::highVoltage:
+		case highVoltage:
 			return &power_high;
-		case Coupling::power110v:
+		case power110v:
 			return &power_110v;
-		case Coupling::power24v:
+		case power24v:
 			return &power_24v;
 		default:
 			return nullptr;
@@ -535,13 +548,14 @@ struct TCoupling
 	}
 	power_coupling const *power(Coupling const kind) const
 	{
+		using enum Coupling;
 		switch (kind)
 		{
-		case Coupling::highVoltage:
+		case highVoltage:
 			return &power_high;
-		case Coupling::power110v:
+		case power110v:
 			return &power_110v;
-		case Coupling::power24v:
+		case power24v:
 			return &power_24v;
 		default:
 			return nullptr;
@@ -662,6 +676,7 @@ class Vehicle
 	double const &Mass() const { return emptyMass; }
 	double Power = 0.0; /*max. predkosc kontrukcyjna, masa wlasna, moc*/
 	double const &Mred() const { return mred; } /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
+	double WeighedMass() const { return mredWeighs ? totalMass : totalMass - mred; } // the mass its weight goes by [kg]
 	double const &TotalMass() const { return totalMass; } /*wyliczane przez ComputeMass*/
 	// [m/s²] the most the traction force may speed the vehicle up with, 0 for no limit: what the AI driver of a road vehicle
 	// lets it have (TController::Update(), car_following::briskAcceleration), held in ComputeTotalForce()
@@ -779,6 +794,15 @@ class Vehicle
 	int BackwardsBranchesAllowed = 1;
 	// the shunt field relays by the speed and the current of a motor, RelayType=3 (physics/components/shuntcurrentrelay.h)
 	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
+	// the driver's button of the field shunting, ShuntButtonFirst and ShuntButtonLast (physics/components/fieldshuntbutton.h)
+	FieldShuntButton const &ShuntButton() const { return fieldShuntButton; }
+	// what a driver notching up does about the button next, the field full at the speed of the first row of MotorParamTable
+	// (Iup) with the current relay released: from the last position of the master controller back to the button's, there
+	// the button once the engine is down to the revolutions of the position, and nothing else. by what the driver keeps
+	// of it (Attempt): having taken the controller back for the button already, he presses it down to
+	// FieldShuntButton::speedKept of that speed; the relay having taken the field back, the speed is
+	// FieldShuntButton::speedAgain of Iup
+	FieldShuntButton::Step FieldShuntButtonStep(FieldShuntButton::Attempt const &Attempt = {}) const;
 	// the main generator by its characteristic U(I), DEGenUI: (physics/components/dieselgenerator.h)
 	DieselGenerator const &Generator() const { return dieselGenerator; }
 	// what takes the excitation of a diesel-electric away: OverspeedExcitationOff, SecurityExcitationOff
@@ -933,6 +957,9 @@ class Vehicle
 		load_attributes(std::string const &Name, float const Offsetmin) : name(Name), offset_min(Offsetmin) {}
 	};
 	std::vector<load_attributes> LoadAttributes;
+	// a road vehicle of the public transport, which stops in the bays for the buses: PublicTransport of the .fiz, or without it
+	// one which takes as many passengers as a bus does
+	bool IsPublicTransport() const;
 	float const &MaxLoad() const { return maxLoad; } /*masa w T lub ilosc w sztukach - ladownosc*/
 	void SetMaxLoad(float const Value) { maxLoad = Value; }
 	double OverLoadFactor = 0.0; /*ile razy moze byc przekroczona ladownosc*/
@@ -1136,7 +1163,7 @@ class Vehicle
 	double eimic = 0; /*aktualna pozycja zintegrowanego sterowania jazda i hamowaniem*/
 	double const &EimicAnalog() const { return eimicAnalog; } /*pozycja zadajnika analogowa*/
 	void SetEimicAnalog(double const Value) { eimicAnalog = Value; }
-	// the demand of the integrated controller the vehicle goes by, the speed control counted /*faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem*/
+	// the demand of the integrated controller the vehicle goes by, the speed control counted (faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem)
 	double const &EimicReal() const { return eimicReal; }
 	void SetEimicReal(double const Value) { eimicReal = Value; }
 	double eim_localbrake = 0; /*nastawa hamowania dodatkowego pneumatycznego lokomotywy*/
@@ -1209,7 +1236,7 @@ class Vehicle
 		Vel = std::abs(Value);
 		nrotValue = v2n();
 	}
-	double TotalMassxg = 0.0; /*totalMass*g*/
+	double TotalMassxg = 0.0; /*WeighedMass()*g*/
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
 	ByEnd<int> const &LitLights() const { return litLights; }
@@ -1384,7 +1411,11 @@ class Vehicle
 	bool EIMDirectionChangeAllow(void) const;
 	inline double IsVehicleEIMBrakingFactor() const
 	{
-		return brakes.electrodynamic.on && ResistorsFlag ? 0.0 : inductionMotor.state.lineCurrent < 0 ? -1.0 : 1.0;
+		if (brakes.electrodynamic.on && ResistorsFlag)
+		{
+			return 0.0;
+		}
+		return inductionMotor.state.lineCurrent < 0 ? -1.0 : 1.0;
 	}
 	void BrakeLevelSet(double b);
 	bool BrakeLevelAdd(double b);
@@ -1435,6 +1466,10 @@ class Vehicle
 	road_motion::Limits const &RoadLimits() const { return roadSimple.limits; }
 	int RoadWay() const { return roadSimple.way; }
 	void compute_movement_(double const Deltatime);
+	void updateOverloadThreshold();
+	void updateResistorFans(double Deltatime);
+	void updateActivation();
+	void applyDerailedFriction();
 	double ShowEngineRotation(int VehN) const;
 
 	// Q *******************************************************************************************
@@ -1486,7 +1521,14 @@ class Vehicle
 	void DoorPermitCommand(double CValue1, double CValue2);
 	void DoorRemoteCommand(bool Open, double CValue1, double CValue2);
 	bool RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view Argument, bool &OK);
+	void HoldLoadExchange();
+	bool exchanging_load_by_command() const;
+	// the next step can change the load, and the model of it with the kind: under way, or a command of the load waiting for its first step
+	bool may_change_load() const;
+	void EndReplacedLoadExchange(VehicleCommand NewCommand);
 	bool RunInternalCommand();
+	// tries the command waiting, for the driver of the vehicle: true if one is left which the driver is to read
+	bool command_left_for_driver();
 	void PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation);
 	bool CabActivisation(bool const Enforce = false);
 	bool CabDeactivisation(bool const Enforce = false);
@@ -1511,8 +1553,13 @@ class Vehicle
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
-	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency)
+	// rows of the UCList of the EIMCtrlType 3, its first ones, which are the emergency brake (0 or 1): UniCtrlEmergency
+	int UniCtrlEmergencyPositions() const;
+	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency, 3 with UniCtrlEmergency)
 	bool IsMainCtrlEmergencyPos() const;
+	// whether it is in one which leaves the brake pipe charged (UniCtrlEmergency=Blending): the blending of the brakes of the consist
+	// applies the friction brake in full
+	bool IsMainCtrlEmergencyLoop() const;
 	// the master controller position sent to the coupled vehicles ("MainCtrl"), the same with and without
 	// EIMCtrlMainEmergency: the Elf's positions without the emergency brake one, which goes as the full braking
 	int MainCtrlPosForCoupled() const;
@@ -1666,10 +1713,23 @@ class Vehicle
 	void SpeedControlByTime(double dt);
 	void SpeedControlByPosition(double dt);
 	void InductionMotorBrakeBlending(double ActiveInverters, double &PosRatio, double &tmp);
+	double EDShare(double Demand, double SpeedRamp) const;
+	bool ElectrodynamicLosses() const;
+	double GearEfficiency() const;
+	void TakeElectrodynamicLosses();
 	void InductionMotorDynamicBrakeFlag();
 	double InductionMotorBrakeRatio(double ActiveInverters, double edBCP);
 	void InductionMotorDrive(double dt);
 	void InductionMotorForceLimits();
+	// the braking energy of the induction motors, shared between the line and the braking resistors
+	double electrodynamicLevelShare() const;
+	double electrodynamicForceDemanded(double edBCP) const;
+	double brakingResistorShare() const;
+	double electrodynamicPowerLimit() const;
+	void updateBrakingResistorShare(double dt);
+	void followResistorShare(double dt);
+	double brakingResistorCurrent() const;
+	double lineCurrentReturned() const;
 	void UpdateInverterFrequency();
 	void InductionMotorOff();
 	// the dynamic brake of a diesel-electric vehicle: the effort following the demand, the force it gives at the speed
@@ -1830,7 +1890,13 @@ class Vehicle
 	double TractionSourceVoltage() const; // of the vehicle's own source the traction selector picks: the pantographs' or the genset's
 	double TractionSupplyVoltage() const; // what the traction circuit gets: the own source's, or the train's high voltage line's
 	double TractionSupplyMinVoltage() const; // below it the line breaker opens (undervoltage)
+	double TractionSupplyTripVoltage() const; // over it the line breaker opens (overvoltage), with an induction motor drive
+	// the supply systems of a multi-system vehicle, and the one it's set to
+	physics::SupplySystems const &SupplySystemsFitted() const { return supplySystems; }
+	void SetLineCurrentLimit(double Current); // [A], 0 for no limit; of this vehicle alone, the command LineCurrentLimit is for a train
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
+	double WorkingTractionPower() const; // [kW] at the wheels, of the inverters of the vehicle which work
+	double TrainTractionPowerLimit() const; // [kW] at the wheels, the vehicle's part of TrainPmax, the largest double without it
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
 	// whether the main circuit feeds what runs on it (the converter, a compressor, the heating, the motor and resistor
 	// blowers, the traction motors): the line breaker closed, and where it closes ahead of the pantographs and holds
@@ -2004,10 +2070,17 @@ class Vehicle
 	bool LoadFIZ_Text(std::string const &Text); // the same, from text in the .fiz format
 	bool CheckLocomotiveParameters(bool ReadyFlag, int Dir);
 	// the parts of CheckLocomotiveParameters()
+	void LimitControllerPositions();
+	void SetBrakesForLoad();
+	void SetDefaultBrakeDelays();
+	void FindUniversalNoPowerPosition();
+	void CheckUniversalEmergency();
+	void CheckUniversalEmergencyBrake();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
 	double InitialScndPipePress(double HosePressure) const;
+	double InitialSuspensionPress(double Share) const;
 	void SetReadyToDepart();
 	void SetBraked();
 	std::string EngineDescription(int what) const;
@@ -2027,6 +2100,13 @@ class Vehicle
 	// the engine held at the revolutions of no power whatever the controller says
 	bool dieselEngineHeldIdle() const;
 	double dieselCompressorLoad() const;
+	// the parts of ComputeMovement(): what the vehicle takes of the track, its offset from the axis of the track, the step with
+	// its derailments and collisions, the new speed in it (returns the one before) and the legacy derailments by the track
+	void takeTrack(TTrackShape const &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction);
+	void updateTrackOffset();
+	void stepMovement(TTrackShape const &Shape, TTrackParam const &Track, double dt);
+	double stepSpeed(TTrackShape const &Shape, double dt);
+	void derailByTrack(TTrackParam const &Track);
 	// the parts of DieselElectricGovernedRevolutions() and of DieselElectricTractionForce()
 	void dieselEnsureGovernorRating();
 	void dieselTurnStarter(double setRevolutions, double dt);
@@ -2039,6 +2119,7 @@ class Vehicle
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;
 	void dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit const &circuit, double force);
+	struct CrushHit; // the hit crush_hit() goes through, physics/components/collisions.cpp
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
@@ -2150,6 +2231,7 @@ class Vehicle
 	bool waterCircuitsLink{false};
 	bool enableModernDimmerValue{false};
 	double mred = 0.0;
+	bool mredWeighs = true; // MredWeight: the rotating masses count in the weight, as they always did; No: in the inertia alone
 	bool delayCtrlFlag = false;
 	int crushreportsValue{0};
 	bool epFuse = true;
@@ -2175,6 +2257,7 @@ class Vehicle
 	int imaxLo = 0;
 	int autoRelayType = 0;
 	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
+	FieldShuntButton fieldShuntButton; // the driver's button of the field shunting, ShuntButtonFirst and ShuntButtonLast
 	DieselGenerator dieselGenerator; // the generator of DEGenUI:
 	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
 	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
@@ -2209,6 +2292,13 @@ class Vehicle
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
+	// UniCtrlEmergency: whether the first row of the UCList is an emergency brake, and what it brakes with
+	enum class UniversalEmergency {
+		none,
+		brakePipe, // the brake pipe vented
+		blending // the friction brakes of the consist through their blending, the brake pipe left charged
+	};
+	UniversalEmergency uniCtrlEmergency{UniversalEmergency::none};
 	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
 	double aiHintLocalBrakeAccFactor{1.05};
@@ -2224,6 +2314,7 @@ class Vehicle
 	bool departureSignalOn = false;
 	double emptyMass = 0.0;
 	traction_mode tractionModeSetting{traction_mode::catenary};
+	physics::SupplySystems supplySystems;
 	double motorMoment = 0.0;
 	// the switches and the controllers the cab, the AI and the scenery change only through the operations above
 	double travelSpeed = 0.0;
@@ -2235,7 +2326,7 @@ class Vehicle
 	double accVert = 0.0;
 	double distCounter = 0.0;
 	double moveLength = 0.0;
-	// physics.roadsimple, see SetRoadSimple()
+	// the state of the light model of a road vehicle (physics.roadsimple), which SetRoadSimple() turns on
 	struct RoadSimpleState
 	{
 		bool active{false};
@@ -2243,7 +2334,8 @@ class Vehicle
 		int way{0}; // [-1, 0, 1] along the axis of the vehicle
 		road_motion::Limits limits;
 		double acceleration{0.0}; // [m/s²] along the axis of the vehicle, of the step under way
-	} roadSimple;
+	};
+	RoadSimpleState roadSimple;
 	int roadSimpleWay() const;
 	double roadSimpleOutside(int Way) const;
 	void roadSimpleForces(double dt);
@@ -2257,6 +2349,7 @@ class Vehicle
 	double eimicAnalog = 0;
 	double actFlowSpeed = 0.0;
 	float maxLoad = 0.f;
+	std::optional<bool> publicTransport; // PublicTransport of the .fiz, none without it
 	bool eventFlag = false;
 	int soundFlag = 0;
 	float loadAmount = 0.f;
@@ -2281,6 +2374,7 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
+	bool LoadFIZ_ControlSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool loadFizCircuitSection(std::string const &inputline) const;
 	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
 	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
@@ -2291,6 +2385,7 @@ class Vehicle
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
 	void LoadFIZ_Polach(std::string const &line);
+	void LoadFIZ_DEMotor(std::string const &line);
 	// Cooling: the cooling by the heat balance (physics/components/dieselcooling.h)
 	void LoadFIZ_Cooling(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
@@ -2311,6 +2406,13 @@ class Vehicle
 	void LoadFIZ_Clima(std::string const &line);
 	void LoadFIZ_Power(std::string const &Line);
 	void LoadFIZ_Genset(std::string const &Line);
+	void LoadFIZ_LineCurrentLimit(std::string const &Input);
+	void LoadFIZ_EimEDLevel(std::string const &line);
+	void LoadFIZ_SupplySystem(int number, std::string const &line);
+	void selectSupplySystem();
+	void setSupplySystem(int system);
+	void leaveSupplySystem();
+	void setSupplyValues(physics::SupplyValues const &values);
 	void LoadFIZ_SpeedControl(std::string const &Line);
 	void LoadFIZ_Engine(std::string const &Input);
 	void LoadFIZ_EngineDiesel(std::string const &Input);
@@ -2352,8 +2454,10 @@ class Vehicle
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
 	bool readWWListEmergency(std::string const &line);
+	bool readGeneratorPoint(std::string const &line, std::string_view Section, void (DieselGenerator::*Add)(int, dieselelectric::GeneratorPoint));
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
+	bool readDEGenUIShunt(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
 	void openGovernorTable(std::string const &partLoadLine);
 	bool readGovernorTableRow(std::string const &line);
@@ -2361,6 +2465,9 @@ class Vehicle
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together
 	void CompleteDieselElectricDefinition();
+	void completeFieldShuntButton();
+	bool fieldShuntButtonCloses() const;
+	void completeDEMotor();
 	// after the definition is read: the main circuit of its own parts only with what it needs of the rest
 	void completeDieselCircuitDefinition();
 	bool readWiperList(std::string const &line);

@@ -1,0 +1,19 @@
+{
+  "description": "As sm03_td_shunt_slow_red_signal with an EU04, whose brake cylinder gets 2.8 bar at most and fills a third slower than the one of an ET21. With the same 4 s allowed for all, it stood 1 m past the signal.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_shunt_red_signal.scn",
+  "vars": {
+    "offset": "60.0",
+    "velocity": "10",
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\eu04_v1 eu04-01 eu04-01 0 headdriver 0 0 enddynamic"
+  },
+  "duration": 120,
+  "timeout": 600,
+  "test_config": ["test.fail_if_stop_overran no"],
+  "checks": [
+    { "type": "stops", "moving_speed": 5, "stop_speed": 0.5, "hold": 5 },
+    { "type": "stays_stopped", "moving_speed": 5, "stop_speed": 0.5 },
+    { "type": "distance", "max": 91 }
+  ]
+}

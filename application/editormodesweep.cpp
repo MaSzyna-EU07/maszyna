@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <system_error>
 
 namespace
 {
@@ -225,7 +226,7 @@ void editor_mode::sweep_scan_models()
 					continue;
 				name = std::filesystem::relative(entry->path(), "models", status).generic_string();
 			}
-			catch (std::exception const &)
+			catch (std::system_error const &)
 			{
 				continue;
 			}
@@ -254,10 +255,12 @@ void editor_mode::sweep_curve()
 {
 	auto &tool{m_sweep};
 	auto *track{selected_track()};
-	if (track == tool.curve_for && tool.curve_history == m_history.size())
+	// the last step, not their number: a full history drops one for each it takes
+	auto const step{static_cast<std::size_t>(history_state().first)};
+	if (track == tool.curve_for && tool.curve_history == step)
 		return;
 	tool.curve_for = track;
-	tool.curve_history = m_history.size();
+	tool.curve_history = step;
 	tool.curve.clear();
 	tool.curve_pieces.clear();
 	if (track != nullptr && false == track->m_paths.empty() && editor_track::is_supported(*track))
@@ -439,9 +442,10 @@ void editor_mode::sweep_create()
 	{
 		data.name = std::format("sweep_{}", ++counter);
 	} while (simulation::Sweeps.find(data.name) != nullptr);
-	auto *sweep{new sweep_node(data)};
-	sweep->define(sweep_definition());
-	sweep->mark_dirty();
+	auto made{std::make_unique<sweep_node>(data)};
+	made->define(sweep_definition());
+	made->mark_dirty();
+	auto *sweep{made.release()};
 	simulation::Sweeps.insert(sweep);
 	scene::Layers.count(sweep->layer(), scene::layer_item::model);
 	sweep->show();
@@ -506,6 +510,27 @@ void editor_mode::restore_sweeps(EditorSnapshot &Snapshot)
 	}
 }
 
+namespace
+{
+
+// whether one of the pieces of the line runs within kSweepNear of one of the points, looked at in eight steps along each piece
+bool pieces_near(std::vector<segment_data> const &Pieces, std::vector<glm::dvec3> const &Points)
+{
+	for (auto const &piece : Pieces)
+	{
+		bezier const curve{piece};
+		for (int k = 0; k <= 8; ++k)
+		{
+			auto const point{curve.point(k / 8.0)};
+			if (std::ranges::any_of(Points, [&point](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; }))
+				return true;
+		}
+	}
+	return false;
+}
+
+} // namespace
+
 std::vector<sweep_node *> editor_mode::sweeps_near(TTrack const &Track) const
 {
 	std::vector<sweep_node *> result;
@@ -520,22 +545,7 @@ std::vector<sweep_node *> editor_mode::sweeps_near(TTrack const &Track) const
 	{
 		if (sweep == nullptr || sweep->m_editorremoved)
 			continue;
-		auto const &definition{sweep->definition()};
-		bool close{false};
-		for (auto const &piece : definition.pieces)
-		{
-			bezier const curve{piece};
-			for (int k = 0; k <= 8; ++k)
-			{
-				auto const point{curve.point(k / 8.0)};
-				close = std::ranges::any_of(points, [&](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; });
-				if (close)
-					break;
-			}
-			if (close)
-				break;
-		}
-		if (close)
+		if (pieces_near(sweep->definition().pieces, points))
 			result.push_back(sweep);
 	}
 	return result;
@@ -745,7 +755,7 @@ std::set<std::string, std::less<>> texture_variants(std::string_view const Word,
 		{
 			stem = ToLower(entry->path().stem().string());
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			continue;
 		}
@@ -1310,14 +1320,14 @@ void span_over(sweep_node::state &State, double const First, double const Last, 
 		auto const [at, out]{edge_of(State, Atend)};
 		auto const target{Target != nullptr ? *Target : at + out * Need};
 		double added{0.0};
-		for (int i = 0; i < 200; ++i)
+		int lengthened{0};
+		while (lengthened < 200 && added < Need + 0.01)
 		{
-			if (false == (added < Need + 0.01))
-				break;
 			auto const length{lengthen(State, Atend, target)};
 			if (length <= 0.0)
 				break;
 			added += length;
+			++lengthened;
 		}
 		return added > 0.0;
 	};
@@ -1766,9 +1776,10 @@ void editor_mode::bend_selection()
 	{
 		data.name = std::format("sweep_{}", ++counter);
 	} while (simulation::Sweeps.find(data.name) != nullptr);
-	auto *sweep{new sweep_node(data)};
-	sweep->define(state);
-	sweep->mark_dirty();
+	auto made{std::make_unique<sweep_node>(data)};
+	made->define(state);
+	made->mark_dirty();
+	auto *sweep{made.release()};
 	simulation::Sweeps.insert(sweep);
 	scene::Layers.count(sweep->layer(), scene::layer_item::model);
 	sweep->show();

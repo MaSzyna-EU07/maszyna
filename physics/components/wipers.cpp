@@ -141,7 +141,7 @@ bool Wipers::isActive(int const wiper, WiperSupply const &supply, double const s
 		return config.schemes[selectors[wiper]].mask != 0 && power;
 	}
 	// the common switch works from the active cab, which counts the wipers from its end
-	auto const mask{config.schemes[selector].mask};
+	int const mask{config.schemes[selector].mask};
 	if (supply.cabActive == 1)
 	{
 		return (mask & 1 << wiper) != 0 && power;

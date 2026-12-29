@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
@@ -109,6 +109,7 @@ struct ConsistState {
     bool isBraked;
     bool isCharged;
     bool isAnyLineBreakerOpen;
+    bool isAnyLineBreakerClosed;
     bool isAnyConverterEnabled;
     bool isAnyConverterExplicitlyEnabled;
     bool isHeatingTemperatureTooLow;
@@ -160,7 +161,7 @@ enum class HintGroup {
 
 // the hints a cue takes back, a few at most
 struct HintList {
-    std::array<driver_hint, 4> hints{};
+    std::array<driver_hint, 5> hints{};
     std::size_t count{ 0 };
 
     constexpr std::span<driver_hint const> get() const { return std::span{ hints }.first( count ); }
@@ -334,6 +335,25 @@ bool
 isHandleAt( CueContext const &cue, int const function ) {
 
     return is_equal(cue.occupied->brakes.HandlePositionSmooth(), cue.occupied->brakes.driverValve->GetPos(function), 0.2);
+}
+
+// the force of the ep brake kept as it is, with the handle in the position which holds it. asked for in ordinary driving as well,
+// where there's nothing to hold
+bool
+isEpBrakeHeld( CueContext const &cue, float ) {
+
+    auto const &valve { cue.occupied->brakes.driverValve };
+    if( false == valve->TimeEP
+     || is_equal( valve->GetPos( bh_EPR ), valve->GetPos( bh_EPN ), 0.1 ) ) {
+        // the force is set by the angle of the handle, or held with a button
+        return true;
+    }
+    if( cue.occupied->brakes.HandlePositionSmooth() >= valve->GetPos( bh_MB ) - 0.5 ) {
+        // the train is braked with the pipe: the position which holds the ep brake would fill it and let the brake go
+        return true;
+    }
+    auto const isBraking { cue.consist.isBraked || cue.occupied->EpForce > 0.0 };
+    return false == isBraking || isHandleAt( cue, bh_EPN );
 }
 
 void
@@ -665,8 +685,7 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = linebreakeropen,
       .act = []( CueContext const &cue, float ) { cue.occupied->MainSwitch( false ); },
       .takesBack = listOf( linebreakerclose ),
-      // TBD, TODO: replace with consist-wide flag set true if any line breaker is closed?
-      .isMet = []( CueContext const &cue, float ) { return cue.controlling->lineBreaker.IsClosed() == false; } },
+      .isMet = []( CueContext const &cue, float ) { return cue.consist.isAnyLineBreakerClosed == false; } },
     // compressor
     { .hint = compressoron,
       .act = []( CueContext const &cue, float ) { cue.occupied->CompressorSwitch( true ); },
@@ -730,8 +749,7 @@ constexpr auto cues { std::to_array<HintCue>( {
       .act = []( CueContext const &cue, float ) { cue.incSpeed(); },
       .takesBackGroup = HintGroup::masterController,
       // clear potentially remaining braking hints
-      // TODO: add other brake application hints, refactor into a method
-      .takesBack = listOf( brakingforceincrease, independentbrakeapply ),
+      .takesBack = listOf( brakingforceincrease, trainbrakeapply, independentbrakeapply, manualbrakon, springbrakeon ),
       .isMet = isTractiveForceSufficient },
     { .hint = bufferscompress,
       .act = []( CueContext const &cue, float ) {
@@ -831,11 +849,10 @@ constexpr auto cues { std::to_array<HintCue>( {
       .act = releaseBrakes,
       .takesBackGroup = HintGroup::trainBrake,
       .isMet = []( CueContext const &cue, float ) { return cue.isReady && cue.driver.BrakesReleaseLevel() < 0.4 && isHandleAt( cue, bh_RP ); } },
-    // NOTE: this action doesn't have human component
-    // TBD, TODO: provide one?
     { .hint = brakingforcelap,
       .act = []( CueContext const &cue, float ) { cue.lapBrake(); },
-      .takesBackGroup = HintGroup::trainBrake },
+      .takesBackGroup = HintGroup::trainBrake,
+      .isMet = isEpBrakeHeld },
     // independent brake
     { .hint = independentbrakeapply,
       .act = applyIndependentBrake,
@@ -887,7 +904,6 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = hornoff,
       .act = []( CueContext const &cue, float ) { cue.occupied->SetWarningSignal(0); } },
     // door locks
-    // TODO: remove other door lock hints
     { .hint = consistdoorlockson,
       .act = []( CueContext const &cue, float ) { cue.occupied->LockDoors( true ); },
       .isMet = []( CueContext const &cue, float ) { return cue.occupied->Doors.has_lock == false || cue.occupied->Doors.lock_enabled == true; } },
@@ -978,7 +994,7 @@ constexpr auto cues { std::to_array<HintCue>( {
           } },
       .isMet = []( CueContext const &cue, float ) { return !cue.occupied->SecuritySystem.is_cabsignal_blinking(); } },
     // coupling adapters
-    // TODO: run also for potential settings-based virtual assistant
+    // GE#629: run also for potential settings-based virtual assistant
     { .hint = couplingadapterattach,
       .act = []( CueContext const &cue, float const end ) { cue.driver.Vehicle( VehicleEnd::front )->attach_coupler_adapter( EndOf( static_cast<int>( end ) ) ); },
       .isMet = []( CueContext const &cue, float const end ) { return frontVehicleCoupler( cue, end ).type() == TCouplerType::Automatic; },
@@ -1021,10 +1037,35 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = releaseroff,
       .act = []( CueContext const &cue, float ) { cue.occupied->BrakeReleaser( 0 ); },
       .takesBack = listOf( releaseron ),
-      .isMet = []( CueContext const &cue, float ) { return false == cue.occupied->brakes.distributor->Releaser(); } }
+      .isMet = []( CueContext const &cue, float ) { return false == cue.occupied->brakes.distributor->Releaser(); } },
+    { .hint = pushedconsistrelease, // the ai releases them itself in UpdateLooseShunt()
+      .isMet = []( CueContext const &cue, float ) { return false == cue.driver.IsHeldByPushedConsist(); } }
 } ) };
 
 } // namespace
+
+auto
+TController::hint_context() {
+
+    static constexpr DriverOperations operations {
+        &TController::ZeroSpeed, &TController::DecSpeed, &TController::IncSpeed,
+        &TController::BrakeLevelSet, &TController::BrakeLevelAdd, &TController::DecBrake, &TController::IncBrake, &TController::LapBrake, &TController::ZeroLocalBrake,
+        &TController::OrderDirectionChange, &TController::ZeroDirection, &TController::Lights };
+    return CueContext {
+        *this, operations, pVehicle, occupied, mvControlling, pantographUnit,
+        BrakeCtrlPosition, fBrakeTime, BrakeSystem, ForcePNBrake,
+        Ready, { IsConsistBraked, IsConsistCharged, IsAnyLineBreakerOpen, IsAnyLineBreakerClosed, IsAnyConverterEnabled, IsAnyConverterExplicitlyEnabled, IsHeatingTemperatureTooLow, ConsistShade },
+        iDirectionOrder, ExchangeTime, AccDesired, AbsAccS, fWarningDuration };
+}
+
+bool
+TController::IsHintMet( driver_hint const Hint, float const Parameter ) {
+
+    auto const cue { std::ranges::find( cues, Hint, &HintCue::hint ) };
+    if( cue == cues.end() || cue->isMet == nullptr ) { return true; }
+    auto const context { hint_context() };
+    return cue->isMet( context, cue->parameter != nullptr ? cue->parameter( context, Parameter ) : 0.f );
+}
 
 void
 TController::cue_action( driver_hint const Action, float const Actionparameter ) {
@@ -1032,16 +1073,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
     auto const cue { std::ranges::find( cues, Action, &HintCue::hint ) };
     if( cue == cues.end() ) { return; }
 
-    static constexpr DriverOperations operations {
-        &TController::ZeroSpeed, &TController::DecSpeed, &TController::IncSpeed,
-        &TController::BrakeLevelSet, &TController::BrakeLevelAdd, &TController::DecBrake, &TController::IncBrake, &TController::LapBrake, &TController::ZeroLocalBrake,
-        &TController::OrderDirectionChange, &TController::ZeroDirection, &TController::Lights };
-    auto const context { [this]() {
-        return CueContext {
-            *this, operations, pVehicle, occupied, mvControlling, pantographUnit,
-            BrakeCtrlPosition, fBrakeTime, BrakeSystem, ForcePNBrake,
-            Ready, { IsConsistBraked, IsConsistCharged, IsAnyLineBreakerOpen, IsAnyConverterEnabled, IsAnyConverterExplicitlyEnabled, IsHeatingTemperatureTooLow, ConsistShade },
-            iDirectionOrder, ExchangeTime, AccDesired, AbsAccS, fWarningDuration }; } };
+    auto const context { [this]() { return hint_context(); } };
 
     if( cue->act != nullptr
      && ( aiControlled || ( cue->isTakenOverFromHuman != nullptr && cue->isTakenOverFromHuman( context() ) ) ) ) {

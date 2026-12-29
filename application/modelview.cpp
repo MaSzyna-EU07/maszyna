@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "application/modelview.h"
 #include "model/defaultskin.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 
 #include <algorithm>
@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -31,7 +32,7 @@ std::string textOf(std::filesystem::path const &Path)
 	{
 		return Path.generic_string();
 	}
-	catch (std::exception const &)
+	catch (std::system_error const &)
 	{
 		return {};
 	}
@@ -70,12 +71,15 @@ bool staysInside(std::string_view const Folder, std::string_view const Name)
 	for (std::size_t start{0}; start < path.size();)
 	{
 		auto const end{std::min(path.find_first_of("/\\", start), path.size())};
-		auto const part{std::string_view{path}.substr(start, end - start)};
 		// Windows drops the dots and the spaces at the end of a name: ".. " is a step up there as well
-		if (part.find_first_not_of(". ") != std::string_view::npos)
+		if (auto const part{std::string_view{path}.substr(start, end - start)}; part.find_first_not_of(". ") != std::string_view::npos)
 			++depth;
-		else if (std::ranges::count(part, '.') >= 2 && --depth < 0)
-			return false;
+		else if (std::ranges::count(part, '.') >= 2)
+		{
+			--depth;
+			if (depth < 0)
+				return false;
+		}
 		start = end + 1;
 	}
 	return true;
@@ -162,6 +166,24 @@ std::optional<std::filesystem::path> DataRoot(std::filesystem::path const &Model
 	return std::nullopt;
 }
 
+namespace
+{
+
+// the files of the sceneries under the folder, each with its path and its text, till the folder can't be read on
+template <typename Read_> void forSceneryFiles(std::filesystem::path const &Scenery, Read_ const &Read)
+{
+	std::error_code error;
+	std::filesystem::recursive_directory_iterator entry{Scenery, std::filesystem::directory_options::skip_permission_denied, error};
+	while (false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{})
+	{
+		if (entry->is_regular_file(error) && sceneryFile(entry->path()))
+			Read(entry->path(), readFile(entry->path()));
+		entry.increment(error);
+	}
+}
+
+} // namespace
+
 std::string TextureFolder(std::filesystem::path const &Model)
 {
 	auto const folder{Model.parent_path()};
@@ -180,8 +202,12 @@ std::string TextureFolder(std::filesystem::path const &Model)
 		if (auto part{relative.begin()}; part != relative.end() && sameName(*part, "dynamic"))
 		{
 			auto vehicle{*root / *part};
-			for (int depth = 0; depth < 2 && ++part != relative.end(); ++depth)
+			++part;
+			for (int depth = 0; depth < 2 && part != relative.end(); ++depth)
+			{
 				vehicle /= *part;
+				++part;
+			}
 			return vehicle.generic_string() + '/';
 		}
 	}
@@ -207,37 +233,28 @@ std::vector<std::string> SceneSkins(std::filesystem::path const &Root, std::stri
 	std::vector<std::string> skins;
 	std::vector<std::string> includes;
 	auto const scenery{Root / "scenery"};
-	std::error_code error;
 	// the nodes which name the model with a skin, and the includes which give it the skin of a parameter
-	for (std::filesystem::recursive_directory_iterator entry{scenery, std::filesystem::directory_options::skip_permission_denied, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
-	{
-		if (false == entry->is_regular_file(error) || false == sceneryFile(entry->path()))
-			continue;
-		auto const text{readFile(entry->path())};
+	forSceneryFiles(scenery, [&skins, &includes, &scenery, &Name](std::filesystem::path const &File, std::string const &Text) {
 		std::vector<std::string> words;
-		wordsAfter(text, Name, words);
+		wordsAfter(Text, Name, words);
 		for (auto const &word : words)
 		{
 			if (word != "(p1)")
 				addOnce(skins, word);
-			else if (auto include{lowered(textOf(entry->path().lexically_relative(scenery).replace_extension()))}; false == include.empty())
+			else if (auto include{lowered(textOf(File.lexically_relative(scenery).replace_extension()))}; false == include.empty())
 				includes.push_back(std::move(include));
 		}
-	}
+	});
 	if (includes.empty())
 		return skins;
 	// the first parameter of each use of those includes
-	for (std::filesystem::recursive_directory_iterator entry{scenery, std::filesystem::directory_options::skip_permission_denied, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
-	{
-		if (false == entry->is_regular_file(error) || false == sceneryFile(entry->path()))
-			continue;
-		auto const text{readFile(entry->path())};
+	forSceneryFiles(scenery, [&skins, &includes](std::filesystem::path const &, std::string const &Text) {
 		std::vector<std::string> words;
 		for (auto const &include : includes)
-			wordsAfter(text, include, words);
+			wordsAfter(Text, include, words);
 		for (auto const &word : words)
 			addOnce(skins, word);
-	}
+	});
 	return skins;
 }
 
@@ -258,8 +275,7 @@ std::string GuessedSkin(std::filesystem::path const &Model)
 {
 	auto const folder{TextureFolder(Model)};
 	auto const skin{default_skin::Guess(SceneryName(Model) + ".t3d", fileNames(folder))};
-	auto const root{DataRoot(Model)};
-	if (root.has_value() && folder.starts_with((*root / "textures").generic_string() + '/'))
+	if (auto const root{DataRoot(Model)}; root.has_value() && folder.starts_with((*root / "textures").generic_string() + '/'))
 		return skin;
 	return std::filesystem::path{skin}.filename().generic_string();
 }
@@ -375,8 +391,8 @@ int RegisterModels(std::wstring const &Classes, bool const Register)
 {
 	auto const association{ModelAssociation(Program())};
 	// the program which opened the files before stays on their menu as Edytuj, the name Explorer gives that verb in Polish
-	auto const error{Register ? file_association::Register(Classes, association, L"Edytuj") : file_association::Unregister(Classes, association)};
-	if (false == error.empty())
+	if (auto const error{Register ? file_association::Register(Classes, association, L"Edytuj") : file_association::Unregister(Classes, association)};
+	    false == error.empty())
 	{
 		std::cerr << error << '\n';
 		return 1;

@@ -13,10 +13,11 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14device.h"
 #include "rendering/vulkan14/vulkan14tasks.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <exception>
 #include <format>
@@ -33,6 +34,9 @@ namespace
 
 // the use the memory of the images of the textures counts to: they are named after their files
 constexpr std::string_view textureMemoryUse{"textures"};
+
+// how long to wait before each new try of a texture there was no memory for, seconds. it's given up after the last one
+constexpr std::array<int, 10> memoryRetryDelays{1, 2, 4, 8, 16, 32, 60, 60, 60, 60};
 
 // the data a texture is made of, for the alpha test of the shadow maps
 struct alpha_source
@@ -104,6 +108,7 @@ struct job_ticket
 		if (false == taken)
 		{
 			state = idle;
+			state.notify_all();
 		}
 	}
 	std::atomic<int> &state;
@@ -182,10 +187,10 @@ VkDeviceSize compressed_levels(std::size_t const Bytes, unsigned int const Count
 {
 	VkDeviceSize offset{0};
 	auto last{false};
-	for (unsigned int level = 0; (level < Count) && (false == last); ++level)
+	for (unsigned int level = 0; level < Count; ++level)
 	{
 		auto const levelsize{static_cast<VkDeviceSize>((std::max(Width, 4u) + 3) / 4) * ((std::max(Height, 4u) + 3) / 4) * BlockBytes};
-		if (offset + levelsize > Bytes)
+		if (last || (offset + levelsize > Bytes))
 		{
 			break;
 		}
@@ -549,7 +554,10 @@ bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, Vk
 		if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (Upload.staging->mapped() == nullptr))
 		{
 			log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
+			auto const reason{Upload.staging->Result()};
 			Upload = prepared{};
+			// a buffer made but not mapped: no room for it in what the cpu sees
+			Upload.result = (reason == VK_SUCCESS ? VK_ERROR_MEMORY_MAP_FAILED : reason);
 			return false;
 		}
 	}
@@ -896,6 +904,26 @@ texture_format texture_format_of(GLint Format, GLint Hint)
 	return result;
 }
 
+void RelieveMemory(texture_bank &Textures, resources const &Resources)
+{
+	auto &pending{*Resources.pending};
+	auto const missing{pending.missingBytes.exchange(0)};
+	if (false == Global.gfx_vulkan_releasetextures)
+	{
+		return;
+	}
+	// something isn't there for want of memory: what was drawn a few seconds ago goes too
+	std::chrono::seconds const idle{missing > 0 ? 3 : 10};
+	auto const now{std::chrono::steady_clock::now()};
+	auto const relieved{Textures.release_longest_unused(pending.relief.Wanted(Resources.memory->LargestHeap(), missing, now), idle)};
+	pending.relief.Released(relieved.bytes, now);
+	if ((relieved.count > 0) && (pending.relievedCount == 0))
+	{
+		log_info(std::format("the device memory runs short: {} textures unused the longest let go of ({}), told once", relieved.count, memory_size_string(relieved.bytes)));
+	}
+	pending.relievedCount += relieved.count;
+}
+
 // texture
 
 vulkan14_texture::~vulkan14_texture()
@@ -914,9 +942,9 @@ vulkan14_texture::~vulkan14_texture()
 
 void vulkan14_texture::wait_job() const
 {
-	while ((m_job == job_running) || (m_job == job_making))
+	for (auto state{m_job.load()}; (state == job_running) || (state == job_making); state = m_job.load())
 	{
-		std::this_thread::yield();
+		m_job.wait(state);
 	}
 }
 
@@ -940,7 +968,7 @@ bool vulkan14_texture::claim()
 		if (state != job_none)
 		{
 			// made by another thread at the moment (a background thread, or the walk of a pass on another thread)
-			std::this_thread::yield();
+			m_job.wait(state);
 			continue;
 		}
 		if (m_job.compare_exchange_weak(state, job_making))
@@ -952,6 +980,11 @@ bool vulkan14_texture::claim()
 
 bool vulkan14_texture::create(bool const Static)
 {
+	if (Static)
+	{
+		// whoever makes it, before or after this
+		is_static = true;
+	}
 	if (m_made)
 	{
 		return true;
@@ -959,6 +992,10 @@ bool vulkan14_texture::create(bool const Static)
 	if ((type == "make:") && (std::this_thread::get_id() != m_resources.thread))
 	{
 		// the request of the generated content goes from the thread of the renderer
+		return false;
+	}
+	if (waitsForMemory())
+	{
 		return false;
 	}
 	if (false == claim())
@@ -984,11 +1021,10 @@ bool vulkan14_texture::create(bool const Static)
 			// for generated textures send a request to have the actual content of the texture generated
 			make_request();
 		}
-		is_static = Static;
 		is_ready = true;
 		break;
 	}
-	m_job = job_none;
+	setJob(job_none);
 	return ready;
 }
 
@@ -1018,6 +1054,10 @@ bool vulkan14_texture::request_background(bool const Draw)
 		}
 		return false;
 	}
+	if (waitsForMemory())
+	{
+		return false;
+	}
 	if ((m_resources.background == nullptr) || (false == m_resources.background->running()) || (m_resources.pending == nullptr))
 	{
 		return create();
@@ -1034,6 +1074,12 @@ bool vulkan14_texture::request_background(bool const Draw)
 	if (Draw)
 	{
 		++m_resources.pending->late_count;
+	}
+	if (CompressesTga() && (request != nullptr))
+	{
+		// the workers of the texture loader read the data (decode, scale down and compress a tga file) meanwhile, many at a time: the
+		// background threads, which are few, only wait for it
+		prefetch();
 	}
 	// the texture outlives the job: its destruction waits for it (the background threads are stopped before the bank goes, too). a job
 	// the threads let go of without running it (they were stopped with it in their queue) leaves the texture as it was before it
@@ -1064,7 +1110,7 @@ void vulkan14_texture::make_job()
 	m_madefailed = (result == make_result::failed);
 	m_madeempty = (result == make_result::none);
 	std::scoped_lock lock(m_resources.pending->mutex);
-	m_job = job_done;
+	setJob(job_done);
 	m_resources.pending->made.push_back(this);
 }
 
@@ -1080,7 +1126,7 @@ void vulkan14_texture::publish(bool const Force)
 		auto &budget{m_resources.pending->upload_budget};
 		if (budget <= 0)
 		{
-			m_job = job_done;
+			setJob(job_done);
 			return;
 		}
 		budget -= static_cast<std::int64_t>(m_madeupload.staging ? m_madeupload.staging->size() : 0);
@@ -1098,7 +1144,6 @@ void vulkan14_texture::publish(bool const Force)
 		{
 			make_request();
 		}
-		is_static = false;
 		is_ready = true;
 		++m_resources.pending->made_count;
 	}
@@ -1113,7 +1158,7 @@ void vulkan14_texture::publish(bool const Force)
 	m_madestaged = false;
 	m_madefailed = false;
 	m_madeempty = false;
-	m_job = job_none;
+	setJob(job_none);
 }
 
 vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
@@ -1126,7 +1171,7 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 	}
 	if ((data_state == resource_state::loading) && (request != nullptr))
 	{
-		complete_data();
+		complete_data(Background);
 	}
 	if (m_made)
 	{
@@ -1192,8 +1237,7 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 	auto image{std::make_shared<vk14::image>()};
 	if (false == createTextureImage(*image, *m_resources.memory, *m_resources.uploads, desc, name, hostcopy))
 	{
-		ErrorLog("Bad texture: no gpu image for \"" + name + "\"", logtype::texture);
-		return failed();
+		return refused(image->Result(), uploadSize);
 	}
 	auto staged{false};
 	if (hostcopy)
@@ -1209,17 +1253,22 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 		// the staging buffer filled here, the copies recorded by the thread of the renderer
 		if (false == m_resources.uploads->prepare(image, source, uploadSize, levels, generate, m_madeupload))
 		{
-			ErrorLog("Bad texture: \"" + name + "\" couldn't be uploaded", logtype::texture);
-			return failed();
+			return refused(m_madeupload.result, uploadSize);
 		}
 		staged = true;
 	}
-	else if (false == m_resources.uploads->upload(image, source, uploadSize, levels, generate))
+	else
 	{
-		// never filled, so never sampled
-		ErrorLog("Bad texture: \"" + name + "\" couldn't be uploaded", logtype::texture);
-		return failed();
+		uploader::prepared upload;
+		if (false == m_resources.uploads->prepare(image, source, uploadSize, levels, generate, upload))
+		{
+			// never filled, so never sampled
+			return refused(upload.result, uploadSize);
+		}
+		m_resources.uploads->submit(std::move(upload));
 	}
+	memoryFailures = 0;
+	memoryRetry = 0;
 
 	// the traits of the file: clamped along s, along t or both, each axis on its own as in the opengl renderer
 	auto const sampler{scene_sampler(*m_resources.sampling, traits)};
@@ -1246,17 +1295,63 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 	return make_result::made;
 }
 
+vulkan14_texture::make_result vulkan14_texture::refused(VkResult const Reason, VkDeviceSize const Bytes)
+{
+	if ((Reason == VK_ERROR_OUT_OF_DEVICE_MEMORY) || (Reason == VK_ERROR_OUT_OF_HOST_MEMORY) || (Reason == VK_ERROR_MEMORY_MAP_FAILED))
+	{
+		return outOfMemory(Bytes);
+	}
+	ErrorLog(std::format("Bad texture: no gpu image for \"{}\" ({})", name, result_string(Reason)), logtype::texture);
+	on_failed();
+	memoryFailures = 0;
+	memoryRetry = 0;
+	return make_result::failed;
+}
+
+vulkan14_texture::make_result vulkan14_texture::outOfMemory(VkDeviceSize const Bytes)
+{
+	// the next RelieveMemory() makes room for it
+	m_resources.pending->missingBytes += Bytes;
+	if (memoryFailures >= memoryRetryDelays.size())
+	{
+		ErrorLog("Bad texture: no gpu image for \"" + name + "\"", logtype::texture);
+		on_failed();
+		memoryFailures = 0;
+		memoryRetry = 0;
+		return make_result::failed;
+	}
+	if (memoryFailures == 0)
+	{
+		log_warning("no memory for the texture \"" + name + "\" (" + memory_size_string(Bytes) + "), trying again in a while");
+	}
+	auto const due{std::chrono::steady_clock::now() + std::chrono::seconds{memoryRetryDelays[memoryFailures]}};
+	++memoryFailures;
+	memoryRetry = due.time_since_epoch().count();
+	return make_result::none;
+}
+
+bool vulkan14_texture::waitsForMemory() const
+{
+	auto const due{memoryRetry.load()};
+	return (due != 0) && (std::chrono::steady_clock::now().time_since_epoch().count() < due);
+}
+
+bool vulkan14_texture::CompressesTga() const
+{
+	return Global.compress_tex;
+}
+
 void vulkan14_texture::release()
 {
 	if (false == m_made)
 	{
 		return;
 	}
-	if (is_static)
+	if (kept())
 	{
 		return;
 	}
-	if (true == streamed())
+	if (true == read_again())
 	{
 		// no copy of the data is kept, it's read from the file again when the texture is needed (prefetch(), create())
 		data = std::vector<unsigned char>();
@@ -1299,7 +1394,7 @@ void vulkan14_texture::destroy()
 		}
 		m_madeimage.reset();
 		m_madeupload = uploader::prepared{};
-		m_job = job_none;
+		setJob(job_none);
 	}
 	if (m_id != 0)
 	{

@@ -103,6 +103,8 @@ class AirCompressor
 
 	// a compressor of no output doesn't count
 	bool IsFitted() const { return config.speed != 0.0; }
+	// it runs on the low voltage a converter gives, its own or that of another unit, not on the main circuit or off the engine
+	bool NeedsConverter() const { return config.supply != CompressorSupply::mainCircuit && config.supply != CompressorSupply::engine; }
 	bool IsRunning() const { return running; }
 	void Stop() { running = false; }
 
@@ -130,7 +132,8 @@ class AirCompressor
 	// the pressures of the occupied cab, where they follow it
 	void SelectCab(int const Cab)
 	{
-		if (false == config.cabDependent)
+		// with the fault set the pressures stay out of reach; they follow the cab again once it's gone
+		if (false == config.cabDependent || IsFaulty())
 		{
 			return;
 		}
@@ -146,6 +149,8 @@ class AirCompressor
 		}
 	}
 
+	// whether SetFault() moved the pressures out of reach
+	bool IsFaulty() const { return config.minPressure < 0.0 || config.maxPressure < 0.0; }
 	// the fault the scenery can set (the damage events): its pressures moved out of reach, so it never starts; and back
 	void SetFault(bool const State)
 	{
@@ -171,13 +176,13 @@ class AirCompressor
 	{
 		CompressorStep step;
 		// assorted operational logic
-		auto const maxpressure{config.list[cl_MaxFactor][listPosition] * config.maxPressure};
-		auto const minpressure{config.list[cl_MinFactor][listPosition] * config.minPressure};
-		auto const speed{config.list[cl_SpeedFactor][listPosition] * config.speed};
+		auto const maxpressure{listFactor(TCompressorList::cl_MaxFactor) * config.maxPressure};
+		auto const minpressure{listFactor(TCompressorList::cl_MinFactor) * config.minPressure};
+		auto const speed{listFactor(TCompressorList::cl_SpeedFactor) * config.speed};
 		updateAllowance(Inputs);
 
 		// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
-		auto const power{config.supply == CompressorSupply::mainCircuit || config.supply == CompressorSupply::engine ? Inputs.mainCircuitPowered : Inputs.lowVoltage110v};
+		auto const power{NeedsConverter() ? Inputs.lowVoltage110v : Inputs.mainCircuitPowered};
 		powerTime = power ? powerTime + dt : 0.0;
 		auto const ready{power && powerTime >= config.startDelay};
 		// TBD: split CompressorAllow into separate enable/disable flags, inherit compressor from basic_device
@@ -192,7 +197,7 @@ class AirCompressor
 		               && (pressuretoohigh || governorLock); // lock if pressure goes above maximum threshold
 		// for these multi-unit engines compressors turn off whenever any of them was affected by the governor
 		// NOTE: this is crude implementation, limited only to adjacent vehicles
-		// TODO: re-implement when a more elegant/flexible system is in place
+		// GE#596: re-implement when a more elegant/flexible system is in place
 		auto const locked{governorLock || Inputs.coupledGovernorLock};
 
 		auto const wasrunning{running};
@@ -241,10 +246,12 @@ class AirCompressor
 	}
 
   private:
+	// the factor of the programmer at the position of its switch
+	double listFactor(TCompressorList const row) const { return config.list[static_cast<std::size_t>(row)][listPosition]; }
 	// checking the impact on the compressor allowance
 	void updateAllowance(CompressorInputs const &inputs)
 	{
-		if (auto const allowfactor{config.list[cl_Allow][listPosition]}; allowfactor > 0.5)
+		if (auto const allowfactor{listFactor(TCompressorList::cl_Allow)}; allowfactor > 0.5)
 		{
 			allow = allowfactor > 1.5;
 		}
@@ -301,6 +308,35 @@ class AirCompressor
 	int listPosition{0};
 };
 
+// the reservoir of the air springs of the vehicle, fed from the main pipe through an overflow valve and a check valve: it
+// takes the air only over a pressure of the pipe, so the brakes fill first, and gives none back
+class AirSuspension
+{
+  public:
+	struct Config
+	{
+		double volume{0.0}; // SuspVolume: of the reservoir [l]; 0: the vehicle has none
+		double minPressure{0.0}; // SuspMinPress: the pressure of the main pipe it is fed over [bar]; 0: from the first air on
+		double valveArea{0.1}; // SuspArea: the opening of the valve, in the unit of the flows of the brake valves
+	};
+	Config config;
+
+	bool IsFitted() const { return config.volume > 0.0; }
+	double Pressure() const { return IsFitted() ? airVolume / config.volume : 0.0; }
+	// whether it takes air from the pipe at the pressure
+	bool Takes(double const PipePressure) const { return IsFitted() && PipePressure > config.minPressure && PipePressure > Pressure(); }
+	void AddAir(double const Volume) { airVolume += Volume; }
+	// filled to the pressure, as the vehicle is placed
+	void Fill(double const FillPressure) { airVolume = config.volume * FillPressure; }
+
+	// what a snapshot of the simulation keeps of it
+	double AirVolume() const { return airVolume; }
+	void RestoreAirVolume(double const Volume) { airVolume = Volume; }
+
+  private:
+	double airVolume{0.0};
+};
+
 // the supply of compressed air
 class AirSupply
 {
@@ -313,6 +349,7 @@ class AirSupply
 	Config config;
 
 	AirCompressor compressor;
+	AirSuspension suspension;
 
 	// the pressure in the main reservoir [bar], as the last step found it
 	double const &MainReservoirPressure() const { return mainReservoirPressure; }
@@ -348,7 +385,7 @@ class AirSupply
 	// the step of the reservoir and its compressor: the leaks, then the compressor, which fills it
 	CompressorStep Update(CompressorInputs const &Inputs, double const dt)
 	{
-		compressedVolume = std::max(0.0, compressedVolume - dt * config.leakRate * 0.1); // nieszczelności: 0.001=1l/s
+		compressedVolume = std::max(0.0, compressedVolume - dt * config.leakRate * 0.1); // leaks: 0.001=1l/s
 		mainReservoirPressure = compressedVolume / config.mainReservoirVolume;
 		return compressor.Update(Inputs, compressedVolume, mainReservoirPressure, dt);
 	}
@@ -361,15 +398,17 @@ class AirSupply
 	{
 		double mainReservoirPressure{0.0};
 		double compressedVolume{0.0};
+		double suspensionAir{0.0};
 	};
 	Snapshot TakeSnapshot() const
 	{
-		return {mainReservoirPressure, compressedVolume};
+		return {mainReservoirPressure, compressedVolume, suspension.AirVolume()};
 	}
 	void RestoreSnapshot(Snapshot const &State)
 	{
 		mainReservoirPressure = State.mainReservoirPressure;
 		compressedVolume = State.compressedVolume;
+		suspension.RestoreAirVolume(State.suspensionAir);
 	}
 
   private:

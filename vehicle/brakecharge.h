@@ -73,4 +73,10 @@ bool holds_application(bool Hold, bool Charged, bool Standing, double Position);
 // the train. the hint a human driver gets to release the brakes waits with it (driver_hint::waitbrakecharge instead)
 bool release_waits(bool Charged, bool Standing, bool Trainbrakeapplied);
 
+// whether the handle of the driver's valve stays in the charging position (Position) till the locked brake pipe is unlocked: only
+// the handle there unlocks it, no button (Button) and not the running position (Running), as in the 6Dg. what the control
+// reservoirs hold from before the pipe was emptied is no charge of the pipe then. Unlockposition: the highest position which
+// unlocks the pipe (HandlePipeUnlockPos)
+bool holds_unlocking(bool Locked, bool Button, double Position, double Unlockposition, double Running);
+
 } // namespace brake_charge

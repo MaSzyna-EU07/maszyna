@@ -47,8 +47,7 @@ double flat_distance(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const 
 
 glm::dvec3 flat_front(glm::dvec3 const &Front, glm::dvec3 const &Up) {
 	auto const flat{flattened(Front, Up)};
-	auto const length{glm::length(flat)};
-	if (length >= 1e-6) {
+	if (auto const length{glm::length(flat)}; length >= 1e-6) {
 		return flat / length;
 	}
 	// no heading: -z, which lies flat on the plane; on a body it's flattened as well, unless it is the vertical itself
@@ -293,6 +292,32 @@ glm::dvec3 driveby_eye(glm::dvec3 const &Position, glm::dvec3 const &Ahead, glm:
 glm::dvec3 beside_eye(glm::dvec3 const &Camera, glm::dvec3 const &Position, glm::dvec3 const &Left, double const Width, glm::dvec3 const &Up) {
 	auto const level{flattened(Camera, Up) + Up * glm::dot(Position, Up)};
 	return level + Left * Width + (1.25 * flattened(Left, Up) + 1.6 * Up);
+}
+
+glm::dvec3 outside_body(glm::dvec3 const &Offset, double const Width, double const Height, double const Length)
+{
+	glm::dvec3 const limits{0.5 * Width + body_clearance, Height + body_clearance, 0.5 * Length + body_clearance};
+	// how deep it is under each of them; the height is measured from the top alone
+	glm::dvec3 const depth{limits.x - std::abs(Offset.x), limits.y - Offset.y, limits.z - std::abs(Offset.z)};
+	auto const nearest{std::min({depth.x, depth.y, depth.z})};
+	if (nearest <= 0.0)
+	{
+		return Offset;
+	}
+	auto moved{Offset};
+	if (nearest == depth.x)
+	{
+		moved.x = std::copysign(limits.x, Offset.x);
+	}
+	else if (nearest == depth.y)
+	{
+		moved.y = limits.y;
+	}
+	else
+	{
+		moved.z = std::copysign(limits.z, Offset.z);
+	}
+	return moved;
 }
 
 } // namespace cameraviews

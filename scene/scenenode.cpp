@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/compactmesh.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "scene/sn_utils.h"
 
 #include <chrono>
@@ -188,7 +188,7 @@ namespace {
 
 // the colour of the material of a node a word of it sets: ambient:, diffuse: or specular:
 glm::vec4 *
-materialColour( lighting_data &lighting, std::string const &word ) {
+materialColour( lighting_data &lighting, std::string_view const word ) {
     if( word == "ambient:" ) { return &lighting.ambient; }
     if( word == "diffuse:" ) { return &lighting.diffuse; }
     if( word == "specular:" ) { return &lighting.specular; }
@@ -287,22 +287,32 @@ struct TriangleAssembler {
 shape_node &
 shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
 
+    node_words::ShapeSource source;
+    node_words::ReadShape( Input, source );
+    return make( source, Nodedata );
+}
+
+shape_node &
+shape_node::make( node_words::ShapeSource const &Source, scene::node_data const &Nodedata ) {
+
     // import common data
     m_name = Nodedata.name;
     m_data.rangesquared_min = Nodedata.range_min * Nodedata.range_min;
     m_data.rangesquared_max = Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max();
 
-    std::string token = Input.getToken<std::string>();
-    if( token == "material" ) {
-        node_words::ReadMaterial( Input, token, [ this ]( std::string const &Word ) { return materialColour( m_data.lighting, Word ); } );
+    for( auto const &[ word, written ] : Source.colours ) {
+        if( auto *colour { materialColour( m_data.lighting, word ) }; colour != nullptr ) {
+            *colour = node_words::ColourOf( written );
+        }
     }
 
     // assigned material
+    auto token { Source.texture };
 	replace_slashes(token);
 	m_data.material = GfxRenderer->Fetch_Material( token );
 
     // determine way to proceed from the assigned diffuse texture
-    // TBT, TODO: add methods to material manager to access these simpler
+    // TBT, GE#692: add methods to material manager to access these simpler
     auto const texturehandle = m_data.material != null_handle ? GfxRenderer->Material(m_data.material)->GetTexture(0) : null_handle;
     auto const &texture = texturehandle ? GfxRenderer->Texture(texturehandle) : *ITexture::null_texture(); // dirty workaround for lack of better api
     bool const clamps = texturehandle ? contains(texture.get_traits(), 's') : false;
@@ -317,11 +327,12 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     }
 
     // geometry
-    enum subtype {
+    enum class subtype {
         triangles,
         triangle_strip,
         triangle_fan
     };
+    using enum subtype;
 
     subtype const nodetype = [ &Nodedata ]() {
         if( Nodedata.type == "triangles" ) { return triangles; }
@@ -329,18 +340,18 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         return triangle_fan;
     }();
     TriangleAssembler assembler{ m_data.vertices, m_name };
-    node_words::ReadVertices( Input, [ &assembler, nodetype, clamps, clampt ]( world_vertex &Vertex ) {
+    for( auto vertex : Source.vertices ) {
         // clamp texture coordinates if texture wrapping is off
-        if( true == clamps ) { Vertex.texture.s = std::clamp( Vertex.texture.s, 0.001f, 0.999f ); }
-        if( true == clampt ) { Vertex.texture.t = std::clamp( Vertex.texture.t, 0.001f, 0.999f ); }
+        if( true == clamps ) { vertex.texture.s = std::clamp( vertex.texture.s, 0.001f, 0.999f ); }
+        if( true == clampt ) { vertex.texture.t = std::clamp( vertex.texture.t, 0.001f, 0.999f ); }
         // convert all data to gl_triangles to allow data merge for matching nodes
         switch( nodetype ) {
-            case triangles: { assembler.addTriangle( Vertex ); break; }
-            case triangle_fan: { assembler.addToFan( Vertex ); break; }
-            case triangle_strip: { assembler.addToStrip( Vertex ); break; }
+            case triangles: { assembler.addTriangle( vertex ); break; }
+            case triangle_fan: { assembler.addToFan( vertex ); break; }
+            case triangle_strip: { assembler.addToStrip( vertex ); break; }
             default: { break; }
         }
-    } );
+    }
 
     fill_missing_normals( m_data.vertices );
 
@@ -469,6 +480,10 @@ shape_node::make_terrain( material_handle const Material, std::vector<world_vert
 bool
 shape_node::merge( shape_node &Shape ) {
 
+    if( owner != Shape.owner || ( owner != 0 && m_data.geometry != null_handle ) ) {
+        // the shapes of a tile of the streaming go with it, apart from the rest, and the geometry made of one isn't made anew
+        return false;
+    }
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
      || m_data.terrainfile != Shape.m_data.terrainfile
@@ -600,7 +615,7 @@ middleOfVertices( std::vector<world_vertex> const &vertices ) {
 } // namespace
 
 std::vector<shape_node>
-shape_node::SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf ) {
+shape_node::SplitOff( function_ref<std::optional<std::int64_t>( world_vertex const *triangle )> const keyOf ) {
 
     std::vector<shape_node> parts;
     if( ( m_data.geometry != null_handle ) || ( false == m_data.userdata.empty() ) ) { return parts; }
@@ -622,6 +637,7 @@ shape_node::SplitOff( std::function<std::optional<std::int64_t>( world_vertex co
             auto &part { parts.emplace_back() };
             part.m_name = m_name;
             part.m_data = m_data;
+            part.owner = owner;
         }
         auto &target { parts[ entry->second ].m_data.vertices };
         target.insert( target.end(), begin, begin + 3 );
@@ -732,9 +748,8 @@ lines_node::deserialize( std::istream &Input ) {
     return *this;
 }
 
-// restores content of the node from provded input stream
 lines_node &
-lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
+lines_node::make( node_words::LinesSource const &Source, scene::node_data const &Nodedata, std::string_view const Place ) {
 
     // import common data
     m_name = Nodedata.name;
@@ -742,17 +757,16 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     m_data.rangesquared_max = Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max();
 
     // material
-    node_words::ReadLinesLook( Input, m_data.lighting.diffuse, m_data.line_width );
-    m_data.lighting.diffuse /= 255.f;
-    m_data.lighting.diffuse.a = 1.f;
-    m_data.line_width = std::min( 30.f, m_data.line_width ); // 30 pix equals rougly width of a signal pole viewed from ~1m away
+    m_data.lighting.diffuse = node_words::ColourOf( Source.colour );
+    m_data.line_width = std::min( 30.f, Source.width ); // 30 pix equals rougly width of a signal pole viewed from ~1m away
 
     // geometry
-    enum subtype {
+    enum class subtype {
         lines,
         line_strip,
         line_loop
     };
+    using enum subtype;
     
     subtype const nodetype = [ &Nodedata ]() {
         if( Nodedata.type == "lines" ) { return lines; }
@@ -762,22 +776,22 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     std::size_t vertexcount { 0 };
     world_vertex vertex0;
     world_vertex vertex1;
-    node_words::ReadPoints( Input, [ this, nodetype, &vertexcount, &vertex0, &vertex1 ]( world_vertex const &Vertex ) {
+    for( auto const &point : Source.points ) {
         // convert all data to gl_lines to allow data merge for matching nodes
         if( nodetype == lines ) {
-            m_data.vertices.emplace_back( Vertex );
-            return;
+            m_data.vertices.emplace_back( point );
+            continue;
         }
         if( nodetype == line_loop && vertexcount == 0 ) {
-            vertex0 = Vertex;
+            vertex0 = point;
         }
         if( vertexcount > 0 ) {
             m_data.vertices.emplace_back( vertex1 );
-            m_data.vertices.emplace_back( Vertex );
+            m_data.vertices.emplace_back( point );
         }
-        vertex1 = Vertex;
+        vertex1 = point;
         ++vertexcount;
-    } );
+    }
     // add closing line for the loop
     if( nodetype == line_loop
      && vertexcount > 2 ) {
@@ -785,7 +799,7 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         m_data.vertices.emplace_back( vertex0 );
     }
     if( m_data.vertices.size() % 2 != 0 ) {
-        ErrorLog( std::format( "Lines node specified odd number of vertices, defined in file \"{}\" (line {})", Input.Name(), Input.Line() - 1 ) );
+        ErrorLog( std::format( "Lines node specified odd number of vertices, defined in {}", Place ) );
         m_data.vertices.pop_back();
     }
 
@@ -796,6 +810,10 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
 bool
 lines_node::merge( lines_node &Lines ) {
 
+    if( owner != Lines.owner || ( owner != 0 && m_data.geometry != null_handle ) ) {
+        // the lines of a tile of the streaming go with it, apart from the rest, and the geometry made of them isn't made anew
+        return false;
+    }
     if( m_data.line_width != Lines.m_data.line_width
      || m_data.lighting != Lines.m_data.lighting ) {
         // can't merge nodes with different appearance
@@ -855,36 +873,6 @@ basic_node::basic_node( scene::node_data const &Nodedata ) :
     m_instance( Nodedata.instance )
 {
     uuid = UID::random();
-}
-
-// sends content of the class to provided stream
-void
-basic_node::serialize( std::ostream &Output ) const {
-    // bounding area
-    m_area.serialize( Output );
-    // visibility
-    sn_utils::ls_float64( Output, m_rangesquaredmin );
-    sn_utils::ls_float64( Output, m_rangesquaredmax );
-    sn_utils::s_bool( Output, m_visible );
-    // name
-    sn_utils::s_str( Output, m_name );
-    // template method implementation
-    serialize_( Output );
-}
-
-// restores content of the class from provided stream
-void
-basic_node::deserialize( std::istream &Input ) {
-    // bounding area
-    m_area.deserialize( Input );
-    // visibility
-    m_rangesquaredmin = sn_utils::ld_float64( Input );
-    m_rangesquaredmax = sn_utils::ld_float64( Input );
-    m_visible = sn_utils::d_bool( Input );
-    // name
-    m_name = sn_utils::d_str( Input );
-    // template method implementation
-    deserialize_( Input );
 }
 
 // sends basic content of the class in legacy (text) format to provided stream

@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <ostream>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -45,6 +46,12 @@ constexpr double reach { 1e-6 };
 // how far outside a triangle a node may be and still be taken for lying on it, in its barycentric coordinates: a node on the edge
 // shared by two triangles is on one of them, whichever way the rounding goes
 constexpr double onEdge { 1e-9 };
+
+// a mistake of the engine itself, not of the scenery: the tiles asked for in another order than they were made in
+class TileOrderError : public std::logic_error {
+public:
+    using std::logic_error::logic_error;
+};
 
 double side( int const Level ) {
     return finestSide * static_cast<double>( 1 << ( finestLevel - Level ) );
@@ -325,7 +332,7 @@ private:
             m_given += count;
         }
         if( m_made.empty() || ( m_made.front().first != Tile ) ) {
-            throw std::logic_error( "the finest tiles of the height layer were asked for out of the order they were made in" );
+            throw TileOrderError( "the finest tiles of the height layer were asked for out of the order they were made in" );
         }
         auto tile { std::move( m_made.front().second ) };
         m_made.pop_front();
@@ -490,7 +497,7 @@ public:
     template <typename Value_>
     bool Read( Value_ &Value ) {
         static_assert( std::is_trivially_copyable_v<Value_> );
-        return Bytes( &Value, sizeof( Value_ ) );
+        return Bytes( std::as_writable_bytes( std::span { &Value, 1 } ) );
     }
     template <typename Value_>
     bool Read( std::vector<Value_> &Values, std::size_t const Count ) {
@@ -499,7 +506,7 @@ public:
             return false;
         }
         Values.resize( Count );
-        return Bytes( Values.data(), Count * sizeof( Value_ ) );
+        return Bytes( std::as_writable_bytes( std::span { Values } ) );
     }
     // the next bytes, taken as they are
     bool Take( std::size_t const Count, std::vector<std::uint8_t> &Bytes_ ) {
@@ -524,13 +531,13 @@ public:
         return m_data.size() - m_offset; }
 
 private:
-    bool Bytes( void *Target, std::size_t const Count ) {
-        if( ( false == m_good ) || ( Left() < Count ) ) {
+    bool Bytes( std::span<std::byte> const Target ) {
+        if( ( false == m_good ) || ( Left() < Target.size() ) ) {
             m_good = false;
             return false;
         }
-        if( Count > 0 ) { std::memcpy( Target, m_data.data() + m_offset, Count ); }
-        m_offset += Count;
+        if( false == Target.empty() ) { std::memcpy( Target.data(), m_data.data() + m_offset, Target.size() ); }
+        m_offset += Target.size();
         return true;
     }
 
@@ -645,7 +652,7 @@ public:
         m_lodcount { LodCount }, m_summary { Summary } {}
 
     void Add( Tile &&Tile ) {
-        if( false == failure.empty() ) { return; }
+        if( false == m_failure.empty() ) { return; }
         m_pending.push_back( std::move( Tile ) );
         if( m_pending.size() >= worker_pool::capacity() * tilesPerThread ) {
             Flush();
@@ -657,21 +664,25 @@ public:
         Workers().run( m_pending.size(), worker_pool::capacity(), [ this, &made ]( std::size_t const Index ) {
             made[ Index ] = pack( m_pending[ Index ] ); } );
         for( auto &tile : made ) {
-            if( false == failure.empty() ) { break; }
-            failure = std::move( tile.failure );
+            if( false == m_failure.empty() ) { break; }
+            m_failure = std::move( tile.failure );
             ++m_summary.tiles[ tile.packed.entry.lod ];
             m_summary.bytes += tile.packed.bytes.size();
             if( tile.packed.entry.lod == 0 ) {
                 m_summary.holes += ( tile.holes > 0 ? 1 : 0 );
                 m_summary.area += tile.area;
             }
-            packed.push_back( std::move( tile.packed ) );
+            m_packed.push_back( std::move( tile.packed ) );
         }
         m_pending.clear();
     }
 
-    std::vector<world_cache::PackedTile> packed;
-    std::string failure;
+    // why a tile couldn't be packed, empty when all of them were
+    std::string const &Failure() const {
+        return m_failure; }
+    // the tiles packed so far, handed over
+    std::vector<world_cache::PackedTile> Take() {
+        return std::move( m_packed ); }
 
 private:
     struct Packed {
@@ -698,6 +709,8 @@ private:
     std::uint8_t m_lodcount;
     Summary &m_summary;
     std::vector<Tile> m_pending;
+    std::vector<world_cache::PackedTile> m_packed;
+    std::string m_failure;
 };
 
 } // namespace
@@ -721,8 +734,8 @@ std::string Write( std::ostream &Output, std::vector<Surface> const &Surfaces, H
     TilePacker packer { contents.header.lod_count, Summary };
     Build( Surfaces, Terrain, triangleSpacing, Names, [ &packer ]( Tile &&Tile ) { packer.Add( std::move( Tile ) ); } );
     packer.Flush();
-    if( false == packer.failure.empty() ) { return packer.failure; }
-    auto packed { std::move( packer.packed ) };
+    if( false == packer.Failure().empty() ) { return packer.Failure(); }
+    auto packed { packer.Take() };
     contents.names = std::move( Names );
     return world_cache::write( Output, contents, std::move( packed ) );
 }

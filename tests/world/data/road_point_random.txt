@@ -115,6 +115,7 @@ crossing: crossing at -36.109392 1.212794 -19.94844, open, 4 rails, cell crossin
   stop on road0:1:1 at 0.13602 1.538153 28.632934 going -0.576352 -0.006764 -0.817173, 3.444853 m wide
   stop on road0:2:0 at -57.405698 0.89587 -46.975064 going 0.576352 0.006764 0.817173, 3.444853 m wide
   painted: 12 vertices, from 1.709177 1.558153 28.135237 to -56.120724 0.91587 -47.881356
+  error: Bad road point: crossing "crossing" lies on a piece of road which gains or loses lanes, the vehicles are stopped before that piece
   on road0:1:1: crossing:stop1, velocity -1 at 0.13602 1.538153 28.632934
   on road0:2:0: crossing:stop2, velocity -1 at -57.405698 0.89587 -46.975064
   held on: road0:1:1 road0:2:0 road3:3:0

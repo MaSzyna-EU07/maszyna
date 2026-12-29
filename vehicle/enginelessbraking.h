@@ -26,4 +26,29 @@ constexpr bool DriverBrakes(bool const Aidriver, bool const Drives, bool const S
 	return Aidriver && Drives && (false == Slipping) && (Velocity > standing);
 }
 
+// what the driver of a train without its engine looks at before letting the brake off
+struct release_conditions {
+	double main_reservoir{0.0}; // [bar]
+	bool worked_by_air{true}; // false for a vehicle with a hand brake alone (BrakeSystem=Individual), which has no main reservoir
+	bool electro_pneumatic{false}; // the brake worked by the wire: the pipe stays filled
+	bool slow_brake{false}; // the brake set to G: a release takes the better part of a minute
+	bool stop_ahead{false}; // the train is to stop at the next point
+	double distance{0.0}; // [m] to that point
+};
+
+// whether the brake is kept once it is on. no compressor gives back the air a release takes from the main reservoir: an ET22
+// with 25 loaded wagons braking and letting go down 5 per mille had less than 5 bar left after six minutes, and ran on
+// past a signal at stop at 98 km/h. so the last of the air is not spent on a release: the train comes to a stand and waits.
+// nor is a slow brake let off right before a stop, to be put on again too late to act. a brake not worked by air has none to
+// save, and the empty reservoir of its vehicle would keep it on to a stand
+constexpr bool KeepsBrake(release_conditions const &State)
+{
+	// [bar] the pipe is filled to 5 bar. filling it after a release takes about 0.8 bar with a heavy train, one application of
+	// the electro-pneumatic brake of a multiple unit about 0.1
+	auto const reserve{State.electro_pneumatic ? 5.3 : 6.0};
+	// [m]
+	auto constexpr last_stretch{100.0};
+	return State.worked_by_air && ((State.main_reservoir < reserve) || (State.slow_brake && State.stop_ahead && (State.distance < last_stretch)));
+}
+
 } // namespace engineless_braking

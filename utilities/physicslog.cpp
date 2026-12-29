@@ -104,7 +104,7 @@ bool physicslog_writer::flush_for(std::chrono::milliseconds const Timeout) {
 	// writing, not only the lock. for the end of the process, which doesn't wait for it
 	auto done{std::make_shared<std::promise<void>>()};
 	auto ended{done->get_future()};
-	std::thread([this, done] {
+	std::jthread([this, done] {
 		flush_safely();
 		done->set_value();
 	}).detach();

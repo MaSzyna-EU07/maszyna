@@ -23,41 +23,43 @@ void addPart(std::vector<gl::gpu_timeline::part> &Parts, char const *Name, GLuin
 gl::query::query(targets target)
     : target(target)
 {
-	glGenQueries(1, *this);
+	glGenQueries(1, HandleAddress());
 }
 
 gl::query::~query()
 {
 	end();
-	glDeleteQueries(1, *this);
+	glDeleteQueries(1, HandleAddress());
 }
 
 void gl::query::begin()
 {
-	if (active_queries[target])
-		active_queries[target]->end();
+	auto *&active = active_queries[static_cast<std::size_t>(target)];
+	if (active)
+		active->end();
 
-	glBeginQuery(glenum_target(target), *this);
-	active_queries[target] = this;
+	glBeginQuery(glenum_target(target), Handle());
+	active = this;
 }
 
 void gl::query::end() const
 {
-	if (active_queries[target] != this)
+	auto *&active = active_queries[static_cast<std::size_t>(target)];
+	if (active != this)
 		return;
 
 	glEndQuery(glenum_target(target));
-	active_queries[target] = nullptr;
+	active = nullptr;
 }
 
 std::optional<int64_t> gl::query::result()
 {
     end(); // intercept potential error if the result check is called for still active object
     GLuint ready;
-	glGetQueryObjectuiv(*this, GL_QUERY_RESULT_AVAILABLE, &ready);
+	glGetQueryObjectuiv(Handle(), GL_QUERY_RESULT_AVAILABLE, &ready);
 	int64_t value = 0;
 	if (ready) {
-		glGetQueryObjecti64v(*this, GL_QUERY_RESULT, &value);
+		glGetQueryObjecti64v(Handle(), GL_QUERY_RESULT, &value);
 
 		return std::optional<int64_t>(value);
 	}
@@ -75,7 +77,7 @@ GLenum gl::query::glenum_target(targets Target) const
 	    GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN,
 	    GL_TIME_ELAPSED
 	};
-	return mapping[Target];
+	return mapping[static_cast<std::size_t>(Target)];
 }
 
 thread_local std::array<gl::query *, 6> gl::query::active_queries;

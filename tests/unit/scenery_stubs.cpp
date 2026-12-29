@@ -102,8 +102,6 @@ void TAnimModel::export_as_text_(std::ostream &Output) const
 }
 
 TMemCell::TMemCell(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
-void TMemCell::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TMemCell::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TMemCell::export_as_text_(std::ostream &) const { /* the save of the layers patches the cells, it never writes one anew */ }
 
 std::vector<test::memcell_question> &test::memcellQuestions()
@@ -124,8 +122,6 @@ TTrack::TTrack(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 TTrack::~TTrack() = default;
 std::string TTrack::tooltip() const { return name(); }
 float TTrack::radius_() const { return 0.f; }
-void TTrack::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TTrack::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TTrack::export_as_text_(std::ostream &Output) const
 {
 	Output << "track normal";
@@ -143,10 +139,9 @@ void TTrack::MovedUp1(float const) { /* no track to move */ } // NOSONAR(cpp:S58
 path_table::~path_table() = default;
 
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
+road_node::~road_node() = default;
 void road_node::define(state const &State) { m_state = State; }
 float road_node::radius_() const { return 0.f; }
-void road_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void road_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void road_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "road " << placed(m_state.axis.points[segment_data::point::start]) << ' ' << placed(m_state.axis.points[segment_data::point::end]) << " endroad\n";
@@ -155,8 +150,6 @@ void road_node::export_as_text_(std::ostream &Output) const
 junction_node::junction_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void junction_node::define(state const &State) { m_state = State; }
 float junction_node::radius_() const { return 0.f; }
-void junction_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void junction_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void junction_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "junction " << placed(m_state.centre);
@@ -170,8 +163,6 @@ void junction_node::export_as_text_(std::ostream &Output) const
 roadpoint_node::roadpoint_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void roadpoint_node::define(state const &State) { m_state = State; }
 float roadpoint_node::radius_() const { return 0.f; }
-void roadpoint_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void roadpoint_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void roadpoint_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "crossing " << placed(m_state.position) << " endcrossing\n";
@@ -180,8 +171,6 @@ void roadpoint_node::export_as_text_(std::ostream &Output) const
 TrackPoint::TrackPoint(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void TrackPoint::Define(TrackPointDefinition const &Definition) { definition = Definition; }
 float TrackPoint::radius_() const { return 0.f; }
-void TrackPoint::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TrackPoint::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TrackPoint::export_as_text_(std::ostream &Output) const
 {
 	Output << "trackpoint " << placed(definition.position) << " endtrackpoint\n";
@@ -309,13 +298,7 @@ namespace scene
 {
 
 basic_region::basic_region() = default;
-basic_region::~basic_region()
-{
-	for (auto const &[key, section] : m_sections)
-	{
-		delete section; // NOSONAR(cpp:S5025) owned by the region as a plain pointer, as in scene/scene.cpp
-	}
-}
+basic_region::~basic_region() = default;
 
 bool basic_region::point_inside(glm::dvec3 const &Location) const
 {
@@ -329,7 +312,7 @@ basic_section &basic_region::section(glm::dvec3 const &Location)
 	auto &section{m_sections[key]};
 	if (section == nullptr)
 	{
-		section = new basic_section(); // NOSONAR(cpp:S5025) owned by the region as a plain pointer, as in scene/scene.cpp
+		section = std::make_unique<basic_section>();
 	}
 	return *section;
 }
@@ -345,7 +328,7 @@ basic_cell &basic_section::cell(glm::dvec3 const &Location, glm::ivec2 const &)
 }
 
 void basic_cell::erase(TAnimModel *) { /* not reached by these tests */ } // NOSONAR signature from scene/scene.h
-void basic_region::insert(shape_node, scratch_data &, bool const) { /* not reached by these tests */ } // NOSONAR(cpp:S5817) signature from scene/scene.h
+void basic_region::insert(shape_node const &, scratch_data &, bool const) { /* not reached by these tests */ } // NOSONAR(cpp:S5817) signature from scene/scene.h
 
 // the groups of nodes the editor makes and takes apart, as they stand in scene/scenenodegroups.cpp, which reaches for the map and
 // the events

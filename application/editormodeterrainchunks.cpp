@@ -11,10 +11,12 @@ http://mozilla.org/MPL/2.0/.
 // taken to the chunk double clicked
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormodeterrainchunks.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
-#include "utilities/Globals.h"
+#include "editor/editorTerrain.hpp"
+#include "editor/editorTerrainStreamer.hpp"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 
 #include "imgui/imgui.h"
@@ -23,7 +25,10 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstring>
 #include <ranges>
+#include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -31,16 +36,14 @@ namespace
 // how often the list takes in what changed in memory: the chunks loaded, edited and drawn
 double constexpr list_refresh{0.5};
 
-enum terrain_chunk_column
-{
-	column_chunk,
-	column_file,
-	column_spacing,
-	column_triangles,
-	column_drawn,
-	column_state,
-	column_count
-};
+// the columns of the list
+int constexpr column_chunk{0};
+int constexpr column_file{1};
+int constexpr column_spacing{2};
+int constexpr column_triangles{3};
+int constexpr column_drawn{4};
+int constexpr column_state{5};
+int constexpr column_count{6};
 
 // what each column of the list holds, for the tooltips of their headers
 std::array<char const *, column_count> const column_tooltips{
@@ -337,9 +340,8 @@ void renderChunkTable(ChunkList &list, terrain_streamer &streamer, heightmap::ch
 
 } // namespace
 
-void editor_mode::render_terrain_chunks_window()
+void TerrainChunkList::render_windows()
 {
-	auto &list{m_chunklist};
 	if (false == list.open)
 	{
 		// read again when it's opened, the files may have changed meanwhile
@@ -352,7 +354,7 @@ void editor_mode::render_terrain_chunks_window()
 		ImGui::End();
 		return;
 	}
-	if (false == m_streamer.active())
+	if (false == terrain.active())
 	{
 		ImGui::TextWrapped("%s", STR_C("The scenery has no heightmap terrain yet"));
 		list.scanned = false;
@@ -363,57 +365,53 @@ void editor_mode::render_terrain_chunks_window()
 	}
 
 	// the files are read when the list opens, when it's asked to, and after the terrain was saved
-	auto const modified{m_streamer.modified()};
+	auto const modified{terrain.modified()};
 	auto const saved{list.modified && false == modified};
 	list.modified = modified;
 	auto const now{ImGui::GetTime()};
 	if (false == list.scanned || saved)
 	{
-		list.stored = m_streamer.stored_chunks();
+		list.stored = terrain.stored_chunks();
 		list.scanned = true;
 		list.built = -1.0;
 	}
 
 	if (list.built < 0.0 || now - list.built > list_refresh || list.resort)
-		rebuildRows(list, m_streamer, now);
+		rebuildRows(list, terrain, now);
 
-	renderSummary(list, m_streamer);
+	renderSummary(list, terrain);
 
-	auto const here{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
+	auto const here{heightmap::chunk_at(view.camera_position().x, view.camera_position().z)};
 	auto const findhere{renderListTools(list, here)};
 
 	if (auto const flags{ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit}; ImGui::BeginTable("##terrainchunks", column_count, flags, ImVec2(0.0f, 0.0f)))
 	{
-		renderChunkTable(list, m_streamer, here, findhere, [this](heightmap::chunk_key const &Key) { go_to_terrain_chunk(Key); });
+		renderChunkTable(list, terrain, here, findhere, [this](heightmap::chunk_key const &Key) { goToChunk(Key); });
 		ImGui::EndTable();
 	}
 	ImGui::End();
 }
 
-void editor_mode::go_to_terrain_chunk(heightmap::chunk_key const &Key)
+void TerrainChunkList::goToChunk(heightmap::chunk_key const &Key)
 {
 	auto const corner{heightmap::chunk_corner(Key)};
 	auto const half{heightmap::chunk_size * 0.5};
 	glm::dvec3 centre{corner.x + half, 0.0, corner.y + half};
 	// the height of the ground in the middle; a chunk not in memory is read for it
-	if (auto const *chunk{m_streamer.chunk(Key, true)})
+	if (auto const *chunk{terrain.chunk(Key, true)})
 		centre.y = chunk->height_at(centre.x, centre.z);
-	else if (double ground{0.0}; m_streamer.height_at(Camera.Pos.x, Camera.Pos.z, ground))
+	else if (double ground{0.0}; terrain.height_at(view.camera_position().x, view.camera_position().z, ground))
 		centre.y = ground;
-	m_chunklist.chosen = Key;
+	list.chosen = Key;
 	if (Global.EditorOrtho)
 	{
 		// the top view only moves over it
-		m_focus_active = false;
-		Camera.Pos.x = centre.x;
-		Camera.Pos.z = centre.z;
-		Camera.Velocity = glm::dvec3{0.0};
-		Global.pCamera = Camera;
+		view.place_camera({centre.x, view.camera_position().y, centre.z}, view.camera_angle());
 		return;
 	}
 	// from the side the camera looks from, down at the chunk, from far enough to see the whole of it
-	auto const yaw{static_cast<double>(Camera.Angle.y)};
+	auto const yaw{static_cast<double>(view.camera_angle().y)};
 	auto const pitch{glm::radians(35.0)};
 	glm::dvec3 const look{-std::sin(yaw) * std::cos(pitch), -std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
-	fly_to(centre, look, heightmap::chunk_size * 1.2);
+	view.fly_to(centre, look, heightmap::chunk_size * 1.2);
 }

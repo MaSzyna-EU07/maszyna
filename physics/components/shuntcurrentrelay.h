@@ -50,20 +50,29 @@ class ShuntCurrentRelay
 		double dt{0.0}; // [s]
 	};
 
+	// the current relay alone, by the current of one motor [A]: picked up at ShuntCurrentBlock, released at
+	// ShuntCurrentRelease. the relays of the speed don't step: the driver's button of the shunting (fieldshuntbutton.h)
+	// takes this relay without them
+	void UpdateCurrent(double const MotorCurrent)
+	{
+		if (config.currentBlock <= 0.0)
+		{
+			return;
+		}
+		if (MotorCurrent >= config.currentBlock)
+		{
+			blocked = true;
+		}
+		else if (MotorCurrent <= config.currentRelease)
+		{
+			blocked = false;
+		}
+	}
+
 	// a step of the relays: the stage of shunting they leave
 	int Update(Inputs const &In)
 	{
-		if (config.currentBlock > 0.0)
-		{
-			if (In.motorCurrent >= config.currentBlock)
-			{
-				blocked = true;
-			}
-			else if (In.motorCurrent <= config.currentRelease)
-			{
-				blocked = false;
-			}
-		}
+		UpdateCurrent(In.motorCurrent);
 		auto const target{targetStage(In)};
 		if (target == In.stage)
 		{

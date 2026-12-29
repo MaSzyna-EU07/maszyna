@@ -11,10 +11,13 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcechecks.h"
 
 #include <algorithm>
+#include <array>
+#include <format>
 #include <initializer_list>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "model/modelwords.h"
 #include "scene/nodewords.h"
@@ -23,12 +26,19 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/Event.h"
 #include "world/RailProfileFile.h"
+#include "world/NodeEntries.h"
+#include "world/RoadPointReading.h"
+#include "world/SweepReading.h"
 #include "world/TrackReading.h"
 #include "world/TractionReading.h"
+#include "world/TrackPointDefinition.h"
 #include "world/launcherwords.h"
+#include "world/powerline_line.h"
+#include "world/powerline_poleentry.h"
 #include "world/MemCellReading.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcetracks.h"
+#include "world/worldsourcecatenary.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
@@ -92,9 +102,11 @@ bool atEnd(cParser &parser) {
 
 // the parser past the end word, token by token as skip_until() reads them; false where it isn't there
 bool skipPast(cParser &parser, std::string_view const end) {
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == end)
 			return true;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -210,15 +222,16 @@ bool readVehicleWords(cParser &parser, bool const inTrainset) {
 		static_cast<void>(parser.getToken<std::string>());
 	else
 		static_cast<void>(parser.getToken<float>(false));
-	auto const loadcount{parser.getToken<int>(false)};
-	if (loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
+	if (auto const loadcount{parser.getToken<int>(false)}; loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
 		return true;
 	if (parser.getToken<std::string>() == "enddynamic")
 		return true;
 	static_cast<void>(parser.getToken<std::string>());
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "enddynamic")
 			return true;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -240,12 +253,13 @@ bool readTrainset(cParser &parser) {
 	double offset{0.};
 	float velocity{0.f};
 	parser >> name >> track >> offset >> velocity;
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "endtrainset")
 			return atEnd(parser);
-		auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"};
-		if (false == read)
+		if (auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"}; false == read)
 			return false;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -286,6 +300,82 @@ bool readPowerSource(cParser &parser) {
 		return false;
 	traction_reading::PowerSource source;
 	return traction_reading::ReadPowerSource(parser, source) && parser.getToken<std::string>().empty();
+}
+
+// a sweep as sweep_node::import_from() reads it, up to its endsweep
+bool readSweep(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "sweep"))
+		return false;
+	sweep_reading::Statement statement;
+	return sweep_reading::Read(parser, statement) && parser.getToken<std::string>().empty();
+}
+
+// a point of the train protection as TrackPoint::ImportFrom() reads it (ReadTrackPoint()), up to its endtrackpoint: false where the
+// reading says the entry isn't closed, or its model
+bool readTrackPoint(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "trackpoint"))
+		return false;
+	std::vector<std::string> problems;
+	static_cast<void>(ReadTrackPoint(parser, problems));
+	auto const unclosed{[](std::string_view const problem) { return problem.find("isn't closed") != std::string_view::npos; }};
+	return std::ranges::none_of(problems, unclosed) && parser.getToken<std::string>().empty();
+}
+
+// a road as the serializer reads it: its axis, then its entries up to its end word; false where the parser doesn't end there
+bool readRoad(cParser &parser) {
+	if (false == readNodeHeader(parser, "road"))
+		return false;
+	track_reading::Path axis;
+	track_reading::ReadPath(parser, axis);
+	static_cast<void>(node_entries::Read(parser, node_entries::RoadProperties, "endroad"));
+	return parser.getToken<std::string>().empty();
+}
+
+// a junction as node_entries::Read() reads it after its centre, up to its end word: false where the parser doesn't end there
+bool readJunction(cParser &parser) {
+	if (false == readNodeHeader(parser, "junction"))
+		return false;
+	glm::dvec3 centre{0.0};
+	parser.getTokens(3);
+	parser >> centre.x >> centre.y >> centre.z;
+	static_cast<void>(node_entries::Read(parser, node_entries::JunctionProperties, "endjunction"));
+	return parser.getToken<std::string>().empty();
+}
+
+// a point of the roads as roadpoint_reading::Read() reads it, up to its end word: false where the parser doesn't end there
+bool readRoadPoint(cParser &parser) {
+	readKeyword(parser);
+	static_cast<void>(parser.headerText(4));
+	scene::node_data nodedata;
+	parser.getTokens(4);
+	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	if (nodedata.type != "crossing" && nodedata.type != "spawn" && nodedata.type != "despawn" && nodedata.type != "crosswalk")
+		return false;
+	roadpoint_reading::Statement statement;
+	roadpoint_reading::Read(parser, nodedata.type, nodedata.name, statement);
+	return parser.getToken<std::string>().empty();
+}
+
+// a power line and a pole as powerline::ReadLine() and powerline::ReadPole() read them, up to their end word, a broken one too (the
+// reader skips the rest of it): false where the parser doesn't end there
+bool readPowerLine(cParser &parser) {
+	if (false == readNodeHeader(parser, "powerline"))
+		return false;
+	powerline::LineDefinition line;
+	std::string error;
+	static_cast<void>(powerline::ReadLine(parser, glm::dvec3{0.0}, line, error));
+	return parser.getToken<std::string>().empty();
+}
+
+bool readPowerPole(cParser &parser) {
+	if (false == readNodeHeader(parser, "powerpole"))
+		return false;
+	powerline::PoleEntry pole;
+	std::string error;
+	static_cast<void>(powerline::ReadPole(parser, glm::dvec3{0.0}, pole, error));
+	return parser.getToken<std::string>().empty();
 }
 
 // a profile of the rails as TTrack::deserialize_profile() reads its text, to its end
@@ -333,8 +423,7 @@ struct ModelOptions {
 // which Load() calls too)
 bool readModel(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"model"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"model"}))
 		return false;
 	glm::dvec3 location;
 	glm::vec3 rotation;
@@ -348,38 +437,27 @@ bool readModel(cParser &parser) {
 // (scene::node_words, which import_from() calls too)
 bool readShape(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
 		return false;
-	auto token{parser.getToken<std::string>()};
-	if (token == "material") {
-		glm::vec4 colour;
-		scene::node_words::ReadMaterial(parser, token, [&colour](std::string const &word) {
-			return word == "ambient:" || word == "diffuse:" || word == "specular:" ? &colour : nullptr;
-		});
-	}
-	return scene::node_words::ReadVertices(parser, [](world_vertex const &) { /* the vertices are only read */ }) && ended(parser);
+	scene::node_words::ShapeSource shape;
+	return scene::node_words::ReadShape(parser, shape) && ended(parser);
 }
 
-// a node of lines as scene::lines_node::import_from() reads it: its colour and width, then its points up to endline
+// a node of lines as scene::node_words::ReadLines() reads it for scene::lines_node::make(): its colour and width, then its points up to endline
 // (scene::node_words, which import_from() calls too)
 bool readLines(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
 		return false;
-	glm::vec4 colour;
-	float width{0.f};
-	scene::node_words::ReadLinesLook(parser, colour, width);
-	return scene::node_words::ReadPoints(parser, [](world_vertex const &) { /* the points are only read */ }) && ended(parser);
+	scene::node_words::LinesSource lines;
+	return scene::node_words::ReadLines(parser, lines) && ended(parser);
 }
 
 // a sound as state_serializer::deserialize_sound() reads it: its place, its file as sound_source::deserialize() reads a single one
 // (a block or a random set of files isn't checked), and the words up to endsound
 bool readSound(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"sound"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"sound"}))
 		return false;
 	glm::dvec3 location;
 	parser.getTokens(3);
@@ -402,8 +480,7 @@ bool readSound(cParser &parser) {
 // word of its own
 bool readLauncher(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"eventlauncher"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"eventlauncher"}))
 		return false;
 	glm::dvec3 location;
 	parser.getTokens(3);
@@ -422,6 +499,27 @@ bool readIsolated(cParser &parser) {
 bool readTerrain(cParser &parser) {
 	readKeyword(parser);
 	return skipUntil(parser, "endterrain") && ended(parser);
+}
+
+bool readArea(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endarea") && ended(parser);
+}
+
+// a condition of the old builds: the loader reads each of its words as an unknown one, up to endcond
+bool readCondition(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endcond") && ended(parser);
+}
+
+// as state_serializer::deserialize_heightmapterrain() reads it: the words in their case up to the end word as written
+bool readHeightmap(cParser &parser) {
+	readKeyword(parser);
+	for (auto token{parser.getToken<std::string>(false)}; false == token.empty(); token = parser.getToken<std::string>(false)) {
+		if (token == "endheightmap_terrain")
+			return ended(parser);
+	}
+	return false;
 }
 
 // origin, rotate and scale with their three numbers as state_serializer::deserialize_origin(), _rotate() and _scale() read them, and
@@ -443,6 +541,47 @@ bool readPlacement(cParser &parser) {
 	return ended(parser);
 }
 
+// an entry of the catenary as state_serializer::deserialize_node() reads its header and catenary_scene_node() its words, to its end word
+// end<type> (in a file of the catenary, catenary_scene_load(), the same words are read as words). what the words make is the matter of
+// the reader of the catenary, catenary::parse_suspensions(), which the type compares (world/worldsourcecatenary.cpp)
+bool readCatenary(cParser &parser) {
+	QuietLog const quiet;
+	readKeyword(parser);
+	static_cast<void>(parser.headerText(4));
+	scene::node_data nodedata;
+	parser.getTokens(4);
+	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	if (constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
+	    std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
+		return false;
+	auto const closing{std::format("end{}", nodedata.type)};
+	for (auto token{parser.getToken<std::string>(false)}; false == token.empty(); token = parser.getToken<std::string>(false)) {
+		if (world_source_record::Lowered(token) == closing)
+			return parser.getToken<std::string>().empty();
+	}
+	return false;
+}
+
+// the default skin of the suspensions of the file, as catenary_scene_skin() reads it
+bool readCatenarySkin(cParser &parser) {
+	readKeyword(parser);
+	return false == parser.getToken<std::string>(false).empty() && parser.getToken<std::string>().empty();
+}
+
+// the directive of a file of the catenary, as catenary_scene_load() reads it: the file, then the words up to endcatenary
+bool readCatenaryFile(cParser &parser) {
+	readKeyword(parser);
+	if (auto const file{parser.getToken<std::string>(false)}; file.empty() || file == "endcatenary")
+		return false;
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
+		if (token == "endcatenary")
+			return parser.getToken<std::string>().empty();
+		token = parser.getToken<std::string>();
+	}
+	return false;
+}
+
 // a signal, by the function the loader reads it with (world/worldsourcesignal.h)
 bool readSignal(cParser &parser) {
 	QuietLog const quiet;
@@ -460,6 +599,13 @@ void Register() {
 	world_source_record::SetChecker(world_source_tracks::track_tag, &readTrack);
 	world_source_record::SetChecker(world_source_tracks::traction_tag, &readTraction);
 	world_source_record::SetChecker(world_source_tracks::power_source_tag, &readPowerSource);
+	world_source_record::SetChecker(world_source_tracks::sweep_tag, &readSweep);
+	world_source_record::SetChecker(world_source_tracks::track_point_tag, &readTrackPoint);
+	world_source_record::SetChecker(world_source_tracks::road_tag, &readRoad);
+	world_source_record::SetChecker(world_source_tracks::junction_tag, &readJunction);
+	world_source_record::SetChecker(world_source_tracks::road_point_tag, &readRoadPoint);
+	world_source_record::SetChecker(world_source_tracks::power_line_tag, &readPowerLine);
+	world_source_record::SetChecker(world_source_tracks::power_pole_tag, &readPowerPole);
 	world_source_record::SetChecker(world_source_tracks::rail_profile_tag, &readRailProfile);
 	using namespace world_source_scenario;
 	world_source_record::SetChecker(config_tag, &readSection<config_end>);
@@ -483,7 +629,13 @@ void Register() {
 	world_source_record::SetChecker(world_source_scenery::launcher_tag, &readLauncher);
 	world_source_record::SetChecker(world_source_scenery::isolated_tag, &readIsolated);
 	world_source_record::SetChecker(world_source_scenery::terrain_tag, &readTerrain);
+	world_source_record::SetChecker(world_source_scenery::area_tag, &readArea);
+	world_source_record::SetChecker(world_source_scenery::heightmap_tag, &readHeightmap);
+	world_source_record::SetChecker(world_source_scenery::condition_tag, &readCondition);
 	world_source_record::SetChecker(world_source_scenery::placement_tag, &readPlacement);
+	world_source_record::SetChecker(world_source_catenary::catenary_tag, &readCatenary);
+	world_source_record::SetChecker(world_source_catenary::catenary_skin_tag, &readCatenarySkin);
+	world_source_record::SetChecker(world_source_catenary::catenary_file_tag, &readCatenaryFile);
 	world_source_record::SetChecker(world_source_signal::signal_tag, &readSignal);
 }
 

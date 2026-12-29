@@ -13,8 +13,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/Event.h"
 #include "utilities/Logs.h"
+#include "utilities/parser.h"
 
 #include <format>
+#include <span>
+#include <vector>
 
 bool
 basic_event::is_keyword( std::string_view Token ) {
@@ -26,101 +29,162 @@ basic_event::is_keyword( std::string_view Token ) {
 
 namespace {
 
-// the text and the two values of a memcompare, each "*" where it isn't compared.
-// a template, because the type of the conditions is a protected one of basic_event
-template <class Conditions_>
+using test_kind = basic_event::ConditionTest::Kind;
+
+// the text and the two values of a memcompare, each "*" where it isn't compared
 void
-readMemCompare( Conditions_ &conditions, cParser &input ) {
+readMemCompare( basic_event::ConditionTest &test, cParser &input ) {
     input.getTokens( 1, false ); // case sensitive
     if( input.peek() != "*" ) //"*" - nie brac command pod uwage
     { // zapamiętanie łańcucha do porównania
-        input >> conditions.memcompare_text;
-        conditions.flags |= basic_event::flags::text;
+        input >> test.text.emplace();
     }
     input.getTokens();
     if( input.peek() != "*" ) //"*" - nie brac val1 pod uwage
     {
-        input >> conditions.memcompare_value1;
-        conditions.flags |= basic_event::flags::value1;
+        input >> test.value1.emplace();
     }
     input.getTokens();
     if( input.peek() != "*" ) //"*" - nie brac val2 pod uwage
     {
-        input >> conditions.memcompare_value2;
-        conditions.flags |= basic_event::flags::value2;
+        input >> test.value2.emplace();
     }
 }
 
 // the same of a memcompareex, each with its operator, after the way the three are put together
-template <class Conditions_>
 void
-readMemCompareEx( Conditions_ &conditions, cParser &input ) {
-    conditions.memcompare_pass = comparison_pass_from_string( input.getToken<std::string>() );
+readMemCompareEx( basic_event::ConditionTest &test, cParser &input ) {
+    test.pass = input.getToken<std::string>();
     input.getTokens();
     if( input.peek() != "*" ) //"*" - nie brac pod uwage
     { // two tokens, operator followed by comparison value
-        std::string operatorstring;
-        input >> operatorstring;
-        conditions.memcompare_text_operator = comparison_operator_from_string( operatorstring );
+        input >> test.textOperator;
         input.getTokens( 1, false ); // case sensitive
-        input >> conditions.memcompare_text;
-        conditions.flags |= basic_event::flags::text;
+        input >> test.text.emplace();
     }
     input.getTokens();
     if( input.peek() != "*" ) //"*" - nie brac pod uwage
     { // two tokens, operator followed by comparison value
-        std::string operatorstring;
-        input >> operatorstring;
-        conditions.memcompare_value1_operator = comparison_operator_from_string( operatorstring );
+        input >> test.value1Operator;
         input.getTokens();
-        input >> conditions.memcompare_value1;
-        conditions.flags |= basic_event::flags::value1;
+        input >> test.value1.emplace();
     }
     input.getTokens();
     if( input.peek() != "*" ) //"*" - nie brac pod uwage
     { // two tokens, operator followed by comparison value
-        std::string operatorstring;
-        input >> operatorstring;
-        conditions.memcompare_value2_operator = comparison_operator_from_string( operatorstring );
+        input >> test.value2Operator;
         input.getTokens();
-        input >> conditions.memcompare_value2;
-        conditions.flags |= basic_event::flags::value2;
+        input >> test.value2.emplace();
     }
 }
 
 } // namespace
 
-void
-basic_event::event_conditions::deserialize( cParser &Input, std::string_view const Eventname ) {
+std::vector<basic_event::ConditionTest>
+basic_event::event_conditions::Read( cParser &Input ) {
     // przetwarzanie warunków, wspólne dla Multiple i UpdateValues
 
+    using enum test_kind;
+    std::vector<ConditionTest> tests;
     std::string token;
     while( true == Input.getTokens()
         && false == (token = Input.peek()).empty()
         && false == basic_event::is_keyword(token) ) {
 
+        auto &test { tests.emplace_back() };
         if( token == "trackoccupied" ) {
-            flags |= flags::track_busy;
+            test.kind = trackOccupied;
         }
         else if( token == "trackfree" ) {
-            flags |= flags::track_free;
+            test.kind = trackFree;
         }
         else if( token == "propability" || token == "probability") { //remove propability in few years after changing old scenery scripts 01.2021
-            flags |= flags::probability;
+            test.kind = probability;
             Input.getTokens();
-            Input >> probability;
+            Input >> test.probability;
         }
         else if( token == "memcompare" ) {
-            readMemCompare( *this, Input );
+            test.kind = memCompare;
+            readMemCompare( test, Input );
         }
         else if( token == "memcompareex" ) {
-            readMemCompareEx( *this, Input );
+            test.kind = memCompareEx;
+            readMemCompareEx( test, Input );
         }
         else {
-            // e.g. a name written after trackfree: the track test takes the targets of the event, never a name of its own
-            ErrorLog( std::format( R"(Bad event: "{}" has an unknown word "{}" in its condition, it's skipped)", Eventname, token ) );
+            test.word = token;
         }
     }
+    return tests;
+}
+
+void
+basic_event::event_conditions::Load( std::span<ConditionTest const> const Tests, std::string_view const Eventname ) {
+
+    for( auto const &test : Tests ) {
+        switch( test.kind ) {
+            case test_kind::trackOccupied: {
+                flags |= flags::track_busy;
+                break;
+            }
+            case test_kind::trackFree: {
+                flags |= flags::track_free;
+                break;
+            }
+            case test_kind::probability: {
+                flags |= flags::probability;
+                chance = test.probability;
+                break;
+            }
+            case test_kind::memCompare:
+            case test_kind::memCompareEx: {
+                loadMemCompare( test );
+                break;
+            }
+            default: {
+                // e.g. a name written after trackfree: the track test takes the targets of the event, never a name of its own
+                ErrorLog( std::format( R"(Bad event: "{}" has an unknown word "{}" in its condition, it's skipped)", Eventname, test.word ) );
+                break;
+            }
+        }
+    }
+}
+
+// the values a memcompare or a memcompareex compares, with the operators and the pass of a memcompareex
+void
+basic_event::event_conditions::loadMemCompare( ConditionTest const &Test ) {
+
+    auto const extended { Test.kind == test_kind::memCompareEx };
+    if( extended ) {
+        memcompare_pass = comparison_pass_from_string( Test.pass );
+    }
+    if( Test.text ) {
+        if( extended ) {
+            memcompare_text_operator = comparison_operator_from_string( Test.textOperator );
+        }
+        memcompare_text = *Test.text;
+        flags |= flags::text;
+    }
+    if( Test.value1.has_value() ) {
+        if( extended ) {
+            memcompare_value1_operator = comparison_operator_from_string( Test.value1Operator );
+        }
+        memcompare_value1 = *Test.value1;
+        flags |= flags::value1;
+    }
+    if( Test.value2.has_value() ) {
+        if( extended ) {
+            memcompare_value2_operator = comparison_operator_from_string( Test.value2Operator );
+        }
+        memcompare_value2 = *Test.value2;
+        flags |= flags::value2;
+    }
+}
+
+void
+basic_event::event_conditions::deserialize( cParser &Input, std::string_view const Eventname ) {
+
+    Load( Read( Input ), Eventname );
 }
 
 // sends basic content of the class in legacy (text) format to provided stream
@@ -138,7 +202,7 @@ basic_event::event_conditions::export_as_text( std::ostream &Output ) const {
         if( ( flags & flags::probability ) != 0 ) {
             Output
                 << "probability "
-                << probability << ' ';
+                << chance << ' ';
         }
         if( ( flags & ( flags::text | flags::value1 | flags::value2 ) ) != 0 ) {
             // NOTE: export doesn't preserve original memcompare condition, these are all upgraded to memcompareex format for simplicity

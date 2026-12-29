@@ -30,6 +30,8 @@ namespace world_source_prefab_records {
 struct Body {
 	std::vector<world_source_prefab::Declaration> parameters;
 	std::vector<world_source_record::Piece> pieces;
+	// that of the definition (world_source_prefab::Definition::category), which an edited body keeps
+	std::optional<budget_category::Category> category{};
 
 	friend bool operator==(Body const &, Body const &) = default;
 };
@@ -38,6 +40,30 @@ struct Body {
 // statement of the record with any value as it reads the template (a parameter in a number reads as one); the rest text. its
 // parameters: those declared, or else (p1) to (pN) with no name, their types from the fields their slots are in
 Body MakeBody(world_source_prefab::Definition const &definition);
+// the body packed as the definition of version 8 holds it (world_source_prefab::Definition::body): its pieces, each a text or a record
+// with its line ends, and back (the reason why it can't be read, empty on success)
+std::string PackBody(Body const &body);
+std::string UnpackBody(std::string_view packed, std::vector<world_source_record::Piece> &pieces);
+// whether no statement of the body is text: its text is white space and comments, as the parser reads it
+bool Complete(Body const &body);
+// the definition of a text made one of records (version 8), without the text, where its body is complete: true where it is. its name
+// stays the one of its text
+bool ToRecords(world_source_prefab::Definition &definition);
+// what ToRecords() made since the census was taken last: the records of the templates, the statements which stay text, and how many
+// definitions are of records and how many keep their text
+struct TemplateCensus {
+	struct Definitions {
+		std::size_t records{0};
+		std::size_t text{0};
+	};
+	world_source_record::Census records;
+	Definitions definitions;
+};
+TemplateCensus TakeTemplateCensus();
+// the body of a definition: read from its records, or made of its text (MakeBody())
+Body BodyOf(world_source_prefab::Definition const &definition);
+// the text of the template of a definition: its bytes, or the text of its records
+std::string TextOf(world_source_prefab::Definition const &definition);
 // the type of a parameter by the fields of the records it is a slot of: a number, a text, the kind of object a name names; any where
 // the fields don't agree, or it is in the text only
 world_source_prefab::ParameterType InferredType(Body const &body, std::uint32_t number);
@@ -47,6 +73,9 @@ world_source_prefab::ParameterType InferredType(Body const &body, std::uint32_t 
 std::string Instantiate(Body const &body, std::vector<std::string> const &values);
 // the bytes of the template of the body: the records with their slots as (pN), the text as it is
 std::string TemplateBytes(Body const &body);
+// the record of a statement of a template, made with its parameters as sentinels (world_source_record::SentinelWord()), with the
+// sentinels made slots as MakeBody() makes them; false where a parameter stands where its field holds none
+bool SlotsOfRecord(world_source_record::Record &record);
 // the definition of an edited body: of its bytes, its nested templates given by the maker, with its declared parameters; the reason
 // why it can't be made otherwise
 std::string MakeEdited(Body const &body, world_source_prefab::DefinitionMaker nested, world_source_prefab::Definition &result);

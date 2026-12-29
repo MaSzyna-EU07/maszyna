@@ -89,12 +89,25 @@ private:
 		std::string folder;
 		world_source::package package;
 	};
-	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there)
+	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there). whole: the folder
+	// of a package written whole into the newest version, whose every file the snapshot holds, a file it doesn't hold being one the
+	// write made
 	struct Snapshot {
 		std::size_t place{0};
 		world_source::package package;
 		std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> files;
+		std::filesystem::path whole{};
 	};
+	// what Write() is to store: the packages by their place in m_packages, with the regions changed, the texts taken by the names of
+	// their files, and the text of the scenario held (none: it isn't among them)
+	struct Edits {
+		std::map<std::size_t, std::pair<world_source::package, std::set<std::pair<bool, std::uint64_t>>>> packages;
+		std::vector<std::pair<std::string, std::string const *>> saved;
+		std::string const *scenario{nullptr};
+	};
+	// takes the texts of the files into the packages which hold them. returns the empty string on success, the reason of the failure
+	// otherwise
+	std::string takeTexts(std::vector<std::pair<std::string, std::string>> const &texts, Edits &edits) const;
 	// the place in m_packages of the package which holds the file, by its name relative to the folder of the sceneries; none
 	std::size_t holder(std::string_view name) const;
 	// writes the package at the place with its runs changed (the regions: changed), its snapshot into snapshots first. returns the empty
@@ -111,6 +124,8 @@ private:
 	// the files and the packages of the snapshots back as they were, the last first. returns the empty string on success, the files
 	// which couldn't be put back otherwise
 	std::string restore(std::vector<Snapshot> &snapshots);
+	// the same after a failure of a write: the failure, with the files which couldn't be put back
+	std::string undone(std::string const &failure, std::vector<Snapshot> &snapshots);
 
 	std::string m_sceneryFolder;
 	// the scenario held through its stored scenario (OpenScenario()), relative to the folder of the sceneries; empty if none

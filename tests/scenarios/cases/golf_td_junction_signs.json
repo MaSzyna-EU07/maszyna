@@ -1,0 +1,34 @@
+{
+  "description": "A car on a side road with a stop sign halts at a junction with signs, though nobody comes, then drives on.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_lights.scn",
+  "vars": {
+    "control": "signs priority 1 main priority 2 stop priority 3 main priority 4 stop",
+    "trainsets": [
+      "trainset none autotest_road_b:f1 20.0 40.0",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 60,
+  "expect": "timeout",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 0.8,
+      "min_distance": 145,
+      "max_distance": 172
+    },
+    {
+      "type": "distance",
+      "min": 200
+    }
+  ]
+}

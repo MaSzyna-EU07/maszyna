@@ -3,6 +3,7 @@
 
 void gl::pbo::request_read(int x, int y, int lx, int ly, int pixsize, GLenum format, GLenum type)
 {
+    using enum targets;
     int s = lx * ly * pixsize;
     if (s != size)
         allocate(PIXEL_PACK_BUFFER, s, GL_STREAM_DRAW);
@@ -18,19 +19,18 @@ void gl::pbo::request_read(int x, int y, int lx, int ly, int pixsize, GLenum for
     sync.emplace();
 }
 
-bool gl::pbo::read_data(int lx, int ly, void *data, int pixsize)
+bool gl::pbo::read_bytes(std::span<std::byte> data)
 {
     is_busy();
 
     if (!data_ready)
         return false;
 
-    int s = lx * ly * pixsize;
-    if (s != size)
+    if (std::ssize(data) != size)
         return false;
 
-    download(PIXEL_PACK_BUFFER, data, 0, s);
-    unbind(PIXEL_PACK_BUFFER);
+    download(targets::PIXEL_PACK_BUFFER, data.data(), 0, size);
+    unbind(targets::PIXEL_PACK_BUFFER);
     data_ready = false;
 
     return true;

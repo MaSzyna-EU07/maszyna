@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <glm/glm.hpp>
@@ -61,7 +62,8 @@ class editor_road
 		std::vector<std::pair<roadpoint_node *, roadpoint_node::state>> points; // crossings and traffic points with what they were like before
 		std::vector<roadpoint_node *> points_created;
 		std::vector<roadpoint_node *> points_removed;
-		// only the looks of the pieces were changed, their lanes weren't: it's taken back the same way, with the lanes left alone
+		// only the looks of the pieces were changed, their lanes weren't: it's taken back the same way, with the lanes left alone,
+		// but for the paths of the buses when a bay changed, see apply_look()
 		bool look_only{false};
 
 		bool empty() const
@@ -92,11 +94,18 @@ class editor_road
 	static std::vector<road_node *> create(std::vector<road_node::state> const &States);
 	// replaces definitions of the pieces and makes their lanes and geometry anew
 	static void apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
+	// true if the piece has other ways for the buses through its bays with the State, so a change to it can't be made with vehicles on it
+	static bool moves_bus_paths(road_node const &Road, road_node::state const &State);
 	// true if what's standing along specified piece can be changed: unlike can_edit() it doesn't mind vehicles on the road,
 	// as their lanes stay. optionally explains why it can't
 	static bool can_restyle(road_node const &Road, std::string *Reason = nullptr);
-	// replaces definitions of the pieces which differ from the present ones in nothing the lanes are made of (the barriers),
-	// and makes their geometry anew. the lanes, what they're joined with and what holds on to them are left alone
+	// the road a bay for the buses of specified piece would get into, with the kerb, the sidewalk or the shoulder beside the bay and
+	// with its shelter; what's beside that road counts too. Shelter: how far from the edge of the bay the shelter gets, 0 without one.
+	// nullptr if there's none
+	static road_node const *beside_busbay(road_node const &Road, road_busbay::entry const &Bay, double Shelter);
+	// replaces definitions of the pieces which differ from the present ones in nothing the lanes are made of (the barriers, the bridges),
+	// and makes their geometry anew. the lanes, what they're joined with and what holds on to them are left alone. a change of the bays
+	// is made this way too: the lanes are made anew then, but only where the ways of the buses change, see moves_bus_paths()
 	static void apply_look(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
 	// replaces definitions of the junctions, and makes their geometry and the ways through them anew
 	static void apply(std::vector<std::pair<junction_node *, junction_node::state>> const &Changes);
@@ -131,9 +140,10 @@ class editor_road
 	// the pieces which make a single road together with specified one, in no particular order
 	static std::vector<road_node *> chain(road_node &Road);
 	// the piece under specified point, or within specified distance from it
-	static road_node *nearest(glm::dvec3 const &Point, double const Margin);
+	// Storey: how far over or under the point it may be
+	static road_node *nearest(glm::dvec3 const &Point, double const Margin, double const Storey = 3.0);
 	// the junction specified point lies on
-	static junction_node *nearest_junction(glm::dvec3 const &Point);
+	static junction_node *nearest_junction(glm::dvec3 const &Point, double const Storey = 3.0);
 	// the point where pieces meet or end which is nearest to specified one, within specified distance from it. returns: false if there's none
 	static bool nearest_joint(glm::dvec3 const &Point, double const Radius, glm::dvec3 &Joint);
 	// Visit called for the ends of every piece, a point where several meet as many times (no search for the repeated ones)
@@ -146,9 +156,13 @@ class editor_road
 	// a junction gets its arm made for the lanes the piece has now, a neighbouring piece with the same lanes is made as wide
 	// as the piece where they meet, and one with other lanes is led to the lanes of the piece: its end, or the whole of it if it's short,
 	// becomes a piece which gains or loses lanes along the way. what gets done is added to Record, what couldn't be done to Notes
-	static void settle(road_node &Road, record &Record, std::string &Notes);
+	static void settle(road_node const &Road, record &Record, std::string &Notes);
 	// width shared by all lanes of the road at specified value of the curve parameter of its axis. returns: false if the lanes differ in width
 	static bool lane_width(road_node::state const &State, double const T, float &Width);
+	// sets what tells the drivers at a junction who goes first, with all it needs: without signs it's what was set for each road; with them
+	// or with the lights the main road through the junction gets it, unless the right of way is given already, and the lights get
+	// their stop lines. which roads have the green light together is worked out by the junction itself
+	static void regulate(junction_node::state &Junction, junction_node::traffic_control Control);
 	// lays out a junction for a road leaving the side of specified piece at specified value of the curve parameter of its axis.
 	// Direction: the way the road leaves; Incoming, Outgoing: lanes of that road leading into the junction and out of it;
 	// Type: what that road is made of, which sets how sharp an angle it can leave at.
@@ -161,6 +175,14 @@ class editor_road
 	// makes the junction laid out for a branch, or gives the existing one its new arm, and cuts the roads to fit. what it does is added to Record.
 	// returns: the junction
 	static junction_node *carry_out(branch const &Branch, record &Record);
+	// another road the point is on, or on what's built beside it; nullptr if there's none
+	static road_node const *occupying(glm::dvec3 const &Point, road_node const &Except);
+	// distance from the start of the axis to the point of it for a value of the curve parameter
+	static double station(road_node::state const &State, double T);
+	// gives the roads which got attached to a junction the speed limit they have there, unless theirs is lower: the ones at the junctions
+	// Record says were made, and of the ones it says were made these at any junction. a long piece is cut, so that only its last metres
+	// get the limit. what it does is added to Record
+	static void slow_attached(record &Record);
 	// value of the curve parameter for the point of the axis nearest to specified point
 	static double nearest_parameter(road_node::state const &State, glm::dvec3 const &Point);
 	// end of a road with nothing attached, within specified distance from specified point; optionally arms of junctions too
@@ -187,7 +209,7 @@ class editor_road
 	// lays out the pieces of a roundabout: a one-way road going around specified point, to the left of the traffic.
 	// Radius: of the axis of that road; Layout: what the road is like. the lanes it has along its axis are the ones the roundabout gets.
 	// Island: what the middle is covered with, "none" to leave the ground showing
-	static std::vector<road_node::state> roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string const &Island);
+	static std::vector<road_node::state> roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string_view Island);
 	// the tool of the road window (0 select, 1 build, 2 place) Esc leaves. while a road is being drawn, or led out of the side of
 	// a road or a junction, or the selected points are dragged up or down, the tool in use stays and Esc gives that up; with
 	// nothing going on Esc goes back to the selection
@@ -201,4 +223,6 @@ class editor_road
 	template <class Change_>
 	static void refresh(std::vector<road_node *> const &Roads, std::vector<junction_node *> const &Junctions, Change_ Change);
 	static std::vector<road_node *> neighbours(road_node const &Road);
+	// takes down the paths made for the joints of the roads and junctions listed and of those next to them, and adds these to the ones done already
+	static void take_down_joints(std::vector<road_node *> const &Roads, std::vector<junction_node *> const &Junctions, std::vector<road_node *> &Affected, std::vector<junction_node *> &Crossings);
 };

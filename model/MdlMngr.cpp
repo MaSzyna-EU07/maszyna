@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
+#include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include <format>
@@ -25,7 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "application/modelview.h"
 
-// wczytanie modelu do kontenerka
+// loads a model into the container
 TModel3d *
 TMdlContainer::LoadModel(std::string const &Name, bool const Dynamic, bool const Streamable) { 
 
@@ -68,7 +69,28 @@ TModelsManager::memory() {
     return result;
 }
 
-// wczytanie modelu do tablicy
+void
+TModelsManager::release() {
+
+    std::vector<TSubModel *> pending;
+    for( auto const &[ name, index ] : m_modelsmap ) {
+        auto const *model { m_models[ index ].Model.get() };
+        if( model == nullptr ) { continue; }
+        pending.assign( 1, model->Root );
+        while( false == pending.empty() ) {
+            auto *submodel { pending.back() };
+            pending.pop_back();
+            if( submodel == nullptr ) { continue; }
+            GfxRenderer->Release_Material( submodel->GetMaterial() );
+            pending.push_back( submodel->ChildGet() );
+            pending.push_back( submodel->NextGet() );
+        }
+        GfxRenderer->ClearBank( model->m_geometrybank );
+    }
+    m_modelsmap.clear();
+}
+
+// loads a model into the table
 TModel3d *
 TModelsManager::LoadModel(std::string const &Name, std::string const &virtualName, bool dynamic, bool const Streamable) {
     // the model a crash in the loading happened on, for the crash report
@@ -86,33 +108,50 @@ TModelsManager::LoadModel(std::string const &Name, std::string const &virtualNam
 }
 
 TModel3d *
+TModelsManager::KeepGenerated(std::string const &Name, function_ref<std::string()> const MakeText) {
+    if( auto const [found, model] { find_in_databank( Name ) }; found ) {
+        return model;
+    }
+    m_models.emplace_back();
+    auto &container { m_models.back() };
+    container.Model = std::make_shared<TModel3d>();
+    if( false == container.Model->LoadFromText( Name, MakeText() ) ) {
+        m_models.pop_back();
+        return nullptr;
+    }
+    container.m_name = Name;
+    m_modelsmap.try_emplace( Name, m_models.size() - 1 );
+    return container.Model.get();
+}
+
+TModel3d *
 TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const Logerrors, int uid, bool const Streamable )
-{ // model może być we wpisie "node...model" albo "node...dynamic", a także być dodatkowym w dynamic
-    // (kabina, wnętrze, ładunek)
-    // dla "node...dynamic" mamy podaną ścieżkę w "\dynamic\" i musi być co najmniej 1 poziom, zwkle
-    // są 2
-    // dla "node...model" może być typowy model statyczny ze ścieżką, domyślnie w "\scenery\" albo
+{ // the model can be in an entry "node...model" or "node...dynamic", or be an additional one of a dynamic
+    // (cab, interior, load)
+    // "node...dynamic" gives the path in "\dynamic\", with at least 1 level, usually
+    // there are 2
+    // "node...model" can be a typical static model with a path, by default in "\scenery\" or
     // "\models"
-    // albo może być model z "\dynamic\", jeśli potrzebujemy wstawić auto czy wagon nieruchomo
-    // - ze ścieżki z której jest wywołany, np. dir="scenery\bud\" albo dir="dynamic\pkp\st44_v1\"
+    // or a model from "\dynamic\", to put a car or a coach which doesn't move
+    // - with the path it is called from, e.g. dir="scenery\bud\" or dir="dynamic\pkp\st44_v1\"
     // plus name="model.t3d"
-    // - z domyślnej ścieżki dla modeli, np. "scenery\" albo "models\" plus name="bud\dombale.t3d"
+    // - with the default path of the models, e.g. "scenery\" or "models\" plus name="bud\dombale.t3d"
     // (dir="")
-    // - konkretnie podanej ścieżki np. name="\scenery\bud\dombale.t3d" (dir="")
-    // wywołania:
-    // - konwersja wszystkiego do E3D, podawana dokładna ścieżka, tekstury tam, gdzie plik
-    // - wczytanie kabiny, dokładna ścieżka, tekstury z katalogu modelu
-    // - wczytanie ładunku, ścieżka dokładna, tekstury z katalogu modelu
-    // - wczytanie modelu, ścieżka dokładna, tekstury z katalogu modelu
-    // - wczytanie przedsionków, ścieżka dokładna, tekstury z katalogu modelu
-    // - wczytanie uproszczonego wnętrza, ścieżka dokładna, tekstury z katalogu modelu
-    // - niebo animowane, ścieżka brana ze wpisu, tekstury nieokreślone
-    // - wczytanie modelu animowanego - Init() - sprawdzić
-    std::string const buftp { Global.asCurrentTexturePath }; // zapamiętanie aktualnej ścieżki do tekstur,
+    // - with an exact path, e.g. name="\scenery\bud\dombale.t3d" (dir="")
+    // calls:
+    // - conversion of everything to E3D, exact path, textures where the file is
+    // - cab, exact path, textures from the folder of the model
+    // - load, exact path, textures from the folder of the model
+    // - model, exact path, textures from the folder of the model
+    // - gangways, exact path, textures from the folder of the model
+    // - simplified interior, exact path, textures from the folder of the model
+    // - animated sky, path from the entry, textures not defined
+    // - animated model - Init() - to be checked
+    std::string const buftp { Global.asCurrentTexturePath }; // remember the present path of the textures,
     std::string filename { Name };
     if( false == Dynamic
      && contains(Name, '/') ) {
-        // pobieranie tekstur z katalogu, w którym jest model
+        // take the textures from the folder of the model
         // when loading vehicles the path is set by the calling routine, so we can skip it here
         if( model_view::Opened( Name ) ) {
             // the model opened from Explorer (eu07 -model), named whole: the textures of its own data first
@@ -152,7 +191,7 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
     // first load attempt, check if it's on disk
 
     if( std::string disklookup { find_on_disk( filename ) }; false == disklookup.empty() ) {
-		model = LoadModel( disklookup, disklookup + postfix, Dynamic, Streamable ); // model nie znaleziony, to wczytać
+		model = LoadModel( disklookup, disklookup + postfix, Dynamic, Streamable ); // model not found, so load it
         if( tree && ( model != nullptr ) ) {
             // the wind takes the crown beyond the bounds of the model: its instances are culled with as much to spare
             model->sway_reach( treegenx::sway_reach( *model ) );
@@ -166,8 +205,8 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
         // ...and link it with the error model slot
 		m_modelsmap.try_emplace( filename + postfix, null_handle );
     }
-    Global.asCurrentTexturePath = buftp; // odtworzenie ścieżki do tekstur
-    return model; // NULL jeśli błąd
+    Global.asCurrentTexturePath = buftp; // bring the path of the textures back
+    return model; // null after an error
 };
 
 std::pair<bool, TModel3d *>
@@ -208,12 +247,19 @@ TModelsManager::find_on_disk( std::string const &Name, bool const Ng3d ) {
         // a model may come as an .ng3d alone
         extensions.emplace_back( ".ng3d" );
     }
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for. a name with a leading
+    // separator is found among the models only
+    auto const named { data_path_safe( Name ) };
+    auto const inmodels { DataPathAllowed( paths::models + Name ) };
+    if( ( false == named ) && ( false == inmodels ) ) {
+        return {};
+    }
     for( auto const &extension : extensions ) {
 
-        if( false == FileCased( Name + extension ).empty() ) {
+        if( named && ( false == FileCased( Name + extension ).empty() ) ) {
             return Name;
         }
-        if( false == FileCased( paths::models + Name + extension ).empty() ) {
+        if( inmodels && ( false == FileCased( paths::models + Name + extension ).empty() ) ) {
             return paths::models + Name;
         }
     }

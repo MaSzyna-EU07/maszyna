@@ -1,0 +1,27 @@
+{
+  "description": "EU07 with a coach on td.scn, starting at 30 km/h: a signal at stop given by an event of an include turned by 180 degrees stands where the include puts it, and the train stops ahead of it (eu07/maszyna#599). Not turned with the include the signal was 50 m nearer, and the train passed it.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_red_signal_turned.scn",
+  "track_events": {
+    "tor1k": "event2 autotest_turned_signal"
+  },
+  "vars": {
+    "velocity": "30",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic"
+    ]
+  },
+  "duration": 120,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 10,
+      "max_distance": 155
+    }
+  ]
+}

@@ -14,8 +14,10 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "stdafx.h"
 #include "model/Model3d.h"
+#include "model/modelbox.h"
 #include "model/TreeGenXModels.h"
 #include "model/TextModelsAhead.h"
+#include "model/smokesource.h"
 #include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
@@ -29,11 +31,13 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "world/mtable.h"
 #include "scene/sn_utils.h"
 #include "utilities/wholefile.h"
+#include "utilities/parser.h"
 #include "application/modelview.h"
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cctype>
 #include <format>
 #include <span>
 #include <string_view>
@@ -83,7 +87,7 @@ TSubModel::~TSubModel()
 	}
 };
 
-void TSubModel::Name_Material(std::string const &Name)
+void TSubModel::Name_Material(std::string_view const Name)
 { // ustawienie nazwy submodelu, o
   // ile nie jest wczytany z E3D
 	if (iFlags & 0x0200)
@@ -105,12 +109,12 @@ void TSubModel::FetchMaterial(std::string const &Name)
 	{
 		const IMaterial *mat = GfxRenderer->Material(m_material);
 		// and same thing with selfillum
-		if (mat->GetSelfillum())
+		if (mat->GetSelfillum().has_value())
 			fLight = *mat->GetSelfillum();
 	}
 }
 
-void TSubModel::Name(std::string const &Name)
+void TSubModel::Name(std::string_view const Name)
 { // ustawienie nazwy submodelu, o ile
   // nie jest wczytany z E3D
 	if (iFlags & 0x0200)
@@ -149,7 +153,7 @@ std::optional<glm::vec3> TSubModel::GetDiffuse(float Includesiblings)
 			return glm::vec3(f4Diffuse);
 	}
 
-	if (Includesiblings)
+	if (Includesiblings != 0.0f)
 	{
 		auto sibling = this;
 		while ((sibling = sibling->Next))
@@ -223,29 +227,18 @@ void TSubModel::SetSelfIllum(float const Threshold, bool const Includechildren, 
 	}
 }
 
-int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices) const
-{ // szukanie punktu stycznego do (pt), zwraca numer wierzchołka, a nie trójkąta
-	int facecount = m_geometry.vertex_count / 3;
-	for (int faceidx = Startface; faceidx < facecount; ++faceidx)
+int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, std::vector<int> const &Next, int const Vertex, unsigned int const Mask)
+{ // szukanie punktu stycznego, zwraca numer wierzchołka, a nie trójkąta
+	for (auto next{Next[Vertex]}; next >= 0; next = Next[next])
 	{
-		// pętla po trójkątach, od trójkąta (f)
-		if (Masks[faceidx] & Mask)
+		if (next / 3 != Vertex / 3 && (Masks[next / 3] & Mask) != 0)
 		{
-			// jeśli wspólna maska powierzchni
-			for (int vertexidx = 0; vertexidx < 3; ++vertexidx)
-			{
-				if (Vertices[3 * faceidx + vertexidx].position == Position)
-				{
-					return 3 * faceidx + vertexidx;
-				}
-			}
+			return next;
 		}
 	}
 	return -1; // nie znaleziono stycznego wierzchołka
 }
 
-float emm1[] = {1, 1, 1, 0};
-float emm2[] = {0, 0, 0, 1};
 
 inline void readColor(cParser &parser, glm::vec4 &color)
 {
@@ -408,7 +401,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 				}
 				else
 				{
-					ErrorLog("Bad model: non-positive hotspotpower " + std::to_string(power) + " of light \"" + pName + "\" in model \"" + parser.Name() + "\", ignored", logtype::model);
+					ErrorLog(std::format(R"(Bad model: non-positive hotspotpower {:f} of light "{}" in model "{}", ignored)", power, pName, parser.Name()), logtype::model);
 				}
 			}
 			else if (key == "radius:")
@@ -421,7 +414,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 				}
 				else
 				{
-					ErrorLog("Bad model: negative radius " + std::to_string(radius) + " of light \"" + pName + "\" in model \"" + parser.Name() + "\", ignored", logtype::model);
+					ErrorLog(std::format(R"(Bad model: negative radius {:f} of light "{}" in model "{}", ignored)", radius, pName, parser.Name()), logtype::model);
 				}
 			}
 			else if (key == "shadeself:")
@@ -485,13 +478,8 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			FetchMaterial(m_materialname);
 			iFlags |= 0x10; // rysowane w cyklu nieprzezroczystych
 		}
-		else if (material.find("replacableskin") != material.npos)
+		else if (material.find("replacableskin") != std::string::npos || material == "-1")
 		{ // McZapkie-060702: zmienialne skory modelu
-			m_material = -1;
-			iFlags |= Opacity < 0.999 ? 1 : 0x10; // zmienna tekstura 1
-		}
-		else if (material == "-1")
-		{
 			m_material = -1;
 			iFlags |= Opacity < 0.999 ? 1 : 0x10; // zmienna tekstura 1
 		}
@@ -642,7 +630,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 							}
 							else
 							{
-								WriteLog("Bad model: zero length normal vector specified in submodel \"" + pName + "\", vertex " + std::to_string(idx), logtype::model);
+								WriteLog(std::format("Bad model: zero length normal vector specified in submodel \"{}\", vertex {}", pName, idx), logtype::model);
 							}
 							wsp[idx] = idx; // wektory normalne "są już policzone"
 						}
@@ -658,22 +646,19 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 								--facecount; // o jeden trójkąt mniej
 								m_geometry.vertex_count -= 3; // czyli o 3 wierzchołki
 								idx -= 3; // wczytanie kolejnego w to miejsce
-								WriteLog("Bad model: degenerated triangle ignored in: \"" + pName + "\", vertices " + std::to_string(vertexidx - 2) + "-" + std::to_string(vertexidx), logtype::model);
+								WriteLog(std::format("Bad model: degenerated triangle ignored in: \"{}\", vertices {}-{}", pName, vertexidx - 2, vertexidx), logtype::model);
 							}
-							if (idx > 0)
+							// jeśli pierwszy trójkąt będzie zdegenerowany, to zostanie usunięty i nie ma co sprawdzać
+							// length2 is better than length for comparing because it does not require sqrt function
+							if (idx > 0 && (glm::length2(vertex->position - (vertex - 1)->position) > sq(1000.0) || glm::length2((vertex - 1)->position - (vertex - 2)->position) > sq(1000.0) ||
+							                glm::length2((vertex - 2)->position - vertex->position) > sq(1000.0)))
 							{
-								// jeśli pierwszy trójkąt będzie zdegenerowany, to zostanie usunięty i nie ma co sprawdzać
-								// length2 is better than length for comparing because it does not require sqrt function
-								if (glm::length2(vertex->position - (vertex - 1)->position) > sq(1000.0) || glm::length2((vertex - 1)->position - (vertex - 2)->position) > sq(1000.0) ||
-								    glm::length2((vertex - 2)->position - vertex->position) > sq(1000.0))
-								{
-									// jeżeli są dalej niż 2km od siebie //Ra 15-01:
-									// obiekt wstawiany nie powinien być większy niż 300m (trójkąty terenu w E3D mogą mieć 1.5km)
-									--facecount; // o jeden trójkąt mniej
-									m_geometry.vertex_count -= 3; // czyli o 3 wierzchołki
-									idx -= 3; // wczytanie kolejnego w to miejsce
-									WriteLog("Bad model: too large triangle ignored in: \"" + pName + "\"", logtype::model);
-								}
+								// jeżeli są dalej niż 2km od siebie //Ra 15-01:
+								// obiekt wstawiany nie powinien być większy niż 300m (trójkąty terenu w E3D mogą mieć 1.5km)
+								--facecount; // o jeden trójkąt mniej
+								m_geometry.vertex_count -= 3; // czyli o 3 wierzchołki
+								idx -= 3; // wczytanie kolejnego w to miejsce
+								WriteLog("Bad model: too large triangle ignored in: \"" + pName + "\"", logtype::model);
 							}
 						}
 					}
@@ -687,47 +672,48 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 						auto facenormal = glm::cross(vertex->position - (vertex + 1)->position, vertex->position - (vertex + 2)->position);
 						facenormals.emplace_back(glm::length2(facenormal) > 0.0f ? glm::normalize(facenormal) : glm::vec3());
 					}
+					auto const nextvertices{gfx::vertices_at_same_place(Vertices, m_geometry.vertex_count)};
 					glm::vec3 vertexnormal; // roboczy wektor normalny
-					for (int vertexidx = 0; vertexidx < m_geometry.vertex_count; ++vertexidx)
+					for (int targetidx = 0; targetidx < m_geometry.vertex_count; ++targetidx)
 					{
 						// pętla po wierzchołkach trójkątów
-						auto vertex{vertices + vertexidx};
-						if (wsp[vertexidx] >= 0)
+						auto vertex{vertices + targetidx};
+						if (wsp[targetidx] >= 0)
 						{
 							// jeśli już był liczony wektor normalny z użyciem tego wierzchołka to wystarczy skopiować policzony wcześniej
-							vertex->normal = (vertices + wsp[vertexidx])->normal;
+							vertex->normal = (vertices + wsp[targetidx])->normal;
 						}
 						else
 						{
 							// inaczej musimy dopiero policzyć
-							auto const faceidx = vertexidx / 3; // numer trójkąta
+							auto const faceidx = targetidx / 3; // numer trójkąta
 							vertexnormal = glm::vec3(); // liczenie zaczynamy od zera
-							auto adjacenvertextidx = vertexidx; // zaczynamy dodawanie wektorów normalnych od własnego
+							auto adjacenvertextidx = targetidx; // zaczynamy dodawanie wektorów normalnych od własnego
 							while (adjacenvertextidx >= 0)
 							{
 								// sumowanie z wektorem normalnym sąsiada (włącznie ze sobą)
 								if (glm::dot(vertexnormal, facenormals[adjacenvertextidx / 3]) > -0.99f)
 								{
-									wsp[adjacenvertextidx] = vertexidx; // informacja, że w tym wierzchołku jest już policzony wektor normalny
+									wsp[adjacenvertextidx] = targetidx; // informacja, że w tym wierzchołku jest już policzony wektor normalny
 									vertexnormal += facenormals[adjacenvertextidx / 3];
 								}
 								// i szukanie od kolejnego trójkąta
-								adjacenvertextidx = SeekFaceNormal(sg, adjacenvertextidx / 3 + 1, sg[faceidx], vertex->position, Vertices);
+								adjacenvertextidx = SeekFaceNormal(sg, nextvertices, adjacenvertextidx, sg[faceidx]);
 							}
 							// Ra 15-01: należało by jeszcze uwzględnić skalowanie wprowadzane przez transformy, aby normalne po przeskalowaniu były jednostkowe
 							if (glm::length2(vertexnormal) == 0.0f)
 							{
 								WriteLog("Bad model: zero length normal vector generated for sub-model \"" + pName + "\"", logtype::model);
 							}
-							vertex->normal = glm::length2(vertexnormal) > 0.0f ? glm::normalize(vertexnormal) : facenormals[vertexidx / 3]; // przepisanie do wierzchołka trójkąta
+							vertex->normal = glm::length2(vertexnormal) > 0.0f ? glm::normalize(vertexnormal) : facenormals[targetidx / 3]; // przepisanie do wierzchołka trójkąta
 						}
 					}
 					Vertices.resize(m_geometry.vertex_count); // in case we had some degenerate triangles along the way
 					gfx::calculate_indices(Indices, Vertices, Userdata, transformscalestack);
 					gfx::calculate_tangents(Vertices, Indices, GL_TRIANGLES);
 					// update values potentially changed by indexing
-					m_geometry.index_count = Indices.size();
-					m_geometry.vertex_count = Vertices.size();
+					m_geometry.index_count = static_cast<int>(Indices.size());
+					m_geometry.vertex_count = static_cast<int>(Vertices.size());
 				}
 				if (has_userdata)
 				{
@@ -756,10 +742,9 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		parser.getTokens(2, false);
 		parser >> skipped >> m_geometry.vertex_count;
 		Vertices.resize(m_geometry.vertex_count);
-		int idx;
 		unsigned int color;
 		auto vertices{std::begin(Vertices)};
-		for (idx = 0; idx < m_geometry.vertex_count; ++idx)
+		for (int idx = 0; idx < m_geometry.vertex_count; ++idx)
 		{
 			if (idx % 3 == 0)
 			{
@@ -812,36 +797,33 @@ void TSubModel::InitialRotate(bool doit)
 			// potomnych nie obracamy już, tylko ewentualnie optymalizujemy
 			Child->InitialRotate(false);
 		}
-		else if (Global.iConvertModels & 2)
-		{
-			// optymalizacja jest opcjonalna
-			if ((iFlags & 0xC000) == 0x8000 // o ile nie ma animacji
-			    && false == is_emitter()) // don't optimize smoke emitter attachment points
-			{ // jak nie ma potomnych, można wymnożyć przez transform i wyjedynkować go
-				float4x4 *mat = GetMatrix(); // transform submodelu
-				if (false == Vertices.empty())
+		else if ((Global.iConvertModels & 2) // optymalizacja jest opcjonalna
+		         && (iFlags & 0xC000) == 0x8000 // o ile nie ma animacji
+		         && false == is_emitter()) // don't optimize smoke emitter attachment points
+		{ // jak nie ma potomnych, można wymnożyć przez transform i wyjedynkować go
+			float4x4 *mat = GetMatrix(); // transform submodelu
+			if (false == Vertices.empty())
+			{
+				for (auto &vertex : Vertices)
 				{
+					vertex.position = *mat * vertex.position;
+				}
+				// zerujemy przesunięcie przed obracaniem normalnych
+				(*mat)(3)[2] = 0.0;
+				(*mat)(3)[1] = (*mat)(3)[2];
+				(*mat)(3)[0] = (*mat)(3)[1];
+				if (eType != TP_STARS)
+				{
+					// gwiazdki mają kolory zamiast normalnych, to ich wtedy nie ruszamy
 					for (auto &vertex : Vertices)
 					{
-						vertex.position = *mat * vertex.position;
-					}
-					// zerujemy przesunięcie przed obracaniem normalnych
-					(*mat)(3)[2] = 0.0;
-					(*mat)(3)[1] = (*mat)(3)[2];
-					(*mat)(3)[0] = (*mat)(3)[1];
-					if (eType != TP_STARS)
-					{
-						// gwiazdki mają kolory zamiast normalnych, to ich wtedy nie ruszamy
-						for (auto &vertex : Vertices)
-						{
-							vertex.normal = *mat * vertex.normal;
-							vertex.tangent.xyz = *mat * vertex.tangent.xyz;
-						}
+						vertex.normal = *mat * vertex.normal;
+						vertex.tangent.xyz = *mat * vertex.tangent.xyz;
 					}
 				}
-				mat->Identity(); // jedynkowanie transformu po przeliczeniu wierzchołków
-				iFlags &= ~0x8000; // transform jedynkowy
 			}
+			mat->Identity(); // jedynkowanie transformu po przeliczeniu wierzchołków
+			iFlags &= ~0x8000; // transform jedynkowy
 		}
 	}
 	else // jak jest jednostkowy i nie ma animacji
@@ -998,9 +980,7 @@ std::tuple<TSubModel *, bool> TSubModel::find_replacable4()
 void TSubModel::find_smoke_sources(nameoffset_sequence &Sourcelist) const
 {
 
-	auto const name{ToLower(pName)};
-
-	if (eType == TP_ROTATOR && pName.find("smokesource_") == 0)
+	if (is_emitter())
 	{
 		Sourcelist.emplace_back(pName, offset());
 	}
@@ -1058,9 +1038,8 @@ uint32_t TSubModel::FlagsCheck()
 	uint32_t i = 0;
 	if (Child)
 	{ // Child jest renderowany po danym submodelu
-		if (Child->m_material) // o ile ma teksturę
-			if (Child->m_material != m_material) // i jest ona inna niż rodzica
-				Child->iFlags |= 0x80; // to trzeba sprawdzać, jak z teksturami jest
+		if (Child->m_material && Child->m_material != m_material) // o ile ma teksturę i jest ona inna niż rodzica
+			Child->iFlags |= 0x80; // to trzeba sprawdzać, jak z teksturami jest
 		i = Child->FlagsCheck();
 		iFlags |= 0x00FF0000 & (i << 16 | i | i >> 8); // potomny, rodzeństwo i dzieci
 		if (eType == TP_TEXT)
@@ -1077,9 +1056,9 @@ uint32_t TSubModel::FlagsCheck()
 	if (Next)
 	{ // Next jest renderowany po danym submodelu (kolejność odwrócona
 	  // po wczytaniu T3D)
-		if (m_material) // o ile dany ma teksturę
-			if (m_material != Next->m_material || i & 0x00800000) // a ma inną albo dzieci zmieniają
-				iFlags |= 0x80; // to dany submodel musi sobie ją ustawiać
+		if (m_material // o ile dany ma teksturę
+		    && (m_material != Next->m_material || i & 0x00800000)) // a ma inną albo dzieci zmieniają
+			iFlags |= 0x80; // to dany submodel musi sobie ją ustawiać
 		i = Next->FlagsCheck();
 		iFlags |= 0xFF000000 & (i << 24 | i << 8 | i); // następny, kolejne i ich dzieci
 		                                                     // tekstury nie ustawiamy tylko wtedy, gdy jest taka sama jak Next i jego
@@ -1143,24 +1122,31 @@ void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 
 struct ToLower
 {
-	char operator()(char input)
+	char operator()(char input) const
 	{
-		return tolower(input);
+		return static_cast<char>(tolower(input));
 	}
 };
+
+namespace
+{
+// the names the same letter for letter, in any case as ::tolower() takes it when Anycase: what comparing the names put in lowercase
+// gave, without a copy of each name for each submodel of the model looked through
+bool sameName(std::string_view const Name, std::string_view const Search, bool const Anycase)
+{
+	if (Name.size() != Search.size())
+		return false;
+	if (false == Anycase)
+		return Name == Search;
+	return std::ranges::equal(Name, Search, [](char const Left, char const Right) { return static_cast<char>(::tolower(Left)) == static_cast<char>(::tolower(Right)); });
+}
+} // namespace
 
 TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 {
 	TSubModel *result;
-	std::string search_lc = search;
-	if (i)
-		std::ranges::transform(search_lc, search_lc.begin(), ::tolower);
-	std::string pName_lc = pName;
-	if (i)
-		std::ranges::transform(pName_lc, pName_lc.begin(), ::tolower);
-	if (pName.size() && search.size())
-		if (pName_lc == search_lc)
-			return this;
+	if (pName.size() && search.size() && sameName(pName, search, i))
+		return this;
 	if (Next)
 	{
 		result = Next->GetFromName(search);
@@ -1185,19 +1171,20 @@ void TSubModel::RaAnimation(TAnimType a)
 
 void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 { // wykonanie animacji niezależnie od renderowania
+	using enum TAnimType;
 	switch (a)
 	{ // korekcja położenia, jeśli submodel jest animowany
-	case TAnimType::at_Translate: // Ra: było "true"
+	case at_Translate: // Ra: było "true"
 		if (iAnimOwner != iInstance)
 			break; // cudza animacja
 		m = glm::translate(m, glm::vec3(v_TransVector.x, v_TransVector.y, v_TransVector.z));
 		break;
-	case TAnimType::at_Rotate: // Ra: było "true"
+	case at_Rotate: // Ra: było "true"
 		if (iAnimOwner != iInstance)
 			break; // cudza animacja
 		m = glm::rotate(m, glm::radians(f_Angle), glm::vec3(v_RotateAxis.x, v_RotateAxis.y, v_RotateAxis.z));
 		break;
-	case TAnimType::at_RotateXYZ:
+	case at_RotateXYZ:
 		if (iAnimOwner != iInstance)
 			break; // cudza animacja
 		m = glm::translate(m, glm::vec3(v_TransVector.x, v_TransVector.y, v_TransVector.z));
@@ -1205,31 +1192,31 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		m = glm::rotate(m, glm::radians(v_Angles.y), glm::vec3(0.0f, 1.0f, 0.0f));
 		m = glm::rotate(m, glm::radians(v_Angles.z), glm::vec3(0.0f, 0.0f, 1.0f));
 		break;
-	case TAnimType::at_SecondsJump: // sekundy z przeskokiem
+	case at_SecondsJump: // sekundy z przeskokiem
 		m = glm::rotate(m, glm::radians(simulation::Time.data().wSecond * 6.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_MinutesJump: // minuty z przeskokiem
+	case at_MinutesJump: // minuty z przeskokiem
 		m = glm::rotate(m, glm::radians(simulation::Time.data().wMinute * 6.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_HoursJump: // godziny skokowo 12h/360°
+	case at_HoursJump: // godziny skokowo 12h/360°
 		m = glm::rotate(m, glm::radians(simulation::Time.data().wHour * 30.0f * 0.5f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_Hours24Jump: // godziny skokowo 24h/360°
+	case at_Hours24Jump: // godziny skokowo 24h/360°
 		m = glm::rotate(m, glm::radians(simulation::Time.data().wHour * 15.0f * 0.25f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_Seconds: // sekundy płynnie
+	case at_Seconds: // sekundy płynnie
 		m = glm::rotate(m, glm::radians((float)simulation::Time.second() * 6.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_Minutes: // minuty płynnie
+	case at_Minutes: // minuty płynnie
 		m = glm::rotate(m, glm::radians(simulation::Time.data().wMinute * 6.0f + (float)simulation::Time.second() * 0.1f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_Hours: // godziny płynnie 12h/360°
+	case at_Hours: // godziny płynnie 12h/360°
 		m = glm::rotate(m, glm::radians(2.0f * (float)Global.fTimeAngleDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_Hours24: // godziny płynnie 24h/360°
+	case at_Hours24: // godziny płynnie 24h/360°
 		m = glm::rotate(m, glm::radians((float)Global.fTimeAngleDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_Billboard: // obrót w pionie do kamery
+	case at_Billboard: // obrót w pionie do kamery
 	{
 		glm::mat4 mat = glm::make_mat4(OpenGLMatrices.data_array(GL_MODELVIEW));
 		auto gdzie = float3(mat[3][0], mat[3][1], mat[3][2]); // początek układu współrzędnych submodelu względem kamery
@@ -1238,31 +1225,28 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		m = glm::rotate(m, (float)atan2(gdzie.x, gdzie.z), glm::vec3(0.0f, 1.0f, 0.0f)); // jedynie obracamy w pionie o kąt
 	}
 	break;
-	case TAnimType::at_Wind: // ruch pod wpływem wiatru (wiatr będziemy liczyć potem...)
+	case at_Wind: // ruch pod wpływem wiatru (wiatr będziemy liczyć potem...)
 		m = glm::rotate(m, glm::radians(1.5f * (float)sin(std::numbers::pi * simulation::Time.second() / 6.0)), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_Sky: // animacja nieba
+	case at_Sky: // animacja nieba
 		m = glm::rotate(m, glm::radians((float)Global.fLatitudeDeg), glm::vec3(0.0f, 1.0f, 0.0f)); // ustawienie osi OY na północ
 		m = glm::rotate(m, glm::radians((float)-fmod(Global.fTimeAngleDeg, 360.0)), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
-	case TAnimType::at_Clip:
+	case at_Clip:
 		if (iAnimOwner != iInstance)
 			break; // cudza animacja
 		m *= m_clipanimation;
 		break;
-	case TAnimType::at_DigiClk: // animacja zegara cyfrowego
+	case at_DigiClk: // animacja zegara cyfrowego
 	{ // ustawienie animacji w submodelach potomnych
 		TSubModel *sm = ChildGet();
 		do
 		{ // pętla po submodelach potomnych i obracanie ich o kąt zależy od czasu
-			if (sm->pName.size())
+			// musi mieć niepustą nazwę
+			if (sm->pName.size() && sm->pName[0] >= '0' && sm->pName[0] <= '5')
 			{
-				// musi mieć niepustą nazwę
-				if (sm->pName[0] >= '0' && sm->pName[0] <= '5')
-				{
-					// zegarek ma 6 cyfr maksymalnie
-					sm->SetRotate(float3(0, 1, 0), -Global.fClockAngleDeg[sm->pName[0] - '0']);
-				}
+				// zegarek ma 6 cyfr maksymalnie
+				sm->SetRotate(float3(0, 1, 0), -Global.fClockAngleDeg[sm->pName[0] - '0']);
 			}
 			sm = sm->NextGet();
 		} while (sm);
@@ -1273,7 +1257,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	}
 	if (mAnimMatrix) // można by to dać np. do at_Translate
 	{
-		m *= glm::make_mat4(mAnimMatrix->e);
+		m *= glm::make_mat4(mAnimMatrix->readArray());
 		mAnimMatrix.reset(); // jak animator będzie potrzebował, to ustawi ponownie
 	}
 };
@@ -1366,6 +1350,14 @@ void TSubModel::serialize_geometry(std::ostream &Output, bool const Packed, bool
 	}
 };
 
+// the bytes the index of a mesh of so many indices takes
+static int indexBytes(std::size_t const Count)
+{
+	if (Count >= 1 << 16)
+		return 4;
+	return Count >= 1 << 8 ? 2 : 1;
+}
+
 int TSubModel::index_size() const
 {
 
@@ -1376,8 +1368,7 @@ int TSubModel::index_size() const
 	}
 	if (size < 4 && m_geometry.handle != null_handle)
 	{
-		auto const indexcount{GfxRenderer->Indices(m_geometry.handle).size()};
-		size = std::max(size, indexcount >= 1 << 16 ? 4 : indexcount >= 1 << 8 ? 2 : 1);
+		size = std::max(size, indexBytes(GfxRenderer->Indices(m_geometry.handle).size()));
 	}
 	if (size < 4 && Next)
 	{
@@ -1433,6 +1424,24 @@ void TSubModel::serialize_indices(std::ostream &Output, int const Size) const
 	}
 };
 
+void TSubModel::make_levels(gfx::geometrybank_handle const &Bank)
+{
+	if ((Global.gfx_models_simplify <= 0.f) || (eType != GL_TRIANGLES) || (m_skin != nullptr) || (m_geometry.handle == null_handle) || (false == GfxRenderer->UserData(m_geometry.handle).empty()))
+		return;
+	// the errors are in metres, the mesh in the units its transforms scale
+	auto scale{1.f};
+	for (auto const *submodel{this}; submodel != nullptr; submodel = submodel->Parent)
+	{
+		if (submodel->fMatrix == nullptr)
+			continue;
+		glm::mat3 const axes{glm::make_mat4(submodel->fMatrix->readArray())};
+		scale *= std::max({glm::length(axes[0]), glm::length(axes[1]), glm::length(axes[2])});
+	}
+	gfx::userdata_array nouserdata;
+	for (auto &level : gfx::MakeMeshLevels(GfxRenderer->Vertices(m_geometry.handle), GfxRenderer->Indices(m_geometry.handle), scale))
+		m_levels.emplace_back(level.error, GfxRenderer->Insert(level.indices, level.vertices, nouserdata, Bank, GL_TRIANGLES));
+}
+
 void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoffset, gfx::geometrybank_handle const &Bank)
 {
 
@@ -1453,6 +1462,7 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 		// conveniently all relevant custom node types use GL_POINTS, or we'd have to determine the type on individual basis
 		auto type = eType < TP_ROTATOR ? eType : GL_POINTS;
 		m_geometry.handle = GfxRenderer->Insert(Indices, Vertices, Userdata, Bank, type);
+		make_levels(Bank);
 	}
 
 	if (m_geometry.handle != 0)
@@ -1502,7 +1512,7 @@ void TSubModel::ColorsSet(glm::vec3 const &Ambient, glm::vec3 const &Diffuse, gl
 bool TSubModel::is_emitter() const
 {
 
-	return eType == TP_ROTATOR && ToLower(pName).find("smokesource_") == 0;
+	return eType == TP_ROTATOR && NamesSmokeSource(pName);
 }
 
 // pobranie transformacji względem wstawienia modelu
@@ -1658,7 +1668,7 @@ TModel3d::instance_submodels const &TModel3d::instance_parts()
 	{
 		for (std::size_t idx = 0; idx < m_instancesubmodels.lights_on.size(); ++idx)
 		{
-			auto const index{(idx < 10 ? "0" : "") + std::to_string(idx)};
+			auto const index{std::format("{:02}", idx)};
 			m_instancesubmodels.lights_on[idx] = GetFromName("Light_On" + index);
 			m_instancesubmodels.lights_off[idx] = GetFromName("Light_Off" + index);
 		}
@@ -1708,6 +1718,48 @@ nameoffset_sequence const &TModel3d::find_smoke_sources()
 	return smoke_sources();
 }
 
+gfx::position_array TSubModel::geometry_positions() const
+{
+
+	if (m_geometry.handle != null_handle)
+	{
+		return GfxRenderer->Positions(m_geometry.handle);
+	}
+	gfx::position_array positions;
+	positions.reserve(Vertices.size());
+	for (auto const &vertex : Vertices)
+	{
+		positions.push_back(vertex.position);
+	}
+	return positions;
+}
+
+void TSubModel::box(model_box &Box)
+{
+
+	if (iVisible == 0)
+	{
+		return;
+	}
+	if (eType < TP_ROTATOR)
+	{
+		auto const positions{geometry_positions()};
+		if ((positions.empty()) && (m_nodebounds != nullptr))
+		{
+			// the vertices of a streamed model may not be there: the bounds of its node will do
+			Box.add(*m_nodebounds, posed_transform());
+		}
+		else
+		{
+			Box.add(positions, posed_transform());
+		}
+	}
+	for (auto *child = Child; child != nullptr; child = child->Next)
+	{
+		child->box(Box);
+	}
+}
+
 // returns offset vector from root
 glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 {
@@ -1723,19 +1775,7 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 		// for such cases we resort to an estimate from submodel geometry
 		// TODO: do proper bounding area calculation for submodel when loading mesh and grab the centre point from it here
 		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for them
-		gfx::position_array positions;
-		if (m_geometry.handle != null_handle)
-		{
-			positions = GfxRenderer->Positions(m_geometry.handle);
-		}
-		else
-		{
-			positions.reserve(Vertices.size());
-			for (auto const &vertex : Vertices)
-			{
-				positions.push_back(vertex.position);
-			}
-		}
+		auto const positions{geometry_positions()};
 		if (false == positions.empty())
 		{
 			// transformation matrix for the submodel can still contain rotation and/or scaling,
@@ -1961,6 +2001,24 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 	}
 	return result;
 };
+
+bool TModel3d::LoadFromText(std::string const &Name, std::string const &Text)
+{
+	m_filename = Name;
+	// no binary copy is made of it
+	asBinary = "";
+	iFlags |= 0x0200; // as from a text file
+	cParser parser(Text, cParser::buffer_TEXT);
+	ParseText(parser, false);
+	Init();
+	m_lightpoints = has_light_points(Root);
+	auto const result{Root != nullptr && iSubModelsCount > 0};
+	if (false == result)
+	{
+		ErrorLog("Bad model: failed to load generated 3d model \"" + Name + "\"");
+	}
+	return result;
+}
 
 // E3D serialization
 // http://rainsted.com/pl/Format_binarny_modeli_-_E3D
@@ -2736,6 +2794,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 // the submodels read from a file (E3D or EU07M) tied together, their materials looked up and their geometry handed to the renderer
 void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 {
+	std::vector<TSubModel *> plain; // those whose vertices went to the renderer as basic_vertex
 	for (size_t i = 0; (int)i < iSubModelsCount; ++i)
 	{
 		Root[i].BinInit(Root, iSubModelsCount, Matrices.data(), Matrices.size(), &Textures, &Names, dynamic);
@@ -2787,7 +2846,17 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 		{
 			gfx::calculate_tangents(Root[i].Vertices, Root[i].Indices, type);
 		}
+		if ((Global.gfx_models_simplify > 0.f) && (type == GL_TRIANGLES))
+		{
+			gfx::OrderTriangles(Root[i].Indices, Root[i].Vertices.size());
+		}
 		Root[i].m_geometry.handle = GfxRenderer->Insert(Root[i].Indices, Root[i].Vertices, Root[i].Userdata, m_geometrybank, type);
+		plain.emplace_back(&Root[i]);
+	}
+	// once all of them know their parents, whose transforms scale them
+	for (auto *submodel : plain)
+	{
+		submodel->make_levels(m_geometrybank);
 	}
 }
 
@@ -3024,14 +3093,14 @@ void TModel3d::dropBinary()
 	m_indexcount = 0;
 }
 
-TSubModel *TModel3d::AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices)
+TSubModel *TModel3d::AppendChildFromGeometry(std::string_view const name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices)
 {
 	iFlags |= 0x0200;
 
 	auto *sm = new TSubModel();
 	sm->Parent = AddToNamed(parent.c_str(), sm);
-	sm->m_geometry.vertex_count = vertices.size();
-	sm->m_geometry.index_count = indices.size();
+	sm->m_geometry.vertex_count = static_cast<int>(vertices.size());
+	sm->m_geometry.index_count = static_cast<int>(indices.size());
 	sm->eType = GL_TRIANGLES;
 	sm->pName = name;
 	sm->m_material = GfxRenderer->Fetch_Material("colored");
@@ -3068,19 +3137,16 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 	}
 	// Ra: od wersji 334 przechylany jest cały model, a nie tylko pierwszy submodel
 	// ale bujanie kabiny nadal używa bananów :( od 393 przywrócone, ale z dodatkowym warunkiem
-	if (Global.iConvertModels & 4)
+	if ((Global.iConvertModels & 4) && dynamic && Root)
 	{ // automatyczne banany czasem psuły przechylanie kabin...
-		if (dynamic && Root)
-		{
-			if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
-			{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
-				auto *const banana{new TSubModel()}; // utworzenie pustego
-				banana->ChildAdd(Root);
-				Root = banana;
-				++iSubModelsCount;
-			}
-			Root->WillBeAnimated(); // bo z tym jest dużo problemów
+		if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
+		{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
+			auto *const banana{new TSubModel()}; // utworzenie pustego
+			banana->ChildAdd(Root);
+			Root = banana;
+			++iSubModelsCount;
 		}
+		Root->WillBeAnimated(); // bo z tym jest dużo problemów
 	}
 }
 
@@ -3162,9 +3228,9 @@ void TModel3d::ParseText(cParser &parser, bool const dynamic)
 		SubModel->Parent = GetFromName(parent);
 
 		{
-			auto const result{SubModel->Load(parser, dynamic)};
-			m_indexcount += result.first;
-			m_vertexcount += result.second;
+			auto const [indexcount, vertexcount]{SubModel->Load(parser, dynamic)};
+			m_indexcount += indexcount;
+			m_vertexcount += vertexcount;
 		}
 
 		if (SubModel->Parent == nullptr && parent != "none")

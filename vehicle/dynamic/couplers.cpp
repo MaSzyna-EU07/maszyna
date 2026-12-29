@@ -247,7 +247,7 @@ TDynamicObject::remove_coupler_adapter( VehicleEnd const Side ) {
     auto &coupler{ physics->Couplers[ Side ] };
 
     if( coupler.adapter_type == TCouplerType::NoCoupler ) { return false; }
-    // TODO: sanity check(s)
+    // GE#655: sanity check(s)
     if( coupler.Connected != nullptr ) {
         // TBD: disallow instead adapter removal if it's coupled with another vehicle?
         uncouple( Side );

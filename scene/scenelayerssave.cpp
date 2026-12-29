@@ -24,13 +24,16 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Traction.h"
 #include "world/EvLaunch.h"
 #include "world/Event.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
+#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <format>
 #include <iterator>
 #include <map>
@@ -429,7 +432,7 @@ struct node_layers::composition
 	EditTrail trail; // what of the text was carried over from the file and what was written, for save_result::edits
 
 	// text of the original file, from Begin up to End, follows
-	void copy(std::string const &Base, std::streamoff const Begin, std::streamoff const End)
+	void copy(std::string_view const Base, std::streamoff const Begin, std::streamoff const End)
 	{
 		text.append(Base, static_cast<std::size_t>(Begin), static_cast<std::size_t>(End - Begin));
 		trail.Copy(Begin, static_cast<std::size_t>(End - Begin));
@@ -1719,8 +1722,7 @@ class node_layers::save_state::FileWriter
 	bool writeTemporary(layer_handle const Output)
 	{
 		std::error_code failure;
-		auto const filepath{std::filesystem::path(layers.path(Output))};
-		if (filepath.has_parent_path())
+		if (auto const filepath{std::filesystem::path(layers.path(Output))}; filepath.has_parent_path())
 		{
 			std::filesystem::create_directories(filepath.parent_path(), failure);
 		}
@@ -1754,19 +1756,19 @@ class node_layers::save_state::FileWriter
 	// without the copy nothing is replaced
 	bool backupGround()
 	{
-		auto const now{std::time(nullptr)};
+		auto const now{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())};
 		std::tm const local{local_tm(now)};
 		auto const stamp{std::format("{:04}{:02}{:02}-{:02}{:02}{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec)};
 		for (auto const output : written)
 		{
 			std::error_code failure;
-			auto const filepath{layers.path(output)};
+			std::filesystem::path const filepath{layers.path(output)};
 			if (bool const losesground{std::ranges::any_of(layers.m_shapes, [output](shape_source const &Shape) { return Shape.erased && Shape.layer == output; })};
 			    false == losesground || false == std::filesystem::exists(filepath, failure))
 			{
 				continue;
 			}
-			auto const backup{filepath + ".bak-" + stamp + "-przed-terenem-edytora"};
+			auto const backup{layers.path(output) + ".bak-" + stamp + "-przed-terenem-edytora"};
 			if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, backup, std::filesystem::copy_options::overwrite_existing, copyerror))
 			{
 				return noBackup(output, copyerror);
@@ -1894,6 +1896,26 @@ class node_layers::save_state::FileWriter
 	std::vector<std::pair<std::string, std::string>> storebefore;
 };
 
+namespace
+{
+
+// tells whether a template, or one it includes, defines shapes or lines, which the game keeps in the binary terrain of the scenery
+bool definesTerrain(std::string const &File)
+{
+	std::set<std::string, std::less<>> const terrain{"triangles", "triangle_strip", "triangle_fan", "lines", "line_strip", "line_loop"};
+	cParser parser{File, cParser::buffer_FILE, Global.asCurrentSceneryPath, false};
+	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>())
+	{
+		if (terrain.contains(token))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+} // namespace
+
 // the last stage: the scenery files now match the scene, the bookkeeping is updated to reflect it
 class node_layers::save_state::Bookkeeping
 {
@@ -1917,9 +1939,10 @@ class node_layers::save_state::Bookkeeping
 			// from the text written, not read back from the disk
 			layers.scan(output, state.texts[output].text);
 		}
+		collectRemovedTemplates();
 		forgetChanges();
 		layers.m_shapeserased = false;
-		if (removedterrain)
+		if (removedterrain || templatesChangeTerrain())
 		{
 			removeTerrain();
 		}
@@ -1955,6 +1978,11 @@ class node_layers::save_state::Bookkeeping
 			auto &included{layers.m_instances[place.instance - 1]};
 			included.layer = Output;
 			included.span = place.span;
+			if (false == included.directive.empty() && included.file != nullptr)
+			{
+				// placed or changed in the editor
+				templates.insert(*included.file);
+			}
 			included.directive.clear();
 		}
 		for (auto const &place : Text.sites)
@@ -2008,6 +2036,26 @@ class node_layers::save_state::Bookkeeping
 		}
 		return removedterrain;
 	}
+	void collectRemovedTemplates()
+	{
+		for (auto const &included : layers.m_instances)
+		{
+			if (included.removed && false == included.dead && included.file != nullptr)
+			{
+				templates.insert(*included.file);
+			}
+		}
+	}
+	// the binary terrain doesn't know of the shapes of the templates placed, and holds the ones of those moved or removed where they were
+	bool templatesChangeTerrain() const
+	{
+		auto const files{terrainFiles()};
+		auto const present{std::ranges::any_of(files, [](std::string const &File) {
+			std::error_code failure;
+			return std::filesystem::exists(File, failure);
+		})};
+		return present && std::ranges::any_of(templates, definesTerrain);
+	}
 	// the changes are in the files, nothing awaits the save
 	void forgetChanges()
 	{
@@ -2033,8 +2081,9 @@ class node_layers::save_state::Bookkeeping
 			layers.m_sources.erase(node);
 		}
 	}
-	// binary terrain file still holds geometry of the dropped layer, have it rebuilt on the next load
-	void removeTerrain() const
+	// the binary terrain files of the scenery: the one of the unbounded world the game reads by default (world.binary), and the one
+	// of the classic square, which stands in for it where it's missing
+	std::array<std::string, 2> terrainFiles() const
 	{
 		auto terrainfile{layers.layer(rootLayer).name};
 		while (terrainfile.starts_with('$'))
@@ -2042,7 +2091,19 @@ class node_layers::save_state::Bookkeeping
 			terrainfile.erase(0, 1);
 		}
 		erase_extension(terrainfile);
-		if (std::error_code failure; std::filesystem::remove(FileOnDisk(Global.asCurrentSceneryPath + terrainfile + ".sbt"), failure))
+		terrainfile = Global.asCurrentSceneryPath + terrainfile;
+		return {FileOnDisk(terrainfile + ".unbounded.sbt"), FileOnDisk(terrainfile + ".sbt")};
+	}
+	// they still hold geometry of the dropped layer, have them rebuilt on the next load
+	void removeTerrain() const
+	{
+		auto removed{false};
+		for (auto const &file : terrainFiles())
+		{
+			std::error_code failure;
+			removed |= std::filesystem::remove(file, failure);
+		}
+		if (removed)
 		{
 			WriteLog("Scenery save: binary terrain file removed, it'll be generated again on the next load");
 		}
@@ -2050,6 +2111,7 @@ class node_layers::save_state::Bookkeeping
 
 	save_state &state;
 	node_layers &layers;
+	std::set<std::string, std::less<>> templates; // of the includes placed, changed or removed since the last save
 };
 
 bool node_layers::save_state::prepare(Statements const &Lines, node_blocks const *Blocks)

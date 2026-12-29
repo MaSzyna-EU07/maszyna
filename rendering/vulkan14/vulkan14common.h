@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <volk.h>
 
+#include <source_location>
+
 // glfw declares its vulkan functions only when the vulkan headers come before its own, and stdafx.h brings glfw in first
 extern "C" GLFWAPI VkResult glfwCreateWindowSurface(VkInstance instance, GLFWwindow *window, VkAllocationCallbacks const *allocator, VkSurfaceKHR *surface);
 extern "C" GLFWAPI void glfwInitVulkanLoader(PFN_vkGetInstanceProcAddr loader);
@@ -33,10 +35,11 @@ std::string version_string(std::uint32_t Version);
 // bytes as MiB or GiB
 std::string memory_size_string(VkDeviceSize Bytes);
 // logs a failed call and gives back false; true for VK_SUCCESS
-bool verify_result(VkResult Result, char const *Call, char const *File, int Line);
+bool verify_result(VkResult Result, char const *Call, std::source_location const &Place = std::source_location::current());
 
 // whether VK_EXT_debug_utils is on (set by vk14::instance): the names of the objects and the labels of the passes
-extern bool debug_utils_enabled;
+bool debug_utils_enabled();
+void enable_debug_utils(bool Enabled);
 // the 64 bit value of a handle, for the names of the objects
 template <typename Handle_> std::uint64_t handle_value(Handle_ Handle)
 {
@@ -63,4 +66,4 @@ void log_error(std::string const &Message);
 } // namespace vk14
 
 // true when the call succeeded; a failure is logged with the call and the place
-#define VK14_VERIFY(expr) (::vk14::verify_result((expr), #expr, __FILE__, __LINE__))
+#define VK14_VERIFY(expr) (::vk14::verify_result((expr), #expr))

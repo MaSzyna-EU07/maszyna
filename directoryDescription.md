@@ -25,7 +25,7 @@
 | rendering/ | Renderers (OpenGL 4.6 in rendering/opengl46/, Vulkan 1.4 in rendering/vulkan14/), geometry banks, particles, lights, frustum |
 | scene/ | Scene graph, scene nodes, scene editor, utilities |
 | scripting/ | Lua, Python, ladder logic, screen viewer |
-| shaders/ | GLSL shaders of the OpenGL 4.6 (ogl46/) and Vulkan 1.4 (vk14/) renderers |
+| shaders/ | GLSL shaders of the renderers: of both (common/), of the OpenGL 4.6 (ogl46/) and of the Vulkan 1.4 one (vk14/) |
 | simulation/ | Simulation state: time, environment, sounds, scenery chunks, stations, snapshots, black box, fixed step |
 | starter/ | eu07_starter: checks the system and starts the simulator, writes the minidump of a crash |
 | staticFiles/ | Files the release builds package with the executable (the Python module of the cab screens), renderer config, textures |

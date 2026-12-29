@@ -9,14 +9,16 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "tools/package/packagerecords.h"
+#include "tools/package/packageevents.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <format>
+#include <optional>
 #include <system_error>
 #include <utility>
 #include <variant>
-
 
 namespace package_tool {
 
@@ -28,6 +30,22 @@ using world_source_record::Record;
 using world_source_record::Scalar;
 using world_source_record::Value;
 
+// the placements in force until their end
+constexpr std::array<std::pair<std::string_view, std::string_view>, 2> placementPairs{{{"origin", "endorigin"}, {"scale", "endscale"}}};
+
+// which of them the record begins (true) or ends; none for any other
+std::optional<std::pair<std::size_t, bool>> pairedPlacement(Record const &record) {
+	auto const *const form{world_source_record::FormOf(record)};
+	if (form == nullptr)
+		return std::nullopt;
+	for (std::size_t place = 0; place < placementPairs.size(); ++place) {
+		auto const &[begin, end]{placementPairs[place]};
+		if (form->name == begin || form->name == end)
+			return std::pair{place, form->name == begin};
+	}
+	return std::nullopt;
+}
+
 // whether the field holds one word of a text or a name
 bool namesField(Field const &field) {
 	return (field.kind == FieldKind::text || field.kind == FieldKind::name) && false == field.list;
@@ -35,6 +53,12 @@ bool namesField(Field const &field) {
 
 std::string firstWord(Value const &value) {
 	return value.present && false == value.items.empty() ? world_source_record::Word(value.items.front()) : std::string{};
+}
+
+// the same as a name, empty for none
+std::string ownName(Value const &value) {
+	auto word{firstWord(value)};
+	return NamesNothing(word) ? std::string{} : word;
 }
 
 Scalar newScalar(Field const &field) {
@@ -145,6 +169,20 @@ std::string MendComments(std::string &comments) {
 	return {};
 }
 
+bool IsPairedPlacement(Record const &record) {
+	return pairedPlacement(record).has_value();
+}
+
+bool NamesNothing(std::string_view const word) {
+	return word.empty() || world_source_record::Lowered(word) == "none";
+}
+
+std::vector<std::pair<std::string_view, std::string>> NamesReferred(Record const &record) {
+	auto names{world_source_record::References(record)};
+	std::erase_if(names, [](auto const &reference) { return NamesNothing(reference.second); });
+	return names;
+}
+
 std::string RecordName(Record const &record) {
 	auto const *form{world_source_record::FormOf(record)};
 	if (form == nullptr)
@@ -152,11 +190,11 @@ std::string RecordName(Record const &record) {
 	auto const &fields{form->fields};
 	for (std::size_t index = 0; index < fields.size() && index < record.values.size(); ++index) {
 		if (fields[index].name == "name" && namesField(fields[index]))
-			return firstWord(record.values[index]);
+			return ownName(record.values[index]);
 	}
 	for (std::size_t index = 0; index < fields.size() && index < record.values.size(); ++index) {
 		if (namesField(fields[index]))
-			return firstWord(record.values[index]);
+			return ownName(record.values[index]);
 	}
 	return {};
 }
@@ -243,13 +281,41 @@ std::optional<Scalar> SlotOf(std::string_view const text) {
 	return Scalar{std::move(made)};
 }
 
+std::size_t TextSize(world_source_record::Piece const &piece) {
+	return piece.record.has_value() || piece.instance.has_value() ? world_source_record::Text({piece}).size() : piece.text.size();
+}
+
+namespace {
+
+// the records among the pieces of a run, with their places in its text
+void addRecords(std::size_t const source, std::vector<world_source_record::Piece> const &pieces, std::vector<RecordEntry> &records) {
+	std::size_t offset{0};
+	for (std::size_t piece = 0; piece < pieces.size(); ++piece) {
+		auto const &each{pieces[piece]};
+		auto const end{offset + TextSize(each)};
+		if (each.record.has_value())
+			records.emplace_back(source, offset, end, *each.record, RecordName(*each.record), piece);
+		offset = end;
+	}
+}
+
+} // namespace
+
 RecordIndex::RecordIndex(std::vector<EventSource> const &sources) {
 	for (auto const &source : sources) {
+		if (source.pieces != nullptr) {
+			addRecords(source.place, *source.pieces, m_records);
+			continue;
+		}
 		auto const first{m_records.size()};
 		if (false == placeRecords(source.place, source.text, m_records)) {
 			m_records.resize(first);
 			m_unplaced.push_back(source.place);
 		}
+	}
+	for (std::size_t index = 0; index < m_records.size(); ++index) {
+		if (false == m_records[index].name.empty())
+			m_names.try_emplace(world_source_record::Lowered(m_records[index].name), index);
 	}
 }
 
@@ -260,12 +326,25 @@ std::vector<std::size_t> RecordIndex::Filter(std::uint32_t const type, std::stri
 		auto const &entry{m_records[index]};
 		if (type != 0 && entry.record.type != type)
 			continue;
-		auto const references{world_source_record::References(entry.record)};
 		if (part.empty() || holds(entry.name, part) || holds(RecordKind(entry.record), part)
-		    || std::ranges::any_of(references, [&part](auto const &reference) { return holds(reference.second, part); }))
+		    || std::ranges::any_of(NamesReferred(entry.record), [&part](auto const &reference) { return holds(reference.second, part); }))
 			shown.push_back(index);
 	}
 	return shown;
+}
+
+bool RecordIndex::PlacementsPaired(std::size_t const source) const {
+	std::array<int, placementPairs.size()> open{};
+	for (auto const &entry : m_records) {
+		if (entry.source != source)
+			continue;
+		if (auto const place{pairedPlacement(entry.record)}; place.has_value()) {
+			open[place->first] += place->second ? 1 : -1;
+			if (open[place->first] < 0)
+				return false;
+		}
+	}
+	return std::ranges::all_of(open, [](int const count) { return count == 0; });
 }
 
 std::vector<std::size_t> RecordIndex::Referrers(std::size_t const record) const {
@@ -276,7 +355,7 @@ std::vector<std::size_t> RecordIndex::Referrers(std::size_t const record) const 
 	for (std::size_t index = 0; index < m_records.size(); ++index) {
 		if (index == record)
 			continue;
-		auto const references{world_source_record::References(m_records[index].record)};
+		auto const references{NamesReferred(m_records[index].record)};
 		if (std::ranges::any_of(references, [&name](auto const &reference) { return world_source_record::Lowered(reference.second) == name; }))
 			result.push_back(index);
 	}
@@ -288,11 +367,8 @@ bool RecordIndex::Knows(std::string_view const name) const {
 }
 
 std::optional<std::size_t> RecordIndex::Find(std::string_view const name) const {
-	auto const lower{world_source_record::Lowered(name)};
-	auto const found{std::ranges::find_if(m_records, [&lower](RecordEntry const &entry) { return world_source_record::Lowered(entry.name) == lower; })};
-	if (found == m_records.end())
-		return std::nullopt;
-	return static_cast<std::size_t>(found - m_records.begin());
+	auto const found{m_names.find(world_source_record::Lowered(name))};
+	return found == m_names.end() ? std::nullopt : std::optional{found->second};
 }
 
 } // namespace package_tool

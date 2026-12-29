@@ -17,7 +17,7 @@ namespace {
 // a folder of the game in the build folder, with T3D files which include one another, removed when the test is over
 class game_folder {
   public:
-	game_folder() : m_root{test::scratch_path("t3dusers_game")} {
+	game_folder() {
 		std::filesystem::remove_all(m_root);
 		write("dynamic/c/parts.t3d", "Parent: none\nType: Mesh\nName: part\n");
 		write("dynamic/a/base.t3d", "include dynamic/c/parts.t3d end\nParent: none\n");
@@ -37,13 +37,13 @@ class game_folder {
 	}
 
   private:
-	void write(std::string const &Name, std::string const &Text) const {
+	void write(std::filesystem::path const &Name, std::string const &Text) const {
 		auto const path{m_root / Name};
 		std::filesystem::create_directories(path.parent_path());
 		std::ofstream{path, std::ios::binary} << Text;
 	}
 
-	std::filesystem::path m_root;
+	std::filesystem::path m_root{test::scratch_path("t3dusers_game")};
 };
 
 std::vector<std::filesystem::path> const folders{"dynamic", "models"};

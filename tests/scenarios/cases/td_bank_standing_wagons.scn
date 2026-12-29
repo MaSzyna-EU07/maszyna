@@ -1,0 +1,23 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// on the line from Stacja1 to Stacja2 (flat, curves of 600 m): a locomotive with an AI driver, shunting (it has no
+// timetable), runs at 20 km/h on koniec, its front 35 m past point 1 of the track, towards Stacja2. three coaches
+// (vars.cut) stand ahead on tdo_n157, two wagons (vars.standing) some 900 m further on, on tdo_n268.
+trainset none koniec 35.0 20.0
+node -1 0 {{vehicle}} dynamic {{locomotive}} 0 headdriver 0 0 enddynamic
+endtrainset
+
+trainset none tdo_n157 90.0 0.0
+{{cut}}
+endtrainset
+
+trainset none tdo_n268 60.0 0.0
+{{standing}}
+endtrainset
+
+// event2 of tdo_n176 (the case's track_events) gives the speed a signal at proceed would, 40 km/h, which the AI
+// reads while it still shunts: read later it would turn the banking into a run as a train (Obey_train)
+event autotest_way PutValues 0 none 0 0 0 SetVelocity 40 40 endevent
+
+// event2 of tdo_n185 (the case's track_events), the order to couple to the coaches and push them on as a banking
+// locomotive: Loose_shunt -3 3, Connect (with the coupler and the brake hose) then Bank
+event autotest_order PutValues 0 none 0 0 0 Loose_shunt -3 3 endevent

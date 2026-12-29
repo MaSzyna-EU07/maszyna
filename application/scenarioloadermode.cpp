@@ -12,8 +12,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Globals.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationstateserializer.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtestrules.h"
 #include "simulation/memoryreport.h"
@@ -30,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
 #include "model/TextModelsAhead.h"
+#include "utilities/filesopenedahead.h"
 #include "scene/scene.h"
 #include "simulation/simulationtestrules.h"
 #include "utilities/utilities.h"
@@ -82,10 +85,20 @@ std::optional<simulation::test_verdict> runSourcePass()
 	return simulation::test_verdict{simulation::test_result::error, std::format("the caches weren't built: the pass writing the packages of the source ended with {}, its log is in logs/", code)};
 }
 
+// the parts of the bar of the loading screen: the scenery, up to loadedPart, then the programs of the materials, up to
+// preparedPart, and the geometry and the textures around the start
+constexpr float loadedPart{0.8f};
+constexpr float preparedPart{0.9f};
+
 } // namespace
 
 scenarioloader_mode::scenarioloader_mode() {
     m_userinterface = std::make_shared<scenarioloader_ui>();
+}
+
+// the interface of this mode is always the loader's, made in the constructor
+scenarioloader_ui &scenarioloader_mode::loadingScreen() const {
+	return static_cast<scenarioloader_ui &>(*m_userinterface);
 }
 
 // initializes internal data structures of the mode. returns: true on success, false otherwise
@@ -94,69 +107,129 @@ bool scenarioloader_mode::init() {
     return true;
 }
 
+// tells the player of a network game that the server keeps refusing it, which otherwise looks like waiting for the server
+void scenarioloader_mode::show_refusal() const {
+	auto &screen{loadingScreen()};
+	if (Application.is_refused())
+		screen.set_notice(STR("The server refuses the connection. Check that both games are of the same version."));
+	else
+		screen.set_notice({});
+}
+
+// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the window answering
+// meanwhile; then on to the simulation
+void scenarioloader_mode::prepare_graphics() {
+	auto const [done, total] { GfxRenderer->Prewarm_Shaders( 50.0 ) };
+	if( done < total ) {
+		m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( total ), 0.f );
+		return;
+	}
+	if( false == geometry_ready() ) {
+		return;
+	}
+	m_closing = 0;
+	// not the client of a network game, which goes by the time of the server
+	if( false == Application.is_client() ) {
+		loadingScreen().hold_simulation();
+	}
+	Application.pop_mode();
+	Application.push_mode( eu07_application::mode::driver );
+}
+
+void scenarioloader_mode::give_up( char const *Testreason ) {
+	// the threads reading it ahead (deserialize_begin(), and those started with the program) stop with it
+	text_models_ahead::Stop();
+	files_opened_ahead::Stop();
+	state.reset();
+	if( Global.test.enabled ) {
+		// there's nothing to test; the exit code says the run went wrong
+		simulation::test().finish( simulation::test_result::error, Testreason );
+		return;
+	}
+	Global.SceneryFile.clear();
+	loadingScreen().close();
+	Application.pop_mode();
+	Application.push_mode( eu07_application::mode::launcher );
+}
+
+bool scenarioloader_mode::open_scenario() {
+	// the server has answered
+	loadingScreen().set_notice({});
+	WriteLog(std::format("using simulation seed: {}", Global.random_seed), logtype::generic);
+	WriteLog(std::format("using simulation starting timestamp: {}", Global.starting_timestamp), logtype::generic);
+
+	// the command line gives the name lowercased, the file may be named in another case, as a scenery made on Windows;
+	// the scenery is saved back to its own file then
+	if (auto const cased{FileCased(Global.asCurrentSceneryPath + Global.SceneryFile)}; cased.size() > Global.asCurrentSceneryPath.size())
+		Global.SceneryFile = cased.substr(Global.asCurrentSceneryPath.size());
+	Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
+	WriteLog( "\nLoading scenario \"" + Global.SceneryFile + "\"..." );
+
+	if (simulation::RemovesFoundBinaryTerrain(Global) && false == removeFoundBinaryTerrain())
+		return false;
+	if (simulation::source_pass_wanted(Global)) {
+		if (auto const verdict{runSourcePass()}; verdict.has_value()) {
+			simulation::test().finish(verdict->result, verdict->reason);
+			return false;
+		}
+	}
+	// for the snapshots taken in this run
+	simulation::snapshot::scenario_loading();
+	timestart = std::chrono::system_clock::now();
+	try {
+		state = simulation::State.deserialize_begin(Global.SceneryFile);
+	}
+	// the file it can't read, as the parser and the scenery opening report it; invalid_scenery_exception is one of these, and so is
+	// what the file system throws
+	catch (std::runtime_error const &e) {
+		ErrorLog(std::format("Bad init: scenario \"{}\" couldn't be opened ({})", Global.SceneryFile, e.what()));
+		give_up( "scenario couldn't be opened" );
+		return false;
+	}
+	return true;
+}
+
+// the binary terrain file the caches stand for stays, and the package carries it: the null renderer describes the textures as the drawing
+// renderers read them, so the file is the one the game of a player writes
+void scenarioloader_mode::finish_cache_build() {
+	if (std::error_code error; false == state->binaryTerrain.empty() && false == std::filesystem::exists(state->binaryTerrain, error)) {
+		// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
+		// on the plane), which comes with the scenery
+		state->binaryTerrain.clear();
+	}
+	if (simulation::source_pass_wanted(Global) && false == state->cachefiles.empty()) {
+		state->cachefiles.emplace_back("the packages of the source, by the pass without world.terrain");
+	}
+	else if (Global.test.world_source_only && state->cachefiles.empty()) {
+		// the pass writing the packages only: a scenario whose includes make none has nothing to write
+		state->cachefiles.emplace_back("no package of the source, none is made of the includes of the scenario");
+	}
+	auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
+	state.reset();
+	simulation::test().finish(verdict.result, verdict.reason);
+}
+
 // mode-specific update of simulation data. returns: false on error, true otherwise
 bool scenarioloader_mode::update() {
-	if (!Global.ready_to_load)
+	if (!Global.ready_to_load) {
 		// waiting for network connection
+		show_refusal();
 		return true;
+	}
 
 	if (m_closing > 0) {
-		// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
-		// window answering meanwhile; then on to the simulation
-		auto const [done, total] { GfxRenderer->Prewarm_Shaders( 50.0 ) };
-		if( done < total ) {
-			m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( total ), 0.f );
-			return true;
-		}
-		if( false == geometry_ready() ) {
-			return true;
-		}
-		m_closing = 0;
-		Application.pop_mode();
-		Application.push_mode( eu07_application::mode::driver );
+		prepare_graphics();
 		return true;
 	}
 
-	if (!state) {
-		WriteLog(std::format("using simulation seed: {}", Global.random_seed), logtype::generic);
-        WriteLog(std::format("using simulation starting timestamp: {}", Global.starting_timestamp), logtype::generic);
-
-		// the command line gives the name lowercased, the file may be named in another case, as a scenery made on Windows;
-		// the scenery is saved back to its own file then
-		if (auto const cased{FileCased(Global.asCurrentSceneryPath + Global.SceneryFile)}; cased.size() > Global.asCurrentSceneryPath.size())
-			Global.SceneryFile = cased.substr(Global.asCurrentSceneryPath.size());
-        Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
-        WriteLog( "\nLoading scenario \"" + Global.SceneryFile + "\"..." );
-
-		if (simulation::RemovesFoundBinaryTerrain(Global) && false == removeFoundBinaryTerrain())
-			return true;
-		if (simulation::source_pass_wanted(Global)) {
-			if (auto const verdict{runSourcePass()}; verdict.has_value()) {
-				simulation::test().finish(verdict->result, verdict->reason);
-				return true;
-			}
-		}
-		timestart = std::chrono::system_clock::now();
-		try {
-			state = simulation::State.deserialize_begin(Global.SceneryFile);
-		}
-		// the file it can't read, as the parser and the scenery opening report it; invalid_scenery_exception is one of these, and so is
-		// what the file system throws
-		catch (std::runtime_error const &e) {
-			ErrorLog(std::format("Bad init: scenario \"{}\" couldn't be opened ({})", Global.SceneryFile, e.what()));
-			// the threads reading it ahead (deserialize_begin()) stop with it
-			text_models_ahead::Stop();
-			state.reset();
-			if (Global.test.enabled) {
-				simulation::test().finish(simulation::test_result::error, "scenario couldn't be opened");
-				return true;
-			}
-			Global.SceneryFile.clear();
-			Application.pop_mode();
-			Application.push_mode(eu07_application::mode::launcher);
-			return true;
-		}
+	if (false == m_shown) {
+		// the loading screen first: opening the scenario takes seconds, with nothing of the game on the screen until then
+		m_shown = true;
+		return true;
 	}
+
+	if (!state && false == open_scenario())
+		return true;
 
 	try {
 		if (simulation::State.deserialize_continue(state))
@@ -165,37 +238,11 @@ bool scenarioloader_mode::update() {
 	catch (invalid_scenery_exception const &) {
 		// back to the launcher as when the scenario can't be opened, not on to the driver mode with the scenery half loaded
 		ErrorLog( "Bad init: scenario loading failed" );
-		text_models_ahead::Stop();
-		state.reset();
-		if( Global.test.enabled ) {
-			// there's nothing to test; the exit code says the run went wrong
-			simulation::test().finish( simulation::test_result::error, "scenario loading failed" );
-			return true;
-		}
-		Global.SceneryFile.clear();
-		Application.pop_mode();
-		Application.push_mode(eu07_application::mode::launcher);
+		give_up( "scenario loading failed" );
 		return true;
 	}
 	if (Global.test.build_caches) {
-		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them. the binary terrain file the
-		// caches stand for stays, and the package carries it: the null renderer describes the textures as the drawing renderers read
-		// them, so the file is the one the game of a player writes
-		if (std::error_code error; false == state->binaryTerrain.empty() && false == std::filesystem::exists(state->binaryTerrain, error)) {
-			// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
-			// on the plane), which comes with the scenery
-			state->binaryTerrain.clear();
-		}
-		if (simulation::source_pass_wanted(Global) && false == state->cachefiles.empty()) {
-			state->cachefiles.emplace_back("the packages of the source, by the pass without world.terrain");
-		}
-		else if (Global.test.world_source_only && state->cachefiles.empty()) {
-			// the pass writing the packages only: a scenario whose includes make none has nothing to write
-			state->cachefiles.emplace_back("no package of the source, none is made of the includes of the scenario");
-		}
-		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
-		state.reset();
-		simulation::test().finish(verdict.result, verdict.reason);
+		finish_cache_build();
 		return true;
 	}
 	// the loading state holds the scenario file open, which on some systems keeps the file from being replaced
@@ -207,13 +254,12 @@ bool scenarioloader_mode::update() {
 	WriteLog( std::format( "Scenario loading time: {} seconds", std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) );
 	// with debug.memorystats: where the memory of the scenery went
 	log_memory_report( "after loading the scenery" );
-	// TODO: implement and use next mode cue
 
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).
-	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry. the interface
-	// of this mode is always the loader's, made in the constructor
-	m_userinterface->set_progress(std::string{});
-	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
+	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry
+	m_userinterface->set_progress(std::string_view{});
+	loadingScreen().set_stage(loadedPart, preparedPart);
+	loadingScreen().set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
 	m_closing = 1;
 
     return true;
@@ -232,6 +278,7 @@ bool scenarioloader_mode::geometry_ready() {
 	auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
 	auto const first { false == m_geometryasked };
 	if( first ) {
+		loadingScreen().set_stage( preparedPart, 1.f );
 		m_geometryasked = true;
 		m_geometrystart = std::chrono::steady_clock::now();
 		GfxRenderer->Collect_Start_Textures( true );
@@ -270,6 +317,15 @@ bool scenarioloader_mode::geometry_ready() {
 	return false;
 }
 
+bool scenarioloader_mode::keep_screen() const {
+	loadingScreen().keep();
+	return loadingScreen().draws_itself();
+}
+
+void scenarioloader_mode::fade_out() const {
+	loadingScreen().fade_out();
+}
+
 bool scenarioloader_mode::is_command_processor() const {
 	return false;
 }
@@ -280,6 +336,7 @@ void scenarioloader_mode::enter() {
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 
     simulation::is_ready = false;
+	m_shown = false;
     // a file the last load missed may have been put in since; the lookups are made again for this load
     audio::renderer.clear_file_lookups();
     ClearTextureTests();
@@ -287,8 +344,10 @@ void scenarioloader_mode::enter() {
 
     Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
 	m_userinterface->set_progress(STR("Loading scenery"));
+	loadingScreen().begin();
+	loadingScreen().set_stage(0.f, loadedPart);
 	// the notice of a load before is gone
-	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
+	loadingScreen().set_notice({});
 }
 
 // maintenance method, called when the mode is deactivated

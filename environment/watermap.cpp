@@ -36,15 +36,20 @@ double segment_distance2(glm::dvec2 const &Point, glm::dvec2 const &A, glm::dvec
 	return glm::dot(offset, offset);
 }
 
-// the square of the distance of a point from a triangle, 0 within it
-double triangle_distance2(glm::dvec2 const &Point, water_map::triangle const &Triangle)
+// true if the point lies within the triangle, or on its sides
+bool within(glm::dvec2 const &Point, water_map::triangle const &Triangle)
 {
 	auto const ab{cross(Triangle.b - Triangle.a, Point - Triangle.a)};
 	auto const bc{cross(Triangle.c - Triangle.b, Point - Triangle.b)};
 	auto const ca{cross(Triangle.a - Triangle.c, Point - Triangle.c)};
 	auto const area{cross(Triangle.b - Triangle.a, Triangle.c - Triangle.a)};
-	auto const inside{(area != 0.0) && (((ab >= 0.0) && (bc >= 0.0) && (ca >= 0.0)) || ((ab <= 0.0) && (bc <= 0.0) && (ca <= 0.0)))};
-	if (inside)
+	return (area != 0.0) && (((ab >= 0.0) && (bc >= 0.0) && (ca >= 0.0)) || ((ab <= 0.0) && (bc <= 0.0) && (ca <= 0.0)));
+}
+
+// the square of the distance of a point from a triangle, 0 within it
+double triangle_distance2(glm::dvec2 const &Point, water_map::triangle const &Triangle)
+{
+	if (within(Point, Triangle))
 		return 0.0;
 	return std::min({segment_distance2(Point, Triangle.a, Triangle.b), segment_distance2(Point, Triangle.b, Triangle.c), segment_distance2(Point, Triangle.c, Triangle.a)});
 }
@@ -86,19 +91,34 @@ bool span_between(water_map::triangle const &Triangle, double const Low, double 
 class line_transform
 {
   public:
-	explicit line_transform(int const Count) : values(static_cast<std::size_t>(Count), NONE), least(values.size(), NONE), from(values.size(), -1), m_vertices(values.size(), 0), m_bounds(values.size() + 1, 0.0) {}
+	explicit line_transform(int const Count) : m_values(static_cast<std::size_t>(Count), NONE), m_least(m_values.size(), NONE), m_from(m_values.size(), -1), m_vertices(m_values.size(), 0), m_bounds(m_values.size() + 1, 0.0) {}
+
+	// the value of a cell, set before run()
+	void set(int const Cell, float const Value)
+	{
+		m_values[static_cast<std::size_t>(Cell)] = Value;
+	}
+	// what run() found for a cell: the least value and the cell it comes from
+	float least(int const Cell) const
+	{
+		return m_least[static_cast<std::size_t>(Cell)];
+	}
+	int from(int const Cell) const
+	{
+		return m_from[static_cast<std::size_t>(Cell)];
+	}
 
 	void run()
 	{
-		auto const count{static_cast<int>(values.size())};
+		auto const count{static_cast<int>(m_values.size())};
 		auto last{-1};
 		for (int cell = 0; cell < count; ++cell)
 		{
-			if (values[static_cast<std::size_t>(cell)] < NONE)
+			if (m_values[static_cast<std::size_t>(cell)] < NONE)
 				last = add(cell, last);
 		}
-		std::ranges::fill(least, NONE);
-		std::ranges::fill(from, -1);
+		std::ranges::fill(m_least, NONE);
+		std::ranges::fill(m_from, -1);
 		if (last < 0)
 			return;
 		auto parabola{0};
@@ -108,14 +128,10 @@ class line_transform
 				++parabola;
 			auto const vertex{m_vertices[static_cast<std::size_t>(parabola)]};
 			auto const step{static_cast<float>(cell - vertex)};
-			least[static_cast<std::size_t>(cell)] = step * step + values[static_cast<std::size_t>(vertex)];
-			from[static_cast<std::size_t>(cell)] = vertex;
+			m_least[static_cast<std::size_t>(cell)] = step * step + m_values[static_cast<std::size_t>(vertex)];
+			m_from[static_cast<std::size_t>(cell)] = vertex;
 		}
 	}
-
-	std::vector<float> values; // in
-	std::vector<float> least; // out
-	std::vector<int> from; // out
 
   private:
 	// where the parabola of Cell meets that of Vertex
@@ -123,7 +139,7 @@ class line_transform
 	{
 		auto const cell{static_cast<double>(Cell)};
 		auto const vertex{static_cast<double>(Vertex)};
-		return ((static_cast<double>(values[static_cast<std::size_t>(Cell)]) + cell * cell) - (static_cast<double>(values[static_cast<std::size_t>(Vertex)]) + vertex * vertex)) / (2.0 * (cell - vertex));
+		return ((static_cast<double>(m_values[static_cast<std::size_t>(Cell)]) + cell * cell) - (static_cast<double>(m_values[static_cast<std::size_t>(Vertex)]) + vertex * vertex)) / (2.0 * (cell - vertex));
 	}
 	// puts the parabola of Cell on the envelope, whose last one is Last; gives the new last one
 	int add(int const Cell, int Last)
@@ -136,6 +152,9 @@ class line_transform
 		return Last + 1;
 	}
 
+	std::vector<float> m_values;
+	std::vector<float> m_least;
+	std::vector<int> m_from;
 	std::vector<int> m_vertices;
 	std::vector<double> m_bounds;
 };
@@ -159,7 +178,7 @@ void water_map::build(glm::dvec2 const &Centre, std::vector<triangle> const &Wat
 	m_corner = glm::floor(Centre / cellsize) * cellsize - glm::dvec2{0.5 * size()};
 	clear();
 	// how near the nearest triangle comes to the middle of each cell it marks, squared
-	std::vector<float> nearest(m_cells.size(), NONE);
+	std::vector nearest(m_cells.size(), NONE);
 	for (auto const &entry : Water)
 		stamp(entry, nearest);
 	spread();
@@ -213,33 +232,33 @@ void water_map::spread()
 		return;
 	auto const count{m_cells.size()};
 	// along z: for each cell the distance in cells to the nearest water of its column, squared, and the row of that water
-	std::vector<float> column2(count, NONE);
-	std::vector<int> row(count, -1);
+	std::vector column2(count, NONE);
+	std::vector row(count, -1);
 	line_transform line{m_side};
 	for (int x = 0; x < m_side; ++x)
 	{
 		for (int z = 0; z < m_side; ++z)
-			line.values[static_cast<std::size_t>(z)] = (m_cells[index(x, z)].distance == 0.f ? 0.f : NONE);
+			line.set(z, m_cells[index(x, z)].distance == 0.f ? 0.f : NONE);
 		line.run();
 		for (int z = 0; z < m_side; ++z)
 		{
-			column2[index(x, z)] = line.least[static_cast<std::size_t>(z)];
-			row[index(x, z)] = line.from[static_cast<std::size_t>(z)];
+			column2[index(x, z)] = line.least(z);
+			row[index(x, z)] = line.from(z);
 		}
 	}
 	// along x: the nearest water of all the columns, the level taken from where it lies
-	std::vector<cell> result(count, cell{m_reach, 0.f});
+	std::vector result(count, cell{m_reach, 0.f});
 	for (int z = 0; z < m_side; ++z)
 	{
 		for (int x = 0; x < m_side; ++x)
-			line.values[static_cast<std::size_t>(x)] = column2[index(x, z)];
+			line.set(x, column2[index(x, z)]);
 		line.run();
 		for (int x = 0; x < m_side; ++x)
 		{
-			auto const column{line.from[static_cast<std::size_t>(x)]};
+			auto const column{line.from(x)};
 			if (column < 0)
 				continue;
-			auto const distance{std::sqrt(line.least[static_cast<std::size_t>(x)]) * m_cellsize};
+			auto const distance{std::sqrt(line.least(x)) * m_cellsize};
 			result[index(x, z)] = cell{std::min(distance, m_reach), m_cells[index(column, row[index(column, z)])].level};
 		}
 	}

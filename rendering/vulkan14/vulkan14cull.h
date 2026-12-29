@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14texture.h"
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -96,11 +97,33 @@ class instance_cull : public gfx::instance_cull
 	{
 		return m_output ? m_output->size() : 0;
 	}
-	// the pass sets of the renderer with the output as the instance buffer, made for the generation of the pass sets and the output
-	std::array<VkDescriptorSet, 3> sets{};
-	VkDescriptorPool set_pool{VK_NULL_HANDLE};
-	std::uint64_t sets_generation{0};
-	VkBuffer sets_output{VK_NULL_HANDLE};
+	// the pass sets of the renderer with the output as the instance buffer
+	std::array<VkDescriptorSet, 3> const &pass_sets() const
+	{
+		return m_sets;
+	}
+	// the pool they are from, null: there are none
+	VkDescriptorPool pass_pool() const
+	{
+		return m_set_pool;
+	}
+	// they have to be made anew: the pass sets of the renderer are of another Generation, or the output is another buffer
+	bool pass_sets_stale(std::uint64_t const Generation) const
+	{
+		return (m_set_pool == VK_NULL_HANDLE) || (m_sets_generation != Generation) || (m_sets_output != output_buffer());
+	}
+	// takes new ones; the pool of the ones before is let go of by the caller, once the gpu is done with them
+	void take_pass_sets(VkDescriptorPool const Pool, std::array<VkDescriptorSet, 3> const &Sets)
+	{
+		m_set_pool = Pool;
+		m_sets = Sets;
+	}
+	// they were written, as the pass sets of the Generation and the output are now
+	void pass_sets_written(std::uint64_t const Generation)
+	{
+		m_sets_generation = Generation;
+		m_sets_output = output_buffer();
+	}
 	// the gpu time of the passes, for the panel (the parts of the pass list)
 	std::string info_times(std::string_view const /*Label*/ = "instance cull") const
 	{
@@ -123,7 +146,7 @@ class instance_cull : public gfx::instance_cull
 		compute_kernel offsets;
 		compute_kernel commands;
 		std::shared_ptr<buffer> records;
-		std::vector<std::uint8_t> pending;
+		std::vector<std::byte> pending;
 		std::vector<std::pair<VkDeviceSize, VkDeviceSize>> parts;
 		cull_environment environment;
 	};
@@ -149,6 +172,11 @@ class instance_cull : public gfx::instance_cull
 	ring_slice m_lods;
 	ring_slice m_block;
 	VkDeviceSize m_countersize{0};
+	// the pass sets, with the generation of the pass sets of the renderer and the output they were made for
+	std::array<VkDescriptorSet, 3> m_sets{};
+	VkDescriptorPool m_set_pool{VK_NULL_HANDLE};
+	std::uint64_t m_sets_generation{0};
+	VkBuffer m_sets_output{VK_NULL_HANDLE};
 };
 
 // the depth pyramid of the occlusion test of the main view (opengl46_hiz): made from the resolved depth of the pass, the first
@@ -158,8 +186,8 @@ class hiz_pyramid
   public:
 	bool init(VkDevice Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout);
 	void destroy(VkDevice Device, deletion_queue *Deletions = nullptr, std::uint64_t Value = 0);
-	// the pyramid made from Depth (a sampled image of Width x Height, in the read only layout), the images made anew for another size
-	bool build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t Value, VkImageView Depth, VkSampler Sampler, int Width, int Height);
+	// the pyramid made from Depth, the images made anew for another size
+	bool build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t Value, depth_source const &Depth);
 	// the occlusion test of the pass
 	cull_occlusion occlusion(VkSampler Sampler, glm::mat4 const &Projection) const;
 	// init() made its kernel
@@ -206,9 +234,9 @@ class shadow_fitter : public gfx::shadow_fit
 	{
 		return bool(m_depthkernel) && bool(m_boundskernel) && bool(m_buffer);
 	}
-	// measures the depth of the view: Depth, the resolved depth of Width x Height pixels in the read only layout, outside a rendering.
+	// measures the resolved depth of the view, outside a rendering.
 	// Frame: the frame of the renderer; Slot, Value: the frame being recorded, as the readback rings take it
-	void measure(command_stream *Commands, VkImageView Depth, VkSampler Sampler, int Width, int Height, view const &View, unsigned int Frame, std::uint32_t Slot, std::uint64_t Value);
+	void measure(command_stream *Commands, depth_source const &Depth, view const &View, unsigned int Frame, std::uint32_t Slot, std::uint64_t Value);
 	// takes in the newest measurement the gpu has finished (Completed: the value of the timeline it reached), and returns the
 	// newest one taken in so far
 	result const *latest(std::uint64_t Completed);

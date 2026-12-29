@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
+#include <format>
 
 namespace {
 
@@ -216,7 +217,7 @@ void TGauge::Load( cParser &Parser, TDynamicObject const *Owner, double const mu
     }
     else {
         // new, block type config
-        // TODO: rework the base part into yaml-compatible flow style mapping
+        // GE#687: rework the base part into yaml-compatible flow style mapping
         config.submodelname = Parser.getToken<std::string>( false );
         read_motion( Parser, config );
         // new, variable length section
@@ -451,7 +452,7 @@ float TGauge::GetDesiredValue() const {
 
 void TGauge::Update( bool const Power ) {
     // update value
-    // TODO: remove passing manually power state when LD is in place
+    // GE#611: remove passing manually power state when LD is in place
     if( m_value != m_targetvalue ) {
         auto dt = static_cast<float>(Timer::GetDeltaTime());
         if( m_friction > 0 && dt < 0.5 * m_friction ) {
@@ -612,7 +613,7 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
             // Ra 2014-07: licznik cyfrowy
             auto *sm = Submodel->ChildGet();
 /*  			std::string n = FormatFloat( "0000000000", floor( fValue ) );  na razie tak trochę bez sensu
-*/	    		std::string n( "000000000" + std::to_string( static_cast<int>( std::floor( ScaledValue( m_value ) ) ) ) );
+*/	    		std::string n( std::format( "000000000{}", static_cast<int>( std::floor( ScaledValue( m_value ) ) ) ) );
             if( n.length() > 10 ) { n.erase( 0, n.length() - 10 ); } // also dumb but should work for now
             while( sm != nullptr ) { // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
                 if( sm->pName.size()

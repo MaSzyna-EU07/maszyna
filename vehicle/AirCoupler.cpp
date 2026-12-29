@@ -62,7 +62,7 @@ void AirCoupler::Init(std::string const &asName, TModel3d const *Model)
  * looks for it in the TModel3d \b *Model and update pointers.
  * If submodel is not found, reset pointers.
 */
-void AirCoupler::Load(cParser *Parser, TModel3d *Model)
+void AirCoupler::Load(cParser *Parser, TModel3d const *Model)
 {
 	std::string name = Parser->getToken<std::string>();
     if(Model)

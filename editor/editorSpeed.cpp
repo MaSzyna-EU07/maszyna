@@ -37,7 +37,7 @@ struct sample
 
 double value_at(std::vector<sample> const &Samples, double const Chainage, double sample::*Field)
 {
-	auto const next{std::lower_bound(Samples.begin(), Samples.end(), Chainage, [](sample const &Sample, double const Value) { return Sample.chainage < Value; })};
+	auto const next{std::ranges::lower_bound(Samples, Chainage, {}, &sample::chainage)};
 	if (next == Samples.begin())
 		return (*next).*Field;
 	if (next == Samples.end())
@@ -255,11 +255,12 @@ char const *describe(cause const Cause)
 {
 	switch (Cause)
 	{
-	case cause::radius: return "radius";
-	case cause::cant_rate: return "cant change rate";
-	case cause::cant_ramp: return "cant ramp";
-	case cause::jerk: return "no transition";
-	case cause::branch: return "switch branch";
+		using enum cause;
+	case radius: return "radius";
+	case cant_rate: return "cant change rate";
+	case cant_ramp: return "cant ramp";
+	case jerk: return "no transition";
+	case branch: return "switch branch";
 	default: return "-";
 	}
 }
@@ -288,7 +289,9 @@ std::string explain(verdict const &Verdict, options const &Options)
 	// the numbers are given at the speed set, or at the safe one when none is set
 	auto const speed{Verdict.set > 0.0 ? Verdict.set : Verdict.safe};
 	auto const radius_text = [](double const Radius) {
-		return Radius == 0.0 ? std::string{STR_C("a straight")} : format("R %.0f m%s", std::abs(Radius), Radius < 0.0 ? STR_C(" the other way") : "");
+		if (Radius == 0.0)
+			return std::string{STR_C("a straight")};
+		return format("R %.0f m%s", std::abs(Radius), Radius < 0.0 ? STR_C(" the other way") : "");
 	};
 	auto const unbalanced = [&](double const Radius, double const Cant) { return (Radius != 0.0 ? speed * speed / (12.96 * Radius) : 0.0) - kGravity * Cant / 1000.0 / gauge; };
 	std::string text;

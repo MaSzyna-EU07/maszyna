@@ -221,7 +221,7 @@ Content Resolve( std::string const &file, std::uint64_t const engine, std::uint6
     return { SharedName( file, index.key ), index.key };
 }
 
-std::string Write( std::string const &file, std::uint64_t const source, Writer const &writer, std::string &shared ) {
+std::string Write( std::string const &file, std::uint64_t const source, Writer const writer, std::string &shared ) {
 
     std::filesystem::path const path { file };
     auto const folder { path.parent_path() / sharedFolder };
@@ -254,7 +254,7 @@ std::string Write( std::string const &file, std::uint64_t const source, Writer c
     // the shared one once it's in place
     if( auto const failure { region_file::write_through_temporary( file, [ &header, source, &key ]( std::ostream &output ) {
             if( auto const reason { world_cache::write( output, indexContents( *header, source, *key ) ) }; false == reason.empty() ) {
-                throw std::runtime_error( reason );
+                throw world_cache::write_failure( reason );
             } } ) };
         false == failure.empty() ) {
         return fail( temporary, failure );
@@ -280,8 +280,7 @@ void RemoveUnlisted( std::filesystem::path const &folder ) {
     if( false == listIndexes( root, listed ) ) { return; }
     auto const now { std::filesystem::file_time_type::clock::now() };
     for( std::filesystem::directory_iterator entry { shared, error }, end; ( false == static_cast<bool>( error ) ) && ( entry != end ); entry.increment( error ) ) {
-        auto const name { entry->path().filename().string() };
-        if( ( false == ( sharedFileName( name ) || name.ends_with( ".tmp" ) ) ) || listed.contains( name ) ) { continue; }
+        if( auto const name { entry->path().filename().string() }; ( false == ( sharedFileName( name ) || name.ends_with( ".tmp" ) ) ) || listed.contains( name ) ) { continue; }
         // a temporary file another game is writing now is younger, and so is a shared file another game has just put in place, whose
         // index was written after the indexes were listed above
         std::error_code ignored;

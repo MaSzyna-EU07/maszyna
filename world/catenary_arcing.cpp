@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/catenary_arcing.h"
 #include "world/Traction.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -31,31 +31,39 @@ float constexpr kGravity { 9.81f };
 
 struct pantograph_state {
     TTraction const *span { nullptr };
-    std::string power;              // zasilacz przęsła pod ślizgiem przy poprzednim kroku
-    double current { 0.0 };         // prąd przy poprzednim kroku
+    std::string power;              // power supply of the span under the strip at the previous step
+    double current { 0.0 };         // current at the previous step
     glm::dvec3 point { 0.0 };
     glm::dvec3 velocity { 0.0 };
-    // łuk trwający
-    float arctime { 0.f };          // ile jeszcze, s
+    // arc which goes on
+    float arctime { 0.f };          // how much longer, s
     float arcstrength { 0.f };      // 0-1
-    float sparktime { 0.f };        // iskry sypią się, dopóki trwa łuk
-    float sustain { 0.f };          // ciągły słaby łuk (mocne oblodzenie), jasność 0-1; zeruje się, gdy ślizg nie jest w styku
-    bool touched { false };         // ten pantograf był w styku w tym kroku (czyszczenie nieużywanych)
+    float sparktime { 0.f };        // sparks fly as long as the arc goes on
+    float sustain { 0.f };          // continuous weak arc (strong icing), brightness 0-1; set to zero when the strip isn't in contact
+    bool touched { false };         // this pantograph was in contact at this step (removal of unused ones)
 };
 
-std::unordered_map<void const *, pantograph_state> Pantographs;
-std::vector<arc> Arcs;
-std::vector<spark> Sparks;
-std::size_t Revision { 0 };
-double WireIce { -1.0 };            // lód na drutach z pogody symulatora (wire_ice), m; poniżej zera - nieznany
-double constexpr kFullIce { 0.004 }; // m, przy tylu oblodzenie pełne (na oko)
-std::mt19937 Random { 0x1907u }; // NOSONAR(cpp:S2245) the sparks of a pantograph, not security
+double constexpr kFullIce { 0.004 }; // m, this much is full icing (by eye)
 
-float uniform( float const Low, float const High ) {
-    return std::uniform_real_distribution<float>( Low, High )( Random );
+struct arcing_state {
+    std::unordered_map<void const *, pantograph_state> pantographs;
+    std::vector<arc> arcs;
+    std::vector<spark> sparks;
+    std::size_t revision { 0 };
+    double wireice { -1.0 };        // ice on the wires of the weather of the simulator (wire_ice), m; below zero - unknown
+    std::mt19937 random { 0x1907u }; // NOSONAR(cpp:S2245) the sparks of a pantograph, not security
+};
+arcing_state &
+Arcing() {
+    static arcing_state instance;
+    return instance;
 }
 
-// kolor z pliku: #RRGGBB (sRGB) albo trzy liczby 0-1 (sRGB); Linear - zamienione na liniowe
+float uniform( float const Low, float const High ) {
+    return std::uniform_real_distribution<float>( Low, High )( Arcing().random );
+}
+
+// colour from the file: #RRGGBB (sRGB) or three numbers 0-1 (sRGB); Linear - changed into linear ones
 bool read_color( std::istringstream &Line, glm::vec3 &Color, bool const Linear ) {
     std::string word;
     if( false == static_cast<bool>( Line >> word ) ) { return false; }
@@ -73,10 +81,10 @@ bool read_color( std::istringstream &Line, glm::vec3 &Color, bool const Linear )
     return true;
 }
 
-// klucz -> liczby
+// key -> numbers
 using number_map = std::map<std::string, std::pair<float *, int>, std::less<>>;
 
-// liczby jednego klucza; przy złych zostają dotychczasowe
+// numbers of a single key; with wrong ones the former ones remain
 bool read_numbers( std::istringstream &Line, std::pair<float *, int> const &Target ) {
     std::array<float, 3> values;
     auto good { true };
@@ -85,7 +93,7 @@ bool read_numbers( std::istringstream &Line, std::pair<float *, int> const &Targ
     return good;
 }
 
-// kolor iskier albo rdzenia łuku: kolor sRGB, jasność, alfa
+// colour of the sparks or of the core of the arc: sRGB colour, brightness, alpha
 bool read_spark_color( std::string const &Key, std::istringstream &Line, settings &Result ) {
     glm::vec3 color;
     float brightness { 1.f };
@@ -98,7 +106,7 @@ bool read_spark_color( std::string const &Key, std::istringstream &Line, setting
     return true;
 }
 
-// wartości jednego klucza; false, gdy klucz jest nieznany albo wartości złe
+// values of a single key; false when the key is unknown or the values are wrong
 bool read_key( std::string const &Key, std::istringstream &Line, number_map const &Numbers, settings &Result ) {
     if( auto const found { Numbers.find( Key ) }; found != Numbers.end() ) { return read_numbers( Line, found->second ); }
     if( Key == "arc_color" ) { return read_color( Line, Result.arc_color[ 0 ], true ) && read_color( Line, Result.arc_color[ 1 ], true ); }
@@ -143,12 +151,12 @@ settings load_settings() {
     return result;
 }
 
-// zasilacz przęsła (granica sekcji: inny zasilacz)
+// power supply of a span (limit of a section: another power supply)
 std::string power_of( TTraction const *Span ) {
     return ( Span != nullptr ? Span->asPowerSupplyName : std::string() );
 }
 
-// oblodzenie przęsła: wspólne z pogody, każde przęsło trochę inaczej (osłonięte, nad wodą, w przekopie) - stałe dla przęsła
+// icing of a span: common by the weather, each span a little different (sheltered, over water, in a cutting) - constant for a span
 float span_icing( TTraction const *Span ) {
     auto const base { icing() };
     if( base <= 0.f || Span == nullptr ) { return base; }
@@ -158,23 +166,23 @@ float span_icing( TTraction const *Span ) {
     return std::clamp( base * spread, 0.f, 1.f );
 }
 
-// łuk na pantografie: siła 0-1, czas trwania
+// arc on a pantograph: strength 0-1, duration
 void ignite( pantograph_state &State, float const Strength, float const Duration ) {
     State.arcstrength = std::max( State.arcstrength, std::clamp( Strength, 0.f, 1.f ) );
     State.arctime = std::max( State.arctime, Duration );
     State.sparktime = std::max( State.sparktime, Duration );
 }
 
-// iskry z punktu styku: lecą z prędkością pojazdu i rozpryskują się (więcej w tył i w bok, trochę w górę)
+// sparks from the point of contact: they fly at the speed of the vehicle and spread (more backwards and sideways, a little upwards)
 void emit( pantograph_state const &State, float const Strength, double const Dt, float const Rate = -1.f ) {
     auto const &set { parameters() };
     auto const scale { std::max( 0.f, Global.CatenaryArcingScale ) };
-    auto const rate { ( Rate >= 0.f ? Rate : set.sparks_rate[ 0 ] + set.sparks_rate[ 1 ] * Strength ) * scale };   // iskier na sekundę
+    auto const rate { ( Rate >= 0.f ? Rate : set.sparks_rate[ 0 ] + set.sparks_rate[ 1 ] * Strength ) * scale };   // sparks per second
     auto const limit { static_cast<std::size_t>( std::max( 10.f, set.sparks_max ) ) };
     auto count { static_cast<int>( rate * static_cast<float>( Dt ) ) };
     if( uniform( 0.f, 1.f ) < rate * static_cast<float>( Dt ) - static_cast<float>( count ) ) { ++count; }
     for( int index = 0; index < count; ++index ) {
-        if( Sparks.size() >= limit ) { Sparks.erase( Sparks.begin(), Sparks.begin() + static_cast<std::ptrdiff_t>( limit / 10 ) ); }
+        if( Arcing().sparks.size() >= limit ) { Arcing().sparks.erase( Arcing().sparks.begin(), Arcing().sparks.begin() + static_cast<std::ptrdiff_t>( limit / 10 ) ); }
         spark item;
         item.previous = State.point + glm::dvec3 { uniform( -0.05f, 0.05f ), uniform( -0.02f, 0.02f ), uniform( -0.05f, 0.05f ) };
         item.position = item.previous;
@@ -183,7 +191,7 @@ void emit( pantograph_state const &State, float const Strength, double const Dt,
             + glm::vec3 { uniform( -spray, spray ), uniform( -0.3f * spray, 0.8f * spray ), uniform( -spray, spray ) };
         item.life = uniform( set.sparks_life[ 0 ], std::max( set.sparks_life[ 0 ], set.sparks_life[ 1 ] + set.sparks_life[ 2 ] * Strength ) );
         item.heat = uniform( 0.7f, 1.f );
-        Sparks.push_back( item );
+        Arcing().sparks.push_back( item );
     }
 }
 
@@ -196,10 +204,10 @@ settings const &parameters() {
 
 float icing() {
     if( false == Global.CatenaryArcing ) { return 0.f; }
-    if( WireIce >= 0.0 ) { return static_cast<float>( std::min( 1.0, WireIce / kFullIce ) ); }
+    if( Arcing().wireice >= 0.0 ) { return static_cast<float>( std::min( 1.0, Arcing().wireice / kFullIce ) ); }
     auto const &set { parameters() };
     auto const temperature { Global.AirTemperature };
-    // szadź i gołoledź: od icing_start w dół, najwięcej przy icing_peak, przy silnym mrozie powietrze suche i mniej osadu
+    // rime and glaze: from icing_start down, the most at icing_peak, in hard frost the air is dry and there is less deposit
     float frost { 0.f };
     if( temperature < set.icing_start ) {
         frost = ( temperature > set.icing_peak ?
@@ -207,14 +215,14 @@ float icing() {
             std::max( set.icing_cold_floor, 1.f - ( set.icing_peak - temperature ) / std::max( 0.1f, set.icing_cold_span ) ) );
     }
     if( frost <= 0.f ) { return 0.f; }
-    // wilgoć: mgła, opady (overcast ponad 1); sucho - sam mróz daje niewiele
+    // moisture: fog, precipitation (overcast over 1); dry - frost alone gives little
     auto const fog { std::clamp( ( set.icing_fog[ 0 ] - Global.fFogEnd ) / std::max( 1.f, set.icing_fog[ 0 ] - set.icing_fog[ 1 ] ), 0.f, 1.f ) };
     auto const precipitation { std::clamp( Global.Overcast - 1.f, 0.f, 1.f ) };
     auto const moisture { std::clamp( set.icing_dry + ( 1.f - set.icing_dry ) * std::max( fog, precipitation ), 0.f, 1.f ) };
     return std::clamp( frost * moisture, 0.f, 1.f );
 }
 
-void wire_ice( double const Thickness ) { WireIce = Thickness; }
+void wire_ice( double const Thickness ) { Arcing().wireice = Thickness; }
 
 double touch_strength( bool const Filter, double const Current ) {
     auto const &set { parameters() };
@@ -223,8 +231,8 @@ double touch_strength( bool const Filter, double const Current ) {
 
 float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Velocity, double const Current, TTraction const *Span, double const Dt ) {
     if( false == Global.CatenaryArcing || Key == nullptr || Dt <= 0.0 ) { return 0.f; }
-    auto &state { Pantographs[ Key ] };
-    // prędkość z drogi punktu styku (podana służy, gdy pantograf jest nowy albo przeskoczył - teleport, nowy pojazd)
+    auto &state { Arcing().pantographs[ Key ] };
+    // speed from the way of the point of contact (the given one is used when the pantograph is new or has jumped - teleport, new vehicle)
     auto velocity { Velocity };
     if( state.touched || state.span != nullptr ) {
         auto const moved { ( Point - state.point ) / Dt };
@@ -237,7 +245,7 @@ float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
     auto const speed { static_cast<float>( glm::length( velocity ) ) };
     auto const &set { parameters() };
     float started { 0.f };
-    // przejazd na przęsło innej sekcji pod prądem: ślizg zwiera albo przerywa sekcje (izolator sekcyjny, izolowane przęsło naprężenia)
+    // passing onto a span of another section with a current: the strip joins or parts the sections (section insulator, insulated overlap)
     auto const power { power_of( Span ) };
     if( Span != state.span ) {
         if( state.span != nullptr && Span != nullptr && false == state.power.empty() && false == power.empty() && power != state.power && current > set.section_current ) {
@@ -248,10 +256,10 @@ float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
         state.span = Span;
         state.power = power;
     }
-    // oblodzony przewód: ślizg co chwila odskakuje od lodu. Częstość rośnie z prędkością i prądem (przy samym prądzie
-    // pomocniczym błyski są słabe i rzadkie); na postoju ślizg nie trze, więc nie iskrzy
+    // iced wire: the strip bounces off the ice every moment. The frequency rises with the speed and the current (with the current
+    // of the auxiliaries alone the flashes are weak and rare); at a standstill the strip doesn't rub, so there is no arcing
     auto const ice { span_icing( Span ) };
-    // mocne oblodzenie: ciągły słaby łuk (rośnie od sustain_from do pełnego oblodzenia, z prądem i prędkością)
+    // strong icing: a continuous weak arc (it rises from sustain_from to full icing, with the current and the speed)
     state.sustain = 0.f;
     if( ice > set.sustain_from && speed > set.ice_min_speed && current > 5.0 ) {
         auto const level { ( ice - set.sustain_from ) / std::max( 0.01f, 1.f - set.sustain_from ) };
@@ -262,7 +270,7 @@ float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
     if( ice > 0.f && speed > set.ice_min_speed ) {
         auto const load { std::clamp( static_cast<float>( current / std::max( 1.f, set.ice_current ) ), 0.05f, 1.5f ) };
         auto const pace { std::clamp( speed / std::max( 1.f, set.ice_speed ), 0.f, 1.6f ) };
-        auto const rate { set.ice_rate * ice * pace * std::sqrt( load ) * std::max( 0.f, Global.CatenaryArcingScale ) };   // łuków na sekundę
+        auto const rate { set.ice_rate * ice * pace * std::sqrt( load ) * std::max( 0.f, Global.CatenaryArcingScale ) };   // arcs per second
         if( uniform( 0.f, 1.f ) < 1.f - std::exp( -rate * static_cast<float>( Dt ) ) ) {
             auto const strength { std::clamp( uniform( 0.2f, 1.f ) * std::sqrt( load ) * ( 0.5f + 0.5f * ice ), 0.05f, 1.f ) };
             ignite( state, strength, uniform( set.ice_duration[ 0 ], std::max( set.ice_duration[ 0 ], set.ice_duration[ 1 ] ) ) * ( 0.5f + strength ) );
@@ -275,7 +283,7 @@ float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
 
 float touch( void const *Key, glm::dvec3 const &Point, double const Strength ) {
     if( false == Global.CatenaryArcing || Key == nullptr || Strength <= 0.0 ) { return 0.f; }
-    auto &state { Pantographs[ Key ] };
+    auto &state { Arcing().pantographs[ Key ] };
     state.point = Point;
     state.touched = true;
     auto const strength { std::clamp( static_cast<float>( Strength ), 0.f, 1.f ) };
@@ -286,7 +294,7 @@ float touch( void const *Key, glm::dvec3 const &Point, double const Strength ) {
 
 float release( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Velocity, double const Current ) {
     if( false == Global.CatenaryArcing || Key == nullptr ) { return 0.f; }
-    auto &state { Pantographs[ Key ] };
+    auto &state { Arcing().pantographs[ Key ] };
     state.point = Point;
     if( glm::length( Velocity ) > 0.0 ) { state.velocity = Velocity; }
     state.span = nullptr;
@@ -295,7 +303,7 @@ float release( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
     state.current = 0.0;
     auto const &set { parameters() };
     if( current < set.release_current ) { return 0.f; }
-    // oderwanie pod obciążeniem: łuk ciągnie się za ślizgiem, aż się przerwie
+    // breaking away under load: the arc is drawn after the strip until it breaks
     auto const strength { std::clamp( static_cast<float>( current / std::max( 1.f, set.release_reference ) ), 0.25f, 1.f ) };
     ignite( state, strength, set.release_duration[ 0 ] + set.release_duration[ 1 ] * strength );
     return strength;
@@ -303,17 +311,17 @@ float release( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
 
 namespace {
 
-// łuk trwający na pantografie; Sustained - siła ciągłego słabego łuku
+// arc which goes on on a pantograph; Sustained - strength of the continuous weak arc
 void burn( pantograph_state &state, float const sustained, double const Dt ) {
     auto const &set { parameters() };
-    // łuk migocze: jasność skacze z kroku na krok
+    // the arc flickers: its brightness jumps from step to step
     auto const flicker { uniform( std::clamp( set.arc_flicker, 0.f, 1.f ), 1.f ) };
     arc item;
     item.position = state.point;
     item.intensity = std::max( state.arctime > 0.f ? state.arcstrength * flicker : 0.f, sustained * uniform( 0.2f, 1.f ) );
-    // łuk niebieski do niebiesko-białego (Jan 2026-10-30: bardziej niebieski), co krok inny odcień z zakresu
+    // arc from blue to blue-white (Jan, 2026-10-30: more blue), each step another shade of the range
     item.color = glm::mix( set.arc_color[ 0 ], set.arc_color[ 1 ], uniform( 0.f, 1.f ) );
-    Arcs.push_back( item );
+    Arcing().arcs.push_back( item );
     if( state.arctime > 0.f ) { emit( state, state.arcstrength, Dt ); }
     if( sustained > 0.f ) { emit( state, sustained, Dt, set.sustain_sparks * state.sustain ); }
     auto const dt { static_cast<float>( Dt ) };
@@ -324,14 +332,14 @@ void burn( pantograph_state &state, float const sustained, double const Dt ) {
 
 void update_pantographs( double const Dt ) {
     auto const &set { parameters() };
-    for( auto entry { Pantographs.begin() }; entry != Pantographs.end(); ) {
+    for( auto entry { Arcing().pantographs.begin() }; entry != Arcing().pantographs.end(); ) {
         auto &state { entry->second };
-        // ciągły łuk przy mocnym oblodzeniu: słaby, migocze mocniej niż błyski, sypie trochę iskier; trwa, dopóki ślizg jest w styku
+        // continuous arc with strong icing: weak, flickers more than the flashes, throws a few sparks; lasts as long as the strip is in contact
         auto const sustained { state.touched ? state.sustain * std::clamp( set.sustain_level, 0.f, 1.f ) : 0.f };
         if( false == state.touched ) { state.sustain = 0.f; }
         if( state.arctime > 0.f || sustained > 0.f ) { burn( state, sustained, Dt ); }
-        // pantograf, którego nikt nie dotknął od dawna (pojazd usunięty): zapomniany, gdy nic już na nim nie trwa
-        if( false == state.touched && state.arctime <= 0.f ) { entry = Pantographs.erase( entry ); continue; }
+        // pantograph which nobody has touched for long (vehicle removed): forgotten when nothing goes on on it any more
+        if( false == state.touched && state.arctime <= 0.f ) { entry = Arcing().pantographs.erase( entry ); continue; }
         state.touched = false;
         ++entry;
     }
@@ -339,36 +347,36 @@ void update_pantographs( double const Dt ) {
 
 void update_sparks( float const dt ) {
     auto const &set { parameters() };
-    for( auto &item : Sparks ) {
+    for( auto &item : Arcing().sparks ) {
         item.previous = item.position;
         item.velocity += ( -set.sparks_drag * item.velocity + glm::vec3 { 0.f, -kGravity, 0.f } ) * dt;
         item.position += glm::dvec3 { item.velocity * dt };
         item.age += dt;
         item.heat = std::max( 0.f, item.heat - dt / std::max( item.life, 0.05f ) );
     }
-    std::erase_if( Sparks, []( spark const &Item ) { return Item.age >= Item.life; } );
+    std::erase_if( Arcing().sparks, []( spark const &Item ) { return Item.age >= Item.life; } );
 }
 
 } // namespace
 
 void update( double const Dt ) {
-    Arcs.clear();
+    Arcing().arcs.clear();
     if( Dt > 0.0 ) {
         update_pantographs( Dt );
         update_sparks( static_cast<float>( Dt ) );
     }
-    ++Revision;
+    ++Arcing().revision;
 }
 
-std::vector<arc> const &arcs() { return Arcs; }
-std::vector<spark> const &sparks() { return Sparks; }
-std::size_t revision() { return Revision; }
+std::vector<arc> const &arcs() { return Arcing().arcs; }
+std::vector<spark> const &sparks() { return Arcing().sparks; }
+std::size_t revision() { return Arcing().revision; }
 
 void clear() {
-    Pantographs.clear();
-    Arcs.clear();
-    Sparks.clear();
-    ++Revision;
+    Arcing().pantographs.clear();
+    Arcing().arcs.clear();
+    Arcing().sparks.clear();
+    ++Arcing().revision;
 }
 
 } // namespace catenary_arcing
