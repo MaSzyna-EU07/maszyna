@@ -155,6 +155,39 @@ TEST_CASE("two sceneries on one grid are joined by the places of their zeros, th
 	CHECK_FALSE(scenery_merge::Make(base, added, options, report).empty());
 }
 
+TEST_CASE("the events bound by the name of a thing go with it, and one switched off by its name stays off") {
+	test::scratch_folder const folder{"merge_bound"};
+	auto const event{[](std::string const &name) { return std::format("event {} updatevalues 0 kom * 1 * endevent\n", name); }};
+	auto const common{track("t1", {0, 0, 0}, {0, 0, 100}, "isolated odc") + "node -1 0 kom memcell 1 2 3 x 0 0 none endmemcell\nnode 500 0 brama model 20 0 30 0 brama.t3d none endmodel\n" + event("none_stary") + event("none+")};
+	// an event of the base for a track the added scenery alone has
+	makeScenery(folder, "a", "//$g PUWG1992 500 500\n", common + event("t2:event2"), "FirstInit\n");
+	std::vector<std::string> const bound{"t1:event1", "t1:eventall0", "t1:forced+", "t1+", "t1-", "odc:inc", "odc:dec", "kom:sent", "brama.skrzydlo:done"};
+	std::string own{track("t2", {50, 0, 0}, {50, 0, 100}) + event("t3+") + "event lista multiple 0 none none_stary t1+ endevent\n"};
+	for (auto const &name : bound)
+		own += event(name);
+	makeScenery(folder, "b", "//$g PUWG1992 510 500\n", common + own, "FirstInit\n");
+	auto const base{read(folder, "a.scn")};
+	auto const added{read(folder, "b.scn")};
+	Options options;
+	options.placement = scenery_merge::Suggest(base, added).placement;
+	Report report;
+	auto const joined{make(folder, base, added, options, report)};
+	CAPTURE(joined.map);
+	for (auto const &name : bound) {
+		CHECK_MESSAGE(holds(joined.map, std::format("event b_{} ", name)), name);
+		CHECK_FALSE_MESSAGE(holds(joined.map, std::format("event {} ", name)), name);
+	}
+	CHECK(holds(joined.map, " b_t2 "));
+	CHECK(holds(joined.map, "event t2:event2 "));
+	CHECK(holds(joined.map, "event t3+ "));
+	CHECK(holds(joined.map, "event none_stary "));
+	CHECK(holds(joined.map, "event none_b_stary "));
+	CHECK(holds(joined.map, "multiple 0 none none_b_stary b_t1+ "));
+	CHECK_FALSE(holds(joined.map, "b_none_"));
+	// the word none itself is the name of nothing
+	CHECK_FALSE(holds(joined.map, "b_none "));
+}
+
 TEST_CASE("the tracks both sceneries have stay in one of them, and what is on its land goes with them") {
 	test::scratch_folder const folder{"merge_same"};
 	std::string first;
@@ -387,5 +420,27 @@ TEST_CASE("the heightmap terrains of two sceneries become one: the added one mov
 		REQUIRE(chunk != nullptr);
 		CHECK(chunk->height_at(place.x, place.z) == doctest::Approx(20.0));
 		CHECK_FALSE(chunk->hole_at(place.x, place.z));
+	}
+	SUBCASE("turned by any angle: the box around a chunk has chunks with no ground under them") {
+		std::vector<std::pair<heightmap::chunk_key, float>> square;
+		for (int index = 0; index < 36; ++index)
+			square.emplace_back(heightmap::chunk_key{index % 6, index / 6}, 20.f);
+		write("c", "pole", square);
+		scenery_merge::Ground third;
+		REQUIRE(third.Open(folder.path("c")).empty());
+		for (auto const turn : {5.0, 30.0, 45.0, 85.0}) {
+			CAPTURE(turn);
+			scenery_merge::Placement const placement{{1010.0, 0.0, 1020.0}, turn};
+			auto const name{std::format("made{}", turn)};
+			REQUIRE(scenery_merge::JoinGround(nullptr, &third, placement, {added, cut}, folder.path(name)).empty());
+			scenery_merge::Ground whole;
+			REQUIRE(whole.Open(folder.path(name)).empty());
+			for (auto const &[x, z] : {std::pair{10.0, 10.0}, std::pair{1490.0, 10.0}, std::pair{750.0, 750.0}, std::pair{1490.0, 1490.0}}) {
+				auto const place{scenery_merge::Placed(placement, {x, 0.0, z})};
+				auto const chunk{whole.Chunk(heightmap::chunk_at(place.x, place.z))};
+				REQUIRE(chunk != nullptr);
+				CHECK(chunk->height_at(place.x, place.z) == doctest::Approx(20.0));
+			}
+		}
 	}
 }

@@ -124,8 +124,15 @@ void SceneryMergeWindow::scan()
 	m_report.reset();
 	m_basePlan.clear();
 	m_addedPlan.clear();
-	if (world_source::StoredOnly(Global.asCurrentSceneryPath, open, &onDisk))
-		start(Step::readBase, open);
+	m_baseNeeded = world_source::StoredOnly(Global.asCurrentSceneryPath, open, &onDisk);
+	stopWork();
+}
+
+// take() goes on with what is needed next, once the thread has stopped
+void SceneryMergeWindow::stopWork()
+{
+	if (m_work != nullptr)
+		m_work->progress.stop = true;
 }
 
 void SceneryMergeWindow::start(Step const step, std::string const &name)
@@ -168,7 +175,7 @@ void SceneryMergeWindow::take()
 			m_failure = work->failure;
 		if (false == work->failure.empty() && false == stopped)
 			WriteLog(std::format("Merge: {}", work->failure));
-		if (work->failure.empty() && work->step == Step::readBase)
+		if (work->failure.empty() && false == stopped && work->step == Step::readBase)
 		{
 			m_base = std::move(work->scenery);
 			locate(m_base);
@@ -195,7 +202,12 @@ void SceneryMergeWindow::take()
 	}
 	if (m_work != nullptr || false == m_failure.empty())
 		return;
-	if (m_haveBase && false == m_haveAdded && false == m_chosen.empty())
+	if (m_baseNeeded)
+	{
+		m_baseNeeded = false;
+		start(Step::readBase, m_baseName);
+	}
+	else if (m_haveBase && false == m_haveAdded && false == m_chosen.empty())
 		start(Step::readAdded, m_chosen);
 	else if (m_checkNeeded && ready() && m_drag == Drag::none)
 	{
@@ -1011,7 +1023,9 @@ void SceneryMergeWindow::renderButtons()
 		if (ImGui::SmallButton(STR_C("Save")) && m_host.save())
 		{
 			m_haveBase = false;
-			start(Step::readBase, m_baseName);
+			m_baseNeeded = true;
+			m_failure.clear();
+			stopWork();
 			if (m_haveAdded)
 				placed(m_options.placement);
 		}

@@ -107,6 +107,7 @@ class SceneryMergeWindow
 
 	void scan();
 	void start(Step step, std::string const &name = {});
+	void stopWork();
 	void take();
 	void placeAdded();
 	void placed(scenery_merge::Placement const &placement);
@@ -148,6 +149,8 @@ class SceneryMergeWindow
 	scenery_merge::Scenery m_base;
 	scenery_merge::Scenery m_added;
 	bool m_haveBase{false};
+	// the scenery open is to be read, once the work under way has stopped
+	bool m_baseNeeded{false};
 	bool m_haveAdded{false};
 	scenery_merge::Suggestion m_suggestion;
 	Way m_way{Way::suggested};

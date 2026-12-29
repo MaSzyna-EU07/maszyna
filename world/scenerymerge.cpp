@@ -565,14 +565,44 @@ std::size_t circuitEnd(std::string_view const name) {
 	auto const lowered{world_source_record::Lowered(name)};
 	return lowered.ends_with(":busy") || lowered.ends_with(":free") ? name.size() - 5 : name.size();
 }
+
+// the thing the game runs the event of the name for, without the event being named at it: t1:event1 is of the track t1
+struct Bound {
+	// the kind of the thing; empty where the name is of no other thing
+	std::string_view kind;
+	// where what is added to the name of the thing starts
+	std::size_t end{0};
+};
+Bound boundTo(std::string_view const name) {
+	using Ending = std::pair<std::string_view, std::string_view>;
+	static constexpr std::array endings{Ending{":busy", "isolated circuit"}, Ending{":free", "isolated circuit"}, Ending{":inc", "isolated circuit"}, Ending{":dec", "isolated circuit"}, Ending{":sent", "memory cell"},
+	                                    Ending{":event0", "track"},          Ending{":event1", "track"},          Ending{":event2", "track"},         Ending{":eventall0", "track"},      Ending{":eventall1", "track"},
+	                                    Ending{":eventall2", "track"},       Ending{":forced+", "track"},         Ending{":forced-", "track"},        Ending{":bufferstop", "track"},     Ending{":joined", "track"},
+	                                    Ending{":done", "track"},            Ending{"+", "track"},                Ending{"-", "track"}};
+	auto const lowered{world_source_record::Lowered(name)};
+	auto const found{std::ranges::find_if(endings, [&lowered](Ending const &ending) { return lowered.ends_with(ending.first); })};
+	if (found == endings.end())
+		return {{}, name.size()};
+	Bound bound{found->second, name.size() - found->first.size()};
+	// the end of an animation: <model>.<submodel>:done, that of a turntable has its name alone
+	if (auto const dot{lowered.rfind('.', bound.end)}; found->first == ":done" && dot != std::string::npos)
+		bound = {"model", dot};
+	// none+ is the event of no track
+	return isName(std::string_view{lowered}.substr(0, bound.end)) ? bound : Bound{{}, name.size()};
+}
 std::string baseOf(std::string_view const name) {
-	return world_source_record::Lowered(name.substr(0, circuitEnd(name)));
+	return world_source_record::Lowered(name.substr(0, boundTo(name).end));
 }
 
 // a name the scenery uses for a thing of a kind: the table of the simulation it goes into
 std::string namedAs(std::string_view const kind, std::string_view const name) {
 	auto const circuit{circuitEnd(name) < name.size()};
-	return std::format("{}|{}", circuit ? std::string_view{"isolated circuit"} : kind, baseOf(name));
+	return std::format("{}|{}", circuit ? std::string_view{"isolated circuit"} : kind, world_source_record::Lowered(name.substr(0, circuitEnd(name))));
+}
+// the thing whose name decides on that of the thing: for an event bound by its name the one it is bound to
+std::string leadingName(std::string_view const kind, std::string_view const name) {
+	auto const bound{boundTo(name)};
+	return std::format("{}|{}", bound.kind.empty() || kind != "event" ? kind : bound.kind, baseOf(name));
 }
 
 // the things of the catenary, whose names are those of their file alone (uniteCatenary())
@@ -622,17 +652,17 @@ std::vector<Made> namesMade(Scene &scene, std::span<Piece const> const pieces) {
 	return names;
 }
 
-Names namesOf(Side &side) {
+Names leadingNames(Side &side) {
 	Names names;
 	for (std::size_t index = 0; index < side.scene.items.size(); ++index) {
 		if (false == side.Kept(index))
 			continue;
 		for (auto const &[kind, name] : namesMade(side.scene, *side.scene.items[index].pieces))
-			names.insert(namedAs(kind, name));
+			names.insert(leadingName(kind, name));
 	}
 	for (auto const &piece : side.scene.scenario) {
 		for (auto const &[kind, name] : namesMade(side.scene, {&piece.piece, 1}))
-			names.insert(namedAs(kind, name));
+			names.insert(leadingName(kind, name));
 	}
 	return names;
 }
@@ -641,7 +671,7 @@ Names namesOf(Side &side) {
 class Renaming {
 public:
 	Renaming(Side &side, std::string prefix) : m_side{side}, m_prefix{std::move(prefix)} {}
-	// Taken: the names of the base (namedAs())
+	// Taken: the names of the base (leadingNames())
 	void Find(Names const &taken) {
 		gather(taken);
 		// a value of a parameter renamed renames all the names made of it, in each instance with it
@@ -680,7 +710,7 @@ private:
 				continue;
 			auto names{namesMade(m_side.scene, *items[index].pieces)};
 			for (auto const &[kind, name] : names) {
-				if (taken.contains(namedAs(kind, name)))
+				if (taken.contains(leadingName(kind, name)))
 					m_names.insert(baseOf(name));
 			}
 			if (false == names.empty() && std::ranges::any_of(*items[index].pieces, Includes))
@@ -715,8 +745,8 @@ private:
 			auto const base{baseOf(held.names[index].name)};
 			changed = m_names.insert(base).second || changed;
 			// a name whose parameter isn't its first part (sem_(p1)) isn't the prefix and the name
-			if (auto const made{baseOf(after[index].name)}; made != world_source_record::Lowered(m_prefix) + base)
-				m_different.insert_or_assign(base, after[index].name.substr(0, circuitEnd(after[index].name)));
+			if (auto const made{baseOf(after[index].name)}; made != world_source_record::Lowered(prefixed(base)))
+				m_different.insert_or_assign(base, after[index].name.substr(0, boundTo(after[index].name).end));
 		}
 		return changed;
 	}
@@ -754,11 +784,18 @@ private:
 		}
 		return changed;
 	}
+	// an event none_... is never run: the prefix goes behind that, or it would come on
+	std::string prefixed(std::string const &word) const {
+		constexpr std::string_view ignored{"none_"};
+		if (world_source_record::Lowered(word).starts_with(ignored))
+			return word.substr(0, ignored.size()) + m_prefix + word.substr(ignored.size());
+		return m_prefix + word;
+	}
 	std::string renamed(std::string const &word) const {
 		auto const base{baseOf(word)};
 		if (auto const found{m_different.find(base)}; found != m_different.end())
-			return found->second + word.substr(circuitEnd(word));
-		return m_names.contains(base) ? m_prefix + word : word;
+			return found->second + word.substr(boundTo(word).end);
+		return m_names.contains(base) ? prefixed(word) : word;
 	}
 	void apply(world_source_record::Scalar &value) const {
 		if (auto *word{std::get_if<std::string>(&value)}; word != nullptr)
@@ -773,7 +810,7 @@ private:
 				continue;
 			auto &word{parameters[index]};
 			if (m_values.contains(world_source_record::Lowered(word)))
-				word = m_prefix + word;
+				word = prefixed(word);
 			else
 				word = renamed(word);
 		}
@@ -1298,7 +1335,7 @@ void renameScripts(Work &work, Renaming const &renaming, std::string const &stem
 }
 
 void renameAdded(Work &work, Options const &options, Report &report) {
-	auto const taken{namesOf(work.base)};
+	auto const taken{leadingNames(work.base)};
 	work.prefix = choosePrefix(options.prefix, work.added.scene.name, taken);
 	Renaming renaming{work.added, work.prefix};
 	renaming.Find(taken);

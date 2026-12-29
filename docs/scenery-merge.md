@@ -54,6 +54,10 @@ A name of a track, an event, a cell, a circuit... both sceneries use gets a pref
 fields of the records, the parameters of the templates which make such names, the trains and the strings of the Lua scripts (a changed
 script is written beside the new scenery). A script which puts names together of parts has to be corrected by hand.
 
+An event the game binds by its name alone goes with the thing it is bound to, even when only one of the sceneries has it:
+`<track>:event1`, `<circuit>:inc`, `<cell>:sent`, `<switch>+` and the like. In a name starting with `none_` the prefix goes behind that
+(`none_b_name`), so that an event switched off by its name stays off.
+
 ## What else changes its form
 
 The files of the catenary (`catenary <file>`) and of the terrain (`terrain <file>`) are taken into the map as its statements, so that

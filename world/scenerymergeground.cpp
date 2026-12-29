@@ -92,7 +92,8 @@ public:
 				m_under.emplace(place, std::move(chunk));
 		}
 		auto const cut{findShares()};
-		if (m_under.empty() && false == cut)
+		// a chunk of the box around a turned one may lie beside it, with no ground of either
+		if (m_under.empty() && (m_own == nullptr || false == cut))
 			return m_own;
 		if (m_own == nullptr && m_aligned && m_under.size() == 1 && false == cut)
 			return moved();
