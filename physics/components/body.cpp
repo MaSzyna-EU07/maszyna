@@ -634,6 +634,7 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 		SetFlag(soundFlag, sound::relay);
 	}
 
+	Genset.auxiliary_load = GensetAuxiliaryPower();
 	// TODO: gather and move current calculations to dedicated method
 	TotalCurrent = 0;
 
@@ -761,6 +762,13 @@ bool physics::Vehicle::SandboxManual(bool const State, range_t const Notify)
 // *************************************************************************************************
 bool physics::Vehicle::SandboxAuto(bool const State, range_t const Notify)
 {
+	// with AutoSand=No nothing sands or stops sanding by itself: the sand is the driver's, of the button or of the AI
+	if (false == sandsBySlip)
+	{
+		// a game saved before the vehicle got the key may bring it back on, and the driver's button couldn't take the sand off
+		SandDoseAuto = false;
+		return false;
+	}
 	bool result{false};
 	if (bool NewState = State && SandDoseAutoAllow; SandDoseAuto != NewState)
 	{
@@ -951,7 +959,7 @@ void physics::Vehicle::updateActivation()
 	if (brakes_changed_asleep())
 		switch_physics(true, other);
 
-	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
+	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit() || exchanging_load_by_command()};
 
 	auto const movingvehicleahead{Neighbours[front].vehicle != nullptr &&
 	                              (Neighbours[front].vehicle->physics->Vel > 0.0001 || Neighbours[front].vehicle->physics->accelerating())};

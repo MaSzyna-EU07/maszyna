@@ -20,21 +20,21 @@ void main()
 	if ((water_slots[slot].z < 0.5) || (place >= uint(WATER_DROPS)))
 		return;
 	if (place == 0u)
-		water_header[slot] = vec4(1.0, water_step.y, 0.0, 0.0);
+		water_vectors[WATER_HEADER_VECTOR + slot] = vec4(1.0, water_step.y, 0.0, 0.0);
 	uint index = slot * uint(WATER_DROPS) + place;
-	int gathered = water_gather[index * 4u];
+	int gathered = int(water_words[WATER_GATHER_WORD + index * 4u]);
 	if (gathered == 0)
 		return;
-	vec2 moment = vec2(float(water_gather[index * 4u + 1u]), float(water_gather[index * 4u + 2u])) * 1e-6;
-	water_gather[index * 4u] = 0;
-	water_gather[index * 4u + 1u] = 0;
-	water_gather[index * 4u + 2u] = 0;
-	water_drop_s drop = water_drops[index];
+	vec2 moment = vec2(float(int(water_words[WATER_GATHER_WORD + index * 4u + 1u])), float(int(water_words[WATER_GATHER_WORD + index * 4u + 2u]))) * 1e-6;
+	water_words[WATER_GATHER_WORD + index * 4u] = 0u;
+	water_words[WATER_GATHER_WORD + index * 4u + 1u] = 0u;
+	water_words[WATER_GATHER_WORD + index * 4u + 2u] = 0u;
+	water_drop_s drop = water_drop(index);
 	if (drop.place.z <= 0.0)
 		return;
 	float volume = drop.place.z + float(gathered) * 1e-4;
 	drop.place.xy += moment / volume;
 	drop.motion.xy *= drop.place.z / volume;
 	drop.place.z = volume;
-	water_drops[index] = drop;
+	water_put_drop(index, drop);
 }

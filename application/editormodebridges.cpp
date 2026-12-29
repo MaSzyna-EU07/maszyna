@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/functionref.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
+#include "utilities/Logs.h"
 
 #include <algorithm>
 #include <array>
@@ -149,7 +150,7 @@ std::vector<std::vector<Carried>> carriedBy(bridge_plan::Deck const &Deck, std::
 // one value for each point of the deck from the ones known, the first and the last of them being so
 std::vector<double> filledIn(std::vector<double> const &Stations, std::vector<std::optional<double>> const &Known)
 {
-	std::vector<double> values(Known.size(), 0.0);
+	std::vector values(Known.size(), 0.0);
 	std::size_t before{0};
 	for (std::size_t i = 0; i < Known.size(); ++i)
 		if (Known[i].has_value())
@@ -167,7 +168,7 @@ std::vector<std::optional<double>> valuesOf(std::vector<std::vector<Carried>> co
 {
 	std::vector<std::optional<double>> values;
 	for (auto const &ways : Found)
-		values.push_back(ways.empty() ? std::nullopt : std::optional<double>{Value(ways.front())});
+		values.push_back(ways.empty() ? std::nullopt : std::optional{Value(ways.front())});
 	return values;
 }
 
@@ -556,14 +557,24 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		site.open = [&open, &plan](glm::dvec2 const &Place) { return open(Place) && clearOf(plan.source->under, Place); };
 		crossing::result made;
 		made.mesh = bridge_plan::Build(site).mesh;
-		auto *model{roadTool->WriteStructure(folder, models, plan.name, plan.at, made)};
+		auto kept{true};
+		auto *model{roadTool->WriteStructure(folder, models, plan.name, plan.at, made, kept)};
 		if (model == nullptr)
 		{
 			++result.left;
 			continue;
 		}
-		std::ofstream file{folder + model->name().substr(std::string_view{"structure_"}.size()) + ".deck"};
+		auto const path{folder + model->name().substr(std::string_view{"structure_"}.size()) + ".deck"};
+		std::ofstream file{path};
 		bridge_plan::Write(file, {plan.deck, plan.ground}, plan.at);
+		file.close();
+		if (false == file.good())
+		{
+			ErrorLog("Editor: the deck of a bridge couldn't be written: " + path);
+			kept = false;
+		}
+		if (false == kept)
+			++result.unkept;
 		EditorSnapshot::array_copy copy;
 		copy.model = model;
 		copy.uuid = model->uuid;

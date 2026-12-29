@@ -60,7 +60,10 @@ bool opengl46_renderer::Render(world_environment const *Environment)
         model_ubo->update( model_ubs );
 
         m_skydomerenderer.update();
+        // nothing of what is behind the dome shows through it: written over without reading the image
+        ::glDisable( GL_BLEND );
         m_skydomerenderer.render( atmosphere );
+        ::glEnable( GL_BLEND );
         // skydome uses a custom vbo which could potentially confuse the main geometry system. hardly elegant but, eh
         gfx::opengl46_vaogeometrybank::reset();
     }
@@ -87,7 +90,7 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 	auto const sun{gfx::PlaceOf(Environment->sun())};
 	auto const moon{gfx::PlaceOf(Environment->moon())};
 	auto const drawbody{[this, &bodies]() {
-		glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(bodies.body.size()), glm::value_ptr(bodies.body[0]));
+		glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(bodies.Body().size()), glm::value_ptr(bodies.Body()[0]));
 		model_ubo->update(model_ubs);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	}};
@@ -113,15 +116,19 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 	model_ubs.fog_density = fogdensity;
 	model_ubo->update(model_ubs);
 
-	m_sunlight.apply_angle();
-	m_sunlight.apply_intensity();
-
-    // calculate shadow tone, based on positions of celestial bodies
-	m_shadowcolor = gfx::ShadowColour(sun, moon, m_weather.cloud_shadows());
-
-    setup_shadow_color( m_shadowcolor);
+	setSunShadowColour();
 
 	return true;
+}
+
+// the shadow tone, by the places of the celestial bodies
+void opengl46_renderer::setSunShadowColour()
+{
+	auto const &environment{simulation::Environment};
+	m_sunlight.apply_angle();
+	m_sunlight.apply_intensity();
+	m_shadowcolor = gfx::ShadowColour(gfx::PlaceOf(environment.sun()), gfx::PlaceOf(environment.moon()), m_weather.cloud_shadows());
+	setup_shadow_color(m_shadowcolor);
 }
 
 void opengl46_renderer::Render_grass(glm::mat4 const &Future)

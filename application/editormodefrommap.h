@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -96,6 +97,7 @@ class MapImport final : public editor_tool
 		std::size_t made{0};
 		std::size_t there{0}; // made before
 		std::size_t left{0}; // too short, or with no ground at the ends
+		std::size_t unkept{0}; // of the ones made: what's kept beside the model couldn't be written
 	};
 	// what the tool asks of the editor
 	struct Host
@@ -113,6 +115,7 @@ class MapImport final : public editor_tool
 		std::function<std::size_t(model_set_ref const &Set)> modelsOf;
 		std::function<void()> openSets;
 		std::function<std::string(Greenery const &Order)> fill; // returns what was done
+		std::function<std::size_t()> historySteps; // how many steps to take back are kept at most
 		std::function<std::size_t(Water const &Order)> makeWater; // returns how many were made
 		std::function<BridgesMade(Bridges const &Order)> makeBridges;
 		std::function<void()> bridgeTextures; // the choice of them shown
@@ -244,7 +247,7 @@ class MapImport final : public editor_tool
 	// whether the bridge of a road is laid at the place, on the ground of this height; the streets under it don't count
 	bool bridgeLaid(glm::dvec3 const &Place, std::vector<glm::dvec2> const &Bridge) const;
 	void remark(std::string Text, glm::dvec2 const &At);
-	void noteCrossings(std::span<road_node *const> Roads);
+	void noteCrossings(std::span<road_node const *const> Roads);
 	void finishLaying();
 	std::deque<Features> cutByChunks(Features const &Of, geo_data::Shape Shape) const;
 	void fillWith(Pool const &Of);
@@ -283,6 +286,8 @@ class MapImport final : public editor_tool
 	void loadPools();
 	void keepPools() const;
 	void selftestArea(std::string_view What, std::istringstream &Words);
+	void selftestPools(std::string_view What, std::istringstream &Words);
+	void selftestLaying(std::string_view What, std::istringstream &Words);
 	void selftestState() const;
 
 	Host m_editor;
@@ -325,4 +330,5 @@ class MapImport final : public editor_tool
 	std::array<bool, 3> m_bridgeKinds{true, true, true}; // bridges, viaducts, footbridges
 	std::vector<Remark> m_remarks;
 	std::string m_status;
+	std::jthread m_reader; // of m_reading; declared last, so it is joined before what it uses goes
 };

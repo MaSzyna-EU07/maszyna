@@ -19,7 +19,7 @@ void main()
 	uint place = gl_GlobalInvocationID.x;
 	if ((water_slots[slot].z < 0.5) || (place >= uint(WATER_DROPS)))
 		return;
-	water_drop_s drop = water_drops[slot * uint(WATER_DROPS) + place];
+	water_drop_s drop = water_drop(slot * uint(WATER_DROPS) + place);
 	if (drop.place.z <= 0.0)
 		return;
 	water_frame_s frame = water_frame(slot, drop.place.xy);
@@ -48,9 +48,9 @@ void main()
 		for (int x = lower.x; x <= upper.x; ++x)
 		{
 			uint cell = uint(y * WATER_GRID + x);
-			uint count = atomicAdd(water_cells[base + cell], 1u);
+			uint count = atomicAdd(water_words[base + cell], 1u);
 			if (count < uint(WATER_CELL_DROPS))
-				water_cells[base + uint(WATER_GRID * WATER_GRID) + cell * uint(WATER_CELL_DROPS) + count] = place;
+				water_words[base + uint(WATER_GRID * WATER_GRID) + cell * uint(WATER_CELL_DROPS) + count] = place;
 		}
 	}
 }

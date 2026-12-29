@@ -1,0 +1,74 @@
+{
+  "description": "GE#536 stage 3: e6actad_genset_takeover with a genset of 100 kW, of which the heating of the three coaches, the heating line coupled, takes 80 (the last one isn't counted). The AI driver switches the heating off, as it takes more than half, drives on with 85 kW at the wheels, and switches it on again back on the catenary. Makes its own E6ACTad for the run (vehicle_variants g7).",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_genset_takeover.scn",
+  "timetable": "td_downgrade.txt",
+  "vehicle_variants": [
+    {
+      "name": "g7",
+      "from": "pkp/e6act_v2/e6actad",
+      "fiz_from": "pkp/e6act_v2/e6acta.fiz.inc",
+      "replace": [
+        [
+          "InactiveCabFlag=15",
+          "InactiveCabFlag=15 GensetStart=Manual"
+        ],
+        [
+          "PhysicalLayout=3",
+          "PhysicalLayout=3 GensetPower=100 GensetVoltage=3000 GensetIdleRPM=700 GensetMaxRPM=1800 GensetStartTime=8 GensetSpinUpTime=3 GensetPmaxRatio=0.85 GensetHeating=Yes\nAI: GensetTakeover=Yes"
+        ]
+      ]
+    }
+  ],
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_g7}} 0 headdriver 67 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ],
+    "no_power": "",
+    "start_event": ""
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 650,
+  "timeout": 750,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "AI \\[autotest_e6actad_genset_takeover_heating\\]: no voltage from the wire, it goes on with the genset"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Genset of autotest_e6actad_genset_takeover_heating: running"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "AI \\[autotest_e6actad_genset_takeover_heating\\]: the heating takes [0-9]+ kW of the 100 kW of the genset, it's switched off"
+    },
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 200
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 20,
+      "min_distance": 1450,
+      "max_distance": 1600
+    },
+    {
+      "type": "log_contains",
+      "pattern": "AI \\[autotest_e6actad_genset_takeover_heating\\]: the wire has voltage, it goes back from the genset to the catenary"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "AI \\[autotest_e6actad_genset_takeover_heating\\]: off the genset, the heating is switched on again"
+    }
+  ]
+}

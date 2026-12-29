@@ -95,7 +95,10 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	{
 		WriteLog("GensetPower ignored: a genset works only with EngineType=ElectricInductionMotor and EnginePower=CurrentCollector");
 		Genset = genset_device{};
+		tractionCut.config.gensetSpeed = 0.0;
 	}
+
+	CheckUniversalEmergencyBrake();
 
 	// the ED brake with a lever of its own takes its demand from the lever, which the handing over by time doesn't lower.
 	// checked here, with the whole definition read, whatever the order of its sections
@@ -245,6 +248,52 @@ void physics::Vehicle::FindUniversalNoPowerPosition()
 				break;
 			}
 		}
+		CheckUniversalEmergency();
+	}
+}
+
+// what the emergency brake position of the universal controller (UniCtrlEmergency) brakes with, on the vehicle there is
+void physics::Vehicle::CheckUniversalEmergencyBrake()
+{
+	if (uniCtrlEmergency == UniversalEmergency::none)
+	{
+		return;
+	}
+	if (EIMCtrlType != 3)
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency ignored in {}, it works only with EIMCtrlType=3", TypeName));
+		uniCtrlEmergency = UniversalEmergency::none;
+		return;
+	}
+	if (uniCtrlEmergency == UniversalEmergency::blending && EngineType != TEngineType::ElectricInductionMotor)
+	{
+		// the brakes of a consist are blended only when it is driven from a vehicle with induction motors: elsewhere nothing would brake
+		// with the brake pipe charged. a car without an engine has the key as a part of its unit, which is no mistake of its file
+		if (EngineType != TEngineType::None)
+		{
+			ErrorLog(std::format("Bad fiz: UniCtrlEmergency=Blending in {} works only with EngineType=ElectricInductionMotor, taken as BrakePipe", TypeName));
+		}
+		uniCtrlEmergency = UniversalEmergency::brakePipe;
+	}
+}
+
+// the emergency brake position of the universal controller (UniCtrlEmergency) needs one without power above it: the vehicle would be
+// left in the emergency brake whenever its driver takes the power off
+void physics::Vehicle::CheckUniversalEmergency()
+{
+	if (UniCtrlEmergencyPositions() == 0)
+	{
+		return;
+	}
+	if (UniCtrlNoPowerPos == 0 && MainCtrlPosNo > 1 && UniCtrlList[0].MaxCtrlVal <= 0.0 && UniCtrlList[1].MaxCtrlVal <= 0.0)
+	{
+		// no row under the last gives power, which the search for them leaves out
+		UniCtrlNoPowerPos = MainCtrlPosNo - 1;
+	}
+	if (UniCtrlNoPowerPos < UniCtrlEmergencyPositions())
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency ignored in {}, its UCList has no position without power above the row 0", TypeName));
+		uniCtrlEmergency = UniversalEmergency::none;
 	}
 }
 
@@ -395,6 +444,11 @@ void physics::Vehicle::CreateBrakeHandles()
 		brakes.driverValve = std::make_shared<TDriverHandle>();
 	}
 	brakes.driverValve->SetParams(brakes.config.driverValveSettings.automaticOverload, brakes.config.driverValveSettings.manualOverload, brakes.config.driverValveSettings.genericParameter1, brakes.config.driverValveSettings.genericParameter2, brakes.config.driverValveSettings.overloadMaxPressure, brakes.config.driverValveSettings.overloadPressureDecrease);
+	if (auto const &settings{brakes.config.driverValveSettings}; (settings.automaticOverloadPressure > 0.0 || settings.fillRate > 0.0) &&
+	                                                             false == brakes.driverValve->SetRelease(settings.automaticOverloadPressure, settings.fillRate))
+	{
+		WriteLog(std::format("{}: OMPAuto and BPFillRate ignored, only BrakeHandle=MHZ_K5P has them", TypeName));
+	}
 
 	switch (brakes.config.independentValveType)
 	{

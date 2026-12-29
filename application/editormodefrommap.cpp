@@ -533,7 +533,10 @@ void MapImport::startReading(Rectangle const &Of)
 	m_ready = false;
 	m_error.clear();
 	m_stop = false;
-	m_reading = std::async(std::launch::async, [this, at = m_origin, Of, chunks = m_chunks]() { return read(at, Of, chunks); });
+	std::packaged_task<Reading()> reading{[this, at = m_origin, Of, chunks = m_chunks]() { return read(at, Of, chunks); }};
+	auto made{reading.get_future()};
+	m_reader = std::jthread{std::move(reading)};
+	m_reading = std::move(made);
 }
 
 void MapImport::finishReading()
@@ -1054,7 +1057,10 @@ void MapImport::plantNext()
 	auto &planting{*m_planting};
 	if (planting.waiting.empty())
 	{
-		if (planting.all > 1)
+		// each chunk is a step, and the history keeps only so many of them
+		if (auto const steps{m_editor.historySteps()}; planting.all > steps)
+			m_status = format(STR_C("%s: planted on %zu chunks. Ctrl+Z takes back one chunk at a time, but only the last %zu of them: the history keeps no more steps"), planting.order.label.c_str(), planting.all, steps);
+		else if (planting.all > 1)
 			m_status = format(STR_C("%s: planted on %zu chunks, each of them a step of its own for Ctrl+Z"), planting.order.label.c_str(), planting.all);
 		m_planting.reset();
 		return;
@@ -1282,8 +1288,10 @@ void MapImport::putBridges()
 		waysBy(bridge);
 		order.bridges.push_back(std::move(bridge));
 	}
-	auto const [made, there, left]{m_editor.makeBridges(order)};
+	auto const [made, there, left, unkept]{m_editor.makeBridges(order)};
 	m_status = format(STR_C("Bridges put up: %zu. There already: %zu, left out as too short or with no ground: %zu"), made, there, left);
+	if (unkept > 0)
+		m_status += "\n" + format(STR_C("The files beside the models of %zu of them couldn't be written: the embankment won't come back when these are deleted"), unkept);
 	WriteLog("Editor: from the map - " + m_status);
 }
 
@@ -1450,6 +1458,45 @@ void MapImport::selftestState() const
 		WriteLog(std::format("SELFTEST frommap remark {:.1f} {:.1f} {}", remark.at.x, remark.at.y, remark.text));
 }
 
+// what the areas are planted with, by one of the words set and plant; nothing for the other words
+void MapImport::selftestPools(std::string_view const What, std::istringstream &Words)
+{
+	if (What == "set" && m_pools.size() > 3)
+	{
+		// the group of the node bank every kind is planted with
+		int group{0};
+		Words >> group;
+		for (auto &pool : m_pools)
+			pool.models = {.kind = model_set_ref::source::nodebank, .id = group};
+	}
+	else if (What == "plant" && m_ready)
+	{
+		std::string kind;
+		std::getline(Words >> std::ws, kind);
+		if (auto const pool{std::ranges::find(m_pools, std::string_view{kind}, [](Pool const &Of) { return std::string_view{Of.kind}; })}; pool != m_pools.end())
+			fillWith(*pool);
+	}
+}
+
+// what was read laid in the scenery, by one of the words roads, water, bridges and tracks; nothing for the other words
+void MapImport::selftestLaying(std::string_view const What, std::istringstream &Words)
+{
+	if (false == m_ready)
+		return;
+	if (What == "roads")
+		startLaying();
+	else if (What == "water")
+	{
+		std::string kind;
+		Words >> kind;
+		makeWaters(kind == "streams");
+	}
+	else if (What == "bridges")
+		putBridges();
+	else if (What == "tracks")
+		m_status = m_editor.layTracks(m_tracks, boxOf(m_readFor, m_origin, 0.0));
+}
+
 editor_selftest_result MapImport::selftest(std::string const &Command, std::istringstream &Words)
 {
 	if (Command != "frommap")
@@ -1458,6 +1505,8 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 	Words >> what;
 	loadPools();
 	selftestArea(what, Words);
+	selftestPools(what, Words);
+	selftestLaying(what, Words);
 	if (what == "read")
 	{
 		m_asked = true;
@@ -1472,33 +1521,6 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 		for (auto &road : m_roads)
 			road.wanted = which == "all" || road.about.paved == (which == "paved");
 	}
-	else if (what == "roads" && m_ready)
-		startLaying();
-	else if (what == "set" && m_pools.size() > 3)
-	{
-		// the group of the node bank every kind is planted with
-		int group{0};
-		Words >> group;
-		for (auto &pool : m_pools)
-			pool.models = {.kind = model_set_ref::source::nodebank, .id = group};
-	}
-	else if (what == "plant" && m_ready)
-	{
-		std::string kind;
-		std::getline(Words >> std::ws, kind);
-		if (auto const pool{std::ranges::find(m_pools, std::string_view{kind}, [](Pool const &Of) { return std::string_view{Of.kind}; })}; pool != m_pools.end())
-			fillWith(*pool);
-	}
-	else if (what == "water" && m_ready)
-	{
-		std::string kind;
-		Words >> kind;
-		makeWaters(kind == "streams");
-	}
-	else if (what == "bridges" && m_ready)
-		putBridges();
-	else if (what == "tracks" && m_ready)
-		m_status = m_editor.layTracks(m_tracks, boxOf(m_readFor, m_origin, 0.0));
 	else if (what == "wait" && busy())
 		return editor_selftest_result::again;
 	WriteLog(std::format(R"(SELFTEST frommap {}: trouble "{}" ready {} roads {} groups {} tracks {} remarks {} status "{}" error "{}")", what, trouble(), m_ready, m_roads.size(), m_groups.size(), m_tracks.size(), m_remarks.size(), m_status, m_error));

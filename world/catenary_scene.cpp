@@ -187,6 +187,8 @@ std::size_t constexpr kSwayCount { 2 };
 struct sway_state {
     double time { 0.0 };
     std::array<std::size_t, kSwayCount> slots { static_cast<std::size_t>( -1 ), static_cast<std::size_t>( -1 ) };
+    std::size_t loose { 0 };    // luźne wysięgniki sieci: bez nich nie ma czego szukać
+    double searchdue { 0.0 };   // czas do następnego policzenia ich
 };
 sway_state &
 loose_sway() {
@@ -12844,6 +12846,7 @@ catenary_scene_clear() {
     // przy wiązaniu scenerii i zostawały bryły zastępcze (uchwyt linki odgromnika na linie nośnej)
     catenary_fittings_register();
     loose_sway().slots.fill( static_cast<std::size_t>( -1 ) );
+    loose_sway().searchdue = 0.0;
     Suspensions.clear();
     forget_suspension_names();
     Chains.clear();
@@ -16178,6 +16181,14 @@ catenary_scene_sway( double const Dt, glm::dvec3 const &Camera, glm::dvec3 const
     loose_sway().time += Dt;
     auto const speed { std::hypot( Wind.x, Wind.z ) };
     auto const strength { std::clamp( ( speed - kSwayCalm ) / ( kSwayFull - kSwayCalm ), 0.0, 1.0 ) };
+    // przejście wszystkich podwieszeń dużej scenerii w każdym kroku trwa, a luźne są rzadko: czy jakieś są, liczone co sekundę
+    loose_sway().searchdue -= Dt;
+    if( loose_sway().searchdue <= 0.0 ) {
+        loose_sway().searchdue = 1.0;
+        loose_sway().loose = static_cast<std::size_t>( std::ranges::count_if( Suspensions, []( scene_suspension const &Suspension ) {
+            return false == Suspension.removed && false == Suspension.loose_parts.empty(); } ) );
+    }
+    if( loose_sway().loose == 0 && std::ranges::all_of( loose_sway().slots, []( std::size_t const Slot ) { return Slot == static_cast<std::size_t>( -1 ); } ) ) { return 0; }
     auto const chosen { sway_nearest( sceneryOf( Camera ) ) };
     // te, które przestały się kołysać (poza zasięgiem): z powrotem w spoczynku
     for( auto const index : loose_sway().slots ) {

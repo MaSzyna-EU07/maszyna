@@ -1024,8 +1024,8 @@ void editor_mode::renderTemplateClicking()
 	ImGui::TextDisabled("%s", STR_C("Backspace: back, Esc: stop"));
 	if (false == m_orthophoto.enabled())
 	{
-		if (ImGui::SmallButton(STR_C("Orthophoto...")))
-			m_orthophoto_window = true;
+		if (ImGui::SmallButton(STR_C("Show the orthophoto")))
+			choose_orthophoto(true);
 		item_tooltip("The photo to click the switch off isn't turned on");
 	}
 	auto const back{ImGui::SmallButton(STR_C("Back"))};

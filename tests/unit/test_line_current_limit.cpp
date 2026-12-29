@@ -97,9 +97,9 @@ TEST_CASE("line current limit: a setting stays between the lowest and the highes
 TEST_CASE("line current limit: the command of a scenery reaches the locomotives on both sides") {
 	consist train;
 	auto const definition{limited().set("BuffCoupl", "AllowedFlag", 47)};
-	auto &first{train.add(definition).physics()};
+	auto const &first{train.add(definition).physics()};
 	auto &middle{train.add(definition, 1).physics()};
-	auto &last{train.add(definition).physics()};
+	auto const &last{train.add(definition).physics()};
 	train.run(1.0, wire);
 	middle.PutCommand("LineCurrentLimit", 800.0, 0.0, middle.Loc());
 	train.run(1.0, wire);
@@ -111,7 +111,7 @@ TEST_CASE("line current limit: the command of a scenery reaches the locomotives 
 TEST_CASE("line current limit: the command of a scenery stays within the locomotives in multiple") {
 	consist train;
 	auto &leading{train.add(limited(), 1).physics()};
-	auto &pushing{train.add(limited(), 0, Coupling::coupler | Coupling::brakeHose).physics()}; // no control cables
+	auto const &pushing{train.add(limited(), 0, Coupling::coupler | Coupling::brakeHose).physics()}; // no control cables
 	train.run(1.0, wire);
 	for (auto const current : {600.0, 800.0}) {
 		leading.PutCommand("LineCurrentLimit", current, 0.0, leading.Loc());

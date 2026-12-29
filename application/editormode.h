@@ -52,6 +52,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/trees/treeskeleton.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
+#include "editor/editorGeoMap.hpp"
 #include "editor/editorMinimap.hpp"
 #include "editor/sceneryFiles.hpp"
 #include "editor/sceneryVcs.hpp"
@@ -285,6 +286,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void redo_last();
 	// a single step of the history, see undo_last()
 	void undo_one();
+	// true if the step on the end of the history gives a road other ways for the buses while it has vehicles on it; says so in the panel
+	bool bus_paths_in_use(std::vector<EditorSnapshot> const &Steps, bool const Undo);
 	void drop_step(std::size_t const Step);
 	std::string refused(std::string Text);
 	void redo_one();
@@ -372,6 +375,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// UI/history settings
 	int m_max_history_size{200};
+	// the lengths of the history between which nothing is dropped: the room history_room() promised, though the last change alone is
+	// longer than the history may be
+	std::size_t m_history_room_from{0};
+	std::size_t m_history_room_to{0};
 	int m_selected_history_idx{-1};
 	glm::dvec3 clamp_mouse_offset_to_max(const glm::dvec3 &offset);
 	// the ground under a point the cursor landed on, for things which are to stand on the ground
@@ -417,11 +424,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_clips::clip m_tutorial_clip;
 	// deletes what's selected: a road piece or point, a signal, an include of a scenery template, a model, tracks (Del)
 	void delete_selected();
-	void delete_model(TAnimModel *Model, bool const Joined);
+	void delete_model(TAnimModel *Model, bool const Joined) override;
 
 	// more models selected at once, in the surroundings: m_node is the one the gizmo is on, the others are in m_selection.
 	// Shift+LMB adds a model or takes it out; a model of a group stands for the whole group
 	std::vector<scene::basic_node *> m_selection;
+	std::vector<scene::basic_node *> m_touched; // what the step being taken back or done again has changed so far, without the nodes it deleted
 	std::vector<scene::basic_node *> selected_nodes() const; // m_node first
 	std::vector<scene::basic_node *> selection_with_groups() const; // and the other models of their groups
 	void select_node(scene::basic_node *Node, bool const Additive);
@@ -621,9 +629,33 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// a point of the area (x, z) where it's drawn: over the map of the top view, on the ground in the 3d view
 	glm::dvec3 area_point(glm::dvec2 const &Point) const;
 	void draw_download_area() const;
-	void render_download_area_ui(editor_orthophoto::statistics const &Stats);
-	// the download area a square of the side, km, around the camera
-	void area_square(int const Side);
+	// why the area being drawn can't be taken as it is; empty: it can
+	std::string area_problem() const;
+	// external data, the first page of GeoTools (application/editormodeexternaldata.cpp): where the scenery lies, the download area,
+	// what's downloaded by itself and what holds it
+	void open_external_data() override;
+	bool external_data_open() const override;
+	bool scenery_placed() const;
+	editor_download::report photos_download() const;
+	// how far the downloads got, on the button of GeoTools, seen in all the fields of work; what's wrong with them, empty: nothing
+	void draw_download_mark(ImVec2 const &Low, ImVec2 const &High) const;
+	std::string download_trouble() const;
+	void render_external_data();
+	void render_external_area();
+	// the map the area is drawn on, the one the wizard of a new scenery has
+	void render_area_map();
+	void render_external_photos();
+	void render_external_terrain();
+	// one bar and one sentence for both downloads
+	void render_external_state();
+	// of what's to be downloaded, 0..1; none: nothing is
+	std::optional<float> downloaded(editor_download::progress const &Photos, editor_download::progress const &Terrain) const;
+	float terrain_fraction(editor_download::progress const &Progress) const;
+	// what a beginner has no need of, folded away
+	void render_external_more();
+	void render_exact_place();
+	// the sheets of the year of the terrain model on the view
+	void draw_terrain_sheets() const;
 	// the chunk of the terrain (x, z) touches the area, or there's none
 	bool in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High) const override;
 	// the grade lines fitted, the tracks nearly parallel under 5.1 m apart brought onto one, a track going away from them fading back onto its own
@@ -719,9 +751,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::set<scene::instance_handle> nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves) const;
 	void nmt_move_with_tables(std::vector<std::pair<standing_template, template_item>> const &moves, std::vector<std::pair<TAnimModel *, double>> const &models);
 	void render_area_drawing();
-	void render_area_square_popup();
-	void render_area_squares();
-	void render_area_progress(editor_orthophoto::statistics const &Stats);
 	static void render_nmt_finding(nmt_state::finding const &finding, std::size_t const index, std::optional<std::pair<std::size_t, bool>> &clicked);
 	void render_nmt_all_anew(std::size_t const unfitted, std::size_t const all, std::size_t const hand, bool const ready);
 	void select_unfitted();
@@ -1066,16 +1095,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// git: the repository is the game folder, not one above it which holds more (pull and push work on all of it)
 	bool repositoryOwn() const;
 	std::string repositorySuggestion() const;
-	// the settings of the orthophoto: their window open, the frame they were last drawn in
-	bool m_orthophoto_window{false};
-	void render_orthophoto_window();
 	// the user turned the orthophoto on or off, or the scenery keeps it so: the terrain model made, or the area drawn, leaves it as it
 	// is then, it turns it on only where nobody chose
 	bool m_orthophoto_chosen{false};
 	// the user turns the orthophoto on or off: kept with the editor, for every scenery
 	void choose_orthophoto(bool const On);
-	int m_orthophoto_frame{-10};
-	bool orthophoto_settings_open() const;
 	// view menu: the top view, the lanes of the roads, the structure gauge, the environment
 	void render_view_menu();
 	// View > Camera > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
@@ -1156,9 +1180,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		layers,
 		insert,
 		photos,
-		verge
+		verge,
+		external // the first one of the toolbar, last here: the selftest names the others by their numbers
 	};
-	geotools_page m_geotools_page{geotools_page::layers};
+	geotools_page m_geotools_page{geotools_page::external};
 	wms_adding m_wms_service; // the service whose layers are listed on the page of the layers
 	void choose_geotools_page(geotools_page Page);
 	void geotools_tools(std::vector<editor_tool_button> &Buttons);
@@ -1216,8 +1241,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int dragged{-1};
 	};
 	area_drawing m_area_drawing;
-	bool m_area_paused{false}; // the download of the area held by the button; out of the editor it's held anyway
-	int m_area_square{0};      // km, the side of the square around the camera waiting for its yes in place of the area there is
+	editor_map m_area_map;
+	bool m_area_paused{false}; // the download of the area held by the selftest; out of the editor it's held anyway
 	bool m_outside_area_closed{false}; // the note of the camera outside the area closed; open again once it's back inside
 	int m_empty_hint_frame{-10};       // the frame the panel of the empty scenery was last drawn in
 	glm::dvec2 m_orthophoto_origin_edit{0.0};    // origin being typed in (northing, easting); applied when editing ends
@@ -1402,6 +1427,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool terrain_model_fitted() const override;
 	// false, with the reason, when one of the paths can't be changed, its file not taking the changes back
 	static bool tracks_editable(std::span<TTrack *const> const Tracks, std::string &Reason);
+	// the oldest changes go, each of them whole, for no more than so many steps to stay; and for one about to be made to fit
+	void trim_history_to(std::size_t Most);
 	void trim_history();
 	void restore_track_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	// changes of the kept alignments and switches go into the last step of the history, made just before them
@@ -3525,12 +3552,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the settings of the orthophoto as edited in this frame, in editormode.cpp
 	struct orthophoto_edit;
 	static void render_orthophoto_layer(orthophoto_edit &Edit);
-	void render_orthophoto_origin(orthophoto_edit &Edit);
 	static void render_orthophoto_look(orthophoto_edit &Edit);
 	void render_orthophoto_height(orthophoto_edit &Edit);
 	static void render_orthophoto_picture(orthophoto_edit &Edit);
 	static void render_orthophoto_year(orthophoto_edit &Edit);
-	void render_orthophoto_cache(editor_orthophoto::statistics const &stats);
+	void render_orthophoto_cache();
 	// the triangles of the ground chosen to be converted, and the palette of their materials, in editormode.cpp
 	struct chosen_ground;
 	struct ground_palette;
@@ -4163,6 +4189,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_ortho_settings(std::istringstream &words);
 	void selftest_nmt_setting(std::string_view const key, double const value);
 	selftest_result selftest_nmt_settings(std::istringstream &words);
+	selftest_result selftest_external_data(std::istringstream &words);
+	bool selftest_area_step(std::string_view step, std::istringstream &words);
+	void selftest_terrain_remake(std::string_view which);
 	selftest_result selftest_terrain_layers(std::string_view const command, std::istringstream &words);
 	void selftest_log_pending();
 	selftest_result selftest_nmt_check(std::istringstream &words) const;
@@ -4602,8 +4631,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	std::size_t history_room(std::size_t Steps) override;
 	void history_join_since(std::size_t Before) override;
+	std::set<std::string, std::less<>> history_names() const override;
 	void add_model(TAnimModel &Model) override;
 	void push_models_snapshot(std::vector<TAnimModel *> const &Made) override;
+	void model_changes(TAnimModel &Model) override;
+	void model_added(TAnimModel &Model) override;
 	void remove_models(std::vector<TAnimModel *> const &Models) override;
 	void shape_naturally(heightmap::modifier &Modifier) const override;
 	std::unique_ptr<GoToWindow> goToWindow;

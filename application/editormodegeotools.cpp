@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <set>
 #include <utility>
@@ -73,6 +74,9 @@ void editor_mode::render_geotools_options()
 	using enum geotools_page;
 	switch (m_geotools_page)
 	{
+	case external:
+		render_external_data();
+		break;
 	case layers:
 		render_map_layers();
 		break;
@@ -237,6 +241,7 @@ MapImport::Host editor_mode::map_import_host()
 	host.modelsOf = [this](model_set_ref const &Set) { return ui()->nodebank().set_entries(Set).size(); };
 	host.openSets = [this] { run_command(editor_commands::command::model_sets); };
 	host.fill = [this](MapImport::Greenery const &Order) { return fill_from_map(Order); };
+	host.historySteps = [this] { return m_max_history_size < 0 ? std::numeric_limits<std::size_t>::max() : static_cast<std::size_t>(m_max_history_size); };
 	host.makeBridges = [this](MapImport::Bridges const &Order) { return bridges_from_map(Order); };
 	host.bridgeTextures = [this] { roadTool->RenderStructureTextures(); };
 	host.makeWater = [this](MapImport::Water const &Order) { return water_from_map(Order); };

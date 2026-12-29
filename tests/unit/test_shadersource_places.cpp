@@ -6,8 +6,10 @@
 #include "scratch.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // where the sources of a shader are looked for (rendering/common/shadersource.h): in the common directory first, in the one of
@@ -31,8 +33,8 @@ std::string errorOf(std::string const &name, std::string const &basedir) {
 	return {};
 }
 
-bool holds(std::string const &text, std::string const &part) {
-	return text.find(part) != std::string::npos;
+bool holds(std::string_view const text, std::string_view const part) {
+	return text.find(part) != std::string_view::npos;
 }
 
 // the directory of the sources of an api in the repository
@@ -114,6 +116,8 @@ TEST_CASE("shader places: the vertex shader a material has of its own can be a c
 }
 
 TEST_CASE("shader places: the shaders of the game") {
+	// the kinds of the shaders compiled; the other files are included by them
+	constexpr std::array<std::string_view, 4> compiled{".vert", ".frag", ".geom", ".comp"};
 	for (auto const api : {opengl46, vulkan14}) {
 		auto const basedir{repositoryDirectory(api)};
 		CAPTURE(basedir);
@@ -123,8 +127,7 @@ TEST_CASE("shader places: the shaders of the game") {
 		CHECK(std::ranges::find(names, "bindings.glsl") != names.end());
 		for (auto const &name : names) {
 			CAPTURE(name);
-			auto const extension{std::filesystem::path{name}.extension()};
-			if ((extension != ".vert") && (extension != ".frag") && (extension != ".geom") && (extension != ".comp"))
+			if (std::ranges::none_of(compiled, [&name](std::string_view const extension) { return name.ends_with(extension); }))
 				continue;
 			// every include is found
 			CHECK_NOTHROW(gfx::preprocess_shader(api, name, "", "", false, basedir));

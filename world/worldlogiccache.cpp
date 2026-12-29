@@ -1278,26 +1278,26 @@ std::string unpack_tape(std::string const &Filename, std::uint64_t const Engine,
 // the tape of the shared segment unpacked into a temporary file next to its own and mapped: the replay reads its pages, which the
 // system can drop again, rather than private memory. the file goes with the mapping, also when the game ends without letting it go
 std::string map_tape(std::string const &Filename, std::uint64_t const Engine, segment &Part, std::uint64_t &Source) {
-	auto const temporary{std::format("{}.{:x}.tmp", Filename, unique_number())};
+	std::filesystem::path const temporary{std::format("{}.{:x}.tmp", Filename, unique_number())};
 	std::string error;
 	{
-		std::ofstream output{std::filesystem::path{temporary}, std::ios::binary | std::ios::trunc};
+		std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
 		if (!output)
-			return std::format("can't write file \"{}\"", temporary);
+			return std::format("can't write file \"{}\"", temporary.string());
 		error = unpack_tape(Filename, Engine, output, Source);
 		output.close();
 		if (error.empty() && !output)
-			error = std::format("can't write file \"{}\"", temporary);
+			error = std::format("can't write file \"{}\"", temporary.string());
 	}
 	if (error.empty()) {
-		Part.mapped = std::make_shared<MappedFile const>(std::filesystem::path{temporary}, true);
+		Part.mapped = std::make_shared<MappedFile const>(temporary, true);
 		if (Part.mapped->IsMapped())
 			return {};
 		Part.mapped.reset();
-		error = std::format("can't read file \"{}\"", temporary);
+		error = std::format("can't read file \"{}\"", temporary.string());
 	}
 	std::error_code ignored;
-	std::filesystem::remove(std::filesystem::path{temporary}, ignored);
+	std::filesystem::remove(temporary, ignored);
 	return error;
 }
 
@@ -1903,15 +1903,15 @@ bool segment_is_current(std::string const &Name, std::uint64_t const Engine, std
 // write into one temporary file. the same bytes give the same file, so when the other game put its copy in place first, that one
 // is kept
 std::string write_segment(std::string const &Name, world_cache::file_contents const &Contents, std::uint64_t const Engine, std::uint64_t const Hash) {
-	auto const own{std::format("{}.{:x}", Name, unique_number())};
-	if (auto const failure{write_contents(own, Contents)}; !failure.empty())
+	std::filesystem::path const own{std::format("{}.{:x}", Name, unique_number())};
+	if (auto const failure{write_contents(own.string(), Contents)}; !failure.empty())
 		return failure;
 	std::error_code error;
-	std::filesystem::rename(std::filesystem::path{own}, std::filesystem::path{Name}, error);
+	std::filesystem::rename(own, std::filesystem::path{Name}, error);
 	if (!error)
 		return {};
 	std::error_code ignored;
-	std::filesystem::remove(std::filesystem::path{own}, ignored);
+	std::filesystem::remove(own, ignored);
 	if (segment_is_current(Name, Engine, Hash))
 		return {};
 	return std::format("can't replace file \"{}\": {}", Name, error.message());

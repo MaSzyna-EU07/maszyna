@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,9 @@ http://mozilla.org/MPL/2.0/.
 
 namespace world_load {
 class Fields;
+}
+namespace model_words {
+struct record_values;
 }
 
 // the types of the records of the source packages (docs/world-format-eu07.md, section 13, "Records") of what a scenery is built of: the
@@ -44,6 +48,11 @@ inline constexpr std::uint32_t heightmap_tag{world_cache::four_cc('H', 'M', 'A',
 inline constexpr std::uint32_t condition_tag{world_cache::four_cc('C', 'O', 'N', 'D')};
 
 world_source_record::Type const &ModelType();
+// the model a record of a model names, as written; none for a record of another type, or one named by a parameter of a prefab
+std::optional<std::string_view> ModelName(world_source_record::Record const &record);
+// whether the record is of a model marked never to be left out by the budget of its category (budget_category), and the mark put on it
+bool Kept(world_source_record::Record const &record);
+void Keep(world_source_record::Record &record);
 world_source_record::Type const &ShapeType();
 world_source_record::Type const &LinesType();
 world_source_record::Type const &SoundType();
@@ -71,5 +80,8 @@ void ReadLinesSource(world_load::Fields &values, scene::node_words::LinesSource 
 // the files in lower case, and the words as written
 std::vector<std::string> ReadTerrainFiles(world_load::Fields &values);
 std::vector<std::string> ReadHeightmapWords(world_load::Fields &values);
+// the values of a record of a model of the layout, past its place and its turn, as the words of its text have them; false for a layout
+// it doesn't know
+bool ReadModelSource(world_load::Fields &values, std::uint32_t layout, model_words::record_values &model);
 
 } // namespace world_source_scenery

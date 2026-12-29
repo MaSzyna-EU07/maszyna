@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "model/modelwords.h"
 #include "world_source_records.h"
 #include "world/worldload.h"
 #include "utilities/Globals.h"
@@ -95,9 +96,16 @@ Value readValue(world_load::Fields &fields, Field const &field) {
 std::vector<Value> readAll(Record const &record, std::span<std::string const> const parameters = {}) {
 	auto const bytes{valuesOf(record)};
 	world_load::Fields fields{bytes, parameters};
+	// a field of a newer layout than the record is written in isn't in its bytes
+	world_source_binary::FieldWriter written;
+	world_source_record::Write(written, record);
+	auto const &head{written.Bytes()};
+	world_source_binary::FieldReader reader{head};
+	static_cast<void>(reader.U32());
+	auto const layout{reader.U32()};
 	std::vector<Value> values;
 	for (auto const &field : world_source_record::FormOf(record)->fields)
-		values.push_back(readValue(fields, field));
+		values.push_back(field.since > layout ? world_source_record::AbsentValue() : readValue(fields, field));
 	CHECK_FALSE(fields.Failed());
 	return values;
 }
@@ -345,7 +353,23 @@ std::unique_ptr<world_load::Statement> keepCell(std::uint32_t const Form, std::u
 	return std::make_unique<kept_statement>(Where);
 }
 
+// a reader of the models which takes those the game takes (readModel() of world/worldloadreaders.cpp)
+std::unique_ptr<world_load::Statement> takeModel(std::uint32_t, std::uint32_t const Version, world_load::Fields &Values, world_load::Origin const &Where) {
+	static_cast<void>(Values.Real());
+	static_cast<void>(Values.Real());
+	static_cast<void>(Values.Lowered());
+	// the place and the turn
+	for (auto number = 0; number < 4; ++number)
+		static_cast<void>(Values.Real());
+	model_words::record_values model;
+	if (false == world_source_scenery::ReadModelSource(Values, Version, model))
+		return nullptr;
+	return std::make_unique<kept_statement>(Where);
+}
+
 world_load::Reader cellReader(std::uint32_t const Tag) {
+	if (Tag == world_source_scenery::ModelType().tag)
+		return &takeModel;
 	if (Tag == world_source_scenario::IncludeType().tag)
 		return &world_load::ReadIncludeRecord;
 	return Tag == world_source_events::MemoryCellType().tag ? &keepCell : nullptr;
@@ -516,6 +540,46 @@ TEST_CASE("an instance of a prefab whose definition is of records is made of the
 	// on the lines of the template
 	CHECK(cells[0].second == 2);
 	CHECK(cells[1].second == 4);
+}
+
+TEST_CASE("a model marked to be kept is made of its record as the others are, in a package and in the definition of a prefab") {
+	test::scratch_folder const folder{"world_load_kept"};
+	std::string const lamp{"node 300 0 none model 1 2 3 0 lampa.t3d none endmodel\n"};
+	auto const package{writeInstancePackage(folder, "node 300 0 none model 0 0 0 (p1) grass.t3d (p2) endmodel\n", lamp + "include tpl/cell.inc 90 trawa end\n")};
+	CHECK(readInstances(folder, package) == std::vector<bool>{false, false});
+
+	// the mark put on the model of the prefab
+	auto const name{definitionsMade().at("tpl/cell.inc")};
+	auto const store{world_source_prefab::StoreName(folder.path("scenery/"), name)};
+	std::string packed;
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source::ReadBytes(store, packed));
+	REQUIRE(world_source_prefab::Unpack(packed, name, definition).empty());
+	auto body{world_source_prefab_records::BodyOf(definition)};
+	auto const model{std::ranges::find_if(body.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); })};
+	REQUIRE(model != body.pieces.end());
+	world_source_scenery::Keep(*model->record);
+	definition.body = world_source_prefab_records::PackBody(body);
+	static_cast<void>(folder.write(store.substr(folder.path().size()), world_source_prefab::Pack(definition)));
+	CHECK(readInstances(folder, package) == std::vector<bool>{false, false});
+
+	// and on the model of the package
+	world_source::package marked;
+	REQUIRE(world_source::ReadPackage(package, marked).empty());
+	marked.runs.front().kept = {lamp.substr(0, lamp.size() - 1)};
+	world_source_prefab::MakeDefinitions(&definitionMade);
+	world_source_record::MakeRecords(true);
+	auto const failure{world_source::write(package, marked)};
+	world_source_record::MakeRecords(false);
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(failure.empty());
+	world_source::package kept;
+	REQUIRE(world_source::ReadPackage(package, kept).empty());
+	REQUIRE(kept.runs.front().kept.size() == 1);
+	CHECK(readInstances(folder, package) == std::vector<bool>{false, false});
+	world_source_prefab::Forget();
 }
 
 TEST_CASE("an instance of a prefab goes the text way where the parser reads another template, or a statement of it has no reader") {

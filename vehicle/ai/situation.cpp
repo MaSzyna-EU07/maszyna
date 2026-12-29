@@ -218,7 +218,7 @@ void TController::controlPantographsRaised( int const shuntPantographSetup, bool
 
 // the pantographs of a moving vehicle
 void TController::controlPantographsMoving( int const shuntPantographSetup, bool const useRegularPantographLayout ) {
-    if( runsWithoutCurrent() ) {
+    if( runsWithoutCurrent() && false == runsOnGenset() ) {
         // jeśli jazda bezprądowa albo z opuszczonym pantografem
         cue_action( driver_hint::mastercontrollersetzerospeed );
     }
@@ -269,6 +269,20 @@ TController::control_pantographs() {
 
     if( pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) { return; }
 
+    if( m_gensettakeover.HasTaken() || ( m_gensettakeover.HeatingOff() && false == mvControlling->GensetSelected() ) ) {
+        // looks for the wire to go back to, and to the heating
+        control_genset( ai_power::stall::not_stalled );
+    }
+    else if( aiControlled && mvControlling->AIHintGensetTakeover() && mvControlling->GensetSelected() ) {
+        // whether to start one selected by somebody else is up to PrepareEngine(), which knows how long the vehicle waits
+        control_heating_on_genset();
+    }
+    if( aiControlled && iEngineActive && m_gensettakeover.HeatingDue() ) {
+        // left off by a player who took the vehicle off the genset
+        m_gensettakeover.SetHeatingDue( false );
+        control_train_heating();
+    }
+
     if( false == pantographUnit->pantographAir.config.autoValve
      && occupied->mainPipe.Pressure() > 4.3 ) {
         // gdy główna sprężarka bezpiecznie nabije ciśnienie to można przestawić kurek na zasilanie pantografów z głównej pneumatyki
@@ -276,12 +290,18 @@ TController::control_pantographs() {
     }
 
     // uśrednione napięcie sieci: przy spadku poniżej wartości minimalnej opóźnić rozruch o losowy czas
-    fVoltage = 0.5 * (fVoltage + std::max( mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.SupplyVoltage() ) );
-    if( fVoltage < mvControlling->EnginePowerSource.CollectorParameters.MinV && fActionTime >= PrepareTime ) {
+    fVoltage = 0.5 * (fVoltage + traction_voltage() );
+    if( fVoltage < traction_min_voltage() && fActionTime >= PrepareTime ) {
         // gdy rozłączenie WS z powodu niskiego napięcia
 		// jeśli czas oczekiwania nie został ustawiony, losowy czas oczekiwania przed ponownym załączeniem jazdy
 		fActionTime = -2.0 - Random(10);
 	}
+
+    if( m_gensettakeover.HasTaken() ) {
+        // on the genset the pantographs are of no use, but to try the wire over a stop
+        control_pantographs_on_genset();
+        return;
+    }
 
     // the pantograph setup the .fiz suggests for shunting (AI: ShuntPantstate=, eu07/maszyna#461), 0 when there's none
     // or the vehicle isn't shunting
@@ -612,7 +632,7 @@ TController::control_compartment_lights() {
 void
 TController::UpdateCommand() {
 
-    if( occupied->CommandIn.Command != VehicleCommand::none && false == occupied->RunInternalCommand() ) {
+    if( occupied->command_left_for_driver() ) {
 		// rozpoznaj komende bo lokomotywa jej nie rozpoznaje
 		RecognizeCommand(); // samo czyta komendę wstawioną do pojazdu?
 	}
@@ -674,6 +694,7 @@ TController::holdsPowerOff() const {
     return Global.AIPowerlessAhead
         && pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
         && runsWithoutCurrent()
+        && false == runsOnGenset()
         && powerless_section::Before( powerless_section::Running::coasting, 0.0, occupied->Vel ) != powerless_section::Running::usual;
 }
 

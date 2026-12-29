@@ -11,6 +11,7 @@ http:
 #include "stdafx.h"
 #include "editor/editorEventName.hpp"
 #include "application/editormode.h"
+#include "application/editorhistorynodes.h"
 #include "application/editormodeterrainmodel.h"
 #include "application/editormoderoad.h"
 #include "editor/editorSettings.hpp"
@@ -389,11 +390,21 @@ void editor_mode::commit_track_drag(bool const Force)
 
 void editor_mode::trim_history()
 {
-	if (m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
-	{
-		m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
-		++m_history_changes;
-	}
+	if (m_history.size() >= m_history_room_from && m_history.size() < m_history_room_to)
+		return;
+	trim_history_to(static_cast<std::size_t>(std::max(1, m_max_history_size)) - 1);
+}
+
+void editor_mode::trim_history_to(std::size_t const Most)
+{
+	// a negative size is a history with no end
+	if (m_max_history_size < 0)
+		return;
+	auto const gone{history_steps::oldest_over(m_history, Most)};
+	if (gone == 0)
+		return;
+	m_history.erase(m_history.begin(), m_history.begin() + static_cast<std::ptrdiff_t>(gone));
+	++m_history_changes;
 }
 
 void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_track::state>> States, std::vector<TTrack *> Created, std::vector<TTrack *> Removed)

@@ -242,7 +242,7 @@ bool samePackageFile(std::string_view const left, std::string_view const right) 
 	auto const &a{one.header};
 	auto const &b{other.header};
 	return one.version == other.version && one.runs == other.runs && one.regions == other.regions && a.binary == b.binary && a.files == b.files && a.stamps == b.stamps
-	       && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin && a.scale == b.scale && a.layers == b.layers
+	       && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin && a.scale == b.scale && a.layers == b.layers && a.categories == b.categories
 	       && world_source::LfLineEnds(a.stands_for) == world_source::LfLineEnds(b.stands_for);
 }
 
@@ -251,7 +251,7 @@ bool samePackage(world_source::package const &a, world_source::package const &b)
 	// the texts of the runs, whose pieces are read beside them for one of the two only
 	auto const sameRun{[](world_source::run const &one, world_source::run const &other) { return one.region == other.region && one.surroundings == other.surroundings && one.layer == other.layer && one.text == other.text; }};
 	return a.binary == b.binary && std::ranges::equal(a.runs, b.runs, sameRun) && a.files == b.files && a.stamps == b.stamps && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin
-	       && a.scale == b.scale && a.layers == b.layers && a.stands_for == b.stands_for;
+	       && a.scale == b.scale && a.layers == b.layers && a.categories == b.categories && a.stands_for == b.stands_for;
 }
 
 // the bytes of the file, none if it isn't there
@@ -378,10 +378,12 @@ struct EndedLine {
 std::vector<EndedLine> endedLines(std::string_view const text) {
 	std::vector<EndedLine> lines;
 	std::size_t begin{0};
-	for (auto end{text.find('\n')}; end != std::string_view::npos; end = text.find('\n', begin)) {
+	auto end{text.find('\n')};
+	while (end != std::string_view::npos) {
 		auto const carriage{end > begin && text[end - 1] == '\r'};
 		lines.emplace_back(text.substr(begin, end - begin - (carriage ? 1 : 0)), carriage);
 		begin = end + 1;
+		end = text.find('\n', begin);
 	}
 	lines.emplace_back(text.substr(begin), false);
 	return lines;
@@ -1625,9 +1627,11 @@ std::string ConvertTextFile(fs::path const &file, fs::path &stored) {
 	if (auto const before{bytesIfThere(stored)}; before.has_value()) {
 		// a copy of its own for each one replaced: <file>.bak, .bak2, ...
 		auto backup{withBak(stored)};
-		for (auto number = 2; bytesIfThere(backup).has_value(); ++number) {
+		auto number{2};
+		while (bytesIfThere(backup).has_value()) {
 			backup = withBak(stored);
 			backup += std::to_string(number);
+			++number;
 		}
 		if (false == WriteFileWhole(backup, *before))
 			return std::format("\"{}\" can't be written", PathText(backup));
@@ -1799,10 +1803,20 @@ std::optional<std::string> nameInFile(std::string const &bytes, fs::path const &
 		if (auto found{nameInDefinition(bytes, file, name, isDefinition)}; isDefinition)
 			return found;
 	}
-	world_source::StoredRegion region;
-	if (world_source::ReadStoredRegion(bytes, region).empty())
+	if (world_source::StoredRegion region; world_source::ReadStoredRegion(bytes, region).empty())
 		return nameInRegion(region, name);
 	return nameInText(file, store.parent_path().parent_path(), name);
+}
+// the same of an entry of their folder; none for a folder and for a file which has no names of templates
+std::optional<std::string> nameInEntry(fs::directory_entry const &entry, fs::path const &store, std::uint64_t const name) {
+	auto const &file{entry.path()};
+	// the region of the number 0 has the name of the file of a package too, in the folder logic/
+	auto const isPackageFile{file.filename() == "package.eu07" && file.parent_path().filename() != "logic"};
+	std::error_code error;
+	std::string bytes;
+	if (isPackageFile || false == entry.is_regular_file(error) || file.extension() != ".eu07" || false == readBytes(file, bytes))
+		return std::nullopt;
+	return nameInFile(bytes, file, store, name);
 }
 
 } // namespace
@@ -1816,14 +1830,10 @@ std::string Document::TemplateName() const {
 	// the store is <sceneries>/source/prefabs/, the packages are beside it
 	std::error_code error;
 	fs::recursive_directory_iterator entry{m_path.parent_path().parent_path(), fs::directory_options::skip_permission_denied, error};
-	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
-		std::string bytes;
-		// the region of the number 0 has the name of the file of a package too, in the folder logic/
-		auto const isPackageFile{entry->path().filename() == "package.eu07" && entry->path().parent_path().filename() != "logic"};
-		if (false == entry->is_regular_file(error) || entry->path().extension() != ".eu07" || isPackageFile || false == readBytes(entry->path(), bytes))
-			continue;
-		if (auto const found{nameInFile(bytes, entry->path(), m_path.parent_path(), name)}; found.has_value())
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
+		if (auto const found{nameInEntry(*entry, m_path.parent_path(), name)}; found.has_value())
 			return *found;
+		entry.increment(error);
 	}
 	return {};
 }

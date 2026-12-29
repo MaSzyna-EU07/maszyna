@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicletypes.h"
 #include "physics/components/dieselengine.h"
 #include "physics/components/inductionmotor.h"
+#include "physics/components/tractioncut.h"
 #include "physics/components/braking.h"
 #include "physics/components/airsupply.h"
 #include "physics/components/devices.h"
@@ -946,6 +947,10 @@ class Vehicle
 	/*- dla lokomotyw z silnikami indukcyjnymi -*/
 	// the drive of induction motors (physics/components/inductionmotor.h)
 	InductionMotor inductionMotor;
+	// the speeds its traction is cut off over (physics/components/tractioncut.h)
+	physics::TractionCut tractionCut;
+	// the shunting mode of a drive with ShuntVmax, set by the switch of CurrentSwitch()
+	bool ShuntDriveOn() const { return tractionCut.HasShuntMode() && motorOverloadRelayHighThreshold; }
 
 	/*-dla wagonow*/
 	struct load_attributes
@@ -957,6 +962,9 @@ class Vehicle
 		load_attributes(std::string const &Name, float const Offsetmin) : name(Name), offset_min(Offsetmin) {}
 	};
 	std::vector<load_attributes> LoadAttributes;
+	// a road vehicle of the public transport, which stops in the bays for the buses: PublicTransport of the .fiz, or without it
+	// one which takes as many passengers as a bus does
+	bool IsPublicTransport() const;
 	float const &MaxLoad() const { return maxLoad; } /*masa w T lub ilosc w sztukach - ladownosc*/
 	void SetMaxLoad(float const Value) { maxLoad = Value; }
 	double OverLoadFactor = 0.0; /*ile razy moze byc przekroczona ladownosc*/
@@ -1053,6 +1061,7 @@ class Vehicle
 	bool const &SandDose() const { return sandDose; } /*! poslizg kol, sypanie piasku*/
 	bool SandDoseManual = false; /*piaskowanie reczne*/
 	bool SandDoseAuto = false; /*piaskowanie automatyczne*/
+	bool SandsBySlip() const { return sandsBySlip; } // slipping wheels get sand by themselves (AutoSand); otherwise only from the driver: by the button or from the AI
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/
@@ -1285,6 +1294,9 @@ class Vehicle
 	// suggested pantograph setup in shunting (AI: ShuntPantstate=, eu07/maszyna#461), the bits as in Pantstate: 1 front,
 	// 2 rear, 3 both; 0 (the default) shunts with the pantographs handled as in train mode
 	int const &AIHintShuntPantstate() const { return aiHintShuntPantstate; }
+	// the AI may change between the wire and the genset by itself, and counts the genset as power (AI: GensetTakeover=).
+	// without it the genset is nothing to the AI
+	bool AIHintGensetTakeover() const { return aiHintGensetTakeover && Genset.fitted(); }
 	bool AIHintPantUpIfIdle{true}; // whether raise both pantographs if idling for a while
 	double const &AIHintLocalBrakeAccFactor() const { return aiHintLocalBrakeAccFactor; } // suggested acceleration weight for local brake operation
 
@@ -1419,6 +1431,9 @@ class Vehicle
 	bool IncBrakeLevel(); // wersja na użytek AI
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
+	// what the switch of CurrentSwitch() is set to: the shunt mode of the vehicles which have one, or the high threshold of the
+	// motor overload relay, which is the shunting mode of a drive with ShuntVmax
+	bool CurrentSwitchOn() const { return ShuntModeAllow && false == tractionCut.HasShuntMode() ? ShuntMode : motorOverloadRelayHighThreshold; }
 	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
 	bool EmergencyMotorsSwitch(bool State);
 	// running on part of the motors
@@ -1519,8 +1534,13 @@ class Vehicle
 	void DoorRemoteCommand(bool Open, double CValue1, double CValue2);
 	bool RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view Argument, bool &OK);
 	void HoldLoadExchange();
+	bool exchanging_load_by_command() const;
+	// the next step can change the load, and the model of it with the kind: under way, or a command of the load waiting for its first step
+	bool may_change_load() const;
 	void EndReplacedLoadExchange(VehicleCommand NewCommand);
 	bool RunInternalCommand();
+	// tries the command waiting, for the driver of the vehicle: true if one is left which the driver is to read
+	bool command_left_for_driver();
 	void PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation);
 	bool CabActivisation(bool const Enforce = false);
 	bool CabDeactivisation(bool const Enforce = false);
@@ -1545,8 +1565,13 @@ class Vehicle
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
-	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency)
+	// rows of the UCList of the EIMCtrlType 3, its first ones, which are the emergency brake (0 or 1): UniCtrlEmergency
+	int UniCtrlEmergencyPositions() const;
+	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency, 3 with UniCtrlEmergency)
 	bool IsMainCtrlEmergencyPos() const;
+	// whether it is in one which leaves the brake pipe charged (UniCtrlEmergency=Blending): the blending of the brakes of the consist
+	// applies the friction brake in full
+	bool IsMainCtrlEmergencyLoop() const;
 	// the master controller position sent to the coupled vehicles ("MainCtrl"), the same with and without
 	// EIMCtrlMainEmergency: the Elf's positions without the emergency brake one, which goes as the full braking
 	int MainCtrlPosForCoupled() const;
@@ -1882,6 +1907,9 @@ class Vehicle
 	physics::SupplySystems const &SupplySystemsFitted() const { return supplySystems; }
 	void SetLineCurrentLimit(double Current); // [A], 0 for no limit; of this vehicle alone, the command LineCurrentLimit is for a train
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
+	double WorkingTractionPower() const; // [kW] at the wheels, of the inverters of the vehicle which work
+	double TrainTractionPowerLimit() const; // [kW] at the wheels, the vehicle's part of TrainPmax, the largest double without it
+	double GensetAuxiliaryPower() const; // [kW] taken of the genset beside the traction of the vehicle, 0 unless running on it
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
 	// whether the main circuit feeds what runs on it (the converter, a compressor, the heating, the motor and resistor
 	// blowers, the traction motors): the line breaker closed, and where it closes ahead of the pantographs and holds
@@ -2059,6 +2087,8 @@ class Vehicle
 	void SetBrakesForLoad();
 	void SetDefaultBrakeDelays();
 	void FindUniversalNoPowerPosition();
+	void CheckUniversalEmergency();
+	void CheckUniversalEmergencyBrake();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
@@ -2199,6 +2229,7 @@ class Vehicle
 	double totalMass = 0.0;
 	double ft = 0.0;
 	int scndCtrlPosNo = 0;
+	bool sandsBySlip{true}; // AutoSand
 	bool slippingWheels = false;
 	int nAxles = 0;
 	bool speedCtrl = false;
@@ -2275,8 +2306,16 @@ class Vehicle
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
+	// UniCtrlEmergency: whether the first row of the UCList is an emergency brake, and what it brakes with
+	enum class UniversalEmergency {
+		none,
+		brakePipe, // the brake pipe vented
+		blending // the friction brakes of the consist through their blending, the brake pipe left charged
+	};
+	UniversalEmergency uniCtrlEmergency{UniversalEmergency::none};
 	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
+	bool aiHintGensetTakeover{false};
 	double aiHintLocalBrakeAccFactor{1.05};
 	int derailSide{0};
 	horn_supply hornSupply{horn_supply::air};
@@ -2325,6 +2364,7 @@ class Vehicle
 	double eimicAnalog = 0;
 	double actFlowSpeed = 0.0;
 	float maxLoad = 0.f;
+	std::optional<bool> publicTransport; // PublicTransport of the .fiz, none without it
 	bool eventFlag = false;
 	int soundFlag = 0;
 	float loadAmount = 0.f;
@@ -2393,6 +2433,7 @@ class Vehicle
 	void LoadFIZ_EngineDiesel(std::string const &Input);
 	void LoadFIZ_EngineDieselElectric(std::string const &Input);
 	void LoadFIZ_EngineInductionMotor(std::string const &Input);
+	void LoadFIZ_EngineInductionBraking(std::string const &Input);
 	void LoadFIZ_EngineDieselShared(std::string const &Input);
 	void LoadFIZ_Switches(std::string const &Input);
 	void LoadFIZ_MotorParamTable(std::string const &Input);
@@ -2425,6 +2466,8 @@ class Vehicle
 	bool readV2NMAXList(std::string const &line);
 	bool readHTCList(std::string const &line);
 	bool readPmaxList(std::string const &line);
+	bool openDriveCurve(std::string const &line);
+	bool readDriveCurveRow(std::string const &line);
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);

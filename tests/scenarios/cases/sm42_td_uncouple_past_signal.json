@@ -4,6 +4,8 @@
   "time": "10:34",
   "fragment": "td_uncouple_past_signal.scn",
   "vars": {
+    "locomotive": "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6DA-1096 6da -1 headdriver 0 0 enddynamic",
+    "delay": "0",
     "wagons": [
       "node -1 0 {{vehicle}}_w3 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 60 gravel enddynamic",
       "node -1 0 {{vehicle}}_w2 dynamic pkp\\401z_v2 82515942691-5 401zp_1 0 nobody 3 60 gravel enddynamic",

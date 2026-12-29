@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/switchfork.h"
 #include "world/pathmove.h"
 
+#include <array>
+#include <cstdint>
 #include <vector>
 
 // oś poruszająca się po torze
@@ -56,8 +58,8 @@ public:
     // ABu-030403
     inline double GetTranslation() const {
         return fCurrentDistance; };
-    inline glm::dvec3 UnevenBend() const {
-        return pCurrentSegment ? pCurrentSegment->uneven_bend( fCurrentDistance ) : glm::dvec3 { 0.0 }; };
+    // TSegment::uneven_bend() at the axle. in a test run it's kept while the axle stands, see kept_bend
+    glm::dvec3 UnevenBend();
     // TTrack::joint_phase of the point Offset ahead of the axle along the vehicle
     double RailPhase( double const Offset ) const;
     // TTrack::buckle_curvature at the axle, averaged over Base around it
@@ -65,6 +67,9 @@ public:
     // on a switch: the way the axle ran onto, which it keeps whichever way the switch is thrown under it (-1 off a switch)
     inline int GetPath() const {
         return iPath; };
+    // on a crossroads: the number of the way the axle goes over, negative against its points
+    inline int GetCrossWay() const {
+        return iSegment; };
     // the way the axle ran over the switch the last time it did, none if it isn't remembered
     inline std::optional<int> PathOf( TTrack const *Switch ) const {
         return m_paths.path_of( Switch ); };
@@ -118,6 +123,14 @@ public:
         bool facing { false }; // onto a switch from its points
         int trailed { -1 }; // a probe onto a switch from its heel: the way it goes, which it doesn't throw
     };
+    // the bend under the axle and what it was read of: the place on the path, and what changes the tracks
+    // (TDynamicObject::tracksStamp(), and TSegment::revision() for the turntables turning between the events)
+    struct kept_bend {
+        TSegment const *segment { nullptr };
+        double distance { 0.0 };
+        std::array<std::uint64_t, 4> stamp {};
+        glm::dvec3 value { 0.0 };
+    };
 // methods
     // the steps of SetCurrentTrack(): onto a Switch or a crossroads (Cross) by the End of the current path, the way thrown for the
     // axle where it needs it, and the way of the track it's on now
@@ -154,5 +167,6 @@ public:
     TTrack *m_facingentry = nullptr; // the switch it ran onto from the points, until the vehicle takes it
     bool probe = false; // see MakeProbe()
     std::vector<Passage> *passages = nullptr;
+    kept_bend m_bend;
 };
 //---------------------------------------------------------------------------

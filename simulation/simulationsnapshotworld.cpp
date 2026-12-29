@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/RoadOrder.h"
 #include "simulation/signals.h"
 #include "world/Track.h"
 #include "world/Traction.h"
@@ -2404,6 +2405,25 @@ basic_event *find_event(std::string const &Name, int const Sibling)
 	return found;
 }
 
+basic_event *find_road_order(std::string_view const Name, glm::dvec3 const &Location)
+{
+	constexpr double reach{0.1}; // m
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr)
+			continue;
+		// the roads put their orders among the events of the second kind, as their lanes are driven from the first point to the second
+		for (auto const &[name, event] : track->m_events2)
+		{
+			if (name != Name)
+				continue;
+			if (auto const *order{dynamic_cast<road_order const *>(event)}; order != nullptr && glm::distance(order->m_location, Location) < reach)
+				return event;
+		}
+	}
+	return nullptr;
+}
+
 namespace {
 
 double milliseconds_since(std::chrono::steady_clock::time_point const Start)
@@ -2491,7 +2511,7 @@ void tell(written_file const &Written)
 document capture()
 {
 	gather_times().clear();
-	auto const gather = [](std::string_view const Part, document &Document, void (*Capture)(document &)) {
+	auto const gather = [](std::string_view const Part, document &Document, auto const &Capture) {
 		auto const start{std::chrono::steady_clock::now()};
 		Capture(Document);
 		gather_times().emplace_back(Part, milliseconds_since(start));
@@ -3028,6 +3048,65 @@ std::vector<std::vector<std::uint64_t>> requested_region_groups()
 	return std::move(*groups);
 }
 
+namespace
+{
+
+// loads the snapshot asked for, read ahead. returns: whether the simulation goes on from it
+bool load_pending(schedule &Schedule)
+{
+	auto const document{std::move(*Schedule.pending)};
+	Schedule.pending.reset();
+	for (auto const &problem : document.problems)
+		ErrorLog(std::format("snapshot: \"{}\": {}", Schedule.requests.load, problem));
+	for (auto const &warning : document.warnings)
+		WriteLog(std::format("snapshot: \"{}\": {}", Schedule.requests.load, warning));
+	// a damaged file would put back part of the world, and leave the rest as the scenery makes it
+	apply_summary summary;
+	if (accepted(document, Schedule.requests.force))
+	{
+		if (false == document.problems.empty())
+			ErrorLog(std::format("snapshot: \"{}\" is loaded as far as it could be read, --load-snapshot-force says so", Schedule.requests.load));
+		summary = apply(document, Schedule.requests.force);
+	}
+	else
+	{
+		summary.refused = true;
+		summary.notes.emplace_back(std::format("\"{}\" isn't loaded, for the reasons above (--load-snapshot-force loads what can be read of it)", Schedule.requests.load));
+	}
+	for (auto const &note : summary.notes)
+		ErrorLog(std::format("snapshot: {}", note));
+	for (auto const &remark : summary.remarks)
+		WriteLog(std::format("snapshot: {}", remark));
+	auto const loaded{false == summary.refused};
+	if (loaded && summary.changed && Schedule.player)
+	{
+		Schedule.changed = true;
+		Global.iPause |= player_pause;
+	}
+	if (false == loaded && Schedule.player)
+	{
+		Schedule.refused = true;
+		Global.iPause |= player_pause;
+	}
+	if (false == loaded && Global.test.enabled)
+	{
+		// a test run from a snapshot is no test without it
+		test().finish(test_result::error, "the snapshot to load is damaged, missing or of another scenery");
+	}
+	if (loaded)
+	{
+		// the simulation goes on, it doesn't start: with nobody to wait for in a cab the drivers and the scenery
+		// take the first frame as any other, the way they took it in the run the snapshot comes from
+		if (Global.local_start_vehicle == "ghostview")
+			start_ready();
+		WriteLog(std::format("snapshot: \"{}\" loaded, the simulation goes on from {:.2f} s: {} entries put in place, {} left out", Schedule.requests.load,
+		                     Timer::GetTime(), summary.entries, summary.skipped));
+	}
+	return loaded;
+}
+
+} // namespace
+
 void start()
 {
 	auto &schedule{requested()};
@@ -3036,56 +3115,7 @@ void start()
 	awaited_player().reset();
 	ai_driven().clear();
 	if (schedule.pending.has_value())
-	{
-		auto const document{std::move(*schedule.pending)};
-		schedule.pending.reset();
-		for (auto const &problem : document.problems)
-			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, problem));
-		for (auto const &warning : document.warnings)
-			WriteLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, warning));
-		// a damaged file would put back part of the world, and leave the rest as the scenery makes it
-		apply_summary summary;
-		if (accepted(document, schedule.requests.force))
-		{
-			if (false == document.problems.empty())
-				ErrorLog(std::format("snapshot: \"{}\" is loaded as far as it could be read, --load-snapshot-force says so", schedule.requests.load));
-			summary = apply(document, schedule.requests.force);
-		}
-		else
-		{
-			summary.refused = true;
-			summary.notes.emplace_back(std::format("\"{}\" isn't loaded, for the reasons above (--load-snapshot-force loads what can be read of it)", schedule.requests.load));
-		}
-		for (auto const &note : summary.notes)
-			ErrorLog(std::format("snapshot: {}", note));
-		for (auto const &remark : summary.remarks)
-			WriteLog(std::format("snapshot: {}", remark));
-		loaded = (false == summary.refused);
-		if (loaded && summary.changed && schedule.player)
-		{
-			schedule.changed = true;
-			Global.iPause |= player_pause;
-		}
-		if (false == loaded && schedule.player)
-		{
-			schedule.refused = true;
-			Global.iPause |= player_pause;
-		}
-		if (false == loaded && Global.test.enabled)
-		{
-			// a test run from a snapshot is no test without it
-			test().finish(test_result::error, "the snapshot to load is damaged, missing or of another scenery");
-		}
-		if (loaded)
-		{
-			// the simulation goes on, it doesn't start: with nobody to wait for in a cab the drivers and the scenery
-			// take the first frame as any other, the way they took it in the run the snapshot comes from
-			if (Global.local_start_vehicle == "ghostview")
-				start_ready();
-			WriteLog(std::format("snapshot: \"{}\" loaded, the simulation goes on from {:.2f} s: {} entries put in place, {} left out", schedule.requests.load,
-			                     Timer::GetTime(), summary.entries, summary.skipped));
-		}
-	}
+		loaded = load_pending(schedule);
 	// a snapshot asked for at the very time the simulation starts from
 	update();
 	if (loaded && Timer::GetDeltaTime() == 0.0)

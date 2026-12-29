@@ -33,7 +33,7 @@ class ConsistBrakeBlending
 	{
 		// the vehicle whose controller an unpowered lead vehicle (a driving trailer) follows, nullptr when none
 		Vehicle const *owner{nullptr};
-		bool aiDriving{false}; // the AI drives: it brakes the locomotive brake of a TRAXX-like handle itself
+		bool aiDriving{false}; // the AI drives: it sets a TRAXX-like handle of the independent brake as a share of the braking
 	};
 
 	// the step of the blending, from the lead vehicle over its consist (the lead among them). returns the most

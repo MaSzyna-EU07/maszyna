@@ -258,7 +258,7 @@ std::optional<species> species_named(std::string_view const Id, std::string_view
 	return builtin_species(Id);
 }
 
-bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_view const Profiles, std::string const &Path, std::string &Error,
+bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_view const Profiles, std::filesystem::path const &Path, std::string &Error,
                    std::vector<std::string> *const Warnings)
 {
 	auto const profile{species_named(Variant.species, Profiles, Warnings)};
@@ -275,17 +275,17 @@ bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_vie
 	for (int level = 0; level < levels; ++level)
 		meshes.push_back(build_mesh(skeleton, *profile, tree, level, bare ? 1.f : madeAs.share, bare, madeAs.detailed));
 	std::error_code made;
-	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), made);
+	std::filesystem::create_directories(Path.parent_path(), made);
 	// the textures of the species beside the model, the first time a model of it is made in the folder
-	if (false == write_textures(*profile, madeAs.time, std::filesystem::path{Path}.parent_path().generic_string() + "/", Error, madeAs.detailed))
+	if (false == write_textures(*profile, madeAs.time, Path.parent_path().generic_string() + "/", Error, madeAs.detailed))
 		return false;
 	// written aside and renamed, so a model half written is never read
-	auto const part{Path + ".part"};
+	auto const part{std::filesystem::path{Path}.concat(".part")};
 	{
 		std::ofstream out{part, std::ios::binary | std::ios::trunc};
 		if (false == out.good())
 		{
-			Error = std::format("can't write {}", part);
+			Error = std::format("can't write {}", part.string());
 			return false;
 		}
 		export_settings settings;
@@ -297,14 +297,14 @@ bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_vie
 		write_t3d(out, meshes, *profile, settings);
 		if (false == out.good())
 		{
-			Error = std::format("can't write {}", part);
+			Error = std::format("can't write {}", part.string());
 			return false;
 		}
 	}
 	std::filesystem::rename(part, Path, made);
 	if (made)
 	{
-		Error = std::format("can't put {} in place: {}", Path, made.message());
+		Error = std::format("can't put {} in place: {}", Path.string(), made.message());
 		return false;
 	}
 	return true;

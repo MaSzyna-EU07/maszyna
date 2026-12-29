@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/RailJoints.h"
 #include "world/TrackBuckle.h"
+#include "world/Road.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
@@ -49,6 +50,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "scene/sceneterrain.h"
+#include "editor/editorRoad.hpp"
 #include "editor/editorSpeed.hpp"
 #include "editor/sceneryJournal.hpp"
 
@@ -1270,7 +1272,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_keys(std::string_view c
 		int on{1};
 		words >> page >> set >> on;
 		choose_work_area(work_area::geotools);
-		choose_geotools_page(static_cast<geotools_page>(std::clamp(page, 0, 3)));
+		choose_geotools_page(static_cast<geotools_page>(std::clamp(page, 0, 4)));
 		if (auto const sets{map_catalogue::Sets()}; set >= 0 && set < static_cast<int>(sets.size()))
 			turn_map_layers(sets[set].url, sets[set].title, sets[set].layers, on != 0, false);
 		for (auto const &layer : EditorSettings.wms_layers())

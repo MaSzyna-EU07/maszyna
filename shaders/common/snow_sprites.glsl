@@ -206,22 +206,31 @@ int snLumpTile(int index)
 // (front to back, the top one first): all of them icy fleece (the dense puffs and clumps, tiles 2-5, 8, 9), more and bigger, closing
 // the glass by 2-3 mm; now and then a single lump of packed snow on top (tiles 10-15)
 const int SN_GRIDS = 5;
-// Grid 0 .. SN_GRIDS - 1
+// Grid 0 .. SN_GRIDS - 1. one return at the end: with a return of the struct in every branch the compiler of the NVIDIA driver
+// 610.62 crashes in Vulkan on both programs which use the table, water_snowlayer.comp and mat_snow_windscreen.frag (a read of
+// address 8 in nvgpucomp64.dll)
 lump_grid snGrid(int grid)
 {
+    lump_grid row;
     switch (grid)
     {
     case 0:
-        return lump_grid(vec2(0.4, 0.6), 271u, vec2(0.6, 2.0), vec2(1.2, 1.6), 6, 6, 0.03);
+        row = lump_grid(vec2(0.4, 0.6), 271u, vec2(0.6, 2.0), vec2(1.2, 1.6), 6, 6, 0.03);
+        break;
     case 1:
-        return lump_grid(vec2(0.75), 251u, vec2(1.0, 2.6), vec2(1.2, 3.0), 2, 4, 1.0);
+        row = lump_grid(vec2(0.75), 251u, vec2(1.0, 2.6), vec2(1.2, 3.0), 2, 4, 1.0);
+        break;
     case 2:
-        return lump_grid(vec2(0.0, 0.5), 233u, vec2(0.6, 1.8), vec2(1.4, 3.0), 0, 6, 1.0);
+        row = lump_grid(vec2(0.0, 0.5), 233u, vec2(0.6, 1.8), vec2(1.4, 3.0), 0, 6, 1.0);
+        break;
     case 3:
-        return lump_grid(vec2(0.75, 0.25), 151u, vec2(0.2, 1.0), vec2(1.0, 3.0), 2, 4, 1.0);
+        row = lump_grid(vec2(0.75, 0.25), 151u, vec2(0.2, 1.0), vec2(1.0, 3.0), 2, 4, 1.0);
+        break;
     default:
-        return lump_grid(vec2(0.0), 31u, vec2(0.02, 0.5), vec2(0.8, 2.6), 2, 4, 1.0);
+        row = lump_grid(vec2(0.0), 31u, vec2(0.02, 0.5), vec2(0.8, 2.6), 2, 4, 1.0);
+        break;
     }
+    return row;
 }
 // (nine grids before: each grid alone covers the glass a few times over, so five close it as well, with fewer sprites one on
 // another at a pixel)
@@ -550,9 +559,9 @@ bool snSpan(uint slot, vec2 uv, out vec2 span)
     {
         ivec2 t = clamp(at + snNear(k), ivec2(0), ivec2(WATER_MAP - 1));
         uint axis = (slot * uint(WATER_MAP * WATER_MAP) + uint(t.y * WATER_MAP + t.x)) * 2u;
-        if (water_axes[axis].w > 0.0)
+        if (water_vector(WATER_AXES_VECTOR + axis).w > 0.0)
         {
-            span = max(vec2(length(water_axes[axis].xyz), length(water_axes[axis + 1u].xyz)), vec2(0.05));
+            span = max(vec2(length(water_vector(WATER_AXES_VECTOR + axis).xyz), length(water_vector(WATER_AXES_VECTOR + axis + 1u).xyz)), vec2(0.05));
             return true;
         }
     }

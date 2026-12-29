@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <future>
 #include <optional>
 #include <string>
+#include <thread>
 
 namespace simulation::snapshot {
 
@@ -49,6 +50,7 @@ public:
 
 private:
 	std::future<written_file> m_writing;
+	std::jthread m_writer; // declared after the future, so it is joined first
 };
 
 // how old a file "<name>.snapshot.tmp" has to be to be one nobody writes any more: writing one takes seconds

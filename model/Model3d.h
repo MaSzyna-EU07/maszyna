@@ -212,7 +212,9 @@ public:
 	std::string m_materialname; // robocza nazwa tekstury do zapisania w pliku binarnym
 	std::string pName; // robocza nazwa
 public:
-	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Trianglevertices ) const;
+	// the first vertex past the triangle of the given one which is at the same place (Next, of gfx::vertices_at_same_place()) and in a
+	// triangle of a common surface (Masks); -1 if there's none
+	static int SeekFaceNormal( std::vector<unsigned int> const &Masks, std::vector<int> const &Next, int const Vertex, unsigned int const Mask );
 	// the positions of the vertices of the submodel, in its space
 	gfx::position_array geometry_positions() const;
 	void RaAnimation(TAnimType a);

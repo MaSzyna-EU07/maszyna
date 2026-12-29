@@ -443,6 +443,8 @@ std::string MapStore::Open(std::string const &sceneryFolder, std::string_view co
 			report += std::format(R"(the package "{}" can't be read: {}; )", folder, failure);
 			continue;
 		}
+		for (auto const &[model, category] : held.package.categories)
+			budget_category::NoteModel(model, category);
 		auto const place{m_packages.size()};
 		for (auto const &layer : held.package.layers) {
 			auto const name{relative(sceneryFolder, layer)};

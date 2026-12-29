@@ -199,14 +199,15 @@ public:
 
 	void Write(std::size_t from, std::size_t const to) {
 		auto const &all{m_script.Text()};
-		for (auto place{m_shown.Empty() ? std::string::npos : all.find("/*\x01", from)}; place < to; place = all.find("/*\x01", from)) {
+		auto place{m_shown.Empty() ? std::string::npos : all.find("/*\x01", from)};
+		while (place < to) {
 			m_pen.Write(from, place, QuietColour());
 			from = place + 1;
-			auto const mark{m_shown.MarkAt(all, place)};
-			if (false == mark.has_value())
-				continue;
-			from = place + mark->second;
-			drawOne(place, *mark->first);
+			if (auto const mark{m_shown.MarkAt(all, place)}; mark.has_value()) {
+				from = place + mark->second;
+				drawOne(place, *mark->first);
+			}
+			place = all.find("/*\x01", from);
 		}
 		m_pen.Write(from, to, QuietColour());
 	}
@@ -224,8 +225,7 @@ private:
 	void drawOne(std::size_t const place, ShownScript::Mark const &mark) {
 		auto const corner{m_pen.At(place)};
 		drawMark(m_list, corner, mark, m_where.right);
-		auto const over{m_where.inText && m_where.mouse.y >= corner.y && m_where.mouse.y < corner.y + m_where.height && m_where.mouse.x >= corner.x};
-		if (mark.heading || false == over)
+		if (auto const over{m_where.inText && m_where.mouse.y >= corner.y && m_where.mouse.y < corner.y + m_where.height && m_where.mouse.x >= corner.x}; mark.heading || false == over)
 			return;
 		ImGui::SetTooltip("%s", Text("Click to open it; Ctrl+Z folds it again."));
 		if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && ImGui::GetIO().MouseDragMaxDistanceSqr[0] < 16.f)
@@ -343,8 +343,7 @@ void ScriptView::SetRuns(std::vector<ScriptRun> const &runs, bool const anew) {
 void ScriptView::GoToRun(std::size_t run) {
 	auto const &text{m_script.Text()};
 	for (auto place{text.find("/*\x01")}; place != std::string::npos; place = text.find("/*\x01", place + 1)) {
-		auto const mark{m_shown.MarkAt(text, place)};
-		if (false == mark.has_value() || false == mark->first->heading)
+		if (auto const mark{m_shown.MarkAt(text, place)}; false == mark.has_value() || false == mark->first->heading)
 			continue;
 		if (run-- == 0) {
 			m_cursor = place;
@@ -478,14 +477,15 @@ std::vector<ScriptView::Found> ScriptView::findAll(std::size_t const begin, std:
 	std::vector<Found> found;
 	std::string_view const all{m_script.Text()};
 	auto from{begin};
-	for (auto place{m_shown.Empty() ? std::string_view::npos : all.find("/*\x01", begin)}; place < end; place = all.find("/*\x01", std::max(from, place + 1))) {
-		auto const mark{m_shown.MarkAt(all, place)};
-		if (false == mark.has_value())
-			continue;
-		findBetween(from, place, found);
-		from = place + mark->second;
-		if (false == mark->first->heading && findIn(mark->first->text, m_query, 0) != std::string_view::npos)
-			found.emplace_back(place, true);
+	auto place{m_shown.Empty() ? std::string_view::npos : all.find("/*\x01", begin)};
+	while (place < end) {
+		if (auto const mark{m_shown.MarkAt(all, place)}; mark.has_value()) {
+			findBetween(from, place, found);
+			from = place + mark->second;
+			if (false == mark->first->heading && findIn(mark->first->text, m_query, 0) != std::string_view::npos)
+				found.emplace_back(place, true);
+		}
+		place = all.find("/*\x01", std::max(from, place + 1));
 	}
 	findBetween(from, end, found);
 	return found;
@@ -542,8 +542,7 @@ void ScriptView::GoToLine(std::size_t const line) {
 		auto const begin{m_script.LineStart(shown)};
 		auto const end{std::min(m_script.Text().find('\n', begin), m_script.Text().size())};
 		auto const place{std::string_view{m_script.Text()}.substr(begin, end - begin).find("/*\x01")};
-		auto const mark{place == std::string_view::npos ? std::nullopt : m_shown.MarkAt(m_script.Text(), begin + place)};
-		if (opened == mostOpened || false == mark.has_value() || mark->first->heading) {
+		if (auto const mark{place == std::string_view::npos ? std::nullopt : m_shown.MarkAt(m_script.Text(), begin + place)}; opened == mostOpened || false == mark.has_value() || mark->first->heading) {
 			GoTo(begin, begin);
 			return;
 		}

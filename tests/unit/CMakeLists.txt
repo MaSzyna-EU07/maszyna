@@ -132,6 +132,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/fargrass.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
+	# and the sheets of the terrain model by their year (test_editor_sheets.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorSheets.cpp"
 	# the trees of ZIELSKO: the sheets, the answers of the WMS, the GML and the files of the counties (test_zielsko.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorZielsko.cpp"
 	# and the objects of the topographic database: the GML of a layer, its file of tiles, the cutting to a rectangle (test_geo_data.cpp)
@@ -256,6 +258,12 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadLayout.cpp"
 	# and the safety barriers along the roads
 	"${CMAKE_SOURCE_DIR}/world/RoadBarrier.cpp"
+	# and the bays for the buses beside them
+	"${CMAKE_SOURCE_DIR}/world/RoadBusBay.cpp"
+	"${CMAKE_SOURCE_DIR}/world/RoadBusService.cpp"
+	# and the bridges under them, and which model a road sign stands on
+	"${CMAKE_SOURCE_DIR}/world/RoadBridge.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadSign.cpp"
 	# and the program of the traffic lights of the junctions
 	"${CMAKE_SOURCE_DIR}/world/JunctionSignals.cpp"
 	"${CMAKE_SOURCE_DIR}/world/JunctionLightsModel.cpp"

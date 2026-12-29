@@ -1,0 +1,33 @@
+// Pesa Gama 111Ed "Marathon", 3 kV DC and a last mile diesel generator set: the physics by the presentation of the maker
+// (PESA, 22 slides, 14 December 2015; "s." is its slide). The game has no model of this vehicle; no .fiz of the game was a source
+// Codes: A text of the presentation, O read from a chart, I identified from what was read, W computed, Z ASSUMED
+// M 80 t (A s.18, +-3 %), Vmax 160 (A s.18), PWR 4x1400 (A s.18), Mred Z; no SandCap: the sand it carries is unknown
+Param. Category=train M=80000 Mred=7284 Vmax=160 PWR=5600
+// L 19.8 m, W 3.0 m (A s.18); H and Cx: Z
+Dimensions: L=19.80 H=4.28 W=3.00 Cx=0.14
+// D: the middle of 1250 new and 1170 worn (A s.18; which one the charts are for: Z); AIM, BearingType: Z; Tw, Bo'Bo', Rmin 80 m (A s.18); Ad, Bd: Z
+Wheels: D=1.210 AIM=2666 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 Rmin=80
+// discs on every wheel, electrodynamic and electropneumatic (A s.18). EVERY number of the air brake: Z; the cylinder pressures (2.55 bar P, 3.60 R) as the BR 285's, the rest with no source
+Brake: BrakeValve=EStED NBpA=4 MaxBP=2.55 RM=0.708 MaxLBP=2.55 BCN=8 BCR=0.100 BCD=0.03 BCS=1.061 BCM=4.263 BRE=0.95 BVV=150 Vv=0.800 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0372 CompressorPower=Converter BM=Disk2
+// spring brake on one wheel of each axle (A s.18); ALL its numbers Z, those of docs/br285_v1/br285.fiz (feat/br285-physics); MBF in kN a bar
+SpringBrake: Volume=10 MBF=3.484 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.000013 ValveOffArea=0.0002
+// screw coupling, elastomer buffers (A s.10); stiffnesses, beta and AllowedFlag: Z
+BuffCoupl. CType=Screw kB=9200 DmaxB=0.105 FmaxB=1000 kC=5300 DmaxC=0.15 FmaxC=850 beta=0.6 AllowedFlag=39
+// HEPOS brake (A s.18): the driver's valve and the master controller are unknown, the choice is Z, as all
+// the rest of the line but the electropneumatic brake (A s.18)
+Cntrl. BrakeSystem=ElectroPneumatic BCPN=6 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake MCPN=10 SCPN=0 AutoRelay=No CoupledCtrl=No ManualBrake=No IniCDelay=0.5 SCDelay=0.1 ConverterStart=Automatic GensetStart=Manual
+// the AI takes the genset by itself where the wire ends, the last mile it is for (A s.18); how a driver of it does that: Z
+AI: GensetTakeover=Yes
+// SHP, CA, radio-stop (A s.18); times Z
+Security: AwareSystem=Active,CabSignal AwareDelay=60 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 RadioStop=Yes
+// 24 V DC (A s.18); LMaxCurrent and what drives the generator: Z
+Light: Light=Generator LGeneratorEngine=Main LMaxVoltage=24 LMaxCurrent=100
+// 3 kV DC, 2 pantographs (A s.16, s.18); MaxVoltage, MinV by EN 50163 (Z); MinH, MaxH, CSW, InsetV, PhysicalLayout: Z;
+// MaxCurrent as Imax of the Engine line
+// GensetPower = 400 kW of the engine (A s.18) x 0.94 x 0.985, the alternator and the rectifier (Z)
+// GensetPmaxRatio = 170 kW at the wheels (A s.20) / GensetPower; GensetVmax = 40 km/h, the end of the curve of s.20 (O)
+// GensetVoltage, the revolutions, the times, the fuel rate, GensetHeating: Z; no GensetFuelCapacity: the tank is unknown, so it never runs dry
+Power: EnginePower=CurrentCollector CollectorsNo=2 MaxVoltage=3600 MaxCurrent=2212 MinH=0.8 MaxH=2.2 CSW=1.5 MinV=2000 InsetV=2000 PhysicalLayout=3 GensetPower=370.4 GensetVoltage=3000 GensetIdleRPM=600 GensetMaxRPM=1800 GensetStartTime=8 GensetSpinUpTime=3 GensetPmaxRatio=0.4590 GensetVmax=40 GensetHeating=Yes GensetNomFuelConsRate=232
+// F0, a1, Pmax: I from the vectors of the chart of s.19 (Pmax is the power AT THE WHEELS); Fh 150 kN (A s.18); Ph, Vh0, Vh1: Z
+// 4 inverters (A s.5, s.18). Trans, p, cfu, fcfu, icif, Uzmax, Uzh, DU, dfmax, dfic, I0, abed: Z; cim: W from the efficiencies (Z); Imax: full power from 2700 V (Z)
+Engine: EngineType=ElectricInductionMotor Trans=22:98 dfic=1329.9 dfmax=1.3853 p=2 cfu=48.856 cim=13.8229 icif=0.661 Uzmax=2250 Uzh=2250 DU=20 I0=20 fcfu=48.856 F0=300.0 a1=0.4185 Pmax=5261.6 Fh=150 Ph=5261.6 Vh0=3 Vh1=8 Imax=2212 abed=1 InvNo=4

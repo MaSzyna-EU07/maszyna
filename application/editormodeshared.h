@@ -18,9 +18,12 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <array>
 
+#include "editor/editorCommands.hpp"
+#include "editor/editorDownload.hpp"
 #include "editor/editorFormat.hpp"
 #include "imgui/imgui.h"
 #include "utilities/functionref.h"
@@ -51,6 +54,19 @@ char const *track_type_name(TTrack const &Track);
 // crossing left out where its type says it
 std::string switch_name_translated(std::string Title);
 
+// what the status says of something the editor can't change
+inline std::string cannot_change(std::string const &Name, std::string const &Reason)
+{
+	return format(STR_C("\"%s\" can't be changed: %s"), Name.c_str(), STR(Reason).c_str());
+}
+
+// a number typed in, with buttons for a step. taken when confirmed unless Flags tell otherwise, so what it's for isn't made anew with each digit
+inline bool number_field(char const *Label, float &Value, float const Step, char const *Format, ImGuiInputTextFlags const Flags = ImGuiInputTextFlags_EnterReturnsTrue)
+{
+	ImGui::SetNextItemWidth(120.0f);
+	return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, Flags);
+}
+
 inline float tall_button_height()
 {
 	return std::round(ImGui::GetFrameHeight() * 1.3f);
@@ -69,6 +85,31 @@ inline bool main_button(char const *Label, ImVec2 const &Size)
 // (editormodetextures.cpp)
 bool MaterialDrop(std::string &Name);
 bool MaterialDrop(char *Buffer, std::size_t const Size);
+
+// why a download failed, as the user is told of it
+inline std::string download_fault_text(std::string_view const Error)
+{
+	using enum editor_download::fault;
+	switch (editor_download::fault_of(Error))
+	{
+	case timeout:
+		return STR("geoportal.gov.pl doesn't answer in time");
+	case connection:
+		return STR("no connection with geoportal.gov.pl, check the internet");
+	case service:
+		return STR("geoportal.gov.pl answers with an error");
+	case disk:
+		return STR("the files can't be written, check the room on the disk");
+	default:
+		return {};
+	}
+}
+
+// the page of what comes from the internet, as the texts leading there name it
+inline std::string external_data_text()
+{
+	return std::format("{} ({}, {})", STR_C("External data"), STR_C("GeoTools"), editor_commands::key_text(editor_commands::command::area_geotools));
+}
 
 inline void item_tooltip(char const *Text)
 {

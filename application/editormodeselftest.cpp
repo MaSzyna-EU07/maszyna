@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 
+#include "application/editormoderoad.h"
 #include "application/editormodeselftest.h"
 
 editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &command, std::istringstream &words)
@@ -59,7 +60,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 	for (auto *tool : m_tools)
 		if (auto const result{tool->selftest(command, words)}; result != unhandled)
 			return result;
-	return unhandled;
+	return roadTool->selftest(command, words);
 }
 
 // the script is a text file, one action a line:
@@ -93,6 +94,13 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        pick=<x>,<y>,<z> (a point of the scene picked as the reference point), go (0, 1)
 //   selectinclude <x> <z>                the include placed nearest the point
 //   includeparam <index> <value>         a parameter of the selected include set as its field sets it; logs the models shown
+//   busbay <x> <y> <z> <left|right|remove|at <m>|length <m>|depth <m>|shelter <model|none>|rename <name>|stop|nostop|status>   the road under the
+//                                        point picked, a bay for the buses added on that side, or the last one of it changed, or its
+//                                        shelter given another name; logs the bays with the models of their shelters
+//   roadbridge <x> <y> <z> <add|remove|fit|from <m>|to <m>|spans <n>|depth <m>|girders <0|1>|rails <0..2>|status>   the road under the
+//                                        point picked, a bridge added to it, or the first one of it changed; logs the bridges
+//   roadsign <x> <y> <z> <left <code> <m>|right <code> <m>|code <code>|at <m>|over|turn|remove|status>   the road under the point picked,
+//                                        a sign put beside it, or the first one of it changed; logs the signs of the road
 //   addmodel <x> <z>                     the model instance nearest the point added to the selection, or taken out (Shift+LMB)
 //   selection                            logs the selected models, with the models of their groups
 //   moveselection <x> <y> <z>            the selection moved by the offset, as the gizmo moves it
@@ -150,10 +158,13 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   terraintool <holes|grass|paint|sculpt|none>   the tool the left button works on the terrain, with a brush of 3 m
 //   orthophoto <north> <east> <radius> <fit 0|1> [in scene 0|1]   the imagery layer on, placed and fitted as given
 //   orthoarea <x> <z>... | clear         the download area through the points of the world, as drawn on the map; orthoareapause 0|1
+//   externaldata open|draw|move|corner <x> <z>|done|cancel|state|years|year [name]|remake state|plain|all   the external data opened, the
+//                                        area drawn there step by step, the terrain model of a year, the terrain made anew; logs what's downloaded
+//                                        and its condition (editor_download::condition)
 //   orthohires 0|1                       the 4K tiles on or off; orthostats logs the tiles, the area and the requests made
 //   orthosettings [on|radius|opacity|lift|height|year|hires|drape|scene <value>]...   the settings of the orthophoto changed as its
 //                                        panel and its checkbox change them, kept with the editor, and logged with the origin of the scenery
-//   nmtsettings [band|around|shape|common|follow|grow|offset|fitted <value>]...   the settings of the terrain model changed as the terrain
+//   nmtsettings [band|around|shape|common|follow|grow|offset|fitted|downloadphotos|downloadterrain <value>]...   the settings of the terrain model changed as the terrain
 //                                        panel changes them, and logged with the offset of the model to the scenery
 //   join <x> <z> <x> <z> [radius] [variant] [transitions 0|1]   the free ends at the points joined, as a drag from one to the other
 //   layto <x> <z> <x> <z> <layout 0..3> <radius>   from the free end at the first point towards the second, as a drag in the layout

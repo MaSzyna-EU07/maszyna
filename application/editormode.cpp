@@ -775,7 +775,7 @@ void editor_mode::ground_sources(editor_orthophoto &Layer)
 		if (terrainModel->Ground(X, Z, Height))
 			return true;
 		// asked for, the tile goes onto it once it comes
-		if (terrainModel->Model().placed())
+		if (EditorSettings.downloads().terrain && terrainModel->Model().placed())
 			terrainModel->Model().request({X - 1.0, Z - 1.0}, {X + 1.0, Z + 1.0});
 		return false;
 	});
@@ -1034,11 +1034,7 @@ void editor_mode::push_snapshot(scene::basic_node *node, EditorSnapshot::Action 
     if (!node)
         return;
 
-    if(m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
-    {
-        m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
-        ++m_history_changes;
-    }
+    trim_history();
 
     EditorSnapshot snap;
     snap.action = Action;
@@ -1096,6 +1092,7 @@ void editor_mode::nullify_history_pointers(scene::basic_node *node)
 
     // deleted nodes drop out of the selection and their group
     std::erase(m_selection, node);
+    std::erase(m_touched, node);
     scene::Groups.remove(node);
 
     // an array no longer follows its settings once the model it was made of is gone
@@ -1156,25 +1153,25 @@ void editor_mode::undo_last()
     terrain_history_step();
     m_history_busy = false;
     // with nothing to take back the history is as it was: those who watch it see no change
-    if (m_history.empty())
+    if (m_history.empty() || bus_paths_in_use(m_history, true))
         return;
     ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // the changes made together are taken back together, and their models are the selection again
-    std::vector<scene::basic_node *> touched;
+    m_touched.clear();
     while (false == m_history.empty())
     {
         auto const joined{m_history.back().joined};
         undo_one();
-        if (m_node != nullptr && std::ranges::find(touched, m_node) == touched.end())
-            touched.push_back(m_node);
+        if (m_node != nullptr && std::ranges::find(m_touched, m_node) == m_touched.end())
+            m_touched.push_back(m_node);
         if (false == joined)
             break;
     }
-    if (touched.size() > 1)
+    if (m_touched.size() > 1)
     {
         // the one with the gizmo was recorded first, so it's taken back last
-        m_node = touched.back();
-        m_selection.assign(touched.begin(), touched.end() - 1);
+        m_node = m_touched.back();
+        m_selection.assign(m_touched.begin(), m_touched.end() - 1);
         ui()->set_node(m_node);
     }
 }
@@ -1316,6 +1313,8 @@ void editor_mode::undo_one()
         redoSnap.node_name = snap.node_name;
         redoSnap.serialized = snap.serialized;
         redoSnap.position = snap.position;
+        redoSnap.rotation = snap.rotation;
+        redoSnap.scale = snap.scale;
         redoSnap.node_ptr = nullptr;
         redoSnap.uuid = snap.uuid;
         redoSnap.layer = snap.layer;
@@ -1327,6 +1326,7 @@ void editor_mode::undo_one()
             scene::Layers.move(created, snap.layer); // back to the layer it was deleted from, rather than the active one
             created->location(snap.position);
             created->Angles(snap.rotation);
+            scene::basic_editor::scale(created, snap.scale);
             m_node = created;
             m_node->uuid = snap.uuid; // restore original UUID for better tracking (not strictly necessary) 
             add_to_hierarchy(created);
@@ -1346,6 +1346,8 @@ void editor_mode::undo_one()
     current.joined = snap.joined;
     current.node_name = snap.node_name;
     current.node_ptr = target;
+    current.uuid = snap.uuid;
+    current.serialized = snap.serialized; // an added model is made of it again
     current.layer = target->layer();
     current.position = target->location();
     if (auto const *model = dynamic_cast<TAnimModel *>(target))
@@ -1394,21 +1396,21 @@ void editor_mode::redo_last()
     // Ctrl+Y with the brush still held: the stroke is over and the dabs stop, its step stays as it is
     end_brush_stroke();
     // with nothing to do again the history is as it was: those who watch it see no change
-    if (g_redo.empty())
+    if (g_redo.empty() || bus_paths_in_use(g_redo, false))
         return;
     ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // the first of the changes made together is on the top, the others follow it
-    std::vector<scene::basic_node *> touched;
+    m_touched.clear();
     do
     {
         redo_one();
-        if (m_node != nullptr && std::ranges::find(touched, m_node) == touched.end())
-            touched.push_back(m_node);
+        if (m_node != nullptr && std::ranges::find(m_touched, m_node) == m_touched.end())
+            m_touched.push_back(m_node);
     } while (false == g_redo.empty() && g_redo.back().joined);
-    if (touched.size() > 1)
+    if (m_touched.size() > 1)
     {
-        m_node = touched.front();
-        m_selection.assign(touched.begin() + 1, touched.end());
+        m_node = m_touched.front();
+        m_selection.assign(m_touched.begin() + 1, m_touched.end());
         ui()->set_node(m_node);
     }
 }
@@ -1420,6 +1422,8 @@ void editor_mode::redo_delete(EditorSnapshot const &snap)
     hist.node_name = snap.node_name;
     hist.serialized = snap.serialized;
     hist.position = snap.position;
+    hist.rotation = snap.rotation;
+    hist.scale = snap.scale;
     hist.uuid = snap.uuid;
     hist.layer = snap.layer;
     hist.joined = snap.joined;
@@ -1496,6 +1500,9 @@ void editor_mode::redo_one()
     hist.joined = snap.joined;
     hist.node_name = snap.node_name;
     hist.node_ptr = target;
+    hist.uuid = snap.uuid;
+    hist.serialized = snap.serialized;
+    hist.layer = snap.layer;
 
     if (target)
     {
@@ -1505,7 +1512,6 @@ void editor_mode::redo_one()
             hist.rotation = model->Angles();
             hist.scale = model->Scale();
         }
-        hist.uuid = snap.uuid;
     }
     m_history.push_back(std::move(hist));
 
@@ -1519,6 +1525,7 @@ void editor_mode::redo_one()
             scene::basic_editor::scale(created, snap.scale);
             m_node = created;
             m_node->uuid = snap.uuid;
+            add_to_hierarchy(created);
             ui()->set_node(m_node);
             if (!m_history.empty())
                 m_history.back().node_ptr = created;
@@ -2015,7 +2022,6 @@ bool editor_mode::update()
     m_mapimport.update();
     m_mapimport.render_windows();
     trackNames->render_windows();
-    render_orthophoto_window();
 
     // roads: trajectories of the lanes, and the tools of the road window
     roadTool->update();
@@ -2054,6 +2060,7 @@ bool editor_mode::update()
     terrainModel->RenderBuried();
     render_empty_scenery_hint();
     render_outside_area_hint();
+    render_area_map();
     render_switch_designer();
     render_environment_window();
     render_treegenx_window();
@@ -2124,8 +2131,8 @@ void editor_mode::render_terrain_ui()
     {
         ImGui::TextUnformatted(STR_C("The scenery has no terrain yet"));
         // the terrain model makes the terrain itself
-        auto const model{ImGui::CollapsingHeader(STR_C("Terrain model (NMT)"), ImGuiTreeNodeFlags_DefaultOpen)};
-        item_tooltip("The terrain made from the terrain model of the map (NMT): where the scenery lies on the map, and the chunks made from the real ground there");
+        auto const model{ImGui::CollapsingHeader(STR_C("Real terrain"), ImGuiTreeNodeFlags_DefaultOpen)};
+        item_tooltip("The terrain made from the terrain model of the map (NMT), the real ground of the place");
         if (model)
             terrainModel->render_options();
         ImGui::Spacing();
@@ -2139,8 +2146,8 @@ void editor_mode::render_terrain_ui()
     // the real terrain first, open: the tracks put onto it from there
     if (terrainModel->IsBusy())
         ImGui::SetNextItemOpen(true);
-    auto const model{ImGui::CollapsingHeader(STR_C("Terrain model (NMT)"), ImGuiTreeNodeFlags_DefaultOpen)};
-    item_tooltip("The terrain made from the terrain model of the map (NMT): where the scenery lies on the map, and the chunks made from the real ground there");
+    auto const model{ImGui::CollapsingHeader(STR_C("Tracks and terrain"), ImGuiTreeNodeFlags_DefaultOpen)};
+    item_tooltip("The tracks put onto the real ground, or the ground led to them");
     if (model)
         terrainModel->render_options();
 
@@ -2304,57 +2311,6 @@ void editor_mode::render_orthophoto_layer(orthophoto_edit &Edit)
         ImGui::TextDisabled(STR_C("Map: %s"), credit.c_str());
 }
 
-void editor_mode::render_orthophoto_origin(orthophoto_edit &Edit)
-{
-    auto &[config, changed, persist]{Edit};
-    ImGui::TextUnformatted(STR_C("Scenery origin (0,0,0) in PUWG 1992 / EPSG:2180"));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("PUWG 1992 (EPSG:2180): the coordinate system of the maps of Poland, in metres; the numbers as on geoportal.gov.pl"));
-    // geodetic convention, as displayed by geoportal.gov.pl: X grows north, Y grows east.
-    // applied once editing ends, so half-typed numbers don't trigger downloads
-    ImGui::SetNextItemWidth(160.0f);
-    ImGui::InputDouble(STR_C("X (northing, m)"), &m_orthophoto_origin_edit.x, 0.0, 0.0, "%.2f");
-    bool const northedited = ImGui::IsItemDeactivatedAfterEdit();
-    item_tooltip("X of the point 0,0,0 of the scenery in PUWG 1992, metres to the north; taken once the field is left");
-    ImGui::SetNextItemWidth(160.0f);
-    ImGui::InputDouble(STR_C("Y (easting, m)"), &m_orthophoto_origin_edit.y, 0.0, 0.0, "%.2f");
-    bool const eastedited = ImGui::IsItemDeactivatedAfterEdit();
-    item_tooltip("Y of the point 0,0,0 of the scenery in PUWG 1992, metres to the east; taken once the field is left");
-    if (northedited || eastedited)
-    {
-        config.north = m_orthophoto_origin_edit.x;
-        config.east = m_orthophoto_origin_edit.y;
-        changed = true;
-        persist = true;
-    }
-    if (m_georeference)
-    {
-        ImGui::TextDisabled("%s", m_georeference_line.c_str());
-        ImGui::TextDisabled(STR_C("in the scenery file: Y (easting) %.0f m, X (northing) %.0f m"), m_georeference_origin.y, m_georeference_origin.x);
-        if (config.north != m_georeference_origin.x || config.east != m_georeference_origin.y)
-        {
-            ImGui::SameLine();
-            auto const use{ImGui::SmallButton(STR_C("Use it"))};
-            item_tooltip("The origin takes the X and Y //$g of the scenery file gives, and the terrain model is placed by it");
-            if (use)
-            {
-                m_orthophoto_origin_edit.x = m_georeference_origin.x;
-                config.north = m_orthophoto_origin_edit.x;
-                m_orthophoto_origin_edit.y = m_georeference_origin.y;
-                config.east = m_orthophoto_origin_edit.y;
-                changed = true;
-                persist = true;
-                // the same as "The middle the scenery file gives" of the terrain model: the heights fitted at the place before mean nothing here
-                terrainModel->PlaceScenery({config.east, config.north});
-            }
-        }
-    }
-    if (config.north == 0.0 && config.east == 0.0)
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("Enter the origin of this scenery first"));
-    else
-        ImGui::TextDisabled(STR_C("Camera at X %.1f  Y %.1f"), config.north + Camera.Pos.z, config.east - Camera.Pos.x);
-}
-
 void editor_mode::render_orthophoto_look(orthophoto_edit &Edit)
 {
     auto &[config, changed, persist]{Edit};
@@ -2488,30 +2444,17 @@ void editor_mode::render_orthophoto_picture(orthophoto_edit &Edit)
                           "shortly after the slider stops, which takes a moment."));
     else if (false == config.in_scene)
         item_tooltip("0: the photos not seen at all, 1: they cover what's under them fully");
-
-    render_orthophoto_year(Edit);
-
-    if (ImGui::Checkbox(STR_C("4K tiles where available"), &config.hires))
-    {
-        changed = true;
-        persist = true;
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
-                          "Areas it doesn't cover use the standard imagery. Each 4K tile takes ~85 MB of video memory."));
 }
 
-void editor_mode::render_orthophoto_cache(editor_orthophoto::statistics const &stats)
+void editor_mode::render_orthophoto_cache()
 {
-    if (stats.failed == 0)
-        ImGui::Text(STR_C("Tiles: %d shown, %d loading, %d failed"), stats.resident, stats.loading, stats.failed);
     if (!editor_orthophoto::can_download())
         ImGui::TextDisabled("%s", STR_C("This build has no HTTP client, only cached tiles are shown"));
     ImGui::TextDisabled(STR_C("Cache: %s"), editor_orthophoto::cache_directory().c_str());
     if (ImGui::Button(STR_C("Clear cache")))
         m_orthophoto.clear_cache();
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Deletes downloaded tiles from disk. They are fetched again around the camera."));
+        ImGui::SetTooltip("%s", STR_C("Deletes the downloaded photos from the disk. They are downloaded again, those of the download area too"));
     ImGui::SameLine();
     if (ImGui::Button(STR_C("Reload other sources")))
     {
@@ -2525,17 +2468,12 @@ void editor_mode::render_orthophoto_cache(editor_orthophoto::statistics const &s
 
 void editor_mode::render_orthophoto_ui()
 {
-    load_orthophoto_settings();
-
     orthophoto_edit edit{m_orthophoto.settings()};
     auto &[config, changed, persist]{edit};
 
     render_orthophoto_layer(edit);
 
-    ImGui::Separator();
-    render_orthophoto_origin(edit);
-
-    ImGui::Separator();
+    render_orthophoto_year(edit);
     ImGui::SetNextItemWidth(160.0f);
     changed |= ImGui::SliderInt(STR_C("Distance (tiles)"), &config.radius, 0, editor_orthophoto::max_radius);
     persist |= ImGui::IsItemDeactivatedAfterEdit();
@@ -2545,21 +2483,17 @@ void editor_mode::render_orthophoto_ui()
     ImGui::TextDisabled("%d x %d m", span, span);
 
     auto const stats = m_orthophoto.stats();
-    if (stats.failed > 0 || stats.area_failed > 0)
+    ImGui::Text(STR_C("Tiles: %d shown, %d loading, %d failed"), stats.resident, stats.loading, stats.failed);
+    if (stats.failed > 0)
     {
-        ImGui::Text(STR_C("Tiles: %d shown, %d loading, %d failed"), stats.resident, stats.loading, stats.failed);
         ImGui::SameLine();
         if (ImGui::Button(STR_C("Retry")))
             m_orthophoto.retry_failed();
         item_tooltip("Asks for the tiles which failed again at once, rather than waiting for them to be tried again by themselves");
     }
 
-    ImGui::Separator();
-    render_download_area_ui(stats);
-    ImGui::Separator();
-
-    auto const more{ImGui::TreeNode(STR_C("More settings"))};
-    item_tooltip("How the photos are shown, their height, opacity and year, the 4K tiles and the cache of the tiles");
+    auto const more{ImGui::TreeNode(STR_C("How the photos are shown"))};
+    item_tooltip("Over the view or on the ground, their height and opacity, and the cache of the tiles");
     if (more)
     {
         render_orthophoto_look(edit);
@@ -2570,7 +2504,7 @@ void editor_mode::render_orthophoto_ui()
         render_orthophoto_picture(edit);
 
         ImGui::Separator();
-        render_orthophoto_cache(stats);
+        render_orthophoto_cache();
         ImGui::TreePop();
     }
 
@@ -2578,10 +2512,6 @@ void editor_mode::render_orthophoto_ui()
         m_orthophoto.settings(config);
     if (persist)
         save_orthophoto_settings();
-
-    ImGui::TextDisabled("%s", STR_C("Imagery: GUGiK, geoportal.gov.pl"));
-    if (auto const credits{editor_foreign::credits(editor_foreign::kind::ortho)}; false == credits.empty())
-        ImGui::TextDisabled(STR_C("Outside Poland: %s"), credits.c_str());
 }
 
 void editor_mode::draw_orthophoto()
@@ -2604,7 +2534,8 @@ void editor_mode::draw_orthophoto()
 
 void editor_mode::draw_ortho_compass() const
 {
-    if (false == Global.EditorOrtho)
+    // the map the download area is chosen on has the north up by itself
+    if (false == Global.EditorOrtho || m_area_drawing.active)
         return;
     screen_projection const projection;
     ImVec2 north_from;
@@ -4011,27 +3942,6 @@ void editor_mode::map_underlay::release()
 	m_mode.m_map_underlay.release();
 }
 
-// the settings of the orthophoto, floating (Jan 2026-12-06: at the bottom of the layers window nobody could find them); it doesn't dock,
-// so it can't get lost in the layout
-void editor_mode::render_orthophoto_window()
-{
-    if (false == m_orthophoto_window)
-        return;
-    ImGui::SetNextWindowSize(ImVec2(480.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin((std::string(STR_C("Orthophoto settings...")) + "###orthophotosettings").c_str(), &m_orthophoto_window, ImGuiWindowFlags_NoDocking))
-    {
-        m_orthophoto_frame = ImGui::GetFrameCount();
-        render_orthophoto_ui();
-    }
-    ImGui::End();
-}
-
-bool editor_mode::orthophoto_settings_open() const
-{
-    // drawn in this frame or in the last one
-    return ImGui::GetCurrentContext() != nullptr && ImGui::GetFrameCount() - m_orthophoto_frame <= 1;
-}
-
 namespace
 {
     struct wms_list_change
@@ -4118,8 +4028,9 @@ void editor_mode::render_orthophoto_row()
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(STR_C("Orthophoto (geoportal.gov.pl)"));
     ImGui::SameLine();
-    if (ImGui::SmallButton(STR_C("Orthophoto settings...")))
-        m_orthophoto_window = true;
+    if (ImGui::SmallButton(STR_C("External data...")))
+        open_external_data();
+    item_tooltip("Where the scenery lies, the download area, the aerial photos and the terrain model");
     ImGui::PopID();
 }
 
@@ -4141,19 +4052,8 @@ void editor_mode::render_base_layers()
 {
     render_wms_list();
 
-    // the orthophoto at the bottom, its settings in a window of their own
+    // the orthophoto at the bottom, its settings among the external data
     render_orthophoto_row();
-
-    // the terrain of the model under the tracks laid, as the terrain panel has it too
-    if (bool grow{terrainModel->GrowsWhileLaying()}; ImGui::Checkbox(STR_C("Terrain of the model right away while laying"), &grow))
-    {
-        terrainModel->SetGrowsWhileLaying(grow);
-        EditorSettings.terrain_while_laying(grow);
-        EditorSettings.save();
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Where the terrain of the scenery ends, the terrain model is made under the tracks as they're laid, around the cursor from the first point placed; "
-                                      "the chunks there are stay as they are. Off, it's made only when asked for"));
 
     render_wms_adding();
 }
@@ -6320,8 +6220,13 @@ void editor_mode::render_workspaces()
 		list->AddText(font, fontsize, textposition, color, entry.label);
 		if (ui_layer::font_bold == nullptr)
 			list->AddText(font, fontsize, ImVec2(textposition.x + 1.0f, textposition.y), color, entry.label);
+		if (entry.which == work_area::geotools)
+			draw_download_mark(position, end);
 		if (hovered)
-			ImGui::SetTooltip("%s  [%s]", entry.tooltip, editor_commands::key_text(entry.key));
+		{
+			auto const trouble{entry.which == work_area::geotools ? download_trouble() : std::string{}};
+			ImGui::SetTooltip("%s  [%s]%s%s", entry.tooltip, editor_commands::key_text(entry.key), trouble.empty() ? "" : "\n", trouble.c_str());
+		}
 		ImGui::SameLine(0.0f, style.ItemSpacing.x);
 	}
 }
@@ -6968,10 +6873,9 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	    {"Terrain from the terrain model",
 	     nullptr,
 	     {{editor_commands::key_text(editor_commands::command::tracks_lay), "In a new, empty scenery the first track laid asks whether you want the real ground of the place or a flat plane"},
-	      {editor_commands::key_text(editor_commands::command::area_terrain), "Opens Terrain; the real ground (the terrain model) is in its panel"},
-	      {"LMB", "Step 1, Location: show where the scenery is, with a click on the map or by typing the place"},
-	      {"LMB", "Step 2, before there are tracks: Load around the camera brings the ground of that spot from geoportal.gov.pl"},
-	      {"LMB", "Step 2, once there are tracks: Tracks onto the terrain puts the tracks not fitted yet onto the real ground; Terrain under the tracks brings the ground up or down to them; The terrain of the model only loads the ground along them and leaves the tracks alone"},
+	      {editor_commands::key_text(editor_commands::command::area_geotools), "Opens GeoTools with External data; in step 1 show where the scenery is, with a click on the map or by typing the place"},
+	      {editor_commands::key_text(editor_commands::command::area_geotools), "In step 2 choose the area on a map: the photos and the ground of it are downloaded by themselves"},
+	      {editor_commands::key_text(editor_commands::command::area_terrain), "Once there are tracks, Terrain has what to do with them: Tracks onto the terrain puts the tracks not fitted yet onto the real ground; Terrain under the tracks brings the ground up or down to them; The terrain of the model only loads the ground along them and leaves the tracks alone"},
 	      {editor_commands::key_text(editor_commands::command::area_tracks), "The terrain to some of the tracks only: select them ({area_tracks}), Terrain in the inspector"},
 	      {"LMB", "A new track partly under the ground: the message above the view has Fit the ground to the track; one click builds the bank or the cutting along it"},
 	      {"", "A line you shaped by hand in Profile stays as it is, even when all the tracks are fitted anew, unless you tick that the ones edited by hand go too"},
@@ -7182,7 +7086,7 @@ void editor_mode::render_tutorial_goals(tutorial_lesson const &Lesson)
 			ImGui::TextWrapped("%s", text.c_str());
 	}
 	if (Lesson.action == tutorial_lesson::trial::lay && ui()->mode() == nodebank_panel::TRACK && false == GfxRenderer->Mouse_Hit())
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", format(STR_C("There is no ground under the mouse: the track will lie flat at height 0. Real ground: %s"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", format(STR_C("There is no ground under the mouse: the track will lie flat at height 0. Real ground: %s"), editor_commands::key_text(editor_commands::command::area_geotools)).c_str());
 }
 
 void editor_mode::render_tutorial_trial(tutorial_lesson const &Lesson)
@@ -9104,17 +9008,11 @@ void editor_mode::render_change_history(){
     if (int maxsize = m_max_history_size; ImGui::InputInt(STR_C("Max history size"), &maxsize))
     {
         m_max_history_size = std::max(1, maxsize);
-        if ((int)m_history.size() > m_max_history_size && m_max_history_size >= 0)
-        {
-            auto remove_count = (int)m_history.size() - m_max_history_size;
-            m_history.erase(m_history.begin(), m_history.begin() + remove_count);
-            ++m_history_changes;
-            // adjust selected index
-            if (m_selected_history_idx >= (int)m_history.size())
-                m_selected_history_idx = (int)m_history.size() - 1;
-        }
-        
-    }  
+        trim_history_to(static_cast<std::size_t>(m_max_history_size));
+        // adjust selected index
+        if (m_selected_history_idx >= (int)m_history.size())
+            m_selected_history_idx = (int)m_history.size() - 1;
+    }
 
     if (float dist = kMaxPlacementDistance; ImGui::InputFloat(STR_C("Max placement distance"), &dist))
     {

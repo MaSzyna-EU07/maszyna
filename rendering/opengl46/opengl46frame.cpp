@@ -409,7 +409,7 @@ void opengl46_renderer::setupCascadeView(opengl_camera &camera, float const Znea
 		slice.Add(worldview.pass_camera, receiverview.pass_camera);
 	}
 
-	auto cascade{sunCascades.SetUp(std::move(slice), m_sunlight.direction, zfar - (Znear > 1.f ? Znear : 0.f), static_cast<float>(m_shadowbuffersize))};
+	auto cascade{sunCascades.SetUp(slice, m_sunlight.direction, zfar - (Znear > 1.f ? Znear : 0.f), static_cast<float>(m_shadowbuffersize))};
 	camera.position() = cascade.position;
 	view.matrix = cascade.modelview;
 	camera.projection() = cascade.projection;

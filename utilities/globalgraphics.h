@@ -207,7 +207,7 @@ struct GlobalGraphics : GlobalSimulation {
     // (vulkan, opengl 4.6) the shapes of the scenery (the terrain and the triangles of the .scn) go to the card in the compact layout of the EU07M
     // models, 28 bytes a vertex instead of 48, with their vertices welded where they are the same in every bit (rendering/compactmesh.h).
     // read when a section makes its geometry
-    bool gfx_geometry_compact = false;
+    bool gfx_geometry_compact = true;
     // the models of .e3d and .t3d get simplified levels of their meshes as they load (meshoptimizer, rendering/meshlevels.h), and are drawn
     // with the coarsest one which lies at most this many pixels from the full mesh. 0: none are made, the models are drawn as they are
     float gfx_models_simplify = 0.f;
@@ -340,8 +340,9 @@ struct GlobalGraphics : GlobalSimulation {
     // the last part of each cascade of the sun shadows, a share of its distance, which goes over into the next cascade, and of
     // the last one into the light. 0: the cascades meet at an edge
     float gfx_shadow_blend { 0.f };
-    // the far cascades of the sun shadows (all but the nearest) are drawn every this many frames at least, taking turns, and
-    // in between only when the map drawn last no longer holds the slice of the view of the cascade; 1: every cascade every frame
+    // the scenery in the far cascades of the sun shadows (all but the nearest) is drawn every this many frames at least, taking turns,
+    // and in between only when the map drawn last no longer holds the slice of the view of the cascade; the vehicles on the move are
+    // drawn over it in every frame. 1: every cascade whole in every frame
     int gfx_shadow_cascade_interval { 2 };
     // the models smaller than this many texels of the map of a cascade of the sun shadows (radius) cast no shadow in it; 0: all
     float gfx_shadow_smallcasters { 0.f };

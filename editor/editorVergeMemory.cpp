@@ -405,8 +405,10 @@ Moved takeNames(Reader &reader, std::vector<std::string> const &names)
 {
 	Moved moved;
 	auto const count{reader.Count()};
-	for (std::size_t i = 0; i < count && reader.Sound(); ++i)
+	for (std::size_t i = 0; i < count; ++i)
 	{
+		if (false == reader.Sound())
+			break;
 		auto const name{reader.Text()};
 		// two entries may be named the same: the one at its old place comes first
 		if (i < names.size() && names[i] == name)
@@ -447,8 +449,10 @@ MemoryRead takeMemory(Reader &reader, bool const first, Moved const &paint, Move
 	std::int64_t constexpr farthest{1000000};
 	MemoryRead read;
 	auto const count{reader.Count()};
-	for (std::size_t i = 0; i < count && reader.Sound(); ++i)
+	for (std::size_t i = 0; i < count; ++i)
 	{
+		if (false == reader.Sound())
+			break;
 		auto const x{static_cast<int>(reader.Number(-farthest, farthest))};
 		auto const z{static_cast<int>(reader.Number(-farthest, farthest))};
 		ChunkMemory chunk;
@@ -665,8 +669,10 @@ std::optional<std::map<std::string, MemoryRead, std::less<>>> ReadMemories(std::
 	auto const grass{takeNames(reader, palette.grass)};
 	std::map<std::string, MemoryRead, std::less<>> memories;
 	auto const count{reader.Count()};
-	for (std::size_t i = 0; i < count && reader.Sound(); ++i)
+	for (std::size_t i = 0; i < count; ++i)
 	{
+		if (false == reader.Sound())
+			break;
 		auto id{reader.Text()};
 		memories.try_emplace(std::move(id), takeMemory(reader, marked(bytes, firstMark), paint, grass));
 	}

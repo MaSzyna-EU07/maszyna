@@ -14,17 +14,37 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <thread>
 
 namespace gfx::walk_sync
 {
 
 namespace
 {
+
+// how long a thread looks whether it can go on before it sleeps: the changes and the vehicles are held for microseconds, while a thread
+// put to sleep is woken tens of them late, many times in a frame
+constexpr std::chrono::microseconds spin_time{50};
+
+template <typename Condition_> bool spin_for(Condition_ const &Ready)
+{
+	auto const end{std::chrono::steady_clock::now() + spin_time};
+	do
+	{
+		if (Ready())
+		{
+			return true;
+		}
+		std::this_thread::yield();
+	} while (std::chrono::steady_clock::now() < end);
+	return false;
+}
 
 // the walk lock: shared by the walks, exclusive for a change. a change waiting goes before the walks asking for the lock again
 // (yield()), which the locks of the standard library don't promise
@@ -33,6 +53,7 @@ class walk_lock
   public:
 	void lock_shared()
 	{
+		spin_for([this]() { return (false == m_writer.load()) && (m_waiting.load() == 0); });
 		std::unique_lock lock(m_mutex);
 		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_waiting.load() == 0); });
 		++m_readers;
@@ -47,8 +68,10 @@ class walk_lock
 	}
 	void lock()
 	{
-		std::unique_lock lock(m_mutex);
+		// the walks asking for the lock let it go first from here on
 		m_waiting.fetch_add(1);
+		spin_for([this]() { return (false == m_writer.load()) && (m_readers.load() == 0); });
+		std::unique_lock lock(m_mutex);
 		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_readers == 0); });
 		m_waiting.fetch_sub(1);
 		m_writer = true;
@@ -67,8 +90,8 @@ class walk_lock
   private:
 	std::mutex m_mutex;
 	std::condition_variable m_wake;
-	int m_readers{0};
-	bool m_writer{false};
+	std::atomic<int> m_readers{0};
+	std::atomic<bool> m_writer{false};
 	std::atomic<int> m_waiting{0};
 };
 
@@ -282,7 +305,11 @@ vehicle_hold::vehicle_hold()
 		report("a vehicle drawn while the shared state of a model was held");
 		return;
 	}
-	m_vehicles = std::unique_lock(state().vehicles);
+	m_vehicles = std::unique_lock(state().vehicles, std::defer_lock);
+	if (false == spin_for([this]() { return m_vehicles.try_lock(); }))
+	{
+		m_vehicles.lock();
+	}
 	t_held.vehicles = true;
 	++t_held.pattern;
 }

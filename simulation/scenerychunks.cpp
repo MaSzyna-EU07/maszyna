@@ -305,6 +305,17 @@ void delete_retired( chunk_state &Chunks ) {
         return false; } );
 }
 
+// deletes the instances, which the renderer lets go of first
+void delete_instances( std::vector<TAnimModel *> const &Made ) {
+
+    for( auto *instance : Made ) {
+        std::unique_ptr<TAnimModel> const owned { instance };
+        if( GfxRenderer ) {
+            GfxRenderer->Forget_Node( instance );
+        }
+    }
+}
+
 void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
 
     // the tiles are of the plane of the scenery, where the camera is located on a scenery put onto a body
@@ -501,7 +512,7 @@ void drop_stream_tile( chunk_state &Chunks, std::size_t const Index ) {
     auto &stream { Chunks.stream };
     auto &tile { stream.tiles[ Index ] };
     auto waits { false };
-    for( auto *instance : tile.named ) {
+    for( auto const *instance : tile.named ) {
         waits = SettleParts( *instance ) || waits;
     }
     if( waits ) { return; }
@@ -717,13 +728,21 @@ void leave_out_surroundings( std::vector<std::size_t> const &Places ) {
     }
 }
 
+namespace {
+
+// whether any statement of the run only shows
+bool any_shows( world_load::ReadRegion::Run const &Run ) {
+
+    return std::ranges::any_of( Run.statements, []( std::unique_ptr<world_load::Statement> const &Statement ) { return Statement->Shows(); } );
+}
+
+} // namespace
+
 void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions ) {
 
     auto &stream { state().stream };
     for( auto const &region : Regions ) {
-        auto const shows { std::ranges::any_of( region->runs, []( world_load::ReadRegion::Run const &Run ) {
-            return std::ranges::any_of( Run.statements, []( std::unique_ptr<world_load::Statement> const &Statement ) { return Statement->Shows(); } ); } ) };
-        if( false == shows ) { continue; }
+        if( false == std::ranges::any_of( region->runs, &any_shows ) ) { continue; }
         auto const tile { world_geometry::tile_id::from_raw( region->region ) };
         auto const ofplane { tile.valid() && tile.planar() && tile.level() == world_geometry::logic_region_level };
         auto &unit { stream.tiles.emplace_back() };
@@ -799,12 +818,7 @@ void clear_chunks() {
 
     auto &chunks { state() };
     for( auto const &[ tile, instances ] : chunks.made ) {
-        for( auto *instance : instances ) {
-            if( GfxRenderer ) {
-                GfxRenderer->Forget_Node( instance );
-            }
-            delete instance;
-        }
+        delete_instances( instances );
     }
     for( auto const &[ instance, frames ] : chunks.retired ) {
         delete instance;
@@ -816,18 +830,8 @@ void clear_chunks() {
     auto &stream { chunks.stream };
     stream.reader.stop();
     for( auto const &tile : stream.tiles ) {
-        for( auto *instance : tile.made ) {
-            if( GfxRenderer ) {
-                GfxRenderer->Forget_Node( instance );
-            }
-            delete instance;
-        }
-        for( auto *instance : tile.kept ) {
-            if( GfxRenderer ) {
-                GfxRenderer->Forget_Node( instance );
-            }
-            delete instance;
-        }
+        delete_instances( tile.made );
+        delete_instances( tile.kept );
         // the named ones are deleted with the table of the instances
     }
     stream.tiles.clear();

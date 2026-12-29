@@ -67,6 +67,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/sceneblock.h"
 #include "rendering/common/suncascades.h"
 #include "rendering/common/settledsize.h"
+#include "utilities/functionref.h"
 
 #include <cstdint>
 #include <functional>
@@ -448,6 +449,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		// ambient occlusion, half size: raw and smoothed (gtao), or the ssao and its blur (older ssao)
 		std::unique_ptr<opengl_texture>  ssao_tex;
 		std::unique_ptr<opengl_texture>  ssao_blur_tex;
+		std::unique_ptr<opengl_texture>  halfDepth; // the depth the ground truth one reads
 		std::unique_ptr<gl::framebuffer> ssao_fb;
 		std::unique_ptr<gl::framebuffer> ssao_blur_fb;
 		// main_tex alone, for the ambient occlusion to be applied to it before the motion blur (main_fb holds the depth it reads)
@@ -591,7 +593,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	void drawHiddenArea(viewport_config const &vp); // what the lenses of the headset don't show
 	void setupViewLights(viewport_config &vp, ColourPass const &pass);
 	void setupViewWeather(viewport_config const &vp, ColourPass const &pass);
+	void setupViewScene();
 	void renderSky(viewport_config const &vp);
+	void setSunShadowColour();
 	void setupCabProbe(viewport_config const &vp);
 	void renderDepthFirst(viewport_config &vp, ColourPass const &pass);
 	void renderOpaque(viewport_config const &vp, ColourPass const &pass);
@@ -627,6 +631,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// --- the sun shadows (opengl46shadows.cpp) ---
 	void renderShadowPass(viewport_config &vp);
 	void drawShadowCascade( int const idx );
+	void drawCascadeVehicles( int const idx );
+	void setupCascadeDraw();
 	void setup_shadow_empty_map();
 	void setup_shadow_bind_map();
 	void setup_shadow_color( glm::vec4 const &Shadowcolor );
@@ -646,6 +652,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	glm::mat4 m_shadowtexturematrix; // conversion from camera-centric world space to light-centric clip space
 	std::unique_ptr<gl::framebuffer> m_shadow_fb;
 	std::unique_ptr<opengl_texture> m_shadow_tex;
+	std::unique_ptr<opengl_texture> shadowSceneryMap; // the scenery alone of the cascades drawn in parts (gfx::SunCascades::InParts()), all but the nearest one
 	std::unique_ptr<opengl_texture> m_shadow_empty_tex; // what the shadow sampler reads when there is no shadow map in place
 	std::unique_ptr<gl::program> m_shadow_shader;
 	std::unique_ptr<gl::program> m_wire_shadow_shader; // the shadows of the wires blown aside by the wind (wireshadow.vert)
@@ -1195,9 +1202,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		float background { 0.f };
 	};
 	// draws the lit model into the hdr preview target, marking in its stencil the pixels covered by the model
-	void Preview_Color( preview_draw const &Draw, preview_view const &View, bool const Shadows );
+	void Preview_Color( function_ref<void( bool )> Draw, preview_view const &View, bool const Shadows );
 	// draws the shadow map of the model within Extent metres of Centre, seen from the sun by a camera at Eye
-	void Preview_Shadows( preview_draw const &Draw, glm::dvec3 const &Centre, float const Extent, glm::dvec3 const &Eye );
+	void Preview_Shadows( function_ref<void( bool )> Draw, glm::dvec3 const &Centre, float const Extent, glm::dvec3 const &Eye );
 	// the light of a preview: the sun shining towards the model from Tosun
 	void Preview_Light( glm::dvec3 const &Tosun );
 	// the hdr preview target through the tonemapping, into the ldr one
