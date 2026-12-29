@@ -286,7 +286,25 @@ ImVec2 editor_map::screenAt(glm::dvec2 const &World, glm::vec2 const &Middle) co
 	return ImVec2(Middle.x + static_cast<float>((World.x - m_centre.x) / m_scale), Middle.y - static_cast<float>((World.y - m_centre.y) / m_scale));
 }
 
-// the wheel zooms the map about the cursor, a drag moves it
+std::optional<std::size_t> editor_map::cornerAt(MapView const &View) const
+{
+	std::optional<std::size_t> found;
+	if (false == m_corners || m_outline_closed)
+		return found;
+	auto best{10.f}; // pixels
+	for (std::size_t i = 0; i < m_outline.size(); ++i)
+	{
+		auto const at{screenAt(m_outline[i], View.middle)};
+		if (auto const away{glm::length(glm::vec2{at.x, at.y} - View.mouse)}; away < best)
+		{
+			best = away;
+			found = i;
+		}
+	}
+	return found;
+}
+
+// the wheel zooms the map about the cursor, a drag moves it, or the corner of the outline it began at
 void editor_map::navigate(MapView const &View, bool const Active)
 {
 	auto const &io{ImGui::GetIO()};
@@ -304,12 +322,21 @@ void editor_map::navigate(MapView const &View, bool const Active)
 	{
 		m_pressed = mouse;
 		m_dragging = false;
+		m_shift = false;
+		m_grabbed = cornerAt(View);
 	}
 	if (Active)
 	{
+		// held at any time of the click: it may be let go a moment before the button
+		m_shift = m_shift || io.KeyShift;
 		if (glm::length(mouse - m_pressed) > 4.f)
 			m_dragging = true;
-		if (m_dragging && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f))
+		if (m_dragging && m_grabbed.has_value() && *m_grabbed < m_outline.size())
+		{
+			m_corner_change = corner_change{*m_grabbed, worldAt(mouse, middle), false};
+			m_outline[*m_grabbed] = m_corner_change->to;
+		}
+		else if (m_dragging && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f))
 		{
 			m_centre.x -= io.MouseDelta.x * m_scale;
 			m_centre.y += io.MouseDelta.y * m_scale;
@@ -327,9 +354,11 @@ void editor_map::drawOutline(ImDrawList &Drawlist, MapView const &View) const
 		points.push_back(screenAt(point, View.middle));
 	auto const edge{IM_COL32(0, 120, 215, 255)};
 	auto const closed{m_outline_closed && points.size() >= 3};
-	if (closed)
+	// with corners which can be moved the area is seen whole as it's drawn
+	auto const whole{closed || (m_corners && points.size() >= 3)};
+	if (whole)
 		Drawlist.AddConcavePolyFilled(points.data(), static_cast<int>(points.size()), IM_COL32(0, 120, 215, 50));
-	Drawlist.AddPolyline(points.data(), static_cast<int>(points.size()), edge, closed ? ImDrawFlags_Closed : ImDrawFlags_None, 2.5f);
+	Drawlist.AddPolyline(points.data(), static_cast<int>(points.size()), edge, whole ? ImDrawFlags_Closed : ImDrawFlags_None, 2.5f);
 	if (false == m_outline_closed)
 	{
 		for (auto const &point : points)
@@ -361,6 +390,7 @@ bool editor_map::render(glm::vec2 const &Size)
 {
 	upload();
 	m_size = Size;
+	m_corner_change.reset();
 	auto const origin{ImGui::GetCursorScreenPos()};
 	if (false == m_fitted)
 	{
@@ -373,7 +403,10 @@ bool editor_map::render(glm::vec2 const &Size)
 	auto const &io{ImGui::GetIO()};
 	MapView const seen{{io.MousePos.x, io.MousePos.y}, {origin.x + Size.x * 0.5f, origin.y + Size.y * 0.5f}, ImGui::IsItemHovered()};
 	navigate(seen, active);
-	auto const clicked{ImGui::IsItemDeactivated() && false == m_dragging};
+	auto const released{ImGui::IsItemDeactivated() && false == m_dragging};
+	if (released && m_grabbed.has_value() && (m_shift || io.KeyShift))
+		m_corner_change = corner_change{*m_grabbed, {}, true};
+	auto const clicked{released && false == m_grabbed.has_value()};
 	if (clicked)
 	{
 		m_clicked = worldAt(seen.mouse, seen.middle);

@@ -280,6 +280,8 @@ void editor_mode::power_tools(std::vector<tool_button> &Buttons)
 void editor_mode::geotools_tools(std::vector<tool_button> &Buttons)
 {
 	using enum geotools_page;
+	Buttons.emplace_back(icon::orthophoto_settings, STR_C("External data"), nullptr, STR_C("The aerial photos and the terrain model from the internet: where the scenery lies, the download area, what's downloaded and how far it got"),
+	                     m_geotools_page == external, [this]() { choose_geotools_page(external); });
 	Buttons.emplace_back(icon::map_layers, STR_C("Map layers"), nullptr, STR_C("Maps shown on the ground: roads, tracks, forests, parcels, networks, old maps, the relief"), m_geotools_page == layers,
 	                     [this]() { choose_geotools_page(layers); });
 	Buttons.emplace_back(icon::map_insert, STR_C("Insert from the map"), nullptr, STR_C("Roads, forests, bushes and tracks laid from the map on the chunk under the camera or in an area drawn"), m_geotools_page == insert,
@@ -448,8 +450,8 @@ void editor_mode::terrainTools(std::vector<tool_button> &Buttons)
 	auto const orthophoto{m_orthophoto.enabled()};
 	Buttons.emplace_back(icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
 	                   [this, orthophoto]() { choose_orthophoto(false == orthophoto); }, true);
-	auto const advanced{chosen(terrain_tool::spacing) || chosen(terrain_tool::restore) || orthophoto_settings_open()};
-	Buttons.emplace_back(icon::more, terrain_tools_more() ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more(),
+	auto const advanced{chosen(terrain_tool::spacing) || chosen(terrain_tool::restore)};
+	Buttons.emplace_back(icon::more, terrain_tools_more() ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain"), terrain_tools_more(),
 	                   []() { terrain_tools_more() = false == terrain_tools_more(); }, true);
 	if (false == terrain_tools_more() && false == advanced)
 		return;
@@ -457,10 +459,6 @@ void editor_mode::terrainTools(std::vector<tool_button> &Buttons)
 	                   chosen(terrain_tool::spacing), choose(terrain_tool::spacing), true);
 	Buttons.emplace_back(icon::terrain_restore, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
 	                   choose(terrain_tool::restore));
-	Buttons.emplace_back(icon::count, STR_C("Orthophoto settings..."), nullptr, nullptr, orthophoto_settings_open(), [this]() {
-		                   m_orthophoto_window = false == m_orthophoto_window;
-	                   });
-	Buttons.back().description = STR_C("Opens the base layers of the map in the Layers window: the settings of the orthophoto and further WMS layers of your own, laid over it.");
 }
 
 void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
@@ -817,6 +815,7 @@ void editor_mode::render_mode_plate()
 	// a chevron: the list of the modes opens from it
 	auto const cx{position.x + width - pad - 4.0f * s};
 	list->AddTriangleFilled(ImVec2(cx - 4.0f * s, middle - 2.0f * s), ImVec2(cx + 4.0f * s, middle - 2.0f * s), ImVec2(cx, middle + 3.0f * s), IM_COL32(255, 255, 255, 210));
+	draw_download_mark(position, ImVec2(position.x + width, position.y + height));
 	if (hovered)
 		ImGui::SetTooltip("%s", STR_C("Work modes"));
 	ui::rest_description(std::format("{}\n\n{}", chosen->description, STR_C("A click opens the list of the work modes; F2 to F6 switch to them at once.")), std::format("{}  [{}]", chosen->label, chosen->key),
