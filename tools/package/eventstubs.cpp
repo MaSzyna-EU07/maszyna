@@ -42,7 +42,7 @@ sound_table Sounds;                  // NOSONAR simulation/simulationsounds.h
 lua Lua; // NOSONAR simulation/simulation.h
 #endif
 
-void radio_message(sound_source *, int const) {
+void radio_message(sound_source const *, int const) {
 	// no radio without the simulation
 }
 } // namespace simulation

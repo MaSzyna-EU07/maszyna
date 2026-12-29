@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "world/worldcache.h"
 #include "world/worldgeometry.h"
 #include "world/worldtiles.h"
 #include "world/worldimport.h"
@@ -503,11 +504,25 @@ basic_cell::insert( lines_node Lines ) {
     m_lines.emplace_back( Lines );
 }
 
+namespace {
+
+// what's kept of the rails of the tracks (their crossings, the shapes of the blades) goes as a track with rails comes in or leaves. the
+// roads streamed with the scenery come in a few times a second, and have no part in it
+void forget_rails_around( TTrack const &Path ) {
+
+    if( ( Path.iCategoryFlag & 15 ) == 1 ) {
+        track_rails::forget();
+    }
+}
+
+} // namespace
+
 // adds provided path to the cell
 void
 basic_cell::insert( TTrack *Path ) {
 
     m_active = true;
+    forget_rails_around( *Path );
 
     Path->origin( m_area.center );
     m_paths.emplace_back( Path );
@@ -649,6 +664,7 @@ basic_cell::erase( TTrack *Path ) {
 void
 basic_cell::unregister_end( TTrack *Path ) {
 
+    forget_rails_around( *Path );
     std::erase( m_directories.paths, Path );
 }
 
@@ -723,6 +739,7 @@ basic_cell::erase( sound_source *Sound ) {
 void
 basic_cell::register_end( TTrack *Path ) {
 
+    forget_rails_around( *Path );
     m_directories.paths.emplace_back( Path );
     // eliminate potential duplicates
     auto const duplicates { std::ranges::unique( m_directories.paths ) };
@@ -2782,7 +2799,7 @@ writeShapeBlocks( std::map<section_key, std::unique_ptr<basic_section>> const &S
     }
     if( auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, blocks, names.names, Engine, Source ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } } ) };
         false == error.empty() ) {
         ErrorLog( "Bad shape cache: \"" + Filename + "\" couldn't be written: " + error );
@@ -3202,7 +3219,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     std::string shared;
     auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &table, &order, &head, &pack ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, table, order, head, pack ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } }, shared ) };
     if( false == packer.Failure().empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
@@ -3338,7 +3355,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     std::string shared;
     if( auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &surfaces, &Terrain, &names, Engine, &summary ]( std::ostream &Output ) {
         if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, 0, summary ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } }, shared ) };
         false == error.empty() ) {
         ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );

@@ -15,8 +15,8 @@
 #include "random.glsl"
 
 // the atlas of the snow of the glass and its normal map (raindropsatlas, normalmap of its material)
-layout(KERNEL_BINDING(2, WATER_SNOW_ATLAS_TEX)) uniform sampler2D raindropsatlas;
-layout(KERNEL_BINDING(3, WATER_SNOW_NORMAL_TEX)) uniform sampler2D normalmap;
+layout(KERNEL_BINDING(3, WATER_SNOW_ATLAS_TEX)) uniform sampler2D raindropsatlas;
+layout(KERNEL_BINDING(4, WATER_SNOW_NORMAL_TEX)) uniform sampler2D normalmap;
 
 #include "snow_sprites.glsl"
 
@@ -35,7 +35,7 @@ bool snow_layer_swept(uint mapTexel)
 		float before = water_blades_before[blade];
 		// read from the storage as water_snow.comp does, not from a copy in a local vec4 indexed by the blade (snow_sprites.glsl:
 		// the compiler of the NVIDIA driver 610.88 crashed on this kernel)
-		float place = water_blades[mapTexel][blade];
+		float place = water_vectors[WATER_BLADES_VECTOR + mapTexel][blade];
 		if ((now < 0.0) || (now == before) || (place <= 0.001))
 			continue;
 		if ((place >= min(now, before) - SNOW_LAYER_BLADE_MARGIN) && (place <= max(now, before) + SNOW_LAYER_BLADE_MARGIN))
@@ -78,8 +78,8 @@ void main()
 		snBig = (textureSize(raindropsatlas, 0).x >= 2048);
 		refs = snList(uv, span, max(rect.z / float(size.x), rect.w / float(size.y)));
 	}
-	water_cells[index] = refs.x;
-	water_cells[index + 1u] = refs.y;
-	water_cells[index + 2u] = refs.z;
-	water_cells[index + 3u] = refs.w;
+	water_words[index] = refs.x;
+	water_words[index + 1u] = refs.y;
+	water_words[index + 2u] = refs.z;
+	water_words[index + 3u] = refs.w;
 }

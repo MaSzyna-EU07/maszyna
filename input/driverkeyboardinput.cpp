@@ -31,7 +31,7 @@ void
 driverkeyboard_input::default_bindings() {
     using enum user_command;
 
-    m_bindingsetups = {
+    bindings() = {
         { aidriverenable, {GLFW_KEY_Q | keymodifier::shift, ""} },
         { aidriverdisable, {GLFW_KEY_Q, ""} },
         // jointcontrollerset,

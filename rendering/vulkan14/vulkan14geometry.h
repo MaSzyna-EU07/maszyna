@@ -107,6 +107,9 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	}
 	// the buffers made anew for all the chunks
 	bool build();
+	// the room for the data of all the chunks taken at once, for build()
+	void reserve_build(std::vector<gfx::basic_vertex> &Vertices, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata,
+	                   std::vector<gfx::basic_index> &Indices) const;
 	// the chunks changed in place copied to the buffers
 	void update();
 	// the vertices of a chunk as they go to the gpu

@@ -268,7 +268,7 @@ std::vector<std::string> RoadTool::busbayLook(road_node const &road, road_busbay
 }
 
 // returns: true if the bay was changed
-bool RoadTool::renderBusbayShape(road_busbay::entry &Bay, road_node::state const &Road)
+bool RoadTool::renderBusbayShape(road_busbay::entry &Bay, road_node::state const &Road) const
 {
 	auto changed{false};
 	auto const onleft{Bay.where == road_busbay::side::left};
@@ -460,7 +460,7 @@ void RoadTool::busbayAdd(bool const Onleft)
 	tool.status = STR_C("There's no free place for the bay along this piece: it can't lie over another bay or road, reach past an end of the road or be closer than 15 m to a junction");
 }
 
-void RoadTool::busbayChange(std::size_t const Index, road_busbay::entry Bay)
+void RoadTool::busbayChange(std::size_t const Index, road_busbay::entry const &Bay)
 {
 	if (false == restyleAllowed())
 		return;

@@ -13,9 +13,11 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/castersides.h"
 #include "rendering/common/passprojection.h"
 #include "rendering/openglcamera.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/utilities.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace gfx
@@ -88,28 +90,78 @@ SunCascades::View SunCascades::SetUp(CascadeSlice const &Slice, glm::vec3 const 
 	// the casters whose shadows can't fall on that view are left out, with the map of an earlier frame kept only while they hold it
 	receivers = Slice.Receivers();
 	sidemargin = CasterMargin(drawnsize, Mapsize);
-	view.sides = CasterSides(receivers, camera, lightrotation, sidemargin, cFrustum::max_sides);
+	view.sides = CasterSides(receivers, camera, lightrotation, sidemargin + reach, cFrustum::max_sides);
 	return view;
 }
 
-void SunCascades::Begin(std::array<float, gl::MAX_CASCADES + 1> const &Splits)
+MapArea MapArea::With(MapArea const &Other) const
 {
+	if (Empty())
+		return Other;
+	if (Other.Empty())
+		return *this;
+	auto const low{glm::min(corner, Other.corner)};
+	return {low, glm::max(corner + size, Other.corner + Other.size) - low};
+}
+
+MapArea SphereArea(glm::mat4 const &Light, glm::vec3 const &Place, float const Radius, int const Mapsize)
+{
+	auto const middle{glm::vec2{Light * glm::vec4{Place, 1.f}}};
+	// the light is orthographic: a metre is as long all over the map
+	auto const reach{Radius * glm::vec2{glm::length(glm::vec3{Light[0][0], Light[1][0], Light[2][0]}), glm::length(glm::vec3{Light[0][1], Light[1][1], Light[2][1]})}};
+	auto const texels{0.5f * static_cast<float>(Mapsize)};
+	// a texel more on each side for the edges of the triangles
+	auto const low{glm::clamp(glm::ivec2{glm::floor((middle - reach + 1.f) * texels)} - 1, 0, Mapsize)};
+	auto const high{glm::clamp(glm::ivec2{glm::ceil((middle + reach + 1.f) * texels)} + 1, 0, Mapsize)};
+	return {low, high - low};
+}
+
+void SunCascades::Begin(std::array<float, gl::MAX_CASCADES + 1> const &Splits, glm::dvec3 const &Camera, std::vector<TDynamicObject *> Moving)
+{
+	moving = std::move(Moving);
+	travel = static_cast<float>(glm::length(Camera - lastcamera));
+	lastcamera = Camera;
 	state.splits = Splits;
 	state.kept.fill(true);
 }
 
 bool SunCascades::Keeps(std::size_t const Cascade, unsigned int const Frame, opengl_camera const &Drawncamera) const
 {
-	return shadow_fit::keep_cascade(Cascade, Frame, frames[Cascade], Drawncamera, slice, camera, cameras[Cascade]) && SidesHold(Drawncamera.frustum().sides(), receivers, camera, 0.5f * sidemargin);
+	return shadow_fit::keep_cascade(Cascade, Frame, frames[Cascade], Drawncamera, slice, camera) && SidesHold(Drawncamera.frustum().sides(), receivers, camera, 0.5f * sidemargin);
 }
 
-void SunCascades::Drawn(std::size_t const Cascade, unsigned int const Frame, bool const Shadows)
+bool SunCascades::InParts(std::size_t const Cascade)
+{
+	return (Cascade > 0) && (Global.gfx_shadow_cascade_interval > 1);
+}
+
+float SunCascades::Reach() const
+{
+	// a camera put somewhere else (a jump of tens of metres) isn't going anywhere
+	auto constexpr fastest{10.f};
+	return (travel < fastest ? 1.25f * travel * static_cast<float>(Global.gfx_shadow_cascade_interval) : 0.f);
+}
+
+MapArea SunCascades::Refresh(std::size_t const Cascade, MapArea const &Vehicles, int const Mapsize)
+{
+	auto const drawn{std::exchange(vehicleareas[Cascade], Vehicles)};
+	return (state.kept[Cascade] ? drawn.With(Vehicles) : MapArea{glm::ivec2{0}, glm::ivec2{Mapsize}});
+}
+
+std::vector<TDynamicObject *> SunCascades::MovedOff(std::size_t const Cascade) const
+{
+	std::vector<TDynamicObject *> vehicles;
+	std::ranges::set_difference(moving, apart[Cascade], std::back_inserter(vehicles));
+	return vehicles;
+}
+
+void SunCascades::Drawn(std::size_t const Cascade, unsigned int const Frame, bool const Keep)
 {
 	state.kept[Cascade] = false;
 	state.slice[Cascade] = slicesize;
 	state.drawn[Cascade] = drawnsize;
-	frames[Cascade] = (Shadows ? std::optional<unsigned int>{Frame} : std::nullopt);
-	cameras[Cascade] = camera;
+	frames[Cascade] = (Keep ? std::optional<unsigned int>{Frame} : std::nullopt);
+	apart[Cascade] = moving;
 }
 
 } // namespace gfx

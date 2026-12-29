@@ -234,7 +234,7 @@ void calculate_tangents(vertex_array &vertices, index_array const &indices, int 
 
 std::vector<int> vertices_at_same_place( vertex_array const &Vertices, std::size_t const Count ) {
 
-    std::vector<int> next( Count, -1 );
+    std::vector next( Count, -1 );
     // the vertices ordered by their places, the ones of a place by their numbers
     std::vector<int> order;
     order.reserve( Count );
@@ -398,9 +398,8 @@ geometry_bank::replace( gfx::vertex_array &Vertices, userdata_array &Userdata, g
     auto &chunk = gfx::geometry_bank::chunk( Geometry );
     make_plain( chunk );
 
-    if( ( Offset == 0 )
-     && ( Vertices.size() == chunk.vertices.size() ) ) {
-        // check first if we can get away with a simple swap...
+    if( Offset == 0 ) {
+        // the whole chunk: a simple swap
         chunk.vertices.swap( Vertices );
 		chunk.userdata.swap( Userdata );
     }

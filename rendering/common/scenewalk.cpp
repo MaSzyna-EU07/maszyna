@@ -696,6 +696,8 @@ void scene_walk::renderCellVehicles(scene::basic_cell const &Cell)
 			// the cab is seen from the inside
 			if (dynamic == m_shadowskipvehicle)
 				continue;
+			if ((shadowVehiclesApart != nullptr) && std::ranges::binary_search(*shadowVehiclesApart, dynamic))
+				continue;
 			Render(dynamic);
 		}
 	}
@@ -1067,9 +1069,12 @@ void scene_walk::refreshBucketRecords( scene::basic_cell::instance_bucket_key co
 	}
 	if( m_instancecullpass && bucket_has_lights( Bucket ) ) {
 		// the culling of the gpu takes the light states of the instances from their records. only the first pass of the frame has
-		// them to refresh (Refresh_Light_Records() checks again under the lock), so the others don't stop the walkers for it
-		gfx::walk_sync::change change { Bucket.cache->lightsframe.load() != m_framestamp };
-		Refresh_Light_Records( Bucket );
+		// them to refresh, with the model held: a pass which comes to the bucket meanwhile waits for it here, and the walks which are
+		// elsewhere go on. each of these buckets stopping all the walks (walk_sync::change) held the frame up by milliseconds
+		if( Bucket.cache->lightsframe.load() != m_framestamp ) {
+			gfx::walk_sync::model_hold hold { Key.pModel };
+			Refresh_Light_Records( Bucket );
+		}
 	}
 }
 
@@ -1160,7 +1165,6 @@ void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const
 	// once a frame, by the first pass which gets to the bucket
 	auto &cache { *Bucket.cache };
 	if( ( cache.records.size() != Bucket.instances.size() ) || ( cache.lightsframe.load() == m_framestamp ) ) { return; }
-	cache.lightsframe.store( m_framestamp );
 	for( std::size_t idx = 0; idx < Bucket.instances.size(); ++idx ) {
 		auto *instance { Bucket.instances[ idx ] };
 		if( instance == nullptr ) { continue; }
@@ -1173,6 +1177,8 @@ void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const
 			cache.gpustale = true;
 		}
 	}
+	// set last: the passes which find it set read the records without the hold
+	cache.lightsframe.store( m_framestamp );
 }
 
 void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin )
@@ -1806,11 +1812,21 @@ void layTimbers( TTrack &Track, double const Trackdistance, bool const Fastened,
 		// laid by one walk at a time (walk_sync)
 		gfx::walk_sync::change change;
 		auto const start = std::chrono::steady_clock::now();
+		auto const nearby { Trackdistance < track_sleepers::lay_near + Track.radius() };
 		if( Track.m_sleepers3d.dirty ) {
 			track_sleepers::lay( Track, Fastened );
 		}
-		else if( Fastened && false == Track.m_sleepers3d.fastened ) {
-			track_sleepers::fasten( Track );
+		else {
+			// a piece at a time, so that a switch with many around it doesn't hold the frame up; farther off in half of the time
+			auto const budget { ( nearby ? 1.0 : 0.5 ) * track_sleepers::lay_budget };
+			auto const spent = [ start ]() { return std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count(); };
+			auto found { track_sleepers::find_rails( Track ) };
+			while( false == found && Laying + spent() < budget ) {
+				found = track_sleepers::find_rails( Track );
+			}
+			if( found ) {
+				track_sleepers::fasten( Track );
+			}
 		}
 		Laying += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count();
 	}
@@ -3533,7 +3549,7 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 
 	// up close a span drawn by the type of the catenary has solids: the wires and ropes in their real thickness and the fittings.
 	// then the lines aren't drawn - by themselves they'd show wherever they don't lie inside the solids (Jan 2026-11-06: lines by the Y)
-	auto const solid{catenary_span_solid(*Traction, Global.pCamera.Pos)};
+	auto const solid{catenary_span_solid(*Traction, Global.pCamera.Pos, false == EditorModeFlag)};
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
 	{

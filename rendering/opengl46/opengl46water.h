@@ -84,6 +84,8 @@ class opengl46_windscreen_water : public gfx::windscreen_water
 	// the program of a pass made under crashGuard; false when the driver crashed on it, now or before. throws gl::shader_exception
 	bool makeGuardedProgram(std::size_t index);
 	void make_rain_cells_program();
+	// the storage bound for the passes, both its views (water.glsl)
+	void bind_storage() const;
 	// the storage of the cells made, once, cleared
 	void make_rain_cells_storage();
 };

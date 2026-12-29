@@ -289,8 +289,7 @@ Line partOf(Line const &Points, double const From, double const To)
 	{
 		auto const length{glm::distance(Points[i - 1], Points[i])};
 		auto const first{std::max(From, before)};
-		auto const last{std::min(To, before + length)};
-		if (length > 0.0 && first < last)
+		if (auto const last{std::min(To, before + length)}; length > 0.0 && first < last)
 		{
 			if (part.empty())
 				part.push_back(glm::mix(Points[i - 1], Points[i], (first - before) / length));
@@ -665,10 +664,10 @@ bool Planner::makeRoom(std::size_t const At)
 		return false;
 	if (merge(At))
 		return true;
-	auto const goesOn{std::ranges::find_if(nodes, [this](std::size_t const Node) {
-		return Node != none && m_nodes[Node].ends.size() == 2 && plain(m_nodes[Node]) && m_nodes[Node].ends[0].link != m_nodes[Node].ends[1].link;
-	})};
-	if (goesOn != nodes.end())
+	if (auto const goesOn{std::ranges::find_if(nodes, [this](std::size_t const Node) {
+		    return Node != none && m_nodes[Node].ends.size() == 2 && plain(m_nodes[Node]) && m_nodes[Node].ends[0].link != m_nodes[Node].ends[1].link;
+	    })};
+	    goesOn != nodes.end())
 	{
 		absorb(At, *goesOn);
 		return true;

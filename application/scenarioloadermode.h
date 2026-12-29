@@ -29,6 +29,14 @@ class scenarioloader_mode : public application_mode {
 	scenarioloader_ui &loadingScreen() const;
 	// the geometry of the streamed models around the start loaded before the simulation starts. returns: whether it's done
 	bool geometry_ready();
+	// the programs of the materials and the geometry around the start made ready behind the loading screen, then on to the simulation
+	void prepare_graphics();
+	// opens the scenario. returns: whether its loading goes on; without it the run is over, or the launcher is back
+	bool open_scenario();
+	// the scenario which couldn't be loaded let go of: the end of a test run, told as Testreason, or back to the launcher
+	void give_up(char const *Testreason);
+	// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
+	void finish_cache_build();
 	// shows on the loading screen that the server of the network game keeps refusing this client, or hides it
 	void show_refusal() const;
 

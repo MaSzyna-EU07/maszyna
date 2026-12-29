@@ -545,7 +545,8 @@ private:
         std::string name;
         bool geometry { false };
         bool cachedShapes { false };
-    } m_statementmade;
+    };
+    statement_made m_statementmade;
     // while the streaming makes a tile of the surroundings, what its statement made (make_into())
     tile_made *m_tilemade { nullptr };
     // whether the statement being made is made again by the streaming: a fault of the data it has is logged once
@@ -561,7 +562,8 @@ private:
         std::shared_ptr<deserializer_state> state;
         std::map<std::uint64_t, std::vector<std::size_t>> waiting;
         double sincecheck { 0.0 };
-    } m_regions;
+    };
+    region_source m_regions;
     // with world.regions: the groups of regions loaded after the start (late_regions())
     std::optional<std::vector<std::vector<std::uint64_t>>> m_lateregions;
     // with world.regions: what the statements of each region loaded made, the statements which made it, and whether the region loaded

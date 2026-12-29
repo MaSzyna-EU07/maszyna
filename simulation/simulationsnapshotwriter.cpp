@@ -84,7 +84,10 @@ bool background_writer::start(std::string File, document Document)
 	auto task{std::make_shared<std::pair<std::string, document>>(std::move(File), std::move(Document))};
 	try
 	{
-		m_writing = std::async(std::launch::async, [task] { return write_whole(task->first, task->second); });
+		std::packaged_task<written_file()> writing{[task] { return write_whole(task->first, task->second); }};
+		auto written{writing.get_future()};
+		m_writer = std::jthread{std::move(writing)};
+		m_writing = std::move(written);
 	}
 	catch (std::system_error const &)
 	{

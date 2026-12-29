@@ -898,7 +898,13 @@ existing data.
   drives into the station instead of out onto the line, and the free camera starts at rail height).
   The settings dump at the start of log.txt has the new line `physics.fixedstep`. With `test.step` the test mode
   shows it: the physicslog stays the same whatever the length of its frames.
-- **`physics.lod`** (#657, new, off by default, `physics.lod 0`; `physics.lod 5000` turns it on): AI consists on a train run or shunting
+- **The cheaper physics is on by default.** `physics.sleepheld`, `physics.roadlod`, `physics.roadsimple`,
+  `physics.parallelupdate` and `physics.parallelchecks` are `yes` and `physics.lod` is `5000` where `eu07.ini` doesn't say
+  otherwise; they were `no` and `0`. Wagons standing on their brakes aren't worked out, AI trains over 5 km away go
+  without the forces of each vehicle, the cars of the AI go by a light model, and the vehicles are updated by several
+  threads (also while a train goes without its forces). Each key turns its part off again (`no`, `physics.lod 0`). Notices: players on sceneries with many vehicles,
+  by the frame rate. Needs: nothing.
+- **`physics.lod`** (#657, new, `physics.lod 5000` by default since the entry above, `physics.lod 0` turns it off): AI consists on a train run or shunting
   farther than this many metres from the player's train and from the camera, and from other vehicles, go kinematically:
   their driver decides as before, but the consist moves at one speed from the sum of its forces in ticks of 0.2 s, without
   the forces of each vehicle, the couplers and the brakes. Their axles still pass every track, so track events and isolated
@@ -1442,6 +1448,14 @@ existing data.
   screen that switches Spaces rather than the display mode, and a sharper or softer image by the resolution picked.
   Other systems don't change. Needs: nothing; the starter has the switch (MaSzyna-EU07/StarterNG#88).
 
+- **The materials of the `pbr` shaders look matte where they are matte** (`pbr`, `pbr_detail`, `pbr_parallax`, `pbr_coat`; #1114). In the
+  occupied cab with its probe (`gfx.cabprobe`) a rough surface reflects the windows and the walls as blurred as its roughness makes
+  them, where it showed them nearly sharp, and its ambient light comes from the side it faces (the windows and the bright walls give
+  more of it than the dark ones), where it was the same all around. Outside, a surface of a roughness above 0.3 reflects what the
+  screen holds close to it (`gfx.ssr`, up to `gfx.ssr.roughness`), where it reflected the sky even under the body of a vehicle. The
+  snow and the water lying on such a surface (`gfx.snow`, `gfx.wetsurfaces`) change its roughness, and the snow covers the varnish
+  of `pbr_coat`. Notices: the vehicles with these materials, such as the EU200. Other materials don't change. Needs: nothing.
+
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
   `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
   in its light. That covers every material with a `*parallax*` shader (`parallax`, `parallax_specgloss`,
@@ -1514,6 +1528,15 @@ existing data.
   or the driven one when no one is in a cab. The glasses of the other vehicles take the insects as before. Notices: players, on the
   side windows, the rear cab and the cabs with windows both ways. Needs: nothing.
 
+- **`gfx.geometry.compact` is on by default.** The terrain and the triangles of the scenery go to the card in 28 bytes a
+  vertex instead of 48, their vertices welded where they are the same. The picture is the same up to the 16 bits of the
+  packed normals. `no` keeps them as before. Notices: players with an integrated card, by the frame rate. Needs: nothing.
+- **The shadows of the scenery are kept for a few frames, while driving too.** With `gfx.shadow.cascade.interval 2` (the
+  default) the scenery of the second and the third cascade of the sun shadows is drawn every other frame, and in between
+  its map stays, while it holds the slice of the view. The vehicles on the move are drawn over it in every frame, so the
+  shadow of a train doesn't lag. Before, the maps were kept only while neither the view nor the vehicle of the player moved.
+  `gfx.shadow.cascade.interval 1` draws every cascade whole in every frame. Notices: players, by the frame rate; the
+  shadow of an animated model (a barrier, a turntable) farther than the first cascade may be a frame late. Needs: nothing.
 - **The far sun shadow cascades take turns while nothing moves** (#914, new, on by default). With
   `gfx.shadow.cascade.interval 2` (the default) the second and the third cascade of the sun shadows are drawn every other
   frame, and in between keep the map of the frame before, while it still holds the slice of the view and while neither

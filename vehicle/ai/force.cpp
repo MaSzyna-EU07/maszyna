@@ -802,7 +802,8 @@ void TController::control_main_pipe() {
         if( ( ( occupied->air.MainReservoirPressure() < 5.0
              && ( BrakeCtrlPosition < gbh_RP || occupied->Vel < EU07_AI_NOMOVEMENT ) )
            || ( BrakeCtrlPosition < gbh_RP
-             && ( occupied->brakes.equivalentPipePressure > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() ) ) )
+             && ( occupied->brakes.equivalentPipePressure > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() )
+             && ( false == holds_handle_unlocking_pipe() ) ) )
          // the light application a charging train stands on stays, as in DecBrake()
          && ( false == brake_charge::holds_application(
                 bBrakeChargeHold, IsConsistCharged, occupied->Vel < EU07_AI_NOMOVEMENT, BrakeCtrlPosition ) ) ) {
@@ -847,6 +848,15 @@ double TController::consist_max_crp() const {
         result = std::max( result, vehicle->physics->brakes.distributor->GetCRP() );
     }
     return result;
+}
+
+bool TController::holds_handle_unlocking_pipe() const {
+
+    auto const hasbutton { std::ranges::any_of(
+        occupied->brakes.config.universalButtonActions,
+        []( int const Actions ) { return ( Actions & TUniversalBrake::ub_UnlockPipe ) != 0; } ) };
+    return brake_charge::holds_unlocking(
+        occupied->brakes.pipeLock.locked, hasbutton, BrakeCtrlPosition, occupied->brakes.pipeLock.unlockHandlePosition, gbh_RP );
 }
 
 bool TController::is_brake_charging_done() const {

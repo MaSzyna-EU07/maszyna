@@ -47,7 +47,7 @@ void water_wet_path(uint slot, water_frame_s frame, vec2 from, vec2 to, float ha
 				float near = 1.0 - length(vec2(texel) - point) / reach;
 				if (near <= 0.0)
 					continue;
-				atomicMax(water_cells[base + uint(texel.y * WATER_TRAIL + texel.x)], stamp | uint(near * 255.0));
+				atomicMax(water_words[base + uint(texel.y * WATER_TRAIL + texel.x)], stamp | uint(near * 255.0));
 			}
 		}
 	}
@@ -60,12 +60,12 @@ void main()
 	if ((water_slots[slot].z < 0.5) || (place >= uint(WATER_DROPS)))
 		return;
 	uint index = slot * uint(WATER_DROPS) + place;
-	water_drop_s drop = water_drops[index];
+	water_drop_s drop = water_drop(index);
 	if (drop.place.z <= 0.0)
 		return;
 	float seconds = water_step.x;
-	uint state = water_state[index];
-	vec4 extra = water_extra[index];
+	uint state = water_words[WATER_STATE_WORD + index];
+	vec4 extra = water_vectors[WATER_EXTRA_VECTOR + index];
 	vec2 uv = drop.place.xy;
 	water_frame_s frame = water_frame(slot, uv);
 	if (frame.valid < 0.25)
@@ -252,7 +252,7 @@ void main()
 	drop.place.xy = uv;
 	drop.place.w += seconds;
 	drop.motion.xy = water_to_uv(there, velocity);
-	water_drops[index] = drop;
-	water_extra[index] = extra;
-	water_state[index] = 1u | (carried << 1u) | ((way > 0.0) ? 16u : 0u);
+	water_put_drop(index, drop);
+	water_vectors[WATER_EXTRA_VECTOR + index] = extra;
+	water_words[WATER_STATE_WORD + index] = 1u | (carried << 1u) | ((way > 0.0) ? 16u : 0u);
 }

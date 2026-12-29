@@ -1169,7 +1169,10 @@ void TController::SetTimeControllers()
 	//2. Check the type of Secondary Brake Handle
 
 	//3. Check the type od EIMCtrlType
+    // not while the buffers are pressed in to uncouple: the driver has just taken this brake off, and with it put back on
+    // the locomotive never reaches the wagons
     if( occupied->UniCtrlIntegratedLocalBrakeCtrl()
+     && false == drivingFlags.press
      && occupied->brakes.IndependentPosition() > 0.95 ) {
         while( IncBrakeEIM() ) { /* all work is done in the loop condition */ }
     }

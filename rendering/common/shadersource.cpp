@@ -74,8 +74,7 @@ std::string sourcePath(std::string const &basedir, std::string const &name)
 std::string missingCommon(std::string const &basedir)
 {
 	auto const common{commonDirectory(basedir)};
-	std::error_code error;
-	if (std::filesystem::is_directory(common, error))
+	if (std::error_code error; std::filesystem::is_directory(common, error))
 	{
 		return {};
 	}

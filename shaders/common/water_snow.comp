@@ -98,7 +98,7 @@ bool snow_on_glass(ivec2 texel)
 {
 	if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, ivec2(WATER_MAP))))
 		return false;
-	return water_axes[(snow_axes_base + uint(texel.y * WATER_MAP + texel.x)) * 2u].w > 0.75;
+	return water_vectors[WATER_AXES_VECTOR + (snow_axes_base + uint(texel.y * WATER_MAP + texel.x)) * 2u].w > 0.75;
 }
 
 vec4 snow_get(ivec2 texel)
@@ -109,7 +109,7 @@ vec4 snow_get(ivec2 texel)
 float snow_blade(ivec2 texel, int blade)
 {
 	texel = clamp(texel, ivec2(0), ivec2(WATER_MAP - 1));
-	return water_blades[snow_axes_base + uint(texel.y * WATER_MAP + texel.x)][blade];
+	return water_vectors[WATER_BLADES_VECTOR + snow_axes_base + uint(texel.y * WATER_MAP + texel.x)][blade];
 }
 
 // whether the blade went over the texel in the step (it reaches it, and the place of the texel along its sweep is between where
@@ -175,8 +175,8 @@ bool snow_slid(ivec2 texel, vec2 down, float glass)
 water_frame_s snow_frame(ivec2 texel)
 {
 	uint index = snow_axes_base + uint(texel.y * WATER_MAP + texel.x);
-	vec4 a = water_axes[index * 2u];
-	vec4 b = water_axes[index * 2u + 1u];
+	vec4 a = water_vectors[WATER_AXES_VECTOR + index * 2u];
+	vec4 b = water_vectors[WATER_AXES_VECTOR + index * 2u + 1u];
 	water_frame_s frame = water_frame_s(a.xyz, b.xyz, vec3(0.0, 0.0, 1.0), a.w);
 	vec3 n = cross(a.xyz, b.xyz);
 	if (dot(n, n) > 1e-24)
@@ -264,13 +264,13 @@ void main()
 	uint to = 1u - snow_from;
 	snow_axes_base = snow_slot * uint(WATER_MAP * WATER_MAP);
 	if (place == 0u)
-		water_header[snow_slot].zw = vec2(1.0, float(to));
+		water_vectors[WATER_HEADER_VECTOR + snow_slot].zw = vec2(1.0, float(to));
 	ivec2 texel = ivec2(int(place % uint(WATER_MAP)), int(place / uint(WATER_MAP)));
 	uint index = water_snow_base(snow_slot, to) + 2u * place;
 	if (false == snow_on_glass(texel))
 	{
-		water_cells[index] = 0u;
-		water_cells[index + 1u] = 0u;
+		water_words[index] = 0u;
+		water_words[index + 1u] = 0u;
 		return;
 	}
 	float seconds = water_step.x;
@@ -356,6 +356,6 @@ void main()
 		state.x = 0.0;
 		state.z = 0.0;
 	}
-	water_cells[index] = packHalf2x16(state.xy);
-	water_cells[index + 1u] = packHalf2x16(state.zw);
+	water_words[index] = packHalf2x16(state.xy);
+	water_words[index + 1u] = packHalf2x16(state.zw);
 }

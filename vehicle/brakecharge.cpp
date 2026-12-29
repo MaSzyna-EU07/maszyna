@@ -62,4 +62,9 @@ bool release_waits(bool const Charged, bool const Standing, bool const Trainbrak
 	return (false == Charged) && Standing && (false == Trainbrakeapplied);
 }
 
+bool holds_unlocking(bool const Locked, bool const Button, double const Position, double const Unlockposition, double const Running) {
+
+	return Locked && (false == Button) && (Position <= Unlockposition) && (Unlockposition < Running);
+}
+
 } // namespace brake_charge
