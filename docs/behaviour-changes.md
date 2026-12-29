@@ -470,6 +470,11 @@ existing data.
 
 ## Cab controls
 
+- **The driving aid no longer shows or asks for an independent brake the Elf doesn't have** (eu07/maszyna#555). An Elf placed
+  standing with a driver has that brake applied in the physics, where it does nothing, so the driving aid (F1) went on
+  showing `+10` beside the train brake. The hints to apply and to release it are left out too. The same goes for any
+  vehicle with induction motors and `EIMCtrlType` 1 or 2, without `LocalBrakeTraxx`, `SplitEDPneumaticBrake` or
+  `EIMCtrlEmergency`, whose cab has no lever of it. How the vehicles brake stays. Notices: players in the Elf. Needs: nothing.
 - **The lights `i-instrumentlight_a:` are lit only in the cab the train is driven from** (#1368, eu07/maszyna#583). They
   were lit wherever there was low voltage, in the other cab and in the other units too. Notices: players in the
   EN57AL and the Impuls family, by dark instruments before the cab is activated. Needs: nothing.

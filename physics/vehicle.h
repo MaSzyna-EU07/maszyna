@@ -1498,6 +1498,10 @@ class Vehicle
 	// whether the brakes of a vehicle whose physics sleeps have changed since it fell asleep, see sleep_brakes
 	bool brakes_changed_asleep() const;
 	double LocalBrakeRatio(void) const;
+	// whether the position of the independent brake does anything to the vehicle. it doesn't with the controllers of the EIMCtrlType
+	// 1 and 2 of the induction motors (the Elf), which ask for all of the braking themselves: the .fiz has the brake and the cab no
+	// lever of it
+	bool IndependentBrakeActs() const;
 	double ManualBrakeRatio(void) const;
 	double EngineRPMRatio() const; // returns current engine revolutions as percentage of max engine revolutions, in range 0-1
 	double EngineIdleRPM() const;

@@ -48,8 +48,9 @@ readout compute(input const &Input) {
 	auto const edbraking{std::max(0.0, -100.0 * Input.eimic_real)};
 	result.brake_first = Input.integratedbrake ? edbraking : Input.brakectrlpos;
 	result.local_brake = Input.localbrakepos * LocalBrakePosNo;
-	// without a control in the cab the local brake is left out, unless it is applied after all (the AI or a key)
-	result.show_local_brake = has_local_brake_control(Input) || Input.localbrakepos > 0.0;
+	// without a control in the cab the local brake is left out, unless it is applied after all (the AI or a key) and brakes:
+	// the Elf, placed standing with a driver, has it applied in full, which does nothing (eu07/maszyna#555)
+	result.show_local_brake = has_local_brake_control(Input) || (Input.localbrakeacts && Input.localbrakepos > 0.0);
 	// the integrated universal controller shows the ED demand as its brake number already
 	if (Input.eim && false == Input.integratedbrake) {
 		if (auto const percent{static_cast<int>(std::lround(edbraking))}; percent > 0) {
@@ -72,6 +73,7 @@ input from_vehicles(physics::Vehicle const &Vehicle, physics::Vehicle const &Con
 	result.scndctrlpos = Controlling.ScndCtrlPos();
 	result.brakectrlpos = Vehicle.brakes.HandlePositionSmooth();
 	result.localbrakepos = Vehicle.brakes.IndependentPosition();
+	result.localbrakeacts = Vehicle.IndependentBrakeActs();
 	result.cab = Cab;
 	return result;
 }
