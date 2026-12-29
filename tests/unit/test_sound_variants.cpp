@@ -234,3 +234,45 @@ TEST_CASE("sound variants: a block cut off by the end of the input is closed") {
 	CHECK(result.block == "{ soundmain: engine_cab.wav }");
 	CHECK(result.next.empty());
 }
+
+// the keys of the variant without a block --------------------------------------------------------------------------------
+
+TEST_CASE("sound variants: a key with inside_ takes its one value and leaves the next key") {
+	cParser parser("engine_cab.wav soundproofing: 1", cParser::buffer_TEXT);
+	std::string keys;
+	capture_value(parser, "soundmain:", keys);
+	CHECK(keys == "soundmain: engine_cab.wav ");
+	CHECK(parser.getToken<std::string>(true, "\n\r\t ,;") == "soundproofing:");
+}
+
+TEST_CASE("sound variants: a key with inside_ takes a whole set, also with sets in it") {
+	cParser parser("[ a.wav [ b.wav c.wav ] ] } 5.78", cParser::buffer_TEXT);
+	std::string keys;
+	capture_value(parser, "sound30:", keys);
+	CHECK(keys == "sound30: [ a.wav [ b.wav c.wav ] ] ");
+	// the end of the definition stays where it is
+	CHECK(parser.getToken<std::string>(true, "\n\r\t ,;") == "}");
+}
+
+TEST_CASE("sound variants: the keys with inside_ make the same block as inside:") {
+	cParser parser("[ a.wav b.wav ] 0.5 90", cParser::buffer_TEXT);
+	std::string keys;
+	capture_value(parser, "sound1:", keys);
+	capture_value(parser, "pitch1:", keys);
+	capture_value(parser, "crossfade:", keys);
+	CHECK("{ " + keys + "}" == capture("{ sound1: [ a.wav b.wav ] pitch1: 0.5 crossfade: 90 }").block);
+}
+
+TEST_CASE("sound variants: a set of a key with inside_ cut by the end of the file is closed") {
+	cParser parser("[ a.wav b.wav", cParser::buffer_TEXT);
+	std::string keys;
+	capture_value(parser, "soundmain:", keys);
+	CHECK(keys == "soundmain: [ a.wav b.wav ] ");
+}
+
+TEST_CASE("sound variants: a key with inside_ isn't one the versions without the variants would take") {
+	// they look for a key by how it starts (soundN:, pitchN:) or by its whole name, and pass over the others
+	CHECK_FALSE(inside_prefix.starts_with("sound"));
+	CHECK_FALSE(inside_prefix.starts_with("pitch"));
+	CHECK_FALSE(inside_key.starts_with(inside_prefix));
+}

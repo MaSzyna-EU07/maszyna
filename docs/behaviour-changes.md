@@ -1358,6 +1358,9 @@ existing data.
   locomotives and multiple units have by the speed. The parts of the table given the same set play the same recording where one
   passes into the other. A loop and a sound with `soundbegin:` keep the recordings drawn at the load. Notices: players in vehicles
   with such sets. Needs: nothing.
+- **The inside definition of a sound can be given without a block** (eu07/maszyna#501): `inside_soundmain: b.wav` beside
+  `soundmain: a.wav`, instead of `inside: { soundmain: b.wav }`. The versions without the inside definitions pass over it, while
+  the block breaks the sound for them. Notices: authors of vehicles. Needs: nothing.
 - **The sounds of the ETCS come from the cab** (#1344), not from the middle of the vehicle. Notices: players in the cab
   of the Impuls family, of the Vectrons and of one EP09. Needs: nothing.
 - **The closing sound of the motor blowers plays from its beginning** (#1370). It could start at a random

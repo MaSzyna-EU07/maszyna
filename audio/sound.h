@@ -230,7 +230,7 @@ private:
         dropRepeatedParts();
     // imports member data pair from the provided data stream
     bool
-        deserialize_mapping( cParser &Input, int const Chunkrange );
+        deserialize_mapping( cParser &Input, int const Chunkrange, std::string &Insidekeys );
     // puts the loaded sound chunks in order of their thresholds, with the ranges they're heard in
     void
         arrange_chunks( int const Chunkrange );
@@ -240,6 +240,9 @@ private:
     // reads the block of the inside variant and adds the variant, if it's usable
     void
         deserialize_variant( cParser &Input, int const Chunkrange );
+    // adds the inside variant defined by the Block, if it's usable
+    void
+        add_variant( cParser &Input, std::string const &Block, int const Chunkrange );
     // imports custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
     void
         deserialize_soundproofing( cParser &Input );

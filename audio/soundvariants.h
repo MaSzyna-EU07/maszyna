@@ -29,6 +29,16 @@ class cParser;
 // the variant takes what it doesn't define itself (placement, range, offset, soundproofing, start offset, pitch variation)
 // from the definition it belongs to, and the volume and pitch the vehicle gives the sound go to both. soundproofing
 // applies to the variant as to any sound. a definition without a variant plays as before.
+// or, for data the versions of the game without the variants have to read as well, with its keys beside the ones of the
+// definition, each with inside_ before it:
+//
+//   engine: {
+//       soundmain: engine_outside.wav
+//       inside_soundmain: engine_cab.wav
+//   }
+//
+// such a version passes over the keys it doesn't know. the braces of the block would end the definition for it too early
+//
 // kept apart from the audio side, so the unit tests can check them without an audio device
 namespace sound_variants {
 
@@ -71,6 +81,12 @@ double crossfade_start(double Now, double Previousstart, double Duration);
 
 // the key of the inside variant inside of a sound block
 inline constexpr std::string_view inside_key{"inside:"};
+// what stands before a key of the inside variant given without a block
+inline constexpr std::string_view inside_prefix{"inside_"};
+
+// takes the value which comes next in the input, a single token or a set in brackets, and adds it with the Key to the Keys, as
+// text which gives the same tokens when parsed again
+void capture_value(cParser &Input, std::string_view Key, std::string &Keys);
 
 // takes the block which comes next in the input, from its '{' to the matching '}', and returns it as text which gives the
 // same tokens when parsed again. returns an empty text if the next token (which it takes) isn't '{'

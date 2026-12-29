@@ -75,6 +75,28 @@ double crossfade_start(double const Now, double const Previousstart, double cons
 	return Now - (Duration - elapsed);
 }
 
+void capture_value(cParser &Input, std::string_view const Key, std::string &Keys) {
+	Keys += Key;
+	auto depth{0};
+	do {
+		auto const token{Input.getToken<std::string>(true, block_break)};
+		if (token.empty()) {
+			// the input ended inside of the set; close it, so the definition reads what there is
+			Keys += depth > 0 ? " ]" : "";
+			break;
+		}
+		if (token == "[") {
+			++depth;
+		}
+		else if (token == "]") {
+			--depth;
+		}
+		Keys += ' ';
+		Keys += as_text(token);
+	} while (depth > 0);
+	Keys += ' ';
+}
+
 std::string capture_block(cParser &Input) {
 	auto token{Input.getToken<std::string>(true, block_break)};
 	if (token != "{") {

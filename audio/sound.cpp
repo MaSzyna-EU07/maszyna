@@ -72,8 +72,12 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     m_recordings.clear();
     if( Input.peek() == "{" ) {
         // block type config
-        while( true == deserialize_mapping( Input, Chunkrange ) ) {
+        std::string insidekeys; // the inside variant given by keys with a prefix instead of a block
+        while( true == deserialize_mapping( Input, Chunkrange, insidekeys ) ) {
             // all work done by while()
+        }
+        if( false == insidekeys.empty() ) {
+            add_variant( Input, "{ " + insidekeys + "}", Chunkrange );
         }
 
         if( false == m_soundchunks.empty() ) {
@@ -230,7 +234,7 @@ void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::vector
 
 // imports member data pair from the config file
 bool
-sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
+sound_source::deserialize_mapping( cParser &Input, int const Chunkrange, std::string &Insidekeys ) {
     // token can be a key or block end
     std::string const key { Input.getToken<std::string>( true, "\n\r\t  ,;[]" ) };
 
@@ -255,6 +259,10 @@ sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
     else if( key == sound_variants::inside_key ) {
         // optional variant heard instead of this definition by a listener enclosed in the vehicle carrying it
         deserialize_variant( Input, Chunkrange );
+    }
+    else if( key.starts_with( sound_variants::inside_prefix ) ) {
+        // the same variant, a key at a time
+        sound_variants::capture_value( Input, std::string_view { key }.substr( sound_variants::inside_prefix.size() ), Insidekeys );
     }
     else if( key.starts_with("sound") ) {
         // sound chunks, defined with key soundX where X = activation threshold
@@ -387,11 +395,18 @@ void
 sound_source::deserialize_variant( cParser &Input, int const Chunkrange ) {
 
     auto const block { sound_variants::capture_block( Input ) };
-    auto const location { std::format( "{} (line {})", Input.Name(), Input.Line() ) };
     if( true == block.empty() ) {
-        ErrorLog( "Bad sound: inside variant isn't a { } block, ignored (" + location + ")" );
+        ErrorLog( std::format( "Bad sound: inside variant isn't a {{ }} block, ignored ({} (line {}))", Input.Name(), Input.Line() ) );
         return;
     }
+    add_variant( Input, block, Chunkrange );
+}
+
+// adds the inside variant defined by the Block, if it's usable
+void
+sound_source::add_variant( cParser &Input, std::string const &Block, int const Chunkrange ) {
+
+    auto const location { std::format( "{} (line {})", Input.Name(), Input.Line() ) };
     if( true == m_isvariant ) {
         ErrorLog( "Bad sound: inside variant inside of an inside variant, ignored (" + location + ")" );
         return;
@@ -403,7 +418,7 @@ sound_source::deserialize_variant( cParser &Input, int const Chunkrange ) {
     sound_source variant { m_placement, m_range };
     variant.m_isvariant = true;
     variant.m_variantchosen = false;
-    cParser blockparser { block };
+    cParser blockparser { Block };
     variant.deserialize( blockparser, sound_type::single, 0, Chunkrange );
     if( true == variant.is_definition_empty() ) {
         ErrorLog( "Bad sound: inside variant without a sound, ignored (" + location + ")" );

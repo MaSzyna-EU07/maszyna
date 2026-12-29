@@ -212,10 +212,15 @@ start, the middle (looped) and the end. The numbers always go in this order, and
 | `frequencyfactor:`, `frequencyoffset:` | number | As in the short form |
 | `soundproofing:` | `[ 6 numbers ]` | The volume that gets to each of the six listeners, 0–1; −1 leaves the default. The order is under "Soundproofing" |
 | `inside:` | `{ … }` | Another definition, heard instead of this one inside of the vehicle. Has to be of the same kind: a single sample or a table |
+| `inside_…` | as the key | The same without a block: a key of the inside definition with `inside_` before it, for example `inside_soundmain:` or `inside_sound30:` |
 
 - A sample is looked for in the folder of the vehicle, then, with a folder in the name, by that path, then in `sounds/`. The
   extension doesn't matter: `.ogg`, `.flac`, `.wav`, `.opus` and `.mp3` are tried in this order. A missing one is reported as `Bad
   file: failed to locate audio file "…"`.
+- Data for the released versions as well take `inside_…`: `{ soundmain: a.wav inside_soundmain: b.wav }`. A version which doesn't
+  know the inside definitions passes over such keys, while the `}` of an `inside: { … }` ends the whole sound for it, and what
+  follows is read wrong. An `inside_pitchN:` has to stand after its `inside_soundN:`, and a set needs spaces around its brackets.
+  Give one of the two forms, not both.
 - An `inside:` of the other kind is reported as `Bad sound: inside variant …` and ignored.
 - A `soundN:` without a readable number is reported as `Bad data: …` and left out.
 - The default range is 50 m, unless the tables below say otherwise.
