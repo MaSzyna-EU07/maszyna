@@ -141,7 +141,7 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 			Sight.held = false;
 	};
 	auto reach{0.0};
-	auto *track{m_paths.beside};
+	TTrack const *track{m_paths.beside};
 	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
 	{
 		for (auto const *vehicle : track->Dynamics)
