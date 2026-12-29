@@ -951,7 +951,7 @@ void physics::Vehicle::updateActivation()
 	if (brakes_changed_asleep())
 		switch_physics(true, other);
 
-	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
+	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit() || exchanging_load_by_command()};
 
 	auto const movingvehicleahead{Neighbours[front].vehicle != nullptr &&
 	                              (Neighbours[front].vehicle->physics->Vel > 0.0001 || Neighbours[front].vehicle->physics->accelerating())};
