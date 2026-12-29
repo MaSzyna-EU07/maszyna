@@ -316,6 +316,11 @@ void gfx::local_lights::gather_vehicles(glm::dvec3 const &Camera, gfx::geometryb
 	auto const compartmentbrightness{Global.gfx_lights_compartment_intensity * Darkness};
 	for (auto *vehicle : simulation::Vehicles.sequence())
 	{
+		// one taken off the road stays in the table where it was
+		if (false == vehicle->bEnabled)
+		{
+			continue;
+		}
 		if (glm::length(vehicle->GetPosition() - Camera) > Range + vehicle->radius())
 		{
 			continue;

@@ -117,6 +117,7 @@ class night {
 		auto &object{m_vehicles.emplace_back(std::make_unique<stand_in>())->object()};
 		std::construct_at(&object.mdAttachments);
 		std::construct_at(&object.Sections);
+		object.bEnabled = true;
 		object.vPosition = At;
 		object.mMatrix = glm::rotate(glm::dmat4{1.0}, 0.5, glm::dvec3{0.0, 1.0, 0.0});
 		object.InteriorLight = {0.9f, 0.8f, 0.6f};
@@ -422,6 +423,22 @@ TEST_CASE("local lights: the light points of the vehicles") {
 		text += scene.gathered("no range");
 	}
 	test::check_golden_text("locallights/vehicles", text);
+}
+
+TEST_CASE("local lights: a vehicle taken off the road takes its lights with it") {
+	night scene;
+	auto &car{scene.vehicle("car", {10.0, 0.5, 20.0})};
+	car.mdModel = &scene.lamp("headlight");
+	car.btnOn = true;
+	scene.gathered("on the road");
+	REQUIRE_FALSE(scene.lights().lights().empty());
+	// a despawn point leaves it in the table where it was, disabled, for a spawn point to put it on the road again
+	car.bEnabled = false;
+	scene.gathered("taken off");
+	CHECK(scene.lights().lights().empty());
+	car.bEnabled = true;
+	scene.gathered("back on the road");
+	CHECK_FALSE(scene.lights().lights().empty());
 }
 
 TEST_CASE("local lights: a faint compartment light reaches no farther than its brightness carries") {
