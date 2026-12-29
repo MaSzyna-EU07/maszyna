@@ -1020,7 +1020,7 @@ vec3 coat_reflection(vec3 ambientlight, vec3 envcolor, vec4 scenecolor, vec3 coa
 // a Sunless surface (the interior of a cab) gets no light of the sun, where the sun falls it brightens the ambient light
 // the snow lying on the scenery (snow.glsl): every surface lit in the open takes it, apart from the ones which set this false
 // before they're lit (the grass, which the surface of the drifts buries, the water, the glass of the windscreens, the surface of the
-// drifts itself)
+// drifts itself). the outside of the vehicles takes none either, told by on_vehicle()
 bool snow_receiver = true;
 // the snow caught by leaves drawn on planes (the trees of crossed planes, the bushes): how much of it a fragment of an alpha
 // tested material holds, 0..1, set by snow_foliage_from() before it's lit; -1 for the rest
@@ -1120,7 +1120,7 @@ void snow_foliage_from(sampler2D tex, vec2 uv)
     vec2 steps = vec2(c * dot(dpx, up) - b * dot(dpy, up), a * dot(dpy, up) - b * dot(dpx, up)) / det;
     vec2 uvup = steps.x * dux + steps.y * duy;
     // clear 12 cm over the fragment: the top of a clump, and the snow cap on it. a texture with no holes around (a wall, a
-    // sign, a vehicle with the alpha test set) isn't leaves. sampled with the gradients of the uv taken above: after the discard of
+    // sign) isn't leaves. sampled with the gradients of the uv taken above: after the discard of
     // the alpha test and the returns here the control flow isn't uniform, and the level of detail texture() works out is undefined
     vec2 uvside = vec2(-uvup.y, uvup.x);
     float above = textureGrad(tex, uv + uvup * 0.12, dux, duy).a;
@@ -1153,6 +1153,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     if (((false == sunless) || (snow_foliage > 0.0)) && snow_receiver && (cab_interior < 0.5) && (false == on_vehicle()) && snow_present())
         snowcover = apply_snow(fragnormal, texturecolor, reflectivity, specularity);
     // the water and the ice on the surfaces in the open: the ones the snow is laid on (not the water, the glass, the drifts)
+    // and the vehicles, which take no snow
     if ((false == sunless) && snow_receiver && (cab_interior < 0.5) && (surface_state.x + surface_state.y > 0.01))
         apply_wet(fragnormal, snowcover, texturecolor, reflectivity, specularity);
 #ifdef PBR_SURFACE
