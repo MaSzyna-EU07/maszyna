@@ -19,7 +19,7 @@ layout(location = 3) uniform vec4 grass_camera;
 layout(location = 4) uniform vec4 grass_lod;
 // x, y: direction of the wind (x, z of the world); z: its strength, 0..1; w: time, seconds
 layout(location = 5) uniform vec4 grass_wind;
-// the kinds of the chunk: colour at the root and at the tip (linear rgb), and height, its variation, width, lean
+// the kinds of the chunk: colour at the root (linear rgb; a: how far the kind is dormant, gfx.grass.winter) and at the tip, and height, its variation, width, lean
 layout(location = 6) uniform vec4 grass_base[4];
 layout(location = 10) uniform vec4 grass_tip[4];
 layout(location = 14) uniform vec4 grass_shape[4];
@@ -31,7 +31,7 @@ layout(location = 19) uniform vec4 grass_dry[4];
 // gfx.grass.shade, the blades shaded by the sward
 layout(location = 23) uniform vec4 grass_season;
 // the plants of the kinds: colour of the head (linear rgb) and the archetype; length, width, droop and awns of the head;
-// translucency, sheen, how far the grass is dormant (gfx.grass.winter); the distances of the kind (as grass_lod) and the power of the share its blades grow wider by
+// translucency, sheen; the distances of the kind (as grass_lod) and the power of the share its blades grow wider by
 layout(location = 24) uniform vec4 grass_head[4];
 layout(location = 28) uniform vec4 grass_headshape[4];
 layout(location = 32) uniform vec4 grass_light[4];

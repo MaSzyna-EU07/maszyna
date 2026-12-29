@@ -241,7 +241,7 @@ struct GlobalGraphics : GlobalSimulation {
     // no highlight (grass_plant.glsl). false: the colours of the kinds as they are, with the highlight, as before
     bool gfx_grass_shade = true;
     // gfx.grass.winter: from the late autumn till the early spring four blades of grass in five are brown and muddy green, the fifth
-    // stays lush (gfx::GrassDormancy()); off: all of them dry out as before
+    // is lush (gfx::GrassDormancy()); off: all of them dry out as before
     bool grassWinter = true;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends

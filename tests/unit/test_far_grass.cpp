@@ -8,6 +8,11 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <vector>
 
 namespace {
@@ -57,7 +62,7 @@ struct meadow_and_crop {
 
 } // namespace
 
-TEST_CASE("far grass: a meadow is green in summer and turns to its dry colour in winter") {
+TEST_CASE("far grass: a meadow is green in summer and browner in winter") {
 	auto const kind{meadow()};
 	auto const summer{coloured(kind, 180)};
 	auto const winter{coloured(kind, 20)};
@@ -89,8 +94,8 @@ TEST_CASE("far grass: dormant from the late autumn till the early spring") {
 	// a muddy green, darker than straw: four brown blades and a lush green one
 	auto const summer{coloured(kind, 180)};
 	CHECK(winter.r / winter.g > 1.5f * summer.r / summer.g);
-	auto const lush{glm::mix(kind.base, kind.tip * glm::mix(glm::vec3{1.f}, glm::vec3{1.08f, 1.22f, 0.85f}, 0.6f), 0.7f)};
-	auto const muddy{(winter - lush * 0.2f) / 0.8f};
+	auto const lush{glm::mix(kind.base, kind.tip * glm::mix(glm::vec3{1.f}, gfx::grassSpring, gfx::grassLushFresh), 0.7f)};
+	auto const muddy{(winter - lush * gfx::grassLush) / (1.f - gfx::grassLush)};
 	CHECK(muddy.r > muddy.g * 1.15f);
 	CHECK(winter.g > winter.b);
 	CHECK(winter.r < kind.dry.r * 0.8f);
@@ -99,11 +104,40 @@ TEST_CASE("far grass: dormant from the late autumn till the early spring") {
 	straw.tip = kind.dry;
 	auto const dead{coloured(straw, 20)};
 	CHECK(winter.g / winter.r > dead.g / dead.r);
-	// the crops follow their own colours
-	auto crop{kind};
-	crop.archetype = 1;
-	crop.seasonal = 0.f;
-	CHECK(coloured(crop, 20).g == doctest::Approx(coloured(crop, 180).g));
+}
+
+TEST_CASE("far grass: the crops and the fields green all winter don't go dormant") {
+	CHECK(gfx::GrassKindDormancy(meadow(), 0.5f) == doctest::Approx(0.5f));
+	auto lawn{meadow()};
+	lawn.seasonal = 0.6f;
+	CHECK(gfx::GrassKindDormancy(lawn, 1.f) == doctest::Approx(0.6f));
+	auto cereal{meadow()};
+	cereal.archetype = 1;
+	// the young winter crop of the editor is of blades of grass, with a distance of its own
+	auto young{meadow()};
+	young.reach = 150.f;
+	// that of the older palettes has none
+	auto old{meadow()};
+	old.seasonal = 0.3f;
+	auto sown{lawn};
+	sown.wintergreen = true;
+	auto const season{gfx::GrassSeason(20)};
+	for (auto const &kind : {cereal, young, old, sown}) {
+		CHECK(gfx::GrassKindDormancy(kind, 1.f) == 0.f);
+		CHECK(gfx::FarGrassColour(kind, season, 1.f) == gfx::FarGrassColour(kind, season, 0.f));
+	}
+}
+
+TEST_CASE("far grass: the dormant grass of the shader is the one seen from afar") {
+	std::ifstream const file{std::filesystem::path{EU07_GAME_DATA} / ".." / "shaders" / "common" / "grass_plant.glsl"};
+	std::stringstream read;
+	read << file.rdbuf();
+	auto const text{read.str()};
+	auto const colour{[](glm::vec3 const &value) { return std::format("vec3({:.2f}, {:.2f}, {:.2f});", value.r, value.g, value.b); }};
+	CHECK(text.find(std::format("GRASS_LUSH = {:.1f};", gfx::grassLush)) != std::string::npos);
+	CHECK(text.find(std::format("GRASS_LUSH_FRESH = {:.1f};", gfx::grassLushFresh)) != std::string::npos);
+	CHECK(text.find("GRASS_MUD = " + colour(gfx::grassMud)) != std::string::npos);
+	CHECK(text.find("GRASS_SPRING = " + colour(gfx::grassSpring)) != std::string::npos);
 }
 
 TEST_CASE("far grass: the table keeps the layers and adds the kinds, their distances and the densities") {
@@ -149,6 +183,11 @@ TEST_CASE("far grass: the table keeps the layers and adds the kinds, their dista
 	CHECK(texel(table, width, 2, 4 + 2).y == doctest::Approx(0.2f));
 	CHECK(texel(table, width, 0, 4).x == doctest::Approx(0.f));
 
+	// dormant (gfx.grass.winter) the meadow has another colour, the crop its own
+	frame.dormant = 1.f;
+	auto const dormant{gfx::FarGrassTable(layers, columns, paint, frame, width, height)};
+	CHECK(texel(dormant, width, 0, 2).g < texel(table, width, 0, 2).g);
+	CHECK(texel(dormant, width, 1, 2) == texel(table, width, 1, 2));
 	// without the crops (gfx.grass.crops 0) the crop isn't drawn, so the ground doesn't take its colour either
 	frame.crops = 0.f;
 	auto const nocrops{gfx::FarGrassTable(layers, columns, paint, frame, width, height)};

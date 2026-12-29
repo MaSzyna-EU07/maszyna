@@ -36,8 +36,8 @@ const float GRASS_SHADE_LEAVES = 3.5;
 const float GRASS_SHADE_ALBEDO = 0.6;
 // what the green of spring multiplies the tips by
 const vec3 GRASS_SPRING = vec3(1.08, 1.22, 0.85);
-// the dormant grass: the share of the blades which stay lush, how fresh their green is, and what the colour of the rest is multiplied
-// by, brown and muddy. as in rendering/common/fargrass.cpp
+// the dormant grass: the share of the blades which are lush, how fresh their green is, and what the colour of the rest is multiplied
+// by, brown and muddy. as in rendering/common/fargrass.h
 const float GRASS_LUSH = 0.2;
 const float GRASS_LUSH_FRESH = 0.6;
 const vec3 GRASS_MUD = vec3(0.72, 0.62, 0.45);
@@ -568,13 +568,15 @@ void main()
 	top *= mix(vec3(1.0), GRASS_SPRING, grass_season.y * seasonal * (1.0 - dry));
 	if (archetype == ARCHETYPE_BLADE)
 	{
-		// dormant from the late autumn till the early spring (grass_light z, gfx::GrassDormancy()): a grain of blades keeps its lush green, the rest
-		// is brown or, where it dried out less, a muddy green. the grain is of the randoms already drawn, so a blade is the same
-		// in every frame
-		float dormant = grass_light[kind].z * seasonal;
+		// dormant from the late autumn till the early spring (grass_base a, gfx::GrassKindDormancy()): a grain of blades is a lush green,
+		// the rest is brown or, where it dried out less, a muddy green. the grain is of the randoms already drawn, so a blade is
+		// the same in every frame
+		float dormant = grass_base[kind].a;
 		bool lush = fract(shade * 31.7 + early * 17.3) < GRASS_LUSH;
 		bottom = mix(bottom, lush ? grass_base[kind].rgb : bottom * GRASS_MUD, dormant);
 		top = mix(top, lush ? grass_tip[kind].rgb * mix(vec3(1.0), GRASS_SPRING, GRASS_LUSH_FRESH) : top * GRASS_MUD, dormant);
+		// the light goes through a lush blade as through a green one
+		dry *= lush ? 1.0 - dormant : 1.0;
 	}
 	vec3 albedo = mix(bottom, top, t) * (0.85 + 0.3 * shade);
 	if (archetype == ARCHETYPE_BLADE)

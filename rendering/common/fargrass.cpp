@@ -31,13 +31,8 @@ float constexpr far_heads{0.35f};
 // the blades end, 70 m and more away, and the table of a chunk stays small: 64 x 68 texels rather than 251 x 255 for a paint of a
 // sample per metre
 int constexpr far_grass_intervals{63};
-// the dormant grass of grass_plant.glsl: the share of the blades which stay lush, how fresh their green is, and what the colour of
-// the rest is multiplied by (GRASS_LUSH, GRASS_LUSH_FRESH, GRASS_MUD)
-float constexpr lush_share{0.2f};
-float constexpr lush_fresh{0.6f};
-glm::vec3 const mud{0.72f, 0.62f, 0.45f};
-// what the green of spring multiplies the tips by
-glm::vec3 const spring_green{1.08f, 1.22f, 0.85f};
+// a kind which follows the seasons less than this stays green in winter
+float constexpr follows_winter{0.5f};
 
 // the samples of a paint of Samples intervals along a side the point Index of Intervals along it stands for: those nearer to it
 // than to its neighbours
@@ -112,6 +107,11 @@ bool GrassKindIsCrop(gfx::grass_kind const &Kind)
 	return Kind.archetype != 0 || Kind.reach > 0.f;
 }
 
+float GrassKindDormancy(gfx::grass_kind const &Kind, float const Dormant)
+{
+	return (Kind.wintergreen || GrassKindIsCrop(Kind) || Kind.seasonal < follows_winter) ? 0.f : Dormant * Kind.seasonal;
+}
+
 bool GrassKindDrawn(gfx::grass_kind const &Kind, float const Crops)
 {
 	return Crops > 0.f || false == GrassKindIsCrop(Kind);
@@ -129,14 +129,14 @@ glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season, f
 	// as the blades of grass_plant.glsl on average, which dry out at 0.6 to 1.4 times the dryness of the season
 	auto const dry{std::clamp(Season.x * Kind.seasonal, 0.f, 1.f)};
 	auto const bottom{glm::mix(Kind.base, Kind.dry * 0.45f, dry)};
-	auto const fresh{glm::mix(glm::vec3{1.f}, spring_green, Season.y * Kind.seasonal * (1.f - dry))};
+	auto const fresh{glm::mix(glm::vec3{1.f}, grassSpring, Season.y * Kind.seasonal * (1.f - dry))};
 	auto const top{glm::mix(Kind.tip, Kind.dry, dry) * fresh};
 	auto field{glm::mix(bottom, top, far_tops)};
-	if (auto const dormant{Kind.archetype == 0 ? Dormant * Kind.seasonal : 0.f}; dormant > 0.f)
+	if (auto const dormant{GrassKindDormancy(Kind, Dormant)}; dormant > 0.f)
 	{
 		// the lush blades and the muddy ones, by their shares
-		auto const lush{glm::mix(Kind.base, Kind.tip * glm::mix(glm::vec3{1.f}, spring_green, lush_fresh), far_tops)};
-		field = glm::mix(field, glm::mix(field * mud, lush, lush_share), dormant);
+		auto const lush{glm::mix(Kind.base, Kind.tip * glm::mix(glm::vec3{1.f}, grassSpring, grassLushFresh), far_tops)};
+		field = glm::mix(field, glm::mix(field * grassMud, lush, grassLush), dormant);
 	}
 	return (Kind.archetype != 0 ? glm::mix(field, Kind.head, far_heads) : field);
 }

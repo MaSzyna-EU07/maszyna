@@ -92,13 +92,13 @@ struct chunk_kinds
 			if (false == GrassKindDrawn(kind, Global.gfx_grass_crops))
 				continue;
 			crop[i] = GrassKindIsCrop(kind);
-			base[i] = glm::vec4{kind.base, 0.f};
+			base[i] = glm::vec4{kind.base, GrassKindDormancy(kind, Dormant)};
 			tip[i] = glm::vec4{kind.tip, 0.f};
 			shape[i] = glm::vec4{kind.height, kind.variation, kind.width, kind.bend};
 			dry[i] = glm::vec4{kind.dry, kind.seasonal};
 			head[i] = glm::vec4{kind.head, static_cast<float>(kind.archetype)};
 			headshape[i] = glm::vec4{kind.head_length, kind.head_width, kind.head_droop, kind.awns};
-			light[i] = glm::vec4{kind.translucency, kind.sheen, Dormant, 0.f};
+			light[i] = glm::vec4{kind.translucency, kind.sheen, 0.f, 0.f};
 			lods[i] = GrassKindLod(kind, Frame, Global.gfx_grass_crops);
 			archetype[i] = kind.archetype;
 			share[static_cast<glm::length_t>(i)] = drawnDensity(kind) / densest;
