@@ -1468,7 +1468,7 @@ existing data.
   which had none for that. Needs: nothing.
 - **A large texture of an odd width isn't skewed when it is reduced** (#1353) to the size limit. Notices: whoever has
   such a texture. Needs: nothing.
-- **The blades of the grass are buried by the snow at every distance** (#NNN). With `gfx.snow` it stood out
+- **The blades of the grass are buried by the snow at every distance** (#1561). With `gfx.snow` it stood out
   green of the white ground where the surface of the drifts isn't drawn: everywhere with `gfx.snow surfaces` or without
   `gfx.skyvisibility`, under thin snow, and past the edge of the drifts (some 130 m from the camera, 65 m at the low level of
   `gfx.skyvisibility`), which showed on the crops and with the grass drawn farther than by default. The same goes for the
