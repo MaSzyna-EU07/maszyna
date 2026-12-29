@@ -91,8 +91,9 @@ class RoadTool final : public editor_tool
 	void Tell(std::string Text) { toolState.status = std::move(Text); }
 	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
 
-	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
-	TAnimModel *WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
+	// the model of a structure written and put in the scenery; nullptr if it couldn't be written. HolesKept: whether the outlines of its
+	// holes were written beside it
+	TAnimModel *WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made, bool &HolesKept);
 	// the choice of the textures of the structures
 	void RenderStructureTextures();
 	// the textures chosen for the structures, and the metres one of them repeats over
@@ -309,7 +310,7 @@ class RoadTool final : public editor_tool
 	void leadBack(std::vector<heightmap::modifier> Taken);
 	// the models whose names begin with any of the prefixes taken away in a step of the history, the holes of them closed; how many
 	std::size_t structuresRemove(std::vector<std::string> const &prefixes, std::string const &Folder);
-	// the files of structures of this scenery no model uses deleted
+	// the files of structures of this scenery deleted which no model uses, nor one Ctrl+Z or Ctrl+Y may put back
 	void structureFilesCleanup();
 	// the terrain within the outline raised to the height at least: over a structure under an embankment
 	// the ground of the cells of the grid cut out whole round the holes of a structure, put into its model: the terrain's own
