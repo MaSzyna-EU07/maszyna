@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/discordpresence.h"
 #include "application/drivermode.h"
 #include "application/framebuffersize.h"
+#include "application/windowsize.h"
 #include "application/editormode.h"
 #include "application/scenarioloadermode.h"
 #include "launcher/launchermode.h"
@@ -2146,6 +2147,20 @@ void setFramebufferScale(GLFWmonitor *monitor, bool const fullScreen)
 }
 #endif
 
+// settings without the size of the window (no eu07.ini), or with one no window can have: a size is picked, else none is made. called once
+// the full screen modes which take the size of the screen themselves are settled, as a width of 0 means that size there
+void pick_window_size(GLFWmonitor *Monitor, bool const Fullscreen)
+{
+	auto const *mode{Monitor != nullptr ? glfwGetVideoMode(Monitor) : nullptr};
+	auto const picked{MainWindowSize(Global.window_size, mode != nullptr ? glm::ivec2{mode->width, mode->height} : glm::ivec2{0}, Fullscreen)};
+	if (picked == Global.window_size)
+	{
+		return;
+	}
+	WriteLog(std::format("main window: {}x{} (width and height of eu07.ini) is no size of a window, {}x{} taken", Global.window_size.x, Global.window_size.y, picked.x, picked.y));
+	Global.window_size = picked;
+}
+
 } // namespace
 
 void eu07_application::apply_gpu_policy()
@@ -2284,6 +2299,7 @@ int eu07_application::create_main_window()
 	fullscreenmonitor = nullptr;
 	setFramebufferScale(monitor, systemfullscreen);
 #endif
+	pick_window_size(monitor, fullscreenmonitor != nullptr);
 	auto *mainwindow = window(-1, shown, Global.window_size.x, Global.window_size.y, fullscreenmonitor, true, false);
 
 	if (mainwindow == nullptr)
