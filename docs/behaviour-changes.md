@@ -1448,7 +1448,7 @@ existing data.
   each was a single pixel. Notices: players on OpenGL, by larger points of the far lights. Needs: nothing.
 - **The rear headlights follow the gradient** (#1353). On a gradient the lights of the rear cab shone above the track or
   into the ground. Notices: players at night on steep lines. Needs: nothing.
-- **No snow is drawn on the vehicles** (#NNN). With `gfx.snow` it lay on the roofs of the wagons, the locomotives and the cars,
+- **No snow is drawn on the vehicles** (#1558). With `gfx.snow` it lay on the roofs of the wagons, the locomotives and the cars,
   and in a wind stuck to their walls in white streaks, which looked bad. Both renderers leave it out, on their loads too; the
   snow on the glasses of the cab stays, and so does the wet (`gfx.wetsurfaces`). A vehicle put in the scenery as a model of its
   own still takes the snow. Notices: players with `gfx.snow`. Needs: nothing.
