@@ -155,6 +155,8 @@ struct DriverValveSettings
 	double genericParameter2 = 0.0;
 	double overloadMaxPressure = 1.0; // the most the overcharge raises the pressure
 	double overloadPressureDecrease = 0.002; // how fast the pressure of the overcharge falls
+	double automaticOverloadPressure = 0.0; // OMPAuto: the overcharge an MHZ_K5P lets in by itself when it releases after a braking [bar]; 0: none
+	double fillRate = 0.0; // BPFillRate: how fast an MHZ_K5P raises the pressure it sets when it releases [bar/s]; 0: by the difference
 };
 
 // the brake cylinders of a vehicle and their rigging

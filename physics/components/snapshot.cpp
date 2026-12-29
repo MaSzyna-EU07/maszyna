@@ -50,18 +50,30 @@ void capture_handle(snap::record &Entry, std::string_view const Name, TDriverHan
 	for (auto const *pressure : Handle.pressures())
 		values.emplace_back(*pressure);
 	Entry.set_numbers(Name, values);
+	if (auto const release{Handle.ReleaseState()}; false == release.empty())
+	{
+		values.clear();
+		for (auto const *value : release)
+			values.emplace_back(*value);
+		Entry.set_numbers(std::format("{}release", Name), values);
+	}
 	Entry.set(std::format("{}time", Name), (Handle.Time ? 1 : 0) | (Handle.TimeEP ? 2 : 0));
+}
+
+// the numbers of the entry put where the valve keeps them; those of another kind of valve mean nothing to this one
+void apply_numbers(snap::record const &Entry, std::string_view const Key, std::vector<double *> const &Places)
+{
+	if (auto const values{Entry.numbers(Key)}; values.size() == Places.size())
+	{
+		for (std::size_t index{0}; index < values.size(); ++index)
+			*Places[index] = values[index];
+	}
 }
 
 void apply_handle(snap::record const &Entry, std::string_view const Name, TDriverHandle &Handle)
 {
-	auto const pressures{Handle.pressures()};
-	// the pressures of another kind of valve mean nothing to this one
-	if (auto const values{Entry.numbers(Name)}; values.size() == pressures.size())
-	{
-		for (std::size_t index{0}; index < values.size(); ++index)
-			*pressures[index] = values[index];
-	}
+	apply_numbers(Entry, Name, Handle.pressures());
+	apply_numbers(Entry, std::format("{}release", Name), Handle.ReleaseState());
 	if (auto time{0}; Entry.get(std::format("{}time", Name), time))
 	{
 		Handle.Time = (time & 1) != 0;
@@ -607,6 +619,27 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (bool high{false}; V.IminHi > V.IminLo && Entry.get("startcurrenthigh", high))
 			V.imin = high ? V.IminHi : V.IminLo;
+	}
+
+	// what the driver or the vehicle switches of the parts only some vehicles have: kept only for those, so the snapshots of
+	// the others stay as they were
+	static void capture_options(snap::record &Entry, Vehicle const &V, parts const &P)
+	{
+		if (V.air.compressor.config.secondPressure > 0.0)
+			Entry.set("compressorsecond", P.compressor.secondRunning);
+		if (V.inductionMotor.braking.driverLimit > 0.0)
+			Entry.set("edlimit", V.inductionMotor.brakingLimited);
+		if (V.inductionMotor.traction.powerByVoltage.IsDefined())
+			Entry.set("supplyvoltage", V.inductionMotor.supplyVoltage);
+	}
+	static void apply_options(Vehicle &V, parts &P, snap::record const &Entry)
+	{
+		if (V.air.compressor.config.secondPressure > 0.0)
+			Entry.get("compressorsecond", P.compressor.secondRunning);
+		if (V.inductionMotor.braking.driverLimit > 0.0)
+			Entry.get("edlimit", V.inductionMotor.brakingLimited);
+		if (V.inductionMotor.traction.powerByVoltage.IsDefined())
+			load_value(V, Entry, "supplyvoltage", V.inductionMotor.supplyVoltage);
 	}
 
 	// the electric circuits of the vehicle, and what it gives and takes through its power couplings: each step starts
@@ -1472,6 +1505,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::switches(*this, parts, save);
 	members::relays(*this, parts, save);
 	members::capture_overload_relay(Entry, *this);
+	members::capture_options(Entry, *this, parts);
 	members::capture_devices(Entry, *this, parts);
 	members::capture_doors(Entry, *this);
 	members::capture_heat(Entry, *this);
@@ -1502,6 +1536,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::switches(*this, parts, load);
 	members::relays(*this, parts, load);
 	members::apply_overload_relay(*this, Entry);
+	members::apply_options(*this, parts, Entry);
 	members::apply_devices(*this, parts, Entry);
 	members::apply_doors(*this, Entry);
 	members::apply_heat(*this, Entry);

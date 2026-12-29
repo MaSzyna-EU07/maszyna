@@ -1056,6 +1056,7 @@ class Vehicle
 	bool const &SandDose() const { return sandDose; } /*! poslizg kol, sypanie piasku*/
 	bool SandDoseManual = false; /*piaskowanie reczne*/
 	bool SandDoseAuto = false; /*piaskowanie automatyczne*/
+	bool SandsBySlip() const { return sandsBySlip; } // slipping wheels get sand by themselves (AutoSand); otherwise only from the driver: by the button or from the AI
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/
@@ -2216,6 +2217,7 @@ class Vehicle
 	double totalMass = 0.0;
 	double ft = 0.0;
 	int scndCtrlPosNo = 0;
+	bool sandsBySlip{true}; // AutoSand
 	bool slippingWheels = false;
 	int nAxles = 0;
 	bool speedCtrl = false;
@@ -2418,6 +2420,7 @@ class Vehicle
 	void LoadFIZ_EngineDiesel(std::string const &Input);
 	void LoadFIZ_EngineDieselElectric(std::string const &Input);
 	void LoadFIZ_EngineInductionMotor(std::string const &Input);
+	void LoadFIZ_EngineInductionBraking(std::string const &Input);
 	void LoadFIZ_EngineDieselShared(std::string const &Input);
 	void LoadFIZ_Switches(std::string const &Input);
 	void LoadFIZ_MotorParamTable(std::string const &Input);
@@ -2450,6 +2453,8 @@ class Vehicle
 	bool readV2NMAXList(std::string const &line);
 	bool readHTCList(std::string const &line);
 	bool readPmaxList(std::string const &line);
+	bool openDriveCurve(std::string const &line);
+	bool readDriveCurveRow(std::string const &line);
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
