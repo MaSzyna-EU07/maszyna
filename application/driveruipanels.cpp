@@ -121,6 +121,15 @@ TController const *autopilot_driver() {
     return vehicle != nullptr ? vehicle->Mechanik : nullptr;
 }
 
+// the text with single percent signs: the formats of the grade and the ED brake have theirs escaped twice, as do their translations
+// in the game data, and the panel writes its lines as they are
+std::string single_percents( std::string Text ) {
+    for( auto at { Text.find( "%%" ) }; at != std::string::npos; at = Text.find( "%%", at + 1 ) ) {
+        Text.erase( at, 1 );
+    }
+    return Text;
+}
+
 // the assignment of the driver, folded under its header
 void render_assignment( TController const &Owner ) {
     auto const assignmentheader { STR("Assignment") };
@@ -214,7 +223,7 @@ drivingaid_panel::update() {
                 m_buffer.data(), m_buffer.size(),
                 STR_C(" ED brake: %d%%%%"),
                 *readout.ed_percent );
-            expandedtext.insert( 0, m_buffer.data() );
+            expandedtext.insert( 0, single_percents( m_buffer.data() ) );
         }
         if( readout.show_local_brake ) {
             std::snprintf(
@@ -263,7 +272,7 @@ drivingaid_panel::speed_details( TDynamicObject const &Vehicle, TController cons
             m_buffer.data(), m_buffer.size(),
 		    STR_C(" Grade: %.1f%%%%"),
             grade );
-        gradetext = m_buffer.data();
+        gradetext = single_percents( m_buffer.data() );
     }
     // next speed limit
     auto const speedlimit { static_cast<int>( Owner.VelDesired ) };
