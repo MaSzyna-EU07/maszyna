@@ -62,6 +62,23 @@ inline void AddGaps( Rail const &ours, Rail const &theirs, std::vector<double> &
     }
 }
 
+// takes the last point off the End of the rail (0 its start) where it's joined to ours. The rails of two tracks joined at a slight angle cross
+// by a hair at the join, as where a short curve is laid straight, but they are one rail there and leave no gap
+inline void CutJoinedEnd( Rail &rail, int const end ) {
+
+    if( rail.points.size() < 3 ) {
+        return;
+    }
+    if( end == 0 ) {
+        rail.points.erase( rail.points.begin() );
+        rail.distances.erase( rail.distances.begin() );
+    }
+    else {
+        rail.points.pop_back();
+        rail.distances.pop_back();
+    }
+}
+
 // the gaps in order along the path, those closer together than gapMerge taken as one
 inline std::vector<double> MergeGaps( std::vector<double> gaps ) {
 

@@ -77,6 +77,28 @@ TEST_CASE("wheel clatter: rails running together leave no gap")
 	CHECK( rail_clatter::PathGaps( ours, theirs ).empty() );
 }
 
+TEST_CASE("wheel clatter: a track joined at a slight angle leaves no gap at the join")
+{
+	// the end of the curve of a part of a double slip and the short track after it, whose own curve is laid straight: 0.0137 rad between them
+	constexpr double kink { 0.0137 };
+	std::array const ours { straightRail( 0.0, -8.0, 8.0, -halfGauge ), straightRail( 0.0, -8.0, 8.0, halfGauge ) };
+	std::array theirs { straightRail( kink, 0.0, 5.0, -halfGauge ), straightRail( kink, 0.0, 5.0, halfGauge ) };
+	REQUIRE( rail_clatter::PathGaps( ours, theirs ).size() == 1 );
+	for (auto &rail : theirs) {
+		rail_clatter::CutJoinedEnd( rail, 0 );
+	}
+	CHECK( rail_clatter::PathGaps( ours, theirs ).empty() );
+
+	// the same the other way round, where the end of the other track is joined to the start of ours
+	std::array before { straightRail( 0.0, -8.0, 8.0, -halfGauge ), straightRail( 0.0, -8.0, 8.0, halfGauge ) };
+	std::array const after { straightRail( kink, 0.0, 5.0, -halfGauge ), straightRail( kink, 0.0, 5.0, halfGauge ) };
+	REQUIRE( rail_clatter::PathGaps( after, before ).size() == 1 );
+	for (auto &rail : before) {
+		rail_clatter::CutJoinedEnd( rail, 1 );
+	}
+	CHECK( rail_clatter::PathGaps( after, before ).empty() );
+}
+
 TEST_CASE("wheel clatter: a crossing of two tracks at 1:9 has its acute frogs and one gap between the obtuse ones")
 {
 	// the rails of the other track cross ours at +-(h + h / cos a) / tan a, the acute frogs about 12.9 m from the middle, and at

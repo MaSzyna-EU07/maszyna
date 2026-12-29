@@ -1433,6 +1433,28 @@ std::vector<TTrack const *> slipGroup( TTrack const &part ) {
     return group;
 }
 
+// whether the End of the Path of the Track is joined to the OtherEnd of the OtherPath of the Other, so that the rails run on there
+bool railsRunOn( TTrack const &track, int const path, int const end, TTrack const &other, int const otherPath, int const otherEnd ) {
+
+    // the ends of the two paths of a part of a double slip are 0.2 m apart
+    constexpr double joinReach { 0.1 };
+    auto const endPoint = []( TSegment const &segment, int const at ) { return at == 0 ? segment.FastGetPoint_0() : segment.FastGetPoint_1(); };
+    return path_neighbour( track, path, end ) == &other
+        && glm::distance( endPoint( path_segment( track, path ), end ), endPoint( path_segment( other, otherPath ), otherEnd ) ) < joinReach;
+}
+
+// a rail of the OtherPath of the Other as it can cross those of the Path of the Track: without the ends where it's their continuation
+rail_clatter::Rail crossingRail( TTrack const &track, int const path, TTrack const &other, int const otherPath, double const side ) {
+
+    auto rail { clatterRail( other, otherPath, side ) };
+    for( int const otherEnd : { 0, 1 } ) {
+        if( railsRunOn( track, path, 0, other, otherPath, otherEnd ) || railsRunOn( track, path, 1, other, otherPath, otherEnd ) ) {
+            rail_clatter::CutJoinedEnd( rail, otherEnd );
+        }
+    }
+    return rail;
+}
+
 // the gaps along the Path of the Track, where the rails of the other paths of the Tracks cross its own
 std::vector<double> crossedGaps( TTrack const &track, int const path, std::vector<TTrack const *> const &tracks ) {
 
@@ -1443,8 +1465,8 @@ std::vector<double> crossedGaps( TTrack const &track, int const path, std::vecto
             if( other == &track && otherPath == path ) {
                 continue;
             }
-            others.push_back( clatterRail( *other, otherPath, -1.0 ) );
-            others.push_back( clatterRail( *other, otherPath, 1.0 ) );
+            others.push_back( crossingRail( track, path, *other, otherPath, -1.0 ) );
+            others.push_back( crossingRail( track, path, *other, otherPath, 1.0 ) );
         }
     }
     return rail_clatter::PathGaps( ours, others );
