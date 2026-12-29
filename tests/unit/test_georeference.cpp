@@ -21,7 +21,7 @@ struct scenery_folder
 	scenery_folder &operator=(scenery_folder const &) = delete;
 };
 
-std::string text_of(std::string const &Name)
+std::string text_of(std::filesystem::path const &Name)
 {
 	auto const stream{georeference::SceneryStream(Name)};
 	return {std::istreambuf_iterator<char>(*stream), std::istreambuf_iterator<char>()};
@@ -32,7 +32,7 @@ std::string text_of(std::string const &Name)
 TEST_CASE("georeference: a file of the scenery is read from the folder of the scenery only, whatever the case of its name")
 {
 	test::scratch_folder const folder{"georeference_files"};
-	auto const outside{folder.write("outside.inc", "outside")};
+	std::filesystem::path const outside{folder.write("outside.inc", "outside")};
 	folder.write("scenery/Main.scn", "main");
 	folder.write("scenery/irt/part.inc", "part");
 	scenery_folder const scenery{folder.path() + "scenery/"};

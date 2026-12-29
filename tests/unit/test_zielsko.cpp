@@ -188,7 +188,7 @@ TEST_CASE("zielsko: the file of a county keeps its sheets and trees")
 {
 	test::scratch_folder const scratch{"zielsko"};
 	// the cache makes its folder
-	auto const path{scratch.path("cache/0219.drz")};
+	std::filesystem::path const path{scratch.path("cache/0219.drz")};
 	zielsko::county_cache cache;
 	cache.complete = true;
 	cache.sheets = {"N-34-123-A-a-1-1-1", "N-34-123-A-a-1-1-2"};

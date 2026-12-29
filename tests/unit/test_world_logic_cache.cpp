@@ -312,9 +312,9 @@ void rewrite_keeping_time(test::scratch_folder const &Folder, std::string_view c
 
 TEST_CASE("the memo of the stamps: a file found the same by its bytes with another time is taken by that time next, without reading it") {
 	test::scratch_folder const folder{"stamp_memo"};
-	auto const part{folder.write("part.inc", "node 1 0 a model 0 0 0 none 1 endmodel\n")};
+	std::filesystem::path const part{folder.write("part.inc", "node 1 0 a model 0 0 0 none 1 endmodel\n")};
 	auto const memofile{folder.root() / "profile" / "file_stamps.txt"};
-	std::vector<std::string> const files{part};
+	std::vector<std::string> const files{part.string()};
 	auto const stamps{world_logic_cache::stamp_files(files)};
 	REQUIRE(stamps.size() == 1);
 	// as installed by Steam or GOG: the same bytes with another time
@@ -968,9 +968,9 @@ TEST_CASE("a segment taken over whose file is gone before the cache is written f
 	table = recorded.table;
 	REQUIRE(world_logic_cache::split_tape({recorded.tape, recorded.files, recorded.includes}, table, segments, {}, &earlier).empty());
 	REQUIRE(segments[1].taken != 0);
-	auto const name{world_logic_cache::segment_file_name(folder.path(), segments[1].shared)};
-	std::filesystem::remove(std::filesystem::path{name});
-	CHECK(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, recorded.files, 0x5678, settings, table) == std::format("the shared segment \"{}\" taken over is gone", name));
+	std::filesystem::path const name{world_logic_cache::segment_file_name(folder.path(), segments[1].shared)};
+	std::filesystem::remove(name);
+	CHECK(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, recorded.files, 0x5678, settings, table) == std::format("the shared segment \"{}\" taken over is gone", name.string()));
 	// the cache before stays as it was, and the next compile makes the segment again, as its file is gone
 	REQUIRE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), 0x5678, earlier).empty());
 	CHECK(earlier.segments.empty());
@@ -978,7 +978,7 @@ TEST_CASE("a segment taken over whose file is gone before the cache is written f
 	REQUIRE(world_logic_cache::split_tape({recorded.tape, recorded.files, recorded.includes}, table, segments, {}, &earlier).empty());
 	CHECK(segments[1].taken == 0);
 	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, recorded.files, 0x5678, settings, table).empty());
-	CHECK(std::filesystem::exists(std::filesystem::path{name}));
+	CHECK(std::filesystem::exists(name));
 }
 
 TEST_CASE("the tapes of the shared segments stay in their files until a statement of them is replayed, and are read again once let go of") {
