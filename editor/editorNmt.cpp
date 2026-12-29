@@ -1215,23 +1215,20 @@ std::optional<bool> editor_nmt::service_ground(std::vector<glm::dvec3> const &Po
 		return std::nullopt;
 	// the heights are kept in the files in steps
 	double constexpr same{0.06};
-	auto const [least, most]{std::ranges::minmax(differences)};
-	return most - least < same;
+	auto const range{std::ranges::minmax(differences)};
+	return range.max - range.min < same;
 }
 
 std::shared_ptr<editor_sheets::grid const> editor_nmt::survey_sheet(editor_http::client &Client, editor_sheets::sheet const &Sheet, std::string &Error, editor_http::stop_check const &Stop)
 {
 	auto const file{Sheet.file()};
-	std::shared_ptr<std::mutex> own;
-	{
+	// the locks are never taken out of the map, so the one of the sheet stays where it is
+	auto const lock_of = [this, &file]() -> std::mutex & {
 		std::scoped_lock lock{m_mutex};
-		auto &found{m_survey.locks[file]};
-		if (found == nullptr)
-			found = std::make_shared<std::mutex>();
-		own = found;
-	}
+		return m_survey.locks[file];
+	};
 	// another worker may be on it already: it's there then
-	std::scoped_lock reading{*own};
+	std::scoped_lock reading{lock_of()};
 	{
 		std::scoped_lock lock{m_mutex};
 		if (auto const found{std::ranges::find(m_survey.grids, file, [](auto const &Entry) { return Entry.first; })}; found != m_survey.grids.end())
@@ -1337,10 +1334,14 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_survey(editor_http::
 	result->heights.assign(static_cast<std::size_t>(pixels) * pixels, no_data - 1.f);
 	if (Model.survey == nullptr)
 		return failed_square(result, STRN("The index of the terrain sheets isn't read yet"));
+	// away from the area nobody knows what sheets there are: the ground of the service, not kept as the one of the year
+	if (false == std::ranges::binary_search(Model.survey->squares, Key))
+		return fetch_service(Client, Key, Stop);
 	glm::dvec2 const low{result->east, result->north - pixels * cell};
 	auto const high{low + glm::dvec2{pixels * cell}};
 	std::vector<editor_sheets::sheet> needed;
-	std::ranges::copy_if(Model.survey->sheets, std::back_inserter(needed), [&low, &high](editor_sheets::sheet const &Sheet) { return Sheet.touches(low, high); });
+	for (auto const *sheets : {&Model.survey->sheets, &Model.survey->beside})
+		std::ranges::copy_if(*sheets, std::back_inserter(needed), [&low, &high](editor_sheets::sheet const &Sheet) { return Sheet.touches(low, high); });
 	for (std::size_t i = 0; i < needed.size(); ++i)
 	{
 		free_sheet_first(Client, Model, needed, i, Stop);

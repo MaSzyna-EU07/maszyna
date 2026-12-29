@@ -220,15 +220,26 @@ std::vector<editor_sheets::survey> editor_sheets::group(std::vector<sheet> const
 	// only the sheets the squares of the area need: the index gives those of the box around it, which for a line are many more. A
 	// square has a pixel of its neighbours around it
 	auto const squares{geometry::squares_in(Area, square_side)};
+	std::set<std::pair<int, int>> wider;
+	for (auto const &[east, north] : squares)
+		for (int i = 0; i < 9; ++i)
+			wider.emplace(east + i % 3 - 1, north + i / 3 - 1);
+	auto const reaches = [](sheet const &Sheet) {
+		return [&Sheet](std::pair<int, int> const &Square) {
+			glm::dvec2 const corner{Square.first * square_side, Square.second * square_side};
+			return Sheet.touches(corner - glm::dvec2{1.0}, corner + glm::dvec2{square_side + 1.0});
+		};
+	};
 	for (auto const &item : Sheets)
 	{
-		auto const needed{std::ranges::any_of(squares, [&item](std::pair<int, int> const &Square) {
-			glm::dvec2 const corner{Square.first * square_side, Square.second * square_side};
-			return item.touches(corner - glm::dvec2{1.0}, corner + glm::dvec2{square_side + 1.0});
-		})};
-		if (false == needed)
+		if (std::ranges::none_of(wider, reaches(item)))
 			continue;
 		auto &into{found[{item.year, item.cell, item.laser}]};
+		if (std::ranges::none_of(squares, reaches(item)))
+		{
+			into.beside.push_back(item);
+			continue;
+		}
 		into.year = item.year;
 		into.cell = item.cell;
 		into.laser = item.laser;
@@ -243,8 +254,10 @@ std::vector<editor_sheets::survey> editor_sheets::group(std::vector<sheet> const
 		})};
 		item.covered = points.empty() ? 0.0 : static_cast<double>(inside) / static_cast<double>(points.size());
 		// sheets which only touch the box around the area aren't of any use
-		if (inside > 0)
-			result.push_back(std::move(item));
+		if (inside == 0)
+			continue;
+		item.squares.assign(wider.begin(), wider.end());
+		result.push_back(std::move(item));
 	}
 	std::ranges::sort(result, [](survey const &A, survey const &B) { return std::tuple{-A.year, A.error, A.cell} < std::tuple{-B.year, B.error, B.cell}; });
 	return result;
@@ -371,9 +384,9 @@ void editor_sheets::index::work(std::stop_token const &Stop, std::vector<glm::dv
 		low = glm::min(low, point);
 		high = glm::max(high, point);
 	}
-	// the squares at its edge reach past it
-	low -= glm::dvec2{square_side};
-	high += glm::dvec2{square_side};
+	// the squares at its edge reach past it, those next to them further, with a pixel around
+	low -= glm::dvec2{2.0 * square_side + 1.0};
+	high += glm::dvec2{2.0 * square_side + 1.0};
 	char box[128];
 	std::snprintf(box, sizeof(box), "&BBOX=%.0f,%.0f,%.0f,%.0f,EPSG:2180&COUNT=%d", low.y, low.x, high.y, high.x, most_sheets);
 	std::vector<std::string> requests;

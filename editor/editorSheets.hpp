@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -52,6 +53,8 @@ struct survey
 	double error{0.0}; // the largest of its sheets
 	double covered{0.0}; // of the area, 0..1
 	std::vector<sheet> sheets;
+	std::vector<sheet> beside; // those only the squares next to the ones of the area need: the terrain at its edge reaches there
+	std::vector<std::pair<int, int>> squares; // of the area and next to them, in order: the sheets are all there for these alone
 
 	// names it in the settings and on the disk
 	std::string name() const;
@@ -86,7 +89,7 @@ std::vector<std::string> parse_layers(std::string_view Xml);
 // m, the side of the squares the terrain model is kept in (editor_nmt::square_size)
 double constexpr square_side{500.0};
 // the sheets by year and kind, the newest first, the more exact of a year before the others. Those which reach any square the area
-// touches: a square is made whole of them, the same whatever the area it was asked for in
+// touches, or one next to it: a square is made whole of them, the same whatever the area it was asked for in
 std::vector<survey> group(std::vector<sheet> const &Sheets, std::vector<glm::dvec2> const &Area);
 bool read(std::string_view Text, grid &Out);
 // the point of PUWG 1992 in the system the grid of the sheet lies in

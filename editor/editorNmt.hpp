@@ -169,7 +169,7 @@ class editor_nmt
 	struct survey_sheets
 	{
 		std::map<std::string, sheet_state, std::less<>> states;
-		std::map<std::string, std::shared_ptr<std::mutex>, std::less<>> locks;
+		std::map<std::string, std::mutex, std::less<>> locks;
 		std::deque<std::pair<std::string, std::shared_ptr<editor_sheets::grid const>>> grids;
 	};
 	// a few squares side by side fetched with one request and cut into the files each has on its own
