@@ -1534,6 +1534,57 @@ bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std:
 	return false;
 }
 
+namespace
+{
+
+// a table of the generator opened by the line; returns whether the line opens one
+bool openGeneratorTable(std::string const &line)
+{
+	auto &reading{fizTables()};
+	if (issection("WWList:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startWWLIST = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("WWListEmergency:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startWWLISTEMERGENCY = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("DEGenUI:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startDEGENUI = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("DEGenUIEmergency:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startDEGENUIEMERGENCY = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("DEGenUIShunt:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startDEGENUISHUNT = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+	return false;
+}
+
+} // namespace
+
 // a section of the definition opening a table, kept in fizlines by its name; returns whether the line is one
 bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
 {
@@ -1645,45 +1696,8 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
-	if (issection("WWList:", inputline))
+	if (openGeneratorTable(inputline))
 	{
-		reading.startBPT = false;
-		reading.generator.startWWLIST = true;
-		reading.LISTLINE = 0;
-
-		return true;
-	}
-
-	if (issection("WWListEmergency:", inputline))
-	{
-		reading.startBPT = false;
-		reading.generator.startWWLISTEMERGENCY = true;
-		reading.LISTLINE = 0;
-
-		return true;
-	}
-
-	if (issection("DEGenUI:", inputline))
-	{
-		reading.startBPT = false;
-		reading.generator.startDEGENUI = true;
-		reading.LISTLINE = 0;
-		return true;
-	}
-
-	if (issection("DEGenUIEmergency:", inputline))
-	{
-		reading.startBPT = false;
-		reading.generator.startDEGENUIEMERGENCY = true;
-		reading.LISTLINE = 0;
-		return true;
-	}
-
-	if (issection("DEGenUIShunt:", inputline))
-	{
-		reading.startBPT = false;
-		reading.generator.startDEGENUISHUNT = true;
-		reading.LISTLINE = 0;
 		return true;
 	}
 

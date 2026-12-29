@@ -513,6 +513,11 @@ private:
 	void GuardOpenDoor();
     void pick_optimal_speed( double const Range );
     void adjust_desired_speed_for_obstacles();
+    void stop_short_of_closed_crossing( double const Vel );
+    void follow_road_vehicle( double const Vel, double const Speed );
+    void adjust_desired_speed_for_vehicle_ahead( double const Vel, double const Speed );
+    void slow_down_near_vehicle_ahead( double const Vel, double const Speed );
+    void slow_down_behind_slow_vehicle( double const Speed );
     void adjust_desired_speed_for_limits();
     void set_velocity_for_uncoupling();
     bool increase_train_brake();
@@ -523,7 +528,11 @@ private:
     void adjust_desired_speed_for_final_approach( double const Vel );
     void adjust_desired_speed_for_braking_curve( double const Vel );
     void adjust_desired_speed_for_target_speed( double const Range );
+    void adjust_acceleration_towards_target( double const Vel );
+    void decide_start_towards_target();
     void adjust_desired_speed_for_current_speed();
+    void slow_down_to_desired_speed( double const Vel, double const Stopping, double const Slowing );
+    void hold_desired_speed_downhill( double const Vel );
     void adjust_desired_speed_for_braking_test();
     void control_tractive_and_braking_force();
     // physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle for the steps till its next decision
