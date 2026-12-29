@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <charconv>
 #include <sstream>
@@ -1199,7 +1200,8 @@ std::optional<bool> editor_nmt::service_ground(std::vector<glm::dvec3> const &Po
 		east = m_east;
 	}
 	std::map<key, square> squares;
-	std::vector<double> differences;
+	double least{std::numeric_limits<double>::max()};
+	double most{std::numeric_limits<double>::lowest()};
 	for (auto const &point : Points)
 	{
 		glm::dvec2 const at{east - point.x, north + point.z};
@@ -1208,15 +1210,19 @@ std::optional<bool> editor_nmt::service_ground(std::vector<glm::dvec3> const &Po
 		auto &grid{found->second};
 		if (std::vector<std::uint8_t> data; fresh && (false == read_file(file_of(own), data) || false == editor_geotiff::read(data, grid, no_data - 1.f)))
 			return std::nullopt;
-		if (auto const height{height_between(grid, at)})
-			differences.push_back(point.y - *height);
+		auto const height{height_between(grid, at)};
+		if (false == height.has_value())
+			continue;
+		auto const difference{point.y - *height};
+		least = std::min(least, difference);
+		most = std::max(most, difference);
 	}
-	if (differences.empty())
+	// no point with the ground of the service under it
+	if (least > most)
 		return std::nullopt;
 	// the heights are kept in the files in steps
 	double constexpr same{0.06};
-	auto const range{std::ranges::minmax(differences)};
-	return range.max - range.min < same;
+	return most - least < same;
 }
 
 std::shared_ptr<editor_sheets::grid const> editor_nmt::survey_sheet(editor_http::client &Client, editor_sheets::sheet const &Sheet, std::string &Error, editor_http::stop_check const &Stop)
