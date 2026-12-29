@@ -441,6 +441,20 @@ TEST_CASE("local lights: a vehicle taken off the road takes its lights with it")
 	CHECK_FALSE(scene.lights().lights().empty());
 }
 
+TEST_CASE("local lights: a vehicle taken off the track takes the arcs at its pantographs with it") {
+	night scene;
+	test::setting const lamps{Global.gfx_lights_vehicles, false};
+	test::setting const arcs{Global.physics_weather.arcs, true};
+	auto &loco{scene.vehicle("loco", {20.0, 0.0, 0.0})};
+	pantographs const ofloco{loco, {{0.9f, {21.0, 5.5, 0.0}}}};
+	scene.gathered("on the track");
+	REQUIRE_FALSE(scene.lights().lights().empty());
+	// a portal takes it away with the arc as it was
+	loco.bEnabled = false;
+	scene.gathered("taken off");
+	CHECK(scene.lights().lights().empty());
+}
+
 TEST_CASE("local lights: a faint compartment light reaches no farther than its brightness carries") {
 	night scene;
 	auto &coach{scene.vehicle("coach", {12.0, 1.0, -8.0})};

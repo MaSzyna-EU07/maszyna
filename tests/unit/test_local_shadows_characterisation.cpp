@@ -87,7 +87,10 @@ class noted_maps final : public local_shadows {
 // a zeroed block the size of a vehicle, of which only what the test sets is read
 class stand_in {
   public:
-	explicit stand_in(glm::dvec3 const &At = {}) { object().vPosition = At; }
+	explicit stand_in(glm::dvec3 const &At = {}) {
+		object().bEnabled = true;
+		object().vPosition = At;
+	}
 	TDynamicObject &object() { return *std::bit_cast<TDynamicObject *>(m_bytes.data()); }
 
   private:
@@ -383,6 +386,17 @@ TEST_CASE("local shadows: the lamps of the scenery keep their maps, the vehicles
 	run("no shadows", lights, 1, 3);
 	simulation::Vehicles.sequence().clear();
 	test::check_golden_text("localshadows/lamps", text);
+}
+
+TEST_CASE("local shadows: a vehicle taken off the road casts no shadow in the light of the lamps") {
+	settings const defaults;
+	stand_in car{{10.0, 0.0, 5.0}};
+	simulation::Vehicles.sequence() = {&car.object()};
+	noted_maps maps;
+	CHECK(maps.lamp_vehicles({0.0, 2.0, 0.0}).size() == 1);
+	car.object().bEnabled = false;
+	CHECK(maps.lamp_vehicles({0.0, 2.0, 0.0}).empty());
+	simulation::Vehicles.sequence().clear();
 }
 
 TEST_CASE("local shadows: the headlights which matter most get the maps") {

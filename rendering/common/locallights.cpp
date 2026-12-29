@@ -333,7 +333,7 @@ void gfx::local_lights::gather_pantograph_arcs(glm::dvec3 const &Camera, float c
 {
 	for (auto const *vehicle : simulation::Vehicles.sequence())
 	{
-		if ((vehicle->pants == nullptr) || (glm::length(vehicle->GetPosition() - Camera) > Range + vehicle->radius()))
+		if ((false == vehicle->bEnabled) || (vehicle->pants == nullptr) || (glm::length(vehicle->GetPosition() - Camera) > Range + vehicle->radius()))
 		{
 			continue;
 		}
