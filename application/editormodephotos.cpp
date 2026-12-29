@@ -568,8 +568,7 @@ void FieldPhotosTool::renderPhotos()
 			else if (false == photo.directed)
 				label += std::format(" ({})", STR("no direction"));
 			label += std::format("##{}", index);
-			auto const clicked{ImGui::Selectable(label.c_str(), index == m_selected, ImGuiSelectableFlags_AllowDoubleClick)};
-			if (clicked && ImGui::IsMouseDoubleClicked(0))
+			if (auto const clicked{ImGui::Selectable(label.c_str(), index == m_selected, ImGuiSelectableFlags_AllowDoubleClick)}; clicked && ImGui::IsMouseDoubleClicked(0))
 				lookFrom(index);
 			else if (clicked)
 				select(index);

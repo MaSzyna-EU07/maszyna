@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // where the sources of a shader are looked for (rendering/common/shadersource.h): in the common directory first, in the one of
@@ -31,8 +32,8 @@ std::string errorOf(std::string const &name, std::string const &basedir) {
 	return {};
 }
 
-bool holds(std::string const &text, std::string const &part) {
-	return text.find(part) != std::string::npos;
+bool holds(std::string_view const text, std::string_view const part) {
+	return text.find(part) != std::string_view::npos;
 }
 
 // the directory of the sources of an api in the repository
@@ -123,8 +124,7 @@ TEST_CASE("shader places: the shaders of the game") {
 		CHECK(std::ranges::find(names, "bindings.glsl") != names.end());
 		for (auto const &name : names) {
 			CAPTURE(name);
-			auto const extension{std::filesystem::path{name}.extension()};
-			if ((extension != ".vert") && (extension != ".frag") && (extension != ".geom") && (extension != ".comp"))
+			if (auto const extension{std::filesystem::path{name}.extension()}; (extension != ".vert") && (extension != ".frag") && (extension != ".geom") && (extension != ".comp"))
 				continue;
 			// every include is found
 			CHECK_NOTHROW(gfx::preprocess_shader(api, name, "", "", false, basedir));

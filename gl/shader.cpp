@@ -79,9 +79,10 @@ std::string program_log(GLuint const Program)
 bool decide_shader_binaries()
 {
     using enum logtype;
-    if (auto const missing{gfx::MissingCommonShadersNote(gfx::shader_api::opengl46)}; false == missing.empty())
+    using enum gfx::shader_api;
+    if (auto const missing{gfx::MissingCommonShadersNote(opengl46)}; false == missing.empty())
         ErrorLog("shaders: " + missing, shader);
-    if (auto const unused{gfx::UnusedShadersNote(gfx::shader_api::opengl46)}; false == unused.empty())
+    if (auto const unused{gfx::UnusedShadersNote(opengl46)}; false == unused.empty())
         WriteLog("shaders: " + unused, shader);
     if (false == Global.gfx_shader_binaries)
     {
@@ -98,12 +99,12 @@ bool decide_shader_binaries()
         std::string text;
         for (auto const &difference : differences)
             text += "\n  " + difference;
-        ErrorLog("shaders: the constants in " + gfx::shader_source_dir(gfx::shader_api::opengl46) + "common.glsl aren't those of the game, so the SPIR-V binaries of " +
-                     gfx::shader_binary_dir(gfx::shader_api::opengl46) + " can't be used; the shaders are compiled from the sources:" + text,
+        ErrorLog("shaders: the constants in " + gfx::shader_source_dir(opengl46) + "common.glsl aren't those of the game, so the SPIR-V binaries of " +
+                     gfx::shader_binary_dir(opengl46) + " can't be used; the shaders are compiled from the sources:" + text,
                  shader);
         return false;
     }
-    WriteLog("shaders: the SPIR-V binaries of " + gfx::shader_binary_dir(gfx::shader_api::opengl46) + " are loaded where there are up to date ones", shader);
+    WriteLog("shaders: the SPIR-V binaries of " + gfx::shader_binary_dir(opengl46) + " are loaded where there are up to date ones", shader);
     return true;
 }
 

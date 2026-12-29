@@ -101,9 +101,9 @@ vec3 water_light(vec3 geonormal, vec2 skyoccl, float shadow, float cloudsun, vec
 	vec3 light = add_sky_ambient(ambient, geonormal) * (AMBIENT_SCALE * skyoccl.x);
 	if (lights_count > 0U)
 	{
-		vec3 light_dir = normalize(-lights[0].dir);
+		vec3 light_dir = normalize(-sun_light.dir);
 		float NdotL = max(dot(geonormal, light_dir), 0.0);
-		vec3 sunlight = lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * cloudsun * skyoccl.y);
+		vec3 sunlight = sun_light.color * (SUN_DIFFUSE_SCALE * sun_light.intensity * cloudsun * skyoccl.y);
 		light += sunlight * (NdotL * (1.0 - (1.0 - shadow_tone) * shadow));
 	}
 	return light + lampdiffuse;
@@ -180,8 +180,8 @@ void water_surface(vec2 coords, vec3 wavenormal, float specularity, float roughn
 	vec3 reflected = water_reflection(fragnormal, roughness, fresnel * reflectionshare, skyoccl.x) * (fresnel * reflectionshare);
 	if (lights_count > 0U)
 	{
-		vec3 sunlight = lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * cloudsun * skyoccl.y);
-		reflected += sunlight * specular_light(normalize(-lights[0].dir), fragnormal, vec3(f0), roughness, SUN_BRDF_LIMIT) * ((1.0 - shadow) * highlight);
+		vec3 sunlight = sun_light.color * (SUN_DIFFUSE_SCALE * sun_light.intensity * cloudsun * skyoccl.y);
+		reflected += sunlight * specular_light(normalize(-sun_light.dir), fragnormal, vec3(f0), roughness, SUN_BRDF_LIMIT) * ((1.0 - shadow) * highlight);
 	}
 	reflected += lampspecular;
 

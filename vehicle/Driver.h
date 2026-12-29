@@ -353,6 +353,8 @@ public:
     int Helper() const { return HelperState; }
     // what the driver goes by on the route, for the screens of the cab and the events
     double DesiredVelocity() const { return VelDesired; }
+    // a bus is to stand where it is, in a bay (world/RoadBusStop.h). it's told so again and again, and goes on once it no longer is
+    void HoldAtBusStop() { busStopHoldEnd = ElapsedTime + 1.0; }
     // the resultant acceleration the driver wants, gravity included, as it compares it with AbsAccS [m/s2]
     double DesiredAcceleration() const { return AccDesired + fAccDesiredGravity; }
     double RoadVelocity() const { return VelRoad; }
@@ -364,6 +366,8 @@ public:
     bool AtPassengerStop() const { return IsAtPassengerStop; }
     // how far the brakes of the consist are released (fReady), the most braked vehicle counting
     double BrakesReleaseLevel() const { return fReady; }
+    // whether the engine works: the line breakers closed, the converters and the compressors on
+    bool EngineActive() const { return iEngineActive; }
     // the distance to the obstacle ahead on the track
     double TrackObstacle() const;
     // the driver's part of a simulation snapshot (simulation/simulationsnapshotdriver.cpp): its orders, its place in the
@@ -609,6 +613,7 @@ private:
     ByEnd<int> m_lighthints = { -1, -1 }; // suggested light patterns
     double AccPreferred = 0.0; // preferowane przyspieszenie (wg psychiki kierującego, zmniejszana przy wykryciu kolizji)
     double AccDesired = 0.0; // przyspieszenie, jakie ma utrzymywać (<0:nie przyspieszaj,<-0.1:hamuj)
+    double busStopHoldEnd = -1.0; // the time until which a bus is to stand in a bay [s]
     double VelDesired = 0.0; // predkość, z jaką ma jechać, wynikająca z analizy tableki; <=VelSignal
     double fAccDesiredAv = 0.0; // uśrednione przyspieszenie z kolejnych przebłysków świadomości, żeby ograniczyć migotanie
     double fBrakeHeldTime = 0.0; // czas od ostatniego przestawienia kranu hamulca zasadniczego
@@ -836,6 +841,9 @@ private:
     bool tableUpdatePointLimit( TSpeedPos &point );
     bool tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex );
     bool tableUpdateEventAhead( TSpeedPos &point, int const pointIndex );
+    bool exempt_from_order( TSpeedPos &Point ) const;
+    void release_passed_order( TSpeedPos const &Point );
+    std::optional<double> closed_junction_ahead() const;
     void tableUpdateOutsideStation( double &velocity, TSpeedPos const &point );
     void tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos const &point );
     bool tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex );

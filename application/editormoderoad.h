@@ -17,11 +17,14 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/heightmapterrain.h"
 #include "world/Road.h"
 #include "world/RoadBarrier.h"
+#include "world/RoadBridge.h"
+#include "world/RoadBusBay.h"
 #include "world/RoadPoint.h"
 #include "world/Segment.h"
 
 #include "imgui/imgui.h"
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -61,6 +64,9 @@ class RoadTool final : public editor_tool
 	bool ProfileShown() const { return profileView.open; }
 	void ToggleProfile();
 	void Click();
+	// the same with a click which landed at specified point
+	void ClickAt(glm::dvec3 const &Ground);
+	std::string const &Status() const { return toolState.status; }
 	// the left button pressed and let go over the view
 	void Press() { toolState.held = true; }
 	void Release();
@@ -70,13 +76,24 @@ class RoadTool final : public editor_tool
 	bool IsLifting() const { return toolState.lifting; }
 	bool Delete();
 	bool Split();
+	// the menu of the piece of road a click of the right mouse button lands on, with the select tool: the button pressed and let go,
+	// and the menu itself, drawn once a frame
+	void ContextPress();
+	void ContextRelease();
+	void RenderContext();
 	// Esc: what's going on given up. ToolToo: with the window open and nothing to give up, the tool gives way to the selection
 	void Escape(bool ToolToo);
 	// a step of the history undone or redone. returns: the record of the opposite step
 	editor_road::record Restore(editor_road::record const &Record, bool Undo);
+	// why a step of the history can't be undone or redone: it gives a road other ways for the buses while it has vehicles on it; empty if it can
+	static std::string BusPathsInUse(editor_road::record const &Record);
+	// what the panel says at its bottom
+	void Tell(std::string Text) { toolState.status = std::move(Text); }
+	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
 
-	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
-	TAnimModel *WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
+	// the model of a structure written and put in the scenery; nullptr if it couldn't be written. HolesKept: whether the outlines of its
+	// holes were written beside it
+	TAnimModel *WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made, bool &HolesKept);
 	// the choice of the textures of the structures
 	void RenderStructureTextures();
 	// the textures chosen for the structures, and the metres one of them repeats over
@@ -129,6 +146,7 @@ class RoadTool final : public editor_tool
 		float offset{0.1f}; // height above the ground the roads are built at
 		bool follow{true}; // built roads are led over the ground between the clicked points
 		float crossingspeed{30.f}; // speed limit on the junctions being made
+		junction_node::traffic_control crossingcontrol{junction_node::traffic_control::none}; // the signs or the lights they get
 		float heightstep{0.1f}; // how much the selected points are raised or lowered at a time
 		// Alt+LMB on a point dragged up or down: the heights of the selected points changed by the drag, applied when let go
 		bool lifting{false};
@@ -212,7 +230,7 @@ class RoadTool final : public editor_tool
 	bool startOff(glm::dvec3 const &Ground);
 	void clickStart(glm::dvec3 const &Ground);
 	void clickBuild();
-	void bankSide(road_node::state &State, int const Side) const;
+	void bankSide(road_node::state &State, int const Side, std::vector<road_busbay::span> const &Bays) const;
 	bool renderEndLanes(road_node::state const &State, std::array<int, 2> &Counts);
 	bool renderLaneCounts(road_node::state &State);
 	bool renderSurfaceType(road_node::state &State);
@@ -288,9 +306,11 @@ class RoadTool final : public editor_tool
 	void addModifiers(road_node const &Road, bridge_plan::Decks const &Bridges, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks);
 	// the terrain led to the selected road alone
 	void leadSelected();
+	std::vector<heightmap::modifier> unleadSelected();
+	void leadBack(std::vector<heightmap::modifier> Taken);
 	// the models whose names begin with any of the prefixes taken away in a step of the history, the holes of them closed; how many
 	std::size_t structuresRemove(std::vector<std::string> const &prefixes, std::string const &Folder);
-	// the files of structures of this scenery no model uses deleted
+	// the files of structures of this scenery deleted which no model uses, nor one Ctrl+Z or Ctrl+Y may put back
 	void structureFilesCleanup();
 	// the terrain within the outline raised to the height at least: over a structure under an embankment
 	// the ground of the cells of the grid cut out whole round the holes of a structure, put into its model: the terrain's own
@@ -312,8 +332,117 @@ class RoadTool final : public editor_tool
 	void selectRoad(road_node *Road);
 	void selectJunction(junction_node *Junction);
 	void applySettings();
-	void renderBarriers();
+	void renderBarriers(bool Bare = false);
 	void barriersApply(std::vector<road_barrier::entry> const &Barriers);
+	// true if what's built along the selected piece can be changed
+	bool restyleAllowed();
+	struct RoadsidePlace
+	{
+		glm::dvec3 position{0.0};
+		double angle{0.0}; // of the front of the model
+		glm::dvec3 outwards{0.0}; // away from the road, level
+		glm::dvec3 onwards{0.0}; // the way of the traffic of that side, level
+	};
+	// the bays for the buses along the selected piece, with the models of their shelters (editormoderoadbusbays.cpp)
+	void renderBusbays();
+	void renderBusbay(std::size_t Index);
+	void renderBusbayFields(std::size_t Index, road_busbay::entry &Bay);
+	void renderBusbayWarnings(road_busbay::entry const &Bay);
+	std::vector<std::string> busbayLook(road_node const &Road, road_busbay::entry const &Bay) const;
+	bool busbayTry(road_busbay::entry Bay, bool Forbuses);
+	bool renderBusbayShape(road_busbay::entry &Bay, road_node::state const &Road);
+	void renderBusbayShelter(std::size_t Index, road_busbay::entry const &Bay);
+	void busbayAdd(bool Onleft);
+	void busbayChange(std::size_t Index, road_busbay::entry Bay);
+	void busbayRemove(std::size_t Index);
+	void busbayShelter(std::size_t Index, std::string const &File);
+	void busbayShelterBack(std::size_t Index);
+	bool busbaysApply(std::vector<road_busbay::entry> const &Bays);
+	RoadsidePlace busbayPlace(road_node const &Road, road_busbay::entry const &Bay) const;
+	TAnimModel *busbayModel(road_busbay::entry const &Bay) const;
+	std::string busbayModelFile; // file of a shelter typed in
+	// the bridges of the selected piece (editormoderoadbridges.cpp)
+	void renderBridges();
+	void renderBridge(std::size_t Index);
+	bool renderBridgeFields(road_bridge::entry &Bridge);
+	std::vector<std::string> bridgeNotes(road_bridge::entry const &Bridge);
+	std::vector<std::string> bridgeLook(road_node const &Road, road_bridge::entry const &Bridge) const;
+	void bridgeFeet(road_node const &Road, road_bridge::entry &Bridge) const;
+	void bridgesEdit(std::function<bool(std::vector<road_bridge::entry> &)> const &Change);
+	void bridgeAdd();
+	road_bridge::entry bridgeFresh(road_node const &Road, std::pair<double, double> Under) const;
+	void bridgeChange(std::size_t Index, road_bridge::entry const &Bridge);
+	void bridgeFit(std::size_t Index);
+	void bridgeRemove(std::size_t Index);
+	// what the panel says of the bridges, or of the bays, of the selected piece, looked up once a second: the roads and the tracks aren't
+	// gone through with every frame
+	template <typename Entry_> struct PanelNotes
+	{
+		road_node const *road{nullptr};
+		double until{0.0};
+		std::vector<std::pair<Entry_, std::vector<std::string>>> entries;
+
+		template <typename Look_> std::vector<std::string> lines(road_node const &Road, Entry_ const &Entry, double const Now, Look_ const &Look)
+		{
+			if (road != &Road || Now > until)
+			{
+				road = &Road;
+				until = Now + 1.0;
+				entries.clear();
+			}
+			for (auto const &[entry, known] : entries)
+			{
+				if (entry == Entry)
+					return known;
+			}
+			return entries.emplace_back(Entry, Look(Road, Entry)).second;
+		}
+	};
+	PanelNotes<road_bridge::entry> bridgeNotesKept;
+	PanelNotes<road_busbay::entry> busbayNotesKept;
+	// the road signs beside the selected piece (editormoderoadsigns.cpp)
+	struct PlacedSign
+	{
+		TAnimModel *model{nullptr};
+		std::string code;
+		bool onleft{false};
+		float at{0.f}; // m along the axis of the piece
+	};
+	RoadsidePlace signPlace(road_node const &Road, bool Onleft, double Station) const;
+	std::vector<PlacedSign> signsBeside() const;
+	bool signCombo(char const *Label, std::string &Code);
+	void renderSigns();
+	bool renderSign(PlacedSign const &Sign);
+	bool signChangeable(PlacedSign const &Sign);
+	std::string signIssue(double Station, glm::dvec3 const &Position) const;
+	// Like: the sign it's put in place of, which it takes the layer, the place, the turn and the scale of
+	TAnimModel *signCreate(std::string const &Code, glm::dvec3 const &Position, glm::vec3 const &Angles, TAnimModel const *Like = nullptr);
+	void signAdd(std::string const &Code, bool Onleft, double Station);
+	void signReplace(PlacedSign const &Sign, std::string const &Code);
+	void signMove(PlacedSign const &Sign, bool Onleft, double Station);
+	void signTurn(PlacedSign const &Sign);
+	struct SignChoice
+	{
+		std::vector<std::string> codes; // of the signs in the game data
+		bool searched{false};
+		std::string code{"a-7"}; // the next sign put, and where
+		float at{10.f};
+	};
+	SignChoice signChoice;
+	// the signs the panel lists, looked up once a second and after each change made in it
+	struct SignList
+	{
+		road_node const *road{nullptr};
+		double until{0.0};
+		std::vector<PlacedSign> signs;
+	};
+	SignList signList;
+	std::vector<PlacedSign> const &signsListed();
+	// the steps of the selftest script (editormoderoadselftest.cpp)
+	road_node *selftestRoad(std::istringstream &Words, std::string &Action);
+	void selftestBusbay(std::istringstream &Words);
+	void selftestBridge(std::istringstream &Words);
+	void selftestSign(std::istringstream &Words);
 	// sets the width of the road at the selected points, or the height of each of them
 	void pointWidth(float const Width);
 	void pointHeights(std::vector<double> const &Heights);
@@ -341,6 +470,17 @@ class RoadTool final : public editor_tool
 	// Firstgrade, Lastgrade: slopes the road has to start and end with, nullptr for none
 	void leadOverGround(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh) const;
 	ToolState toolState;
+	struct ContextMenu
+	{
+		glm::dvec3 ground{0.0};
+		std::chrono::steady_clock::time_point pressed;
+		glm::vec3 angle{0.f};
+		glm::vec2 mouse{0.f};
+		bool armed{false};
+		bool pending{false};
+	};
+	ContextMenu contextMenu;
+	std::optional<road_node::state> copiedLayout; // taken from a piece to be pasted on another
 
 	editor_services &services;
 	editor_road_history &history;

@@ -865,11 +865,11 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 
 
 	// EngDmgFlag 32 (load destroyed) used to trigger this too; dropped, it has nothing to do with
-	// the emergency brake (a broken coupler sets AlarmChainFlag instead). the Elf's emergency brake position
-	// vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
+	// the emergency brake (a broken coupler sets AlarmChainFlag instead). the emergency brake position of the
+	// controller (but for UniCtrlEmergency=Blending) vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
-	if (auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
+	if (auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && false == IsMainCtrlEmergencyLoop() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
 	                            (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
 	                            (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
 	    brakes.alarmChain || (ownemergency && false == pulleeMode))

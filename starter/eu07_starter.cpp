@@ -437,6 +437,34 @@ std::wstring explain_exit(DWORD const Code)
 	return {};
 }
 
+// the status of a file the application control of Windows (Smart App Control, a policy of a company) refused to run, 0 for any
+// other error. StarterNG knows the block by it as an exit code, and tells how to turn the protection off
+DWORD app_control_status(DWORD const Error)
+{
+	switch (Error)
+	{
+	case 4551: // ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION
+		return 0xC0E90002;
+	case 4558: // ERROR_SYSTEM_INTEGRITY_REPUTATION_DANGEROUS_EXT
+		return 0xC0E90009;
+	case 4559: // ERROR_SYSTEM_INTEGRITY_REPUTATION_OFFLINE
+		return 0xC0E9000A;
+	default:
+		return 0;
+	}
+}
+
+bool is_app_control_status(DWORD const Code)
+{
+	return (Code == 0xC0E90002) || (Code == 0xC0E90009) || (Code == 0xC0E9000A);
+}
+
+// started by a launcher which waits for the end of the simulator and tells of its errors itself
+bool launcher_tells()
+{
+	return ::GetEnvironmentVariableW(L"EU07_LAUNCHER", nullptr, 0) != 0;
+}
+
 // the arguments of the starter, passed on to the simulator
 wchar_t const *arguments()
 {
@@ -519,12 +547,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 	if (::CreateProcessW(simulator.c_str(), commandline.data(), nullptr, nullptr, reporting ? TRUE : FALSE, 0, nullptr, nullptr, &startup, &process) == FALSE)
 	{
 		auto const error{::GetLastError()};
+		auto const blocked{app_control_status(error)};
+		if ((blocked != 0) && launcher_tells())
+		{
+			return static_cast<int>(blocked);
+		}
 		wchar_t text[160];
 		std::swprintf(text, 160, L"\n\nThe system refused to start it (error %lu)", static_cast<unsigned long>(error));
 		show(L"The simulator could not be started:\n" + simulator + text +
 		         (error == ERROR_BAD_EXE_FORMAT ? L": it is not a program for this version of Windows (it needs 64 bit Windows)." : L"."),
 		     MB_OK | MB_ICONERROR);
-		return 1;
+		return blocked != 0 ? static_cast<int>(blocked) : 1;
 	}
 	::CloseHandle(process.hThread);
 
@@ -550,7 +583,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 	DWORD code{0};
 	::GetExitCodeProcess(process.hProcess, &code);
 	::CloseHandle(process.hProcess);
-	if ((false == reported) && (code != cpu_features::exit_unsupported))
+	// a library of the simulator blocked by the application control is told of by the launcher as well
+	bool const told{is_app_control_status(code) && launcher_tells()};
+	if ((false == reported) && (false == told) && (code != cpu_features::exit_unsupported))
 	{
 		auto const explanation{explain_exit(code)};
 		if (false == explanation.empty())

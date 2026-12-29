@@ -8462,11 +8462,38 @@ msgstr "Jak wysoko nad terenem pod kursorem stawiane są punkty.\nKilka centymet
 msgid "On: the road is led over the ground between the clicked points, in pieces as short as the ground calls for,\nwith the profile rounded so the slope doesn't change abruptly.\nOff: the road goes straight from a point to the next one, like a ramp or a viaduct"
 msgstr "Włączone: droga biegnie po terenie między klikniętymi punktami, odcinkami tak krótkimi, jak wymaga teren,\nz zaokrąglonym profilem, żeby pochylenie nie zmieniało się gwałtownie.\nWyłączone: droga biegnie prosto od punktu do punktu, jak rampa albo wiadukt"
 
+msgid "Junction kind"
+msgstr "Rodzaj skrzyżowania"
+
+msgid "without signs"
+msgstr "bez znaków"
+
+msgid "with signs"
+msgstr "ze znakami"
+
+msgid "with traffic lights"
+msgstr "z sygnalizacją świetlną"
+
+msgid "Without signs: nothing stands beside the roads; who goes first is what is set for each road below.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own. The stop lines, the lanes and who goes first stay when the lights or the signs are taken away.\nWho goes first can be changed for each road below"
+msgstr "Bez znaków: przy drogach nic nie stoi, a pierwszeństwo jest takie, jak ustawiono niżej dla każdej drogi.\nZe znakami: pierwszeństwo ma droga główna, a przy drogach stają znaki.\nZ sygnalizacją: przy każdej drodze stają sygnalizatory i powstają linie zatrzymania, drogi naprzeciw siebie mają zielone razem. Gdy pasów jest więcej niż jeden, wewnętrzny jest do skrętu w lewo, ze strzałką i własnym zielonym światłem. Linie zatrzymania, pasy i pierwszeństwo zostają po zabraniu świateł lub znaków.\nPierwszeństwo każdej drogi można zmienić niżej"
+
+msgid "Green light [s]"
+msgstr "Zielone światło (s)"
+
+msgid "How long the green light lasts for the roads in turn, 5 to 120 seconds"
+msgstr "Jak długo świeci zielone dla kolejnych dróg, od 5 do 120 sekund"
+
+msgid "What the junctions made by the new roads get: nothing, the signs of who goes first, or the traffic lights with the stop lines"
+msgstr "Co dostają skrzyżowania, które tworzą nowe drogi: nic, znaki pierwszeństwa albo sygnalizację z liniami zatrzymania"
+
+msgid "The lights and the signs belong to the junction: click its surface to change them"
+msgstr "Sygnalizatory i znaki należą do skrzyżowania: zmienisz je, klikając jego nawierzchnię"
+
 msgid "Junction speed limit [km/h]"
 msgstr "Prędkość na skrzyżowaniach (km/h)"
 
-msgid "The speed limit the junctions made by the new roads get"
-msgstr "Dozwolona prędkość na skrzyżowaniach, które tworzą nowe drogi"
+msgid "The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower.\nA piece which gains or loses lanes can't be cut, it gets the limit all the way"
+msgstr "Dozwolona prędkość na skrzyżowaniach, które tworzą nowe drogi.\nOstatnie 40 m dopiętych do nich dróg dostaje 30 km/h, chyba że same mają niższe ograniczenie.\nOdcinka, na którym przybywa lub ubywa pasów, nie da się przeciąć, więc dostaje je na całej długości"
 
 msgid "LMB on a road"
 msgstr "LPM na drodze"
@@ -14265,14 +14292,14 @@ msgstr "Środek scenerii leży poza obszarem: pod nim nie będzie zdjęć"
 msgid "A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."
 msgstr "Duży obszar: pobieranie potrwa długo i zajmie dużo miejsca na dysku. Idzie w tle, w tym czasie można pracować w edytorze."
 
-msgid "It can be changed later in the editor: Map > Orthophoto settings... > Download area"
-msgstr "Zasięg można później zmienić w edytorze: Mapa > Ustawienia ortofotomapy... > Obszar pobierania"
+msgid "It can be changed later in the editor: View > Map and underlay > Orthophoto settings... > Download area"
+msgstr "Zasięg można później zmienić w edytorze: Widok > Mapa i podkład > Ustawienia ortofotomapy... > Obszar pobierania"
 
 msgid "Draw the range again"
 msgstr "Narysuj zasięg od nowa"
 
-msgid "The range is the download area in Map > Orthophoto settings...; drawn again it can take this place in"
-msgstr "Zasięg to obszar pobierania w Mapa > Ustawienia ortofotomapy...; narysowany od nowa może objąć to miejsce"
+msgid "The range is the download area in View > Map and underlay > Orthophoto settings...; drawn again it can take this place in"
+msgstr "Zasięg to obszar pobierania w Widok > Mapa i podkład > Ustawienia ortofotomapy...; narysowany od nowa może objąć to miejsce"
 
 msgid "None: the photos are downloaded around the camera, wherever it goes"
 msgstr "Brak: zdjęcia są pobierane wokół kamery, gdziekolwiek się znajdzie"
@@ -14547,8 +14574,8 @@ msgstr "Nazwy torów spoza ASCII..."
 msgid "The tracks whose names have Polish letters or other characters outside of ASCII, and what an ASCII name would collide with; nothing is changed"
 msgstr "Tory, których nazwy mają polskie litery lub inne znaki spoza ASCII, i z czym zderzyłaby się nazwa w ASCII; nic nie jest zmieniane"
 
-msgid "%zu track names have characters outside of ASCII; they work as they are, the list is in Tools"
-msgstr "%zu nazw torów ma znaki spoza ASCII; działają tak jak są, lista jest w menu Narzędzia"
+msgid "%zu track names have characters outside of ASCII; they work as they are, the list is in View > Show"
+msgstr "%zu nazw torów ma znaki spoza ASCII; działają tak jak są, lista jest w menu Widok > Pokaż"
 
 msgid "Track names outside of ASCII"
 msgstr "Nazwy torów spoza ASCII"
@@ -18448,8 +18475,8 @@ msgid "Orthophoto: the view is all shown already (%s)"
 msgstr "Ortofoto: cały widok jest już pokazany (%s)"
 
 # the descriptions shown after the cursor rests on an entry of the main menu for 3 s
-msgid "Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."
-msgstr "Włącza albo wyłącza tryb debugowania symulatora. Okna i log pokazują więcej, działają polecenia debugowania, np. skok w czasie. W menu Okna dochodzą ImGui Demo i Headlight config."
+msgid "Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In View > Interface > Windows it adds the ImGui Demo and the Headlight config."
+msgstr "Włącza albo wyłącza tryb debugowania symulatora. Okna i log pokazują więcej, działają polecenia debugowania, np. skok w czasie. W Widok > Interfejs > Okna dochodzą ImGui Demo i Headlight config."
 
 msgid "Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."
 msgstr "Pyta, czy zamknąć symulator: Y albo Tak zamyka, N, Nie albo ponowne F10 zamyka pytanie."
@@ -21652,6 +21679,9 @@ msgstr "Postaw obiekty pod torami"
 msgid "Take them away##structure"
 msgstr "Usuń je##structure"
 
+msgid "%s: the outlines of its holes couldn't be written in %s, so they won't be closed when it's taken away"
+msgstr "%s: nie udało się zapisać obrysów dziur w %s, więc po usunięciu obiektu dziury się nie zamkną"
+
 msgid "Unused files of structures deleted: %zu (%s)"
 msgstr "Usunięto nieużywane pliki obiektów: %zu (%s)"
 
@@ -21685,8 +21715,8 @@ msgstr "Obiekty tej drogi usunięte, dziury przed ich czołami zamknięte. Komó
 msgid "Delete unused files##structure"
 msgstr "Usuń nieużywane pliki##structure"
 
-msgid "Deletes the model files of structures in the folder of this scenery which no model in it uses any more. A structure taken away with its file deleted can't be brought back by Ctrl+Z, so it's done only when asked for"
-msgstr "Usuwa pliki modeli obiektów z folderu tej scenerii, których nie używa już żaden model w niej. Obiektu usuniętego razem z plikiem nie przywróci Ctrl+Z, dlatego dzieje się to tylko na żądanie"
+msgid "Deletes the model files of structures in the folder of this scenery which no model in it uses any more. The files of the structures Ctrl+Z or Ctrl+Y can still bring back stay"
+msgstr "Usuwa pliki modeli obiektów z folderu tej scenerii, których nie używa już żaden model w niej. Pliki obiektów, które Ctrl+Z albo Ctrl+Y może jeszcze przywrócić, zostają"
 
 msgid "electrified"
 msgstr "zelektryfikowana"
@@ -21894,6 +21924,495 @@ msgstr "Fale co około (m)##roadkind"
 
 msgid "What's seen of the road rises and falls, the same way over the same ground, so its pieces meet; the vehicles go by its axis. Where it meets an even road or a junction there's a step of up to that much"
 msgstr "To, co widać z drogi, faluje, tak samo nad tym samym miejscem, więc kawałki się stykają; pojazdy jadą po osi. Na styku z równą drogą albo skrzyżowaniem jest uskok do tej wysokości"
+
+msgid "Bus bays##busbays"
+msgstr "Zatoki autobusowe##busbays"
+
+msgid "Add on the left##busbay"
+msgstr "Dodaj po lewej##busbay"
+
+msgid "Add on the right##busbay"
+msgstr "Dodaj po prawej##busbay"
+
+msgid "A bay for the buses to stop in, on either side of the road or on both. The edge of the road is led around it\nwith its kerb, sidewalk, shoulder and bank, and a safety barrier is broken along it. A bay longer than the piece\ngoes on along the pieces next to it. It keeps 15 m from a junction, and clear of the other roads and bays.\nLeft and right are told facing along the axis of the piece, as its sides are"
+msgstr "Zatoka, w której stają autobusy, po jednej albo drugiej stronie drogi, albo po obu. Krawędź drogi omija ją\nrazem z krawężnikiem, chodnikiem, poboczem i skarpą, a bariera ochronna ma wzdłuż niej przerwę. Zatoka dłuższa niż\nodcinek ciągnie się na sąsiednich. Trzyma 15 m od skrzyżowania i nie wchodzi na inne drogi ani zatoki.\nLewą i prawą stronę liczy się, patrząc wzdłuż osi odcinka, tak jak jego strony"
+
+msgid "Remove the bay##busbay"
+msgstr "Usuń zatokę##busbay"
+
+msgid "Left side##busbay"
+msgstr "Lewa strona##busbay"
+
+msgid "Right side##busbay"
+msgstr "Prawa strona##busbay"
+
+msgid "Side##busbay"
+msgstr "Strona##busbay"
+
+msgid "Middle at [m]##busbay"
+msgstr "Środek na [m]##busbay"
+
+msgid "Distance from the start of the axis of the piece to the middle of the part the buses stop at"
+msgstr "Odległość od początku osi odcinka do środka części, na której stają autobusy"
+
+msgid "Stopping length [m]##busbay"
+msgstr "Długość postoju [m]##busbay"
+
+msgid "Depth [m]##busbay"
+msgstr "Głębokość [m]##busbay"
+
+msgid "Way in [m]##busbay"
+msgstr "Wjazd [m]##busbay"
+
+msgid "Way out [m]##busbay"
+msgstr "Wyjazd [m]##busbay"
+
+msgid "Shelter##busbay"
+msgstr "Wiata##busbay"
+
+msgid "No shelter##busbay"
+msgstr "Bez wiaty##busbay"
+
+msgid "Shelter with glass panes##busbay"
+msgstr "Wiata z szybami##busbay"
+
+msgid "Shelter of corrugated steel##busbay"
+msgstr "Wiata z blachy falistej##busbay"
+
+msgid "Other model##busbay"
+msgstr "Inny model##busbay"
+
+msgid "a file under models/"
+msgstr "plik w models/"
+
+msgid "From the edge to the shelter [m]##busbay"
+msgstr "Od krawędzi do wiaty [m]##busbay"
+
+msgid "From the edge of the bay to the middle of the shelter"
+msgstr "Od krawędzi zatoki do środka wiaty"
+
+msgid "Put the shelter back in its place##busbay"
+msgstr "Postaw wiatę z powrotem na miejscu##busbay"
+
+msgid "The shelter is an ordinary model of the scenery: it goes along with a change of the bay, and can be moved and turned by hand.\nThis puts it behind the middle of the bay again, for example after the road was moved"
+msgstr "Wiata jest zwykłym modelem scenerii: idzie za zmianą zatoki, można ją też przesunąć i obrócić ręcznie.\nTo stawia ją znów za środkiem zatoki, na przykład po przesunięciu drogi"
+
+msgid "The buses stop here##busbay"
+msgstr "Autobusy się tu zatrzymują##busbay"
+
+msgid "The shelter of this bay is gone: its model was deleted, or it was given a name with a colon. Pick a shelter again, or none"
+msgstr "Wiaty tej zatoki już nie ma: jej model usunięto albo dostał nazwę z dwukropkiem. Wybierz wiatę jeszcze raz albo wybierz brak wiaty"
+
+msgid "Bridges##roadbridges"
+msgstr "Mosty i wiadukty##roadbridges"
+
+msgid "Add a bridge##roadbridge"
+msgstr "Dodaj most##roadbridge"
+
+msgid "A bridge under this piece of the road: over the roads and tracks which go under it, or where it's the highest over the ground.\nRaise the road first, by its points. The supports go down to the ground and keep clear of what's under the bridge,\nand the terrain shaped to the road is let go of under it. Bridges of two pieces which meet are one bridge"
+msgstr "Most pod tym odcinkiem drogi: nad drogami i torami, które pod nim przechodzą, albo tam, gdzie droga jest najwyżej nad ziemią.\nNajpierw podnieś drogę za jej punkty. Podpory schodzą do ziemi i omijają to, co jest pod mostem,\na teren dopasowany do drogi zostaje pod nim odpuszczony. Mosty dwóch odcinków, które się stykają, są jednym mostem"
+
+msgid "Bridge %d, from %.0f to %.0f m"
+msgstr "Most %d, od %.0f do %.0f m"
+
+msgid "Fit the supports##roadbridge"
+msgstr "Dopasuj podpory##roadbridge"
+
+msgid "Chooses the number of spans anew, so no support stands on a road or a track under the bridge, and the depth of the deck for it"
+msgstr "Dobiera na nowo liczbę przęseł, tak żeby żadna podpora nie stała na drodze ani torze pod mostem, i do niej grubość pomostu"
+
+msgid "Remove the bridge##roadbridge"
+msgstr "Usuń most##roadbridge"
+
+msgid "Starts at [m]##roadbridge"
+msgstr "Początek na [m]##roadbridge"
+
+msgid "Ends at [m]##roadbridge"
+msgstr "Koniec na [m]##roadbridge"
+
+msgid "Concrete slab##roadbridge"
+msgstr "Płyta betonowa##roadbridge"
+
+msgid "Steel girders##roadbridge"
+msgstr "Dźwigary stalowe##roadbridge"
+
+msgid "Kind##roadbridge"
+msgstr "Rodzaj##roadbridge"
+
+msgid "Spans##roadbridge"
+msgstr "Przęsła##roadbridge"
+
+msgid "Depth of the deck [m]##roadbridge"
+msgstr "Grubość pomostu [m]##roadbridge"
+
+msgid "Nothing##roadbridge"
+msgstr "Nic##roadbridge"
+
+msgid "Steel railing##roadbridge"
+msgstr "Balustrada stalowa##roadbridge"
+
+msgid "Concrete wall##roadbridge"
+msgstr "Murek betonowy##roadbridge"
+
+msgid "On the edges##roadbridge"
+msgstr "Na krawędziach##roadbridge"
+
+msgid "Concrete##roadbridge"
+msgstr "Beton##roadbridge"
+
+msgid "Over %s: %.2f m of clearance, too little"
+msgstr "Nad %s: %.2f m prześwitu, za mało"
+
+msgid "Over %s: %.2f m of clearance"
+msgstr "Nad %s: %.2f m prześwitu"
+
+msgid "A support stands too close to %s"
+msgstr "Podpora stoi za blisko: %s"
+
+msgid "An abutment stands too close to %s"
+msgstr "Przyczółek stoi za blisko: %s"
+
+msgid "A bus bay lies on the bridge"
+msgstr "Na moście leży zatoka autobusowa"
+
+msgid "The bridge would get under a bus bay: a bay can't lie on a bridge"
+msgstr "Most wszedłby pod zatokę autobusową, a zatoka nie może leżeć na moście"
+
+msgid "There's a bridge there already"
+msgstr "W tym miejscu jest już most"
+
+msgid "Bridge added up to the end of the piece. Where the road goes on over something, add one to the next piece: they'll be one bridge"
+msgstr "Most dodany aż do końca odcinka. Jeśli droga dalej biegnie nad czymś, dodaj most na następnym odcinku: będą jednym mostem"
+
+msgid "Bridge added, but no road or track goes under this piece: set where it starts and ends"
+msgstr "Most dodany, ale pod tym odcinkiem nie ma drogi ani toru: ustaw, gdzie się zaczyna i kończy"
+
+msgid "Bridge added, Ctrl+Z takes it back"
+msgstr "Most dodany, Ctrl+Z cofa"
+
+msgid "Bridge changed, Ctrl+Z takes it back"
+msgstr "Most zmieniony, Ctrl+Z cofa"
+
+msgid "The supports of the bridge fitted, Ctrl+Z takes it back"
+msgstr "Podpory mostu dopasowane, Ctrl+Z cofa"
+
+msgid "There's no place for the supports clear of what's under the bridge: a single span was left"
+msgstr "Nie ma miejsca na podpory obok tego, co jest pod mostem: zostało jedno przęsło"
+
+msgid "Bridge removed, Ctrl+Z brings it back"
+msgstr "Most usunięty, Ctrl+Z przywraca"
+
+msgid "The bay would lie on a bridge"
+msgstr "Zatoka leżałaby na moście"
+
+msgid "Road signs##roadsigns"
+msgstr "Znaki drogowe##roadsigns"
+
+msgid "Sign##newroadsign"
+msgstr "Znak##newroadsign"
+
+msgid "Sign##roadsign"
+msgstr "Znak##roadsign"
+
+msgid "At [m]##newroadsign"
+msgstr "Na [m]##newroadsign"
+
+msgid "At [m]##roadsign"
+msgstr "Na [m]##roadsign"
+
+msgid "Distance from the start of the axis of the piece"
+msgstr "Odległość od początku osi odcinka"
+
+msgid "Add on the left##roadsign"
+msgstr "Dodaj po lewej##roadsign"
+
+msgid "Add on the right##roadsign"
+msgstr "Dodaj po prawej##roadsign"
+
+msgid "The sign stands past the sidewalk, the shoulder and the barrier, facing the traffic of its side.\nIt's an ordinary model of the scenery, so it can be moved and turned by hand as well.\nThe signs are for show: the traffic goes by the speed limit and the junctions set in the roads"
+msgstr "Znak staje za chodnikiem, poboczem i barierą, przodem do ruchu po swojej stronie.\nTo zwykły model scenerii, więc można go też przesunąć i obrócić ręcznie.\nZnaki są tylko do oglądania: ruch trzyma się ograniczenia prędkości i skrzyżowań ustawionych w drogach"
+
+msgid "There are no road signs in textures/znaki and models/znaki"
+msgstr "W textures/znaki i models/znaki nie ma znaków drogowych"
+
+msgid "Warning signs (A)"
+msgstr "Znaki ostrzegawcze (A)"
+
+msgid "Prohibitions (B)"
+msgstr "Znaki zakazu (B)"
+
+msgid "Mandatory signs (C)"
+msgstr "Znaki nakazu (C)"
+
+msgid "Information signs (D)"
+msgstr "Znaki informacyjne (D)"
+
+msgid "At level crossings (G)"
+msgstr "Przy przejazdach kolejowych (G)"
+
+msgid "%s, on the left at %.0f m"
+msgstr "%s, po lewej na %.0f m"
+
+msgid "%s, on the right at %.0f m"
+msgstr "%s, po prawej na %.0f m"
+
+msgid "To the other side##roadsign"
+msgstr "Na drugą stronę##roadsign"
+
+msgid "Turn round##roadsign"
+msgstr "Obróć##roadsign"
+
+msgid "Remove the sign##roadsign"
+msgstr "Usuń znak##roadsign"
+
+msgid "A sign can't stand on a bridge"
+msgstr "Znak nie może stać na moście"
+
+msgid "The sign would stand on the road \"%s\""
+msgstr "Znak stanąłby na drodze „%s”"
+
+msgid "There's no model for the sign %s"
+msgstr "Nie ma modelu dla znaku %s"
+
+msgid "Sign added, Ctrl+Z takes it back"
+msgstr "Znak dodany, Ctrl+Z cofa"
+
+msgid "Sign changed, Ctrl+Z takes it back"
+msgstr "Znak zmieniony, Ctrl+Z cofa"
+
+msgid "bend to the right##sign"
+msgstr "zakręt w prawo##sign"
+
+msgid "bend to the left##sign"
+msgstr "zakręt w lewo##sign"
+
+msgid "bends, the first to the right##sign"
+msgstr "zakręty, pierwszy w prawo##sign"
+
+msgid "bends, the first to the left##sign"
+msgstr "zakręty, pierwszy w lewo##sign"
+
+msgid "crossroads##sign"
+msgstr "skrzyżowanie dróg##sign"
+
+msgid "crossroads with a minor road##sign"
+msgstr "skrzyżowanie z drogą podporządkowaną##sign"
+
+msgid "give way##sign"
+msgstr "ustąp pierwszeństwa##sign"
+
+msgid "level crossing with barriers##sign"
+msgstr "przejazd kolejowy z zaporami##sign"
+
+msgid "level crossing without barriers##sign"
+msgstr "przejazd kolejowy bez zapór##sign"
+
+msgid "uneven road##sign"
+msgstr "nierówna droga##sign"
+
+msgid "road narrows##sign"
+msgstr "zwężenie jezdni##sign"
+
+msgid "roadworks##sign"
+msgstr "roboty na drodze##sign"
+
+msgid "slippery road##sign"
+msgstr "śliska jezdnia##sign"
+
+msgid "pedestrian crossing ahead##sign"
+msgstr "przejście dla pieszych##sign"
+
+msgid "children##sign"
+msgstr "dzieci##sign"
+
+msgid "wild animals##sign"
+msgstr "zwierzęta dzikie##sign"
+
+msgid "tram##sign"
+msgstr "tramwaj##sign"
+
+msgid "traffic lights##sign"
+msgstr "sygnały świetlne##sign"
+
+msgid "other danger##sign"
+msgstr "inne niebezpieczeństwo##sign"
+
+msgid "closed to all vehicles##sign"
+msgstr "zakaz ruchu##sign"
+
+msgid "no entry##sign"
+msgstr "zakaz wjazdu##sign"
+
+msgid "no lorries##sign"
+msgstr "zakaz wjazdu samochodów ciężarowych##sign"
+
+msgid "stop##sign"
+msgstr "stop##sign"
+
+msgid "no left turn##sign"
+msgstr "zakaz skrętu w lewo##sign"
+
+msgid "no right turn##sign"
+msgstr "zakaz skrętu w prawo##sign"
+
+msgid "no U-turn##sign"
+msgstr "zakaz zawracania##sign"
+
+msgid "no overtaking##sign"
+msgstr "zakaz wyprzedzania##sign"
+
+msgid "speed limit##sign"
+msgstr "ograniczenie prędkości##sign"
+
+msgid "end of a speed limit##sign"
+msgstr "koniec ograniczenia prędkości##sign"
+
+msgid "no parking##sign"
+msgstr "zakaz postoju##sign"
+
+msgid "no stopping##sign"
+msgstr "zakaz zatrzymywania się##sign"
+
+msgid "no pedestrians##sign"
+msgstr "zakaz ruchu pieszych##sign"
+
+msgid "end of the prohibitions##sign"
+msgstr "koniec zakazów##sign"
+
+msgid "speed limit zone##sign"
+msgstr "strefa ograniczonej prędkości##sign"
+
+msgid "end of a speed limit zone##sign"
+msgstr "koniec strefy ograniczonej prędkości##sign"
+
+msgid "right turn ahead##sign"
+msgstr "nakaz jazdy w prawo za znakiem##sign"
+
+msgid "left turn ahead##sign"
+msgstr "nakaz jazdy w lewo za znakiem##sign"
+
+msgid "straight on##sign"
+msgstr "nakaz jazdy prosto##sign"
+
+msgid "pass on the right##sign"
+msgstr "nakaz jazdy z prawej strony znaku##sign"
+
+msgid "roundabout##sign"
+msgstr "ruch okrężny##sign"
+
+msgid "cycle way##sign"
+msgstr "droga dla rowerów##sign"
+
+msgid "footway##sign"
+msgstr "droga dla pieszych##sign"
+
+msgid "road with the right of way##sign"
+msgstr "droga z pierwszeństwem##sign"
+
+msgid "end of the right of way##sign"
+msgstr "koniec drogi z pierwszeństwem##sign"
+
+msgid "one-way road##sign"
+msgstr "droga jednokierunkowa##sign"
+
+msgid "dead end##sign"
+msgstr "droga bez przejazdu##sign"
+
+msgid "pedestrian crossing##sign"
+msgstr "przejście dla pieszych##sign"
+
+msgid "bus stop##sign"
+msgstr "przystanek autobusowy##sign"
+
+msgid "tram stop##sign"
+msgstr "przystanek tramwajowy##sign"
+
+msgid "car park##sign"
+msgstr "parking##sign"
+
+msgid "residential zone##sign"
+msgstr "strefa zamieszkania##sign"
+
+msgid "end of a residential zone##sign"
+msgstr "koniec strefy zamieszkania##sign"
+
+msgid "built-up area##sign"
+msgstr "obszar zabudowany##sign"
+
+msgid "end of a built-up area##sign"
+msgstr "koniec obszaru zabudowanego##sign"
+
+msgid "marker post, 3 stripes, on the right##sign"
+msgstr "słupek wskaźnikowy, 3 kreski, po prawej##sign"
+
+msgid "marker post, 2 stripes, on the right##sign"
+msgstr "słupek wskaźnikowy, 2 kreski, po prawej##sign"
+
+msgid "marker post, 1 stripe, on the right##sign"
+msgstr "słupek wskaźnikowy, 1 kreska, po prawej##sign"
+
+msgid "marker post, 3 stripes, on the left##sign"
+msgstr "słupek wskaźnikowy, 3 kreski, po lewej##sign"
+
+msgid "marker post, 2 stripes, on the left##sign"
+msgstr "słupek wskaźnikowy, 2 kreski, po lewej##sign"
+
+msgid "marker post, 1 stripe, on the left##sign"
+msgstr "słupek wskaźnikowy, 1 kreska, po lewej##sign"
+
+msgid "The buses driven by the computer turn into the bay, stand there for 60 s and come back to the lane once the traffic lets them.\nA bus is a vehicle with PublicTransport=Yes in its .fiz, or without that key a road vehicle for 15 passengers or more"
+msgstr "Autobusy prowadzone przez komputer wjeżdżają do zatoki, stoją w niej 60 s i wracają na pas, gdy ruch na to pozwoli.\nAutobus to pojazd z PublicTransport=Yes w .fiz, a bez tego klucza pojazd drogowy na co najmniej 15 pasażerów"
+
+msgid "The buses pass the bay by: the piece gains or loses lanes"
+msgstr "Autobusy omijają zatokę: na tym odcinku przybywa albo ubywa pasów"
+
+msgid "The buses pass the bay by: it has to lie on this piece whole, be 2.5 m deep, with 10 m to stop and 10 m to drive in and out, and not across from another bay on the same lane, nor less than 20 m after one"
+msgstr "Autobusy omijają zatokę: musi w całości leżeć na tym odcinku, mieć 2,5 m głębokości, 10 m na postój i po 10 m na wjazd i wyjazd, i nie może leżeć naprzeciw innej zatoki przy tym samym pasie ani mniej niż 20 m za nią"
+
+msgid "Bus bays changed, Ctrl+Z takes it back"
+msgstr "Zatoki autobusowe zmienione, Ctrl+Z cofa"
+
+msgid "Bus bays changed, but the shelter is on a locked layer and stays as it was"
+msgstr "Zatoki autobusowe zmienione, ale wiata jest na zablokowanej warstwie i zostaje, jak była"
+
+msgid "The bay was moved along the road to fit on it, Ctrl+Z takes it back"
+msgstr "Zatoka przesunięta wzdłuż drogi, żeby się na niej zmieściła, Ctrl+Z cofa"
+
+msgid "The bay would lie over another bay"
+msgstr "Zatoka zaszłaby na inną zatokę"
+
+msgid "\"%s\" deleted, but a shelter of its bus bays is on a locked layer and stays"
+msgstr "Usunięto „%s”, ale wiata z jego zatoki jest na zablokowanej warstwie i zostaje"
+
+msgid "The bay would reach past an end of the road or be closer than 15 m to a junction, or its middle would leave this piece"
+msgstr "Zatoka wyszłaby za koniec drogi albo znalazła się bliżej niż 15 m od skrzyżowania, albo jej środek opuściłby ten odcinek"
+
+msgid "There's no free place for the bay along this piece: it can't lie over another bay or road, reach past an end of the road or be closer than 15 m to a junction"
+msgstr "Na tym odcinku nie ma wolnego miejsca na zatokę: nie może zajść na inną zatokę ani drogę, wyjść za koniec drogi ani leżeć bliżej niż 15 m od skrzyżowania"
+
+msgid "The bay would get into the road \"%s\" or its sidewalk"
+msgstr "Zatoka weszłaby na drogę „%s” albo jej chodnik"
+
+msgid "It reaches past an end of the road, or it's closer than 15 m to a junction"
+msgstr "Wychodzi za koniec drogi albo leży bliżej niż 15 m od skrzyżowania"
+
+msgid "The shelter stands on the sidewalk: move it further from the edge"
+msgstr "Wiata stoi na chodniku: odsuń ją od krawędzi"
+
+msgid "Bay %d, on the left at %.0f m"
+msgstr "Zatoka %d, po lewej na %.0f m"
+
+msgid "Bay %d, on the right at %.0f m"
+msgstr "Zatoka %d, po prawej na %.0f m"
+
+msgid "Structures and equipment"
+msgstr "Obiekty i wyposażenie"
+
+msgid "There's no model %s to be put in"
+msgstr "Nie ma modelu %s do wstawienia"
+
+msgid "The shelter is back in its place, Ctrl+Z takes it back"
+msgstr "Wiata stoi z powrotem na miejscu, Ctrl+Z cofa"
 
 msgid "Safety barriers##barriers"
 msgstr "Bariery ochronne##barriers"
@@ -22293,6 +22812,9 @@ msgstr "Płyta z balustradami na przyczółkach i filarach, tak długa, jak poda
 msgid "Bridges put up: %zu. There already: %zu, left out as too short or with no ground: %zu"
 msgstr "Postawiono mostów: %zu. Już stało: %zu, pominięto za krótkie albo bez gruntu: %zu"
 
+msgid "The files beside the models of %zu of them couldn't be written: the embankment won't come back when these are deleted"
+msgstr "Nie udało się zapisać plików obok modeli (mostów: %zu): po ich usunięciu nasyp nie wróci"
+
 msgid "No water made: it's there already, or the terrain has no ground there"
 msgstr "Nie powstała żadna woda: już tam jest albo teren nie ma tam gruntu"
 
@@ -22316,6 +22838,9 @@ msgstr "najpierw wybierz pulę modeli"
 
 msgid "%s: planted on %zu chunks, each of them a step of its own for Ctrl+Z"
 msgstr "%s: posadzone na %zu chunkach, każdy cofa się osobnym Ctrl+Z"
+
+msgid "%s: planted on %zu chunks. Ctrl+Z takes back one chunk at a time, but only the last %zu of them: the history keeps no more steps"
+msgstr "%s: posadzone na %zu chunkach. Ctrl+Z cofa po jednym chunku, ale tylko ostatnie %zu: więcej kroków historia nie pamięta"
 
 msgid "Tracks##frommap"
 msgstr "Tory##frommap"
@@ -25894,14 +26419,14 @@ msgstr "Niskie napięcie (0,4 kV): linie z przewodów izolowanych i oświetlenie
 msgid "SN"
 msgstr "SN"
 
-msgid "Medium voltage (15 to 30 kV): no tools yet"
-msgstr "Średnie napięcie (15–30 kV): jeszcze bez narzędzi"
+msgid "Medium voltage (15 kV): the lines of the bare conductors on crossarms, their poles and conductors"
+msgstr "Średnie napięcie (15 kV): linie gołych przewodów na poprzecznikach, ich słupy i przewody"
 
 msgid "WN"
 msgstr "WN"
 
-msgid "High voltage (110 kV and over): no tools yet"
-msgstr "Wysokie napięcie (110 kV i więcej): jeszcze bez narzędzi"
+msgid "High voltage (110 to 400 kV): the lattice towers with their insulators, the conductors of the phases and the earth wires"
+msgstr "Wysokie napięcie (110–400 kV): słupy kratowe z izolatorami, przewody fazowe i odgromowe"
 
 msgid "LMB picks a pole or a line: its settings in the inspector, Del deletes it"
 msgstr "LPM wybiera słup albo linię: ich ustawienia w inspektorze, Del usuwa"
@@ -25915,11 +26440,11 @@ msgstr "Przewód"
 msgid "LMB on the poles one after another hangs the conductor between them"
 msgstr "LPM na kolejnych słupach rozwiesza między nimi przewód"
 
-msgid "The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."
-msgstr "Obszar pracy linii energetycznych, według napięcia: nN – linie niskiego napięcia i oświetlenie uliczne, z ich słupami i przewodami; SN – średnie napięcie; WN – wysokie napięcie."
+msgid "The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting; SN, the medium voltage; WN, the lattice towers of the high voltage. Each with its poles and conductors."
+msgstr "Obszar pracy linii energetycznych (energetyka) według napięcia: nN, linie niskiego napięcia i oświetlenie uliczne; SN, średnie napięcie; WN, słupy kratowe wysokiego napięcia. Każdy ze swoimi słupami i przewodami."
 
-msgid "LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."
-msgstr "LPM na ziemi stawia tam słup linii nN wybrany w opcjach narzędzia; przy prowadzeniu przewodu linia biegnie do niego od słupa postawionego wcześniej."
+msgid "LMB on the ground puts the pole chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."
+msgstr "LPM na ziemi stawia tam słup wybrany w opcjach narzędzia; przy prowadzeniu przewodu linia biegnie do niego od słupa postawionego wcześniej."
 
 msgid "The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."
 msgstr "Między słupami klikanymi po kolei LPM rozwiesza się przewód wybrany w opcjach narzędzia; Enter albo Esc kończy linię."
@@ -25960,17 +26485,77 @@ msgstr "Linia zakończona; następny słup zaczyna nową. Drugi Esc: narzędzie 
 msgid "Deleted; Ctrl+Z brings it back"
 msgstr "Usunięto; Ctrl+Z przywraca"
 
-msgid "SN: medium voltage"
-msgstr "SN: średnie napięcie"
+msgid "SN: select"
+msgstr "SN: wybór"
 
-msgid "The medium voltage lines (15 to 30 kV) have no tools yet. The poles and the conductors of the catalogue are on the nN page."
-msgstr "Linie średniego napięcia (15–30 kV) nie mają jeszcze narzędzi. Słupy i przewody z katalogu są na stronie nN."
+msgid "SN: the next pole"
+msgstr "SN: następny słup"
 
-msgid "WN: high voltage"
-msgstr "WN: wysokie napięcie"
+msgid "WN: select"
+msgstr "WN: wybór"
 
-msgid "The high voltage lines (110 kV and over) have no tools yet. The poles and the conductors of the catalogue are on the nN page."
-msgstr "Linie wysokiego napięcia (110 kV i więcej) nie mają jeszcze narzędzi. Słupy i przewody z katalogu są na stronie nN."
+msgid "The line goes over the catenary, %.2f m over its wires at the lowest: whether that is enough isn't checked"
+msgstr "Linia przechodzi nad siecią trakcyjną, najniżej %.2f m nad jej przewodami: edytor nie sprawdza, czy to wystarczy"
+
+msgid "The conductor would hang as low as the wires of the catenary it crosses, or lower: higher poles are needed there"
+msgstr "Przewód wisiałby na wysokości przewodów sieci trakcyjnej, którą przecina, albo niżej: potrzebne są tam wyższe słupy"
+
+msgid "With this span the one of %.1f m hung before comes down to %.2f m over the ground, which is too low: higher poles there, or spans nearer to each other in length"
+msgstr "Z tym przęsłem wcześniejsze, długie na %.1f m, opada do %.2f m nad ziemią, czyli za nisko: potrzebne są tam wyższe słupy albo przęsła o bardziej zbliżonej długości"
+
+msgid "The last tower only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"
+msgstr "Ostatni słup tylko podtrzymuje przewody: na końcu linii i na załomie stoi słup mocny (typ M)"
+
+msgid "Those of this tower instead of the ones chosen: %s, earth wires: %s"
+msgstr "Zamiast wybranych przewody tego słupa: %s, odgromowe: %s"
+
+msgid "The conductor of the phases: AFL, the bare steel-aluminium one. Whether the tower bears it isn't checked, the sources of the catalogue don't give what the towers bear"
+msgstr "Przewód fazowy: AFL, goły stalowo-aluminiowy. Edytor nie sprawdza, czy słup go utrzyma, bo źródła katalogu nie podają wytrzymałości słupów kratowych"
+
+msgid "Conductors: %s, earth wires: %s"
+msgstr "Przewody: %s, odgromowe: %s"
+
+msgid "The conductor of this line is chosen on the page nN or SN"
+msgstr "Przewód tej linii wybiera się na stronie nN albo SN"
+
+msgid "The conductor of this line is chosen on the page WN"
+msgstr "Przewód tej linii wybiera się na stronie WN"
+
+msgid "The tower before only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"
+msgstr "Poprzedni słup tylko podtrzymuje przewody: na końcu linii i na załomie stoi słup mocny (typ M)"
+
+msgid "WN: the next pole"
+msgstr "WN: następny słup"
+
+msgid "SN: the conductor"
+msgstr "SN: przewód"
+
+msgid "WN: the conductors"
+msgstr "WN: przewody"
+
+msgid "Tower##powertowercode"
+msgstr "Słup kratowy##powertowercode"
+
+msgid "Voltage##powertowervoltage"
+msgstr "Napięcie##powertowervoltage"
+
+msgid "Height##powertowerheight"
+msgstr "Wysokość##powertowerheight"
+
+msgid "Designed span##powertowerspan"
+msgstr "Przęsło nominalne##powertowerspan"
+
+msgid "Earth wire##powerearthwire"
+msgstr "Przewód odgromowy##powerearthwire"
+
+msgid "The conductor over the phases, on the top of the towers, which takes the lightning"
+msgstr "Przewód nad fazami, na szczycie słupów, który przejmuje pioruny"
+
+msgid "The tower of the catalogue: its series, its type and the height of its lowest arm in m. B2 is a 110 kV line of one circuit, C3 of two, H52 is 220 kV, Y52 and E33 are 400 kV. P, PS, PL and Pm hold the conductors up, M ties them off: at a turn and at the end of a line"
+msgstr "Słup z katalogu: seria, typ i wysokość najniższego poprzecznika w m. B2 to jednotorowa linia 110 kV, C3 dwutorowa, H52 to 220 kV, a Y52 i E33 to 400 kV. P, PS, PL i Pm podtrzymują przewody, M je odciąga: na załomie i na końcu linii"
+
+msgid "These two poles don't carry the same conductors: a line of towers goes on over towers of its voltage, circuits, bundle and earth wires"
+msgstr "Te dwa słupy nie niosą tych samych przewodów: linia na słupach kratowych biegnie dalej tylko po słupach o tym samym napięciu, liczbie torów, wiązce i liczbie przewodów odgromowych"
 
 msgid "The catalogue of the power lines isn't loaded: data/powerline_catalog.txt is needed"
 msgstr "Nie wczytano katalogu linii energetycznych: potrzebny jest data/powerline_catalog.txt"
@@ -26110,11 +26695,11 @@ msgstr "Linia dostaje przewód wybrany w opcjach narzędzia"
 msgid "The conductor can't hang in this span"
 msgstr "Przewód nie zawiśnie w tym przęśle"
 
-msgid "Under the ice at -5 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"
-msgstr "W sadzi przy -5 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.1f m: krótsze przęsło albo wyższy słup"
+msgid "Under the ice at -5 C the conductor hangs %.2f m over the ground, %.2f m is the least: a shorter span or a higher pole"
+msgstr "W sadzi przy -5 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.2f m: krótsze przęsło albo wyższy słup"
 
-msgid "At +40 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"
-msgstr "Przy +40 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.1f m: krótsze przęsło albo wyższy słup"
+msgid "At +40 C the conductor hangs %.2f m over the ground, %.2f m is the least: a shorter span or a higher pole"
+msgstr "Przy +40 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.2f m: krótsze przęsło albo wyższy słup"
 
 msgid "The pole before would be bent with %.2f kN, it bears %.2f kN: a stronger pole there or a smaller turn of the line"
 msgstr "Poprzedni słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: tam mocniejszy słup albo mniejsze załamanie linii"
@@ -27823,6 +28408,93 @@ msgstr "Problemy przy wczytywaniu (%zu)"
 
 msgid "The model %s couldn't be read"
 msgstr "Nie udało się wczytać modelu %s"
+
+msgid "An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"
+msgstr "Nazwa eventu to jedno słowo: bez spacji, ; , | i cudzysłowów, bez // i /*, i nie sama liczba"
+
+msgid "Close the window; it comes back from View > Interface > Windows"
+msgstr "Zamyka okno; wraca z menu Widok > Interfejs > Okna"
+
+msgid "Interface"
+msgstr "Interfejs"
+
+msgid "Map and underlay"
+msgstr "Mapa i podkład"
+
+msgid "Windows"
+msgstr "Okna"
+
+msgid "Take the properties"
+msgstr "Weź właściwości"
+
+msgid "Lanes"
+msgstr "Pasy"
+
+msgid "Sides, kerbs and banks"
+msgstr "Pobocza, krawężniki i skarpy"
+
+msgid "Barriers"
+msgstr "Bariery"
+
+msgid "Terrain to the road"
+msgstr "Teren do drogi"
+
+msgid "Build from here"
+msgstr "Buduj stąd"
+
+msgid "Remembers the lanes, the surface, the kerbs and the rest of the layout of this piece, not its course nor its banks"
+msgstr "Zapamiętuje pasy, nawierzchnię, krawężniki i resztę układu tego kawałka, bez jego przebiegu i skarp"
+
+msgid "Gives the piece clicked the remembered layout; when the changes go to the whole road, the rest of it gets what this changed in the piece"
+msgstr "Nadaje klikniętemu kawałkowi zapamiętany układ; gdy zmiany idą do całej drogi, reszta drogi dostaje to, co się przez to w nim zmieniło"
+
+msgid "The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside"
+msgstr "Teren dopasowany do drogi: płaski pod jezdnią i poboczami, ze skarpami do gruntu obok"
+
+msgid "Takes the build tool and starts a road at this spot, from the end of the road if it is the end that was clicked"
+msgstr "Bierze narzędzie budowy i zaczyna drogę w tym miejscu, od końca drogi, jeśli kliknięto jej koniec"
+
+msgid "The new name of the event; Enter keeps it, Esc leaves the old one"
+msgstr "Nowa nazwa eventu; Enter ją zatwierdza, Esc zostawia starą"
+
+msgid "Changes the name of the event the path calls, not the event itself; not while vehicles stand on the path"
+msgstr "Zmienia nazwę eventu, który tor wywołuje, a nie sam event; nie, gdy na torze stoją pojazdy"
+
+msgid "The name is too long to be changed here"
+msgstr "Nazwa jest za długa, by ją tu zmienić"
+
+msgid "Weather and renderer"
+msgstr "Pogoda i renderer"
+
+msgid "How the camera flies and what it looks at: the top view, its speed and the keys which move it, and whether the cursor is drawn into the picture for a stream."
+msgstr "Jak lata kamera i na co patrzy: widok z góry, jej prędkość i klawisze, które ją ruszają, oraz czy kursor jest rysowany w obrazie dla streama."
+
+msgid "What is drawn over the scenery: the names and colours of the tracks, the lanes of the roads, the clearance gauge, the wireframe, the plain names, the transform gizmo and the catenary."
+msgstr "Co jest rysowane nad scenerią: nazwy i kolory torów, pasy dróg, skrajnia, siatka, nazwy ASCII, gizmo transformacji i sieć trakcyjna."
+
+msgid "The weather and the time of day of the editor, and the windows of the settings of the renderer."
+msgstr "Pogoda i pora dnia w edytorze oraz okna ustawień renderera."
+
+msgid "How the editor looks and where its parts are: its colours, the card of the right click, and every window, each of which can be shown or hidden."
+msgstr "Jak wygląda edytor i gdzie są jego części: kolory, karta prawego przycisku i każde okno, które można pokazać albo schować."
+
+msgid "Every window of the editor, shown or hidden from here: the log, the history, the settings, the tool options, the selection, the scene, the node bank and the rest."
+msgstr "Każde okno edytora, pokazywane i chowane stąd: log, historia, ustawienia, opcje narzędzia, zaznaczenie, scena, bank węzłów i reszta."
+
+msgid "The map of the whole scenery, going to a place by name, and the aerial imagery laid under the scenery."
+msgstr "Mapa całej scenerii, przejście do miejsca po nazwie i zdjęcia lotnicze pod scenerią."
+
+msgid "The material of the surface of the piece, its type, the texture and the markings."
+msgstr "Materiał nawierzchni kawałka, jej rodzaj, tekstura i oznakowanie."
+
+msgid "How many lanes the piece has in each direction, and the rules of the traffic on them."
+msgstr "Ile pasów ma kawałek w każdą stronę i zasady ruchu na nich."
+
+msgid "What lies beside the surface: the shoulders, the kerbs and the banks led to the ground."
+msgstr "Co leży obok nawierzchni: pobocza, krawężniki i skarpy prowadzone do gruntu."
+
+msgid "The safety barriers which stand along the piece."
+msgstr "Bariery ochronne stojące wzdłuż kawałka."
 
 # launcher: the list of the saved games
 
@@ -34691,6 +35363,10 @@ msgid "barrier"
 msgstr "barrier"
 
 msgctxt "eu07-package"
+msgid "busbay"
+msgstr "busbay"
+
+msgctxt "eu07-package"
 msgid "bend"
 msgstr "wygięcie"
 
@@ -34967,8 +35643,8 @@ msgid "of facing: the trains which read it: those running towards the end of the
 msgstr "dla facing: pociągi, które go odczytują: jadące w stronę końca toru (along), w stronę jego początku (against) albo oba"
 
 msgctxt "eu07-package"
-msgid "of family: what the pole is made of: spun concrete, ZN concrete, a lighting column, steel"
-msgstr "dla family: z czego jest słup: beton wirowany, beton ŻN, słup oświetleniowy, stal"
+msgid "of family: what the pole is made of: spun concrete, ZN concrete, a lighting column, steel, a lattice tower"
+msgstr "dla family: z czego jest słup: beton wirowany, beton ŻN, słup oświetleniowy, stal, wieża kratowa"
 
 msgctxt "eu07-package"
 msgid "of fitting: a bracket with the clamp of a bundle, or a crossarm with pin insulators"
@@ -35215,8 +35891,16 @@ msgid "side anchor"
 msgstr "zaczep boczny"
 
 msgctxt "eu07-package"
+msgid "signs"
+msgstr "signs"
+
+msgctxt "eu07-package"
 msgid "slope"
 msgstr "slope"
+
+msgctxt "eu07-package"
+msgid "lattice"
+msgstr "kratowa"
 
 msgctxt "eu07-package"
 msgid "spun"

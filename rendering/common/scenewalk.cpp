@@ -2482,11 +2482,25 @@ void scene_walk::prepare_group_instance(scene_walk &Walk, TAnimModel *Instance, 
 	Instance->RaPrepare();
 }
 
+gfx::geometry_handle scene_walk::Level_Geometry(TSubModel const &Submodel)
+{
+	// the trees keep the levels they were made with: a simplified one would lose its leaves
+	if (Submodel.m_levels.empty() || (Global.gfx_models_simplify <= 0.f) || (TSubModel::pRoot == nullptr) || TSubModel::pRoot->sways())
+		return Submodel.m_geometry.handle;
+	// the distance is of the middle of the model; its near end may be right by the camera. the zoom is in the distance
+	// already, and so is the factor of the distances, which with a shorter range makes them longer than they are
+	auto const distance{std::sqrt(TSubModel::fSquareDist * std::min(Global.fDistanceFactor, 1.f))};
+	auto const pixel{2.f * std::tan(glm::radians(0.5f * Global.FieldOfView)) / static_cast<float>(std::max(Global.fb_size.y, 1))};
+	auto const &model{*TSubModel::pRoot};
+	auto const allowed{gfx::AllowedError(distance, model.bounding_radius(), model.largest_scale(), pixel * Global.gfx_models_simplify)};
+	return gfx::LevelWithin(Submodel.m_levels, Submodel.m_geometry.handle, allowed);
+}
+
 gfx::geometry_handle scene_walk::submodel_geometry(TSubModel *Submodel)
 {
 	if ((Submodel->m_skin == nullptr) || (TSubModel::pRoot == nullptr))
 	{
-		return Submodel->m_geometry.handle;
+		return Level_Geometry(*Submodel);
 	}
 	// the pose of the joints may be another in the next frame: the walk isn't kept (Record_Indirect_Draws())
 	m_indirectchanging = true;

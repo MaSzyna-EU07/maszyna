@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -244,6 +245,8 @@ class editor_view
 	// the camera put there at once and left standing, a flight to another place given up
 	virtual void place_camera(glm::dvec3 const &Position, glm::vec3 const &Angle) = 0;
 	virtual void fly_to(glm::dvec3 const &Target, glm::dvec3 const &Look, double const Distance, double const Duration = 0.6) = 0;
+	// flown to where the whole sphere is seen, from the side the camera looks from now
+	virtual void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6) = 0;
 	virtual void focus_track(TTrack &Track, int const Path, glm::dvec3 const &Point) = 0;
 	virtual editor_track_tab current_track_tab() const = 0;
 	virtual void show_track_tab(editor_track_tab const Wanted) = 0;
@@ -267,6 +270,8 @@ class editor_history
 	// room made in the history for so many steps, and its length then; the steps added since that length made one for Ctrl+Z
 	virtual std::size_t history_room(std::size_t Steps) = 0;
 	virtual void history_join_since(std::size_t Before) = 0;
+	// the names of the models Ctrl+Z or Ctrl+Y may put back in the scene, among others
+	virtual std::set<std::string, std::less<>> history_names() const = 0;
 
   protected:
 	~editor_history() = default;
@@ -405,6 +410,11 @@ class editor_models
 	// a model just made, known by its id from now on
 	virtual void add_model(TAnimModel &Model) = 0;
 	virtual void push_models_snapshot(std::vector<TAnimModel *> const &Made) = 0; // one step of the history, none for no models
+	// the model is about to be changed, or was just made: one step of the history for each
+	virtual void model_changes(TAnimModel &Model) = 0;
+	virtual void model_added(TAnimModel &Model) = 0;
+	// one step of the history; Joined: it's undone together with the one before it
+	virtual void delete_model(TAnimModel *Model, bool const Joined) = 0;
 	// one step of the history, after the one of the terrain changed before
 	virtual void remove_models(std::vector<TAnimModel *> const &Models) = 0;
 

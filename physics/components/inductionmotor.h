@@ -68,8 +68,40 @@ struct InductionMotorTraction
 	double startingForce = 0.0; // F0: the force at a standstill [kN]
 	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
 	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
+	double trainMaxPower = 0.0; // TrainPmax: the most power the whole train of units coupled in multiple takes from the line [kW]; 0: no limit
 	DriveCurve powerByVoltage; // PvsU: the share of maxPower, from 0 to 1, by the voltage of the line [V]; none, all of it at any voltage
 	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
+	double systemMaxPower = std::numeric_limits<double>::max(); // the most power on the supply system, which the table of the most power doesn't go over [kW]
+};
+
+// the limit of the current from the line the driver sets, LineCurrentLimit of the .fiz; the setting is the state
+class LineCurrentLimiter
+{
+  public:
+	double highest = 0.0; // LineCurrentLimit: the highest setting [A]; 0: the vehicle has none to set
+	double lowest = 0.0; // LineCurrentLimitMin: the lowest setting [A]
+	double reserve = 0.0; // LineCurrentReserve: what of the setting the auxiliaries take, over the current of the drive with no load (I0) [A]
+
+	double Setting() const { return setting; } // [A]; 0: no limit
+	bool Fitted() const { return highest > 0.0; }
+	// 0 takes the limit off, anything else goes to the nearest setting there is
+	void Set(double const current) { setting = current > 0.0 ? std::clamp(current, lowest, highest) : 0.0; }
+	// what of the current the drive may take, of the most it can
+	double DriveCurrent(double const most) const { return setting > 0.0 ? std::clamp(setting - reserve, 0.0, most) : most; }
+
+  private:
+	double setting = 0.0;
+};
+
+// the most force of the electrodynamic brake by the setting of the brake delays, the section EimEDLevel: [kN]; 0: the most
+// the brake has (Fh)
+struct ElectrodynamicBrakeLevels
+{
+	double goods = 0.0; // G
+	double passenger = 0.0; // P
+	double rapid = 0.0; // R
+
+	bool Defined() const { return goods > 0.0 || passenger > 0.0 || rapid > 0.0; }
 };
 
 // the electrodynamic brake of the drive (the p_ entries of eimc before)
@@ -84,8 +116,16 @@ struct InductionMotorBraking
 	double offSpeed = 0.0; // Vh0: below this speed the electrodynamic brake gives nothing [km/h]
 	double fullSpeed = 0.0; // Vh1: above this speed the electrodynamic brake gives all it can; between the two it fades [km/h]
 	double cylinderPressureGain = 0.0; // abed: the share of the brake cylinder pressure the electrodynamic brake takes; 0: the air brake cuts it off
+	double resistorMaxPower = -1.0; // PhRes: the most braking power at the wheels with all of it going to the braking resistors [kW]; 0: there are none; negative (without the key): not limited apart from Ph
+	bool recuperationOff = false; // RecupOff: nothing goes back to the line
+	double recuperationMaxVoltage = 0.0; // RecupVMax: from this voltage up the line takes no more energy back [V]; 0 (without the key): from MaxVoltage of the pantographs
 	bool losses = false; // EDLosses: Fh and Ph are on the wheels, and the losses of the gear (TransEff), the motors and the converter come off what goes back to the line
 	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
+
+	ElectrodynamicBrakeLevels levels;
+
+	// whether the definition says where the braking energy goes
+	bool DefinesEnergyShare() const { return resistorMaxPower >= 0.0 || recuperationOff || recuperationMaxVoltage > 0.0; }
 };
 
 // the values of the model of the drive in the step (eimv before)
@@ -132,6 +172,7 @@ struct InductionMotor
 	double inverterRatio = 0.0;
 	int inverterControlCouplings = 4; // the couplings needed to control the inverters, the number of InvCtrCplFlag of the .fiz
 	bool logForce = false; // EIMCLogForce
+	LineCurrentLimiter lineCurrentLimiter;
 
 	// the state
 	InductionMotorState state;

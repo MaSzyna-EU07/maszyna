@@ -285,6 +285,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void redo_last();
 	// a single step of the history, see undo_last()
 	void undo_one();
+	// true if the step on the end of the history gives a road other ways for the buses while it has vehicles on it; says so in the panel
+	bool bus_paths_in_use(std::vector<EditorSnapshot> const &Steps, bool const Undo);
 	void drop_step(std::size_t const Step);
 	std::string refused(std::string Text);
 	void redo_one();
@@ -372,6 +374,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// UI/history settings
 	int m_max_history_size{200};
+	// the lengths of the history between which nothing is dropped: the room history_room() promised, though the last change alone is
+	// longer than the history may be
+	std::size_t m_history_room_from{0};
+	std::size_t m_history_room_to{0};
 	int m_selected_history_idx{-1};
 	glm::dvec3 clamp_mouse_offset_to_max(const glm::dvec3 &offset);
 	// the ground under a point the cursor landed on, for things which are to stand on the ground
@@ -417,11 +423,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_clips::clip m_tutorial_clip;
 	// deletes what's selected: a road piece or point, a signal, an include of a scenery template, a model, tracks (Del)
 	void delete_selected();
-	void delete_model(TAnimModel *Model, bool const Joined);
+	void delete_model(TAnimModel *Model, bool const Joined) override;
 
 	// more models selected at once, in the surroundings: m_node is the one the gizmo is on, the others are in m_selection.
 	// Shift+LMB adds a model or takes it out; a model of a group stands for the whole group
 	std::vector<scene::basic_node *> m_selection;
+	std::vector<scene::basic_node *> m_touched; // what the step being taken back or done again has changed so far, without the nodes it deleted
 	std::vector<scene::basic_node *> selected_nodes() const; // m_node first
 	std::vector<scene::basic_node *> selection_with_groups() const; // and the other models of their groups
 	void select_node(scene::basic_node *Node, bool const Additive);
@@ -450,7 +457,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_contextopen{false};
 	glm::dvec3 m_contextpoint{0.0};
 	void render_context_menu();
-	// the card of the one selected element, opened by a click of the right mouse button while View > Context card on right click is
+	// the card of the one selected element, opened by a click of the right mouse button while View > Interface > Context card on right click is
 	// on (application/editormodecontext.cpp)
 	struct ContextCard
 	{
@@ -477,7 +484,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// focus camera smoothly on specified node
 	void start_focus(scene::basic_node *node, double duration = 0.6);
 	// the camera flown to look at a sphere of the world, from the side it views it from now
-	void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6);
+	void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6) override;
 
 	// drops the node straight down onto the nearest surface below (terrain or another object). its group goes along with it,
 	// unless Alone: then the node goes by itself. Joined: undone together with the change before
@@ -1078,7 +1085,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool orthophoto_settings_open() const;
 	// view menu: the top view, the lanes of the roads, the structure gauge, the environment
 	void render_view_menu();
-	// View > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
+	// View > Camera > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
 	// settings of the editor and handed to the camera
 	void render_camera_settings();
 	void apply_camera_settings();
@@ -1098,7 +1105,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void roadTools(std::vector<editor_tool_button> &Buttons);
 	void terrainTools(std::vector<editor_tool_button> &Buttons);
 	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
-	// the pages and the tools of the power lines (Ctrl+Shift+F7)
+	// the pages and the tools of the power lines (F8)
 	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
@@ -1402,6 +1409,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool terrain_model_fitted() const override;
 	// false, with the reason, when one of the paths can't be changed, its file not taking the changes back
 	static bool tracks_editable(std::span<TTrack *const> const Tracks, std::string &Reason);
+	// the oldest changes go, each of them whole, for no more than so many steps to stay; and for one about to be made to fit
+	void trim_history_to(std::size_t Most);
 	void trim_history();
 	void restore_track_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	// changes of the kept alignments and switches go into the last step of the history, made just before them
@@ -1509,9 +1518,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the event to add to the path, typed
 	TTrack const *m_track_events_for{nullptr};
 	std::array<char, 128> m_track_event{};
+	// the event of the list being renamed in place: its list and place in it, -1 for none, and the name typed
+	int m_track_event_edit_list{-1};
+	std::size_t m_track_event_edit_index{0};
+	std::array<char, 128> m_track_event_edit{};
+	std::string m_track_event_edit_name; // as it was when the rename started
+	bool m_track_event_edit_focus{false};
+	bool m_track_event_edit_bare{false}; // started in the menu of the right click, not in the window
 	int m_track_event_list{0};
 	std::string m_track_events_missing;
-	void render_path_events(TTrack &Track);
+	void render_path_events(TTrack &Track, bool const Bare = false);
 	std::string m_track_mode_notice;
 	struct route_design
 	{
@@ -3727,7 +3743,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_path_snapping(bool const geometry);
 	void render_path_geometry(TTrack *track, bool const geometry);
 	void path_events_changed(TTrack *track, editor_track::state const &before);
-	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before);
+	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const Bare, bool const editable_events, editor_track::state const &before);
 	struct turnout_view;
 	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
 	void render_standing_drive(TTrack &Switch, switch_drive const &drive);
@@ -3882,7 +3898,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int catenary_gantry_page(); // the gantries (1) or the semi-gantries (4), whichever was open last
 	void catenary_choose_page(int const Page);
 
-	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
+	// the power lines (energetyka, F8): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
 	std::shared_ptr<power_editor> m_power_editor;
 	bool m_power_open{false}; // the power lines are the field of work
 	bool m_geotools_open{false}; // the maps are
@@ -4595,8 +4611,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	std::size_t history_room(std::size_t Steps) override;
 	void history_join_since(std::size_t Before) override;
+	std::set<std::string, std::less<>> history_names() const override;
 	void add_model(TAnimModel &Model) override;
 	void push_models_snapshot(std::vector<TAnimModel *> const &Made) override;
+	void model_changes(TAnimModel &Model) override;
+	void model_added(TAnimModel &Model) override;
 	void remove_models(std::vector<TAnimModel *> const &Models) override;
 	void shape_naturally(heightmap::modifier &Modifier) const override;
 	std::unique_ptr<GoToWindow> goToWindow;

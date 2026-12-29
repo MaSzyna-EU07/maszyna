@@ -33,10 +33,20 @@ class CascadeSlice
 	// the middle of the cameras of the views added
 	glm::dvec3 Camera() const;
 
-	std::vector<glm::vec4> points; // corners of the views, around their cameras in the axes of the world
-	std::vector<glm::vec4> receivers;
+	// corners of the views, around their cameras in the axes of the world
+	std::vector<glm::vec4> const &Points() const
+	{
+		return points;
+	}
+	// and of the views the map is read for
+	std::vector<glm::vec4> const &Receivers() const
+	{
+		return receivers;
+	}
 
   private:
+	std::vector<glm::vec4> points;
+	std::vector<glm::vec4> receivers;
 	glm::dvec3 cameras{0.0};
 	std::size_t count{0};
 };
@@ -58,7 +68,7 @@ class SunCascades
 
 	// sets up the cascade drawn next. Sun: the direction of its light; Depth: from one end of the slice to the other, m; Mapsize: of
 	// the map, in texels. with area set (below) the map covers it, within the slice
-	View SetUp(CascadeSlice Slice, glm::vec3 const &Sun, float Depth, float Mapsize);
+	View SetUp(CascadeSlice const &Slice, glm::vec3 const &Sun, float Depth, float Mapsize);
 
 	// the cascades of a frame begin: each keeps its map (state.kept) unless it's Drawn()
 	void Begin(std::array<float, gl::MAX_CASCADES + 1> const &Splits);

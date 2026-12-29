@@ -956,6 +956,12 @@ bool physics::Vehicle::LoadFIZ_Text(std::string const &Text)
 bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 {
 	fizTables() = {};
+	// read again, a key left out keeps its value: the one of Power: and Engine:, not the one of the system it runs on
+	if (supplySystems.Base())
+	{
+		setSupplyValues(*supplySystems.Base());
+	}
+	supplySystems = {};
 
 	ConversionError = 0;
 
@@ -996,6 +1002,11 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		}
 		LoadFIZ_TableRow(inputline);
 	} // while line
+	if (supplySystems.Fitted() && EngineType != TEngineType::ElectricInductionMotor)
+	{
+		WriteLog("SupplySystem1: .. SupplySystem4: ignored: only a vehicle with EngineType=ElectricInductionMotor has them");
+		supplySystems = {};
+	}
 	loadFizCircuit(fizlines);
 	// Operacje na zebranych parametrach - przypisywanie do wlasciwych zmiennych i ustawianie
 	// zaleznosci
@@ -1394,6 +1405,29 @@ bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std:
 		fizlines.try_emplace("Blending", inputline);
 		LoadFIZ_Blending(inputline);
 		return true;
+	}
+
+	if (issection("EimEDLevel:", inputline))
+	{
+
+		reading.startBPT = false;
+		reading.LISTLINE = 0;
+		fizlines.try_emplace("EimEDLevel", inputline);
+		LoadFIZ_EimEDLevel(inputline);
+		return true;
+	}
+
+	for (auto number = 1; number <= 4; ++number)
+	{
+		if (auto const section{std::format("SupplySystem{}", number)}; issection(section + ":", inputline))
+		{
+
+			reading.startBPT = false;
+			reading.LISTLINE = 0;
+			fizlines.try_emplace(section, inputline);
+			LoadFIZ_SupplySystem(number, inputline);
+			return true;
+		}
 	}
 
 	if (issection("DCEMUED:", inputline))
