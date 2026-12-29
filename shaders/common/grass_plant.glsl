@@ -18,6 +18,7 @@
 // the chunk is drawn relative to its corner: x, z in metres from the corner, y the height as it is
 
 #include "weather_common.glsl"
+#include "snow.glsl"
 #include "snow_edge.glsl"
 
 layout(location = 0) out vec3 f_normal;
@@ -163,19 +164,34 @@ vec2 wind_sway(vec3 root, float phase, float time, vec2 scroll)
 	return grass_wind.xy * grass_wind.z * (0.15 + 0.45 * gust + 0.08 * flutter);
 }
 
-// how much of the snow on the open ground is to be taken off a plant standing at Root, m: all of it where the surface of the drifts
-// isn't drawn (the ground is only shaded white there); where it is, it hides the plants up to its own height, so only what it has sunk
-// by towards the edge of the maps
+// how much of the snow is to be taken off a plant standing at Root, m: all of it where the surface of the drifts isn't drawn (the
+// ground is only shaded white there); where it is, it hides the plants up to its own height, so only what it has sunk by towards the
+// edge of the maps
 float snow_over(vec3 root)
 {
-	float depth = snow_ground.x;
-	if ((depth <= 0.0) || (sky_model.y < 0.5))
-		return max(depth, 0.0);
+	float open = max(snow_ground.x, 0.0);
+	if ((open <= 0.0) || (false == snow_maps()))
+		return open;
 	// from the camera along the axes of the world, then in the axes of the maps
 	vec3 world = mat3(inv_view) * (modelview * vec4(root, 1.0)).xyz;
-	vec2 place = (mat3(sky_occlusion_frame) * world).xz;
-	float surface = depth * snow_edge(place);
-	return (surface > snow_least(place)) ? depth - surface : depth;
+	vec3 mapped = mat3(sky_occlusion_frame) * world;
+	vec2 place = mapped.xz;
+	// past the maps, and where they aren't worked out yet: as on the open flat ground
+	if (snow_edge(place) <= 0.0)
+		return open;
+	int side = int(sky_occlusion_params.y + 0.5);
+	ivec2 texel = ivec2(floor((place + sky_occlusion_origin.xy) * sky_occlusion_params.y / sky_occlusion_params.x));
+	vec4 cell = snow_cell(((texel % side) + side) % side);
+	if (cell.x < SNOW_NONE)
+		return open;
+	// under something with the snow on it (snow_coverage())
+	if (mapped.y + sky_occlusion_origin.z < cell.x - cell.y - 0.5)
+		return 0.0;
+	// the place of the noise as snow_surface.frag has it
+	vec2 stable = (mat3(world_frame) * world).xz + sky_occlusion_origin.xy;
+	float surface = cell.y * snow_edge(place);
+	bool drawn = (sky_model.y > 0.5) && (surface > snow_least(place)) && (cell.y >= snow_thin(snow_edge_noise(stable)));
+	return drawn ? cell.y - surface : cell.y;
 }
 
 void collapse()
