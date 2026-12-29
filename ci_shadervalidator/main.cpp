@@ -223,6 +223,7 @@ void set_features(bool const Enabled)
 	Global.gfx_skippipeline = !Enabled;
 	Global.gfx_extraeffects = Enabled;
 	Global.gfx_shadergamma = Enabled;
+	Global.gfxSimpleShading = !Enabled;
 }
 
 // a shader of the opengl renderer: compiled from the source as the game does it (with the features on and off, and the variant

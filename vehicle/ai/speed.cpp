@@ -458,6 +458,9 @@ TController::adjust_desired_speed_for_limits() {
      || occupied->Vel > 2.0 ) { // HACK: force timer reset if the load exchange is cancelled due to departure
         WaitingSet( ExchangeTime );
     }
+    if( ElapsedTime < busStopHoldEnd ) {
+        VelDesired = 0.0; // a bus in a bay, whatever lies ahead of it
+    }
     if( fStopTime < 0 ) {
         VelDesired = 0.0; // jak ma czekać, to nie ma jazdy
         cue_action( driver_hint::waitloadexchange );

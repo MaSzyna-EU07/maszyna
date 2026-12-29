@@ -189,7 +189,7 @@ void buildMast(Bars const &With, LatticePole const &Pole)
 {
 	auto const top{mastTop(Pole)};
 	// the body in stretches, from arm to arm
-	std::vector<double> heights{0.0, top};
+	std::vector heights{0.0, top};
 	for (auto const &phase : Pole.phases)
 	{
 		heights.push_back(Pole.hang + phase.up);

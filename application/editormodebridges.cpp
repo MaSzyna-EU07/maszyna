@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/functionref.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
+#include "utilities/Logs.h"
 
 #include <algorithm>
 #include <array>
@@ -304,6 +305,92 @@ bool clearOf(std::vector<MapImport::Bridge::Under> const &Ways, glm::dvec2 const
 	return std::ranges::none_of(Ways, [&Place](MapImport::Bridge::Under const &Way) { return geometry::distance_to_line(Place, Way.line) < 0.5 * Way.width + beside; });
 }
 
+// the places of the tracks about the bridges, which a deck lies under or over
+void addTracks(TerrainModelTool const &Terrain, std::vector<Box> const &Bridges, std::vector<Way> &Out)
+{
+	auto const usual{Terrain.UsualBed()};
+	std::vector<nmt_place> places;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
+			continue;
+		for (std::size_t path = 0; path < track->m_paths.size(); ++path)
+		{
+			Box box;
+			for (auto const &point : track->m_paths[path].points)
+				box.add({point.x, point.z});
+			if (reaches(box, Bridges))
+				Terrain.PathPlaces(track, path, pointStep, usual, 0.0, 0.3, places);
+		}
+	}
+	std::ranges::transform(places, std::back_inserter(Out), [](nmt_place const &Place) { return Way{{Place.position.x, Place.formation + underSurface, Place.position.z}, Place.half_width, true}; });
+}
+
+// a bridge to be put up
+struct Planned
+{
+	bridge_plan::Deck deck;
+	bridge_plan::Carries carries{bridge_plan::Carries::road};
+	glm::dvec3 at{0.0};
+	std::string name;
+	MapImport::Bridge const *source{nullptr};
+	std::vector<bridge_plan::GroundPoint> ground;
+};
+
+// the bridges of the order which can be put up and aren't there yet, their decks added to the ones there; the rest are counted in Result
+std::vector<Planned> plannedOf(std::vector<MapImport::Bridge> const &Bridges, std::vector<Way> const &Ways, function_ref<bool(glm::dvec2 const &, double &)> const Ground, std::vector<bridge_plan::Deck> &Decks,
+                               MapImport::BridgesMade &Result)
+{
+	std::vector<Planned> planned;
+	for (auto const &bridge : Bridges)
+	{
+		Planned plan{.carries = bridge.footbridge ? bridge_plan::Carries::path : bridge_plan::Carries::road};
+		if (bridge.line.size() < 2 || boxOf(bridge.line).low == boxOf(bridge.line).high)
+			continue;
+		auto deck{deckOf(bridge, Ways, Ground, plan.carries)};
+		if (false == deck.has_value() || deck->Length() < shortestBridge)
+		{
+			++Result.left;
+			continue;
+		}
+		plan.source = &bridge;
+		plan.at = deck->At(0.5 * deck->Length());
+		// made before
+		if (std::ranges::any_of(Decks, [&deck](bridge_plan::Deck const &Other) { return sameBridge(*deck, Other); }))
+		{
+			++Result.there;
+			continue;
+		}
+		plan.name = std::format("bridge_{:.0f}_{:.0f}", std::abs(plan.at.x), std::abs(plan.at.z));
+		plan.deck = std::move(*deck);
+		Decks.push_back(plan.deck);
+		planned.push_back(std::move(plan));
+	}
+	return planned;
+}
+
+// the width of a way a pier keeps from: a track is measured from its axis
+float halfOf(Way const &Of)
+{
+	return static_cast<float>(Of.rails ? 0.0 : Of.half);
+}
+
+// the outline of the deck, along the one side and back along the other
+std::vector<glm::dvec2> outlineOf(bridge_plan::Deck const &Deck)
+{
+	std::vector<glm::dvec2> outline;
+	for (auto const side : {-1.0, 1.0})
+		for (std::size_t i = 0; i < Deck.line.size(); ++i)
+		{
+			auto const index{side < 0.0 ? i : Deck.line.size() - 1 - i};
+			auto const &before{Deck.line[index == 0 ? 0 : index - 1]};
+			auto const &after{Deck.line[std::min(index + 1, Deck.line.size() - 1)]};
+			auto const way{glm::normalize(glm::dvec2{after.x - before.x, after.z - before.z})};
+			outline.push_back(glm::dvec2{Deck.line[index].x, Deck.line[index].z} + glm::dvec2{-way.y, way.x} * (side * Deck.half));
+		}
+	return outline;
+}
+
 } // namespace
 
 bridge_plan::Decks BridgeDecks()
@@ -388,17 +475,7 @@ std::vector<bridge_plan::GroundPoint> editor_mode::open_under_bridge(bridge_plan
 	std::ranges::copy_if(m_streamer.water(), std::back_inserter(waters), [&box, reach](heightmap::water_body const &Body) { return boxOf(Body.outline).meets(box, reach); });
 	std::vector<bridge_plan::GroundPoint> ground;
 	// no grass through the deck
-	std::vector<glm::dvec2> outline;
-	for (auto const side : {-1.0, 1.0})
-		for (std::size_t i = 0; i < Deck.line.size(); ++i)
-		{
-			auto const index{side < 0.0 ? i : Deck.line.size() - 1 - i};
-			auto const &before{Deck.line[index == 0 ? 0 : index - 1]};
-			auto const &after{Deck.line[std::min(index + 1, Deck.line.size() - 1)]};
-			auto const way{glm::normalize(glm::dvec2{after.x - before.x, after.z - before.z})};
-			outline.push_back(glm::dvec2{Deck.line[index].x, Deck.line[index].z} + glm::dvec2{-way.y, way.x} * (side * Deck.half));
-		}
-	m_streamer.grass(outline, 0, true);
+	m_streamer.grass(outlineOf(Deck), 0, true);
 	m_streamer.reshape(box.low - reach, box.high + reach, [&Deck, &All, &InTheWay, &waters, &ground, Thickness, WaterDepth](double const X, double const Z, float &Height) {
 		glm::dvec2 const place{X, Z};
 		auto const before{Height};
@@ -424,59 +501,10 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		boxes.push_back(boxOf(bridge.line));
 	std::vector<Way> ways;
 	addRoads(boxes, ways);
-	auto const usual{terrainModel->UsualBed()};
-	std::vector<nmt_place> places;
-	for (auto *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
-			continue;
-		for (std::size_t path = 0; path < track->m_paths.size(); ++path)
-		{
-			Box box;
-			for (auto const &point : track->m_paths[path].points)
-				box.add({point.x, point.z});
-			if (reaches(box, boxes))
-				terrainModel->PathPlaces(track, path, pointStep, usual, 0.0, 0.3, places);
-		}
-	}
-	std::ranges::transform(places, std::back_inserter(ways), [](nmt_place const &Place) { return Way{{Place.position.x, Place.formation + underSurface, Place.position.z}, Place.half_width, true}; });
+	addTracks(*terrainModel, boxes, ways);
 	auto const ground = [this](glm::dvec2 const &Place, double &Height) { return m_streamer.height_at(Place.x, Place.y, Height, true); };
-
-	struct Planned
-	{
-		bridge_plan::Deck deck;
-		bridge_plan::Carries carries{bridge_plan::Carries::road};
-		glm::dvec3 at{0.0};
-		std::string name;
-		MapImport::Bridge const *source{nullptr};
-		std::vector<bridge_plan::GroundPoint> ground;
-	};
-	std::vector<Planned> planned;
 	auto decks{BridgeDecks().All()};
-	for (auto const &bridge : Order.bridges)
-	{
-		Planned plan{.carries = bridge.footbridge ? bridge_plan::Carries::path : bridge_plan::Carries::road};
-		if (bridge.line.size() < 2 || boxOf(bridge.line).low == boxOf(bridge.line).high)
-			continue;
-		auto deck{deckOf(bridge, ways, ground, plan.carries)};
-		if (false == deck.has_value() || deck->Length() < shortestBridge)
-		{
-			++result.left;
-			continue;
-		}
-		plan.source = &bridge;
-		plan.at = deck->At(0.5 * deck->Length());
-		// made before
-		if (std::ranges::any_of(decks, [&deck](bridge_plan::Deck const &Other) { return sameBridge(*deck, Other); }))
-		{
-			++result.there;
-			continue;
-		}
-		plan.name = std::format("bridge_{:.0f}_{:.0f}", std::abs(plan.at.x), std::abs(plan.at.z));
-		plan.deck = std::move(*deck);
-		decks.push_back(plan.deck);
-		planned.push_back(std::move(plan));
-	}
+	auto planned{plannedOf(Order.bridges, ways, ground, decks, result)};
 	if (planned.empty())
 		return result;
 
@@ -486,7 +514,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 	track_points roads;
 	for (auto const &way : ways)
 		if (false == all.Carrying(way.at))
-			(way.rails ? rails : roads).add(way.at.x, way.at.z, static_cast<float>(way.rails ? 0.0 : way.half));
+			(way.rails ? rails : roads).add(way.at.x, way.at.z, halfOf(way));
 	auto const open = [&rails, &roads](glm::dvec2 const &Place) {
 		double constexpr fromRails{3.0};
 		double constexpr fromRoads{1.0};
@@ -495,7 +523,7 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 	track_points inTheWay;
 	for (auto const &way : ways)
 		if (all.InTheWay(way.at))
-			inTheWay.add(way.at.x, way.at.z, static_cast<float>(way.rails ? 0.0 : way.half));
+			inTheWay.add(way.at.x, way.at.z, halfOf(way));
 
 	// the models and the terrain are one step for Ctrl+Z
 	terrain_history_step();
@@ -529,14 +557,24 @@ MapImport::BridgesMade editor_mode::bridges_from_map(MapImport::Bridges const &O
 		site.open = [&open, &plan](glm::dvec2 const &Place) { return open(Place) && clearOf(plan.source->under, Place); };
 		crossing::result made;
 		made.mesh = bridge_plan::Build(site).mesh;
-		auto *model{roadTool->WriteStructure(folder, models, plan.name, plan.at, made)};
+		auto kept{true};
+		auto *model{roadTool->WriteStructure(folder, models, plan.name, plan.at, made, kept)};
 		if (model == nullptr)
 		{
 			++result.left;
 			continue;
 		}
-		std::ofstream file{folder + model->name().substr(std::string_view{"structure_"}.size()) + ".deck"};
+		auto const path{folder + model->name().substr(std::string_view{"structure_"}.size()) + ".deck"};
+		std::ofstream file{path};
 		bridge_plan::Write(file, {plan.deck, plan.ground}, plan.at);
+		file.close();
+		if (false == file.good())
+		{
+			ErrorLog("Editor: the deck of a bridge couldn't be written: " + path);
+			kept = false;
+		}
+		if (false == kept)
+			++result.unkept;
 		EditorSnapshot::array_copy copy;
 		copy.model = model;
 		copy.uuid = model->uuid;

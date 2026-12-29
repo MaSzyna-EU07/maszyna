@@ -417,6 +417,32 @@ existing data.
   position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
   Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
   without the key are driven as before. Needs: nothing.
+- **The buses driven by the AI stop in the bays.** They turn off the lane into each bay on their way, stand there for 60 s, with the
+  doors on that side open until 3 s before the end, and come back once there's a gap in the traffic. After 8 s without one the
+  vehicles behind slow down to 20 km/h until they're past the bus, and after 25 s they stop ahead of the bay and let the bus in.
+  They also stand while a bus let out is on its way back to the lane. The others pass a bus in the bay by without slowing down; one
+  whose rear sticks out of the bay stops them. A second bus stands behind the first and has its own 60 s once it's the first; one
+  there's no room for waits on the lane ahead of the bay, and the traffic behind it with it. A bus which was let out and doesn't go
+  for 10 s gives the lane back to the traffic, and is let out again after 30 s, then after twice as long each time, up to 10
+  minutes. A bus is a road vehicle with the new optional key `PublicTransport=Yes` in `Param.` of its `.fiz`; without the key, a
+  road vehicle for 15 passengers or more; with `PublicTransport=No` it passes the bays by. The key changes nothing in how the
+  vehicle drives. The paths into a bay and out of it are made by the game from the bay, they aren't saved, and they go away with the
+  bay. A bay can be closed to the buses in the panel ("The buses stop here", `:nostop` at the end of the entry). There's no way into
+  a bay which reaches over to the next piece of the road, lies on a piece which gains or loses lanes, is less than 2.5 m deep, has
+  less than 10 m to stop or to drive in or out, or comes less than 20 m of the lane after the one before. A lane with such a bay is
+  cut into several paths: only the part before the first bay keeps the name of the lane. A bus a person drives isn't led into the
+  bays, and one taken over in a bay is left to them: its doors aren't touched, and the lane isn't held for it as it stands there. It
+  takes its place in the bay, though: the buses there's no room for behind it wait on the lane until it goes, and the cars from a
+  spawn point behind them are taken off the road after 15 s, like any which stand for no reason. On its way out of the bay it stops
+  the traffic like any other bus, for as long as it's there. A vehicle nobody drives which is left in a bay takes its place the same
+  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. The time a bus has stood isn't kept
+  in a saved game, it starts anew. Notices: nobody with a scenery without bays. Needs: nothing; the key can be added to the buses in
+  the SVN at any time.
+- **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
+  roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
+  scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
+  saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
+  Notices: whoever saves a game with road traffic. Needs: nothing.
 - **A locomotive pushing wagons it isn't coupled to takes the command of the memory cell past them** (#1375,
   eu07/maszyna#643). With the orders `Loose_shunt` and `Bank` the command was left to the wagons, which are nearer to
   the cell but have nobody to carry it out. A train ahead with a driver keeps it as before, and so does any vehicle
@@ -877,6 +903,9 @@ existing data.
   their driver decides as before, but the consist moves at one speed from the sum of its forces in ticks of 0.2 s, without
   the forces of each vehicle, the couplers and the brakes. Their axles still pass every track, so track events and isolated
   sections see them as before; in the fidelity checks the trains reach their stations within seconds of the full physics.
+  A running consist without power goes by its forces: one whose driver has the engine off (the line breaker open),
+  and one whose raised pantographs have had no voltage for 10 s. Its brakes then use up the air its compressor doesn't give
+  back, so its driver stops it on the way as with `physics.lod 0`; it used to run on to the next signal at stop.
   Off in a network session, whatever eu07.ini says. The settings dump at the start of log.txt has the new line `physics.lod`.
   Not switchable, as it is a fix: an isolated section entered and left in one step no longer stays occupied for good (its
   free event waits in the queue behind its busy event).
@@ -925,7 +954,7 @@ existing data.
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
   all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
-  The format of the snapshots is of version 5. Older ones load as before, with a line in the log, and one of a newer version
+  The format of the snapshots is of version 6. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
   precipitation with the change under way, the snow, the state of the rails, the ice on the water and the tracks the trains
@@ -1436,6 +1465,22 @@ existing data.
   crossing are switched on together and stay together; before, those out of sight stood still and came back out of step.
   Lights blinking since the scenery was loaded, as the green of the automatic block signals, start each at another moment of
   the period instead of all at once. Notices: players, by the look only. Needs: nothing.
+- **A shorter light of the surfaces for weak cards** (`gfx.shading simple`, new; `full` by default, as before). Harder
+  edges of the shadows of the sun and no highlights on rough surfaces. It turns off what it can't draw: the reflections
+  of the scene, the contact shadows, the ambient occlusion in the light, the probe of the cab and the shadows of the
+  lamps and headlights. Notices: nobody who doesn't set it. Needs: nothing.
+- **Without the shadows of the sun the inside of a vehicle is in shadow** (`gfx.shadowmap.enabled no`, `yes` by default).
+  The sun lit cabs and interiors through the roof there; now they are as dark as under a roof, with `gfx.shading full` too.
+  Notices: players who have the shadows off. Needs: nothing.
+- **Without the environment map the reflections aren't brighter than the sky** (`gfx.envmap.enabled no`, `yes` by default).
+  They were the same grey by day and by night, so the windows of dark trains shone at night. Notices: players who have
+  the map off. Needs: nothing.
+- **Simplified models from afar** (`gfx.models.simplify`, new, off by default). With a value above 0 the models of `.e3d` and
+  `.t3d` get up to four simplified levels of their meshes as they load (meshoptimizer), and are drawn, in the shadows too,
+  with the coarsest one which lies at most that many pixels from the full mesh. For slow graphics cards: 1 is meant not to
+  be seen, 2 and more trades the look for the frame rate. The levels take memory and a little of the loading time. The
+  models of EU07M, the skinned ones and the trees of TreeGenX are drawn as before. Notices: nobody till it's turned on.
+  Needs: nothing.
 - **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
   flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
   `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead
@@ -1569,6 +1614,33 @@ existing data.
 
 ## Editor
 
+- **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
+  left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
+  the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and
+  the line along the edge is dashed there. The editor keeps a bay 15 m from a junction and clear of other bays and of other roads
+  with their sidewalks, and puts the shelter behind the sidewalk; a bay longer than the piece goes on along the pieces next to it. A new bay is made
+  shorter to fit on a short piece where it can, as the buses stop only in a bay which lies on one piece (see AI). A bay can have a shelter: `miejskie/wiata_szyby`,
+  `miejskie/wiata_blaszana` or any other model, put in as an ordinary model of the scenery; it goes with
+  the bay when that is changed or removed, not when the points of the road are moved. A junction put in later cuts a bay off
+  where it cuts the road, and a shelter whose bay it takes out stays. Pedestrian and level crossings and bridges are as wide as
+  the lanes, also along a bay. Notices: authors who add a bay; a scenery with one shows no bay in an older release, which
+  logs two unknown properties for each. Needs: nothing, the models are in the game data.
+- **Undo and redo of models.** A model put back by them keeps its identifier and layer, and is in the scene hierarchy again; also one
+  added, taken back and added again. Undo and redo refuse to change the paths of the buses under vehicles. Notices: authors. Needs:
+  nothing.
+- **Bridges carrying a road.** In F4 Roads a selected piece has a section "Bridges", under "Structures and equipment" with the
+  signs, the bus bays and the barriers. A bridge is put where a road or a track goes under the piece, or where the piece is the
+  highest over the ground: a concrete slab or steel girders, on abutments with wings and on columns between the spans, with a
+  railing or a wall. The abutments, their wings and the columns keep 3 m from the axis of a track and 1 m from the sidewalk or the
+  shoulder of a road, and the panel gives the clearance over each road and track and warns of a support which is too close. There's no bank along a bridge, and the terrain shaped to the road is let go of under it. Bridges of
+  two pieces which meet are one bridge. The supports are square to the road also where it's crossed at an angle, and they go down to
+  the ground as it was when the bridge was last changed. The traffic doesn't take notice of a bridge. Notices: authors who add
+  one; an older release shows the road without it and logs two unknown properties for each. Needs: nothing.
+- **Road signs beside a road.** The section "Road signs" of the same panel lists the signs which are in the game data
+  (`textures/znaki`, `models/znaki`) and puts one past the sidewalk, the shoulder and the barrier, facing the traffic of its side. A
+  sign is an ordinary model of the scenery, so older releases show it too, and it stays where it is when the road is moved. The
+  traffic doesn't go by the signs, only by the speed limits and the junctions set in the roads. Notices: authors who add one.
+  Needs: nothing, the signs are in the game data.
 - **The menus of the editor are put in order: what is about the looks is in the View menu, and the windows of the right column
   can be closed.** The View menu has five submenus: Camera (the top view, its speed, the keys which move it, the cursor drawn
   into the picture), Show (what is drawn over the scenery: the names and the colours of the tracks, the lanes, the gauge, the
@@ -1834,6 +1906,9 @@ All optional; without the key everything is as before. The data files are in the
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
 | `.fiz` Cntrl `UniCtrlEmergency` (`BrakePipe` or `Blending`), with `EIMCtrlType=3` | The first row of the `UCList` is an emergency brake position: all of the braking at once. `BrakePipe` vents the brake pipe. `Blending` (only driven from a vehicle with `EngineType=ElectricInductionMotor`, elsewhere taken as `BrakePipe`, with a line in the log if the vehicle has another engine) leaves it charged, and the blended brakes of the consist give the most friction braking at the load, over `MED_amax`, without the motors unless `abed` is set. With no position without power above it, or with another `EIMCtrlType`, the key is ignored, with a line in the log. The AI stays above it when it brakes with the controller (`IntegratedLocBrake=Yes`) and when it takes the power off, of a diesel or from a car without an engine; it doesn't drive an electric vehicle with `EIMCtrlType=3`, as before. Nothing changes without the key, `EIMCtrlMainEmergency` of the Elf's controller included. See `docs/ed74-physics.md`. | The ED74 (`docs/ed74_v1`), when there is a model of it. | feat/ed74-physics |
 | `.fiz` Engine `TrainPmax` (kW, default 0: no limit) | The most power the vehicles with induction motors coupled in multiple take from the line together, their auxiliaries among it, shared by the power of their working inverters. A vehicle on its genset is outside it. See `docs/ed74-physics.md`. | The ED74: `4000`. | feat/ed74-physics |
+| `.scn` `node ... road`: `busbay <side>:<at>:<start>:<length>:<end>:<depth>:<gap>:<shelter>[:nostop]` | A bay for the buses beside the road, can be repeated, see `world/RoadBusBay.h`. The editor writes it. | None. | |
+| `.scn` `node ... road`: `bridge ...` | A bridge carrying the road, can be repeated, see `world/RoadBridge.h`. The editor writes it. | None. | |
+| `.fiz` `Param.` `PublicTransport=Yes/No` | Whether the AI driver of a road vehicle stops in the bays for the buses. Without it: yes for one with room for 15 passengers or more. | The buses, where the number of passengers doesn't tell. | |
 | `.fiz` Engine `PhRes` (kW), `RecupOff=Yes`, `RecupVMax` (V) | The power of the braking resistors of induction motors apart from `Ph`, no recuperation, and the voltage up to which the line takes the energy, see Physics and scenery. | BR 189, and other vehicles whose resistors are weaker than their recuperation. | feat/br189-physics |
 | `.fiz` Engine `ResistorFansByCurrent=Yes`; Param `MredWeight=No` | The fans of the braking resistors by the current of the resistors over `Imaxrpc`; the rotating masses left out of the weight. | BR 189. | feat/br189-physics |
 | `.fiz` `EimEDLevel:` `G`, `P`, `R` (kN) | The most force of the electrodynamic brake of induction motors by the setting of the delays; a setting without its key has `Fh`. | BR 189 (125, 125, 150). | feat/br189-physics |

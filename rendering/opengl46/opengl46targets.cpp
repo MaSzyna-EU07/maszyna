@@ -116,6 +116,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp) const
 	model_ubo->bind_uniform();
 	scene_ubo->bind_uniform();
 	light_ssbo->bind_base();
+	light_header_ubo->bind_uniform();
 	m_sky.bind();
 	m_weather.bind();
 	m_exposure.bind();

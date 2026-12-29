@@ -77,10 +77,10 @@ TEST_CASE("celestial: the moon is dimmed low over the horizon, its photographed 
 	gfx::CelestialBodies bodies{upright, false, true};
 	gl::model_ubs model{};
 	bodies.SetSun(sun, glm::vec3{1.f}, glm::vec3{0.f}, model);
-	auto const sunbody{bodies.body};
+	auto const sunbody{bodies.Body()};
 	bodies.SetMoon(sun, moon, true, model);
 	auto const high{model.param[0]};
-	CHECK(bodies.body != sunbody);
+	CHECK(bodies.Body() != sunbody);
 	CHECK(high.a == 1.f); // the stars behind it hidden in the night
 	moon.elevation = 2.f;
 	bodies.SetMoon(sun, moon, true, model);
@@ -89,7 +89,7 @@ TEST_CASE("celestial: the moon is dimmed low over the horizon, its photographed 
 	bodies.SetSun(sun, glm::vec3{1.f}, glm::vec3{0.f}, model);
 	moon.phase = 50.f;
 	bodies.SetMoon(sun, moon, true, model);
-	CHECK(bodies.body == sunbody);
+	CHECK(bodies.Body() == sunbody);
 	CHECK(model.param[2].w == 0.f);
 }
 

@@ -50,8 +50,12 @@ void addList(std::string_view list, std::set<std::string, std::less<>> &words) {
 std::set<std::string, std::less<>> const &typeWords(bool const nodes) {
 	static auto const read{[](bool const ofNodes) {
 		std::set<std::string, std::less<>> words;
-		for (auto const *const type : world_source_record::Types())
-			addList(ofNodes ? type->node : (type->node.empty() ? type->keyword : std::string_view{}), words);
+		for (auto const *const type : world_source_record::Types()) {
+			if (ofNodes)
+				addList(type->node, words);
+			else if (type->node.empty())
+				addList(type->keyword, words);
+		}
 		if (false == ofNodes)
 			words.insert({"node", "include"});
 		return words;

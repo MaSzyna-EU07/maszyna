@@ -1,0 +1,86 @@
+{
+  "description": "The traffic beside a bay for the buses (world/RoadBusStop.h): the bus gets no gap to come back to the lane, so after 8 s the cars ahead of the bay are slowed down to 20 km/h. The car under test passes the bay slowed down and drives on at the speed of the road, with another bay ahead of it: the order to slow down ends at the bay it's of. It's measured before the bus ahead slows down for that bay.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bus_bay_slowed.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road1:f1 1500 40",
+      "node -1 0 bus_{{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 690 40",
+      "node -1 0 car0_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 650 40",
+      "node -1 0 car1_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 610 40",
+      "node -1 0 car2_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 570 40",
+      "node -1 0 car3_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 530 40",
+      "node -1 0 car4_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 490 40",
+      "node -1 0 car5_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 450 40",
+      "node -1 0 car6_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 410 40",
+      "node -1 0 car7_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 370 40",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 330 40",
+      "node -1 0 car9_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 290 40",
+      "node -1 0 car10_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 250 40",
+      "node -1 0 car11_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 210 40",
+      "node -1 0 car12_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 170 40",
+      "node -1 0 car13_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 130 40",
+      "node -1 0 car14_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 90 40",
+      "node -1 0 car15_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "duration": 170,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "max_speed",
+      "limit": 20,
+      "from_distance": 1256,
+      "until_distance": 1272
+    },
+    {
+      "type": "keeps_moving",
+      "moving_speed": 20,
+      "min_speed": 30,
+      "from_distance": 1440,
+      "until_distance": 1540
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailed"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "collided"
+    }
+  ]
+}

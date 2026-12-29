@@ -245,6 +245,22 @@ TTrack *nearest_lane(glm::dvec3 const &Point, double const Reach, double &Statio
 			result = lane;
 			Station = curve.station(t);
 		}
+		// where the buses turn off into a bay the lane is a fork, which nothing can be put on: that's the end of the lane before it
+		for (auto *fork : road->links())
+		{
+			if (fork == nullptr || fork->m_busroute == 0 || fork->trPrev == nullptr || out_of_reach(fork->m_paths.front(), Point, Reach))
+			{
+				continue;
+			}
+			path_curve const curve{fork->m_paths.front()};
+			double distance{0.0};
+			if (auto const t{curve.nearest(Point, distance)}; distance < best && std::abs(height_over(curve.point(t), Point)) <= 3.0)
+			{
+				best = distance;
+				result = fork->trPrev;
+				Station = path_curve{result->m_paths.front()}.length();
+			}
+		}
 	}
 	return result;
 }
@@ -288,6 +304,12 @@ lane_place back_along(lane_place Place, double const Distance)
 		}
 		// it's on the piece before this one, if there's any
 		auto *previous{lane_before(*Place.lane)};
+		if (auto const *fork{Place.lane->trPrev}; previous == nullptr && fork != nullptr && fork->m_busroute != 0 && fork->trPrev != nullptr && false == fork->trPrev->m_paths.empty())
+		{
+			// the lane forks into a bay for the buses: the vehicles stop ahead of the fork, whichever way they go
+			remaining = std::max(Place.station, remaining - fork->Length());
+			previous = fork->trPrev;
+		}
 		if (previous == nullptr)
 		{
 			Place.station = 0.0;
@@ -736,10 +758,20 @@ void roadpoint_node::bind_stops()
 		// NOTE: on such a piece a lane is a string of paths, and may fork; the vehicles are stopped ahead of all that
 		ErrorLog("Bad road point: crossing \"" + m_name + "\" lies on a piece of road which gains or loses lanes, the vehicles are stopped before that piece");
 	}
+	auto const add_stop = [this](TTrack *Lane, path_curve const &Curve, double const Station, float const Width) {
+		auto const t{Curve.parameter(Station)};
+		stop_data stop;
+		stop.track = Lane;
+		stop.position = Curve.point(t);
+		stop.direction = Curve.direction(t);
+		stop.width = Width;
+		m_stops.emplace_back(stop);
+	};
 	for (std::size_t idx = 0; idx < layout.lanes.size(); ++idx)
 	{
-		// the path the traffic of the lane gets on the piece by; on a piece which keeps its lanes it's the lane itself
-		auto *lane{crossed->lane_track(idx, idx >= static_cast<std::size_t>(layout.backward) ? 0 : 1)};
+		// the path the traffic of the lane gets on the piece by; on a piece which keeps its lanes it's the lane itself,
+		// or the part of it past the bays for the buses ahead of the crossing
+		auto *lane{crossed->lane_track_before(idx, where)};
 		if (lane == nullptr || lane->m_paths.empty())
 		{
 			continue;
@@ -748,13 +780,26 @@ void roadpoint_node::bind_stops()
 		double distance{0.0};
 		path_curve const curve{lane->m_paths.front()};
 		auto const place{back_along({lane, curve, curve.station(curve.nearest(m_state.position, distance))}, m_state.clearance)};
-		auto const t{place.curve.parameter(place.station)};
-		stop_data stop;
-		stop.track = place.lane;
-		stop.position = place.curve.point(t);
-		stop.direction = place.curve.direction(t);
-		stop.width = (idx < crossed->definition().lanes.size() ? crossed->definition().lanes[idx].width : crossed->definition().lanewidth);
-		m_stops.emplace_back(stop);
+		auto const width{idx < layout.lanes.size() ? layout.lanes[idx].width : layout.lanewidth};
+		add_stop(place.lane, place.curve, place.station, width);
+		// the buses in a bay beside that place don't come by it
+		auto const *owner{dynamic_cast<road_node const *>(place.lane->m_road)};
+		auto const [stand, out]{owner != nullptr ? owner->bay_tracks(place.lane) : std::array<TTrack *, 2>{}};
+		if (stand == nullptr || out == nullptr)
+		{
+			continue;
+		}
+		auto const across{place.curve.point(place.curve.parameter(place.station))};
+		path_curve const outcurve{out->m_paths.front()};
+		if (auto const station{outcurve.station(outcurve.nearest(across, distance))}; station > 0.1)
+		{
+			add_stop(out, outcurve, station, width);
+		}
+		else
+		{
+			path_curve const standcurve{stand->m_paths.front()};
+			add_stop(stand, standcurve, standcurve.station(standcurve.nearest(across, distance)), width);
+		}
 	}
 }
 
@@ -1113,7 +1158,7 @@ void roadpoint_node::update_spawn(double const Deltatime)
 }
 
 // vehicles of the point which got stuck are taken off the road, to wait for their next turn: the ones standing still
-// for too long, unless it's a closed level crossing they wait at, and the ones which started to go backwards
+// for too long, unless it's a closed level crossing or a bus in its bay they wait at, and the ones which started to go backwards
 void roadpoint_node::take_stuck(double const Deltatime)
 {
 	for (auto &entry : m_pool)
@@ -1128,7 +1173,7 @@ void roadpoint_node::take_stuck(double const Deltatime)
 		auto const speed{vehicle->physics->V()};
 		// forward is the way it went when it was put on the road
 		auto const backwards{speed * entry.velocity < 0.0 && std::abs(speed) > reverse_speed};
-		if (std::abs(speed) > stuck_speed || simulation::Roadpoints.holds(*vehicle))
+		if (std::abs(speed) > stuck_speed || simulation::Roadpoints.holds(*vehicle) || simulation::Roads.busstop_holds(*vehicle))
 		{
 			entry.standing = 0.0;
 		}

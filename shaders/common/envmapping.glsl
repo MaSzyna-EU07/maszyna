@@ -29,7 +29,8 @@ vec3 envmap_sample_lod(vec3 direction, float lod)
 	}
 	else
 	{
-		return vec3(0.5);
+		// a plain grey by day, no brighter than the light of the sky: the windows of a dark train don't shine at night
+		return min(vec3(0.5), ambient);
 	}
 }
 
@@ -41,7 +42,7 @@ vec3 envmap_sample_rough(vec3 direction, float roughness)
 	vec3 boxcolor = envmap_sample_lod(direction, roughness * MAX_REFLECTION_LOD);
 	if (ENVMAP_ENABLED)
 	{
-		if (env_ggx == 0U || roughness <= ENVMAP_GGX_ROUGHNESS_MIN)
+		if (SIMPLE_SHADING || env_ggx == 0U || roughness <= ENVMAP_GGX_ROUGHNESS_MIN)
 			return boxcolor;
 		float level = (roughness - ENVMAP_GGX_ROUGHNESS_MIN) / (1.0 - ENVMAP_GGX_ROUGHNESS_MIN) * float(ENVMAP_GGX_LEVELS - 1U);
 		vec3 ggxcolor = textureLod(envmap_ggx, direction, level).rgb;

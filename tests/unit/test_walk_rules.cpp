@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 #include <random>
 #include <string>
 #include <vector>
@@ -111,7 +112,8 @@ namespace {
 enum class pass_kind { colour, shadow, reflection };
 
 gfx::InstanceLimits limits_of(pass_kind const Kind, float const Drawrange) {
-	return {.reflections = Kind == pass_kind::reflection, .lightpoints = Kind == pass_kind::colour, .viewer = {600000.0, 10.0, -300000.0}, .drawrange = Drawrange, .castersize = Kind == pass_kind::shadow ? 0.25f : 0.f};
+	using enum pass_kind;
+	return {.reflections = Kind == reflection, .lightpoints = Kind == colour, .viewer = {600000.0, 10.0, -300000.0}, .drawrange = Drawrange, .castersize = Kind == shadow ? 0.25f : 0.f};
 }
 
 // an instance as the tests of a pass take it
@@ -130,7 +132,7 @@ int farthest(gfx::InstanceLimits const &Limits, instance_kind const &Kind) {
 	int within{0};
 	int beyond{1 << 22};
 	while (beyond - within > 1) {
-		auto const middle{(within + beyond) / 2};
+		auto const middle{std::midpoint(within, beyond)};
 		(drawn(Limits, Kind, middle) ? within : beyond) = middle;
 	}
 	return within > 0 ? within : -1;
@@ -208,7 +210,8 @@ TEST_CASE("walk rules: a bucket left out holds no instance which would be drawn"
 		for (auto const zoom : {1.f, 4.f}) {
 			test::setting const distancefactor{Global.fDistanceFactor, factor};
 			test::setting const zoomfactor{Global.ZoomFactor, zoom};
-			for (auto const pass : {pass_kind::colour, pass_kind::shadow, pass_kind::reflection}) {
+			using enum pass_kind;
+			for (auto const pass : {colour, shadow, reflection}) {
 				for (int run = 0; run < 300; ++run) {
 					auto const limits{limits_of(pass, static_cast<float>(number(200.0, 3000.0)))};
 					auto const origin{limits.viewer + glm::dvec3{std::pow(10.0, number(0.0, 4.5)), number(-50.0, 50.0), 0.0}};

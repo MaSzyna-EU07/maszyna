@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 
+#include "application/editormoderoad.h"
 #include "application/editormodeselftest.h"
 
 editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &command, std::istringstream &words)
@@ -59,7 +60,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 	for (auto *tool : m_tools)
 		if (auto const result{tool->selftest(command, words)}; result != unhandled)
 			return result;
-	return unhandled;
+	return roadTool->selftest(command, words);
 }
 
 // the script is a text file, one action a line:
@@ -93,6 +94,13 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        pick=<x>,<y>,<z> (a point of the scene picked as the reference point), go (0, 1)
 //   selectinclude <x> <z>                the include placed nearest the point
 //   includeparam <index> <value>         a parameter of the selected include set as its field sets it; logs the models shown
+//   busbay <x> <y> <z> <left|right|remove|at <m>|length <m>|depth <m>|shelter <model|none>|rename <name>|stop|nostop|status>   the road under the
+//                                        point picked, a bay for the buses added on that side, or the last one of it changed, or its
+//                                        shelter given another name; logs the bays with the models of their shelters
+//   roadbridge <x> <y> <z> <add|remove|fit|from <m>|to <m>|spans <n>|depth <m>|girders <0|1>|rails <0..2>|status>   the road under the
+//                                        point picked, a bridge added to it, or the first one of it changed; logs the bridges
+//   roadsign <x> <y> <z> <left <code> <m>|right <code> <m>|code <code>|at <m>|over|turn|remove|status>   the road under the point picked,
+//                                        a sign put beside it, or the first one of it changed; logs the signs of the road
 //   addmodel <x> <z>                     the model instance nearest the point added to the selection, or taken out (Shift+LMB)
 //   selection                            logs the selected models, with the models of their groups
 //   moveselection <x> <y> <z>            the selection moved by the offset, as the gizmo moves it

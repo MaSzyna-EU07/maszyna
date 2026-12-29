@@ -133,6 +133,8 @@ enum class residency : std::uint8_t {
 };
 
 void calculate_tangents( vertex_array &vertices, index_array const &indices, int const type );
+// for each of the first Count vertices the next one at exactly the same place, -1 past the last one and for a place which isn't a number
+std::vector<int> vertices_at_same_place( vertex_array const &Vertices, std::size_t Count );
 void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_array &Userdata, float tolerancescale = 1.0f );
 
 // generic geometry bank class, allows storage, update and drawing of geometry chunks
