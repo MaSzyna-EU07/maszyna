@@ -359,6 +359,7 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
                 - luminance,
                 0.f, 1.f ) );
         // the sun coming in through the windows bounces around the interior
+        auto const around{model_ubs.cab_interior};
         model_ubs.cab_interior = 2.f;
         Render( Dynamic->mdLowPolyInt, Dynamic->Material(), Squaredistance );
         // HACK: if the model has low poly interior, we presume the load is placed inside and also affected by reduced light level
@@ -366,7 +367,7 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
             // renderowanie nieprzezroczystego ładunku
             Render( Dynamic->mdLoad, Dynamic->Material(), Squaredistance, { 0.f, Dynamic->LoadOffset, 0.f }, {} );
         }
-        model_ubs.cab_interior = 0.f;
+        model_ubs.cab_interior = around;
         walk_sunlight( gfx::vehicle_shade( Dynamic ) > 0.f ? gfx::vehicle_shade( Dynamic ) : 1.f );
     }
     else {
@@ -374,7 +375,9 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
         // HACK: some models have windows included as part of the main model instead of lowpoly
         if( Dynamic->mdModel ) {
             // main model
+            model_ubs.cab_interior = gl::model_ubs::VEHICLE_OUTSIDE;
             Render_Alpha( Dynamic->mdModel, Dynamic->Material(), Squaredistance );
+            model_ubs.cab_interior = 0.f;
         }
     }
 
@@ -2144,6 +2147,7 @@ void scene_walk::renderVehicleColour(TDynamicObject *Dynamic, float const Square
     }
 
 	// render
+	model_ubs.cab_interior = gl::model_ubs::VEHICLE_OUTSIDE;
     if( Dynamic->mdLowPolyInt ) {
         // low poly interior
         Render_lowpoly( Dynamic, Squaredistance, false );
@@ -2168,6 +2172,7 @@ void scene_walk::renderVehicleColour(TDynamicObject *Dynamic, float const Square
     Render_coupler_adapter( Dynamic, Squaredistance, VehicleEnd::rear );
 
     // post-render cleanup
+	model_ubs.cab_interior = 0.f;
 	if (gfx::vehicle_shade(Dynamic) > 0.0f)
 	{
 		// restore regular light level
@@ -3723,8 +3728,8 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
         // low poly interior
         model_ubs.cab_interior = 2.f;
         Render_Alpha( Dynamic->mdLowPolyInt, Dynamic->Material(), squaredistance );
-        model_ubs.cab_interior = 0.f;
     }
+    model_ubs.cab_interior = gl::model_ubs::VEHICLE_OUTSIDE;
     if( Dynamic->mdModel ) {
         // main model
         Render_Alpha( Dynamic->mdModel, Dynamic->Material(), squaredistance );
@@ -3742,6 +3747,7 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
     }
 
 	// post-render cleanup
+	model_ubs.cab_interior = 0.f;
 	if (gfx::vehicle_shade(Dynamic) > 0.0f)
 	{
 		// restore regular light level

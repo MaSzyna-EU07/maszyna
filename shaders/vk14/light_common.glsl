@@ -1042,6 +1042,12 @@ float snow_foliage = -1.0;
 
 #include "snow.glsl"
 
+// the outside of a vehicle (gl::model_ubs::VEHICLE_OUTSIDE), which holds no snow
+bool on_vehicle()
+{
+    return cab_interior < -1.5;
+}
+
 // the snow over the surface of the fragment: its colour, normal (view space) and gloss. how much of it covers the surface, 0..1
 float apply_snow(inout vec3 fragnormal, inout vec3 texturecolor, inout float reflectivity, inout float specularity)
 {
@@ -1105,7 +1111,7 @@ void apply_wet(vec3 fragnormal, float snow, inout vec3 texturecolor, inout float
 void snow_foliage_from(sampler2D tex, vec2 uv)
 {
 #ifndef NO_SNOW
-    if ((cab_interior > 0.5) || (false == snow_present()))
+    if ((cab_interior > 0.5) || on_vehicle() || (false == snow_present()))
         return;
     mat3 toworld = mat3(inv_view);
     vec3 world = toworld * f_pos.xyz;
@@ -1155,10 +1161,10 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     // the snow and the water change the glossiness: they get the roughness of the material as one
     glossiness = snow_glossiness(pbr_roughness);
 #endif
-    // not inside the cabs and the interiors of the vehicles, under their roofs
+    // not inside the cabs and the interiors of the vehicles, under their roofs, nor on their outside
     // a sunless surface takes none, but the leaves of the trees drawn so (no sun on their crossed planes), never in a cab
     float snowcover = 0.0;
-    if (((false == sunless) || (snow_foliage > 0.0)) && snow_receiver && (cab_interior < 0.5) && snow_present())
+    if (((false == sunless) || (snow_foliage > 0.0)) && snow_receiver && (cab_interior < 0.5) && (false == on_vehicle()) && snow_present())
         snowcover = apply_snow(fragnormal, texturecolor, reflectivity, specularity);
     // the water and the ice on the surfaces in the open: the ones the snow is laid on (not the water, the glass, the drifts)
     if ((false == sunless) && snow_receiver && (cab_interior < 0.5) && (surface_state.x + surface_state.y > 0.01))
