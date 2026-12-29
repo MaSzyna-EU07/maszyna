@@ -491,7 +491,7 @@ public:
         bool recordkeepsmall { false }; // a visible record has instance_keep_small: the bucket isn't left out for its size
         unsigned int recordsversion { 0 };
         // the frame the light states of the instances of a model with lights were last put in the records (gfx.instancedlights).
-        // written under the lock of the walks (gfx::walk_sync), read without it by the walkers to tell whether to take it
+        // written last, with the model held (gfx::walk_sync::model_hold), read without it by the walkers to tell whether to take it
         std::atomic<unsigned int> lightsframe { 0 };
         // place of the records in the record buffer of the gpu culling: first record, room, and the generation of
         // the buffer it is good for. gpustale: the records changed since they were sent

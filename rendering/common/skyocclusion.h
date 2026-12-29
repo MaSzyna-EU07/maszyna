@@ -247,6 +247,7 @@ class sky_occlusion
 		std::uint64_t signature{0};
 		bool regather{false}; // the scenery of the tile changed: gathered again, the old result kept until the new one comes
 		bool occludes{false}; // tile_result::occludes of what the maps hold
+		bool stale{false}; // the maps still hold the tile the slot had before (clear_stale())
 	};
 
 	void start(int const Level);
@@ -258,6 +259,7 @@ class sky_occlusion
 	bool prepare(scene::basic_region const *Region, glm::dvec3 const &Camera);
 	void take_results();
 	int move_square();
+	void clear_stale();
 	bool follow_keylight(glm::vec3 const &Keylight);
 	void gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs, bool const Jumped);
 	void check_signatures(scene::basic_region *Region);

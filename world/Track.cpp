@@ -280,13 +280,15 @@ void TIsolated::Modify(int i, TDynamicObject *o)
 
 // tworzenie nowego odcinka ruchu
 TTrack::TTrack( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {
-
-    track_rails::forget();
+    // what's kept of the rails around goes once the track comes into the scenery with its rails (scene::basic_cell::insert())
 }
 
 TTrack::~TTrack()
 { // likwidacja odcinka
-    track_rails::forget();
+    // nothing is kept of a road or a river, but for the blades of a switch: they come and go with the scenery streamed
+    if( ( iCategoryFlag & 15 ) == 1 || eType == tt_Switch ) {
+        track_rails::forget();
+    }
 }
 
 void TTrack::Init()

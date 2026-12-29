@@ -1853,7 +1853,7 @@ void
 debug_panel::update_section_scenario( std::vector<text_line> &Output ) const {
 
     // the vehicles with the physics on, by the count of vehicle_table::update(), which the debug text of the renderer shows too
-    auto const &counts { Timer::subsystem.vehicleslast };
+    auto const &counts { Timer::subsystem.watch_vehicles() };
     std::string textline { std::format(
         "vehicles: {:.2f} msec (AI: {:.2f} msec) events: {:.2f} msec update total: {:.2f} msec\nvehicles active: {} of {} enabled",
         Timer::subsystem.sim_dynamics.average(), Timer::subsystem.vehicles_ai.average(), Timer::subsystem.sim_events.average(),

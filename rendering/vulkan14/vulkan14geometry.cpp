@@ -163,6 +163,33 @@ void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::positi
 	}
 }
 
+void vulkan14_geometrybank::reserve_build(std::vector<gfx::basic_vertex> &Vertices, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata,
+                                          std::vector<gfx::basic_index> &Indices) const
+{
+	// one more of each for a line loop closed (gpu_vertices())
+	auto vertices{m_chunks.size()};
+	auto indices{m_chunks.size()};
+	for (auto const &chunk : m_chunks)
+	{
+		vertices += (m_compact ? chunk.positions.size() : chunk.vertices.size());
+		indices += chunk.indices.size();
+	}
+	Userdata.reserve(vertices);
+	if (indices > m_chunks.size())
+	{
+		Indices.reserve(indices);
+	}
+	if (m_compact)
+	{
+		Positions.reserve(vertices);
+		Attributes.reserve(vertices);
+	}
+	else
+	{
+		Vertices.reserve(vertices);
+	}
+}
+
 bool vulkan14_geometrybank::build()
 {
 	// there was no memory for the buffers a moment ago: tried again after a while, not by every draw of every chunk of the bank
@@ -187,6 +214,7 @@ bool vulkan14_geometrybank::build()
 	gfx::compact_array attributes;
 	std::vector<gfx::vertex_userdata> userdata;
 	std::vector<gfx::basic_index> indices;
+	reserve_build(vertices, positions, attributes, userdata, indices);
 	m_places.resize(m_chunks.size());
 	for (std::size_t i = 0; i < m_chunks.size(); ++i)
 	{
