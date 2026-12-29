@@ -292,8 +292,9 @@ struct torn_train {
 
 	torn_train() {
 		using enum VehicleEnd;
-		join(first, rear, second, front, Coupling::coupler | Coupling::brakeHose);
-		join(second, rear, third, front, Coupling::coupler | Coupling::brakeHose);
+		using enum Coupling;
+		join(first, rear, second, front, coupler | brakeHose);
+		join(second, rear, third, front, coupler | brakeHose);
 		second->damage_coupler(front);
 		second->damage_coupler(rear);
 		REQUIRE(second->Couplers[front].broken);

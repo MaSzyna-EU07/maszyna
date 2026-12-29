@@ -90,7 +90,7 @@ void gfx::TurnPrecipitation(double &Rotation)
 	}
 	// tilt the precipitation cone against the velocity vector for crude motion blur
 	// include current wind vector while at it
-	if (auto const velocity{world_geometry::to_local(Global.pCamera.Pos, simulation::Environment.precipitation().m_cameramove * -1.0) + glm::dvec3{simulation::Environment.wind()} * 0.5}; glm::length2(velocity) > 0.0)
+	if (auto const velocity{world_geometry::to_local(Global.pCamera.Pos, simulation::Environment.precipitation().camera_move() * -1.0) + glm::dvec3{simulation::Environment.wind()} * 0.5}; glm::length2(velocity) > 0.0)
 	{
 		auto const forward{glm::normalize(velocity)};
 		auto const left{glm::cross(forward, {0.0, 1.0, 0.0})};

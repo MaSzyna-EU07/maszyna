@@ -250,20 +250,20 @@ std::string vehicleWakes()
 		"" );
 	// what resets the switching time of the vehicles, in the last second
 	auto const &switching { timers.switching.last() };
-	using source = Timer::switching_counter::source;
+	using enum Timer::switching_counter::source;
 	text += timeLine(
 		3,
 		std::format(
-			"switching per second: compressor on {}, off {}, mains {}, diesel {}", switching.events[ source::compressor_on ],
-			switching.events[ source::compressor_off ], switching.events[ source::mains ], switching.events[ source::diesel ] ),
+			"switching per second: compressor on {}, off {}, mains {}, diesel {}", switching.events[ compressor_on ],
+			switching.events[ compressor_off ], switching.events[ mains ], switching.events[ diesel ] ),
 		"" );
 	text += timeLine(
 		3,
 		std::format(
 			"physics woken per second: brake pipe {}, main reservoir pipe {}, command {}, speed {}, acceleration {}, neighbour {}, cab/ezt {}, other {}",
-			switching.events[ source::wake_mainpipe ], switching.events[ source::wake_scndpipe ], switching.events[ source::wake_command ],
-			switching.events[ source::wake_speed ], switching.events[ source::wake_acceleration ], switching.events[ source::wake_neighbour ],
-			switching.events[ source::wake_rest ], switching.events[ source::wake ] ),
+			switching.events[ wake_mainpipe ], switching.events[ wake_scndpipe ], switching.events[ wake_command ],
+			switching.events[ wake_speed ], switching.events[ wake_acceleration ], switching.events[ wake_neighbour ],
+			switching.events[ wake_rest ], switching.events[ wake ] ),
 		"" );
 	if( switching.busiestevents > 0 ) {
 		text += timeLine( 3, std::format( "most often: {} ({})", switching.busiest, switching.busiestevents ), "" );

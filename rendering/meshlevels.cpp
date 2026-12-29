@@ -106,7 +106,7 @@ std::vector<SimplifiedMesh> MakeMeshLevels( vertex_array const &vertices, index_
             weights.data(), weights.size(), nullptr, 0, left, meshopt_SimplifyErrorAbsolute | meshopt_SimplifyPrune, &made ) );
         if( static_cast<float>( simplified.size() ) > worthwhile * static_cast<float>( current.size() ) ) { continue; }
         // nothing left of a mesh smaller than the error: the level before is its last
-        if( simplified.empty() ) { break; }
+        if( simplified.empty() ) { return levels; }
         error += made;
         current = simplified;
         OrderTriangles( simplified, vertices.size() );

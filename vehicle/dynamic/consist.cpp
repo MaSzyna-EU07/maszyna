@@ -147,6 +147,18 @@ wayWished( TDynamicObject const &Vehicle, TTrack const &Crossroads ) {
     return Vehicle.Mechanik != nullptr ? Vehicle.Mechanik->CrossRoute( &Crossroads ) : 0;
 }
 
+// the path past the fork of a lane beside a bay for the buses: of the lane or of the bay, or the lane before it for a search
+// going back. all of these are laid out the way of the traffic, so the direction of the search stays
+TTrack const *
+past_fork( TTrack const &Fork, int const Direction, bool const Intobay ) {
+
+    auto const &extension { *Fork.SwitchExtension };
+    if( Direction < 0 ) {
+        return extension.pPrevs[ 0 ];
+    }
+    return Intobay ? extension.pPrevs[ 1 ] : extension.pNexts[ 0 ];
+}
+
 } // namespace
 
 //---------------------------------------------------------------------------
@@ -377,30 +389,53 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     auto const wished = [ this ]( TTrack const &Crossroads ) { return wayWished( *this, Crossroads ); };
     auto const *track { walk.Track() };
 
+    if( track->m_busroute != 0 ) {
+        // on a fork beside a bay for the buses: along the way of the traffic, as one of its ways is laid out against it
+        direction = ( PlaceOnFork( LeadingAxle(), *track ).direction < 0.0 ? -initialdirection : initialdirection );
+    }
+
     // (teraz względem toru)
     auto const mycoupler { NumberOf( initialdirection < 0 ? VehicleEnd::rear : VehicleEnd::front ) }; // numer sprzęgu do podłączenia w obiekcie szukajacym
     auto foundcoupler { -1 }; // numer sprzęgu w znalezionym obiekcie (znaleziony wypełni)
     auto distance { 0.0 }; // przeskanowana odleglość; odległość do zawalidrogi
     // on a switch, or a crossroads, the way of it the axle is on
-    auto *foundobject { ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine, track->eType == tt_Switch ? path_on( track ) : walk.Way() ) }; // zaczynamy szukać na tym samym torze
+    auto *foundobject { track->m_busroute != 0 ?
+        FindOnFork( foundcoupler, distance, *track, TakesBay( *track ), direction, mycoupler, InLine ) :
+        ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine, track->eType == tt_Switch ? path_on( track ) : walk.Way() ) }; // zaczynamy szukać na tym samym torze
 
     if( foundobject == nullptr ) {
         // jeśli nie ma na tym samym, szukamy po okolicy szukanie najblizszego toru z jakims obiektem
         // praktycznie przeklejone z TraceRoute()...
-        if (direction >= 0) // uwzględniamy kawalek przeanalizowanego wcześniej toru
+        if( track->m_busroute != 0 ) {
+            auto const place { PlaceOnFork( LeadingAxle(), *track ) };
+            distance = ( direction >= 0 ? place.length - place.along : place.along );
+        }
+        else if (direction >= 0) // uwzględniamy kawalek przeanalizowanego wcześniej toru
             distance = walk.Length() - RaTranslationGet(); // odległość osi od Point2 toru
         else
             distance = RaTranslationGet(); // odległość osi od Point1 toru
 
         while (foundobject == nullptr && distance < Distance) {
             auto const *from { track };
-            if (false == walk.Next( wished )) {
+            if( track->m_busroute != 0 ) {
+                // the way of the fork is told by the bay, not by the codes of a crossroads
+                walk = vehicle_dynamic::TrackWalk { past_fork( *track, direction, TakesBay( *track ) ), direction, 0 };
+            }
+            else {
+                walk.Next( wished );
+            }
+            if (walk.Track() == nullptr) {
                 // jeśli toru nie ma, to wychodzimy
                 distance = Distance + 1.0; // koniec przeglądania torów
                 break;
             }
             // jesli jest kolejny odcinek toru
             track = walk.Track();
+            if( track->m_busroute != 0 ) {
+                // the search goes on along the way of the traffic. going back it's come to from the bay or from the lane beside it
+                foundobject = FindOnFork( foundcoupler, distance, *track, direction > 0 ? TakesBay( *track ) : from == track->SwitchExtension->pPrevs[ 1 ], direction, mycoupler, InLine );
+                continue;
+            }
             direction = walk.Direction();
             auto const entry { direction > 0 ? 0 : 1 };
             auto const path { track->eType == tt_Switch ? entry_path( track, from, entry ) : walk.Way() };
@@ -554,6 +589,10 @@ int TDynamicObject::RouteWish(TTrack *tr)
 { // zapytanie do AI, po którym
     // segmencie (-6..6) jechać na
     // skrzyżowaniu (tr)
+    if( Mechanik == nullptr && ctOwner != nullptr && tr->m_busroute != 0 ) {
+        // into a bay for the buses the vehicles without a driver of their own follow the one who has it
+        return ctOwner->CrossRoute(tr);
+    }
     return Mechanik ? Mechanik->CrossRoute(tr) : 0; // wg AI albo prosto
 };
 
