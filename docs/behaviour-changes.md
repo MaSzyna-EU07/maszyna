@@ -656,7 +656,7 @@ existing data.
 
 ## Physics and scenery
 
-- **With `physics.snow` the snow on the track holds a train back all the way through it** (#NNN), and with
+- **With `physics.snow` the snow on the track holds a train back all the way through it** (#1553), and with
   `physics.weather.adhesion` takes the grip of its leading vehicle all the way too. The axles looked for the snow at the
   very place they had just cleared, so they met it only in the first frame on a track and now and then. Up to the heads of
   the rails the snow holds back little; 20 cm over them, at 72 km/h, some 40 kN when it is new (150 kg/m3) and 70 kN when it has
