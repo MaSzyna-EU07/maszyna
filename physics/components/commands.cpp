@@ -36,6 +36,8 @@ http://mozilla.org/MPL/2.0/.
 void physics::Vehicle::PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation)
 {
 	auto const parsed{ParseVehicleCommand(NewCommand)};
+	auto const waits{CommandIn.Command == parsed.command && CommandIn.Argument == parsed.argument && CommandIn.Value1 == NewValue1 && CommandIn.Value2 == NewValue2 &&
+	                 CommandIn.Location.X == NewLocation.X && CommandIn.Location.Y == NewLocation.Y && CommandIn.Location.Z == NewLocation.Z};
 	EndReplacedLoadExchange(parsed.command);
 	CommandIn.Command = parsed.command;
 	CommandIn.Text = NewCommand;
@@ -44,6 +46,13 @@ void physics::Vehicle::PutCommand(std::string const &NewCommand, double NewValue
 	CommandIn.Value2 = NewValue2;
 	CommandIn.Location = NewLocation;
 	// czy uruchomic tu RunInternalCommand? nie wiem
+	if (false == waits && CommandIn.Command != VehicleCommand::none && CommandIn.Command != VehicleCommand::unknown)
+	{
+		// the commands are run by the movement, which a vehicle whose physics sleeps doesn't come to. it's awake for the 5 s of
+		// LastSwitchingTime, and on until the end of the exchange if that's what the command began (exchanging_load_by_command()).
+		// the command which waits already, sent again (eventall0 of a track repeats it), had its try: the vehicle sleeps on
+		switch_physics(true, wake_cause::command);
+	}
 }
 
 // *************************************************************************************************
@@ -774,12 +783,28 @@ void physics::Vehicle::HoldLoadExchange()
 	}
 }
 
+namespace
+{
+
+bool is_load_command(VehicleCommand const Command)
+{
+	return Command == VehicleCommand::load || Command == VehicleCommand::unload;
+}
+
+} // namespace
+
+// whether a command of the load is being carried out. one only waiting (away from its place, or for a load the vehicle doesn't take)
+// may wait for good, so it doesn't count
+bool physics::Vehicle::exchanging_load_by_command() const
+{
+	return is_load_command(CommandIn.Command) && (loadStatus & (1 | 2)) != 0;
+}
+
 // a command other than one of the load takes the place of the one waiting: the exchange it ran won't be ended by it, so it stops here.
 // an exchange of passengers sets its state anew at each step
 void physics::Vehicle::EndReplacedLoadExchange(VehicleCommand const NewCommand)
 {
-	auto const ofload{[](VehicleCommand const Command) { return Command == VehicleCommand::load || Command == VehicleCommand::unload; }};
-	if (ofload(CommandIn.Command) && false == ofload(NewCommand))
+	if (is_load_command(CommandIn.Command) && false == is_load_command(NewCommand))
 	{
 		loadStatus &= 4;
 	}

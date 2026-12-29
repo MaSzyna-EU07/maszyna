@@ -215,6 +215,16 @@ inline bool KinematicLateStop( bool const Latched, double const Distance, double
     return ( Latched && ( Distance < StopDistance ) ) || ( Distance <= LateDistance );
 }
 
+// physics.lod: whether a running consist has the power to go kinematically. a consist without it goes by its forces: its compressors
+// stand, and each release of its brakes takes air which doesn't come back, so its driver has to see the air run out and stop
+// (engineless_braking), while the kinematic step uses no air. Engine: its driver has the engine working; Deadtime [s]: how long its
+// raised pantographs have had no voltage (TDynamicObject::KinematicDeadTime()), as the kinematic step leaves the line breaker
+// closed. the sections without voltage a train coasts through are passed kinematically
+inline bool KinematicPowered( bool const Engine, double const Deadtime ) {
+    double constexpr longest { 10.0 }; // [s]
+    return Engine && ( Deadtime < longest );
+}
+
 // parameters for the material object, as currently used by various simulator models
 class TDynamicObject { // klasa pojazdu
 
@@ -943,6 +953,13 @@ private:
     // physics.lod: its consist goes by its forces again (vehicle_table::updateKinematicConsists())
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
+    // physics.lod: after a tick, the voltage of the wires over the raised pantographs looked at, once a second. on the main thread:
+    // reading the voltage of a wire loads its power source
+    void WatchKinematicSupply();
+    // physics.lod: how long the raised pantographs of the vehicle have had no voltage since it goes kinematically [s]. going by its
+    // forces, for good when they have none now: a line breaker may stay closed without it (PantRequiresMain, an EP05), so that the
+    // driver has the engine working. nothing for a vehicle with none raised, or not needing the wire
+    std::optional<double> KinematicDeadTime() const;
 private:
     // whether the masks of the glasses follow the wipers of the cab the crew is in (CabWipers), not those of the activated one
     bool wiperMaskByCab() const;
@@ -999,10 +1016,18 @@ private:
         double handle { 0.0 }; // the position of the driver's brake valve its consist went kinematically standing with (head)
         double independent { 0.0 }; // and of the independent brake (head)
         bool resumed { false }; // its consist went by its forces again, and Update() has yet to bring its pantographs to the wire
+        std::optional<double> deadtime; // see KinematicDeadTime()
+        double unwatched { 0.0 }; // the time since its wires were looked at [s]
     };
     KinematicState kinematic;
     // physics.lod: the raised pantographs brought to the wire over them, when the consist goes by its forces again
     void resumePantographs();
+    // whether the pantograph is raised and whole
+    bool pantographUp( int Index ) const;
+    // whether the vehicle takes its power from the wire, with a pantograph raised
+    bool wirePowered() const;
+    // physics.lod: the highest voltage of the wires over the raised pantographs, 0 with no wire
+    double wireVoltage() const;
     // whether the air raises the arms of the pantographs and the low voltage lets it
     bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
