@@ -870,6 +870,12 @@ Now the locomotive is released, eases into the wagons and uncouples within a sec
 stop leaves the gap above 0.01 m: with a coach and an empty wagon the buffers came to rest 0.009 m apart and the
 coupler let go at once.
 
+`6dg_td_uncouple_braked` is the same with a 6Dg, whose locomotive brake is a part of its master controller
+(`IntegratedLocBrake=yes`), and with the order 5 s after the stop (`vars.delay`), when the driver has already put that brake
+on, as at Baltyk Glowny in `baltyk_skm1`. The AI took the controller off braking to push the buffers in, but the lever of the
+locomotive brake still stood at full, and for that the controller was put back to braking at once: the 6Dg stood braked for
+good, 0.023 m from its wagons, and the station with it. Ordered at the stop it uncoupled before the brake came on.
+
 The `*_td_crew_*` cases (eu07/maszyna#510, fragment `td_crew.scn`) are about the crew command of a
 `putvalues` event, `Crew:<vehicle> <cab> <flags>`: cab 1 or -1 puts an AI driver in cab A or B of
 the vehicle named, 0 takes its AI driver off. The vehicle is named in the text, so the events are
