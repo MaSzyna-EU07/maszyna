@@ -931,6 +931,21 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 		ErrorLog(std::format("Bad fiz: EIMCtrlMainEmergency needs MCPN={} in {}, DirChangeMaxPos taken as {}", elfpositions, TypeName, mainCtrlMaxDirChangePos));
 		MainCtrlPosNo = elfpositions;
 	}
+	// the universal controller (EIMCtrlType 3): the first row of its UCList, which MCPN counts already, is an emergency brake position
+	std::string emergency;
+	extract_value(emergency, "UniCtrlEmergency", line, "");
+	if (emergency == "BrakePipe")
+	{
+		uniCtrlEmergency = UniversalEmergency::brakePipe;
+	}
+	else if (emergency == "Blending")
+	{
+		uniCtrlEmergency = UniversalEmergency::blending;
+	}
+	else if (false == emergency.empty())
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency={} in {} is neither BrakePipe nor Blending, ignored", emergency, TypeName));
+	}
 
 	extract_value(ScndS, "ScndS", line, ""); // brak pozycji rownoleglej przy niskiej nastawie PSR
 	extract_value(ScndCtrlResistiveLock, "ScndCtrlResistiveLock", line, ""); // bocznikowanie tylko na pozycjach bezoporowych
@@ -1641,6 +1656,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.traction.startingForce, "F0", Input, "");
 	extract_value(inductionMotor.traction.forceDropPerSpeed, "a1", Input, "");
 	extract_value(inductionMotor.traction.maxPower, "Pmax", Input, "");
+	extract_value(inductionMotor.traction.trainMaxPower, "TrainPmax", Input, "");
 	extract_value(inductionMotor.braking.maxForce, "Fh", Input, "");
 	extract_value(inductionMotor.braking.maxPower, "Ph", Input, "");
 	ReadNotNegative(inductionMotor.braking.resistorMaxPower, "PhRes", Input);
