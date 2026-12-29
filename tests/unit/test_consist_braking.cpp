@@ -140,6 +140,31 @@ TEST_CASE("consist braking: the full braking position demands the most decelerat
 	CHECK(figures[demand] == doctest::Approx(amax * mass_t));
 }
 
+TEST_CASE("consist braking: the full braking position demands it at once, and the driver's aid shows as much (eu07/maszyna#738)") {
+	elf unit;
+	REQUIRE(unit.ready);
+	unit.cab().SetMainCtrlPos(unit.cab().MainCtrlNoPowerPos());
+	unit.step(10.0);
+	REQUIRE(unit.cab().eimic == doctest::Approx(0.0));
+	// what the consist of a mass and of the most deceleration of the service braking is asked for, of the whole of it
+	auto const share = [&unit]() {
+		auto const &figures{unit.blending.Figures()};
+		return figures[demand] / (figures[deceleration] * figures[mass]);
+	};
+	for (auto *car : unit.cars) {
+		car->SetSpeedForTest(50.0);
+	}
+	unit.cab().SetMainCtrlPos(0);
+	unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+	CHECK(unit.cab().EimicReal() == doctest::Approx(-1.0));
+	CHECK(share() == doctest::Approx(1.0));
+	// the holding position keeps it
+	unit.cab().SetMainCtrlPos(2);
+	unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+	CHECK(unit.cab().EimicReal() == doctest::Approx(-1.0));
+	CHECK(share() == doctest::Approx(1.0));
+}
+
 TEST_CASE("consist braking: standing at full braking, every car brakes with its electropneumatic brake") {
 	elf unit;
 	REQUIRE(unit.ready);

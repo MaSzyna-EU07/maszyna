@@ -681,6 +681,12 @@ existing data.
 
 ## Physics and scenery
 
+- **The full braking position of the Elf asks for all of the ED and EP braking at once** (#1540, eu07/maszyna#738), with
+  the brake pipe left charged. The brakes worked so already, but the demand behind them went up with time as in the
+  ordinary braking position: the driver's aid showed it, and back in the holding position the braking fell to what the
+  demand had reached. Now 100% stays there until the releasing position lets it go. The ordinary braking still goes up
+  with time. Notices: players in the Elfs, who get the full braking until they release it even after a short touch of that
+  position. The AI doesn't use it. Needs: nothing.
 - **The switch of the current of the automatic start works again in a coupled locomotive or EN57 unit** (#1347) which
   got that command from the other one with the same setting on: it was set back at once. Notices: players in coupled
   vehicles after a change of cabs. Needs: nothing.
