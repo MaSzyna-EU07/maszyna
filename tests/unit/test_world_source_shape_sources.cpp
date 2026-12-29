@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "model/modelwords.h"
 #include "scene/nodewords.h"
 #include "utilities/parser.h"
 #include "world/worldload.h"
@@ -11,6 +12,7 @@
 #include <bit>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the triangles, the lines and the terrain are made of the same values (scene::shape_node::make(), scene::lines_node::make(),
@@ -18,23 +20,38 @@
 // loader (world_load::Fields): the values are the same bit for bit
 namespace {
 
-// the bytes of the values of the record of the statement, as a region file holds them after its type, form and lead
-std::string stored(world_source_record::Type const &Kind, std::string const &Statement) {
+world_source_record::Record recordOf(world_source_record::Type const &Kind, std::string const &Statement) {
 	world_source_checks::Register();
 	world_source_record::Record made;
 	auto const failure{world_source_record::Make(Kind, Statement, "", made)};
 	INFO(Statement);
 	INFO(failure);
 	REQUIRE(failure.empty());
+	return made;
+}
+
+// the layout the record is written in, and the bytes of its values, as a region file holds them after its type, form and lead
+struct stored_values {
+	std::uint32_t layout{0};
+	std::string bytes;
+};
+
+stored_values storedValues(world_source_record::Record const &Made) {
 	world_source_binary::FieldWriter fields;
-	world_source_record::Write(fields, made);
+	world_source_record::Write(fields, Made);
 	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	static_cast<void>(reader.U32());
-	static_cast<void>(reader.U32());
+	stored_values values;
+	values.layout = reader.U32();
 	static_cast<void>(reader.U32());
 	static_cast<void>(reader.Text());
-	return std::string{reader.Text()};
+	values.bytes = std::string{reader.Text()};
+	return values;
+}
+
+std::string stored(world_source_record::Type const &Kind, std::string const &Statement) {
+	return storedValues(recordOf(Kind, Statement)).bytes;
 }
 
 // the head of a node: its ranges and its name, as state_serializer::deserialize_node() reads them past the word node, and its type
@@ -129,7 +146,96 @@ void checkLines(std::string const &Statement) {
 	}
 }
 
+// the options of a model as the text way reads them (TAnimModel::Load()), into the values a record gives
+class model_options {
+public:
+	explicit model_options(model_words::record_values &Into) : values{Into} {}
+	void Model(std::string const &Name, std::string const &Skin) {
+		values.model = Name;
+		values.skin = Skin;
+	}
+	void Light(int, std::string const &Word) { values.lights.push_back(Word); }
+	void LightColour(int, std::string const &Word) { values.colours.push_back(Word); }
+	glm::vec3 &Angles() { return values.angles.emplace(); }
+	void Scale(glm::vec3 const &Factor) { values.scale = Factor; }
+	void NoTransition() { values.transition = false; }
+
+private:
+	model_words::record_values &values;
+};
+
+// the values of the model past its place and its turn, which are read here
+bool readModel(world_load::Fields &Values, std::uint32_t const Layout, model_words::record_values &Model) {
+	static_cast<void>(recordHead(Values));
+	for (auto place = 0; place < 3; ++place)
+		static_cast<void>(Values.Real());
+	static_cast<void>(Values.Float());
+	return world_source_scenery::ReadModelSource(Values, Layout, Model);
+}
+
+// the record of the statement, of layout 1, and the same one with the mark that the model is kept, of layout 2, against its text
+void checkModel(std::string const &Statement) {
+	INFO(Statement);
+	cParser input{Statement, cParser::buffer_TEXT};
+	static_cast<void>(textHead(input));
+	input.getTokens(4);
+	model_words::record_values text;
+	model_options options{text};
+	REQUIRE(model_words::Read(input, options));
+	auto made{recordOf(world_source_scenery::ModelType(), Statement)};
+	for (std::uint32_t const layout : {1u, 2u}) {
+		CAPTURE(layout);
+		if (layout == 2)
+			world_source_scenery::Keep(made);
+		auto const values{storedValues(made)};
+		REQUIRE(values.layout == layout);
+		world_load::Fields fields{values.bytes};
+		model_words::record_values record;
+		REQUIRE(readModel(fields, values.layout, record));
+		CHECK_FALSE(fields.Failed());
+		CHECK(record.model == text.model);
+		CHECK(record.skin == text.skin);
+		CHECK(record.lights == text.lights);
+		CHECK(record.colours == text.colours);
+		REQUIRE(record.angles.has_value() == text.angles.has_value());
+		CHECK((false == text.angles.has_value() || same(*record.angles, *text.angles)));
+		REQUIRE(record.scale.has_value() == text.scale.has_value());
+		CHECK((false == text.scale.has_value() || same(*record.scale, *text.scale)));
+		CHECK(record.transition == text.transition);
+	}
+}
+
+std::string_view constexpr full_model{
+    "node 900 0 lampa model 1 2 3 45.5 Bud/Lampa.t3d Skiny/A lights 1 0.5 lightcolors ff0000 -1 angles 0.1 20 -3 scale 1.5 1 -0.7 notransition endmodel"};
+
 } // namespace
+
+TEST_CASE("a model of a record gives the same values as its text, marked to be kept or not") {
+	checkModel("node 300 0 none model 1 2 3 0 grass.t3d none endmodel");
+	checkModel(std::string{full_model});
+}
+
+TEST_CASE("a record of a model cut anywhere fails, and one of a layout the reader doesn't know isn't taken") {
+	auto made{recordOf(world_source_scenery::ModelType(), std::string{full_model})};
+	for (auto const marked : {false, true}) {
+		CAPTURE(marked);
+		if (marked)
+			world_source_scenery::Keep(made);
+		auto const [layout, bytes]{storedValues(made)};
+		for (std::size_t length = 0; length < bytes.size(); ++length) {
+			CAPTURE(length);
+			world_load::Fields cut{std::string_view{bytes}.substr(0, length)};
+			model_words::record_values model;
+			REQUIRE(readModel(cut, layout, model));
+			CHECK(cut.Failed());
+		}
+		for (std::uint32_t const unknown : {0u, 3u}) {
+			world_load::Fields fields{bytes};
+			model_words::record_values model;
+			CHECK_FALSE(readModel(fields, unknown, model));
+		}
+	}
+}
 
 TEST_CASE("the triangles of a record give the same material, texture and vertices, bit for bit, as their text") {
 	checkShape("node 1000 0 none triangles material ambient: 255.0 255.0 255.0 diffuse: 200 150.5 0.1 specular: 229.5 229.5 229.5 endmaterial "

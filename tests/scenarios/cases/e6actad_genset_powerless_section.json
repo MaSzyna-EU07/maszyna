@@ -1,0 +1,77 @@
+{
+  "description": "As e6actad_genset_selected, with the 500 m of the line before the wire marked as run with the pantographs down (overhead 60, between We2 and We3), as a scenery may mark a stretch without the wire. The genset takes nothing from the wire, so the AI keeps the power on there.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_genset_takeover.scn",
+  "timetable": "td_freight_downgrade.txt",
+  "vehicle_variants": [
+    {
+      "name": "g9",
+      "from": "pkp/e6act_v2/e6actad",
+      "fiz_from": "pkp/e6act_v2/e6acta.fiz.inc",
+      "replace": [
+        [
+          "InactiveCabFlag=15",
+          "InactiveCabFlag=15 GensetStart=Manual"
+        ],
+        [
+          "PhysicalLayout=3",
+          "PhysicalLayout=3 GensetPower=520 GensetVoltage=3000 GensetIdleRPM=700 GensetMaxRPM=1800 GensetStartTime=8 GensetSpinUpTime=3 GensetPmaxRatio=0.85 GensetHeating=Yes\nAI: GensetTakeover=Yes"
+        ]
+      ]
+    }
+  ],
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_g9}} 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ],
+    "no_power": "overhead 60",
+    "start_event": "event0 gt_select"
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 500,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "AI \\[autotest_e6actad_genset_powerless_section\\]: the genset selected isn't running, it's started"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Genset of autotest_e6actad_genset_powerless_section: running"
+    },
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 200
+    },
+    {
+      "type": "traction_power",
+      "max_kw": 600,
+      "min_peak_kw": 380
+    },
+    {
+      "type": "traction",
+      "from_distance": 250,
+      "to_distance": 480,
+      "at_least": 10
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 20,
+      "min_distance": 1450,
+      "max_distance": 1600
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "AI \\[autotest_e6actad_genset_powerless_section\\]: (no voltage|the wire has)"
+    }
+  ]
+}

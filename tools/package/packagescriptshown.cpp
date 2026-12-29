@@ -251,7 +251,9 @@ void ShownScript::showText(std::string_view const text, std::string &shown, bool
 	Script script;
 	script.SetText(std::string{text});
 	auto const &parts{script.Parts()};
-	for (std::size_t index = 0; index < parts.size(); ++index) {
+	std::size_t next{0};
+	while (next < parts.size()) {
+		auto const index{next++};
 		auto const &part{parts[index]};
 		auto const gap{part.words.empty() ? part.end - part.begin : static_cast<std::size_t>(part.words.front().begin)};
 		shown += textOf(script, part).substr(0, gap);
@@ -286,7 +288,7 @@ void ShownScript::showText(std::string_view const text, std::string &shown, bool
 			shown += add({Format("{}, objects: {}, points: {}", what, count, points), std::move(kept), false, count});
 		else
 			shown += add({Format("{}, points: {}", what, points), std::move(kept), false, 1});
-		index = last;
+		next = last + 1;
 	}
 }
 
@@ -329,37 +331,43 @@ std::optional<std::pair<ShownScript::Mark const *, std::size_t>> ShownScript::Ma
 std::string ShownScript::Expanded(std::string_view const text) const {
 	std::string expanded;
 	std::size_t from{0};
-	for (auto place{text.find(opening)}; place != std::string_view::npos; place = text.find(opening, std::max(from, place + 1))) {
-		auto const mark{MarkAt(text, place)};
-		if (false == mark.has_value())
-			continue;
-		expanded += text.substr(from, place - from);
-		if (false == mark->first->heading)
-			expanded += mark->first->text;
-		from = place + mark->second;
+	auto place{text.find(opening)};
+	while (place != std::string_view::npos) {
+		if (auto const mark{MarkAt(text, place)}; mark.has_value()) {
+			expanded += text.substr(from, place - from);
+			if (false == mark->first->heading)
+				expanded += mark->first->text;
+			from = place + mark->second;
+		}
+		place = text.find(opening, std::max(from, place + 1));
 	}
 	expanded += text.substr(from);
 	return expanded;
+}
+
+void ShownScript::walkGap(std::size_t const begin, std::string_view const gap, function_ref<void(Segment const &)> const visit) const {
+	std::size_t from{0};
+	auto place{gap.find(opening)};
+	while (place != std::string_view::npos) {
+		if (auto const mark{MarkAt(gap, place)}; mark.has_value()) {
+			if (place > from)
+				visit({begin + from, begin + place, gap.substr(from, place - from)});
+			from = place + mark->second;
+			// the line end after a heading is its own
+			from += mark->first->heading && gap.substr(from).starts_with('\n') ? 1 : 0;
+			visit({begin + place, begin + from, mark->first->text, mark->first->heading});
+		}
+		place = gap.find(opening, std::max(from, place + 1));
+	}
+	if (from < gap.size())
+		visit({begin + from, begin + gap.size(), gap.substr(from)});
 }
 
 void ShownScript::walk(Script const &shown, function_ref<void(Segment const &)> const visit) const {
 	for (auto const &part : shown.Parts()) {
 		auto const text{textOf(shown, part)};
 		auto const gap{text.substr(0, part.words.empty() ? text.size() : part.words.front().begin)};
-		std::size_t from{0};
-		for (auto place{gap.find(opening)}; place != std::string_view::npos; place = gap.find(opening, std::max(from, place + 1))) {
-			auto const mark{MarkAt(gap, place)};
-			if (false == mark.has_value())
-				continue;
-			if (place > from)
-				visit({part.begin + from, part.begin + place, gap.substr(from, place - from)});
-			from = place + mark->second;
-			// the line end after a heading is its own
-			from += mark->first->heading && gap.substr(from).starts_with('\n') ? 1 : 0;
-			visit({part.begin + place, part.begin + from, mark->first->text, mark->first->heading});
-		}
-		if (from < gap.size())
-			visit({part.begin + from, part.begin + gap.size(), gap.substr(from)});
+		walkGap(part.begin, gap, visit);
 		auto const statement{text.substr(gap.size())};
 		if (statement.empty())
 			continue;
@@ -390,7 +398,8 @@ void linesOfWords(std::string_view const shown, std::string_view const written, 
 	std::size_t at{0};
 	std::size_t place{0};
 	auto numbered{fileLine};
-	for (auto word{shown.find_first_not_of(blanks)}; word != std::string_view::npos; word = shown.find_first_not_of(blanks, at)) {
+	auto word{shown.find_first_not_of(blanks)};
+	while (word != std::string_view::npos) {
 		auto const breaks{shown.substr(at, word - at).find('\n') != std::string_view::npos};
 		at = std::min(shown.find_first_of(blanks, word), shown.size());
 		auto const next{std::min(written.find_first_not_of(blanks, place), written.size())};
@@ -399,6 +408,7 @@ void linesOfWords(std::string_view const shown, std::string_view const written, 
 		if (breaks)
 			lines.push_back(fileLine == numbered ? 0 : fileLine);
 		numbered = fileLine;
+		word = shown.find_first_not_of(blanks, at);
 	}
 	fileLine = first + static_cast<std::size_t>(std::ranges::count(written, '\n'));
 }

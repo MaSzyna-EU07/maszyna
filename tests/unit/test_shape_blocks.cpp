@@ -154,7 +154,7 @@ TEST_CASE("shape blocks: the starts of a scenario with and without the launcher'
 
 TEST_CASE("shape blocks: a file cut short or with a broken block is refused") {
 	test::scratch_folder folder{"shape_blocks_broken"};
-	auto const path{writeFile(folder)};
+	std::filesystem::path const path{writeFile(folder)};
 	auto const size{std::filesystem::file_size(path)};
 	std::string bytes(size, '\0');
 	{

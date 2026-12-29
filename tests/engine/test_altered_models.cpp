@@ -199,8 +199,10 @@ TEST_CASE("altered models: the list is what a walk of the table gives, whatever 
 
 	test::clock().frame = 0.05;
 	auto same{true};
-	for (auto step{0}; step < 2000 && same; ++step)
+	for (auto step{0}; step < 2000; ++step)
 	{
+		if (false == same)
+			break;
 		switch (pick(10))
 		{
 		case 0:

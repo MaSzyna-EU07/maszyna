@@ -65,7 +65,7 @@ double consist_length(TDynamicObject const &Vehicle)
 }
 
 // true if the vehicle on the fork of a bay heads for the bay
-bool heads_for_bay(TDynamicObject &Vehicle, TTrack *Track)
+bool heads_for_bay(TDynamicObject const &Vehicle, TTrack const *Track)
 {
 	return Track->m_busroute != 0 && std::abs(Vehicle.RouteWish(Track)) == Track->m_busroute;
 }
@@ -118,8 +118,10 @@ bool stop::holds(TDynamicObject const &Vehicle) const
 	// NOTE: the way back is followed anew each time, as the roads before this one can be changed without it
 	auto reach{0.0};
 	auto const *lane{m_paths.beside};
-	for (int guard = 0; guard < most_parts && lane != nullptr && reach < queue_reach; ++guard)
+	for (int guard = 0; guard < most_parts; ++guard)
 	{
+		if (lane == nullptr || reach >= queue_reach)
+			break;
 		if (lane == track)
 			return true;
 		reach += lane->Length();
@@ -141,10 +143,12 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 			Sight.held = false;
 	};
 	auto reach{0.0};
-	auto *track{m_paths.beside};
-	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
+	TTrack const *track{m_paths.beside};
+	for (int guard = 0; guard < most_parts; ++guard)
 	{
-		for (auto *vehicle : track->Dynamics)
+		if (track == nullptr || reach >= lane_reach)
+			break;
+		for (auto const *vehicle : track->Dynamics)
 		{
 			if (vehicle != nullptr && false == heads_for_bay(*vehicle, track))
 				judge({reach + track->Length() - vehicle->RaTranslationGet() - vehicle->FrontOverhang(), std::abs(vehicle->physics->V())});
@@ -167,7 +171,7 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 // receives where it is from the start of that part, so less than 0
 TDynamicObject const *stop::bus_on_fork(double &Along) const
 {
-	for (auto *vehicle : m_paths.fork->Dynamics)
+	for (auto const *vehicle : m_paths.fork->Dynamics)
 	{
 		if (vehicle == nullptr || false == driven(*vehicle) || false == heads_for_bay(*vehicle, m_paths.fork))
 			continue;
@@ -216,10 +220,12 @@ TDynamicObject const *stop::next_bus(double &Left) const
 {
 	auto reach{0.0};
 	TTrack const *track{m_paths.before};
-	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
+	for (int guard = 0; guard < most_parts; ++guard)
 	{
+		if (track == nullptr || reach >= lane_reach)
+			break;
 		TDynamicObject const *next{nullptr};
-		for (auto *vehicle : track->Dynamics)
+		for (auto const *vehicle : track->Dynamics)
 		{
 			if (vehicle != nullptr && driven(*vehicle) && heads_for_bay(*vehicle, m_paths.fork) && (next == nullptr || vehicle->RaTranslationGet() > next->RaTranslationGet()))
 				next = vehicle;
@@ -244,7 +250,7 @@ double stop::taken_length() const
 		if (vehicle != nullptr)
 			taken += vehicle->physics->Dim.L + bus_gap;
 	}
-	for (auto *vehicle : m_paths.fork->Dynamics)
+	for (auto const *vehicle : m_paths.fork->Dynamics)
 	{
 		if (vehicle != nullptr && heads_for_bay(*vehicle, m_paths.fork))
 			taken += vehicle->physics->Dim.L + bus_gap;

@@ -1002,14 +1002,12 @@ TController::UpdateLooseShunt() {
         auto *vehicle { Obstacle.vehicle };
         auto const direction { ( vehicle->Prev() != nullptr ? front : rear ) };
         while( vehicle != nullptr ) {
-            if( vehicle->physics->brakes.cylinderPressure > 0.2 ) {
-                if( aiControlled ) {
-                    vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
-                    vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
-                }
-                else {
-                    isPushedConsistBraked = true;
-                }
+            if( auto const braked { vehicle->physics->brakes.cylinderPressure > 0.2 }; braked && aiControlled ) {
+                vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
+                vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
+            }
+            else if( braked ) {
+                isPushedConsistBraked = true;
             }
             // NOTE: we trust the consist to be arranged in a valid chain
             // TBD, GE#665: traversal direction validation?

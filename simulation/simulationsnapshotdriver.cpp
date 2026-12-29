@@ -456,6 +456,8 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	members::timers(*this, converted, save);
 	members::levels(*this, converted, save);
 	Entry.set("exchangetime", ExchangeTime);
+	// the driver of a dual-mode vehicle took the genset by itself, so it's the one to go back to the wire
+	genset_takeover::save(Entry, m_gensettakeover);
 	// what the brake of the consist gives at each speed, as worked out when the consist was last looked over
 	Entry.set_numbers("brakea0", fBrake_a0);
 	Entry.set_numbers("brakea1", fBrake_a1);
@@ -694,6 +696,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	members::levels(*this, converted, load_visit{Entry, most_level});
 	members::put(*this, converted);
 	load("exchangetime", ExchangeTime);
+	genset_takeover::load(Entry, m_gensettakeover);
 	load_numbers(fBrake_a0, Entry, "brakea0");
 	load_numbers(fBrake_a1, Entry, "brakea1");
 	Entry.get("brakesystem", BrakeSystem, TBrakeSystem::Individual, TBrakeSystem::ElectroPneumatic);

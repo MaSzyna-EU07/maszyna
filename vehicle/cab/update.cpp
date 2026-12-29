@@ -1493,16 +1493,7 @@ void TTrain::updateCabSwitches(bool const lowvoltagepower)
 	ggBrakeOperationModeCtrl.Update();
 	ggWiperSw.Update();
 	updateWiperGauges();
-	auto maxcurrentvalue{0.f};
-	if (true == controlled->ShuntModeAllow)
-	{
-		maxcurrentvalue = true == controlled->ShuntMode ? 1.f : 0.f;
-	}
-	else if (controlled->MotorOverloadRelayHighThreshold())
-	{
-		maxcurrentvalue = 1.f;
-	}
-	ggMaxCurrentCtrl.UpdateValue(maxcurrentvalue);
+	ggMaxCurrentCtrl.UpdateValue(controlled->CurrentSwitchOn() ? 1.f : 0.f);
 	ggMaxCurrentCtrl.Update();
 	ggEmergencyMotorsSwitch.UpdateValue(controlled->EmergencyMotors() ? 1.f : 0.f);
 	ggEmergencyMotorsSwitch.Update();

@@ -44,6 +44,15 @@ public:
 		std::optional<bool> on;
 	};
 	orthophoto_settings &orthophoto() { return m_orthophoto; }
+	// what's downloaded by itself, in the background: the aerial photos of the download area ahead of their use; the terrain model, of
+	// the area, around the camera and under the tracks laid. Turned off, the terrain model comes with the buttons of the terrain only
+	struct download_settings
+	{
+		bool photos{true};
+		bool terrain{true};
+	};
+	download_settings &downloads() { return m_downloads; }
+	download_settings const &downloads() const { return m_downloads; }
 	// PUWG 1992 northing/easting of the scenery's (0,0,0) point; false when none was stored
 	bool orthophoto_origin(std::string const &Scenery, double &North, double &East) const;
 	void orthophoto_origin(std::string const &Scenery, double North, double East);
@@ -151,6 +160,9 @@ public:
 	// the height offset of the terrain model to the tracks of the scenery, and whether it was fitted to them; false when none was stored
 	bool terrain_model_offset(std::string const &Scenery, double &Offset, bool &Fitted) const;
 	void terrain_model_offset(std::string const &Scenery, double Offset, bool Fitted);
+	// the year of the terrain model chosen for the scenery (editor_sheets::survey::name); empty: the model of the service
+	std::string terrain_survey(std::string const &Scenery) const;
+	void terrain_survey(std::string const &Scenery, std::string const &Name);
 	bool track_tools_more() const { return m_track_tools_more; }
 	void track_tools_more(bool Show) { m_track_tools_more = Show; }
 	// the step the gizmo turns by while Ctrl is held, in degrees; 0 turns it freely
@@ -197,6 +209,7 @@ private:
 
 	movement_scheme m_movement{movement_scheme::wsad};
 	orthophoto_settings m_orthophoto;
+	download_settings m_downloads;
 	camera_settings m_camera;
 	std::map<std::string, std::pair<double, double>, std::less<>> m_orthophoto_origins;
 	std::map<std::string, nmt_sheets, std::less<>> m_sheets;
@@ -222,6 +235,7 @@ private:
 	bool m_terrain_while_laying{true};
 	terrain_model_settings m_terrain_model;
 	std::map<std::string, std::pair<double, bool>, std::less<>> m_terrain_model_offsets;
+	std::map<std::string, std::string, std::less<>> m_terrain_surveys;
 	int m_top_tracks{0}; // the railway in the top view: whole, without the ballast, the rails alone
 	std::uint32_t m_top_rails{0xffff6e28}; // colour of the rails alone, as ImGui keeps it: ABGR
 	bool m_context_card{false}; // off: the right mouse button does what it did before the card

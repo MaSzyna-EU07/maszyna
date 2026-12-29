@@ -74,7 +74,7 @@ public:
         update_scripting_interface();
     // process input commands
     void
-        process_commands();
+        process_commands() const;
  	// create model from node string
 	TAnimModel *
 	    create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
@@ -174,7 +174,7 @@ private:
 };
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel
-void radio_message( sound_source *Message, int const Channel );
+void radio_message( sound_source const *Message, int const Channel );
 
 extern state_manager State;
 extern event_manager Events;

@@ -58,6 +58,8 @@ class editor_terrain_model_host
 	virtual void place_photos(glm::dvec2 const &Point) = 0; // the middle of the scenery there: easting, northing
 	virtual bool in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High) const = 0;
 	virtual bool downloads_paused() const = 0;
+	virtual void open_external_data() = 0; // the page of what comes from the internet: the place, the area, the downloads
+	virtual bool external_data_open() const = 0;
 	virtual bool scenery_named() const = 0;
 	virtual bool brushing_terrain() const = 0; // a stroke of the terrain brush is under way
 	virtual void camera_above_ground() const = 0;

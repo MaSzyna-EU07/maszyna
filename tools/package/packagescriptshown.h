@@ -99,6 +99,8 @@ private:
 		bool heading{false};
 	};
 	void walk(Script const &shown, function_ref<void(Segment const &)> visit) const;
+	// the pieces of what is ahead of a statement, which begins at the place of the text shown
+	void walkGap(std::size_t begin, std::string_view gap, function_ref<void(Segment const &)> visit) const;
 	std::string add(Mark mark);
 	std::string markText(std::size_t number) const;
 	void showText(std::string_view text, std::string &shown, bool alone);

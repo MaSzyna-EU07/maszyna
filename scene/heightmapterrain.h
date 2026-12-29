@@ -67,6 +67,10 @@ glm::dvec2 pack_corner(pack_key const &Key);
 // name of the file of specified pack
 std::string pack_file_name(pack_key const &Key);
 
+// what the ground of a chunk came from when it wasn't the sheets of a year (chunk_data::origin)
+inline std::string const origin_service{"service"}; // the model of the service, of no year
+inline std::string const origin_folder{"folder"}; // the sheets the user had in a folder
+
 struct chunk_data
 {
 	chunk_key key{0, 0};
@@ -78,6 +82,10 @@ struct chunk_data
 	std::vector<float> adjust;
 	int paint{0}; // paint samples along a side, less one. 0: the chunk is covered with its first layer alone
 	std::array<std::uint16_t, max_chunk_layers> layers; // indices of the materials in the terrain palette, no_layer for unused
+	// where the ground came from: the year of the terrain model it was made of (editor_sheets::survey::name), origin_service or
+	// origin_folder; empty: not known, as of the terrain made before it was kept. By_hand: its shape was changed since
+	std::string origin;
+	bool by_hand{false};
 	std::vector<std::uint8_t> weights; // planar, (paint + 1)^2 per used layer, rows like the heights; weights of a sample add up to 255
 	// holes cut in the ground, for the portals of tunnels and the like: (holes + 1)^2 samples, rows like the heights, 255 where
 	// the ground is cut and 0 where it stays. the surface is cut where the value led between the samples is over the half.
@@ -408,6 +416,7 @@ bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, 
 //          1: float32), then the values
 //   'HBAS' heights before the modifiers, as 'HGHT'
 //   'HADJ' touch-ups over the modifiers, as 'HGHT' (only with 'HBAS'; older versions skip it and keep the heights)
+//   'ORGN' where the ground came from: uint8 changed by hand, then the name (only where known; older versions skip it)
 //   'SPLT' paint weights: uint8 per sample per used layer, planar
 //   'HOLE' holes: uint16 samples less one, then uint8 per sample (255: cut)
 //   'GRAS' grass: uint16 samples less one, uint16 kinds[4], then uint8 density per sample per used kind, planar

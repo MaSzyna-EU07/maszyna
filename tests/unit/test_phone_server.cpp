@@ -24,6 +24,12 @@
 namespace
 {
 
+// an image of a screen couldn't be made
+struct ImageNotMade : std::runtime_error
+{
+	using std::runtime_error::runtime_error;
+};
+
 constexpr std::uint32_t ipv4(int const a, int const b, int const c, int const d)
 {
 	return (static_cast<std::uint32_t>(a) << 24) | (static_cast<std::uint32_t>(b) << 16) | (static_cast<std::uint32_t>(c) << 8) | static_cast<std::uint32_t>(d);
@@ -405,7 +411,7 @@ TEST_CASE("phone server: a page which comes back takes over from the stream it l
 TEST_CASE("phone server: an image which can't be made is reported, and the next one goes out")
 {
 	PhoneServer server{0, 1, "", true};
-	server.PublishFrame(0, []() -> std::string { throw std::runtime_error{"no image"}; });
+	server.PublishFrame(0, []() -> std::string { throw ImageNotMade{"no image"}; });
 	server.PublishFrame(1, [] { return std::string{"image"}; });
 	CHECK(ask(server.Port(), "GET /screen/1.jpg HTTP/1.1").ends_with("image"));
 	CHECK(server.Ready(0));

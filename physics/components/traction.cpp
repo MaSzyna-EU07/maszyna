@@ -1041,6 +1041,8 @@ void physics::Vehicle::ShuntFieldRelaysType46Up()
 
 void physics::Vehicle::InductionMotorTractionForce(double dt)
 {
+	// without the main circuit, or cut off by the train protection, the demand is 0 whatever the driver asks for
+	tractionCut.Follow(Vel, eimicReal <= 0.0 && MainCircuitPowered() && false == atp.Demand().tractionCutOff);
 	if (MainCircuitPowered() && !SecuritySystem.is_engine_blocked())
 	{
 		double PosRatio;
@@ -1187,8 +1189,10 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 	}
 	else
 	{
-		PosRatio = std::max(eimicReal, 0.);
+		PosRatio = tractionCut.Allow({.speed = Vel, .demand = std::max(eimicReal, 0.0), .shunting = ShuntDriveOn(), .genset = GensetSelected(), .logarithmic = inductionMotor.logForce});
 		inductionMotor.state.forceDemand = PosRatio;
+		// the motors stay off while the holding brake of the unit holds: no current and no sound of them before it lets go
+		PosRatio = std::min(PosRatio, brakes.holding.tractionLimit);
 		if (Flat && inductionMotor.traction.startingForce * inductionMotor.state.fullForce > 0)
 			PosRatio = std::min(PosRatio * inductionMotor.traction.startingForce / inductionMotor.state.fullForce, 1.);
 		// not done: speed control by the secondary controller, which capped PosRatio at 0.5 * (ScndCtrlActualPos - Vel),
@@ -1299,15 +1303,27 @@ double physics::Vehicle::electrodynamicForceDemanded(double const edBCP) const
 }
 
 // the share of the electrodynamic brake (negative), and the distributor told how much of the air to let out; none
-// when the air brake cuts the electrodynamic one off, or an inverter is out
+// when the air brake cuts the electrodynamic one off, or an inverter is out and the vehicle doesn't brake with the others,
+// or the braking is an emergency one and the vehicle brakes with the air alone then
 double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, double const edBCP)
 {
+	if (inductionMotor.BrakingOffInEmergency(brakePipe.Pressure()))
+	{
+		// all the air to the cylinders at once, whatever the drive still gives while it lets go
+		brakes.distributor->SetED(0);
+		inductionMotor.state.forceDemand = 0;
+		return 0;
+	}
 	double PosRatio;
 	// ustalanie współczynnika blendingu do luzowania hamulca PN
 	if (inductionMotor.state.maxForce * Sign(travelSpeed) * DirAbsolute < -1)
 	{
 		PosRatio = -Sign(travelSpeed) * DirAbsolute * inductionMotor.state.force / electrodynamicForceDemanded(edBCP);
 		PosRatio = std::clamp(PosRatio, 0.0, 1.0);
+		if (inductionMotor.DriverLimitOn())
+		{
+			PosRatio = std::max(PosRatio, inductionMotor.DriverLimitShare(std::abs(inductionMotor.state.force)));
+		}
 	}
 	else
 	{
@@ -1318,7 +1334,7 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 		PosRatio *= 0.9;
 	brakes.distributor->SetED(std::max(0.0, std::min(PosRatio, 1.0))); // ustalenie stopnia zmniejszenia ciśnienia
 	// ustalanie siły hamowania ED
-	if (brakes.distributor->GetEDBCP() > 0.25 && inductionMotor.braking.cylinderPressureGain < 0.001 || ActiveInverters < inductionMotor.inverterCount) // jeśli PN wyłącza ED
+	if (brakes.distributor->GetEDBCP() > 0.25 && inductionMotor.braking.cylinderPressureGain < 0.001 || (ActiveInverters < inductionMotor.inverterCount && inductionMotor.BrakingShare() == 0.0)) // jeśli PN wyłącza ED
 	{
 		PosRatio = 0;
 		inductionMotor.state.forceDemand = 0;
@@ -1364,6 +1380,7 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 
 	inductionMotor.state.linkVoltage = std::min(EngineVoltage - inductionMotor.converter.voltageDrop, tmp);
 	inductionMotor.state.criticalFrequency = inductionMotor.state.linkVoltage / f_cfu;
+	inductionMotor.FollowSupply(EngineVoltage, dt);
 	if (inductionMotor.forceShare < 0)
 	{
 		inductionMotor.state.powerLimit = electrodynamicPowerLimit();
@@ -1382,6 +1399,10 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 		{
 			// on the genset of a dual-mode vehicle the traction takes no more than the genset gives
 			inductionMotor.state.powerLimit = std::min(inductionMotor.state.powerLimit, GensetTractionPowerLimit());
+		}
+		else if (inductionMotor.traction.powerByVoltage.IsDefined())
+		{
+			inductionMotor.state.powerLimit = std::min(inductionMotor.state.powerLimit, inductionMotor.TractionPower(inductionMotor.supplyVoltage));
 		}
 		inductionMotor.state.powerLimit = std::min(inductionMotor.state.powerLimit, TrainTractionPowerLimit());
 	}
@@ -1551,8 +1572,10 @@ void physics::Vehicle::InductionMotorForceLimits()
 			}
 		}
 		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.state.powerLimit * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, mostForce));
-		if (inductionMotor.inverterRatio < 1.0)
+		// nothing with an inverter out, unless the vehicle goes on with the working ones
+		if (inductionMotor.inverterRatio < 1.0 && inductionMotor.braking.inverterLoss == InverterLossBraking::cutOff)
 			inductionMotor.state.fullForce = 0;
+		inductionMotor.ApplyBrakingOptions(Vel);
 		//*std::min(1,(Vel-inductionMotor.braking.offSpeed)/(inductionMotor.braking.fullSpeed-inductionMotor.braking.offSpeed))
 	}
 	else

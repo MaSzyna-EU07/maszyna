@@ -1,0 +1,42 @@
+{
+  "description": "An E6ACTad with the shunting mode of the drive (ShuntVmax=10: no traction over 10 km/h in it), left switched on. The AI driver switches it off and runs the timetable. Makes its own E6ACTad for the run (vehicle_variants c1).",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_timetable_shuntdrive.scn",
+  "vehicle_variants": [
+    {
+      "name": "c1",
+      "from": "pkp/e6act_v2/e6actad",
+      "fiz_from": "pkp/e6act_v2/e6acta.fiz.inc",
+      "replace": [
+        [
+          "abed=1 eped=10",
+          "abed=1 eped=10 ShuntVmax=10 ShuntForceRatio=0.2"
+        ]
+      ]
+    }
+  ],
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_c1}} 0 headdriver 0 0 enddynamic"
+  },
+  "track_events": {
+    "tdo_n1734": "event0 autotest_shunt"
+  },
+  "duration": 300,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 40,
+      "within": 150
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 1.0,
+      "hold": 0,
+      "min_distance": 1380,
+      "max_distance": 1420
+    }
+  ]
+}
