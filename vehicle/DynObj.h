@@ -1609,7 +1609,7 @@ private:
         static constexpr std::uint32_t unseen { nowhere - 1 }; // coupled with one it doesn't see next to it, or one not in the table
         std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
         bool active { false }; // its physics on, or the user in it
-        bool loading { false }; // exchanging its load
+        bool loading { false }; // exchanging its load, or about to by a command waiting
         bool stopnotice { false }; // physics.parallelchecks: a hit on a buffer stop to tell the scenery of
     };
 

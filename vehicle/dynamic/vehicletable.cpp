@@ -908,6 +908,17 @@ vehicle_table::take_all_facts( std::vector<std::uint8_t> const &Coarse ) {
         } } );
 }
 
+namespace {
+
+// the vehicle exchanges its load or may begin to in the next step: it can load the model of it then, which only the main thread does
+bool
+exchangesLoad( TDynamicObject const &Vehicle ) {
+
+    return Vehicle.physics->may_change_load() || ( Vehicle.LoadExchangeTime() > 0.f );
+}
+
+} // namespace
+
 // the facts of the vehicle at Index in the table (vehicle_facts), once the places of all of them (m_tableindex) are set
 void
 vehicle_table::take_facts( std::size_t const Index ) {
@@ -917,7 +928,7 @@ vehicle_table::take_facts( std::size_t const Index ) {
     auto const *physics { vehicle->physics };
     auto &fact { m_facts[ Index ] };
     fact.active = physics->PhysicActivation() || vehicle->MechInside;
-    fact.loading = ( physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f );
+    fact.loading = exchangesLoad( *vehicle );
     fact.stopnotice = Global.physics_parallelchecks && vehicle->bEnabled && vehicle->HasTrackEndNotice();
     for( auto const side : VehicleEnds ) {
         auto const *neighbour { physics->Neighbours[ side ].vehicle };
@@ -955,6 +966,12 @@ vehicle_table::updateTrackEnds( std::vector<std::uint8_t> const &Coarse ) {
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
         if( looks( index ) ) {
             m_items[ index ]->update_track_ends();
+        }
+    }
+    // an event run at once can have sent a command of the load to any vehicle, after the facts were taken
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( looks( index ) ) {
+            m_facts[ index ].loading = exchangesLoad( *m_items[ index ] );
         }
     }
 }
