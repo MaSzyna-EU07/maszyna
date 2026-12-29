@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/mirrors.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/pantographclip.h"
+#include "vehicle/snowahead.h"
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
@@ -699,6 +700,7 @@ private:
     bool m_startjoltplayed { false };
     bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
     double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    std::array<snow_ahead::Axle, 2> m_axlesnow; // the snow Axle0 and Axle1 run into, meet_snow()
     double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
     float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
@@ -782,8 +784,10 @@ private:
     // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
     int path_on( TTrack const *Switch ) const;
     void ABuCheckMyTrack();
-    // the snow on the track under the axles into Track (the more of the two: the leading one meets it), the places the moving
-    // vehicle goes over pushed clear of it (TTrack::snow_at(), physics.snow)
+    // the snow lying on the track before each axle (m_axlesnow), before any of it is pushed away in this update
+    void meet_snow();
+    // the snow the vehicle runs into into Track (the more of its two axles: the leading one meets it), the places the moving
+    // vehicle goes over pushed clear of it (TTrack::snow_cleared(), physics.snow)
     void snow_on_track( TTrackParam &Track );
     // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
     // them left them; the wheels of a moving vehicle go over them now
