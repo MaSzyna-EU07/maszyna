@@ -800,7 +800,7 @@ void run_command(command_data const &Command) {
 
 } // namespace
 
-void state_manager::process_commands() {
+void state_manager::process_commands() const {
 	command_data commanddata;
 	while( Commands.pop( commanddata, (uint32_t)command_target::simulation )) {
 		Blackbox.command( nullptr, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2 );
@@ -939,7 +939,7 @@ void state_manager::delete_eventlauncher(TEventLauncher *launcher) const {
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel
 void
-radio_message( sound_source *Message, int const Channel ) {
+radio_message( sound_source const *Message, int const Channel ) {
 
     if( Train != nullptr ) {
         Train->radio_message( Message, Channel );

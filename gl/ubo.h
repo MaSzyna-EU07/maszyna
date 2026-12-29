@@ -981,6 +981,10 @@ namespace gl
     // of the step of the simulation (water_ubs) and the texture unit of the mask of the wipers the map is baked from. the storage
     // point is used by nothing else, bound with the colour passes
     const GLuint WATER_SSBO_BINDING = 5;
+    // the same storage as vectors (water_vectors_ssbo), only for the passes of the simulation, which bind it right before their
+    // dispatches: a point shared with the other compute passes. with the five blocks of common.glsl their programs have seven
+    // storage blocks, opengl guarantees eight
+    const GLuint WATER_VECTORS_SSBO_BINDING = 9;
     // the drops and the rivulets of the cells of the glasses with rain (mat_rain_windscreen, rain_cells.comp, rain_cells.glsl): worked
     // out once a frame for every cell, so a glass only reads them. RAIN_CELLS_COUNT uvec4, as rain_cells.glsl lays them out
     const GLuint RAIN_CELLS_SSBO_BINDING = 7;
@@ -1028,6 +1032,28 @@ namespace gl
     const size_t WATER_LAYER_OFFSET = WATER_LAYER_INFO_OFFSET + WATER_LAYER_INFO_SIZE * WATER_SLOTS;
     const size_t WATER_LAYER_SIZE = 16 * static_cast<size_t>(WATER_LAYER_TEXELS);
     const size_t WATER_STORAGE_SIZE = WATER_LAYER_OFFSET + WATER_LAYER_SIZE;
+    // the same places as the shaders reach them (water.glsl): the storage bound whole as an array of vectors and as one of words,
+    // both without a size, a part at the vector or the word it starts with. the parts aren't bound as ranges, so the alignment
+    // the driver wants of the offsets of storage buffers doesn't matter
+    const GLuint WATER_HEADER_VECTOR = static_cast<GLuint>(WATER_HEADER_OFFSET / 16);
+    const GLuint WATER_DROPS_VECTOR = static_cast<GLuint>(WATER_DROPS_OFFSET / 16);
+    const GLuint WATER_AXES_VECTOR = static_cast<GLuint>(WATER_AXES_OFFSET / 16);
+    const GLuint WATER_BLADES_VECTOR = static_cast<GLuint>(WATER_BLADES_OFFSET / 16);
+    const GLuint WATER_EXTRA_VECTOR = static_cast<GLuint>(WATER_EXTRA_OFFSET / 16);
+    const GLuint WATER_COUNTS_WORD = static_cast<GLuint>(WATER_COUNTS_OFFSET / 4);
+    const GLuint WATER_STATE_WORD = static_cast<GLuint>(WATER_STATE_OFFSET / 4);
+    const GLuint WATER_TARGET_WORD = static_cast<GLuint>(WATER_TARGET_OFFSET / 4);
+    const GLuint WATER_GATHER_WORD = static_cast<GLuint>(WATER_GATHER_OFFSET / 4);
+    const GLuint WATER_CELLS_WORD = static_cast<GLuint>(WATER_CELLS_OFFSET / 4);
+    const GLuint WATER_TRAIL_WORD = static_cast<GLuint>(WATER_TRAIL_OFFSET / 4);
+    const GLuint WATER_SNOW_WORD = static_cast<GLuint>(WATER_SNOW_OFFSET / 4);
+    const GLuint WATER_LAYER_INFO_WORD = static_cast<GLuint>(WATER_LAYER_INFO_OFFSET / 4);
+    const GLuint WATER_LAYER_WORD = static_cast<GLuint>(WATER_LAYER_OFFSET / 4);
+    static_assert(((WATER_COUNTS_OFFSET | WATER_DROPS_OFFSET | WATER_AXES_OFFSET | WATER_BLADES_OFFSET) % 16 == 0) &&
+                  ((WATER_STATE_OFFSET | WATER_TARGET_OFFSET | WATER_GATHER_OFFSET | WATER_EXTRA_OFFSET) % 16 == 0) &&
+                  ((WATER_CELLS_OFFSET | WATER_TRAIL_OFFSET | WATER_SNOW_OFFSET | WATER_LAYER_INFO_OFFSET | WATER_LAYER_OFFSET) % 16 == 0),
+                  "a part of the storage of the water doesn't start at a whole vector");
+    static_assert(WATER_STORAGE_SIZE / 4 <= 0xffffffffu, "the words of the storage of the water don't fit the indices of the shaders");
     // the parts of a glass in the storage: its drops and what the passes keep of them, its map (the axes the second part), its
     // cells and its paths, its header and its counts, its two maps of the snow, the layer of the snow (the one of the cab, laid
     // anew whichever glass it goes to), (offset, size) in bytes
@@ -1178,7 +1204,7 @@ namespace gl
                             INSTANCE_COMMAND_SSBO_BINDING, MODEL_DRAW_SSBO_BINDING, SHADOW_FIT_SSBO_BINDING, PARTICLE_SSBO_BINDING,
                             PARTICLE_SOURCE_SSBO_BINDING, PARTICLE_OWNER_SSBO_BINDING, PARTICLE_OUTPUT_SSBO_BINDING, PARTICLE_COMMAND_SSBO_BINDING,
                             TIMBER_LOCAL_SSBO_BINDING, TIMBER_RANGE_SSBO_BINDING, TIMBER_OUTPUT_SSBO_BINDING, TIMBER_ORIGIN_SSBO_BINDING,
-                            WATER_SSBO_BINDING, RAIN_CELLS_SSBO_BINDING}) < MAX_SSBO_BINDINGS,
+                            WATER_SSBO_BINDING, WATER_VECTORS_SSBO_BINDING, RAIN_CELLS_SSBO_BINDING}) < MAX_SSBO_BINDINGS,
                   "a storage buffer binding point past what integrated Intel graphics offer");
 
 #pragma pack(pop)

@@ -493,13 +493,13 @@ std::string opengl46_renderer::sceneStatistics()
 	// the cascades which kept the map of an earlier frame drew nothing in this one
 	debug_stats shadows;
 	for( std::size_t cascade = 0; cascade < m_shadowpass.size(); ++cascade ) {
-		if( ( cascade >= sunCascades.state.kept.size() ) || ( false == sunCascades.state.kept[ cascade ] ) ) {
+		if( ( cascade >= sunCascades.State().kept.size() ) || ( false == sunCascades.State().kept[ cascade ] ) ) {
 			shadows += m_shadowpass[ cascade ].draw_stats;
 		}
 	}
 
 	// the cascades of the sun shadows: where they end and the size of a texel of their maps, fixed or fitted to the depth
-	auto const shadowcascadestext { gfx::SunShadowsInfo( sunCascades.state, m_shadowbuffersize ) };
+	auto const shadowcascadestext { gfx::SunShadowsInfo( sunCascades.State(), m_shadowbuffersize ) };
 
 	// the lines which are there only with their setting on
 	auto const scenedepthtext { sceneDepthStatistics() };
@@ -606,7 +606,7 @@ void opengl46_renderer::draw_debug_ui()
 		if (ImGui::Begin("Sun shadows", &gfx::debug_window("Sun shadows")))
 		{
 			ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
-			gfx::SunShadowsPanel(sunCascades.state, m_shadowbuffersize);
+			gfx::SunShadowsPanel(sunCascades.State(), m_shadowbuffersize);
 		}
 		ImGui::End();
 	}

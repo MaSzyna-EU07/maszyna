@@ -241,6 +241,12 @@ void opengl46_windscreen_water::gpu_setup(std::size_t const Slot, std::vector<gl
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 }
 
+void opengl46_windscreen_water::bind_storage() const
+{
+	m_storage->bind_base();
+	m_storage->bind_base(gl::WATER_VECTORS_SSBO_BINDING);
+}
+
 bool opengl46_windscreen_water::gpu_bake(std::size_t const Slot, texture_handle const Mask, gl::water_ubs const &Block)
 {
 	if ((!m_storage) || (Mask == null_handle))
@@ -248,7 +254,7 @@ bool opengl46_windscreen_water::gpu_bake(std::size_t const Slot, texture_handle 
 	auto &texture{GfxRenderer->Texture(Mask)};
 	if (false == kernel_texture(texture))
 		return false;
-	m_storage->bind_base();
+	bind_storage();
 	m_block->update(Block);
 	m_block->bind_uniform();
 	::glBindTextureUnit(static_cast<GLuint>(gl::WATER_MASK_TEX), static_cast<GLuint>(texture.get_id()));
@@ -267,7 +273,7 @@ bool opengl46_windscreen_water::gpu_snow_layer(std::size_t const Slot, texture_h
 	auto &normal{GfxRenderer->Texture(Normal)};
 	if ((false == kernel_texture(atlas)) || (false == kernel_texture(normal)))
 		return false;
-	m_storage->bind_base();
+	bind_storage();
 	m_block->update(Block);
 	m_block->bind_uniform();
 	::glBindTextureUnit(static_cast<GLuint>(gl::WATER_SNOW_ATLAS_TEX), static_cast<GLuint>(atlas.get_id()));
@@ -284,7 +290,7 @@ void opengl46_windscreen_water::gpu_step(gl::water_ubs const &Block, std::uint32
 {
 	if (!m_storage)
 		return;
-	m_storage->bind_base();
+	bind_storage();
 	m_block->update(Block);
 	m_block->bind_uniform();
 	auto const slots{gl::WATER_SLOTS};

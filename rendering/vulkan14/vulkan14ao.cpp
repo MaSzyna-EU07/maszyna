@@ -139,7 +139,7 @@ bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) cons
 void vulkan14_renderer::dispatchOcclusion(vk14::viewport_targets const &Targets, vk14::image &Depth)
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	auto const commands{m_commands};
 	auto const &projection{m_colorpass.pass_camera.projection()};
 	auto const inverseprojection{glm::inverse(projection)};

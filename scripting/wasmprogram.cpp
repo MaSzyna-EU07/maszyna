@@ -146,6 +146,27 @@ class wasm_program final : public program
 	bool instantiate(wasm_module_t Module);
 	bool render(render_call &Call) override;
 
+	// what the natives take from the screen and leave with it
+	// the folder of the script, which it may read files from
+	std::string const &files() const
+	{
+		return folder;
+	}
+	// the input of the call in progress, null outside of one
+	input_view const *input_in_use() const
+	{
+		return input;
+	}
+	// the work of a native added to that done in the call in progress. returns: false, with nothing added, if the natives have done
+	// too much in it
+	bool take_work(std::int64_t Work);
+	void send_command(std::string_view Name, std::int32_t Param1, std::int32_t Param2);
+	void log(std::string_view Text);
+
+  private:
+	bool call_i32(wasm_function_inst_t Function, std::string_view Name, std::int32_t &Result);
+	bool present(std::uint32_t Pixels, render_call &Call);
+
 	script_screen_kind const kind;
 	std::string const script;
 	std::string const folder;
@@ -155,17 +176,51 @@ class wasm_program final : public program
 	bool commands_ignored{false}; // a screen outside the cab tried to send a command, and it was logged
 	output_limits output;
 	std::int64_t native_work{0}; // done by the natives in the call in progress
-
-  private:
-	bool call_i32(wasm_function_inst_t Function, std::string_view Name, std::int32_t &Result);
-	bool present(std::uint32_t Pixels, render_call &Call);
-
 	wasm_module_inst_t instance{nullptr};
 	wasm_exec_env_t exec_env{nullptr};
 	wasm_function_inst_t m_render{nullptr};
 	wasm_function_inst_t m_width{nullptr};
 	wasm_function_inst_t m_height{nullptr};
 };
+
+bool wasm_program::take_work(std::int64_t const Work)
+{
+	if (native_work >= native_work_limit)
+	{
+		return false;
+	}
+	native_work += Work;
+	return true;
+}
+
+void wasm_program::send_command(std::string_view const Name, std::int32_t const Param1, std::int32_t const Param2)
+{
+	if (call == nullptr)
+	{
+		return;
+	}
+	if (kind != script_screen_kind::cab)
+	{
+		if (false == commands_ignored)
+		{
+			commands_ignored = true;
+			WriteLog(std::format("WASM screen \"{}\": commands are only taken from screens in the cab", script));
+		}
+		return;
+	}
+	if (output.take_command(*call, Name))
+	{
+		call->commands.emplace_back(std::string{Name}, Param1, Param2, call->vehicle);
+	}
+}
+
+void wasm_program::log(std::string_view const Text)
+{
+	if (auto const line{output.take_log(Text)}; line.has_value())
+	{
+		WriteLog(*line);
+	}
+}
 
 wasm_program *program_of(wasm_exec_env_t Env)
 {
@@ -180,12 +235,11 @@ bool take_work(wasm_exec_env_t Env, std::int64_t const Work)
 	{
 		return false;
 	}
-	if (screen->native_work >= native_work_limit)
+	if (false == screen->take_work(Work))
 	{
 		wasm_runtime_set_exception(wasm_runtime_get_module_inst(Env), "too much work of the native functions in one call");
 		return false;
 	}
-	screen->native_work += Work;
 	return true;
 }
 
@@ -198,11 +252,11 @@ struct lookup_result
 lookup_result lookup(wasm_exec_env_t Env, char const *Key, std::uint32_t const Length)
 {
 	auto const *screen{program_of(Env)};
-	if (screen == nullptr || screen->input == nullptr || Key == nullptr)
+	if (screen == nullptr || screen->input_in_use() == nullptr || Key == nullptr)
 	{
 		return {};
 	}
-	return {screen->input, screen->input->find(std::string_view{Key, Length})};
+	return {screen->input_in_use(), screen->input_in_use()->find(std::string_view{Key, Length})};
 }
 
 // the natives of the "eu07" module, which a screen imports. see docs/script_screens_doc.md
@@ -316,36 +370,17 @@ std::int32_t native_get_vec2(wasm_exec_env_t Env, char const *Key, std::uint32_t
 
 void native_command(wasm_exec_env_t Env, char const *Name, std::uint32_t const Length, std::int32_t const Param1, std::int32_t const Param2)
 {
-	auto *screen{program_of(Env)};
-	if (screen == nullptr || screen->call == nullptr || Name == nullptr)
+	if (auto *screen{program_of(Env)}; screen != nullptr && Name != nullptr)
 	{
-		return;
-	}
-	if (screen->kind != script_screen_kind::cab)
-	{
-		if (false == screen->commands_ignored)
-		{
-			screen->commands_ignored = true;
-			WriteLog(std::format("WASM screen \"{}\": commands are only taken from screens in the cab", screen->script));
-		}
-		return;
-	}
-	if (screen->output.take_command(*screen->call, std::string_view{Name, Length}))
-	{
-		screen->call->commands.emplace_back(std::string{Name, Length}, Param1, Param2, screen->call->vehicle);
+		screen->send_command(std::string_view{Name, Length}, Param1, Param2);
 	}
 }
 
 void native_log(wasm_exec_env_t Env, char const *Text, std::uint32_t const Length)
 {
-	auto *screen{program_of(Env)};
-	if (screen == nullptr || Text == nullptr)
+	if (auto *screen{program_of(Env)}; screen != nullptr && Text != nullptr)
 	{
-		return;
-	}
-	if (auto const line{screen->output.take_log(std::string_view{Text, Length})}; line.has_value())
-	{
-		WriteLog(*line);
+		screen->log(std::string_view{Text, Length});
 	}
 }
 
@@ -358,7 +393,7 @@ std::int32_t native_file_read(wasm_exec_env_t Env, char const *Path, std::uint32
 	{
 		return -1;
 	}
-	auto const contents{read_screen_file(screen->folder, std::string_view{Path, Length})};
+	auto const contents{read_screen_file(screen->files(), std::string_view{Path, Length})};
 	if (false == contents.has_value())
 	{
 		return -1;

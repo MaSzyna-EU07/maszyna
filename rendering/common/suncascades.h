@@ -125,14 +125,32 @@ class SunCascades
 		frames.fill(std::nullopt);
 	}
 
-	// the corners of the area the map of the cascade set up next is to cover (gfx.shadow.sdsm), null: the whole slice
-	std::array<glm::vec3, 8> const *area{nullptr};
+	// the corners of the area the map of the cascade set up next is to cover (gfx.shadow.sdsm), null: the whole slice. they are kept by
+	// the caller until the cascade is set up
+	void Cover(std::array<glm::vec3, 8> const *Area)
+	{
+		area = Area;
+	}
 	// how much farther out than the view the cascade set up next takes its casters [m] (Reach())
-	float reach{0.f};
+	void TakeCastersWithin(float const Reach)
+	{
+		reach = Reach;
+	}
 	// what the last shadow pass did, for the debug panel
-	shadow_fit::fit_state state;
+	shadow_fit::fit_state const &State() const
+	{
+		return state;
+	}
+	// the same, for the fit of the cascades to the depth of the view to put down what it did
+	shadow_fit::fit_state &State()
+	{
+		return state;
+	}
 
   private:
+	std::array<glm::vec3, 8> const *area{nullptr}; // Cover()
+	float reach{0.f}; // TakeCastersWithin()
+	shadow_fit::fit_state state;
 	// of the cascade set up last: the slice of the views (around camera in the axes of the world), the corners of the view up to its
 	// far end, the sizes of the whole slice and of the map as drawn, and how far out of the outline of the corners its sides lie
 	std::vector<glm::vec4> slice;

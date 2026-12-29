@@ -3008,14 +3008,14 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	gfx::SceneCamera const colorcamera{scene_ubs};
 	for (std::size_t idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
-		sunCascades.area = (fitareas[idx] ? &(*fitareas[idx]) : nullptr);
+		sunCascades.Cover(fitareas[idx] ? &(*fitareas[idx]) : nullptr);
 		// a far cascade keeps its scenery for a few frames, with the vehicles drawn over it in each (gfx.shadow.cascade.interval)
 		auto const inparts{(false == fitted) && gfx::SunCascades::InParts(idx) && scene.shadow_scenery && (m_shadowcolor != colors::white)};
-		sunCascades.reach = (inparts ? sunCascades.Reach() : 0.f);
+		sunCascades.TakeCastersWithin(inparts ? sunCascades.Reach() : 0.f);
 		// the map holds the end of the cascade before it too, which goes over into this one (gfx.shadow.blend)
 		auto const blended{idx > 0 ? Global.gfx_shadow_blend : 0.f};
 		setup_pass(Viewport, m_renderpass, rendermode::shadows, csmstageboundaries[idx] * (1.f - blended), csmstageboundaries[idx + 1]);
-		sunCascades.area = nullptr;
+		sunCascades.Cover(nullptr);
 		auto const csmstagezfar{(csmstageboundaries[idx + 1]) + (m_shadowpass.size() - idx)};
 		scene_ubs.cascade_end[static_cast<glm::vec3::length_type>(idx)] = csmstagezfar * csmstagezfar;
 		// the scenery of an earlier frame stays while it holds the slice of the view: its pass stays the one it was drawn with, which

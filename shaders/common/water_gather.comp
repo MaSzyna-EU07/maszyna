@@ -21,24 +21,24 @@ void main()
 		return;
 	uint base = slot * uint(WATER_DROPS);
 	uint index = base + place;
-	uint target = water_target[index];
-	if ((target == place) || (target >= uint(WATER_DROPS)) || (water_target[base + target] != target))
+	uint target = water_words[WATER_TARGET_WORD + index];
+	if ((target == place) || (target >= uint(WATER_DROPS)) || (water_words[WATER_TARGET_WORD + base + target] != target))
 		return;
-	water_drop_s drop = water_drops[index];
-	water_drop_s into = water_drops[base + target];
+	water_drop_s drop = water_drop(index);
+	water_drop_s into = water_drop(base + target);
 	if ((drop.place.z <= 0.0) || (into.place.z <= 0.0))
 		return;
 	// with what flowed into the drop itself in the step (the landings)
-	float landed = float(water_gather[index * 4u]) * 1e-4;
-	vec2 moment = vec2(float(water_gather[index * 4u + 1u]), float(water_gather[index * 4u + 2u])) * 1e-6;
+	float landed = float(int(water_words[WATER_GATHER_WORD + index * 4u])) * 1e-4;
+	vec2 moment = vec2(float(int(water_words[WATER_GATHER_WORD + index * 4u + 1u])), float(int(water_words[WATER_GATHER_WORD + index * 4u + 2u]))) * 1e-6;
 	float volume = drop.place.z + landed;
 	vec2 offset = drop.place.xy - into.place.xy;
-	atomicAdd(water_gather[(base + target) * 4u], int(volume * 1e4));
-	atomicAdd(water_gather[(base + target) * 4u + 1u], int((offset.x * volume + moment.x) * 1e6));
-	atomicAdd(water_gather[(base + target) * 4u + 2u], int((offset.y * volume + moment.y) * 1e6));
+	atomicAdd(water_words[WATER_GATHER_WORD + (base + target) * 4u], uint(int(volume * 1e4)));
+	atomicAdd(water_words[WATER_GATHER_WORD + (base + target) * 4u + 1u], uint(int((offset.x * volume + moment.x) * 1e6)));
+	atomicAdd(water_words[WATER_GATHER_WORD + (base + target) * 4u + 2u], uint(int((offset.y * volume + moment.y) * 1e6)));
 	// the blade carrying the drop carries what it flows into
-	uint carried = water_state[index] & 0x1eu;
-	if ((carried != 0u) && ((water_state[base + target] & 0x0eu) == 0u))
-		atomicOr(water_state[base + target], carried);
+	uint carried = water_words[WATER_STATE_WORD + index] & 0x1eu;
+	if ((carried != 0u) && ((water_words[WATER_STATE_WORD + base + target] & 0x0eu) == 0u))
+		atomicOr(water_words[WATER_STATE_WORD + base + target], carried);
 	water_remove(index);
 }

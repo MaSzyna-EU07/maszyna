@@ -124,8 +124,8 @@ water_frame_s water_frame(uint slot, vec2 uv)
 	{
 		ivec2 texel = clamp(i + ivec2(k & 1, k >> 1), ivec2(0), ivec2(WATER_MAP - 1));
 		uint index = base + uint(texel.y * WATER_MAP + texel.x);
-		vec4 a = water_axes[index * 2u];
-		vec4 b = water_axes[index * 2u + 1u];
+		vec4 a = water_vectors[WATER_AXES_VECTOR + index * 2u];
+		vec4 b = water_vectors[WATER_AXES_VECTOR + index * 2u + 1u];
 		if (a.w <= 0.0)
 			continue;
 		float w = (((k & 1) != 0) ? f.x : 1.0 - f.x) * (((k >> 1) != 0) ? f.y : 1.0 - f.y) + 1e-4;
@@ -145,7 +145,7 @@ water_frame_s water_frame(uint slot, vec2 uv)
 	frame.normal = n * (((side < 0.0) ? -1.0 : 1.0) / length_n);
 	// on the glass by the texel the place is in
 	ivec2 nearest = clamp(ivec2(floor(uv * float(WATER_MAP))), ivec2(0), ivec2(WATER_MAP - 1));
-	frame.valid = water_axes[(base + uint(nearest.y * WATER_MAP + nearest.x)) * 2u].w;
+	frame.valid = water_vectors[WATER_AXES_VECTOR + (base + uint(nearest.y * WATER_MAP + nearest.x)) * 2u].w;
 	return frame;
 }
 
@@ -174,7 +174,7 @@ vec4 water_blades_at(uint slot, vec2 uv)
 	{
 		ivec2 texel = clamp(i + ivec2(k & 1, k >> 1), ivec2(0), ivec2(WATER_MAP - 1));
 		float w = (((k & 1) != 0) ? f.x : 1.0 - f.x) * (((k >> 1) != 0) ? f.y : 1.0 - f.y);
-		result += water_blades[base + uint(texel.y * WATER_MAP + texel.x)] * w;
+		result += water_vectors[WATER_BLADES_VECTOR + base + uint(texel.y * WATER_MAP + texel.x)] * w;
 	}
 	return result;
 }
@@ -184,7 +184,21 @@ vec4 water_blades_at(uint slot, vec2 uv)
 vec4 water_blades_texel(uint slot, vec2 uv)
 {
 	ivec2 texel = clamp(ivec2(floor(uv * float(WATER_MAP))), ivec2(0), ivec2(WATER_MAP - 1));
-	return water_blades[slot * uint(WATER_MAP * WATER_MAP) + uint(texel.y * WATER_MAP + texel.x)];
+	return water_vectors[WATER_BLADES_VECTOR + slot * uint(WATER_MAP * WATER_MAP) + uint(texel.y * WATER_MAP + texel.x)];
+}
+
+// a drop (its index in the storage: the glass * WATER_DROPS + its place)
+water_drop_s water_drop(uint index)
+{
+	uint base = WATER_DROPS_VECTOR + index * 2u;
+	return water_drop_s(water_vectors[base], water_vectors[base + 1u]);
+}
+
+void water_put_drop(uint index, water_drop_s drop)
+{
+	uint base = WATER_DROPS_VECTOR + index * 2u;
+	water_vectors[base] = drop.place;
+	water_vectors[base + 1u] = drop.motion;
 }
 
 // a free place for a drop of the glass, taken; ~0u when none was found
@@ -193,7 +207,7 @@ uint water_claim(uint slot, uint seed)
 	for (uint k = 0u; k < 8u; ++k)
 	{
 		uint place = water_pcg4d(uvec4(seed, k, slot, 77u)).x % uint(WATER_DROPS);
-		if (atomicCompSwap(water_state[slot * uint(WATER_DROPS) + place], 0u, 1u) == 0u)
+		if (atomicCompSwap(water_words[WATER_STATE_WORD + slot * uint(WATER_DROPS) + place], 0u, 1u) == 0u)
 			return place;
 	}
 	return ~0u;
@@ -205,39 +219,39 @@ bool water_add(uint slot, uint seed, vec2 uv, float volume, float melted, float 
 {
 	if ((volume < WATER_LEAST) || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
 		return false;
-	if (landing && (water_counts_of[slot].x >= uint(WATER_DROPS) / 10u * 9u))
+	if (landing && (water_words[WATER_COUNTS_WORD + slot * 4u] >= uint(WATER_DROPS) / 10u * 9u))
 		return false;
 	uint place = water_claim(slot, seed);
 	if (place == ~0u)
 		return false;
-	atomicAdd(water_counts_of[slot].x, 1u);
+	atomicAdd(water_words[WATER_COUNTS_WORD + slot * 4u], 1u);
 	uint index = slot * uint(WATER_DROPS) + place;
-	water_drops[index].place = vec4(uv, volume, 0.0);
-	water_drops[index].motion = vec4(0.0, 0.0, shape, melted);
-	water_extra[index] = vec4(0.0, 0.004 * (0.6 + 0.8 * shape), 0.0, 0.0);
-	water_target[index] = place;
+	water_vectors[WATER_DROPS_VECTOR + index * 2u] = vec4(uv, volume, 0.0);
+	water_vectors[WATER_DROPS_VECTOR + index * 2u + 1u] = vec4(0.0, 0.0, shape, melted);
+	water_vectors[WATER_EXTRA_VECTOR + index] = vec4(0.0, 0.004 * (0.6 + 0.8 * shape), 0.0, 0.0);
+	water_words[WATER_TARGET_WORD + index] = place;
 	for (uint k = 0u; k < 4u; ++k)
-		water_gather[index * 4u + k] = 0;
+		water_words[WATER_GATHER_WORD + index * 4u + k] = 0u;
 	return true;
 }
 
 // the slot of the drop on the glass freed, with what was flowing into it
 void water_remove(uint index)
 {
-	water_drops[index].place.z = 0.0;
-	water_state[index] = 0u;
-	atomicAdd(water_counts_of[index / uint(WATER_DROPS)].x, ~0u);
+	water_vectors[WATER_DROPS_VECTOR + index * 2u].z = 0.0;
+	water_words[WATER_STATE_WORD + index] = 0u;
+	atomicAdd(water_words[WATER_COUNTS_WORD + (index / uint(WATER_DROPS)) * 4u], ~0u);
 	for (uint k = 0u; k < 4u; ++k)
-		water_gather[index * 4u + k] = 0;
+		water_words[WATER_GATHER_WORD + index * 4u + k] = 0u;
 }
 
 // Volume mm3 of water flowing into a drop (index in the storage) from Offset (uv) away from its middle, taken by
 // water_settle.comp
 void water_pour(uint index, float volume, vec2 offset)
 {
-	atomicAdd(water_gather[index * 4u], int(volume * 1e4));
-	atomicAdd(water_gather[index * 4u + 1u], int(offset.x * volume * 1e6));
-	atomicAdd(water_gather[index * 4u + 2u], int(offset.y * volume * 1e6));
+	atomicAdd(water_words[WATER_GATHER_WORD + index * 4u], uint(int(volume * 1e4)));
+	atomicAdd(water_words[WATER_GATHER_WORD + index * 4u + 1u], uint(int(offset.x * volume * 1e6)));
+	atomicAdd(water_words[WATER_GATHER_WORD + index * 4u + 2u], uint(int(offset.y * volume * 1e6)));
 }
 
 // the drop lying at a place of the glass which water of Radius (metres) landing there touches, the largest of them, by the grid
@@ -246,13 +260,13 @@ uint water_landing_on(uint slot, water_frame_s frame, vec2 uv, float radius)
 {
 	uint cell = water_cell(uv);
 	uint base = water_grid_base(slot);
-	uint count = min(water_cells[base + cell], uint(WATER_CELL_DROPS));
+	uint count = min(water_words[base + cell], uint(WATER_CELL_DROPS));
 	uint best = ~0u;
 	float most = 0.0;
 	for (uint k = 0u; k < count; ++k)
 	{
-		uint other = water_cells[base + uint(WATER_GRID * WATER_GRID) + cell * uint(WATER_CELL_DROPS) + k];
-		water_drop_s drop = water_drops[slot * uint(WATER_DROPS) + other];
+		uint other = water_words[base + uint(WATER_GRID * WATER_GRID) + cell * uint(WATER_CELL_DROPS) + k];
+		water_drop_s drop = water_drop(slot * uint(WATER_DROPS) + other);
 		if ((drop.place.z <= most) || (drop.motion.w < 1.0))
 			continue;
 		vec2 step = drop.place.xy - uv;
@@ -274,7 +288,7 @@ void water_land(uint slot, uint seed, water_frame_s frame, vec2 uv, float volume
 	if (onto != ~0u)
 	{
 		uint index = slot * uint(WATER_DROPS) + onto;
-		water_pour(index, volume, uv - water_drops[index].place.xy);
+		water_pour(index, volume, uv - water_vectors[WATER_DROPS_VECTOR + index * 2u].xy);
 	}
 	else if (volume >= WATER_SEEN)
 	{
