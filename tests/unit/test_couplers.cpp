@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "consist.h"
 #include "vehicle.h"
 #include "utilities/Globals.h"
 
@@ -675,4 +676,78 @@ TEST_CASE("couplers: the AI and the player get the coupling the vehicles can tak
 	CHECK(electric->CompatibleCoupling(VehicleEnd::rear, other.physics(), VehicleEnd::front, scenario_coupling) == scenario_coupling);
 	// nothing to take away without the control connection asked for
 	CHECK(electric->CompatibleCoupling(VehicleEnd::rear, diesel.physics(), VehicleEnd::front, Coupling::coupler) == Coupling::coupler);
+}
+
+namespace {
+
+// a hand cart of the track workers, a few hundred kilograms on two axles, without buffers and couplers of its own
+definition cart_definition(double const Mass) {
+	return definition::load("hand_cart").set("Param", "M", Mass);
+}
+
+// the highest speed of any vehicle of the train over the time, in either direction [km/h]
+double highest_speed(test::consist &Train, double const Seconds, test::track const &Track) {
+	auto highest{0.0};
+	for (auto i{std::lround(Seconds / (0.01 * Track.iterations))}; i > 0; --i) {
+		Train.step(Track);
+		for (std::size_t j = 0; j < Train.size(); ++j) {
+			auto const speed{std::abs(Train[j].speed())};
+			// a comparison with a NaN is false, the speed gone past every number has to count as well
+			highest = speed <= highest ? highest : speed;
+		}
+	}
+	return highest;
+}
+
+// a locomotive setting off with a cart of the Mass behind it, Between it and a wagon or on its own
+void check_cart_behind_locomotive(double const Mass, int const Iterations, bool const Between) {
+	CAPTURE(Mass);
+	CAPTURE(Iterations);
+	CAPTURE(Between);
+	test::consist train;
+	auto &locomotive{train.add(definition::fiz("sm42_v1/6d1"), 0, Coupling::none, 5.0)};
+	locomotive.hold_brake_pipe(5.0);
+	// the coupling a bit slack and the cart slower, as the locomotive sets off
+	train.add(cart_definition(Mass), 0, Coupling::coupler, 4.0, 0.01);
+	if (Between) {
+		train.add(definition::load("wagon"), 0, Coupling::coupler, 4.0, 0.01).hold_brake_pipe(5.0);
+	}
+	test::track track;
+	track.iterations = Iterations;
+	CHECK(highest_speed(train, 5.0, track) < 8.0);
+	CHECK_FALSE(derailed(locomotive));
+	if (false == Between) {
+		CHECK(train[1].speed() == doctest::Approx(locomotive.speed()).epsilon(0.02));
+		CHECK_FALSE(derailed(train[1]));
+	}
+}
+
+} // namespace
+
+// next to a locomotive the force of the coupling threw the cart about faster with every step, to millions of km/h. between the
+// locomotive and a wagon the wagon may push the cart off the rails, not make it run away
+TEST_CASE("couplers: a light cart coupled to a locomotive goes along with it") {
+	crash_damage_setting const crashdamage{true};
+	for (auto const mass : {150.0, 300.0, 600.0}) {
+		for (auto const iterations : {1, 2, 3, 5}) {
+			check_cart_behind_locomotive(mass, iterations, false);
+			check_cart_behind_locomotive(mass, iterations, true);
+		}
+	}
+}
+
+TEST_CASE("couplers: the lightest ordinary vehicles get all of the coupler force") {
+	using enum VehicleEnd;
+	// a motor trolley of 4 t next to another one: the steps of the physics follow its springs and damping, no force is held back
+	auto first{vehicle{definition::load("wagon").set("Param", "M", 4100), 5.0, "first"}};
+	auto second{vehicle{definition::load("wagon").set("Param", "M", 4100), 4.0, "second"}};
+	test::pair pair{first, rear, second, front, 0.02};
+	first->Attach(rear, front, &second.physics(), Coupling::coupler, true, false);
+	second->Attach(front, rear, &first.physics(), Coupling::coupler, true, false);
+	pair.step();
+	auto const &coupler{first->Couplers[rear]};
+	// kC 4500 kN/m, half of the sum of both ends, over the slack; beta 0.58 of it and of the damping by a tenth of FmaxC + FmaxB
+	auto const spring{4500e3 * 0.02 * 0.58};
+	auto const damping{0.1 * (850e3 + 320e3) * 0.58 * (1.0 / 3.6)};
+	CHECK(std::abs(coupler.CForce) == doctest::Approx(spring + damping).epsilon(0.05));
 }

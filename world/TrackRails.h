@@ -28,6 +28,9 @@ rail_layout const *designed_layout( TTrack &Track );
 // crossings, then the layout of each track its rails are carved against, its own among them); false when nothing is left. what's
 // worked out is kept as the planning keeps it, the rails come out the same whenever it's worked out
 bool PlanAheadStep( TTrack &Track );
+// a piece of what the rails of the track go by at the crossings (rail_checks(), the blades), worked out ahead: the shape of a blade, the
+// crossings of a track; false when nothing is left. what's worked out is kept, the same whenever it's worked out
+bool FindCrossingsStep( TTrack const &Track );
 // how many parts carving left with nothing of the head somewhere along them, since the start
 int carve_faults();
 // how far a wing rail reaches past the crossing point of the rails

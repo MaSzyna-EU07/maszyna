@@ -1630,7 +1630,7 @@ private:
         make_groups( std::vector<std::uint8_t> const &Coarse );
     // the shapes of the track under the vehicles of update_staged(), taken ahead of its stage before the movement on the threads
     void
-        take_track_shapes_ahead();
+        take_track_shapes_ahead( std::vector<std::uint8_t> const &Coarse );
     // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
     void
         update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );

@@ -190,8 +190,8 @@ std::string ms( double const Value, int const Precision = 2 )
 // by kind: how many, standing still, the time of the forces and of the update
 std::string vehicleKindTimes()
 {
-	auto const &timers { Timer::subsystem };
-	auto const &counts { timers.vehicleslast };
+	auto &timers { Timer::subsystem };
+	auto const &counts { timers.watch_vehicles() };
 	auto const count = []( unsigned int const Value ) {
 		auto text { std::to_string( Value ) };
 		return std::string( std::max<int>( 0, 6 - static_cast<int>( text.size() ) ), ' ' ) + text; };
@@ -211,7 +211,7 @@ std::string vehicleKindTimes()
 // how the steps of the vehicles went over the threads
 std::string vehicleThreads()
 {
-	auto const &counts { Timer::subsystem.vehicleslast };
+	auto const &counts { Timer::subsystem.watch_vehicles() };
 	std::string text;
 	auto const singlethread { counts.singlethread.empty() ? std::string{} : ": " + counts.singlethread };
 	text += timeLine(
@@ -239,8 +239,8 @@ std::string vehicleThreads()
 // what keeps the physics of the vehicles on, and what resets their switching time, in the last second
 std::string vehicleWakes()
 {
-	auto const &timers { Timer::subsystem };
-	auto const &awake { timers.vehicleslast.awake };
+	auto &timers { Timer::subsystem };
+	auto const &awake { timers.watch_vehicles().awake };
 	std::string text;
 	text += timeLine(
 		3,
@@ -274,8 +274,8 @@ std::string vehicleWakes()
 // the parts of the step of the vehicles
 std::string vehicleTimes()
 {
-	auto const &timers { Timer::subsystem };
-	auto const &counts { timers.vehicleslast };
+	auto &timers { Timer::subsystem };
+	auto const &counts { timers.watch_vehicles() };
 	auto const dynamicsparts {
 		timers.sim_animations.average() + timers.sim_powergrid.average() + timers.sim_roads.average()
 		+ timers.vehicles_prepare.average() + timers.vehicles_forces.average() + timers.vehicles_update.average() };

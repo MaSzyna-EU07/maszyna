@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -286,6 +287,7 @@ class MapImport final : public editor_tool
 	void keepPools() const;
 	void selftestArea(std::string_view What, std::istringstream &Words);
 	void selftestPools(std::string_view What, std::istringstream &Words);
+	void selftestLaying(std::string_view What, std::istringstream &Words);
 	void selftestState() const;
 
 	Host m_editor;
@@ -328,4 +330,5 @@ class MapImport final : public editor_tool
 	std::array<bool, 3> m_bridgeKinds{true, true, true}; // bridges, viaducts, footbridges
 	std::vector<Remark> m_remarks;
 	std::string m_status;
+	std::jthread m_reader; // of m_reading; declared last, so it is joined before what it uses goes
 };

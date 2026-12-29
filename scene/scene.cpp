@@ -504,11 +504,25 @@ basic_cell::insert( lines_node Lines ) {
     m_lines.emplace_back( Lines );
 }
 
+namespace {
+
+// what's kept of the rails of the tracks (their crossings, the shapes of the blades) goes as a track with rails comes in or leaves. the
+// roads streamed with the scenery come in a few times a second, and have no part in it
+void forget_rails_around( TTrack const &Path ) {
+
+    if( ( Path.iCategoryFlag & 15 ) == 1 ) {
+        track_rails::forget();
+    }
+}
+
+} // namespace
+
 // adds provided path to the cell
 void
 basic_cell::insert( TTrack *Path ) {
 
     m_active = true;
+    forget_rails_around( *Path );
 
     Path->origin( m_area.center );
     m_paths.emplace_back( Path );
@@ -650,6 +664,7 @@ basic_cell::erase( TTrack *Path ) {
 void
 basic_cell::unregister_end( TTrack *Path ) {
 
+    forget_rails_around( *Path );
     std::erase( m_directories.paths, Path );
 }
 
@@ -724,6 +739,7 @@ basic_cell::erase( sound_source *Sound ) {
 void
 basic_cell::register_end( TTrack *Path ) {
 
+    forget_rails_around( *Path );
     m_directories.paths.emplace_back( Path );
     // eliminate potential duplicates
     auto const duplicates { std::ranges::unique( m_directories.paths ) };

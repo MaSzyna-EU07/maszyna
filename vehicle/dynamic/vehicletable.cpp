@@ -1236,8 +1236,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         && Global.network_servers.empty()
         && ( false == Global.network_client.has_value() ) };
     // the counts and the times by kind are for the debug panel only, which the test mode doesn't show: there the loop is
-    // gone through only for the coarse steps, and the vehicles aren't timed
-    auto const counted { false == Global.test.enabled };
+    // gone through only for the coarse steps, and the vehicles aren't timed. nor are they while the panel isn't shown
+    auto const counted { false == Global.test.enabled && Timer::subsystem.vehicleswatched > 0 };
     indexNewVehicles();
     update_frame const frame { Deltatime, totaltime, Iterationcount, kinds, coarse, counted };
     if( counted || roadlod ) {
@@ -1289,10 +1289,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     updateRoadContacts( totaltime );
 
     Timer::subsystem.vehicles_update.start();
-    // physics.parallelupdate: not in an update with consists going kinematically (physics.lod), whose vehicles the stages don't
-    // know: that update goes one vehicle after another
-    if( auto const kinematics { std::ranges::any_of( coarse, []( std::uint8_t const Mark ) { return Mark >= kinematicTick; } ) };
-        Global.physics_parallelupdate && ( false == network ) && ( false == kinematics ) ) {
+    if( Global.physics_parallelupdate && ( false == network ) ) {
         update_staged( Deltatime, totaltime, coarse, counted );
         for( std::size_t index = 0; index < m_updatetimes.size(); ++index ) {
             Timer::subsystem.vehicles_update_kind[ kinds[ index ] ].add( m_updatetimes[ index ] );
@@ -2172,7 +2169,9 @@ vehicle_table::make_groups( std::vector<std::uint8_t> const &Coarse ) {
 // vehicle and the ones coupled with it or next to it only, goes by the groups of make_groups() on the threads of worker_pool, each
 // group in one thread, its vehicles in their order. the drivers see the vehicles as the frame before left them, and the movement
 // comes after all of them acted: so the results differ from those of one Update() after another, but not with the number of the
-// threads. Coarse: as in update(). Timed: the time of each vehicle in all the stages is kept in m_updatetimes, for the debug panel
+// threads. the vehicles going kinematically (physics.lod) have no movement of the physics: those with their tick make the whole of it
+// in the stage after the movement, where the axles of the others move as well, and the rest are left alone. Coarse: as in update().
+// Timed: the time of each vehicle in all the stages is kept in m_updatetimes, for the debug panel
 void
 vehicle_table::update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse, bool const Timed ) {
 
@@ -2190,9 +2189,13 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
         set_thread_lazy_random_engine( &engine ); };
 
     if( Totaltime != 0.0 ) {
-        take_track_shapes_ahead();
+        take_track_shapes_ahead( Coarse );
     }
     for( std::size_t index = 0; index < itemcount; ++index ) {
+        if( kinematic( Coarse, index ) ) {
+            m_stages[ index ] = TDynamicObject::UpdateStage::finished;
+            continue;
+        }
         owndraws( *m_items[ index ], 2 );
         timed( update_time( index ), [ this, index, Totaltime ]() {
             m_stages[ index ] = m_items[ index ]->UpdateBeforeMovement( Totaltime ); } );
@@ -2205,11 +2208,19 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
     m_brakepipes.clear();
     m_placed.clear();
     for( std::size_t index = 0; index < itemcount; ++index ) {
+        if( leftAlone( Coarse, index ) ) { continue; }
         auto *vehicle { m_items[ index ] };
         owndraws( *vehicle, 4 );
-        // Ra 2015-01: tylko tu przelicza sieć trakcyjną
-        timed( update_time( index ), [ this, vehicle, index, &Coarse, Deltatime, Totaltime ]() {
-            vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] ); } );
+        if( kinematic( Coarse, index ) ) {
+            timed( update_time( index ), [ vehicle ]() {
+                vehicle->UpdateKinematic( vehicle->kinematic.time ); } );
+            m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
+        }
+        else {
+            // Ra 2015-01: tylko tu przelicza sieć trakcyjną
+            timed( update_time( index ), [ this, vehicle, index, &Coarse, Deltatime, Totaltime ]() {
+                vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] ); } );
+        }
         collect_brake_pipes( vehicle );
         m_positions[ index ] = vehicle->GetPosition();
     }
@@ -2220,9 +2231,9 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
 // worker_pool, the vehicles in runs of TRACK_SHAPES_PER_JOB (TDynamicObject::TakeTrackShapeAhead()). they read the vehicles' own
 // axles and the tracks and write only what each vehicle keeps aside, so they can go in any order; the stage takes each where the tracks
 // didn't change since (TDynamicObject::updateTrackParameters()). not in a view of the thread (world_geometry::view_scope), which the
-// threads don't share
+// threads don't share. Coarse: as in update(), the vehicles going kinematically take none
 void
-vehicle_table::take_track_shapes_ahead() {
+vehicle_table::take_track_shapes_ahead( std::vector<std::uint8_t> const &Coarse ) {
 
     auto const itemcount { m_items.size() };
     std::size_t constexpr TRACK_SHAPES_PER_JOB { 16 };
@@ -2232,10 +2243,12 @@ vehicle_table::take_track_shapes_ahead() {
     if( threads < 2 || world_geometry::current_view() != nullptr ) {
         return;
     }
-    Workers().run( jobs, threads, [ this, itemcount ]( std::size_t const Job ) {
+    Workers().run( jobs, threads, [ this, itemcount, &Coarse ]( std::size_t const Job ) {
         auto const end { std::min( itemcount, ( Job + 1 ) * TRACK_SHAPES_PER_JOB ) };
         for( auto index { Job * TRACK_SHAPES_PER_JOB }; index < end; ++index ) {
-            m_items[ index ]->TakeTrackShapeAhead();
+            if( false == kinematic( Coarse, index ) ) {
+                m_items[ index ]->TakeTrackShapeAhead();
+            }
         } } );
 }
 

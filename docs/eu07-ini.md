@@ -177,7 +177,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `physics.sleepheld` | yes/no | yes | yes | Vehicles standing on their brakes aren't worked out |
 | `physics.lod` | metres | 5000 | – | AI trains farther than this from the player and the camera go without forces and brakes; 0: off |
 | `physics.pipewake` | bar | 0 | – | A standing vehicle wakes when the pressure in its pipe changes by more; 0: at any flow |
-| `physics.parallelupdate` | yes/no | yes | – | The vehicles are updated in stages, their movement by threads |
+| `physics.parallelupdate` | yes/no | yes | – | The vehicles are updated in stages, their movement by threads; also with `physics.lod` |
 | `physics.parallelchecks` | yes/no | yes | – | The checks of the vehicles at switches, crossings and buffer stops are done by threads |
 | `physics.roadlod` | yes/no | yes | yes | Cars far from the camera take one step in a frame |
 | `physics.roadsimple` | yes/no | yes | – | Cars of the AI go by a light model without forces |
