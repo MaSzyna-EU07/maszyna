@@ -150,7 +150,7 @@ std::vector<std::vector<Carried>> carriedBy(bridge_plan::Deck const &Deck, std::
 // one value for each point of the deck from the ones known, the first and the last of them being so
 std::vector<double> filledIn(std::vector<double> const &Stations, std::vector<std::optional<double>> const &Known)
 {
-	std::vector<double> values(Known.size(), 0.0);
+	std::vector values(Known.size(), 0.0);
 	std::size_t before{0};
 	for (std::size_t i = 0; i < Known.size(); ++i)
 		if (Known[i].has_value())
@@ -168,7 +168,7 @@ std::vector<std::optional<double>> valuesOf(std::vector<std::vector<Carried>> co
 {
 	std::vector<std::optional<double>> values;
 	for (auto const &ways : Found)
-		values.push_back(ways.empty() ? std::nullopt : std::optional<double>{Value(ways.front())});
+		values.push_back(ways.empty() ? std::nullopt : std::optional{Value(ways.front())});
 	return values;
 }
 

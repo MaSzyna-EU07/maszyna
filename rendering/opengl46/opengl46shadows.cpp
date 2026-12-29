@@ -71,7 +71,7 @@ bool opengl46_renderer::Shadow_Fit(viewport_config const &Viewport, std::array<f
 		// takes in what came back
 		m_shadowfit.latest();
 	}
-	return m_shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, sunCascades.state);
+	return m_shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, sunCascades.State());
 }
 
 void opengl46_renderer::renderShadowPass(viewport_config &vp)
@@ -102,14 +102,14 @@ void opengl46_renderer::renderShadowPass(viewport_config &vp)
 		m_gputimeline.next( gpuparts[ idx ] );
 		m_cputimeline.next( gpuparts[ idx ] );
 
-		sunCascades.area = ( fitareas[ idx ] ? &( *fitareas[ idx ] ) : nullptr );
+		sunCascades.Cover( fitareas[ idx ] ? &( *fitareas[ idx ] ) : nullptr );
 		// a far cascade keeps its scenery for a few frames, with the vehicles drawn over it in each (gfx.shadow.cascade.interval)
 		auto const inparts { ( false == fitted ) && gfx::SunCascades::InParts( static_cast<std::size_t>( idx ) ) && ( shadowSceneryMap != nullptr ) && ( m_shadowcolor != colors::white ) };
-		sunCascades.reach = ( inparts ? sunCascades.Reach() : 0.f );
+		sunCascades.TakeCastersWithin( inparts ? sunCascades.Reach() : 0.f );
 		// the map holds the end of the cascade before it too, which goes over into this one (gfx.shadow.blend)
 		auto const blended { idx > 0 ? Global.gfx_shadow_blend : 0.f };
 		setup_pass( vp, m_renderpass, rendermode::shadows, csmstageboundaries[ idx ] * ( 1.f - blended ), csmstageboundaries[ idx + 1 ] );
-		sunCascades.area = nullptr;
+		sunCascades.Cover( nullptr );
 		auto const csmstagezfar {
 			(csmstageboundaries[ idx + 1 ])
 		  + ( m_shadowpass.size() - idx ) }; // we can fairly safely add some extra padding in the early stages
