@@ -218,6 +218,7 @@ bool TDynamicObject::finishUpdate( double const dt, double const dt1, UpdateStag
     }
     ResetdMoveLen();
 
+    clear_drawn_snow( dDOMoveLen );
     updateAxleClatter( dDOMoveLen );
 
     // fragment z EXE Kursa

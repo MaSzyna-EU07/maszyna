@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/snowcover.h"
 #include "utilities/utilities.h"
 #include "vehicle/snowwake.h"
+#include "vehicle/wheelreach.h"
+#include "vehicle/wheelsweep.h"
 #include "rendering/particles.h"
 
 #include <algorithm>
@@ -63,6 +65,23 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     if( auto const level { SnowWakeLevel() }; moving && ( false == m_snowwake ) && ( m_snowlifted > 0.02 ) && ( level > snow_wake::LEVEL_NONE ) ) {
         m_snowwake = true;
         simulation::particles().insert_snow_wake( this, { 0.0, 0.25, 0.0 }, static_cast<float>( std::max( physics->Dim.L - 1.0, 1.0 ) ), level );
+    }
+}
+
+void TDynamicObject::clear_drawn_snow( double const Distance ) {
+
+    // the test mode draws nothing. with gfx.snow put on in the game, the tracks are cleared by the vehicles going over them from then on
+    if( ( false == Global.physics_snow ) || ( Global.gfx_snow == 0 ) || Global.test.enabled || ( Distance == 0.0 ) || physics->OffTrack.active() ) { return; }
+    auto const reach { WheelReach( physics->BDist(), physics->ADist(), physics->Dim.L ) };
+    m_wheelprobe.MakeProbe( this, &m_wheelpassages );
+    for( auto const *axle : { &Axle0, &Axle1 } ) {
+        // the tracks of the trains; the roads keep their snow as they are
+        if( auto const *track { axle->GetTrack() }; ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
+        m_wheelpassages.clear();
+        SweepWheels( *axle, m_wheelprobe, reach, Distance );
+        for( auto const &passage : m_wheelpassages ) {
+            passage.track->snow_driven( passage.from, passage.to );
+        }
     }
 }
 

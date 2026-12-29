@@ -818,7 +818,7 @@ void sky_occlusion::apply(tile_result &Result)
 		for (std::size_t texel = 0; texel < snowtexels; ++texel)
 		{
 			if (auto const &ref{Result.trackrefs[texel]}; (ref.track != nullptr) && (false == ref.track->m_editorremoved))
-				Result.surface[texel * 4 + 3] = static_cast<float>(ref.track->snow_at(ref.distance));
+				Result.surface[texel * 4 + 3] = static_cast<float>(ref.track->snow_drawn(ref.distance));
 		}
 		gpu_upload_surface(x0, z0, px, Result.surface.data());
 		// kept for the snow on the tracks written into it as it changes
@@ -836,14 +836,25 @@ bool sky_occlusion::track_snow_shown() const
 	return m_snowsurface && Global.physics_snow && (false == EditorModeFlag);
 }
 
+namespace
+{
+
+// s between two readings of the snow on the tracks while the vehicles clear it: a texel of a metre at 72 km/h
+double constexpr TRACK_SNOW_DRIVEN{0.05};
+
+} // namespace
+
 void sky_occlusion::update_track_snow()
 {
 	if ((false == track_snow_shown()) || m_surfaces.empty())
 		return;
+	// as the snow comes every second, as the wheels clear it at once
 	auto const now{Timer::GetTime()};
-	if (now - m_tracksnowtime < 1.0)
+	auto const drives{TTrack::snow_drives()};
+	if (now - m_tracksnowtime < ((drives != m_tracksnowdrives) ? TRACK_SNOW_DRIVEN : 1.0))
 		return;
 	m_tracksnowtime = now;
+	m_tracksnowdrives = drives;
 	auto const px{m_layout.tile_texels};
 	auto const tiletexels{static_cast<std::size_t>(px) * px};
 	for (std::size_t slot = 0; slot < m_slots.size(); ++slot)
@@ -868,7 +879,7 @@ void sky_occlusion::update_track_snow()
 				continue;
 			}
 			// the snow lying on the track there, as the trains go through it (5 mm steps)
-			auto const snow{static_cast<float>(ref.track->snow_at(ref.distance))};
+			auto const snow{static_cast<float>(ref.track->snow_drawn(ref.distance))};
 			if (std::abs(snow - surface[texel * 4 + 3]) < 0.005f)
 				continue;
 			surface[texel * 4 + 3] = snow;

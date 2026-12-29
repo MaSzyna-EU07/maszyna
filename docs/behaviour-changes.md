@@ -1461,6 +1461,11 @@ existing data.
   into the ground. Notices: players at night on steep lines. Needs: nothing.
 - **Tracks buried in the snow stay buried** (#1353). With `gfx.snow` and `physics.snow` the rails showed for up to a
   second about once a minute. Notices: players in deep snow. Needs: nothing.
+- **The snow on the tracks lies right up to the wheels** (#NNN). With `gfx.snow` and `physics.snow` it was drawn gone up
+  to a metre past the pivots of the bogies: short of the first wheels of a vehicle with long bogies, and past those of one
+  with two axles; behind a moving one it went up to a second later, and it came back under vehicles standing for over 30 s once
+  one of them moved. Now it goes by the wheels themselves, by the metre of the maps it is drawn from, within about a tenth of
+  a second, and stays gone until more falls. Notices: players in the snow. Needs: nothing.
 - **OpenGL: with a second window on another monitor (`extraviewport`) the smoke, the rain and the snow are worked out on
   the processor** (#1353), as those of the graphics card broke the picture of the main window. Notices: players with a
   second window, by simpler smoke, rain and snow. Needs: nothing.
