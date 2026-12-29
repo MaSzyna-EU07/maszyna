@@ -800,6 +800,13 @@ bool physics::Vehicle::exchanging_load_by_command() const
 	return is_load_command(CommandIn.Command) && (loadStatus & (1 | 2)) != 0;
 }
 
+// whether the next step of the physics can change the load. a command waiting counts before it begins: the step which begins it sets the
+// kind of the load, and the vehicle takes its new model right after that step (TDynamicObject::LoadUpdate())
+bool physics::Vehicle::may_change_load() const
+{
+	return loadStatus != 0 || is_load_command(CommandIn.Command);
+}
+
 // a command other than one of the load takes the place of the one waiting: the exchange it ran won't be ended by it, so it stops here.
 // an exchange of passengers sets its state anew at each step
 void physics::Vehicle::EndReplacedLoadExchange(VehicleCommand const NewCommand)
