@@ -343,8 +343,7 @@ void ScriptView::SetRuns(std::vector<ScriptRun> const &runs, bool const anew) {
 void ScriptView::GoToRun(std::size_t run) {
 	auto const &text{m_script.Text()};
 	for (auto place{text.find("/*\x01")}; place != std::string::npos; place = text.find("/*\x01", place + 1)) {
-		auto const mark{m_shown.MarkAt(text, place)};
-		if (false == mark.has_value() || false == mark->first->heading)
+		if (auto const mark{m_shown.MarkAt(text, place)}; false == mark.has_value() || false == mark->first->heading)
 			continue;
 		if (run-- == 0) {
 			m_cursor = place;
@@ -1206,6 +1205,19 @@ void ScriptView::drawProblem(std::size_t const index, std::optional<std::size_t>
 	ImGui::SetCursorScreenPos(after);
 }
 
+std::optional<std::size_t> ScriptView::listProblems() {
+	m_listed.clear();
+	for (std::size_t problem = 0; problem < m_problems.size(); ++problem) {
+		if (shown(m_problems[problem]))
+			m_listed.push_back(problem);
+	}
+	if (std::exchange(m_scrollList, false) && m_problem.has_value()) {
+		if (auto const place{std::ranges::find(m_listed, *m_problem)}; place != m_listed.end())
+			return static_cast<std::size_t>(place - m_listed.begin());
+	}
+	return std::nullopt;
+}
+
 void ScriptView::drawProblems(Area const &area) {
 	BeginIsland("problems", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	if (m_problems.empty()) {
@@ -1235,16 +1247,7 @@ void ScriptView::drawProblems(Area const &area) {
 		HeadingWithButtons(Text("Problems"), counts, {}, labels, buttons);
 	if (m_problems.size() > 1 || m_notes > 0)
 		drawKinds();
-	m_listed.clear();
-	for (std::size_t problem = 0; problem < m_problems.size(); ++problem) {
-		if (shown(m_problems[problem]))
-			m_listed.push_back(problem);
-	}
-	std::optional<std::size_t> scrollTo;
-	if (std::exchange(m_scrollList, false) && m_problem.has_value()) {
-		if (auto const place{std::ranges::find(m_listed, *m_problem)}; place != m_listed.end())
-			scrollTo = static_cast<std::size_t>(place - m_listed.begin());
-	}
+	auto const scrollTo{listProblems()};
 	BeginRows("rows");
 	std::optional<std::size_t> clicked;
 	std::optional<std::size_t> fixed;

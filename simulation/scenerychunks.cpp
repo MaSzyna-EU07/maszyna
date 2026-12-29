@@ -501,7 +501,7 @@ void drop_stream_tile( chunk_state &Chunks, std::size_t const Index ) {
     auto &stream { Chunks.stream };
     auto &tile { stream.tiles[ Index ] };
     auto waits { false };
-    for( auto *instance : tile.named ) {
+    for( auto const *instance : tile.named ) {
         waits = SettleParts( *instance ) || waits;
     }
     if( waits ) { return; }

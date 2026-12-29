@@ -55,6 +55,23 @@ Old `eu07.ini` files still load. These entries are read and ignored, with a line
 | `gfx.lights.clustered yes/no` | `yes` | `yes`: every lit vehicle headlight within 1 km lights the surroundings (see below). `no`: the shading goes through the first `dynamiclights` headlights only, as the old renderer did; useful to compare images or to work around a problem |
 | `gfx.lights.clusterheatmap yes/no` | `no` | debug view: the number of lights in each cluster, drawn over the image |
 
+### Simple shading
+
+For graphics cards too weak for the light of the surfaces as it is worked out, the ones built into processors among them, in both
+renderers.
+
+| Entry | Default | Meaning |
+|---|---|---|
+| `gfx.shading full/simple` | `full` | `simple`: the light of the surfaces is worked out in a shorter way: harder edges of the shadows of the sun, no highlights on rough surfaces, highlights which may flicker on fine normal maps. Any other value is `full` |
+
+- The shaders of `simple` have no code for the reflections of the scene (`gfx.ssr`, `gfx.raytracing`), the contact shadows, the ambient
+  occlusion in the light (`gfx.postfx.ao.lighting`; it goes on the finished image instead), the probe of the cab and the shadows of the
+  lamps and the headlights, so it turns these off. An effect of these turned on later in a debug window doesn't show.
+- Everything else stays as its own key has it: the clouds, the fog, the shadows of the sun, the samples, the ranges.
+- Without the reflections of the scene the drops on the windscreens show no picture of it, and the depth of the scene isn't drawn before
+  its colour. In Vulkan `gfx.depthprepass.scene yes` is worth setting with it: it makes the frame shorter where there are many trees.
+- Read at the start.
+
 ### Sky light and exposure
 
 All of these are optional; a missing entry takes the default. The switches can also be changed while the simulator
@@ -650,6 +667,11 @@ colours and parameters), and before batches of models the positions of the copie
 on, these go to buffers the processor writes to directly, a new place for every draw, one buffer for each of the last three
 frames; before, every draw replaced the data of the one block with a separate copy through the driver. The picture is the
 same either way.
+
+The light of the object drawn (the ambient light and the sun, weaker in tunnels) goes the same way, in a block of its own. It used
+to replace the head of the light buffer in the middle of the colour pass, and on AMD cards a part of the pixels was then lit with
+the values of another object: dark or bright squares flickering on vehicles and plants. With `gfx.bufferstreaming no` such cards
+may still show data of other objects.
 
 | Entry | Default | Meaning |
 |---|---|---|

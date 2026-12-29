@@ -216,6 +216,7 @@ struct viewport_targets
 	// the ambient occlusion (gfx.postfx.ao, the stage P3), half the size: the raw one and the smoothed one; made when it's on
 	std::shared_ptr<image> ssao;
 	std::shared_ptr<image> ssao_blur;
+	std::shared_ptr<image> halfDepth; // the depth the ground truth one reads: that of the pixels it is worked out for, together in the memory
 	// the formats of the passes drawn over the colour of the scene after it (the ambient occlusion): the colour alone
 	target_formats post_formats;
 	// the bloom chain (gfx.postfx.bloom, the stage P1): the levels down, half the size each, and up, one fewer
@@ -472,6 +473,9 @@ struct scene_state
 	std::shared_ptr<image> shadow_empty;
 	std::shared_ptr<image> shadow_map;
 	std::vector<VkImageView> shadow_layers; // a view of each cascade
+	// the scenery alone of the cascades drawn in parts (gfx::SunCascades::InParts()), all but the nearest one, kept from frame to frame
+	std::shared_ptr<image> shadow_scenery;
+	std::vector<VkImageView> shadow_scenery_layers;
 	std::uint32_t shadow_size{0};
 	std::shared_ptr<image> env_empty;
 	std::shared_ptr<image> env_map;
@@ -494,6 +498,7 @@ struct scene_state
 	cluster_state clusters;
 	// the ambient occlusion: the noise of the older ssao, the kernels of the ground truth one, the program applying it
 	std::shared_ptr<image> ssao_noise;
+	compute_kernel gtaoDepth;
 	compute_kernel gtao_main;
 	compute_kernel gtao_denoise;
 	std::shared_ptr<scene_program> ao_apply;

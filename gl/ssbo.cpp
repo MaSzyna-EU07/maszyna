@@ -24,6 +24,11 @@ void gl::ssbo::bind_base() const
 	glBindBuffersBase(GL_SHADER_STORAGE_BUFFER, m_index, 1, HandleAddress());
 }
 
+void gl::ssbo::bind_base(GLuint const Index) const
+{
+	glBindBuffersBase(GL_SHADER_STORAGE_BUFFER, Index, 1, HandleAddress());
+}
+
 void gl::ssbo::bind_uniform(GLuint const Index) const
 {
 	glBindBuffersBase(GL_UNIFORM_BUFFER, Index, 1, HandleAddress());

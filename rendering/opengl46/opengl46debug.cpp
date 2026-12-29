@@ -190,8 +190,8 @@ std::string ms( double const Value, int const Precision = 2 )
 // by kind: how many, standing still, the time of the forces and of the update
 std::string vehicleKindTimes()
 {
-	auto const &timers { Timer::subsystem };
-	auto const &counts { timers.vehicleslast };
+	auto &timers { Timer::subsystem };
+	auto const &counts { timers.watch_vehicles() };
 	auto const count = []( unsigned int const Value ) {
 		auto text { std::to_string( Value ) };
 		return std::string( std::max<int>( 0, 6 - static_cast<int>( text.size() ) ), ' ' ) + text; };
@@ -211,7 +211,7 @@ std::string vehicleKindTimes()
 // how the steps of the vehicles went over the threads
 std::string vehicleThreads()
 {
-	auto const &counts { Timer::subsystem.vehicleslast };
+	auto const &counts { Timer::subsystem.watch_vehicles() };
 	std::string text;
 	auto const singlethread { counts.singlethread.empty() ? std::string{} : ": " + counts.singlethread };
 	text += timeLine(
@@ -239,8 +239,8 @@ std::string vehicleThreads()
 // what keeps the physics of the vehicles on, and what resets their switching time, in the last second
 std::string vehicleWakes()
 {
-	auto const &timers { Timer::subsystem };
-	auto const &awake { timers.vehicleslast.awake };
+	auto &timers { Timer::subsystem };
+	auto const &awake { timers.watch_vehicles().awake };
 	std::string text;
 	text += timeLine(
 		3,
@@ -250,20 +250,20 @@ std::string vehicleWakes()
 		"" );
 	// what resets the switching time of the vehicles, in the last second
 	auto const &switching { timers.switching.last() };
-	using source = Timer::switching_counter::source;
+	using enum Timer::switching_counter::source;
 	text += timeLine(
 		3,
 		std::format(
-			"switching per second: compressor on {}, off {}, mains {}, diesel {}", switching.events[ source::compressor_on ],
-			switching.events[ source::compressor_off ], switching.events[ source::mains ], switching.events[ source::diesel ] ),
+			"switching per second: compressor on {}, off {}, mains {}, diesel {}", switching.events[ compressor_on ],
+			switching.events[ compressor_off ], switching.events[ mains ], switching.events[ diesel ] ),
 		"" );
 	text += timeLine(
 		3,
 		std::format(
 			"physics woken per second: brake pipe {}, main reservoir pipe {}, command {}, speed {}, acceleration {}, neighbour {}, cab/ezt {}, other {}",
-			switching.events[ source::wake_mainpipe ], switching.events[ source::wake_scndpipe ], switching.events[ source::wake_command ],
-			switching.events[ source::wake_speed ], switching.events[ source::wake_acceleration ], switching.events[ source::wake_neighbour ],
-			switching.events[ source::wake_rest ], switching.events[ source::wake ] ),
+			switching.events[ wake_mainpipe ], switching.events[ wake_scndpipe ], switching.events[ wake_command ],
+			switching.events[ wake_speed ], switching.events[ wake_acceleration ], switching.events[ wake_neighbour ],
+			switching.events[ wake_rest ], switching.events[ wake ] ),
 		"" );
 	if( switching.busiestevents > 0 ) {
 		text += timeLine( 3, std::format( "most often: {} ({})", switching.busiest, switching.busiestevents ), "" );
@@ -274,8 +274,8 @@ std::string vehicleWakes()
 // the parts of the step of the vehicles
 std::string vehicleTimes()
 {
-	auto const &timers { Timer::subsystem };
-	auto const &counts { timers.vehicleslast };
+	auto &timers { Timer::subsystem };
+	auto const &counts { timers.watch_vehicles() };
 	auto const dynamicsparts {
 		timers.sim_animations.average() + timers.sim_powergrid.average() + timers.sim_roads.average()
 		+ timers.vehicles_prepare.average() + timers.vehicles_forces.average() + timers.vehicles_update.average() };
@@ -493,13 +493,13 @@ std::string opengl46_renderer::sceneStatistics()
 	// the cascades which kept the map of an earlier frame drew nothing in this one
 	debug_stats shadows;
 	for( std::size_t cascade = 0; cascade < m_shadowpass.size(); ++cascade ) {
-		if( ( cascade >= sunCascades.state.kept.size() ) || ( false == sunCascades.state.kept[ cascade ] ) ) {
+		if( ( cascade >= sunCascades.State().kept.size() ) || ( false == sunCascades.State().kept[ cascade ] ) ) {
 			shadows += m_shadowpass[ cascade ].draw_stats;
 		}
 	}
 
 	// the cascades of the sun shadows: where they end and the size of a texel of their maps, fixed or fitted to the depth
-	auto const shadowcascadestext { gfx::SunShadowsInfo( sunCascades.state, m_shadowbuffersize ) };
+	auto const shadowcascadestext { gfx::SunShadowsInfo( sunCascades.State(), m_shadowbuffersize ) };
 
 	// the lines which are there only with their setting on
 	auto const scenedepthtext { sceneDepthStatistics() };
@@ -606,7 +606,7 @@ void opengl46_renderer::draw_debug_ui()
 		if (ImGui::Begin("Sun shadows", &gfx::debug_window("Sun shadows")))
 		{
 			ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
-			gfx::SunShadowsPanel(sunCascades.state, m_shadowbuffersize);
+			gfx::SunShadowsPanel(sunCascades.State(), m_shadowbuffersize);
 		}
 		ImGui::End();
 	}

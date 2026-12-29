@@ -19,7 +19,7 @@ void main()
 	if ((water_slots[slot].z < 0.5) || (texel >= uint(WATER_TRAIL * WATER_TRAIL)))
 		return;
 	uint index = water_trail_base(slot) + texel;
-	if (water_cells[index] == 0u)
+	if (water_words[index] == 0u)
 		return;
 	vec2 uv = (vec2(float(texel % uint(WATER_TRAIL)), float(texel / uint(WATER_TRAIL))) + 0.5) / float(WATER_TRAIL);
 	vec4 mask = water_blades_at(slot, uv);
@@ -31,7 +31,7 @@ void main()
 			continue;
 		if ((mask[k] > min(before, now)) && (mask[k] <= max(before, now)))
 		{
-			water_cells[index] = 0u;
+			water_words[index] = 0u;
 			return;
 		}
 	}

@@ -441,6 +441,7 @@ bool SlotsOfRecord(Record &record) {
 
 Body MakeBody(world_source_prefab::Definition const &definition) {
 	Body body;
+	body.category = definition.category;
 	auto const marked{markedText(definition)};
 	BodyMaking making{marked, world_source_record::Lowered(marked), world_source_prefab::Name(definition)};
 	if (false == making.Make()) {
@@ -553,6 +554,7 @@ Body BodyOf(world_source_prefab::Definition const &definition) {
 	if (definition.body.empty())
 		return MakeBody(definition);
 	Body body;
+	body.category = definition.category;
 	if (auto const failure{UnpackBody(definition.body, body.pieces)}; false == failure.empty()) {
 		ErrorLog(std::format("Bad world source: the records of the definition {:016x} can't be read: {}", world_source_prefab::Name(definition), failure));
 		body.pieces.clear();
@@ -621,6 +623,7 @@ std::string MakeEdited(Body const &body, world_source_prefab::DefinitionMaker co
 	if (auto const failure{world_source_prefab::MakeDefinition(TemplateBytes(body), nested, made)}; false == failure.empty())
 		return failure;
 	made.declared = body.parameters;
+	made.category = body.category;
 	// declared as the template has them, (p1) to (pN) with no name nor value for none and the types of their fields: a definition of
 	// the template alone, of version 6, which every build reading definitions reads
 	auto const plain{[&body](world_source_prefab::Declaration const &declaration) {

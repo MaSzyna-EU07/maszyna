@@ -116,6 +116,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp) const
 	model_ubo->bind_uniform();
 	scene_ubo->bind_uniform();
 	light_ssbo->bind_base();
+	light_header_ubo->bind_uniform();
 	m_sky.bind();
 	m_weather.bind();
 	m_exposure.bind();
@@ -206,6 +207,11 @@ bool opengl46_renderer::makeShadowMap()
 	m_shadow_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, m_shadowbuffersize, m_shadowbuffersize, static_cast<int>(m_shadowpass.size()));
 	// only the shadow sampler reads through the depth comparison; depth targets read as plain values must not have it
 	glTextureParameteri(m_shadow_tex->id, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+	if (gfx::SunCascades::InParts(1))
+	{
+		shadowSceneryMap = std::make_unique<opengl_texture>();
+		shadowSceneryMap->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, m_shadowbuffersize, m_shadowbuffersize, static_cast<int>(m_shadowpass.size()) - 1);
+	}
 	// stand-in for the shadow map, for the shaders which are drawn without one: a shadow sampler with no depth texture
 	// to read from is undefined. the stand-in is cleared to the far end, so it shadows nothing
 	m_shadow_empty_tex = std::make_unique<opengl_texture>();
@@ -415,6 +421,9 @@ bool opengl46_renderer::makeOcclusionTargets(viewport_config &vp)
 	vp.ssao_blur_fb->attach(*vp.ssao_blur_tex, GL_COLOR_ATTACHMENT0);
 	if (!vp.ssao_blur_fb->is_complete()) { ErrorLog("ssao blur framebuffer setup failed"); return false; }
 
+	vp.halfDepth = std::make_unique<opengl_texture>();
+	vp.halfDepth->alloc_rendertarget(GL_R32F, GL_RED, ssao_w, ssao_h, 1, 1, GL_CLAMP_TO_EDGE);
+
 	if (Global.gfx_motion_vectors())
 	{
 		vp.ao_apply_fb = std::make_unique<gl::framebuffer>();
@@ -455,7 +464,7 @@ void opengl46_renderer::releaseViewportTargets(viewport_config &vp)
 			Texture->release();
 		Texture.reset();
 	};
-	for (auto *texture : {&vp.main_tex, &vp.main_texv, &vp.main_texd, &vp.main2_tex, &vp.ssao_tex, &vp.ssao_blur_tex, &vp.taa_tex[0], &vp.taa_tex[1], &vp.ssr_tex, &vp.clusters_depth_tex})
+	for (auto *texture : {&vp.main_tex, &vp.main_texv, &vp.main_texd, &vp.main2_tex, &vp.ssao_tex, &vp.ssao_blur_tex, &vp.halfDepth, &vp.taa_tex[0], &vp.taa_tex[1], &vp.ssr_tex, &vp.clusters_depth_tex})
 		release(*texture);
 	vp.ssr_levels = 0;
 	if (vp.bloom != nullptr)

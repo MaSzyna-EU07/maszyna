@@ -76,6 +76,7 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 
 	extract_value(emptyMass, "M", line, "0");
 	extract_value(mred, "Mred", line, "0");
+	extract_value(mredWeighs, "MredWeight", line, "");
 	extract_value(vmax, "Vmax", line, "0");
 	extract_value(Power, "PWR", line, "0");
 	extract_value(SandCapacity, "SandCap", line, "0");
@@ -92,6 +93,12 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 		{
 			ErrorLog("Unknown vehicle category: \"" + category + "\".");
 		}
+	}
+
+	publicTransport.reset();
+	if (auto stops{false}; extract_value(stops, "PublicTransport", line, ""))
+	{
+		publicTransport = stops;
 	}
 
 	{
@@ -373,6 +380,12 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		// the parameter is provided in form of a multiplier, where 1.0 means the default rate of 0.01
 		air.config.leakRate *= 0.01;
 	}
+
+	// the main pipe fed from the brake pipe while the vehicle is hauled dead, and the reservoir of the air springs
+	physics::fiz::ReadNotNegative(brakes.config.haulSupplyArea, "HaulSupply", line);
+	physics::fiz::ReadNotNegative(air.suspension.config.volume, "SuspVolume", line);
+	physics::fiz::ReadNotNegative(air.suspension.config.minPressure, "SuspMinPress", line);
+	physics::fiz::ReadPositive(air.suspension.config.valveArea, "SuspArea", line);
 
 	extract_value(ReleaserEnabledOnlyAtNoPowerPos, "ReleaserPowerPosLock", line, EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric ? "yes" : "no");
 
@@ -918,6 +931,21 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 		ErrorLog(std::format("Bad fiz: EIMCtrlMainEmergency needs MCPN={} in {}, DirChangeMaxPos taken as {}", elfpositions, TypeName, mainCtrlMaxDirChangePos));
 		MainCtrlPosNo = elfpositions;
 	}
+	// the universal controller (EIMCtrlType 3): the first row of its UCList, which MCPN counts already, is an emergency brake position
+	std::string emergency;
+	extract_value(emergency, "UniCtrlEmergency", line, "");
+	if (emergency == "BrakePipe")
+	{
+		uniCtrlEmergency = UniversalEmergency::brakePipe;
+	}
+	else if (emergency == "Blending")
+	{
+		uniCtrlEmergency = UniversalEmergency::blending;
+	}
+	else if (false == emergency.empty())
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency={} in {} is neither BrakePipe nor Blending, ignored", emergency, TypeName));
+	}
 
 	extract_value(ScndS, "ScndS", line, ""); // brak pozycji rownoleglej przy niskiej nastawie PSR
 	extract_value(ScndCtrlResistiveLock, "ScndCtrlResistiveLock", line, ""); // bocznikowanie tylko na pozycjach bezoporowych
@@ -936,6 +964,8 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 
 	extract_value(brakes.holding.deceleration, "SBD", line, "");
 	extract_value(brakes.holding.releaseDelay, "SBDReleaseDelay", line, ""); // the holding brake waits for the power demand this long, s
+	physics::fiz::ReadPositive(brakes.holding.speed, "HoldingSpeed", line);
+	physics::fiz::ReadNotNegative(brakes.holding.releaseForce, "HoldingRelease", line);
 	extract_value(brakes.spring.releasesParking, "ReleaseParkingBySpringBrake", line, "");
 	extract_value(brakes.spring.releasesParkingWithDoorOpen, "ReleaseParkingBySpringBrakeWhenDoorIsOpen", line, "");
 	extract_value(brakes.spring.cutsOffDrive, "SpringBrakeCutsOffDrive", line, "");
@@ -1083,6 +1113,8 @@ void physics::Vehicle::LoadFIZ_Blending(std::string const &line)
 	extract_value(brakes.blending.edForceFactor, "MED_FrEDFactor", line, "");
 	extract_value(brakes.blending.edFirstDelay, "MED_FirstDelayED", line, "");
 	extract_value(brakes.blending.edNextDelay, "MED_ScndDelayED", line, "");
+	physics::fiz::ReadNotNegative(brakes.blending.edFadeRate, "EdFadeRate", line);
+	physics::fiz::ReadNotNegative(brakes.blending.edFadeDelay, "EdFadeDelay", line);
 }
 
 void physics::Vehicle::LoadFIZ_DCEMUED(std::string const &line)
@@ -1147,6 +1179,12 @@ void physics::Vehicle::LoadFIZ_Power(std::string const &Line)
 
 	EnginePowerSource.SourceType = LoadFIZ_SourceDecode(extract_value("EnginePower", Line));
 	LoadFIZ_PowerParamsDecode(EnginePowerSource, "", Line);
+	ReadPositive(EnginePowerSource.TripVoltage, "TripVoltage", Line);
+	if (auto &trip{EnginePowerSource.TripVoltage}; trip > 0.0 && trip < EnginePowerSource.CollectorParameters.MaxV)
+	{
+		WriteLog(std::format("Power: TripVoltage={} ignored: it's under MaxVoltage={}", trip, EnginePowerSource.CollectorParameters.MaxV));
+		trip = 0.0;
+	}
 	if (Power == 0.0)
 	{
 		// jeśli nie ma mocy, np. rozrządcze EZT
@@ -1618,18 +1656,25 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.traction.startingForce, "F0", Input, "");
 	extract_value(inductionMotor.traction.forceDropPerSpeed, "a1", Input, "");
 	extract_value(inductionMotor.traction.maxPower, "Pmax", Input, "");
+	extract_value(inductionMotor.traction.trainMaxPower, "TrainPmax", Input, "");
 	extract_value(inductionMotor.braking.maxForce, "Fh", Input, "");
 	extract_value(inductionMotor.braking.maxPower, "Ph", Input, "");
+	ReadNotNegative(inductionMotor.braking.resistorMaxPower, "PhRes", Input);
+	extract_value(inductionMotor.braking.recuperationOff, "RecupOff", Input, "");
+	ReadNotNegative(inductionMotor.braking.recuperationMaxVoltage, "RecupVMax", Input);
 	extract_value(inductionMotor.braking.offSpeed, "Vh0", Input, "");
 	extract_value(inductionMotor.braking.fullSpeed, "Vh1", Input, "");
 	extract_value(inductionMotor.traction.maxCurrent, "Imax", Input, "");
 	extract_value(inductionMotor.braking.cylinderPressureGain, "abed", Input, "");
 	extract_value(inductionMotor.braking.maxEpDeceleration, "edep", Input, "");
+	extract_value(inductionMotor.braking.losses, "EDLosses", Input, "");
 	extract_value(inductionMotor.logForce, "eimclf", Input, "");
 	extract_value(inductionMotor.inverterCount, "InvNo", Input, "");
 	extract_value(inductionMotor.inverterControlCouplings, "InvCtrCplFlag", Input, "");
+	LoadFIZ_LineCurrentLimit(Input);
 	extract_value(brakes.electrodynamic.resistorPassiveMaxCurrent, "Imaxrpc", Input, "");
 	extract_value(brakes.electrodynamic.resistorFansSustain, "BRVto", Input, "");
+	extract_value(brakes.electrodynamic.resistorFansByCurrent, "ResistorFansByCurrent", Input, "");
 	extract_value(Flat, "Flat", Input, "");
 
 	if (inductionMotor.traction.maxPower > 0 && Power > 0 && inductionMotor.inverterCount == 0)
@@ -1637,6 +1682,83 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 		inductionMotor.inverterCount = 1;
 	}
 	inductionMotor.inverters.resize(inductionMotor.inverterCount);
+}
+
+// Engine: the limit of the current from the line the driver sets (LineCurrentLimiter)
+void physics::Vehicle::LoadFIZ_LineCurrentLimit(std::string const &Input)
+{
+	auto &limiter{inductionMotor.lineCurrentLimiter};
+	ReadNotNegative(limiter.highest, "LineCurrentLimit", Input);
+	if (false == limiter.Fitted())
+	{
+		limiter.Set(0.0); // a definition read again may take the limit away
+		return;
+	}
+	ReadPositive(limiter.lowest, "LineCurrentLimitMin", Input);
+	limiter.lowest = std::min(limiter.lowest, limiter.highest);
+	ReadNotNegative(limiter.reserve, "LineCurrentReserve", Input);
+	limiter.Set(limiter.Setting()); // within what a definition read again gives
+}
+
+// EimEDLevel: the most force of the electrodynamic brake of induction motors (ElectrodynamicBrakeLevels)
+void physics::Vehicle::LoadFIZ_EimEDLevel(std::string const &line)
+{
+	auto &levels{inductionMotor.braking.levels};
+	ReadPositive(levels.goods, "G", line);
+	ReadPositive(levels.passenger, "P", line);
+	ReadPositive(levels.rapid, "R", line);
+}
+
+// the value of an optional key of a supply system, at least 0, or over it where the drive can't run with none; nothing
+// without the key or with a wrong value, which is told in the log
+enum class AllowZero : bool
+{
+	no,
+	yes
+};
+static void ReadOptional(std::optional<double> &value, int const number, std::string const &key, std::string const &line, AllowZero const zero = AllowZero::yes)
+{
+	auto read{0.0};
+	if (false == extract_value(read, key, line, ""))
+	{
+		return;
+	}
+	if (read > 0.0 || (read == 0.0 && zero == AllowZero::yes))
+	{
+		value = read;
+		return;
+	}
+	WriteLog(std::format("SupplySystem{}: {}={} ignored: it has to be {} 0, the value of Engine: is kept", number, key, read, zero == AllowZero::yes ? "at least" : "over"));
+}
+
+// SupplySystem1: .. SupplySystem4: a supply system of a multi-system vehicle (physics/components/supplysystem.h)
+void physics::Vehicle::LoadFIZ_SupplySystem(int const number, std::string const &line)
+{
+	SupplySystem system{.number = number};
+	ReadPositive(system.nominalVoltage, "Volt", line);
+	ReadPositive(system.minVoltage, "MinV", line);
+	ReadPositive(system.maxVoltage, "MaxVoltage", line);
+	ReadPositive(system.tripVoltage, "TripVoltage", line);
+	ReadOptional(system.maxPower, number, "Pmax", line);
+	ReadOptional(system.maxCurrent, number, "Imax", line, AllowZero::no);
+	ReadOptional(system.noLoadCurrent, number, "I0", line);
+	ReadOptional(system.maxLinkVoltage, number, "Uzmax", line, AllowZero::no);
+	ReadOptional(system.brakingLinkVoltage, number, "Uzh", line, AllowZero::no);
+	ReadOptional(system.brakingPower, number, "Ph", line);
+	ReadOptional(system.resistorPower, number, "PhRes", line);
+	ReadOptional(system.currentReserve, number, "LineCurrentReserve", line);
+	if (auto recuperationOff{false}; extract_value(recuperationOff, "RecupOff", line, ""))
+	{
+		system.recuperationOff = recuperationOff;
+	}
+	ReadPositive(system.recuperationMaxVoltage, "RecupVMax", line);
+	extract_value(system.delta, "Delta", line, "");
+	if (false == system.Valid())
+	{
+		WriteLog(std::format("SupplySystem{} ignored: it needs MinV={}, Volt={} and MaxVoltage={}, in this order from the lowest, and TripVoltage={} not under MaxVoltage", number, system.minVoltage, system.nominalVoltage, system.maxVoltage, system.tripVoltage));
+		return;
+	}
+	supplySystems.Set(system);
 }
 
 // Engine: what both kinds of diesels have, their heat among it

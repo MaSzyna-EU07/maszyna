@@ -9,8 +9,8 @@
 // the point of the scene under the cursor of the editor, worked out from the depths read back (rendering/common/cursorpoint.cpp)
 
 TEST_CASE("cursor point: the pixel under the cursor, the rows from the bottom up, inside the image") {
-	test::setting<glm::ivec2> const window{Global.window_size, glm::ivec2{800, 600}};
-	test::setting<glm::ivec2> const cursor{Global.cursor_pos, glm::ivec2{400, 150}};
+	test::setting const window{Global.window_size, glm::ivec2{800, 600}};
+	test::setting const cursor{Global.cursor_pos, glm::ivec2{400, 150}};
 	CHECK(gfx::CursorPixel({1600, 1200}) == glm::ivec2{800, 900});
 	Global.cursor_pos = {5000, 5000};
 	CHECK(gfx::CursorPixel({1600, 1200}) == glm::ivec2{1599, 0});
@@ -24,8 +24,8 @@ TEST_CASE("cursor point: the pixel under the cursor, the rows from the bottom up
 }
 
 TEST_CASE("cursor point: the block around the cursor stays in the image") {
-	test::setting<glm::ivec2> const window{Global.window_size, glm::ivec2{800, 600}};
-	test::setting<glm::ivec2> const cursor{Global.cursor_pos, glm::ivec2{0, 600}};
+	test::setting const window{Global.window_size, glm::ivec2{800, 600}};
+	test::setting const cursor{Global.cursor_pos, glm::ivec2{0, 600}};
 	auto const corner{gfx::CursorBlock::Around({800, 600})};
 	CHECK(corner.position == glm::ivec2{0, 0});
 	CHECK(corner.corner == glm::ivec2{0, 0});
@@ -39,8 +39,8 @@ TEST_CASE("cursor point: the block around the cursor stays in the image") {
 }
 
 TEST_CASE("cursor point: the depth gives the point back, the bias of the depth pass taken off") {
-	test::setting<glm::ivec2> const window{Global.window_size, glm::ivec2{800, 600}};
-	test::setting<glm::ivec2> const cursor{Global.cursor_pos, glm::ivec2{400, 300}};
+	test::setting const window{Global.window_size, glm::ivec2{800, 600}};
+	test::setting const cursor{Global.cursor_pos, glm::ivec2{400, 300}};
 	auto block{gfx::CursorBlock::Around({800, 600})};
 	glm::mat4 frustum;
 	block.projection = gfx::PerspectiveProjection(gfx::WindowScreen({800, 600}, 1.f), 0.1f, 2000.f, frustum);

@@ -61,6 +61,7 @@ struct power_state {
     std::size_t disconnectors { 0 };                           // counter of the changes of the disconnectors (catenary_disconnector_generation)
     std::size_t spancount { 0 };
     std::size_t tractioncount { 0 };                           // spans of the scenery along with the old wires
+    int countdue { 0 };                                         // steps to the next count of the spans, while their number in the scenery stays
     std::size_t sourcecount { 0 };
 };
 
@@ -537,6 +538,8 @@ void catenary_power_changed() {
 
 namespace {
 
+int constexpr kCountEvery { 50 };   // steps
+
 // circuit rebuilt when something changed (reported or seen in the number of the spans, of the power supplies, the state of the disconnectors)
 void refresh() {
     if( State().dirty
@@ -548,7 +551,10 @@ void refresh() {
     else {
         // scenery without the new catenary and without new spans since the last time: there is nothing to compute
         if( State().spancount == 0 && State().tractioncount == simulation::Traction.sequence().size() ) { return; }
-        // spans added or removed without a report: the number doesn't agree
+        // spans added or removed without a report: the number doesn't agree. going through all the wires of a large scenery takes long
+        // for every step, so with as many of them in the scenery as before only once in a while
+        if( State().tractioncount == simulation::Traction.sequence().size() && --State().countdue > 0 ) { return; }
+        State().countdue = kCountEvery;
         std::size_t count { 0 };
         for( auto const *span : simulation::Traction.sequence() ) {
             if( span != nullptr && span->m_catenary ) { ++count; }

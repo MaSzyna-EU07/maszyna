@@ -85,7 +85,7 @@ void opengl46_renderer::Setup_Ao_Lighting( viewport_config &Viewport )
 	}
 	glDebug( "ambient occlusion" );
 	// the projection the depth was drawn with
-	m_ao.compute( *Viewport.clusters_depth_tex, *Viewport.ssao_tex, *Viewport.ssao_blur_tex, m_colorpass.pass_camera.projection() );
+	m_ao.compute( *Viewport.clusters_depth_tex, *Viewport.halfDepth, *Viewport.ssao_tex, *Viewport.ssao_blur_tex, m_colorpass.pass_camera.projection() );
 	m_ao.end_timing();
 	// the compute passes leave the units of the textures to be bound anew
 	::glBindTextureUnit( gl::SCENE_DEPTH_TEX, Viewport.clusters_depth_tex->id );
@@ -214,7 +214,7 @@ void opengl46_renderer::Render_ambient_occlusion(viewport_config &vp, gl::frameb
 	}
 	else
 	{
-		m_ao.compute(*vp.main_texd, *vp.ssao_tex, *vp.ssao_blur_tex, projection);
+		m_ao.compute(*vp.main_texd, *vp.halfDepth, *vp.ssao_tex, *vp.ssao_blur_tex, projection);
 	}
 	glViewport(0, 0, vp.width, vp.height);
 	m_ao.apply(Mode, *vp.main_texd, *vp.ssao_blur_tex, Target, projection);

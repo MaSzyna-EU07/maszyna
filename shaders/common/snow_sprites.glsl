@@ -550,9 +550,9 @@ bool snSpan(uint slot, vec2 uv, out vec2 span)
     {
         ivec2 t = clamp(at + snNear(k), ivec2(0), ivec2(WATER_MAP - 1));
         uint axis = (slot * uint(WATER_MAP * WATER_MAP) + uint(t.y * WATER_MAP + t.x)) * 2u;
-        if (water_axes[axis].w > 0.0)
+        if (water_vector(WATER_AXES_VECTOR + axis).w > 0.0)
         {
-            span = max(vec2(length(water_axes[axis].xyz), length(water_axes[axis + 1u].xyz)), vec2(0.05));
+            span = max(vec2(length(water_vector(WATER_AXES_VECTOR + axis).xyz), length(water_vector(WATER_AXES_VECTOR + axis + 1u).xyz)), vec2(0.05));
             return true;
         }
     }

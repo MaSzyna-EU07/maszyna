@@ -500,19 +500,36 @@ bool readVertices(world_source_binary::FieldReader &fields, Field const &field, 
 	return slots <= count && false == fields.Failed();
 }
 
-void writeValue(world_source_binary::FieldWriter &fields, Field const &field, Value const &value);
+void writeValue(world_source_binary::FieldWriter &fields, Field const &field, std::uint32_t const layout, Value const &value);
 
 // the first count groups of the value, empty ones where it has fewer
-void writeGroups(world_source_binary::FieldWriter &fields, Field const &field, Value const &value, std::size_t const count) {
+void writeGroups(world_source_binary::FieldWriter &fields, Field const &field, std::uint32_t const layout, Value const &value, std::size_t const count) {
 	for (std::size_t item = 0; item < count; ++item) {
 		for (std::size_t member = 0; member < field.Group().size(); ++member) {
 			auto const *group{item < value.groups.size() ? &value.groups[item] : nullptr};
-			writeValue(fields, field.Group()[member], group != nullptr && member < group->size() ? (*group)[member] : Value{});
+			writeValue(fields, field.Group()[member], layout, group != nullptr && member < group->size() ? (*group)[member] : Value{});
 		}
 	}
 }
 
-void writeValue(world_source_binary::FieldWriter &fields, Field const &field, Value const &value) {
+// the oldest layout of its type which holds the fields the values have (Field::since)
+std::uint32_t layoutOf(std::span<Field const> const fields, std::vector<Value> const &values) {
+	std::uint32_t layout{1};
+	for (std::size_t index = 0; index < fields.size() && index < values.size(); ++index) {
+		auto const &value{values[index]};
+		if (false == value.present)
+			continue;
+		layout = std::max(layout, fields[index].since);
+		for (auto const &group : value.groups)
+			layout = std::max(layout, layoutOf(fields[index].Group(), group));
+	}
+	return layout;
+}
+
+void writeValue(world_source_binary::FieldWriter &fields, Field const &field, std::uint32_t const layout, Value const &value) {
+	// not in a record of an older layout
+	if (field.since > layout)
+		return;
 	if (field.optional) {
 		fields.U8(value.present ? 1 : 0);
 		if (false == value.present)
@@ -530,7 +547,7 @@ void writeValue(world_source_binary::FieldWriter &fields, Field const &field, Va
 			writeScalar(fields, field, item < value.items.size() ? value.items[item] : Scalar{});
 		return;
 	}
-	writeGroups(fields, field, value, field.list ? count : 1);
+	writeGroups(fields, field, layout, value, field.list ? count : 1);
 }
 
 bool readScalar(world_source_binary::FieldReader &fields, Field const &field, Scalar &value) {
@@ -1639,14 +1656,15 @@ std::vector<std::pair<std::string_view, std::string>> References(Record const &r
 void Write(world_source_binary::FieldWriter &fields, Record const &record) {
 	auto const *type{FindType(record.type)};
 	auto const *form{FormOf(record)};
+	auto const layout{type != nullptr && form != nullptr ? std::max(type->oldest, layoutOf(form->fields, record.values)) : 1};
 	fields.U32(record.type);
-	fields.U32(type != nullptr ? type->version : 0);
+	fields.U32(type != nullptr ? layout : 0);
 	fields.U32(record.form);
 	fields.Text(record.lead);
 	world_source_binary::FieldWriter values;
 	if (form != nullptr) {
 		for (std::size_t index = 0; index < form->fields.size(); ++index)
-			writeValue(values, form->fields[index], index < record.values.size() ? record.values[index] : Value{});
+			writeValue(values, form->fields[index], layout, index < record.values.size() ? record.values[index] : Value{});
 	}
 	fields.Text(values.Bytes());
 }

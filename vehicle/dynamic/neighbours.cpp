@@ -366,6 +366,115 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
     return foundobject;
 }
 
+bool
+TDynamicObject::TakesBay( TTrack const &Fork ) const {
+
+    if( LeadingAxle().GetTrack() == &Fork ) {
+        return std::abs( LeadingAxle().GetCrossWay() ) == Fork.m_busroute;
+    }
+    auto const *driver { Mechanik != nullptr ? Mechanik : ctOwner };
+    return driver != nullptr && std::abs( driver->CrossRoute( &Fork ) ) == Fork.m_busroute;
+}
+
+double
+TDynamicObject::FrontOverhang() const {
+
+    return 0.5 * ( physics->Dim.L + ( iAxleFirst ? fAxleDist : -fAxleDist ) );
+}
+
+namespace {
+
+// the way of a fork the axle on it takes: the place of its segment
+std::size_t way_of( TTrackFollower const &Axle ) {
+
+    return static_cast<std::size_t>( std::max( 1, std::abs( Axle.GetCrossWay() ) ) - 1 );
+}
+
+// the part of a way of a fork a search goes over: where it starts on the way, and how far it is from there to the end [m]
+struct fork_search {
+    double origin;
+    double range;
+};
+
+// for a way of Length searched in the Direction, from Along on it, or all of it if the vehicle isn't on the fork
+fork_search search_of_way( double const Length, int const Direction, std::optional<double> const &Along ) {
+
+    if( Along.has_value() ) {
+        return { *Along, Direction > 0 ? Length - *Along : *Along };
+    }
+    return { Direction > 0 ? 0.0 : Length, Length };
+}
+
+} // namespace
+
+TDynamicObject::ForkPlace
+TDynamicObject::PlaceOnFork( TTrackFollower const &Axle, TTrack const &Fork ) {
+
+    auto const &segment { *Fork.SwitchExtension->Segments[ way_of( Axle ) ] };
+    auto const length { segment.GetLength() };
+    auto const &start { Fork.m_paths.front().points[ segment_data::point::start ] };
+    auto const against { glm::distance( segment.FastGetPoint_0(), start ) > glm::distance( segment.FastGetPoint_1(), start ) };
+    return {
+        against ? length - Axle.GetTranslation() : Axle.GetTranslation(),
+        length,
+        against ? -Axle.GetDirection() : Axle.GetDirection() };
+}
+
+bool
+TDynamicObject::ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int const Coupler, double const Width ) const {
+
+    constexpr double margin { 0.2 }; // m between the sides of the two
+    auto const &segment { *Fork.SwitchExtension->Segments[ Way ] };
+    auto const end { GetPosition() + glm::dvec3{ VectorFront() } * ( Coupler == 0 ? 0.5 : -0.5 ) * physics->Dim.L };
+    auto const nearest { segment.FastGetPoint( segment.find_nearest_point( end ) ) };
+    return glm::distance( glm::dvec2{ end.x, end.z }, glm::dvec2{ nearest.x, nearest.z } ) > 0.5 * ( Width + physics->Dim.W ) + margin;
+}
+
+TDynamicObject *
+TDynamicObject::FindOnFork( int &Foundcoupler, double &Distance, TTrack const &Fork, bool const Intobay, int const Direction, int const Mycoupler, bool const InLine ) const {
+
+    auto const &extension { *Fork.SwitchExtension };
+    auto const wayindex { static_cast<std::size_t>( Intobay ? Fork.m_busroute - 1 : 0 ) };
+    auto const along { LeadingAxle().GetTrack() == &Fork ? std::optional { PlaceOnFork( LeadingAxle(), Fork ).along } : std::nullopt };
+    auto const search { search_of_way( extension.Segments[ wayindex ]->GetLength(), Direction, along ) };
+    auto const origin { search.origin };
+    auto nearest { search.range };
+    TDynamicObject *found { nullptr };
+    auto const consider = [ this, &Fork, &Foundcoupler, &nearest, &found, origin, wayindex, Direction, Mycoupler, InLine ]( TDynamicObject *Other, TTrackFollower const &Axle ) {
+        // physics.derailment new: one of the two off the track beside the other one, they don't meet
+        if( Other == this || ( InLine && offTrackBeside( *this, *Other ) ) ) {
+            return;
+        }
+        auto const place { PlaceOnFork( Axle, Fork ) };
+        auto const distance { ( place.along - origin ) * Direction };
+        auto const coupler { NumberOf( place.direction * Direction > 0.0 ? VehicleEnd::rear : VehicleEnd::front ) };
+        if( distance <= 0.0 || distance >= nearest || passOnRoad( *physics, *Other->physics, coupler != Mycoupler ) ) {
+            return;
+        }
+        // one on the other way is passed by where the two are far enough apart
+        if( way_of( Axle ) != wayindex && Other->ClearOfForkWay( Fork, wayindex, coupler, physics->Dim.W ) ) {
+            return;
+        }
+        found = Other;
+        Foundcoupler = coupler;
+        nearest = distance;
+    };
+    for( auto *other : Fork.Dynamics ) {
+        consider( other, other->LeadingAxle() );
+    }
+    if( Direction > 0 ) {
+        // the ones which took the other way, but have their rear on the fork still
+        auto const *otherway { Intobay ? extension.pNexts[ 0 ] : extension.pPrevs[ 1 ] };
+        for( auto *other : otherway->Dynamics ) {
+            if( other->TrailingAxle().GetTrack() == &Fork ) {
+                consider( other, other->TrailingAxle() );
+            }
+        }
+    }
+    Distance += nearest;
+    return found;
+}
+
 int
 TDynamicObject::path_on( TTrack const *Switch ) const {
 

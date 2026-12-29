@@ -39,6 +39,8 @@ gfx::far_grass_paint gfx::FarGrassPaint(int const, std::uint8_t const *, std::ar
 
 // the tracks, which aren't drawn ------------------------------------------------------------------------------------------
 
+int TTrack::s_layoutstamp{0};
+std::uint64_t TTrack::s_changestamp{0};
 double TTrack::ActiveLength() const { return 0.0; }
 void TTrack::ConnectPrevPrev(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::ConnectPrevNext(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
@@ -57,6 +59,8 @@ void TTrack::get_map_active_paths(map_colored_paths &) const { /* not drawn */ }
 glm::vec3 TTrack::get_nearest_point(glm::dvec3 const &) const { return glm::vec3{0.f}; }
 bool TTrack::sort_by_material(TTrack const *, TTrack const *) { return false; }
 bool track_rails::PlanAheadStep(TTrack &) { return false; }
+// nothing is kept of the rails here
+void track_rails::forget() {}
 
 // the wires ----------------------------------------------------------------------------------------------------------------
 

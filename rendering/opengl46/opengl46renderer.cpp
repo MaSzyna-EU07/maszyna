@@ -173,6 +173,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	memset(&scene_ubs, 0, sizeof(scene_ubs));
 
 	light_ssbo->update(light_data);
+	light_header_ubo->update( &light_data, static_cast<GLsizeiptr>( gl::LIGHT_HEADER_SIZE ) );
 	model_ubo->update(model_ubs);
 	scene_ubo->update(scene_ubs);
 
@@ -277,6 +278,7 @@ void opengl46_renderer::makeDrawBuffers()
 	model_ubo = std::make_unique<gl::stream_ubo>(sizeof(gl::model_ubs), gl::MODEL_UBO_BINDING, Global.gfx_bufferstreaming);
 	light_ssbo = std::make_unique<gl::ssbo>(sizeof(gl::light_data), gl::LIGHT_SSBO_BINDING);
 	light_ssbo->bind_base();
+	light_header_ubo = std::make_unique<gl::stream_ubo>(static_cast<GLsizeiptr>(gl::LIGHT_HEADER_SIZE), gl::LIGHT_HEADER_UBO_BINDING, Global.gfx_bufferstreaming);
 	{
 		// element 0 of the instance buffers is identity. This is the matrix sampled by
 		// non-instanced draws, so existing rendering paths

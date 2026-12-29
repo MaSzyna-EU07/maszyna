@@ -731,44 +731,47 @@ bool isAttribute(std::string_view const word) {
 
 // the class of a word by how it is written
 WordClass classWritten(std::string_view const word) {
+	using enum WordClass;
 	if (word.front() == '"')
-		return WordClass::quoted;
+		return quoted;
 	if (IsNumber(word) || isHour(word))
-		return WordClass::number;
-	return isAttribute(word) ? WordClass::attribute : WordClass::other;
+		return number;
+	return isAttribute(word) ? attribute : other;
 }
 
 // the class of a word of a node by its place, from the keyword on
 WordClass classInNode(Script const &script, ScriptPart const &part, std::size_t const first, std::size_t const place) {
+	using enum WordClass;
 	if (place == 4)
-		return WordClass::type;
+		return type;
 	if (place < 4)
-		return place == 3 ? WordClass::name : WordClass::number;
+		return place == 3 ? name : number;
 	// the folder, the skin and the .fiz of a vehicle
 	if (place < 8 && Lowered(script.Word(part, first + 4)) == "dynamic")
-		return WordClass::file;
+		return file;
 	auto const word{script.Word(part, first + place)};
 	auto const written{classWritten(word)};
-	return written == WordClass::other && word.find_first_of("/\\") != std::string_view::npos ? WordClass::file : written;
+	return written == other && word.find_first_of("/\\") != std::string_view::npos ? file : written;
 }
 
 // the class of a word by its place in its statement, whose first word is the one of the number
 WordClass classIn(Script const &script, ScriptPart const &part, std::size_t const first, std::size_t const index) {
+	using enum WordClass;
 	auto const word{script.Word(part, index)};
 	if (index == first)
-		return WordClass::keyword;
+		return keyword;
 	if (word.find("(p") != std::string_view::npos)
-		return WordClass::parameter;
-	auto const keyword{Lowered(script.Word(part, first))};
+		return parameter;
+	auto const statement{Lowered(script.Word(part, first))};
 	auto const place{index - first};
-	if (keyword == "node")
+	if (statement == "node")
 		return classInNode(script, part, first, place);
-	if (keyword == "event" && place < 3)
-		return place == 1 ? WordClass::name : WordClass::type;
-	if (keyword == "include" && place == 1)
-		return WordClass::file;
-	if (keyword == "trainset" && place < 3 && false == IsNumber(word))
-		return place == 1 ? WordClass::file : WordClass::name;
+	if (statement == "event" && place < 3)
+		return place == 1 ? name : type;
+	if (statement == "include" && place == 1)
+		return file;
+	if (statement == "trainset" && place < 3 && false == IsNumber(word))
+		return place == 1 ? file : name;
 	return classWritten(word);
 }
 
@@ -830,7 +833,7 @@ std::vector<std::string_view> const &EventTypes() {
 
 bool IsNumber(std::string_view const word) {
 	double value{0.};
-	return cParser::parseNumber(std::string{word}, value);
+	return cParser::parseNumber(word, value);
 }
 
 std::vector<ScriptProblem> CheckPart(std::string_view const text, ScriptPart const &part) {

@@ -1033,6 +1033,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("SPEC_MOTIONBLUR_ENABLED", SPEC_MOTIONBLUR_ENABLED);
 	define("SPEC_POSTFX_ENABLED", SPEC_POSTFX_ENABLED);
 	define("SPEC_EXTRAEFFECTS_ENABLED", SPEC_EXTRAEFFECTS_ENABLED);
+	define("SPEC_SIMPLE_SHADING", SPEC_SIMPLE_SHADING);
 	define("SPEC_COUNT", SPEC_COUNT);
 	// the constants of the game the blocks of the shaders are sized by, the same as for the opengl renderer (gl/ubo.h)
 	define("MAX_LIGHTS", static_cast<unsigned int>(gl::MAX_LIGHTS), "U");
@@ -1083,6 +1084,20 @@ std::string binding_preamble(bool const Raytracing)
 	define("WATER_GROUP_SIZE", gl::WATER_GROUP_SIZE);
 	define("WATER_LAYER_TEXELS", gl::WATER_LAYER_TEXELS);
 	define("WATER_LAYER_BANDS", gl::WATER_LAYER_BANDS);
+	define("WATER_HEADER_VECTOR", gl::WATER_HEADER_VECTOR, "U");
+	define("WATER_DROPS_VECTOR", gl::WATER_DROPS_VECTOR, "U");
+	define("WATER_AXES_VECTOR", gl::WATER_AXES_VECTOR, "U");
+	define("WATER_BLADES_VECTOR", gl::WATER_BLADES_VECTOR, "U");
+	define("WATER_EXTRA_VECTOR", gl::WATER_EXTRA_VECTOR, "U");
+	define("WATER_COUNTS_WORD", gl::WATER_COUNTS_WORD, "U");
+	define("WATER_STATE_WORD", gl::WATER_STATE_WORD, "U");
+	define("WATER_TARGET_WORD", gl::WATER_TARGET_WORD, "U");
+	define("WATER_GATHER_WORD", gl::WATER_GATHER_WORD, "U");
+	define("WATER_CELLS_WORD", gl::WATER_CELLS_WORD, "U");
+	define("WATER_TRAIL_WORD", gl::WATER_TRAIL_WORD, "U");
+	define("WATER_SNOW_WORD", gl::WATER_SNOW_WORD, "U");
+	define("WATER_LAYER_INFO_WORD", gl::WATER_LAYER_INFO_WORD, "U");
+	define("WATER_LAYER_WORD", gl::WATER_LAYER_WORD, "U");
 	define("CAB_PROBE_SH_SIZE", static_cast<unsigned int>(gl::CAB_PROBE_SH_SIZE));
 	define("CAB_PROBE_SH_GROUP_SIZE", static_cast<unsigned int>(gl::CAB_PROBE_SH_GROUP_SIZE));
 	return preamble;

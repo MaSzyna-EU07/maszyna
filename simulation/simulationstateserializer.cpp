@@ -1217,6 +1217,10 @@ make_prefab_definition( std::string const &File ) {
         world_source_prefab::CountTextUses( bytes );
         return std::nullopt;
     }
+    // what the template is, for the settings of the picture, where its name tells
+    if( auto const category { budget_category::CategoryOf( File ) }; category != budget_category::Category::none ) {
+        definition.category = category;
+    }
     auto const hash { world_source_prefab::Name( definition ) };
     // its body as records, without the text, where no statement of it stays text (world.prefab.records)
     if( true == Global.world_prefab_records && true == world_source_prefab_records::ToRecords( definition ) ) {
@@ -4118,6 +4122,8 @@ state_serializer::deserialize_config( cParser &Input, scene::scratch_data & /*Sc
     // config parameters (re)definition, but for what only eu07.ini sets: programs to run, connections, the sandbox of
     // the scripts (utilities/inionlysettings.h)
     Global.ConfigParse( Input, config_source::scenery );
+    // nor does it turn on what the simple shading can't draw
+    Global.LimitToSimpleShading();
     if( Global.test.enabled ) {
         // a scenery doesn't get to turn on what a test keeps off
         simulation::apply_test_mode_settings();

@@ -146,6 +146,8 @@ private:
         std::vector<link> links;                // branches (row > column)
         std::vector<double> value;
         std::vector<char> pattern;              // state of the feeders the factorization was made with
+        std::vector<double> input;              // currents of the last solution, and the solution (islandLinear())
+        std::vector<double> output;
         bool factored { false };
     };
 

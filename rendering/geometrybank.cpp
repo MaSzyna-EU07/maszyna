@@ -17,6 +17,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Globals.h"
 
+#include <algorithm>
+#include <cmath>
+#include <tuple>
+
 namespace gfx {
 
 basic_vertex basic_vertex::convert(world_vertex const &world, glm::dvec3 const& origin)
@@ -228,6 +232,30 @@ void calculate_tangents(vertex_array &vertices, index_array const &indices, int 
     }
 }
 
+std::vector<int> vertices_at_same_place( vertex_array const &Vertices, std::size_t const Count ) {
+
+    std::vector next( Count, -1 );
+    // the vertices ordered by their places, the ones of a place by their numbers
+    std::vector<int> order;
+    order.reserve( Count );
+    for( std::size_t idx = 0; idx < Count; ++idx ) {
+        // a place which isn't a number equals no other, and would break the ordering
+        if( false == glm::any( glm::isnan( Vertices[ idx ].position ) ) ) {
+            order.emplace_back( static_cast<int>( idx ) );
+        }
+    }
+    std::ranges::sort( order, [ &Vertices ]( int const Left, int const Right ) {
+        auto const &left { Vertices[ Left ].position };
+        auto const &right { Vertices[ Right ].position };
+        return std::tie( left.x, left.y, left.z, Left ) < std::tie( right.x, right.y, right.z, Right ); } );
+    for( std::size_t idx = 1; idx < order.size(); ++idx ) {
+        if( Vertices[ order[ idx - 1 ] ].position == Vertices[ order[ idx ] ].position ) {
+            next[ order[ idx - 1 ] ] = order[ idx ];
+        }
+    }
+    return next;
+}
+
 void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_array &Userdata, float tolerancescale ) {
 
     Indices.resize( Vertices.size() );
@@ -256,6 +284,8 @@ void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_a
         for( auto matchidx = idx + 1; matchidx < Indices.size() && matchidx < idx + Global.iConvertIndexRange; ++matchidx ) {
             ++matchiter;
 			++matchuserdata;
+            // most of the vertices are told apart by the first number already
+            if( false == ( std::abs( vertex.position.x - matchiter->position.x ) < matchtolerance ) ) { continue; }
             if( ( glm::all( glm::epsilonEqual( vertex.position, matchiter->position, matchtolerance ) ) )
              && ( glm::all( glm::epsilonEqual( vertex.normal,   matchiter->normal, matchtolerance ) ) )
              && ( glm::all( glm::epsilonEqual( vertex.texture,  matchiter->texture, matchtolerance ) ) )
@@ -368,9 +398,8 @@ geometry_bank::replace( gfx::vertex_array &Vertices, userdata_array &Userdata, g
     auto &chunk = gfx::geometry_bank::chunk( Geometry );
     make_plain( chunk );
 
-    if( ( Offset == 0 )
-     && ( Vertices.size() == chunk.vertices.size() ) ) {
-        // check first if we can get away with a simple swap...
+    if( Offset == 0 ) {
+        // the whole chunk: a simple swap
         chunk.vertices.swap( Vertices );
 		chunk.userdata.swap( Userdata );
     }

@@ -71,6 +71,7 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
 	model_ubo->update(model_ubs);
 	// the header and the lights in use, the rest of the buffer is not read
 	light_ssbo->update(&light_data, 0, offsetof(gl::light_data, lights) + sizeof(gl::light_element) * lights.Count());
+	light_header_ubo->update( &light_data, static_cast<GLsizeiptr>( gl::LIGHT_HEADER_SIZE ) );
 }
 
 void opengl46_renderer::Render_local_shadows()
@@ -153,7 +154,7 @@ void opengl46_renderer::Render_lamp_shadows()
 	// vehicles near the camera cast the shadows of the lamps, and the occupied cab
 	m_localshadows.lamp_vehicles(Global.pCamera.Pos);
 	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	auto *cab{vehiclesrange > 0.0 ? opengl46_local_shadows::shadow_cab() : nullptr};
+	auto const *cab{vehiclesrange > 0.0 ? opengl46_local_shadows::shadow_cab() : nullptr};
 
 	auto timing{false};
 	for (auto const idx : lamps)

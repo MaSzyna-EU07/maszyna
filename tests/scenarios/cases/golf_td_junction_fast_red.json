@@ -1,0 +1,34 @@
+{
+  "description": "A car comes at 80 km/h to the traffic lights of a junction, red long before it gets there. It learns of them early enough to brake: it stops at the line and drives on at the green light.",
+  "base_scenery": "td.scn",
+  "time": "10:35",
+  "fragment": "td_road_lights_fast.scn",
+  "vars": {
+    "control": "lights 30 stopline 1 stopline 2 stopline 3 stopline 4",
+    "trainsets": [
+      "trainset none autotest_road_a:f1 20.0 90.0",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 90,
+  "expect": "timeout",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 3,
+      "min_distance": 655,
+      "max_distance": 670
+    },
+    {
+      "type": "distance",
+      "min": 700
+    }
+  ]
+}
