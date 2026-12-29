@@ -894,3 +894,10 @@ bool physics::Vehicle::RunInternalCommand()
 		OK = false;
 	return OK;
 }
+
+// tries the command waiting in the vehicle, for its driver; returns whether one is left which the driver is to read and clear. a load
+// being exchanged is no such command: the movement runs it on until it's done, or until the vehicle leaves and the exchange stops
+bool physics::Vehicle::command_left_for_driver()
+{
+	return CommandIn.Command != VehicleCommand::none && false == RunInternalCommand() && false == exchanging_load_by_command();
+}
