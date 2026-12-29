@@ -314,7 +314,7 @@ TEST_CASE("the memo of the stamps: a file found the same by its bytes with anoth
 	test::scratch_folder const folder{"stamp_memo"};
 	std::filesystem::path const part{folder.write("part.inc", "node 1 0 a model 0 0 0 none 1 endmodel\n")};
 	auto const memofile{folder.root() / "profile" / "file_stamps.txt"};
-	std::vector<std::string> const files{part.string()};
+	std::vector const files{part.string()};
 	auto const stamps{world_logic_cache::stamp_files(files)};
 	REQUIRE(stamps.size() == 1);
 	// as installed by Steam or GOG: the same bytes with another time

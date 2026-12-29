@@ -525,16 +525,26 @@ private:
 			add(error, 4, std::format("the game doesn't know the kind of object \"{}\"", word(4)), std::nullopt);
 	}
 
+	// the number of the parameter (pN) at the place of the text, and the place past it; none for one no template has
+	static std::optional<std::pair<std::uint32_t, std::size_t>> parameterAt(std::string_view const text, std::size_t const place) {
+		auto const close{text.find(')', place)};
+		if (close == std::string_view::npos)
+			return std::nullopt;
+		std::uint32_t number{0};
+		if (std::from_chars(text.data() + place + 2, text.data() + close, number).ptr != text.data() + close || number == 0 || number > 99999)
+			return std::nullopt;
+		return std::pair{number, close + 1};
+	}
+
 	// the statement as the game reads it, a parameter of a template as a number no template has
 	std::string statement(std::size_t const first, std::size_t const last, bool &parameters) const {
 		std::string text{m_text.substr(m_part.words[first].begin, m_part.words[last].end - m_part.words[first].begin)};
 		parameters = false;
 		auto place{text.find("(p")};
 		while (place != std::string::npos) {
-			auto const close{text.find(')', place)};
-			std::uint32_t number{0};
-			if (close != std::string::npos && std::from_chars(text.data() + place + 2, text.data() + close, number).ptr == text.data() + close && number > 0 && number <= 99999) {
-				text.replace(place, close + 1 - place, world_source_record::SentinelWord(number));
+			if (auto const parameter{parameterAt(text, place)}; parameter.has_value()) {
+				auto const &[number, end]{*parameter};
+				text.replace(place, end - place, world_source_record::SentinelWord(number));
 				parameters = true;
 			}
 			place = text.find("(p", place + 1);

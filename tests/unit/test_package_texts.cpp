@@ -51,13 +51,11 @@ struct Literal {
 std::size_t readLiteral(std::string const &source, std::size_t at, std::string &text) {
 	auto const quote{source[at++]};
 	while (at < source.size() && source[at] != quote) {
-		auto const each{source[at++]};
-		if (each != '\\') {
+		if (auto const each{source[at++]}; each != '\\') {
 			text += each;
 			continue;
 		}
-		auto const escaped{source[at++]};
-		if (escaped == 'n')
+		if (auto const escaped{source[at++]}; escaped == 'n')
 			text += '\n';
 		else if (escaped == '"' || escaped == '\\')
 			text += escaped;

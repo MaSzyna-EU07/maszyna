@@ -5,6 +5,7 @@
 #include "scratch.h"
 #include "utilities/Globals.h"
 
+#include <filesystem>
 #include <iterator>
 #include <string>
 
@@ -54,12 +55,12 @@ TEST_CASE("georeference: a file of the scenery is read from the folder of the sc
 TEST_CASE("georeference: the scenario itself may be given by its full path")
 {
 	test::scratch_folder const folder{"georeference_scenario"};
-	auto const scenario{folder.write("elsewhere/main.scn", "//$g PUWG1992 552 720\n")};
+	std::filesystem::path const scenario{folder.write("elsewhere/main.scn", "//$g PUWG1992 552 720\n")};
 	scenery_folder const scenery{folder.path() + "scenery/"};
-	CHECK(georeference::MainFileGeoreference(scenario).grid == world_geometry::SceneryGrid::puwg1992);
+	CHECK(georeference::MainFileGeoreference(scenario.string()).grid == world_geometry::SceneryGrid::puwg1992);
 	CHECK(text_of(scenario).empty());
 	auto const before{Global.SceneryFile};
-	Global.SceneryFile = scenario;
+	Global.SceneryFile = scenario.string();
 	CHECK_FALSE(text_of(scenario).empty());
 	Global.SceneryFile = before;
 }

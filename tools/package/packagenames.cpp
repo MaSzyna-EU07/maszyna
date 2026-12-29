@@ -290,8 +290,7 @@ FileNames ReadNames(std::string_view const text) {
 	}};
 	auto word{words.Next()};
 	while (false == word.empty()) {
-		auto const keyword{Lowered(word)};
-		if (keyword == "node")
+		if (auto const keyword{Lowered(word)}; keyword == "node")
 			readNode(words, names);
 		else if (keyword == "event" || keyword == "isolated") {
 			auto const event{keyword == "event"};
