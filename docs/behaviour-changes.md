@@ -1458,7 +1458,7 @@ existing data.
 - **OpenGL: with a second window on another monitor (`extraviewport`) the smoke, the rain and the snow are worked out on
   the processor** (#1353), as those of the graphics card broke the picture of the main window. Notices: players with a
   second window, by simpler smoke, rain and snow. Needs: nothing.
-- **Rails buried in the snow are white as far as they are seen** (#NNN). With `gfx.snow` and `physics.snow` the rails of a
+- **Rails buried in the snow are white as far as they are seen** (#1559). With `gfx.snow` and `physics.snow` the rails of a
   track under more than 17 cm of snow stood out as dark lines past the drawn drifts (some 130 m from the camera, 65 m at the
   low level of `gfx.skyvisibility`), and everywhere without them. A track the trains cleared shows its rails as before; of a
   long one a train is on, the part in view decides, and with both parts in view the rails stay dark. Under a roof or a
