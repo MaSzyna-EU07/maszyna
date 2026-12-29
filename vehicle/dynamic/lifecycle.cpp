@@ -726,7 +726,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     if( false == ( physics->Dim.L > 0.0 ) ) {
         // as in a definition which can't find the file it includes. refused before it's put on the track: it's going to be
         // deleted, and the events it would launch there would be left with a vehicle which is gone
-        ErrorLog( std::format( "Bad vehicle: \"{}\" has no length in definition file \"{}/{}.fiz\"", asName, BaseDir, Type_Name ) );
+        ErrorLog( std::format( R"(Bad vehicle: "{}" has no length in definition file "{}/{}.fiz")", asName, BaseDir, Type_Name ) );
         return 0.0; // zerowa długość to brak pojazdu
     }
     // load the cargo now that we know whether the vehicle will allow it
