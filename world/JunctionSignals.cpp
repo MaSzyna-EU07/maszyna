@@ -51,7 +51,7 @@ std::optional<std::size_t> facingArm(std::span<Arm const> const arms, std::size_
 // the roads put in groups of one or of two facing each other, numbered from 0. skipClosed: the ones nobody comes in by are left out, at -1
 std::vector<int> groupsOf(std::span<Arm const> const arms, bool const skipClosed, int &count)
 {
-	std::vector<int> groups(arms.size(), -1);
+	std::vector groups(arms.size(), -1);
 	count = 0;
 	for (std::size_t arm = 0; arm < arms.size(); ++arm)
 	{

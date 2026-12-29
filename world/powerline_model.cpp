@@ -100,33 +100,34 @@ double wholeDegrees(double const Degrees)
 
 std::optional<PoleProfile> profileOf(Catalog const &Catalogue, PoleSpec const &Spec)
 {
+	using enum PoleFamily;
 	switch (Spec.family)
 	{
-	case PoleFamily::spun:
+	case spun:
 		if (auto const *pole{Catalogue.FindSpun(Spec.code)}; pole != nullptr)
 		{
 			return PoleProfile::Of(*pole);
 		}
 		break;
-	case PoleFamily::zn:
+	case zn:
 		if (auto const *pole{Catalogue.FindZn(Spec.code)}; pole != nullptr)
 		{
 			return PoleProfile::Of(*pole);
 		}
 		break;
-	case PoleFamily::lighting:
+	case lighting:
 		if (auto const *pole{Catalogue.FindLighting(Spec.code)}; pole != nullptr)
 		{
 			return PoleProfile::Of(*pole);
 		}
 		break;
-	case PoleFamily::steel:
+	case steel:
 		if (auto const *pole{Catalogue.FindSteel(Spec.code)}; pole != nullptr)
 		{
 			return PoleProfile::Of(*pole);
 		}
 		break;
-	case PoleFamily::lattice:
+	case lattice:
 		// no shaft of one section: buildTower()
 		break;
 	}

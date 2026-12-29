@@ -273,20 +273,21 @@ TEST_CASE("junction signals: a fast car stops for the yellow light or goes on, a
 }
 
 TEST_CASE("junction signals: one which waited to turn left goes behind the others, till the next roads are let in") {
+	using enum Aspect;
 	junction_signals::Watch light;
-	light.Look(Aspect::yellow, 0.2, 1.0, 0.0, true);
+	light.Look(yellow, 0.2, 1.0, 0.0, true);
 	CHECK_FALSE(light.Closed());
-	light.Look(Aspect::red, 1.0, 1.0, 0.0, false);
+	light.Look(red, 1.0, 1.0, 0.0, false);
 	CHECK_FALSE(light.Closed());
-	light.Look(Aspect::red, 1.2, 1.0, 0.0, false);
+	light.Look(red, 1.2, 1.0, 0.0, false);
 	CHECK(light.Closed());
 	// the one behind it isn't let go with it
 	junction_signals::Watch next;
-	next.Look(Aspect::yellow, 0.2, 1.0, 0.0, true);
+	next.Look(yellow, 0.2, 1.0, 0.0, true);
 	next.NewVehicle();
-	next.Look(Aspect::red, 0.2, 5.0, 2.0, false);
+	next.Look(red, 0.2, 5.0, 2.0, false);
 	CHECK(next.Closed());
-	next.Look(Aspect::green, 0.2, 1.0, 0.0, false);
+	next.Look(green, 0.2, 1.0, 0.0, false);
 	CHECK_FALSE(next.Closed());
 }
 
