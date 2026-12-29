@@ -21,9 +21,42 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
+
+namespace
+{
+
+// where the shelter of a bay stands, empty for a bay without one
+std::string shelter_text(TAnimModel const *Model)
+{
+	if (Model == nullptr)
+		return {};
+	auto const *const file{Model->Model() != nullptr ? Model->Model()->NameGet().c_str() : "without a model"};
+	return format(" %s at %.2f %.2f %.2f turned %.1f", file, Model->location().x, Model->location().y, Model->location().z, Model->Angles().y);
+}
+
+// gives a setting of a bridge, told by its name in the script, another value
+void set_bridge(road_bridge::entry &Bridge, std::string_view const Setting, double const Value)
+{
+	if (Setting == "from")
+		Bridge.from = static_cast<float>(Value);
+	else if (Setting == "to")
+		Bridge.to = static_cast<float>(Value);
+	else if (Setting == "spans")
+		Bridge.spans = static_cast<int>(Value);
+	else if (Setting == "depth")
+		Bridge.depth = static_cast<float>(Value);
+	else if (Setting == "girders")
+		Bridge.type = (Value > 0.0 ? road_bridge::kind::girders : road_bridge::kind::slab);
+	else if (Setting == "rails")
+		Bridge.rails = static_cast<road_bridge::railing>(std::clamp(static_cast<int>(Value), 0, 2));
+}
+
+} // namespace
 
 editor_selftest_result RoadTool::selftest(std::string const &Command, std::istringstream &Words)
 {
@@ -54,7 +87,7 @@ road_node *RoadTool::selftestRoad(std::istringstream &Words, std::string &Action
 void RoadTool::selftestBusbay(std::istringstream &Words)
 {
 	std::string action;
-	auto *road{selftestRoad(Words, action)};
+	auto const *road{selftestRoad(Words, action)};
 	if (road == nullptr)
 	{
 		WriteLog("SELFTEST busbay: no road there");
@@ -70,7 +103,7 @@ void RoadTool::selftestBusbay(std::istringstream &Words)
 			busbayShelter(bays.size() - 1, value == "none" ? std::string{} : value);
 		else if (action == "rename")
 			simulation::State.rename_model(busbayModel(bay), value);
-		else if (std::map<std::string, float *> const fields{{"at", &bay.at}, {"length", &bay.length}, {"depth", &bay.depth}}; fields.contains(action))
+		else if (std::map<std::string, float *, std::less<>> const fields{{"at", &bay.at}, {"length", &bay.length}, {"depth", &bay.depth}}; fields.contains(action))
 		{
 			*fields.at(action) = std::stof(value);
 			busbayChange(bays.size() - 1, bay);
@@ -86,11 +119,8 @@ void RoadTool::selftestBusbay(std::istringstream &Words)
 	}
 	std::string text;
 	for (auto const &bay : bays)
-	{
-		auto const *model{busbayModel(bay)};
-		text += " [" + road_busbay::format(bay) + (model != nullptr ? format(" %s at %.2f %.2f %.2f turned %.1f", model->Model() != nullptr ? model->Model()->NameGet().c_str() : "without a model", model->location().x, model->location().y, model->location().z, model->Angles().y) : std::string{}) + "]";
-	}
-	WriteLog("SELFTEST busbay: " + road->name() + text + std::format(" paths {}+{} ", road->tracks().size(), road->links().size()) + toolState.status);
+		text += " [" + road_busbay::format(bay) + shelter_text(busbayModel(bay)) + "]";
+	WriteLog(std::format("SELFTEST busbay: {}{} paths {}+{} {}", road->name(), text, road->tracks().size(), road->links().size(), toolState.status));
 }
 
 // roadbridge <x> <y> <z> <add|remove|fit|from <m>|to <m>|spans <n>|depth <m>|girders <0|1>|rails <0..2>|lead <slope>|panel <slope>|
@@ -101,7 +131,7 @@ void RoadTool::selftestBridge(std::istringstream &Words)
 {
 	std::string action;
 	double value{0.0};
-	auto *road{selftestRoad(Words, action)};
+	auto const *road{selftestRoad(Words, action)};
 	Words >> value;
 	if (road == nullptr)
 	{
@@ -126,18 +156,7 @@ void RoadTool::selftestBridge(std::istringstream &Words)
 	else if (action != "status" && false == bridges.empty())
 	{
 		auto bridge{bridges.front()};
-		if (action == "from")
-			bridge.from = static_cast<float>(value);
-		else if (action == "to")
-			bridge.to = static_cast<float>(value);
-		else if (action == "spans")
-			bridge.spans = static_cast<int>(value);
-		else if (action == "depth")
-			bridge.depth = static_cast<float>(value);
-		else if (action == "girders")
-			bridge.type = (value > 0.0 ? road_bridge::kind::girders : road_bridge::kind::slab);
-		else if (action == "rails")
-			bridge.rails = static_cast<road_bridge::railing>(std::clamp(static_cast<int>(value), 0, 2));
+		set_bridge(bridge, action, value);
 		bridgeChange(0, bridge);
 	}
 	std::string text;
@@ -161,7 +180,7 @@ void RoadTool::selftestSign(std::istringstream &Words)
 {
 	std::string action;
 	std::string value;
-	auto *road{selftestRoad(Words, action)};
+	auto const *road{selftestRoad(Words, action)};
 	Words >> value;
 	if (road == nullptr)
 	{
