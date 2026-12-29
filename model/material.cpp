@@ -188,7 +188,7 @@ void opengl_material::bind_textures( bool const Loadnow ) {
 // the shader of a material which doesn't name one, by the textures it has
 void opengl_material::assume_shader() {
 
-// TODO: add error severity to logging, re-enable these errors as low severity messages
+// GE#675: add error severity to logging, re-enable these errors as low severity messages
     if (textures[0] == null_handle)
     {
 //        log_error("shader not specified, assuming \"default_0\"");
@@ -274,7 +274,7 @@ void opengl_material::check_texture( std::string const &Name, gfx::shader_textur
     }
     texture_handle handle = textures[Entry.id];
     // NOTE: texture validation at this stage relies on forced texture load behaviour during its create() call
-    // TODO: move texture id validation to later stage if/when deferred texture loading is implemented
+    // GE#675: move texture id validation to later stage if/when deferred texture loading is implemented
     if( handle
      && GfxRenderer->Texture(handle).get_id() > 0 ) {
         GfxRenderer->Texture(handle).set_components_hint((GLint)Entry.components);
@@ -301,7 +301,7 @@ void opengl_material::check_legacy_textures() {
 void opengl_material::finalize(bool Loadnow)
 {
     is_good = true;
-    // TBD, TODO: move material validation to renderer, to eliminate branching?
+    // TBD, GE#675: move material validation to renderer, to eliminate branching?
     auto const legacy { ( Global.GfxRenderer != "default" ) && ( Global.GfxRenderer != "vulkan" ) };
 
     if (parse_info)
@@ -651,7 +651,7 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
 
         // remove scheme indicator
         filename.erase( 0, filename.find(':') + 1 );
-        // TBD, TODO: allow shader specification as part of the query?
+        // TBD, GE#675: allow shader specification as part of the query?
         erase_leading_slashes( filename );
     }
     else {

@@ -102,6 +102,20 @@ TEST_CASE("power line entry: an anchor point is read and written back, after its
 	CHECK(powerline::LineText(line, glm::dvec3{0.0}) == entry);
 }
 
+TEST_CASE("power line spans: one over 100 m is drawn with more points and from farther, a shorter one as before")
+{
+	for (auto const length : {0.0, 50.0, 100.0})
+	{
+		CHECK(powerline::SpanSamples(length, 24) == 24);
+		CHECK(powerline::SpanReach(length) == 0.0);
+	}
+	CHECK(powerline::SpanSamples(450.0, 24) == 108);
+	CHECK(powerline::SpanReach(450.0) == doctest::Approx(175.0));
+	// no more points past 1000 m, but seen from its ends still
+	CHECK(powerline::SpanSamples(5000.0, 24) == 240);
+	CHECK(powerline::SpanReach(5000.0) == doctest::Approx(2450.0));
+}
+
 TEST_CASE("power line spans: one stress in a tension section, that of its ruling span")
 {
 	powerline::LineDefinition line;
@@ -291,6 +305,11 @@ TEST_CASE("power line: a span crosses a segment in plan, whatever the heights; a
 	glm::dvec3 const a{0.0, 7.0, 0.0};
 	glm::dvec3 const b{40.0, 7.0, 0.0};
 	CHECK(powerline::CrossInPlan(a, b, {20.0, 5.8, -10.0}, {20.0, 5.8, 10.0}));
+	// where: half the way of the first, a quarter of the second
+	auto const crossing{powerline::CrossingInPlan(a, b, {20.0, 5.8, -5.0}, {20.0, 5.8, 15.0})};
+	REQUIRE(crossing.has_value());
+	CHECK(crossing->x == doctest::Approx((20.0 - a.x) / (b.x - a.x)));
+	CHECK(crossing->y == doctest::Approx(0.25));
 	CHECK(powerline::CrossInPlan(a, b, {20.0, 0.0, -10.0}, {20.0, 50.0, 10.0}));
 	CHECK_FALSE(powerline::CrossInPlan(a, b, {50.0, 5.8, -10.0}, {50.0, 5.8, 10.0}));
 	CHECK_FALSE(powerline::CrossInPlan(a, b, {0.0, 5.8, 3.0}, {40.0, 5.8, 3.0}));

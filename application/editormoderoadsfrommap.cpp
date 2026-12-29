@@ -180,10 +180,12 @@ class MapRoadLayer
 		std::string text;
 		glm::dvec2 at;
 	};
-	std::vector<Note> notes;
-	std::vector<road_node *> made;
-	std::size_t junctions{0};
-	double length{0.0};
+	// what's told to the player
+	std::vector<Note> const &Notes() const { return m_notes; }
+	std::span<road_node const *const> Made() const { return m_made; }
+	// how many junctions were made, and m of road
+	std::size_t Junctions() const { return m_junctionsMade; }
+	double Length() const { return m_length; }
 
 	void Lay(road_network::Network const &Plan)
 	{
@@ -191,8 +193,8 @@ class MapRoadLayer
 		for (auto const &run : Plan.runs)
 			layRun(run);
 		if (false == m_states.empty())
-			made = editor_road::create(m_states);
-		m_record.roads_created.insert(m_record.roads_created.end(), made.begin(), made.end());
+			m_made = editor_road::create(m_states);
+		m_record.roads_created.insert(m_record.roads_created.end(), m_made.begin(), m_made.end());
 	}
 
   private:
@@ -239,7 +241,7 @@ class MapRoadLayer
 			return;
 		auto const created{editor_road::create(states)};
 		m_junctions = created;
-		junctions = created.size();
+		m_junctionsMade = created.size();
 		m_record.junctions_created.insert(m_record.junctions_created.end(), created.begin(), created.end());
 	}
 
@@ -267,9 +269,11 @@ class MapRoadLayer
 	{
 		glm::dvec2 const away{End.outwards.x, End.outwards.z};
 		auto const flat{std::max(1e-6, glm::length(away))};
-		auto const lanes{End.road != nullptr ? End.road->definition().lanes_at(End.atend ? 1 : 0, true) : End.forward};
+		auto lanes{End.forward};
+		if (End.road != nullptr)
+			lanes = End.road->definition().lanes_at(End.atend ? 1 : 0, true);
 		if (lanes != lanesOf(About))
-			notes.push_back({STR_C("The road there has another number of lanes: join them by hand"), {End.position.x, End.position.z}});
+			m_notes.push_back({STR_C("The road there has another number of lanes: join them by hand"), {End.position.x, End.position.z}});
 		return Anchor{End.position, away / flat, End.outwards.y / flat, true};
 	}
 
@@ -284,13 +288,13 @@ class MapRoadLayer
 			good = editor_road::branch_from(*junction, Away, look.backward, look.forward, look.lanewidth, look.surfacetype, branch, error);
 		else if (auto *road{editor_road::nearest(Place, 1.0)}; road != nullptr)
 			good = editor_road::branch_from(*road, editor_road::nearest_parameter(road->definition(), Place), Away, look.backward, look.forward, look.lanewidth, look.surfacetype, branch, error);
-		auto *junction{good ? editor_road::carry_out(branch, m_record) : nullptr};
+		auto const *const junction{good ? editor_road::carry_out(branch, m_record) : nullptr};
 		if (junction == nullptr)
 		{
-			notes.push_back({STR_C("Not joined with the road there: ") + (error.empty() ? std::string{STR_C("there's none to join")} : STR(error)), {Place.x, Place.z}});
+			m_notes.push_back({STR_C("Not joined with the road there: ") + (error.empty() ? std::string{STR_C("there's none to join")} : STR(error)), {Place.x, Place.z}});
 			return std::nullopt;
 		}
-		++junctions;
+		++m_junctionsMade;
 		auto const &arm{junction->definition().arms[branch.arm]};
 		return Anchor{arm.position, arm.direction, 0.0, true};
 	}
@@ -314,16 +318,16 @@ class MapRoadLayer
 		auto parts{partsOf(sections)};
 		if (false == setHeights(parts, anchors))
 		{
-			notes.push_back({STR_C("Left out: there's no terrain under the road"), sections.front().pieces.front().start});
+			m_notes.emplace_back(STR_C("Left out: there's no terrain under the road"), sections.front().pieces.front().start);
 			return;
 		}
-		for (auto &part : parts)
+		for (auto const &part : parts)
 		{
 			auto state{stateOf(*m_roads[part.road])};
 			state.axis = part.axis;
 			state.taper[0] = part.taper;
 			state.normalize();
-			length += editor_road::planar_length(part.axis);
+			m_length += editor_road::planar_length(part.axis);
 			m_states.push_back(std::move(state));
 		}
 	}
@@ -337,7 +341,7 @@ class MapRoadLayer
 			std::ranges::transform(section.pieces, std::back_inserter(pieces), segmentOf);
 			auto const first{parts.size()};
 			for (auto &piece : editor_road::refine(pieces, pieceLength))
-				parts.push_back({std::move(piece), section.road});
+				parts.emplace_back(std::move(piece), section.road);
 			if (section.startWidth > 0.0 && first < parts.size())
 				parts[first].taper = static_cast<float>(section.startWidth / m_roads[section.road]->width);
 		}
@@ -348,7 +352,7 @@ class MapRoadLayer
 	bool setHeights(std::vector<Part> &Parts, std::array<std::optional<Anchor>, 2> const &Anchors) const
 	{
 		auto const count{Parts.size()};
-		std::vector<double> heights(count + 1, 0.0);
+		std::vector heights(count + 1, 0.0);
 		std::vector<char> known(count + 1, 0);
 		auto const point = [&Parts, count](std::size_t const Index) {
 			auto const &place{Index < count ? Parts[Index].axis.points[segment_data::point::start] : Parts[count - 1].axis.points[segment_data::point::end]};
@@ -387,7 +391,7 @@ class MapRoadLayer
 	// the heights which aren't known from the ones on both sides, evenly along the road
 	static void bridgeGaps(std::vector<Part> const &Parts, std::vector<double> &Heights, std::vector<char> const &Known)
 	{
-		std::vector<double> stations(Heights.size(), 0.0);
+		std::vector stations(Heights.size(), 0.0);
 		for (std::size_t i = 1; i < stations.size(); ++i)
 			stations[i] = stations[i - 1] + editor_road::planar_length(Parts[i - 1].axis);
 		auto before{road_network::none};
@@ -410,6 +414,10 @@ class MapRoadLayer
 	editor_road::record &m_record;
 	std::vector<junction_node *> m_junctions;
 	std::vector<road_node::state> m_states;
+	std::vector<Note> m_notes;
+	std::vector<road_node *> m_made;
+	std::size_t m_junctionsMade{0};
+	double m_length{0.0};
 };
 
 namespace
@@ -484,8 +492,7 @@ bool MapImport::bridgeLaid(glm::dvec3 const &Place, std::vector<glm::dvec2> cons
 {
 	double constexpr storey{3.0}; // m over the ground: a road higher than that is on a bridge
 	double constexpr sky{10000.0};
-	auto const over{Place + glm::dvec3{0.0, storey + sky, 0.0}};
-	if (editor_road::nearest(over, 0.0, sky) != nullptr || editor_road::nearest_junction(over, sky) != nullptr)
+	if (auto const over{Place + glm::dvec3{0.0, storey + sky, 0.0}}; editor_road::nearest(over, 0.0, sky) != nullptr || editor_road::nearest_junction(over, sky) != nullptr)
 		return true;
 	// near the ground it's a low bridge or the end of one, or a street the bridge goes over
 	if (auto const *junction{editor_road::nearest_junction(Place, storey)}; junction != nullptr)
@@ -534,18 +541,18 @@ void MapImport::layRoads(Rectangle const &Within)
 	auto const plan{road_network::Plan(planned, ground)};
 	MapRoadLayer layer{height, under, static_cast<double>(m_editor.roadOffset()), std::move(about), m_laying->record};
 	layer.Lay(plan);
-	m_laying->pieces += layer.made.size();
-	m_laying->junctions += layer.junctions;
-	m_laying->length += layer.length;
+	m_laying->pieces += layer.Made().size();
+	m_laying->junctions += layer.Junctions();
+	m_laying->length += layer.Length();
 	for (auto const &found : plan.remarks)
 		remark(textOf(found.what), found.at);
-	for (auto &note : layer.notes)
-		remark(std::move(note.text), note.at);
-	noteCrossings(layer.made);
+	for (auto const &[text, at] : layer.Notes())
+		remark(text, at);
+	noteCrossings(layer.Made());
 }
 
 // where the rails run across a road just laid
-void MapImport::noteCrossings(std::vector<road_node *> const &Roads)
+void MapImport::noteCrossings(std::span<road_node const *const> const Roads)
 {
 	for (auto const *road : Roads)
 	{
@@ -557,7 +564,7 @@ void MapImport::noteCrossings(std::vector<road_node *> const &Roads)
 		// several pieces across one group of tracks are one crossing
 		if (std::ranges::any_of(m_remarks, [&at](Remark const &Other) { return Other.crossing && glm::distance(Other.at, at) < 30.0; }))
 			continue;
-		m_remarks.push_back({STR_C("Crosses the tracks: put a level crossing or a viaduct there"), at, true});
+		m_remarks.emplace_back(STR_C("Crosses the tracks: put a level crossing or a viaduct there"), at, true);
 	}
 }
 

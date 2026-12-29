@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/material.h"
 #include "gl/ubo.h"
 #include "rendering/common/instancecull.h"
+#include "rendering/common/walkrules.h"
 #include "world/Traction.h"
 
 #include <array>
@@ -52,25 +53,6 @@ struct lighting_data;
 
 namespace gfx
 {
-
-// the crossfade of the levels of detail of a tree of TreeGenX (treegenx.lodfade, lod_fade.glsl) as a walk of its model goes
-// through it: out, the walk of a band, whose submodels ending at Bound fade out; in, the walk of the instances fading in before
-// Bound, drawn by the submodels starting there and only by them. none: the walk draws as it always did
-enum class lod_fade_side
-{
-	none,
-	out,
-	in
-};
-struct lod_fade_walk
-{
-	lod_fade_side side{lod_fade_side::none};
-	float bound{0.f}; // squared, as the levels are picked by
-};
-// the crossfade of the walk of a band of a model split by its sorted lod Bounds into Bounds.size() + 1 bands; the bands from
-// Bounds.size() + 1 on are those of the instances fading in before the bound of the band they're in (Band - Bounds.size() - 1).
-// none where the model doesn't crossfade (Fades)
-lod_fade_walk Band_Lod_Fade(std::size_t Band, std::span<float const> Bounds, bool Fades);
 
 // the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
 inline material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
@@ -168,7 +150,7 @@ class scene_walk
 	};
 
 	// how far the reflection pass draws the simplified versions of things, as if they were farther away
-	static int constexpr EU07_REFLECTIONFIDELITYOFFSET{250};
+	static int constexpr EU07_REFLECTIONFIDELITYOFFSET{reflectionFidelityOffset};
 
 	// the walk
 	void Render(scene::basic_region *Region);
@@ -191,6 +173,8 @@ class scene_walk
 	// the view, not cut off by its far plane
 	void renderFarTerrain(scene::basic_region const &Region, float const Range);
 	void Render(TAnimModel *Instance);
+	// which instances the pass draws by their distance and their size
+	InstanceLimits instanceLimits() const;
 	// the steps of Render(TAnimModel *): the square of the distance the instance is drawn at in the pass, scaled as the pass does it,
 	// or none past the range of the reflections; whether it's drawn at that distance, neither out of range nor too small; the draw of
 	// its model at the place, angles and scale of the instance
@@ -211,7 +195,7 @@ class scene_walk
 	// pass), an instance culled and placed (visibleInstanceDistance() none: culled), the instances ordered by the bands, a band drawn
 	struct instanced_batch;
 	bool collectInstanceLodBounds(TModel3d const *Model, material_handle const *Skins);
-	std::optional<double> visibleInstanceDistance(scene::basic_cell::instance_record const &record, glm::dvec3 const &location, float const castersize) const;
+	std::optional<double> visibleInstanceDistance(scene::basic_cell::instance_record const &record, glm::dvec3 const &location, InstanceLimits const &limits) const;
 	void prepareInstancedBatch(instanced_batch &Batch, TAnimModel *instance);
 	glm::mat4 instancedModelview(instanced_batch const &Batch, scene::basic_cell::instance_record const &record, glm::dvec3 const &location, std::uint32_t const lightbits) const;
 	void addInstanceSurvivor(instanced_batch &Batch, queued_instance const &queued);
@@ -281,6 +265,8 @@ class scene_walk
 	void drawLightPoint(TSubModel *Submodel, glm::vec4 const &Lightcenter, bool const Pointlight);
 	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
 	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
+	// the simplified level of the mesh of a submodel for the distance it is drawn at, or its own mesh (gfx.models.simplify)
+	static gfx::geometry_handle Level_Geometry(TSubModel const &Submodel);
 	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
 	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
@@ -289,6 +275,7 @@ class scene_walk
 	// continues the current one), a track in each of the passes of the materials, the sleeper models of the tracks
 	void flushPathBatch(material_handle &Batchmaterial);
 	bool beginPathBatch(material_handle &Batchmaterial, material_handle const Material);
+	bool farTrack(TTrack const &track) const;
 	void renderPathFirst(TTrack *track, material_handle &Batchmaterial);
 	void renderPathSecond(TTrack *track, material_handle &Batchmaterial);
 	void renderPathThird(TTrack const *track, material_handle &Batchmaterial);

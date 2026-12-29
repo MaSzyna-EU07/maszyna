@@ -139,7 +139,7 @@ class TSwitchExtension
 	glm::dvec3 vTrans; // docelowa translacja przesuwnicy
     material_handle m_material3 = 0; // texture of auto generated switch trackbed
     gfx::geometry_handle Geometry3; // geometry of auto generated switch trackbed
-    bool m_frogs { false }; // the frog and check rails are made from the rails, for switches with no model of them in their includes
+    bool m_frogs { false }; // the key frogs: the blades are shaped with frogs no in eu07.ini too; the frog and check rails need no key
     bool m_movablenose { false }; // the nose of the frog moves over to the rail of the track set, closing its flangeway; no check rails
     double m_bladeheel { 0.0 }; // where the moving blades end along the paths, as the template of the switch gives it; 0: as long as the flangeway needs
     double m_bladethrow { 0.0 }; // how far the tips of the blades move over; 0: the usual throw
@@ -251,6 +251,11 @@ public:
         geometryhandle_sequence cuts;
     };
     std::vector<tread_geometry> GeometryTreads;
+    // the rails of each texture left uncut, drawn far from the camera in place of the ones cut at the crossings, which take several times
+    // the vertices; with the chunks of Geometry1 and Geometry2 cut nowhere among them. empty where none of the rails is cut
+    std::array<geometryhandle_sequence, 2> GeometryFar;
+    // what's drawn with texture 1, or 2
+    geometryhandle_sequence &DrawnGeometry( bool const Second, bool const Far );
 
     std::vector<segment_data> m_paths; // source data for owned paths
     bool m_editorremoved { false };
@@ -260,6 +265,7 @@ public:
     std::array<std::array<std::vector<glm::dvec2>, 2>, 2> m_railguards; // the guard rails inside its rails at the crossings at wide angles, from and to along the path, as its geometry was made
     scene::basic_node *m_road { nullptr }; // road or road junction which generated this path. such path is one-way, and isn't saved nor edited on its own
     std::array<float, 3> m_routeweights { 0.f, 0.f, 0.f }; // odds of each route through a crossroads being picked by a driver, by the number of the route. all zero: even odds
+    int m_busroute { 0 }; // of a fork of a lane beside a bay for the buses: the number of the route into the bay, which only the buses take; its path is the one of that number too, counted from 1, see road_node::create_fork(). 0: not such a fork
 	int iterate_stamp = 0;
 
     // sleepermodel optional parameter -------------------------------------------------
@@ -586,10 +592,6 @@ private:
 // methods
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
-    // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const override;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
     // the parts of Load(): the kind of the track, its materials and its attributes by what they're of
@@ -738,6 +740,8 @@ private:
     void keepRailLayout( track_rails::rail_layout const &layout );
     void createBallastGeometry( GeometryJob const &job );
     void createPlainRails( RailJob const &rails );
+    void keepRail( int const path, bool const cut, gfx::geometry_handle const &chunk );
+    void dropUselessFar();
     void createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices );
     void createSwitchRails( RailJob const &rails );
     void createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );

@@ -116,6 +116,15 @@ struct texture_source : public ITexture {
     bool
         kept() const {
             return ( is_static || ( false == keeper.expired() ) ); }
+    // whether a release lets go of an object which can be made again from the file of the texture
+    bool
+        releasable() const {
+            return ( ( true == resident() )
+                  && ( get_id() != 0 ) // failed to load
+                  && ( false == kept() )
+                  && ( false == is_rendertarget )
+                  && ( type != "make:" )
+                  && ( type != "internalsrc:" ) ); }
     // whether the data is to be read from the file again after the release now made, instead of kept: the texture is streamed, or was
     // drawn into, and the size and the format it has now aren't those of the data read from the file
     bool
@@ -124,6 +133,11 @@ struct texture_source : public ITexture {
     // the other threads to read until it's done
     virtual bool
         busy() const {
+            return false; }
+    // the renderer takes the texels of a tga file compressed (bc1, bc3) with their mipmaps, made by the worker thread which reads
+    // them
+    virtual bool
+        CompressesTga() const {
             return false; }
 
 // members
@@ -153,8 +167,9 @@ struct texture_source : public ITexture {
     void downsize( GLuint const Format );
     void flip_vertical();
 
-    // takes over the data read by a worker thread, waiting for it if needed
-    void complete_data();
+    // takes over the data read by a worker thread, waiting for it if needed. Compress: a tga file may be compressed (CompressesTga())
+    // when no worker read it yet, which takes longer than reading it: not for the thread of the renderer
+    void complete_data( bool const Compress = false );
     // has a worker thread read the data of the texture, if it's waiting for that (gfx.textures.streaming). Origin: the camera,
     // for data read ahead of it
     void prefetch( glm::dvec3 const *Origin = nullptr );
@@ -316,6 +331,11 @@ public:
     // releases gl textures of vehicles not needed nor drawn for a while
     void
         release_unneeded();
+    // releases the textures unused the longest, of Bytes together, those used within the last Idle left alone. to be called about once
+    // a second whether there's something to release (0: nothing) or not: the times of the uses are told apart by these calls.
+    // returns: the count and the bytes of what went
+    memory_count
+        release_longest_unused( std::uint64_t const Bytes, std::chrono::steady_clock::duration const Idle );
     // takes a texture the scene has never drawn out of both the gfx card and the memory, e.g. the image of a picker scrolled
     // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep,
     // unless Drawn is set
@@ -379,6 +399,7 @@ private:
     resource_index m_texturemappings;
     std::vector<resource_timestamp> m_neededtimes; // last time a vehicle near enough needed the texture, blank for textures not used by vehicles
     resource_timestamp m_releasescantime; // time of the current release scan
+    resource_timestamp m_usetime; // of the last call of release_longest_unused(), not later than the times given to the textures used since
     garbage_collector<texturetimepointpair_sequence> m_garbagecollector { m_textures, 600, 60, "texture" };
 };
 

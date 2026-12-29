@@ -206,7 +206,7 @@ kinematicTrainForces( std::span<TDynamicObject *const> const Train ) {
         // the force of the grade along the axis of the vehicle, as its physics has it (TTrackShape::dHtrack), turned to its way
         auto const way { physics.V() == 0.0 ? 0.0 : std::copysign( 1.0, physics.V() ) };
         // against the vertical at the vehicle: -front.y on the plane, as always; on a curved body the y of the world isn't up
-        gravity += physics.TotalMass() * ::g * world_geometry::track_gradient( world_geometry::current_body(), vehicle->VectorFront(), vehicle->GetPosition() ) * way;
+        gravity += physics.WeighedMass() * ::g * world_geometry::track_gradient( world_geometry::current_body(), vehicle->VectorFront(), vehicle->GetPosition() ) * way;
         braking += physics.BrakeForceR( 1.0, physics.Vel );
     }
     if( mass <= 0.0 ) {
@@ -368,16 +368,34 @@ kinematicBrakesSettled( std::vector<TDynamicObject *> const &Train ) {
         return std::abs( Vehicle->physics->brakes.cylinderPressureRate ) <= 0.05; } );
 }
 
-// whether the consist of the driver can go kinematically by its speed: running with its brakes released (KinematicBrakesReleased()),
-// or waiting long enough. Standing: how long it has waited by its forces [s], negative if it doesn't. Steady: waiting kinematically,
+// how long the consist has had no voltage at its raised pantographs [s]: any vehicle with it supplies the others.
+// 0 for a consist with none raised, see TDynamicObject::KinematicDeadTime()
+double
+kinematicDeadTime( std::span<TDynamicObject *const> const Train ) {
+
+    std::optional<double> shortest;
+    for( auto const *vehicle : Train ) {
+        if( auto const deadtime { vehicle->KinematicDeadTime() }; deadtime.has_value() ) {
+            shortest = std::min( *deadtime, shortest.value_or( *deadtime ) );
+        }
+    }
+    return shortest.value_or( 0.0 );
+}
+
+// whether the consist of the driver can go kinematically by its speed: running with power (KinematicPowered()) and its brakes
+// released (KinematicBrakesReleased()), or waiting long enough. Standing: how long it has waited by its forces [s], negative if it
+// doesn't. Deadtime: how long it has had no voltage [s] (kinematicDeadTime()). Steady: waiting kinematically,
 // its driver hasn't touched the brakes since (the kinematic step keeps them as they are); about to, its brakes are settled
 bool
-kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady ) {
+kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady, double const Deadtime ) {
 
     if( Active && Waiting ) {
         return Steady && kinematicWaiting( Driver, Occupied );
     }
     if( Occupied.Vel > ( Active ? 0.0 : kinematicEntrySpeed ) ) {
+        if( false == KinematicPowered( Driver.EngineActive(), Deadtime ) ) {
+            return false;
+        }
         if( ( false == Active ) && ( false == KinematicBrakesReleased( Driver.BrakesReleaseLevel(), Steady ) ) ) {
             return false;
         }
@@ -733,7 +751,7 @@ vehicle_table::decideKinematicConsist( TDynamicObject &Head, TController const &
     auto const eligible {
         Enabled
         && ( late
-          || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady )
+          || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady, kinematicDeadTime( train ) )
             && false == std::ranges::any_of( Observers, inreach ) ) )
         && kinematicTrainFree( Head, train, standing, late, changed ) };
     decision.eligible = eligible;
@@ -1047,7 +1065,9 @@ vehicle_table::update_tractions( std::vector<std::uint8_t> const &Coarse ) {
         if( false == vehicle->bEnabled ) { continue; }
         // Ra: zmienić warunek na sprawdzanie pantografów w jednej zmiennej: czy pantografy i czy podniesione
         if( kinematic( Coarse, index ) ) {
-            // physics.lod: only the neighbours, which the tick of the consist looks at (update_neighbours_and_facts())
+            // physics.lod: only the neighbours, which the tick of the consist looks at (update_neighbours_and_facts()), and whether
+            // the wires have a voltage
+            vehicle->WatchKinematicSupply();
             continue;
         }
         if( vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {

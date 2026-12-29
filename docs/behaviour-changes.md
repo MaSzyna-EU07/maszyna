@@ -73,7 +73,7 @@ existing data.
   leaves it, as before, and not when a player who joined does. Without the entry in eu07.ini the setting was on, and is off now.
   Notices: whoever has `inactivepause yes`; hosts of a network game without the entry, whose game no longer pauses. Needs:
   `inactivepause yes` in eu07.ini for the pause; the eu07.ini of the package has `no`.
-- **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new). A side view from the model with a
+- **`eu07 -generate-vehicle-minis` draws the miniatures of the vehicles** (new, #1342). A side view from the model with a
   transparent background, a 32-bit `.bmp` 120 pixels high (`-height`) in the scale of the ones drawn by hand, saved in
   `textures/mini` (`-output`). Without options every miniature the `textures.txt` files name and which isn't there yet;
   `-force` replaces the ones there too, `-folder pkp/303e_v1` keeps to a folder, `-consist <file>` draws the vehicles of
@@ -147,7 +147,7 @@ existing data.
   `config` block of a scenery no longer changes `fmradio.stations`, `sceneryfile` and `multiplelogs`, which only eu07.ini
   sets. Notices: authors of private sceneries which name files elsewhere on the disk. Needs: such files copied into the
   folder of the game.
-- **A link of a scenario opens a document or a web page.** The buttons of the built-in launcher made of the lines `//$f` open
+- **A link of a scenario opens a document or a web page.** (#1382) The buttons of the built-in launcher made of the lines `//$f` open
   a document from the folder of the simulator (pdf, html, txt, a picture, a text or a spreadsheet of an office), found in any
   case of its name, or an address with `http://` or `https://`. Anything else isn't opened, with a line in the log
   (`Bad link: "..."`). Notices: authors of scenarios whose link names a file of another kind. Needs: nothing.
@@ -168,7 +168,10 @@ existing data.
   the mouse there does: the right screen of the Impuls, the screen of the 218Md. Before, only the script of the screen was told of a
   tap, and these screens did nothing. The buttons on the frame beside the image, as in the Elf, aren't on the phone. Notices:
   whoever uses the "Phone / tablet" window. Needs: nothing.
-- **The window of the transcripts opens on the right side of the screen.** Before, it opened in the same place as the scenario and
+- **The two displays of the Vectron are two screens on a phone** (#1507), the diagnostic one and the ETCS one, each a choice of
+  its own. They lie so close to each other on one texture that they were taken for one display. The screens of the other vehicles
+  are divided as before. Notices: whoever uses the "Phone / tablet" window in the Vectron. Needs: nothing.
+- **The window of the transcripts opens on the right side of the screen.** (#1461) Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
 - **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
@@ -414,6 +417,32 @@ existing data.
   position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
   Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
   without the key are driven as before. Needs: nothing.
+- **The buses driven by the AI stop in the bays.** They turn off the lane into each bay on their way, stand there for 60 s, with the
+  doors on that side open until 3 s before the end, and come back once there's a gap in the traffic. After 8 s without one the
+  vehicles behind slow down to 20 km/h until they're past the bus, and after 25 s they stop ahead of the bay and let the bus in.
+  They also stand while a bus let out is on its way back to the lane. The others pass a bus in the bay by without slowing down; one
+  whose rear sticks out of the bay stops them. A second bus stands behind the first and has its own 60 s once it's the first; one
+  there's no room for waits on the lane ahead of the bay, and the traffic behind it with it. A bus which was let out and doesn't go
+  for 10 s gives the lane back to the traffic, and is let out again after 30 s, then after twice as long each time, up to 10
+  minutes. A bus is a road vehicle with the new optional key `PublicTransport=Yes` in `Param.` of its `.fiz`; without the key, a
+  road vehicle for 15 passengers or more; with `PublicTransport=No` it passes the bays by. The key changes nothing in how the
+  vehicle drives. The paths into a bay and out of it are made by the game from the bay, they aren't saved, and they go away with the
+  bay. A bay can be closed to the buses in the panel ("The buses stop here", `:nostop` at the end of the entry). There's no way into
+  a bay which reaches over to the next piece of the road, lies on a piece which gains or loses lanes, is less than 2.5 m deep, has
+  less than 10 m to stop or to drive in or out, or comes less than 20 m of the lane after the one before. A lane with such a bay is
+  cut into several paths: only the part before the first bay keeps the name of the lane. A bus a person drives isn't led into the
+  bays, and one taken over in a bay is left to them: its doors aren't touched, and the lane isn't held for it as it stands there. It
+  takes its place in the bay, though: the buses there's no room for behind it wait on the lane until it goes, and the cars from a
+  spawn point behind them are taken off the road after 15 s, like any which stand for no reason. On its way out of the bay it stops
+  the traffic like any other bus, for as long as it's there. A vehicle nobody drives which is left in a bay takes its place the same
+  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. The time a bus has stood isn't kept
+  in a saved game, it starts anew. Notices: nobody with a scenery without bays. Needs: nothing; the key can be added to the buses in
+  the SVN at any time.
+- **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
+  roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
+  scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
+  saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
+  Notices: whoever saves a game with road traffic. Needs: nothing.
 - **A locomotive pushing wagons it isn't coupled to takes the command of the memory cell past them** (#1375,
   eu07/maszyna#643). With the orders `Loose_shunt` and `Bank` the command was left to the wagons, which are nearer to
   the cell but have nobody to carry it out. A train ahead with a driver keeps it as before, and so does any vehicle
@@ -422,6 +451,19 @@ existing data.
   that limit when the last track had no speed of its own. Before a last track closed with the speed 0 it plans the stop
   at its beginning from afar, and a train standing at the end of a track goes on once a turntable is set to it. Notices:
   the AI at dead ends and turntables. Needs: nothing.
+- **A train taken over by walking to the cab of its AI driver keeps its timetable and orders** (#1405). The driver of
+  the player, who has none, took the place of the AI one, so the AI given the controls back drove on without a
+  timetable. The driver of the train stays now, as after taking the controls with the key in its cab. A player already
+  in charge of a train of their own keeps their own driver, as before. Notices: players who walk through a train the
+  AI drives. Needs: nothing.
+- **A player walking through a train the AI drives leaves it the cab it drives from** (#1411). Each vehicle the player
+  came to took the train over with its own cab: with that one facing the other way the direction of the train turned
+  round on the move, its power went off, and two motor cars could work against each other. A player who drives the
+  train takes the cab as before. Notices: players who walk through a multiple unit driven by the AI. Needs: nothing.
+- **The AI given the controls back in a standing train keeps to the speed limits** (#1413). It could set off without
+  knowing its direction, take its speed for zero and keep the power on past the limits, the stops and the signals, or
+  not set off at all. Notices: players who take the controls at a stand and give them back; seen in the EN57. Needs:
+  nothing.
 - **Taking over the cab of an AI driver on the move no longer ends the game** (#1393). The other vehicles of the train kept
   the driver deleted at the takeover, and the game closed at the next event of a track. They belong to the driver of the
   player now. Notices: players who walk to a cab the AI drives, as from the rear vehicle of an EN57. Needs: nothing.
@@ -456,6 +498,20 @@ existing data.
 - **The hints tell the driver to hold the force of the EP brake** (#1398, eu07/maszyna#629). Once the force is right, "Lap
   train brake" is shown until the handle is in the position which holds it. Only with the FVel6 handle, the one of most
   EN57 and of the ED72. Notices: players of these units with the hints on. Needs: nothing.
+- **A click on any part of a control of the cab works it** (#1457), and hovering over it shows the tooltip. Before,
+  only the submodel named in the `.mmd` took it, not the ones under that one: the handle of the brake valve and the
+  grip of the reverser in the EP07, or the lit cap of a push button. A right click there gives the command of the
+  right button where the control has one, in place of looking around. A part which is a control of its own stays that
+  control, a screen is clicked for itself, and what stands on a desk named for a control the vehicle doesn't have
+  isn't a part of it. Notices: drivers using the mouse. Needs: nothing.
+- **A mission can teach driving in the cab, one command at a time** (#1456). With a file `<name>.lesson.json` beside
+  `<name>.scn` a bar at the top of the window shows the number of the step, a command and the key the player has for
+  it. A yellow glow follows the shape of the control or the gauge meant, outside of it, and when that is out of view
+  an arrow at the edge of the window points to it. The game sees by itself that a step is done, passes over the ones
+  done already and goes back to one undone since, unless the file has it done once for all. At the end "Lesson
+  completed" shows for 6 seconds, or for 20 with the closing text of the file; "Stop the lesson" ends it at any time.
+  A mistake in the file goes to `errors.txt`, and the mission starts without the lesson. Notices: players of missions
+  with such a file; without it nothing changes. Needs: the file, see the data keys.
 - **Both cabs of a unit nothing is known about show the same distance run.** The state of the odometer made up for such a
   vehicle came from its whole name, the letter of the car included, so the two cabs of a unit (EN76-022a and EN76-022d,
   EN57-001ra and EN57-001rb) started from different ones. It comes from the name of the unit now. The states saved in
@@ -548,13 +604,13 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
-- **The commands of a network session keep to their ranges.** An obstacle is deleted from the map only if it was put in from the
+- **The commands of a network session keep to their ranges.** (#1383) An obstacle is deleted from the map only if it was put in from the
   map, the weather, the clock and the moves of a consist take the values the windows of the game offer, or a little beyond them,
   and frames sent faster than the connection takes them come whole and in their order. Commands of the clients above what one
   frame can take wait for the next frames. An address of `network.server` or
   `network.client` which isn't a number of an address and a port stops the start with a text which says so. Notices: players of
   networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
-- **In a network game the players who join drive, and the host looks after the game.** A player who joined gets into the vehicles,
+- **In a network game the players who join drive, and the host looks after the game.** (#1455) A player who joined gets into the vehicles,
   drives them and works on the train as before, and may pause. The weather, the date and time, the events of the scenery (also
   by the keys of the scenery and from the map: signals, switches, obstacles, orders to the drivers of the AI), the debug mode and
   saving the state of the simulation are the host's: the server passes such commands of the others over and names each of them
@@ -563,7 +619,7 @@ existing data.
   (messages of Windows, `zmq.address`) have the rights of its player, so one which sets signals belongs on the host's machine.
   `input/commandrights.h` lists who may give each command. The version of the protocol stays. Notices: players of networked
   sessions. Needs: nothing.
-- **A WebAssembly screen has the limits of a Lua one.** Its memory goes up to 128 MB, and the image functions and the files read in
+- **A WebAssembly screen has the limits of a Lua one.** (#1383) Its memory goes up to 128 MB, and the image functions and the files read in
   one call have a limit as well (docs/script_screens_doc.md). A module over them is switched off, with the reason in the log.
   Notices: authors of WebAssembly screens. Needs: nothing.
 - **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
@@ -593,7 +649,7 @@ existing data.
   the diagnostic channel know, and only the error log told of it. `none` isn't among them any more, because it is no
   command. Notices: authors of screens.
   Needs: nothing.
-- **The mode buttons of a gamepad choose the mode of their number.** `button4 mode 1` in `eu07_input-gamepad.ini` chose
+- **The mode buttons of a gamepad choose the mode of their number.** (#1357) `button4 mode 1` in `eu07_input-gamepad.ini` chose
   mode 4, the number of the button, so a mode could only sit on the button of its own number. Notices: a file written around
   it, with the axes given the number of the button. A mode button let go before the stick also lets go of the horn or of the
   brake the stick held, which went on.
@@ -620,10 +676,11 @@ existing data.
 - **A `.fiz` with a `Trans` without both numbers of teeth gives a transmission of 1:1** (#1347), and the log tells of
   numbers out of range. Notices: vehicle authors. Needs: nothing.
 - **A load given by the scenery has its own sound and is seen as it grows** (#1345). With the commands `Load` and
-  `UnLoad` the sounds of the loading and the unloading were swapped, and the passengers seen in the compartments didn't
-  follow the amount until the next stop at a station. A vehicle which leaves before the end is no longer loading
-  (#1346): the sound stops, and doors with a time to close (`DoorStayOpen`) close after it again. Notices: players at
-  loading places. Needs: nothing.
+  `UnLoad` the sounds of the loading and the unloading were swapped, and the pieces of the load, as the passengers seen in
+  the compartments, didn't follow the amount until the next exchange at a station. The pieces of a load of another kind
+  show at once. A vehicle which leaves before the end, or gets another command, is no longer loading (#1346): the sound
+  stops, and doors with a time to close (`DoorStayOpen`) close after it again. Notices: players at loading places, and on
+  sceneries with these commands. Needs: nothing.
 - **A road vehicle which goes back in the middle of a junction returns to the road it came by** (#1364). It was put on
   the road at the other end of its way. With `world.planet yes` the ways through the junctions stay in their place
   (#1349). Notices: players on sceneries with road traffic. Needs: nothing.
@@ -635,11 +692,15 @@ existing data.
 - **A scenario starts at the minute asked for** (#1350), not one before it, and its timetables and launchers go by the
   same clock. **The date goes on past midnight**, for the sky, the black box and the screens of the cab. Notices:
   players who shift the hours of a scenario or drive through midnight. Needs: nothing.
-- **The pieces of a load follow its amount with the `Load=` and `UnLoad=` commands of a scenery** (#1369), and those of a
-  load of another kind show at once. They stayed hidden or shown until the next exchange at a station. Notices: players on
-  sceneries with these commands, by the vehicles whose load is shown in pieces. Needs: nothing.
 - **Hail in a METAR report doesn't turn a storm into a snowfall** (#1367). `GR`, `GS` and `PL` go with the rain or the
   snow of the report, and alone with the temperature. Notices: players with the live weather in summer. Needs: nothing.
+- **Models which a scenery edited since its last compile refers to are made at the start** (#1468). In a scenario
+  loaded from its packages, with the surroundings streamed around the camera, an event, a signal, a support of the
+  catenary, a turntable or a Lua script (`model_settexture_n`) added later could name a model which wasn't made yet:
+  the event did nothing, or the log said `can't find model instance`. For a name it doesn't have, the load reads
+  through the tiles of the surroundings, 0.4 to 1.1 s on the largest sceneries at hand, and at each load as long as
+  the name is nowhere. A new event made in `eu07-package` goes into the logic, not into a tile read only near the
+  camera. Notices: scenery authors. Needs: nothing.
 - **Past a section insulator without a power source the wires take the source of the chain** (#1365), as the editor
   showed it, not that of an insulator before it, and of several insulators the nearest one counts, whatever their order
   in the file. Notices: authors of the new catenary, and players by the voltage past such an insulator, where one before
@@ -722,7 +783,7 @@ existing data.
 - **The first image after a snapshot is loaded without a vehicle of the player is lit right**: it was drawn before the light
   of the day was worked out, black and white, for a moment. Notices: players who load snapshots to watch the scenery.
   Needs: nothing.
-- **A saved game goes on with the AI driving the player's train when the AI drove it** ([Shift]+[Q]). Before, the player always
+- **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
   its timetable. Older saved games tell who drove too, and load the same way. Notices: players who load saved games. Needs: nothing.
@@ -730,7 +791,7 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
-- **A saved game keeps the timetable an event gave, the date and the grip of the rails.** A train given a timetable of a folder
+- **A saved game keeps the timetable an event gave, the date and the grip of the rails.** (#1380) A train given a timetable of a folder
   (`Timetable:folder/name`) while the scenery ran had none after loading, and now has it with the shift of its hours. The sun and
   the trees are those of the day of the save, also with the clocks changed since, the grip set by an event of the kind `friction`
   comes back, and an AI driver charging the brakes before it starts goes on with that. The grip is the one of the save also when
@@ -842,6 +903,9 @@ existing data.
   their driver decides as before, but the consist moves at one speed from the sum of its forces in ticks of 0.2 s, without
   the forces of each vehicle, the couplers and the brakes. Their axles still pass every track, so track events and isolated
   sections see them as before; in the fidelity checks the trains reach their stations within seconds of the full physics.
+  A running consist without power goes by its forces: one whose driver has the engine off (the line breaker open),
+  and one whose raised pantographs have had no voltage for 10 s. Its brakes then use up the air its compressor doesn't give
+  back, so its driver stops it on the way as with `physics.lod 0`; it used to run on to the next signal at stop.
   Off in a network session, whatever eu07.ini says. The settings dump at the start of log.txt has the new line `physics.lod`.
   Not switchable, as it is a fix: an isolated section entered and left in one step no longer stays occupied for good (its
   free event waits in the queue behind its busy event).
@@ -890,7 +954,7 @@ existing data.
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
   all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
-  The format of the snapshots is of version 5. Older ones load as before, with a line in the log, and one of a newer version
+  The format of the snapshots is of version 6. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
   precipitation with the change under way, the snow, the state of the rails, the ice on the water and the tracks the trains
@@ -908,7 +972,7 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
-- **The game saves itself every five minutes of play**, and when it's left, to `autosave_1.snapshot`, `autosave_2.snapshot` and
+- **The game saves itself every five minutes of play** (#1381), and when it's left, to `autosave_1.snapshot`, `autosave_2.snapshot` and
   `autosave_3.snapshot` in the folder of the saved games: the oldest of the three is written over, whatever scenery it's from. The
   games the player saves are never touched. It doesn't when the player has no vehicle or its train is off the rails, in the editor, with
   `--test` or `--snapshot-at`, on a computer joined to a network game, and on the way out of a game played for less than a minute. Notices: players;
@@ -917,7 +981,7 @@ existing data.
   once in a run, so for another game the simulator closes and starts again with the list, after a question which can save the game
   first. A game which couldn't be saved then isn't left. On a computer joined to a network game both are off, and
   [Ctrl]+[Shift]+[F9] saves on the server only; before, each of the computers wrote a file. Notices: players. Needs: nothing.
-- **Saving a game no longer holds the picture until the file is written.** The state is taken between two frames, and the file is
+- **Saving a game no longer holds the picture until the file is written.** (#1386) The state is taken between two frames, and the file is
   put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The time
   the taking of the state holds the game for isn't made up for: the train goes on from where it was. The log says how long both
   took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.
@@ -1141,7 +1205,7 @@ existing data.
   simulation started at the full minute, up to 59 s behind the clock of the system; now it starts at its second, still
   behind by the time the scenery takes to load. Notices: the start against the timetable, up to 59 s later than before.
   With the time of the scenery or `scenario.time.override` nothing changes. Needs: nothing.
-- **A part of the new catenary cut off from its substation has no voltage** (this branch, `siec-odcieta-bez-pradu`). Behind an open
+- **A part of the new catenary cut off from its substation has no voltage** (#1463). Behind an open
   disconnector, or with the substation named in its chains and no feeder going into it, the vehicles got the nominal voltage of
   the chain; the editor showed it grey, with no supply, all along. Now they get 0 V. A substation with a capital letter in its name
   is found under the name the spans have (they are read in lower case); its chains counted as ones with no substation before. A net with no substation, section cabin or
@@ -1168,7 +1232,7 @@ existing data.
   short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
   authors of the new catenary (#703).
   Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
-- **A cable between two disconnectors of the catenary** (this branch, `siec-kabel-odlacznikow`). The cable of a disconnector can go to
+- **A cable between two disconnectors of the catenary** (#1464). The cable of a disconnector can go to
   another one instead of a feeder of a substation: `to cable <disconnector>` in the entry of either of the two, "Cable to" in the
   editor. The catenary at one of them then feeds that at the other while both are closed, through the resistance of the cable (its length in the plan, two aluminium
   cables of 500 mm²) and with no breaker of its own, as with a bypass cable to a side line that has no feeder; one earthed is a break and shorts its
@@ -1220,6 +1284,69 @@ existing data.
   ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
   goes on (the node takes what was read). Valid files load as before. Needs: nothing.
+- **The braking energy of induction motors: the resistors have a power of their own** (feat/br189-physics). With `PhRes`
+  in the `Engine:` line `Ph` is the power of the electrodynamic brake with all of the energy going back to the line, and
+  `PhRes` with all of it going to the braking resistors; in between, the brake gives what keeps the share of the resistors
+  within `PhRes`. `PhRes=0` is a vehicle without resistors, whose brake fades as the line stops taking the energy.
+  `RecupOff=Yes` sends nothing back, and `RecupVMax` is the voltage from which the line takes no more (`MaxVoltage`
+  before). With any of the three keys the share of the resistors grows over the last 4 % under that voltage and follows it
+  with a lag of a second, so the brake holds its force into a line whose voltage answers the current; the vehicles without
+  them keep the sudden start of the resistors at `MaxVoltage`. Notices: nobody without the keys, whose vehicles brake as before. Needs: the keys.
+- **The electrodynamic brake of induction motors by the setting of the brake delays** (feat/br189-physics). The section
+  `EimEDLevel:` gives the most force of the electrodynamic brake at G, P and R, whether the train brake, the lever of the
+  electrodynamic brake or the blending of the consist asks for it. The air brake fills up to that force, not to `Fh`. The
+  blending of a unit
+  (`Blending:`, MED) shares its forces by `Fh`, so the section isn't meant for units with it. Notices: nobody without the
+  section. Needs: the section.
+- **A limit of the current from the line, set by the driver** (feat/br189-physics). A vehicle with induction motors and
+  `LineCurrentLimit` has a setting of the most current it takes in traction, less `LineCurrentReserve` for the
+  auxiliaries; braking and running on a genset aren't limited. The vehicle command `LineCurrentLimit` [A] sets it, 0 takes
+  it off, and it goes to all the locomotives in multiple; the screens get it as `line_current_limit`, 0 for none. There's
+  no command of the cab for it yet, and the AI doesn't set it. Notices: nobody without the key. Needs: the key, and a
+  scenery which gives the command.
+- **The fans of the braking resistors by the current of the resistors** (feat/br189-physics). With
+  `ResistorFansByCurrent=Yes` in the `Engine:` line the fans run while the braking resistors take more current than
+  `Imaxrpc` [A] (0 without it), and a vehicle without resistors (`PhRes=0`) has none. The condition without the key stays as
+  it was, though it takes a current from a power. Notices: nobody without the key. Needs: the key.
+- **The rotating masses of a vehicle out of its weight** (feat/br189-physics). With `MredWeight=No` in the `Param.` line
+  `Mred` counts in the inertia alone, and the force of a gradient, the running resistance by the weight and the adhesion go
+  by the mass and the load. Without the key `Mred` weighs too, as before. The branch `fix/rotating-mass-weight`, put aside,
+  does it for every vehicle; see `docs/br189-physics.md`. Notices: nobody without the key. Needs: the key.
+- **Vehicles for more than one supply system** (feat/br189-physics). The sections `SupplySystem1:` .. `SupplySystem4:` of
+  a vehicle with induction motors give the voltages of a system and what is different on it: the power, the current, the
+  voltages of the motors, the electrodynamic brake and the winding in delta (`Delta=Yes`). The vehicle picks the system by
+  the voltage of the wire while its line breaker is open; where two take the voltage, the one whose nominal voltage is
+  nearer. A closed breaker keeps the system, and opens at a voltage out of its range (under it only without
+  `PantRequiresMain`, as before; over it at the overvoltage trip). On its genset the vehicle has the values
+  of `Power:` and `Engine:`. A vehicle with other motors leaves the sections out. `TripVoltage` in `Power:` sets the
+  overvoltage trip of an induction motor drive (`MaxVoltage` + 200 V before). The screens get `supply_voltage_nominal` [V],
+  0 without the sections and on the genset. Notices: nobody without the keys. Needs: the sections.
+- **An induction motor drive can have the losses of its electrodynamic brake counted** (feat/36wea-physics). With
+  `EDLosses=Yes` in `Engine:` `Fh` and `Ph` are the force and the power on the wheels, whatever `TransEff` is, and the
+  losses of the gear, of the motors (as `cim`, `cfu` and `p` have them for driving) and of the converter (`DU`) come off
+  the energy given back, so the line gets less than the wheels lose. Without the key the braking has the formulas of the
+  driving, as before, to the last bit. Notices: nobody without the key. Needs: the key in the .fiz of the vehicles.
+- **The electrodynamic brake can hand over to the electropneumatic one by time before a stop** (feat/36wea-physics).
+  With `EdFadeRate` in `Blending:` the ED brake of a unit with induction motors goes out at that rate once under the
+  speed of its full force (`Vh1`), instead of with the speed (`Vh0` to `Vh1`), and the EP brake comes in at the same
+  rate, ahead of it by `EdFadeDelay`, the time its cylinders take to fill. The ED brake comes back once the unit is
+  2 km/h over that speed, and nothing is asked of it under `Vh0`. With `SplitEDPneumaticBrake=Yes` in `Cntrl.` the key
+  is ignored, with a line in the log: the ED brake follows its own lever there. Notices: nobody without the key.
+  Needs: the keys in the .fiz of the vehicles.
+- **The holding brake of a unit can come in at a speed of its own, and wait for the motors to hold the grade**
+  (feat/36wea-physics). `HoldingSpeed` in `Cntrl.` is the speed it comes in under, 0.5 km/h without it; it's off over
+  twice of that. With `HoldingRelease` it lets go only once the motors give that many times the force the grade pulls
+  the whole train back with, a vehicle hauled dead among it too, besides `SBDReleaseDelay`. Notices: nobody without the
+  keys. Needs: the keys in the .fiz of the vehicles.
+- **A vehicle hauled dead can take its air from the brake pipe, and one with air springs fills them**
+  (feat/36wea-physics). With `HaulSupply` in `Brake:` the brake pipe feeds the main pipe of a vehicle prepared for
+  hauling (the parameter `H`) through a check valve. With `SuspVolume` the main pipe fills the reservoir of the air
+  springs; with `SuspMinPress` too, only over that pressure, so the brakes fill first. Notices: nobody without the
+  keys. Needs: the keys in the .fiz of the vehicles.
+- **Files for the Newag Impuls 36WEa by its documentation** (feat/36wea-physics). `docs/36wea/` has the physics of its
+  three cars, with the figures of its technical and operating documentation and the assumed ones marked, see
+  `docs/36wea-physics.md`. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: a merge of
+  each with the lights, the sounds and the AI of its variant.
 
 ## Sound
 
@@ -1227,13 +1354,20 @@ existing data.
   `soundmain: [ a.wav b.wav ]` of a contactor or a coupler. One was drawn as the vehicle was loaded and played to the end
   of the run. A loop, a sound with `soundbegin:` and one given by `soundset:` keep the recording drawn at the load. A
   recording of the set which isn't there no longer silences it. Notices: players in vehicles with such sets. Needs: nothing.
-- **A vehicle loaded or unloaded by the `Load=` or `UnLoad=` command of a scenery sounds as it should** (#1369). The sound
-  of the loading was played for the unloading and the other way round. Notices: players on sceneries with these commands.
-  Needs: nothing.
 - **The sounds of the ETCS come from the cab** (#1344), not from the middle of the vehicle. Notices: players in the cab
   of the Impuls family, of the Vectrons and of one EP09. Needs: nothing.
 - **The closing sound of the motor blowers plays from its beginning** (#1370). It could start at a random
   place. Notices: players in the cab. Needs: nothing.
+- **The hiss of the driver's brake valve fades out** (#1269, eu07/maszyna#650) in up to about half a second; it was
+  cut off at once. One with a recording of its own for the end (`soundend:`) is ended by that, as before. **The
+  recording of the stop of the motor blowers starts as they are switched off**, not once the fan has nearly stopped,
+  some seconds later. Blowers without that recording, or with a sound made of several samples, follow the revolutions
+  down as before. Notices: players in the cab. Needs: nothing.
+- **The sounds of a pantograph come from where it stands** (#1410, eu07/maszyna#377). They came from the same distance
+  on the other side of the middle of the vehicle, over the cab in the end cars of the Elf and the Impuls, and in some
+  vehicles, as the EN71AKS, the touch of the wire and the drop weren't heard at all. A pantograph the model doesn't
+  have makes no sound. Notices: players near a vehicle whose pantographs aren't placed alike at both ends. Needs:
+  nothing.
 - **The permit to open the doors is heard only at the side it was granted for** (#1397, eu07/maszyna#647), also in a vehicle
   turned round in the train. It was heard at both. Notices: players at the platform or in the cab of the Impuls and the
   EN57AL. Needs: nothing.
@@ -1281,6 +1415,9 @@ existing data.
 - **The images of the cab screens leave the graphics card once their cab is gone** (#1399, eu07/maszyna#711), after about ten
   minutes; those of every cab visited stayed until the end of the game. Notices: players who change between vehicles with
   screens, by less video memory taken. Needs: nothing.
+- **The wipers clear the glass of the cab the player is in** (#1092) also when the other cab is the active one
+  (`AutomaticCabActivation=No`). The water on the glass went by the wipers of the other end. Notices: players in the
+  rain in a cab they haven't activated. Needs: nothing.
 - **The loading screen turns its wheel all the time and stays from the start to the first picture of the simulation.** The
   wheel of `textures/ui/loading_wheel` turns, where its place was left empty before. The window is black rather than white
   until the renderer is ready, and the loading screen is there before the scenario is opened. It's drawn by a thread of
@@ -1328,6 +1465,22 @@ existing data.
   crossing are switched on together and stay together; before, those out of sight stood still and came back out of step.
   Lights blinking since the scenery was loaded, as the green of the automatic block signals, start each at another moment of
   the period instead of all at once. Notices: players, by the look only. Needs: nothing.
+- **A shorter light of the surfaces for weak cards** (`gfx.shading simple`, new; `full` by default, as before). Harder
+  edges of the shadows of the sun and no highlights on rough surfaces. It turns off what it can't draw: the reflections
+  of the scene, the contact shadows, the ambient occlusion in the light, the probe of the cab and the shadows of the
+  lamps and headlights. Notices: nobody who doesn't set it. Needs: nothing.
+- **Without the shadows of the sun the inside of a vehicle is in shadow** (`gfx.shadowmap.enabled no`, `yes` by default).
+  The sun lit cabs and interiors through the roof there; now they are as dark as under a roof, with `gfx.shading full` too.
+  Notices: players who have the shadows off. Needs: nothing.
+- **Without the environment map the reflections aren't brighter than the sky** (`gfx.envmap.enabled no`, `yes` by default).
+  They were the same grey by day and by night, so the windows of dark trains shone at night. Notices: players who have
+  the map off. Needs: nothing.
+- **Simplified models from afar** (`gfx.models.simplify`, new, off by default). With a value above 0 the models of `.e3d` and
+  `.t3d` get up to four simplified levels of their meshes as they load (meshoptimizer), and are drawn, in the shadows too,
+  with the coarsest one which lies at most that many pixels from the full mesh. For slow graphics cards: 1 is meant not to
+  be seen, 2 and more trades the look for the frame rate. The levels take memory and a little of the loading time. The
+  models of EU07M, the skinned ones and the trees of TreeGenX are drawn as before. Notices: nobody till it's turned on.
+  Needs: nothing.
 - **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
   flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
   `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead
@@ -1343,6 +1496,13 @@ existing data.
   scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
   Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
   ravens, with one line in the log.
+- **Fireworks in the night of the New Year's Eve** (new, on by default). By the clock and the date of the simulation, shells
+  burst at random places up to 2.2 km around the camera from 23:45 on the 31st of December, slowly more and more of them,
+  the most from 23:58 to 00:02, the last ones at 00:07. Every burst is heard as late as the sound needs to come. `fireworks
+  no` turns them off. Notices: players of a scenario of that night (`movelight 365`, 366 in a leap year, or the date of the
+  system), without changing anything; the log has how many recordings were found (`Fireworks: ...`). Needs: the sounds
+  `sounds/fireworks/launch_1` .. `launch_8`, `burst_1` .. , `crackle_1` .. and `distant_1` .. (to be added to the SVN, any
+  number of each); without them the fireworks are silent.
 - **The insects on the glasses go by the end of the vehicle and the way the glass faces** (#941, fix of issue #938). The glasses
   with `bugs_windscreen` of the occupied cab ahead of the camera along the vehicle meet insects only while it goes forward, those
   behind it only while it goes back; what a glass has stays on it when the direction changes. This holds for a cab at each end as
@@ -1436,7 +1596,7 @@ existing data.
   where the gaps are; before, tracks without `uneven` had the clatter wherever each axle's own count put it. It is the louder the
   wider the gap: as before at 7 mm, half of it with the gap closed in the heat, up to twice in a hard frost. No joints are
   drawn within rails cut by a crossing, on grooved rails without room for fishplates and where a fishplate would lie over the tip
-  of a blade, as by the start of all the switches without `frogs`. Switches clatter by the sound distance of their entry (before,
+  of a blade, as by the start of a switch without the key `frogs` when `frogs no` is set. Switches clatter by the sound distance of their entry (before,
   every 10 m whatever it said), so one with `-1` has no clatter of its own. A switch whose sound distance is over 6 m and up to 60 m has a
   joint at each of its ends and where its blades end in the rigid rail, and past them at every such distance: the wheels clatter
   there and not along the blades (before, wherever each axle's count put it). The joints at its ends are drawn where the track
@@ -1444,9 +1604,73 @@ existing data.
   everyone, on such tracks; those a scenery gives 25 or 30 for the sound, though they are welded, get joints too. Needs: the
   model `models/tory/elementy/lubek_60e1_sruby.t3d` in the SVN, a fishplate with its bolts; without it plainer ones made by the
   code are drawn.
+- **Every switch has its frog, wing rails and check rails made from its rails, and so has every crossing of plain tracks**
+  (`frogs`, now `yes` by default). Before, `frogs` was off by default, and a switch needed the key `frogs` of its own too. The
+  blades of every switch are shaped from their tip to the heel as well. `frogs no` in eu07.ini draws the switches as before.
+  A scenery needs no key at its switches: one there already is read and kept, the editor has no field for it any more and
+  leaves it out of new switches, which the releases before this one draw without a frog.
+  Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
+  the two overlap. Needs: nothing.
 
 ## Editor
 
+- **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
+  left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
+  the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and
+  the line along the edge is dashed there. The editor keeps a bay 15 m from a junction and clear of other bays and of other roads
+  with their sidewalks, and puts the shelter behind the sidewalk; a bay longer than the piece goes on along the pieces next to it. A new bay is made
+  shorter to fit on a short piece where it can, as the buses stop only in a bay which lies on one piece (see AI). A bay can have a shelter: `miejskie/wiata_szyby`,
+  `miejskie/wiata_blaszana` or any other model, put in as an ordinary model of the scenery; it goes with
+  the bay when that is changed or removed, not when the points of the road are moved. A junction put in later cuts a bay off
+  where it cuts the road, and a shelter whose bay it takes out stays. Pedestrian and level crossings and bridges are as wide as
+  the lanes, also along a bay. Notices: authors who add a bay; a scenery with one shows no bay in an older release, which
+  logs two unknown properties for each. Needs: nothing, the models are in the game data.
+- **Undo and redo of models.** A model put back by them keeps its identifier and layer, and is in the scene hierarchy again; also one
+  added, taken back and added again. Undo and redo refuse to change the paths of the buses under vehicles. Notices: authors. Needs:
+  nothing.
+- **Bridges carrying a road.** In F4 Roads a selected piece has a section "Bridges", under "Structures and equipment" with the
+  signs, the bus bays and the barriers. A bridge is put where a road or a track goes under the piece, or where the piece is the
+  highest over the ground: a concrete slab or steel girders, on abutments with wings and on columns between the spans, with a
+  railing or a wall. The abutments, their wings and the columns keep 3 m from the axis of a track and 1 m from the sidewalk or the
+  shoulder of a road, and the panel gives the clearance over each road and track and warns of a support which is too close. There's no bank along a bridge, and the terrain shaped to the road is let go of under it. Bridges of
+  two pieces which meet are one bridge. The supports are square to the road also where it's crossed at an angle, and they go down to
+  the ground as it was when the bridge was last changed. The traffic doesn't take notice of a bridge. Notices: authors who add
+  one; an older release shows the road without it and logs two unknown properties for each. Needs: nothing.
+- **Road signs beside a road.** The section "Road signs" of the same panel lists the signs which are in the game data
+  (`textures/znaki`, `models/znaki`) and puts one past the sidewalk, the shoulder and the barrier, facing the traffic of its side. A
+  sign is an ordinary model of the scenery, so older releases show it too, and it stays where it is when the road is moved. The
+  traffic doesn't go by the signs, only by the speed limits and the junctions set in the roads. Notices: authors who add one.
+  Needs: nothing, the signs are in the game data.
+- **The menus of the editor are put in order: what is about the looks is in the View menu, and the windows of the right column
+  can be closed.** The View menu has five submenus: Camera (the top view, its speed, the keys which move it, the cursor drawn
+  into the picture), Show (what is drawn over the scenery: the names and the colours of the tracks, the lanes, the gauge, the
+  wireframe, the plain names, the gizmo, the catenary), Map and underlay (the minimap, going to a place, the orthophoto),
+  Weather and renderer (the weather and the time, the settings of the renderer) and Interface (the colours of the editor, the card of
+  the right click and all the windows). The Map and the Windows menus of the bar are gone, their entries are in these; the
+  plain names went from the Tools menu to Show, and the camera movement and the gizmo are in the menu as well as in the
+  settings window. This leaves the bar to the big blocks of functions which come next (each gets its place in the menu
+  where it belongs, not a menu of its own). The tool options and the selection of the right column have a button to close them
+  and come back from View > Interface > Windows; with the tool options closed the selection takes the whole column, with
+  the selection closed the tool options stay as high as their content, and with both closed the view takes the column. The menu of a road (a short click of the right
+  button on a piece of a road, with the road window open and the select tool) takes and pastes the layout of a piece and has
+  its surface, lanes, sides and barriers as sections of the road window, and the menu of a track has its events, which can be
+  added, renamed and taken off; a name of an event is one word without spaces, ; , | or quotes, without // or /*, and not a
+  number alone, and is written in lower case, as the loader reads it; the Events section of the track window now holds
+  to the same, where it took any text. Notices: everyone who uses the editor (the entries
+  moved). Needs: nothing.
+- **The editor: the power lines (F8) have the pages SN and WN.** WN puts down the lattice towers of the 110, 220 and 400 kV
+  lines (series B2, C3, H52, Y52, E33) with their strings of long rod insulators, and hangs their phases, bundles and earth
+  wires with the sag worked out as for the nN lines. SN (15 kV) puts down the concrete poles with a crossarm and the bare
+  conductors. A bare conductor is now checked for 5.10 m over the ground instead of 5.00 m, and may cross the catenary
+  between two towers or two poles with a crossarm: a low voltage line is refused there as before, whatever its conductor, and
+  so is a conductor that would hang as low as the wires of the catenary; the others get a warning with their height over
+  them. A span which lets one hung before it down too low is warned of. A tower of type M ends a tension section. A conductor
+  is drawn through the strings of such a tower, without jumpers. Every span over 100 m, of the lines already in the sceneries
+  too, is drawn with more points and from farther: the distance to it is counted from its middle, so the simplified tube of a
+  long one was drawn already beside its pole. The conductors of the high voltage lines aren't listed on the pages nN and SN.
+  Whether a lattice tower bears the conductors isn't checked, as the sources don't give what it bears. Notices: who builds
+  sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it and leave the
+  tower out. Needs: `data/powerline_catalog.txt` of this version.
 - **GeoTools, a new field of work of the editor** (F10, or its button beside the other fields). Four pages. *Map layers*: the
   maps of the public WMS services (roads, tracks, forests, parcels, networks, the relief, scanned maps) are turned on by
   what they show, with no address to type. *Insert from the map*: roads with their junctions, forests, bushes and tracks
@@ -1466,8 +1690,8 @@ existing data.
   megabytes, to the cache of the user. An area filled with a distance kept has a line `clear` in its file, rows a line
   `rows`, single plants a line `points`. An older version doesn't know these lines: it shows the models as they stand, but takes
   the rows and the points for outlines of ordinary areas, and once any area in that file is changed and saved with it, the lines
-  are gone, with the areas of fewer than three points. Notices: scenery authors. Needs: nothing.
-- **Green strips along a line** (GeoTools, Green strips). The textures of the ground, the 3D grass and bushes or trees are laid
+  are gone, with the areas of fewer than three points. Notices: scenery authors. Needs: nothing. (#1476)
+- **Green strips along a line** (#1476; GeoTools, Green strips). The textures of the ground, the 3D grass and bushes or trees are laid
   along a section of a line in zones, side by side from the edge of the track bed outwards: each with its width, texture, kind of
   grass, models, transition and uneven border. The line is taken by the camera: with the km where it has a kilometrage, else along
   the tracks joined to the nearest one. Fields and other surfaces drawn by hand, roads, water, other tracks and the ground under
@@ -1485,7 +1709,7 @@ existing data.
   strip has 20000 models at most: its models are areas of the area fill with a line `plants` in their file, which an older
   version treats as the lines `rows` and `points` above. Without the two files the strips are only ground and models like any other.
   Notices: scenery authors. Needs: a scenery with a heightmap.
-- **Field photos on the scenery** (GeoTools, Field photos). A folder of photos from a phone is read, and
+- **Field photos on the scenery** (#1476; GeoTools, Field photos). A folder of photos from a phone is read, and
   each photo becomes a small camera where its EXIF says it was taken, looking the way it was taken. A click shows it in a small
   window, a double click puts the camera there with the field of view of the photo. The place, the direction, the tilt and
   the height over the ground can be corrected. Kept next to the scenery in `<scenery>.zdjecia`, with the names of the photos,
@@ -1514,6 +1738,10 @@ existing data.
   without that letter, or was saved by the editor so.
 - **Fixed: catenary chains lost their fittings in the editor** (#1365). A chain joined, cut or moved to another file
   keeps its disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
+- **A catenary file typed in another case is the file the scenery has already** (#1467), also with other slashes or
+  with `./`: in "Target file" of a chain moved and in "Catenary file" of new poles. `NET.txt` beside `net.txt` counted
+  as a second file, and on Windows the save wrote one over the other, so the entries of one of them were lost.
+  Notices: authors of the new catenary. Needs: nothing.
 - **A `terrain.yaml` which couldn't be read whole isn't written over** (#1360), also when only its file of the patches
   is missing. The editor says so as it opens and saves the scenery without the terrain; the changes of the terrain count
   as not saved. Before, the next save of a changed terrain put a nearly empty description over the file. Notices:
@@ -1531,6 +1759,9 @@ existing data.
   the SHP. Needs: nothing; groups moved and stop markers changed before are worth a look.
 - **A value typed for one signal no longer goes to another** (#1358), and a signal moved beside a track of a template or
   of a locked layer keeps the track which reads it. Notices: scenery authors. Needs: nothing.
+- **The bridges put in from the map leave out the roads removed in the editor** (#1492), also those whose laying was undone
+  with [Ctrl]+[Z]. A bridge could take its place, height and width from such a road. Notices: scenery authors who use
+  GeoTools. Needs: nothing.
 - **The forest data asked for TreeGenX are used** (#1360), also by the menu and with the window closed, and the trees go
   where they were asked for. Notices: whoever plants by the forest data. Needs: nothing.
 - **The number and the km of a switch can be cleared, and new or copied switch templates get a name of their own**
@@ -1580,7 +1811,7 @@ existing data.
   suspension `number`, `sign2`, `foundation_lift`; in an anchor `file`, `shift`, `number`, `foundation_lift`, `safety`; in a
   gantry `reversed`, `number`, the beam `none`. The release logs an error for them. A catenary saved without these features is
   read by it as before. Notices: authors who give such a scenery to players of the release. Needs: the next release.
-- **"Span colours by the circuit" has a colour for each feeder of a substation** (this branch, `siec-kolory-odplywow`). All that one substation
+- **"Span colours by the circuit" has a colour for each feeder of a substation** (#1465). All that one substation
   fed was in one colour, so the two sides of an open disconnector between its feeders looked connected. A section up to the busbars of the
   substations and the cabins has the colour of the feeder its current comes in by now, as on the sectioning diagrams. Notices:
   authors of catenary. Needs: nothing.
@@ -1646,6 +1877,7 @@ All optional; without the key everything is as before. The data files are in the
 | `.mmd` `animdoor` per door wing | Door wings of different kinds on one side. | Vehicles with mixed doors. | #397 |
 | `.mmd` `i-compartmentlights`, `radioon_sw:` etc. | New lamps and radio fuse switches. | Cabs that have them. | #352, #280 |
 | scenery `track`: `bufferstop1` / `bufferstop2 <kind>[;<a>[;<b>[;<setback>]]]` | A buffer stop at the free end 1 or 2 of the track, see Physics and scenery; `none` keeps the models of `physics.bufferstops auto` off the end. | The tracks of the stubs ending in a stop. | feat/buffer-stops |
+| scenery `junction`: `signs`, `lights <green [s]>` | What stands beside the roads of a junction of three or four. `signs`: the signs of the right of way (`models/znaki`: D-1, A-7, B-20) as the `priority` of each arm says. `lights`: traffic lights too, their model made by the game, with a fixed program worked out of the layout: the roads facing each other are green together; where more than one lane leads in, a mast with an arm over the road has a head over each lane, and a lane whose `turns` are `l` has lights with an arrow and, against traffic from the opposite side, a phase of its own. The program goes by the clock of the scenario. Between 22 and 6 the yellow lights flash instead and the `priority` of the arms counts. The AI drivers know of the lights 250 m ahead, stop at red, and at yellow when they can; one too close to stop drives on alone, and the crossing traffic waits for it, also where a loaded game finds it before a red light. A car which stops more than 0.75 m past the line drives on. They brake for the signs and the lights as for a closed level crossing, to stop 2 to 6 m short of the line; with the program running the `priority` of the arms is only for the signs. At an arm with `priority <arm> stop` of a junction with either word a car stands for a second; without them it drives on as soon as it has halted, as before. The road tool of the editor sets either on the junctions it makes, and gives the last 40 m of the roads which it attaches to a junction a speed limit of 30 km/h, unless theirs is lower; a piece which gains or loses lanes can't be cut and gets it all the way. | Optional; a junction without them looks and works as before. | feat/road-junction-lights |
 | eu07.ini `physics.bufferstops auto\|marked\|off` | Whether the models of the stops at the free ends make them stops too (`auto`), only the marked ends are (`marked`, the default), or none (`off`). | Optional. | feat/buffer-stops |
 | `.fiz` WiperList `Drive=Pneumatic`, `MinPress=<bar>` | A wiper switched off stops where it is instead of going back to park, a new speed applies at once, and the wipers work on the air of the main reservoir above `MinPress` (default 0) instead of the battery. The pressure is only an on/off threshold: the wipers take no air from the reservoir and stroke at full speed at any pressure above `MinPress` (the air they use is not modelled, as for the doors and the pantographs). | Vehicles with pneumatic wipers (SM31, SM42, SM48/TEM2, GE#545). | feat/pneumatic-wipers |
 | `.fiz` WiperList `Control=Single` | Each of the first four wipers has its own switch (a valve or a knob) going through the rows of WiperList; a row with a mask other than 0 runs it, from either cab. Commands `wiper1switchincrease` .. `wiper4switchdecrease`, cab `wiper1_sw:` .. `wiper4_sw:`. Wipers 5 and up stay on the common switch (`wiperswitchincrease` / `wiperswitchdecrease`, `wipers_sw:`), counted from the active cab. Without `Control=Single` the `wiperN` commands move the common switch. The `N` of `wiperN` in the cab labels and the commands numbers the wipers of the model, not of the cab: the second cab of a two-cab vehicle binds the numbers of its own wipers. | Same. | feat/pneumatic-wipers |
@@ -1658,6 +1890,9 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` WiperList `Angle1` .. `Angle4`, `.mmd` `animwipers: <arm>[\|<arm2>[\|<blade>]] ...` | The sweep of each wiper as given instead of every other one turned the other way; the parts of the wipers by their names in the model instead of `animwiperprefix:`. `animwipers:` needs one entry for each wiper the model animates (their count in `animations:`); with fewer, the next keyword is read as a part name. | SM42 (`wycieraczka01..04`). | feat/pneumatic-wipers |
 | load model: submodels `ciagly_00`, `ciagly_01`, ... and `ciagly_00_daleko`, ..., load name ending in `_<metres>` | A load longer than one wagon (long welded rails), laid along the coupled wagons carrying the same load and bending with the track; each wagon draws the pieces lying over it. The number at the end of the load name is the length of a bundle, without it one bundle covers the row. How the pieces are to be modelled is in `vehicle/continuousload.h`. | A rail model and the wagons carrying it (Rs). | #1034 |
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
+| `data/smokesource_*.txt` `max_particles: <n>` | The most particles one source of the smoke has at a time, 500 without the key or with a number under 1, and 8192 at most, times `gfx.smoke.fidelity`. A source which gives off more than its cap replaces its oldest ones, so a dense or a long lived smoke needs a higher cap; the particles cost time. | The templates of such smoke. | #1489 |
+| `.mmd` `internaldata:` `destinationsigntype: electronic\|printed` | The kind of the destination sign. An `electronic` one is blank without power and on a carriage left without an engine; a `printed` one shows its destination all the time, also when it is lit from behind and the light is off. Without the key a sign is electronic if its submodel gives light. Any other word is reported in `errors.txt`. | Vehicles with a printed sign lit from behind. | #1490 |
+| `<name>.lesson.json` beside `<name>.scn` | A lesson of driving in the cab, see Cab controls. What a step and the end can have is in `application/drivinglesson.h`, the names in the file in `drivinglesson.cpp`. | Missions which are to teach. | #1456 |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
@@ -1669,3 +1904,15 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Engine `DEExcitation:`, `DEExcitationSettings:` ... `END-DXS`, `DEMotors:`, `Cooling:`, `CoolingModel=HeatBalance`; Engine `RelayType=4`, `ShuntResistanceOn/Off/Delay`, `PressureSwitchOff/On/Excitation`, `OilExcitationPressure`, `LoadShedding*Temperature`, `EngineOverspeedRpm`, `Starter*`, `Cranking*`, `OwnNeedsCubicPower`, `OwnNeedsLinearPower`, `OwnNeedsCompressorPower`, `OwnNeedsCompressorLightShare`; Polach `SpeedMuA/B/C`; `.mmd` `emergencyexcitation_sw:`, `coolingauto_sw:`, `watershutters_sw:`, `oilshutters_sw:`, `radiatorfan_sw:`, `i-loadoff:` | The ST44 (M62) by its book: the generator excited by the amplistat, a branch of the circuit and a current for each motor on its own wheelset, field shunting by U/I of the generator (about 38 and 54-57 km/h on position 15 instead of fixed speeds), slip relays that take the excitation off at the limit of adhesion, the pressure switch of the brake pipe taking the excitation under 3.0 bar (back over 4.5), the load taken off over 93 degrees of the water or 73 of the oil, the engine started by the generator on the battery for about 12 s, the radiators by the heat balance and, with the automatic control off, by hand from the desk. On position 15 the force is 7 and 16 % under the present file's at 12 and 16 km/h, within 6 % of it from 20 km/h up, and within 3 % of the book's fig. 1-2 from 20 km/h up (docs/st44-physics.md). With `PressureSwitchOff/On` on a vehicle that also watches its brake cylinders, the hysteresis holds only the pipe's own trip, not one by the cylinders. In `Cooling:` a radiator with no air through it (`NaturalFlow=0`, the fan and the vehicle standing) or with no conductance gives no heat. `AmplistatMin` over `AmplistatMax` is logged and both take their defaults (0.5 and 8.5). Without `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`, `DieselTorqueModel=Yes` and `DEExcitationSettings:` up to the last position all together, the log says what is missing and the vehicle runs as before. A build without these keys drives the new file by `WWList`, `MotorParamTable` and the relay speeds. | `dynamic/pkp/st44_v2/st44.fiz.inc` and `st44.mmd.inc` (the files of `docs/st44_v2/`), after a build with it is out; `lang/*.po` for the five new switches. | #769 |
 | model submodels `highbeam11_*`, `highbeam21_*` (`_on`, `_off`, `_xon`) | The upper high beam, front and rear. With a high beam position of the `DimmerList` it is lit when the upper headlamp is switched on, and `headlamp11` / `headlamp21` goes dark then, as the lower headlamps do; a vehicle without it keeps the upper headlamp lit. The model needs the upper headlamp too. | EMUs with an upper high beam (Impuls). | #1099 |
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
+| `.scn` `node ... road`: `busbay <side>:<at>:<start>:<length>:<end>:<depth>:<gap>:<shelter>[:nostop]` | A bay for the buses beside the road, can be repeated, see `world/RoadBusBay.h`. The editor writes it. | None. | |
+| `.scn` `node ... road`: `bridge ...` | A bridge carrying the road, can be repeated, see `world/RoadBridge.h`. The editor writes it. | None. | |
+| `.fiz` `Param.` `PublicTransport=Yes/No` | Whether the AI driver of a road vehicle stops in the bays for the buses. Without it: yes for one with room for 15 passengers or more. | The buses, where the number of passengers doesn't tell. | |
+| `.fiz` Engine `PhRes` (kW), `RecupOff=Yes`, `RecupVMax` (V) | The power of the braking resistors of induction motors apart from `Ph`, no recuperation, and the voltage up to which the line takes the energy, see Physics and scenery. | BR 189, and other vehicles whose resistors are weaker than their recuperation. | feat/br189-physics |
+| `.fiz` Engine `ResistorFansByCurrent=Yes`; Param `MredWeight=No` | The fans of the braking resistors by the current of the resistors over `Imaxrpc`; the rotating masses left out of the weight. | BR 189. | feat/br189-physics |
+| `.fiz` `EimEDLevel:` `G`, `P`, `R` (kN) | The most force of the electrodynamic brake of induction motors by the setting of the delays; a setting without its key has `Fh`. | BR 189 (125, 125, 150). | feat/br189-physics |
+| `.fiz` Engine `LineCurrentLimit`, `LineCurrentLimitMin`, `LineCurrentReserve` (A) | The highest and the lowest setting of the limit of the line current, and what of it the auxiliaries take over `I0`. | BR 189, E6ACT. | feat/br189-physics |
+| `.fiz` `SupplySystem1:` .. `SupplySystem4:` `Volt`, `MinV`, `MaxVoltage` (needed), `TripVoltage`, `Pmax`, `Imax`, `I0`, `Uzmax`, `Uzh`, `Ph`, `PhRes`, `RecupOff`, `RecupVMax`, `LineCurrentReserve`, `Delta=Yes`; Power `TripVoltage` (V) | The supply systems of a vehicle with induction motors, each with what differs from `Power:` and `Engine:`; a key left out keeps their value, except `TripVoltage` and `RecupVMax`, which follow the `MaxVoltage` of the system. | BR 189, E6MST and other multi-system vehicles. | feat/br189-physics |
+| `.fiz` Blending `EdFadeRate` (m/s3), `EdFadeDelay` (s) | The deceleration the ED brake hands over to the EP one in a second, under the `Vh1` of the unit, and how long before it the EP brake starts. Read from the vehicle driven from. Without `EdFadeRate` (0) the ED brake fades with the speed as before. Ignored, with a line in the log, with `SplitEDPneumaticBrake=Yes`. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
+| `.fiz` Engine `EDLosses=Yes` (default `No`) | The losses of the gear, the motors and the converter taken off the energy the ED brake of induction motors gives back, `Fh` and `Ph` on the wheels. | 36WEa. | feat/36wea-physics |
+| `.fiz` Cntrl `HoldingSpeed` (km/h), `HoldingRelease` | The speed the holding brake of a unit with induction motors comes in under (0.5; it's off over twice of it), and how many times the pull of the grade its motors have to give before it lets go (0: it doesn't wait for them); the train is all the vehicles coupled, the hauled ones too. Read from the vehicle driven from. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
+| `.fiz` Brake `HaulSupply`; `SuspVolume` (l), `SuspMinPress` (bar), `SuspArea` | The opening the brake pipe feeds the main pipe through while the vehicle is hauled dead, in the unit of the flows of the brake valves (the main reservoir's is 0.5067; some 0.01, at 0.1 a locomotive can't charge the brake pipe of an EMU empty of air); the reservoir of the air springs, the pressure of the main pipe it fills over (0: from the first air on, along with the brakes) and the opening of its valve (0.1). Without them neither is there. | Vehicles with air springs, or hauled with the brake pipe alone: 36WEa. | feat/36wea-physics |

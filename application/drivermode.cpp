@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/deer.h"
 #include "world/sparrows.h"
 #include "world/ravens.h"
+#include "world/fireworks.h"
 #include "world/Track.h"
 #include "world/TrackPoint.h"
 #include "world/worldgeometry.h"
@@ -282,7 +283,7 @@ void driver_mode::show_control_tooltip(TTrain const &Train)
 	auto const controlname{Train.GetLabel(GfxRenderer->Pick_Control())};
 	if (controlname.empty())
 		return;
-	auto const mousecommands{m_input.mouse.bindings(controlname)};
+	auto const mousecommands{drivermouse_input::bindings(controlname)};
 	auto inputhints{m_input.binding_hints(mousecommands)};
 	// if the commands bound with the control don't have any assigned keys try potential fallbacks
 	if (inputhints.empty())
@@ -688,6 +689,21 @@ void driver_mode::note_camera() const
 	    DebugCameraFlag ? nullptr : camera.m_owner);
 }
 
+namespace
+{
+
+// the vehicle the player drives, for a report of a crash. here and in the cabs next door (TTrain::MoveToVehicle()) the player takes another one
+void report_vehicle(TDynamicObject const *&reported)
+{
+	if (auto const *driven{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr}; driven != nullptr && driven != reported)
+	{
+		reported = driven;
+		crashdump::SetVehicle(driven->name());
+	}
+}
+
+} // namespace
+
 // the simulation of a frame of Deltatime seconds: the physics in steps of 10 ms, the cabs, the events, the lights and the rest of
 // what runs in simulation time
 void driver_mode::update_simulation(double const deltatime)
@@ -742,7 +758,7 @@ void driver_mode::update_simulation(double const deltatime)
 			iPause = Global.iPause;
 		}
 
-		// TODO: generic shake update pass for vehicles within view range
+		// GE#628: generic shake update pass for vehicles within view range
 		if (Camera.m_owner != nullptr)
 		{
 			Camera.m_owner->update_shake(m_secondaryupdaterate);
@@ -756,12 +772,7 @@ void driver_mode::update_simulation(double const deltatime)
 
 	change_vehicle();
 
-	// here and in the cabs next door (TTrain::MoveToVehicle()) the player takes another vehicle
-	if (auto const *driven{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr}; driven != nullptr && driven != m_reportedvehicle)
-	{
-		m_reportedvehicle = driven;
-		crashdump::SetVehicle(driven->name());
-	}
+	report_vehicle(m_reportedvehicle);
 
 	if (simulation::Train == nullptr && false == FreeFlyModeFlag)
 	{
@@ -798,6 +809,7 @@ void driver_mode::update_simulation(double const deltatime)
 	simulation::Deer().update(deltatime);
 	simulation::Sparrows().Update(deltatime);
 	simulation::Ravens().Update(deltatime);
+	simulation::Fireworks().Update(deltatime);
 	note_camera();
 	simulation::Blackbox.update(deltatime);
 
@@ -1072,7 +1084,7 @@ void driver_mode::placeOwnerView()
 	if (false == FreeFlyModeFlag)
 	{
 		// potentially restore view angle after returning from external view
-		// TODO: mirror view toggle as separate method
+		// GE#628: mirror view toggle as separate method
 		Camera.Angle.x = simulation::Train->pMechViewAngle.x;
 		Camera.Angle.y = simulation::Train->pMechViewAngle.y;
 	}
@@ -1251,7 +1263,7 @@ void driver_mode::OnKeyDown(int cKey)
 	log_key(cKey);
 
 	// actual key processing
-	// TODO: redo the input system
+	// GE#622: redo the input system
 	if (cKey >= GLFW_KEY_0 && cKey <= GLFW_KEY_9)
 	{
 		// klawisze cyfrowe

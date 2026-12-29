@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorRoadNetwork.hpp"
 #include "editor/editorGeometry.hpp"
+#include "utilities/functionref.h"
 
 #include <algorithm>
 #include <array>
@@ -174,6 +175,7 @@ class Planner
 	void fenceLink(std::size_t At);
 	std::vector<char> bridgesWithin() const;
 	void leaveLaid();
+	void leadInto(std::size_t At);
 	std::vector<Stretch> freeOf(Link const &Of) const;
 	void addPart(Link const &Of, double From, double To);
 	void settle();
@@ -202,7 +204,7 @@ class Planner
 	// the points of the link from the end given on
 	Line pointsFrom(LinkEnd const &End) const;
 	Line trimmed(std::size_t At) const;
-	void remark(Fault What, glm::dvec2 const &At, std::size_t Road) { m_made.remarks.push_back({What, At, Road}); }
+	void remark(Fault What, glm::dvec2 const &At, std::size_t Road) { m_made.remarks.emplace_back(What, At, Road); }
 
 	std::vector<Road> const &m_roads;
 	Ground const &m_ground;
@@ -263,8 +265,7 @@ void Planner::split()
 		for (std::size_t i = 0; i < road.axis.size(); ++i)
 		{
 			part.push_back(road.axis[i]);
-			auto const &use{uses[keyOf(road.axis[i])]};
-			if (i == 0 || i + 1 == road.axis.size() || (use.ends == 0 && (road.raised || use.within < 2)))
+			if (auto const &use{uses[keyOf(road.axis[i])]}; i == 0 || i + 1 == road.axis.size() || (use.ends == 0 && (road.raised || use.within < 2)))
 				continue;
 			addLink(index, std::exchange(part, {road.axis[i]}));
 		}
@@ -300,6 +301,17 @@ Line partOf(Line const &Points, double const From, double const To)
 	return part;
 }
 
+// the place where something changes between two others, found by halving: Before tells whether a place is still like the lower one
+std::pair<double, double> halved(double Low, double High, int const Turns, function_ref<bool(double)> const Before)
+{
+	for (int turn = 0; turn < Turns; ++turn)
+	{
+		auto const middle{0.5 * (Low + High)};
+		(Before(middle) ? Low : High) = middle;
+	}
+	return {Low, High};
+}
+
 // where the line goes in and out of the rectangle, by the distance along it, with its two ends when they're inside
 std::vector<double> crossingsOf(Line const &Points, std::pair<glm::dvec2, glm::dvec2> const &Within)
 {
@@ -321,13 +333,7 @@ std::vector<double> crossingsOf(Line const &Points, std::pair<glm::dvec2, glm::d
 			if (is != was)
 			{
 				// halved down to the edge itself, for both sides of it to get the same place
-				auto low{static_cast<double>(k - 1) / steps};
-				auto high{t};
-				for (int turn = 0; turn < 40; ++turn)
-				{
-					auto const middle{0.5 * (low + high)};
-					(inside(glm::mix(Points[i - 1], Points[i], middle)) == was ? low : high) = middle;
-				}
+				auto const [low, high]{halved(static_cast<double>(k - 1) / steps, t, 40, [&inside, &Points, i, was](double const Middle) { return inside(glm::mix(Points[i - 1], Points[i], Middle)) == was; })};
 				places.push_back(before + 0.5 * (low + high) * length);
 			}
 			was = is;
@@ -401,6 +407,10 @@ std::vector<char> Planner::bridgesWithin() const
 		within[At] = 1;
 		found.push_back(At);
 	};
+	auto const takeAt = [this, &take](std::size_t const Node) {
+		for (auto const &end : m_nodes[Node].ends)
+			take(end.link);
+	};
 	for (std::size_t i = 0; i < m_links.size(); ++i)
 		if (roadOf(i).raised && false == crossingsOf(m_links[i].points, *m_ground.within).empty())
 			take(i);
@@ -410,8 +420,7 @@ std::vector<char> Planner::bridgesWithin() const
 		found.pop_back();
 		for (auto const node : nodes)
 			if (node != none)
-				for (auto const &end : m_nodes[node].ends)
-					take(end.link);
+				takeAt(node);
 	}
 	return within;
 }
@@ -433,15 +442,9 @@ std::vector<Stretch> Planner::freeOf(Link const &Of) const
 		auto const place{length * step / steps};
 		if (laidAt(place) != stretches.back().laid)
 		{
-			auto low{length * (step - 1) / steps};
-			auto high{place};
-			for (int turn = 0; turn < 8; ++turn)
-			{
-				auto const middle{0.5 * (low + high)};
-				(laidAt(middle) == stretches.back().laid ? low : high) = middle;
-			}
+			auto const high{halved(length * (step - 1) / steps, place, 8, [&laidAt, &stretches](double const Middle) { return laidAt(Middle) == stretches.back().laid; }).second};
 			stretches.back().to = high;
-			stretches.push_back({high, high, false == stretches.back().laid});
+			stretches.emplace_back(high, high, false == stretches.back().laid);
 		}
 		stretches.back().to = place;
 	}
@@ -477,18 +480,21 @@ void Planner::leaveLaid()
 				addPart(link, stretch.from, stretch.to);
 	}
 	for (std::size_t i = 0; i < m_nodes.size(); ++i)
+		if (laidAt[i] != 0)
+			leadInto(i);
+}
+
+// the links which end at the node are to be led into what's laid there
+void Planner::leadInto(std::size_t const At)
+{
+	auto const ends{m_nodes[At].ends};
+	for (auto const &end : ends)
 	{
-		if (laidAt[i] == 0)
-			continue;
-		auto const ends{m_nodes[i].ends};
-		for (auto const &end : ends)
-		{
-			auto &link{m_links[end.link]};
-			auto const side{std::size_t{end.atEnd ? 1U : 0U}};
-			link.open[side] = {.kind = EndKind::laid, .at = m_nodes[i].at, .away = heading(end, m_nodes[i].at)};
-			link.cut[side] = 0.5 * roadOf(end.link).width + joinRoom;
-			detach(i, end);
-		}
+		auto &link{m_links[end.link]};
+		auto const side{std::size_t{end.atEnd ? 1U : 0U}};
+		link.open[side] = {.kind = EndKind::laid, .at = m_nodes[At].at, .away = heading(end, m_nodes[At].at)};
+		link.cut[side] = 0.5 * roadOf(end.link).width + joinRoom;
+		detach(At, end);
 	}
 }
 
@@ -682,24 +688,23 @@ bool Planner::settleOnce()
 		}
 	auto changed{false};
 	std::vector<char> touched(m_nodes.size(), 0);
+	auto const touch = [this, &touched](std::size_t const Node) {
+		touched[Node] = 1;
+		for (auto const &end : m_nodes[Node].ends)
+			for (auto const next : m_links[end.link].nodes)
+				if (next != none)
+					touched[next] = 1;
+	};
 	for (std::size_t i = 0; i < m_links.size(); ++i)
 	{
 		auto const nodes{m_links[i].nodes};
-		auto const waits{std::ranges::any_of(nodes, [&touched](std::size_t const Node) { return Node != none && touched[Node] != 0; })};
-		if (m_links[i].gone || waits || false == makeRoom(i))
+		if (auto const waits{std::ranges::any_of(nodes, [&touched](std::size_t const Node) { return Node != none && touched[Node] != 0; })}; m_links[i].gone || waits || false == makeRoom(i))
 			continue;
 		changed = true;
 		// what's round it is worked out anew before anything else is changed there
 		for (auto const node : nodes)
-		{
-			if (node == none)
-				continue;
-			touched[node] = 1;
-			for (auto const &end : m_nodes[node].ends)
-				for (auto const next : m_links[end.link].nodes)
-					if (next != none)
-						touched[next] = 1;
-		}
+			if (node != none)
+				touch(node);
 	}
 	return changed;
 }
@@ -874,10 +879,9 @@ RunEnd Planner::endOf(LinkEnd const &Of, glm::dvec2 const &At, glm::dvec2 const 
 {
 	auto const &link{m_links[Of.link]};
 	auto const side{std::size_t{Of.atEnd ? 1U : 0U}};
-	auto const node{link.nodes[side]};
-	if (node != none && m_junctionOf[node] != none)
+	if (auto const node{link.nodes[side]}; node != none && m_junctionOf[node] != none)
 	{
-		m_made.junctions[m_junctionOf[node]].arms.push_back({link.road, At, Away});
+		m_made.junctions[m_junctionOf[node]].arms.emplace_back(link.road, At, Away);
 		return {.kind = EndKind::junction, .junction = m_junctionOf[node], .at = At, .away = Away};
 	}
 	auto end{link.open[side]};

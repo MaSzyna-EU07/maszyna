@@ -320,6 +320,10 @@ struct physics::Vehicle::snapshot_members
 		Visit("vadd", V.Vadd);
 		Visit("medepvctime", V.brakes.blending.epCorrectionTimer);
 		Visit("mededdelay", V.brakes.blending.edDelayTimer);
+		// the ED brake of a unit handed over to the EP one before a stop
+		Visit("mededfadetime", V.brakes.blending.edFadeTime);
+		Visit("mededfadeforce", V.brakes.blending.edFadeForce);
+		Visit("mededfadingage", V.brakes.blending.edFadingAge);
 		// how long power has been asked for, which lets the holding brake of a unit go after its delay
 		Visit("stopbrakereleasetimer", V.brakes.holding.releaseTimer);
 	}
@@ -445,6 +449,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("physicactivation", V.physicActivation);
 		Visit("epfuse", V.epFuse);
 		Visit("shuntmode", V.ShuntMode);
+		Visit("mededfading", V.brakes.blending.edFading);
 		Visit("pantkurek3", P.pantographAir.connectedToMainReservoir);
 		Visit("pantswitch", P.pantographAir.pressureSwitchActive);
 		Visit("pantlock", P.pantographAir.pressureLockActive);
@@ -497,6 +502,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("volume", V.brakes.reservoirAir);
 		Visit("compressedvolume", P.air.compressedVolume);
 		Visit("compressorpress", P.air.mainReservoirPressure);
+		Visit("suspensionair", P.air.suspensionAir);
 		Visit("limpipe", V.brakes.pipeLimiterPressure);
 		Visit("actflowspeed", V.actFlowSpeed);
 		Visit("pantvolume", P.pantographAir.volume);
@@ -912,6 +918,7 @@ struct physics::Vehicle::snapshot_members
 		Entry.set("lights0", V.litLights[VehicleEnd::front]);
 		Entry.set("lights1", V.litLights[VehicleEnd::rear]);
 		capture_genset(Entry, V);
+		capture_supply(Entry, V);
 	}
 
 	static void apply_devices(Vehicle &V, parts &P, snap::record const &Entry)
@@ -947,6 +954,27 @@ struct physics::Vehicle::snapshot_members
 		Entry.get("lights0", V.litLights[VehicleEnd::front]);
 		Entry.get("lights1", V.litLights[VehicleEnd::rear]);
 		apply_genset(V, Entry);
+		apply_supply(V, Entry);
+	}
+
+	// the limit of the line current and the supply system, of the vehicles which have them
+	static void capture_supply(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.inductionMotor.lineCurrentLimiter.Fitted())
+			Entry.set("linecurrentlimit", V.inductionMotor.lineCurrentLimiter.Setting());
+		if (V.supplySystems.Active() != SupplySystems::none)
+			Entry.set("supplysystem", V.supplySystems.ActiveNumber());
+	}
+
+	static void apply_supply(Vehicle &V, snap::record const &Entry)
+	{
+		if (auto limit{0.0}; V.inductionMotor.lineCurrentLimiter.Fitted() && Entry.get("linecurrentlimit", limit))
+			V.inductionMotor.lineCurrentLimiter.Set(limit);
+		if (auto number{0}; Entry.get("supplysystem", number))
+		{
+			if (auto const system{V.supplySystems.Find(number)}; system != SupplySystems::none)
+				V.setSupplySystem(system);
+		}
 	}
 
 	// the genset of a dual-mode vehicle and its traction selector. nothing for a vehicle without one, so the entries of

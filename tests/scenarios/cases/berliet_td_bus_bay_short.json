@@ -1,0 +1,30 @@
+{
+  "description": "A bus in the shortest bay the buses drive into, with 10 m to stop: it stops with only its front there, stands for 60 s and goes on. It used to stand there for good.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bus_bay_short.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road1:f1 80 40",
+      "node -1 0 {{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "duration": 180,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 58,
+      "max_distance": 190
+    },
+    {
+      "type": "starts_again",
+      "after": 80,
+      "min_speed": 20,
+      "within": 60
+    }
+  ]
+}

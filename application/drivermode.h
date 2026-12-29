@@ -157,7 +157,7 @@ private:
 	bool m_externalview { true };
     std::array<view_config, view::count_> m_externalviewconfigs;
     consist_views m_consistviews; // the orbit, shunting, coupling and trackside views
-    TDynamicObject *pDynamicNearest { nullptr }; // vehicle nearest to the active camera. TODO: move to camera
+    TDynamicObject *pDynamicNearest { nullptr }; // vehicle nearest to the active camera. GE#628: move to camera
     double fTime50Hz { 0.0 }; // bufor czasu dla komunikacji z PoKeys
     double const m_primaryupdaterate { 1.0 / 100.0 };
     double const m_secondaryupdaterate { 1.0 / 50.0 };

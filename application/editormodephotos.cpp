@@ -385,8 +385,7 @@ glm::dvec2 FieldPhotosTool::placeOf(glm::dvec2 const &Plan) const
 double FieldPhotosTool::groundOf(std::size_t const Index)
 {
 	auto &pin{m_pins[Index]};
-	auto const &place{m_photos[Index].pose.place};
-	if (pin.of != place)
+	if (auto const &place{m_photos[Index].pose.place}; pin.of != place)
 	{
 		auto const ground{m_editor.groundHeight(planOf(*place), false)};
 		pin.known = ground.has_value();
@@ -569,13 +568,10 @@ void FieldPhotosTool::renderPhotos()
 			else if (false == photo.directed)
 				label += std::format(" ({})", STR("no direction"));
 			label += std::format("##{}", index);
-			if (ImGui::Selectable(label.c_str(), index == m_selected, ImGuiSelectableFlags_AllowDoubleClick))
-			{
-				if (ImGui::IsMouseDoubleClicked(0))
-					lookFrom(index);
-				else
-					select(index);
-			}
+			if (auto const clicked{ImGui::Selectable(label.c_str(), index == m_selected, ImGuiSelectableFlags_AllowDoubleClick)}; clicked && ImGui::IsMouseDoubleClicked(0))
+				lookFrom(index);
+			else if (clicked)
+				select(index);
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s\n%s", photo.file.c_str(), photo.taken.c_str());
 		}
@@ -633,8 +629,7 @@ void FieldPhotosTool::renderPanel()
 	ImGui::SetNextWindowPos(ImVec2(left, high.y - 8.0f), ImGuiCond_FirstUseEver, ImVec2(0.0f, 1.0f));
 	ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_FirstUseEver);
 	auto const &photo{m_photos[m_selected]};
-	auto const title{std::format("{}###fieldphoto", shortName(photo))};
-	if (ImGui::Begin(title.c_str(), &m_panelOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+	if (auto const title{std::format("{}###fieldphoto", shortName(photo))}; ImGui::Begin(title.c_str(), &m_panelOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{
 		renderPanelBar();
 		auto const room{ImGui::GetContentRegionAvail()};
@@ -670,8 +665,7 @@ void FieldPhotosTool::renderPanelBar()
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	auto percent{m_over * 100.0f};
-	if (ImGui::SliderFloat("##photoover", &percent, 0.0f, 100.0f, STR_C("over the view: %.0f%%")))
+	if (auto percent{m_over * 100.0f}; ImGui::SliderFloat("##photoover", &percent, 0.0f, 100.0f, STR_C("over the view: %.0f%%")))
 		m_over = std::clamp(percent / 100.0f, 0.0f, 1.0f);
 	item_tooltip(STR_C("The photo seen through over the 3D view, to set the camera by it"));
 }
@@ -768,8 +762,7 @@ void FieldPhotosTool::renderTurnHandle(std::size_t const Index, screen_projectio
 {
 	beginSpot("##fieldphototurn", At);
 	auto &pose{m_photos[Index].pose};
-	glm::dvec3 point;
-	if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0) && Projection.on_level(ImGui::GetIO().MousePos, groundOf(Index) + pose.height, point))
+	if (glm::dvec3 point; ImGui::IsItemActive() && ImGui::IsMouseDragging(0) && Projection.on_level(ImGui::GetIO().MousePos, groundOf(Index) + pose.height, point))
 	{
 		auto const way{placeOf({point.x, point.z}) - *pose.place};
 		if (glm::length(way) > 0.01)

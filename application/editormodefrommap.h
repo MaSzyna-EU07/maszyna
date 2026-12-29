@@ -24,7 +24,9 @@ http://mozilla.org/MPL/2.0/.
 #include <future>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -229,6 +231,7 @@ class MapImport final : public editor_tool
 	bool moved() const;
 	// Chunks: the ones to read, of the whole terrain; none: all of the rectangle
 	Reading read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks);
+	Reading readArea(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks);
 	bool readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out);
 	bool findCounties(std::vector<glm::dvec2> const &Places, std::vector<std::string> &Out, std::string &Error);
 	bool fetchCounty(std::string const &Teryt, std::string &Error);
@@ -243,10 +246,12 @@ class MapImport final : public editor_tool
 	// whether the bridge of a road is laid at the place, on the ground of this height; the streets under it don't count
 	bool bridgeLaid(glm::dvec3 const &Place, std::vector<glm::dvec2> const &Bridge) const;
 	void remark(std::string Text, glm::dvec2 const &At);
-	void noteCrossings(std::vector<road_node *> const &Roads);
+	void noteCrossings(std::span<road_node const *const> Roads);
 	void finishLaying();
+	std::deque<Features> cutByChunks(Features const &Of, geo_data::Shape Shape) const;
 	void fillWith(Pool const &Of);
 	void plantNext();
+	Water::Shape waterOf(geo_data::Feature const &Of, bool Stream) const;
 	void makeWaters(bool Streams);
 	void makeNextWater();
 	bool bridgeWanted(geo_data::Feature const &Bridge) const;
@@ -269,6 +274,7 @@ class MapImport final : public editor_tool
 
 	void renderArea();
 	void renderReading();
+	void renderRoadGroup(std::size_t Index);
 	void renderRoads();
 	void renderGreenery();
 	void renderPool(Pool &Of);
@@ -278,6 +284,8 @@ class MapImport final : public editor_tool
 	void renderRemarks();
 	void loadPools();
 	void keepPools() const;
+	void selftestArea(std::string_view What, std::istringstream &Words);
+	void selftestState() const;
 
 	Host m_editor;
 	bool m_shown{false};

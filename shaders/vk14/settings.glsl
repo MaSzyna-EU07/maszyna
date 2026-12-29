@@ -15,6 +15,9 @@ layout(constant_id = SPEC_POSTFX_ENABLED) const bool POSTFX_ENABLED = true;
 layout(constant_id = SPEC_EXTRAEFFECTS_ENABLED) const bool EXTRAEFFECTS_ENABLED = true;
 // whether the colour written to the window is encoded by the shader (FBOUT): the window has no srgb format (gfx.shadergamma yes)
 layout(constant_id = SPEC_OUTPUT_GAMMA) const bool OUTPUT_GAMMA = false;
+// the light of the surfaces at its shortest (gfx.shading simple): fewer reads of the shadow map and of the environment map, no effects read
+// from the depth or the image of the scene, no shadows of the lamps nor the probe of the cab
+layout(constant_id = SPEC_SIMPLE_SHADING) const bool SIMPLE_SHADING = false;
 
 // the colour written to the window
 vec4 FBOUT(vec4 x)

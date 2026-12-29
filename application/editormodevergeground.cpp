@@ -159,12 +159,32 @@ class VergeLayer
 		return memory;
 	}
 
+	// the same for each of the chunks: before is what was remembered of them, ofStrip the id of the strip in the book
+	std::shared_ptr<verge::Memory> LayAll(std::set<Key> const &keys, verge::Memory const &before, bool const keep, VergeBook const &book, std::string const &ofStrip)
+	{
+		auto memory{std::make_shared<verge::Memory>()};
+		for (auto const &key : keys)
+		{
+			auto const known{before.find(key)};
+			if (m_streamer.chunk(key, true) == nullptr)
+			{
+				// what is known of a chunk which can't be loaded now isn't lost
+				if (known != before.end())
+					memory->insert(*known);
+				continue;
+			}
+			if (auto now{Lay(key, known != before.end() ? known->second : verge::ChunkMemory{}, keep, book.OthersOn(ofStrip, key))}; false == now.Empty())
+				memory->try_emplace(key, std::move(now));
+		}
+		return memory;
+	}
+
 	std::size_t Changed() const { return m_changed; }
 	std::size_t Unknown() const { return m_unknown; } // chunks it isn't known of what they were before the strip
 	std::size_t Left() const { return m_kept; } // samples changed by hand, about a square metre each
 	std::set<Key> const &NoTexture() const { return m_noTexture; }
 	std::set<Key> const &NoGrass() const { return m_noGrass; }
-	std::set<std::string> const &NoKind() const { return m_noKind; } // the kinds of grass which aren't there
+	std::set<std::string, std::less<>> const &NoKind() const { return m_noKind; } // the kinds of grass which aren't there
 
   private:
 	// what the strip has at a sample of a chunk
@@ -213,8 +233,8 @@ class VergeLayer
 	{
 		auto any{false};
 		withShares(key, at, [this, &any](std::vector<double> const &Shares) {
-			for (std::size_t zone = 0; zone < Shares.size() && false == any; ++zone)
-				any = m_covers[zone].grass != VergeCover::Grass::left && Shares[zone] > 0.0;
+			for (std::size_t zone = 0; zone < Shares.size(); ++zone)
+				any = any || (m_covers[zone].grass != VergeCover::Grass::left && Shares[zone] > 0.0);
 		});
 		return any;
 	}
@@ -267,8 +287,7 @@ class VergeLayer
 		};
 		if (false == reaches(key, amount))
 			return;
-		auto const &data{m_streamer.chunk(key, true)->data()};
-		if (data.slot_of(m_layers[zone]) < 0 && data.layer_count() >= heightmap::max_chunk_layers)
+		if (auto const &data{m_streamer.chunk(key, true)->data()}; data.slot_of(m_layers[zone]) < 0 && data.layer_count() >= heightmap::max_chunk_layers)
 		{
 			m_noTexture.insert(key);
 			return;
@@ -296,8 +315,7 @@ class VergeLayer
 		};
 		if (false == reaches(key, amount))
 			return;
-		auto const &data{m_streamer.chunk(key, true)->data()};
-		if (data.grass_slot_of(m_kinds[zone]) < 0 && data.grass_count() >= heightmap::max_chunk_grass)
+		if (auto const &data{m_streamer.chunk(key, true)->data()}; data.grass_slot_of(m_kinds[zone]) < 0 && data.grass_count() >= heightmap::max_chunk_grass)
 		{
 			m_noGrass.insert(key);
 			return;
@@ -319,7 +337,7 @@ class VergeLayer
 	std::size_t m_unknown{0};
 	std::set<Key> m_noTexture;
 	std::set<Key> m_noGrass;
-	std::set<std::string> m_noKind;
+	std::set<std::string, std::less<>> m_noKind;
 	std::vector<Place> m_places; // of the chunk being laid
 };
 
@@ -332,10 +350,10 @@ std::set<Key> chunksAlong(track_bed::Axis const &axis, verge::Section const &sec
 	{
 		if (axis.station[k] < section.from - margin || axis.station[k] > section.to + margin)
 			continue;
-		auto const first{heightmap::chunk_at(axis.points[k].x - section.across, axis.points[k].y - section.across)};
-		auto const last{heightmap::chunk_at(axis.points[k].x + section.across, axis.points[k].y + section.across)};
-		for (auto z{first.second}; z <= last.second; ++z)
-			for (auto x{first.first}; x <= last.first; ++x)
+		auto const [firstX, firstZ]{heightmap::chunk_at(axis.points[k].x - section.across, axis.points[k].y - section.across)};
+		auto const [lastX, lastZ]{heightmap::chunk_at(axis.points[k].x + section.across, axis.points[k].y + section.across)};
+		for (auto z{firstZ}; z <= lastZ; ++z)
+			for (auto x{firstX}; x <= lastX; ++x)
 				keys.emplace(x, z);
 	}
 	return keys;
@@ -352,6 +370,26 @@ void addRoom(std::string &status, std::size_t const noTexture, std::size_t const
 std::string unknownOn(std::size_t const chunks)
 {
 	return format(STR_C("On %zu chunks it isn't known any more what the ground was before the strips: it's left as it is there"), chunks);
+}
+
+// what the chunks had no room for, or isn't there or known of them
+void addWithout(std::string &status, VergeLayer const &layer)
+{
+	addRoom(status, layer.NoTexture().size(), layer.NoGrass().size());
+	for (auto const &kind : layer.NoKind())
+		status += "\n" + format(STR_C("There's no kind of grass %s here: the grass of its zone is left as it was"), kind.c_str());
+	if (layer.Unknown() > 0)
+		status += "\n" + unknownOn(layer.Unknown());
+}
+
+// the models in the areas of a strip
+std::size_t modelsIn(std::vector<std::string> const &areas)
+{
+	std::size_t models{0};
+	for (auto const &area : areas)
+		if (auto const *of{fill_store::find(area)}; of != nullptr)
+			models += of->objects;
+	return models;
 }
 
 } // namespace
@@ -373,8 +411,7 @@ std::vector<track_bed::Axis> editor_mode::verge_beds(VergeTool::Line const &Line
 	for (auto const &place : places)
 	{
 		// each path starts with a place of its own: the next one of the same track is told by the gap
-		auto const goesOn{before != nullptr && before->track == place.track && before->path == place.path};
-		if (false == goesOn || false == place.shapes || false == nearby.Holds(PlanOf(place.position)))
+		if (auto const goesOn{before != nullptr && before->track == place.track && before->path == place.path}; false == goesOn || false == place.shapes || false == nearby.Holds(PlanOf(place.position)))
 			finish();
 		if (place.shapes && nearby.Holds(PlanOf(place.position)))
 			run.emplace_back(PlanOf(place.position), place.formation, place.half_width - shoulder);
@@ -494,20 +531,7 @@ VergeTool::Laid editor_mode::verge_lay(VergeTool::Order const &Order)
 	auto const &before{old != nullptr && old->memory != nullptr ? *old->memory : nothing};
 	auto keys{along};
 	std::ranges::transform(before, std::inserter(keys, keys.end()), &verge::Memory::value_type::first);
-	auto memory{std::make_shared<verge::Memory>()};
-	for (auto const &key : keys)
-	{
-		auto const known{before.find(key)};
-		if (m_streamer.chunk(key, true) == nullptr)
-		{
-			// what is known of a chunk which can't be loaded now isn't lost
-			if (known != before.end())
-				memory->insert(*known);
-			continue;
-		}
-		if (auto now{layer.Lay(key, known != before.end() ? known->second : verge::ChunkMemory{}, Order.keep, book->OthersOn(laid.id, key))}; false == now.Empty())
-			memory->try_emplace(key, std::move(now));
-	}
+	auto memory{layer.LayAll(keys, before, Order.keep, *book, laid.id)};
 	laid.memory = memory;
 	laid.lost += layer.Unknown();
 
@@ -529,10 +553,7 @@ VergeTool::Laid editor_mode::verge_lay(VergeTool::Order const &Order)
 	auto const planted{verge_plant(planting, laid.plants)};
 
 	auto const id{laid.id};
-	std::size_t models{0};
-	for (auto const &area : laid.plants)
-		if (auto const *of{fill_store::find(area)}; of != nullptr)
-			models += of->objects;
+	auto const models{modelsIn(laid.plants)};
 	auto after{*book};
 	after.HandDown(id, before, *memory);
 	after.Put(std::move(laid));
@@ -546,11 +567,7 @@ VergeTool::Laid editor_mode::verge_lay(VergeTool::Order const &Order)
 		add(format(STR_C("Changed by hand and left so: about %zu m\xC2\xB2 of the ground, %zu models moved or removed"), layer.Left(), planted.left));
 	if (planted.skipped > 0)
 		add(format(STR_C("%zu models weren't planted: a strip has %zu at most"), planted.skipped, planted.most));
-	addRoom(status, layer.NoTexture().size(), layer.NoGrass().size());
-	for (auto const &kind : layer.NoKind())
-		add(format(STR_C("There's no kind of grass %s here: the grass of its zone is left as it was"), kind.c_str()));
-	if (layer.Unknown() > 0)
-		add(unknownOn(layer.Unknown()));
+	addWithout(status, layer);
 	if (std::ranges::any_of(Order.covers, [this](VergeCover const &Cover) { return Cover.shape.density > 0.0 && verge_templates(Cover.models).empty(); }))
 		add(STR("A zone has no models to plant: pick a set of them"));
 	return {id, status};

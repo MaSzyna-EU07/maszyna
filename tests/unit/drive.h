@@ -39,6 +39,9 @@ void drive(driven Driven, track const &Track, double Seconds);
 // hand brake and the spring brake; and the hand and spring brakes of the vehicles coupled to the cab's
 void release_brakes(physics::Vehicle &Cab);
 
+// drives until the released brake has let go: a vehicle left cold stands braked, and brakes in full only after that
+void await_release(driven const &Driven, track const &Track);
+
 // whether the vehicle is ready to run: line breaker closed (or the engine running), air in the main reservoir
 bool is_ready(driven const &Driven);
 

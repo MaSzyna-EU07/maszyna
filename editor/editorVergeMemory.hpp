@@ -126,7 +126,7 @@ struct Palette
 };
 Palette PaletteOf(heightmap::manifest const &manifest);
 // the memories of the strips by their ids, as the bytes of a file; empty when there's too much of it to be read again
-std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory const *> const &memories, Palette const &palette);
+std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory const *, std::less<>> const &memories, Palette const &palette);
 struct MemoryRead
 {
 	Memory memory;
@@ -134,6 +134,6 @@ struct MemoryRead
 	bool operator==(MemoryRead const &) const = default;
 };
 // none for bytes which aren't such a file
-std::optional<std::map<std::string, MemoryRead>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette);
+std::optional<std::map<std::string, MemoryRead, std::less<>>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette);
 
 } // namespace verge

@@ -43,7 +43,7 @@ bool named_surroundings_instance( TAnimModel const &Instance ) {
     return false == Instance.name().empty() && plain_model( Instance ) && Instance.surroundings().has_value();
 }
 
-bool SettleParts( TAnimModel &Instance ) {
+bool SettleParts( TAnimModel const &Instance ) {
 
     auto waits { false };
     for( auto const &part : Instance.Animations() ) {

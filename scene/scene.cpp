@@ -244,6 +244,20 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex,
     }
 }
 
+// the lowest wire of the cell over the pantograph, when it's lower than the one found already
+void
+basic_cell::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const {
+
+    for( auto *traction : m_directories.traction ) {
+        auto const contact { ai_wire::span_contact( traction->pPoint1, traction->vParametric, Place.base, Place.front, Place.up, Place.left, Halfwidth ) };
+        if( false == contact.within ) { continue; }
+        auto const swayed { ai_wire::moved( contact, traction->sway_at( contact.parameter ), Place.up, Place.left, Halfwidth ) };
+        if( ( swayed.horizontal <= 0.0 ) && ( swayed.vertical >= 0.0 ) && ( swayed.vertical < Found.height ) ) {
+            Found = { traction, swayed.vertical };
+        }
+    }
+}
+
 // checks whether a wire of the cell, not broken, is within reach of a pantograph at specified point
 bool
 basic_cell::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const {
@@ -291,7 +305,7 @@ basic_cell::update_sounds() const {
     for( auto *sound : m_sounds ) {
         sound->play_event();
     }
-    // TBD, TODO: move to sound renderer
+    // TBD, GE#670: move to sound renderer
     for( auto const *path : m_paths ) {
         // dźwięki pojazdów, również niewidocznych
         path->RenderDynSounds();
@@ -1102,6 +1116,19 @@ basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographind
         // we reject early cells which aren't within our area of interest
         if( glm::length2( cell.area().center - Place.base ) < sq(cell.area().radius + radius) ) {
             cell.update_traction( Vehicle, Pantographindex, Place );
+        }
+    }
+}
+
+// the lowest wire of the section's cells around the pantograph over it, when it's lower than the one found already
+void
+basic_section::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const {
+
+    auto const radius { EU07_CELLSIZE * 0.5 }; // the same area of interest the pantographs look for their wire in
+
+    for( auto const &cell : m_cells ) {
+        if( glm::length2( cell.area().center - Place.base ) < sq( cell.area().radius + radius ) ) {
+            cell.wire_above( Place, Halfwidth, Found );
         }
     }
 }
@@ -2515,6 +2542,20 @@ basic_region::update_traction( TDynamicObject *Vehicle, int const Pantographinde
     }
 }
 
+// the lowest wire over the pantograph, nullptr with none
+TTraction *
+basic_region::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth ) const {
+
+    // a list of its own, not the shared scratchpad of the region
+    std::vector<basic_section *> sectionlist;
+    sections( Place.base, EU07_CELLSIZE * 0.5, sectionlist );
+    found_wire found;
+    for( auto const *section : sectionlist ) {
+        section->wire_above( Place, Halfwidth, found );
+    }
+    return found.wire;
+}
+
 // checks whether there's a contact wire over specified point, within reach of a pantograph there
 bool
 basic_region::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, double const Halfwidth, double const Minheight, double const Maxheight ) const {
@@ -3875,7 +3916,7 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
     auto drawRange { mainDrawRange().load() };
     if( drawRange <= 0.f ) {
         // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
-        drawRange = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
+        drawRange = Global.BaseDrawRange * Global.fDistanceFactor;
     }
     auto const ring { static_cast<double>( drawRange ) + EU07_SECTIONSIZE };
     auto const edgeDistance = [ &Point ]( basic_section const &Section ) {
@@ -4096,7 +4137,7 @@ cut_side( world_vertex &Point, world_vertex const &Begin, world_vertex const &En
 } // namespace
 
 // trims provided shape to fit into a section, adds trimmed part at the end of provided list
-// NOTE: legacy function. TBD, TODO: clean it up?
+// NOTE: legacy function. TBD, GE#670: clean it up?
 bool
 basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shapes, bool const Plane ) {
 

@@ -44,6 +44,23 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <utility>
 
+namespace
+{
+
+// the lowest and the highest place of the line, which has a point at least
+std::pair<glm::dvec2, glm::dvec2> boundsOf(std::vector<glm::dvec2> const &Line)
+{
+	auto bounds{std::pair{Line.front(), Line.front()}};
+	for (auto const &point : Line)
+	{
+		bounds.first = glm::min(bounds.first, point);
+		bounds.second = glm::max(bounds.second, point);
+	}
+	return bounds;
+}
+
+} // namespace
+
 void editor_mode::choose_geotools_page(geotools_page const Page)
 {
 	m_geotools_page = Page;
@@ -54,18 +71,19 @@ void editor_mode::choose_geotools_page(geotools_page const Page)
 
 void editor_mode::render_geotools_options()
 {
+	using enum geotools_page;
 	switch (m_geotools_page)
 	{
-	case geotools_page::layers:
+	case layers:
 		render_map_layers();
 		break;
-	case geotools_page::insert:
+	case insert:
 		m_mapimport.Render();
 		break;
-	case geotools_page::photos:
+	case photos:
 		m_photos.RenderPage();
 		break;
-	case geotools_page::verge:
+	case verge:
 		m_verge.RenderPage();
 		break;
 	}
@@ -442,13 +460,7 @@ std::size_t editor_mode::water_from_map(MapImport::Water const &Order)
 	auto const touchup{m_streamer.touch_up()};
 	m_streamer.touch_up(false);
 	auto const lead = [this, &rails, &roads, &decks, &underBridges, coarsest](water_plan::Plan const &Plan, auto const &Shape) {
-		auto low{Plan.line.front()};
-		auto high{low};
-		for (auto const &point : Plan.line)
-		{
-			low = glm::min(low, point);
-			high = glm::max(high, point);
-		}
+		auto const [low, high]{boundsOf(Plan.line)};
 		double constexpr fromRails{4.0}; // m from the axis of a track
 		double constexpr fromRoads{1.5}; // m from the edge of a road
 		m_streamer.reshape(low - Plan.Reach(), high + Plan.Reach(), [&Shape, &rails, &roads, &decks, &underBridges, coarsest](double const X, double const Z, float &Height) {

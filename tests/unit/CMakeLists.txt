@@ -107,6 +107,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/utilities/childprocess.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and the compression of the tga textures into bc1 and bc3
+	"${CMAKE_SOURCE_DIR}/rendering/common/blockcompression.cpp"
 	# and the sides the casters of a cascade of the sun shadows are left out by
 	"${CMAKE_SOURCE_DIR}/rendering/common/castersides.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
@@ -198,11 +200,32 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
+	# and the cascades of the sun shadows, with the cameras they're drawn from (test_shadow_fit.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadowfit.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/openglcamera.cpp"
+	# and the projections and the cameras of the passes, the cascades set up with them (test_pass_views.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/passprojection.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/passcamera.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/suncascades.cpp"
+	# and the sun, the moon and the colour of the shadows (test_celestial.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/celestial.cpp"
+	# and the point of the scene under the cursor of the editor (test_cursor_point.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/cursorpoint.cpp"
+	# and the draw ranges following the frame rate (test_draw_distance.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/drawdistance.cpp"
+	# and the parameters of the materials in the model block (test_material_params.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/materialparams.cpp"
+	# and the lights in the light buffer, with the shadow maps they read (test_light_block.cpp,
+	# test_local_shadows_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/lightblock.cpp"
 	# the panels of a user interface and the picture behind it, in a view of imgui without a window (test_ui_panels_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/application/uipanel.cpp"
 	"${CMAKE_SOURCE_DIR}/application/uibackdrop.cpp"
-	# and which of the lights get shadow maps, on a stand-in of the maps (test_local_shadows_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/localshadows.cpp"
+	# and what both renderers put in the block of the scene (test_sceneblock.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/sceneblock.cpp"
+	# and the cone of the rain and the snow (test_precipitation_cone.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/precipitationcone.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
@@ -233,6 +256,16 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadLayout.cpp"
 	# and the safety barriers along the roads
 	"${CMAKE_SOURCE_DIR}/world/RoadBarrier.cpp"
+	# and the bays for the buses beside them
+	"${CMAKE_SOURCE_DIR}/world/RoadBusBay.cpp"
+	"${CMAKE_SOURCE_DIR}/world/RoadBusService.cpp"
+	# and the bridges under them, and which model a road sign stands on
+	"${CMAKE_SOURCE_DIR}/world/RoadBridge.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadSign.cpp"
+	# and the program of the traffic lights of the junctions
+	"${CMAKE_SOURCE_DIR}/world/JunctionSignals.cpp"
+	"${CMAKE_SOURCE_DIR}/world/JunctionLightsModel.cpp"
+	"${CMAKE_SOURCE_DIR}/world/JunctionWays.cpp"
 	# and how finely an uneven road and the stripes of its median are put down
 	"${CMAKE_SOURCE_DIR}/world/RoadRough.cpp"
 	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)

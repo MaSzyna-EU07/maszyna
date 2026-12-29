@@ -40,7 +40,8 @@ Copyright (C) 2007-2014 Maciej Cierniak
 
 
 
-// GE#671: This shouldn't be in Globals?
+// the modes the program is in now, which change as it runs, so they stand apart from the settings of Globals. eu07.ini gives
+// two of them the value they start with (freefly, debugmode)
 bool DebugModeFlag = false;
 bool FreeFlyModeFlag = false;
 bool EditorModeFlag = false;
@@ -1561,8 +1562,6 @@ bool contains(std::string_view const String, char Character)
 }
 
 // helper, restores content of a 3d vector from provided input stream
-// GE#671: review and clean up the helper routines, there's likely some redundant ones
-
 glm::dvec3 LoadPoint(cParser &Input)
 {
 	// pobranie współrzędnych punktu

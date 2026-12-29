@@ -265,6 +265,14 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 	auto const version{glslang::GetVersion()};
 	m_compilerversion = std::format("glslang {}.{}.{} vulkan1.4 spirv1.6", version.major, version.minor, version.patch);
 	m_cachedir = user_cache_dir("shaders");
+	if (auto const missing{gfx::MissingCommonShadersNote(gfx::shader_api::vulkan14)}; false == missing.empty())
+	{
+		ErrorLog("vulkan: shaders: " + missing, logtype::shader);
+	}
+	if (auto const unused{gfx::UnusedShadersNote(gfx::shader_api::vulkan14)}; false == unused.empty())
+	{
+		log_info("shaders: " + unused);
+	}
 
 	m_binaries = Global.gfx_shader_binaries;
 	if (m_binaries && (Preamble.find("#define REFLECTION_RAYS") != std::string::npos))
@@ -349,7 +357,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 	{
 		if (false == code->source.has_source)
 		{
-			throw gfx::shader_exception("cannot read shader: " + gfx::shader_source_dir(gfx::shader_api::vulkan14) + Name);
+			throw gfx::shader_exception(gfx::MissingShaderMessage(gfx::shader_api::vulkan14, Name));
 		}
 		std::uint64_t hash{14695981039346656037ULL};
 		hash_bytes(hash, std::as_bytes(std::span{code->source.text}));
@@ -1025,6 +1033,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("SPEC_MOTIONBLUR_ENABLED", SPEC_MOTIONBLUR_ENABLED);
 	define("SPEC_POSTFX_ENABLED", SPEC_POSTFX_ENABLED);
 	define("SPEC_EXTRAEFFECTS_ENABLED", SPEC_EXTRAEFFECTS_ENABLED);
+	define("SPEC_SIMPLE_SHADING", SPEC_SIMPLE_SHADING);
 	define("SPEC_COUNT", SPEC_COUNT);
 	// the constants of the game the blocks of the shaders are sized by, the same as for the opengl renderer (gl/ubo.h)
 	define("MAX_LIGHTS", static_cast<unsigned int>(gl::MAX_LIGHTS), "U");

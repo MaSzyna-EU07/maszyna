@@ -1,0 +1,34 @@
+{
+  "description": "At night the yellow lights of a junction flash and its signs count: a car on a side road with a stop sign halts, though nobody comes, stands for a second and drives on. By day it would wait for its green light.",
+  "base_scenery": "td.scn",
+  "time": "23:34",
+  "fragment": "td_road_lights.scn",
+  "vars": {
+    "control": "lights 30 priority 1 main priority 2 stop priority 3 main priority 4 stop",
+    "trainsets": [
+      "trainset none autotest_road_b:f1 120.0 40.0",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 25,
+  "expect": "timeout",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 0.8,
+      "min_distance": 45,
+      "max_distance": 72
+    },
+    {
+      "type": "distance",
+      "min": 90
+    }
+  ]
+}

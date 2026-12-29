@@ -72,6 +72,7 @@
 #define INSTANCE_COUNTER_HEADER 8
 #define INSTANCE_JOB_SLEEPERS 1U
 #define LIGHT_SSBO_BINDING 0
+#define LIGHT_HEADER_UBO_BINDING 8
 #define CLUSTER_GRID_X 16
 #define CLUSTER_GRID_Y 9
 #define CLUSTER_GRID_Z 24
@@ -190,7 +191,8 @@ bool lamp_casts_shadows(light_s light)
 
 // storage blocks are guaranteed only in fragment and compute shaders (GL 4.6 minimum for the other stages is 0)
 #if defined(STAGE_FRAGMENT) || defined(STAGE_COMPUTE)
-layout(std430, binding = LIGHT_SSBO_BINDING) readonly buffer light_ssbo
+// what the lighting takes from the object drawn, see gl::light_data
+layout(std140, binding = LIGHT_HEADER_UBO_BINDING) uniform light_header_ubo
 {
         vec3 ambient;
         // lights stored in lights[], what the cluster culling goes through
@@ -205,6 +207,15 @@ layout(std430, binding = LIGHT_SSBO_BINDING) readonly buffer light_ssbo
         float sky_ambient_factor;
         // 1 if rough reflections come from the prefiltered environment map
         uint env_ggx;
+
+        // the light of the sun as the object drawn gets it (weaker in tunnels)
+        light_s sun_light;
+};
+
+layout(std430, binding = LIGHT_SSBO_BINDING) readonly buffer light_ssbo
+{
+        // the header, read from light_header_ubo
+        vec4 light_header_unused[3];
 
         light_s lights[];
 };
@@ -442,6 +453,13 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
 };
 
 #ifdef STAGE_VERTEX
+// how long before this frame the one the velocities of the colour pass point to was, s: 0 where they point to none (without the
+// temporal anti-aliasing, or without a last frame). both times are wrapped (trees::sway_period): the frame they start anew in takes 0
+float velocity_step()
+{
+    return max(tree_wind.w - tree_wind_past.w, 0.0);
+}
+
 // Per-instance modelview matrices for GPU-instanced draws, element 0 is identity.
 // Draws which aren't instanced have gl_BaseInstance == 0 and gl_InstanceID == 0,
 // so effective_modelview() reduces to model_ubo.modelview. For instanced draws

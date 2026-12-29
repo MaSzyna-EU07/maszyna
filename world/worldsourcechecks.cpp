@@ -319,7 +319,7 @@ bool readTrackPoint(cParser &parser) {
 		return false;
 	std::vector<std::string> problems;
 	static_cast<void>(ReadTrackPoint(parser, problems));
-	auto const unclosed{[](std::string const &problem) { return problem.find("isn't closed") != std::string::npos; }};
+	auto const unclosed{[](std::string_view const problem) { return problem.find("isn't closed") != std::string_view::npos; }};
 	return std::ranges::none_of(problems, unclosed) && parser.getToken<std::string>().empty();
 }
 
