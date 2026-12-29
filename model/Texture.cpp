@@ -817,15 +817,11 @@ void opengl_texture::upload_from_thread(size_t width, size_t height, const uint8
 		glFlush();
 	}
 
-	std::optional<texture_thread_upload> superseded;
+	std::scoped_lock lock{m_threaduploadmutex};
+	if (auto const superseded{std::exchange(m_threadupload, upload)}; superseded.has_value())
 	{
-		std::scoped_lock lock{m_threaduploadmutex};
-		superseded = std::exchange(m_threadupload, upload);
-	}
-	if (superseded.has_value())
-	{
-		// the drawing thread didn't take it, so nothing drew from it
-		delete_thread_upload(superseded->id, superseded->fence);
+		// the drawing thread didn't take it, so nothing drew from it: for a next image as well
+		m_threadspares.Add(*superseded);
 	}
 }
 

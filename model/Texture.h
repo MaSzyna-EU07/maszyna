@@ -32,8 +32,9 @@ struct texture_thread_upload {
     size_t height { 0 };
 };
 
-// the textures a script screen no longer shows, for its next images. with a new texture for each image, deleted by another context
-// than the one which made it, a crash dump (Intel 27.20.100.9079) held 618 blocks of the size of a timetable screen, 4 GB in all
+// the textures a script screen no longer shows, or never did, for its next images. with a new texture for each image, deleted by
+// another context than the one which made it, a crash dump (Intel 27.20.100.9079) held 618 blocks of the size of a timetable
+// screen, 4 GB in all
 class texture_thread_spares {
 public:
     void Add( texture_thread_upload const &Texture ) { m_textures.push_back( Texture ); }
