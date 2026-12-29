@@ -50,6 +50,23 @@ TEST_CASE("walk rules: the crossfade of the levels of a band") {
 	CHECK(gfx::Band_Lod_Fade(0, {}, true).side == none);
 }
 
+TEST_CASE("walk rules: the rails buried in the snow") {
+	auto const all{[](double) { return true; }};
+	auto const lying{[](double const Depth) { return [Depth](double) { return Depth; }; }};
+	CHECK(gfx::RailsBuried(100.0, false, lying(0.18), all));
+	CHECK_FALSE(gfx::RailsBuried(100.0, false, lying(0.17), all));
+	CHECK_FALSE(gfx::RailsBuried(100.0, false, lying(0.0), all));
+	// a train is in the middle of a long track, what's behind it is cleared
+	auto const halfway{[](double const Distance) { return Distance < 500.0 ? 0.0 : 0.3; }};
+	auto const buried{[&halfway](auto const &Seen) { return gfx::RailsBuried(1000.0, true, halfway, Seen); }};
+	CHECK(buried([](double const Distance) { return Distance > 520.0; }));
+	CHECK_FALSE(buried([](double const Distance) { return Distance < 480.0; }));
+	CHECK_FALSE(buried(all));
+	CHECK_FALSE(buried([](double) { return false; }));
+	// a track of no length has its ends
+	CHECK(gfx::RailsBuried(0.0, true, lying(0.3), all));
+}
+
 TEST_CASE("walk rules: the bounds of a bucket hold its visible instances") {
 	glm::dvec3 const origin{1.0e5, 100.0, -2.0e5};
 	cell::instance_bucket_cache cache;
