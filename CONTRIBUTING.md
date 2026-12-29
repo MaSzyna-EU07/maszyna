@@ -5,12 +5,16 @@ How a pull request gets into this repository: what it has to pass, who merges it
 agents. How to build the simulator is in [README.md](README.md). Report a security problem as [SECURITY.md](SECURITY.md) says,
 never in a public issue or pull request.
 
+A maintainer is a person with write access to this repository.
+
 ## Branches
 
 - Branch from `staging`, and open the pull request against `staging`.
 - `master` gets `staging` through one release pull request (`staging` into `master`) before a release, when the maintainers agree
   on it.
-- A fix merged straight into `master` is merged back into `staging` by a pull request from `master`, or from a branch of this
+- A change needed on both `staging` and `master` before the next release goes in as two pull requests with the same commit, one
+  to each branch, linked to each other.
+- A fix merged straight into `master` only is merged back into `staging` by a pull request from `master`, or from a branch of this
   repository named `merge/master-into-staging-<N>`. The checks of the title and labels skip these.
 
 ## The description
@@ -38,9 +42,9 @@ labels, the maintainer who reviews the pull request sets one.
   built, and its skipped builds count as passed.
 - **macOS arm64** isn't required yet. A failure there is read, not ignored.
 - **SonarQube Cloud** rates the new code of the pull request:
-  - a bug or a vulnerability on the new code is fixed, or marked as a false positive with the reason;
-  - code smells the pull request adds are fixed; old ones it only moves don't block it;
-  - once the remarks on the new code are handled, a later merge of `staging` or a change of the target branch doesn't need
+  - it has the rating A and no new issues, code smells included, also old ones the pull request only moves;
+  - a false positive is marked as one, with the reason, and then no longer counts;
+  - once that holds, a later merge of `staging` or a change of the target branch doesn't need
     another wait for the analysis.
 - **The title and the label**, as above.
 
@@ -52,7 +56,7 @@ labels, the maintainer who reviews the pull request sets one.
 - An author with write access merges their own pull request once it is approved and passes the above. For everyone else a
   maintainer merges it then, without further waiting.
 - The author resolves the conflicts with `staging`. Maintainers don't push to a contributor's branch unless the author asks.
-- A pull request whose author hasn't answered the review for 30 days may be closed. It can be reopened at any time.
+- A pull request whose author hasn't answered the review for 30 days may be closed, not earlier. It can be reopened at any time.
 - Pull requests are merged with a merge commit, so that their commits stay as they are. They are squashed only when the
   author asks for it, and never rebased. The release pull request and the merges of `master` back into `staging` are always
   merge commits.
