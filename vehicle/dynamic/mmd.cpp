@@ -41,7 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/globalsession.h"
+#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
 #include "utilities/workerpool.h"
@@ -1307,6 +1307,9 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         axle.clatter.deserialize( parser, sound_type::single );
                         axle.clatter.owner( this );
                         axle.clatter.offset( { 0, 0, axle.offset } );
+                        if( Global.clatterInside ) {
+                            axle.clatter.RolloffInside( clatterRolloffInside, 1.f );
+                        }
                         m_axlesounds.emplace_back( axle );
                     }
                     // arrange the axles in case they're listed out of order
