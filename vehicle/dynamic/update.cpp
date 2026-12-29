@@ -547,6 +547,7 @@ void TDynamicObject::updateTrackParameters( bool const Ahead )
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202
     // the rails are read before the snow is pushed off them, as the axles meet them (rails_on_track())
+    meet_snow();
     rails_on_track( tp );
     tp.CategoryFlag = MyTrack->iCategoryFlag & 15;
     tp.DamageFlag = MyTrack->iDamageFlag;

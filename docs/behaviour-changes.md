@@ -656,6 +656,12 @@ existing data.
 
 ## Physics and scenery
 
+- **With `physics.snow` the snow on the track holds a train back all the way through it** (#NNN), and with
+  `physics.weather.adhesion` takes the grip of its leading vehicle all the way too. The axles looked for the snow at the
+  very place they had just cleared, so they met it only in the first frame on a track and now and then. Up to the heads of
+  the rails the snow holds back little; 20 cm over them, at 72 km/h, some 40 kN. The wheels and brakes of the leading
+  vehicle get the snow it throws up as well. None lies in a tunnel. Notices: players with `physics.snow yes`, by heavier
+  trains, longer starts and wheelslip in deep snow. Needs: `physics.snow yes` (off by default).
 - **The switch of the current of the automatic start works again in a coupled locomotive or EN57 unit** (#1347) which
   got that command from the other one with the same setting on: it was set back at once. Notices: players in coupled
   vehicles after a change of cabs. Needs: nothing.
