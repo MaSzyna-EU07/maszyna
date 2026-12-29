@@ -124,8 +124,10 @@ TController const *autopilot_driver() {
 // the text with single percent signs: the formats of the grade and the ED brake have theirs escaped twice, as do their translations
 // in the game data, and the panel writes its lines as they are
 std::string single_percents( std::string Text ) {
-    for( auto at { Text.find( "%%" ) }; at != std::string::npos; at = Text.find( "%%", at + 1 ) ) {
+    auto at { Text.find( "%%" ) };
+    while( at != std::string::npos ) {
         Text.erase( at, 1 );
+        at = Text.find( "%%", at + 1 );
     }
     return Text;
 }
