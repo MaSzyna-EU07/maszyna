@@ -446,7 +446,7 @@ bool writeBarkMaterial(species const &Species, std::string const &Folder, std::s
 	std::error_code error;
 	if (std::filesystem::exists(material, error))
 		return true;
-	auto const part{std::filesystem::path{material} += ".part"};
+	auto const part{std::filesystem::path{material}.concat(".part")};
 	{
 		std::ofstream out{part, std::ios::binary | std::ios::trunc};
 		// no reflection: the shader takes it from the alpha of the normals, which the map hasn't, and the bark would mirror the sky

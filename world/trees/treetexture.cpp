@@ -317,7 +317,7 @@ bool write_tga(image const &Image, std::filesystem::path const &Path, std::strin
 	}
 	std::error_code made;
 	std::filesystem::create_directories(Path.parent_path(), made);
-	auto const part{std::filesystem::path{Path} += ".part"};
+	auto const part{std::filesystem::path{Path}.concat(".part")};
 	{
 		std::ofstream out{part, std::ios::binary | std::ios::trunc};
 		if (false == out.good())

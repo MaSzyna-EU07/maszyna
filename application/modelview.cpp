@@ -187,31 +187,31 @@ template <typename Read_> void forSceneryFiles(std::filesystem::path const &Scen
 std::string TextureFolder(std::filesystem::path const &Model)
 {
 	auto const folder{Model.parent_path()};
-	if (auto const root{DataRoot(Model)}; root.has_value())
+	auto const root{DataRoot(Model)};
+	if (false == root.has_value())
+		return folder.generic_string() + '/';
+	// models/<folder>/<model> has its textures in textures/<folder>
+	auto const relative{folder.lexically_relative(*root)};
+	if (auto part{relative.begin()}; part != relative.end() && sameName(*part, "models"))
 	{
-		// models/<folder>/<model> has its textures in textures/<folder>
-		auto const relative{folder.lexically_relative(*root)};
-		if (auto part{relative.begin()}; part != relative.end() && sameName(*part, "models"))
+		auto textures{*root / "textures"};
+		for (++part; part != relative.end(); ++part)
+			textures /= *part;
+		return textures.generic_string() + '/';
+	}
+	// dynamic/<group>/<vehicle>/...: the folder of the vehicle, as the game sets it for the models of a vehicle
+	if (auto part{relative.begin()}; part != relative.end() && sameName(*part, "dynamic"))
+	{
+		auto vehicle{*root / *part};
+		++part;
+		for (int depth = 0; depth < 2; ++depth)
 		{
-			auto textures{*root / "textures"};
-			for (++part; part != relative.end(); ++part)
-				textures /= *part;
-			return textures.generic_string() + '/';
-		}
-		// dynamic/<group>/<vehicle>/...: the folder of the vehicle, as the game sets it for the models of a vehicle
-		if (auto part{relative.begin()}; part != relative.end() && sameName(*part, "dynamic"))
-		{
-			auto vehicle{*root / *part};
+			if (part == relative.end())
+				break;
+			vehicle /= *part;
 			++part;
-			for (int depth = 0; depth < 2; ++depth)
-			{
-				if (part == relative.end())
-					break;
-				vehicle /= *part;
-				++part;
-			}
-			return vehicle.generic_string() + '/';
 		}
+		return vehicle.generic_string() + '/';
 	}
 	return folder.generic_string() + '/';
 }

@@ -280,7 +280,7 @@ bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_vie
 	if (false == write_textures(*profile, madeAs.time, Path.parent_path().generic_string() + "/", Error, madeAs.detailed))
 		return false;
 	// written aside and renamed, so a model half written is never read
-	auto const part{std::filesystem::path{Path} += ".part"};
+	auto const part{std::filesystem::path{Path}.concat(".part")};
 	{
 		std::ofstream out{part, std::ios::binary | std::ios::trunc};
 		if (false == out.good())
