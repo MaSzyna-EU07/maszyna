@@ -258,6 +258,7 @@ class eu07m_model_panel
 		std::optional<std::size_t> record; // of the submodel in the text of its file; none when no file read has it, or its name and
 		                                   // that of its parent are those of another one too
 		std::size_t file{0}; // of t3dFiles, the one which writes it
+		std::optional<glm::mat4> matrix; // its transform in the file; also without a record, when the submodels it may be have the same one
 		bool turned{false}; // its transform is in the axes of the scenery where the file has those of the model (t3d_edit::AxesTurn)
 		bool axesKnown{true}; // whether it is turned is known: the parts above it are written in the file, or don't pass the turn on
 		bool turnsChildren{false}; // the game turned its children when it loaded the text
