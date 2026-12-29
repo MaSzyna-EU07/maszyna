@@ -926,7 +926,7 @@ TEST_CASE("the command line runs its commands and leaves the window to the rest"
 
 TEST_CASE("the census counts by the kind of the file what the records leave as text, and says none is left only where none is") {
 	Scratch scratch{"census"};
-	auto const write{[&scratch](std::string const &name, std::string_view const text) {
+	auto const write{[&scratch](fs::path const &name, std::string_view const text) {
 		fs::create_directories((scratch.path / name).parent_path());
 		std::ofstream{scratch.path / name, std::ios_base::binary} << text;
 	}};

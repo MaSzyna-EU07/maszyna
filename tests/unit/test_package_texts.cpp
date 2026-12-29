@@ -50,18 +50,17 @@ struct Literal {
 // the end of the literal starting at the position, past its closing quote; its text
 std::size_t readLiteral(std::string const &source, std::size_t at, std::string &text) {
 	auto const quote{source[at++]};
-	for (; at < source.size() && source[at] != quote; ++at) {
-		if (source[at] != '\\') {
-			text += source[at];
+	while (at < source.size() && source[at] != quote) {
+		if (auto const each{source[at++]}; each != '\\') {
+			text += each;
 			continue;
 		}
-		++at;
-		if (source[at] == 'n')
+		if (auto const escaped{source[at++]}; escaped == 'n')
 			text += '\n';
-		else if (source[at] == '"' || source[at] == '\\')
-			text += source[at];
+		else if (escaped == '"' || escaped == '\\')
+			text += escaped;
 		else
-			text += std::string{'\\'} + source[at];
+			text += std::string{'\\'} + escaped;
 	}
 	return at + 1;
 }
@@ -117,20 +116,22 @@ bool letter(char const each) {
 // whether the line says something: two letters in a row apart from its {} and its %
 bool says(std::string_view const line) {
 	auto run{0};
-	for (std::size_t at = 0; at < line.size(); ++at) {
+	std::size_t at{0};
+	while (at < line.size()) {
 		if (line[at] == '{') {
-			at = std::min(line.find('}', at), line.size());
+			at = std::min(line.find('}', at), line.size()) + 1;
 			run = 0;
 			continue;
 		}
 		if (line[at] == '%' || line[at] == '\\') {
-			++at;
+			at += 2;
 			run = 0;
 			continue;
 		}
 		run = letter(line[at]) ? run + 1 : 0;
 		if (run == 2)
 			return true;
+		++at;
 	}
 	return false;
 }

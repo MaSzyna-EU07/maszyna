@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-// the ED74 (Pesa 16WEk) as this branch proposes it for the SVN: docs/ed74_v1/*.fiz themselves, read through the parser of the
+// the ED74 (Pesa 16WEk) as this branch proposes it for the SVN: the .fiz files of docs/ed74_v1 themselves, read through the parser of the
 // game, and the two parts it needs which nothing had: the emergency brake position of the universal controller
 // (UniCtrlEmergency) and the most power of the whole train (TrainPmax). where the figures come
 // from, and which of them are assumed, is in docs/ed74-physics.md
@@ -40,7 +40,8 @@ definition trailer() {
 // units of four cars coupled in multiple and driven from the front one, stepped as the game steps them
 struct ed74_train {
 	explicit ed74_train(int const Units, double const Voltage = test::catenary_3kv, definition const &Motorcar = motor_car(), definition const &Trailer = trailer()) : line{0.3, 0.0, Voltage} {
-		auto const multiple{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control};
+		using enum Coupling;
+		auto const multiple{coupler | brakeHose | mainHose | control};
 		for (auto index = 0; index < Units; ++index) {
 			train.add(Motorcar, index == 0 ? 1 : 0, index == 0 ? test::consist::full_coupling : multiple);
 			train.add(Trailer);
@@ -66,7 +67,7 @@ struct ed74_train {
 		return std::ranges::all_of(cars, [](auto const *Car) { return Car->brakes.cylinderPressure < 0.15 && Car->brakePipe.Pressure() > 4.8; });
 	}
 	physics::Vehicle &cab() { return train[0].physics(); }
-	void speed(double const Kmh) {
+	void speed(double const Kmh) const {
 		for (auto *car : cars) {
 			car->SetV(Kmh / 3.6);
 			car->Vel = Kmh;
@@ -196,10 +197,10 @@ struct positions_before {
 		if (downfast > 0) {
 			downfast -= 1;
 		}
-		hold = Vehicle.MainCtrlPosNo - 1;
+		holding = Vehicle.MainCtrlPosNo - 1;
 		for (int i = Vehicle.MainCtrlPosNo; i >= 0; i--) {
 			if (Vehicle.UniCtrlList[i].SetCtrlVal <= 0 && Vehicle.UniCtrlList[i].SpeedDown < 0.01) {
-				hold = i;
+				holding = i;
 				break;
 			}
 		}
@@ -217,10 +218,40 @@ struct positions_before {
 	}
 	int down{0};
 	int downfast{0};
-	int hold{0};
+	int holding{0};
 	int electrickeep{0};
 	int electricdown{0};
 };
+
+// the settings and the rates of a row of the controller which the choices tell apart
+constexpr std::array row_settings{-1.0, 0.0, 1.0};
+constexpr std::array row_rates{0.0, 0.005, 0.01, 0.25};
+constexpr int row_kinds{static_cast<int>(row_settings.size() * row_rates.size())};
+
+// the controller given the table of the number, of the rows up to the last one
+void set_table(physics::Vehicle &Vehicle, int const Last, int const Table) {
+	auto rest{Table};
+	for (auto row{0}; row <= Last; ++row) {
+		auto const kind{static_cast<std::size_t>(rest % row_kinds)};
+		rest /= row_kinds;
+		Vehicle.UniCtrlList[row].SetCtrlVal = row_settings[kind % row_settings.size()];
+		Vehicle.UniCtrlList[row].SpeedDown = row_rates[kind / row_settings.size()];
+	}
+}
+
+bool chosen_as_before(physics::Vehicle const &Vehicle) {
+	using namespace universalpositions;
+	positions_before const before{Vehicle};
+	auto const [keep, down]{PowerSettling(Vehicle)};
+	return PowerDown(Vehicle) == before.down && PowerDownFast(Vehicle) == before.downfast && PowerHold(Vehicle) == before.holding && keep == before.electrickeep && down == before.electricdown;
+}
+
+// whether any of the positions the AI chooses is the lowest one
+bool chooses_lowest(physics::Vehicle const &Vehicle) {
+	using namespace universalpositions;
+	auto const [keep, down]{PowerSettling(Vehicle)};
+	return std::min({PowerDown(Vehicle), PowerDownFast(Vehicle), PowerHold(Vehicle), keep, down}) < 1;
+}
 
 } // namespace
 
@@ -230,38 +261,24 @@ TEST_CASE("ed74: the AI goes to the positions of a universal controller it went 
 	REQUIRE(fitted->UniCtrlEmergencyPositions() == 1);
 	CHECK(universalpositions::FullBrake(plain.physics()) == 0);
 	CHECK(universalpositions::FullBrake(fitted.physics()) == 1);
-	// every table of up to five rows of these: the settings and the rates which the choices tell apart
-	std::array const settings{-1.0, 0.0, 1.0};
-	std::array const rates{0.0, 0.005, 0.01, 0.25};
-	auto const kinds{static_cast<int>(settings.size() * rates.size())};
+	// every table of up to five rows
 	auto differences{0};
 	auto emergencies{0};
 	auto tables{0};
 	for (auto last{0}; last < 5; ++last) {
 		plain->MainCtrlPosNo = last;
 		fitted->MainCtrlPosNo = last;
-		auto const count{static_cast<int>(std::lround(std::pow(kinds, last + 1)))};
+		auto const count{static_cast<int>(std::lround(std::pow(row_kinds, last + 1)))};
 		for (auto table{0}; table < count; ++table) {
-			auto rest{table};
-			for (auto row{0}; row <= last; ++row) {
-				auto const kind{static_cast<std::size_t>(rest % kinds)};
-				rest /= kinds;
-				for (auto *vehicle : {&plain.physics(), &fitted.physics()}) {
-					vehicle->UniCtrlList[row].SetCtrlVal = settings[kind % settings.size()];
-					vehicle->UniCtrlList[row].SpeedDown = rates[kind / settings.size()];
-				}
-			}
+			set_table(plain.physics(), last, table);
+			set_table(fitted.physics(), last, table);
 			++tables;
-			positions_before const before{plain.physics()};
-			auto const settling{universalpositions::PowerSettling(plain.physics())};
-			if (universalpositions::PowerDown(plain.physics()) != before.down || universalpositions::PowerDownFast(plain.physics()) != before.downfast || universalpositions::PowerHold(plain.physics()) != before.hold || settling.keep != before.electrickeep || settling.down != before.electricdown) {
+			if (false == chosen_as_before(plain.physics())) {
 				++differences;
 			}
-			if (last > 1) { // the key needs a position without power above the emergency brake, and one which gives it
-				auto const kept{universalpositions::PowerSettling(fitted.physics())};
-				if (std::min({universalpositions::PowerDown(fitted.physics()), universalpositions::PowerDownFast(fitted.physics()), universalpositions::PowerHold(fitted.physics()), kept.keep, kept.down}) < 1) {
-					++emergencies;
-				}
+			// the key needs a position without power above the emergency brake, and one which gives it
+			if (last > 1 && chooses_lowest(fitted.physics())) {
+				++emergencies;
 			}
 		}
 	}
@@ -399,7 +416,7 @@ TEST_CASE("ed74: driven from a car without an engine, R vents the brake pipe wit
 		car->CabActivisation();
 		REQUIRE(car->IsCabMaster());
 		car->SetMainCtrlPos(position);
-		car->brakes.SetHandlePosition(car->brakes.driverValve->GetPos(bh_NP));
+		car->brakes.SetHandlePosition(static_cast<int>(car->brakes.driverValve->GetPos(bh_NP)));
 		car->brakePipe.SetPressure(5.0);
 		car.step({});
 		CHECK_FALSE(car->IsMainCtrlEmergencyLoop());

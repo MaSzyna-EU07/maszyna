@@ -549,9 +549,9 @@ TEST_CASE("the index of a scenario is a file of the binary form of fields, read 
 	stored.lastLine = 2;
 	stored.name = "a";
 	stored.track = "b";
-	auto const path{folder.path("source/main.scenario.eu07")};
+	std::filesystem::path const path{folder.path("source/main.scenario.eu07")};
 	REQUIRE(scenario_index::Write(path, index).empty());
-	auto const bytes{bytes_of(path)};
+	auto const bytes{bytes_of(path.string())};
 	CHECK(world_source_binary::IsKind(bytes, world_source_binary::index_type));
 	scenario_index::Index read;
 	REQUIRE(scenario_index::Read(path, read).empty());

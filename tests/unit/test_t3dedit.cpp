@@ -385,7 +385,7 @@ TEST_CASE("t3d edit: a part written more than once has a transform when all of t
 	// the top part of a model made of includes, which each of its files writes anew
 	auto const first{parsed(lamp)};
 	auto const second{parsed(lamp)};
-	std::vector<t3d_edit::Submodel const *> records{&first.submodels[0], &second.submodels[0]};
+	std::vector records{&first.submodels[0], &second.submodels[0]};
 	auto const common{t3d_edit::CommonMatrix(records)};
 	REQUIRE(common.has_value());
 	CHECK(*common == glm::mat4{1.f});
