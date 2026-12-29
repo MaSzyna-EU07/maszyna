@@ -873,7 +873,7 @@ existing data.
   `physics.parallelupdate` and `physics.parallelchecks` are `yes` and `physics.lod` is `5000` where `eu07.ini` doesn't say
   otherwise; they were `no` and `0`. Wagons standing on their brakes aren't worked out, AI trains over 5 km away go
   without the forces of each vehicle, the cars of the AI go by a light model, and the vehicles are updated by several
-  threads. Each key turns its part off again (`no`, `physics.lod 0`). Notices: players on sceneries with many vehicles,
+  threads (by one while any train goes without its forces). Each key turns its part off again (`no`, `physics.lod 0`). Notices: players on sceneries with many vehicles,
   by the frame rate. Needs: nothing.
 - **`physics.lod`** (#657, new, `physics.lod 5000` by default since the entry above, `physics.lod 0` turns it off): AI consists on a train run or shunting
   farther than this many metres from the player's train and from the camera, and from other vehicles, go kinematically:
