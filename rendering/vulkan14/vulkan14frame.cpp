@@ -3969,6 +3969,11 @@ bool vulkan14_renderer::setup_particles_depth(std::size_t const Index)
 	copy.pRegions = &region;
 	commands->copy_image2(&copy);
 	vk14::barriers(commands, {vk14::use_of(*targets.scene_depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
+	// what is drawn from here on writes no depth, but for the cab drawn after the rain: the samples needn't be resolved again
+	if (Global.Overcast <= 1.f)
+	{
+		m_draw->resume.depth.resolveMode = VK_RESOLVE_MODE_NONE;
+	}
 	resume_rendering();
 	return true;
 }
