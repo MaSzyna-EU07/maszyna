@@ -6,6 +6,7 @@
 #include "scratch.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -115,6 +116,8 @@ TEST_CASE("shader places: the vertex shader a material has of its own can be a c
 }
 
 TEST_CASE("shader places: the shaders of the game") {
+	// the kinds of the shaders compiled; the other files are included by them
+	constexpr std::array<std::string_view, 4> compiled{".vert", ".frag", ".geom", ".comp"};
 	for (auto const api : {opengl46, vulkan14}) {
 		auto const basedir{repositoryDirectory(api)};
 		CAPTURE(basedir);
@@ -124,7 +127,7 @@ TEST_CASE("shader places: the shaders of the game") {
 		CHECK(std::ranges::find(names, "bindings.glsl") != names.end());
 		for (auto const &name : names) {
 			CAPTURE(name);
-			if (auto const extension{std::filesystem::path{name}.extension()}; (extension != ".vert") && (extension != ".frag") && (extension != ".geom") && (extension != ".comp"))
+			if (std::ranges::none_of(compiled, [&name](std::string_view const extension) { return name.ends_with(extension); }))
 				continue;
 			// every include is found
 			CHECK_NOTHROW(gfx::preprocess_shader(api, name, "", "", false, basedir));

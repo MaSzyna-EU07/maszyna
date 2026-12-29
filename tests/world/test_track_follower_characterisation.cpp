@@ -7,6 +7,7 @@
 #include "tracks.h"
 #include "vehicles.h"
 #include "world/TrkFoll.h"
+#include "world/trackrunoff.h"
 
 #include <cmath>
 #include <cstdint>
@@ -571,6 +572,41 @@ TEST_CASE("axle: past the end of the tracks, onto a track which takes the vehicl
 		text += moved(axle, 1.0, true);
 	}
 	test::check_golden_text("track_follower_ends", text);
+}
+
+TEST_CASE("axle: a vehicle running away past the end of the tracks is taken off the scenery, with no more tracks made for it")
+{
+	for (auto const direction : {1.0, -1.0})
+	{
+		CAPTURE(direction);
+		test::reset_engine();
+		Railway railway;
+		auto &only{railway.straight("only", {0.0, 0.0, 0.0}, {0.0, 0.0, 64.0})};
+		Car car{"car"};
+		car.runs(1e6);
+		put(car.object().Axle0, car, only, 32.0, direction);
+		put(car.object().Axle1, car, only, 32.0, direction);
+		only.Dynamics.pop_back(); // put there twice
+
+		// as far as a derailed train gets, and further than all the tracks made in a row
+		CHECK(car.object().Axle0.Move(5000.0, true));
+		CHECK(car.object().MyTrack == car.object().Axle0.GetTrack());
+		CHECK_FALSE(track_run_off::last(*car.object().Axle0.GetTrack()));
+		CHECK_FALSE(car.object().Axle0.Move(1e9, true));
+		CHECK(car.object().MyTrack == nullptr);
+		// the other axle doesn't hand the vehicle over, and goes no further than the last one either
+		CHECK_FALSE(car.object().Axle1.Move(1e9, false));
+		REQUIRE(car.object().Axle1.GetTrack() != nullptr);
+		CHECK(track_run_off::last(*car.object().Axle1.GetTrack()));
+
+		auto made{0};
+		auto const journal{test::take_journal()};
+		for (auto at{journal.find("track made at the end")}; at != std::string::npos; at = journal.find("track made at the end", at + 1))
+		{
+			++made;
+		}
+		CHECK(made == track_run_off::limit);
+	}
 }
 
 TEST_CASE("axle: a vehicle taken off the tracks counts its axle out of the sections once, and in again when it's put back")

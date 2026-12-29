@@ -305,6 +305,23 @@ TEST_CASE("genset: the power at the wheels stays within the genset's") {
 	CHECK(revolutions >= 0.95 * cab.Genset.revolutions_max);
 }
 
+TEST_CASE("genset: the power by the voltage of the line (PvsU) is of the catenary, not of the genset") {
+	auto tabled{dragon_genset()};
+	tabled.set("PvsU", "Size", 1).set("PvsU", "rows", nlohmann::ordered_json::array({{3000, 0.01}}));
+	auto const power{[](definition const &Definition) {
+		vehicle dragon6{Definition, 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		REQUIRE(start_on_genset(dragon6));
+		notch_up(cab);
+		run(dragon6, 40.0);
+		REQUIRE(cab.GensetSelected());
+		return cab.inductionMotor.state.powerLimit;
+	}};
+	auto const plain{power(dragon_genset())};
+	CHECK(plain > 0.05 * 5100.0);
+	CHECK(power(tabled) == plain);
+}
+
 TEST_CASE("genset: the revolutions follow the demand, so the power builds up") {
 	vehicle dragon6{dragon_genset(), 0.0, "test", 1};
 	auto &cab{dragon6.physics()};

@@ -558,8 +558,11 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	if (false == placed)
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("First show where the scenery lies"));
 		ImGui::PopTextWrapPos();
+		if (ImGui::Button(external_data_text().c_str()))
+			open_external_data();
+		item_tooltip("Where the scenery lies, the download area, the aerial photos and the terrain model");
 	}
 	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
 	// The tracks fitted already stay as they are: a track laid or changed since goes onto the model, all of them only when asked

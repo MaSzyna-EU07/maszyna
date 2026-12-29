@@ -165,10 +165,13 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        the scenery (whether it's on, its origin) forgotten
 //   toolbar <key|name>                   the button of the toolbar of the field of work with the key or the name clicked (toolbar `: the photo)
 //   orthoarea <x> <z>... | clear         the download area through the points of the world, as drawn on the map; orthoareapause 0|1
+//   externaldata open|draw|move|corner <x> <z>|done|cancel|state|years|year [name]|remake state|plain|all   the external data opened, the
+//                                        area drawn there step by step, the terrain model of a year, the terrain made anew; logs what's downloaded
+//                                        and its condition (editor_download::condition)
 //   orthohires 0|1                       the 4K tiles on or off; orthostats logs the tiles, the area and the requests made
 //   orthosettings [on|radius|opacity|lift|height|year|hires|drape|scene <value>]...   the settings of the orthophoto changed as its
 //                                        panel and its checkbox change them, kept with the editor, and logged with the origin of the scenery
-//   nmtsettings [band|around|shape|common|follow|grow|offset|fitted|hold <value>]...   the settings of the terrain model changed as the
+//   nmtsettings [band|around|shape|common|follow|grow|offset|fitted|hold|downloadphotos|downloadterrain <value>]...   the settings of the terrain model changed as the
 //                                        terrain panel changes them, and logged with the offset of the model to the scenery; hold 1: the
 //                                        terrain held back as if still on its way, the chunks waiting not made, the model not read
 //   join <x> <z> <x> <z> [radius] [variant] [transitions 0|1]   the free ends at the points joined, as a drag from one to the other

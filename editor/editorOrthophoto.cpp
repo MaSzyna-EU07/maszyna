@@ -23,6 +23,12 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
 #include "stb/stb_image.h"
+// the tiles cut out of the larger images are written with it, by the workers: a copy of its own, its settings (the flip of the rows
+// for the screenshots) apart from those of the game's
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBI_WRITE_NO_STDIO
+#include "stb/stb_image_write.h"
 
 
 #include <format>
@@ -40,7 +46,9 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <semaphore>
 #include <sstream>
+#include <tuple>
 #include <glad/glad.h>
 
 namespace
@@ -54,6 +62,11 @@ constexpr int worker_count{8};       // concurrent requests; the service is slow
 // of the workers at most that many on the 4K tiles around the camera, each holding an image of 64 MB decoded; the standard tiles
 // are taken by all of them, ahead of the download of the area to the disk cache
 constexpr std::size_t camera_workers{3};
+// of the workers at most that many on the download of the area, so that a tile the camera comes to doesn't wait for it
+constexpr int area_workers{6};
+// tiles along a side of the block of the area one request brings: the service takes about as long over it as over a single tile
+constexpr int area_block{2};
+constexpr int area_quality{90}; // of the jpeg the tiles cut out of a block are kept as
 constexpr std::size_t upload_budget{16u << 20}; // bytes of texture data uploaded per frame (always at least one tile)
 constexpr std::size_t vertex_budget{60000};     // ImGui uses 16-bit indices and not every backend supports vertex offsets
 constexpr float near_w{0.5f};
@@ -84,6 +97,7 @@ struct tile_request
 	bool hires{false};
 	std::string layer; // a map layer instead of the orthophoto
 	double size{editor_orthophoto::tile_size}; // of the tile, m: larger for some map layers
+	bool fine{false}; // the 4K image is wanted as well: a smaller one is made of it rather than asked for
 };
 
 struct image
@@ -109,20 +123,22 @@ std::string time_parameter(int Year)
 	return std::format("{:04}-{:02}-01", year, month);
 }
 
-std::string wms_url(tile_request const &Request, bool Hires, int Pixels, bool Png)
+// Side: tiles along a side of the square asked for, the tile of the Request its south-western one
+std::string wms_url(tile_request const &Request, bool Hires, int Pixels, bool Png, int const Side = 1)
 {
 	std::string const service = std::format("{}{}", Hires ? "HighResolution" : "StandardResolution", Request.year ? "Time" : "");
 	std::string const layer = (Hires && Request.year) ? "Image" : "Raster";
 	auto const size = static_cast<long long>(editor_orthophoto::tile_size);
 	long long const minn = Request.iy * size;
 	long long const mine = Request.ix * size;
+	auto const span{size * Side};
 
 	std::string url = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/" + service +
 	                  "?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=EPSG:2180&STYLES=&LAYERS=" + layer;
 	url += Png ? "&FORMAT=image/png&TRANSPARENT=TRUE" : "&FORMAT=image/jpeg";
 	url += std::format("&WIDTH={0}&HEIGHT={0}", Pixels);
 	// WMS 1.3.0 uses the axis order of the CRS, which for EPSG:2180 is northing first
-	url += std::format("&BBOX={},{},{},{}", minn, mine, minn + size, mine + size);
+	url += std::format("&BBOX={},{},{},{}", minn, mine, minn + span, mine + span);
 	if (Request.year)
 		url += "&TIME=" + time_parameter(Request.year);
 	return url;
@@ -231,7 +247,7 @@ void write_file(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 std::atomic<int> requests_made{0};
 
 // cached file if present, otherwise downloads (with a few retries, the service drops connections and answers 404 now and then);
-// with no path nothing is read from the disk nor written to it
+// with no path nothing is read from the disk nor written to it. One which didn't answer in time isn't asked again at once
 bool fetch(http_client &Client, std::string const &Url, fs::path const &Path, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &Stop)
 {
 	if (false == Path.empty() && read_file(Path, Out) && is_image(Out))
@@ -252,7 +268,11 @@ bool fetch(http_client &Client, std::string const &Url, fs::path const &Path, st
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		}
 		if (!Client.get(Url, Out, Error, Stop))
+		{
+			if (editor_download::fault_of(Error) == editor_download::fault::timeout)
+				return false;
 			continue;
+		}
 		if (!is_image(Out))
 		{
 			// service exception report (xml) or similar
@@ -342,31 +362,226 @@ bool load_standard(http_client &Client, tile_request const &Request, image &Out,
 	return true;
 }
 
-// the files of a tile the settings ask for put into the disk cache, downloaded where missing; of the images only the probe of the
-// high-resolution product and a standard one just downloaded are decoded, to tell where there's imagery. false on failure
-bool prefetch_tile(http_client &Client, tile_request const &Request, std::string &Error, stop_check const &Stop)
+bool standard_stored(tile_request const &Request)
 {
 	std::error_code ec;
-	if (false == fs::exists(cache_file(Request, false, std::format("{}.jpg", standard_pixels)), ec) && false == fs::exists(blank_file(Request), ec))
+	return fs::exists(cache_file(Request, false, std::format("{}.jpg", standard_pixels)), ec) || fs::exists(blank_file(Request), ec);
+}
+
+// a part of the block, Side pixels a side, the column and the row of it from the north-west
+image cut_tile(image const &Block, int const Column, int const Row, int const Side)
+{
+	image tile{Side, Side, {}};
+	auto const line{static_cast<std::size_t>(Side) * 4};
+	tile.rgba.resize(line * Side);
+	for (int y = 0; y < Side; ++y)
 	{
-		image standard;
-		if (!load_standard(Client, Request, standard, Error, Stop))
-			return false;
+		auto const from{(static_cast<std::size_t>(Row * Side + y) * Block.width + static_cast<std::size_t>(Column) * Side) * 4};
+		std::copy_n(Block.rgba.begin() + static_cast<std::ptrdiff_t>(from), line, tile.rgba.begin() + static_cast<std::ptrdiff_t>(line * y));
 	}
-	if (false == Request.hires)
-		return true;
+	return tile;
+}
+
+std::vector<std::uint8_t> encode(image const &Image, bool const Png)
+{
+	std::vector<std::uint8_t> out;
+	auto const write = [](void *Context, void *Data, int const Size) {
+		auto const *bytes{static_cast<std::uint8_t const *>(Data)};
+		auto *into{static_cast<std::vector<std::uint8_t> *>(Context)};
+		into->insert(into->end(), bytes, bytes + Size);
+	};
+	auto const written{Png ? stbi_write_png_to_func(write, &out, Image.width, Image.height, 4, Image.rgba.data(), Image.width * 4) :
+	                         stbi_write_jpg_to_func(write, &out, Image.width, Image.height, 4, Image.rgba.data(), area_quality)};
+	if (written == 0)
+		out.clear();
+	return out;
+}
+
+// what's asked of the service for a block, Pixels a side of each of its tiles
+struct block_image
+{
+	bool hires{false};
+	int pixels{standard_pixels};
+	bool png{false};
+};
+
+// one image over the block of the grid the tiles are in, the pixels a side for each of them, cut into theirs: Keep(tile, its image)
+template <typename Keep_>
+bool fetch_block(http_client &Client, std::vector<tile_request> const &Tiles, block_image const &Kind, std::string &Error, stop_check const &Stop, Keep_ const &Keep)
+{
+	tile_request block{Tiles.front()};
+	std::tie(block.ix, block.iy) = editor_download::queue::block_of({block.ix, block.iy}, area_block);
+	std::vector<std::uint8_t> data;
+	image whole;
+	if (!fetch(Client, wms_url(block, Kind.hires, Kind.pixels * area_block, Kind.png, area_block), {}, data, Error, Stop) || !decode(data, whole, Error))
+		return false;
+	if (whole.width != Kind.pixels * area_block || whole.height != Kind.pixels * area_block)
+	{
+		Error = "unexpected size of the image";
+		return false;
+	}
+	// the rows go from the north
+	for (auto const &tile : Tiles)
+		Keep(tile, cut_tile(whole, tile.ix - block.ix, area_block - 1 - (tile.iy - block.iy), Kind.pixels));
+	return true;
+}
+
+// the standard images of the tiles, all of one block of the grid, fetched with one request and kept as each of them is on its own.
+// The ones which came blank aren't kept: a blank tile is asked for once more by itself, before it's taken for one with no imagery
+bool prefetch_block(http_client &Client, std::vector<tile_request> const &Tiles, std::string &Error, stop_check const &Stop)
+{
+	return fetch_block(Client, Tiles, {false, standard_pixels, false}, Error, Stop, [](tile_request const &Tile, image const &Image) {
+		if (false == is_blank(Image))
+			write_file(cache_file(Tile, false, std::format("{}.jpg", standard_pixels)), encode(Image, false));
+	});
+}
+
+// the high-resolution product covers only parts of the country; a tiny transparent png tells whether a tile is covered
+fs::path probe_file(tile_request const &Request)
+{
+	return cache_file(Request, true, "probe.png");
+}
+
+// the probes of the tiles, all of one block, with one request: the service takes as long over the tiny image as over a large one
+bool prefetch_probes(http_client &Client, std::vector<tile_request> const &Tiles, std::string &Error, stop_check const &Stop)
+{
+	return fetch_block(Client, Tiles, {true, probe_pixels, true}, Error, Stop, [](tile_request const &Tile, image const &Image) { write_file(probe_file(Tile), encode(Image, true)); });
+}
+
+enum class hires_cover
+{
+	none,
+	part,
+	whole
+};
+
+std::optional<hires_cover> probe_hires(http_client &Client, tile_request const &Request, std::string &Error, stop_check const &Stop)
+{
 	std::vector<std::uint8_t> data;
 	image probe;
-	if (!fetch(Client, wms_url(Request, true, probe_pixels, true), cache_file(Request, true, "probe.png"), data, Error, Stop) || !decode(data, probe, Error))
-		return false;
+	if (!fetch(Client, wms_url(Request, true, probe_pixels, true), probe_file(Request), data, Error, Stop) || !decode(data, probe, Error))
+		return std::nullopt;
 	std::size_t covered{0};
 	for (std::size_t i = 3; i < probe.rgba.size(); i += 4)
 		covered += probe.rgba[i] != 0 ? 1 : 0;
-	if (covered == 0)
+	using enum hires_cover;
+	if (covered == probe.rgba.size() / 4)
+		return whole;
+	return covered > 0 ? part : none;
+}
+
+// the image of the standard size made of the 4K one, for a tile whose standard one isn't on the disk. Kept with the 4K ones: the
+// standard product may be of another year
+fs::path reduced_file(tile_request const &Request)
+{
+	return cache_file(Request, true, std::format("{}.jpg", standard_pixels));
+}
+
+// decoded at once, 64 MB each
+std::counting_semaphore<camera_workers> large_images{camera_workers};
+
+// the 4K image of a tile it covers whole put into the disk cache, and the smaller one made of it where there's no standard one: that
+// one isn't asked for then
+bool store_fine(http_client &Client, tile_request const &Request, std::string &Error, stop_check const &Stop)
+{
+	std::error_code ec;
+	auto const path{cache_file(Request, true, std::format("{}.jpg", hires_pixels))};
+	auto const has_smaller{fs::exists(reduced_file(Request), ec) || standard_stored(Request)};
+	if (has_smaller && fs::exists(path, ec))
 		return true;
-	auto const png{covered < probe.rgba.size() / 4};
-	auto const path{cache_file(Request, true, std::format("{}{}", hires_pixels, png ? ".png" : ".jpg"))};
-	return fs::exists(path, ec) || fetch(Client, wms_url(Request, true, hires_pixels, png), path, data, Error, Stop);
+	std::vector<std::uint8_t> data;
+	if (!fetch(Client, wms_url(Request, true, hires_pixels, false), path, data, Error, Stop))
+		return false;
+	if (false == has_smaller)
+	{
+		image picture;
+		large_images.acquire();
+		auto const decoded{decode(data, picture, Error)};
+		while (decoded && picture.width > standard_pixels)
+			halve(picture);
+		large_images.release();
+		if (false == decoded)
+		{
+			// damaged: downloaded again the next time
+			fs::remove(path, ec);
+			return false;
+		}
+		write_file(reduced_file(Request), encode(picture, false));
+	}
+	if (fs::exists(path, ec) && (has_smaller || fs::exists(reduced_file(Request), ec)))
+		return true;
+	Error = editor_download::not_written;
+	return false;
+}
+
+// the files of a tile the settings ask for put into the disk cache, downloaded where missing: where the 4K product covers the tile
+// whole that one alone, elsewhere the standard one, with the 4K one over the part it covers. false on failure
+bool prefetch_tile(http_client &Client, tile_request const &Request, std::string &Error, stop_check const &Stop)
+{
+	auto const covered{Request.hires ? probe_hires(Client, Request, Error, Stop) : hires_cover::none};
+	if (false == covered.has_value())
+		return false;
+	if (*covered == hires_cover::whole)
+		return store_fine(Client, Request, Error, Stop);
+	if (false == standard_stored(Request))
+	{
+		if (image standard; !load_standard(Client, Request, standard, Error, Stop))
+			return false;
+		if (false == standard_stored(Request))
+		{
+			Error = editor_download::not_written;
+			return false;
+		}
+	}
+	if (*covered == hires_cover::none)
+		return true;
+	std::error_code ec;
+	std::vector<std::uint8_t> data;
+	auto const path{cache_file(Request, true, std::format("{}.png", hires_pixels))};
+	return fs::exists(path, ec) || fetch(Client, wms_url(Request, true, hires_pixels, true), path, data, Error, Stop);
+}
+
+// the image of the standard size of a tile whose 4K one is wanted too, made of that one; Out left empty where the 4K product doesn't
+// cover it whole, or there's a standard one on the disk already: the standard one is to be shown then. false on failure
+bool load_reduced(http_client &Client, tile_request const &Request, image &Out, std::string &Error, stop_check const &Stop)
+{
+	std::vector<std::uint8_t> data;
+	if (read_file(reduced_file(Request), data) && decode(data, Out, Error))
+		return true;
+	Out = image{};
+	if (false == Request.fine || standard_stored(Request))
+		return true;
+	auto const covered{probe_hires(Client, Request, Error, Stop)};
+	if (false == covered.has_value())
+		return false;
+	if (*covered != hires_cover::whole)
+		return true;
+	return store_fine(Client, Request, Error, Stop) && read_file(reduced_file(Request), data) && decode(data, Out, Error);
+}
+
+// of the tiles, all of one block, the ones whose standard image is to be downloaded: not those the 4K product covers whole
+std::vector<tile_request> prefetch_missing(http_client &Client, std::vector<tile_request> const &Tiles, stop_check const &Stop)
+{
+	std::error_code ec;
+	std::string ignored;
+	std::vector<tile_request> unknown;
+	if (Tiles.front().hires)
+		std::ranges::copy_if(Tiles, std::back_inserter(unknown), [&ec](tile_request const &Tile) { return false == fs::exists(probe_file(Tile), ec); });
+	if (unknown.size() > 1)
+		prefetch_probes(Client, unknown, ignored, Stop);
+	std::vector<tile_request> result;
+	for (auto const &tile : Tiles)
+	{
+		if (standard_stored(tile))
+			continue;
+		// one whose probe didn't come is left to be told on its own
+		if (tile.hires && false == fs::exists(probe_file(tile), ec))
+			continue;
+		if (auto const covered{tile.hires ? probe_hires(Client, tile, ignored, Stop) : hires_cover::none}; false == covered.has_value() || *covered == hires_cover::whole)
+			continue;
+		result.push_back(tile);
+	}
+	return result;
 }
 
 // the holes of the image, transparent, filled from the standard imagery
@@ -386,29 +601,6 @@ void fill_holes(image &Out, image const &Standard)
 				pixel[c] = static_cast<std::uint8_t>((pixel[c] * alpha + source[c] * (255u - alpha) + 127u) / 255u);
 			pixel[3] = 255;
 		}
-}
-
-// the high-resolution product covers only parts of the country; a tiny transparent png tells whether this tile is covered
-enum class hires_cover
-{
-	none,
-	part,
-	whole
-};
-
-std::optional<hires_cover> probe_hires(http_client &Client, tile_request const &Request, std::string &Error, stop_check const &Stop)
-{
-	std::vector<std::uint8_t> data;
-	image probe;
-	if (!fetch(Client, wms_url(Request, true, probe_pixels, true), cache_file(Request, true, "probe.png"), data, Error, Stop) || !decode(data, probe, Error))
-		return std::nullopt;
-	std::size_t covered{0};
-	for (std::size_t i = 3; i < probe.rgba.size(); i += 4)
-		covered += probe.rgba[i] != 0 ? 1 : 0;
-	using enum hires_cover;
-	if (covered == probe.rgba.size() / 4)
-		return whole;
-	return covered > 0 ? part : none;
 }
 
 // the high-resolution image of a tile covered by it, wholly or in a part
@@ -450,7 +642,9 @@ bool load_polish(http_client &Client, tile_request const &Request, image &Out, b
 		// not covered at all: fall back to the standard imagery
 	}
 
-	if (!load_standard(Client, Request, Out, Error, Stop))
+	if (Request.hires && Request.level < hires_pixels && false == load_reduced(Client, Request, Out, Error, Stop))
+		return false;
+	if (Out.width == 0 && !load_standard(Client, Request, Out, Error, Stop))
 		return false;
 	if (is_blank(Out))
 	{
@@ -955,7 +1149,6 @@ void editor_orthophoto::enabled(bool State)
 	if (State == m_enabled)
 		return;
 	m_enabled = State;
-	restart_prefetch();
 	if (m_enabled)
 	{
 		start_workers();
@@ -1021,6 +1214,14 @@ void editor_orthophoto::area(std::vector<glm::dvec2> Polygon)
 	restart_prefetch();
 }
 
+void editor_orthophoto::area_download(bool const On)
+{
+	if (On == m_area_download)
+		return;
+	m_area_download = On;
+	restart_prefetch();
+}
+
 void editor_orthophoto::area_paused(bool const Paused)
 {
 	{
@@ -1033,37 +1234,22 @@ void editor_orthophoto::area_paused(bool const Paused)
 void editor_orthophoto::restart_prefetch()
 {
 	std::vector<tile_key> keys;
-	// a service of the user's is asked for no tile ahead, nor a map layer of the foreign sources (its tiles aren't on the grid of the area)
-	if (m_enabled && can_download() && m_config.service.empty() && m_config.layer.empty())
+	// a service of the user's is asked for no tile ahead. The photos of the area come also while a map layer is shown in their place
+	if (m_area_download && can_download() && m_config.service.empty())
 		keys.assign(m_area_tiles.begin(), m_area_tiles.end());
-	int const centrex{m_camera_tile.first};
-	int const centrey{m_camera_tile.second};
-	auto const distance = [&](tile_key const &Key) {
-		auto const dx{static_cast<long long>(Key.first) - centrex};
-		auto const dy{static_cast<long long>(Key.second) - centrey};
-		return dx * dx + dy * dy;
-	};
-	std::ranges::sort(keys, [&](tile_key const &A, tile_key const &B) { return distance(A) < distance(B); });
 	{
 		std::scoped_lock lock(m_mutex);
-		source const now{m_config.year, m_config.hires, m_config.layer, m_tile, m_config.service, m_config.layers};
-		// the area grown, the photos the same: the tiles which failed keep their tries, and the ones waiting for the next one go on
-		// waiting, not asked for again all at once. Cleared, every growth started the backoff over, offline over and over
-		std::map<tile_key, std::pair<int, double>> kept;
-		if (now == m_prefetch_source)
-			std::ranges::copy_if(m_prefetch_retry, std::inserter(kept, kept.end()), [area = std::set<tile_key>(keys.begin(), keys.end())](auto const &Retry) { return area.contains(Retry.first); });
-		m_prefetch_failed.clear();
-		for (auto const &[key, retry] : kept)
-			if (retry.second != std::numeric_limits<double>::max())
-				m_prefetch_failed.insert(key);
-		std::erase_if(keys, [this](tile_key const &Key) { return m_prefetch_failed.contains(Key); });
-		m_prefetch = std::move(keys);
-		m_prefetch_next = 0;
-		m_prefetch_retry = std::move(kept);
-		m_prefetch_cached.clear();
-		m_prefetch_source = now;
-		++m_prefetch_generation;
+		source const wanted{m_config.year, m_config.hires, {}, tile_size, {}, {}};
+		// the area grown, the photos the same: the tiles which failed go on waiting for their next try. Asked for anew, every growth
+		// started the waiting over, offline over and over
+		if (wanted == m_prefetch_source)
+			m_prefetch.resize(keys);
+		else
+			m_prefetch.set(keys);
+		m_prefetch_source = wanted;
 	}
+	if (false == keys.empty())
+		start_workers();
 	m_wakeup.notify_all();
 }
 
@@ -1154,6 +1340,12 @@ void editor_orthophoto::clear_cache()
 	}
 	std::error_code ec;
 	fs::remove_all(cache_root(), ec);
+	// none of the area is there any more
+	{
+		std::scoped_lock lock(m_mutex);
+		m_prefetch.set({});
+	}
+	restart_prefetch();
 }
 
 void editor_orthophoto::retry_failed()
@@ -1166,40 +1358,8 @@ void editor_orthophoto::retry_failed()
 	// the tiles of the area which failed taken again
 	{
 		std::scoped_lock lock(m_mutex);
-		drop_fetched();
-		for (auto const &key : m_prefetch_failed)
-			m_prefetch.push_back(key);
-		m_prefetch_failed.clear();
-		m_prefetch_retry.clear();
+		m_prefetch.retry();
 		m_last_error.clear();
-	}
-	m_wakeup.notify_all();
-}
-
-// the tiles of the area fetched already go from the queue, so it doesn't grow by each retry; the lock is held
-void editor_orthophoto::drop_fetched()
-{
-	m_prefetch.erase(m_prefetch.begin(), m_prefetch.begin() + static_cast<std::ptrdiff_t>(m_prefetch_next));
-	m_prefetch_next = 0;
-}
-
-// the tiles of the area which failed, tried again once their time comes
-void editor_orthophoto::retry_area(double const Now)
-{
-	{
-		std::scoped_lock lock(m_mutex);
-		bool again{false};
-		for (auto &[key, retry] : m_prefetch_retry)
-		{
-			if (retry.second > Now || m_prefetch_failed.erase(key) == 0)
-				continue;
-			drop_fetched();
-			m_prefetch.push_back(key);
-			retry.second = std::numeric_limits<double>::max();
-			again = true;
-		}
-		if (false == again)
-			return;
 	}
 	m_wakeup.notify_all();
 }
@@ -1213,9 +1373,11 @@ std::vector<std::pair<glm::dvec2, glm::dvec2>> editor_orthophoto::failed() const
 	for (auto const &[key, t] : m_tiles)
 		if (t.failures > 0 && t.level == 0 && false == t.empty)
 			keys.insert(key);
+	// the photos of the area aren't those of a map layer shown in their place
+	if (m_config.layer.empty())
 	{
 		std::scoped_lock lock(m_mutex);
-		keys.insert(m_prefetch_failed.begin(), m_prefetch_failed.end());
+		std::ranges::copy(m_prefetch.failed(), std::inserter(keys, keys.end()));
 	}
 	for (auto const &key : keys)
 	{
@@ -1228,7 +1390,8 @@ std::vector<std::pair<glm::dvec2, glm::dvec2>> editor_orthophoto::failed() const
 std::string editor_orthophoto::last_failure() const
 {
 	std::scoped_lock lock(m_mutex);
-	return m_last_error.empty() ? std::string{} : photo_rules::failure_reason(m_last_error);
+	auto const error{m_last_error.empty() ? m_prefetch.state(steady_seconds()).error : m_last_error};
+	return error.empty() ? std::string{} : photo_rules::failure_reason(error);
 }
 
 editor_orthophoto::statistics editor_orthophoto::stats() const
@@ -1240,8 +1403,7 @@ editor_orthophoto::statistics editor_orthophoto::stats() const
 	out.stale = m_stale;
 	{
 		std::scoped_lock lock(m_mutex);
-		out.area_cached = static_cast<int>(m_prefetch_cached.size());
-		out.area_failed = static_cast<int>(m_prefetch_failed.size());
+		out.area = m_prefetch.state(steady_seconds());
 		out.area_paused = m_prefetch_paused;
 	}
 	auto const count = [&](tile const &t) {
@@ -1344,11 +1506,18 @@ void editor_orthophoto::schedule(tile_key const &Key, tile &Tile, int Level, std
 	{
 		std::scoped_lock lock(m_mutex);
 		std::erase_if(m_queue, [&Key](job const &Job) { return Job.key == Key; });
-		m_queue.emplace_back(Key, Level, Alpha, source{m_config.year, m_config.hires || m_zoom_hires, m_config.layer, m_tile, m_config.service, m_config.layers}, m_generation.load());
+		m_queue.emplace_back(Key, Level, Alpha, source{m_config.year, m_config.hires || m_zoom_hires, m_config.layer, m_tile, m_config.service, m_config.layers}, m_generation.load(), wants_fine(Key));
 	}
 	Tile.requested = Level;
 	Tile.requested_alpha = Alpha;
 	m_wakeup.notify_one();
+}
+
+bool editor_orthophoto::wants_fine(tile_key const &Key) const
+{
+	if (false == m_config.hires || false == m_config.layer.empty())
+		return false;
+	return camera_distance(Key) <= 1 || (m_area_download && m_area_tiles.contains(Key));
 }
 
 std::uint8_t editor_orthophoto::texture_alpha() const
@@ -1438,19 +1607,19 @@ std::vector<std::pair<glm::dvec2, glm::dvec2>> editor_orthophoto::waiting() cons
 	return result;
 }
 
-std::vector<editor_orthophoto::area_square> editor_orthophoto::area_squares() const
+std::vector<editor_orthophoto::area_square> editor_orthophoto::area_failed() const
 {
-	std::vector<area_square> result;
-	std::scoped_lock lock(m_mutex);
-	for (auto const &key : m_area_tiles)
+	std::vector<tile_key> failed;
 	{
-		glm::dvec2 const corner = tile_corner(key);
-		int state{0};
-		if (m_prefetch_cached.contains(key))
-			state = 1;
-		else if (m_prefetch_failed.contains(key))
-			state = 2;
-		result.emplace_back(corner - glm::dvec2{tile_size}, corner, state);
+		std::scoped_lock lock(m_mutex);
+		failed = m_prefetch.failed();
+	}
+	std::vector<area_square> result;
+	for (auto const &[ix, iy] : failed)
+	{
+		// the north-western corner, of the tiles of the photos whatever the layer shown
+		auto const corner{to_world({ix * tile_size, (iy + 1) * tile_size})};
+		result.emplace_back(corner - glm::dvec2{tile_size}, corner);
 	}
 	return result;
 }
@@ -2030,17 +2199,17 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 	// finished work first
 	take_results(now);
 
-	if (!m_enabled)
-		return;
-
+	// the download of the area goes by the camera also while the layer isn't shown
 	tile_key const centre = camera_tile(Camera);
-	if (centre != m_camera_tile)
+	m_camera_tile = centre;
 	{
-		m_camera_tile = centre;
+		auto const at{to_puwg({Camera.x, Camera.z}) / tile_size};
 		std::scoped_lock lock(m_mutex);
 		m_focus = centre;
+		m_area_focus = {static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.y))};
 	}
-	retry_area(now);
+	if (!m_enabled)
+		return;
 	int const radius = m_config.radius;
 	settle_alpha(now);
 	evict_tiles();
@@ -2094,62 +2263,90 @@ std::deque<editor_orthophoto::job>::iterator editor_orthophoto::nearest_job()
 	return best;
 }
 
-// waits for a job: a tile around the camera, or one of the area to put into the disk cache where none of these waits.
+// under m_mutex
+bool editor_orthophoto::area_ready() const
+{
+	return false == m_prefetch_paused && m_prefetch_workers < area_workers && m_prefetch.ready(steady_seconds());
+}
+
+// waits for a job: a tile around the camera, or some of the area to put into the disk cache where none of these waits.
 // false: the end of the work
-bool editor_orthophoto::next_job(job &Current, std::optional<prefetch_job> &Prefetch)
+bool editor_orthophoto::next_job(job &Current, editor_download::ticket &Area, source &AreaSource)
 {
 	std::unique_lock lock(m_mutex);
-	auto const prefetching = [this]() { return false == m_prefetch_paused && m_prefetch_next < m_prefetch.size(); };
-	m_wakeup.wait(lock, [this, &prefetching]() { return m_stop.load() || nearest_job() != m_queue.end() || prefetching(); });
-	if (m_stop)
-		return false;
-	if (auto const best{nearest_job()}; best != m_queue.end())
+	Area.squares.clear();
+	while (false == m_stop.load())
 	{
-		Current = *best;
-		m_queue.erase(best);
-		m_urgent.erase(Current.key);
-		m_running.insert(Current.key);
-		if (Current.level >= hires_pixels)
-			++m_running_hires;
+		if (auto const best{nearest_job()}; best != m_queue.end())
+		{
+			Current = *best;
+			m_queue.erase(best);
+			m_urgent.erase(Current.key);
+			m_running.insert(Current.key);
+			if (Current.level >= hires_pixels)
+				++m_running_hires;
+			return true;
+		}
+		if (area_ready())
+			Area = m_prefetch.take(m_area_focus, area_block, steady_seconds());
+		if (false == Area.squares.empty())
+		{
+			AreaSource = m_prefetch_source;
+			++m_prefetch_workers;
+			return true;
+		}
+		// looked at every second also with nobody waking it: the tiles of the area which failed come up again with time
+		m_wakeup.wait_for(lock, std::chrono::seconds(1));
 	}
-	else
-		Prefetch = prefetch_job{m_prefetch[m_prefetch_next++], m_prefetch_source, m_prefetch_generation};
-	return true;
+	return false;
 }
 
-void editor_orthophoto::prefetch(editor_http::client &Client, prefetch_job const &Job, std::function<bool()> const &Stopping)
+void editor_orthophoto::fetch_area(http_client &Client, editor_download::ticket const &Ticket, source const &Source)
 {
+	// given up as soon as another area is drawn, or none is to be downloaded any more
+	stop_check const stop = [this, &Ticket]() {
+		if (m_stop.load())
+			return true;
+		std::scoped_lock lock{m_mutex};
+		return Ticket.generation != m_prefetch.generation();
+	};
+	std::vector<tile_request> tiles;
+	for (auto const &[ix, iy] : Ticket.squares)
+		tiles.push_back({.ix = ix, .iy = iy, .year = Source.year, .hires = Source.hires, .fine = Source.hires});
 	std::string error;
-	tile_request const request{Job.key.first, Job.key.second, standard_pixels, Job.src.year, Job.src.hires};
-	auto const ok{prefetch_tile(Client, request, error, Stopping)};
-	if (m_stop)
-		return;
-	// a tile failing again and again, offline say, is logged the first time: each retry logged, the log grew by the whole area every 5 min
-	if (false == area_answered(Job, ok, error) && !ok)
-		ErrorLog(std::format("Editor orthophoto: tile {}_{} of the download area failed: {}", Job.key.second, Job.key.first, error));
-}
-
-// notes what came of a tile of the area; returns whether it had failed before
-bool editor_orthophoto::area_answered(prefetch_job const &Job, bool const Ok, std::string const &Error)
-{
-	std::scoped_lock lock(m_mutex);
-	if (Job.generation != m_prefetch_generation)
-		return false;
-	if (Ok)
+	// what one request brings for all of them first: which of them the 4K product covers, and the standard images of the others. A
+	// probe which doesn't come this way is asked for with its tile
+	auto const missing{prefetch_missing(Client, tiles, stop)};
+	auto const report = [this, &Ticket, &error](tile_request const &Tile, bool const Ok) {
+		std::scoped_lock lock{m_mutex};
+		m_prefetch.report(Ticket, {Tile.ix, Tile.iy}, Ok ? editor_download::outcome::stored : editor_download::outcome::failed, steady_seconds(), error);
+	};
+	auto const request_failed = [this, &Ticket]() {
+		std::scoped_lock lock{m_mutex};
+		m_prefetch.request_failed(Ticket, steady_seconds());
+	};
+	if (missing.size() > 1 && false == prefetch_block(Client, missing, error, stop))
 	{
-		m_prefetch_cached.insert(Job.key);
-		m_prefetch_retry.erase(Job.key);
-		return false;
+		if (stop())
+			return;
+		ErrorLog(std::format("Editor orthophoto: tiles from {}_{} of the download area failed: {}", missing.front().iy, missing.front().ix, error));
+		for (auto const &tile : missing)
+			report(tile, false);
+		request_failed();
+		std::erase_if(tiles, [&missing](tile_request const &Tile) { return std::ranges::any_of(missing, [&Tile](tile_request const &Other) { return Other.ix == Tile.ix && Other.iy == Tile.iy; }); });
 	}
-	// tried again later and later, up to 5 min apart, never given up
-	m_prefetch_failed.insert(Job.key);
-	auto &[tries, at]{m_prefetch_retry[Job.key]};
-	auto const again{tries > 0};
-	++tries;
-	at = steady_seconds() + photo_rules::retry_delay(tries);
-	if (Error != "cancelled")
-		m_last_error = Error;
-	return again;
+	for (auto const &tile : tiles)
+	{
+		error.clear();
+		auto const ok{prefetch_tile(Client, tile, error, stop)};
+		if (stop())
+			return;
+		report(tile, ok);
+		if (ok)
+			continue;
+		ErrorLog(std::format("Editor orthophoto: tile {}_{} of the download area failed: {}", tile.iy, tile.ix, error));
+		request_failed();
+	}
 }
 
 void editor_orthophoto::load(editor_http::client &Client, job const &Current, std::function<bool()> const &Stopping)
@@ -2162,7 +2359,7 @@ void editor_orthophoto::load(editor_http::client &Client, job const &Current, st
 
 	image picture;
 	std::string error;
-	tile_request const request{Current.key.first, Current.key.second, Current.level, Current.src.year, Current.src.hires, Current.src.layer, Current.src.tile};
+	tile_request const request{Current.key.first, Current.key.second, Current.level, Current.src.year, Current.src.hires, Current.src.layer, Current.src.tile, Current.fine};
 	// a job of the same tile queued since: the tile wants another image now
 	stop_check const superseded = [this, &Current]() {
 		std::scoped_lock lock(m_mutex);
@@ -2195,33 +2392,41 @@ void editor_orthophoto::load(editor_http::client &Client, job const &Current, st
 	out.height = picture.height;
 	out.pixels = std::move(picture.rgba);
 
+	// a tile of the area which came this way needn't be downloaded for it again
+	std::error_code ec;
+	auto const photo{out.ok && Current.src.service.empty() && Current.src.layer.empty()};
+	auto const stored{photo && (Current.src.hires ? fs::exists(cache_file(request, true, std::format("{}.jpg", hires_pixels)), ec) : standard_stored(request))};
 	{
 		std::scoped_lock lock(m_mutex);
+		if (stored && Current.src.year == m_prefetch_source.year && Current.src.hires == m_prefetch_source.hires)
+			m_prefetch.found(Current.key);
 		m_done.push_back(std::move(out));
 		m_running.erase(Current.key);
 		if (Current.level >= hires_pixels)
 			--m_running_hires;
 	}
-	// a job of the same tile may have waited for this one
-	m_wakeup.notify_all();
 }
 
 void editor_orthophoto::worker()
 {
 	stbi_set_flip_vertically_on_load_thread(0); // the texture loader flips globally; tiles keep the north edge in the first row
-	http_client client;
+	http_client client{editor_http::geoportal_answer};
 	stop_check const stopping = [this]() { return m_stop.load(); };
-
-	while (true)
+	job current;
+	editor_download::ticket area;
+	source areasource;
+	while (next_job(current, area, areasource))
 	{
-		job current;
-		std::optional<prefetch_job> area;
-		if (false == next_job(current, area))
-			return;
-		if (area.has_value())
-			prefetch(client, *area, stopping);
-		else
+		if (area.squares.empty())
 			load(client, current, stopping);
+		else
+		{
+			fetch_area(client, area, areasource);
+			std::scoped_lock lock(m_mutex);
+			--m_prefetch_workers;
+		}
+		// a job of the same tile may have waited for this one
+		m_wakeup.notify_all();
 	}
 }
 

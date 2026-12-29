@@ -460,7 +460,7 @@ void ui::scenerywizard_panel::render_range_told() const
 		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
 	if (squareKilometres > large_range)
 		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
-	wrapped_disabled(STR("It can be changed later in the editor: View > Map and underlay > Orthophoto settings... > Download area"));
+	wrapped_disabled(STR("It can be changed later in the editor: GeoTools (F10), External data"));
 }
 
 void ui::scenerywizard_panel::render_range()

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "world/Event.h"
 #include "world/Track.h"
+#include "world/trackrunoff.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Driver.h"
 #include "utilities/Globals.h"
@@ -384,6 +385,10 @@ bool TTrackFollower::StayOnTrack( double const Distance, bool const Primary ) {
 // returns: false if there's no such track, or it takes the vehicle off the tracks
 bool TTrackFollower::ChangeTrack( double &Distance, int const End, bool const Primary ) {
 
+    if( track_run_off::last( *pCurrentTrack ) && End != 0 ) {
+        // ran away far past the end of the tracks: nothing more is made for it, the vehicle goes off the scenery
+        return false;
+    }
     auto const handover { Primary && pCurrentTrack->CheckDynamicObject( Owner ) }; // czy przemieścić pojazd na inny tor
     if( handover ) {
         // tylko główna oś przenosi pojazd do innego toru
@@ -409,6 +414,9 @@ bool TTrackFollower::ChangeTrack( double &Distance, int const End, bool const Pr
 
     // jak główna oś, to dodanie pojazdu do nowego toru
     pCurrentTrack->AddDynamicObject( Owner );
+    if( track_run_off::last( *pCurrentTrack ) ) {
+        ErrorLog( "Bad driving: " + Owner->name() + " ran away past the end of the tracks and is taken off the scenery" );
+    }
     iEventFlag = 3; // McZapkie-020602: umozliwienie uruchamiania event1,2 po zmianie toru
     iEventallFlag = 3; // McZapkie-280503: jw, dla eventall1,2
     return Owner->MyTrack != nullptr;

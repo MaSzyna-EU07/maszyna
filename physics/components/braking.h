@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
@@ -92,6 +93,18 @@ struct HoldingBrake
 	// HoldingRelease: it lets go only once the motors of the train give this many times the force the grade pulls the whole
 	// of it back with; 0 lets it go whatever they give
 	double releaseForce = 0.0;
+	// how much of their force the motors of the vehicle may give, 0 to 1, set for every vehicle of the consist from the lead one
+	// (ConsistBrakeBlending)
+	double tractionLimit = 1.0;
+
+	// that share, by how long power has been demanded: none until the delay is over, then more by the second. without a delay, or
+	// with a brake which waits for the motors (releaseForce), all of it
+	double TractionAllowed() const
+	{
+		// an EN76 has 40-50 kN of a motor car 1.0-1.5 s after the brake lets go (eu07/maszyna#576)
+		constexpr double rise{0.4}; // [1/s]
+		return releaseDelay > 0.0 && releaseForce <= 0.0 ? std::clamp((releaseTimer - releaseDelay) * rise, 0.0, 1.0) : 1.0;
+	}
 };
 
 // the spring brake: the spring of its cylinder brakes when the air leaves it (the SpringBrake section of the .fiz)
@@ -155,6 +168,8 @@ struct DriverValveSettings
 	double genericParameter2 = 0.0;
 	double overloadMaxPressure = 1.0; // the most the overcharge raises the pressure
 	double overloadPressureDecrease = 0.002; // how fast the pressure of the overcharge falls
+	double automaticOverloadPressure = 0.0; // OMPAuto: the overcharge an MHZ_K5P lets in by itself when it releases after a braking [bar]; 0: none
+	double fillRate = 0.0; // BPFillRate: how fast an MHZ_K5P raises the pressure it sets when it releases [bar/s]; 0: by the difference
 };
 
 // the brake cylinders of a vehicle and their rigging

@@ -939,7 +939,7 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 		                   {"question", ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)}},
 		                  {{"on", m_orthophoto.enabled()}, {"chosen", m_orthophoto_chosen}, {"zoom4k", m_orthophoto.zoom_hires()}, {"tracksover", m_track_lines_drawn > 0}},
 		                  tool_name(ui()->mode()),
-		                  {{"shortcuts", m_shortcuts_open}, {"settings", m_settings_open}, {"weather", m_environment_open}, {"orthophoto", m_orthophoto_window}}, std::nullopt,
+		                  {{"shortcuts", m_shortcuts_open}, {"settings", m_settings_open}, {"weather", m_environment_open}, {"orthophoto", external_data_open()}}, std::nullopt,
 		                  shown_lay_panel(), shown_switch_panel()};
 		if (m_node != nullptr)
 			shown.selected = m_node->location();

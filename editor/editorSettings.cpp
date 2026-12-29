@@ -58,6 +58,7 @@ const std::string sheets_prefix{"nmt_sheets@"};
 const std::string photos_prefix{"photo_folder@"}; // a line for each folder
 const std::string catenary_prefix{"catenary_file@"};
 const std::string offset_prefix{"nmt_offset@"};
+const std::string survey_prefix{"nmt_year@"};
 
 // settings are whitespace separated key/value pairs, so the scenery name used in the key can't contain spaces
 std::string scenery_key(std::string const &Prefix, std::string const &Scenery)
@@ -125,6 +126,18 @@ bool readOrthophoto(editorSettings::orthophoto_settings &Orthophoto, std::string
 		parse(Value, Orthophoto.lift);
 	else if (Key == "ortho_in_scene")
 		Orthophoto.in_scene = (Value == "1");
+	else
+		return false;
+	return true;
+}
+
+// Photos stays empty while the file has none
+bool readDownloads(std::optional<bool> &Photos, bool &Terrain, std::string_view const Key, std::string_view const Value)
+{
+	if (Key == "download_photos")
+		Photos = (Value == "1");
+	else if (Key == "download_terrain")
+		Terrain = (Value == "1");
 	else
 		return false;
 	return true;
@@ -420,6 +433,8 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 		if (auto const offset{readOffset(Value)})
 			m_terrain_model_offsets[Key] = *offset;
 	}
+	else if (Key.starts_with(survey_prefix))
+		m_terrain_surveys[Key] = Value;
 }
 
 void editorSettings::turn_step(float const Degrees)
@@ -443,13 +458,21 @@ bool editorSettings::load()
 
 void editorSettings::read(std::istream &Stream)
 {
+	std::optional<bool> photos;
+	std::optional<bool> shown; // the photos on or off for every scenery, as the older builds kept it
 	std::string key;
 	std::string value;
 	while (Stream >> key >> value)
 	{
+		if (key == "ortho_on")
+			shown = (value == "1");
+		if (readDownloads(photos, m_downloads.terrain, key, value))
+			continue;
 		if (bool const known{readTools(key, value) || readOrthophoto(m_orthophoto, key, value) || readTerrainModel(m_terrain_model, key, value) || readTopView(key, value) || readCamera(m_camera, key, value)}; false == known)
 			readKept(key, value);
 	}
+	// not chosen yet: whoever turned the photos off had none downloaded ahead either
+	m_downloads.photos = photos.value_or(shown.value_or(true));
 }
 
 void editorSettings::writeTools(std::ostream &Stream) const
@@ -462,6 +485,8 @@ void editorSettings::writeTools(std::ostream &Stream) const
 	Stream << "colours " << m_palette << "\n";
 	Stream << "first_steps " << (m_first_steps ? 1 : 0) << "\n";
 	Stream << "model_editing " << (m_model_editing ? 1 : 0) << "\n";
+	Stream << "download_photos " << (m_downloads.photos ? 1 : 0) << "\n";
+	Stream << "download_terrain " << (m_downloads.terrain ? 1 : 0) << "\n";
 	Stream << "terrain_offer " << (m_terrain_offer ? 1 : 0) << "\n";
 	Stream << "terrain_buried_ask " << (m_terrain_buried_ask ? 1 : 0) << "\n";
 	Stream << "track_tools_all " << (m_track_tools_more ? 1 : 0) << "\n";
@@ -497,6 +522,8 @@ void editorSettings::writeSceneries(std::ostream &Stream) const
 		Stream << scenery << " " << (on ? 1 : 0) << "\n";
 	for (auto const &[scenery, offset] : m_terrain_model_offsets)
 		Stream << scenery << " " << offset.first << ";" << (offset.second ? 1 : 0) << "\n";
+	for (auto const &[scenery, survey] : m_terrain_surveys)
+		Stream << scenery << " " << survey << "\n";
 	for (auto const &[scenery, folders] : m_photo_folders)
 		for (auto const &folder : folders)
 			Stream << scenery << " " << encoded(folder) << "\n";
@@ -596,6 +623,20 @@ void editorSettings::terrain_model_offset(std::string const &Scenery, double Off
 		m_terrain_model_offsets.erase(scenery_key(offset_prefix, Scenery));
 	else
 		m_terrain_model_offsets[scenery_key(offset_prefix, Scenery)] = {Offset, Fitted};
+}
+
+std::string editorSettings::terrain_survey(std::string const &Scenery) const
+{
+	auto const found{m_terrain_surveys.find(scenery_key(survey_prefix, Scenery))};
+	return found == m_terrain_surveys.end() ? std::string{} : found->second;
+}
+
+void editorSettings::terrain_survey(std::string const &Scenery, std::string const &Name)
+{
+	if (Name.empty())
+		m_terrain_surveys.erase(scenery_key(survey_prefix, Scenery));
+	else
+		m_terrain_surveys[scenery_key(survey_prefix, Scenery)] = Name;
 }
 
 std::vector<std::string> editorSettings::photo_folders(std::string const &Scenery) const
