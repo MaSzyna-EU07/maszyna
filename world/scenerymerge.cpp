@@ -206,9 +206,10 @@ void addLand(Side &side, glm::dvec3 const &low, glm::dvec3 const &high) {
 	constexpr double largest{2000.0};
 	if (high.x - low.x > largest || high.z - low.z > largest)
 		return;
-	for (auto x{std::floor(low.x / landCell) * landCell}; x <= high.x; x += landCell) {
-		for (auto z{std::floor(low.z / landCell) * landCell}; z <= high.z; z += landCell)
-			side.land.insert(cellKey(x, z, landCell));
+	auto const cellOf{[](double const value) { return static_cast<int>(std::floor(value / landCell)); }};
+	for (auto column{cellOf(low.x)}; column <= cellOf(high.x); ++column) {
+		for (auto row{cellOf(low.z)}; row <= cellOf(high.z); ++row)
+			side.land.insert(cellKey(column * landCell, row * landCell, landCell));
 	}
 }
 
@@ -269,7 +270,7 @@ std::size_t eachMiddle(std::array<glm::dvec3, 3> const &corners, function_ref<bo
 		for (int place = 0; place < coverCells * coverCells; ++place) {
 			auto const x{left + (place % coverCells + 0.5) * coverCell};
 			auto const z{bottom + (static_cast<int>(place / coverCells) + 0.5) * coverCell};
-			if (x < low.x || x > high.x || z < low.z || z > high.z || false == inside(x, z))
+			if (x < low.x || x > high.x || z < low.z || z > high.z || false == inside(x, z)) // NOSONAR(cpp:S2259) low and high are locals which outlive the lambda
 				continue;
 			++count;
 			if (false == visit(x, z))
@@ -505,12 +506,11 @@ private:
 };
 
 // a shape without its triangles which are whole on the land of the other: the seam overlaps by a triangle rather than showing a hole
-void leaveTriangles(Side &side, std::size_t const index, bool const first, Owners &owners, Report &report) {
+void leaveTriangles(Side &side, std::size_t const index, Record const &record, bool const first, Owners &owners, Report &report) {
 	auto &item{side.scene.items[index]};
-	auto const *record{aloneShape(item)};
 	std::vector<std::size_t> kept;
 	std::size_t all{0};
-	eachTriangle(item, *record, [&kept, &all, first, &owners](std::array<glm::dvec3, 3> const &corners, std::size_t const vertex) {
+	eachTriangle(item, record, [&kept, &all, first, &owners](std::array<glm::dvec3, 3> const &corners, std::size_t const vertex) {
 		++all;
 		if (false == owners.LostGround(first, corners))
 			kept.push_back(vertex);
@@ -522,9 +522,9 @@ void leaveTriangles(Side &side, std::size_t const index, bool const first, Owner
 		report.triangles += all;
 		return;
 	}
-	if (world_source_record::FormOf(*record)->name != "triangles")
+	if (world_source_record::FormOf(record)->name != "triangles")
 		return;
-	auto cut{*record};
+	auto cut{record};
 	auto &numbers{cut.values[FieldAt(cut, "vertices")].numbers};
 	auto const stride{world_source_scenery::ShapeVertexNumbers()};
 	std::vector<double> left;
@@ -541,8 +541,8 @@ void leaveLand(Side &side, bool const first, Owners &owners, Report &report) {
 		auto const &item{side.scene.items[index]};
 		if (false == side.Kept(index) || item.rails || item.logic || false == item.anchor.has_value())
 			continue;
-		if (aloneShape(item) != nullptr) {
-			leaveTriangles(side, index, first, owners, report);
+		if (auto const *record{aloneShape(item)}; record != nullptr) {
+			leaveTriangles(side, index, *record, first, owners, report);
 			continue;
 		}
 		if (owners.Lost(first, *item.anchor)) {
@@ -1202,12 +1202,16 @@ void addGround(Side &side, Placement const &placement) {
 			box.Add(Placed(placement, {corner.x + heightmap::chunk_size * (index % 2), 0.0, corner.y + heightmap::chunk_size * (index / 2)}));
 		// in from the edges, whose squares are those of the ground next to it
 		addLand(side, box.low + glm::dvec3{1.0}, box.high - glm::dvec3{1.0});
-		for (auto x{box.low.x + coverCell * 0.5}; x < box.high.x; x += coverCell) {
-			for (auto z{box.low.z + coverCell * 0.5}; z < box.high.z; z += coverCell) {
-				// a chunk turned doesn't fill its box
-				if (auto const own{Placed(back, {x, 0.0, z})}; heightmap::chunk_at(own.x, own.z) == key)
-					side.covered[cellKey(x, z, landCell)].set(Side::CoverPlace(x, z));
-			}
+		// the middles of the squares within the box
+		auto const middles{[](double const from, double const to) { return std::max(0, static_cast<int>(std::ceil((to - from) / coverCell - 0.5))); }};
+		auto const columns{middles(box.low.x, box.high.x)};
+		auto const rows{middles(box.low.z, box.high.z)};
+		for (int place = 0; place < columns * rows; ++place) {
+			auto const x{box.low.x + (place % columns + 0.5) * coverCell};
+			auto const z{box.low.z + (static_cast<int>(place / columns) + 0.5) * coverCell};
+			// a chunk turned doesn't fill its box
+			if (auto const own{Placed(back, {x, 0.0, z})}; heightmap::chunk_at(own.x, own.z) == key)
+				side.covered[cellKey(x, z, landCell)].set(Side::CoverPlace(x, z));
 		}
 	}
 }
@@ -1634,34 +1638,33 @@ std::string markText(world_geometry::SceneryGeoreference const &place) {
 	return std::format("//$g {} {} {}\n", place.grid == world_geometry::SceneryGrid::eu07424 ? "EU07-424" : "PUWG1992", place.east, place.north);
 }
 
+void addMaps(std::string &text, std::string const &maps) {
+	text += (text.empty() || text.ends_with('\n') ? "" : "\n") + maps + "\n";
+}
+
 // the text of the new scenario: that of the base, the maps of both in the place of its first one
 std::string scenarioText(Work const &work, Scenery const &base, std::string const &maps) {
 	auto const &scenario{work.base.scene.scenario};
 	std::string text;
 	auto placed{false};
 	Location open;
-	auto const put{[&text, &maps, &placed]() {
-		text += (text.empty() || text.ends_with('\n') ? "" : "\n") + maps + "\n";
-		placed = true;
-	}};
 	for (auto const &[piece, mapAhead] : scenario) {
 		auto const init{piece.record.has_value() && piece.record->type == world_source_scenario::first_init_tag};
 		auto const atRoot{open.origins.empty() && open.scales.empty() && open.rotation == glm::vec3{0.f}};
 		if (false == placed && ((mapAhead && atRoot) || init)) {
 			// with the first map inside a block of the scenario the maps go ahead of all of it: each of their runs has its place whole
 			if (atRoot)
-				put();
-			else {
+				addMaps(text, maps);
+			else
 				text = maps + "\n" + text;
-				placed = true;
-			}
+			placed = true;
 		}
 		if (piece.record.has_value())
 			open.Take(*piece.record, nullptr);
 		text += world_source_record::Text({piece});
 	}
 	if (false == placed)
-		put();
+		addMaps(text, maps);
 	for (auto const &piece : work.trains)
 		text += (text.ends_with('\n') ? "" : "\n") + world_source_record::Text({piece}) + "\n";
 	if (text.find("//$g") == std::string::npos)

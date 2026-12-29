@@ -593,7 +593,7 @@ void SceneryMergeWindow::drawJointSide(Frame const &frame) const
 		constexpr double length{100.0};
 		auto const rise{-length * end.outward.y / std::max(0.001, std::hypot(end.outward.x, end.outward.z))};
 		auto const place{[&middle, scale, half](double const along, double const height) {
-			return ImVec2(static_cast<float>(middle.x + along / scale), static_cast<float>(middle.y - (height - half) * steeper / scale));
+			return ImVec2(static_cast<float>(middle.x + along / scale), static_cast<float>(middle.y - (height - half) * steeper / scale)); // NOSONAR(cpp:S2259) middle is a local which outlives the lambda
 		}};
 		auto const from{place(at, end.point.y)};
 		frame.drawlist->AddLine(from, place(at + back * length, end.point.y + rise), colour, 3.0f);
