@@ -1550,11 +1550,8 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
         auto const reach { std::hypot( print.half_length, print.half_width ) };
         for( std::size_t otherplace = 0; otherplace < m_items.size(); ++otherplace ) {
             auto *other { m_items[ otherplace ] };
-            if( otherplace == place || false == other->bEnabled ) {
-                continue;
-            }
             // each pair of two off the track once
-            if( otherplace < place && other->physics->OffTrack.active() ) {
+            if( otherplace == place || false == other->bEnabled || ( otherplace < place && other->physics->OffTrack.active() ) ) {
                 continue;
             }
             // the bounding circles first
