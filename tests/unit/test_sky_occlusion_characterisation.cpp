@@ -93,9 +93,10 @@ class kept_maps final : public gfx::sky_occlusion {
 	std::string text() const {
 		std::string text;
 		std::uint64_t hash{0xcbf29ce484222325ULL};
-		for (int z = 0; z < m_side; ++z) {
-			for (int x = 0; x < m_side; ++x) {
-				auto const &texel{m_texels[static_cast<std::size_t>(z) * m_side + x]};
+		auto const side{map_side()};
+		for (int z = 0; z < side; ++z) {
+			for (int x = 0; x < side; ++x) {
+				auto const &texel{m_texels[static_cast<std::size_t>(z) * side + x]};
 				for (auto const value : texel) {
 					hash = (hash ^ std::bit_cast<std::uint32_t>(value)) * 0x100000001b3ULL;
 				}

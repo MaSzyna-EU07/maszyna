@@ -16,9 +16,10 @@ import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
-SIGN = re.compile(rb'include[\s;,]+(?:\S*?/)?we([2389])([a-c]?)[a-z0-9_]*\.inc[\s;,]+([^\r\n]*?)\bend\b', re.I)
+SIGN = re.compile(rb'include[\s;,]+(?:[^\s/]*/)*we([2389])([a-c]?)[a-z0-9_]*\.inc[\s;,]+([^\r\n]*?)\bend\b', re.I)
 TRACK = re.compile(rb'node[ \t]+\S+[ \t]+\S+[ \t]+(\S+)[ \t]+track[ \t]+(?:normal|switch)[ \t].*?endtrack', re.I | re.S)
-POINT = re.compile(rb'^[ \t]*(-?\d[\d.]*(?:e-?\d+)?)[ \t]+(-?\d[\d.]*(?:e-?\d+)?)[ \t]+(-?\d[\d.]*(?:e-?\d+)?)', re.M | re.I)
+NUMBER = rb'(-?\d[\d.]*(?:e-?\d+)?)'
+POINT = re.compile(rb'^[ \t]*' + rb'[ \t]+'.join([NUMBER] * 3), re.M | re.I)
 ENDS = {'8': '9', '2': '3'}
 VALUE = {'8': '0', '2': '60'}
 # [m] how far the end of a section is looked for, and how far aside of the track an indicator stands

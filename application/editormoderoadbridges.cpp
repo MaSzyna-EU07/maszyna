@@ -380,7 +380,7 @@ void RoadTool::bridgeFeet(road_node const &Road, road_bridge::entry &Bridge) con
 
 // makes a change of the bridges of the selected piece, one step for Ctrl+Z. Change: makes it, and tells false where it can't; the
 // terrain isn't shaped to the road then, so the ground is what it is without it
-void RoadTool::bridgesEdit(std::function<bool(std::vector<road_bridge::entry> &)> const &Change)
+void RoadTool::bridgesEdit(function_ref<bool(std::vector<road_bridge::entry> &)> const Change)
 {
 	if (false == restyleAllowed())
 		return;

@@ -117,12 +117,12 @@ void instance_cull::destroy(VkDevice Device)
 	m_output.reset();
 	m_commands.reset();
 	m_readback.destroy();
-	if (set_pool != VK_NULL_HANDLE)
+	if (m_set_pool != VK_NULL_HANDLE)
 	{
-		vkDestroyDescriptorPool(Device, set_pool, nullptr);
-		set_pool = VK_NULL_HANDLE;
+		vkDestroyDescriptorPool(Device, m_set_pool, nullptr);
+		m_set_pool = VK_NULL_HANDLE;
 	}
-	sets = {};
+	m_sets = {};
 }
 
 void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed) const

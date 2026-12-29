@@ -186,8 +186,11 @@ class sky_occlusion
 	{
 		return m_snowsurface;
 	}
-
-	int m_side{0};
+	// texels across the maps, 0 without them
+	int map_side() const
+	{
+		return m_side;
+	}
 
   private:
 	// the triangle of the gathered scenery, x and z relative to the corner of its tile, y in the world; Down: it faces down
@@ -361,6 +364,7 @@ class sky_occlusion
 	bool worker_slot_valid(glm::ivec2 const &Tile) const;
 
 	layout m_layout;
+	int m_side{0}; // map_side()
 	int m_level{0};
 	bool m_sun{true};
 	// the occlusion only around the tracks with the tunnel flag, as at the start (Global.gfx_skyvisibility_tunnels)
