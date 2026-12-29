@@ -1113,8 +1113,9 @@ TEST_CASE("driver hints: a driver isn't told to use the independent brake of an 
 	settingsKept const settings;
 	bench panel{{"elf", {definition::fiz("elf_v1/21we-a"), definition::fiz("elf_v1/21we-b"), definition::fiz("elf_v1/21we-c")}, 0, 0}};
 	auto &cab{*panel.object(0)->physics};
-	REQUIRE_FALSE(cab.IndependentBrakeActs());
 	panel.base(false);
+	cab.EIMCtrlType = 2; // which base() takes away
+	REQUIRE_FALSE(cab.IndependentBrakeActs());
 	cab.brakes.SetIndependentPosition(0.0);
 	panel.cue(driver_hint::independentbrakeapply, 0.f);
 	CHECK(panel.waiting() == 0);
