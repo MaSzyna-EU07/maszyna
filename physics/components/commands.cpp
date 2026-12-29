@@ -36,6 +36,8 @@ http://mozilla.org/MPL/2.0/.
 void physics::Vehicle::PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation)
 {
 	auto const parsed{ParseVehicleCommand(NewCommand)};
+	auto const waits{CommandIn.Command == parsed.command && CommandIn.Argument == parsed.argument && CommandIn.Value1 == NewValue1 && CommandIn.Value2 == NewValue2 &&
+	                 CommandIn.Location.X == NewLocation.X && CommandIn.Location.Y == NewLocation.Y && CommandIn.Location.Z == NewLocation.Z};
 	EndReplacedLoadExchange(parsed.command);
 	CommandIn.Command = parsed.command;
 	CommandIn.Text = NewCommand;
@@ -44,10 +46,11 @@ void physics::Vehicle::PutCommand(std::string const &NewCommand, double NewValue
 	CommandIn.Value2 = NewValue2;
 	CommandIn.Location = NewLocation;
 	// czy uruchomic tu RunInternalCommand? nie wiem
-	if (CommandIn.Command != VehicleCommand::none && CommandIn.Command != VehicleCommand::unknown)
+	if (false == waits && CommandIn.Command != VehicleCommand::none && CommandIn.Command != VehicleCommand::unknown)
 	{
 		// the commands are run by the movement, which a vehicle whose physics sleeps doesn't come to. it's awake for the 5 s of
-		// LastSwitchingTime, and on until the end of the exchange if that's what the command began (exchanging_load_by_command())
+		// LastSwitchingTime, and on until the end of the exchange if that's what the command began (exchanging_load_by_command()).
+		// the command which waits already, sent again (eventall0 of a track repeats it), had its try: the vehicle sleeps on
 		switch_physics(true, wake_cause::command);
 	}
 }

@@ -2,6 +2,8 @@
 #include "doctest.h"
 #include "vehicle.h"
 
+#include "utilities/Globals.h"
+
 // characterisation of the loads of vehicles besides the loading by commands (test_commands.cpp): the load
 // assigned to a vehicle (AssignLoad), with the pantographs of an electric vehicle set up by the "pantstate"
 // load of a scenario, and the steps of loading and unloading (LoadingDone)
@@ -207,6 +209,10 @@ TEST_CASE("loads: a command wakes a wagon whose physics sleeps, for as long as t
 		wagon.run(60.0);
 		CHECK(wagon->LoadAmount() == doctest::Approx(20.0 * wagon->LoadSpeed).epsilon(0.01));
 		CHECK_FALSE(wagon->PhysicActivation());
+
+		// done, so the same command again is another one
+		wagon->PutCommand("Load=coal", 1.0, 0, wagon->Loc());
+		CHECK(wagon->PhysicActivation());
 	}
 	SUBCASE("a loading which can't begin, away from its place, doesn't keep it awake") {
 		wagon->PutCommand("Load=coal", 20.0, 5.0, TLocation{100.0, 0.0, 0.0});
@@ -214,6 +220,13 @@ TEST_CASE("loads: a command wakes a wagon whose physics sleeps, for as long as t
 		wagon.run(60.0);
 		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK_FALSE(wagon->PhysicActivation());
+
+		// sent again, it's the one which waits already
+		wagon->PutCommand("Load=coal", 20.0, 5.0, TLocation{100.0, 0.0, 0.0});
+		CHECK_FALSE(wagon->PhysicActivation());
+		// for another place it's a new one
+		wagon->PutCommand("Load=coal", 20.0, 5.0, wagon->Loc());
+		CHECK(wagon->PhysicActivation());
 	}
 	SUBCASE("a text which is no command of a vehicle leaves it asleep") {
 		wagon->PutCommand("Nothing_known", 1.0, 0, wagon->Loc());
