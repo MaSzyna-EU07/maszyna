@@ -826,7 +826,7 @@ std::optional<std::uint64_t> Noted(std::string const &file) {
 	return found->second.front();
 }
 
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *const definitionRead, bool const text) {
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, function_ref<std::string(std::string const &)> const path, std::string &bytes, Definition *const definitionRead, bool const text) {
 	if (false == name.starts_with(sceneryFolder))
 		return false;
 	std::uint64_t definition{0};

@@ -48,16 +48,16 @@ namespace {
 // the run ended, when it couldn't be removed
 bool removeFoundBinaryTerrain()
 {
-	auto const file{FileOnDisk(scene::region_file_name(Global.SceneryFile))};
+	std::filesystem::path const file{FileOnDisk(scene::region_file_name(Global.SceneryFile))};
 	std::error_code error;
 	auto const removed{std::filesystem::remove(file, error)};
 	if (error)
 	{
-		simulation::test().finish(simulation::test_result::error, std::format("the binary terrain file {} couldn't be removed: {}", file, error.message()));
+		simulation::test().finish(simulation::test_result::error, std::format("the binary terrain file {} couldn't be removed: {}", file.string(), error.message()));
 		return false;
 	}
 	if (removed)
-		WriteLog(std::format("Binary terrain file removed, the run writes its own (--build-caches without --keep-binary-terrain): \"{}\"", file));
+		WriteLog(std::format("Binary terrain file removed, the run writes its own (--build-caches without --keep-binary-terrain): \"{}\"", file.string()));
 	return true;
 }
 

@@ -198,8 +198,10 @@ std::vector<glm::dvec2> PlacesAlong(std::vector<glm::dvec2> const &Line, double 
 	places.reserve(count);
 	auto const even{length / static_cast<double>(count)};
 	double passed{0.0};
-	for (std::size_t i = 1; i < Line.size() && places.size() < count; ++i)
+	for (std::size_t i = 1; i < Line.size(); ++i)
 	{
+		if (places.size() == count)
+			break;
 		auto const piece{glm::distance(Line[i - 1], Line[i])};
 		auto next{(static_cast<double>(places.size()) + 0.5) * even};
 		while (places.size() < count && next <= passed + piece)

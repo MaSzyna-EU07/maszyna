@@ -181,10 +181,12 @@ std::optional<std::string> putAside(fs::path const &file)
 		return std::nullopt;
 	auto aside{file};
 	aside += ".old";
-	for (int number = 2; fs::exists(aside, fault); ++number)
+	int number{2};
+	while (fs::exists(aside, fault))
 	{
 		aside = file;
 		aside += std::format(".old{}", number);
+		++number;
 	}
 	fs::rename(file, aside, fault);
 	return static_cast<bool>(fault) ? std::optional{"can't rename " + file.string()} : std::nullopt;
