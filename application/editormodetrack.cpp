@@ -136,6 +136,7 @@ void editor_mode::select_track(scene::basic_node *Node)
 	ui()->set_node(m_node);
 	if (ui()->mode() != nodebank_panel::TRACK)
 		return;
+	m_external_open = false;
 	m_track_window_open = true;
 	m_track_mode_notice.clear();
 	if (track_plan_tab() && plan_tab_for(track) != m_track_tab)
@@ -504,6 +505,7 @@ std::array<editor_mode::track_mode, 15> const &editor_mode::track_modes()
 void editor_mode::show_track_tab(track_tab const Wanted)
 {
 	auto const Tab{Wanted == track_tab::straights || Wanted == track_tab::route ? plan_tab_for(selected_track()) : Wanted};
+	m_external_open = false;
 	m_track_window_open = true;
 	m_roadtool.window = false;
 	if (Tab == m_track_tab)

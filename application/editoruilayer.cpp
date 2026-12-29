@@ -730,7 +730,7 @@ void editor_ui::render_tool_options()
 		return;
 	ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
-	auto const active{m_workspace == workspace::terrain || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::external || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
 	// a change of the mode brings the window forward, in case it shares its dock with another one
 	auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)};
 	if (shown != m_toolmode)
@@ -765,6 +765,8 @@ void editor_ui::render_tool_options()
 			name = STR_C("Roads");
 		else if (active == workspace::terrain)
 			name = STR_C("Terrain");
+		else if (active == workspace::external)
+			name = STR_C("External data");
 		ImGui::SeparatorText(name);
 		if (active != workspace::none)
 		{

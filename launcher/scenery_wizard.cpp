@@ -384,7 +384,7 @@ void ui::scenerywizard_panel::render_range()
 		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
 	if (size > large_range)
 		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
-	wrapped_disabled(STR("It can be changed later in the editor: Map > Orthophoto settings... > Download area"));
+	wrapped_disabled(STR("It can be changed later in the editor: External data (F6)"));
 }
 
 bool ui::scenerywizard_panel::create_scenery()

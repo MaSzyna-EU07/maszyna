@@ -584,7 +584,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_nmt_pending() const;
 	// the download area: a polygon drawn on the map, the boundary of what the orthophoto and the terrain model download in the
 	// background, none of them asking for anything outside it (application/editormodenmt.cpp)
-	void area_start();
+	// Anew: from no corners, else the ones of the area there is are taken up to be moved
+	void area_start(bool const Anew);
+	// why the area being drawn can't be taken as it is; empty: it can
+	std::string area_problem() const;
 	// Keep: the area drawn taken, else the one before stays
 	void area_finish(bool const Keep);
 	// a press of the left button while drawing: a point added, or the one under the cursor taken to drag, Shift: removed
@@ -593,9 +596,51 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// a point of the area (x, z) where it's drawn: over the map of the top view, on the ground in the 3d view
 	glm::dvec3 area_point(glm::dvec2 const &Point) const;
 	void draw_download_area() const;
-	void render_download_area_ui(editor_orthophoto::statistics const &Stats);
-	// the download area a square of the side, km, around the camera
-	void area_square(int const Side);
+	// external data (application/editormodeexternaldata.cpp): where the scenery lies, the download area, what's downloaded by itself
+	// and what holds it
+	struct download_report
+	{
+		editor_download::condition condition;
+		editor_download::progress progress;
+	};
+	download_report photos_download() const;
+	download_report terrain_download() const;
+	bool scenery_placed() const;
+	void open_external_data();
+	// the same, to pick the place of the scenery on the map again
+	void change_place();
+	// what's downloaded in the background as the settings and the area have it now, each frame
+	void update_downloads();
+	// how far the downloads got on the button of the field of work, seen in all of them
+	void draw_download_mark(ImVec2 const &Low, ImVec2 const &High, bool const Hovered, char const *Tooltip) const;
+	void render_external_data();
+	void render_external_place();
+	void render_external_area();
+	void render_area_drawing();
+	// the map the area is drawn on, the one the wizard of a new scenery has
+	void render_area_map();
+	void render_external_photos();
+	bool render_photo_year(editor_orthophoto::config &Config);
+	// one bar and one sentence for both downloads
+	void render_external_state();
+	// of what's to be downloaded, 0..1; none: nothing is
+	std::optional<float> downloaded(editor_download::progress const &Photos, editor_download::progress const &Terrain) const;
+	float terrain_fraction(editor_download::progress const &Progress) const;
+	// what a beginner has no need of, folded away
+	void render_external_more();
+	void render_exact_place();
+	void render_external_terrain();
+	// the years the terrain model can be had of, the one used, and its sheets on the view
+	void render_terrain_years();
+	void render_terrain_year_state();
+	void choose_terrain_year(std::string const &Name);
+	void update_terrain_years();
+	// the terrain there is already made anew of the model chosen, the chunks changed by hand only when asked for
+	void render_terrain_remake();
+	void terrain_remake_look();
+	void terrain_remake_start();
+	std::string terrain_origin_text() const;
+	void draw_terrain_sheets() const;
 	// the chunk of the terrain (x, z) touches the area, or there's none
 	bool in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High) const;
 	// over the 3d view while the terrain panel isn't seen
@@ -801,6 +846,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<editor_terrain *> active_terrains() const;
 	// samples the selected model instance's geometry into the chunks of the terrain it covers, then removes it
 	void capture_terrain();
+	bool m_external_open{false};      // the external data are the field of work, chosen in the toolbar
 	bool m_terrain_open{false};       // the terrain is the field of work, chosen in the toolbar
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool
 	float m_terrain_baseheight{0.0f}; // height of chunks made where there's no ground
@@ -860,16 +906,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
 	void render_open_scenery_popup();
-	// the settings of the orthophoto, among the base layers in the layers window: asked to be opened there, the frame they were last
-	// drawn open in
-	bool m_orthophoto_window{false};
 	// the user turned the orthophoto on or off, or the scenery keeps it so: the terrain model made, or the area drawn, leaves it as it
 	// is then, it turns it on only where nobody chose
 	bool m_orthophoto_chosen{false};
 	// the user turns the orthophoto on or off: kept with the editor, for every scenery
 	void choose_orthophoto(bool const On);
-	int m_orthophoto_frame{-10};
-	bool orthophoto_settings_open() const;
 	// view menu: the top view, the lanes of the roads, the structure gauge, the environment
 	void render_view_menu();
 	// View > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
@@ -942,8 +983,29 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<glm::dvec2> points;
 		int dragged{-1};
 	} m_area_drawing;
+	editor_map m_area_map;
+	// the years of the terrain model: the index of the sheets read for the area, what it gave, the year chosen for the scenery and
+	// the one pointed at in the list, whose sheets are shown
+	struct terrain_years
+	{
+		editor_sheets::index index;
+		std::vector<glm::dvec2> area;
+		std::vector<editor_sheets::survey> surveys;
+		bool taken{true}; // what the index gave is in the surveys
+		std::string chosen;
+		std::string scenery;
+		int pointed{-1};
+	} m_terrain_years;
+	struct terrain_remake
+	{
+		std::vector<heightmap::chunk_key> keys; // of the area, looked at a few a frame
+		std::size_t next{0};
+		std::vector<heightmap::chunk_key> plain; // as the model made them
+		std::vector<heightmap::chunk_key> by_hand; // changed since, or nobody knows
+		bool all{false};
+	} m_terrain_remake;
 	std::vector<glm::dvec2> m_nmt_prefetched; // the download area the terrain model was given
-	bool m_area_paused{false}; // the download of the area held by the button; out of the editor it's held anyway
+	bool m_area_paused{false}; // the download of the area held by the selftest; out of the editor it's held anyway
 	// the terrain made around the camera within the area: the chunks there, nearest first, the next one looked at, when the next one
 	// may be made, those made (or left: the model has no data there, or the chunk is outside the region) since the scenery opened
 	struct area_terrain
@@ -956,6 +1018,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::size_t made{0};
 		std::size_t square_made{0}; // of them, in the square around the camera now
 		bool refit{false};     // chunks made since the photos were last laid onto the ground
+		bool passed_over{false}; // a chunk was left as its model didn't come in time: looked at again after a while
 		double waiting{-1.0};  // since when the next chunk waits for its model; -1: it doesn't
 		std::string held{"-"}; // what held it last, as logged; empty: nothing
 		double took{0.0};      // s the chunks of the square around the camera took, all and the longest
@@ -963,7 +1026,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::set<heightmap::chunk_key> empty;
 		std::optional<bool> run_only; // the selftest turned it on or off for its run, the setting left as it is
 	} m_area_terrain;
-	int m_area_square{0};      // km, the side of the square around the camera waiting for its yes in place of the area there is
 	bool m_outside_area_closed{false}; // the note of the camera outside the area closed; open again once it's back inside
 	int m_empty_hint_frame{-10};       // the frame the panel of the empty scenery was last drawn in
 	glm::dvec2 m_orthophoto_origin_edit{0.0};    // origin being typed in (northing, easting); applied when editing ends
@@ -1059,13 +1121,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_toolbar();
 	// an edit mode of the node bank as the field of work, from the toolbar or its key (1-5)
 	void choose_edit_mode(nodebank_panel::edit_mode const Mode);
-	// fields of work of the editor, in the row above the toolbar: the models around, the tracks, the roads, the terrain
+	// fields of work of the editor, in the row above the toolbar: the models around, the tracks, the roads, the terrain,
+	// what's downloaded from the internet
 	enum class work_area
 	{
 		surroundings,
 		tracks,
 		roads,
-		terrain
+		terrain,
+		external
 	};
 	work_area current_work_area() const;
 	void choose_work_area(work_area const Area);

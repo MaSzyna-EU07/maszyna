@@ -608,7 +608,7 @@ void editor_mode::render_switch_designer()
 		if (designer.picking)
 			designer.clicks.clear();
 	}
-	item_tooltip("Measures a switch off the orthophoto: click its points in the view, in the top view (O) they're best seen. The orthophoto is turned on in the layers");
+	item_tooltip("Measures a switch off the orthophoto: click its points in the view, in the top view (O) they're best seen. The photos are turned on with ~");
 	if (designer.clicks.size() >= 3)
 	{
 		ImGui::Checkbox(STR_C("Show on the view"), &designer.on_view);
@@ -628,8 +628,8 @@ void editor_mode::render_switch_designer()
 		ImGui::TextDisabled("%s", STR_C("Backspace: back, Esc: stop"));
 		if (false == m_orthophoto.enabled())
 		{
-			if (ImGui::SmallButton(STR_C("Orthophoto...")))
-				m_orthophoto_window = true;
+			if (ImGui::SmallButton(STR_C("Show the orthophoto")))
+				choose_orthophoto(true);
 			item_tooltip("The photo to click the switch off isn't turned on");
 		}
 		if (ImGui::SmallButton(STR_C("Back")) && false == designer.clicks.empty())

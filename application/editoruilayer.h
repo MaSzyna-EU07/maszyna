@@ -141,6 +141,7 @@ class editor_ui : public ui_layer
 		none,
 		roads,
 		terrain,
+		external,
 		count_
 	};
 	void set_workspace(workspace const Workspace)

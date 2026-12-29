@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -23,6 +24,10 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include <glm/glm.hpp>
+
+#include "editor/editorDownload.hpp"
+#include "editor/editorHttp.hpp"
+#include "editor/editorSheets.hpp"
 
 // heights of the ground from the digital terrain model of GUGiK (NMT, the WCS service of geoportal.gov.pl): squares of the
 // EPSG:2180 grid fetched in the background at 1 m, kept on the disk and sampled in the coordinates of the scenery. the
@@ -60,18 +65,28 @@ class editor_nmt
 	void clear();
 	// whether this build can fetch from the service at all
 	static bool can_download();
-	// the squares touching the polygon of PUWG 1992 (easting, northing) put into the disk cache in the background, while no
-	// square is asked for; none of them kept in the memory. Empty: none
+	// the squares touching the polygon of PUWG 1992 (easting, northing) put into the disk cache in the background, many with one
+	// request, the ones nearest to the focus first; none of them kept in the memory. Empty: none, what's being fetched is given up
 	void prefetch(std::vector<glm::dvec2> const &Polygon);
 	void prefetch_paused(bool const Paused);
-	// of the squares of the polygon: in the disk cache, all of them, failed
-	struct prefetch_state
+	void prefetch_focus(glm::dvec2 const &Puwg);
+	// the squares which failed asked for again at once, rather than after a while
+	void prefetch_retry();
+	// the sheets of one year taken instead of the model of the service, which fills only what they don't cover. Name: of the
+	// survey, empty: the service alone; without the Survey, not found in the index yet, only the squares on the disk are given.
+	// The squares in the memory are dropped, the heights in EVRF2007 brought down to those of the service
+	void survey(std::string const &Name, std::shared_ptr<editor_sheets::survey const> const &Survey);
+	enum class sheet_state
 	{
-		int cached{0};
-		int total{0};
-		int failed{0};
+		waiting,
+		running,
+		stored
 	};
-	prefetch_state prefetched() const;
+	// the ground at the points of the scenery (x, z) is the model of the service, all of it higher or lower by the same: nobody shaped
+	// it since. By the squares on the disk only; none: they aren't there
+	std::optional<bool> service_ground(std::vector<glm::dvec3> const &Points) const;
+	std::map<std::string, sheet_state> sheets() const; // by the names of their files
+	editor_download::progress prefetched() const;
 
 	// side of a square of the grid, m
 	static double constexpr square_size{500.0};
@@ -94,9 +109,36 @@ class editor_nmt
 
 	key key_of(double const East, double const North) const;
 	void work();
-	// Yielded given: a square of the download area, its download broken off as soon as a square is asked for (the terrain under the
-	// track laid), and true then
-	std::shared_ptr<square const> fetch(key const &Key, std::string &Error, bool *Yielded = nullptr);
+	// waits for something to do: a square asked for, else squares of the download area; false once the workers are to end
+	bool next(key &Square, editor_download::ticket &Area);
+	std::shared_ptr<square const> fetch(editor_http::client &Client, key const &Key, editor_http::stop_check const &Stop);
+	std::shared_ptr<square const> fetch_service(editor_http::client &Client, key const &Key, editor_http::stop_check const &Stop);
+	// the survey chosen, and the count of the choices: what's fetched for the one before isn't kept
+	struct model
+	{
+		std::string name;
+		std::shared_ptr<editor_sheets::survey const> survey;
+		std::uint32_t count{0};
+	};
+	std::shared_ptr<square const> fetch_survey(editor_http::client &Client, model const &Model, key const &Key, editor_http::stop_check const &Stop);
+	// a sheet from the disk, else downloaded; the last few kept in the memory. null: it didn't come
+	std::shared_ptr<editor_sheets::grid const> sheet(editor_http::client &Client, editor_sheets::sheet const &Sheet, std::string &Error, editor_http::stop_check const &Stop);
+	std::filesystem::path stored_file(model const &Model, key const &Key) const;
+	void note_sheet(std::string const &File, sheet_state const State);
+	// the squares of the download area into the disk cache
+	void fetch_area(editor_http::client &Client, editor_download::ticket const &Ticket);
+	void fetch_area_square(editor_http::client &Client, editor_download::ticket const &Ticket, key const &Key, editor_http::stop_check const &Stop);
+	// a few squares side by side fetched with one request and cut into the files each has on its own
+	enum class block
+	{
+		stored,
+		failed,
+		outside // a part of it lies outside of the model
+	};
+	block fetch_block(editor_http::client &Client, std::vector<key> const &Squares, std::string &Error, editor_http::stop_check const &Stop);
+	// the model over a rectangle of the grid, m
+	bool download(editor_http::client &Client, glm::ivec2 const &Corner, glm::ivec2 const &Size, std::vector<std::uint8_t> &Data, std::string &Error, editor_http::stop_check const &Stop);
+	std::string coverage(editor_http::client &Client, editor_http::stop_check const &Stop);
 
 	mutable std::mutex m_mutex;
 	std::condition_variable m_wake;
@@ -104,17 +146,18 @@ class editor_nmt
 	std::deque<key> m_queue;
 	std::set<key> m_queued;
 	std::map<key, std::shared_ptr<square const>> m_squares;
+	model m_model;
+	std::map<std::string, sheet_state> m_sheets;
+	std::map<std::string, std::shared_ptr<std::mutex>> m_sheet_locks; // a sheet is downloaded and read by one worker
+	std::deque<std::pair<std::string, std::shared_ptr<editor_sheets::grid const>>> m_grids;
 	std::string m_coverage; // the name of the model in the service, read from its capabilities once
 	double m_north{0.0};
 	double m_east{0.0};
 	bool m_stop{false};
 	// the squares of the download area for the disk cache
-	std::vector<key> m_prefetch;
-	std::size_t m_prefetch_next{0};
-	std::deque<key> m_prefetch_again; // broken off for a square asked for, taken up before the next ones
-	std::set<key> m_prefetch_cached;
-	std::set<key> m_prefetch_failed;
-	std::uint32_t m_prefetch_generation{0};
+	editor_download::queue m_area;
+	key m_area_focus{0, 0};
+	int m_area_workers{0}; // the workers on them now
 	bool m_prefetch_paused{false};
 	void start_workers(); // under the lock
 	std::filesystem::path file_of(key const &Key) const; // in the disk cache

@@ -39,6 +39,7 @@ std::uint32_t constexpr tag_heights{fourcc('H', 'G', 'H', 'T')};
 std::uint32_t constexpr tag_base{fourcc('H', 'B', 'A', 'S')};
 std::uint32_t constexpr tag_paint{fourcc('S', 'P', 'L', 'T')};
 std::uint32_t constexpr tag_adjust{fourcc('H', 'A', 'D', 'J')};
+std::uint32_t constexpr tag_origin{fourcc('O', 'R', 'G', 'N')};
 
 std::uint32_t constexpr pack_magic{fourcc('T', 'C', 'H', '1')};
 std::uint32_t constexpr pack_version{1};
@@ -882,6 +883,15 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 			adjust = &slice;
 		else if (slice.tag == tag_paint)
 			paint = &slice;
+		else if (slice.tag == tag_origin)
+		{
+			// of no use to the terrain itself: a damaged one is as good as none
+			if (std::vector<std::uint8_t> data; load(slice, data) && false == data.empty())
+			{
+				chunk->by_hand = data.front() != 0;
+				chunk->origin.assign(data.begin() + 1, data.end());
+			}
+		}
 		// slices of unknown kinds are left for newer versions of the simulator
 	}
 	if (false == header || heights == nullptr || chunk->cells <= 0 || chunk->cells > 4096)
@@ -969,6 +979,12 @@ bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_
 		}
 		if (chunk->paint > 0 && chunk->layer_count() > 1)
 			add(table, tag_paint, chunk->weights);
+		if (chunk->by_hand || false == chunk->origin.empty())
+		{
+			data.assign(1, chunk->by_hand ? 1 : 0);
+			data.insert(data.end(), chunk->origin.begin(), chunk->origin.end());
+			add(table, tag_origin, data);
+		}
 	}
 
 	std::vector<std::uint8_t> file;

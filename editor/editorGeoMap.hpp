@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cstdint>
 #include <future>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,16 @@ class editor_map
 		m_outline = std::move(Points);
 		m_outline_closed = Closed;
 	}
+	// the points of an open outline can be dragged, and taken out with Shift and a click; without it a drag moves the map from them too
+	void corners(bool const Moving) { m_corners = Moving; }
+	struct corner_change
+	{
+		std::size_t index{0};
+		glm::dvec2 to{0.0};
+		bool removed{false};
+	};
+	// what the last render did to a point: the outline is the caller's, to be given changed
+	std::optional<corner_change> const &changed() const { return m_corner_change; }
 	// a line written at the bottom of the map, a word of what a click does there; empty: none
 	void hint(std::string Text) { m_hint = std::move(Text); }
 
@@ -99,5 +110,9 @@ class editor_map
 	glm::vec2 m_size{0.f}; // of the last render
 	std::vector<glm::dvec2> m_outline;
 	bool m_outline_closed{false};
+	bool m_corners{false};
+	bool m_shift{false};
+	std::optional<std::size_t> m_grabbed; // the point of the outline under the button pressed
+	std::optional<corner_change> m_corner_change;
 	std::string m_hint;
 };

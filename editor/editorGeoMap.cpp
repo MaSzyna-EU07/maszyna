@@ -207,6 +207,7 @@ bool editor_map::render(glm::vec2 const &Size)
 {
 	upload();
 	m_size = Size;
+	m_corner_change.reset();
 	auto const origin{ImGui::GetCursorScreenPos()};
 	if (false == m_fitted)
 	{
@@ -235,12 +236,31 @@ bool editor_map::render(glm::vec2 const &Size)
 	{
 		m_pressed = mouse;
 		m_dragging = false;
+		m_shift = false;
+		m_grabbed.reset();
+		auto best{100.f}; // 10 pixels
+		for (std::size_t i = 0; m_corners && false == m_outline_closed && i < m_outline.size(); ++i)
+		{
+			auto const at{to_screen(m_outline[i])};
+			if (auto const away{(at.x - mouse.x) * (at.x - mouse.x) + (at.y - mouse.y) * (at.y - mouse.y)}; away < best)
+			{
+				best = away;
+				m_grabbed = i;
+			}
+		}
 	}
 	if (active)
 	{
+		// held at any time of the click: it may be let go a moment before the button
+		m_shift = m_shift || io.KeyShift;
 		if (glm::length(mouse - m_pressed) > 4.f)
 			m_dragging = true;
-		if (m_dragging && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f))
+		if (m_dragging && m_grabbed.has_value() && *m_grabbed < m_outline.size())
+		{
+			m_corner_change = corner_change{*m_grabbed, to_world(mouse), false};
+			m_outline[*m_grabbed] = m_corner_change->to;
+		}
+		else if (m_dragging && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f))
 		{
 			m_centre.x -= io.MouseDelta.x * m_scale;
 			m_centre.y += io.MouseDelta.y * m_scale;
@@ -248,7 +268,10 @@ bool editor_map::render(glm::vec2 const &Size)
 			m_changed = seconds();
 		}
 	}
-	auto const clicked{ImGui::IsItemDeactivated() && false == m_dragging};
+	auto const released{ImGui::IsItemDeactivated() && false == m_dragging};
+	if (released && m_grabbed.has_value() && (m_shift || io.KeyShift))
+		m_corner_change = corner_change{*m_grabbed, {}, true};
+	auto const clicked{released && false == m_grabbed.has_value()};
 	if (clicked)
 	{
 		m_clicked = to_world(mouse);
@@ -272,9 +295,11 @@ bool editor_map::render(glm::vec2 const &Size)
 			points.push_back(to_screen(point));
 		auto const edge{IM_COL32(0, 120, 215, 255)};
 		auto const closed{m_outline_closed && points.size() >= 3};
-		if (closed)
+		// with corners which can be moved the area is seen whole as it's drawn
+		auto const whole{closed || (m_corners && points.size() >= 3)};
+		if (whole)
 			drawlist->AddConcavePolyFilled(points.data(), static_cast<int>(points.size()), IM_COL32(0, 120, 215, 50));
-		drawlist->AddPolyline(points.data(), static_cast<int>(points.size()), edge, closed ? ImDrawFlags_Closed : ImDrawFlags_None, 2.5f);
+		drawlist->AddPolyline(points.data(), static_cast<int>(points.size()), edge, whole ? ImDrawFlags_Closed : ImDrawFlags_None, 2.5f);
 		if (false == m_outline_closed)
 		{
 			for (auto const &point : points)

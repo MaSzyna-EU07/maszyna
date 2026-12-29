@@ -58,6 +58,8 @@ glm::dvec2 pack_corner(pack_key const &Key);
 // name of the file of specified pack
 std::string pack_file_name(pack_key const &Key);
 
+char constexpr origin_service[]{"service"};
+
 struct chunk_data
 {
 	chunk_key key{0, 0};
@@ -69,6 +71,10 @@ struct chunk_data
 	std::vector<float> adjust;
 	int paint{0}; // paint samples along a side, less one. 0: the chunk is covered with its first layer alone
 	std::array<std::uint16_t, max_chunk_layers> layers; // indices of the materials in the terrain palette, no_layer for unused
+	// where the ground came from: the year of the terrain model it was made of (editor_sheets::survey::name), origin_service for the
+	// model of no year; empty: not known, as of the terrain made before it was kept. By_hand: its shape was changed since
+	std::string origin;
+	bool by_hand{false};
 	std::vector<std::uint8_t> weights; // planar, (paint + 1)^2 per used layer, rows like the heights; weights of a sample add up to 255
 
 	chunk_data() { layers.fill(no_layer); }
@@ -205,6 +211,7 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 //          1: float32), then the values
 //   'HBAS' heights before the modifiers, as 'HGHT'
 //   'HADJ' touch-ups over the modifiers, as 'HGHT' (only with 'HBAS'; older versions skip it and keep the heights)
+//   'ORGN' where the ground came from: uint8 changed by hand, then the name (only where known; older versions skip it)
 //   'SPLT' paint weights: uint8 per sample per used layer, planar
 class pack_file
 {

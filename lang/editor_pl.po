@@ -1914,17 +1914,8 @@ msgstr "Postaw tu pojazd"
 msgid "Map"
 msgstr "Mapa"
 
-msgid "Orthophoto"
-msgstr "Ortofotomapa"
-
-msgid "Orthophoto settings..."
-msgstr "Ustawienia ortofotomapy..."
-
 msgid "Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"
 msgstr "Zdjęcia lotnicze z geoportal.gov.pl pod scenerią, ułożone według punktu odniesienia scenerii"
-
-msgid "in the scenery file: Y (easting) %.0f m, X (northing) %.0f m"
-msgstr "w pliku scenerii: Y (wschód) %.0f m, X (północ) %.0f m"
 
 msgid "Use it"
 msgstr "Użyj"
@@ -3177,20 +3168,11 @@ msgstr "Wysokość bazowa (m)"
 msgid "Show orthophoto (geoportal.gov.pl)"
 msgstr "Pokaż ortofotomapę (geoportal.gov.pl)"
 
-msgid "Scenery origin (0,0,0) in PUWG 1992 / EPSG:2180"
-msgstr "Punkt odniesienia scenerii (0,0,0) w układzie PUWG 1992 / EPSG:2180"
-
 msgid "X (northing, m)"
 msgstr "X (północ, m)"
 
 msgid "Y (easting, m)"
 msgstr "Y (wschód, m)"
-
-msgid "Enter the origin of this scenery first"
-msgstr "Najpierw podaj punkt odniesienia tej scenerii"
-
-msgid "Camera at X %.1f  Y %.1f"
-msgstr "Kamera w X %.1f  Y %.1f"
 
 msgid "Distance (tiles)"
 msgstr "Zasięg (kafle)"
@@ -3246,12 +3228,6 @@ msgstr "W scenie krycie jest częścią tekstur: kafle są ponownie wczytywane z
 msgid "Newest"
 msgstr "Najnowsze"
 
-msgid "4K tiles where available"
-msgstr "Użyj kafli 4K, gdzie są"
-
-msgid "4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\nAreas it doesn't cover use the standard imagery. Each 4K tile takes ~85 MB of video memory."
-msgstr "Kafle 4096 px (~6 cm/px) z ortofotomapy wysokiej rozdzielczości, dla kafli wokół kamery.\nTam, gdzie jej nie ma, zwykłe zdjęcia. Każdy kafel 4K zajmuje ~85 MB pamięci karty."
-
 msgid "Tiles: %d shown, %d loading, %d failed"
 msgstr "Kafle: wyświetlane %d, wczytywane %d, nieudane %d"
 
@@ -3266,12 +3242,6 @@ msgstr "Pamięć podręczna: %s"
 
 msgid "Clear cache"
 msgstr "Wyczyść pamięć podręczną"
-
-msgid "Deletes downloaded tiles from disk. They are fetched again around the camera."
-msgstr "Usuwa pobrane kafle z dysku. Wokół kamery pobierają się od nowa"
-
-msgid "Imagery: GUGiK, geoportal.gov.pl"
-msgstr "Zdjęcia: GUGiK, geoportal.gov.pl"
 
 msgid "Put all instances of the selected model on the ground"
 msgstr "Postaw na ziemi wszystkie kopie zaznaczonego modelu"
@@ -3941,9 +3911,6 @@ msgstr "Tory i rozjazdy, sygnalizatory, kilometraż i słupki przy torze, kontro
 
 msgid "Roads and junctions, level crossings, the points where the traffic comes and goes"
 msgstr "Drogi i skrzyżowania, przejazdy, punkty pojawiania się i znikania ruchu"
-
-msgid "Heightmap terrain: chunks, sculpting, painting, water, orthophoto"
-msgstr "Teren z mapy wysokości: kafle, rzeźbienie, malowanie, woda, ortofotomapa"
 
 msgid "LMB picks the models, as in the surroundings"
 msgstr "LPM zaznacza modele, jak w dziale Otoczenie"
@@ -6054,14 +6021,8 @@ msgstr "Torowisko i skarpy"
 msgid "Height offset (m)"
 msgstr "Przesunięcie wysokości (m)"
 
-msgid "Terrain model: GUGiK, geoportal.gov.pl"
-msgstr "Dane terenu: GUGiK, geoportal.gov.pl"
-
 msgid "The tracks lie %+.2f m against the terrain model (%zu places, they differ by %.2f m around it)"
 msgstr "Tory leżą %+.2f m względem NMT (%zu miejsc, rozrzut %.2f m)"
-
-msgid "Terrain model (NMT)"
-msgstr "Prawdziwy teren z map (NMT)"
 
 msgid "No tracks to fit the terrain model to: its heights are taken as they are"
 msgstr "Brak torów do dopasowania: wysokości NMT bez przesunięcia"
@@ -6072,23 +6033,14 @@ msgstr "Pobieranie NMT pod torami..."
 msgid "The terrain model has no data under the tracks: is the scenery placed where it is?"
 msgstr "NMT nie ma danych pod torami: czy położenie scenerii jest dobre?"
 
-msgid ". That's far too much: the place of the scenery is likely wrong, check the orthophoto"
-msgstr ". To za dużo: położenie scenerii jest pewnie złe, sprawdź ortofotomapę"
-
 msgid "There's terrain there already"
 msgstr "Tam już jest teren"
 
 msgid "Terrain for the new scenery###nmtoffer"
 msgstr "Teren dla nowej scenerii###nmtoffer"
 
-msgid "The scenery has no terrain yet. Load the terrain model and the aerial photos around here? The tracks laid then go along the real ground."
-msgstr "Sceneria nie ma jeszcze terenu. Wczytać prawdziwy teren i zdjęcia lotnicze wokół tego miejsca? Tory układane potem pójdą po nim"
-
 msgid "Where is it? PUWG 1992 of this point, X to the north and Y to the east, as geoportal.gov.pl gives them:"
 msgstr "Gdzie to jest? Współrzędne PUWG 1992 tego miejsca, X na północ i Y na wschód, jak podaje geoportal.gov.pl:"
-
-msgid "Load the terrain"
-msgstr "Wczytaj teren"
 
 msgid "Without terrain"
 msgstr "Bez terenu"
@@ -6621,9 +6573,6 @@ msgstr "Del"
 msgid "none"
 msgstr "brak"
 
-msgid "Location"
-msgstr "Położenie"
-
 msgid "N %.0f, E %.0f"
 msgstr "X %.0f, Y %.0f"
 
@@ -6717,14 +6666,8 @@ msgstr "Przesunięty lub zmieniony tor z formacją pociąga ją za sobą; wyłą
 msgid "All the tracks of the scenery"
 msgstr "Wszystkie tory scenerii"
 
-msgid "A chunk there is already is never made anew"
-msgstr "Teren już wczytany zostaje bez zmian"
-
 msgid "Tracks and terrain"
 msgstr "Tory i teren"
-
-msgid "First the place of the scenery on the map: F5 Terrain, Terrain model (NMT), step 1"
-msgstr "Najpierw położenie scenerii na mapie: F5 Teren, Prawdziwy teren z map (NMT), krok 1"
 
 msgid "All the tracks go down or up onto the terrain model, which is loaded along them by itself"
 msgstr "Wszystkie tory układają się na prawdziwym terenie, który wczyta się sam wzdłuż nich"
@@ -6740,12 +6683,6 @@ msgstr "Tory zostają na swojej wysokości, a teren podnosi się albo obniża do
 
 msgid "The terrain to some of the tracks only: select them (F3), Terrain in the inspector"
 msgstr "Teren tylko pod wybrane tory: zaznacz je (F3), w Inspektorze sekcja Teren"
-
-msgid "Terrain of the model right away while laying"
-msgstr "Wczytuj teren na bieżąco podczas układania"
-
-msgid "Where the terrain of the scenery ends, the terrain model is made under the tracks as they're laid, around the cursor from the first point placed; the chunks there are stay as they are. Off, it's made only when asked for"
-msgstr "Tam, gdzie kończy się teren scenerii, teren z NMT powstaje pod układanymi torami, wokół kursora od pierwszego postawionego punktu; istniejące kafle zostają bez zmian. Wyłączone: teren powstaje tylko na żądanie"
 
 msgid "Height offset of the model"
 msgstr "Przesuń cały teren w górę lub w dół"
@@ -7032,9 +6969,6 @@ msgstr "Zastosuj: tory przyjmą nowe wysokości"
 msgid "Terrain from the terrain model"
 msgstr "Prawdziwy teren"
 
-msgid "Opens Terrain; the real ground (the terrain model) is in its panel"
-msgstr "Otwiera dział Teren; prawdziwy teren (model terenu) jest w jego panelu"
-
 msgid "Open Terrain (F5)"
 msgstr "Otwórz dział Teren (F5)"
 
@@ -7320,14 +7254,8 @@ msgstr "pochylenie"
 msgid "cant"
 msgstr "przechyłka"
 
-msgid "The terrain model and the aerial photos of geoportal.gov.pl around here; the tracks go along the real ground"
-msgstr "Model terenu i zdjęcia lotnicze z geoportal.gov.pl wokół tego miejsca; tory pójdą po prawdziwym terenie"
-
 msgid "Type where the scenery lies first"
 msgstr "Najpierw wpisz, gdzie leży sceneria"
-
-msgid "The tracks lie on the flat plane at the height 0; the terrain can be loaded later in Terrain (F5)"
-msgstr "Tory leżą na płaszczyźnie na wysokości 0; teren możesz wczytać później w dziale Teren (F5)"
 
 msgid "The scenery has no tracks yet"
 msgstr "Sceneria nie ma jeszcze torów"
@@ -9183,14 +9111,8 @@ msgstr "Wczytuje wokół kamery numeryczny model terenu (NMT), czyli prawdziwą 
 msgid "Load along the tracks"
 msgstr "Wczytaj wzdłuż torów"
 
-msgid "Load around the camera"
-msgstr "Wczytaj wokół kamery"
-
 msgid "Loads the terrain model as it is along the tracks, with the height offset above; the tracks stay where they are"
 msgstr "Wczytuje NMT bez zmian wzdłuż torów, z przesunięciem wysokości z pola wyżej; tory zostają na miejscu"
-
-msgid "Loads the terrain model as it is around the camera, with the height offset above; the tracks stay where they are"
-msgstr "Wczytuje NMT bez zmian wokół kamery, z przesunięciem wysokości z pola wyżej; tory zostają na miejscu"
 
 msgid "The tracks lie %+.2f m against the terrain model (%zu place, they differ by %.2f m around it)"
 msgid_plural "The tracks lie %+.2f m against the terrain model (%zu places, they differ by %.2f m around it)"
@@ -9530,9 +9452,6 @@ msgstr "Zamknij symulator"
 
 msgid "Shift+LMB box"
 msgstr "Shift+LPM ramka"
-
-msgid "Point spacing, restoring the terrain, orthophoto settings"
-msgstr "Odstęp punktów, przywracanie terenu, ustawienia ortofotomapy"
 
 msgid "Restore terrain"
 msgstr "Przywracanie terenu"
@@ -9963,9 +9882,6 @@ msgstr "Wyłączone: widok z góry rysuje szyny i podkłady bez podsypki, widać
 msgid "off the terrain model"
 msgstr "odstaje od NMT"
 
-msgid ", the terrain model left out: the scenery isn't placed on the map (the orthophoto settings)"
-msgstr ", bez NMT: sceneria nie jest umieszczona na mapie (ustawienia ortofotomapy)"
-
 msgid ", %d paths off the terrain model"
 msgstr ", odstające od NMT: %d"
 
@@ -10097,27 +10013,6 @@ msgstr "Teren zrobiony wcześniej zostaje bez zmian"
 
 msgid "The scenery is here"
 msgstr "Sceneria jest tutaj"
-
-msgid "X %.0f, Y %.0f in PUWG 1992, the coordinates of the Polish maps; the place is shared with the orthophoto"
-msgstr "X %.0f, Y %.0f w PUWG 1992, układzie polskich map; to samo położenie ma ortofotomapa"
-
-msgid "Area"
-msgstr "Obszar"
-
-msgid "A square of 500 m around the camera"
-msgstr "Kwadrat 500 m wokół kamery"
-
-msgid "A square of 1 km around the camera"
-msgstr "Kwadrat 1 km wokół kamery"
-
-msgid "A square of 2 km around the camera"
-msgstr "Kwadrat 2 km wokół kamery"
-
-msgid "The squares of the model the service didn't give are asked for again; it happens by itself every 15 s too"
-msgstr "Ponownie prosi serwis o brakujące fragmenty NMT; samo dzieje się to też co 15 s"
-
-msgid "Pick where the scenery lies first"
-msgstr "Najpierw wskaż, gdzie leży sceneria"
 
 msgid "The scenery has no terrain yet"
 msgstr "Sceneria nie ma jeszcze terenu"
@@ -12176,15 +12071,6 @@ msgstr "Zmień wielkość łuku łączącego Ctrl+kółkiem"
 msgid "In a new, empty scenery the first L asks whether you want the real ground of the place or a flat plane"
 msgstr "W nowej, pustej scenerii pierwsze L pyta, czy chcesz prawdziwy teren tego miejsca, czy płaską powierzchnię"
 
-msgid "Step 1, Location: show where the scenery is, with a click on the map or by typing the place"
-msgstr "Krok 1, Położenie: pokaż, gdzie leży sceneria, klikając na mapie albo wpisując miejsce"
-
-msgid "Step 2, before there are tracks: Load around the camera brings the ground of that spot from geoportal.gov.pl"
-msgstr "Krok 2, zanim są tory: Wczytaj wokół kamery pobiera teren tego miejsca z geoportal.gov.pl"
-
-msgid "Step 2, once there are tracks: Tracks onto the terrain puts the tracks not fitted yet onto the real ground; Terrain under the tracks brings the ground up or down to them; The terrain of the model only loads the ground along them and leaves the tracks alone"
-msgstr "Krok 2, gdy są już tory: Tory na teren kładzie na prawdziwy teren tory jeszcze niedopasowane; Teren pod tory podnosi albo obniża teren do torów; Sam teren z NMT wczytuje teren wzdłuż torów i ich nie rusza"
-
 msgid "Takes the changes back"
 msgstr "Cofa zmiany"
 
@@ -12248,47 +12134,17 @@ msgstr "Wierzchołek %zu: krzywa przejściowa między łukiem przylegającego to
 msgid "Download area"
 msgstr "Obszar pobierania"
 
-msgid "A polygon drawn on the map: what the settings ask for inside it, the orthophoto and the terrain model,\ngoes to the disk cache in the background, and nothing outside it is downloaded, also around the camera"
-msgstr "Wielokąt narysowany na mapie: to, co wybrano w ustawieniach, ortofotomapa i model terenu, pobiera się w nim w tle\ndo pamięci podręcznej na dysku, a poza nim nic się nie pobiera, także wokół kamery"
-
-msgid "Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\na point dragged moves, Shift+click removes it"
-msgstr "Klikaj na mapie punkty obszaru. Enter go zamyka, Backspace cofa ostatni punkt, Esc rezygnuje;\nprzeciągnięty punkt się przesuwa, Shift+klik go usuwa"
-
-msgid "%zu points"
-msgstr "punktów: %zu"
-
-msgid "Draw on the map"
-msgstr "Narysuj na mapie"
-
 msgid "Draw again"
 msgstr "Narysuj od nowa"
 
 msgid "none: the tiles around the camera, wherever it is"
 msgstr "brak: kafle wokół kamery, gdziekolwiek jest"
 
-msgid "Area: %d of %d tiles in the cache, %d failed"
-msgstr "Obszar: %d z %d kafli w pamięci podręcznej, nieudanych %d"
-
 msgid "Resume"
 msgstr "Wznów"
 
 msgid "Pause"
 msgstr "Wstrzymaj"
-
-msgid "Terrain model: %d of %d squares in the cache, %d failed"
-msgstr "Model terenu: %d z %d kwadratów w pamięci podręcznej, nieudanych %d"
-
-msgid "The terrain of the scenery around the camera"
-msgstr "Teren scenerii wokół kamery"
-
-msgid "Makes the terrain from the terrain model within the area, around the camera wherever it goes,\na chunk at a time while the editor is idle. The terrain there is already isn't touched.\nThe chunks made wait in memory until the scenery is saved (Ctrl+S)."
-msgstr "Robi teren z NMT w obszarze, wokół kamery, gdziekolwiek pojedzie,\npo jednym kaflu, kiedy edytor nic nie robi. Teren, który już jest, zostaje nietknięty.\nZrobione kafle czekają w pamięci na zapis scenerii (Ctrl+S)."
-
-msgid "%zu chunk made"
-msgid_plural "%zu chunks made"
-msgstr[0] "%zu kafel zrobiony"
-msgstr[1] "%zu kafle zrobione"
-msgstr[2] "%zu kafli zrobionych"
 
 msgid "Tab while laying: an arc, then a straight"
 msgstr "Tab przy kładzeniu: łuk, potem prosta"
@@ -12563,9 +12419,6 @@ msgstr "Warunki usługi:"
 msgid "Down"
 msgstr "W dół"
 
-msgid "Orthophoto (geoportal.gov.pl)"
-msgstr "Zdjęcia lotnicze (geoportal.gov.pl)"
-
 msgid "Add a WMS layer"
 msgstr "Dodaj warstwę WMS"
 
@@ -12704,10 +12557,6 @@ msgstr "Ta sceneria jest jeszcze pusta"
 
 msgid "Click Laying on the toolbar or press L, then click the points of the track"
 msgstr "Kliknij Układanie na pasku narzędzi albo naciśnij L, a potem klikaj punkty toru"
-
-# the lesson of the radius of the curves at the bends
-msgid "There is no ground under the mouse: the track will lie flat at height 0. Real ground: F5"
-msgstr "Pod myszą nie ma terenu: tor położy się płasko na wysokości 0. Prawdziwy teren: F5"
 
 msgid "R %.0f m: %s"
 msgstr "R %.0f m: %s"
@@ -12883,9 +12732,6 @@ msgstr "Przerwij klikanie"
 msgid "Click off the view..."
 msgstr "Wyklikaj z widoku..."
 
-msgid "Measures a switch off the orthophoto: click its points in the view, in the top view (O) they're best seen. The orthophoto is turned on in the layers"
-msgstr "Mierzy rozjazd z ortofoto: klikaj jego punkty w widoku, najlepiej widać z góry (O). Ortofoto włączasz w warstwach"
-
 msgid "1. The start of the switch"
 msgstr "1. Początek rozjazdu"
 
@@ -12981,9 +12827,6 @@ msgstr "Koniec toru zwrotnego leży %+.2f m wzdłuż toru zasadniczego od jego k
 
 msgid "Backspace: back, Esc: stop"
 msgstr "Backspace: cofnij, Esc: przerwij"
-
-msgid "Orthophoto..."
-msgstr "Ortofoto..."
 
 msgid "The photo to click the switch off isn't turned on"
 msgstr "Zdjęcie, z którego wyklikujesz rozjazd, nie jest włączone"
@@ -14144,32 +13987,8 @@ msgstr "Środek scenerii leży poza obszarem: pod nim nie będzie zdjęć"
 msgid "A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."
 msgstr "Duży obszar: pobieranie potrwa długo i zajmie dużo miejsca na dysku. Idzie w tle, w tym czasie można pracować w edytorze."
 
-msgid "It can be changed later in the editor: Map > Orthophoto settings... > Download area"
-msgstr "Zasięg można później zmienić w edytorze: Mapa > Ustawienia ortofotomapy... > Obszar pobierania"
 
 
-msgid "Draw the range again"
-msgstr "Narysuj zasięg od nowa"
-
-
-msgid "The range is the download area in Map > Orthophoto settings...; drawn again it can take this place in"
-msgstr "Zasięg to obszar pobierania w Mapa > Ustawienia ortofotomapy...; narysowany od nowa może objąć to miejsce"
-
-msgid "None: the photos are downloaded around the camera, wherever it goes"
-msgstr "Brak: zdjęcia są pobierane wokół kamery, gdziekolwiek się znajdzie"
-
-msgid "The aerial photos and the shape of the ground are downloaded only inside it; outside it there are none"
-msgstr "Zdjęcia lotnicze i ukształtowanie terenu są pobierane tylko w jego obrębie; poza nim ich nie ma"
-
-msgid "No range: the photos around the camera, wherever it goes. The photos downloaded already stay on the disk"
-msgstr "Bez zasięgu: zdjęcia wokół kamery, gdziekolwiek się znajdzie. Pobrane zdjęcia zostają na dysku"
-
-msgid "Square around the camera:"
-msgstr "Kwadrat wokół kamery:"
-
-
-msgid "The range of the photos a square of %d x %d km, the camera in its middle"
-msgstr "Zasięg zdjęć: kwadrat %d × %d km z kamerą pośrodku"
 
 msgid "%d x %d km##side"
 msgstr "%d × %d km##side"
@@ -14182,30 +14001,6 @@ msgstr "Najpierw kliknij środek na mapie (krok 2)"
 
 msgid "Enter: done, Backspace: undo the corner, Esc: cancel"
 msgstr "Enter: gotowe, Backspace: cofnij narożnik, Esc: anuluj"
-
-msgid "%d x %d km##areasquare"
-msgstr "%d × %d km##areasquare"
-
-msgid "The range of the photos a square of %d x %d km around the camera?"
-msgstr "Zasięg zdjęć: kwadrat %d × %d km wokół kamery?"
-
-msgid "It replaces the area there is now, which can't be taken back"
-msgstr "Zastąpi obecny obszar, tego nie da się cofnąć"
-
-msgid "%.0f sq km: the download takes long and needs a lot of disk space"
-msgstr "%.0f km²: pobieranie potrwa długo i zajmie dużo miejsca na dysku"
-
-msgid "Replace"
-msgstr "Zastąp"
-
-msgid "The camera is outside the range: no aerial photos and no terrain model here"
-msgstr "Kamera jest poza zasięgiem: tutaj nie ma zdjęć lotniczych ani terenu z NMT"
-
-msgid "Range settings..."
-msgstr "Ustawienia zasięgu..."
-
-msgid "Hidden until the camera is back inside the range and out again"
-msgstr "Ukryte, dopóki kamera nie wróci do zasięgu i znów z niego nie wyjdzie"
 
 msgid "Pick in the panel"
 msgstr "Wybierz w panelu"
@@ -14292,13 +14087,318 @@ msgid "As it was"
 msgstr "Przywróć domyślne"
 
 msgid "Orthophoto on (~)"
-msgstr "Ortofoto włączone (~)"
+msgstr "Zdjęcia lotnicze włączone (~)"
 
 msgid "Orthophoto off (~)"
-msgstr "Ortofoto wyłączone (~)"
+msgstr "Zdjęcia lotnicze wyłączone (~)"
 
 msgid "Orthophoto: %zu tiles of the view downloaded first (Ctrl+~)"
-msgstr "Ortofoto: %zu kafli widoku pobieranych w pierwszej kolejności (Ctrl+~)"
+msgstr "Zdjęcia lotnicze: %zu kafli widoku pobieranych w pierwszej kolejności (Ctrl+~)"
 
 msgid "Orthophoto: the view is all shown already (Ctrl+~)"
-msgstr "Ortofoto: cały widok jest już pokazany (Ctrl+~)"
+msgstr "Zdjęcia lotnicze: cały widok jest już pokazany (Ctrl+~)"
+
+# external data (F6)
+
+msgid "External data"
+msgstr "Dane zewnętrzne"
+
+msgid "External data..."
+msgstr "Dane zewnętrzne..."
+
+msgid "External data (F6)"
+msgstr "Dane zewnętrzne (F6)"
+
+msgid "The aerial photos and the terrain model from the internet: where the scenery lies, the download area, what's downloaded and how far it got"
+msgstr "Zdjęcia lotnicze i model terenu z internetu: gdzie leży sceneria, obszar pobierania, co się pobiera i ile już jest"
+
+msgid "Opens External data; in step 1 show where the scenery is, with a click on the map or by typing the place"
+msgstr "Otwiera Dane zewnętrzne; w kroku 1 wskaż, gdzie leży sceneria: kliknij na mapie albo wpisz miejsce"
+
+msgid "%.0f s"
+msgstr "%.0f s"
+
+msgid "%.0f min"
+msgstr "%.0f min"
+
+msgid "geoportal.gov.pl doesn't answer in time"
+msgstr "geoportal.gov.pl nie odpowiada na czas"
+
+msgid "no connection with geoportal.gov.pl, check the internet"
+msgstr "brak połączenia z geoportal.gov.pl, sprawdź internet"
+
+msgid "geoportal.gov.pl answers with an error"
+msgstr "geoportal.gov.pl odpowiada błędem"
+
+msgid "the files can't be written, check the room on the disk"
+msgstr "nie da się zapisać plików, sprawdź miejsce na dysku"
+
+msgid "Try again now"
+msgstr "Spróbuj teraz"
+
+msgid "What to download"
+msgstr "Co pobierać"
+
+msgid "Aerial photos and terrain model: GUGiK, geoportal.gov.pl"
+msgstr "Zdjęcia lotnicze i model terenu: GUGiK, geoportal.gov.pl"
+
+msgid "Where the scenery lies"
+msgstr "Gdzie leży sceneria"
+
+msgid "The scenery file gives another place: X %.0f, Y %.0f"
+msgstr "W pliku scenerii jest inne położenie: X %.0f, Y %.0f"
+
+msgid "Exact coordinates"
+msgstr "Dokładne współrzędne"
+
+msgid "First show where the scenery lies: step 1"
+msgstr "Najpierw wskaż, gdzie leży sceneria: krok 1"
+
+msgid "First show where the scenery lies"
+msgstr "Najpierw wskaż, gdzie leży sceneria"
+
+msgid "Nothing outside the area is downloaded, around the camera either. It's kept in the scenery, save it (Ctrl+S)"
+msgstr "Poza obszarem nic się nie pobiera, także wokół kamery. Obszar zapisuje się w scenerii (Ctrl+S)"
+
+msgid "The camera is outside the area: no photos and no terrain model here"
+msgstr "Kamera jest poza obszarem: tutaj nie ma zdjęć ani modelu terenu"
+
+msgid "Corners: %zu, at least 3 are needed"
+msgstr "Narożniki: %zu, potrzeba co najmniej 3"
+
+msgid "The edges cross each other: click the corners in turn around the area"
+msgstr "Krawędzie się przecinają: klikaj narożniki po kolei dookoła obszaru"
+
+msgid "Aerial photos"
+msgstr "Zdjęcia lotnicze"
+
+msgid "Make the terrain of the scenery around the camera"
+msgstr "Twórz teren scenerii wokół kamery"
+
+msgid "Within the area, wherever the camera goes, while the editor is idle. The terrain there is already isn't touched.\nWhat's made waits in memory until the scenery is saved (Ctrl+S)"
+msgstr "W granicach obszaru, tam gdzie jest kamera, gdy edytor nie ma nic innego do roboty. Istniejący teren zostaje bez zmian.\nNowy teren czeka w pamięci na zapis scenerii (Ctrl+S)"
+
+msgid "Make the terrain under the tracks being laid"
+msgstr "Twórz teren pod układanymi torami"
+
+msgid "Where the terrain of the scenery ends, it's made around the cursor as the tracks are laid; the terrain there is already isn't touched"
+msgstr "Tam, gdzie kończy się teren scenerii, powstaje wokół kursora podczas układania torów; istniejący teren zostaje bez zmian"
+
+msgid "Show the photos (~)"
+msgstr "Pokaż zdjęcia (~)"
+
+msgid "Show the orthophoto"
+msgstr "Pokaż zdjęcia lotnicze"
+
+msgid "Deletes the downloaded photos from the disk. They are downloaded again, those of the download area too"
+msgstr "Usuwa pobrane zdjęcia z dysku. Pobiorą się ponownie, także te z obszaru pobierania"
+
+msgid "Point spacing, restoring the terrain"
+msgstr "Gęstość punktów, przywracanie terenu"
+
+msgid "Hidden until the camera is back inside the area and out again"
+msgstr "Ukryte, dopóki kamera nie wróci do obszaru i znowu z niego nie wyjdzie"
+
+msgid "It can be changed later in the editor: External data (F6)"
+msgstr "Można to później zmienić w edytorze: Dane zewnętrzne (F6)"
+
+msgid "Error"
+msgstr "Błąd"
+
+msgid "laser"
+msgstr "laser"
+
+msgid "aerial photos"
+msgstr "zdjęcia"
+
+msgid "Sheet %s\n%d, %s, error %.2f m"
+msgstr "Arkusz %s\n%d, %s, błąd %.2f m"
+
+msgid "The index of the terrain sheets isn't read yet"
+msgstr "Skorowidz arkuszy terenu nie jest jeszcze odczytany"
+
+msgid "Chosen on the map now, in its window"
+msgstr "Wybierasz go teraz w oknie z mapą"
+
+msgid "Choose on the map"
+msgstr "Wybierz na mapie"
+
+msgid "Without it the photos come only around the camera"
+msgstr "Bez niego zdjęcia pobierają się tylko wokół kamery"
+
+msgid "%.1f sq km, about %s on the disk"
+msgstr "%.1f km², ok. %s na dysku"
+
+msgid "Change the area"
+msgstr "Zmień obszar"
+
+msgid "Click the corners of the area around the line, or take a square:"
+msgstr "Klikaj narożniki obszaru dookoła linii albo weź gotowy kwadrat:"
+
+msgid "%.1f sq km. The corners can be dragged"
+msgstr "%.1f km². Narożniki można przeciągać"
+
+msgid "The corners are taken off the map, to click them anew"
+msgstr "Zdejmuje narożniki z mapy, żeby kliknąć je od nowa"
+
+msgid "Remove the area"
+msgstr "Usuń obszar"
+
+msgid "Ordinary"
+msgstr "Zwykłe"
+
+msgid "Real terrain"
+msgstr "Prawdziwy teren"
+
+msgid ", laser"
+msgstr ", laser"
+
+msgid ", from photos"
+msgstr ", ze zdjęć"
+
+msgid "Any year, the fastest"
+msgstr "Dowolny rok, najszybciej"
+
+msgid " - the most exact"
+msgstr " - najdokładniejszy"
+
+msgid " (%.0f%% of the area)"
+msgstr " (%.0f%% obszaru)"
+
+msgid "Looking for other years..."
+msgstr "Szukanie innych lat..."
+
+msgid "Other years: once the area is chosen"
+msgstr "Inne lata: po wybraniu obszaru"
+
+msgid "No other years here"
+msgstr "Nie ma tu innych lat"
+
+msgid "How the photos are shown"
+msgstr "Sposób wyświetlania zdjęć"
+
+msgid "%d, grid %g m"
+msgstr "%d, siatka %g m"
+
+msgid ", error %.0f cm"
+msgstr ", błąd %.0f cm"
+
+msgid ", grid %g m"
+msgstr ", siatka %g m"
+
+msgid "At once, within the area, about 1 km around the camera; the terrain there is already stays as it is"
+msgstr "Od razu, w granicach obszaru, ok. 1 km wokół kamery; istniejący teren zostaje bez zmian"
+
+msgid "Make it around the camera now"
+msgstr "Utwórz teraz wokół kamery"
+
+msgid "The real terrain comes from the internet, it's set in External data"
+msgstr "Prawdziwy teren pobiera się z internetu, ustawia się to w Danych zewnętrznych"
+
+msgid "The scenery has no terrain yet. Take the real terrain of the place? The tracks laid then go along the real ground."
+msgstr "Sceneria nie ma jeszcze terenu. Wziąć prawdziwy teren tego miejsca? Tory układane potem pójdą po nim."
+
+msgid "The terrain and the aerial photos around here; the tracks go along the real ground"
+msgstr "Teren i zdjęcia lotnicze wokół tego miejsca; tory pójdą po prawdziwym terenie"
+
+msgid "First you show on a map where the scenery lies, in External data (F6)"
+msgstr "Najpierw wskażesz na mapie, gdzie leży sceneria, w Danych zewnętrznych (F6)"
+
+msgid "The tracks lie on the flat plane at the height 0; the real terrain can be taken later in External data (F6)"
+msgstr "Tory leżą na płaskiej płaszczyźnie na wysokości 0; prawdziwy teren można wziąć później w Danych zewnętrznych (F6)"
+
+msgid ". That's far too much: the place of the scenery is likely wrong, check it in External data (F6)"
+msgstr ". To o wiele za dużo: położenie scenerii jest pewnie złe, sprawdź je w Danych zewnętrznych (F6)"
+
+msgid ", the terrain model left out: the scenery isn't placed on the map (External data, F6)"
+msgstr ", bez modelu terenu: sceneria nie ma położenia na mapie (Dane zewnętrzne, F6)"
+
+msgid "Measures a switch off the orthophoto: click its points in the view, in the top view (O) they're best seen. The photos are turned on with ~"
+msgstr "Mierzy rozjazd ze zdjęcia lotniczego: klikaj jego punkty w widoku, najlepiej z góry (O). Zdjęcia włącza klawisz ~"
+
+msgid "Heightmap terrain: chunks, sculpting, painting, water, the tracks and the ground"
+msgstr "Teren: kafle, rzeźbienie, malowanie, woda, tory a teren"
+
+msgid "There is no ground under the mouse: the track will lie flat at height 0. Real ground: F6"
+msgstr "Pod myszą nie ma terenu: tor będzie leżał płasko na wysokości 0. Prawdziwy teren: F6"
+
+msgid "In step 2 choose the area on a map: the photos and the ground of it are downloaded by themselves"
+msgstr "W kroku 2 wybierz obszar na mapie: jego zdjęcia i teren pobiorą się same"
+
+msgid "Once there are tracks, Terrain has what to do with them: Tracks onto the terrain puts the tracks not fitted yet onto the real ground; Terrain under the tracks brings the ground up or down to them; The terrain of the model only loads the ground along them and leaves the tracks alone"
+msgstr "Gdy są już tory, w dziale Teren wybierasz, co z nimi zrobić: Tory na teren kładzie na prawdziwy teren tory jeszcze niedopasowane; Teren pod tory podnosi albo obniża teren do torów; Sam teren z NMT wczytuje teren wzdłuż torów i ich nie rusza"
+
+msgid "This build of the simulator can't download anything"
+msgstr "Ta wersja symulatora nie umie pobierać danych"
+
+msgid "The area lies outside Poland, choose another one"
+msgstr "Obszar leży poza Polską, wybierz inny"
+
+msgid "%s. The next try in %s"
+msgstr "%s. Następna próba za %s"
+
+msgid "Downloaded"
+msgstr "Pobrane"
+
+msgid "Downloading %.0f%%"
+msgstr "Pobieranie %.0f%%"
+
+msgid "Detailed (4K)"
+msgstr "Dokładne (4K)"
+
+msgid "Detailed photos take about 13 times as much room on the disk"
+msgstr "Dokładne zdjęcia zajmują ok. 13 razy więcej miejsca na dysku"
+
+msgid "Off: only the photos around the camera"
+msgstr "Wyłączone: tylko zdjęcia wokół kamery"
+
+msgid "Off: no terrain is made by itself"
+msgstr "Wyłączone: teren sam nie powstaje"
+
+msgid "The year the ground was measured in; for the terrain made from now on"
+msgstr "Rok pomiaru terenu; dotyczy terenu, który dopiero powstanie"
+
+msgid "To download: %s"
+msgstr "Do pobrania: %s"
+
+msgid "The other years can't be read now"
+msgstr "Nie udało się teraz wczytać innych lat"
+
+msgid "This year isn't there for this area, choose another one"
+msgstr "Tego roku nie ma dla tego obszaru, wybierz inny"
+
+msgid "not known"
+msgstr "nieznany"
+
+msgid "no year chosen"
+msgstr "bez wybranego roku"
+
+msgid "The terrain under the camera: %s"
+msgstr "Teren pod kamerą: %s"
+
+msgid ", changed by hand"
+msgstr ", zmieniony ręcznie"
+
+msgid "Make the terrain anew of this year..."
+msgstr "Zrób teren od nowa z tego roku..."
+
+msgid "Once the terrain of this year is downloaded"
+msgstr "Gdy teren z tego roku będzie pobrany"
+
+msgid "Looking at the terrain..."
+msgstr "Sprawdzanie terenu..."
+
+msgid "Chunks to be made anew: %zu"
+msgstr "Kafle do zrobienia od nowa: %zu"
+
+msgid "Changed by hand: %zu"
+msgstr "Zmienione ręcznie: %zu"
+
+msgid "These too, what was done by hand is lost"
+msgstr "Te też, ręczne zmiany przepadną"
+
+msgid "Make anew"
+msgstr "Zrób od nowa"
+
+msgid "The photos come only around the camera then. What's downloaded already stays on the disk"
+msgstr "Zdjęcia będą się pobierać tylko wokół kamery. To, co już pobrane, zostaje na dysku"

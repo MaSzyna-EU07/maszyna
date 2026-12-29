@@ -127,3 +127,24 @@ TEST_CASE("terrain model: a GeoTIFF listing fewer strips than its rows need isn'
 	raster square;
 	CHECK_FALSE(editor_geotiff::read(geotiff(5, 7, 2, 3), square, missing));
 }
+
+TEST_CASE("terrain model: a square cut out of a larger one is read as the service gives it by itself") {
+	auto const data{geotiff(12, 9, 9, 1)};
+	raster whole;
+	REQUIRE(editor_geotiff::read(data, whole, missing));
+	auto const cut{editor_geotiff::write(whole, 5, 2, 6)};
+	raster square;
+	REQUIRE(editor_geotiff::read(cut, square, missing));
+	CHECK(square.width == 6);
+	CHECK(square.height == 6);
+	CHECK(square.pixel == 1.0);
+	// 5 columns to the east and 2 rows to the south of the north-west corner
+	CHECK(square.east == whole.east + 5.0);
+	CHECK(square.north == whole.north - 2.0);
+	for (int row = 0; row < 6; ++row)
+		for (int column = 0; column < 6; ++column)
+			CHECK(square.heights[row * 6 + column] == static_cast<float>((row + 2) * 10 + column + 5));
+	// cut short, as a write broken off leaves it, it isn't taken for whole
+	auto const part{std::vector<std::uint8_t>(cut.begin(), cut.end() - 4)};
+	CHECK_FALSE(editor_geotiff::read(part, square, missing));
+}
