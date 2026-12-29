@@ -404,7 +404,7 @@ sound_source::deserialize_variant( cParser &Input, int const Chunkrange ) {
 
 // adds the inside variant defined by the Block, if it's usable
 void
-sound_source::add_variant( cParser &Input, std::string const &Block, int const Chunkrange ) {
+sound_source::add_variant( cParser const &Input, std::string const &Block, int const Chunkrange ) {
 
     auto const location { std::format( "{} (line {})", Input.Name(), Input.Line() ) };
     if( true == m_isvariant ) {

@@ -242,7 +242,7 @@ private:
         deserialize_variant( cParser &Input, int const Chunkrange );
     // adds the inside variant defined by the Block, if it's usable
     void
-        add_variant( cParser &Input, std::string const &Block, int const Chunkrange );
+        add_variant( cParser const &Input, std::string const &Block, int const Chunkrange );
     // imports custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
     void
         deserialize_soundproofing( cParser &Input );
