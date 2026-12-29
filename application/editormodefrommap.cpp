@@ -1054,7 +1054,10 @@ void MapImport::plantNext()
 	auto &planting{*m_planting};
 	if (planting.waiting.empty())
 	{
-		if (planting.all > 1)
+		// each chunk is a step, and the history keeps only so many of them
+		if (auto const steps{m_editor.historySteps()}; planting.all > steps)
+			m_status = format(STR_C("%s: planted on %zu chunks. Ctrl+Z takes back one chunk at a time, but only the last %zu of them: the history keeps no more steps"), planting.order.label.c_str(), planting.all, steps);
+		else if (planting.all > 1)
 			m_status = format(STR_C("%s: planted on %zu chunks, each of them a step of its own for Ctrl+Z"), planting.order.label.c_str(), planting.all);
 		m_planting.reset();
 		return;
@@ -1282,8 +1285,10 @@ void MapImport::putBridges()
 		waysBy(bridge);
 		order.bridges.push_back(std::move(bridge));
 	}
-	auto const [made, there, left]{m_editor.makeBridges(order)};
+	auto const [made, there, left, unkept]{m_editor.makeBridges(order)};
 	m_status = format(STR_C("Bridges put up: %zu. There already: %zu, left out as too short or with no ground: %zu"), made, there, left);
+	if (unkept > 0)
+		m_status += "\n" + format(STR_C("The files beside the models of %zu of them couldn't be written: the embankment won't come back when these are deleted"), unkept);
 	WriteLog("Editor: from the map - " + m_status);
 }
 

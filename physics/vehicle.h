@@ -1523,8 +1523,12 @@ class Vehicle
 	bool RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view Argument, bool &OK);
 	void HoldLoadExchange();
 	bool exchanging_load_by_command() const;
+	// the next step can change the load, and the model of it with the kind: under way, or a command of the load waiting for its first step
+	bool may_change_load() const;
 	void EndReplacedLoadExchange(VehicleCommand NewCommand);
 	bool RunInternalCommand();
+	// tries the command waiting, for the driver of the vehicle: true if one is left which the driver is to read
+	bool command_left_for_driver();
 	void PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation);
 	bool CabActivisation(bool const Enforce = false);
 	bool CabDeactivisation(bool const Enforce = false);

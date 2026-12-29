@@ -193,7 +193,7 @@ TEST_CASE("induction braking: the air gives what EimEDLevel holds back of a forc
 
 TEST_CASE("induction braking: EimEDLevel holds the lever of the electrodynamic brake too") {
 	auto blended{false}; // by the blending of the consist, as the game runs it for one vehicle too
-	SUBCASE("alone") {}
+	SUBCASE("alone") { blended = false; }
 	SUBCASE("with the blending") { blended = true; }
 	vehicle locomotive{dragon().set("Cntrl", "ScndS", "Yes").set("EimEDLevel", "P", 130), 0.0, "test", 1};
 	physics::ConsistBrakeBlending blending;

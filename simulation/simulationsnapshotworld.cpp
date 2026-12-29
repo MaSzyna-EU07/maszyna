@@ -2405,7 +2405,7 @@ basic_event *find_event(std::string const &Name, int const Sibling)
 	return found;
 }
 
-basic_event *find_road_order(std::string const &Name, glm::dvec3 const &Location)
+basic_event *find_road_order(std::string_view const Name, glm::dvec3 const &Location)
 {
 	constexpr double reach{0.1}; // m
 	for (auto const *track : Paths.sequence())

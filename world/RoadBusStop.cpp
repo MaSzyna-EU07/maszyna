@@ -215,7 +215,7 @@ sight stop::look() const
 TDynamicObject const *stop::next_bus(double &Left) const
 {
 	auto reach{0.0};
-	auto *track{m_paths.before};
+	TTrack const *track{m_paths.before};
 	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
 	{
 		TDynamicObject const *next{nullptr};
@@ -289,15 +289,16 @@ void stop::update(double const Deltatime)
 	// a driver who's a little past the place of the order no longer goes by it
 	if (sight.bus != nullptr && m_service.holds())
 		sight.bus->Mechanik->HoldAtBusStop();
+	using enum traffic;
 	switch (m_service.lane())
 	{
-	case traffic::free:
+	case free:
 		m_laneorder->m_velocity = -1.0;
 		break;
-	case traffic::slowed:
+	case slowed:
 		m_laneorder->m_velocity = slowed_speed;
 		break;
-	case traffic::stopped:
+	case stopped:
 		m_laneorder->m_velocity = 0.0;
 		break;
 	}

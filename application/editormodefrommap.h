@@ -96,6 +96,7 @@ class MapImport final : public editor_tool
 		std::size_t made{0};
 		std::size_t there{0}; // made before
 		std::size_t left{0}; // too short, or with no ground at the ends
+		std::size_t unkept{0}; // of the ones made: what's kept beside the model couldn't be written
 	};
 	// what the tool asks of the editor
 	struct Host
@@ -113,6 +114,7 @@ class MapImport final : public editor_tool
 		std::function<std::size_t(model_set_ref const &Set)> modelsOf;
 		std::function<void()> openSets;
 		std::function<std::string(Greenery const &Order)> fill; // returns what was done
+		std::function<std::size_t()> historySteps; // how many steps to take back are kept at most
 		std::function<std::size_t(Water const &Order)> makeWater; // returns how many were made
 		std::function<BridgesMade(Bridges const &Order)> makeBridges;
 		std::function<void()> bridgeTextures; // the choice of them shown

@@ -83,11 +83,10 @@ class under_road
 		auto const tangent{glm::normalize(m_road.tangent(t))};
 		// past an end of the piece the nearest point is that end, and the way to it goes along the road
 		auto const along{std::abs(offset.x * tangent.x + offset.z * tangent.z)};
-		auto const aside{std::abs(offset.x * tangent.z - offset.z * tangent.x)};
-		if (-offset.y < least_drop || along > 1.0 || aside > 0.5 * m_road.span(t) + std::max(4.0, m_wings ? -offset.y * road_bridge::wing_slope : 0.0))
+		if (auto const aside{std::abs(offset.x * tangent.z - offset.z * tangent.x)}; -offset.y < least_drop || along > 1.0 || aside > 0.5 * m_road.span(t) + std::max(4.0, m_wings ? -offset.y * road_bridge::wing_slope : 0.0))
 			return;
 		auto const station{editor_road::station(m_road, t)};
-		m_found.push_back({Name, Rail, station - Passing.room, station + Passing.room, -offset.y});
+		m_found.emplace_back(Name, Rail, station - Passing.room, station + Passing.room, -offset.y);
 	}
 	std::vector<crossed> found()
 	{
@@ -199,8 +198,7 @@ std::pair<double, double> bridged_by(road_node const &Road, std::vector<crossed>
 	for (auto const &entry : crossed_by(Road, true))
 	{
 		// what only goes beside the road isn't bridged
-		auto const goesunder = [&entry](crossed const &Entry) { return Entry.rail == entry.rail && Entry.from < entry.to && Entry.to > entry.from; };
-		if (std::ranges::none_of(Under, goesunder))
+		if (auto const goesunder = [&entry](crossed const &Entry) { return Entry.rail == entry.rail && Entry.from < entry.to && Entry.to > entry.from; }; std::ranges::none_of(Under, goesunder))
 			continue;
 		result.first = std::min(result.first, entry.from);
 		result.second = std::max(result.second, entry.to);
@@ -221,12 +219,22 @@ bool bay_on_bridge(road_node const &Road, std::vector<road_bridge::entry> const 
 	return std::ranges::any_of(Road.bays(), [&Bridges, length](road_busbay::span const &Bay) { return road_bridge::overlaps(Bridges, length, Bay.from, Bay.to()); });
 }
 
+// what the panel tells of a bridge just added. Overnothing: no road or track goes under the piece
+char const *added_status(road_bridge::entry const &Bridge, bool const Overnothing)
+{
+	if (Bridge.from <= 0.f || Bridge.to < 0.f)
+		return STR_C("Bridge added up to the end of the piece. Where the road goes on over something, add one to the next piece: they'll be one bridge");
+	if (Overnothing)
+		return STR_C("Bridge added, but no road or track goes under this piece: set where it starts and ends");
+	return STR_C("Bridge added, Ctrl+Z takes it back");
+}
+
 } // namespace
 
 // the bridges of the selected piece. like the barriers they're changed apart from its layout
 void RoadTool::renderBridges()
 {
-	auto &tool{toolState};
+	auto const &tool{toolState};
 	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Bridges##roadbridges")))
 		return;
 	if (ImGui::Button(STR_C("Add a bridge##roadbridge")))
@@ -246,9 +254,9 @@ void RoadTool::renderBridge(std::size_t const Index)
 {
 	auto const &road{toolState.selected->definition()};
 	auto bridge{road.bridges[Index]};
-	auto const title{format(STR_C("Bridge %d, from %.0f to %.0f m"), static_cast<int>(Index) + 1, bridge.from, road_bridge::end_of(bridge, road.length()))};
 	// what's after ### keeps the row the same one as its text changes
-	if (false == ImGui::TreeNodeEx((title + "###roadbridge").c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
+	if (auto const title{format(STR_C("Bridge %d, from %.0f to %.0f m"), static_cast<int>(Index) + 1, bridge.from, road_bridge::end_of(bridge, road.length()))};
+	    false == ImGui::TreeNodeEx((title + "###roadbridge").c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
 		return;
 	for (auto const &note : bridgeNotes(bridge))
 		ImGui::TextWrapped("%s", note.c_str());
@@ -326,7 +334,8 @@ std::vector<std::string> RoadTool::bridgeLook(road_node const &Road, road_bridge
 		if (entry.to < Bridge.from || entry.from > to)
 			continue;
 		auto const clearance{entry.drop - Bridge.depth};
-		auto const *const text{clearance < (entry.rail ? rail_clearance : road_clearance) ? STR_C("Over %s: %.2f m of clearance, too little") : STR_C("Over %s: %.2f m of clearance")};
+		auto const least{entry.rail ? rail_clearance : road_clearance};
+		auto const *const text{clearance < least ? STR_C("Over %s: %.2f m of clearance, too little") : STR_C("Over %s: %.2f m of clearance")};
 		lines.emplace_back(format(text, entry.name.c_str(), clearance));
 		auto const stands = [&entry](double const Station) { return Station > entry.from - 0.5 * road_bridge::pier_depth && Station < entry.to + 0.5 * road_bridge::pier_depth; };
 		if (std::ranges::any_of(supports, stands))
@@ -432,12 +441,7 @@ void RoadTool::bridgeAdd()
 		bridge.spans = std::max(1, spans);
 		bridge.depth = usual_depth(to - bridge.from, bridge.spans);
 		Bridges.emplace_back(bridge);
-		if (bridge.from <= 0.f || bridge.to < 0.f)
-			tool.status = STR_C("Bridge added up to the end of the piece. Where the road goes on over something, add one to the next piece: they'll be one bridge");
-		else if (under.empty())
-			tool.status = STR_C("Bridge added, but no road or track goes under this piece: set where it starts and ends");
-		else
-			tool.status = STR_C("Bridge added, Ctrl+Z takes it back");
+		tool.status = added_status(bridge, under.empty());
 		return true;
 	});
 }

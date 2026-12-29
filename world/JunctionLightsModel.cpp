@@ -111,7 +111,7 @@ Ring circle(glm::dvec3 const &centre, double const radius, double const lean, in
 	{
 		auto const angle{2.0 * std::numbers::pi * side / sides};
 		glm::dvec3 const outwards{std::cos(angle), std::sin(angle), 0.0};
-		ring.push_back({centre + outwards * radius, glm::normalize(outwards * (1.0 - lean) + glm::dvec3{0.0, 0.0, lean})});
+		ring.emplace_back(centre + outwards * radius, glm::normalize(outwards * (1.0 - lean) + glm::dvec3{0.0, 0.0, lean}));
 	}
 	return ring;
 }
@@ -167,10 +167,10 @@ void addVisor(t3d::MeshPart &part, glm::dvec3 const &centre, int const sides)
 		glm::dvec3 const outwards{std::sin(angle), std::cos(angle), 0.0};
 		auto const reach{visorReach(outwards.y)};
 		glm::dvec3 const forwards{0.0, -droop * reach, reach};
-		outerBack.push_back({centre + outwards * visorRadius, outwards});
-		outerFront.push_back({centre + outwards * visorRadius + forwards, outwards});
-		innerBack.push_back({centre + outwards * (visorRadius - thickness), -outwards});
-		innerFront.push_back({centre + outwards * (visorRadius - thickness) + forwards, -outwards});
+		outerBack.emplace_back(centre + outwards * visorRadius, outwards);
+		outerFront.emplace_back(centre + outwards * visorRadius + forwards, outwards);
+		innerBack.emplace_back(centre + outwards * (visorRadius - thickness), -outwards);
+		innerFront.emplace_back(centre + outwards * (visorRadius - thickness) + forwards, -outwards);
 	}
 	glm::dvec3 const rim{0.0, 0.0, 1.0};
 	addStrip(part, outerBack, outerFront);
@@ -200,7 +200,7 @@ void addGlass(t3d::MeshPart &ribs, t3d::MeshPart &grooves, glm::dvec3 const &cen
 				auto const across{half * (2.0 * column / columns - 1.0)};
 				auto const share{(across * across + height * height) / (lensRadius * lensRadius)};
 				glm::dvec3 const normal{across / lensRadius * 0.45, height / lensRadius * 0.45 + tilt, 1.0};
-				line.push_back({centre + glm::dvec3{across, height, lensDepth * (1.0 - share)}, glm::normalize(normal)});
+				line.emplace_back(centre + glm::dvec3{across, height, lensDepth * (1.0 - share)}, glm::normalize(normal));
 			}
 			return line;
 		};
@@ -267,8 +267,8 @@ void addPost(t3d::Model &model)
 		{
 			auto const angle{opening * (2.0 * side / sides - 1.0)};
 			glm::dvec3 const outwards{std::sin(angle), 0.0, -std::cos(angle)};
-			lower.push_back({outwards * radius + glm::dvec3{0.0, bottom, 0.0}, outwards});
-			upper.push_back({outwards * radius + glm::dvec3{0.0, top, 0.0}, outwards});
+			lower.emplace_back(outwards * radius + glm::dvec3{0.0, bottom, 0.0}, outwards);
+			upper.emplace_back(outwards * radius + glm::dvec3{0.0, top, 0.0}, outwards);
 		}
 		addStrip(part, lower, upper);
 	};

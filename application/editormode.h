@@ -374,6 +374,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// UI/history settings
 	int m_max_history_size{200};
+	// the lengths of the history between which nothing is dropped: the room history_room() promised, though the last change alone is
+	// longer than the history may be
+	std::size_t m_history_room_from{0};
+	std::size_t m_history_room_to{0};
 	int m_selected_history_idx{-1};
 	glm::dvec3 clamp_mouse_offset_to_max(const glm::dvec3 &offset);
 	// the ground under a point the cursor landed on, for things which are to stand on the ground
@@ -1405,6 +1409,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool terrain_model_fitted() const override;
 	// false, with the reason, when one of the paths can't be changed, its file not taking the changes back
 	static bool tracks_editable(std::span<TTrack *const> const Tracks, std::string &Reason);
+	// the oldest changes go, each of them whole, for no more than so many steps to stay; and for one about to be made to fit
+	void trim_history_to(std::size_t Most);
 	void trim_history();
 	void restore_track_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	// changes of the kept alignments and switches go into the last step of the history, made just before them
@@ -4605,6 +4611,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	std::size_t history_room(std::size_t Steps) override;
 	void history_join_since(std::size_t Before) override;
+	std::set<std::string, std::less<>> history_names() const override;
 	void add_model(TAnimModel &Model) override;
 	void push_models_snapshot(std::vector<TAnimModel *> const &Made) override;
 	void model_changes(TAnimModel &Model) override;
