@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <format>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -271,7 +272,7 @@ catalog_family const *structure_catalog::family_of( int const Card ) const {
 
 catalog_family const *structure_catalog::family_of( int const Card, int const Execution ) const {
     auto const found { std::ranges::find_if( m_families, [ this, Card, Execution ]( catalog_family const &Family ) { return FamilyTakes( Family, Card, Execution ); } ) };
-    return found != m_families.end() ? &*found : family_of( Card );
+    return found != m_families.end() ? std::to_address( found ) : family_of( Card );
 }
 
 bool structure_catalog::FamilyTakes( catalog_family const &Family, int const Card, int const Execution ) const {
