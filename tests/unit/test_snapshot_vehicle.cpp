@@ -582,6 +582,7 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	REQUIRE_FALSE(first->PulleeMode());
 	REQUIRE(first->PulleeModeSwitch(true));
 	first->brakes.holding.releaseTimer = 1.25;
+	first->brakes.holding.tractionLimit = 0.25;
 	auto const saved{through_text(state_of(first.physics()))};
 	CHECK(saved.text("pulleemode") == "1");
 	CHECK(saved.text("stopbrakereleasetimer") == "1.25");
@@ -590,6 +591,7 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	snapshot::apply_mover(second.physics(), saved);
 	CHECK(second->PulleeMode());
 	CHECK(second->brakes.holding.releaseTimer == 1.25);
+	CHECK(second->brakes.holding.tractionLimit == 0.25);
 	auto const restored{state_of(second.physics())};
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }

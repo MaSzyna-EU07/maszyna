@@ -1189,6 +1189,8 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 	{
 		PosRatio = std::max(eimicReal, 0.);
 		inductionMotor.state.forceDemand = PosRatio;
+		// the motors stay off while the holding brake of the unit holds: no current and no sound of them before it lets go
+		PosRatio = std::min(PosRatio, brakes.holding.tractionLimit);
 		if (Flat && inductionMotor.traction.startingForce * inductionMotor.state.fullForce > 0)
 			PosRatio = std::min(PosRatio * inductionMotor.traction.startingForce / inductionMotor.state.fullForce, 1.);
 		// not done: speed control by the secondary controller, which capped PosRatio at 0.5 * (ScndCtrlActualPos - Vel),

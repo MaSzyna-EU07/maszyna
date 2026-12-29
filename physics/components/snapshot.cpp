@@ -338,6 +338,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("mededfadingage", V.brakes.blending.edFadingAge);
 		// how long power has been asked for, which lets the holding brake of a unit go after its delay
 		Visit("stopbrakereleasetimer", V.brakes.holding.releaseTimer);
+		Visit("stopbraketractionlimit", V.brakes.holding.tractionLimit);
 	}
 
 	// positions of the controllers

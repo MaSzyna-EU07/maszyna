@@ -534,6 +534,117 @@ TEST_CASE("consist braking: the pull of the grade is the one on the whole train,
 	CHECK(holds(-0.02, 0.02));
 }
 
+namespace {
+
+// the Elf held by its holding brake, on the level or a grade, then power demanded, with the state of the start every 0.1 s
+struct held_start {
+	struct moment {
+		double demand{0.0}; // of the controller, as the cab shows it
+		double force{0.0}; // of all the motors [kN]
+		double current{0.0}; // the most of the motor currents [A]
+		double inverter{0.0}; // the frequency the sound of the inverters goes by
+		double speed{0.0}; // [km/h]
+	};
+	held_start(double const Delay, double const Release, double const Gradient = 0.0) {
+		elf unit;
+		REQUIRE(unit.ready);
+		put_on_rails(unit);
+		unit.line.gradient = Gradient;
+		unit.cab().brakes.holding.releaseDelay = Delay;
+		unit.cab().brakes.holding.releaseForce = Release;
+		unit.cab().SetMainCtrlPos(0);
+		unit.step(5.0);
+		// the driver waits at neutral, held by the holding brake. straight from braking the ED brake would keep the motors for a while
+		unit.cab().SetMainCtrlPos(unit.cab().MainCtrlNoPowerPos());
+		unit.step(5.0);
+		REQUIRE(unit.cab().ShuntMode);
+		REQUIRE(unit.cab().brakes.cylinderPressure > 1.0);
+		unit.cab().SetMainCtrlPos(unit.cab().MainCtrlPosNo);
+		for (int tenth = 0; tenth < 120; ++tenth) {
+			unit.step(0.095);
+			moment now;
+			now.demand = unit.cab().EimicReal();
+			now.speed = unit.cab().Vel;
+			position += unit.cab().V() * 0.1;
+			back = std::min(back, position);
+			for (auto const *car : unit.cars) {
+				now.force += std::abs(car->Ft()) * 0.001;
+				now.current = std::max(now.current, std::abs(car->inductionMotor.state.fieldCurrent));
+				now.inverter = std::max(now.inverter, car->inductionMotor.inverterFrequency);
+			}
+			run.emplace_back(now);
+		}
+	}
+	moment const &at(double const Seconds) const { return run[static_cast<std::size_t>(std::lround(Seconds * 10.0)) - 1]; }
+	std::vector<moment> run;
+	double position{0.0}; // at the end [m]
+	double back{0.0}; // the furthest it rolled back [m]
+};
+
+} // namespace
+
+TEST_CASE("consist braking: the motors stay off until the holding brake lets go, then come in from nothing") {
+	// as the EN76 starts: the demand rises after 1 s, the brake lets go after 2 s
+	held_start const start{2.0, 0.0};
+	for (auto const second : {0.2, 0.9, 1.5, 1.9, 2.1, 2.5, 3.0, 3.5, 4.0, 6.0, 8.0}) {
+		auto const &now{start.at(second)};
+		MESSAGE(second << " s: demand " << now.demand << ", " << now.force << " kN, " << now.current << " A, inverter " << now.inverter << ", " << now.speed << " km/h");
+	}
+	for (int tenth = 1; tenth < 20; ++tenth) {
+		CAPTURE(tenth);
+		CHECK(start.at(0.1 * tenth).force < 0.1);
+		CHECK(start.at(0.1 * tenth).current < 1.0);
+		CHECK(start.at(0.1 * tenth).inverter < 0.001);
+		CHECK(start.at(0.1 * tenth).speed < 0.01);
+	}
+	// the demand shown isn't held back
+	CHECK(start.at(1.9).demand > 0.1);
+	// no jump as the brake lets go, nor anywhere on the way to the demand
+	auto const full{start.at(12.0).force};
+	for (std::size_t index = 1; index < start.run.size(); ++index) {
+		CAPTURE(index);
+		CHECK(start.run[index].force - start.run[index - 1].force < 0.1 * full);
+	}
+	CHECK(start.at(2.5).force > 1.0);
+	CHECK(start.at(8.0).speed > 5.0);
+}
+
+TEST_CASE("consist braking: the motors of a holding brake without a delay, or one waiting for them, aren't held back") {
+	held_start const undelayed{0.0, 0.0};
+	CHECK(undelayed.at(0.5).force > 0.5);
+	// the brake waits for the force of the motors: without it, it would never let go
+	held_start const waiting{2.0, 1.1};
+	CHECK(waiting.at(1.9).force > 1.0);
+	CHECK(waiting.at(8.0).speed > 5.0);
+}
+
+TEST_CASE("consist braking: with the motors off until the holding brake lets go, the unit starts up a grade of 20 permille") {
+	held_start const start{2.0, 0.0, -0.02};
+	MESSAGE("back " << start.back << " m, at the end " << start.position << " m, " << start.at(12.0).speed << " km/h");
+	CHECK(start.back > -0.05);
+	CHECK(start.position > 5.0);
+}
+
+TEST_CASE("consist braking: the motors follow the demand at once under way") {
+	elf unit;
+	REQUIRE(unit.ready);
+	put_on_rails(unit);
+	unit.cab().brakes.holding.releaseDelay = 2.0;
+	for (auto *car : unit.cars) {
+		car->SetSpeedForTest(40.0);
+	}
+	unit.cab().SetMainCtrlPos(unit.cab().MainCtrlNoPowerPos());
+	unit.step(5.0);
+	REQUIRE_FALSE(unit.cab().ShuntMode);
+	unit.cab().SetMainCtrlPos(unit.cab().MainCtrlPosNo);
+	// short of the delay, with what was left of the braking before gone
+	unit.step(1.5);
+	for (auto const *car : unit.cars) {
+		CHECK(car->brakes.holding.tractionLimit == 1.0);
+	}
+	CHECK(unit.cab().Ft() > 10000.0);
+}
+
 TEST_CASE("consist braking: the holding brake comes in under its speed and is off over twice of it") {
 	auto const shunting = [](double const HoldingSpeed, double const Speed, bool const Before) {
 		elf unit;
