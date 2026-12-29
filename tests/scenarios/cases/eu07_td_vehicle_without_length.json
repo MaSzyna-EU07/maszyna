@@ -2,7 +2,8 @@
   "description": "A vehicle whose definition gives no length, as one whose .fiz can't find the file it includes: it's left out of the scenery before it's put on the track, so it launches no event of the track. It used to be taken off the track and deleted with the event it launched waiting in the queue, and the simulator crashed when the event ran.",
   "base_scenery": "td.scn",
   "time": "10:34",
-  "fragment": "td_bad_number.scn",
+  "fragment": "td_vehicle_without_length.scn",
+  "physicslog": false,
   "vehicle_variants": [
     {
       "name": "nolength",
@@ -17,16 +18,6 @@
   ],
   "track_events": {
     "tdo_n35": "eventall0 autotest_later"
-  },
-  "vars": {
-    "type": "4e",
-    "extra": [
-      "node -1 0 autotest_cell memcell 0 0 0 none 0 0 none endmemcell",
-      "event autotest_later updatevalues 3 autotest_cell run 0 0 endevent",
-      "trainset none tdo_n35 50.0 0.0",
-      "node -1 0 autotest_nolength dynamic pkp\\4e_v1 4e-004 {{variant_nolength}} 0 nobody 0 0 enddynamic",
-      "endtrainset"
-    ]
   },
   "ini": [
     "gfxrenderer null"
