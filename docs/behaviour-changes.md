@@ -1634,6 +1634,10 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **A car taken off the road takes its lights and its shadow with it** (#1541). The red trace of its tail lamps at night
+  and its shadow by day stayed where a `despawn` point took it off, until a `spawn` point put it on the road again. The
+  shadows in the light of the lamps and the light of the arcs at the pantographs of vehicles taken off go with them too.
+  Notices: players of sceneries with road traffic. Needs: nothing.
 
 ## Editor
 
