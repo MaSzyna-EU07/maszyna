@@ -613,7 +613,7 @@ bool vulkan14_renderer::makeSunShadowMaps(context &ctx, std::string &Reason)
 	{
 		scene.shadow_size = static_cast<std::uint32_t>(std::clamp(Global.shadowtune.map_size, 64u, ctx.device.caps().limits.maxImageDimension2D));
 		desc.extent = {scene.shadow_size, scene.shadow_size, 1};
-		desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+		desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 		if (false == makeImage(ctx.memory, scene.shadow_map, desc, "shadow map", Reason))
 		{
 			return false;
@@ -621,6 +621,20 @@ bool vulkan14_renderer::makeSunShadowMaps(context &ctx, std::string &Reason)
 		for (std::uint32_t layer = 0; layer < gl::MAX_CASCADES; ++layer)
 		{
 			scene.shadow_layers.push_back(layer_view(device, *scene.shadow_map, layer, std::format("shadow cascade {}", layer)));
+		}
+		if (gfx::SunCascades::InParts(1))
+		{
+			// all but the nearest one
+			desc.layers = gl::MAX_CASCADES - 1;
+			desc.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+			if (false == makeImage(ctx.memory, scene.shadow_scenery, desc, "shadow map of the scenery", Reason))
+			{
+				return false;
+			}
+			for (std::uint32_t layer = 0; layer < desc.layers; ++layer)
+			{
+				scene.shadow_scenery_layers.push_back(layer_view(device, *scene.shadow_scenery, layer, std::format("shadow cascade {}, scenery", layer + 1)));
+			}
 		}
 		vk14::log_info(std::format("shadow map {}p", scene.shadow_size));
 	}
@@ -1235,14 +1249,17 @@ void vulkan14_renderer::destroy_scene()
 		vkDestroyQueryPool(device, pool, nullptr);
 	}
 	scene.occlusion_pools.clear();
-	for (auto *view : scene.shadow_layers)
+	for (auto *views : {&scene.shadow_layers, &scene.shadow_scenery_layers})
 	{
-		if (view != VK_NULL_HANDLE)
+		for (auto *view : *views)
 		{
-			vkDestroyImageView(device, view, nullptr);
+			if (view != VK_NULL_HANDLE)
+			{
+				vkDestroyImageView(device, view, nullptr);
+			}
 		}
+		views->clear();
 	}
-	scene.shadow_layers.clear();
 	for (auto &view : scene.env_faces)
 	{
 		if (view != VK_NULL_HANDLE)
@@ -1279,6 +1296,7 @@ void vulkan14_renderer::destroy_scene()
 	scene.white.reset();
 	scene.shadow_empty.reset();
 	scene.shadow_map.reset();
+	scene.shadow_scenery.reset();
 	scene.env_empty.reset();
 	scene.env_map.reset();
 	scene.env_depth.reset();

@@ -707,6 +707,7 @@ set(SOURCES
 "rendering/common/sceneblock.cpp"
 "rendering/common/smokebillboards.cpp"
 "rendering/common/suncascades.cpp"
+"rendering/common/cascadevehicles.cpp"
 "gl/buffer.cpp"
 "gl/fence.cpp"
 "gl/pbo.cpp"
