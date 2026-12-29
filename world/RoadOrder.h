@@ -22,6 +22,13 @@ class road_order : public basic_event
 {
 
   public:
+	// what stands beside the road to tell the drivers the same. lights: only while it's them that hold the vehicles
+	enum class sign_kind
+	{
+		none,
+		signs,
+		lights
+	};
 	road_order()
 	{
 		m_passive = true;
@@ -43,11 +50,28 @@ class road_order : public basic_event
 	{
 		return m_location;
 	}
+	// gives the order. Exempt: the vehicle let go on, while the ones behind it are told to stop
+	void give(double const Velocity, sign_kind const Sign, TDynamicObject const *Exempt)
+	{
+		m_velocity = Velocity;
+		m_sign = Sign;
+		m_exempt = Exempt;
+	}
+	sign_kind sign() const
+	{
+		return m_sign;
+	}
+	bool exempts(TDynamicObject const *Vehicle) const
+	{
+		return m_exempt != nullptr && m_exempt == Vehicle;
+	}
 	// members
-	double m_velocity{-1.0}; // 0: stop, -1: no limit
+	double m_velocity{-1.0}; // km/h, up to the place of the order. 0: stop there, -1: no limit
 	glm::dvec3 m_location{0.0};
 
   private:
+	sign_kind m_sign{sign_kind::none};
+	TDynamicObject const *m_exempt{nullptr}; // only compared with, never asked for anything
 	std::string type() const override
 	{
 		return "roadorder";

@@ -174,13 +174,13 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | Key | Value | Default | Starter | What it does |
 |---|---|---|---|---|
 | `physics.fixedstep` | yes/no | yes | – | The physics goes in steps of 10 ms whatever the frame rate. Not in a network session |
-| `physics.sleepheld` | yes/no | no | yes | Vehicles standing on their brakes aren't worked out |
-| `physics.lod` | metres | 0 | – | AI trains farther than this from the player and the camera go without forces and brakes; 0: off |
+| `physics.sleepheld` | yes/no | yes | yes | Vehicles standing on their brakes aren't worked out |
+| `physics.lod` | metres | 5000 | – | AI trains farther than this from the player and the camera go without forces and brakes; 0: off |
 | `physics.pipewake` | bar | 0 | – | A standing vehicle wakes when the pressure in its pipe changes by more; 0: at any flow |
-| `physics.parallelupdate` | yes/no | no | – | The vehicles are updated in stages, their movement by threads |
-| `physics.parallelchecks` | yes/no | no | – | The checks of the vehicles at switches, crossings and buffer stops are done by threads |
-| `physics.roadlod` | yes/no | no | yes | Cars far from the camera take one step in a frame |
-| `physics.roadsimple` | yes/no | no | – | Cars of the AI go by a light model without forces |
+| `physics.parallelupdate` | yes/no | yes | – | The vehicles are updated in stages, their movement by threads; also with `physics.lod` |
+| `physics.parallelchecks` | yes/no | yes | – | The checks of the vehicles at switches, crossings and buffer stops are done by threads |
+| `physics.roadlod` | yes/no | yes | yes | Cars far from the camera take one step in a frame |
+| `physics.roadsimple` | yes/no | yes | – | Cars of the AI go by a light model without forces |
 | `couplerphysics` | word | no | yes | `no`; `yes`: the train of the player and those it comes near; `all`: every train |
 | `physics.derailment` | word | new | yes | `new`: by the forces; `old`: drawn as before; `monitor`: drawn, and the forces to the log; `off` or `no`: none from the speed. Any other word: `new` |
 | `physics.derailment.trustlimits` | yes/no | yes | yes | With `new`: a train within the limit of a track doesn't derail for a fault of the scenery |
@@ -298,7 +298,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 |---|---|---|---|---|
 | `splinefidelity` | 1–4 | 1 | yes | How finely the curves are cut |
 | `createswitchtrackbeds` | yes/no | yes | – | Ballast under the switches |
-| `frogs` | yes/no | no | – | The rails are cut into frogs where they cross |
+| `frogs` | yes/no | yes | – | The rails of all the switches and tracks are cut into frogs where they cross. Farther than 150 m from the camera the rails are drawn without them |
 | `sleeperdistance` | metres | 250 | yes | How far the models of the sleepers are drawn; 0: not at all |
 | `sleepers3d` | model, `none` | none | – | Sleepers and switch timbers laid by the program |
 | `sleepers3dbed` | yes/no | yes | – | Ballast under them |
@@ -325,6 +325,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `deer.reactiontime` | 0–60 s | 3.5 | – | They run from a train this far off in time |
 | `deer.reactiondistance` | 0–1000 m | 20 | – | And from a slow one this near |
 | `deer.fleedistance` | – | – | – | Nothing, see "Keys read to no effect" |
+| `fireworks` | yes/no | yes | – | Fireworks in the night of the New Year's Eve, from 23:45 to 00:07 |
 | `ravens` | yes/no | yes | – | Ravens in the sky by day |
 | `ravens.maxflocks` | 1–10 | 4 | – | Flocks at once at most |
 | `ravens.flocksize` | 2–20 | 12 | – | Birds in a flock at most |
@@ -395,7 +396,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.textures.streaming` | yes/no | yes with Vulkan, no with OpenGL | yes | DDS textures are read by threads as the load goes on |
 | `gfx.textures.releasedistance` | multiplier | 0 | yes | Textures farther than this many draw ranges are let go of; 0: never, at least 1 otherwise |
 | `gfx.geometry.shared` | yes/no | yes | – | The geometry is kept in a few large buffers. OpenGL only |
-| `gfx.geometry.compact` | yes/no | no | – | The shapes of the scenery take less memory |
+| `gfx.geometry.compact` | yes/no | yes | – | The shapes of the scenery take less memory, and less time on cards which share it with the processor |
 | `gfx.geometry.compact.cache` | yes/no | no | – | With `world.binary`: they are cached that way |
 | `gfx.bufferstreaming` | yes/no | yes | – | Data of the draws goes through buffers always mapped. OpenGL only |
 
@@ -432,6 +433,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.vulkan.renderthread` | yes/no | yes | yes | A thread of its own sends the frames |
 | `gfx.threads` | 0–64 | 0 | yes | Threads recording the frame; 0: the cores less two, 1: one |
 | `gfx.vulkan.asyncresources` | yes/no | yes | yes | Missing textures and pipelines are made in the background |
+| `gfx.vulkan.releasetextures` | yes/no | yes | – | When the memory of the card runs short, the textures unused the longest are let go of and read again when they are drawn; `no`: they stay till the resource sweep |
 | `gfx.vulkan.parallelpasses` | yes/no | yes | yes | The passes of the shadows by threads |
 | `gfx.vulkan.parallelmodels` | yes/no | yes | yes | The models by threads |
 | `gfx.vulkan.asynccompute` | yes/no | no | yes | The sky and the weather on the second queue of the card |
@@ -440,6 +442,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.dlss.autoexposure` | yes/no | no | – | DLSS works out the exposure itself |
 | `gfx.dlss.lodbias` | −2 to 2 | 0 | – | Added to the choice of the size of the textures |
 | `gfx.dlss.developer` | yes/no | no | – | The development library of DLSS |
+| `gfx.upscaler.reactivemask` | yes/no | no | – | DLSS and FSR take less of the last frames where smoke, rain, glass, glow and water changed the picture: fewer trails, a little less smooth. Read at the start |
 | `gfx.framegeneration` | word | off | yes | `off`, `x2`, `x3`, `x4`, with DLSS or DLAA; another word is logged |
 | `gfx.reflex` | word | off | yes | `off`, `on`, `boost`; another word is logged |
 | `gfx.raytracing` | yes/no | no | yes | Ray traced reflections, where the card can |
@@ -449,13 +452,15 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 
 | Key | Value | Default | Starter | What it does |
 |---|---|---|---|---|
+| `gfx.shading` | word | `full` | – | `simple`: the light of the surfaces worked out in a shorter way, for weak cards; turns off what it can't draw (`gfx.ssr`, `gfx.raytracing`, `gfx.contactshadows`, `gfx.postfx.ao.lighting`, `gfx.cabprobe`, `gfx.lights.shadows`) |
 | `gfx.shadowmap.enabled` | yes/no | yes | yes | Shadows of the sun |
 | `shadowtune` | size – range – | 2048 – 250 – | yes | Size of the map, 512–8192, and the range in metres, at least 75 for a map up to 2048 and more for a larger one. The second and the fourth number are read and not used |
 | `gfx.shadow.angle.min` | 0.2–1 | 0.2 | yes | The lowest the sun is taken for the shadows; the sign doesn't matter, 0 too gives 0.2 |
 | `gfx.shadow.rank.cutoff` | 1–3 | 3 | yes | Materials with a `shadow_rank` over this cast no shadow |
 | `gfx.shadow.sdsm` | yes/no | no | yes | The shadows are fitted to what is seen |
 | `gfx.shadow.sdsm.split` | 0–1 | 0.9 | – | How that is divided: 0 evenly, 1 by ratios |
-| `gfx.shadow.cascade.interval` | 1–8 frames | 2 | – | How often the far shadows are drawn |
+| `gfx.shadow.blend` | 0–0.5 | 0 | – | The last part of each cascade of the shadows, a share of its distance, which goes over into the next one; 0: they meet at an edge |
+| `gfx.shadow.cascade.interval` | 1–8 frames | 2 | – | How often the shadows of the scenery are drawn far from the camera; those of the vehicles on the move are in every frame |
 | `gfx.shadow.smallcasters` | 0–16 | 0 | – | Models smaller than this many points of the map cast none; 0: all do |
 | `gfx.contactshadows` | level | no | yes | Short shadows at the contact of things |
 | `gfx.contactshadows.length` | 0.05–5 m | 0.5 | – | How long |
@@ -761,8 +766,6 @@ The keys which begin with `starter.` are the starter's own. The simulator passes
 | `gfxrenderer` | `default` (OpenGL) | `vulkan` |
 | `gfx.gpucull` | no | yes |
 | `gfx.textures.streaming` | yes with Vulkan, no with OpenGL | yes |
-| `physics.sleepheld` | no | yes |
-| `physics.roadlod` | no | yes |
 
 - For a key which isn't in the file it shows a default of its own. For two of them it is another one than the simulator goes by:
   `physics.derailment` is shown as `monitor` and is `new`, `deer` is shown as off and is on.

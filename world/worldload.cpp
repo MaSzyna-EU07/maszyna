@@ -204,7 +204,7 @@ bool passedOver(std::string const &text) {
 body_piece recordOf(world_source_record::Piece const &piece, std::size_t const ahead) {
 	world_source_binary::FieldWriter fields;
 	world_source_record::Write(fields, *piece.record);
-	auto const bytes{fields.Bytes()};
+	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	body_piece record;
 	record.tag = reader.U32();
@@ -343,7 +343,7 @@ public:
 
 	// the file as the parser names it, which the origins of the statements view
 	std::string const &Name() const { return name; }
-	std::vector<std::unique_ptr<Statement>> statements;
+	void Add(std::unique_ptr<Statement> One) { statements.push_back(std::move(One)); }
 
 private:
 	// why the parser reads another file than the one read, empty where it reads the same: of a template, the file on the disk, which is
@@ -364,6 +364,7 @@ private:
 	std::optional<world_source_prefab::Instance> instance;
 	bool onDisk{false};
 	std::string textReason;
+	std::vector<std::unique_ptr<Statement>> statements;
 };
 
 // how deep the includes being read on the thread go: an include in a file included goes a level deeper
@@ -474,18 +475,18 @@ std::string readIncluded(included_body const &body, std::span<std::string const>
 			statement = readIncludedRecord(piece, words, missing, inside, reason);
 		if (statement == nullptr || statement->Text())
 			break;
-		included.statements.push_back(std::move(statement));
+		included.Add(std::move(statement));
 		inside.templateLine += piece.linesInside;
 	}
 	--includeDepth();
-	if (included.statements.size() == body.pieces.size())
+	if (included.Inner().size() == body.pieces.size())
 		return {};
 	return reason.empty() ? std::string{"a file it includes goes the text way"} : reason;
 }
 
 // whether the parser leaves the include of the file out: the traction (tr/, tra/) with loadtraction off
-bool leftOut(std::string const &file) {
-	return false == Global.bLoadTraction && (file.find("tr/") != std::string::npos || file.find("tra/") != std::string::npos);
+bool leftOut(std::string_view const file) {
+	return false == Global.bLoadTraction && (file.find("tr/") != std::string_view::npos || file.find("tra/") != std::string_view::npos);
 }
 
 // whether treegenx.classic rewrites the file into a tree of TreeGenX: one of the files trees::classic_tree_node() takes. the text way
@@ -521,7 +522,8 @@ std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const
 		return nullptr;
 	}
 	auto made{std::make_unique<included_statement>(where, std::move(directive), std::move(name), instance, onDisk.has_value())};
-	if (reason = readIncluded(*body, instance.parameters, *made, where); false == reason.empty())
+	reason = readIncluded(*body, instance.parameters, *made, where);
+	if (false == reason.empty())
 		return nullptr;
 	return made;
 }
@@ -553,7 +555,8 @@ std::unique_ptr<Statement> includeOfRecords(std::string file, std::vector<std::s
 	}
 	auto const body{kept(store.bodies, stored, [&stored]() { return readStored(FileOnDiskQuiet(stored)); })};
 	auto made{std::make_unique<included_statement>(where, IncludeDirective(file, parameters), std::move(name), std::nullopt, false)};
-	if (reason = readIncluded(*body, parameters, *made, where); false == reason.empty())
+	reason = readIncluded(*body, parameters, *made, where);
+	if (false == reason.empty())
 		return nullptr;
 	return made;
 }
@@ -762,9 +765,7 @@ double Fields::Real() {
 
 float Fields::Float() {
 	if (vertexCount > 0) {
-		auto const index{vertexRead};
-		auto const slot{nextSlot < vertexSlots.size() && vertexSlots[nextSlot].first == index};
-		if (false == slot)
+		if (auto const slot{nextSlot < vertexSlots.size() && vertexSlots[nextSlot].first == vertexRead}; false == slot)
 			return FloatOf(Real());
 		float value{0.f};
 		std::string const word{vertexSlots[nextSlot].second};
@@ -830,6 +831,18 @@ std::string_view Fields::Lowered() {
 	return Word(true);
 }
 
+// a word put together of parameters and texts, past the numbers of the vertices
+std::string Fields::partsPast() {
+	std::string word;
+	for (auto parts{readVarint(past)}; parts > 0 && false == past.Failed(); --parts) {
+		if (past.U8() == 1)
+			word += ParameterWord(static_cast<std::uint32_t>(readVarint(past)));
+		else
+			word += past.Text();
+	}
+	return word;
+}
+
 std::size_t Fields::Vertices(std::size_t const Components) {
 	auto const points{static_cast<std::size_t>(reader.U32())};
 	auto const numbers{points * std::max<std::size_t>(Components, 1)};
@@ -843,19 +856,7 @@ std::size_t Fields::Vertices(std::size_t const Components) {
 	nextSlot = 0;
 	for (auto slots{readVarint(past)}; slots > 0 && false == past.Failed(); --slots) {
 		auto const index{readVarint(past)};
-		std::string word;
-		if (past.U8() == 1) {
-			word = ParameterWord(static_cast<std::uint32_t>(readVarint(past)));
-		}
-		else {
-			for (auto parts{readVarint(past)}; parts > 0 && false == past.Failed(); --parts) {
-				if (past.U8() == 1)
-					word += ParameterWord(static_cast<std::uint32_t>(readVarint(past)));
-				else
-					word += past.Text();
-			}
-		}
-		vertexSlots.emplace_back(index, std::move(word));
+		vertexSlots.emplace_back(index, past.U8() == 1 ? ParameterWord(static_cast<std::uint32_t>(readVarint(past))) : partsPast());
 	}
 	vertexRead = 0;
 	vertexCount = numbers;
@@ -1024,7 +1025,7 @@ void Count(Statement const &Made) {
 	if (auto const found{store.done.loaded.find(Made.Kind())}; found != store.done.loaded.end())
 		++found->second;
 	else
-		store.done.loaded.emplace(Made.Kind(), 1);
+		store.done.loaded.try_emplace(std::string{Made.Kind()}, 1);
 }
 
 std::unique_ptr<Statement> IncludeOfRecords(std::string File, Origin const &Where, std::string &Reason) {
@@ -1099,7 +1100,7 @@ void KeepFromStreaming(std::span<std::string const> const Names) {
 namespace {
 
 // calls Visit with each statement of the region
-void eachStatement(ReadRegion const &region, std::function<void(Statement &)> const &visit) {
+void eachStatement(ReadRegion const &region, function_ref<void(Statement &)> const visit) {
 	for (auto const &run : region.runs) {
 		for (auto const &statement : run.statements)
 			visit(*statement);
@@ -1119,8 +1120,8 @@ LeftModels ModelsLeft(std::span<std::unique_ptr<ReadRegion> const> const Regions
 	return left;
 }
 
-void VisitStatements(ReadRegion const &Region, std::function<bool(Statement const &)> const &Wanted, std::function<void()> const &Begin,
-                     std::function<void(Statement &)> const &Make) {
+void VisitStatements(ReadRegion const &Region, function_ref<bool(Statement const &)> const Wanted, function_ref<void()> const Begin,
+                     function_ref<void(Statement &)> const Make) {
 	for (auto const &run : Region.runs) {
 		if (std::ranges::none_of(run.statements, [&Wanted](std::unique_ptr<Statement> const &statement) { return Wanted(*statement); }))
 			continue;

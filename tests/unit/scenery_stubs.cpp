@@ -102,8 +102,6 @@ void TAnimModel::export_as_text_(std::ostream &Output) const
 }
 
 TMemCell::TMemCell(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
-void TMemCell::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TMemCell::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TMemCell::export_as_text_(std::ostream &) const { /* the save of the layers patches the cells, it never writes one anew */ }
 
 std::vector<test::memcell_question> &test::memcellQuestions()
@@ -124,8 +122,6 @@ TTrack::TTrack(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 TTrack::~TTrack() = default;
 std::string TTrack::tooltip() const { return name(); }
 float TTrack::radius_() const { return 0.f; }
-void TTrack::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TTrack::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TTrack::export_as_text_(std::ostream &Output) const
 {
 	Output << "track normal";
@@ -143,10 +139,9 @@ void TTrack::MovedUp1(float const) { /* no track to move */ } // NOSONAR(cpp:S58
 path_table::~path_table() = default;
 
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
+road_node::~road_node() = default;
 void road_node::define(state const &State) { m_state = State; }
 float road_node::radius_() const { return 0.f; }
-void road_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void road_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void road_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "road " << placed(m_state.axis.points[segment_data::point::start]) << ' ' << placed(m_state.axis.points[segment_data::point::end]) << " endroad\n";
@@ -155,8 +150,6 @@ void road_node::export_as_text_(std::ostream &Output) const
 junction_node::junction_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void junction_node::define(state const &State) { m_state = State; }
 float junction_node::radius_() const { return 0.f; }
-void junction_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void junction_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void junction_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "junction " << placed(m_state.centre);
@@ -170,8 +163,6 @@ void junction_node::export_as_text_(std::ostream &Output) const
 roadpoint_node::roadpoint_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void roadpoint_node::define(state const &State) { m_state = State; }
 float roadpoint_node::radius_() const { return 0.f; }
-void roadpoint_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void roadpoint_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void roadpoint_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "crossing " << placed(m_state.position) << " endcrossing\n";
@@ -180,8 +171,6 @@ void roadpoint_node::export_as_text_(std::ostream &Output) const
 TrackPoint::TrackPoint(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void TrackPoint::Define(TrackPointDefinition const &Definition) { definition = Definition; }
 float TrackPoint::radius_() const { return 0.f; }
-void TrackPoint::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TrackPoint::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TrackPoint::export_as_text_(std::ostream &Output) const
 {
 	Output << "trackpoint " << placed(definition.position) << " endtrackpoint\n";

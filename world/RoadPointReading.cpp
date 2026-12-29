@@ -44,7 +44,7 @@ bool readProperty(cParser &input, std::string const &token, Statement &output) {
 }
 
 // a vehicle of the point, from past its node on; true where the point ends within it
-bool readVehicle(cParser &input, std::string const &end, std::string_view const label, Statement &output) {
+bool readVehicle(cParser &input, std::string_view const end, std::string_view const label, Statement &output) {
 	// a vehicle, given the way vehicles are put in a scenery:
 	// node <max> <min> <name> dynamic <folder> <skin> <type> <path> <offset> <driver> <velocity> <load> [<load type>] enddynamic
 	std::string discard;

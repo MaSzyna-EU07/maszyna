@@ -54,6 +54,10 @@ double const TRACK_REACH{static_cast<double>(CAP_SLOPE_REACH) + 8.0};
 // the time a frame gives the gather of a tile coming into the square (sky_occlusion::gather_slice()), and the triangles of a shape
 // gathered between two looks at the clock
 constexpr std::chrono::microseconds GATHER_SLICE{1000};
+// of a tile the shading shows with nothing in it yet
+constexpr std::chrono::microseconds GATHER_SLICE_AWAITED{4000};
+// the tiles come in cleared in a frame, beside those the shading shows
+constexpr int STALE_CLEARED{2};
 constexpr std::size_t GATHER_CHECK_EVERY{2048};
 float const CAP_RAIL_SLOPE{0.6f};
 float const CAP_ROAD_ABOVE{0.03f};
@@ -760,6 +764,8 @@ int sky_occlusion::slot_of(glm::ivec2 const &Tile) const
 
 void sky_occlusion::neutral(int const Slot)
 {
+	m_slots[Slot].occludes = false;
+	m_slots[Slot].stale = false;
 	auto const px{m_layout.tile_texels};
 	auto const x0{(Slot % m_layout.tiles) * px};
 	auto const z0{(Slot / m_layout.tiles) * px};
@@ -784,7 +790,10 @@ void sky_occlusion::apply(tile_result &Result)
 	auto &target{m_slots[Result.slot]};
 	if (target.generation != Result.generation)
 		return;
+	if (target.stale)
+		neutral(Result.slot);
 	target.state = slot_state::ready;
+	target.occludes = Result.occludes;
 	auto const px{m_layout.tile_texels};
 	auto const x0{(Result.slot % m_layout.tiles) * px};
 	auto const z0{(Result.slot / m_layout.tiles) * px};
@@ -932,10 +941,31 @@ int sky_occlusion::move_square()
 		target.state = slot_state::empty;
 		target.regather = false;
 		target.signature = 0;
-		neutral(index);
+		target.occludes = false;
+		target.stale = true;
 		++reassigned;
 	}
 	return reassigned;
+}
+
+// the maps of the tiles which left the square cleared for the ones come in: at once where the shading shows them, the others a few in
+// a frame. a row of them comes in where the maps are faded out already, and clearing the whole of it held the frame up by some 20 ms
+void sky_occlusion::clear_stale()
+{
+	auto rest{STALE_CLEARED};
+	for (int index = 0; index < static_cast<int>(m_slots.size()); ++index)
+	{
+		auto const &candidate{m_slots[index]};
+		if (false == candidate.stale)
+			continue;
+		if (tile_shaded(candidate.tile))
+			neutral(index);
+		else if (rest > 0)
+		{
+			neutral(index);
+			--rest;
+		}
+	}
 }
 
 bool sky_occlusion::follow_keylight(glm::vec3 const &Keylight)
@@ -1060,6 +1090,7 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	m_camera = to_map(Camera);
 	m_cameratile = glm::ivec2{static_cast<int>(std::floor(m_camera.x / tilesize)), static_cast<int>(std::floor(m_camera.z / tilesize))};
 	auto const moved{move_square()};
+	clear_stale();
 	auto const reassigned{moved > 0};
 	auto const keylightmoved{follow_keylight(Keylight)};
 	auto const reanchored{std::exchange(m_reanchored, false)};
@@ -1086,7 +1117,9 @@ void sky_occlusion::setup_scene(gl::scene_ubs &Scene, glm::dvec3 const &Camera) 
 	auto const reach{m_layout.tile * static_cast<float>(m_layout.tiles / 2 - 1)};
 	Scene.sky_occlusion_params = glm::vec4{static_cast<float>(size), static_cast<float>(m_side), reach * 0.8f, reach * 0.2f};
 	// the camera of the pass may be another one (an extra view): what is away from the camera the maps follow fades out
-	Scene.sky_occlusion_center = glm::vec4{static_cast<float>(m_camera.x - camera.x), static_cast<float>(m_camera.z - camera.z), 0.f, 0.f};
+	// z: whether anything in the maps holds the light back. away from the tunnels nothing does, and the shaders don't read them
+	auto const occludes{std::ranges::any_of(m_slots, &slot::occludes)};
+	Scene.sky_occlusion_center = glm::vec4{static_cast<float>(m_camera.x - camera.x), static_cast<float>(m_camera.z - camera.z), occludes ? 1.f : 0.f, 0.f};
 	Scene.sky_occlusion_frame = glm::mat4{glm::mat3{m_frame}};
 }
 
@@ -1241,8 +1274,8 @@ bool sky_occlusion::gather_valid(scene::basic_region const *Region) const
 
 // the tiles are gathered a slice of time in a frame: the frame isn't held up by the whole of a tile. the ones coming into the square are
 // where the shading fades the maps out, and a tile gathered again keeps its old result until the new one comes; once the camera comes
-// near enough for the shading to show a tile with nothing yet (the nearest wanted tile or the one under way), the tile under way is
-// gathered whole, as all of them were before
+// near enough for the shading to show a tile with nothing yet (the nearest wanted tile or the one under way), the slices are longer.
+// the tile gathered whole then held the frame up by up to 20 ms for the camera of a train
 void sky_occlusion::gather_slice(scene::basic_region *Region, std::vector<std::pair<int, int>> const &Wanted, int const Queued, std::vector<raster_job> &Jobs)
 {
 	if (false == gather_valid(Region))
@@ -1253,7 +1286,7 @@ void sky_occlusion::gather_slice(scene::basic_region *Region, std::vector<std::p
 	if (false == m_cursor.active)
 		begin_gather(Region, Wanted.front().second);
 	auto const urgent{tile_awaited(m_cursor.job.slot) || ((false == Wanted.empty()) && tile_awaited(Wanted.front().second))};
-	auto const deadline{urgent ? std::chrono::steady_clock::time_point::max() : slicestart + GATHER_SLICE};
+	auto const deadline{slicestart + (urgent ? GATHER_SLICE_AWAITED : GATHER_SLICE)};
 	auto const state{step_gather(deadline)};
 	m_cursor.milliseconds += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - slicestart).count();
 	if (state == gather_state::changed)
@@ -1919,7 +1952,10 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 			// away from the tunnels (Global.gfx_skyvisibility_tunnels) the texel is in the open, fading into it at the edge of the mask
 			auto const weight{m_mask[source]};
 			if (has_top(t0) && (weight > 0.f))
+			{
 				search.texel(x, z, heights, value);
+				Result.occludes = true;
+			}
 			fade_out(weight, heights, value);
 			auto const target{static_cast<std::size_t>(z) * px + x};
 			for (int c = 0; c < 4; ++c)

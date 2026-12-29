@@ -167,3 +167,14 @@ TEST_CASE("brake charge: the light application that holds a charging train stays
 	CHECK_FALSE(holds_application(true, false, true, 2.0));
 	CHECK_FALSE(holds_application(true, false, true, 0.0));
 }
+
+TEST_CASE("brake charge: the handle which alone unlocks the brake pipe stays in the charging position") {
+	using brake_charge::holds_unlocking;
+	// the 6Dg: HandlePipeUnlockPos=-0.5, charging at -1, running at 0
+	CHECK(holds_unlocking(true, false, -1.0, -0.5, 0.0));
+	CHECK_FALSE(holds_unlocking(false, false, -1.0, -0.5, 0.0)); // unlocked, the charge ends as in any other vehicle
+	CHECK_FALSE(holds_unlocking(true, true, -1.0, -0.5, 0.0)); // a button unlocks it as well
+	CHECK_FALSE(holds_unlocking(true, false, 0.0, -0.5, 0.0)); // not at the charging position
+	CHECK_FALSE(holds_unlocking(true, false, -1.0, 0.0, 0.0)); // the running position unlocks it, too
+	CHECK_FALSE(holds_unlocking(true, false, -1.0, -3.0, 0.0)); // no position of the handle does
+}

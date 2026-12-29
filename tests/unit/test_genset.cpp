@@ -305,6 +305,23 @@ TEST_CASE("genset: the power at the wheels stays within the genset's") {
 	CHECK(revolutions >= 0.95 * cab.Genset.revolutions_max);
 }
 
+TEST_CASE("genset: the power by the voltage of the line (PvsU) is of the catenary, not of the genset") {
+	auto tabled{dragon_genset()};
+	tabled.set("PvsU", "Size", 1).set("PvsU", "rows", nlohmann::ordered_json::array({{3000, 0.01}}));
+	auto const power{[](definition const &Definition) {
+		vehicle dragon6{Definition, 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		REQUIRE(start_on_genset(dragon6));
+		notch_up(cab);
+		run(dragon6, 40.0);
+		REQUIRE(cab.GensetSelected());
+		return cab.inductionMotor.state.powerLimit;
+	}};
+	auto const plain{power(dragon_genset())};
+	CHECK(plain > 0.05 * 5100.0);
+	CHECK(power(tabled) == plain);
+}
+
 TEST_CASE("genset: the revolutions follow the demand, so the power builds up") {
 	vehicle dragon6{dragon_genset(), 0.0, "test", 1};
 	auto &cab{dragon6.physics()};
@@ -1303,4 +1320,48 @@ TEST_CASE("genset: the sound follows the revolutions and the load") {
 	genset.output = 520.0;
 	CHECK(genset.sound_rpm() == doctest::Approx(1800.0));
 	CHECK(genset.sound_share() == doctest::Approx(1.0));
+}
+
+namespace {
+
+// the electrodynamic brake by the train brake on the genset, at 40 km/h held [kN]
+double genset_braking(vehicle &Vehicle) {
+	auto &cab{Vehicle.physics()};
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+	for (auto index = 0; index < 3000; ++index) {
+		cab.SetSpeedForTest(40.0);
+		step(Vehicle, index);
+	}
+	return -cab.Ft() / 1000.0;
+}
+
+} // namespace
+
+TEST_CASE("genset: a multi-system vehicle has the values of Power: and Engine: on it, not those of its last wire") {
+	vehicle plain{dragon_genset(), 0.0, "plain", 1};
+	REQUIRE(start_on_genset(plain));
+	auto const expected{genset_braking(plain)};
+	REQUIRE(expected > 100.0);
+	auto const definition{dragon_genset()
+	                          .set("SupplySystem1", "Volt", 15000).set("SupplySystem1", "MinV", 10500).set("SupplySystem1", "MaxVoltage", 18500).set("SupplySystem1", "PhRes", 0)
+	                          .set("SupplySystem4", "Volt", 1500).set("SupplySystem4", "MinV", 1000).set("SupplySystem4", "MaxVoltage", 1950).set("SupplySystem4", "Delta", "Yes")};
+	for (auto const voltage : {1500.0, 15000.0}) {
+		CAPTURE(voltage);
+		vehicle locomotive{definition, 0.0, "test", 1};
+		auto &cab{locomotive.physics()};
+		REQUIRE(test::start_up(test::driving(locomotive), {0.15, 0.0, voltage}));
+		REQUIRE(cab.SupplySystemsFitted().NominalVoltage() == voltage);
+		cab.MainSwitch(false);
+		CHECK(start_on_genset(locomotive));
+		run(locomotive, 5.0);
+		CHECK(cab.lineBreaker.IsClosed());
+		CHECK(cab.TractionSupplyTripVoltage() == plain->TractionSupplyTripVoltage());
+		CHECK(cab.SupplySystemsFitted().Active() == physics::SupplySystems::none);
+		CHECK(genset_braking(locomotive) == doctest::Approx(expected).epsilon(0.001));
+		// and the system of the wire again, off the genset
+		cab.MainSwitch(false);
+		cab.TractionModeSwitch(traction_mode::catenary);
+		run(locomotive, 1.0, {0.15, 0.0, voltage});
+		CHECK(cab.SupplySystemsFitted().NominalVoltage() == voltage);
+	}
 }

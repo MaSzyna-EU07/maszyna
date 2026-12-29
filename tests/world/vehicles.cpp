@@ -94,7 +94,7 @@ bool TDynamicObject::is_connected(TDynamicObject const *Vehicle, CouplingSet con
 	return false;
 }
 double TDynamicObject::GetVelocity() const { return physics->Vel; }
-int TDynamicObject::RouteWish(TTrack *tr) // NOSONAR: signature from vehicle/DynObj.h
+int TDynamicObject::RouteWish(TTrack const *tr) const // NOSONAR: signature from vehicle/DynObj.h
 {
 	test::note(std::format("{} asked for its way across {}", name(), tr->name()));
 	return wishes()[this];

@@ -163,6 +163,33 @@ void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::positi
 	}
 }
 
+void vulkan14_geometrybank::reserve_build(std::vector<gfx::basic_vertex> &Vertices, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata,
+                                          std::vector<gfx::basic_index> &Indices) const
+{
+	// one more of each for a line loop closed (gpu_vertices())
+	auto vertices{chunks().size()};
+	auto indices{chunks().size()};
+	for (auto const &chunk : chunks())
+	{
+		vertices += (m_compact ? chunk.positions.size() : chunk.vertices.size());
+		indices += chunk.indices.size();
+	}
+	Userdata.reserve(vertices);
+	if (indices > chunks().size())
+	{
+		Indices.reserve(indices);
+	}
+	if (m_compact)
+	{
+		Positions.reserve(vertices);
+		Attributes.reserve(vertices);
+	}
+	else
+	{
+		Vertices.reserve(vertices);
+	}
+}
+
 bool vulkan14_geometrybank::build()
 {
 	// there was no memory for the buffers a moment ago: tried again after a while, not by every draw of every chunk of the bank
@@ -174,10 +201,10 @@ bool vulkan14_geometrybank::build()
 
 	// the compact layout when every chunk of the bank is of it (an EU07M model); otherwise its chunks go as basic_vertex. a chunk emptied
 	// (geometry_bank::erase(), the shapes of a tile let go of) is of either
-	m_compact = compact_layout_usable() && (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact() || Chunk.vertices.empty(); });
+	m_compact = compact_layout_usable() && (false == chunks().empty()) && std::ranges::all_of(chunks(), [](geometry_chunk const &Chunk) { return Chunk.compact() || Chunk.vertices.empty(); });
 	if (false == m_compact)
 	{
-		for (auto &chunk : m_chunks)
+		for (auto &chunk : chunks())
 		{
 			make_plain(chunk);
 		}
@@ -187,10 +214,11 @@ bool vulkan14_geometrybank::build()
 	gfx::compact_array attributes;
 	std::vector<gfx::vertex_userdata> userdata;
 	std::vector<gfx::basic_index> indices;
-	m_places.resize(m_chunks.size());
-	for (std::size_t i = 0; i < m_chunks.size(); ++i)
+	reserve_build(vertices, positions, attributes, userdata, indices);
+	m_places.resize(chunks().size());
+	for (std::size_t i = 0; i < chunks().size(); ++i)
 	{
-		auto const &chunk{m_chunks[i]};
+		auto const &chunk{chunks()[i]};
 		auto &place{m_places[i]};
 		place.vertexfirst = static_cast<std::uint32_t>(userdata.size());
 		place.indexfirst = static_cast<std::uint32_t>(indices.size());
@@ -227,6 +255,8 @@ bool vulkan14_geometrybank::build()
 			log_error(std::format("no memory for the geometry of a bank of {} vertices, trying again every second", userdata.size()));
 		}
 		release_();
+		// room for it made by letting go of textures (RelieveMemory())
+		m_resources.pending->missingBytes += userdata.size() * (sizeof(gfx::basic_vertex) + sizeof(gfx::vertex_userdata)) + indices.size() * sizeof(gfx::basic_index);
 		// tried again when it's drawn after a while
 		m_layoutdirty = true;
 		m_failed = true;
@@ -297,7 +327,7 @@ void vulkan14_geometrybank::update()
 		}
 		place.dirty = false;
 		place.generation = next_generation();
-		auto const &chunk{m_chunks[i]};
+		auto const &chunk{chunks()[i]};
 		gpu_vertices(chunk, vertices, userdata);
 		vertexparts.emplace_back(place.vertexfirst * sizeof(gfx::basic_vertex), place.vertexcount * sizeof(gfx::basic_vertex));
 		userdataparts.emplace_back(place.vertexfirst * sizeof(gfx::vertex_userdata), place.vertexcount * sizeof(gfx::vertex_userdata));
@@ -325,7 +355,7 @@ void vulkan14_geometrybank::update()
 
 bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_source &Source)
 {
-	if ((Geometry.chunk == 0) || (Geometry.chunk > m_chunks.size()))
+	if ((Geometry.chunk == 0) || (Geometry.chunk > chunks().size()))
 	{
 		return false;
 	}
@@ -354,7 +384,7 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	Source.userdata = m_userdata->handle();
 	Source.compact = m_compact && m_attributes;
 	Source.attributes = Source.compact ? m_attributes->handle() : VK_NULL_HANDLE;
-	Source.topology = topology_of(m_chunks[index].type);
+	Source.topology = topology_of(chunks()[index].type);
 	Source.vertexfirst = place.vertexfirst;
 	Source.vertexcount = place.vertexcount;
 	Source.generation = place.generation;
@@ -392,7 +422,7 @@ bool vulkan14_geometrybank::indirect_source_(gfx::geometry_handle const &Geometr
 	Source.first = chunk.first;
 	Source.basevertex = chunk.basevertex;
 	Source.indexed = (chunk.indices != VK_NULL_HANDLE);
-	Source.type = m_chunks[Geometry.chunk - 1].type;
+	Source.type = chunks()[Geometry.chunk - 1].type;
 	return true;
 }
 

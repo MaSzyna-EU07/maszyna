@@ -36,7 +36,7 @@ std::string text_of(glm::dvec3 const &Vector) { return "( " + test::number(Vecto
 std::string text_of(std::vector<std::size_t> const &Slots) {
 	std::string text;
 	for (auto const slot : Slots) {
-		text += " " + std::to_string(slot);
+		text += std::format(" {}", slot);
 	}
 	return text.empty() ? " none" : text;
 }
@@ -56,7 +56,7 @@ class noted_maps final : public local_shadows {
 			text += all.substr(at, time == std::string::npos ? time : time - at);
 			at = time == std::string::npos ? all.size() : std::min(all.size(), all.find('\n', time));
 		}
-		return text + std::format("\nsizes {} {} {}\n", cab_size(), lamps_size(), headlights_size());
+		return std::format("{}\nsizes {} {} {}\n", text, cab_size(), lamps_size(), headlights_size());
 	}
 
   protected:
@@ -345,7 +345,7 @@ TEST_CASE("local shadows: the lamps of the scenery keep their maps, the vehicles
 	for (auto const level : {1, 2, 3, 2}) {
 		Global.gfx_lights_shadows = level;
 		maps.update_cab(nullptr, nullptr, {}, frame);
-		run("level " + std::to_string(level), lights, 2 + 12 / (1 << level));
+		run(std::format("level {}", level), lights, 2 + 12 / (1 << level));
 	}
 	lights[4].position.x = 30.005;
 	run("one moved a little", lights);

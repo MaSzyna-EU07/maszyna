@@ -39,6 +39,8 @@ struct input
 	float tool_content{0.0f}; // the content of the tool window as high as it was in the frame before, 0 before it was drawn
 	bool tray{false}; // the node bank is shown in the tray at the bottom
 	bool sets{false}; // the model sets share the tray with it
+	bool tool_shown{true}; // the tool window of the column; closed, the selection takes its room
+	bool inspector_shown{true}; // the selection window of the column; closed, the tool window keeps to its content
 };
 
 struct layout

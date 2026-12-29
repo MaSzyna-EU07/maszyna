@@ -41,6 +41,14 @@ http://mozilla.org/MPL/2.0/.
 
 std::list<std::weak_ptr<TAnimContainer>> TAnimModel::acAnimList;
 
+namespace {
+
+// how much time has to be missing for a part or a light to catch up with it, seconds: more than the frames of a model on screen are
+// ever off by, so that it moves by the steps of the frames as it always did
+constexpr double missedTimeMin { 0.1 };
+
+} // namespace
+
 TAnimContainer::TAnimContainer() = default;
 
 bool TAnimContainer::Init(TSubModel *pNewSubModel)
@@ -52,6 +60,7 @@ bool TAnimContainer::Init(TSubModel *pNewSubModel)
 
 void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotateSpeed)
 {
+    startMove();
     vDesiredAngles = vNewRotateAngles;
     fRotateSpeed = fNewRotateSpeed;
     iAnim |= 1;
@@ -64,6 +73,7 @@ void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotate
 
 void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed)
 {
+    startMove();
     vTranslateTo = vNewTranslate;
     fTranslateSpeed = fNewSpeed;
     iAnim |= 2;
@@ -82,6 +92,33 @@ void TAnimContainer::moveUndrawn()
         TAnimModel::acAnimList.push_back(shared_from_this());
         iAnim |= 0x80000000; // dodany do listy
     }
+}
+
+double TAnimContainer::missedTime() const
+{
+    if (evDone)
+        return 0.0; // moved on in every frame (moveUndrawn())
+    auto const missed{Timer::GetTime() - lastMove - Timer::GetDeltaTime()};
+    return missed > missedTimeMin ? missed : 0.0;
+}
+
+void TAnimContainer::catchUp()
+{
+    if (false == InMovement())
+        return;
+    if (auto const missed{missedTime()}; missed > 0.0)
+    {
+        auto const moved{MovedOn(currentMotion(), missed)};
+        vRotateAngles = moved.angles;
+        vTranslation = moved.shift;
+    }
+}
+
+void TAnimContainer::startMove()
+{
+    // from where it'd be by now, had it been in sight all the time
+    catchUp();
+    lastMove = Timer::GetTime();
 }
 
 void TAnimContainer::Finish()
@@ -120,7 +157,10 @@ void TAnimContainer::shiftStep() {
     vTranslation = vTranslateTo;
     fTranslateSpeed = 0.0; // wyłączenie przeliczania wektora
     if (glm::length2(vTranslation) <= sq(0.01)) // jeśli jest w punkcie początkowym
+    {
         iAnim &= ~2; // wyłączyć zmianę pozycji submodelu
+        restKinds |= 2;
+    }
     if( evDone ) {
         // wykonanie eventu informującego o zakończeniu
         simulation::Events.AddToQuery( evDone, nullptr );
@@ -170,6 +210,7 @@ void TAnimContainer::turnStep() {
      && vRotateAngles.y == 0.0
      && vRotateAngles.z == 0.0 ) {
         iAnim &= ~1; // kąty są zerowe
+        restKinds |= 1;
     }
     if (!anim)
     { // nie potrzeba przeliczać już
@@ -186,6 +227,9 @@ void TAnimContainer::UpdateModel() {
 
     if( pSubModel == nullptr ) { return; } // pozbyć się tego - sprawdzać wcześniej
 
+    // the frames the model wasn't drawn in, then the step of this one
+    catchUp();
+    lastMove = Timer::GetTime();
     if( fTranslateSpeed != 0.0 ) {
         shiftStep();
     }
@@ -203,10 +247,15 @@ void TAnimContainer::PrepareModel()
     if (pSubModel) // pozbyć się tego - sprawdzać wcześniej
     {
         // nanoszenie animacji na wzorzec
-        if (iAnim & 1) // zmieniona pozycja względem początkowej
+        // a part back at its rest hands it over once: the submodel would keep the pose it was drawn in last. the shift goes first,
+        // as the kind of the animation set last is the one the submodel is drawn with
+        if ((restKinds & 2) && !(iAnim & 2))
+            pSubModel->SetTranslate(vTranslation);
+        if ((iAnim | restKinds) & 1) // zmieniona pozycja względem początkowej
             pSubModel->SetRotateXYZ(vRotateAngles); // ustawia typ animacji
         if (iAnim & 2) // zmieniona pozycja względem początkowej
             pSubModel->SetTranslate(vTranslation);
+        restKinds = 0;
         if (iAnim & 4) // zmieniona pozycja względem początkowej
         {
             quaternionStep();
@@ -264,12 +313,18 @@ void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translat
 
 part_motion TAnimContainer::Motion() const
 {
+	return MovedOn(currentMotion(), missedTime());
+}
+
+part_motion TAnimContainer::currentMotion() const
+{
 	return {PoseKinds(), vRotateAngles, vDesiredAngles, fRotateSpeed, vTranslation, vTranslateTo, fTranslateSpeed};
 }
 
 void TAnimContainer::Motion(part_motion const &Motion)
 {
 	// the submodel gets them the next time the instance is drawn (PrepareModel())
+	restKinds |= iAnim & ~Motion.kinds & 3;
 	iAnim = (iAnim & ~3) | (Motion.kinds & 3);
 	vRotateAngles = Motion.angles;
 	vDesiredAngles = Motion.angles_to;
@@ -277,6 +332,7 @@ void TAnimContainer::Motion(part_motion const &Motion)
 	vTranslation = Motion.shift;
 	vTranslateTo = Motion.shift_to;
 	fTranslateSpeed = Motion.shift_speed;
+	lastMove = Timer::GetTime();
 	if (InMovement())
 		moveUndrawn();
 }
@@ -284,6 +340,14 @@ void TAnimContainer::Motion(part_motion const &Motion)
 bool TAnimContainer::InMovement() const
 { // czy trwa animacja - informacja dla obrotnicy
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;
+}
+
+bool TAnimContainer::ArrivedUnseen() const
+{
+	if (missedTime() <= 0.0)
+		return false;
+	auto const motion{Motion()};
+	return (motion.turn_speed == 0.0 || motion.angles == motion.angles_to) && (motion.shift_speed == 0.0 || motion.shift == motion.shift_to);
 }
 
 void TAnimContainer::EventAssign(basic_event *ev)
@@ -423,7 +487,7 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, Where
 
 // keeps a value of the Block (lights or lightcolors) of a model which couldn't be read. which lights it has isn't known, so
 // the words go out as they came in
-void TAnimModel::keepMissingLight( std::string_view const Block, int const Index, std::string const &Word )
+void TAnimModel::keepMissingLight( std::string_view const Block, int const Index, std::string_view const Word )
 {
     if( m_missingmodel.empty() ) { return; }
     if( Index == 0 ) {
@@ -481,6 +545,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
     definition_options options{ *this, *parser, ter };
     model_words::Read( *parser, options );
 
+    tell_model_scale();
     update_instanceable_flag();
     return true;
 }
@@ -517,6 +582,7 @@ void TAnimModel::Load( model_words::record_values const &Values, std::function<s
     if( false == Values.transition ) {
         m_transition = false;
     }
+    tell_model_scale();
     update_instanceable_flag();
 }
 
@@ -557,6 +623,7 @@ void TAnimModel::Load( std::string const &Name, std::string const &Texture, TAni
         m_transition = false;
     }
 
+    tell_model_scale();
     update_instanceable_flag();
 }
 
@@ -838,9 +905,11 @@ void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     auto const now { lightClock() };
     auto const elapsed { std::max( 0.0, now - m_lightclock ) };
     m_lightclock = now;
+    // so do the opacities, or a light switched over out of sight would show its old state for a moment as it comes into view
+    auto const fading { elapsed - timedelta > missedTimeMin ? elapsed : timedelta };
 
     for( int idx = 0; idx < iNumLights; ++idx ) {
-        animateLight( idx, timedelta, elapsed, transition );
+        animateLight( idx, fading, elapsed, transition );
     }
     m_lightsanimated = true;
 
@@ -925,7 +994,7 @@ void TAnimModel::RaPrepare()
 	if ((pModel != nullptr) && ((iNumLights > 0) || (false == m_animlist.empty()) || (false == editorPoses.Empty())))
 	{
 		// the lights and animations of this instance are set in the submodels the other instances share
-		pModel->state_changed();
+		pModel->StateSet();
 	}
 	if (Global.UpdateMaterials)
 	    on_season_update();
@@ -1290,19 +1359,6 @@ TAnimModel::radius_() const {
     float const max_scale = std::max( { m_scale.x, m_scale.y, m_scale.z } );
     // what the wind can take a tree of TreeGenX beyond its bounds isn't scaled with the node
     return pModel->bounding_radius() * max_scale + pModel->sway_reach();
-}
-
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TAnimModel::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TAnimModel::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
 }
 
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream.

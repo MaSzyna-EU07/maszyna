@@ -365,7 +365,7 @@ TEST_CASE("shadow fit: the slice of the view cut down to the area across the lig
 	CHECK(size == doctest::Approx(40.f));
 }
 
-TEST_CASE("shadow fit: a far cascade keeps its map between its turns, while nothing moved") {
+TEST_CASE("shadow fit: a far cascade keeps its map between its turns, while it holds the view") {
 	shadow_settings const settings;
 	glm::dvec3 const eye{10.0, 0.0, 0.0};
 	opengl_camera drawn;
@@ -374,7 +374,7 @@ TEST_CASE("shadow fit: a far cascade keeps its map between its turns, while noth
 	drawn.modelview() = glm::mat4{1.f};
 	auto const slice{box({-10.f, -10.f, -500.f}, {10.f, 10.f, 500.f})}; // along the light the map needn't hold it
 	auto const kept = [&](std::size_t const Cascade, unsigned int const Frame, std::optional<unsigned int> const Drawnframe) {
-		return gfx::shadow_fit::keep_cascade(Cascade, Frame, Drawnframe, drawn, slice, eye, eye);
+		return gfx::shadow_fit::keep_cascade(Cascade, Frame, Drawnframe, drawn, slice, eye);
 	};
 	CHECK(kept(1, 101, 100));
 	CHECK_FALSE(kept(0, 101, 100)); // the nearest one is drawn every frame
@@ -387,8 +387,9 @@ TEST_CASE("shadow fit: a far cascade keeps its map between its turns, while noth
 		test::setting const always{Global.gfx_shadow_cascade_interval, 1};
 		CHECK_FALSE(kept(1, 101, 100));
 	}
-	CHECK_FALSE(gfx::shadow_fit::keep_cascade(1, 101, 100, drawn, slice, eye + glm::dvec3{0.0, 0.0, 0.001}, eye)); // the view moved
-	CHECK_FALSE(gfx::shadow_fit::keep_cascade(1, 101, 100, drawn, box({-10.f, -10.f, 0.f}, {21.f, 10.f, 1.f}), eye, eye)); // past the map
+	CHECK(gfx::shadow_fit::keep_cascade(1, 101, 100, drawn, slice, eye + glm::dvec3{9.0, 0.0, 0.0})); // the view moved, within the map
+	CHECK_FALSE(gfx::shadow_fit::keep_cascade(1, 101, 100, drawn, slice, eye + glm::dvec3{11.0, 0.0, 0.0})); // and out of it
+	CHECK_FALSE(gfx::shadow_fit::keep_cascade(1, 101, 100, drawn, box({-10.f, -10.f, 0.f}, {21.f, 10.f, 1.f}), eye)); // past the map
 	// the map drawn around another place
 	drawn.position() = eye - glm::dvec3{11.0, 0.0, 0.0};
 	CHECK_FALSE(kept(1, 101, 100));

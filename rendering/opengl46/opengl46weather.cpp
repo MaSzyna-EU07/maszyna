@@ -288,7 +288,7 @@ void opengl46_weather::prepare_view(glm::ivec2 const &Size, quality_level const 
 		m_clouds.depth = create_texture(GL_TEXTURE_2D, GL_R32F, glm::ivec3{m_clouds.size, 1}, GL_NEAREST, GL_CLAMP_TO_EDGE);
 		for (auto &history : m_clouds.history)
 			history = create_texture(GL_TEXTURE_2D, GL_RGBA16F, glm::ivec3{m_clouds.size, 1}, GL_LINEAR, GL_CLAMP_TO_EDGE);
-		m_state.previous_clouds.valid = false;
+		m_state.forget_clouds();
 	}
 	if ((Global.gfx_fog == 1) && (Level.fog_grid != m_fog.grid || m_fog.integrated == 0))
 	{
@@ -299,7 +299,7 @@ void opengl46_weather::prepare_view(glm::ivec2 const &Size, quality_level const 
 			scattering = create_texture(GL_TEXTURE_3D, GL_RGBA16F, m_fog.grid, GL_LINEAR, GL_CLAMP_TO_EDGE);
 		// one slice more: the fog through the whole volume without the clouds, which the sky takes (fog_integrate.comp)
 		m_fog.integrated = create_texture(GL_TEXTURE_3D, GL_RGBA16F, m_fog.grid + glm::ivec3{0, 0, 1}, GL_LINEAR, GL_CLAMP_TO_EDGE);
-		m_state.previous_fog.valid = false;
+		m_state.forget_fog();
 	}
 	m_view_level = Level;
 }
@@ -316,8 +316,8 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 	auto const inverseprojection{glm::inverse(Projection)};
 	auto const viewtoworld{glm::transpose(rotation)};
 	auto const projectionview{Projection * rotation};
-	auto &previousclouds{m_state.previous_clouds};
-	auto &previousfog{m_state.previous_fog};
+	auto const &previousclouds{m_state.previous_clouds()};
+	auto const &previousfog{m_state.previous_fog()};
 
 	if (m_state.clouds_drawn())
 	{
@@ -363,11 +363,10 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glBindTextureUnit(gl::CLOUD_SHAPE_TEX, m_noise.shape);
 		m_clouds.current = next;
 		m_clouds.timer.end();
-		previousclouds = {projectionview, place, {}, true};
-		m_state.clouds_made();
+		m_state.clouds_made({projectionview, place, {}, true});
 	}
 	else
-		previousclouds.valid = false;
+		m_state.forget_clouds();
 
 	if (Global.gfx_fog == 1)
 	{
@@ -406,11 +405,10 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
 		m_fog.current = next;
 		m_fog.timer.end();
-		previousfog = {projectionview, place, slicing, true};
-		m_state.fog_made(slicing, m_fog.grid);
+		m_state.fog_made({projectionview, place, slicing, true}, m_fog.grid);
 	}
 	else
-		previousfog.valid = false;
+		m_state.forget_fog();
 	gl::program::unbind();
 }
 
@@ -468,18 +466,15 @@ void opengl46_weather::draw_sky(glm::mat4 const &Projection, glm::mat4 const &Vi
 
 	GLboolean depthmask;
 	glGetBooleanv(GL_DEPTH_WRITEMASK, &depthmask);
-	auto const depthtest{glIsEnabled(GL_DEPTH_TEST)};
 	auto const cull{glIsEnabled(GL_CULL_FACE)};
+	// at the far end of the depth, so not over what was drawn there already
 	glDepthMask(GL_FALSE);
-	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_CULL_FACE);
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_ONE, GL_SRC_ALPHA);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	glDepthMask(depthmask);
-	if (depthtest)
-		glEnable(GL_DEPTH_TEST);
 	if (cull)
 		glEnable(GL_CULL_FACE);
 }

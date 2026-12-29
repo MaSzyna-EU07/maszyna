@@ -22,12 +22,31 @@ using screen_islands::Triangle;
 
 // parts closer than this are one display made of several meshes
 float constexpr touching{0.002f};
+// but two of the same size with a gap wider than this between them are two displays side by side, as in the Vectron
+float constexpr seam{0.0005f};
 // anything smaller than this much of the texture is a lamp or a button, not a display
 float constexpr smallest{0.01f};
 
-bool meet(Part const &a, Part const &b)
+bool within(Part const &a, Part const &b, float const gap)
 {
-	return a.left <= b.right + touching && b.left <= a.right + touching && a.top <= b.bottom + touching && b.top <= a.bottom + touching;
+	return a.left <= b.right + gap && b.left <= a.right + gap && a.top <= b.bottom + gap && b.top <= a.bottom + gap;
+}
+
+bool sameSize(Part const &a, Part const &b)
+{
+	return std::abs((a.right - a.left) - (b.right - b.left)) <= touching && std::abs((a.bottom - a.top) - (b.bottom - b.top)) <= touching;
+}
+
+// parts of one mesh, or of meshes laid edge to edge
+bool adjoin(Part const &a, Part const &b)
+{
+	return within(a, b, seam);
+}
+
+// whole meshes of one display
+bool belong(Part const &a, Part const &b)
+{
+	return within(a, b, touching) && false == sameSize(a, b);
 }
 
 Part joined(Part const &a, Part const &b)
@@ -54,17 +73,16 @@ std::optional<glm::vec2> sharesOf(glm::vec2 const &first, glm::vec2 const &secon
 		return std::nullopt;
 	glm::vec2 const shares{(place.x * second.y - place.y * second.x) / area, (first.x * place.y - first.y * place.x) / area};
 	// one between two triangles belongs to both
-	float constexpr edge{1e-4f};
-	if (shares.x < -edge || shares.y < -edge || shares.x + shares.y > 1.f + edge)
+	if (float constexpr edge{1e-4f}; shares.x < -edge || shares.y < -edge || shares.x + shares.y > 1.f + edge)
 		return std::nullopt;
 	return shares;
 }
 
 // adds the part, taking in every one it meets, and those met after growing
-void add(std::vector<Part> &parts, Part part)
+template <typename Meet> void add(std::vector<Part> &parts, Part part, Meet const &meet)
 {
-	for (auto found{std::ranges::find_if(parts, [&part](Part const &other) { return meet(part, other); })}; found != parts.end();
-	     found = std::ranges::find_if(parts, [&part](Part const &other) { return meet(part, other); }))
+	for (auto found{std::ranges::find_if(parts, [&part, &meet](Part const &other) { return meet(part, other); })}; found != parts.end();
+	     found = std::ranges::find_if(parts, [&part, &meet](Part const &other) { return meet(part, other); }))
 	{
 		part = joined(part, *found);
 		parts.erase(found);
@@ -79,9 +97,12 @@ namespace screen_islands
 
 std::vector<Part> Find(std::vector<Triangle> const &triangles)
 {
-	std::vector<Part> parts;
+	std::vector<Part> meshes;
 	for (auto const &triangle : triangles)
-		add(parts, boxOf(triangle));
+		add(meshes, boxOf(triangle), adjoin);
+	std::vector<Part> parts;
+	for (auto const &mesh : meshes)
+		add(parts, mesh, belong);
 	std::erase_if(parts, [](Part const &part) { return (part.right - part.left) * (part.bottom - part.top) < smallest; });
 	std::ranges::sort(parts, [](Part const &a, Part const &b) { return std::tie(a.top, a.left) < std::tie(b.top, b.left); });
 	return parts;
@@ -142,8 +163,8 @@ std::optional<float> Over(Spot const &spot, Corners const &corners, float const 
 	// seen along the way out of the display
 	auto const across{glm::normalize(glm::cross(spot.outwards, std::abs(spot.outwards.y) < 0.9f ? glm::vec3{0.f, 1.f, 0.f} : glm::vec3{1.f, 0.f, 0.f}))};
 	auto const along{glm::cross(spot.outwards, across)};
-	auto const seen = [&across, &along](glm::vec3 const &way) { return glm::vec2{glm::dot(way, across), glm::dot(way, along)}; };
-	if (false == sharesOf(seen(first), seen(second), seen(spot.place - corners[0])).has_value())
+	if (auto const seen = [&across, &along](glm::vec3 const &way) { return glm::vec2{glm::dot(way, across), glm::dot(way, along)}; };
+		false == sharesOf(seen(first), seen(second), seen(spot.place - corners[0])).has_value())
 		return std::nullopt;
 	return distance;
 }

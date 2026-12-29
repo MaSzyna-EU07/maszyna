@@ -17,9 +17,11 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrkFoll.h"
 
 #include "simulation/simulation.h"
+#include "world/Event.h"
 #include "world/Track.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Driver.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -536,6 +538,21 @@ bool TTrackFollower::Place( TTrack *Track, int const Path, double const Distance
 double TTrackFollower::RailPhase( double const Offset ) const {
 
     return pCurrentTrack != nullptr ? pCurrentTrack->joint_phase( fCurrentDistance + fDirection * Offset ) : -1.0;
+}
+
+glm::dvec3 TTrackFollower::UnevenBend() {
+
+    if( pCurrentSegment == nullptr || false == pCurrentSegment->uneven() ) { return glm::dvec3 { 0.0 }; }
+    // most vehicles of a scenery stand. the editor changes the tracks in ways of its own, but there's none in a test run; the threads of
+    // physics.parallelupdate may read a value not settled yet (TTrack::read_only_scope), and a view changes what is read
+    if( false == Global.test.enabled || Global.physics_parallelupdate || world_geometry::current_view() != nullptr ) {
+        return pCurrentSegment->uneven_bend( fCurrentDistance );
+    }
+    if( std::array<std::uint64_t, 4> const stamp { static_cast<std::uint64_t>( TTrack::layout_stamp() ), TTrack::change_stamp(), basic_event::runs(), TSegment::revision() };
+        m_bend.segment != pCurrentSegment.get() || m_bend.distance != fCurrentDistance || m_bend.stamp != stamp ) {
+        m_bend = { pCurrentSegment.get(), fCurrentDistance, stamp, pCurrentSegment->uneven_bend( fCurrentDistance ) };
+    }
+    return m_bend.value;
 }
 
 double TTrackFollower::BuckleCurvature( double const Base ) const {

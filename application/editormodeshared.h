@@ -34,6 +34,15 @@ template <typename Node_> inline std::string name_of(Node_ const &Node)
 }
 
 class TTrack;
+namespace bridge_plan
+{
+class Decks; // editor/editorBridgePlan.hpp
+}
+
+// where the models of the structures made for the scenery are kept, from models/ on
+std::string structures_folder();
+// the bridges made from the map there are in the scenery (editormodebridges.cpp)
+bridge_plan::Decks BridgeDecks();
 
 // the type of a track in words: normal, switch, cross, turntable, tributary
 char const *track_type_name(TTrack const &Track);
@@ -41,6 +50,19 @@ char const *track_type_name(TTrack const &Track);
 // the name of a switch template in the language of the editor: the words of the catalogue translated, the kind of a slip or a
 // crossing left out where its type says it
 std::string switch_name_translated(std::string Title);
+
+// what the status says of something the editor can't change
+inline std::string cannot_change(std::string const &Name, std::string const &Reason)
+{
+	return format(STR_C("\"%s\" can't be changed: %s"), Name.c_str(), STR(Reason).c_str());
+}
+
+// a number typed in, with buttons for a step. taken when confirmed unless Flags tell otherwise, so what it's for isn't made anew with each digit
+inline bool number_field(char const *Label, float &Value, float const Step, char const *Format, ImGuiInputTextFlags const Flags = ImGuiInputTextFlags_EnterReturnsTrue)
+{
+	ImGui::SetNextItemWidth(120.0f);
+	return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, Flags);
+}
 
 inline float tall_button_height()
 {

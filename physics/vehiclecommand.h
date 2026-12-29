@@ -58,6 +58,7 @@ enum class VehicleCommand
 	heatingSwitch, // HeatingSwitch
 	gensetSwitch, // GensetSwitch
 	gensetFuel, // GensetFuel: the fuel in the tank of the genset, of the vehicle given it only
+	lineCurrentLimit, // LineCurrentLimit: the limit of the current from the line [A], 0 for none
 	pantographValve, // PantValve
 	pantographsValve, // PantsValve
 	pantographsAllDown, // PantAllDown

@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageui.h"
 
 struct ImGuiInputTextCallbackData;
+struct ImGuiInputTextState;
 struct ImGuiWindow;
 
 // the text of a script to write in: the input of imgui for the typing, the selection and the clipboard, with its text drawn over in the
@@ -81,7 +82,7 @@ public:
 	void TakeCompletion(std::size_t place);
 	// what was asked of a name which isn't in the script: where it is defined (F12), what uses it, or a line of another file
 	struct Asked {
-		enum class What : std::uint8_t { definition, uses, line };
+		enum class What : std::uint8_t { definition, uses, lineOfFile };
 		What what{What::definition};
 		std::string name;
 		std::string file;
@@ -119,6 +120,10 @@ private:
 
 	void drawHeading(std::string const &kind, std::string const &name);
 	void drawText(bool readOnly);
+	// the focus for the input, in the next frame
+	void askFocus(ImGuiID id);
+	// the text of the input scrolled to its place, and what is drawn over it
+	void drawShown(ImGuiWindow &child, ImGuiInputTextState const *state, float bar, float numbers);
 	void drawParameters() const;
 	void drawOver(ImGuiWindow &text, float scrolled, bool active);
 	void drawNumbers(ImGuiWindow const &text, float width) const;
@@ -136,6 +141,15 @@ private:
 	std::vector<Found> findAll(std::size_t begin, std::size_t end) const;
 	void findBetween(std::size_t from, std::size_t to, std::vector<Found> &found) const;
 	void drawProblems(Area const &area);
+	// lists the problems of the kinds shown; returns the row to scroll to, the one of the problem chosen, when that was asked for
+	std::optional<std::size_t> listProblems();
+	// a row of the list of the problems; the problem goes to clicked or, where its proposal was taken, to fixed
+	void drawProblem(std::size_t index, std::optional<std::size_t> &clicked, std::optional<std::size_t> &fixed);
+	// which kinds are listed
+	void drawKinds();
+	// how many are like the one chosen, which one click puts right with it
+	std::size_t alike() const;
+	void goToNextProblem(bool back);
 	void keys(bool readOnly);
 	void changed();
 	void undo();

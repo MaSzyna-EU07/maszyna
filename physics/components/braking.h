@@ -39,9 +39,36 @@ struct BrakeBlending
 	double edForceFactor = 1; // MED_FrEDFactor: the factor of the force of the ED brake, to correct the blending
 	double edFirstDelay = 0; // MED_FirstDelayED: the delay of the ED brake coming in, the first time [s]
 	double edNextDelay = 0; // MED_ScndDelayED: the delay of the ED brake growing, the times after [s]
+	// the ED brake handed over to the EP one before a stop, once under the speed its full force ends at (Vh1)
+	double edFadeRate = 0; // EdFadeRate: the deceleration the ED brake gives up in a second and the EP brake takes over [m/s3]; 0: it fades with the speed (Vh0, Vh1)
+	double edFadeDelay = 0; // EdFadeDelay: how long before the ED brake the EP one starts, for its cylinders to fill [s]
 	// the state
 	double epCorrectionTimer = 0; // how long the force of the EP brake has been corrected [s]
 	double edDelayTimer = 0; // the count of the delay of the ED brake [s]
+	double edFadeTime = -1; // how long the ED brake has been handed over [s], negative when it isn't
+	double edFadeForce = 0; // the force of the ED brake of the consist as the handing over started [N]
+	bool edFading = false; // the ED brake of the vehicle fades with the time and not with the speed, as the lead vehicle has it
+	double edFadingAge = 0; // how long ago the lead vehicle said so [s]
+
+	// what the lead vehicle has the ED brake of this one do, in each of its steps
+	void SetFading(bool const Fading)
+	{
+		edFading = Fading;
+		edFadingAge = 0;
+	}
+	// a vehicle no lead one has reached for a second (its control coupling gone, say) has its ED brake fade with the speed again
+	void AgeFading(double const Dt)
+	{
+		if (!edFading)
+		{
+			return;
+		}
+		edFadingAge += Dt;
+		if (edFadingAge > 1.0)
+		{
+			edFading = false;
+		}
+	}
 };
 
 // the electrodynamic brake of a DC unit and the EP brake beside it (the DCEMUED section of the .fiz)
@@ -60,6 +87,11 @@ struct HoldingBrake
 	// SBDReleaseDelay: it lets go only once power has been demanded for this long [s]; 0 lets it go at the first demand
 	double releaseDelay = 0.0;
 	double releaseTimer = 0.0; // how long power has been demanded without a break [s]
+	// HoldingSpeed: it comes in below this speed and is off again above twice of it [km/h]
+	double speed = 0.5;
+	// HoldingRelease: it lets go only once the motors of the train give this many times the force the grade pulls the whole
+	// of it back with; 0 lets it go whatever they give
+	double releaseForce = 0.0;
 };
 
 // the spring brake: the spring of its cylinder brakes when the air leaves it (the SpringBrake section of the .fiz)
@@ -111,6 +143,7 @@ struct ElectrodynamicBrake
 	int resistorFansSustain = 0; // how long the fans still cool the resistor after it stops [s]
 	double resistorFansTimer = 0; // the timer of that
 	int resistorPassiveMaxCurrent = 0; // the most current of the resistor cooled passively
+	bool resistorFansByCurrent = false; // ResistorFansByCurrent: the fans run by the current the resistor takes over the one above [A]; without it by the old condition, which mixes a power with a current
 };
 
 // the settings of the driver's brake valve (the Handle_* keys of the .fiz)
@@ -122,6 +155,8 @@ struct DriverValveSettings
 	double genericParameter2 = 0.0;
 	double overloadMaxPressure = 1.0; // the most the overcharge raises the pressure
 	double overloadPressureDecrease = 0.002; // how fast the pressure of the overcharge falls
+	double automaticOverloadPressure = 0.0; // OMPAuto: the overcharge an MHZ_K5P lets in by itself when it releases after a braking [bar]; 0: none
+	double fillRate = 0.0; // BPFillRate: how fast an MHZ_K5P raises the pressure it sets when it releases [bar/s]; 0: by the difference
 };
 
 // the brake cylinders of a vehicle and their rigging
@@ -198,6 +233,7 @@ struct Braking
 		double rapidOnSpeed = 0.0; // RapidOnSpeed: the speed the rapid step of an LSt comes in over [km/h]; 0, at 55 km/h
 		double rapidOffSpeed = 0.0; // RapidOffSpeed: the speed it goes out under [km/h]; 0, at RapidOnSpeed
 		double pipeSection = 0.0; // Spg: the cross-section of the brake pipe
+		double haulSupplyArea = 0.0; // HaulSupply: the opening the brake pipe feeds the main pipe through while hauled dead; 0: it doesn't
 		bool emergencyCutsOffDriverValve = false; // EmergencyCutsOffHandle
 		TBrakeDelayTable delays; // the delays of applying and releasing
 		int handlePositions = 0; // the positions of the driver's valve

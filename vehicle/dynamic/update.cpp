@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/jointjolt.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -28,14 +29,17 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/odometer.h"
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
+#include "vehicle/aiwire.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <format>
 #include <random>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -168,7 +172,7 @@ void TDynamicObject::UpdateMovement( double const dt, double const dt1 )
     off_track_watch const watch { offTrackTimed ? this : nullptr };
     // przekazanie pozycji do fizyki
     // NOTE: coordinate system swap
-    // TODO: replace with regular glm vectors
+    // GE#694: replace with regular glm vectors
     TLocation const l {
         -vPosition.x,
          vPosition.z,
@@ -301,6 +305,8 @@ void TDynamicObject::EndKinematic()
 {
     kinematic.active = false;
     kinematic.resumed = true;
+    kinematic.deadtime.reset();
+    kinematic.unwatched = 0.0;
     // the wires the pantographs touched when the consist went kinematically are far behind: they're looked for anew where the
     // vehicle is (vehicle_table::update_traction())
     for( int i = 0; ( pants != nullptr ) && ( i < iAnimType[ ANIM_PANTS ] ); ++i ) {
@@ -326,6 +332,78 @@ void TDynamicObject::resumePantographs()
         }
         pantograph->ReachWire();
     }
+}
+
+bool TDynamicObject::pantographUp( int const Index ) const
+{
+    return physics->pantographs[ PantographEnd( Index ) ].is_active && ( pants[ Index ].fParamPants->PantWys >= 0.0 );
+}
+
+bool TDynamicObject::wirePowered() const
+{
+    if( auto const &source { physics->EnginePowerSource };
+        ( pants == nullptr )
+     || ( source.SourceType != TPowerSource::CurrentCollector )
+     || source.CollectorParameters.FakePower
+     || physics->GensetSelected() ) {
+        return false;
+    }
+    return std::ranges::any_of( std::views::iota( 0, iAnimType[ ANIM_PANTS ] ), [ this ]( int const Index ) { return pantographUp( Index ); } );
+}
+
+double TDynamicObject::wireVoltage() const
+{
+    auto voltage { 0.0 };
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; ++i ) {
+        if( false == pantographUp( i ) ) { continue; }
+        // not the search of vehicle_table::update_traction(): the arms stay where they were, and it would break them on a wire lower
+        // than that
+        auto const &pantograph { *pants[ i ].fParamPants };
+        auto *wire { simulation::Region->wire_above(
+            ai_wire::place_on_vehicle( vPosition, VectorFront(), VectorUp(), VectorLeft(), pantograph.vPos ), pantograph.fWidth + pantograph.fWidthExtra ) };
+        if( wire != nullptr ) {
+            voltage = std::max( voltage, wire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0 ) );
+        }
+        else if( false == Global.bLiveTraction ) {
+            // as updatePantographVoltage() has it
+            voltage = std::max( voltage, 0.95 * physics->EnginePowerSource.MaxVoltage );
+        }
+    }
+    return voltage;
+}
+
+std::optional<double> TDynamicObject::KinematicDeadTime() const
+{
+    if( kinematic.active ) {
+        return kinematic.deadtime;
+    }
+    if( false == wirePowered() ) {
+        return std::nullopt;
+    }
+    return physics->pantographCircuit.SupplyVoltage() >= physics->EnginePowerSource.CollectorParameters.MinV ? 0.0 : std::numeric_limits<double>::infinity();
+}
+
+void TDynamicObject::WatchKinematicSupply()
+{
+    double constexpr interval { 1.0 }; // [s]
+    if( false == kinematic.active ) {
+        // its last tick
+        return;
+    }
+    kinematic.unwatched += kinematic.time;
+    if( kinematic.deadtime.has_value() && ( kinematic.unwatched < interval ) ) {
+        return;
+    }
+    if( false == wirePowered() ) {
+        kinematic.deadtime.reset();
+    }
+    else if( wireVoltage() >= physics->EnginePowerSource.CollectorParameters.MinV ) {
+        kinematic.deadtime = 0.0;
+    }
+    else {
+        kinematic.deadtime = kinematic.deadtime.value_or( 0.0 ) + kinematic.unwatched;
+    }
+    kinematic.unwatched = 0.0;
 }
 
 bool TDynamicObject::PlaceKinematic()
@@ -660,7 +738,7 @@ void TDynamicObject::moveByPhysics( double const moveLength, double const dt1 )
 // how loud the clatter is by the quality of the track and its surroundings
 double TDynamicObject::clatterVolume() const
 {
-    // TODO: track quality and/or environment factors as separate subroutine
+    // GE#685: track quality and/or environment factors as separate subroutine
     auto const volume =
         std::lerp(
             0.8, 1.2,

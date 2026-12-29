@@ -1,0 +1,60 @@
+// Newag E6ACT "Dragon" (ET25), 3 kV DC: the physics file proposed for the SVN, for the keys of docs/dragon-physics.md.
+// D1: the operating manual of the E6ACT (DTR 015920-3, volume 2, 2013); D2: the operating manual of the E6MST (NS/E6/3761/19, 2021).
+// The pages are those of the PDF. t: from the text, c: read off a curve, w: worked out from those, a: assumed.
+// Not in it: Load:, LightsList: and ffList:, which go with the model and the sounds.
+
+
+// M t D1 p. 9; Vmax, PWR t D1 p. 8; Mred w from AIM; SandCap a: as the E6MST's
+Param. Category=train M=116000 Mred=10650 Vmax=120 PWR=5000 SandCap=790
+// L, W t D1 p. 9; H a: as the E6MST's; Cx w from the resistance of the E6MST, D2 p. 33 (a: the same)
+Dimensions: L=20.33 H=4.265 W=3.050 Cx=0.525
+// D, Rmin (and Axle) t D1 p. 9; Ad, Bd a: as the E6MST's; AIM a: 230 kg m2 a wheelset and 20 a rotor; Tw a: the normal gauge
+Wheels: D=1.250 AIM=4160 Tw=1.435 Axle=Co'Co' Ad=3.90 Bd=10.30 Rmin=120 BearingType=Roll AdhesionModel=Polach
+// SpeedMuA, SpeedMuB, SpeedMuC w: the adhesion falls with the speed as 0.25 + 7.5/(100 + 2v), D1 p. 10
+Polach: SpeedMuA=0.25 SpeedMuB=3.75 SpeedMuC=50
+// FmaxC a: as the E6MST's; kB, DmaxB, FmaxB, kC, DmaxC, beta, AllowedFlag a
+BuffCoupl. CType=Screw kB=9200 DmaxB=0.105 FmaxB=1000 kC=5300 DmaxC=0.15 FmaxC=1350 beta=0.6 AllowedFlag=39
+
+// MaxBP a: the 2.9 bar of the E6MST; BCM w to give its 102 kN (a) with that; MaxLBP a: as MaxBP; NBpA, BCN, BCR, BCD, BSA, BRE a; BCS w:
+// the cylinders push from 0.3 bar (a). HiPP, LoPP t D1 p. 46; Vv, BVV: 1200 l together t D1 p. 9, their shares a: as the E6MST's; MinCP,
+// MaxCP t D1 p. 9; CompressorSpeed w: one compressor of 2000 l/min, D1 p. 9. UBB1 (the overcharge), UBB2 (the releaser): the
+// functions t, the numbers of the buttons a. EmergencyCutsOffHandle w: an emergency braking empties the pipe, D1 p. 46
+Brake: BrakeValve=EStED NBpA=4 BM=Disk2 MaxBP=2.9 MaxLBP=2.9 BCN=12 BCR=0.100 BCD=0.03 BCS=0.942 BSA=0 BCM=4.057 BRE=0.95 HiPP=5.0 LoPP=3.5 Vv=1.000 BVV=200 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.031 CompressorPower=Converter UBB1=8 UBB2=1 EmergencyCutsOffHandle=Yes
+// MBF w: 57 kN, to hold on 45 per mille, D1 p. 47, with 2 % over; the game counts Mred into the weight, 126.6 t. Volume, MaxSP, ResetP,
+// MinFP, PressOff, PressOn, ValveOnArea, ValveOffArea, MTC a
+SpringBrake: Volume=10 MBF=3.91 MaxSP=5.5 ResetP=4.8 MinFP=4.5 PressOff=4.5 PressOn=4.0 ValveOnArea=0.0002 ValveOffArea=0.0005 MTC=4
+
+// HGDP1 w: 5.2 bar in the filling position, D1 p. 46; OMP t D1 p. 2, 28 (the change AT02), though p. 47 still gives 0.2 bar; OPD a.
+// InactiveCabFlag w: a cab switched off brakes as in an emergency, D1 p. 46. BDelay1, BDelay2, BDelay3, BDelay4 a: the middle of the
+// ranges of UIC 540; DBPN, MCPN a: the real levers have no steps; SCPN w from VelStep; EIMCtrlType, MaxTachoSpeed a; PantAutoValve a: as the E6MST's.
+// BCPN and the table: the positions t D1 p. 46, their pressures t too (3.5 bar the full service braking, but MHZ_K5P goes to 3.4),
+// the other numbers of it a
+Cntrl. BrakeSystem=Pneumatic BCPN=3 BDelay1=17 BDelay2=4 BDelay3=50 BDelay4=22 BrakeDelays=GP BrakeOpModes=PN ASB=Automatic BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes SplitEDPneumaticBrake=Yes DBPN=10 HAO=No HMO=No HGDP1=0.2 OMP=0.4 OPD=0.002 MCPN=10 SCPN=24 AutoRelay=No InactiveCabFlag=1 EIMCtrlType=0 ConverterStart=Automatic PantCompressorStart=Mixed PantAutoValve=Yes MaxTachoSpeed=140
+-1 0.5 -1 12 Pneumatic
+0 0.5 -1 4 Pneumatic
+1 0.5 -1 4 Pneumatic
+2 0.35 -1 4 Pneumatic
+3 0 -1 8 Pneumatic
+
+// AwareMinSpeed, SoundSignalDelay, EmergencyBrakeDelay t D1 p. 92-94; AwareDelay a: as the E6MST's
+Security: AwareSystem=Active,CabSignal AwareDelay=60 AwareMinSpeed=10 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 CabDependent=Yes RadioStop=Yes
+
+// ImaxHi w: the AI sands from 3/4 of it, which is 5 % (a) over the 379 A the game takes for the full force
+Circuit: ImaxHi=530
+
+// LMaxVoltage t D1 p. 9, 50; LMaxCurrent a
+Light: Light=Generator LGeneratorEngine=ElectricInductionMotor LMaxVoltage=110 LMaxCurrent=100
+
+// CollectorsNo, PhysicalLayout a; MaxVoltage, MinV, InsetV, MaxCurrent, MaxH, MinPress a: as the E6MST's; MinH, CSW, MaxPress a
+Power: EnginePower=CurrentCollector CollectorsNo=2 PhysicalLayout=3 PantType=WBL85 MinH=0.3 MaxH=2.65 CSW=1.6 MaxVoltage=4000 MaxCurrent=2200 MinV=2000 InsetV=2000 OverVoltProt=No MinPress=4.5 MaxPress=6.0
+
+// Trans t D1 p. 9: 4.81; Volt t D1 p. 8; InvNo t D1 p. 9: an inverter for each axle; F0, a1, Pmax c D1 p. 10; Fh t D1 p. 31; Ph t D1 p. 9, at
+// any speed (a: the curve isn't given); Vh0, Vh1 a: as the E6MST's. The motor is that of the E6MST (a: the same power and gear, D1
+// p. 8-9): Uzmax t D2 p. 28; cfu, fcfu w from 2150 V at 1299 rpm, D2 p. 28; cim w from an efficiency of 0.94 (a); dfic, dfmax w from the
+// rating with a slip of 0.5 Hz and a pull-out moment of 2.2 (a). Uzh a: as Uzmax; p a; icif a; DU, I0, abed a; Imax w: the full power
+// at 3 kV. EDEmergencyOff: the electrodynamic brake off in an emergency braking t D1 p. 46, at 3.0 bar a; EDInverterLoss a: as the E6MST's
+Engine: EngineType=ElectricInductionMotor Trans=100:481 Volt=3000 p=2 cfu=49.09 fcfu=49.09 cim=14.22 dfic=843 dfmax=1.1 icif=0.665 Uzmax=2150 Uzh=2150 DU=20 I0=20 F0=373.8 a1=1.523 Pmax=4892 Imax=1812 Fh=150 Ph=5000 Vh0=5 Vh1=7 abed=1 InvNo=6 EDInverterLoss=Proportional EDEmergencyOff=3.0
+
+// VelStep a: as the E6MST's; MaxVel t D1 p. 8; SpeedCtrlDelay, InitPwr, MaxPwrVel, StartVel, PwrStep, MinPwr, MaxPwr, MinVel, Offset,
+// kPpos, kPneg, kIpos, kIneg, PowerUpSpeed, PowerDownSpeed a
+SpeedControl: SpeedCtrl=Yes SpeedCtrlDelay=0.5 OverrideManual=No BrakeIntervention=No InitPwr=1.0 MaxPwrVel=-1 StartVel=-1 VelStep=5 PwrStep=0.01 MinPwr=0.0 MaxPwr=1.0 MinVel=0 MaxVel=120 Offset=0 kPpos=0.2 kPneg=0.2 kIpos=0.02 kIneg=0.02 PowerUpSpeed=0.25 PowerDownSpeed=0.5

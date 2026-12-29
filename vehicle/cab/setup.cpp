@@ -318,11 +318,9 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		}
 		loadCabKeyword(parser, token, cabindex);
 		// btLampkaUnknown`"unknown",mdKabina,false);
-	} while (token != ""
-	         // GE#646: enable full per-cab deserialization when/if .mmd files get proper per-cab switch configuration
-	         //               && ( token != "cab1definition:" )
-	         //               && ( token != "cab2definition:" )
-	         && token != "cab0definition:");
+		// the switches of a .mmd stand once: behind the definitions of both cabs, which share them, or behind that of the only
+		// cab with a desk. so the reading goes on through the definition of the other cab and ends at the machine room
+	} while (token != "" && token != "cab0definition:");
 	setScreenUpdateTimes();
 	placeCabSounds(cabindex);
 

@@ -324,8 +324,7 @@ void ui::draw_refused_saved_game()
 	ImGui::Spacing();
 	ImGui::TextWrapped("%s", STR_C("The scenery has changed since this game was saved, so it can't be loaded."));
 	ImGui::Spacing();
-	auto const pressed{two_buttons(STR("Start the scenario from the beginning"), STR("Back to the list"))};
-	if (pressed == 1 || (pressed == 2 && back_to_list()))
+	if (auto const pressed{two_buttons(STR("Start the scenario from the beginning"), STR("Back to the list"))}; pressed == 1 || (pressed == 2 && back_to_list()))
 	{
 		ImGui::CloseCurrentPopup();
 		simulation::snapshot::saved_game_answered();

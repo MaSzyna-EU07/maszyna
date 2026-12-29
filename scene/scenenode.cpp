@@ -312,7 +312,7 @@ shape_node::make( node_words::ShapeSource const &Source, scene::node_data const 
 	m_data.material = GfxRenderer->Fetch_Material( token );
 
     // determine way to proceed from the assigned diffuse texture
-    // TBT, TODO: add methods to material manager to access these simpler
+    // TBT, GE#692: add methods to material manager to access these simpler
     auto const texturehandle = m_data.material != null_handle ? GfxRenderer->Material(m_data.material)->GetTexture(0) : null_handle;
     auto const &texture = texturehandle ? GfxRenderer->Texture(texturehandle) : *ITexture::null_texture(); // dirty workaround for lack of better api
     bool const clamps = texturehandle ? contains(texture.get_traits(), 's') : false;
@@ -873,36 +873,6 @@ basic_node::basic_node( scene::node_data const &Nodedata ) :
     m_instance( Nodedata.instance )
 {
     uuid = UID::random();
-}
-
-// sends content of the class to provided stream
-void
-basic_node::serialize( std::ostream &Output ) const {
-    // bounding area
-    m_area.serialize( Output );
-    // visibility
-    sn_utils::ls_float64( Output, m_rangesquaredmin );
-    sn_utils::ls_float64( Output, m_rangesquaredmax );
-    sn_utils::s_bool( Output, m_visible );
-    // name
-    sn_utils::s_str( Output, m_name );
-    // template method implementation
-    serialize_( Output );
-}
-
-// restores content of the class from provided stream
-void
-basic_node::deserialize( std::istream &Input ) {
-    // bounding area
-    m_area.deserialize( Input );
-    // visibility
-    m_rangesquaredmin = sn_utils::ld_float64( Input );
-    m_rangesquaredmax = sn_utils::ld_float64( Input );
-    m_visible = sn_utils::d_bool( Input );
-    // name
-    m_name = sn_utils::d_str( Input );
-    // template method implementation
-    deserialize_( Input );
 }
 
 // sends basic content of the class in legacy (text) format to provided stream

@@ -4064,7 +4064,6 @@ TTrack *editor_track::create_switch(switch_template const &Template, std::vector
 		write_ending(text, Style, true);
 		track = load_path(text.str(), Style, Name);
 	}
-	track->SwitchExtension->m_frogs = true;
 	track->SwitchExtension->m_movablenose = Template.movable;
 	track->SwitchExtension->m_bladeheel = Template.heel;
 	track->SwitchExtension->m_bladethrow = Template.bladethrow;
@@ -4091,7 +4090,6 @@ TTrack *editor_track::create_switch(switch_template const &Template, std::vector
 		text << "railprofile " << Style.rail_profile << ' ';
 	text << "endtrack\n";
 	auto *track{load_text(text.str(), nullptr, Name)};
-	track->SwitchExtension->m_frogs = true;
 	track->SwitchExtension->m_movablenose = Template.movable;
 	track->SwitchExtension->m_bladeheel = Template.heel;
 	track->SwitchExtension->m_bladethrow = Template.bladethrow;

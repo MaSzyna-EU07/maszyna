@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "simulation/simulationstateserializer.h"
 #include "utilities/Globals.h"
+#include "utilities/transparenthash.h"
 #include "world/TractionTail.h"
 #include "world/catenary_scene.h"
 #include "world/worldloadscenario.h"
@@ -133,18 +134,21 @@ scene::node_data nodeOf(Context const &load, NodeHead const &head, std::string_v
 // a node of the tracks and the catenary: its head, and the values of its statement as the reader of the game reads them of the text
 template <typename Values_> class node_statement : public Statement {
 public:
-	node_statement(Origin const &Where, NodeHead Head, Values_ Read) : Statement{Where}, head{std::move(Head)}, read{std::move(Read)} {}
+	node_statement(Origin const &Where, NodeHead Head, Values_ Read) : Statement{Where}, m_head{std::move(Head)}, m_read{std::move(Read)} {}
 
-protected:
-	NodeHead head;
-	Values_ read;
+	NodeHead const &head() const { return m_head; }
+	Values_ const &read() const { return m_read; }
+
+private:
+	NodeHead m_head;
+	Values_ m_read;
 };
 
 class track_statement final : public node_statement<track_reading::Statement> {
 public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
-		static_cast<void>(Load.serializer.LoadTrack(read, nodeOf(Load, head, "track"), Load.scratchpad, placeOf(*this)));
+		static_cast<void>(Load.serializer.LoadTrack(read(), nodeOf(Load, head(), "track"), Load.scratchpad, placeOf(*this)));
 	}
 };
 
@@ -179,12 +183,12 @@ public:
 	void Make(Context &Load) override {
 		// the ends of the second messenger in the origin, as the text way reads them
 		auto const origin{originOf(Load)};
-		auto statement{read.statement};
+		auto statement{read().statement};
 		for (std::size_t end = 0; end < statement.tail.rope2.size(); ++end) {
 			if (statement.tail.rope2set[end])
-				statement.tail.rope2[end] = traction_tail_detail::Rope2Point(read.rope2[end], origin);
+				statement.tail.rope2[end] = traction_tail_detail::Rope2Point(read().rope2[end], origin);
 		}
-		static_cast<void>(Load.serializer.LoadTraction(statement, nodeOf(Load, head, "traction"), Load.scratchpad, placeOf(*this)));
+		static_cast<void>(Load.serializer.LoadTraction(statement, nodeOf(Load, head(), "traction"), Load.scratchpad, placeOf(*this)));
 	}
 };
 
@@ -202,7 +206,7 @@ class power_statement final : public node_statement<traction_reading::PowerSourc
 public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
-		static_cast<void>(Load.serializer.LoadPowerSource(read, nodeOf(Load, head, "tractionpowersource"), Load.scratchpad, placeOf(*this)));
+		static_cast<void>(Load.serializer.LoadPowerSource(read(), nodeOf(Load, head(), "tractionpowersource"), Load.scratchpad, placeOf(*this)));
 	}
 };
 
@@ -220,7 +224,7 @@ class sweep_statement final : public node_statement<sweep_reading::Statement> {
 public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
-		static_cast<void>(Load.serializer.LoadSweep(read, nodeOf(Load, head, "sweep"), Load.scratchpad, placeOf(*this)));
+		static_cast<void>(Load.serializer.LoadSweep(read(), nodeOf(Load, head(), "sweep"), Load.scratchpad, placeOf(*this)));
 	}
 };
 
@@ -244,7 +248,7 @@ class point_statement final : public node_statement<point_values> {
 public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
-		static_cast<void>(Load.serializer.LoadTrackPoint(read.definition, read.problems, nodeOf(Load, head, "trackpoint"), Load.scratchpad, placeOf(*this)));
+		static_cast<void>(Load.serializer.LoadTrackPoint(read().definition, read().problems, nodeOf(Load, head(), "trackpoint"), Load.scratchpad, placeOf(*this)));
 	}
 };
 
@@ -268,7 +272,7 @@ class road_statement final : public node_statement<road_values> {
 public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
-		static_cast<void>(Load.serializer.LoadRoad(read.axis, read.entries, nodeOf(Load, head, "road"), Load.scratchpad, placeOf(*this)));
+		static_cast<void>(Load.serializer.LoadRoad(read().axis, read().entries, nodeOf(Load, head(), "road"), Load.scratchpad, placeOf(*this)));
 	}
 };
 
@@ -292,7 +296,7 @@ class junction_statement final : public node_statement<junction_values> {
 public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
-		static_cast<void>(Load.serializer.LoadJunction(read.centre, read.entries, nodeOf(Load, head, "junction"), Load.scratchpad, placeOf(*this)));
+		static_cast<void>(Load.serializer.LoadJunction(read().centre, read().entries, nodeOf(Load, head(), "junction"), Load.scratchpad, placeOf(*this)));
 	}
 };
 
@@ -316,7 +320,7 @@ class road_point_statement final : public node_statement<road_point_values> {
 public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
-		static_cast<void>(Load.serializer.LoadRoadPoint(read.statement, nodeOf(Load, head, read.kind), Load.scratchpad, placeOf(*this)));
+		static_cast<void>(Load.serializer.LoadRoadPoint(read().statement, nodeOf(Load, head(), read().kind), Load.scratchpad, placeOf(*this)));
 	}
 };
 
@@ -342,13 +346,13 @@ public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
 		// the points in the origin, as powerline::ReadLine() moves them
-		auto definition{read.definition};
+		auto definition{read().definition};
 		auto const origin{originOf(Load)};
 		for (auto &point : definition.points)
 			point.position += origin;
 		// where the reading stopped, which the text way tells of a broken entry
-		auto const end{read.error.empty() ? std::string{} : Where().Text()};
-		static_cast<void>(Load.serializer.LoadPowerLine(std::move(definition), read.error, nodeOf(Load, head, "powerline"), Load.scratchpad, placeOf(*this), end));
+		auto const end{read().error.empty() ? std::string{} : Where().Text()};
+		static_cast<void>(Load.serializer.LoadPowerLine(std::move(definition), read().error, nodeOf(Load, head(), "powerline"), Load.scratchpad, placeOf(*this), end));
 	}
 };
 
@@ -367,11 +371,11 @@ public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
 		// the foot in the origin, as powerline::ReadPole() moves it
-		auto definition{read.definition};
+		auto definition{read().definition};
 		definition.position += originOf(Load);
 		// where the reading stopped, which the text way tells of a broken entry
-		auto const end{read.error.empty() ? std::string{} : Where().Text()};
-		static_cast<void>(Load.serializer.LoadPowerPole(definition, read.error, nodeOf(Load, head, "powerpole"), Load.scratchpad, placeOf(*this), end));
+		auto const end{read().error.empty() ? std::string{} : Where().Text()};
+		static_cast<void>(Load.serializer.LoadPowerPole(definition, read().error, nodeOf(Load, head(), "powerpole"), Load.scratchpad, placeOf(*this), end));
 	}
 };
 
@@ -683,7 +687,7 @@ private:
 
 	std::mutex mutex;
 	std::condition_variable queued;
-	std::unordered_set<std::string> named;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> named;
 	std::deque<std::string> models;
 	bool stop{false};
 	// last, so that they're joined before what they use goes

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "model/eu07m/eu07m_build.h"
 #include "model/eu07m/eu07m_convert.h"
+#include "model/nearestbox.h"
 #include "scene/scenenode.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -1196,6 +1197,49 @@ std::optional<std::pair<std::size_t, std::size_t>> uniqueRecord(Files const &fil
 	return std::make_pair(file, record);
 }
 
+// the transform the files give a part of the model. when more of them write one of its name, as the top part of a model made of
+// includes often is, it is the one they have alike, or that of those with the children the part has
+template <typename Files, typename Records, typename Key>
+std::optional<glm::mat4> writtenMatrix(Files const &files, Records const &records, Key const &key, std::vector<t3d_edit::Loaded> const &loaded, std::vector<std::string> const &children)
+{
+	auto const found{records.find(key)};
+	if (found == records.end())
+	{
+		return std::nullopt;
+	}
+	std::vector<t3d_edit::Submodel const *> all;
+	for (auto const &[file, record] : found->second)
+	{
+		all.push_back(&files[file].text.submodels[record]);
+	}
+	if (auto const common{t3d_edit::CommonMatrix(all)}; common.has_value() || (all.size() < 2))
+	{
+		return common;
+	}
+	std::vector<t3d_edit::Submodel const *> alike;
+	for (auto const &one : loaded)
+	{
+		if (auto const *submodel{&files[one.file].text.submodels[one.record]}; (std::ranges::find(all, submodel) != all.end()) && (one.children == children))
+		{
+			alike.push_back(submodel);
+		}
+	}
+	return t3d_edit::CommonMatrix(alike);
+}
+
+// the names of the parts right under a part, in lowercase and sorted
+template <typename Model>
+std::vector<std::string> childNames(Model const &model, std::uint32_t const index)
+{
+	std::vector<std::string> names;
+	for (auto idx{index + 1}; idx < model.nodes[index].subtree_end; idx = model.nodes[idx].subtree_end)
+	{
+		names.push_back(lowered(model.string(model.nodes[idx].name)));
+	}
+	std::ranges::sort(names);
+	return names;
+}
+
 template <typename Files>
 void collectNames(Files const &files, std::set<std::string, std::less<>> &names)
 {
@@ -1492,6 +1536,12 @@ void eu07m_model_panel::linkText(bool const Keep)
 	std::vector<std::pair<std::string, std::string>> keys;
 	std::map<std::pair<std::string, std::string>, std::size_t> counts;
 	collectNodeKeys(m_model, keys, counts);
+	std::vector<t3d_edit::File> files;
+	for (auto const &read : t3dFiles)
+	{
+		files.push_back({.name = read.name, .text = &read.text});
+	}
+	auto const loaded{t3d_edit::LoadOrder(files)};
 	auto previous{std::move(t3dLinks)};
 	t3dLinks.clear();
 	// the places of the parts in the model as the game has them and as the files write them, the parents first; the node without a
@@ -1507,6 +1557,7 @@ void eu07m_model_panel::linkText(bool const Keep)
 			link.file = unique->first;
 			link.record = unique->second;
 		}
+		link.matrix = writtenMatrix(t3dFiles, records, keys[idx], loaded, childNames(m_model, idx));
 		if (auto const kept{previous.find(submodel)}; Keep && (kept != previous.end()))
 		{
 			// the game hasn't loaded the model again: its axes stand as they did
@@ -1521,9 +1572,9 @@ void eu07m_model_panel::linkText(bool const Keep)
 		link.local = eu07m::local_transform(m_model, idx);
 		auto const parent{m_model.nodes[idx].parent};
 		link.parent = parent >= 0 ? m_submodels[static_cast<std::size_t>(parent)] : nullptr;
-		if (auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}}; link.record.has_value() && above.has_value())
+		if (auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}}; link.matrix.has_value() && above.has_value())
 		{
-			written[idx] = *above * t3dFiles[link.file].text.submodels[*link.record].matrix;
+			written[idx] = *above * *link.matrix;
 		}
 		else if ((parent < 0) && m_model.string(m_model.nodes[idx].name).empty())
 		{
@@ -1559,10 +1610,10 @@ void eu07m_model_panel::linkAxes(std::uint32_t const Node, T3dLink &Link) const
 		auto const animated{(above->Flags() & 0x4000) != 0};
 		Link.turned = up.turnsChildren;
 		// whether the one above passes the turn on is known from the file when it's written in it
-		Link.axesKnown = up.axesKnown && ((false == up.turned) || animated || up.record.has_value());
+		Link.axesKnown = up.axesKnown && ((false == up.turned) || animated || up.matrix.has_value());
 	}
 	auto const animated{(m_submodels[Node]->Flags() & 0x4000) != 0};
-	Link.turnsChildren = Link.turned && (false == animated) && Link.record.has_value() && t3dFiles[Link.file].text.submodels[*Link.record].identity;
+	Link.turnsChildren = Link.turned && (false == animated) && Link.matrix.has_value() && (*Link.matrix == glm::mat4{1.f});
 }
 
 void eu07m_model_panel::render_unsaved_popup()
@@ -2574,11 +2625,20 @@ std::optional<std::uint32_t> eu07m_model_panel::lightingParent(std::optional<std
 	{
 		return lamp;
 	}
-	auto const distance = [this, &where, &Point](std::uint32_t const Part) {
-		auto const origin{glm::dvec3{(*where * model_space(*m_submodels[Part]))[3]}};
-		return glm::length(origin - Point);
-	};
-	return *std::ranges::min_element(parts, {}, distance);
+	// by where their geometry is: the lamps of a vehicle often have one origin, that of the model
+	std::vector<BoxedPoint> boxes;
+	boxes.reserve(parts.size());
+	for (auto const part : parts)
+	{
+		BoxedPoint lamp{.point = point_of(glm::inverse(*where * model_space(*m_submodels[part])), Point)};
+		if (auto const &bounds{m_boxes[part]}; bounds.has_value())
+		{
+			lamp.low = bounds->first;
+			lamp.high = bounds->second;
+		}
+		boxes.push_back(lamp);
+	}
+	return parts[NearestBox(boxes)];
 }
 
 bool eu07m_model_panel::render_remove(std::uint32_t const Index)
@@ -3954,8 +4014,8 @@ bool eu07m_model_panel::pick(scene::basic_node const *Picked)
 	{
 		return false;
 	}
-	// a vehicle isn't a node of the scenery: a click on it hits none
-	if (auto const ours{m_target.instance != nullptr ? Picked == m_target.instance : Picked == nullptr}; false == ours)
+	// a vehicle isn't a node of the scenery: a click on it hits none, or the node behind it
+	if (auto const ours{m_target.instance != nullptr ? Picked == m_target.instance : ((Picked == nullptr) || hidesNode(*Picked))}; false == ours)
 	{
 		return false;
 	}
@@ -5896,6 +5956,16 @@ std::string eu07m_model_panel::ClickForTest(glm::vec2 const Point)
 	lastHit = part;
 	lastHitAt = pressAt;
 	return part.has_value() ? nameOf(*part) : std::string{};
+}
+
+bool eu07m_model_panel::hidesNode(scene::basic_node const &Node) const
+{
+	glm::dvec3 origin;
+	glm::dvec3 direction;
+	screen_projection{}.ray(ImVec2(pressAt.x, pressAt.y), origin, direction);
+	auto const hit{nodeOnRay(origin, direction)};
+	// only a model can stand before the vehicle: the ground and the tracks are under it
+	return hit.has_value() && ((instance_of(&Node) == nullptr) || (glm::distance(origin, hit->second) < glm::distance(origin, Node.location())));
 }
 
 eu07m_model_panel::PickHit eu07m_model_panel::pickHit() const

@@ -220,7 +220,7 @@ An unknown one: `Bad track: unknown property`.
 | `overhead <v>` | rails | 0: the section is run without current. Above 0: pantographs down, with this speed limit. -1, the default: nothing |
 | `friction <cell>` | all | The friction is multiplied by the first number of the memory cell and the second one is added, within 0 to 1 |
 | `trackbed <texture>` | switch | The texture of the ballast |
-| `frogs` | switch | The frog and the check rails are made from the rails |
+| `frogs` | switch | The blades are shaped with `frogs no` in `eu07.ini` too; the frog and the check rails need no key |
 | `movablenose` | switch | A frog with a movable nose |
 | `blades <heel> <throw>` | switch | Where the moving part of the blades ends and how far the tips move. 0: from the shape of the switch |
 | `railprofile <name>` | rails | `models/tory/railprofile_<name>.txt` |
@@ -502,7 +502,7 @@ node <max> <min> <name> powerline conductor <code> diameter <mm> mass <kg/km> co
     expansion <1/K> stress <MPa> temperature <°C> [load <factor>] [colour <r> <g> <b>]
     point <x> <y> <z> [pole <name>] [anchor]
     point ... endpowerline
-node <max> <min> <name> powerpole <x> <y> <z> <angle> code <code> [family <zn|spun|lighting|steel>] [depth <m>]
+node <max> <min> <name> powerpole <x> <y> <z> <angle> code <code> [family <zn|spun|lighting|steel|lattice>] [depth <m>]
     [fitting <clamp|crossarm> <code>] [lamp <arm> <luminaire> <heading> [tilt <deg>] [roll <deg>] [turn <deg>]] ...
     [material <texture>] [lean <x> <z>] [lights <state>] endpowerpole
 ```

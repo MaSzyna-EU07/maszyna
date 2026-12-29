@@ -60,6 +60,19 @@ public:
 	};
 	std::vector<wms_layer> &wms_layers() { return m_wms_layers; }
 
+	// the models each kind of forests and bushes of a map is filled with (GeoTools), by the name of the kind
+	struct vegetation_pool
+	{
+		int source{0}; // model_set_ref: 0 none, 1 a user set, 2 a node bank group
+		int set{-1};
+		float density{0.f}; // to the hectare
+		float spacing{0.f};
+		float clearance{0.f}; // m from the tracks and the roads
+	};
+	std::map<std::string, vegetation_pool, std::less<>> &vegetation_pools() { return m_vegetation_pools; }
+	// the recipes of the green strips the user kept (GeoTools), each as verge::WriteRecipe() gives it
+	std::vector<std::string> &verge_recipes() { return m_verge_recipes; }
+
 	// terrain model from the sheets in a folder instead of the service, kept per scenery
 	struct nmt_sheets
 	{
@@ -75,6 +88,9 @@ public:
 	double nmt_shallower() const { return m_nmt_shallower; }
 	void nmt_shallower(double Height) { m_nmt_shallower = Height; }
 	void sheets(std::string const &Scenery, nmt_sheets const &Sheets);
+	// the folders the field photos of the scenery are in on this computer: the file beside the scenery has only their names
+	std::vector<std::string> photo_folders(std::string const &Scenery) const;
+	void photo_folders(std::string const &Scenery, std::vector<std::string> Folders);
 
 	// the catenary file the editor puts new poles into, kept per scenery; empty: it follows the active layer
 	std::string catenary_file(std::string const &Scenery) const;
@@ -143,7 +159,7 @@ public:
 	// the ballast of the railway drawn in the top view
 	int top_tracks() const { return m_top_tracks; }
 	void top_tracks(int const Tracks) { m_top_tracks = Tracks; }
-	// a click of the right mouse button opens the card of the selected element (View > Context card on right click)
+	// a click of the right mouse button opens the card of the selected element (View > Interface > Context card on right click)
 	bool context_card() const { return m_context_card; }
 	void context_card(bool const Open) { m_context_card = Open; }
 	std::uint32_t top_rails() const { return m_top_rails; }
@@ -158,7 +174,7 @@ public:
 	};
 	lay_heights heights() const { return m_heights; }
 	void heights(lay_heights Heights) { m_heights = Heights; }
-	// View > Catenary: the switched views as name=0/1;… (empty: the defaults of the tool); the tool reads and writes it itself,
+	// View > Show > Catenary: the switched views as name=0/1;… (empty: the defaults of the tool); the tool reads and writes it itself,
 	// so that a new view needs no change here
 	std::string const &catenary_view() const { return m_catenary_view; }
 	void catenary_view(std::string_view const Views) { m_catenary_view = Views; }
@@ -184,11 +200,14 @@ private:
 	camera_settings m_camera;
 	std::map<std::string, std::pair<double, double>, std::less<>> m_orthophoto_origins;
 	std::map<std::string, nmt_sheets, std::less<>> m_sheets;
+	std::map<std::string, std::vector<std::string>, std::less<>> m_photo_folders;
 	std::map<std::string, std::string, std::less<>> m_catenary_files;
 	std::set<std::string, std::less<>> m_catenary_muted;
 	double m_nmt_shallower{0.0};
 	std::map<int, std::pair<float, float>> m_terrain_brushes;
 	std::vector<wms_layer> m_wms_layers;
+	std::map<std::string, vegetation_pool, std::less<>> m_vegetation_pools;
+	std::vector<std::string> m_verge_recipes;
 	double m_platform_edge{1.725};
 	double m_signal_offset{2.25};
 	int m_signal_plate_look{1};

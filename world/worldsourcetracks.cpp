@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/worldsourcetracks.h"
+#include "utilities/functionref.h"
 
 #include <algorithm>
 #include <array>
@@ -405,7 +406,7 @@ std::string visibleCanonical(std::size_t const place, std::size_t const visible,
 // a word the game reads as a number in a way of its own (a stream, which reads "undefined" as 0), or a number with an exponent
 // (-7.62939e-005, which the record writes in its fixed form, read as a whole number otherwise), at a place where the record holds the
 // number the game reads of it: that number, as the record writes it
-std::string numberCanonical(std::vector<std::string> (*const words)(Record const &), Record const &record, std::size_t const place, std::string_view const word) {
+std::string numberCanonical(function_ref<std::vector<std::string>(Record const &)> const words, Record const &record, std::size_t const place, std::string_view const word) {
 	// a number of a template put together of a parameter and words, as its record writes it: (pN) in place of the sentinel
 	if (auto const slot{numberText(word)}; slot.has_value())
 		return world_source_record::Word(*slot);
@@ -637,6 +638,20 @@ std::string powerCanonical(Record const &record, std::size_t const place, std::s
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the entries of a list read by their word (a property of a sweep, of a track point): the members each takes, as hexadecimal digits
 
+// the words of a list after the one with their count
+std::string readList(Words &words, Field const &field, std::string &word, Value &list) {
+	auto const count{world_source_record::ReadInteger(word)};
+	if (count < 0 || world_source_record::Word(count) != word)
+		return std::format("a count of the {} which isn't a plain whole number", field.name);
+	list = Value{true, {}, {}, {}};
+	for (std::int64_t item = 0; item < count; ++item) {
+		if (false == words.Take(word))
+			return missing;
+		list.items.emplace_back(word);
+	}
+	return {};
+}
+
 // the values of the members the entry takes: a word each, a group its fields, a list of words their count and the words
 std::string readEntry(Words &words, std::string_view const takes, std::span<Field const> const members, Group &group) {
 	std::string word;
@@ -659,15 +674,9 @@ std::string readEntry(Words &words, std::string_view const takes, std::span<Fiel
 			group[member] = WholeValue(*choice);
 		}
 		else if (field.list) {
-			auto const count{world_source_record::ReadInteger(word)};
-			if (count < 0 || world_source_record::Word(count) != word)
-				return std::format("a count of the {} which isn't a plain whole number", field.name);
-			Value list{true, {}, {}, {}};
-			for (std::int64_t item = 0; item < count; ++item) {
-				if (false == words.Take(word))
-					return missing;
-				list.items.emplace_back(word);
-			}
+			Value list;
+			if (auto failure{readList(words, field, word, list)}; false == failure.empty())
+				return failure;
 			group[member] = std::move(list);
 		}
 		else
@@ -882,8 +891,7 @@ std::string readPoint(std::vector<std::string> const &words, Record &record, std
 		auto const entry{static_cast<std::size_t>(*property)};
 		Group group(point_property_members.size(), AbsentValue());
 		group[0] = WholeValue(*property);
-		auto failure{entry == point_model ? readPointModel(reader, group) : readEntry(reader, point_property_takes[entry], point_property_members, group)};
-		if (false == failure.empty())
+		if (auto failure{entry == point_model ? readPointModel(reader, group) : readEntry(reader, point_property_takes[entry], point_property_members, group)}; false == failure.empty())
 			return failure;
 		properties.groups.push_back(std::move(group));
 	}
@@ -989,7 +997,7 @@ constexpr std::array<std::string_view, 9> pole_part_takes{"1", "2", "3", "56", "
 constexpr std::array<std::string_view, 9> pole_part_reads{"1", "2", "3", "56", "789", "2", "3", "34", "2"};
 constexpr std::size_t pole_lamp{4};
 constexpr std::size_t lamp_settings{10};
-constexpr std::array<std::string_view, 4> pole_family_words{"spun", "zn", "lighting", "steel"};
+constexpr std::array<std::string_view, 5> pole_family_words{"spun", "zn", "lighting", "steel", "lattice"};
 constexpr std::array<std::string_view, 2> pole_fitting_words{"clamp", "crossarm"};
 constexpr std::array<std::string_view, 3> lamp_setting_words{"tilt", "roll", "turn"};
 constexpr std::array lamp_setting_members{
@@ -997,7 +1005,7 @@ constexpr std::array lamp_setting_members{
     Measured(MakeField("angle", FieldKind::real, "of the setting"), "deg")};
 constexpr std::array pole_part_members{
     Choosing("part", pole_part_words, "what the part of the entry is; model is the file an earlier build of the editor named, which the game passes over"),
-    Optional(Choosing("family", pole_family_words, "of family: what the pole is made of: spun concrete, ZN concrete, a lighting column, steel")),
+    Optional(Choosing("family", pole_family_words, "of family: what the pole is made of: spun concrete, ZN concrete, a lighting column, steel, a lattice tower")),
     Optional(MakeField("word", FieldKind::text, "of code: the pole of the catalogue; material: the texture of the concrete; model: the file passed over")),
     Optional(MakeField("value 1", FieldKind::real, "of depth: m in the ground; lights: the state of the lights of the model, as a lights event sets it; lean: degrees round the x axis of the pole")),
     Optional(Measured(MakeField("value 2", FieldKind::real, "of lean: round the z axis of the pole"), "deg")),
@@ -1247,8 +1255,7 @@ std::string readRoadPoint(std::vector<std::string> const &words, Record &record,
 		auto const index{static_cast<std::size_t>(*entry)};
 		Group group(road_point_entry_members.size(), AbsentValue());
 		group[0] = WholeValue(*entry);
-		auto failure{index == road_point_vehicle ? readRoadVehicle(reader, group) : readEntry(reader, road_point_entry_takes[index], road_point_entry_members, group)};
-		if (false == failure.empty())
+		if (auto failure{index == road_point_vehicle ? readRoadVehicle(reader, group) : readEntry(reader, road_point_entry_takes[index], road_point_entry_members, group)}; false == failure.empty())
 			return failure;
 		entries.groups.push_back(std::move(group));
 	}

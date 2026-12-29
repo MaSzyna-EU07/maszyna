@@ -675,12 +675,27 @@ void swapchain::release_images()
 		}
 	}
 	// the presentation may still wait for the semaphores after the queue is idle: kept till an image of the next swapchain comes back
-	std::ranges::copy_if(m_semaphores.present, std::back_inserter(m_semaphores.retired), [](VkSemaphore const Semaphore) { return Semaphore != VK_NULL_HANDLE; });
+	std::ranges::remove_copy(m_semaphores.present, std::back_inserter(m_semaphores.retired), VkSemaphore{VK_NULL_HANDLE});
 	m_acquired = 0;
 	m_views.clear();
 	m_semaphores.present.clear();
 	m_images.clear();
 	m_states.clear();
+}
+
+void swapchain::renewAcquireSemaphore(std::uint32_t const Frame)
+{
+	VkSemaphoreCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+	VkSemaphore fresh{VK_NULL_HANDLE};
+	if (!VK14_VERIFY(vkCreateSemaphore(m_device->handle(), &info, nullptr, &fresh)))
+	{
+		return;
+	}
+	// the acquire may still be about to signal the old one: it goes with the present semaphores
+	auto &semaphore{m_semaphores.acquire[Frame * (1 + m_extra.capacity)]};
+	m_semaphores.retired.push_back(semaphore);
+	semaphore = fresh;
 }
 
 void swapchain::destroy_retired(bool const Now)

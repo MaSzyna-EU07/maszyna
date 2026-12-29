@@ -261,14 +261,12 @@ void editor_mode::render_viewport_overlays()
 
 void editor_mode::power_tools(std::vector<tool_button> &Buttons)
 {
-	// the pages by the voltage, then the tools of the page
+	// the pages by the voltage, then the tools, the same on each
 	auto const page{power_page()};
 	Buttons.emplace_back(icon::power_low, STR_C("nN"), nullptr, STR_C("Low voltage (0.4 kV): the lines of the insulated bundles and the street lighting, their poles and conductors"), page == 0,
 	                     [this]() { power_choose_page(0); });
-	Buttons.emplace_back(icon::power_medium, STR_C("SN"), nullptr, STR_C("Medium voltage (15 to 30 kV): no tools yet"), page == 1, [this]() { power_choose_page(1); });
-	Buttons.emplace_back(icon::power_high, STR_C("WN"), nullptr, STR_C("High voltage (110 kV and over): no tools yet"), page == 2, [this]() { power_choose_page(2); });
-	if (page != 0)
-		return;
+	Buttons.emplace_back(icon::power_medium, STR_C("SN"), nullptr, STR_C("Medium voltage (15 kV): the lines of the bare conductors on crossarms, their poles and conductors"), page == 1, [this]() { power_choose_page(1); });
+	Buttons.emplace_back(icon::power_high, STR_C("WN"), nullptr, STR_C("High voltage (110 to 400 kV): the lattice towers with their insulators, the conductors of the phases and the earth wires"), page == 2, [this]() { power_choose_page(2); });
 	auto const tool{power_tool_index()};
 	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB picks a pole or a line: its settings in the inspector, Del deletes it"), tool == 0, [this]() { power_choose_tool(0); }, true);
 	Buttons.emplace_back(icon::power_pole, STR_C("Pole"), editor_commands::key_text(editor_commands::command::power_pole), STR_C("LMB on the ground puts a pole down; with the conductor carried on, the line runs on to it"), tool == 1,
@@ -277,6 +275,19 @@ void editor_mode::power_tools(std::vector<tool_button> &Buttons)
 	Buttons.emplace_back(icon::power_wire, STR_C("Conductor"), editor_commands::key_text(editor_commands::command::power_wire), STR_C("LMB on the poles one after another hangs the conductor between them"), tool == 2,
 	                   [this]() { power_choose_tool(2); });
 	Buttons.back().description = STR_C(editor_commands::of(editor_commands::command::power_wire).description);
+}
+
+void editor_mode::geotools_tools(std::vector<tool_button> &Buttons)
+{
+	using enum geotools_page;
+	Buttons.emplace_back(icon::map_layers, STR_C("Map layers"), nullptr, STR_C("Maps shown on the ground: roads, tracks, forests, parcels, networks, old maps, the relief"), m_geotools_page == layers,
+	                     [this]() { choose_geotools_page(layers); });
+	Buttons.emplace_back(icon::map_insert, STR_C("Insert from the map"), nullptr, STR_C("Roads, forests, bushes and tracks laid from the map on the chunk under the camera or in an area drawn"), m_geotools_page == insert,
+	                     [this]() { choose_geotools_page(insert); });
+	Buttons.emplace_back(icon::field_photos, STR_C("Field photos"), nullptr, STR_C("The photos taken with a phone along the line, as pins where they were taken"), m_geotools_page == photos,
+	                     [this]() { choose_geotools_page(photos); });
+	Buttons.emplace_back(icon::green_strips, STR_C("Green strips"), nullptr, STR_C("The textures of the ground, the 3D grass and the bushes along a line, in zones from the edge of the track bed"), m_geotools_page == verge,
+	                     [this]() { choose_geotools_page(verge); });
 }
 
 void editor_mode::surroundingsTools(std::vector<tool_button> &Buttons)
@@ -468,6 +479,9 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		break;
 	case power:
 		power_tools(Buttons);
+		break;
+	case geotools:
+		geotools_tools(Buttons);
 		break;
 	case roads:
 		roadTools(Buttons);
@@ -758,7 +772,7 @@ void editor_mode::render_mode_plate()
 		char const *description;
 	};
 	// the descriptions as those of the row of the work modes of the flat palettes, see render_workspaces()
-	std::array<area, 7> const areas{{
+	std::array<area, 8> const areas{{
 	    {STR_C("Surroundings"), work_area::surroundings, icon::work_surroundings, editor_commands::key_text(editor_commands::command::area_surroundings), STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
 	    {STR_C("Tracks"), work_area::tracks, icon::work_tracks, editor_commands::key_text(editor_commands::command::area_tracks), STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
 	    {STR_C("Roads"), work_area::roads, icon::work_roads, editor_commands::key_text(editor_commands::command::area_roads), STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
@@ -766,6 +780,7 @@ void editor_mode::render_mode_plate()
 	    {STR_C("Catenary"), work_area::catenary, icon::work_catenary, editor_commands::key_text(editor_commands::command::area_catenary), STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
 	    {STR_C("Models"), work_area::models, icon::work_models, editor_commands::key_text(editor_commands::command::area_models), STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts")},
 	    {STR_C("Power lines"), work_area::power, icon::work_power, editor_commands::key_text(editor_commands::command::area_power), STR_C("The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors")},
+	    {STR_C("GeoTools"), work_area::geotools, icon::work_geotools, editor_commands::key_text(editor_commands::command::area_geotools), STR_C("The maps and what is made from them: the layers of the map services, the roads, the forests and the tracks laid from the map, the photos taken in the field")},
 	}};
 	auto const s{scale()};
 	auto const dark{EditorSettings.palette() == 3};

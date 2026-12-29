@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 // the settings of the picture (the layers of the settings: utilities/globalsession.h)
 struct GlobalGraphics : GlobalSimulation {
     bool CatenaryProcedural{ true }; // przęsła z dopiskiem "type" rysowane wg typu sieci (lina nośna, wieszaki i Y liczone)
-    bool Frogs{ false }; // whether the rails are cut where they cross other rails into frogs, wing rails and check rails; off, they're laid whole as before
+    bool Frogs{ true }; // whether the rails are cut where they cross other rails into frogs, wing rails and check rails; off, they're laid whole as before
     // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
     // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
     bool gfx_terrain_far{ false };
@@ -48,8 +48,8 @@ struct GlobalGraphics : GlobalSimulation {
         float range_vehicles{ 250.f };
     };
     reflectiontune_t reflectiontune;
-    float AnisotropicFiltering{ 8.f }; // requested level of anisotropic filtering. TODO: move it to renderer object
-    float FieldOfView{ 45.f }; // vertical field of view for the camera. TODO: move it to the renderer
+    float AnisotropicFiltering{ 8.f }; // requested level of anisotropic filtering. GE#669: move it to renderer object
+    float FieldOfView{ 45.f }; // vertical field of view for the camera. GE#669: move it to the renderer
     GLint iMaxTextureSize{ 4096 }; // maksymalny rozmiar tekstury
     GLint iMaxCabTextureSize{ 4096 }; // largest allowed texture in vehicle cab
     int iMultisampling{ 2 }; // tryb antyaliasingu: 0=brak,1=2px,2=4px,3=8px,4=16px
@@ -84,6 +84,10 @@ struct GlobalGraphics : GlobalSimulation {
     bool gfx_dlss_autoexposure{ false };
     // gfx.dlss.lodbias: added to the bias of the mipmaps of the textures of the scene dlss is given (log2(render / window) - 1)
     float gfx_dlss_lodbias{ 0.f };
+    // gfx.upscaler.reactivemask: dlss and fsr of the vulkan renderer (the opengl one has no upscaler, metalfx isn't given it) take less of
+    // the last frames where the smoke, the rain, the glass, the glow of the lamps and the water changed the picture, so these leave no trails;
+    // what is seen through them is a little less smooth. off by default: the picture of the two stays as it was. read at the start
+    bool gfxUpscalerReactiveMask{ false };
     // gfx.dlss.developer: the development library of dlss (ngx_dev/ next to the program) with its indicator and debug keys
     bool gfx_dlss_developer{ false };
     // gfx.framegeneration off, x2, x3, x4: the frames shown for each frame drawn (dlss frame generation of the vulkan renderer, with
@@ -203,7 +207,10 @@ struct GlobalGraphics : GlobalSimulation {
     // (vulkan, opengl 4.6) the shapes of the scenery (the terrain and the triangles of the .scn) go to the card in the compact layout of the EU07M
     // models, 28 bytes a vertex instead of 48, with their vertices welded where they are the same in every bit (rendering/compactmesh.h).
     // read when a section makes its geometry
-    bool gfx_geometry_compact = false;
+    bool gfx_geometry_compact = true;
+    // the models of .e3d and .t3d get simplified levels of their meshes as they load (meshoptimizer, rendering/meshlevels.h), and are drawn
+    // with the coarsest one which lies at most this many pixels from the full mesh. 0: none are made, the models are drawn as they are
+    float gfx_models_simplify = 0.f;
     // with gfx.geometry.compact and world.binary the welded shapes of the sections are kept in the cache of the shapes of the scenario
     // (<scenario>.shapes.eu07 beside the logic cache, scene/shapeblocks.h) and read from it at the next start
     bool gfx_geometry_compact_cache = false;
@@ -303,6 +310,9 @@ struct GlobalGraphics : GlobalSimulation {
     // (vulkan) the pipelines and the textures a draw needs first made by the background threads, the draw left out till then (the
     // cab waits for them); the pipelines of the last session made ahead at the start
     bool gfx_vulkan_asyncresources { true };
+    // (vulkan) the textures unused the longest let go of when the memory of the gpu runs short, and read again when they're drawn
+    // (gfx.vulkan.releasetextures); off, only the resource sweep lets go of them
+    bool gfx_vulkan_releasetextures { true };
     // (vulkan) the cascades of the sun shadows and the shadow maps of the lamps and the headlights walked by threads of their own while
     // the main thread walks the colour pass
     bool gfx_vulkan_parallelpasses { true };
@@ -327,8 +337,12 @@ struct GlobalGraphics : GlobalSimulation {
     // with gfx_shadow_sdsm: how the distances between the nearest and the farthest pixel are split between the cascades,
     // 0: in equal lengths, 1: in equal ratios
     float gfx_shadow_sdsm_split { 0.9f };
-    // the far cascades of the sun shadows (all but the nearest) are drawn every this many frames at least, taking turns, and
-    // in between only when the map drawn last no longer holds the slice of the view of the cascade; 1: every cascade every frame
+    // the last part of each cascade of the sun shadows, a share of its distance, which goes over into the next cascade, and of
+    // the last one into the light. 0: the cascades meet at an edge
+    float gfx_shadow_blend { 0.f };
+    // the scenery in the far cascades of the sun shadows (all but the nearest) is drawn every this many frames at least, taking turns,
+    // and in between only when the map drawn last no longer holds the slice of the view of the cascade; the vehicles on the move are
+    // drawn over it in every frame. 1: every cascade whole in every frame
     int gfx_shadow_cascade_interval { 2 };
     // the models smaller than this many texels of the map of a cascade of the sun shadows (radius) cast no shadow in it; 0: all
     float gfx_shadow_smallcasters { 0.f };
@@ -442,6 +456,12 @@ struct GlobalGraphics : GlobalSimulation {
     // 2 medium (512 m, 1 m), 3 high (512 m, 0.5 m, searched farther); whether the sun (the moon) is held back too, and the light of
     // the volumetric fog
     int gfx_skyvisibility { 2 };
+    // gfx.shading simple: the light of the surfaces worked out in a shorter way, for weak graphics cards. the shaders of the scene are made
+    // without the code of the effects it can't draw (LimitToSimpleShading()); the rest is up to the keys of the effects. read at the start
+    bool gfxSimpleShading { false };
+    // with gfx.shading simple, turns off what its shaders can't draw: once eu07.ini and the command line are read, and after the config
+    // block of a scenery
+    void LimitToSimpleShading();
     // the snow lying on the scenery (environment/snowcover.h): 0 none, 1 on the surfaces only, 2 with the drifts as a surface of their own
     // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 and the vulkan renderers.
     // none by default: the existing sceneries look as they did until the player turns it on
@@ -495,6 +515,8 @@ struct GlobalGraphics : GlobalSimulation {
     float sparrows_flushchance { 0.35f }; // of a flock off the wires ahead at each sounding of the horn, 0-1
     float sparrows_crossinterval { 3000.0f }; // metres the train covers between the flocks across the track, 0 none
     float sparrows_crosschance { 0.3f }; // of a flock across the track at each interval, 0-1
+    // fireworks in the night of the New Year's Eve, from 23:45 to 00:07, the most from 23:58 to 00:02 (world/fireworks.cpp)
+    bool fireworks { true };
     // ravens flying across the sky in the daytime (world/ravens.cpp)
     bool ravens { true };
     float ravens_maxflocks { 4.0f }; // flocks in the sky at once at most, 1-10

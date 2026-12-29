@@ -589,7 +589,15 @@ void physics::Vehicle::updateResistorFans(double const Deltatime)
 	// Prad oddawany na rezystor
 
 	// Wlacz wentylator jesli prad rekuperacji przekroczy maksymalny dla pasywnego chlodzenia rezystora
-	if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0)
+	auto const needed{[this]() {
+		if (brakes.electrodynamic.resistorFansByCurrent)
+		{
+			return brakingResistorCurrent() > brakes.electrodynamic.resistorPassiveMaxCurrent;
+		}
+		double const Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent);
+		return Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0;
+	}};
+	if (needed())
 	{
 		brakes.electrodynamic.resistorFansTimer = 0;
 		brakes.electrodynamic.resistorFansRunning = true;
@@ -754,6 +762,13 @@ bool physics::Vehicle::SandboxManual(bool const State, range_t const Notify)
 // *************************************************************************************************
 bool physics::Vehicle::SandboxAuto(bool const State, range_t const Notify)
 {
+	// with AutoSand=No nothing sands or stops sanding by itself: the sand is the driver's, of the button or of the AI
+	if (false == sandsBySlip)
+	{
+		// a game saved before the vehicle got the key may bring it back on, and the driver's button couldn't take the sand off
+		SandDoseAuto = false;
+		return false;
+	}
 	bool result{false};
 	if (bool NewState = State && SandDoseAutoAllow; SandDoseAuto != NewState)
 	{
@@ -853,7 +868,7 @@ void physics::Vehicle::ComputeConstans(void)
 	double HideModifier;
 	double Curvature; // Ra 2014-07: odwrotność promienia
 
-	TotalMassxg = totalMass * g; // TotalMass*g
+	TotalMassxg = WeighedMass() * g; // [N], the rotating masses in it or not by MredWeight
 	BearingF = DamageFlag.HasAny(VehicleDamage::bearing) ? 2.0 : 0;
 
 	HideModifier = 0;
@@ -944,7 +959,7 @@ void physics::Vehicle::updateActivation()
 	if (brakes_changed_asleep())
 		switch_physics(true, other);
 
-	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
+	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit() || exchanging_load_by_command()};
 
 	auto const movingvehicleahead{Neighbours[front].vehicle != nullptr &&
 	                              (Neighbours[front].vehicle->physics->Vel > 0.0001 || Neighbours[front].vehicle->physics->accelerating())};

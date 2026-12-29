@@ -61,9 +61,9 @@ std::optional<editor_commands::held> held_of(int const Mods)
 
 } // namespace
 
-std::uint8_t editor_mode::command_scopes() const
+std::uint16_t editor_mode::command_scopes() const
 {
-	std::uint8_t scopes{0};
+	std::uint16_t scopes{0};
 	switch (current_work_area())
 	{
 	case work_area::surroundings:
@@ -86,6 +86,9 @@ std::uint8_t editor_mode::command_scopes() const
 		break;
 	case work_area::power:
 		scopes = editor_commands::power;
+		break;
+	case work_area::geotools:
+		scopes = editor_commands::geotools;
 		break;
 	}
 	if (m_ride.active())
@@ -180,6 +183,7 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case area_catenary:
 	case area_models:
 	case area_power:
+	case area_geotools:
 		return current_work_area() == static_cast<work_area>(static_cast<int>(Id) - static_cast<int>(area_surroundings));
 	case top_view:
 		return Global.EditorOrtho;
@@ -238,9 +242,9 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case ride_start:
 		return m_ride.active();
 	case power_pole:
-		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::pole);
+		return m_power_open && power_tool_index() == static_cast<int>(power_editor::tool::pole);
 	case power_wire:
-		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::wire);
+		return m_power_open && power_tool_index() == static_cast<int>(power_editor::tool::wire);
 	default:
 		break;
 	}
@@ -304,6 +308,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case area_catenary:
 	case area_models:
 	case area_power:
+	case area_geotools:
 		choose_work_area(static_cast<work_area>(static_cast<int>(Id) - static_cast<int>(area_surroundings)));
 		return true;
 	case top_view:

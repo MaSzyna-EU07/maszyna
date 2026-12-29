@@ -34,7 +34,7 @@ struct NamesScratch {
 		std::error_code error;
 		fs::remove_all(path.parent_path(), error);
 	}
-	void Write(std::string const &file, std::string_view const text) const {
+	void Write(fs::path const &file, std::string_view const text) const {
 		fs::create_directories((path / file).parent_path());
 		std::ofstream{path / file, std::ios::binary} << text;
 	}

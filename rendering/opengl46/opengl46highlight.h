@@ -29,6 +29,8 @@ class opengl46_highlight
 	void finish(glm::ivec2 const &Target);
 	// the program of the mask for a material with an alpha test
 	gl::program &alpha_program() { return *m_alpha; }
+	// lets go of the images, made again when the glow is next needed: the depth they go with is gone
+	void reset();
 
   private:
 	bool make_programs();

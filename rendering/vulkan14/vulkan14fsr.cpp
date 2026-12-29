@@ -173,6 +173,7 @@ struct Fsr::State
 	Resource depth;
 	Resource motion;
 	Resource exposure;
+	Resource reactive;
 	Resource output;
 	glm::vec2 jitter{0.f};
 	bool reset{false};
@@ -204,8 +205,8 @@ struct Fsr::State
 		failed = true;
 	}
 
-	// the colour of the scene is linear (hdr), the depth is reverse z with an infinite far plane (perspective_projection() of
-	// vulkan14frame.cpp); the exposure is the one of the tonemapping where it's given
+	// the colour of the scene is linear (hdr), the depth is reverse z with an infinite far plane (gfx::PerspectiveProjection());
+	// the exposure is the one of the tonemapping where it's given
 	static std::uint32_t flagsFor(bool const Exposure)
 	{
 		return FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_DEPTH_INVERTED | FFX_UPSCALE_ENABLE_DEPTH_INFINITE |
@@ -317,6 +318,7 @@ struct Fsr::State
 		upscale.depth = wrap(self.depth, false);
 		upscale.motionVectors = wrap(self.motion, false);
 		upscale.exposure = wrap(self.exposure, false);
+		upscale.reactive = wrap(self.reactive, false);
 		upscale.output = wrap(self.output, true);
 		upscale.jitterOffset = {self.jitter.x, self.jitter.y};
 		// the velocities are parts of the image, fsr takes pixels of the colour
@@ -427,7 +429,7 @@ bool Fsr::Available() const
 	return state->available;
 }
 
-bool Fsr::Plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render)
+bool Fsr::Plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render, deletion_queue *Deletions, std::uint64_t const Value)
 {
 	auto &s{*state};
 	if ((false == s.available) || (Output.x < 64) || (Output.y < 32))
@@ -447,7 +449,7 @@ bool Fsr::Plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render)
 	std::string reason;
 	{
 		std::scoped_lock const guard{s.lock};
-		s.release(nullptr, 0);
+		s.release(Deletions, Value);
 		if (false == s.create(wanted, reason))
 		{
 			log_warning(reason);
@@ -496,6 +498,7 @@ void Fsr::Evaluate(command_stream &Commands, FrameInputs const &Inputs, deletion
 	State::describe(Inputs.depth, s.depth);
 	State::describe(Inputs.motion, s.motion);
 	State::describe(Inputs.exposure, s.exposure);
+	State::describe(Inputs.reactive, s.reactive);
 	State::describe(Inputs.output, s.output);
 	// the context made anew for other sizes or another exposure; the old one goes once the gpu is done with it
 	State::Feature wanted;
@@ -611,7 +614,7 @@ bool Fsr::Available() const
 	return false;
 }
 
-bool Fsr::Plan(glm::ivec2 const &, float, glm::ivec2 &) // NOSONAR
+bool Fsr::Plan(glm::ivec2 const &, float, glm::ivec2 &, deletion_queue *, std::uint64_t) // NOSONAR
 {
 	return false;
 }

@@ -101,7 +101,7 @@ constexpr std::array<std::string_view, 3> disconnector_states{"closed", "open", 
 
 class event_statement final : public Statement {
 public:
-	explicit event_statement(Origin const &Where) : Statement{Where} {}
+	using Statement::Statement;
 
 	void Make(Context &Load) override {
 		if (auto *event{Event(Load.scratchpad)}; event != nullptr)
@@ -128,14 +128,15 @@ public:
 };
 
 // the tests of a condition (world_source_events: condition_members), as event_conditions::Read() reads their words
-enum test : std::int64_t { trackOccupied, trackFree, probability, propability, memCompare, memCompareEx };
+enum class test : std::int64_t { trackOccupied, trackFree, probability, propability, memCompare, memCompareEx };
 
 // Refused: set where an instance gives * in the slot of an operator of a memcompareex, after which the text way reads the words that
 // follow as other fields, which a record can't hold
 basic_event::ConditionTest readTest(Fields &values, bool &refused) {
 	using test_kind = basic_event::ConditionTest::Kind;
 	basic_event::ConditionTest read;
-	switch (values.Integer()) {
+	using enum test;
+	switch (static_cast<test>(values.Integer())) {
 	case trackOccupied:
 		read.kind = test_kind::trackOccupied;
 		break;

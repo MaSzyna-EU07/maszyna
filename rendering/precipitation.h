@@ -27,10 +27,13 @@ public:
     float
         get_textureoffset() const;
 
-    glm::dvec3 m_cameramove{ 0.0 };
+    glm::dvec3 const &
+        camera_move() const {
+            return m_cameramove; }
 
 private:
 // members
+    glm::dvec3 m_cameramove{ 0.0 };
     float m_textureoffset { 0.f };
     float m_moverate { 30 * 0.001f };
     float m_moverateweathertypefactor { 1.f }; // medium-dependent; 1.0 for snow, faster for rain

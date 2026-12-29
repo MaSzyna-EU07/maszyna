@@ -301,7 +301,7 @@ void heightmap_ground(glm::dvec3 const &Point, ground_probe &Probe)
 	{
 		if ((water.outline.size() >= 3) && inside(water.outline, scenery.x, scenery.z))
 		{
-			Probe.surface(plan_height(water.level), true);
+			Probe.surface(plan_height(water.level_near({scenery.x, scenery.z})), true);
 		}
 	}
 }
@@ -742,21 +742,19 @@ double angle_to(glm::dvec3 const &Heading, glm::dvec3 const &Other)
 	return std::atan2(glm::dot(Other, left_of(Heading)), glm::dot(Other, Heading)) * 180.0 / std::numbers::pi;
 }
 
-// the boar moved and turned: at Position (in the plan), looking along Heading, playing clip Clip of Animation from frame Frame at the
-// time Time
-void move_boar(TAnimModel &Model, glm::dvec3 const &Position, glm::dvec3 const &Heading, vat_clip const &Animation, int const Clip, double const Frame, double const Time, float const Pitch)
+// the boar moved and turned: at Position (in the plan), with the turn telling where it looks and what it plays (vat_turn())
+void move_boar(TAnimModel &Model, glm::dvec3 const &Position, float const Turn, float const Pitch)
 {
-	auto const turn{vat_turn(Heading, Animation, Clip, Frame, Time)};
 	auto const location{world_geometry::plan_world_point(Position)};
 	auto angles{Model.Angles()};
-	if ((glm::length(Model.location() - location) < 1e-4) && (std::abs(angles.x - Pitch) < 1e-3f) && (std::abs(angles.y - turn) < 1e-5f))
+	if ((glm::length(Model.location() - location) < 1e-4) && (std::abs(angles.x - Pitch) < 1e-3f) && (std::abs(angles.y - Turn) < 1e-5f))
 	{
 		return;
 	}
 	simulation::Region->erase(&Model);
 	Model.location(location);
 	angles.x = Pitch;
-	angles.y = turn;
+	angles.y = Turn;
 	Model.Angles(angles);
 	simulation::Region->insert(&Model);
 }
@@ -1418,7 +1416,7 @@ void simulation::deer_herd::set_off(boar_herd const &Herd, boar &Animal, double 
 	// the game turns it along the track, the shorter way, while it treads on the spot
 	auto const turn{angle_to(Animal.rooted, forward)};
 	Animal.heading = turned(Animal.rooted, turn * smoothstep5((elapsed - Turn0) / (Turn1 - Turn0)));
-	move_boar(*Animal.model, position, Animal.heading, Boarstart, Animal.look, Startframe, Animal.time, lean(Animal, slope, Now));
+	move_boar(*Animal.model, position, vat_turn(Animal.heading, Boarstart, Animal.look, Startframe, Animal.time), lean(Animal, slope, Now));
 	if (Now - Animal.time >= Starttime)
 	{
 		Animal.time += Starttime;
@@ -1439,7 +1437,7 @@ bool simulation::deer_herd::gallop(boar_herd &Herd, boar &Animal, double const D
 	if (onpath)
 	{
 		Animal.heading = forward;
-		move_boar(*Animal.model, position, Animal.heading, Boargallop, 0, Startframe, Animal.time, lean(Animal, slope, Now));
+		move_boar(*Animal.model, position, vat_turn(Animal.heading, Boargallop, 0, Startframe, Animal.time), lean(Animal, slope, Now));
 	}
 	// off the track: the train near (by its speed over theirs), far enough along, or the track not plain any farther
 	// one boar of the herd a frame looks for its way off the track, the others the next frames
@@ -1506,11 +1504,11 @@ void simulation::deer_herd::veer_off(boar &Animal, double const Now)
 	}
 	if (Animal.stopping)
 	{
-		move_boar(*Animal.model, position, Animal.heading, Boarstop, 0, Startframe, Animal.time + Animal.brake, pitch);
+		move_boar(*Animal.model, position, vat_turn(Animal.heading, Boarstop, 0, Startframe, Animal.time + Animal.brake), pitch);
 	}
 	else
 	{
-		move_boar(*Animal.model, position, Animal.heading, Boargallop, 0, Animal.frame, Animal.time, pitch);
+		move_boar(*Animal.model, position, vat_turn(Animal.heading, Boargallop, 0, Animal.frame, Animal.time), pitch);
 	}
 	if (elapsed >= Animal.brake + Stoptime)
 	{

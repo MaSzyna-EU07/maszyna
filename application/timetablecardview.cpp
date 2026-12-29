@@ -118,8 +118,8 @@ class PagePainter {
 		if (false == visible(baseline.y - textReach * scale, baseline.y + textReach * scale)) {
 			return;
 		}
-		auto *bold{ui_layer::font_card_bold != nullptr ? ui_layer::font_card_bold : ui_layer::font_card};
-		auto *font{element.bold ? bold : ui_layer::font_card};
+		auto *bold{ui_look::font_card_bold != nullptr ? ui_look::font_card_bold : ui_look::font_card};
+		auto *font{element.bold ? bold : ui_look::font_card};
 		if (font == nullptr) {
 			font = ImGui::GetFont();
 		}

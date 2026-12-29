@@ -632,7 +632,7 @@ TController::control_compartment_lights() {
 void
 TController::UpdateCommand() {
 
-    if( occupied->CommandIn.Command != VehicleCommand::none && false == occupied->RunInternalCommand() ) {
+    if( occupied->command_left_for_driver() ) {
 		// rozpoznaj komende bo lokomotywa jej nie rozpoznaje
 		RecognizeCommand(); // samo czyta komendę wstawioną do pojazdu?
 	}
@@ -776,7 +776,7 @@ TController::determine_proximity_ranges() {
     }
     case DriverOrder::shunt: {
         // na jaką odleglość i z jaką predkością ma podjechać
-        // TODO: test if we can use the distances calculation of DriverOrder::obeyTrain
+        // GE#665: test if we can use the distances calculation of DriverOrder::obeyTrain
         fMinProximityDist = std::min( 5 + iVehicles, 25 );
         fMaxProximityDist = std::min( 10 + iVehicles, 50 );
         // HACK: modern vehicles might brake slower at low speeds, increase safety margin as crude counter

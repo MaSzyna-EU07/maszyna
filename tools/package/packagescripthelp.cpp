@@ -50,8 +50,12 @@ void addList(std::string_view list, std::set<std::string, std::less<>> &words) {
 std::set<std::string, std::less<>> const &typeWords(bool const nodes) {
 	static auto const read{[](bool const ofNodes) {
 		std::set<std::string, std::less<>> words;
-		for (auto const *const type : world_source_record::Types())
-			addList(ofNodes ? type->node : (type->node.empty() ? type->keyword : std::string_view{}), words);
+		for (auto const *const type : world_source_record::Types()) {
+			if (ofNodes)
+				addList(type->node, words);
+			else if (type->node.empty())
+				addList(type->keyword, words);
+		}
 		if (false == ofNodes)
 			words.insert({"node", "include"});
 		return words;
@@ -62,7 +66,7 @@ std::set<std::string, std::less<>> const &typeWords(bool const nodes) {
 }
 
 // how well the word goes with what is written: 0 where it begins so, 1 where it holds it, 2 where it doesn't
-int fit(std::string_view const word, std::string const &written) {
+int fit(std::string_view const word, std::string_view const written) {
 	if (written.empty())
 		return 0;
 	auto const place{Lowered(word).find(written)};
@@ -96,8 +100,7 @@ Place placeOf(Script const &script, std::size_t const at) {
 	auto const *part{&parts[index]};
 	for (std::size_t word = 0; word < part->words.size(); ++word) {
 		auto const begin{part->begin + part->words[word].begin};
-		auto const end{part->begin + part->words[word].end};
-		if (at >= begin && at <= end)
+		if (auto const end{part->begin + part->words[word].end}; at >= begin && at <= end)
 			return {part, word, begin, end};
 		if (at < begin) {
 			if (word > 0)
@@ -167,6 +170,20 @@ std::vector<std::size_t> ScriptHelp::UsedAt(Script const &script, std::string_vi
 	return places;
 }
 
+void ScriptHelp::addUnknown(Script const &script, std::vector<ScriptProblem> &problems) const {
+	auto const &names{own(script)};
+	for (auto const &part : script.Parts()) {
+		for (auto const &[word, refers] : part.references) {
+			auto const written{unquoted(script.Word(part, word))};
+			auto const lower{Lowered(written)};
+			// the cells the game keeps itself have names of their own
+			if (false == isChecked(refers) || lower.find("(p") != std::string::npos || lower.starts_with("__simulation.") || names.contains(lower) || m_names->Find(lower) != nullptr || (m_package && m_package(lower)))
+				continue;
+			problems.emplace_back(Severity::warning, part.begin + part.words[word].begin, part.begin + part.words[word].end, std::format("nothing is called \"{}\" in the scenarios which use this file", written));
+		}
+	}
+}
+
 std::vector<ScriptProblem> ScriptHelp::NameProblems(Script const &script) const {
 	std::vector<ScriptProblem> problems;
 	auto const &names{own(script)};
@@ -186,19 +203,9 @@ std::vector<ScriptProblem> ScriptHelp::NameProblems(Script const &script) const 
 			problems.emplace_back(Severity::note, place, place + written.size(), std::format("an event \"{}\" is there already, in line {}", written, script.LineOf(*first) + 1));
 		}
 	}
-	// the cells the game keeps itself have names of their own
 	// a file which couldn't be read may define any name
-	if (m_names != nullptr && false == m_names->Incomplete() && false == m_names->Scenarios().empty()) {
-		for (auto const &part : script.Parts()) {
-			for (auto const &[word, refers] : part.references) {
-				auto const written{unquoted(script.Word(part, word))};
-				auto const lower{Lowered(written)};
-				if (false == isChecked(refers) || lower.find("(p") != std::string::npos || lower.starts_with("__simulation.") || names.contains(lower) || m_names->Find(lower) != nullptr || (m_package && m_package(lower)))
-					continue;
-				problems.emplace_back(Severity::warning, part.begin + part.words[word].begin, part.begin + part.words[word].end, std::format("nothing is called \"{}\" in the scenarios which use this file", written));
-			}
-		}
-	}
+	if (m_names != nullptr && false == m_names->Incomplete() && false == m_names->Scenarios().empty())
+		addUnknown(script, problems);
 	std::ranges::sort(problems, {}, &ScriptProblem::begin);
 	return problems;
 }
