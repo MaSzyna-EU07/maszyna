@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <unordered_map>
 #include <array>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include "input/command.h"
@@ -101,11 +102,22 @@ protected:
         yield_default( user_command const Command );
     void
         bind();
+    // the camera is moved by the movement of the Binding: its key is held, and was pressed with the modifiers it's bound with
+    bool
+        is_movement_held( int const Binding ) const;
+    // the Modifier held makes the Movements faster: it doesn't when one of them is held which is bound with it, as it's a part of the
+    // key then
+    bool
+        speeds_up( int const Modifier, std::initializer_list<int> Movements ) const;
 
-// members
-	bindingsetup_sequence m_bindingsetups;
-    std::set<user_command> m_recalled; // the commands the file of the bindings lists
-    std::string bindingsFile { "eu07_input-keyboard.ini" }; // where the bindings were read from, and are saved to
+    // the commands the file of the bindings lists
+    std::set<user_command> &
+        recalled() {
+            return m_recalled; }
+    // where the bindings were read from, and are saved to
+    std::string const &
+        bindings_file() const {
+            return bindingsFile; }
 
 private:
 // types
@@ -122,15 +134,24 @@ private:
     };
 
 // methods
+    // the movement the key pressed with the modifiers held stands for, as it's bound: the one bound with these modifiers, else the
+    // one bound without any, which Shift and Ctrl only make faster. returns: -1 if there's none
+    int
+        movement_binding( int const Key ) const;
+    // a movement key is taken before the commands. returns: false if it isn't one, with the modifiers held
     bool
-        is_movement_key( int const Key ) const;
+        movement_key( int const Key, int const Action );
 
 // members
+    bindingsetup_sequence m_bindingsetups;
+    std::set<user_command> m_recalled; // recalled()
+    std::string bindingsFile { "eu07_input-keyboard.ini" }; // bindings_file()
     user_command m_command { user_command::none }; // last, if any, issued command
     usercommand_map m_bindings;
     std::unordered_map<int, int> m_modsforkeys; // modifiers that were used with the active keys
     [[no_unique_address]] command_relay m_relay;
     bindings_cache m_bindingscache;
+    std::unordered_map<int, int> m_movementsheld; // the keys pressed as a movement, with the binding of each until it's let go
     glm::vec2 m_movementhorizontal { 0.f };
     float m_movementvertical { 0.f };
 };

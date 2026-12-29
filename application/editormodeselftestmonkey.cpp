@@ -383,7 +383,7 @@ std::string invariants_text(std::size_t const History)
 {
 	std::size_t count{0};
 	std::vector<std::string> bad;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;

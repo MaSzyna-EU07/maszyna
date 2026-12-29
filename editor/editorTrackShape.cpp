@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGroundFollow.hpp"
 
 #include "world/Track.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -460,7 +460,7 @@ template <class Residual_> double rootBetween(Residual_ const &Residual, double 
 
 std::optional<reverse_fit> fit_reverse(glm::dvec2 const &Offset, glm::dvec2 const &Tangent, double const Turn, double const Insert)
 {
-	auto const residual = [&](double const First, double &Radius) {
+	auto const residual = [&Offset, &Tangent, Turn, Insert](double const First, double &Radius) {
 		auto const heading{turned(Tangent, First)};
 		auto const chord{unit_chord(Tangent, First) + unit_chord(heading, Turn - First)};
 		auto const rest{Offset - heading * Insert};

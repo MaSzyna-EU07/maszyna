@@ -445,8 +445,7 @@ TEST_CASE("every key the reader of the catenary takes of an entry is one its rec
 			catenary::suspension_file file;
 			std::vector<std::string> errors;
 			catenary::parse_suspensions(tokensOf(std::format("node -1 0 n {} {} 1 1 1 1 1 1 1 1 end{}", kind, word, kind)), "test", file, errors, false);
-			auto const unexpected{std::format("unexpected token \"{}\"", word)};
-			if (std::ranges::any_of(errors, [&unexpected](std::string const &error) { return error.find(unexpected) != std::string::npos; }))
+			if (auto const unexpected{std::format("unexpected token \"{}\"", word)}; std::ranges::any_of(errors, [&unexpected](std::string_view const error) { return error.find(unexpected) != std::string_view::npos; }))
 				continue;
 			INFO(kind, " ", word);
 			CHECK(std::ranges::find(keys, std::string_view{word}) != keys.end());

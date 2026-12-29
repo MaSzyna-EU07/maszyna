@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -25,6 +26,15 @@ http://mozilla.org/MPL/2.0/.
 
 class TTrack;
 class editor_nmt;
+namespace ground_follow
+{
+struct grading; // editor/editorGroundFollow.hpp
+}
+namespace heightmap
+{
+struct modifier; // scene/heightmapterrain.h
+}
+class TAnimModel;
 struct TrackPointChanges; // application/editormodeatp.h
 
 enum class editor_selftest_result
@@ -161,6 +171,59 @@ inline std::map<std::string, std::string, std::less<>> selftest_values(std::istr
 	return values;
 }
 
+// the fields of work of the editor, in the row above the toolbar
+enum class WorkArea
+{
+	surroundings,
+	tracks,
+	roads,
+	terrain,
+	catenary, // the catenary tool of the tracks, as a field of work of its own
+	models,   // the EU07M models of the scenery and of the vehicles
+	power,    // the power lines (energetyka), by their voltage: nN, SN, WN
+	geotools  // the maps: their layers, what's laid from their data, the photos taken in the field
+};
+
+// a key and what it does now, for the hints at the bottom of the view
+struct KeyHint
+{
+	char const *key;
+	std::string action;
+	char const *raw{nullptr}; // the key before it's translated, its gesture drawn from it
+};
+
+// what a click in the view would do now
+struct TrackIntent
+{
+	enum class kind { none, gizmo, select, track_point, box, straight_set, straight_break, detour, straight_tool, straight_handle, route_vertex, route_grip, switch_at, switch_free, lay, lay_end, sweep, turntable_place, turntable_exit, turntable_fit, spread, extend_end, signal_place, signal_move, signal_read, switch_slide, pick_style, grade_line_pick, fouling, measure, route_trace, kilometrage, srk_boundary, srk_joint, catenary, atp };
+	kind what{kind::none};
+	TTrack *track{nullptr};
+	int path{0};
+	editor_track::point_ref point;
+	int index{-1};
+	glm::dvec3 position{0.0};
+	editor_track::snap_target snap;
+	std::string action;
+	int detail{0}; // what the tool of the intent means by it (catenary: what was hit)
+};
+
+// a texture in use, offered first in the picker
+struct TextureUse
+{
+	material_handle material{null_handle}; // null: its image is read by the name
+	std::string name;
+	int count{0}; // shown on its tile, 0: nothing
+	std::string note; // what's said of it above the tiles
+};
+// what the picker of a texture offers besides every texture of the folder
+struct TextureOffer
+{
+	char const *title; // the heading of the ones in use
+	std::function<std::vector<TextureUse>()> used; // gathered when the picker opens
+	char const *none; // the entry for no texture, nullptr: there's none
+	char const *none_name; // the name that entry gives
+};
+
 class editor_selection
 {
   public:
@@ -178,7 +241,12 @@ class editor_view
 {
   public:
 	virtual glm::dvec3 camera_position() const = 0;
+	virtual glm::vec3 camera_angle() const = 0; // pitch, yaw, roll
+	// the camera put there at once and left standing, a flight to another place given up
+	virtual void place_camera(glm::dvec3 const &Position, glm::vec3 const &Angle) = 0;
 	virtual void fly_to(glm::dvec3 const &Target, glm::dvec3 const &Look, double const Distance, double const Duration = 0.6) = 0;
+	// flown to where the whole sphere is seen, from the side the camera looks from now
+	virtual void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6) = 0;
 	virtual void focus_track(TTrack &Track, int const Path, glm::dvec3 const &Point) = 0;
 	virtual editor_track_tab current_track_tab() const = 0;
 	virtual void show_track_tab(editor_track_tab const Wanted) = 0;
@@ -197,6 +265,13 @@ class editor_history
 	virtual void push_kilometrage_snapshot() = 0;
 	// the points of the train protection changed: one step of the history
 	virtual void push_trackpoint_snapshot(TrackPointChanges Changes) = 0;
+	// the change of the terrain begun before, if there's any, becomes a step of the history and the next one begins
+	virtual void terrain_history_step() = 0;
+	// room made in the history for so many steps, and its length then; the steps added since that length made one for Ctrl+Z
+	virtual std::size_t history_room(std::size_t Steps) = 0;
+	virtual void history_join_since(std::size_t Before) = 0;
+	// the names of the models Ctrl+Z or Ctrl+Y may put back in the scene, among others
+	virtual std::set<std::string, std::less<>> history_names() const = 0;
 
   protected:
 	~editor_history() = default;
@@ -248,11 +323,19 @@ class editor_ground
 {
   public:
 	virtual glm::dvec3 placement_on_ground(glm::dvec3 Location) = 0;
+	virtual glm::dvec3 ground_at(glm::dvec3 Location) const = 0;
 	virtual void nmt_locate() = 0;
 	virtual std::vector<nmt_place> nmt_track_places(double const Step) const = 0;
 	virtual editor_nmt &terrain_model() = 0;
 	virtual double terrain_model_offset() const = 0;
 	virtual bool terrain_model_fitted() const = 0;
+	// height of the ground under each of the points, with the roads not taken for the ground. a point with nothing under it keeps its height
+	// Found: set for the points which have the ground under them
+	virtual std::vector<double> ground_heights(std::vector<glm::dvec3> const &Points, bool const Fresh, std::vector<char> *Found = nullptr) const = 0;
+	// the heights of the ground looked up before are dropped, the terrain has changed
+	virtual void forget_ground() = 0;
+	// the natural look set for the slopes of the terrain given to the modifier
+	virtual void shape_naturally(heightmap::modifier &Modifier) const = 0;
 
   protected:
 	~editor_ground() = default;
@@ -270,6 +353,88 @@ class editor_track_design
 	~editor_track_design() = default;
 };
 
+// how new tracks are laid: the norms, the shape of the transition curves and the style set for them, and the ground under them
+class editor_laying
+{
+  public:
+	virtual alignment::limits laying_norms() const = 0;
+	virtual alignment::transition_shape laying_shape() const = 0;
+	virtual editor_track::path_style const &laying_style() const = 0;
+	virtual ground_follow::grading laying_grading(TTrack const *Style) const = 0;
+	// the height of a track on the ground at the point, running along the direction; the same for many points at once
+	virtual double bed_height(glm::dvec3 const &Point, glm::dvec2 const &Direction, TTrack const *Style) const = 0;
+	virtual std::vector<double> bed_heights(std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions, TTrack const *Style) const = 0;
+	// Under: the tracks committed from now on are being laid and leave the terrain as it is, till it's called with false
+	virtual void laying(bool const Under) = 0;
+
+  protected:
+	~editor_laying() = default;
+};
+
+// what the mouse and the keys are at in the view
+class editor_cursor
+{
+  public:
+	virtual TrackIntent const &mouse_intent() const = 0;
+	// the point under the cursor: put on the ground, no farther than models are placed; the const one is the very point the renderer
+	// found there, on the level of zero where it found none
+	virtual glm::dvec3 cursor_ground() = 0;
+	virtual glm::dvec3 cursor_ground() const = 0;
+	// at the height given, and on the ground looked for from it
+	virtual glm::dvec3 cursor_level(double const Height) const = 0;
+	virtual glm::dvec3 cursor_terrain(double const Height) const = 0;
+	// the numbers typed during a gesture
+	virtual std::vector<double> typed_values() const = 0;
+	virtual bool typed_any() const = 0;
+	virtual void typed_clear() = 0;
+
+  protected:
+	~editor_cursor() = default;
+};
+
+class editor_workspace
+{
+  public:
+	virtual void choose_work_area(WorkArea const Area) = 0;
+	virtual bool power_open() const = 0; // the power lines are the field of work
+	virtual editor_ui *ui() const = 0;
+
+  protected:
+	~editor_workspace() = default;
+};
+
+// the models a tool makes and takes away
+class editor_models
+{
+  public:
+	// a model just made, known by its id from now on
+	virtual void add_model(TAnimModel &Model) = 0;
+	virtual void push_models_snapshot(std::vector<TAnimModel *> const &Made) = 0; // one step of the history, none for no models
+	// the model is about to be changed, or was just made: one step of the history for each
+	virtual void model_changes(TAnimModel &Model) = 0;
+	virtual void model_added(TAnimModel &Model) = 0;
+	// one step of the history; Joined: it's undone together with the one before it
+	virtual void delete_model(TAnimModel *Model, bool const Joined) = 0;
+	// one step of the history, after the one of the terrain changed before
+	virtual void remove_models(std::vector<TAnimModel *> const &Models) = 0;
+
+  protected:
+	~editor_models() = default;
+};
+
+class editor_textures
+{
+  public:
+	// a field of a texture: its image and its name, a click opens the picker, a material of the texture browser can be dropped on it.
+	// returns: true when another one was chosen, in Value
+	virtual bool texture_field(char const *Label, float const Width, std::string &Value, TextureOffer const &Offer) = 0;
+	// the same, for a name kept in a buffer
+	virtual bool texture_field(char const *Label, float const Width, char *Buffer, std::size_t const Size, TextureOffer const &Offer) = 0;
+
+  protected:
+	~editor_textures() = default;
+};
+
 class editor_guide
 {
   public:
@@ -281,7 +446,7 @@ class editor_guide
 	~editor_guide() = default;
 };
 
-class editor_services : public editor_selection, public editor_view, public editor_history, public editor_templates, public editor_signals, public editor_ground, public editor_track_design, public editor_guide
+class editor_services : public editor_selection, public editor_view, public editor_history, public editor_templates, public editor_signals, public editor_ground, public editor_track_design, public editor_laying, public editor_cursor, public editor_workspace, public editor_models, public editor_textures, public editor_guide
 {
   protected:
 	~editor_services() = default;

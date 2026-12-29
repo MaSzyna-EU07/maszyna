@@ -26,12 +26,12 @@ TTrack &track_at(test::Railway &Railway, std::string const &Name, glm::dvec3 con
 // outside of any region, bounded or not
 glm::dvec3 const beyond{2e9, 0.0, 0.0};
 
-bool told(std::string const &Journal, std::string const &Line) { return Journal.find(Line) != std::string::npos; }
+bool told(std::string_view const Journal, std::string_view const Line) { return Journal.find(Line) != std::string_view::npos; }
 
-std::size_t errors_in(std::string const &Journal)
+std::size_t errors_in(std::string_view const Journal)
 {
 	std::size_t count{0};
-	for (auto at{Journal.find("error: ")}; at != std::string::npos; at = Journal.find("error: ", at + 1))
+	for (auto at{Journal.find("error: ")}; at != std::string_view::npos; at = Journal.find("error: ", at + 1))
 	{
 		++count;
 	}

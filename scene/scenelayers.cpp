@@ -11,10 +11,11 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "model/AnimModel.h"
 #include "world/Track.h"
 #include "world/Traction.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
@@ -977,7 +978,7 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 	    {"//$z", {"#", "point"}},
 	    {"//$w", {"#", "gradeline"}},
 	    {"//$t", {"#", "fitted"}},
-	    {"//$u", {"#", "area", "outline", "template", "end"}},
+	    {"//$u", {"#", "area", "clear", "rows", "points", "plants", "outline", "template", "end"}},
 	}};
 	auto const lookup{std::ranges::find_if(words, [&](auto const &Entry) { return Entry.first == Mark; })};
 	if (lookup == words.end())
@@ -1214,7 +1215,7 @@ void node_layers::removed(instance_handle Instance, bool Removed)
 }
 
 // registers include directive made in the editor, to be written to the file of specified layer on save
-instance_handle node_layers::place(layer_handle Layer, std::string_view const File, std::string const &Directive)
+instance_handle node_layers::place(layer_handle Layer, std::string_view const File, std::string_view const Directive)
 {
 	Layer = resolve(Layer);
 	if (false == accepts(Layer) || m_instances.size() + 1 >= untracked_instance)
@@ -1272,7 +1273,7 @@ void node_layers::forgetDirectives(std::vector<layer_handle> const &layers)
 }
 
 // replaces the directive of specified include, the scenery file receives it on save
-bool node_layers::modify(instance_handle const Instance, std::string const &Directive, std::string_view const File)
+bool node_layers::modify(instance_handle const Instance, std::string_view const Directive, std::string_view const File)
 {
 	if (false == tracked(Instance) || m_instances[Instance - 1].dead || Directive.empty())
 	{

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/uilayer.h"
+#include "launcher/saved_games.h"
 #include "launcher/scenery_list.h"
 #include "launcher/keymapper.h"
 #include "launcher/editor_shortcuts_panel.h"
@@ -28,11 +29,13 @@ private:
 	void render_() override;
 	void close_panels();
 	void open_panel(ui_panel *panel);
+	void open_saved_games();
 
 	ui::vehicles_bank m_vehicles_bank;
 	scenery_scanner m_scenery_scanner;
 
 	ui::scenerylist_panel m_scenerylist_panel;
+	ui::savedgames_panel m_savedgames_panel;
 	ui::keymapper_panel m_keymapper_panel;
 	ui::editor_shortcuts_panel m_editorshortcuts_panel;
 	ui::vehiclepicker_panel m_vehiclepicker_panel;

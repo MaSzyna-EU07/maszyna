@@ -422,7 +422,7 @@ TEST_CASE("speed control: switched off while it's off, it stays off (the off but
 
 TEST_CASE("speed control: the command of the off button has its description, and the commands before it keep their numbers") {
 	auto const &descriptions{simulation::Commands_descriptions};
-	REQUIRE(descriptions.size() == static_cast<std::size_t>(user_command::tempomatdisable) + 1);
+	REQUIRE(descriptions.size() > static_cast<std::size_t>(user_command::tempomatdisable));
 	CHECK(descriptions[static_cast<std::size_t>(user_command::tempomatdisable)].name == "tempomatdisable");
 	CHECK(descriptions[static_cast<std::size_t>(user_command::radiatorfantoggle)].name == "radiatorfantoggle");
 	CHECK(descriptions[static_cast<std::size_t>(user_command::tempomattoggle)].name == "tempomattoggle");

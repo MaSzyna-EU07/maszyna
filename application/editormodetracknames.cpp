@@ -12,14 +12,15 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 
-#include "application/editormode.h"
+#include "application/editormodetracknames.h"
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorTrack.hpp"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "world/Track.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/asciiname.h"
 #include "utilities/translation.h"
@@ -48,9 +49,9 @@ char const *yes_no(bool const Value)
 
 } // namespace
 
-void editor_mode::check_track_names(bool const Report)
+void TrackNameList::Check(bool const Report)
 {
-	m_track_names.clear();
+	names.clear();
 	std::vector<TTrack const *> found;
 	std::map<std::string, int, std::less<>> folded; // how many of the names listed give each ASCII name
 	for (auto const *track : simulation::Paths.sequence())
@@ -62,7 +63,7 @@ void editor_mode::check_track_names(bool const Report)
 	}
 	for (auto const *track : found)
 	{
-		track_name_entry entry;
+		Entry entry;
 		entry.name = ascii_name::readable(track->name());
 		entry.ascii = ascii_name::fold(track->name());
 		// another path named so already, or another name listed giving the same
@@ -70,31 +71,31 @@ void editor_mode::check_track_names(bool const Report)
 		entry.clash = (other != nullptr && other != track && false == other->m_editorremoved) || folded[entry.ascii] > 1;
 		entry.include = track->from_template() && editor_track::uses_of_name(*track).includes > 0;
 		entry.written = track->from_template() ? entry.include : scene::Layers.editable(track);
-		m_track_names.push_back(std::move(entry));
+		names.push_back(std::move(entry));
 	}
-	if (false == Report || m_track_names.empty())
+	if (false == Report || names.empty())
 		return;
-	for (auto const &entry : m_track_names)
+	for (auto const &entry : names)
 		WriteLog(std::format(R"(Editor: track "{}" has characters outside of ASCII in its name; in ASCII "{}"{})", entry.name, entry.ascii, entry.clash ? ", a name taken already" : ""));
-	ui()->set_status(format(STR_C("%zu track names have characters outside of ASCII; they work as they are, the list is in Tools"), m_track_names.size()));
+	workspace.ui()->set_status(format(STR_C("%zu track names have characters outside of ASCII; they work as they are, the list is in View > Show"), names.size()));
 }
 
-void editor_mode::render_track_names_window()
+void TrackNameList::render_windows()
 {
-	if (false == m_track_names_open)
+	if (false == shown)
 		return;
 	ImGui::SetNextWindowSize(ImVec2(620.0f * Global.ui_scale, 380.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
-	if (false == ImGui::Begin((std::string(STR_C("Track names outside of ASCII")) + "###tracknamesascii").c_str(), &m_track_names_open))
+	if (false == ImGui::Begin((std::string(STR_C("Track names outside of ASCII")) + "###tracknamesascii").c_str(), &shown))
 	{
 		ImGui::End();
 		return;
 	}
 	ImGui::TextWrapped("%s", STR_C("These names work as they are and nothing here changes them. New names given in the editor are ASCII only. To give one of these tracks an ASCII name, rename it in the track properties: the memory cells and the includes which name it go along, the events named after it are listed there. A track named by a parameter of an include (From an include: yes) can't be renamed there: change that parameter in the line of the scenery which puts the include."));
 	if (ImGui::SmallButton(STR_C("Check again")))
-		check_track_names(false);
+		Check(false);
 	item_tooltip("Looks through the tracks of the scene again and lists anew those whose names have characters outside of ASCII");
 	ImGui::SameLine();
-	ImGui::TextDisabled(STR_C("Tracks: %zu"), m_track_names.size());
+	ImGui::TextDisabled(STR_C("Tracks: %zu"), names.size());
 	if (auto constexpr flags{ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable}; ImGui::BeginTable("##tracknamesascii", 5, flags))
 	{
 		ImGui::TableSetupScrollFreeze(0, 1);
@@ -104,7 +105,7 @@ void editor_mode::render_track_names_window()
 		ImGui::TableSetupColumn(STR_C("From an include"));
 		ImGui::TableSetupColumn(STR_C("In a file the editor writes"));
 		ImGui::TableHeadersRow();
-		for (auto const &entry : m_track_names)
+		for (auto const &entry : names)
 		{
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();

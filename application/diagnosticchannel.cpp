@@ -11,7 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/diagnosticchannel.h"
 
 #include "application/application.h"
-#include "utilities/Globals.h"
+#include "rendering/renderer.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -177,6 +178,9 @@ std::string DiagnosticChannel::answerTo(std::string_view const line)
 	words >> name;
 	if (name == "state")
 		return state();
+	// what the renderer measured of the last frames: the times of the parts of a frame, and its counts
+	if (name == "timings")
+		return std::format(R"({{"times":{},"stats":{}}})", jsonString(GfxRenderer->info_times()), jsonString(GfxRenderer->info_stats()));
 	if (name == "screenshot")
 	{
 		// without it the simulator writes to the root of the disk

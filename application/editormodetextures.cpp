@@ -9,9 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterraintools.h"
 #include "application/editormodeshared.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "imgui/imgui.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <map>
 #include <string_view>
+#include <system_error>
 
 namespace
 {
@@ -55,7 +57,7 @@ std::string fitted(std::string const &Text, float const Width)
 
 } // namespace
 
-bool editor_mode::material_drop(std::string &Name)
+bool MaterialDrop(std::string &Name)
 {
 	if (false == ImGui::BeginDragDropTarget())
 		return false;
@@ -70,10 +72,10 @@ bool editor_mode::material_drop(std::string &Name)
 	return dropped;
 }
 
-bool editor_mode::material_drop(char *Buffer, std::size_t const Size)
+bool MaterialDrop(char *Buffer, std::size_t const Size)
 {
 	std::string name;
-	if (Size == 0 || false == material_drop(name))
+	if (Size == 0 || false == MaterialDrop(name))
 		return false;
 	auto const length{std::min(name.size(), Size - 1)};
 	std::memcpy(Buffer, name.data(), length);
@@ -167,7 +169,7 @@ template <typename Browser> void list_textures(Browser &browser)
 			extension = lowercase(path.extension().string());
 			stem = path.stem().string();
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			continue;
 		}
@@ -362,10 +364,10 @@ void editor_mode::render_texture_browser()
 			if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 			{
 				browser.selected = item.name;
-				*std::format_to_n(m_terrain_material.data(), static_cast<std::ptrdiff_t>(m_terrain_material.size()) - 1, "{}", item.name).out = '\0';
+				terrainTool->ChooseMaterial(item.name);
 			}
 			if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && m_streamer.active())
-				m_terrain_layer = m_streamer.layer(item.name, m_terrain_material_size);
+				terrainTool->AddMaterial(item.name);
 			auto const texture{texture_thumbnail(item)};
 			card_face(item, browser.selected, texture, {drawlist, corner, side}, hovered);
 			ImGui::EndGroup();

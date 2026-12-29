@@ -207,7 +207,7 @@ void drawScreens(TTrain &Train)
 
 				ImVec2 innerSize = ImGui::GetContentRegionAvail();
 
-				ImGui::Image((ImTextureID)(intptr_t)(entry.rt->shared_tex), innerSize, ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y));
+				ImGui::Image((ImTextureID)(intptr_t)(entry.rt->shared_tex->get_id()), innerSize, ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y));
 			}
 			ImGui::End();
 		}
@@ -222,11 +222,12 @@ bool dieselPowered(physics::Vehicle const &Physics)
 // the devices of the vehicle and the power passed on through its couplers
 void drawDevices(TDynamicObject const &Vehicle, physics::Vehicle const &Physics)
 {
+	using enum VehicleEnd;
 	TextBuffer buffer;
 	std::snprintf(buffer.data(), buffer.size(), STR_C("Devices: %c%c%c%c%c%c%c%c%c%c%c%c%c%c%s%s\nPower transfers: %.0f@%.0f%s%s%s%.0f@%.0f"),
 	              // devices
-	              (Physics.lowVoltage.IsBatteryOn() ? 'B' : '.'), (Physics.lineBreaker.IsClosed() ? 'M' : '.'), (Physics.FuseFlag ? '!' : '.'), pantographMark(Physics.pantographs[VehicleEnd::rear].is_active, Physics.pantographCircuit.RearVoltage(), 'O', 'o'),
-	              pantographMark(Physics.pantographs[VehicleEnd::front].is_active, Physics.pantographCircuit.FrontVoltage(), 'P', 'p'), pressureSwitchMark(Physics),
+	              (Physics.lowVoltage.IsBatteryOn() ? 'B' : '.'), (Physics.lineBreaker.IsClosed() ? 'M' : '.'), (Physics.FuseFlag ? '!' : '.'), pantographMark(Physics.pantographs[rear].is_active, Physics.pantographCircuit.RearVoltage(), 'O', 'o'),
+	              pantographMark(Physics.pantographs[front].is_active, Physics.pantographCircuit.FrontVoltage(), 'P', 'p'), pressureSwitchMark(Physics),
 	              waterPumpMark(Physics),
 	              waterHeaterMark(Physics),
 	              pumpMark(Physics.FuelPump.is_active, Physics.FuelPump.is_enabled, 'F', 'f'), pumpMark(Physics.OilPump.is_active, Physics.OilPump.is_enabled, 'O', 'o'),
@@ -234,9 +235,9 @@ void drawDevices(TDynamicObject const &Vehicle, physics::Vehicle const &Physics)
 	              compressorMark(Physics),
 	              (Physics.air.compressor.IsGovernorLocked() ? '!' : '.'), "", std::string(dieselPowered(Physics) ? STR(" oil pressure: ") + to_string(Physics.OilPump.pressure, 2) : "").c_str(),
 	              // power transfers
-	              Physics.Couplers[VehicleEnd::front].power_high.voltage, Physics.Couplers[VehicleEnd::front].power_high.current, std::string(Physics.Couplers[VehicleEnd::front].power_high.is_local ? "" : "-").c_str(),
-	              std::string(Vehicle.DirectionGet() ? ":<<:" : ":>>:").c_str(), std::string(Physics.Couplers[VehicleEnd::rear].power_high.is_local ? "" : "-").c_str(),
-	              Physics.Couplers[VehicleEnd::rear].power_high.voltage, Physics.Couplers[VehicleEnd::rear].power_high.current);
+	              Physics.Couplers[front].power_high.voltage, Physics.Couplers[front].power_high.current, std::string(Physics.Couplers[front].power_high.is_local ? "" : "-").c_str(),
+	              std::string(Vehicle.DirectionGet() > 0 ? ":<<:" : ":>>:").c_str(), std::string(Physics.Couplers[rear].power_high.is_local ? "" : "-").c_str(),
+	              Physics.Couplers[rear].power_high.voltage, Physics.Couplers[rear].power_high.current);
 
 	ImGui::TextUnformatted(buffer.data());
 }
@@ -363,44 +364,45 @@ void drawElectricityUsage(TDynamicObject const &Vehicle)
 
 void ui::vehicleparams_panel::drawCommands(TDynamicObject const &Vehicle) const
 {
+	using enum user_command;
 	if (ImGui::Button(STR_C("Radiostop")))
-		m_relay.post(user_command::radiostopsend, 0.0, 0.0, GLFW_PRESS, 0, Vehicle.GetPosition());
+		m_relay.post(radiostopsend, 0.0, 0.0, GLFW_PRESS, 0, Vehicle.GetPosition());
 	ImGui::SameLine();
 
 	if (ImGui::Button(STR_C("Stop and repair")))
-		m_relay.post(user_command::resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	ImGui::SameLine();
 
 	if (ImGui::Button(STR_C("Reset position")))
 	{
 		// by the name: the track itself may be gone with its region of the logic, and is found again when it's back
 		std::string payload = Vehicle.name() + '%' + Vehicle.initial_track_name;
-		m_relay.post(user_command::consistteleport, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &payload);
-		m_relay.post(user_command::resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(consistteleport, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &payload);
+		m_relay.post(resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	}
 
 	if (ImGui::Button(STR_C("Refill main tank")))
-		m_relay.post(user_command::fillcompressor, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(fillcompressor, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	ImGui::SameLine();
 
 	if (ImGui::Button(STR_C("Rupture main pipe")))
-		m_relay.post(user_command::pullalarmchain, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(pullalarmchain, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	ImGui::SameLine();
 
 	ImGui::Button(STR_C("independent brake releaser"));
 	if (ImGui::IsItemClicked())
-		m_relay.post(user_command::consistreleaser, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(consistreleaser, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	if (ImGui::IsItemDeactivated())
-		m_relay.post(user_command::consistreleaser, 0.0, 0.0, GLFW_RELEASE, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(consistreleaser, 0.0, 0.0, GLFW_RELEASE, 0, glm::vec3(0.0f), &Vehicle.name());
 
 	if (Vehicle.physics->V() < 0.01)
 	{
 		if (ImGui::Button(STR_C("Move +500m")))
-			m_relay.post(user_command::dynamicmove, 500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+			m_relay.post(dynamicmove, 500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 		ImGui::SameLine();
 
 		if (ImGui::Button(STR_C("Move -500m")))
-			m_relay.post(user_command::dynamicmove, -500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+			m_relay.post(dynamicmove, -500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	}
 }
 

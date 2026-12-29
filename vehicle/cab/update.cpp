@@ -17,10 +17,12 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Train.h"
 #include "vehicle/horn.h"
+#include "vehicle/instrumentlight.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/genset.h"
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
+#include "vehicle/ignitionkey.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
@@ -105,32 +107,6 @@ void tripConverterOverload(physics::Vehicle *controlled)
 		controlled->MainSwitch(false, range_t::local);
 }
 
-// the voltage across the motors shown by its gauge
-void updateEngineVoltage(TGauge &gauge, physics::Vehicle const *controlled)
-{
-	if (controlled->brakes.electrodynamic.on)
-	{
-		gauge.UpdateValue(static_cast<float>(std::abs(controlled->Im * 5)));
-	}
-	else
-	{
-		int x;
-		if (controlled->TrainType() == train_type::et42 && controlled->Imax == controlled->ImaxHi())
-			x = 1;
-		else
-			x = 2;
-		if (controlled->RList[controlled->MainCtrlActualPos].Mn > 0 && std::abs(controlled->Im) > 0)
-		{
-			gauge.UpdateValue(static_cast<float>(x * (std::abs(controlled->EngineVoltage) - controlled->RList[controlled->MainCtrlActualPos].R * std::abs(controlled->Im)) /
-			                            controlled->RList[controlled->MainCtrlActualPos].Mn));
-		}
-		else
-		{
-			gauge.UpdateValue(0);
-		}
-	}
-}
-
 // the gauge of the gear of a diesel engine
 void updateMainGearStatus(TGauge &gauge, physics::Vehicle const *controlled)
 {
@@ -148,11 +124,14 @@ void updateMainGearStatus(TGauge &gauge, physics::Vehicle const *controlled)
 void updateIgnitionKey(TTrain &train, float const mainRelayTimer)
 {
 	auto const *controlled{train.Controlled()};
-	if (train.ggIgnitionKey.SubModel && train.ggIgnitionKey.GetDesiredValue() == 0.0)
+	if (train.ggIgnitionKey.SubModel)
 	{
-		train.ggIgnitionKey.UpdateValue(controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested || mainRelayTimer > 0.f ||
-		                          (train.ggMainButton.SubModel != nullptr && train.ggMainButton.GetDesiredValue() > 0.95) ||
-		                          (train.ggMainOnButton.SubModel != nullptr && train.ggMainOnButton.GetDesiredValue() > 0.95));
+		auto const engineatwork{controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested || mainRelayTimer > 0.f ||
+		                        (train.ggMainButton.SubModel != nullptr && train.ggMainButton.GetDesiredValue() > 0.95) ||
+		                        (train.ggMainOnButton.SubModel != nullptr && train.ggMainOnButton.GetDesiredValue() > 0.95)};
+		auto const key{ignition_key::follow({train.ggIgnitionKey.GetDesiredValue() != 0.f, train.ignitionKeyByItself}, engineatwork)};
+		train.ggIgnitionKey.UpdateValue(key.turned ? 1.f : 0.f);
+		train.ignitionKeyByItself = key.by_itself;
 	}
 	train.ggIgnitionKey.Update();
 }
@@ -360,22 +339,6 @@ bool instrumentLightPower(TTrain const &train)
 	}
 }
 
-// whether the lights of the instruments are switched on
-bool instrumentLightActive(TTrain const &train)
-{
-	auto const *occupied{train.Occupied()};
-	auto const type{train.InstrumentLightType};
-	if (type == 3)
-	{
-		return true; // TODO: link the light state with the state of the master key
-	}
-	if (type == 4)
-	{
-		return occupied->LitLights()[VehicleEnd::front] != 0 || occupied->LitLights()[VehicleEnd::rear] != 0;
-	}
-	return train.InstrumentLightActive;
-}
-
 #ifdef _WIN32
 // the position of the driver's brake valve handle the first analog input of the console (PoKeys) sets
 double brakeHandleFromConsole(physics::Vehicle const &occupied)
@@ -514,7 +477,7 @@ void TTrain::updateLineBreakerState(double const Deltatime)
 
 	if ((ggMainButton.SubModel != nullptr && ggMainButton.GetDesiredValue() > 0.95) ||
 	    ggMainOnButton.SubModel != nullptr && ggMainOnButton.GetDesiredValue() > 0.95 ||
-	    ggIgnitionKey.GetDesiredValue() > 0.95)
+	    ignition_key::holds_starter({ggIgnitionKey.GetDesiredValue() > 0.95, ignitionKeyByItself}))
 	{ // HACK: fallback
 		// keep track of period the line breaker button is held down, to determine when/if circuit closes
 		if (controlled->MainSwitchCheck())
@@ -639,7 +602,6 @@ void TTrain::returnMasterController(double const Deltatime)
 	if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() && (occupied->TrainType() == train_type::et40 || occupied->TrainType() == train_type::ep05 || occupied->HasCamshaft) && false == (m_mastercontrollerinuse || Global.ctrlState))
 	{
 		// dla ET40 i EU05 automatyczne cofanie nastawnika - i tak nie będzie to działać dobrze...
-		// TODO: use deltatime to stabilize speed
 		m_mastercontrollerreturndelay -= static_cast<float>(Deltatime);
 		if (m_mastercontrollerreturndelay < 0.f)
 		{
@@ -998,7 +960,7 @@ void TTrain::updateEngineGauges()
 	// youBy - napiecie na silnikach
 	if (ggEngineVoltage.SubModel)
 	{
-		updateEngineVoltage(ggEngineVoltage, controlled);
+		ggEngineVoltage.UpdateValue(static_cast<float>(EngineVoltage()));
 		ggEngineVoltage.Update();
 	}
 
@@ -1081,7 +1043,7 @@ void TTrain::updateBasicLamps()
 // sets the lamps of the vigilance, the line breaker, the converter, the circuits and the controllers, with the low voltage on
 void TTrain::updateCircuitLamps(double const Deltatime)
 {
-	// McZapkie-141102: SHP i czuwak, TODO: sygnalizacja kabinowa
+	// McZapkie-141102: SHP i czuwak
 	if (occupied->SecuritySystem.is_vigilance_blinking())
 	{
 		if (fBlinkTimer > fCzuwakBlink)
@@ -1590,7 +1552,7 @@ void TTrain::updateHeatingAndInstrumentLights()
 
 	// lights
 	auto const lightpower{instrumentLightPower(*this)};
-	InstrumentLightActive = instrumentLightActive(*this);
+	InstrumentLightActive = instrument_light::IsSwitchedOn(InstrumentLightType, *Occupied(), InstrumentLightActive);
 	btInstrumentLight.Turn(InstrumentLightActive && lightpower);
 	btDashboardLight.Turn(DashboardLightActive && lightpower);
 	btTimetableLight.Turn(TimetableLightActive && lightpower);

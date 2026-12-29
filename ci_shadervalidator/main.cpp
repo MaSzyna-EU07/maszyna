@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "../gl/glsl_common.h"
 #include "rendering/common/shadersource.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include <algorithm>
 #include <array>
@@ -223,6 +223,7 @@ void set_features(bool const Enabled)
 	Global.gfx_skippipeline = !Enabled;
 	Global.gfx_extraeffects = Enabled;
 	Global.gfx_shadergamma = Enabled;
+	Global.gfxSimpleShading = !Enabled;
 }
 
 // a shader of the opengl renderer: compiled from the source as the game does it (with the features on and off, and the variant
@@ -235,12 +236,12 @@ bool check_ogl46(std::string const &Name)
 
 	std::cout << "features on..." << std::flush;
 	set_features(true);
-	if (!check_text(source({}, gl::glsl_common + gl::glsl_settings_defines()), {}))
+	if (!check_text(source({}, gl::glsl_common() + gl::glsl_settings_defines()), {}))
 		suc = false;
 
 	std::cout << "done, features off..." << std::flush;
 	set_features(false);
-	if (!check_text(source({}, gl::glsl_common + gl::glsl_settings_defines()), {}))
+	if (!check_text(source({}, gl::glsl_common() + gl::glsl_settings_defines()), {}))
 		suc = false;
 
 	// the variant of the vertex and fragment stages the multi draws of the instances use (model blocks by gl_DrawID)
@@ -249,7 +250,7 @@ bool check_ogl46(std::string const &Name)
 	{
 		std::cout << "done, model draws..." << std::flush;
 		set_features(true);
-		if (!check_text(source("#define MODEL_DRAWS 1\n", gl::glsl_common + gl::glsl_settings_defines()), {}))
+		if (!check_text(source("#define MODEL_DRAWS 1\n", gl::glsl_common() + gl::glsl_settings_defines()), {}))
 			suc = false;
 	}
 	// the compact vertex layout of EU07M models and of the shapes of the scenery, alone and with the multi draws, as
@@ -261,7 +262,7 @@ bool check_ogl46(std::string const &Name)
 		set_features(true);
 		for (std::string_view const defines : {"#define COMPACT_VERTEX 1\n", "#define MODEL_DRAWS 1\n#define COMPACT_VERTEX 1\n"})
 		{
-			if (!check_text(source(std::string{defines}, gl::glsl_common + gl::glsl_settings_defines()), {}))
+			if (!check_text(source(std::string{defines}, gl::glsl_common() + gl::glsl_settings_defines()), {}))
 				suc = false;
 			if (frame && !check_compact_variant(source(std::string{defines}, {}), "-G", true))
 				suc = false;
@@ -319,10 +320,20 @@ bool check_vk14(std::string const &Name)
 	return suc;
 }
 
-bool is_stage(std::filesystem::path const &Path)
+bool is_stage(std::string const &Name)
 {
-	auto const ext = Path.extension();
+	auto const ext = std::filesystem::path{Name}.extension();
 	return (ext == ".frag" || ext == ".geom" || ext == ".vert" || ext == ".comp");
+}
+
+// whether every shader is in one place only: the game takes the one of shaders/common/ where the directory of the renderer has a
+// file of the same name, which would then be there for nothing
+bool check_places(gfx::shader_api const Api, std::string const &Directory)
+{
+	auto const unused{gfx::UnusedShadersNote(Api, Directory)};
+	if (false == unused.empty())
+		std::cout << "== " << unused << std::endl;
+	return unused.empty();
 }
 
 // whether glslangValidator compiles a shader for the vulkan environment
@@ -365,7 +376,7 @@ std::string vk14_binding_defines(std::unordered_set<std::string> &Names)
 std::string vk14_shared_defines(std::unordered_set<std::string> const &Bindings)
 {
 	auto const file{gfx::shader_file_defines(gfx::shader_api::vulkan14, "common.glsl", vk14_dir)};
-	std::istringstream stream(gl::glsl_common);
+	std::istringstream stream(gl::glsl_common());
 	std::string defines;
 	std::string line;
 	while (std::getline(stream, line))
@@ -451,7 +462,7 @@ int main(int argc, char *argv[])
 	std::vector<std::string> failed;
 
 	gl::glsl_common_setup();
-	if (false == check_constants("shaders/ogl46/common.glsl", gfx::shader_api::opengl46, ogl46_dir, gl::glsl_common))
+	if (false == check_constants("shaders/ogl46/common.glsl", gfx::shader_api::opengl46, ogl46_dir, gl::glsl_common()))
 	{
 		suc = false;
 		failed.emplace_back("ogl46/common.glsl");
@@ -478,13 +489,16 @@ int main(int argc, char *argv[])
 			failed.push_back(directory);
 			continue;
 		}
-		std::vector<std::string> names;
-		for (auto &f : std::filesystem::directory_iterator(directory))
-			if (f.is_regular_file() && is_stage(f.path()))
-				names.push_back(f.path().filename().string());
-		std::sort(names.begin(), names.end());
-		for (auto const &name : names)
+		if (false == check_places(api, directory))
 		{
+			suc = false;
+			failed.push_back(directory);
+		}
+		// those of shaders/common/ too, each compiled for both renderers
+		for (auto const &name : gfx::ShaderSourceNames(api, directory))
+		{
+			if (false == is_stage(name))
+				continue;
 			auto const label{std::string(api == gfx::shader_api::opengl46 ? "ogl46/" : "vk14/") + name};
 			std::cout << "== validating shader " << label << ": " << std::flush;
 			bool ok{false};

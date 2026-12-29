@@ -132,7 +132,7 @@ std::vector<gauge_line> scenery_lines(gauge::choice const &Choice)
 {
 	std::vector<gauge_line> lines;
 	std::unordered_set<TTrack const *> visited;
-	auto const seen{[&](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
+	auto const seen{[&visited](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
 	auto const checked{[&Choice](TTrack const *Track) { return Track != nullptr && editor_track::is_supported(*Track) && outline_of(Choice, *Track) != nullptr; }};
 	for (auto *track : simulation::Paths.sequence())
 	{
@@ -307,6 +307,13 @@ glm::dmat4 placement(TAnimModel const &Instance)
 	return glm::scale(matrix, glm::dvec3(Instance.Scale()));
 }
 
+// a corner of a triangle in the world; without indices the vertices are the corners in their order
+glm::dvec3 world_corner(glm::dmat4 const &Matrix, gfx::vertex_array const &Vertices, gfx::index_array const &Indices, std::size_t const Index)
+{
+	auto const &vertex{Vertices[Indices.empty() ? Index : Indices[Index]]};
+	return glm::dvec3(Matrix * glm::dvec4(glm::dvec3(vertex.position), 1.0));
+}
+
 // calls the visitor with the world corners of the visible triangles of the submodel, its siblings and children
 template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4 const &Matrix, Visitor const &Visit)
 {
@@ -321,15 +328,9 @@ template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4
 		{
 			auto const &vertices{GfxRenderer->Vertices(submodel->m_geometry.handle)};
 			auto const &indices{GfxRenderer->Indices(submodel->m_geometry.handle)};
-			auto const corner{[&matrix, &vertices](std::size_t const Index) { return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertices[Index].position), 1.0)); }};
 			auto const count{indices.empty() ? vertices.size() : indices.size()};
 			for (std::size_t i = 0; i + 2 < count; i += 3)
-			{
-				if (indices.empty())
-					Visit(corner(i), corner(i + 1), corner(i + 2));
-				else
-					Visit(corner(indices[i]), corner(indices[i + 1]), corner(indices[i + 2]));
-			}
+				Visit(world_corner(matrix, vertices, indices, i), world_corner(matrix, vertices, indices, i + 1), world_corner(matrix, vertices, indices, i + 2));
 		}
 		visit_triangles(submodel->ChildGet(), matrix, Visit);
 	}
@@ -551,6 +552,21 @@ void gauge_sketch(gauge::profile const &Profile)
 	draw->AddText(ImVec2(std::round(base.x - wsize.x * 0.5f), std::round(y - wsize.y - 1.0f)), IM_COL32(255, 220, 120, 255), wide.c_str());
 }
 
+// whether the outline of the index is one of the kind asked for
+bool fits_kind(std::vector<gauge::profile> const &Profiles, int const Index, bool const Road)
+{
+	return Index >= 0 && Index < static_cast<int>(Profiles.size()) && (Profiles[Index].kind == gauge::kind::road) == Road;
+}
+
+// the index of the first outline of the kind; -1 for none
+int first_of_kind(std::vector<gauge::profile> const &Profiles, bool const Road)
+{
+	for (int i = 0; i < static_cast<int>(Profiles.size()); ++i)
+		if (fits_kind(Profiles, i, Road))
+			return i;
+	return -1;
+}
+
 } // namespace
 
 struct gauge_scan
@@ -569,17 +585,9 @@ void gauge_tool::gauge_load()
 	if (m_gauge.profiles.empty())
 		m_gauge.profiles = gauge::load_profiles(gauge_file);
 	// the chosen railway and road outlines, the first ones of the kind when there's none
-	auto const fits{[this](int const Index, bool const Road) {
-		return Index >= 0 && Index < static_cast<int>(m_gauge.profiles.size()) && (m_gauge.profiles[Index].kind == gauge::kind::road) == Road;
-	}};
 	for (auto [index, road] : {std::pair<int *, bool>{&m_gauge.profile, false}, std::pair<int *, bool>{&m_gauge.road, true}})
-		if (false == fits(*index, road))
-		{
-			*index = -1;
-			for (int i = 0; i < static_cast<int>(m_gauge.profiles.size()) && *index < 0; ++i)
-				if (fits(i, road))
-					*index = i;
-		}
+		if (false == fits_kind(m_gauge.profiles, *index, road))
+			*index = first_of_kind(m_gauge.profiles, road);
 }
 
 gauge::choice gauge_tool::gauge_choice() const
@@ -634,8 +642,8 @@ void gauge_tool::update()
 		step_gauge_map();
 	if (false == m_gauge.open)
 	{
-		if (false == EditorOverlay.batches.empty())
-			EditorOverlay.clear();
+		if (false == EditorOverlay().batches.empty())
+			EditorOverlay().clear();
 		m_gauge.published = false;
 		return;
 	}
@@ -660,7 +668,7 @@ void gauge_tool::update()
 		scan_gauge(*track);
 		m_gauge.published = false;
 	}
-	if (false == m_gauge.published || glm::distance(m_view.camera_position(), EditorOverlay.origin) > gauge_origin_range)
+	if (false == m_gauge.published || glm::distance(m_view.camera_position(), EditorOverlay().origin) > gauge_origin_range)
 		gauge_publish();
 }
 
@@ -742,13 +750,13 @@ void gauge_tool::finish_gauge_map()
 void gauge_tool::gauge_publish()
 {
 	m_gauge.published = true;
-	EditorOverlay.clear();
-	EditorOverlay.origin = m_view.camera_position();
+	EditorOverlay().clear();
+	EditorOverlay().origin = m_view.camera_position();
 	auto const batch{[](glm::vec4 const &Color, unsigned int const Type, std::vector<glm::dvec3> const &Points) {
 		gfx::editor_overlay::batch result{Color, Type};
 		result.points.reserve(Points.size());
 		for (auto const &point : Points)
-			result.points.emplace_back(point - EditorOverlay.origin);
+			result.points.emplace_back(point - EditorOverlay().origin);
 		return result;
 	}};
 	std::vector<glm::dvec3> marker;
@@ -758,7 +766,7 @@ void gauge_tool::gauge_publish()
 		marker = {point - glm::dvec3(0.0, 3.0, 0.0), point + glm::dvec3(0.0, 3.0, 0.0), point - glm::dvec3(1.0, 0.0, 0.0), point + glm::dvec3(1.0, 0.0, 0.0),
 		          point - glm::dvec3(0.0, 0.0, 1.0), point + glm::dvec3(0.0, 0.0, 1.0)};
 	}
-	EditorOverlay.batches = {batch({0.2f, 0.9f, 0.3f, 0.12f}, GL_TRIANGLES, m_gauge.line.surface),
+	EditorOverlay().batches = {batch({0.2f, 0.9f, 0.3f, 0.12f}, GL_TRIANGLES, m_gauge.line.surface),
 	                         batch({0.2f, 1.0f, 0.3f, 0.5f}, GL_LINES, m_gauge.line.edges),
 	                         batch({1.0f, 0.9f, 0.1f, 1.0f}, GL_LINES, marker),
 	                         batch({0.2f, 0.9f, 0.3f, 0.12f}, GL_TRIANGLES, m_gauge.spot.surface),

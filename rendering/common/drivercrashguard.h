@@ -9,8 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 // the programs a graphics driver crashed on while it compiled them. a fault inside the driver (an access violation of its
 // compiler, not an error it reports) takes the whole simulator down: the NVIDIA driver 610.88 did that on water_snowlayer.comp
-// as the cab loaded, at every start. so a program a renderer can go without (the water and the snow on the windscreens) is made
-// under this guard:
+// as the cab loaded, at every start, and 610.62 on mat_snow_windscreen.frag as the cab was drawn first. so a program a renderer
+// can go without (the water and the snow on the windscreens, the glasses themselves) is made under this guard:
 // - where the fault can be caught (built with msvc), it is, and the session goes on without the program;
 // - the program is written down in the cache of the renderer before the driver gets it and crossed out after, so a session the
 //   driver took down anyway (a fault not caught, on a thread of the driver) leaves it behind. the next session takes it as
@@ -75,5 +75,10 @@ class DriverCrashGuard
 // overflow of the stack, which leaves the thread unable to go on) which was caught. a c++ exception goes on through. where faults
 // can't be caught (not built with msvc) the call is made as it is and true returned
 bool CallCatchingFaults(void (*function)(void *), void *context);
+
+// whether the pipelines of the scene with this fragment shader (its file) are made under the guard: the glasses of the cab, whose
+// shaders are the biggest of the scene. without its pipeline a glass isn't drawn, the view through it stays clear. the rest of the
+// scene isn't guarded: the guard makes one program at a time and without the pipeline cache, which would slow the loading down
+bool IsGuardedFragment(std::string_view name);
 
 } // namespace gfx

@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -141,7 +141,7 @@ void TController::AutoRewident()
         // else it's hauled dead and counts into the length and mass of the train (Cw-1 §6, §19.2). A controller that
         // isn't primary doesn't drive (TController::Update()): a passenger (the scenery's "p") or an AI crew made passive.
         // A human crew drives through the cab even when passive (CheckVehicles() demotes the player's crew too)
-        auto const crewdrives{d->Mechanik != nullptr && (d->Mechanik->primary() || false == d->Mechanik->AIControllFlag())};
+        auto const crewdrives{d->Mechanik != nullptr && (d->Mechanik->primary() || d->Mechanik->banks || false == d->Mechanik->AIControllFlag())};
         auto const working{brake_setting::works(d == pVehicle, crewdrives, d->is_connected(pVehicle, Coupling::control))};
         consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle, working));
     }
@@ -316,6 +316,7 @@ bool TController::CheckVehicles(DriverOrders user)
     fMass = 0.0; // całkowita masa do liczenia stycznej składowej grawitacji
     fVelMax = -1; // ustalenie prędkości dla składu
     bool main = true; // czy jest głównym sterującym
+    bool banks_other{ false }; // told to bank, in a train another driver leads
     drivingFlags.oerlikons = true; // zakładamy, że są same Oerlikony
     // Ra 2014-09: ustawić moveMultiControl, jeśli wszystkie są w ukrotnieniu (i skrajne mają kabinę?)
     while (p)
@@ -323,8 +324,18 @@ bool TController::CheckVehicles(DriverOrders user)
         if( p->Mechanik // jeśli ma obsadę
 		    && p->Mechanik != this && p->Mechanik->drivingFlags.primary ) { // ale chodzi o inny pojazd, niż aktualnie sprawdzający
 			// a tamten ma priorytet
-			// TODO: take into account drivers' operating modes, one or more of them might be on banking duty
-			if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.HandlePosition() >= -1)
+			if (has_bank_order() && false == p->Mechanik->has_bank_order())
+			{
+				// a bank engine leaves the train to its leader
+				main = false;
+				banks_other = true;
+			}
+			else if (p->Mechanik->has_bank_order() && false == has_bank_order())
+			{
+				// and one leading the train keeps it, whatever the state of its controls
+				p->Mechanik->begin_banking();
+			}
+			else if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.HandlePosition() >= -1)
 			{
 				// jeśli rządzi i ma kierunek
 				p->Mechanik->primary(false); // dezaktywuje tamtego
@@ -348,6 +359,9 @@ bool TController::CheckVehicles(DriverOrders user)
             drivingFlags.oerlikons = false;
         }
         p = p->Neighbour(dir); // pojazd podłączony od wskazanej strony
+    }
+    if( banks_other ) {
+        begin_banking();
     }
     if( main ) {
         drivingFlags.primary = true; // nie znaleziono innego, można się porządzić
@@ -625,33 +639,6 @@ void TController::sync_consist_reversers() {
     }
 }
 
-void TController::MoveTo(TDynamicObject *to)
-{ // przesunięcie AI do innego pojazdu (przy zmianie kabiny)
-    if( to->Mechanik != nullptr
-     && to->Mechanik != this ) {
-        // ai controller thunderdome, there can be only one
-        if( to->Mechanik->aiControlled ) {
-            if( to->Mechanik->primary() ) {
-                // take over boss duties
-                primary( true );
-            }
-            SafeDelete( to->Mechanik );
-        }
-        else {
-            // can't quite delete a human
-            if( aiControlled ) {
-                delete this;
-            }
-            return;
-        }
-    }
-    pVehicle->Mechanik = nullptr;
-    pVehicle = to;
-    ControllingSet(); // utworzenie połączenia do sterowanego pojazdu
-    pVehicle->Mechanik = this;
-
-};
-
 void TController::ControllingSet()
 { // znajduje człon do sterowania w EZT będzie to silnikowy
     // problematyczne jest sterowanie z członu biernego, dlatego damy AI silnikowy
@@ -749,10 +736,15 @@ TController::determine_consist_state() {
         }
         if( wasready ) {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
-            if( bp >= 0.4 && (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
+            if( (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
 			    && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->brakePipe.Pressure() - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
-			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.Pressure() + 0.12 ) { // wg UIC określone sztywno na 0.04
+			    && brake_releaser::holds_overcharged( {
+			        .cylinder_pressure = bp,
+			        .electrodynamic_pressure = vehicle->brakes.distributor->GetEDBCP(),
+			        .pipe_pressure = vehicle->brakePipe.Pressure(),
+			        .valve_pressure = occupied->brakes.driverValve->GetRP(),
+			        .control_pressure = vehicle->brakes.distributor->GetCRP(),
+			        .electrodynamic_brake = vehicle->brakes.electrodynamic.on } ) ) {
 				// za dużo w zbiorniku
 				// indywidualne luzowanko
 				vehicle->BrakeReleaser(1);
@@ -810,6 +802,7 @@ TController::determine_consist_state() {
     IsAnyMotorOverloadRelayOpen = false;
     IsAnyGroundRelayOpen = false;
     IsAnyLineBreakerOpen = false;
+    IsAnyLineBreakerClosed = false;
     IsAnyCompressorPresent = false;
     IsAnyCompressorEnabled = false;
     IsAnyCompressorExplicitlyEnabled = false;
@@ -837,7 +830,8 @@ TController::determine_consist_state() {
             IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == automatic ) && vehicle->converter.LocalSwitchOn();
             IsAnyConverterExplicitlyEnabled |= vehicle->converter.IsAllowed() && vehicle->converter.LocalSwitchOn();
             if( vehicle->Power > 0.01 ) {
-                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed(); } } );
+                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed();
+                IsAnyLineBreakerClosed |= vehicle->lineBreaker.IsClosed(); } } );
 
     // siłę generują pojazdy na pochyleniu ale działa ona całość składu, więc a=F/m
     fAccGravity *= iDirection >= 0 ? 1 : -1;

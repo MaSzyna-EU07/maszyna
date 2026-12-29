@@ -97,7 +97,8 @@
 #define SPEC_MOTIONBLUR_ENABLED 3
 #define SPEC_POSTFX_ENABLED 4
 #define SPEC_EXTRAEFFECTS_ENABLED 5
-#define SPEC_COUNT 6
+#define SPEC_SIMPLE_SHADING 6
+#define SPEC_COUNT 7
 #define MAX_LIGHTS 1024U
 #define MAX_CASCADES 3U
 #define MAX_PARAMS 3U
@@ -144,6 +145,20 @@
 #define WATER_GROUP_SIZE 64
 #define WATER_LAYER_TEXELS 2097152
 #define WATER_LAYER_BANDS 8
+#define WATER_HEADER_VECTOR 0U
+#define WATER_DROPS_VECTOR 8U
+#define WATER_AXES_VECTOR 524296U
+#define WATER_BLADES_VECTOR 1048584U
+#define WATER_EXTRA_VECTOR 1703944U
+#define WATER_COUNTS_WORD 16U
+#define WATER_STATE_WORD 5242912U
+#define WATER_TARGET_WORD 5505056U
+#define WATER_GATHER_WORD 5767200U
+#define WATER_CELLS_WORD 7864352U
+#define WATER_TRAIL_WORD 10027040U
+#define WATER_SNOW_WORD 14221344U
+#define WATER_LAYER_INFO_WORD 15269920U
+#define WATER_LAYER_WORD 15269952U
 #define CAB_PROBE_SH_SIZE 16
 #define CAB_PROBE_SH_GROUP_SIZE 64
 #endif
@@ -508,6 +523,13 @@ layout(std430, set = PASS_SET, binding = CLUSTER_INDEX_SSBO) readonly buffer clu
 };
 
 #ifdef STAGE_VERTEX
+// how long before this frame the one the velocities of the colour pass point to was, s: 0 where they point to none (without the
+// temporal anti-aliasing, or without a last frame). both times are wrapped (trees::sway_period): the frame they start anew in takes 0
+float velocity_step()
+{
+	return max(tree_wind.w - tree_wind_past.w, 0.0);
+}
+
 // the light state of an instance of a model with numbered lights (gfx.instancedlights) goes in the element [0][3] of its matrix,
 // as the fourth row of an affine matrix is (0, 0, 0, 1): a float of exponent 128 (0x40000000) says there is one, bits 0-7 show the lit parts of the slots
 // 0-7, bits 8-15 their dark parts (TAnimModel::instance_light_bits()). a part of a light the instance doesn't show is hidden

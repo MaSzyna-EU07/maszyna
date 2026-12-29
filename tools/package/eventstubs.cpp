@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/lua.h"
 #endif
 #include "simulation/simulation.h"
+#include "simulation/simulationsounds.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/crewchange.h"
@@ -36,12 +37,12 @@ http://mozilla.org/MPL/2.0/.
 namespace simulation {
 event_manager Events;                // NOSONAR simulation/simulation.h
 memory_table Memory;                 // NOSONAR simulation/simulation.h
-sound_table Sounds;                  // NOSONAR simulation/simulation.h
+sound_table Sounds;                  // NOSONAR simulation/simulationsounds.h
 #ifdef WITH_LUA
 lua Lua; // NOSONAR simulation/simulation.h
 #endif
 
-void radio_message(sound_source *, int const) {
+void radio_message(sound_source const *, int const) {
 	// no radio without the simulation
 }
 } // namespace simulation

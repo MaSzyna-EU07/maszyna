@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <format>
+#include <memory>
 #include <utility>
 
 #include "imgui/imgui.h"
@@ -105,8 +106,11 @@ std::string excerptOf(std::string const &text) {
 	cParser parser{IsDataUtf8(text) ? text : Cp1250ToUtf8(text), cParser::buffer_TEXT};
 	parser.expandIncludes = false;
 	std::string words;
-	for (auto word{parser.getToken<std::string>(false)}; false == word.empty() && words.size() < 80; word = parser.getToken<std::string>(false))
+	auto word{parser.getToken<std::string>(false)};
+	while (false == word.empty() && words.size() < 80) {
 		words += (words.empty() ? "" : " ") + word;
+		word = parser.getToken<std::string>(false);
+	}
 	return words;
 }
 
@@ -313,7 +317,7 @@ world_source::StoredRunPieces const *StructureView::readRun(Document const &docu
 		m_scrollToPiece = true;
 	}
 	auto const stored{std::ranges::find(m_stored.runs, run, &world_source::StoredRunPieces::index)};
-	return stored == m_stored.runs.end() ? nullptr : &*stored;
+	return stored == m_stored.runs.end() ? nullptr : std::to_address(stored);
 }
 
 void StructureView::drawRun(Document const &document, std::size_t const run, Area const &area) {

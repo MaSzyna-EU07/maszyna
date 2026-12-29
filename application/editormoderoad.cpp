@@ -8,16 +8,19 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormoderoad.h"
+#include "application/editorprojection.h"
 #include "application/editoruilayer.h"
+#include "application/uidescription.h"
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
+#include "editor/editorContextClick.hpp"
 #include "application/editorcommandmenu.h"
 #include "editor/editorCommands.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorRoadLayout.hpp"
 
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/translation.h"
 #include "rendering/renderer.h"
 #include "world/Track.h"
@@ -28,6 +31,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 
 #include "imgui/imgui.h"
+#include "model/AnimModel.h"
+#include "scene/scenelayers.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -51,7 +56,7 @@ class road_screen_projection
 		m_size = io.DisplaySize;
 		m_camera = GfxRenderer->Camera_Position();
 		float const aspect = m_size.y > 0.0f ? m_size.x / m_size.y : 1.0f;
-		m_viewprojection = editor_mode::projection_matrix(aspect) * GfxRenderer->Camera_View_Matrix();
+		m_viewprojection = EditorProjection(aspect) * GfxRenderer->Camera_View_Matrix();
 	}
 
 	glm::vec4 clip(glm::dvec3 const &Point) const
@@ -170,6 +175,7 @@ ImU32 const kForwardColor{IM_COL32(70, 230, 110, 230)};
 ImU32 const kBackwardColor{IM_COL32(255, 170, 50, 230)};
 ImU32 const kTurnColor{IM_COL32(210, 210, 210, 150)};
 ImU32 const kWayColor{IM_COL32(120, 200, 255, 170)};
+ImU32 const kBusColor{IM_COL32(200, 130, 255, 230)}; // of the ways only the buses take
 ImU32 const kPointColor{IM_COL32(255, 255, 255, 200)};
 ImU32 const kSelectedColor{IM_COL32(40, 220, 255, 230)};
 ImU32 const kPreviewColor{IM_COL32(255, 210, 60, 255)};
@@ -210,11 +216,6 @@ char const *point_label(roadpoint_node::kind_type const Kind)
 	case crosswalk: return STR_C("pedestrian crossing");
 	default: return STR_C("level crossing");
 	}
-}
-
-std::string cannot_change(std::string const &Name, std::string const &Reason)
-{
-	return format(STR_C("\"%s\" can't be changed: %s"), Name.c_str(), STR(Reason).c_str());
 }
 
 // gathers new definitions for the pieces which meet or end at provided points.
@@ -339,9 +340,9 @@ void renderCrossingCell(TMemCell &Cell, roadpoint_node const &Point)
 
 }
 
-void editor_mode::road_forget_removed()
+void RoadTool::forgetRemoved()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (tool.selected != nullptr && tool.selected->m_editorremoved)
 		tool.selected = nullptr;
 	if (tool.junction != nullptr && tool.junction->m_editorremoved)
@@ -357,20 +358,20 @@ void editor_mode::road_forget_removed()
 	}
 }
 
-void editor_mode::update_road_tool()
+void RoadTool::update()
 {
 	{
 		// an Alt+drag of the heights is dropped once the window, the tool or the work area isn't its own any more, or its
 		// release went elsewhere
-		auto &lift{m_roadtool};
-		if (lift.lifting && (false == lift.window || lift.tool != 0 || ui()->mode() == nodebank_panel::TRACK || false == ImGui::IsMouseDown(ImGuiMouseButton_Left)))
+		auto &lift{toolState};
+		if (lift.lifting && (false == lift.window || lift.tool != 0 || services.ui()->mode() == nodebank_panel::TRACK || false == ImGui::IsMouseDown(ImGuiMouseButton_Left)))
 			lift.lifting = false;
 	}
-	auto &tool{m_roadtool};
-	road_forget_removed();
+	auto &tool{toolState};
+	forgetRemoved();
 	// so are the points whose pieces were removed or changed behind the back of the selection
 	std::erase_if(tool.points, [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); });
-	tool.plan = road_plan{};
+	tool.plan = Plan{};
 	tool.hashover = false;
 	if (false == tool.window || tool.tool != 2)
 	{
@@ -396,7 +397,7 @@ void editor_mode::update_road_tool()
 	if (tool.tool == 2)
 	{
 		// the point a click would make at the moment, to be drawn over the view
-		roadpoint_aim(false);
+		roadpointAim(false);
 		return;
 	}
 	if (tool.tool != 1)
@@ -410,7 +411,7 @@ void editor_mode::update_road_tool()
 	if (tool.chain)
 	{
 		// what a click would make at the moment, to be drawn over the view
-		tool.plan = road_preview(false);
+		tool.plan = planNext(false);
 		return;
 	}
 	// where a click would lead a road out of the side of a road, or out of a junction
@@ -428,9 +429,9 @@ void editor_mode::update_road_tool()
 	}
 }
 
-void editor_mode::road_select(road_node *Road)
+void RoadTool::selectRoad(road_node *Road)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	tool.selected = Road;
 	if (Road != nullptr)
 	{
@@ -449,9 +450,9 @@ void editor_mode::road_select(road_node *Road)
 	tool.varied = tool.settings.changing();
 }
 
-void editor_mode::junction_select(junction_node *Junction)
+void RoadTool::selectJunction(junction_node *Junction)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	tool.junction = Junction;
 	if (Junction == nullptr)
 		return;
@@ -462,9 +463,9 @@ void editor_mode::junction_select(junction_node *Junction)
 		tool.status += ". " + format(STR_C("It can't be changed: %s"), STR(reason).c_str());
 }
 
-void editor_mode::roadpoint_select(roadpoint_node *Point)
+void RoadTool::selectRoadpoint(roadpoint_node *Point)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	tool.marker = Point;
 	if (Point == nullptr)
 		return;
@@ -475,9 +476,9 @@ void editor_mode::roadpoint_select(roadpoint_node *Point)
 }
 
 // works out the point a click of the place tool would make with the cursor where it is
-void editor_mode::roadpoint_aim(bool const Fresh)
+void RoadTool::roadpointAim(bool const Fresh)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (false == Fresh && tool.aimedkind == tool.placekind && glm::distance(tool.aimed, tool.mouse) < 0.1)
 	{
 		// the cursor didn't move, so neither did what it points at
@@ -544,10 +545,10 @@ void editor_mode::roadpoint_aim(bool const Fresh)
 }
 
 // puts down the point the place tool is set for, as a step which can be taken back
-void editor_mode::roadpoint_place()
+void RoadTool::roadpointPlace()
 {
-	auto &tool{m_roadtool};
-	roadpoint_aim(true);
+	auto &tool{toolState};
+	roadpointAim(true);
 	if (false == tool.hastarget)
 	{
 		tool.status = tool.targetnote;
@@ -563,7 +564,7 @@ void editor_mode::roadpoint_place()
 	auto const &state{point->definition()};
 	editor_road::record record;
 	record.points_created = created;
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	switch (state.kind)
 	{
 		using enum roadpoint_node::kind_type;
@@ -595,9 +596,9 @@ void editor_mode::roadpoint_place()
 }
 
 // replaces the definition of a level crossing or a traffic point, as a step which can be taken back
-void editor_mode::roadpoint_apply(roadpoint_node &Point, roadpoint_node::state const &State)
+void RoadTool::roadpointApply(roadpoint_node &Point, roadpoint_node::state const &State)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (std::string reason; false == editor_road::can_edit(Point, &reason))
 	{
 		tool.status = cannot_change(Point.name(), reason);
@@ -606,7 +607,7 @@ void editor_mode::roadpoint_apply(roadpoint_node &Point, roadpoint_node::state c
 	editor_road::record record;
 	record.points.emplace_back(&Point, Point.definition());
 	editor_road::apply(std::vector<std::pair<roadpoint_node *, roadpoint_node::state>>{{&Point, State}});
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	tool.status = STR_C("Changed, Ctrl+Z takes it back");
 }
 
@@ -614,13 +615,6 @@ namespace
 {
 
 ImVec4 const kFaultColor{1.0f, 0.6f, 0.3f, 1.0f};
-
-// a number typed in, with buttons for a step. taken when confirmed unless Flags tell otherwise, so what it's for isn't made anew with each digit
-bool number_field(char const *Label, float &Value, float const Step, char const *Format, ImGuiInputTextFlags const Flags = ImGuiInputTextFlags_EnterReturnsTrue)
-{
-	ImGui::SetNextItemWidth(120.0f);
-	return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, Flags);
-}
 
 // draws controls for the memory cell of a level crossing. returns: true if another one was named
 bool crossing_memcell_layout(roadpoint_node::state &State, roadpoint_node const *Point)
@@ -735,9 +729,9 @@ bool spawn_layout(roadpoint_node::state &State, roadpoint_node const *Point, ImG
 }
 
 // draws controls for the set of vehicles of a spawn point. returns: true if the set was changed
-bool editor_mode::render_spawn_set(roadpoint_node::state &State)
+bool RoadTool::renderSpawnSet(roadpoint_node::state &State)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	bool changed{false};
 	ImGui::Separator();
 	ImGui::Text(STR_C("Vehicles of the set: %d"), static_cast<int>(State.vehicles.size()));
@@ -801,7 +795,7 @@ bool editor_mode::render_spawn_set(roadpoint_node::state &State)
 }
 
 // draws controls for a level crossing or a traffic point. returns: true if something was changed
-bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoint_node const *Point)
+bool RoadTool::renderRoadpointLayout(roadpoint_node::state &State, roadpoint_node const *Point)
 {
 	bool changed{false};
 	// values typed for a point which is there already are taken when confirmed, so the point isn't made anew with each digit
@@ -810,13 +804,13 @@ bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoin
 	{
 	case roadpoint_node::kind_type::crossing:
 	{
-		changed = crossing_layout(State, Point, m_roadtool.stopmargin, flags);
+		changed = crossing_layout(State, Point, toolState.stopmargin, flags);
 		break;
 	}
 	case roadpoint_node::kind_type::spawn:
 	{
 		changed = spawn_layout(State, Point, flags);
-		if (render_spawn_set(State))
+		if (renderSpawnSet(State))
 			changed = true;
 		break;
 	}
@@ -847,21 +841,21 @@ bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoin
 }
 
 // replaces the definition of a junction, as a step which can be taken back
-void editor_mode::junction_apply(junction_node &Junction, junction_node::state const &State)
+void RoadTool::junctionApply(junction_node &Junction, junction_node::state const &State)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (std::string reason; false == editor_road::can_edit(Junction, &reason))
 	{
 		tool.status = cannot_change(Junction.name(), reason);
 		// what the window shows goes back to what the junction is like
-		junction_select(&Junction);
+		selectJunction(&Junction);
 		tool.status = cannot_change(Junction.name(), reason);
 		return;
 	}
 	editor_road::record record;
 	record.junctions.emplace_back(&Junction, Junction.definition());
 	editor_road::apply(std::vector<std::pair<junction_node *, junction_node::state>>{{&Junction, State}});
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	tool.status = STR_C("Changed, Ctrl+Z takes it back");
 }
 
@@ -927,6 +921,42 @@ road_node::median_type median_chosen(int const Choice)
 	if (Choice == 2)
 		return island;
 	return painted;
+}
+
+// the choice of what tells the drivers at a junction who goes first. returns: true if it was changed
+bool trafficControlChoice(junction_node::traffic_control &Control)
+{
+	// the entries are in the order of the stored values
+	std::array const controls{STR_C("without signs"), STR_C("with signs"), STR_C("with traffic lights")};
+	auto control{static_cast<int>(Control)};
+	ImGui::SetNextItemWidth(180.0f);
+	if (false == ImGui::Combo(STR_C("Junction kind"), &control, controls.data(), static_cast<int>(controls.size())))
+		return false;
+	Control = static_cast<junction_node::traffic_control>(std::clamp(control, 0, 2));
+	return true;
+}
+
+// the signs or the lights of a junction
+bool junctionControlLayout(junction_node::state &State)
+{
+	bool changed{false};
+	auto control{State.control};
+	if (trafficControlChoice(control))
+	{
+		editor_road::regulate(State, control);
+		changed = true;
+	}
+	item_tooltip("Without signs: nothing stands beside the roads; who goes first is what is set for each road below.\nWith signs: the main road goes first, and the signs stand beside the roads.\nWith traffic lights: the lights and the stop lines are put at each road, the roads facing each other get the green light together. Of more lanes than one the inner one is for turning left, with an arrow and a green light of its own. The stop lines, the lanes and who goes first stay when the lights or the signs are taken away.\nWho goes first can be changed for each road below");
+	if (State.control == junction_node::traffic_control::lights)
+	{
+		if (number_field(STR_C("Green light [s]"), State.green, 1.0f, "%.0f"))
+		{
+			State.green = std::clamp(State.green, junction_signals::shortestGreen, junction_signals::longestGreen);
+			changed = true;
+		}
+		item_tooltip("How long the green light lasts for the roads in turn, 5 to 120 seconds");
+	}
+	return changed;
 }
 
 // the parts of the controls for what a junction is like. each returns: true if something was changed
@@ -1083,7 +1113,7 @@ bool junction_arms_layout(junction_node::state &State)
 
 }
 
-bool editor_mode::render_junction_surface(junction_node::state &State)
+bool RoadTool::renderJunctionSurface(junction_node::state &State)
 {
 	bool changed{false};
 	ImGui::SeparatorText(STR_C("Surface and markings"));
@@ -1096,7 +1126,7 @@ bool editor_mode::render_junction_surface(junction_node::state &State)
 		changed = true;
 	}
 	item_tooltip("The colour of the lines painted on the junction, such as the edge lines carried around the corners; no markings: none are painted");
-	if (render_road_material("Surface", State.surface))
+	if (renderMaterial("Surface", State.surface))
 		changed = true;
 	item_tooltip("The texture of the surface of the junction");
 	if (number_field(STR_C("Texture length [m]"), State.texturelength, 0.5f, "%.2f"))
@@ -1105,12 +1135,12 @@ bool editor_mode::render_junction_surface(junction_node::state &State)
 		changed = true;
 	}
 	item_tooltip("How many metres of the surface one copy of the texture covers");
-	if (render_texture_angle(State.textureangle))
+	if (renderTextureAngle(State.textureangle))
 		changed = true;
 	return changed;
 }
 
-bool editor_mode::render_junction_kerb(junction_node::state &State)
+bool RoadTool::renderJunctionKerb(junction_node::state &State)
 {
 	bool changed{false};
 	ImGui::SeparatorText(STR_C("Corners"));
@@ -1126,7 +1156,7 @@ bool editor_mode::render_junction_kerb(junction_node::state &State)
 			changed = true;
 		}
 		item_tooltip("Width of the kerb, in metres (0.05 to 2 m)");
-		if (render_road_material("Kerb material", State.kerbmaterial))
+		if (renderMaterial("Kerb material", State.kerbmaterial))
 			changed = true;
 		item_tooltip("The texture of the kerb; no texture: the kerb isn't drawn");
 		if (State.side.type != road_node::side_type::sidewalk && number_field(STR_C("Kerb height [m]"), State.kerbheight, 0.01f, "%.2f"))
@@ -1141,7 +1171,7 @@ bool editor_mode::render_junction_kerb(junction_node::state &State)
 	return changed;
 }
 
-bool editor_mode::render_junction_side(junction_node::state &State)
+bool RoadTool::renderJunctionSide(junction_node::state &State)
 {
 	bool changed{false};
 	std::array const sidetypes{STR_C("no side"), STR_C("shoulder"), STR_C("sidewalk")};
@@ -1164,7 +1194,7 @@ bool editor_mode::render_junction_side(junction_node::state &State)
 			changed = true;
 		}
 		item_tooltip("Width of the shoulder or of the sidewalk around the corners, in metres (0.1 to 20 m)");
-		if (render_road_material("Material", State.side.material))
+		if (renderMaterial("Material", State.side.material))
 			changed = true;
 		item_tooltip("The texture of the shoulder or of the sidewalk; no texture: it isn't drawn");
 		if (State.side.material.empty() || State.side.material == "none")
@@ -1177,14 +1207,14 @@ bool editor_mode::render_junction_side(junction_node::state &State)
 }
 
 // Changed: whether the layout shown was changed so far. returns: true if the banks were led to the ground, which takes the layout with it
-bool editor_mode::render_junction_banks(junction_node &Junction, junction_node::state &State, bool &Changed)
+bool RoadTool::renderJunctionBanks(junction_node &Junction, junction_node::state &State, bool &Changed)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto const banksopen{ImGui::CollapsingHeader(STR_C("Banks to the ground##banks"))};
 	item_tooltip("Slopes from the corners of the junction to the ground, led there by the button inside");
 	if (false == banksopen)
 		return false;
-	if (render_road_material("Bank material", State.bankmaterial))
+	if (renderMaterial("Bank material", State.bankmaterial))
 		Changed = true;
 	item_tooltip("What the banks are covered with next to a sidewalk, a kerb or the bare edge.\nA bank of a shoulder is covered with the material of the shoulder");
 	ImGui::SetNextItemWidth(120.0f);
@@ -1194,8 +1224,8 @@ bool editor_mode::render_junction_banks(junction_node &Junction, junction_node::
 	if (ImGui::Button(STR_C("Lead the banks to the ground")))
 	{
 		if (Changed)
-			junction_apply(Junction, State);
-		junction_bank_to_ground(Junction);
+			junctionApply(Junction, State);
+		junctionBankToGround(Junction);
 		return true;
 	}
 	item_tooltip("Looks for the ground past each corner, at both roads the corner runs between,\n"
@@ -1219,7 +1249,7 @@ bool editor_mode::render_junction_banks(junction_node &Junction, junction_node::
 }
 
 // where a road changes its lanes: what's between its two directions, if the roads keep them apart
-bool editor_mode::render_junction_median(junction_node::state &State)
+bool RoadTool::renderJunctionMedian(junction_node::state &State)
 {
 	bool changed{false};
 	ImGui::Separator();
@@ -1233,7 +1263,7 @@ bool editor_mode::render_junction_median(junction_node::state &State)
 	}
 	item_tooltip("Shows where a road which keeps its two directions apart meets this stretch:\n"
 	             "what's between the directions is led on to the other road, where it closes or carries on");
-	if (State.median == road_node::median_type::island && render_road_material("Island material", State.medianmaterial))
+	if (State.median == road_node::median_type::island && renderMaterial("Island material", State.medianmaterial))
 		changed = true;
 	if (State.median == road_node::median_type::island)
 		item_tooltip("The texture the top of the island is covered with");
@@ -1241,39 +1271,62 @@ bool editor_mode::render_junction_median(junction_node::state &State)
 }
 
 // draws controls for what a junction is like, and makes the changes as they're made
-void editor_mode::render_junction_layout(junction_node &Junction)
+void RoadTool::renderJunctionLayout(junction_node &Junction)
 {
 	auto state{Junction.definition()};
 	bool changed{false};
 
+	if (state.arms.size() > 2 && junctionControlLayout(state))
+		changed = true;
 	if (junction_speed_layout(state))
 		changed = true;
 
 	// appearance
-	if (render_junction_surface(state))
+	if (renderJunctionSurface(state))
 		changed = true;
 	// what the corners between the roads are lined with
-	if (render_junction_kerb(state))
+	if (renderJunctionKerb(state))
 		changed = true;
-	if (render_junction_side(state))
+	if (renderJunctionSide(state))
 		changed = true;
 
 	// banks leading from the corners to the ground
-	if (render_junction_banks(Junction, state, changed))
+	if (renderJunctionBanks(Junction, state, changed))
 		return;
-	if (state.arms.size() == 2 && render_junction_median(state))
+	if (state.arms.size() == 2 && renderJunctionMedian(state))
 		changed = true;
 
 	// the roads
 	if (junction_arms_layout(state))
 		changed = true;
 	if (changed)
-		junction_apply(Junction, state);
+		junctionApply(Junction, state);
 }
 
-void editor_mode::road_cancel()
+RoadTool::RoadTool(editor_services &Services, editor_road_history &History) : services{Services}, history{History}
 {
-	auto &tool{m_roadtool};
+	toolState.settings.normalize();
+	selectRoad(nullptr);
+}
+
+void RoadTool::Escape(bool const ToolToo)
+{
+	auto const &road{toolState};
+	auto const next{editor_road::tool_after_escape(road.tool, road.chain || road.branchroad != nullptr || road.branchjunction != nullptr, road.lifting)};
+	cancel();
+	if (road.window && ToolToo)
+		Choose(next);
+}
+
+void RoadTool::Release()
+{
+	toolState.held = false;
+	dragEnd();
+}
+
+void RoadTool::cancel()
+{
+	auto &tool{toolState};
 	// Esc in the middle of Alt+drag: the heights stay as they were
 	tool.lifting = false;
 	tool.chain = false;
@@ -1282,9 +1335,9 @@ void editor_mode::road_cancel()
 }
 
 // a road being led from the point to build from to the cursor: where it goes to, and how it has to leave and to arrive
-struct editor_mode::road_lead
+struct RoadTool::Lead
 {
-	explicit road_lead(road_tool const &Tool) : tool{Tool} {}
+	explicit Lead(ToolState const &Tool) : tool{Tool} {}
 
 	// works out where the road is led to. returns: false if it can't be led there, with the reason in plan.error
 	bool arrive();
@@ -1295,9 +1348,9 @@ struct editor_mode::road_lead
 	// true if the junctions at both ends of the road would take the same piece of road
 	bool junctions_shared() const;
 
-	road_tool const &tool;
+	ToolState const &tool;
 	road_node::state const &layout{tool.settings};
-	road_plan plan;
+	Plan plan;
 	// lanes of the road being built which lead to its far end, and the ones leading back from there
 	int arriving{tool.reversed ? layout.backward : layout.forward};
 	int leaving{tool.reversed ? layout.forward : layout.backward};
@@ -1317,7 +1370,7 @@ struct editor_mode::road_lead
 	bool hasgrade{tool.hasgrade};
 };
 
-bool editor_mode::road_lead::arrive()
+bool RoadTool::Lead::arrive()
 {
 	// where the road is led to. a loose end of a road or an arm of a junction near the cursor comes first
 	plan.snap = editor_road::find_end(tool.mouse, kSnapRadius);
@@ -1357,7 +1410,7 @@ bool editor_mode::road_lead::arrive()
 	return true;
 }
 
-bool editor_mode::road_lead::arrive_at_side()
+bool RoadTool::Lead::arrive_at_side()
 {
 	// then the side of a road, or a junction between its roads: the road is taken in with a junction made there, or with another arm of the one which is there
 	auto *road{editor_road::nearest(tool.mouse, kSideMargin)};
@@ -1388,7 +1441,7 @@ bool editor_mode::road_lead::arrive_at_side()
 	return true;
 }
 
-bool editor_mode::road_lead::leave()
+bool RoadTool::Lead::leave()
 {
 	if (tool.branchroad != nullptr || tool.branchjunction != nullptr)
 	{
@@ -1420,7 +1473,7 @@ bool editor_mode::road_lead::leave()
 	return true;
 }
 
-bool editor_mode::road_lead::junctions_shared() const
+bool RoadTool::Lead::junctions_shared() const
 {
 	// the two junctions are laid out for the roads as they are now, which stops being true for the second once the first is made
 	bool shared{plan.start.junction != nullptr && plan.start.junction == plan.end.junction};
@@ -1436,9 +1489,9 @@ bool editor_mode::road_lead::junctions_shared() const
 }
 
 // works out what a click of the build tool would make with the cursor where it is
-editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
+RoadTool::Plan RoadTool::planNext(bool const Fresh)
 {
-	road_lead lead{m_roadtool};
+	Lead lead{toolState};
 	auto &plan{lead.plan};
 	if (false == lead.arrive() || false == lead.leave())
 		return std::move(plan);
@@ -1454,7 +1507,7 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 	}
 	plan.pieces = editor_road::plan(lead.start, lead.hasdirection ? &lead.direction : nullptr, lead.target, lead.tied ? &lead.enddirection : nullptr, Global.ctrlState, lead.layout.surfacetype,
 	                                0.5 * std::max(lead.layout.span(0.0), lead.layout.span(1.0)), plan.error, Global.altState && false == Global.ctrlState);
-	road_profile(plan.pieces, lead.hasgrade ? &lead.startgrade : nullptr, lead.tied ? &lead.endgrade : nullptr, Fresh);
+	leadOverGround(plan.pieces, lead.hasgrade ? &lead.startgrade : nullptr, lead.tied ? &lead.endgrade : nullptr, Fresh);
 	return std::move(plan);
 }
 
@@ -1483,9 +1536,9 @@ bool fits_ground(std::span<segment_data const> Pieces, std::span<double const> G
 
 // gives the pieces laid out by the planner their heights: over the ground if the road is to follow it, with the slopes
 // of the pieces matched where they meet, and with what the road is attached to
-void editor_mode::road_profile(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh) const
+void RoadTool::leadOverGround(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh) const
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	if (Pieces.empty())
 		return;
 	if (false == tool.follow)
@@ -1514,7 +1567,7 @@ void editor_mode::road_profile(std::vector<segment_data> &Pieces, double const *
 		// the planner leads the road between its ends, which are over the ground already
 		for (auto &point : points)
 			point.y -= tool.offset;
-		auto ground{ground_heights(points, Fresh)};
+		auto ground{services.ground_heights(points, Fresh)};
 		for (auto &height : ground)
 			height += tool.offset;
 		std::vector<double> heights(ground.begin(), ground.begin() + count + 1);
@@ -1527,7 +1580,7 @@ void editor_mode::road_profile(std::vector<segment_data> &Pieces, double const *
 	}
 }
 
-bool editor_mode::road_joint_on_screen(glm::dvec3 &Joint) const
+bool RoadTool::jointOnScreen(glm::dvec3 &Joint) const
 {
 	road_screen_projection const projection;
 	auto const mouse{ImGui::GetIO().MousePos};
@@ -1559,11 +1612,11 @@ bool editor_mode::road_joint_on_screen(glm::dvec3 &Joint) const
 	return found;
 }
 
-bool editor_mode::road_lift_start()
+bool RoadTool::LiftStart()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	glm::dvec3 joint;
-	if (tool.tool != 0 || false == road_joint_on_screen(joint))
+	if (tool.tool != 0 || false == jointOnScreen(joint))
 		return false;
 	if (auto const listed{std::ranges::find_if(tool.points, [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })}; listed == tool.points.end())
 		tool.points.assign(1, joint);
@@ -1585,9 +1638,9 @@ bool editor_mode::road_lift_start()
 	return true;
 }
 
-double editor_mode::road_lift_offset() const
+double RoadTool::liftOffset() const
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	auto offset{(tool.lift_mouse - ImGui::GetIO().MousePos.y) * tool.lift_scale};
 	// with Ctrl it's slower, for the fine part
 	if (Global.ctrlState)
@@ -1595,25 +1648,25 @@ double editor_mode::road_lift_offset() const
 	return std::round(offset * 100.0) / 100.0;
 }
 
-void editor_mode::road_lift_finish()
+void RoadTool::LiftFinish()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (false == tool.lifting)
 		return;
 	tool.lifting = false;
-	auto const offset{road_lift_offset()};
+	auto const offset{liftOffset()};
 	if (std::abs(offset) < 0.005 || tool.lift_from.size() != tool.points.size())
 		return;
 	std::vector<double> heights;
 	for (auto const height : tool.lift_from)
 		heights.push_back(height + offset);
-	road_point_heights(heights);
+	pointHeights(heights);
 }
 
 // a point where pieces meet or end was clicked with the select tool
-void editor_mode::road_click_joint(glm::dvec3 const &Joint)
+void RoadTool::clickJoint(glm::dvec3 const &Joint)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	// a point where pieces meet or end. with Shift it's added to the selected ones, or taken out of them
 	auto const listed{std::ranges::find_if(tool.points, [&Joint](glm::dvec3 const &Point) { return glm::distance(Point, Joint) < 0.25; })};
 	if (false == Global.shiftState)
@@ -1646,16 +1699,16 @@ void editor_mode::road_click_joint(glm::dvec3 const &Joint)
 }
 
 // a click of the select tool
-void editor_mode::road_click_select(glm::dvec3 const &Ground)
+void RoadTool::clickSelect(glm::dvec3 const &Ground)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (auto *marker{editor_road::nearest_point(Ground, kMarkerRadius)}; marker != nullptr)
 	{
 		// a level crossing or a traffic point
 		tool.points.clear();
 		tool.junction = nullptr;
-		road_select(nullptr);
-		roadpoint_select(marker);
+		selectRoad(nullptr);
+		selectRoadpoint(marker);
 		return;
 	}
 	tool.marker = nullptr;
@@ -1664,25 +1717,25 @@ void editor_mode::road_click_select(glm::dvec3 const &Ground)
 	// only when there's none of them (a point under the terrain, in a cutting, can't be got near by the ground clicked)
 	auto *under{editor_road::nearest(Ground, 1.5)};
 	auto *junction_under{under == nullptr ? editor_road::nearest_junction(Ground) : nullptr};
-	if (editor_road::nearest_joint(Ground, kPointRadius, joint) || (under == nullptr && junction_under == nullptr && road_joint_on_screen(joint)))
+	if (editor_road::nearest_joint(Ground, kPointRadius, joint) || (under == nullptr && junction_under == nullptr && jointOnScreen(joint)))
 	{
-		road_click_joint(joint);
+		clickJoint(joint);
 		return;
 	}
 	tool.points.clear();
 	if (under == nullptr && junction_under == nullptr)
 		tool.status = STR_C("No road here");
-	road_select(under);
-	junction_select(junction_under);
+	selectRoad(under);
+	selectJunction(junction_under);
 }
 
 // a road is started from a loose end of a road or from an arm of a junction, with the lanes these have. returns: false if it can't be
-bool editor_mode::road_carry_on(editor_road::loose_end const &End, glm::dvec2 const &Outwards)
+bool RoadTool::carryOn(editor_road::loose_end const &End, glm::dvec2 const &Outwards)
 {
 	// there's a road or a junction at the end, the caller has checked it
 	if (false == End.valid())
 		return false;
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	// started from a loose end of a road it carries that road on, started from an arm of a junction it's the road the junction is made for there
 	if (std::string reason; false == editor_road::can_join(End, &reason))
 	{
@@ -1731,14 +1784,14 @@ bool editor_mode::road_carry_on(editor_road::loose_end const &End, glm::dvec2 co
 		tool.status = (End.junction != nullptr ? format(STR_C("Leading a road out of \"%s\", with the lanes the junction has there"), End.junction->name().c_str()) :
 		                                         format(STR_C("Carrying on one of the roadways of \"%s\" as a one-way road"), End.road->name().c_str()));
 	}
-	road_select(nullptr);
+	selectRoad(nullptr);
 	return true;
 }
 
 // a road is started from the side of a road, from a junction, or from the ground. returns: false if it can't be
-bool editor_mode::road_start_off(glm::dvec3 const &Ground)
+bool RoadTool::startOff(glm::dvec3 const &Ground)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	tool.hasdirection = false;
 	tool.hasgrade = false;
 	tool.reversed = false;
@@ -1772,9 +1825,9 @@ bool editor_mode::road_start_off(glm::dvec3 const &Ground)
 }
 
 // first click sets where the road starts
-void editor_mode::road_click_start(glm::dvec3 const &Ground)
+void RoadTool::clickStart(glm::dvec3 const &Ground)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	tool.branchroad = nullptr;
 	tool.branchjunction = nullptr;
 	tool.selected = nullptr;
@@ -1783,10 +1836,10 @@ void editor_mode::road_click_start(glm::dvec3 const &Ground)
 	auto const end{editor_road::find_end(Ground, kSnapRadius)};
 	if (glm::dvec2 const outwards{end.outwards.x, end.outwards.z}; end.valid() && glm::length(outwards) > 1e-6)
 	{
-		if (false == road_carry_on(end, outwards))
+		if (false == carryOn(end, outwards))
 			return;
 	}
-	else if (false == road_start_off(Ground))
+	else if (false == startOff(Ground))
 	{
 		return;
 	}
@@ -1808,10 +1861,15 @@ void turn_round(std::vector<segment_data> &Pieces)
 }
 
 // makes the junction a road starts or ends with, with specified speed limit if it's a new one
-void make_junction(editor_road::branch &Branch, float const Speed, editor_road::record &Record)
+void make_junction(editor_road::branch &Branch, float const Speed, junction_node::traffic_control const Control, editor_road::record &Record)
 {
 	if (Branch.junction == nullptr)
+	{
 		Branch.layout.velocity = Speed;
+		// without signs the right of way stays as the junction got it, which on a roundabout belongs to the traffic going around
+		if (Control != junction_node::traffic_control::none)
+			editor_road::regulate(Branch.layout, Control);
+	}
 	editor_road::carry_out(Branch, Record);
 }
 
@@ -1835,6 +1893,8 @@ std::vector<road_node::state> spread_layout(std::span<segment_data const> Pieces
 		state.missing = {};
 		// barriers are put along a road which is there; the ones of the piece the layout was taken from stay with that piece
 		state.barriers.clear();
+		state.busbays.clear();
+		state.bridges.clear();
 		auto const from{along(index)};
 		auto const to{along(index + 1)};
 		auto const &median{Settings.median};
@@ -1865,11 +1925,11 @@ std::string joined_status(editor_road::loose_end const &Snap, editor_road::branc
 }
 
 // a click which leads the road being built to the cursor
-void editor_mode::road_click_build()
+void RoadTool::clickBuild()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	std::string reason;
-	auto plan{road_preview(true)};
+	auto plan{planNext(true)};
 	if (plan.pieces.empty())
 	{
 		tool.status = format(STR_C("Can't build this: %s"), STR(plan.error).c_str());
@@ -1891,12 +1951,13 @@ void editor_mode::road_click_build()
 	// the junctions the road starts or ends with are made first, so the road finds them when it's made
 	editor_road::record record;
 	if (plan.hasstart)
-		make_junction(plan.start, tool.crossingspeed, record);
+		make_junction(plan.start, tool.crossingspeed, tool.crossingcontrol, record);
 	if (plan.hasend)
-		make_junction(plan.end, tool.crossingspeed, record);
+		make_junction(plan.end, tool.crossingspeed, tool.crossingcontrol, record);
 	auto const created{editor_road::create(spread_layout(pieces, tool.settings))};
 	record.roads_created.insert(record.roads_created.end(), created.begin(), created.end());
-	push_road_snapshot(std::move(record));
+	editor_road::slow_attached(record);
+	history.push_road_snapshot(std::move(record));
 	tool.branchroad = nullptr;
 	tool.branchjunction = nullptr;
 	if (created.empty())
@@ -1926,9 +1987,9 @@ void editor_mode::road_click_build()
 	tool.status += STR_C(", Ctrl+Z takes them back");
 }
 
-void editor_mode::road_click()
+void RoadTool::Click()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	glm::dvec3 const ground{camera + GfxRenderer->Mouse_Position()};
 	if (glm::distance(ground, camera) > kReach)
@@ -1936,15 +1997,21 @@ void editor_mode::road_click()
 		tool.status = STR_C("The click didn't land on anything near enough");
 		return;
 	}
-	tool.mouse = ground;
+	ClickAt(ground);
+}
+
+void RoadTool::ClickAt(glm::dvec3 const &Ground)
+{
+	auto &tool{toolState};
+	tool.mouse = Ground;
 	if (tool.tool == 2)
 	{
-		roadpoint_place();
+		roadpointPlace();
 		return;
 	}
 	if (tool.tool == 0)
 	{
-		road_click_select(ground);
+		clickSelect(Ground);
 		return;
 	}
 
@@ -1955,20 +2022,20 @@ void editor_mode::road_click()
 	}
 	if (tool.ring)
 	{
-		road_roundabout(ground);
+		makeRoundabout(Ground);
 		return;
 	}
 	if (false == tool.chain)
 	{
-		road_click_start(ground);
+		clickStart(Ground);
 		return;
 	}
-	road_click_build();
+	clickBuild();
 }
 
-void editor_mode::road_apply()
+void RoadTool::applySettings()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (tool.selected == nullptr)
 		return;
 	tool.settings.normalize();
@@ -1978,14 +2045,17 @@ void editor_mode::road_apply()
 	std::vector<std::pair<road_node *, road_node::state>> changes;
 	// the other pieces get what was changed, not the whole layout of the selected one: a road needn't be the same all the way
 	auto const before{tool.selected->definition()};
-	// the barriers of a piece are changed on their own, see road_barriers_apply()
+	// the barriers of a piece are changed on their own, see barriersApply()
 	tool.settings.barriers = before.barriers;
+	// and so are its bays for the buses and its bridges, see busbaysApply() and bridgesEdit()
+	tool.settings.busbays = before.busbays;
+	tool.settings.bridges = before.bridges;
 	for (auto *road : pieces)
 	{
 		if (std::string reason; false == editor_road::can_edit(*road, &reason))
 		{
 			// what the window shows goes back to what the road is like
-			road_select(tool.selected);
+			selectRoad(tool.selected);
 			tool.status = cannot_change(road->name(), reason);
 			return;
 		}
@@ -2000,10 +2070,10 @@ void editor_mode::road_apply()
 	// what's next to the changed pieces is fitted to them: junctions take the lanes they have now, the pieces of the road
 	// which stay as they were get wider or narrower towards them, or give up their ends for the lanes to change
 	std::string notes;
-	for (auto *road : pieces)
+	for (auto const *road : pieces)
 		editor_road::settle(*road, record, notes);
 	auto const fitted{record.roads.size() + record.roads_removed.size() + record.junctions.size() + record.junctions_created.size() - pieces.size()};
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	tool.settings = tool.selected->definition();
 	tool.status = (pieces.size() == 1 ? std::string{STR_C("Changed, Ctrl+Z takes it back")} : format(STR_C("Pieces changed: %d, Ctrl+Z takes it back"), static_cast<int>(pieces.size())));
 	if (fitted > 0)
@@ -2012,9 +2082,9 @@ void editor_mode::road_apply()
 		tool.status += ". " + notes;
 }
 
-bool editor_mode::road_delete()
+bool RoadTool::Delete()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (false == tool.window)
 		return false;
 	std::string reason;
@@ -2029,13 +2099,13 @@ bool editor_mode::road_delete()
 		}
 		editor_road::remove(std::vector<roadpoint_node *>{point});
 		record.points_removed.emplace_back(point);
-		push_road_snapshot(std::move(record));
+		history.push_road_snapshot(std::move(record));
 		tool.marker = nullptr;
 		tool.status = format(STR_C("\"%s\" deleted, Ctrl+Z brings it back"), point->name().c_str());
 		return true;
 	}
 	if (false == tool.points.empty())
-		return road_points_delete();
+		return pointsDelete();
 	if (tool.selected == nullptr && tool.junction == nullptr)
 		return false;
 	if (tool.junction != nullptr)
@@ -2048,7 +2118,7 @@ bool editor_mode::road_delete()
 		}
 		editor_road::remove(std::vector<junction_node *>{junction});
 		record.junctions_removed.emplace_back(junction);
-		push_road_snapshot(std::move(record));
+		history.push_road_snapshot(std::move(record));
 		tool.junction = nullptr;
 		tool.status = format(STR_C("\"%s\" deleted, Ctrl+Z brings it back"), junction->name().c_str());
 		return true;
@@ -2059,18 +2129,33 @@ bool editor_mode::road_delete()
 		tool.status = format(STR_C("Can't delete: %s"), STR(reason).c_str());
 		return true;
 	}
+	// the shelters of its bays go with it, in the same step
+	auto const &bays{road->definition().busbays};
+	auto const before{services.history_room(bays.size() + 1)};
 	editor_road::remove(std::vector<road_node *>{road});
 	record.roads_removed.emplace_back(road);
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
+	auto locked{false};
+	for (auto const &bay : bays)
+	{
+		auto *model{busbayModel(bay)};
+		if (model == nullptr)
+			continue;
+		if (scene::Layers.editable(model))
+			services.delete_model(model, false);
+		else
+			locked = true;
+	}
+	services.history_join_since(before);
 	tool.selected = nullptr;
-	tool.status = format(STR_C("\"%s\" deleted, Ctrl+Z brings it back"), road->name().c_str());
+	tool.status = format(locked ? STR_C("\"%s\" deleted, but a shelter of its bus bays is on a locked layer and stays") : STR_C("\"%s\" deleted, Ctrl+Z brings it back"), road->name().c_str());
 	return true;
 }
 
 // puts a roundabout around specified point
-void editor_mode::road_roundabout(glm::dvec3 const &Ground)
+void RoadTool::makeRoundabout(glm::dvec3 const &Ground)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (std::string reason; false == editor_road::available(&reason))
 	{
 		tool.status = STR(reason);
@@ -2101,20 +2186,20 @@ void editor_mode::road_roundabout(glm::dvec3 const &Ground)
 	}
 	editor_road::record record;
 	record.roads_created = created;
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	tool.status = STR_C("Roundabout made, Ctrl+Z takes it back. Untick Roundabout and lead roads out of its side, or into it: the traffic joining it gives way to the traffic going around");
 }
 
 // how far from specified point, and how far down, a slope of the grade set for the banks gets to the ground
-std::pair<float, float> editor_mode::bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards) const
+std::pair<float, float> RoadTool::bankReach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards) const
 {
-	auto const grade{std::clamp(static_cast<double>(m_roadtool.bankgrade), 0.25, 10.0)};
+	auto const grade{std::clamp(static_cast<double>(toolState.bankgrade), 0.25, 10.0)};
 	auto const steps{static_cast<int>(kBankReach / kBankStep)};
 	// the ground further and further from the edge, without the roads themselves
 	std::vector<glm::dvec3> probes;
 	for (int step = 1; step <= steps; ++step)
 		probes.emplace_back(Edge + Outwards * (step * kBankStep));
-	auto const ground{ground_heights(probes, true)};
+	auto const ground{services.ground_heights(probes, true)};
 	// the bank ends where a slope of the set grade, going down or up, gets to the ground
 	auto const rising{ground.front() > Edge.y};
 	auto width{kBankReach};
@@ -2133,7 +2218,7 @@ std::pair<float, float> editor_mode::bank_reach(glm::dvec3 const &Edge, glm::dve
 }
 
 // leads the banks of the corners of a junction to the ground beside it
-void editor_mode::junction_bank_to_ground(junction_node &Junction)
+void RoadTool::junctionBankToGround(junction_node &Junction)
 {
 	auto state{Junction.definition()};
 	auto const order{state.arm_order()};
@@ -2152,13 +2237,13 @@ void editor_mode::junction_bank_to_ground(junction_node &Junction)
 		arm.bank.set = true;
 		for (int end = 0; end < 2; ++end)
 		{
-			auto const [width, drop]{bank_reach(edges[end], outwards[end])};
+			auto const [width, drop]{bankReach(edges[end], outwards[end])};
 			arm.bank.width[end] = width;
 			arm.bank.drop[end] = drop;
 		}
 	}
-	junction_apply(Junction, state);
-	auto &tool{m_roadtool};
+	junctionApply(Junction, state);
+	auto &tool{toolState};
 	if (tool.status == STR_C("Changed, Ctrl+Z takes it back"))
 	{
 		tool.status = STR_C("Banks of the junction led to the ground, Ctrl+Z takes it back");
@@ -2168,23 +2253,23 @@ void editor_mode::junction_bank_to_ground(junction_node &Junction)
 }
 
 // leads the banks of a side (0: left, 1: right) of a piece with specified layout to the ground beside it
-void editor_mode::road_bank_side(road_node::state &State, int const Side) const
+void RoadTool::bankSide(road_node::state &State, int const Side, std::vector<road_busbay::span> const &Bays) const
 {
 	auto const &data{State.sides[Side]};
 	auto const sided{data.type != road_node::side_type::none && data.width > 0.f};
 	for (int end = 0; end < 2; ++end)
 	{
 		auto const t{static_cast<double>(end)};
-		// where the bank starts: past the roadway, the kerb and whatever lies beside it
+		// where the bank starts: past the roadway, a bay for the buses there, the kerb and whatever lies beside it
 		auto const tangent{State.tangent(t)};
 		glm::dvec3 across{tangent.z, 0.0, -tangent.x};
 		if (glm::length(across) < 1e-9)
 			continue;
 		across = glm::normalize(across) * (Side == 0 ? 1.0 : -1.0);
-		auto edge{State.point(t) + across * (0.5 * State.span(t) + (State.kerbs[Side] ? State.kerbwidth : 0.f) + (sided ? data.width : 0.f))};
+		auto edge{State.point(t) + across * (0.5 * State.span(t) + road_busbay::push(Bays, Side == 0, end == 0 ? 0.0 : State.length()) + (State.kerbs[Side] ? State.kerbwidth : 0.f) + (sided ? data.width : 0.f))};
 		if (sided && data.type == road_node::side_type::sidewalk)
 			edge.y += State.kerbheight;
-		auto const [width, drop]{bank_reach(edge, across)};
+		auto const [width, drop]{bankReach(edge, across)};
 		State.banks[Side].set = true;
 		State.banks[Side].width[end] = width;
 		State.banks[Side].drop[end] = drop;
@@ -2192,9 +2277,9 @@ void editor_mode::road_bank_side(road_node::state &State, int const Side) const
 }
 
 // leads the banks of the selected piece, or of the whole road, to the ground beside it
-void editor_mode::road_bank_to_ground()
+void RoadTool::bankToGround()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (tool.selected == nullptr)
 		return;
 	auto const pieces{tool.whole ? editor_road::chain(*tool.selected) : std::vector<road_node *>{tool.selected}};
@@ -2211,16 +2296,17 @@ void editor_mode::road_bank_to_ground()
 	for (auto *road : pieces)
 	{
 		auto state{road->definition()};
+		auto const bays{road->bays()};
 		for (int side = 0; side < 2; ++side)
-			road_bank_side(state, side);
+			bankSide(state, side, bays);
 		changes.emplace_back(road, state);
 	}
 	editor_road::record record;
 	for (auto const &[road, state] : changes)
 		record.roads.emplace_back(road, road->definition());
 	editor_road::apply(changes);
-	push_road_snapshot(std::move(record));
-	road_select(tool.selected);
+	history.push_road_snapshot(std::move(record));
+	selectRoad(tool.selected);
 	tool.status = format(STR_C("Banks led to the ground, pieces: %d, Ctrl+Z takes it back"), static_cast<int>(changes.size()));
 	auto const &layout{tool.selected->definition()};
 	if ((layout.sides[0].type != road_node::side_type::shoulder || layout.sides[1].type != road_node::side_type::shoulder) && (layout.bankmaterial.empty() || layout.bankmaterial == "none"))
@@ -2228,9 +2314,9 @@ void editor_mode::road_bank_to_ground()
 }
 
 // takes the selected points out of their roads
-bool editor_mode::road_points_delete()
+bool RoadTool::pointsDelete()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	editor_road::record record;
 	std::string notes;
 	int taken{0};
@@ -2242,7 +2328,7 @@ bool editor_mode::road_points_delete()
 		else if (auto const note{". " + format(STR_C("A point was left: %s"), STR(error).c_str())}; notes.find(note) == std::string::npos)
 			notes += note;
 	}
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	// the points which stayed are still selected, so it's clear which ones these are
 	std::erase_if(tool.points, [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); });
 	if (taken == 0)
@@ -2255,9 +2341,9 @@ bool editor_mode::road_points_delete()
 	return true;
 }
 
-bool editor_mode::road_split()
+bool RoadTool::Split()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (false == tool.window || tool.selected == nullptr)
 		return false;
 	auto *road{tool.selected};
@@ -2280,17 +2366,17 @@ bool editor_mode::road_split()
 		return true;
 	}
 	record.roads_created.emplace_back(created);
-	push_road_snapshot(std::move(record));
-	road_select(road);
+	history.push_road_snapshot(std::move(record));
+	selectRoad(road);
 	tool.status = format(STR_C("Split in two: \"%s\" and \"%s\", Ctrl+Z takes it back. Click the point between them to set the width or the height of the road there"), road->name().c_str(),
 	                     created->name().c_str());
 	return true;
 }
 
 // the left button let go: a dragged point is put where the cursor is
-void editor_mode::road_drag_end()
+void RoadTool::dragEnd()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (false == tool.dragging)
 		return;
 	tool.dragging = false;
@@ -2304,14 +2390,14 @@ void editor_mode::road_drag_end()
 	auto const target{drag_target(tool.dragfrom, mouse)};
 	if (glm::distance(target, tool.dragfrom) < kDragMinimum)
 		return; // a click, not a drag
-	if (road_points_apply(drag_changes(tool.dragfrom, target), {}))
+	if (pointsApply(drag_changes(tool.dragfrom, target), {}))
 		tool.points.assign(1, target);
 }
 
 // makes the changes gathered for the selected points. returns: true if they were made
-bool editor_mode::road_points_apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes, std::vector<std::pair<junction_node *, junction_node::state>> const &Junctions)
+bool RoadTool::pointsApply(std::vector<std::pair<road_node *, road_node::state>> const &Changes, std::vector<std::pair<junction_node *, junction_node::state>> const &Junctions)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (Changes.empty() && Junctions.empty())
 	{
 		tool.status = STR_C("There's nothing to change at the selected points");
@@ -2343,27 +2429,27 @@ bool editor_mode::road_points_apply(std::vector<std::pair<road_node *, road_node
 	std::string notes;
 	for (auto const &[road, state] : Changes)
 		editor_road::settle(*road, record, notes);
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	tool.status = format(STR_C("Pieces changed: %d, Ctrl+Z takes it back"), static_cast<int>(Changes.size()));
 	if (false == notes.empty())
 		tool.status += ". " + notes;
 	return true;
 }
 
-void editor_mode::road_point_width(float const Width)
+void RoadTool::pointWidth(float const Width)
 {
 	// the pieces on both sides of a point get to that width there, and from there go back to their own along their length
-	auto const changes{point_changes(m_roadtool.points, [Width](road_node::state &State, bool const Atend, std::size_t const) {
+	auto const changes{point_changes(toolState.points, [Width](road_node::state &State, bool const Atend, std::size_t const) {
 		if (auto const width{State.width(Atend ? 1 : 0)}; width > 0.0)
 			State.taper[Atend ? 1 : 0] = std::clamp(static_cast<float>(Width / width), 0.25f, 4.f);
 	})};
-	road_points_apply(changes, {});
+	pointsApply(changes, {});
 }
 
 // Heights: one for each of the selected points
-void editor_mode::road_point_heights(std::vector<double> const &Heights)
+void RoadTool::pointHeights(std::vector<double> const &Heights)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (Heights.size() != tool.points.size())
 		return;
 	// the control points are kept relative to the ends, so the slopes the pieces have at a point stay what they are
@@ -2383,7 +2469,7 @@ void editor_mode::road_point_heights(std::vector<double> const &Heights)
 			entry->second.arms[arm].position.y = Heights[index];
 		}
 	}
-	if (false == road_points_apply(changes, junctions))
+	if (false == pointsApply(changes, junctions))
 		return;
 	// the selection follows what it's made of
 	for (std::size_t index = 0; index < tool.points.size(); ++index)
@@ -2423,9 +2509,9 @@ void roll_ends(std::span<editor_road::piece_end const> Ends, glm::dvec3 const &A
 
 }
 
-void editor_mode::road_point_roll(double const Percent, bool const Auto)
+void RoadTool::pointRoll(double const Percent, bool const Auto)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	std::vector<std::pair<road_node *, road_node::state>> changes;
 	std::size_t refused{0};
 	for (auto const &point : tool.points)
@@ -2456,120 +2542,88 @@ void editor_mode::road_point_roll(double const Percent, bool const Auto)
 		tool.status = refused > 0 ? STR_C("A road is led into a junction level across: there's no roll where it meets one") : STR_C("There's nothing to change at the selected points");
 		return;
 	}
-	if (road_points_apply(changes, {}) && refused > 0)
+	if (pointsApply(changes, {}) && refused > 0)
 		tool.status += std::string{". "} + STR_C("A road is led into a junction level across: there's no roll where it meets one");
 }
 
-void editor_mode::push_road_snapshot(editor_road::record Record)
+std::string RoadTool::BusPathsInUse(editor_road::record const &Record)
 {
-	if (Record.empty())
-		return;
-
-	if (m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
+	if (false == Record.look_only)
+		return {};
+	for (auto const &[road, state] : Record.roads)
 	{
-		m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
-		++m_history_changes;
+		if (std::string reason; editor_road::moves_bus_paths(*road, state) && false == editor_road::can_edit(*road, &reason))
+			return cannot_change(road->name(), reason);
 	}
-
-	// the entry is listed under the name of the first thing it's about
-	scene::basic_node const *node{nullptr};
-	if (false == Record.roads.empty())
-		node = Record.roads.front().first;
-	else if (false == Record.roads_created.empty())
-		node = Record.roads_created.front();
-	else if (false == Record.roads_removed.empty())
-		node = Record.roads_removed.front();
-	else if (false == Record.junctions.empty())
-		node = Record.junctions.front().first;
-	else if (false == Record.junctions_created.empty())
-		node = Record.junctions_created.front();
-	else if (false == Record.junctions_removed.empty())
-		node = Record.junctions_removed.front();
-	else if (false == Record.points.empty())
-		node = Record.points.front().first;
-	else if (false == Record.points_created.empty())
-		node = Record.points_created.front();
-	else
-		node = Record.points_removed.front();
-	EditorSnapshot snap;
-	snap.action = EditorSnapshot::Action::RoadEdit;
-	snap.node_name = node->name();
-	snap.position = node->location();
-	snap.roads = std::move(Record);
-	m_history.push_back(std::move(snap));
-	g_redo.clear();
+	return {};
 }
 
-void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo)
+editor_road::record RoadTool::Restore(editor_road::record const &Record, bool const Undo)
 {
-	auto const &record{Snapshot.roads};
-	if (record.empty())
-		return;
-
 	// what the roads are like now is what the opposite operation brings back
-	EditorSnapshot current{Snapshot};
-	for (auto &[entryFirst, entrySecond] : current.roads.roads)
+	auto opposite{Record};
+	for (auto &[entryFirst, entrySecond] : opposite.roads)
 		entrySecond = entryFirst->definition();
-	for (auto &[entryFirst, entrySecond] : current.roads.junctions)
+	for (auto &[entryFirst, entrySecond] : opposite.junctions)
 		entrySecond = entryFirst->definition();
-	for (auto &[entryFirst, entrySecond] : current.roads.points)
+	for (auto &[entryFirst, entrySecond] : opposite.points)
 		entrySecond = entryFirst->definition();
-	Opposite.push_back(std::move(current));
 
 	// things are taken out before the rest is changed and put in after it, so nothing gets joined with what's on its way out
 	if (Undo)
 	{
-		editor_road::remove(record.roads_created);
-		editor_road::remove(record.junctions_created);
-		editor_road::remove(record.points_created);
+		editor_road::remove(Record.roads_created);
+		editor_road::remove(Record.junctions_created);
+		editor_road::remove(Record.points_created);
 	}
 	else
 	{
-		editor_road::remove(record.roads_removed);
-		editor_road::remove(record.junctions_removed);
-		editor_road::remove(record.points_removed);
+		editor_road::remove(Record.roads_removed);
+		editor_road::remove(Record.junctions_removed);
+		editor_road::remove(Record.points_removed);
 	}
-	// a change of what stands along the roads goes back the way it was made, with the lanes left alone
-	if (record.look_only)
-		editor_road::apply_look(record.roads);
+	// a change of what stands along the roads goes back the way it was made, with the lanes left alone but where the ways of the buses change
+	if (Record.look_only)
+		editor_road::apply_look(Record.roads);
 	else
-		editor_road::apply(record.roads);
-	editor_road::apply(record.junctions);
-	editor_road::apply(record.points);
+		editor_road::apply(Record.roads);
+	editor_road::apply(Record.junctions);
+	editor_road::apply(Record.points);
 	if (Undo)
 	{
-		editor_road::revive(record.roads_removed);
-		editor_road::revive(record.junctions_removed);
-		editor_road::revive(record.points_removed);
+		editor_road::revive(Record.roads_removed);
+		editor_road::revive(Record.junctions_removed);
+		editor_road::revive(Record.points_removed);
 	}
 	else
 	{
-		editor_road::revive(record.roads_created);
-		editor_road::revive(record.junctions_created);
-		editor_road::revive(record.points_created);
+		editor_road::revive(Record.roads_created);
+		editor_road::revive(Record.junctions_created);
+		editor_road::revive(Record.points_created);
 	}
 
-	auto &tool{m_roadtool};
-	road_cancel();
+	auto &tool{toolState};
+	cancel();
 	if (tool.selected != nullptr)
-		road_select(tool.selected->m_editorremoved ? nullptr : tool.selected);
+		selectRoad(tool.selected->m_editorremoved ? nullptr : tool.selected);
 	if (tool.junction != nullptr)
-		junction_select(tool.junction->m_editorremoved ? nullptr : tool.junction);
+		selectJunction(tool.junction->m_editorremoved ? nullptr : tool.junction);
 	if (tool.marker != nullptr && tool.marker->m_editorremoved)
 		tool.marker = nullptr;
 	tool.aimedkind = -1;
+	return opposite;
 }
 
 // what goes with a change of the type of a road: a dirt one is made uneven, a paved one even. The pieces the road tool lays next
 // also get a grade three times steeper and the radii of the vertical curves a third, a paved one goes back to the limits it had
-void editor_mode::road_surface_type_changed(road_node::state &State)
+void RoadTool::surfaceTypeChanged(road_node::state &State)
 {
 	auto const dirt{State.surfacetype == road_surface_type::dirt};
 	if (dirt && State.rough <= 0.f)
 		State.rough = 0.05f;
 	if (false == dirt)
 		State.rough = 0.f;
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (&State != &tool.settings)
 		return;
 	// the limits of a paved road are kept and given back as they were, so going to dirt and back doesn't change them
@@ -2592,7 +2646,7 @@ void editor_mode::road_surface_type_changed(road_node::state &State)
 }
 
 // how uneven a road is, shown for a dirt one or one made uneven. returns: true if that was changed
-bool editor_mode::render_road_unevenness(road_node::state &State) const
+bool RoadTool::renderUnevenness(road_node::state &State) const
 {
 	if (State.surfacetype != road_surface_type::dirt && State.rough <= 0.f)
 		return false;
@@ -2623,7 +2677,7 @@ bool editor_mode::render_road_unevenness(road_node::state &State) const
 
 // whether the image of the surface of a road or a junction is laid flat over the world, and turned by how much.
 // returns: true if that was changed
-bool editor_mode::render_texture_angle(std::optional<float> &Angle)
+bool RoadTool::renderTextureAngle(std::optional<float> &Angle)
 {
 	auto changed{false};
 	if (auto flat{Angle.has_value()}; ImGui::Checkbox(STR_C("Surface image laid over the world"), &flat))
@@ -2732,10 +2786,11 @@ road_barrier::entry fresh_barrier(road_node::state const &Road, bool const Left)
 
 // the barriers standing along the selected piece. they're changed apart from its layout: a change is made to that piece alone,
 // and it leaves the lanes as they are, so vehicles on the road don't stand in its way
-void editor_mode::render_road_barriers()
+void RoadTool::renderBarriers(bool const Bare)
 {
-	auto const &tool{m_roadtool};
-	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers")))
+	auto const &tool{toolState};
+	// Bare: inside the menu of the right click, which is the header already
+	if (tool.selected == nullptr || (false == Bare && false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers"))))
 		return;
 	auto const &road{tool.selected->definition()};
 	auto barriers{road.barriers};
@@ -2770,12 +2825,12 @@ void editor_mode::render_road_barriers()
 	}
 	item_tooltip("A steel rail on posts along the whole piece. Where the barriers of two pieces meet they're one barrier:\nit's led down into the ground only where it really ends, and it ends short of a junction");
 	if (changed)
-		road_barriers_apply(barriers);
+		barriersApply(barriers);
 }
 
-void editor_mode::road_barriers_apply(std::vector<road_barrier::entry> const &Barriers)
+void RoadTool::barriersApply(std::vector<road_barrier::entry> const &Barriers)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto *road{tool.selected};
 	if (road == nullptr)
 		return;
@@ -2793,23 +2848,23 @@ void editor_mode::road_barriers_apply(std::vector<road_barrier::entry> const &Ba
 	record.look_only = true;
 	record.roads.emplace_back(road, road->definition());
 	editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state>>{{road, state}});
-	push_road_snapshot(std::move(record));
+	history.push_road_snapshot(std::move(record));
 	tool.settings.barriers = road->definition().barriers;
 	tool.status = STR_C("Barriers changed, Ctrl+Z takes it back");
 }
 
 // a field of the material of a part of a road or of a junction. returns: true if the material was changed
-bool editor_mode::render_road_material(char const *Label, std::string &Value)
+bool RoadTool::renderMaterial(char const *Label, std::string &Value)
 {
 	ImGui::PushID(Label);
-	auto const picked{texture_field(STR_C(Label), 200.0f, Value, {STR_C("On the roads of this scenery:"), [this]() { return road_textures_used(); }, STR_C("No texture"), "none"})};
+	auto const picked{services.texture_field(STR_C(Label), 200.0f, Value, {STR_C("On the roads of this scenery:"), [this]() { return texturesUsed(); }, STR_C("No texture"), "none"})};
 	ImGui::PopID();
 	if (picked)
 		Value = lower_case(Value);
 	return picked;
 }
 
-std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
+std::vector<TextureUse> RoadTool::texturesUsed() const
 {
 	std::map<std::string, int, std::less<>> counted;
 	auto const count = [&](std::set<std::string> const &Names) {
@@ -2822,6 +2877,10 @@ std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
 		{
 			auto const &state{road->definition()};
 			count({state.surface, state.sides[0].material, state.sides[1].material, state.kerbmaterial, state.bankmaterial, state.median.material});
+			std::set<std::string> bridges;
+			for (auto const &bridge : state.bridges)
+				bridges.emplace(bridge.material);
+			count(bridges);
 		}
 	for (auto const *junction : simulation::Junctions.sequence())
 		if (junction != nullptr && false == junction->m_editorremoved)
@@ -2829,7 +2888,7 @@ std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
 			auto const &state{junction->definition()};
 			count({state.surface, state.side.material, state.kerbmaterial, state.bankmaterial, state.medianmaterial});
 		}
-	std::vector<texture_use> list;
+	std::vector<TextureUse> list;
 	for (auto const &[name, number] : counted)
 		list.emplace_back(null_handle, name, number, format(STR_P("On %d road or junction", "On %d roads or junctions", static_cast<long long>(number)), number));
 	std::ranges::stable_sort(list, [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
@@ -2992,9 +3051,9 @@ bool road_lanes_layout(road_node::state &State)
 
 // lanes of a piece at its end, where it can have other ones than at its start. Counts: of the ones going along the axis, and against it.
 // returns: true if the piece is to get another set of lanes
-bool editor_mode::render_road_end_lanes(road_node::state const &State, std::array<int, 2> &Counts)
+bool RoadTool::renderEndLanes(road_node::state const &State, std::array<int, 2> &Counts)
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	bool relaned{false};
 	// ticked it only shows the lanes of the end to be set; unticked it gives the end the lanes of the start
 	if (ImGui::Checkbox(STR_C("Other lanes at the end of the piece"), &tool.varied) && false == tool.varied && State.changing())
@@ -3020,9 +3079,9 @@ bool editor_mode::render_road_end_lanes(road_node::state const &State, std::arra
 }
 
 // lanes. a piece of a road which is there already can end with other lanes than it starts with
-bool editor_mode::render_road_lane_counts(road_node::state &State)
+bool RoadTool::renderLaneCounts(road_node::state &State)
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	auto const selecting{tool.tool == 0 && tool.selected != nullptr};
 	std::array<std::array<int, 2>, 2> counts{{{State.lanes_at(0, true), State.lanes_at(0, false)}, {State.lanes_at(1, true), State.lanes_at(1, false)}}};
 	bool relaned{false};
@@ -3034,7 +3093,7 @@ bool editor_mode::render_road_lane_counts(road_node::state &State)
 	if (ImGui::InputInt(selecting && tool.varied ? STR_C("Lanes against the axis, at the start") : STR_C("Lanes against the axis"), &counts[0][1]))
 		relaned = true;
 	item_tooltip("Lanes going back, from the end of the road to its start; drawn orange with Show lanes");
-	if (selecting && render_road_end_lanes(State, counts[1]))
+	if (selecting && renderEndLanes(State, counts[1]))
 		relaned = true;
 	// the traffic going along the axis gets on the piece at its start, the one going against it at its end
 	if (State.lanes_at(1, true) - State.lanes_at(0, true) > 2 || State.lanes_at(0, false) - State.lanes_at(1, false) > 2)
@@ -3053,7 +3112,7 @@ bool editor_mode::render_road_lane_counts(road_node::state &State)
 }
 
 // what the road is made of sets how tight it can be laid out, and a road made dirt gets the look of a field road
-bool editor_mode::render_road_surface_type(road_node::state &State)
+bool RoadTool::renderSurfaceType(road_node::state &State)
 {
 	bool changed{false};
 	std::array const surfacetypes{STR_C("paved"), STR_C("dirt")};
@@ -3071,7 +3130,7 @@ bool editor_mode::render_road_surface_type(road_node::state &State)
 				State.surface = road_surface::default_material(State.surfacetype);
 			if (State.surfacetype == dirt && State.markings == road_node::marking_colour::white)
 				State.markings = road_node::marking_colour::none;
-			road_surface_type_changed(State);
+			surfaceTypeChanged(State);
 			changed = true;
 		}
 	}
@@ -3082,12 +3141,12 @@ bool editor_mode::render_road_surface_type(road_node::state &State)
 	return changed;
 }
 
-bool editor_mode::render_road_surface(road_node::state &State)
+bool RoadTool::renderSurface(road_node::state &State)
 {
 	bool changed{false};
-	if (render_road_surface_type(State))
+	if (renderSurfaceType(State))
 		changed = true;
-	if (render_road_unevenness(State))
+	if (renderUnevenness(State))
 		changed = true;
 	std::array const colours{STR_C("no markings"), STR_C("white"), STR_C("orange")};
 	int colour{marking_choice(State.markings)};
@@ -3098,7 +3157,7 @@ bool editor_mode::render_road_surface(road_node::state &State)
 		changed = true;
 	}
 	item_tooltip("The colour of the lines painted along the road: its edges and between its lanes; no markings: none are painted");
-	if (render_road_material("Surface", State.surface))
+	if (renderMaterial("Surface", State.surface))
 		changed = true;
 	item_tooltip("The texture of the surface of the road");
 	if (number_field(STR_C("Texture length [m]"), State.texturelength, 0.5f, "%.2f"))
@@ -3107,13 +3166,13 @@ bool editor_mode::render_road_surface(road_node::state &State)
 		changed = true;
 	}
 	item_tooltip("How many metres of the surface one copy of the texture covers");
-	if (render_texture_angle(State.textureangle))
+	if (renderTextureAngle(State.textureangle))
 		changed = true;
 	return changed;
 }
 
 // what runs along a side of the road
-bool editor_mode::render_road_side(char const *Label, road_node::side_data &Data)
+bool RoadTool::renderSide(char const *Label, road_node::side_data &Data)
 {
 	bool changed{false};
 	std::array const sidetypes{STR_C("no side"), STR_C("shoulder"), STR_C("sidewalk")};
@@ -3137,7 +3196,7 @@ bool editor_mode::render_road_side(char const *Label, road_node::side_data &Data
 			changed = true;
 		}
 		item_tooltip("Width of the shoulder or of the sidewalk on this side, in metres (0.1 to 20 m)");
-		if (render_road_material("Material", Data.material))
+		if (renderMaterial("Material", Data.material))
 			changed = true;
 		item_tooltip("The texture of the shoulder or of the sidewalk; no texture: it isn't drawn");
 		if (Data.material.empty() || Data.material == "none")
@@ -3147,7 +3206,7 @@ bool editor_mode::render_road_side(char const *Label, road_node::side_data &Data
 	return changed;
 }
 
-bool editor_mode::render_road_kerbs(road_node::state &State)
+bool RoadTool::renderKerbs(road_node::state &State)
 {
 	bool changed{false};
 	if (ImGui::Checkbox(STR_C("Kerb on the left"), &State.kerbs[0]))
@@ -3161,7 +3220,7 @@ bool editor_mode::render_road_kerbs(road_node::state &State)
 	if (State.kerbs[0] || State.kerbs[1] || island)
 	{
 		ImGui::Indent();
-		if (render_road_material("Kerb material", State.kerbmaterial))
+		if (renderMaterial("Kerb material", State.kerbmaterial))
 			changed = true;
 		item_tooltip("The texture of the kerbs, those of an island too; no texture: the kerbs aren't drawn");
 		if ((State.kerbs[0] || State.kerbs[1]) && (State.kerbmaterial.empty() || State.kerbmaterial == "none"))
@@ -3187,16 +3246,16 @@ bool editor_mode::render_road_kerbs(road_node::state &State)
 }
 
 // leads the banks of the selected piece, or of the whole road, to the ground. returns: true if it was done
-bool editor_mode::render_road_bank_lead()
+bool RoadTool::renderBankLead()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	ImGui::SetNextItemWidth(120.0f);
 	if (ImGui::InputFloat(STR_C("Bank slope 1:n"), &tool.bankgrade, 0.25f, 0.5f, "%.2f"))
 		tool.bankgrade = std::clamp(tool.bankgrade, 0.25f, 10.0f);
 	item_tooltip("n: metres across for a metre of height; 1.5 is a usual embankment");
 	if (ImGui::Button(STR_C("Lead the banks to the ground")))
 	{
-		road_bank_to_ground();
+		bankToGround();
 		// the layout shown was replaced with what the road is like now
 		return true;
 	}
@@ -3207,7 +3266,7 @@ bool editor_mode::render_road_bank_lead()
 }
 
 // Changed: set if the layout was changed. returns: true if the banks were led to the ground, which takes the layout with it
-bool editor_mode::render_road_banks(road_node::state &State, bool &Changed)
+bool RoadTool::renderBanks(road_node::state &State, bool &Changed)
 {
 	auto const banksopen{ImGui::CollapsingHeader(STR_C("Banks to the ground##banks"))};
 	item_tooltip("Slopes from the edges of the road to the ground, set for each side or led there by the button inside");
@@ -3223,14 +3282,14 @@ bool editor_mode::render_road_banks(road_node::state &State, bool &Changed)
 			Changed = true;
 		ImGui::PopID();
 	}
-	if (render_road_material("Bank material", State.bankmaterial))
+	if (renderMaterial("Bank material", State.bankmaterial))
 		Changed = true;
 	item_tooltip("What a bank is covered with next to a sidewalk, a kerb or the bare edge of the road.\nA bank of a shoulder is covered with the material of the shoulder");
-	return m_roadtool.selected != nullptr && render_road_bank_lead();
+	return toolState.selected != nullptr && renderBankLead();
 }
 
 // the two directions kept apart
-bool editor_mode::render_road_median(road_node::state &State)
+bool RoadTool::renderMedian(road_node::state &State)
 {
 	auto medianopen{false};
 	if (State.forward > 0 && State.backward > 0)
@@ -3262,7 +3321,7 @@ bool editor_mode::render_road_median(road_node::state &State)
 	item_tooltip(apart);
 	if (State.median.type == road_node::median_type::island)
 	{
-		if (render_road_material("Island material", State.median.material))
+		if (renderMaterial("Island material", State.median.material))
 			changed = true;
 		item_tooltip("The island is as high as the kerbs; with a kerb material set it gets kerbs of its own");
 		char const *rounded{"Length of the rounded end of the island at that end of the piece; half of the width of the island makes it a half circle.\n"
@@ -3278,38 +3337,38 @@ bool editor_mode::render_road_median(road_node::state &State)
 }
 
 // draws controls for the layout of a road. returns: true if the layout was changed in a way which calls for the road to be made anew
-bool editor_mode::render_road_layout(road_node::state &State)
+bool RoadTool::renderLayout(road_node::state &State)
 {
 	bool changed{false};
 	ImGui::SeparatorText(STR_C("Lanes and traffic"));
-	if (render_road_lane_counts(State))
+	if (renderLaneCounts(State))
 		changed = true;
 	if (road_traffic_layout(State))
 		changed = true;
 
 	// appearance
 	ImGui::SeparatorText(STR_C("Surface and markings"));
-	if (render_road_surface(State))
+	if (renderSurface(State))
 		changed = true;
 	ImGui::SeparatorText(STR_C("Sides and kerbs"));
 	std::array const sidenames{STR_C("Left side"), STR_C("Right side")};
 	for (int side = 0; side < 2; ++side)
 	{
 		ImGui::PushID(side);
-		if (render_road_side(sidenames[side], State.sides[side]))
+		if (renderSide(sidenames[side], State.sides[side]))
 			changed = true;
 		ImGui::PopID();
 	}
 	// kerbs
-	if (render_road_kerbs(State))
+	if (renderKerbs(State))
 		changed = true;
 	if (road_shoulder_layout(State))
 		changed = true;
 
 	// banks leading to the ground
-	if (render_road_banks(State, changed))
+	if (renderBanks(State, changed))
 		return false;
-	if (render_road_median(State))
+	if (renderMedian(State))
 		changed = true;
 
 	// single lanes, and the rules for changing between them
@@ -3318,30 +3377,182 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	return changed;
 }
 
-void editor_mode::road_choose_tool(int const Tool)
+void RoadTool::ContextPress()
 {
-	auto &tool{m_roadtool};
+	auto &context{contextMenu};
+	auto const &io{ImGui::GetIO()};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	context.ground = camera + GfxRenderer->Mouse_Position();
+	context.armed = glm::distance(context.ground, camera) <= kReach;
+	context.pressed = std::chrono::steady_clock::now();
+	context.angle = services.camera_angle();
+	context.mouse = {io.MousePos.x, io.MousePos.y};
+}
+
+void RoadTool::ContextRelease()
+{
+	auto &context{contextMenu};
+	if (false == context.armed)
+		return;
+	context.armed = false;
+	// a click by the time and the turn of the camera alone, as the menu of the tracks
+	if (editor_context::IsClick({std::chrono::steady_clock::now() - context.pressed, glm::length(services.camera_angle() - context.angle), 0.0}))
+		context.pending = true;
+}
+
+void RoadTool::RenderContext()
+{
+	auto &tool{toolState};
+	auto &context{contextMenu};
+	// what the actions of the menu say is in the options of the tool, which can be closed: the status bar says it too
+	auto const report{[this, before = tool.status]() {
+		if (toolState.status != before)
+			services.ui()->set_status(toolState.status, false);
+	}};
+	if (context.pending)
+	{
+		context.pending = false;
+		if (tool.window && tool.tool == 0)
+		{
+			tool.mouse = context.ground;
+			if (auto *under{editor_road::nearest(context.ground, 1.5)}; under != nullptr)
+			{
+				tool.points.clear();
+				tool.marker = nullptr;
+				selectRoad(under);
+				selectJunction(nullptr);
+				ImGui::OpenPopup("##roadcontext");
+				ImGui::SetNextWindowPos(ImVec2(context.mouse.x, context.mouse.y));
+			}
+			else
+				tool.status = STR_C("No road here");
+		}
+	}
+	if (false == ImGui::BeginPopup("##roadcontext"))
+	{
+		report();
+		return;
+	}
+	auto *road{tool.selected};
+	if (road == nullptr || false == tool.window)
+	{
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+	std::string reason;
+	bool const editable{editor_road::can_edit(*road, &reason)};
+	auto const &layout{road->definition()};
+	ImGui::TextDisabled("%s  (%.1f m, %d + %d)", road->name().c_str(), layout.length(), layout.forward, layout.backward);
+	ImGui::Separator();
+	// the properties of the piece clicked, to be taken over by another one
+	if (ImGui::MenuItem(STR_C("Take the properties")))
+		copiedLayout = layout;
+	item_tooltip("Remembers the lanes, the surface, the kerbs and the rest of the layout of this piece, not its course nor its banks");
+	if (ImGui::MenuItem(STR_C("Paste the properties"), nullptr, false, editable && copiedLayout.has_value()))
+	{
+		tool.settings = road_layout::pasted(*copiedLayout, layout);
+		applySettings();
+		tool.varied = tool.settings.changing();
+	}
+	item_tooltip("Gives the piece clicked the remembered layout; when the changes go to the whole road, the rest of it gets what this changed in the piece");
+	ImGui::Separator();
+	// the sections of the layout, each on its own and as the road window has it
+	auto const section = [this, &tool](char const *Name, char const *Description, auto const &Draw) {
+		auto const open{ImGui::BeginMenu(Name)};
+		ui::rest_description(Description);
+		if (false == open)
+			return;
+		ImGui::Dummy(ImVec2(360.0f, 0.0f)); // the width the fields need
+		if (Draw(tool.settings))
+			applySettings();
+		ImGui::EndMenu();
+	};
+	section(STR_C("Surface"), STR_C("The material of the surface of the piece, its type, the texture and the markings."), [this](road_node::state &State) { return renderSurface(State); });
+	section(STR_C("Lanes"), STR_C("How many lanes the piece has in each direction, and the rules of the traffic on them."), [this](road_node::state &State) {
+		auto changed{renderLaneCounts(State)};
+		return road_traffic_layout(State) || changed;
+	});
+	section(STR_C("Sides, kerbs and banks"), STR_C("What lies beside the surface: the shoulders, the kerbs and the banks led to the ground."), [this](road_node::state &State) {
+		bool changed{false};
+		std::array const sidenames{STR_C("Left side"), STR_C("Right side")};
+		for (int side = 0; side < 2; ++side)
+		{
+			ImGui::PushID(side);
+			changed = renderSide(sidenames[side], State.sides[side]) || changed;
+			ImGui::PopID();
+		}
+		changed = renderKerbs(State) || changed;
+		changed = road_shoulder_layout(State) || changed;
+		// a bank led to the ground by its button is made on its own
+		return renderBanks(State, changed) ? false : changed;
+	});
+	auto const barriers{ImGui::BeginMenu(STR_C("Barriers"))};
+	ui::rest_description(STR_C("The safety barriers which stand along the piece."));
+	if (barriers)
+	{
+		ImGui::Dummy(ImVec2(360.0f, 0.0f));
+		renderBarriers(true);
+		ImGui::EndMenu();
+	}
+	ImGui::Separator();
+	if (ui::command_menu_item(editor_commands::command::roads_split, editable))
+	{
+		tool.mouse = context.ground; // update() has moved it to what's under the entry
+		Split();
+	}
+	if (ui::command_menu_item(editor_commands::command::roads_profile, true))
+		profileWindowOpen();
+	if (ImGui::MenuItem(STR_C("Terrain to the road")))
+		leadSelected(); // this road only, also with all the roads chosen in the window
+	item_tooltip("The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside");
+	if (ImGui::MenuItem(STR_C("Build from here")))
+	{
+		Choose(1);
+		tool.ring = false; // a road starts here, not a roundabout
+		clickStart(context.ground);
+	}
+	item_tooltip("Takes the build tool and starts a road at this spot, from the end of the road if it is the end that was clicked");
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Look at it")))
+	{
+		auto const &axis{layout.axis};
+		auto const middle{(axis.points[segment_data::point::start] + axis.points[segment_data::point::end]) * 0.5};
+		services.focus_sphere(middle, std::max(20.0, layout.length() * 0.6));
+	}
+	if (ImGui::MenuItem(STR_C("Copy the name"), nullptr, false, false == road->name().empty()))
+		ImGui::SetClipboardText(road->name().c_str());
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Delete"), "Del", false, editable))
+		Delete();
+	report();
+	ImGui::EndPopup();
+}
+
+void RoadTool::Choose(int const Tool)
+{
+	auto &tool{toolState};
 	if (Tool == tool.tool)
 		return;
 	tool.tool = Tool;
-	road_cancel();
+	cancel();
 	if (tool.tool != 0)
 	{
 		tool.junction = nullptr;
 		tool.points.clear();
 		tool.marker = nullptr;
 		// the fields for the names of materials show the layout for the roads to be built again
-		road_select(nullptr);
+		selectRoad(nullptr);
 	}
 }
 
 // what the build tool makes and how it leads it
-void editor_mode::render_road_build_options()
+void RoadTool::renderBuildOptions()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	ImGui::SeparatorText(STR_C("Building"));
 	if (ImGui::Checkbox(STR_C("Roundabout"), &tool.ring))
-		road_cancel();
+		cancel();
 	item_tooltip("A one-way road going around, with the lanes set below as the lanes along the axis.\nThen untick this and lead the roads out of its side, or into it");
 	if (tool.ring)
 	{
@@ -3350,7 +3561,7 @@ void editor_mode::render_road_build_options()
 		if (ImGui::InputFloat(STR_C("Radius [m]##ring"), &tool.ringradius, 1.0f, 5.0f, "%.1f"))
 			tool.ringradius = std::clamp(tool.ringradius, 8.0f, 200.0f);
 		item_tooltip("Radius of the middle of the road going around");
-		render_road_material("Island in the middle", tool.island);
+		renderMaterial("Island in the middle", tool.island);
 		item_tooltip("What the middle is covered with; it's raised on a kerb as high as the kerbs of the road.\nNo texture: the middle is left as it is");
 	}
 	else
@@ -3364,9 +3575,12 @@ void editor_mode::render_road_build_options()
 	if (tool.chain)
 	{
 		if (ImGui::Button(STR_C("Finish (Esc)")))
-			road_cancel();
+			cancel();
 		item_tooltip("Stops building the road here; the pieces built so far stay");
 	}
+	// what tells the drivers who goes first at the junctions the road makes
+	trafficControlChoice(tool.crossingcontrol);
+	item_tooltip("What the junctions made by the new roads get: nothing, the signs of who goes first, or the traffic lights with the stop lines");
 	// how the road is put on the ground
 	ImGui::Checkbox(STR_C("Follow the ground"), &tool.follow);
 	item_tooltip("On: the road is led over the ground between the clicked points, in pieces as short as the ground calls for,\nwith the profile rounded so the slope doesn't change abruptly.\nOff: the road goes straight from a point to the next one, like a ramp or a viaduct");
@@ -3382,19 +3596,19 @@ void editor_mode::render_road_build_options()
 		ImGui::SetNextItemWidth(120.0f);
 		if (ImGui::InputFloat(STR_C("Junction speed limit [km/h]"), &tool.crossingspeed, 5.0f, 10.0f, "%.0f"))
 			tool.crossingspeed = std::clamp(tool.crossingspeed, 5.0f, 200.0f);
-		item_tooltip("The speed limit the junctions made by the new roads get");
+		item_tooltip("The speed limit the junctions made by the new roads get.\nThe last 40 m of the roads attached to them get 30 km/h, unless their own limit is lower.\nA piece which gains or loses lanes can't be cut, it gets the limit all the way");
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
 	// what's set here is what the next pieces get
 	ImGui::Spacing();
-	render_road_layout(tool.settings);
+	renderLayout(tool.settings);
 }
 
-// the road tools and what the next pieces get, in the tool options window; the selection is drawn in the inspector by render_road_selection()
-void editor_mode::render_road_tool_options()
+// the road tools and what the next pieces get, in the tool options window; the selection is drawn in the inspector by RenderSelection()
+void RoadTool::render_options()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (std::string reason; false == editor_road::available(&reason))
 		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", STR(reason).c_str());
 
@@ -3402,7 +3616,7 @@ void editor_mode::render_road_tool_options()
 
 	if (tool.tool == 1)
 	{
-		render_road_build_options();
+		renderBuildOptions();
 	}
 	else if (tool.tool == 2)
 	{
@@ -3418,7 +3632,7 @@ void editor_mode::render_road_tool_options()
 		// what's set here is what the next points get
 		auto &placing{tool.placing[tool.placekind]};
 		placing.kind = point_kind(tool.placekind);
-		render_roadpoint_layout(placing, nullptr);
+		renderRoadpointLayout(placing, nullptr);
 	}
 	else
 	{
@@ -3434,25 +3648,25 @@ void editor_mode::render_road_tool_options()
 }
 
 // a level crossing or a traffic point picked
-void editor_mode::render_roadpoint_selection()
+void RoadTool::renderRoadpointSelection()
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	auto &point{*tool.marker};
 	auto state{point.definition()};
 	ImGui::Text("%s, %s", point.name().c_str(), point_label(state.kind));
-	if (render_roadpoint_layout(state, &point))
-		roadpoint_apply(point, state);
+	if (renderRoadpointLayout(state, &point))
+		roadpointApply(point, state);
 	if (ImGui::Button(STR_C("Delete (Del)")))
-		road_delete();
+		Delete();
 	item_tooltip("Deletes the selected level crossing or traffic point; Ctrl+Z brings it back");
 }
 
 // heights of the selected points: set outright, moved by a step, or taken from the ground
-void editor_mode::render_road_heights()
+void RoadTool::renderHeights()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	if (auto height{static_cast<float>(tool.points.front().y)}; number_field(STR_C("Height [m]"), height, 0.1f, "%.2f"))
-		road_point_heights(std::vector<double>(tool.points.size(), height));
+		pointHeights(std::vector<double>(tool.points.size(), height));
 	item_tooltip("Height of the axis of the road at the point; with several points selected all are put at this height.\nThe slopes of the pieces at the point are kept, so the road stays smooth");
 	std::vector<double> heights;
 	for (auto const &point : tool.points)
@@ -3474,61 +3688,61 @@ void editor_mode::render_road_heights()
 		// each point moves from where it is, so the shape of the road between them is kept
 		for (auto &entry : heights)
 			entry += (moved + raised) * tool.heightstep;
-		road_point_heights(heights);
+		pointHeights(heights);
 	}
 	if (ImGui::Button(STR_C("Put on the ground")))
 	{
 		// a point with nothing under it comes back with the height it has, and is left where it is
-		auto const ground{ground_heights(tool.points, true)};
+		auto const ground{services.ground_heights(tool.points, true)};
 		for (std::size_t index = 0; index < heights.size(); ++index)
 			if (ground[index] != tool.points[index].y)
 				heights[index] = ground[index] + tool.offset;
-		road_point_heights(heights);
+		pointHeights(heights);
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip(STR_C("Puts each point %.2f m over the ground under it; the height above the ground is set in the Build tool"), tool.offset);
 }
 
 // the road at the selected points. End: the end of the first piece at the first of them
-void editor_mode::render_road_point_shape(editor_road::piece_end const &End)
+void RoadTool::renderPointShape(editor_road::piece_end const &End)
 {
 	auto const &layout{End.road->definition()};
 	if (auto width{static_cast<float>(layout.width(End.atend ? 1 : 0) * layout.taper[End.atend ? 1 : 0])}; number_field(STR_C("Road width here [m]"), width, 0.25f, "%.2f"))
-		road_point_width(std::clamp(width, 1.0f, 100.0f));
+		pointWidth(std::clamp(width, 1.0f, 100.0f));
 	item_tooltip("Combined width of the lanes at this point; each lane takes its share of it.\nThe pieces on both sides get wider or narrower along their length to meet it.\nSelect several points to keep the width over the pieces between them");
-	render_road_heights();
+	renderHeights();
 	// the roll: shown as the first piece has it, in % of the width, positive toward the inside of the bend
 	auto const t0{End.atend ? 1.0 : 0.0};
 	auto const side{axis_bend(layout.axis, t0).second};
 	if (auto roll{static_cast<float>(std::tan(glm::radians(static_cast<double>(layout.axis.rolls[End.atend ? 1 : 0]))) * 100.0 * (side < 0 ? -1.0 : 1.0))}; number_field(STR_C("Roll [%]"), roll, 0.5f, "%.1f"))
-		road_point_roll(std::clamp(static_cast<double>(roll), -12.0, 12.0), false);
+		pointRoll(std::clamp(static_cast<double>(roll), -12.0, 12.0), false);
 	item_tooltip("How much the road leans across at the point, in % of its width: positive lowers the inside of the bend,\nnegative the outside; on a straight positive lowers the right side going the way the first piece there goes.\nThe pieces lean over from the roll at one of their ends to the one at the other; a junction stays level");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("By the bend")))
-		road_point_roll(0.0, true);
+		pointRoll(0.0, true);
 	item_tooltip("The roll the bend at each selected point calls for at the speed limit of the road (60 km/h where it has none):\nv² / 127 R less what the tyres hold, at least 2 % on a bend and at most 7 %; none on a straight");
 }
 
 // points where pieces meet or end picked
-void editor_mode::render_road_points_selection()
+void RoadTool::renderPointsSelection()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	// the road at the selected points
 	ImGui::Text(STR_C("Points selected: %d"), static_cast<int>(tool.points.size()));
 	gesture_rows({{"Shift+LMB", "adds a point, or takes it out"}, {editor_commands::key_text(editor_commands::command::roads_split), "on a selected piece: a point at the cursor"}});
 	ImGui::Checkbox(STR_C("Drag the points"), &tool.dragpoints);
 	if (auto const ends{editor_road::ends_at(tool.points.front())}; false == ends.empty())
-		render_road_point_shape(ends.front());
+		renderPointShape(ends.front());
 	if (ImGui::Button(tool.points.size() == 1 ? STR_C("Delete the point (Del)") : STR_C("Delete the points (Del)")))
-		road_points_delete();
+		pointsDelete();
 	item_tooltip("Takes the point out of the road: the pieces on its two sides become one piece,\n"
 	             "led from the far end of one to the far end of the other the way the road goes there.\n"
 	             "A point the road ends at takes the last piece of the road with it");
 }
 
-void editor_mode::render_junction_selection()
+void RoadTool::renderJunctionSelection()
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	auto &junction{*tool.junction};
 	if (junction.definition().arms.size() == 2)
 	{
@@ -3541,15 +3755,15 @@ void editor_mode::render_junction_selection()
 		ImGui::TextDisabled("%s", STR_C("The ways through follow the roads attached now"));
 		item_tooltip("Build tool, LMB on the junction: lead another road out of it");
 	}
-	render_junction_layout(junction);
+	renderJunctionLayout(junction);
 	if (ImGui::Button(STR_C("Delete (Del)")))
-		road_delete();
+		Delete();
 	item_tooltip("Deletes the selected junction; Ctrl+Z brings it back");
 }
 
-void editor_mode::render_road_piece_selection()
+void RoadTool::renderPieceSelection()
 {
-	auto &tool{m_roadtool};
+	auto &tool{toolState};
 	auto const &road{*tool.selected};
 	if (auto const &layout{road.definition()}; layout.changing())
 		ImGui::Text(STR_C("%s, %.1f m, lanes %d + %d to %d + %d"), road.name().c_str(), layout.length(), layout.lanes_at(0, true), layout.lanes_at(0, false), layout.lanes_at(1, true),
@@ -3557,7 +3771,7 @@ void editor_mode::render_road_piece_selection()
 	else
 		ImGui::Text(STR_C("%s, %.1f m, lanes %d + %d"), road.name().c_str(), layout.length(), layout.forward, layout.backward);
 	if (ImGui::Button(STR_C("Delete (Del)")))
-		road_delete();
+		Delete();
 	item_tooltip("Deletes the selected piece of the road; Ctrl+Z brings it back");
 	ImGui::SameLine();
 	ImGui::TextDisabled("%s", format(STR_C("%s: split at the cursor"), editor_commands::key_text(editor_commands::command::roads_split)).c_str());
@@ -3568,33 +3782,38 @@ void editor_mode::render_road_piece_selection()
 	key_tooltip("A road is a string of pieces. With this on a change of the layout is made to all of them,\nexcept for the lane change rules, which are always set for the selected piece alone.\nWith this off the selected piece alone is changed, and the road next to it is fitted to it:\nmade wider or narrower towards it, or given a stretch where the lanes change if their number differs.\nSplit a piece (%s) to get a piece of the length you need",
 	            editor_commands::command::roads_split);
 	ImGui::Separator();
-	if (tool.selected != nullptr && render_road_layout(tool.settings))
-		road_apply();
-	render_road_barriers();
+	if (tool.selected != nullptr && renderLayout(tool.settings))
+		applySettings();
+	// what's put up along the road, each kind under a header of its own
+	ImGui::SeparatorText(STR_C("Structures and equipment"));
+	renderSigns();
+	renderBusbays();
+	renderBarriers();
+	renderBridges();
 }
 
 // what the select tool of the roads picked, in the inspector
-void editor_mode::render_road_selection()
+void RoadTool::RenderSelection()
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	if (tool.tool != 0)
 		ImGui::TextDisabled("%s", STR_C("The Select tool shows the road picked in the view here"));
 	else if (tool.marker != nullptr)
-		render_roadpoint_selection();
+		renderRoadpointSelection();
 	else if (false == tool.points.empty())
-		render_road_points_selection();
+		renderPointsSelection();
 	else if (tool.junction != nullptr)
-		render_junction_selection();
+		renderJunctionSelection();
 	else if (tool.selected != nullptr)
-		render_road_piece_selection();
+		renderPieceSelection();
 	else
 		gesture_rows({{"LMB", "a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"}});
 }
 
 // what the road tools draw over the view
-struct editor_mode::road_overlay
+struct RoadTool::Overlay
 {
-	explicit road_overlay(editor_mode const &Editor) : editor{Editor} {}
+	explicit Overlay(RoadTool const &Editor) : editor{Editor} {}
 
 	// pieces of a line needed to draw a path: one for a straight, more the longer a bend is and the nearer it is
 	int pieces(segment_data const &Path, glm::dvec3 const &Location) const;
@@ -3634,15 +3853,15 @@ struct editor_mode::road_overlay
 	std::string picking_hint() const;
 	void draw_hint() const;
 
-	editor_mode const &editor;
-	road_tool const &tool{editor.m_roadtool};
+	RoadTool const &editor;
+	ToolState const &tool{editor.toolState};
 	road_screen_projection projection;
 	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	glm::dvec3 camera{Global.pCamera.Pos};
 	std::string hint;
 };
 
-int editor_mode::road_overlay::pieces(segment_data const &Path, glm::dvec3 const &Location) const
+int RoadTool::Overlay::pieces(segment_data const &Path, glm::dvec3 const &Location) const
 {
 	auto const locationDistance{glm::distance(Location, camera)};
 	auto const length{glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end])};
@@ -3654,7 +3873,7 @@ int editor_mode::road_overlay::pieces(segment_data const &Path, glm::dvec3 const
 	return std::clamp(static_cast<int>(length / step), 2, 12);
 }
 
-void editor_mode::road_overlay::drawpath(segment_data const &Path, ImU32 const Color, float const Thickness, int const Samples) const
+void RoadTool::Overlay::drawpath(segment_data const &Path, ImU32 const Color, float const Thickness, int const Samples) const
 {
 	auto previous{path_point(Path, 0.0)};
 	for (int i = 1; i <= Samples; ++i)
@@ -3665,7 +3884,7 @@ void editor_mode::road_overlay::drawpath(segment_data const &Path, ImU32 const C
 	}
 }
 
-void editor_mode::road_overlay::draw_road_lane(road_node const &Road, std::size_t const Slot, double const Distance) const
+void RoadTool::Overlay::draw_road_lane(road_node const &Road, std::size_t const Slot, double const Distance) const
 {
 	auto const against{static_cast<std::size_t>(Road.definition().backward)};
 	auto const lane{Slot / 2};
@@ -3688,23 +3907,36 @@ void editor_mode::road_overlay::draw_road_lane(road_node const &Road, std::size_
 	projection.line(drawlist, tip, middle - direction * 0.6 - across * 0.6, color, 2.0f);
 }
 
-void editor_mode::road_overlay::draw_road_lanes(road_node const &Road, double const Distance) const
+void RoadTool::Overlay::draw_road_lanes(road_node const &Road, double const Distance) const
 {
 	// a lane of a piece which gains or loses lanes is a path at each end of the piece; the ways between these are drawn below
 	auto const lanecount{Road.definition().lanes.size()};
+	auto const parts{Road.lane_parts()};
 	for (std::size_t slot = 0; slot < 2 * lanecount; ++slot)
 		draw_road_lane(Road, slot, Distance);
+	// everybody but the buses goes straight on along these
+	auto const against{static_cast<std::size_t>(Road.definition().backward)};
+	for (auto const &[lane, path] : parts)
+		drawpath(path, lane >= against ? kForwardColor : kBackwardColor, 2.0f, is_curved(path) ? pieces(path, Road.location()) : 1);
 	for (auto const *turn : Road.turns())
 	{
 		if (turn != nullptr && false == turn->m_paths.empty() && Distance < 300.0)
 			drawpath(turn->m_paths.front(), kTurnColor, 1.5f, 8);
 	}
-	// ways from the lanes at one end to the lanes at the other
+	// ways from the lanes at one end to the lanes at the other, or the ones of the buses through the bays
+	auto const buses{false == parts.empty()};
 	for (auto const &way : Road.ways())
-		drawpath(way, kWayColor, 1.5f, pieces(way, Road.location()));
+		drawpath(way, buses ? kBusColor : kWayColor, 1.5f, pieces(way, Road.location()));
+	if (false == buses || Distance > 300.0)
+		return;
+	for (auto const &way : Road.definition().bay_ways())
+	{
+		if (ImVec2 screen; projection.project(path_point(Road.definition().bay_path(way, 1), 0.5), screen))
+			drawlist->AddText(ImVec2(screen.x + 6.0f, screen.y - 8.0f), kBusColor, "BUS");
+	}
 }
 
-void editor_mode::road_overlay::draw_lanes()
+void RoadTool::Overlay::draw_lanes()
 {
 	projection.set_limit(road_screen_projection::kLaneVertexLimit);
 	for (auto const *road : simulation::Roads.sequence())
@@ -3729,7 +3961,7 @@ void editor_mode::road_overlay::draw_lanes()
 	projection.set_limit(road_screen_projection::kVertexLimit);
 }
 
-void editor_mode::road_overlay::drawroad(road_node::state const &State, ImU32 const Color) const
+void RoadTool::Overlay::drawroad(road_node::state const &State, ImU32 const Color) const
 {
 	auto const samples{is_curved(State.axis) || State.taper[0] != State.taper[1] ? pieces(State.axis, State.axis.points[segment_data::point::start]) : 1};
 	drawpath(State.axis, Color, 3.0f, samples);
@@ -3754,7 +3986,7 @@ void editor_mode::road_overlay::drawroad(road_node::state const &State, ImU32 co
 	}
 }
 
-void editor_mode::road_overlay::drawpoint(glm::dvec3 const &Point, ImU32 const Color, float const Radius, bool const Filled) const
+void RoadTool::Overlay::drawpoint(glm::dvec3 const &Point, ImU32 const Color, float const Radius, bool const Filled) const
 {
 	ImVec2 screen;
 	if (false == projection.room(drawlist) || false == projection.project(Point, screen) || projection.outside(screen, screen))
@@ -3765,7 +3997,7 @@ void editor_mode::road_overlay::drawpoint(glm::dvec3 const &Point, ImU32 const C
 		drawlist->AddCircle(screen, Radius, Color, 20, 3.0f);
 }
 
-void editor_mode::road_overlay::drawjunction(junction_node::state const &State, ImU32 const Color) const
+void RoadTool::Overlay::drawjunction(junction_node::state const &State, ImU32 const Color) const
 {
 	auto const outline{State.outline()};
 	for (std::size_t i = 0; i < outline.size(); ++i)
@@ -3774,7 +4006,7 @@ void editor_mode::road_overlay::drawjunction(junction_node::state const &State, 
 		drawpoint(arm.position, Color, 5.0f, true);
 }
 
-void editor_mode::road_overlay::drawring(glm::dvec3 const &Centre, double const Radius, ImU32 const Color) const
+void RoadTool::Overlay::drawring(glm::dvec3 const &Centre, double const Radius, ImU32 const Color) const
 {
 	int const segmentCount{24};
 	glm::dvec3 previous{Centre + glm::dvec3{Radius, 0.0, 0.0}};
@@ -3787,7 +4019,7 @@ void editor_mode::road_overlay::drawring(glm::dvec3 const &Centre, double const 
 	}
 }
 
-void editor_mode::road_overlay::drawlabel(glm::dvec3 const &Point, ImU32 const Color, char const *Text) const
+void RoadTool::Overlay::drawlabel(glm::dvec3 const &Point, ImU32 const Color, char const *Text) const
 {
 	ImVec2 screen;
 	if (false == projection.room(drawlist) || false == projection.project(Point, screen) || projection.outside(screen, screen))
@@ -3795,7 +4027,7 @@ void editor_mode::road_overlay::drawlabel(glm::dvec3 const &Point, ImU32 const C
 	drawlist->AddText(ImVec2(screen.x + 14.0f, screen.y - 8.0f), Color, Text);
 }
 
-void editor_mode::road_overlay::drawcrossing(roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color, bool const Labelled) const
+void RoadTool::Overlay::drawcrossing(roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color, bool const Labelled) const
 {
 	// the tracks within the circle are the ones it's closed for, the lines are where the vehicles stop
 	drawring(State.position, State.clearance, Color);
@@ -3815,7 +4047,7 @@ void editor_mode::road_overlay::drawcrossing(roadpoint_node::state const &State,
 		drawlabel(State.position, Color, closed ? STR_C("crossing, closed") : STR_C("crossing"));
 }
 
-void editor_mode::road_overlay::drawmarker(roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color) const
+void RoadTool::Overlay::drawmarker(roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color) const
 {
 	drawpoint(State.position, Color, 6.0f, true);
 	auto const labelled{glm::distance(State.position, camera) < 200.0};
@@ -3850,7 +4082,7 @@ void editor_mode::road_overlay::drawmarker(roadpoint_node::state const &State, r
 	}
 }
 
-ImU32 editor_mode::road_overlay::marker_color(roadpoint_node const &Point) const
+ImU32 RoadTool::Overlay::marker_color(roadpoint_node const &Point) const
 {
 	using enum roadpoint_node::kind_type;
 	if (&Point == tool.marker)
@@ -3868,7 +4100,7 @@ ImU32 editor_mode::road_overlay::marker_color(roadpoint_node const &Point) const
 	}
 }
 
-void editor_mode::road_overlay::draw_markers() const
+void RoadTool::Overlay::draw_markers() const
 {
 	for (auto const *point : simulation::Roadpoints.sequence())
 	{
@@ -3880,7 +4112,7 @@ void editor_mode::road_overlay::draw_markers() const
 	}
 }
 
-void editor_mode::road_overlay::draw_selection() const
+void RoadTool::Overlay::draw_selection() const
 {
 	if (tool.selected != nullptr && false == tool.selected->m_editorremoved)
 	{
@@ -3899,7 +4131,7 @@ void editor_mode::road_overlay::draw_selection() const
 	}
 }
 
-void editor_mode::road_overlay::draw_roundabout()
+void RoadTool::Overlay::draw_roundabout()
 {
 	// the road going around, as wide as its lanes
 	auto layout{tool.settings};
@@ -3913,7 +4145,7 @@ void editor_mode::road_overlay::draw_roundabout()
 	hint = STR_C("LMB: put a roundabout here");
 }
 
-char const *editor_mode::road_overlay::building_hint() const
+char const *RoadTool::Overlay::building_hint() const
 {
 	if (tool.branchroad != nullptr)
 		return STR_C("LMB: lead the road out to the cursor, with a junction where it leaves   Esc: give up");
@@ -3922,7 +4154,7 @@ char const *editor_mode::road_overlay::building_hint() const
 	return STR_C("LMB: build up to the cursor   Ctrl: straight ahead   Alt: a gentle arc, not straightened   Esc: finish   Ctrl+Z: undo the last piece");
 }
 
-void editor_mode::road_overlay::draw_building()
+void RoadTool::Overlay::draw_building()
 {
 	auto const &plan{tool.plan};
 	drawpoint(tool.point, kPreviewColor, 6.0f, true);
@@ -3950,7 +4182,7 @@ void editor_mode::road_overlay::draw_building()
 	hint += building_hint();
 }
 
-void editor_mode::road_overlay::draw_starting()
+void RoadTool::Overlay::draw_starting()
 {
 	auto const end{editor_road::find_end(tool.mouse, kSnapRadius)};
 	if (end.valid())
@@ -3970,7 +4202,7 @@ void editor_mode::road_overlay::draw_starting()
 	}
 }
 
-void editor_mode::road_overlay::draw_placing()
+void RoadTool::Overlay::draw_placing()
 {
 	if (tool.hastarget)
 	{
@@ -3995,7 +4227,7 @@ void editor_mode::road_overlay::draw_placing()
 	}
 }
 
-void editor_mode::road_overlay::draw_dragging() const
+void RoadTool::Overlay::draw_dragging() const
 {
 	auto const target{drag_target(tool.dragfrom, tool.mouse)};
 	if (glm::distance(target, tool.dragfrom) >= kDragMinimum)
@@ -4007,9 +4239,9 @@ void editor_mode::road_overlay::draw_dragging() const
 	}
 }
 
-void editor_mode::road_overlay::draw_lifting() const
+void RoadTool::Overlay::draw_lifting() const
 {
-	auto const offset{editor.road_lift_offset()};
+	auto const offset{editor.liftOffset()};
 	ImU32 const lifted{IM_COL32(255, 210, 60, 255)};
 	for (auto const &point : tool.points)
 	{
@@ -4024,7 +4256,7 @@ void editor_mode::road_overlay::draw_lifting() const
 	drawlist->AddText(ImVec2(mouse.x + 18.0f, mouse.y - 2.0f), lifted, label.data());
 }
 
-std::string editor_mode::road_overlay::picking_hint() const
+std::string RoadTool::Overlay::picking_hint() const
 {
 	if (tool.lifting)
 		return STR_C("Drag up or down: the height of the selected points   Ctrl: finer   let go: set");
@@ -4045,7 +4277,7 @@ std::string editor_mode::road_overlay::picking_hint() const
 	return tool.dragpoints ? STR_C("LMB: select a piece, a junction, a point (white dot) or a marker; drag a point to move it") : STR_C("LMB: select a piece, a junction, a point (white dot) or a marker");
 }
 
-void editor_mode::road_overlay::draw_picking()
+void RoadTool::Overlay::draw_picking()
 {
 	// points where the pieces meet or end, to pick from
 	for (auto const *road : simulation::Roads.sequence())
@@ -4067,7 +4299,7 @@ void editor_mode::road_overlay::draw_picking()
 	hint = picking_hint();
 }
 
-void editor_mode::road_overlay::draw_hint() const
+void RoadTool::Overlay::draw_hint() const
 {
 	// shown above the place the track tools put their hints at
 	ImVec2 const position{editor_ui::view_min().x + 12.0f, editor_ui::view_max().y - 56.0f};
@@ -4076,13 +4308,13 @@ void editor_mode::road_overlay::draw_hint() const
 	drawlist->AddText(position, IM_COL32(255, 255, 255, 230), hint.c_str());
 }
 
-void editor_mode::draw_road_overlay() const
+void RoadTool::draw_overlay() const
 {
-	auto const &tool{m_roadtool};
+	auto const &tool{toolState};
 	if (false == tool.lanes && false == tool.window)
 		return;
 
-	road_overlay overlay{*this};
+	Overlay overlay{*this};
 	if (tool.lanes)
 		overlay.draw_lanes();
 	if (false == tool.window)

@@ -118,6 +118,7 @@ if (WITH_FSR AND NOT WITH_VULKAN)
 endif()
 option(WITH_PYTHON "Python 3.14 embedded scripting" ON)
 option(WITH_UART "Compile with libserialport" ON)
+option(WITH_HARDWARE_PROTOCOL_V2 "Compile with MaSzyna Hardware Protocol v2 (UART v2)" ON)
 option(WITH_LUA "Compile with lua scripting support" ON)
 option(WITH_WASM "WebAssembly script screens (wasmscreen:, wasmdestinationsign:), run by the WAMR interpreter in ref/wamr" ON)
 # no openxr runtime of a headset runs on macOS
@@ -197,8 +198,17 @@ set(SOURCES
 "world/RailLayer.cpp"
 "world/TrackUneven.cpp"
 "world/TrackBuckle.cpp"
+"world/TrackJoints.cpp"
 "world/Road.cpp"
 "world/RoadBarrier.cpp"
+"world/RoadBusBay.cpp"
+"world/RoadBusService.cpp"
+"world/RoadBusStop.cpp"
+"world/RoadBridge.cpp"
+"world/JunctionSignals.cpp"
+"world/JunctionFurniture.cpp"
+"world/JunctionLightsModel.cpp"
+"world/JunctionWays.cpp"
 "world/RoadRough.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"
@@ -253,12 +263,15 @@ set(SOURCES
 "world/animals.cpp"
 "world/sparrows.cpp"
 "world/ravens.cpp"
+"world/fireworks.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
 # the parts of a model the editor shows moving
 "model/partposes.cpp"
 "vehicle/Button.cpp"
 "vehicle/Camera.cpp"
+"vehicle/ai/banking.cpp"
+"vehicle/ai/changevehicle.cpp"
 "vehicle/ai/consist.cpp"
 "vehicle/ai/controls.cpp"
 "vehicle/ai/doors.cpp"
@@ -279,6 +292,7 @@ set(SOURCES
 "vehicle/dynamic/consist.cpp"
 "vehicle/dynamic/flankzones.cpp"
 "vehicle/dynamic/roadzones.cpp"
+"vehicle/dynamic/trackwalk.cpp"
 "vehicle/dynamic/roadcontacts.cpp"
 "vehicle/dynamic/bufferstop.cpp"
 "world/bufferstops.cpp"
@@ -303,6 +317,8 @@ set(SOURCES
 "model/eu07m/eu07m_load.cpp"
 "application/export_btf_standalone.cpp"
 "application/nodebank_previews_standalone.cpp"
+"application/offscreen_standalone.cpp"
+"application/vehicle_minis_standalone.cpp"
 "world/Event.cpp"
 "world/EvLaunch.cpp"
 "utilities/Float3d.cpp"
@@ -323,8 +339,10 @@ set(SOURCES
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"
 "model/ResourceManager.cpp"
+"world/roadturn.cpp"
 "world/Segment.cpp"
 "environment/sky.cpp"
+"environment/celestialbody.cpp"
 "environment/sun.cpp"
 "environment/stars.cpp"
 "environment/starcatalog.cpp"
@@ -345,6 +363,9 @@ set(SOURCES
 "world/Spring.cpp"
 "rendering/frustum.cpp"
 "application/uilayer.cpp"
+"application/uipanel.cpp"
+"application/uibackdrop.cpp"
+"application/soundmenu.cpp"
 "application/uistyle.cpp"
 "rendering/openglmatrixstack.cpp"
 "environment/moon.cpp"
@@ -378,11 +399,13 @@ set(SOURCES
 "simulation/simulationtime.cpp"
 "simulation/memoryreport.cpp"
 "simulation/scenerychunks.cpp"
+"simulation/tileinstances.cpp"
 "simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
 "simulation/signals.cpp"
 "simulation/regionrelease.cpp"
+"simulation/regiontrack.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
 "simulation/simulationsnapshotdriver.cpp"
 "scene/sceneeditor.cpp"
@@ -391,6 +414,8 @@ set(SOURCES
 "application/drivermode.cpp"
 "simulation/renderposes.cpp"
 "application/consistviews.cpp"
+"application/drivinglesson.cpp"
+"application/drivinglessonoverlay.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
 "application/timetablecardview.cpp"
@@ -415,22 +440,29 @@ set(SOURCES
 "editor/editorZielsko.cpp"
 "editor/editorTreeGenX.cpp"
 "editor/editorPlaces.cpp"
+"editor/editorFieldPhotos.cpp"
 "editor/editorRoadGrade.cpp"
 "editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
 "editor/editorCrossing.cpp"
 "editor/editorStructure.cpp"
+"editor/editorRoadSign.cpp"
 "editor/editorRailData.cpp"
 "editor/editorRailDesign.cpp"
 "editor/editorGeoData.cpp"
 "editor/editorGeoLines.cpp"
+"editor/editorWaterPlan.cpp"
+"editor/editorBridgePlan.cpp"
 "editor/editorRailSource.cpp"
 "editor/editorRoadData.cpp"
+"editor/editorRoadNetwork.cpp"
+"editor/editorMapCatalogue.cpp"
 "editor/editorPowerData.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
 "editor/editorAlignmentStore.cpp"
 "editor/editorSwitchStore.cpp"
+"editor/editorFillPlants.cpp"
 "editor/editorFillStore.cpp"
 "editor/editorSwitchCurve.cpp"
 "editor/editorArcReading.cpp"
@@ -450,6 +482,9 @@ set(SOURCES
 "editor/editorTerrainStreamerCells.cpp"
 "editor/editorScatter.cpp"
 "editor/editorTrackBed.cpp"
+"editor/editorVerge.cpp"
+"editor/editorVergeMemory.cpp"
+"editor/editorVergeStore.cpp"
 "editor/editorOrthophoto.cpp"
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
@@ -478,6 +513,8 @@ set(SOURCES
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
 "application/editormodenmt.cpp"
+"application/editormodetrackfit.cpp"
+"application/editormodedownloadarea.cpp"
 "application/editormodegradeline.cpp"
 "application/editormodeswitchslide.cpp"
 "application/editormodeswitchdesign.cpp"
@@ -486,8 +523,20 @@ set(SOURCES
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
 "application/editormoderoadprofile.cpp"
+"application/editormoderoadbusbays.cpp"
+"application/editormoderoadbridges.cpp"
+"application/editormoderoadsigns.cpp"
+"application/editormoderoadselftest.cpp"
 "application/editormoderoadstructures.cpp"
 "application/editormodegoto.cpp"
+"application/editormodephotos.cpp"
+"application/editormodeverge.cpp"
+"application/editormodevergeground.cpp"
+"application/editormodevergeplants.cpp"
+"application/editormodegeotools.cpp"
+"application/editormodebridges.cpp"
+"application/editormodefrommap.cpp"
+"application/editormoderoadsfrommap.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
 "application/editormodegauge.cpp"
@@ -512,12 +561,14 @@ set(SOURCES
 "application/editormodefields.cpp"
 "application/editormodetrackbed_cut.cpp"
 "application/editormodeterrainchunks.cpp"
+"application/editormodeterraintools.cpp"
 "application/editormodegrasspath.cpp"
 "application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
 "application/editormodecatenaryconversion.cpp"
 "application/editormodepower.cpp"
+"application/editormodehooks.cpp"
 "application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"
@@ -535,6 +586,17 @@ set(SOURCES
 "application/scriptedinput.cpp"
 "application/diagnosticchannel.cpp"
 "application/diagnosticserver.cpp"
+"application/lanaddresses.cpp"
+"application/phonepanel.cpp"
+"application/screensnapshot.cpp"
+"application/screenislands.cpp"
+"application/phonepage.cpp"
+"application/phoneserver.cpp"
+"application/phonecrypto.cpp"
+"ref/tweetnacl/tweetnacl.c"
+"application/timetablesnapshot.cpp"
+"application/timetablecardjson.cpp"
+"ref/qrcodegen/qrcodegen.cpp"
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"
@@ -542,6 +604,8 @@ set(SOURCES
 "application/editoruipanels.cpp"
 "application/scenarioloadermode.cpp"
 "application/scenarioloaderuilayer.cpp"
+"application/loadingscene.cpp"
+"application/loadingthread.cpp"
 "scene/scenenodegroups.cpp"
 "scene/scenelayers.cpp"
 "scene/scenelayerssave.cpp"
@@ -550,6 +614,8 @@ set(SOURCES
 "scene/scenerychunks.cpp"
 "simulation/simulationenvironment.cpp"
 "simulation/simulationstateserializer.cpp"
+"world/worldloadreaders.cpp"
+"world/worldloadscenario.cpp"
 "rendering/precipitation.cpp"
 "scripting/pythonscreenviewer.cpp"
 "utilities/dictionary.cpp"
@@ -606,6 +672,7 @@ set(SOURCES
 "rendering/common/snowwakeview.cpp"
 "rendering/common/watersurroundings.cpp"
 "rendering/common/texturealpha.cpp"
+"rendering/common/blockcompression.cpp"
 "rendering/common/terrainmaterials.cpp"
 "rendering/common/fargrass.cpp"
 "rendering/common/grassfield.cpp"
@@ -615,6 +682,7 @@ set(SOURCES
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
 "rendering/common/vrview.cpp"
+"rendering/common/vehiclemini.cpp"
 "rendering/common/fieldinsects.cpp"
 "scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
@@ -624,6 +692,22 @@ set(SOURCES
 "rendering/common/freecameramotion.cpp"
 "rendering/common/drivercrashguard.cpp"
 "rendering/common/screenreflections.cpp"
+"rendering/common/celestial.cpp"
+"rendering/common/cursorpoint.cpp"
+"rendering/common/debugpanels.cpp"
+"rendering/common/drawdistance.cpp"
+"rendering/common/glassweather.cpp"
+"rendering/common/lightblock.cpp"
+"rendering/common/materialparams.cpp"
+"rendering/common/modeltextures.cpp"
+"rendering/common/overlaylines.cpp"
+"rendering/common/passcamera.cpp"
+"rendering/common/passprojection.cpp"
+"rendering/common/precipitationcone.cpp"
+"rendering/common/sceneblock.cpp"
+"rendering/common/smokebillboards.cpp"
+"rendering/common/suncascades.cpp"
+"rendering/common/cascadevehicles.cpp"
 "gl/buffer.cpp"
 "gl/fence.cpp"
 "gl/pbo.cpp"
@@ -644,6 +728,8 @@ set(SOURCES
 "stb/stb_image.c"
 
 "launcher/launchermode.cpp"
+"launcher/saved_games.cpp"
+"launcher/scenery_link.cpp"
 "launcher/scenery_list.cpp"
 "launcher/launcheruilayer.cpp"
 "launcher/vehicle_picker.cpp"
@@ -682,6 +768,28 @@ if (WITH_UART)
 	set(SOURCES ${SOURCES} "utilities/uart.cpp")
 endif()
 
+if (WITH_HARDWARE_PROTOCOL_V2 OR WITH_ZMQ)
+	# shared TrainState registry, used both by the hardware protocol and by the zmq interface
+	set(SOURCES ${SOURCES} "hardware/registry/state_registry.cpp")
+endif()
+
+if (WITH_HARDWARE_PROTOCOL_V2)
+	set(DEFINITIONS ${DEFINITIONS} "WITH_HARDWARE_PROTOCOL_V2")
+	set(SOURCES ${SOURCES}
+		"hardware/hardware_manager.cpp"
+		"hardware/diagnostics/hardware_diagnostics.cpp"
+		"hardware/protocol/protocol_codec.cpp"
+		"hardware/protocol/protocol_defs.cpp"
+		"hardware/protocol/protocol_session.cpp"
+		"hardware/registry/command_registry.cpp"
+		"hardware/registry/hardware_symbol_registry.cpp"
+		"hardware/subscriptions/subscription_manager.cpp")
+	if (WITH_UART)
+		# the serial transport is the only one which needs libserialport
+		set(SOURCES ${SOURCES} "hardware/transport/serial_transport.cpp")
+	endif()
+endif()
+
 if (WITH_ZMQ)
 	set(DEFINITIONS ${DEFINITIONS} "WITH_ZMQ")
 	set(SOURCES ${SOURCES} "input/zmq_input.cpp")
@@ -717,6 +825,7 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46geometrybank.cpp"
             "rendering/opengl46/opengl46light.cpp"
             "rendering/opengl46/opengl46skydome.cpp"
+            "rendering/opengl46/opengl46loading.cpp"
             "rendering/opengl46/opengl46sky.cpp"
             "rendering/opengl46/opengl46weather.cpp"
             "rendering/opengl46/opengl46exposure.cpp"
@@ -735,9 +844,28 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46water.cpp"
             "rendering/opengl46/opengl46terrain.cpp"
             "rendering/opengl46/opengl46grass.cpp"
+            "rendering/opengl46/opengl46fireworks.cpp"
+            "rendering/opengl46/opengl46highlight.cpp"
             "rendering/opengl46/opengl46snow.cpp"
             "rendering/opengl46/opengl46backend.cpp"
-            "rendering/opengl46/opengl46renderer.cpp")
+            "rendering/opengl46/opengl46renderer.cpp"
+            "rendering/opengl46/opengl46targets.cpp"
+            "rendering/opengl46/opengl46frame.cpp"
+            "rendering/opengl46/opengl46colourpass.cpp"
+            "rendering/opengl46/opengl46shadows.cpp"
+            "rendering/opengl46/opengl46lamps.cpp"
+            "rendering/opengl46/opengl46effects.cpp"
+            "rendering/opengl46/opengl46walkers.cpp"
+            "rendering/opengl46/opengl46indirect.cpp"
+            "rendering/opengl46/opengl46scenerecord.cpp"
+            "rendering/opengl46/opengl46postfx.cpp"
+            "rendering/opengl46/opengl46geometry.cpp"
+            "rendering/opengl46/opengl46materials.cpp"
+            "rendering/opengl46/opengl46textureprefetch.cpp"
+            "rendering/opengl46/opengl46picking.cpp"
+            "rendering/opengl46/opengl46preview.cpp"
+            "rendering/opengl46/opengl46debug.cpp"
+            "rendering/opengl46/opengl46imgui.cpp")
 		set(DEFINITIONS ${DEFINITIONS} "WITH_OPENGL_MODERN")
 endif()
 
@@ -771,6 +899,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14passes.cpp"
 		"rendering/vulkan14/vulkan14texture.cpp"
 		"rendering/vulkan14/vulkan14imgui.cpp"
+		"rendering/vulkan14/vulkan14loading.cpp"
 		"rendering/vulkan14/vulkan14renderer.cpp"
 		"rendering/vulkan14/vulkan14geometry.cpp"
 		"rendering/vulkan14/vulkan14scene.cpp"
@@ -789,6 +918,8 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14snow.cpp"
 		"rendering/vulkan14/vulkan14terrain.cpp"
 		"rendering/vulkan14/vulkan14grass.cpp"
+		"rendering/vulkan14/vulkan14fireworks.cpp"
+		"rendering/vulkan14/vulkan14highlight.cpp"
 		"rendering/vulkan14/vulkan14particles.cpp"
 		"rendering/vulkan14/vulkan14water.cpp"
 		"rendering/vulkan14/vulkan14debug.cpp"
@@ -1045,6 +1176,12 @@ set(GLM_INCLUDE_DIR ${GLM_INCLUDE_DIR} "${DEPS_DIR}/glm/")
 configure_file(${CMAKE_SOURCE_DIR}/eu07.rc.in
                ${CMAKE_BINARY_DIR}/eu07.rc @ONLY)
 
+# the resource of a program or library shipped beside the game: the product and the version of the game, which the code
+# signing requires in every file it signs (docs/code-signing.md), and the icon, if any
+function(eu07_tool_resource OUTPUT TOOL_FILETYPE TOOL_DESCRIPTION TOOL_ICON)
+	configure_file("${CMAKE_SOURCE_DIR}/eu07_tool.rc.in" "${OUTPUT}" @ONLY)
+endfunction()
+
 if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
     set(SOURCES ${SOURCES} ${CMAKE_BINARY_DIR}/eu07.rc)
     set(SOURCES ${SOURCES} eu07.ico)
@@ -1063,8 +1200,11 @@ set(CORE_SOURCES
 "application/modelview.cpp"
 "utilities/fileassociation.cpp"
 "audio/soundvariants.cpp"
+"audio/outputchoice.cpp"
+"utilities/inifile.cpp"
 "world/TrackBlendWeigh.cpp"
 "world/TrackBedJoint.cpp"
+"world/RailJoints.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
@@ -1108,6 +1248,7 @@ set(CORE_SOURCES
 "physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
+"physics/components/trainpower.cpp"
 "physics/components/wheelsetadhesion.cpp"
 "physics/components/wipers.cpp"
 "physics/couplerphysics.cpp"
@@ -1168,8 +1309,16 @@ set(CORE_SOURCES
 "simulation/simulationtestrules.cpp"
 # which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
 "simulation/includedsbt.cpp"
+"simulation/simulationautosave.cpp"
 "simulation/simulationsnapshot.cpp"
+"simulation/simulationsnapshotcab.cpp"
+"simulation/simulationsnapshotlist.cpp"
+"simulation/simulationsnapshotmodel.cpp"
 "simulation/simulationsnapshotmover.cpp"
+"simulation/simulationsnapshotplace.cpp"
+"simulation/simulationsnapshotscenario.cpp"
+"simulation/simulationsnapshotweather.cpp"
+"simulation/simulationsnapshotwriter.cpp"
 "vehicle/aipower.cpp"
 "vehicle/carfollowing.cpp"
 "vehicle/crossingyield.cpp"
@@ -1182,10 +1331,14 @@ set(CORE_SOURCES
 "vehicle/fieldshunting.cpp"
 "vehicle/gaugewrap.cpp"
 "vehicle/drivingaid.cpp"
+"vehicle/banking.cpp"
 "vehicle/brakingcurve.cpp"
 "vehicle/signalpassing.cpp"
+"vehicle/signalscope.cpp"
+"vehicle/powerlesssection.cpp"
 "vehicle/brakereleaser.cpp"
 "vehicle/handover.cpp"
+"vehicle/universalpositions.cpp"
 "vehicle/uphillstart.cpp"
 "vehicle/timebrakevalve.cpp"
 "vehicle/crew.cpp"
@@ -1214,10 +1367,14 @@ set(CORE_SOURCES
 "world/powerline_reader.cpp"
 "world/powerline_line.cpp"
 "world/powerline_model.cpp"
+"world/powerline_lattice.cpp"
+"world/powerline_run.cpp"
 "world/powerline_fit.cpp"
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
+"world/RoadPointReading.cpp"
+"world/NodeEntries.cpp"
 "world/EtcsBalise.cpp"
 # the movement authority the track side of the ETCS makes of the route ahead, which the unit tests check
 "vehicle/etcsroute.cpp"
@@ -1228,6 +1385,7 @@ set(CORE_SOURCES
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
+"simulation/scenariovalues.cpp"
 # and its cache files: the header, the name table, the directory of tiles and the tile blocks
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
@@ -1245,6 +1403,8 @@ set(CORE_SOURCES
 # and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates
 "world/worldsourceprefab.cpp"
 "world/worldsourceprefabrecords.cpp"
+# and the budget categories of its models and prefabs (grass, bushes, trees, ...), told from their names where it holds none
+"world/budgetcategory.cpp"
 # and the records of its statements, fields typed by a schema of each type, and their first types: the events and the memory cells
 "world/worldsourcerecord.cpp"
 "world/worldsourceevents.cpp"
@@ -1252,6 +1412,8 @@ set(CORE_SOURCES
 # and the records of the tracks, the spans of the catenary and its power sources, with the reading of a track the loader shares
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
+# and the reading of a sweep, which the loader and the check of its records share
+"world/SweepReading.cpp"
 "world/RailProfileFile.cpp"
 # and the records of the entries of the catenary, compared by its reader of the suspensions, which the game shares
 "world/worldsourcecatenary.cpp"
@@ -1260,6 +1422,18 @@ set(CORE_SOURCES
 "world/worldsourcescenery.cpp"
 # and the signals, whose loader reads them with the same fields
 "world/worldsourcesignal.cpp"
+# and their values read by the loader, apart so that eu07-package, which uses the types alone, doesn't link the loader
+"world/worldsourcescenerysources.cpp"
+# the load of a scenario of version 8 straight from its records into the objects, the text way shared by type
+"world/worldload.cpp"
+# the fields of the records of the tracks, the catenary and the isolated circuits read into what the game's readers read of their text
+"world/worldloadtracks.cpp"
+# and the events, memory cells, event launchers and sounds read from their records, made as their text is
+"world/worldloadlogic.cpp"
+# the names of the model instances nothing refers to, which the packages put into the surroundings
+"world/unreferrednames.cpp"
+# the state of the models of the logic the streaming makes later or lets go of, kept for them by their names
+"simulation/keptmodels.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
@@ -1268,9 +1442,12 @@ set(CORE_SOURCES
 "world/worldsourceeditor.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
+# and the reach of the cells of its catenary, written beside the index, for a load which streams the surroundings
+"world/tractionreach.cpp"
 "utilities/wholefile.cpp"
 # the files the last load of a scenario opened, opened ahead of its next load (file.openahead)
 "utilities/filesopenedahead.cpp"
+"utilities/simpleshading.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"
 "model/eu07m/eu07m_build.cpp"
@@ -1280,6 +1457,8 @@ set(CORE_SOURCES
 "model/eu07m/eu07m_geometry.cpp"
 # the static geometry of the scenery in the compact layout of EU07M, welded
 "rendering/compactmesh.cpp"
+# the simplified levels of the meshes of the models (gfx.models.simplify)
+"rendering/meshlevels.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
 # and those blocks put onto a curved body whole, with the sections of the plane of the scenery (world.planet)
@@ -1312,6 +1491,8 @@ set(CORE_SOURCES
 "${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+# the simplifier of the levels of the models (rendering/meshlevels.cpp)
+"${DEPS_DIR}/meshoptimizer/src/simplifier.cpp"
 )
 # the parts of each model of a vehicle which has its own (the main circuit of a diesel-electric, physics/components/st43/
 # and so on): a directory of its own, picked up on its own, so that a new model touches no list another one is in
@@ -1334,7 +1515,35 @@ set_target_properties(eu07_core PROPERTIES
 	FOLDER "libraries")
 
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
+
+# the script of TweetNaCl goes into the page of the phone view (application/phonepage.cpp), in pieces short enough for
+# string literals
+set(EU07_NACL_SCRIPT "${CMAKE_SOURCE_DIR}/ref/tweetnacl/nacl-fast.min.js")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EU07_NACL_SCRIPT}")
+file(READ "${EU07_NACL_SCRIPT}" nacl_text)
+string(LENGTH "${nacl_text}" nacl_length)
+set(nacl_pieces "")
+set(nacl_at 0)
+while(nacl_at LESS nacl_length)
+	string(SUBSTRING "${nacl_text}" ${nacl_at} 8000 nacl_piece)
+	string(APPEND nacl_pieces "    std::string_view{R\"naclj(${nacl_piece})naclj\"},\n")
+	math(EXPR nacl_at "${nacl_at} + 8000")
+endwhile()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/naclscript.h" CONTENT "// made from ref/tweetnacl/nacl-fast.min.js
+#pragma once
+
+#include <array>
+#include <string_view>
+
+inline constexpr std::array naclScript{
+@nacl_pieces@};
+" @ONLY)
+target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(${PROJECT_NAME} eu07_core)
+if (WIN32)
+	# the context of opengl the thread of the loading screen draws with (rendering/opengl46/opengl46loading.cpp)
+	target_link_libraries(${PROJECT_NAME} opengl32)
+endif()
 if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
 	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}")
@@ -1430,8 +1639,10 @@ set(EU07_THIRD_PARTY_SOURCES
 	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
 	"${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp" "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
 	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
-	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp" "${DEPS_DIR}/meshoptimizer/src/simplifier.cpp"
 	"${CMAKE_SOURCE_DIR}/stb/stb_image.c"
+	"${CMAKE_SOURCE_DIR}/ref/qrcodegen/qrcodegen.cpp"
+	"${CMAKE_SOURCE_DIR}/ref/tweetnacl/tweetnacl.c"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_demo.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_opengl3.cpp" "${CMAKE_SOURCE_DIR}/imgui/ImGuizmo.cpp")
@@ -1448,8 +1659,9 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 		target_precompile_headers(eu07_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
 		set_source_files_properties("/glad/src/glad.c" "ref/zstd/zstd.c" "stb/stb_image.c"
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
+			"ref/qrcodegen/qrcodegen.cpp" "ref/tweetnacl/tweetnacl.c"
 			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
-			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"
+			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp" "ref/meshoptimizer/src/simplifier.cpp"
 			PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
 	endif()
 endif()
@@ -1596,7 +1808,7 @@ find_package(ASIO REQUIRED)
 target_link_libraries(eu07_settings INTERFACE asio::asio)
 
 if (WIN32)
-	target_link_libraries(eu07_settings INTERFACE ws2_32)
+	target_link_libraries(eu07_settings INTERFACE ws2_32 iphlpapi)
 endif()
 
 # http client of the editor, for the orthophoto, the terrain model and the topo map of geoportal.gov.pl: WinHTTP on Windows,
@@ -1830,7 +2042,7 @@ endif()
 # eu07_starter, the starter of the simulator: checks the processor and the libraries before the start, explains the failures
 # of the start the system reports with a bare error code, and writes the crash dumps of the simulator from outside of it
 if (MSVC)
-	file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/eu07_starter.rc" CONTENT "IDI_ICON1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"\n" @ONLY)
+	eu07_tool_resource("${CMAKE_BINARY_DIR}/eu07_starter.rc" 0x1L "MaSzyna - starter of the simulator" "IDI_ICON1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"")
 	add_executable(eu07_starter WIN32 "starter/eu07_starter.cpp" "utilities/crashdump_writer.cpp" "${CMAKE_BINARY_DIR}/eu07_starter.rc")
 	target_include_directories(eu07_starter PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_compile_definitions(eu07_starter PRIVATE UNICODE _UNICODE "EU07_SIMULATOR_EXE=\"$<TARGET_FILE_NAME:${PROJECT_NAME}>\"")
@@ -1851,7 +2063,8 @@ endif()
 # eu07_wer.dll, the runtime exception helper module of Windows Error Reporting: writes the crash report of a fail fast, which
 # ends the simulator past its own handler (utilities/crashdump_wer.h). beside the executable, where the simulator looks for it
 if (MSVC AND WITHDUMPGEN)
-	add_library(eu07_wer SHARED "utilities/crashdump_wer.cpp" "utilities/crashdump_writer.cpp" "utilities/crashdump_format.cpp")
+	eu07_tool_resource("${CMAKE_BINARY_DIR}/eu07_wer.rc" 0x2L "MaSzyna - crash report helper" "")
+	add_library(eu07_wer SHARED "utilities/crashdump_wer.cpp" "utilities/crashdump_writer.cpp" "utilities/crashdump_format.cpp" "${CMAKE_BINARY_DIR}/eu07_wer.rc")
 	target_include_directories(eu07_wer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_compile_definitions(eu07_wer PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 	# WER loads it into its own process, where no Visual C++ runtime of the game's folder is looked for
@@ -1919,6 +2132,11 @@ add_library(eu07_package_tool STATIC
 	"application/uistyle.cpp"
 	"tools/package/packagelook.cpp"
 	"tools/package/packagetexts.cpp"
+	"tools/package/packagenames.cpp"
+	"tools/package/packagescript.cpp"
+	"tools/package/packagescripthelp.cpp"
+	"tools/package/packagescriptshown.cpp"
+	"tools/package/packagescriptview.cpp"
 	"tools/package/packagestructureview.cpp"
 	"tools/package/packageui.cpp"
 	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run
@@ -1952,7 +2170,7 @@ if (EU07_BUILD_PACKAGE_TOOL)
 	set(EU07_PACKAGE_SOURCES "tools/package/main.cpp" "tools/package/enginestubs.cpp" "tools/package/packagesettings.cpp" "editor/editorSettings.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp")
 	if (MSVC)
 		# the icon of the program and of the files .eu07 it opens; GLFW gives its windows the icon of this name
-		file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/eu07_package.rc" CONTENT "GLFW_ICON ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"\n" @ONLY)
+		eu07_tool_resource("${CMAKE_BINARY_DIR}/eu07_package.rc" 0x1L "MaSzyna - viewer and editor of the world files" "GLFW_ICON ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"")
 		list(APPEND EU07_PACKAGE_SOURCES "${CMAKE_BINARY_DIR}/eu07_package.rc")
 	endif()
 	# a program of the window (no console opens with it from the explorer), whose commands write to the console it was started from

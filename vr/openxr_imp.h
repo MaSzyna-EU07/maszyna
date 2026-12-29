@@ -49,7 +49,7 @@ public:
     glm::ivec2 get_target_size() override;
     glm::mat3 WindowView(float Aspect) override;
     void begin_frame() override;
-    bool Running() const override { return running; }
+    bool Running() const override { return progress.running; }
     void submit(eye_e, unsigned int Framebuffer) override;
     std::uint64_t VulkanTarget(eye_e Eye) override;
     std::vector<TModel3d *> get_render_models() override;
@@ -101,7 +101,8 @@ private:
     template <class Function> Function load(char const *Name) const;
     bool createInstance();
     bool createActions();
-    void suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Bindings) const;
+    // the buttons of the controllers of Profile; where they point, where they're held and their vibration are added to each
+    void suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Buttons) const;
     // the session on the graphics api of Binding, the spaces and the images of the eyes, in the first of Formats the runtime has
     bool startSession(void const *Binding, std::vector<std::int64_t> const &Formats);
     bool createSwapchain(eye_state &Eye, std::int64_t Format) const;
@@ -127,23 +128,47 @@ private:
     bool acquireImage(eye_state &Eye) const;
     std::unique_ptr<TModel3d> createHiddenArea(eye_e Eye);
 
+    // what the runtime of the headset offers
+    struct extension_set {
+        [[maybe_unused]] bool opengl{false}; // read only where the game is built with opengl
+        bool vulkan{false};
+        bool visibilityMask{false};
+        bool handTracking{false};
+        bool handSource{false};
+        PFN_xrLocateHandJointsEXT locateHandJoints{nullptr};
+    };
+    struct session_progress {
+        bool running{false};
+        bool frameBegun{false};
+        bool viewsLocated{false};
+    };
+    struct action_set {
+        XrActionSet set{XR_NULL_HANDLE};
+        XrAction primary{XR_NULL_HANDLE};
+        XrAction secondary{XR_NULL_HANDLE};
+        XrAction aim{XR_NULL_HANDLE};
+        XrAction grip{XR_NULL_HANDLE};
+        XrAction squeeze{XR_NULL_HANDLE};
+        XrAction trigger{XR_NULL_HANDLE};
+        XrAction buzz{XR_NULL_HANDLE};
+    };
+    // the hand which points, and what its button does now
+    struct active_pointer {
+        std::size_t hand{1};
+        bool primary{true};
+        user_command command{user_command::none};
+    };
+
     XrInstance instance{XR_NULL_HANDLE};
     XrSystemId system{XR_NULL_SYSTEM_ID};
     XrSession session{XR_NULL_HANDLE};
     XrSpace world{XR_NULL_HANDLE}; // where the headset was at the start (or was centred to), standing or sitting
     XrSpace head{XR_NULL_HANDLE};
-    bool openglEnabled{false};
-    bool vulkanEnabled{false};
-    bool visibilityMask{false};
-    bool handTracking{false};
-    bool handSource{false};
-    PFN_xrLocateHandJointsEXT locateHandJoints{nullptr};
+    extension_set offered;
     bool usesVulkan{false};
     glm::ivec2 targetSize{0};
 
-    bool running{false};
-    bool frameBegun{false};
-    bool viewsLocated{false};
+    session_progress progress;
     XrFrameState frame{XR_TYPE_FRAME_STATE};
     std::array<XrView, 2> views{};
     glm::mat4 headPose{1.f};
@@ -152,19 +177,10 @@ private:
     std::chrono::steady_clock::time_point windowShown{std::chrono::steady_clock::now()};
     std::array<eye_state, 2> eyes;
 
-    XrActionSet actionSet{XR_NULL_HANDLE};
-    XrAction primaryAction{XR_NULL_HANDLE};
-    XrAction secondaryAction{XR_NULL_HANDLE};
-    XrAction aimAction{XR_NULL_HANDLE};
-    XrAction gripAction{XR_NULL_HANDLE};
-    XrAction squeezeAction{XR_NULL_HANDLE};
-    XrAction triggerAction{XR_NULL_HANDLE};
-    XrAction buzzAction{XR_NULL_HANDLE};
+    action_set actions;
     std::array<controller, 2> controllers; // the left and the right one
     cab_hands cabHands;
-    std::size_t activeHand{1};
-    bool activePrimary{true};
-    user_command activeCommand{user_command::none};
+    active_pointer pointing;
 
     static bool const registered;
 };

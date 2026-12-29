@@ -9,8 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "utilities/Timer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/winheaders.h"
+
+#include <algorithm>
+#include <utility>
 
 namespace Timer {
 
@@ -27,6 +30,7 @@ struct clock_state {
 	double render{0.0};
 	double sound{0.0};
 	std::uint64_t count{0}; // the counter of the system at the frame
+	double leftout{0.0}; // the real time since then which doesn't count, see leave_out()
 	// the frame rate, updated once per second
 	double fps{0.0};
 	double fpstime{0.0};
@@ -68,14 +72,14 @@ double GetRenderTime() {
 }
 
 double GetDeltaTime()
-{ // czas symulacji (stoi gdy pauza)
+{ // time of the simulation (stands still during a pause)
 	if (clocks().overridedelta != -1.0f)
 		return clocks().overridedelta;
     return clocks().delta;
 }
 
 double GetDeltaRenderTime()
-{ // czas renderowania (do poruszania się)
+{ // time of the rendering (for moving around)
     return clocks().renderdelta;
 }
 
@@ -132,7 +136,7 @@ void UpdateTimers(bool pause)
 	state.count = (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec;
 	fr = 1000000000;
 #endif
-    state.renderdelta = double(state.count - oldCount) / double(fr);
+    state.renderdelta = std::max(0.0, double(state.count - oldCount) / double(fr) - std::exchange(state.leftout, 0.0));
     auto const fixedstep{fixed_step()};
     if (fixedstep > 0.0)
     {
@@ -154,7 +158,7 @@ void UpdateTimers(bool pause)
 			state.simulation += GetDeltaTime();
     }
     else
-        state.delta = 0.0; // wszystko stoi, bo czas nie płynie
+        state.delta = 0.0; // everything stands still, as the time doesn't pass
 
     oldCount = state.count;
     // Keep track of the time lapse and frame count
@@ -165,7 +169,7 @@ void UpdateTimers(bool pause)
 #elif _WIN32
     double fTime = ::GetTickCount() * 0.001f; // Get current time in seconds
 #endif
-    ++state.frames; // licznik ramek
+    ++state.frames; // counter of frames
     // update the frame rate once per second
     if (fTime - state.fpstime > 1.0f)
     {
@@ -191,7 +195,12 @@ double GetSinceUpdate()
 	now = static_cast<std::uint64_t>(ts.tv_sec) * 1000000000 + static_cast<std::uint64_t>(ts.tv_nsec);
 	frequency = 1000000000;
 #endif
-	return (now > framecount ? static_cast<double>(now - framecount) / static_cast<double>(frequency) : 0.0);
+	return (now > framecount ? std::max(0.0, static_cast<double>(now - framecount) / static_cast<double>(frequency) - clocks().leftout) : 0.0);
+}
+
+void leave_out(double const Seconds)
+{
+	clocks().leftout += std::max(0.0, Seconds);
 }
 
 }; // namespace timer

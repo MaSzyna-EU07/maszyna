@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <array>
 #include <format>
 #include <algorithm>
 #include <cctype>
@@ -53,6 +54,7 @@ template <typename Type_> void parse(std::string_view const Text, Type_ &Out)
 
 const std::string origin_prefix{"ortho_origin@"};
 const std::string sheets_prefix{"nmt_sheets@"};
+const std::string photos_prefix{"photo_folder@"}; // a line for each folder
 const std::string catenary_prefix{"catenary_file@"};
 const std::string offset_prefix{"nmt_offset@"};
 
@@ -204,6 +206,26 @@ std::optional<editorSettings::nmt_sheets> readSheets(std::string_view const Valu
 	return sheets;
 }
 
+// kind;source;set;density;spacing;clearance
+void readPool(std::map<std::string, editorSettings::vegetation_pool, std::less<>> &Pools, std::string_view Value)
+{
+	std::array<std::string, 6> fields;
+	for (auto &field : fields)
+	{
+		auto const separator{Value.find(';')};
+		field = Value.substr(0, separator);
+		Value = separator == std::string_view::npos ? std::string_view{} : Value.substr(separator + 1);
+	}
+	if (fields[5].empty())
+		return;
+	auto &pool{Pools[decoded(fields[0])]};
+	parse(fields[1], pool.source);
+	parse(fields[2], pool.set);
+	parse(fields[3], pool.density);
+	parse(fields[4], pool.spacing);
+	parse(fields[5], pool.clearance);
+}
+
 // visible;opacity;address;layers;title;terms
 std::optional<editorSettings::wms_layer> readLayer(std::string_view const Value)
 {
@@ -316,6 +338,12 @@ bool editorSettings::readTools(std::string_view const Key, std::string const &Va
 		m_terrain_buried_ask = (Value == "1");
 	else if (Key == "track_tools_all")
 		m_track_tools_more = (Value == "1");
+	else if (Key == "turn_step")
+	{
+		auto step{m_turn_step};
+		parse(Value, step);
+		turn_step(step);
+	}
 	else if (Key == "terrain_while_laying")
 		m_terrain_while_laying = (Value == "1");
 	else if (Key == "catenary_view")
@@ -351,6 +379,11 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 {
 	if (Key.starts_with("terrain_brush_"))
 		readBrush(m_terrain_brushes, Key, Value);
+	else if (Key.starts_with(photos_prefix))
+	{
+		if (auto &folders{m_photo_folders[Key]}; std::ranges::find(folders, decoded(Value)) == folders.end())
+			folders.push_back(decoded(Value));
+	}
 	else if (Key.starts_with(sheets_prefix))
 	{
 		if (auto const sheets{readSheets(Value)})
@@ -370,6 +403,10 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 		if (auto const layer{readLayer(Value)})
 			m_wms_layers.push_back(*layer);
 	}
+	else if (Key == "vegetation_pool")
+		readPool(m_vegetation_pools, Value);
+	else if (Key == "verge_recipe")
+		m_verge_recipes.push_back(decoded(Value));
 	else if (Key.starts_with(origin_prefix))
 	{
 		if (auto const origin{readOrigin(Value)})
@@ -380,6 +417,11 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 		if (auto const offset{readOffset(Value)})
 			m_terrain_model_offsets[Key] = *offset;
 	}
+}
+
+void editorSettings::turn_step(float const Degrees)
+{
+	m_turn_step = std::clamp(Degrees, 0.0f, 180.0f);
 }
 
 bool editorSettings::load()
@@ -414,6 +456,7 @@ void editorSettings::writeTools(std::ostream &Stream) const
 	Stream << "terrain_offer " << (m_terrain_offer ? 1 : 0) << "\n";
 	Stream << "terrain_buried_ask " << (m_terrain_buried_ask ? 1 : 0) << "\n";
 	Stream << "track_tools_all " << (m_track_tools_more ? 1 : 0) << "\n";
+	Stream << "turn_step " << m_turn_step << "\n";
 	if (false == m_catenary_view.empty())
 		Stream << "catenary_view " << m_catenary_view << "\n";
 	Stream << "nmt_shallower " << m_nmt_shallower << "\n";
@@ -428,6 +471,10 @@ void editorSettings::writeTopView(std::ostream &Stream) const
 	Stream << "context_card " << (m_context_card ? 1 : 0) << "\n";
 	Stream << std::format("top_rails {:x}\n", m_top_rails & 0xffffffu);
 	Stream << "laying_heights " << heightsName(m_heights) << "\n";
+	for (auto const &[kind, pool] : m_vegetation_pools)
+		Stream << "vegetation_pool " << encoded(kind) << ";" << pool.source << ";" << pool.set << ";" << pool.density << ";" << pool.spacing << ";" << pool.clearance << "\n";
+	for (auto const &recipe : m_verge_recipes)
+		Stream << "verge_recipe " << encoded(recipe) << "\n";
 	for (auto const &layer : m_wms_layers)
 		Stream << "wms_layer " << (layer.visible ? 1 : 0) << ";" << layer.opacity << ";" << encoded(layer.url) << ";" << encoded(layer.layers) << ";" << encoded(layer.title) << ";" << encoded(layer.terms) << "\n";
 }
@@ -439,6 +486,9 @@ void editorSettings::writeSceneries(std::ostream &Stream) const
 		Stream << scenery << " " << origin.first << ";" << origin.second << "\n";
 	for (auto const &[scenery, offset] : m_terrain_model_offsets)
 		Stream << scenery << " " << offset.first << ";" << (offset.second ? 1 : 0) << "\n";
+	for (auto const &[scenery, folders] : m_photo_folders)
+		for (auto const &folder : folders)
+			Stream << scenery << " " << encoded(folder) << "\n";
 	for (auto const &[scenery, sheet] : m_sheets)
 	{
 		auto folder = sheet.folder;
@@ -512,6 +562,17 @@ void editorSettings::terrain_model_offset(std::string const &Scenery, double Off
 		m_terrain_model_offsets.erase(scenery_key(offset_prefix, Scenery));
 	else
 		m_terrain_model_offsets[scenery_key(offset_prefix, Scenery)] = {Offset, Fitted};
+}
+
+std::vector<std::string> editorSettings::photo_folders(std::string const &Scenery) const
+{
+	auto const found{m_photo_folders.find(scenery_key(photos_prefix, Scenery))};
+	return found == m_photo_folders.end() ? std::vector<std::string>{} : found->second;
+}
+
+void editorSettings::photo_folders(std::string const &Scenery, std::vector<std::string> Folders)
+{
+	m_photo_folders[scenery_key(photos_prefix, Scenery)] = std::move(Folders);
 }
 
 editorSettings::nmt_sheets editorSettings::sheets(std::string const &Scenery) const

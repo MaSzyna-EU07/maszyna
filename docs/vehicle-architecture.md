@@ -305,6 +305,7 @@ they share are in `components/internal.h`, which only they include.
 |---|---|
 | `body.cpp` | construction, the forces on the body, the movement along the track, adhesion, sand, the step (`ComputeTotalForce`, `ComputeMovement`) |
 | `traction.cpp` | the traction motors and their forces for each kind of drive, the relays, the fuses, the dynamic brake |
+| `trainpower.cpp` | the most power of a train of units in multiple (`TrainPmax`), shared out over its vehicles |
 | `controllers.cpp` | the master and the secondary controllers, the camshaft, the integrated controller, the speed control |
 | `electrics.cpp` | the batteries, the main switch, the pantographs, the converter, heating, lights, the genset |
 | `pneumatics.cpp` | the brake controls, the pipes, the valves, the compressor, the spring brake |
@@ -333,7 +334,7 @@ flowchart TB
     subgraph aidir["vehicle/ai/  (TController, Driver.h)"]
         adrv["driver.cpp, orders.cpp<br/>construction, Update, orders"]
         aroute["routescan.cpp, speedtable.cpp, speedpos.cpp,<br/>obstacles.cpp, situation.cpp<br/>the speed table, the signals, the obstacles"]
-        acontrol["speed.cpp, force.cpp, controls.cpp,<br/>engine.cpp, doors.cpp, consist.cpp<br/>target speed, controllers, brakes, doors, consist"]
+        acontrol["speed.cpp, force.cpp, controls.cpp,<br/>engine.cpp, doors.cpp, consist.cpp, changevehicle.cpp<br/>target speed, controllers, brakes, doors, consist"]
         alog["physicslog.cpp"]
     end
 
@@ -344,7 +345,7 @@ flowchart TB
     end
 
     subgraph small["vehicle/*.h, *.cpp: modules testable without the scene"]
-        sai["for the AI: brakesetting, brakecharge, brakereleaser,<br/>brakingcurve, uphillstart, aipower, aiwire,<br/>signalpassing, timetableservice, handover,<br/>driverorders, fieldshunting"]
+        sai["for the AI: brakesetting, brakecharge, brakereleaser,<br/>brakingcurve, uphillstart, aipower, aiwire,<br/>signalpassing, timetableservice, handover, universalpositions,<br/>driverorders, fieldshunting"]
         scab["for the cab: horn, linebreaker, holdcoillever,<br/>enginestart, mainctrlact, compartmentlightsswitch,<br/>gaugescale, gaugewrap, gaugepositions,<br/>gaugeduplicates, universaldrag, drivingaid"]
         sdyn["for the vehicle in the scene: derailmotion, doorwings,<br/>mirrors, lightsprogrammer, pulleemode, smoke,<br/>odometer, driverfigure, cameraviews"]
         sother["crew, crewchange, blackbox,<br/>Camera, Gauge, Button, AirCoupler"]

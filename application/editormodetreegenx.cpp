@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "editor/editorIncludeInfo.hpp"
@@ -248,11 +249,16 @@ void editor_mode::treegenx_save_mixes()
 	m_treegenx_status = file.good() ? std::string{STR_C("The mixes are kept beside the terrain")} : std::string{STR_C("The mixes can't be written")};
 }
 
+glm::dvec2 editor_mode::treegenx_centre() const
+{
+	return m_treegenx_centre.value_or(glm::dvec2{Camera.Pos.x, Camera.Pos.z});
+}
+
 bool editor_mode::treegenx_in_scope(glm::dvec2 const &At) const
 {
 	auto const &settings{m_treegenx};
 	if (settings.scope == 0)
-		return glm::distance(At, glm::dvec2{Camera.Pos.x, Camera.Pos.z}) <= settings.radius;
+		return glm::distance(At, treegenx_centre()) <= settings.radius;
 	if (settings.scope == 2)
 		return m_treegenx_outline.size() >= 3 && geometry::point_in_polygon(m_treegenx_outline, At);
 	return true;
@@ -270,8 +276,29 @@ std::vector<glm::dvec2> editor_mode::treegenx_survey_points() const
 	return points;
 }
 
+void editor_mode::treegenx_survey_take()
+{
+	if (false == m_treegenx_asked || m_treegenx_survey.running())
+		return;
+	m_treegenx_asked = false;
+	m_treegenx_forest = m_treegenx_survey.result();
+}
+
+void editor_mode::treegenx_plant_area()
+{
+	if (m_treegenx.forest_data)
+		treegenx_survey_start(true);
+	else
+		treegenx_plant();
+}
+
 void editor_mode::treegenx_survey_start(bool const PlantAfter)
 {
+	treegenx_survey_take();
+	// the services take minutes, the camera may be elsewhere once they've answered
+	m_treegenx_centre.reset();
+	if (PlantAfter)
+		m_treegenx_centre = treegenx_centre();
 	// the trees of the area first: only their cells are asked. For Plant they're kept for the planting, which then needn't read the
 	// files again
 	m_treegenx_kept.reset();
@@ -280,10 +307,12 @@ void editor_mode::treegenx_survey_start(bool const PlantAfter)
 	if (points.empty())
 	{
 		m_treegenx_kept.reset();
+		m_treegenx_centre.reset();
 		m_treegenx_status = STR_C("No tree of the data in the area: read the trees of the area first");
 		return;
 	}
 	m_treegenx_plant_after = PlantAfter;
+	m_treegenx_asked = true;
 	treegenx_data::forest_map known{m_treegenx_forest.size() > 0 ? m_treegenx_forest : treegenx_data::forest_map{std::max(25.0, static_cast<double>(m_treegenx.survey_step))}};
 	m_treegenx_survey.start(treegenx_folder() + "forest.txt", std::move(points), std::move(known));
 	m_treegenx_status.clear();
@@ -384,7 +413,7 @@ void renderMixTable(Entries &entries, std::vector<std::string> const &ids, std::
 std::uint64_t tracksPrint(track_points const &Points)
 {
 	std::uint64_t print{0};
-	for (auto const &bucket : Points.buckets | std::views::values)
+	for (auto const &bucket : Points.all() | std::views::values)
 	{
 		for (auto const &point : bucket)
 			print += std::hash<double>{}(point.x) * 31U + std::hash<double>{}(point.z);
@@ -433,7 +462,7 @@ editor_mode::treegenx_sieve_key editor_mode::treegenx_key(double const East0, do
 	treegenx_sieve_key key{.scope = settings.scope, .radius = settings.radius, .lowest = settings.lowest, .farthest = settings.farthest, .east0 = East0, .north0 = North0};
 	key.tracks = Tracks;
 	if (settings.scope == 0)
-		key.centre = {Camera.Pos.x, Camera.Pos.z};
+		key.centre = treegenx_centre();
 	if (settings.scope == 2)
 		key.outline = m_treegenx_outline;
 	return key;
@@ -751,7 +780,7 @@ void editor_mode::treegenx_plant(std::optional<treegenx_read> *const Kept)
 
 bool editor_mode::treegenx_takes_click() const
 {
-	return m_treegenx_open && (m_treegenx.brush || m_treegenx_outlining);
+	return m_treegenx_open && (m_treegenx.brush.on || m_treegenx_outlining);
 }
 
 void editor_mode::treegenx_click(bool const Shift)
@@ -777,9 +806,9 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 {
 	treegenx_load();
 	auto const &settings{m_treegenx};
-	auto const radius{std::max(0.5, static_cast<double>(settings.brush_radius))};
+	auto const radius{std::max(0.5, static_cast<double>(settings.brush.radius))};
 	auto const area{std::numbers::pi * radius * radius};
-	auto const count{std::clamp(static_cast<int>(area * settings.brush_density / 100.0 + 0.5), 1, 400)};
+	auto const count{std::clamp(static_cast<int>(area * settings.brush.density / 100.0 + 0.5), 1, 400)};
 	++m_treegenx_dabs;
 	trees::random draw{static_cast<std::uint64_t>(seed_of(glm::dvec2{At.x, At.z}) ^ (m_treegenx_dabs * 0x9e3779b9U)), 0x64616273ULL};
 	// spread over the circle, no two nearer than 1.2 m
@@ -801,10 +830,10 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 	auto number{number_of(treegenx_next_name())};
 	for (auto const &spot : spots)
 	{
-		auto const height{draw.range(std::min(settings.brush_lowest, settings.brush_tallest), std::max(settings.brush_lowest, settings.brush_tallest) + 0.01f)};
-		auto species{settings.brush_species >= 0 && settings.brush_species < static_cast<int>(species_list.size()) ?
-		                 species_list[settings.brush_species] :
-		                 trees::choose_from(static_cast<trees::setting>(std::clamp(settings.brush_mix, 0, static_cast<int>(trees::settings_count) - 1)), m_treegenx_mixes, height, seed_of(spot))};
+		auto const height{draw.range(std::min(settings.brush.lowest, settings.brush.tallest), std::max(settings.brush.lowest, settings.brush.tallest) + 0.01f)};
+		auto species{settings.brush.species >= 0 && settings.brush.species < static_cast<int>(species_list.size()) ?
+		                 species_list[settings.brush.species] :
+		                 trees::choose_from(static_cast<trees::setting>(std::clamp(settings.brush.mix, 0, static_cast<int>(trees::settings_count) - 1)), m_treegenx_mixes, height, seed_of(spot))};
 		if (species.empty())
 			continue;
 		auto *model{treegenx_put(spot, height, species, trees::form::edge, std::format("{}{}", treegenx_prefix, number))};
@@ -867,7 +896,7 @@ void editor_mode::draw_treegenx_overlay(ImDrawList *Drawlist)
 			break;
 	}
 	// the circle of the brush on the ground
-	if (m_treegenx.brush && false == ImGui::GetIO().WantCaptureMouse)
+	if (m_treegenx.brush.on && false == ImGui::GetIO().WantCaptureMouse)
 	{
 		auto const centre{std::as_const(*this).cursor_ground()};
 		constexpr int sides{40};
@@ -876,7 +905,7 @@ void editor_mode::draw_treegenx_overlay(ImDrawList *Drawlist)
 		for (int side = 0; side <= sides; ++side)
 		{
 			auto const angle{2.0 * std::numbers::pi * side / sides};
-			glm::dvec2 const at{centre.x + m_treegenx.brush_radius * std::cos(angle), centre.z + m_treegenx.brush_radius * std::sin(angle)};
+			glm::dvec2 const at{centre.x + m_treegenx.brush.radius * std::cos(angle), centre.z + m_treegenx.brush.radius * std::sin(angle)};
 			ImVec2 point;
 			auto const visible{projection.project(ground_of(at), point)};
 			if (visible && have_first)
@@ -903,7 +932,7 @@ void editor_mode::render_treegenx_menu()
 	if (ImGui::MenuItem(STR_C("Plant in the area"), nullptr, false, ready))
 	{
 		m_treegenx_open = true;
-		treegenx_plant();
+		treegenx_plant_area();
 	}
 	if (ImGui::MenuItem(STR_C("Remove the trees of TreeGenX in the area"), nullptr, false, ready))
 	{
@@ -911,7 +940,7 @@ void editor_mode::render_treegenx_menu()
 		m_treegenx_status = format(STR_C("Taken away: %zu trees of TreeGenX; Ctrl+Z brings them back"), removed);
 	}
 	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Brush"), nullptr, &m_treegenx.brush) && m_treegenx.brush)
+	if (ImGui::MenuItem(STR_C("Brush"), nullptr, &m_treegenx.brush.on) && m_treegenx.brush.on)
 	{
 		m_treegenx_open = true;
 		m_treegenx_outlining = false;
@@ -945,7 +974,7 @@ void editor_mode::render_treegenx_area()
 	if (settings.scope != 2)
 		return;
 	if (ImGui::Checkbox(STR_C("Draw the outline##treegenx"), &m_treegenx_outlining) && m_treegenx_outlining)
-		settings.brush = false;
+		settings.brush.on = false;
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Clear##treegenxoutline")))
 		m_treegenx_outline.clear();
@@ -1050,8 +1079,9 @@ void editor_mode::render_treegenx_forest()
 		{
 			m_treegenx_plant_after = false;
 			m_treegenx_kept.reset();
+			m_treegenx_centre.reset();
 			m_treegenx_survey.stop();
-			m_treegenx_forest = m_treegenx_survey.result();
+			treegenx_survey_take();
 		}
 	}
 	if (auto const status{m_treegenx_survey.status()}; false == status.empty())
@@ -1071,33 +1101,33 @@ void editor_mode::render_treegenx_forest()
 void editor_mode::render_treegenx_brush()
 {
 	auto &settings{m_treegenx};
-	if (ImGui::Checkbox(STR_C("Plant with the brush##treegenx"), &settings.brush) && settings.brush)
+	if (ImGui::Checkbox(STR_C("Plant with the brush##treegenx"), &settings.brush.on) && settings.brush.on)
 		m_treegenx_outlining = false;
 	item_tooltip(STR_C("A click of LMB in the view plants trees in the circle, one step of the history: for what the data don't cover, the bushes and the "
 	                   "low trees"));
 	ImGui::SetNextItemWidth(120.0f);
-	ImGui::DragFloat(STR_C("Radius of the brush (m)##treegenx"), &settings.brush_radius, 0.2f, 0.5f, 100.0f, "%.1f");
+	ImGui::DragFloat(STR_C("Radius of the brush (m)##treegenx"), &settings.brush.radius, 0.2f, 0.5f, 100.0f, "%.1f");
 	ImGui::SetNextItemWidth(120.0f);
-	ImGui::DragFloat(STR_C("Trees in 100 m2##treegenx"), &settings.brush_density, 0.1f, 0.1f, 60.0f, "%.1f");
+	ImGui::DragFloat(STR_C("Trees in 100 m2##treegenx"), &settings.brush.density, 0.1f, 0.1f, 60.0f, "%.1f");
 	ImGui::SetNextItemWidth(120.0f);
-	ImGui::DragFloatRange2(STR_C("Height (m)##treegenx"), &settings.brush_lowest, &settings.brush_tallest, 0.1f, 0.5f, 45.0f, "%.1f", "%.1f");
+	ImGui::DragFloatRange2(STR_C("Height (m)##treegenx"), &settings.brush.lowest, &settings.brush.tallest, 0.1f, 0.5f, 45.0f, "%.1f", "%.1f");
 	auto const &ids{species_ids()};
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	auto const chosen{settings.brush_species >= 0 && settings.brush_species < static_cast<int>(ids.size()) ?
-	                      display_name(ids[settings.brush_species]) :
-	                      format(STR_C("The mix: %s"), STR_C(setting_title(static_cast<std::size_t>(std::clamp(settings.brush_mix, 0, static_cast<int>(trees::settings_count) - 1)))))};
+	auto const chosen{settings.brush.species >= 0 && settings.brush.species < static_cast<int>(ids.size()) ?
+	                      display_name(ids[settings.brush.species]) :
+	                      format(STR_C("The mix: %s"), STR_C(setting_title(static_cast<std::size_t>(std::clamp(settings.brush.mix, 0, static_cast<int>(trees::settings_count) - 1)))))};
 	if (ImGui::BeginCombo("##treegenxbrush", chosen.c_str()))
 	{
 		for (std::size_t index = 0; index < trees::settings_count; ++index)
-			if (ImGui::Selectable(format(STR_C("The mix: %s"), STR_C(setting_title(index))).c_str(), settings.brush_species < 0 && settings.brush_mix == static_cast<int>(index)))
+			if (ImGui::Selectable(format(STR_C("The mix: %s"), STR_C(setting_title(index))).c_str(), settings.brush.species < 0 && settings.brush.mix == static_cast<int>(index)))
 			{
-				settings.brush_species = -1;
-				settings.brush_mix = static_cast<int>(index);
+				settings.brush.species = -1;
+				settings.brush.mix = static_cast<int>(index);
 			}
 		ImGui::Separator();
 		for (std::size_t index = 0; index < ids.size(); ++index)
-			if (ImGui::Selectable(display_name(ids[index]).c_str(), settings.brush_species == static_cast<int>(index)))
-				settings.brush_species = static_cast<int>(index);
+			if (ImGui::Selectable(display_name(ids[index]).c_str(), settings.brush.species == static_cast<int>(index)))
+				settings.brush.species = static_cast<int>(index);
 		ImGui::EndCombo();
 	}
 }
@@ -1129,10 +1159,7 @@ void editor_mode::render_treegenx_actions()
 	ImGui::BeginDisabled(busy);
 	if (main_button(STR_C("Plant##treegenx"), ImVec2(-FLT_MIN, tall_button_height())))
 	{
-		if (m_treegenx.forest_data)
-			treegenx_survey_start(true);
-		else
-			treegenx_plant();
+		treegenx_plant_area();
 	}
 	item_tooltip(STR_C("The forest data of the cells not asked yet are asked first, in the background; then the trees of TreeGenX planted before within "
 	                   "the area go and the trees through the sieve are planted, one step of the history"));
@@ -1152,24 +1179,39 @@ void editor_mode::render_treegenx_actions()
 		ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.24f, 1.0f), "%s", m_treegenx_status.c_str());
 }
 
+void editor_mode::treegenx_survey_finish()
+{
+	treegenx_survey_take();
+	if (false == m_treegenx_plant_after || m_treegenx_survey.running())
+		return;
+	m_treegenx_plant_after = false;
+	if (m_treegenx_survey.finished())
+	{
+		treegenx_load();
+		treegenx_plant(&m_treegenx_kept);
+		// with the window closed it's told of in the status line
+		if (false == m_treegenx_open)
+			ui()->set_status("TreeGenX: " + m_treegenx_status);
+	}
+	else if (false == m_treegenx_open)
+	{
+		// nothing planted: why is told in the window, or here with it closed
+		ui()->set_status("TreeGenX: " + m_treegenx_survey.status());
+	}
+	m_treegenx_kept.reset();
+	m_treegenx_centre.reset();
+}
+
 void editor_mode::render_treegenx_window()
 {
+	treegenx_survey_finish();
 	if (false == m_treegenx_open)
 	{
 		m_treegenx_outlining = false;
-		m_treegenx.brush = false;
+		m_treegenx.brush.on = false;
 		return;
 	}
 	treegenx_load();
-	// Plant waiting for the forest data of the area: planted once they've come
-	if (m_treegenx_plant_after && false == m_treegenx_survey.running())
-	{
-		m_treegenx_plant_after = false;
-		m_treegenx_forest = m_treegenx_survey.result();
-		if (m_treegenx_survey.finished())
-			treegenx_plant(&m_treegenx_kept);
-		m_treegenx_kept.reset();
-	}
 	ImGui::SetNextWindowSize(ImVec2(460.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
 	if (false == ImGui::Begin("TreeGenX###treegenx", &m_treegenx_open, ImGuiWindowFlags_NoCollapse))
 	{
@@ -1233,7 +1275,7 @@ std::set<probeCell> cellsNearTracks(double const Reach)
 	track_points tracks;
 	tracks.gather(1, 100.0);
 	std::set<probeCell> passed;
-	for (auto const &[key, points] : tracks.buckets)
+	for (auto const &[key, points] : tracks.all())
 		for (auto const &point : points)
 			passed.emplace(track_points::cell(point.x, probeStep), track_points::cell(point.z, probeStep));
 	auto const rings{static_cast<std::int64_t>(std::ceil(Reach / probeStep))};

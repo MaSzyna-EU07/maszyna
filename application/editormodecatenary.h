@@ -9,11 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 // The catenary tool of the editor (sieć trakcyjna): its state and workings. The editor (editormode.h) holds it behind a
 // pointer and calls it through a few fixed hooks, so a change here rebuilds only editormodecatenary.cpp, not the files
-// which include editormode.h. The tool is a friend of editor_mode and reaches the editor through `e`.
+// which include editormode.h; nor does a change of editormode.h rebuild it: the tool reaches the editor through its services (`e`,
+// application/editortool.h). The hooks are in application/editormodehooks.cpp.
 
 #pragma once
 
-#include "application/editormode.h"
+#include "application/editortool.h"
+#include "editor/editorCommands.hpp"
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
 #include "world/catenary_conversion.h"
@@ -53,10 +55,10 @@ struct catenary_overlap; // world/catenary_scene.h
 
 struct catenary_editor
 {
-	explicit catenary_editor(editor_mode &Editor) : e{Editor} {}
-	editor_mode &e;
-	using track_intent = editor_mode::track_intent;
-	using key_hint = editor_mode::key_hint;
+	explicit catenary_editor(editor_services &Editor) : e{Editor} {}
+	editor_services &e;
+	using track_intent = TrackIntent;
+	using key_hint = KeyHint;
 	// what a catenary intent (track_intent::kind::catenary) is about, in its detail
 	enum class intent_detail { place, select, chain, gantry, mast, anchor, power, insulator, disconnector };
 	static bool is_intent(track_intent const &Intent, intent_detail const Detail)
@@ -129,6 +131,7 @@ struct catenary_editor
 		bool toward{true};
 		bool alternate{true}; // on a straight the next one goes the other way
 		float rope_lift{0.60f}; // how much higher a new messenger holder is than the messenger here (m)
+		float rope_height{1.70f}; // how high over the contact wire a new messenger holder over a pull-off in no chain is (m)
 		// a tension overlap from a template (data/traction_overlaps.txt, the Wires page): the next LMB by a track puts the whole
 		// overlap, its first crossing pole (K1, P1) at the click; the chain being built comes in (network A), a new one goes out (B)
 		bool overlap_placing{false};
@@ -168,6 +171,7 @@ struct catenary_editor
 		bool earthing_manual{false};     // the poles clicked one after another, the rope straight from pole to pole (over gantries too)
 		std::string earthing_line;       // the rope of the new run (earthing_line in traction_supports.txt): empty - the earthing (AFL120); a feeder line - reinforcing feeder
 		bool wide_stagger{false}; // stagger -0.50..+0.50 m from the track axis (tuning at turnouts; not allowed on a line)
+		int wide_pole{-1};        // the pole wide_stagger is for: another one starts without it; -1: the next poles
 		int bend{0}; // 0: from the track, 1: straight, 2: curve
 		float stagger{0.30f};
 		float clearance{2.50f}; // from the axis of the track to the face of the pole
@@ -209,7 +213,7 @@ struct catenary_editor
 		int disconnector_selected{-1}; // the disconnector picked on the Power page or in the view
 		// a new disconnector on the Power page (the user 2026-12-13: placing them had to be simpler): feeder (to the cable of a feeder)
 		// or between two chains; its ends picked from lists or from the pole selected in the view
-		struct new_disconnector
+		struct disconnector_choice
 		{
 			bool feeder{true};
 			std::string from_chain;
@@ -218,7 +222,8 @@ struct catenary_editor
 			std::string to_point;
 			std::string outlet; // "substation.feeder" whose disconnector it becomes (feeder only)
 			int card{1};        // index in the list of cards ("-", 0661, ...)
-		} new_disconnector;
+		};
+		disconnector_choice new_disconnector;
 		std::array<char, 64> disconnector_filter{}; // the lists of the Power page and of the chains, filtered by a part of the name
 		std::array<char, 64> insulator_filter{};
 		std::array<char, 64> chain_filter{};
@@ -445,7 +450,7 @@ struct catenary_editor
 	// the execution of the same card whose arms hold Contacts wires (the same arm set family and hk first); 0: none
 	int execution_for(catenary::suspension const &Data, int Contacts) const;
 	// executions of the poles of a chain to the count of its network; returns how many changed
-	std::size_t catenary_chain_contacts_fix(std::size_t Chain);
+	std::size_t catenary_chain_contacts_fix(std::size_t Chain, int Group);
 	// the longest span of the network allowed on a curve of this radius (0: straight): the table of the network
 	// (traction_layout.txt), above 160 km/h no more than 62 +4 m (Iet-107 7.4.3.1), on a curve the wires tangent to the track
 	// axis in the middle of the span (3.4.4.4); 0 when nothing is known
@@ -495,6 +500,8 @@ struct catenary_editor
 		std::string catalog_kind;
 		std::string catalog_group;
 		std::string catalog_family;
+		bool wide_stagger{false};
+		int wide_pole{-1};
 		float stagger{0.30f};
 		float height{5.60f};
 		float system_height{0.0f};
@@ -524,8 +531,18 @@ struct catenary_editor
 		std::size_t span{0};
 		catenary_spot spot;
 	};
+	// a path of a track and the box its curve lies in, in plan
+	struct path_box
+	{
+		glm::dvec2 low;
+		glm::dvec2 high;
+		TTrack *track{nullptr};
+		int path{0};
+	};
 	std::optional<std::size_t> catenary_drop_gantry(std::size_t Index) const;
 	std::vector<drop_place> catenary_drops_of(std::vector<std::size_t> const &Spans);
+	std::vector<drop_place> catenary_chain_drops(std::size_t Chain);
+	std::optional<drop_place> catenary_drop_place(std::size_t Index, std::size_t Span, std::vector<path_box> const &Paths);
 	std::size_t catenary_drops_hang(std::vector<drop_place> const &Drops, int Group, bool Shortest);
 	bool catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string_view Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots) const;
 	void catenary_drops_apply(std::vector<drop_place const *> const &Members, std::vector<catenary_spot> const &Spots, int Group);
@@ -533,7 +550,7 @@ struct catenary_editor
 	// the suspension on its drop moved to Along of the beam (0 its start, 1 its end), the wires staying by the track; false: no card
 	bool catenary_drop_spot(std::size_t const Index, double const Along, catenary_spot &Spot);
 	bool catenary_drop_reach(catenary_spot const &Place, glm::dvec3 const &Pole, catenary_spot &Spot) const;
-	void catenary_drop_lengthen(std::size_t Other, std::string const &Kind);
+	void catenary_drop_lengthen(std::size_t Other, std::string_view Kind);
 	bool catenary_drop_drag();
 	void catenary_drop_grab(std::size_t Selected);
 	// the poles of the chain from position From on get the zigzag of Iet-107: the first of them keeps its side (or goes the other
@@ -611,7 +628,7 @@ struct catenary_editor
 	void render_earthing_selected();
 	void render_earthing_holder(int const section, catenary::suspension const *selected);
 	std::string earthing_holder_pole(int const section, catenary::suspension const *selected) const;
-	bool render_earthing_beam_holder(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder);
+	bool render_earthing_beam_holder(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder) const;
 	bool render_earthing_beam_place(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder) const;
 	bool render_earthing_feeder_holder(catenary::cantilever_catalog const *localCatalog, catenary::earthing const &data, catenary::earthing_holder &holder) const;
 	bool render_earthing_pole_holder(catenary::earthing_holder &holder) const;
@@ -619,8 +636,7 @@ struct catenary_editor
 	void render_earthing_section_ends(std::size_t const index, catenary::earthing const &earthing, std::vector<std::string> const &poles, bool const innerFeeder);
 	void render_earthing_boundary(std::size_t const index, catenary::earthing const &data);
 	void catenary_earthing_split(std::size_t const index, catenary::earthing const &data, bool const innerFeeder);
-	// power page: the power sources of the scenery (tractionpowersource) placed and edited, the section insulators of the chains with
-	// their power sources before and after
+	// power page: the power sources of the scenery (tractionpowersource) placed and edited, the section insulators of the chains
 	void render_catenary_power_ui();
 	// the pieces of render_catenary_power_ui
 	void render_power_substations();
@@ -628,8 +644,7 @@ struct catenary_editor
 	void render_insulator_name(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark);
 	void catenary_insulator_select(std::size_t const chain, catenary_insulator_mark const &mark);
 	void render_insulator_disconnector(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark);
-	void render_insulator_power(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark, std::size_t const k);
-	void render_power_insulator(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark, std::size_t const k);
+	void render_power_insulator(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark);
 	void render_power_insulators(std::size_t const insulators);
 	void render_power_disconnectors();
 	void catenary_power_place(glm::dvec3 const &Point);
@@ -684,6 +699,8 @@ struct catenary_editor
 	catenary_spot const *catenary_spot_of(std::size_t const Index);
 	// the same from the const paths (the overlay): the places are a cache filled on demand
 	catenary_spot const *catenary_spot_view(std::size_t const Index) const { return const_cast<catenary_editor *>(this)->catenary_spot_of(Index); }
+	// the place of the suspension found anew among the paths
+	catenary_spot const *catenary_spot_find(std::size_t Index, std::vector<path_box> const &Paths);
 	int catenary_hit() const;
 	int catenary_span_hit(std::size_t *Span = nullptr) const;
 	void catenary_press(track_intent const &Intent);
@@ -753,7 +770,7 @@ struct catenary_editor
 	// outer one; Quiet - only a problem goes to the status line. False when it isn't a nested pair or it doesn't fit
 	bool catenary_nested_fit(std::size_t Index, bool Quiet);
 	// a messenger only cantilever higher on the same pole, holding the messenger of the chain at Index (and where it held it)
-	void catenary_rope_lift_create(std::size_t Index, std::size_t Chain);
+	void catenary_rope_lift_create(std::size_t Index, std::optional<std::size_t> Chain);
 	// a whole tension overlap from the template picked (data/traction_overlaps.txt) with its first crossing pole at the click
 	void catenary_overlap_place(TTrack &Track, int Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor);
 	// the pieces of catenary_overlap_place
@@ -778,7 +795,7 @@ struct catenary_editor
 	bool catenary_overlap_spread(int const lastindex, int const group_id, double const Lift, bool const Lifted, std::vector<std::string> &Members, overlap_pole_plan &place);
 	int catenary_overlap_add(std::string const &file, int const group_id, catenary::overlap_pole const &pole, overlap_pole_plan &place, std::array<std::vector<std::string>, 2> &members);
 	void catenary_overlap_put(catenary::overlap_card const &card, std::string const &file, int const group_id, std::vector<overlap_pole_plan> &plan, std::array<std::vector<std::string>, 2> &members, std::array<int, 2> &anchorpole);
-	std::size_t catenary_overlap_new_chain(std::string const &file, int const group_id, std::vector<std::string> const &Members, std::vector<std::string> const &Second, std::string const &Power, std::string const &Type, bool const Start);
+	std::size_t catenary_overlap_new_chain(std::string const &file, int const group_id, std::vector<std::string> const &Members, std::vector<std::string> const &Second, std::string_view const Power, std::string_view const Type, bool const Start);
 	std::array<std::size_t, 2> catenary_overlap_chains(std::string const &file, int const group_id, std::array<std::vector<std::string>, 2> const &members, std::array<std::vector<std::string>, 2> const &second, std::array<int, 2> const &anchorpole);
 	void catenary_overlap_anchor(catenary::overlap_card const &card, std::string const &file, int const group_id, int const net, std::size_t const Chain, catenary_spot const *Spot, std::vector<std::string> const &Members);
 	void catenary_overlap_go_on(std::size_t const Chain, std::string_view file);
@@ -832,12 +849,12 @@ struct catenary_editor
 	void render_disconnector_number_state(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_card_on(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_cable(std::size_t const Index, catenary::disconnector const &Data);
+	void render_disconnector_cable_end(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_placement(std::size_t const Index, catenary::disconnector const &Data);
 	void render_disconnector_ends(std::size_t const Index, catenary::disconnector const &Data);
 	void render_new_disconnector();
 	// the pieces of render_new_disconnector
 	void render_disconnector_end(char const *Id, char const *Label, std::string const &file, std::string &Chain, std::string &Point) const;
-	void render_feeder_outlets(catenary::substation const &station);
 	void render_disconnector_feeder(std::string_view file);
 	void catenary_feeder_link(std::string_view file, std::string_view Name);
 	void catenary_disconnector_make(std::string const &file, bool const across);
@@ -850,6 +867,8 @@ struct catenary_editor
 	void render_catenary_messenger_from(std::size_t Chain);
 	bool render_catenary_messenger_only(std::size_t Chain, catenary::chain const &Current, catenary::suspension const &Data);
 	bool render_catenary_messenger_lift(std::size_t Chain);
+	bool render_cantilever_rope_holder(catenary::suspension const &Data);
+	bool render_catalog_wires(catenary::catalog_group const &group);
 	void render_catenary_messenger_holder(std::size_t Chain, catenary::chain const &Current, catenary::suspension const &Data, std::string const &File, std::string const &Holder);
 	std::vector<std::string> catenary_holder_names(catenary::suspension const &Data, std::string_view File) const;
 	void catenary_connect(std::size_t const To);
@@ -869,6 +888,11 @@ struct catenary_editor
 	std::string catenary_connect_named(std::size_t Index, std::string const &File);
 	bool catenary_second_net_free(std::size_t Index) const;
 	int catenary_connect_join(connect_ends const &Ends);
+	// the disconnectors and the connections of the file which name chain Old, on chain New from now on; a part of the step of the undo
+	// being made. OnNew: of a chain cut in two, what is on the part which got the new name; none: all of them
+	void catenary_disconnectors_repoint(std::string_view const File, std::string_view const Old, std::string_view const New, catenary::chain const *OnNew);
+	void catenary_disconnectors_follow(std::string_view File, std::string_view Name, catenary::chain const &Before, bool Reversed);
+	void catenary_connections_repoint(std::string_view const File, std::string_view const Old, std::string_view const New, catenary::chain const *OnNew);
 	void catenary_connect_second_net(int const result, bool const secondfrom, bool const secondto, connect_ends const &ends) const;
 	int catenary_gantry_hit() const;
 	bool catenary_gantry_beam(std::size_t const Index, glm::dvec3 &From, glm::dvec3 &To, double &Bottom) const;
@@ -903,8 +927,10 @@ struct catenary_editor
 	void catenary_gantry_drag_move(double const dx, double const dz);
 	void catenary_gantry_drag();
 	// the selected gantry anew: another beam, masts, turned around its middle (degrees), or square to the nearest track
-	void catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square, std::string const &Mast = {});
+	void catenary_gantry_reshape(std::string_view Beam, double Turn, bool Square, std::string_view Mast = {});
 	void render_catenary_semi_retype();
+	void render_semi_mast_combo(catenary::gantry const &gantry, catenary::cantilever_catalog const &catalog);
+	void render_semi_beam_list(catenary::gantry const &gantry, catenary::gantry_mast const &mast, catenary::cantilever_catalog const &catalog);
 	void render_catenary_mast_face(int Mast, bool Semi);
 	void render_catenary_beam_reversal();
 	// the pieces of catenary_gantry_reshape
@@ -951,6 +977,8 @@ struct catenary_editor
 	void disconnector_change(std::size_t Index, catenary::disconnector const &Data);
 	std::size_t disconnector_add(std::string const &File, catenary::disconnector const &Data);
 	void disconnector_remove(std::size_t Index);
+	void disconnector_cable_release(std::size_t Index);
+	void disconnector_feeder_set(std::string_view File, std::string_view Name, std::string_view Feeder);
 	void substation_change(std::size_t Index, catenary::substation const &Data);
 	std::size_t substation_add(std::string const &File, catenary::substation const &Data);
 	void substation_remove(std::size_t Index);
@@ -975,6 +1003,7 @@ struct catenary_editor
 	bool render_catalog_card(catenary::catalog_family const &family);
 	bool catenary_catalog_execution_adjust(catenary::catalog_group const &group, int const contacts);
 	bool render_catalog_execution(catenary::catalog_group const &group);
+	bool catalog_network_follows(catenary::catalog_group const &group);
 	void render_catenary_chain_ui();
 	// the pieces of render_catenary_chain_ui
 	bool render_chain_head(catenary::chain const &chain);
@@ -1003,21 +1032,21 @@ struct catenary_editor
 	void render_anchor_move(std::size_t const index, bool const Standing);
 	void render_anchor_axis_offset(catenary::anchor &data, catenary::suspension const *last, bool &edited) const;
 	void render_anchor_cantilever_button(std::size_t const index);
-	void render_anchor_pole(catenary::anchor &data, catenary::chain const *chain, bool const fixed, bool &edited);
+	void render_anchor_pole(catenary::anchor &data, catenary::chain const *chain, bool const fixed, bool &edited) const;
 	void render_anchor_colours(catenary::anchor &data, bool const fixed, bool &edited) const;
 	void render_anchor_insulators(catenary::anchor &data, bool &edited) const;
-	void render_anchor_weights(std::size_t const index, catenary::anchor &data, bool const fixed, bool &edited);
+	void render_anchor_weights(std::size_t const index, catenary::anchor &data, bool const fixed, bool &edited) const;
 	void render_anchor_shift(std::size_t const index, catenary::anchor &data, bool &edited);
 	void render_anchor_slack(catenary::anchor &data, bool &edited) const;
 	void render_anchor_rope_height(catenary::tensioner_result const *solved, catenary::anchor &data, bool &edited) const;
-	void render_anchor_dismantled(std::size_t const index, catenary::chain const *chain, catenary::anchor &data, bool const fixed, bool &edited);
+	void render_anchor_dismantled(std::size_t const index, catenary::chain const *chain, catenary::anchor &data, bool const fixed, bool &edited) const;
 	void render_anchor_fallen(std::size_t const index, catenary::anchor &data, bool &edited) const;
-	void render_anchor_guys(catenary::anchor &data, glm::dvec2 const &along, bool &edited);
+	void render_anchor_guys(catenary::anchor &data, glm::dvec2 const &along, bool &edited) const;
 	void catenary_anchor_store(std::size_t const index, catenary::anchor const *anchor, catenary::anchor const &data);
 	void render_anchor_result(std::size_t const index) const;
 	void render_catenary_middle_anchor(std::size_t const Chain, catenary::chain const *&chain);
-	bool render_middle_anchor_choice(catenary::chain const *chain, catenary::chain &changed, bool &edited);
-	void render_middle_anchor_details(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited);
+	bool render_middle_anchor_choice(catenary::chain const *chain, catenary::chain &changed, bool &edited) const;
+	void render_middle_anchor_details(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited) const;
 	void render_middle_anchor_wreck(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited) const;
 	void render_middle_anchor_heights(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited) const;
 	// the anchor of the chain at its start (Start) or end; catenary_anchor_size() when none
@@ -1048,7 +1077,7 @@ struct catenary_editor
 	int catenary_anchor_hit(bool OwnPoles = false, int Except = -1) const;
 	// the anchor being moved onto the own pole of the anchor With (Jan 2026-12-22)
 	void catenary_anchor_move_beside(std::size_t With);
-	// the mark of a section insulator under the cursor (Widok > Sieć trakcyjna > Izolatory sekcyjne): its chain, the span in Span
+	// the mark of a section insulator under the cursor (Widok > Pokaż > Sieć trakcyjna > Izolatory sekcyjne): its chain, the span in Span
 	int catenary_insulator_hit(int &Span) const;
 	// the mark of a disconnector under the cursor
 	int catenary_disconnector_hit() const;
@@ -1062,6 +1091,7 @@ struct catenary_editor
 	void render_cantilever_execution_fix();
 	bool render_cantilever_pole_section(catenary::cantilever_catalog const *catalog);
 	bool render_cantilever_execution_choice();
+	float catenary_system_height_now() const;
 	bool render_cantilever_system_height();
 	bool render_cantilever_insulator_set();
 	void render_cantilever_drop_length(catenary::cantilever_catalog const *catalog);
@@ -1072,10 +1102,11 @@ struct catenary_editor
 	void cantilever_follow_settings(catenary::cantilever_catalog const *catalog);
 	void cantilever_follow_shared(catenary_spot &spot, catenary::suspension const *current, catenary::cantilever_pole const *own);
 	void render_cantilever_file_section();
-	void render_cantilever_file_target();
+	void render_cantilever_file_target() const;
 	void render_cantilever_chain_section();
 	void render_cantilever_chain_copy(int const chain, std::size_t const position);
-	void render_cantilever_chain_remarks(int const chain);
+	void render_cantilever_chain_remarks(int const chain) const;
+	void render_cantilever_into_chain(std::size_t const selected, std::size_t const chain);
 	bool render_cantilever_sharers(catenary::cantilever_catalog const *catalog, catenary::suspension const *data);
 	void render_cantilever_sharer_list(std::vector<std::size_t> const &sharers, std::size_t const selected, catenary::suspension const *data);
 	bool render_cantilever_spread_button(std::size_t const selected, catenary::suspension const *&data);
@@ -1100,7 +1131,7 @@ struct catenary_editor
 	void render_cantilever_corrected(cantilever_correction const &Row, std::size_t const index, catenary::suspension const *data);
 	void render_cantilever_corrections();
 	void render_cantilever_tube(std::size_t const index, catenary::suspension const *data, std::string const &role, std::string const &card, catenary::cantilever_catalog const *localCatalog);
-	void render_cantilever_tube_combo(std::size_t const index, catenary::suspension const *data, std::string const &role, std::string const &card, std::vector<std::string> const &list, std::string const &current, catenary::cantilever_catalog const *localCatalog);
+	void render_cantilever_tube_combo(std::size_t const index, catenary::suspension const *data, std::string const &role, std::string const &card, std::vector<std::string> const &list, std::string_view const current, catenary::cantilever_catalog const *localCatalog);
 	void render_cantilever_arms(std::size_t const index, catenary::suspension const *data, catenary::cantilever_scheme const *scheme, catenary::cantilever_catalog const *localCatalog);
 	void render_cantilever_stay_hole(std::size_t const index, catenary::suspension const *data, catenary::cantilever_scheme const *scheme, catenary::cantilever_catalog const *localCatalog);
 	void render_cantilever_cord_band(std::size_t const index, catenary::suspension const *data, catenary::cantilever_scheme const *scheme, catenary::cantilever_catalog const *localCatalog);
@@ -1214,7 +1245,7 @@ struct catenary_editor
 	void catenary_conversion_fly(std::size_t Index);
 	void catenary_conversion_probe();
 	void catenary_conversion_forget();
-	bool catenary_conversion_selftest(std::string const &Command, std::istringstream &Words);
+	bool catenary_conversion_selftest(std::string_view Command, std::istringstream &Words);
 	void catenary_conversion_selftest_item(std::size_t Number);
 	void catenary_conversion_selftest_set(std::istringstream &Words);
 	std::string catenary_intent_label(catenary_spot const &Spot) const;

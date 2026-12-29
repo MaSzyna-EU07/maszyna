@@ -77,14 +77,6 @@ enum class vertex_kind : std::uint8_t
 	scene_compact // the compact streams of the EU07M models: positions, user data, tangent quaternions with texture coordinates
 };
 
-// the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
-struct particle_vertex
-{
-	glm::vec3 position;
-	glm::vec4 color;
-	glm::vec2 texture;
-};
-static_assert(sizeof(particle_vertex) == 36, "the layout of the vertices of the particles");
 
 // the push constants of the pipelines of the scene and of the post-processing (shaders/vk14/common.glsl, draw_constants_block)
 struct draw_constants
@@ -164,6 +156,16 @@ struct target_formats
 	std::uint32_t id{0};
 };
 
+// how a pipeline of the scene draws: the blending, the class of the primitive, the settings of the game its shaders take as
+// specialization constants, and whether its targets have no velocity
+struct scene_pipeline_state
+{
+	blend_mode blend{blend_mode::none};
+	VkPrimitiveTopology primitive{VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+	std::uint32_t settings{0};
+	bool single{false};
+};
+
 // the images a viewport draws its scene to, made for its size and the settings
 struct viewport_targets
 {
@@ -188,6 +190,10 @@ struct viewport_targets
 	std::shared_ptr<image> dlss_motion;
 	std::shared_ptr<image> dlss_exposure;
 	std::shared_ptr<image> dlss_output;
+	// the reactive mask of dlss and fsr (gfx.upscaler.reactivemask, postfx_dlss_reactive.frag), and the copies of the colour it's made of:
+	// before the translucent parts, and in the cab in the rain also before and after its opaque parts; made when they're first needed
+	std::shared_ptr<image> reactiveMask;
+	std::array<std::shared_ptr<image>, 3> reactiveColours;
 	// the colour after the motion blur (hdr)
 	std::shared_ptr<image> blurred;
 	// the temporal anti-aliasing (gfx.antialiasing taa, the main viewport): the two images of the history, written in turn (hdr, the
@@ -210,6 +216,7 @@ struct viewport_targets
 	// the ambient occlusion (gfx.postfx.ao, the stage P3), half the size: the raw one and the smoothed one; made when it's on
 	std::shared_ptr<image> ssao;
 	std::shared_ptr<image> ssao_blur;
+	std::shared_ptr<image> halfDepth; // the depth the ground truth one reads: that of the pixels it is worked out for, together in the memory
 	// the formats of the passes drawn over the colour of the scene after it (the ambient occlusion): the colour alone
 	target_formats post_formats;
 	// the bloom chain (gfx.postfx.bloom, the stage P1): the levels down, half the size each, and up, one fewer
@@ -304,7 +311,6 @@ struct readback
 	std::shared_ptr<buffer> data;
 	std::uint64_t value{0}; // of the timeline
 	bool pending{false};
-	glm::ivec2 position{0};
 };
 
 // the light of the sky on the gpu (the stage P1, opengl46_sky): the buffers the shading reads (the directional ambient light,
@@ -467,6 +473,9 @@ struct scene_state
 	std::shared_ptr<image> shadow_empty;
 	std::shared_ptr<image> shadow_map;
 	std::vector<VkImageView> shadow_layers; // a view of each cascade
+	// the scenery alone of the cascades drawn in parts (gfx::SunCascades::InParts()), all but the nearest one, kept from frame to frame
+	std::shared_ptr<image> shadow_scenery;
+	std::vector<VkImageView> shadow_scenery_layers;
 	std::uint32_t shadow_size{0};
 	std::shared_ptr<image> env_empty;
 	std::shared_ptr<image> env_map;
@@ -489,6 +498,7 @@ struct scene_state
 	cluster_state clusters;
 	// the ambient occlusion: the noise of the older ssao, the kernels of the ground truth one, the program applying it
 	std::shared_ptr<image> ssao_noise;
+	compute_kernel gtaoDepth;
 	compute_kernel gtao_main;
 	compute_kernel gtao_denoise;
 	std::shared_ptr<scene_program> ao_apply;
@@ -541,6 +551,9 @@ struct scene_state
 	// the swarms of moths at the lamps (moths.vert, insects.frag)
 	std::shared_ptr<scene_program> mothsProgram;
 	bool mothsTried{false};
+	// the fireworks (fireworks.vert, fireworks.frag)
+	std::shared_ptr<scene_program> fireworksProgram;
+	bool fireworksTried{false};
 	// the area of an eye the vr headset doesn't show (hiddenarea.vert, hiddenarea.frag), made when it's first drawn
 	std::shared_ptr<scene_program> vrMask;
 	bool vrMaskTried{false};
@@ -553,6 +566,16 @@ struct scene_state
 	// the heatmap of the light clusters (gfx.lights.clusterheatmap), made when it's first drawn
 	std::shared_ptr<scene_program> cluster_heatmap;
 	bool cluster_heatmap_tried{false};
+	// the glow around a part of the cab (gfx::highlight), made when it's first asked for: the program of its mask for a material with an
+	// alpha test, the mask and the distances to what is in it along the rows
+	struct highlight_state
+	{
+		bool tried{false};
+		std::shared_ptr<scene_program> alpha;
+		std::shared_ptr<image> mask;
+		std::shared_ptr<image> spread;
+	};
+	highlight_state highlight;
 	// the targets of the viewports, [0] the main window
 	std::vector<viewport_targets> targets;
 	// the frame generation of dlss for the main window
@@ -589,6 +612,8 @@ struct scene_state
 	std::unordered_map<gfx::shader_program const *, std::array<std::shared_ptr<scene_program>, 2>> own_shadows;
 	// the post-processing, by the fragment shader
 	gfx::string_map<std::shared_ptr<shader_code const>> post_fragments;
+	// gfx.upscaler.reactivemask as it was at the start (makePostFragments()), when its shader was loaded: a scenery can set the entry later
+	bool reactiveMask{false};
 	std::shared_ptr<shader_code const> quad;
 	VkPipeline cluster_build{VK_NULL_HANDLE};
 	VkPipeline cluster_cull{VK_NULL_HANDLE};
@@ -825,6 +850,8 @@ struct vulkan14_renderer::context
 	bool skip_frame(render_job &Job, bool Compute, char const *What, char const *&Failure);
 	// the frames left out so far (skip_frame(), the render thread or the main thread without it)
 	std::uint64_t skipped_frames{0};
+	// a frame was left out since the main thread looked last (Render())
+	std::atomic<bool> frameSkipped{false};
 	// the windows of the frame submitted last presented, the frames generated for the main window before it (spread over the time
 	// of a frame when there's the render thread to wait); Id: the id of the present of the main window (0: none); false: the device is lost
 	// (a lost surface is made anew by its swapchain)
@@ -857,12 +884,10 @@ struct vulkan14_renderer::context
 	// made already, or made by the background threads (Key: of the program's map); the ones of the list of the last session made
 	// ahead, the list of this one written
 	std::shared_ptr<vk14::shader_code const> scene_fragment(vk14::scene_program &Program, bool Single, bool Compile);
-	VkPipeline make_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single);
-	bool find_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single,
-	                         VkPipeline &Pipeline);
+	VkPipeline make_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State);
+	bool find_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State, VkPipeline &Pipeline);
 	// Late: a draw waits for it (counted as made late); otherwise it's made ahead
-	void queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single,
-	                          std::uint64_t Key, bool Late = true);
+	void queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State, std::uint64_t Key, bool Late = true);
 	void warm_scene_pipelines();
 	void save_scene_pipelines();
 	// the value of the timeline the gpu reached, 0 when it can't be read

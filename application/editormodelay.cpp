@@ -10,6 +10,7 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeterrainmodel.h"
 #include "editor/editorSettings.hpp"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -1069,7 +1070,8 @@ void editor_mode::finish_extend()
 		created.push_back(editor_track::create_path(*style, piece));
 	give_own_speed(created);
 	editor_track::commit(created);
-	auto const from{m_history.size()};
+	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+	auto const from{history_room(12)};
 	push_track_snapshot({}, created);
 	first_step_done(first_step::laid);
 	if (target.track != nullptr)
@@ -2028,7 +2030,8 @@ void editor_mode::line_curve::turn_to_last_point(double const first, double cons
 	if (tool.whole && editor.m_turned_last > 0.0)
 		angle = std::min(kMost, editor.m_turned_last);
 	auto waited{false};
-	for (int i = 0; i < 8; ++i)
+	auto done{false};
+	for (int i = 0; i < 8 && false == done; ++i)
 	{
 		bool again{true};
 		auto const trial{fit_to(turned(angle), false, again)};
@@ -2043,14 +2046,13 @@ void editor_mode::line_curve::turn_to_last_point(double const first, double cons
 			lowshort = *left;
 			best = trial;
 			bestangle = angle;
-			if (lowshort <= 0.5)
-				break;
+			done = lowshort <= 0.5;
 		}
 		else
 			high = angle;
-		if (false == high.has_value() && low >= kMost)
-			break;
-		angle = high.has_value() ? 0.5 * (low + *high) : std::min(kMost, low + lowshort / ending);
+		done = done || (false == high.has_value() && low >= kMost);
+		if (false == done)
+			angle = high.has_value() ? 0.5 * (low + *high) : std::min(kMost, low + lowshort / ending);
 	}
 	if (false == waited)
 		editor.m_turned_last = bestangle;
@@ -2565,7 +2567,8 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	// with the points clicked, which the plan fits the curves to again when their transitions or cants change
 	if (plan.shape.valid && false == created.empty() && false == scene::Layers.empty())
 		alignment_store::store(plan.design, plan.shape, 0.0, alignment_store::layer_of(*created.front()), "drawn", 0.0, tool.points);
-	tool.history = m_history.size();
+	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+	tool.history = history_room(12);
 	push_track_snapshot({}, created);
 	first_step_done(first_step::laid);
 	if (plan.shape.valid && false == plan.shape.curves.empty())
@@ -2580,7 +2583,7 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	if (nmt_fit_laid(tool.history, created.back()->m_paths.front().points[segment_data::point::end]))
 		tool.status += "\n" + STR("The grade line of the whole track laid in a row fitted to the terrain model, as the tracks go onto the terrain");
 	m_nmt_state.laying = false;
-	nmt_check_buried(tool.history);
+	terrainModel->CheckBuried(tracks_made_since(tool.history));
 	WriteLog("Editor: " + tool.status, logtype::generic);
 	tool.points.clear();
 	tool.modes.clear();
@@ -2681,6 +2684,31 @@ void editor_mode::lay_back()
 	tool.start = {};
 }
 
+namespace
+{
+
+// the angle of a crossing (1:n, to either side of the axis and either way along it) put in place of Angle when it's nearer to the
+// one asked for. returns: the n of the crossing taken, 0 for none
+double nearest_skew(double const Relative, double &Angle)
+{
+	double ratio{0.0};
+	// the ways along the axis, with the sides of it
+	std::array<std::pair<double, double>, 4> const ways{{{0.0, -1.0}, {0.0, 1.0}, {glm::pi<double>(), -1.0}, {glm::pi<double>(), 1.0}}};
+	for (auto const n : kSkewRatios)
+		for (auto const &[base, side] : ways)
+		{
+			auto const candidate{base + side * std::atan(1.0 / n)};
+			if (std::abs(std::remainder(Relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(Relative - Angle, 2.0 * glm::pi<double>())))
+			{
+				Angle = candidate;
+				ratio = n;
+			}
+		}
+	return ratio;
+}
+
+} // namespace
+
 glm::dvec3 editor_mode::lay_angle_snap(glm::dvec3 const &Mouse, std::string &Label) const
 {
 	Label.clear();
@@ -2699,18 +2727,7 @@ glm::dvec3 editor_mode::lay_angle_snap(glm::dvec3 const &Mouse, std::string &Lab
 		reference = glm::normalize(plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start]));
 		auto const relative{signed_angle(reference, offset / length)};
 		angle = std::round(relative / step) * step;
-		double ratio{0.0};
-		for (auto const n : kSkewRatios)
-			for (auto const base : {0.0, glm::pi<double>()})
-				for (auto const side : {-1.0, 1.0})
-				{
-					auto const candidate{base + side * std::atan(1.0 / n)};
-					if (std::abs(std::remainder(relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(relative - angle, 2.0 * glm::pi<double>())))
-					{
-						angle = candidate;
-						ratio = n;
-					}
-				}
+		auto const ratio{nearest_skew(relative, angle)};
 		auto const name{name_of(*axis)};
 		auto const degrees{glm::degrees(std::abs(std::remainder(angle, glm::pi<double>())))};
 		if (ratio > 0.0)
@@ -2794,6 +2811,21 @@ alignment::limits editor_mode::laying_norms() const
 	auto norms{m_route.design.norms};
 	norms.checked = true;
 	return norms;
+}
+
+alignment::transition_shape editor_mode::laying_shape() const
+{
+	return m_route.design.shape;
+}
+
+editor_track::path_style const &editor_mode::laying_style() const
+{
+	return m_lay.style;
+}
+
+void editor_mode::laying(bool const Under)
+{
+	m_nmt_state.laying = Under;
 }
 
 // the points clicked are no track until they're laid: said first, with the keys as buttons
@@ -2931,7 +2963,7 @@ void editor_mode::render_lay_texture(int const Kind, char const *Label, std::str
 		ImGui::EndCombo();
 	}
 	item_tooltip(Kind == 0 ? "Texture of the rails.\nA material dragged from the texture browser can be dropped here" : "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here");
-	if (std::string dropped; material_drop(dropped))
+	if (std::string dropped; MaterialDrop(dropped))
 		Value = dropped;
 	ImGui::PopID();
 }

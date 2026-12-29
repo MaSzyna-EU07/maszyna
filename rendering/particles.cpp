@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/stringmap.h"
 
 #include "utilities/Timer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "model/AnimModel.h"
 #include "simulation/simulationenvironment.h"
 #include "utilities/Logs.h"
@@ -106,6 +106,9 @@ smoke_source::deserialize_mapping( cParser &Input ) {
         Input.getTokens();
         Input >> m_spawnrate;
     }
+    else if( key == "max_particles:" ) {
+        m_particlecap = smoke::particle_cap( Input.getToken<int>( true, "\n\r\t  ,;[]" ) );
+    }
     else if( key == "initializer:" ) {
         m_emitter.deserialize( Input );
     }
@@ -136,13 +139,13 @@ void
 smoke_source::initialize() {
 
     m_max_particles =
-        // put a cap on number of particles in a single source. TBD, TODO: make it part of he source configuration?
-        std::min(
-            static_cast<int>( 500 * Global.SmokeFidelity ),
+        // put a cap on number of particles in a single source
+        smoke::particle_limit(
             // NOTE: given nature of the smoke we're presuming opacity decreases over time and the particle is killed when it reaches 0
             // this gives us estimate of longest potential lifespan of single particle, and how many particles total can there be at any given time
-            // TBD, TODO: explicit lifespan variable as part of the source configuration?
-            static_cast<int>( m_spawnrate / std::abs( m_opacitymodifier.value_change() ) ) );
+            // TBD, GE#623: explicit lifespan variable as part of the source configuration?
+            // (a source with no opacity_change: has particles which stay, and the cap alone)
+            m_spawnrate, m_opacitymodifier.value_change(), static_cast<float>( m_particlecap ) * Global.SmokeFidelity );
 }
 
 void
@@ -353,7 +356,7 @@ smoke_source::update( double const Timedelta, bool const Onlydespawn ) {
     if( m_snowwake && ( m_ownertype != owner_type::vehicle ) ) { return; }
 
     // prepare bounding box for new pass
-    // TODO: include bounding box in the bounding_area class
+    // GE#623: include bounding box in the bounding_area class
     bounding_box boundingbox {
         glm::dvec3{ std::numeric_limits<double>::max() },
         glm::dvec3{ std::numeric_limits<double>::lowest() } };
@@ -643,6 +646,18 @@ particle_manager::insert( std::string const &Sourcetemplate, TAnimModel const *N
     source.bind( Node );
 
     return true;
+}
+
+void
+particle_manager::forget( TAnimModel const *Node ) {
+
+    for( auto &source : m_sources ) {
+        if( ( source.m_ownertype != smoke_source::owner_type::node ) || ( source.m_owner.node != Node ) ) { continue; }
+        // it stays where it is, on its own
+        source.m_offset = source.location();
+        source.bind( static_cast<TAnimModel const *>( nullptr ) );
+        source.m_resting = true;
+    }
 }
 
 void

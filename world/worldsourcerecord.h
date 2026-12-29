@@ -83,6 +83,9 @@ struct Field {
 	Field const *members{nullptr};
 	std::size_t memberCount{0};
 	std::string_view help{};
+	// the layout of its type (Type::version) the field came in with: a record of an older layout doesn't hold it and is read without it
+	// (ReadValues()). a field added later is optional, so that such a record makes the statement it made before
+	std::uint32_t since{1};
 
 	std::span<Field const> Group() const { return {members, memberCount}; }
 };
@@ -143,6 +146,8 @@ struct Record {
 // word as the game reads it where two spellings read the same (the targets of an event split by | or ,), for the check
 struct Type {
 	std::uint32_t tag{0};
+	// the newest layout, raised with a field added (Since()). a record is written in the oldest one still read (oldest) which holds the fields it has, so one
+	// without the fields added later has the bytes it had before them, and the builds before them read it
 	std::uint32_t version{1};
 	std::string_view name;
 	// the statements it takes: the keyword of the statement (event), or of a node its type (memcell); several words apart by spaces where
@@ -171,6 +176,9 @@ struct Type {
 	bool wholeWords{false};
 	// the oldest layout this build reads: the values of an older one don't mean the same any more
 	std::uint32_t oldest{1};
+	// the words which begin a statement elsewhere and are a property of this type's statements (event of a point of the train
+	// protection): Make() takes them inside it; any other such word still means its end word is missing
+	std::span<std::string_view const> innerWords{};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
@@ -184,6 +192,12 @@ constexpr Field MakeField(std::string_view const name, FieldKind const kind, std
 	return made;
 }
 constexpr Field Optional(Field made) {
+	made.optional = true;
+	return made;
+}
+// a field added in the layout of its type (Type::version) given (Field::since), optional
+constexpr Field Since(Field made, std::uint32_t const layout) {
+	made.since = layout;
 	made.optional = true;
 	return made;
 }
@@ -224,6 +238,9 @@ Value TextValue(std::string word);
 Value RealValue(double number);
 Value WholeValue(std::int64_t number);
 Value AbsentValue();
+// a number word as the game reads it into a double (Whole: into an integer), or a text of parameters of a template put together with
+// words (-(p6), its sentinels as a definition of a prefab is read into records) as that text, which is read once it is put together
+Value NumberValue(std::string_view word, bool whole = false);
 // a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
 // which the game reads in a way of its own (a stream, atof()) and the types leave as text, and for a number past the range of the doubles
 // or a denormal one (ReadReal())
@@ -234,6 +251,9 @@ std::span<Type const *const> Types();
 Type const *FindType(std::uint32_t tag);
 // the form of the record, nullptr if its type or form isn't known
 Form const *FormOf(Record const &record);
+// the values of the fields of a record of the layout given from their bytes (what Write() puts after the lead): a field of a later layout
+// (Field::since) isn't in the bytes and is left absent. false if the bytes don't hold the fields, or hold more
+bool ReadValues(std::string_view bytes, std::span<Field const> fields, std::uint32_t layout, std::vector<Value> &values);
 
 // the game's own reading of a statement of a type: reads one statement from the parser as the loader does, from its first word on;
 // false if it doesn't end where the statement ends (a value missing, the end word taken for it). set by the game and by the tools which
@@ -324,7 +344,7 @@ std::string CheckFields(Record const &record);
 // the names a record refers to, each with what it names (Field::refers)
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record);
 
-// the fields of a record in a region file of version 7, and back. Write: its tag, the version of the layout of its type, its form, its
+// the fields of a record in a region file of version 7, and back. Write: its tag, the layout it is written in (Type::version), its form, its
 // lead and the size of its values ahead of them. Read: the empty string on success, the reason otherwise (a type this build doesn't
 // know, a newer layout, broken fields)
 void Write(world_source_binary::FieldWriter &fields, Record const &record);
@@ -354,7 +374,7 @@ enum class TextStart : std::uint8_t { part, file };
 // a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. the words no statement begins with,
 // which the loader passes over (state_serializer::deserialize_statement()), alone on their line go into a comment ahead of the record
 // after them, "// " put ahead of the first: only where the text holds the whole line (its start, and its line end or the end of the
-// file), no word of them holds a line end and no /* follows on the line; otherwise they stay text. counted into the census
+// file), no word of them holds a line end and no block comment follows on the line; otherwise they stay text. counted into the census
 std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {}, TextEnd end = TextEnd::part, TextStart start = TextStart::part);
 // the same of a text read as it is (the words passed over left as text), with where each piece is in the text (Places, one a piece, in
 // their order): of a record from the start of its lead to past
@@ -380,5 +400,8 @@ struct Census {
 	std::size_t replaced{0};
 };
 Census TakeCensus();
+// a census taken counted again, to that since: what is made apart (the templates, world_source_prefab_records::ToRecords()) is counted
+// apart without losing what was counted before
+void AddToCensus(Census const &taken);
 
 } // namespace world_source_record

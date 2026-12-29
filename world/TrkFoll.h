@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/switchfork.h"
 #include "world/pathmove.h"
 
+#include <array>
+#include <cstdint>
 #include <vector>
 
 // oś poruszająca się po torze
@@ -56,15 +58,18 @@ public:
     // ABu-030403
     inline double GetTranslation() const {
         return fCurrentDistance; };
-    inline glm::dvec3 UnevenBend() const {
-        return pCurrentSegment ? pCurrentSegment->uneven_bend( fCurrentDistance ) : glm::dvec3 { 0.0 }; };
-    // TTrack::rail_phase of the point Offset ahead of the axle along the vehicle
+    // TSegment::uneven_bend() at the axle. in a test run it's kept while the axle stands, see kept_bend
+    glm::dvec3 UnevenBend();
+    // TTrack::joint_phase of the point Offset ahead of the axle along the vehicle
     double RailPhase( double const Offset ) const;
     // TTrack::buckle_curvature at the axle, averaged over Base around it
     double BuckleCurvature( double const Base ) const;
     // on a switch: the way the axle ran onto, which it keeps whichever way the switch is thrown under it (-1 off a switch)
     inline int GetPath() const {
         return iPath; };
+    // on a crossroads: the number of the way the axle goes over, negative against its points
+    inline int GetCrossWay() const {
+        return iSegment; };
     // the way the axle ran over the switch the last time it did, none if it isn't remembered
     inline std::optional<int> PathOf( TTrack const *Switch ) const {
         return m_paths.path_of( Switch ); };
@@ -75,8 +80,9 @@ public:
     // ahead of it, the way the axle goes forwards; none without a path
     glm::dvec3 PathDirection( double const Reach = 1.0 ) const;
     bool Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir);
-    // takes the axle off the tracks for good: it's on no track and remembers none, its count stays in the sections of the track it
-    // was on. for a vehicle gone from the simulation whose tracks are let go of (world.regions); Init() puts it on a track again
+    // takes the axle off the tracks for good: it's on no track and remembers none. it doesn't count itself out of the sections of the
+    // track it was on, CountOut() has done it as the vehicle went. for a vehicle gone from the simulation whose tracks are let go of
+    // (world.regions); Init() puts it on a track again
     void Detach();
     // makes the follower a probe of the vehicle, which only goes along the tracks: it sets off no events, counts on no track,
     // throws no switch it trails and makes no track to derail on, where its tracks end it stops. with each move Passages, if
@@ -102,6 +108,8 @@ public:
         return m_paths; }
     void SetPaths( switch_fork::path_memory const &Paths ) {
         m_paths = Paths; }
+    // counts the axle out of the isolated sections of its track, once: its vehicle is taken off the tracks where it is
+    void CountOut();
 	void Reset();
     void Render(float fNr);
 // members
@@ -114,6 +122,14 @@ public:
     struct SwitchEntry {
         bool facing { false }; // onto a switch from its points
         int trailed { -1 }; // a probe onto a switch from its heel: the way it goes, which it doesn't throw
+    };
+    // the bend under the axle and what it was read of: the place on the path, and what changes the tracks
+    // (TDynamicObject::tracksStamp(), and TSegment::revision() for the turntables turning between the events)
+    struct kept_bend {
+        TSegment const *segment { nullptr };
+        double distance { 0.0 };
+        std::array<std::uint64_t, 4> stamp {};
+        glm::dvec3 value { 0.0 };
     };
 // methods
     // the steps of SetCurrentTrack(): onto a Switch or a crossroads (Cross) by the End of the current path, the way thrown for the
@@ -142,6 +158,7 @@ public:
 	double fCurrentDistance = 0.0; // przesuniêcie wzglêdem Point1 w stronê Point2
     double fDirection = 1.0; // ustawienie wzglêdem toru: -1.0 albo 1.0, mno¿one przez dystans // jest przodem do Point2
     TDynamicObject *Owner = nullptr; // pojazd posiadający
+    bool m_countedin = false; // whether the isolated sections of the current track count the axle, see CountOut()
     int iEventFlag = 0; // McZapkie-020602: informacja o tym czy wyzwalac zdarzenie: 0,1,2,3
     int iEventallFlag = 0;
     int iSegment = 0; // który segment toru jest używany (żeby nie przeskakiwało po przestawieniu zwrotnicy pod taborem)
@@ -150,5 +167,6 @@ public:
     TTrack *m_facingentry = nullptr; // the switch it ran onto from the points, until the vehicle takes it
     bool probe = false; // see MakeProbe()
     std::vector<Passage> *passages = nullptr;
+    kept_bend m_bend;
 };
 //---------------------------------------------------------------------------

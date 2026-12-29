@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
@@ -209,7 +210,6 @@ bool physics::Vehicle::DecMainCtrl(int CtrlSpeed)
 		return false;
 	}
 	bool OK = false;
-	// TBD, TODO: replace with mainctrlpowerpos() check?
 	if (mainCtrlPos > 0)
 	{
 		if (trainType != train_type::et22 || scndCtrlPos == 0) // Ra: ET22 blokuje nastawnik przy boczniku
@@ -328,9 +328,19 @@ int physics::Vehicle::EIMCtrlEmergencyPositions() const
 	return (EIMCtrlType == 2 && eimCtrlMainEmergency) ? 1 : 0;
 }
 
+int physics::Vehicle::UniCtrlEmergencyPositions() const
+{
+	return (EIMCtrlType == 3 && uniCtrlEmergency != UniversalEmergency::none) ? 1 : 0;
+}
+
+bool physics::Vehicle::IsMainCtrlEmergencyLoop() const
+{
+	return mainCtrlPos < UniCtrlEmergencyPositions() && uniCtrlEmergency == UniversalEmergency::blending;
+}
+
 bool physics::Vehicle::IsMainCtrlEmergencyPos() const
 {
-	return mainCtrlPos < EIMCtrlEmergencyPositions();
+	return mainCtrlPos < EIMCtrlEmergencyPositions() + UniCtrlEmergencyPositions();
 }
 
 int physics::Vehicle::MainCtrlPosForCoupled() const
@@ -1155,7 +1165,12 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 		UniversalControllerTrainBrake();
 	}
 
-	if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
+	if (IsMainCtrlEmergencyPos())
+	{
+		// the emergency brake position (UniCtrlEmergency) brakes in full at once, whatever the steps of its row
+		eimic = -1.0;
+	}
+	else if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
 	{
 		auto const &position{UniCtrlList[mainCtrlPos]};
 		double ramped{eimic};
@@ -1172,6 +1187,10 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 	{
 		lineContactors.RestartSwitchTimer();
 		MainCtrlActualPos = mainCtrlPos;
+	}
+	if (IsMainCtrlEmergencyLoop())
+	{
+		return; // the demand is the emergency brake itself, whatever the pneumatic brake or the local one does
 	}
 	if (brakes.distributor->GetEDBCP() > 0.3 && eimic < 0 && !uniCtrlIntegratedLocalBrakeCtrl) // when braking with pneumatic brake
 		eimic = 0; // shut off retarder

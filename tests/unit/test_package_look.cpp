@@ -2,6 +2,7 @@
 
 #include "doctest.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -37,7 +38,7 @@ struct LookScratch {
 float lettersOf(std::string_view const text) {
 	auto count{0.f};
 	for (auto const byte : text)
-		count += (static_cast<unsigned char>(byte) & 0xC0U) != 0x80U ? 1.f : 0.f;
+		count += (static_cast<std::byte>(byte) & std::byte{0xC0}) != std::byte{0x80} ? 1.f : 0.f;
 	return count;
 }
 
@@ -49,15 +50,16 @@ TEST_CASE("the palette of eu07-package is kept, and follows the editor's unless 
 	LookScratch const scratch;
 	auto const file{scratch.path / "settings" / "eu07_package.ini"};
 	CHECK(package_tool::ReadSettings(file) == package_tool::Settings{});
+	using enum package_tool::Language;
 	for (auto const palette : {Palette::light, Palette::dark, Palette::asEditor}) {
-		for (auto const language : {package_tool::Language::polish, package_tool::Language::english, package_tool::Language::asGame}) {
+		for (auto const language : {polish, english, asGame}) {
 			package_tool::Settings const settings{palette, language};
 			REQUIRE(package_tool::WriteSettings(file, settings));
 			CHECK(package_tool::ReadSettings(file) == settings);
 		}
 	}
 	std::ofstream{file} << "other 1\ncolours purple\nlanguage pl\n";
-	CHECK(package_tool::ReadSettings(file) == package_tool::Settings{Palette::asEditor, package_tool::Language::polish});
+	CHECK(package_tool::ReadSettings(file) == package_tool::Settings{Palette::asEditor, polish});
 
 	// the flat palettes of the editor have no counterpart in the tool: dark, as without its settings
 	CHECK(DarkPanels(Palette::asEditor, std::nullopt));
@@ -71,8 +73,8 @@ TEST_CASE("the palette of eu07-package is kept, and follows the editor's unless 
 
 TEST_CASE("a text longer than its room is cut in the middle, between whole letters") {
 	using package_tool::CutMiddle;
-	CHECK(CutMiddle("package.eu07", 12.f, lettersOf) == "package.eu07");
-	auto const cut{CutMiddle("C:/scenery/source/td/drogi.eu07/package.eu07", 20.f, lettersOf)};
+	CHECK(CutMiddle("package.eu07", 12.f, &lettersOf) == "package.eu07");
+	auto const cut{CutMiddle("C:/scenery/source/td/drogi.eu07/package.eu07", 20.f, &lettersOf)};
 	CHECK(lettersOf(cut) == 20.f);
 	CHECK(cut.starts_with("C:/"));
 	CHECK(cut.ends_with("package.eu07"));
@@ -80,13 +82,13 @@ TEST_CASE("a text longer than its room is cut in the middle, between whole lette
 	// two bytes a letter: no half of one is left at the cut
 	std::string const letters{"\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87"};
 	for (auto const room : {1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f}) {
-		auto const part{CutMiddle(letters, room, lettersOf)};
+		auto const part{CutMiddle(letters, room, &lettersOf)};
 		CAPTURE(room);
 		CHECK(lettersOf(part) <= room);
 		CHECK(package_tool::IsUtf8(part));
 	}
-	CHECK(CutMiddle("abc", 0.f, lettersOf) == "\xE2\x80\xA6");
-	CHECK(CutMiddle("", 0.f, lettersOf).empty());
+	CHECK(CutMiddle("abc", 0.f, &lettersOf) == "\xE2\x80\xA6");
+	CHECK(CutMiddle("", 0.f, &lettersOf).empty());
 }
 
 TEST_CASE("the window of eu07-package takes the palette of the editor, with the accent of its view, at any size") {

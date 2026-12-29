@@ -208,7 +208,11 @@ std::string lightText(SpotLight const &Light, glm::dvec3 const &Origin)
 	std::string text{std::format("Parent: {}\nType: FreeSpotLight\nName: {}\nAnim: false\n", Light.parent, Light.name)};
 	text += std::format("Diffuse: {} {} {}\nSelfIllum: true\n", number(Light.colour.r), number(Light.colour.g), number(Light.colour.b));
 	text += std::format("NearAttenStart: 0\nNearAttenEnd: 0\nUseNearAtten: false\nFarAttenDecayType: 1\nFarDecayRadius: {}\n", number(Light.farDecayRadius));
-	text += std::format("FalloffAngle: {}\nHotspotAngle: {}\nHotspotPower: {}\nLightOnly: false\n", number(Light.falloffAngle), number(Light.hotspotAngle), number(Light.hotspotPower));
+	text += std::format("FalloffAngle: {}\nHotspotAngle: {}\nHotspotPower: {}\nLightOnly: {}\n", number(Light.falloffAngle), number(Light.hotspotAngle), number(Light.hotspotPower), Light.lightOnly ? "true" : "false");
+	if (false == Light.castShadows)
+	{
+		text += "CastShadows: false\n";
+	}
 	text += std::format("MaxDistance: {}\nMinDistance: {}\n", number(Light.maxDistance), number(Light.minDistance));
 	auto transform{lightTransform(Light, Origin)};
 	if (Light.within.has_value())

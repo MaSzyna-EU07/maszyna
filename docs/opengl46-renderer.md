@@ -55,6 +55,23 @@ Old `eu07.ini` files still load. These entries are read and ignored, with a line
 | `gfx.lights.clustered yes/no` | `yes` | `yes`: every lit vehicle headlight within 1 km lights the surroundings (see below). `no`: the shading goes through the first `dynamiclights` headlights only, as the old renderer did; useful to compare images or to work around a problem |
 | `gfx.lights.clusterheatmap yes/no` | `no` | debug view: the number of lights in each cluster, drawn over the image |
 
+### Simple shading
+
+For graphics cards too weak for the light of the surfaces as it is worked out, the ones built into processors among them, in both
+renderers.
+
+| Entry | Default | Meaning |
+|---|---|---|
+| `gfx.shading full/simple` | `full` | `simple`: the light of the surfaces is worked out in a shorter way: harder edges of the shadows of the sun, no highlights on rough surfaces, highlights which may flicker on fine normal maps. Any other value is `full` |
+
+- The shaders of `simple` have no code for the reflections of the scene (`gfx.ssr`, `gfx.raytracing`), the contact shadows, the ambient
+  occlusion in the light (`gfx.postfx.ao.lighting`; it goes on the finished image instead), the probe of the cab and the shadows of the
+  lamps and the headlights, so it turns these off. An effect of these turned on later in a debug window doesn't show.
+- Everything else stays as its own key has it: the clouds, the fog, the shadows of the sun, the samples, the ranges.
+- Without the reflections of the scene the drops on the windscreens show no picture of it, and the depth of the scene isn't drawn before
+  its colour. In Vulkan `gfx.depthprepass.scene yes` is worth setting with it: it makes the frame shorter where there are many trees.
+- Read at the start.
+
 ### Sky light and exposure
 
 All of these are optional; a missing entry takes the default. The switches can also be changed while the simulator
@@ -110,11 +127,12 @@ entry.
 |---|---|---|
 | `gfx.antialiasing dlss/dlaa` | | NVIDIA DLSS of the Vulkan renderer: the scene of the main window drawn at `gfx.buffer.percent` of the window with one sample, the jitter of `taa` (more offsets the smaller the image: 8 for each pixel of the window) and anti-aliased and upscaled to the window by DLSS. `dlaa` is DLSS at the full size of the window whatever `gfx.buffer.percent` says. Needs a build with `WITH_DLSS`, a GeForce RTX and its driver; otherwise, and with OpenGL, `taa` is taken at the start (the log says why). Should DLSS fail later, the scene is stretched to the window without anti-aliasing (the negative bias of the mipmaps stays until the restart) |
 | `gfx.antialiasing fsr/fsraa` | | AMD FSR 3.1 of the Vulkan renderer, on any gpu: the same as `dlss` (the same inputs, jitter and exposure of the tonemapping), upscaled by FSR. `gfx.buffer.percent` is kept within 0.33..1.0 (the ratios of the quality modes of FSR, 1.0 to 3.0) and taken as it is; `fsraa` is FSR's native anti-aliasing at the full size of the window. Needs a build with `WITH_FSR` (Windows only) and `amd_fidelityfx_vk.dll` next to the program; otherwise, and with OpenGL, `taa` is taken at the start (the log says why). Should FSR fail later, the scene is stretched to the window without anti-aliasing. No frame generation |
-| `gfx.buffer.percent` | `1.0` | the size of the image the scene of the main window is drawn at, as a part of the size of the window (`0.5`: half its width and half its height; a value over 4 is taken as percents). With `dlss` it's kept within what the DLSS mode nearest to it takes (about 0.33..1.0) and upscaled by it, with `fsr` within 0.33..1.0; with the other modes the image is stretched to the window. Replaces `gfx.framebuffer.width` and `gfx.framebuffer.height`, which aren't read any more. Read at the start |
+| `gfx.buffer.percent` | `1.0` | the size of the image the scene of the main window is drawn at, as a part of the size of the window (`0.5`: half its width and half its height; a value over 4 is taken as percents). With `dlss` it's kept within what the DLSS mode nearest to it takes (about 0.33..1.0) and upscaled by it, with `fsr` within 0.33..1.0; with the other modes the image is stretched to the window. Replaces `gfx.framebuffer.width` and `gfx.framebuffer.height`, which aren't read any more. Read at the start; the image follows the size of the window when that changes later |
 | `gfx.dlss.preset default/j/k/l/m` | `default` | the preset of the DLSS model (the DLSS SDK 310 has these; `default` lets the library pick per mode) |
 | `gfx.dlss.autoexposure yes/no` | `no` | DLSS works the exposure out itself instead of being given the exposure of the tonemapping |
 | `gfx.dlss.lodbias` | `0` | added to the bias of the mipmaps of the textures of the scene with DLSS, `log2(drawn / window) - 1` (less negative against moiré, more for sharper textures) |
 | `gfx.dlss.developer yes/no` | `no` | the development library of DLSS (`ngx_dev/` next to the program): its indicator and the debug keys of the DLSS programming guide (Ctrl+Alt+F12 debug views, Ctrl+Alt+F9 jitter configurations) |
+| `gfx.upscaler.reactivemask yes/no` | `no` | DLSS and FSR (Vulkan) take less of the last frames where smoke, rain, glass, glow and water changed the picture: fewer trails, a little less smooth. Read at the start |
 | `gfx.framegeneration off/x2/x3/x4` | `off` | DLSS Frame Generation of the Vulkan renderer, with `dlss` or `dlaa`: one (`x2`) to three (`x4`) frames made by DLSS between two frames drawn, shown before the frame drawn and spaced over the time of a frame. Needs a GeForce RTX of the 40 series (`x2`) or the 50 series (`x3`, `x4`; a gpu which can't is given the most it can) and `nvngx_dlssg.dll` / `libnvidia-ngx-dlssg.so.<version>` next to the program; otherwise the frames aren't generated (the log says why). Turns on Reflex. The presents are spaced by the render thread (`gfx.vulkan.renderthread`); without it they go at once, which works with vsync. The motion blur is shortened as many times. On macOS 26 or later, on Apple silicon, with `metalfx`, the MetalFX frame interpolator makes one frame between two instead (`x3` and `x4` are taken as `x2`; `docs/macos.md`). Read at the start |
 | `gfx.reflex off/on/boost` | `off` | NVIDIA Reflex of the Vulkan renderer (`VK_NV_low_latency2`): the driver keeps the cpu from running ahead of the gpu, the main loop waits for it before the input of a frame; `boost` keeps the clocks of the gpu up too. On by itself with `gfx.framegeneration`. Read at the start |
 
@@ -125,7 +143,8 @@ git): `cmake -P tools/fetch_dlss_sdk.cmake` takes the headers and the libraries 
 with `nvngx_dlssg.dll` / `libnvidia-ngx-dlssg.so.<version>` of the frame generation, and the development libraries into
 `ngx_dev/`; a program copied elsewhere needs the libraries next to it. The velocities DLSS
 is given are those of `taa`, the sky (which has none drawn) gets the motion of the camera; animated parts of models other
-than wheels (gauges, levers, wipers) have no velocity of their own yet. The debug window of the Vulkan renderer shows the
+than wheels (gauges, levers, wipers), the smoke, the insects and the wires in the wind have no velocity of their
+own yet (the trees, the grass and the people animated by textures have). The debug window of the Vulkan renderer shows the
 mode and the sizes, and can turn the jitter offsets the other way (to check their direction) and drop the history.
 
 FSR needs the headers of the AMD FidelityFX SDK at build time: `cmake -P tools/fetch_fsr_sdk.cmake` takes the headers of its
@@ -545,6 +564,9 @@ are no longer loaded.
   particles grow by `s` metres of size for each metre they go through the air (a jet widens by about 0.3–0.5 per metre),
   on top of `size_change`, so they leave the exhaust as small as `min_size`/`max_size` (the size of the pipe) and widen
   as they rise; `fade_in: t` — they take `t` seconds to show up after they're born, instead of popping up at full opacity.
+  `max_particles: n` is the most particles one source has at a time, 500 without it and at most 8192, times
+  `gfx.smoke.fidelity`. A source which gives off more than its cap replaces its oldest ones, so a dense or a long
+  lived smoke needs a higher cap. The particles cost time, so not higher than the smoke needs.
 - **Rain and snow** are particles in three boxes around the camera (10, 24 and 60 metres), more of them the heavier the
   rain or snow (the overcast above 1). The drops and flakes fall, drift with the wind, the flakes flutter, and each is
   drawn as a streak of its motion against the camera: they slant when the train moves. They are lit like the smoke, so the
@@ -555,7 +577,7 @@ are no longer loaded.
 
 | Entry | Default | Meaning |
 |---|---|---|
-| `gfx.smoke.gpu yes/no` | `yes` | the smoke on the graphics card, see above; `no`: simulated on the processor and drawn as before |
+| `gfx.smoke.gpu yes/no` | `yes` | the smoke on the graphics card, see above; `no`: simulated on the processor and drawn as before, up to 32768 particles in a view (the nearest sources first; both renderers) |
 | `gfx.smoke.lighting yes/no` | `yes` | the smoke of the graphics card lit by the sun, the sky and the lamps; `no`: in the colour the processor gave it, as before |
 | `gfx.particles.soft` | `1.0` | 0..4: how far in front of the scenery the particles fade out, as a share of the half size of a particle of smoke, and times 0.25 m for rain and snow; 0: cut, as before |
 | `gfx.precipitation.gpu yes/no` | `yes` | rain and snow as particles, see above; `no`: the textured cylinder, as before |
@@ -644,6 +666,11 @@ colours and parameters), and before batches of models the positions of the copie
 on, these go to buffers the processor writes to directly, a new place for every draw, one buffer for each of the last three
 frames; before, every draw replaced the data of the one block with a separate copy through the driver. The picture is the
 same either way.
+
+The light of the object drawn (the ambient light and the sun, weaker in tunnels) goes the same way, in a block of its own. It used
+to replace the head of the light buffer in the middle of the colour pass, and on AMD cards a part of the pixels was then lit with
+the values of another object: dark or bright squares flickering on vehicles and plants. With `gfx.bufferstreaming no` such cards
+may still show data of other objects.
 
 | Entry | Default | Meaning |
 |---|---|---|

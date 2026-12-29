@@ -465,6 +465,27 @@ void joints_tool::tracks_committed(std::vector<TTrack *> const &Tracks)
 			m_live.pending.insert(track);
 }
 
+namespace
+{
+
+// the tracks joined to the track at the position put to the ones checked
+void add_joined_at(TTrack const &Track, glm::dvec3 const &Position, std::set<TTrack *> &Checked)
+{
+	for (auto const &[neighbour, neighbourEnd] : editor_track::connected_points(Track, Position))
+		if (rail(*neighbour))
+			Checked.insert(neighbour);
+}
+
+// the tracks joined at the ends of the paths of the track put to the ones checked
+void add_joined_tracks(TTrack const &Track, std::set<TTrack *> &Checked)
+{
+	for (auto const &path : Track.m_paths)
+		for (auto const index : {segment_data::point::start, segment_data::point::end})
+			add_joined_at(Track, path.points[index], Checked);
+}
+
+} // namespace
+
 void joints_tool::live_update()
 {
 	auto &live{m_live};
@@ -479,11 +500,7 @@ void joints_tool::live_update()
 		if (track->m_editorremoved || false == rail(*track))
 			continue;
 		checked.insert(track);
-		for (auto const &path : track->m_paths)
-			for (auto const index : {segment_data::point::start, segment_data::point::end})
-				for (auto const &[neighbour, neighbourEnd] : editor_track::connected_points(*track, path.points[index]))
-					if (rail(*neighbour))
-						checked.insert(neighbour);
+		add_joined_tracks(*track, checked);
 	}
 	live.pending.clear();
 	std::erase_if(live.issues, [&checked](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
 #include "simulation/simulation.h"
+#include "utilities/utilities.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
 #include <charconv>
@@ -52,19 +53,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		air.compressor.config.supply = CompressorSupply::engine;
 	}
 
-	// for these engine types secondary controller positions index MotorParam table
-	if ((EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric) &&
-	    scndCtrlPosNo > MotorParametersArraySize)
-	{
-		WriteLog(std::format("SCPN={} exceeds motor parameter table size, limited to {}", scndCtrlPosNo, MotorParametersArraySize));
-		scndCtrlPosNo = MotorParametersArraySize;
-	}
-	// and the main controller's index DElist with a diesel engine, UniCtrlList with the universal controller, both of as many rows
-	if (auto const last{UniversalCtrlArraySize}; (EngineType == TEngineType::DieselElectric || EngineType == TEngineType::DieselEngine || EIMCtrlType >= 3) && MainCtrlPosNo > last)
-	{
-		WriteLog(std::format("MCPN={} exceeds the table of the positions, limited to {}", MainCtrlPosNo, last));
-		MainCtrlPosNo = last;
-	}
+	LimitControllerPositions();
 
 	CompleteDieselElectricDefinition();
 	completeDieselCircuitDefinition();
@@ -108,6 +97,16 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		Genset = genset_device{};
 	}
 
+	CheckUniversalEmergencyBrake();
+
+	// the ED brake with a lever of its own takes its demand from the lever, which the handing over by time doesn't lower.
+	// checked here, with the whole definition read, whatever the order of its sections
+	if (brakes.electrodynamic.splitFromPneumatic && brakes.blending.edFadeRate > 0.0)
+	{
+		WriteLog("EdFadeRate ignored: the ED brake with a lever of its own (SplitEDPneumaticBrake) fades with the speed");
+		brakes.blending.edFadeRate = 0.0;
+	}
+
 	// NOTE: legacy compatibility behaviour for vehicles without defined heating power source
 	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector && HeatingPowerSource.SourceType == TPowerSource::NotDefined)
 	{
@@ -147,6 +146,51 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 
 	ComputeConstans();
 
+	SetBrakesForLoad();
+
+	SetDefaultBrakeDelays();
+
+	brakes.distributor->Init(brakePipe.Pressure(), brakes.config.pipeHighPressure, brakes.config.pipeLowPressure, brakes.cylinderPressure, brakes.delaySetting);
+
+	FindUniversalNoPowerPosition();
+
+	// security system
+	// by default place the magnet in the vehicle centre
+	if (SecuritySystem.MagnetLocation == 0)
+	{
+		SecuritySystem.MagnetLocation = Dim.L / 2 - 0.5;
+	}
+	SecuritySystem.MagnetLocation = safe_clamp(SecuritySystem.MagnetLocation, 0.0, Dim.L);
+	// the train protection: the SHP resonators along the track set off the cab signal, read at the place of its magnet
+	atp.config.shp = SecuritySystem.HasCabSignal();
+	atp.config.antennaLocation = SecuritySystem.MagnetLocation;
+	atp.config.maxSpeed = Vmax();
+	atp.Configure();
+
+	return OK;
+}
+
+// no more positions of the controllers than the tables they index have
+void physics::Vehicle::LimitControllerPositions()
+{
+	// for these engine types secondary controller positions index MotorParam table
+	if ((EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric) &&
+	    scndCtrlPosNo > MotorParametersArraySize)
+	{
+		WriteLog(std::format("SCPN={} exceeds motor parameter table size, limited to {}", scndCtrlPosNo, MotorParametersArraySize));
+		scndCtrlPosNo = MotorParametersArraySize;
+	}
+	// and the main controller's index DElist with a diesel engine, UniCtrlList with the universal controller, both of as many rows
+	if (auto const last{UniversalCtrlArraySize}; (EngineType == TEngineType::DieselElectric || EngineType == TEngineType::DieselEngine || EIMCtrlType >= 3) && MainCtrlPosNo > last)
+	{
+		WriteLog(std::format("MCPN={} exceeds the table of the positions, limited to {}", MainCtrlPosNo, last));
+		MainCtrlPosNo = last;
+	}
+}
+
+// the setting of the brakes for the load carried
+void physics::Vehicle::SetBrakesForLoad()
+{
 	if (brakes.loadSetting > 0)
 	{
 
@@ -165,7 +209,11 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 				IncBrakeMult();
 		}
 	}
+}
 
+// the delays of the brakes: the setting, and the times the definition leaves out
+void physics::Vehicle::SetDefaultBrakeDelays()
+{
 	// taki mini automat - powinno byc ladnie dobrze :)
 	brakes.delaySetting = bdelay_P;
 	if (TestFlag(brakes.config.availableDelays, bdelay_G) && !TestFlag(brakes.config.availableDelays, bdelay_R))
@@ -184,9 +232,11 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 			brakes.config.delays[b] = DefBrakeTable[b];
 		brakes.config.delays[b] = brakes.config.delays[b] * (2.5 + Random(0.0, 0.2)) / 3.0;
 	}
+}
 
-	brakes.distributor->Init(brakePipe.Pressure(), brakes.config.pipeHighPressure, brakes.config.pipeLowPressure, brakes.cylinderPressure, brakes.delaySetting);
-
+// the position of the universal controller before the first which gives power
+void physics::Vehicle::FindUniversalNoPowerPosition()
+{
 	if (EIMCtrlType == 3)
 	{
 		for (auto idx = 0; idx < MainCtrlPosNo; ++idx)
@@ -197,22 +247,53 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 				break;
 			}
 		}
+		CheckUniversalEmergency();
 	}
+}
 
-	// security system
-	// by default place the magnet in the vehicle centre
-	if (SecuritySystem.MagnetLocation == 0)
+// what the emergency brake position of the universal controller (UniCtrlEmergency) brakes with, on the vehicle there is
+void physics::Vehicle::CheckUniversalEmergencyBrake()
+{
+	if (uniCtrlEmergency == UniversalEmergency::none)
 	{
-		SecuritySystem.MagnetLocation = Dim.L / 2 - 0.5;
+		return;
 	}
-	SecuritySystem.MagnetLocation = safe_clamp(SecuritySystem.MagnetLocation, 0.0, Dim.L);
-	// the train protection: the SHP resonators along the track set off the cab signal, read at the place of its magnet
-	atp.config.shp = SecuritySystem.HasCabSignal();
-	atp.config.antennaLocation = SecuritySystem.MagnetLocation;
-	atp.config.maxSpeed = Vmax();
-	atp.Configure();
+	if (EIMCtrlType != 3)
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency ignored in {}, it works only with EIMCtrlType=3", TypeName));
+		uniCtrlEmergency = UniversalEmergency::none;
+		return;
+	}
+	if (uniCtrlEmergency == UniversalEmergency::blending && EngineType != TEngineType::ElectricInductionMotor)
+	{
+		// the brakes of a consist are blended only when it is driven from a vehicle with induction motors: elsewhere nothing would brake
+		// with the brake pipe charged. a car without an engine has the key as a part of its unit, which is no mistake of its file
+		if (EngineType != TEngineType::None)
+		{
+			ErrorLog(std::format("Bad fiz: UniCtrlEmergency=Blending in {} works only with EngineType=ElectricInductionMotor, taken as BrakePipe", TypeName));
+		}
+		uniCtrlEmergency = UniversalEmergency::brakePipe;
+	}
+}
 
-	return OK;
+// the emergency brake position of the universal controller (UniCtrlEmergency) needs one without power above it: the vehicle would be
+// left in the emergency brake whenever its driver takes the power off
+void physics::Vehicle::CheckUniversalEmergency()
+{
+	if (UniCtrlEmergencyPositions() == 0)
+	{
+		return;
+	}
+	if (UniCtrlNoPowerPos == 0 && MainCtrlPosNo > 1 && UniCtrlList[0].MaxCtrlVal <= 0.0 && UniCtrlList[1].MaxCtrlVal <= 0.0)
+	{
+		// no row under the last gives power, which the search for them leaves out
+		UniCtrlNoPowerPos = MainCtrlPosNo - 1;
+	}
+	if (UniCtrlNoPowerPos < UniCtrlEmergencyPositions())
+	{
+		ErrorLog(std::format("Bad fiz: UniCtrlEmergency ignored in {}, its UCList has no position without power above the row 0", TypeName));
+		uniCtrlEmergency = UniversalEmergency::none;
+	}
 }
 
 // the distributor valve of the vehicle's kind
@@ -420,12 +501,20 @@ double physics::Vehicle::InitialScndPipePress(double const HosePressure) const
 	return 0.0;
 }
 
+// the pressure of the air springs at the start: the one of the main reservoir of the unit, given by its share of MinCP, in
+// the cars without a reservoir too; the main pipe's without the key
+double physics::Vehicle::InitialSuspensionPress(double const Share) const
+{
+	return air.compressor.config.minPressure > 0.0 ? air.compressor.config.minPressure * Share : mainPipe.Pressure();
+}
+
 // the air and the controls of a vehicle ready to depart
 void physics::Vehicle::SetReadyToDepart()
 {
 	WriteLog("Ready to depart");
 	air.Fill(air.config.mainReservoirVolume * air.compressor.config.minPressure * 9.8 / 10.0);
 	mainPipe.SetPressure(InitialScndPipePress(5.0));
+	air.suspension.Fill(InitialSuspensionPress(9.8 / 10.0));
 	brakePipe.SetPressure(brakes.controlReservoirPressure);
 	brakes.cylinderPressure = 0.0;
 	brakes.SetIndependentPosition(0.0);
@@ -448,6 +537,7 @@ void physics::Vehicle::SetBraked()
 	brakes.reservoirAir = brakes.config.valveVolume * brakes.config.maxCylinderPressure[3];
 	air.Fill(air.config.mainReservoirVolume * air.compressor.config.minPressure * 0.55);
 	mainPipe.SetPressure(InitialScndPipePress(5.1));
+	air.suspension.Fill(InitialSuspensionPress(0.55));
 	brakePipe.SetPressure(brakes.config.pipeLowPressure);
 	brakes.pipeCylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;
 	brakes.cylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;

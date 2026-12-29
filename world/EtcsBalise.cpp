@@ -458,7 +458,9 @@ namespace
 void writeGroup(EtcsBaliseContent const &Content, TrackPointDefinition &Point)
 {
 	auto &data{Point.data};
-	Point.kind = Content.authority ? "signal" : "info";
+	// a stop marker stays one
+	if (Point.kind != kEtcsMarkerKind)
+		Point.kind = Content.authority ? "signal" : "info";
 	// a group at a signal gives the authority unless told not to
 	if (false == Content.authority && false == Point.signal.empty())
 		data.emplace_back("authority", "0");

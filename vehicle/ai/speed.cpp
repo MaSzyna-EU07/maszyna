@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -204,11 +204,18 @@ TController::pick_optimal_speed( double const Range ) {
     // basic velocity and acceleration adjustments
     // jeśli manewry, to ograniczamy prędkość
     if( false == OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) ) { // spokojne manewry
-        SetVelocity( fShuntVelocity, fShuntVelocity );
+        // told to stand, it stops wherever it is; the speed ahead stays that of shunting, as what lies ahead isn't what stops it
+        auto const isheld { drivingFlags.shuntHold && OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt ) };
+        SetVelocity( isheld ? 0.0 : fShuntVelocity, fShuntVelocity );
         VelDesired =
             min_speed(
                 VelDesired,
                 fShuntVelocity );
+    }
+    else {
+        drivingFlags.shuntHold = false; // a train again
+        // a train again, by an order or a signal: it stops at the W4 of its stops as any train, also one it comes to by shunting later
+        drivingFlags.shuntPastStop = false;
     }
     // uncoupling mode changes velocity/acceleration between stages
     if( OrderCurrentGet().HasAny(DriverOrder::disconnect) ) {
@@ -282,16 +289,21 @@ TController::adjust_desired_speed_for_obstacles() {
     if (VelDesired < 0.0)
         VelDesired = fVelMax; // bo VelDesired<0 oznacza prędkość maksymalną
 
-    // a car stops short of a level crossing a train keeps closed as short of a vehicle standing there, unless it is too near to
-    if( closedCrossing.has_value() && crossing_yield::Stops( vel, *closedCrossing ) ) {
-        auto const advice { crossing_yield::Advise( vel, *closedCrossing ) };
+    // a car stops short of a level crossing a train keeps closed as short of a vehicle standing there, unless it is too near to.
+    // the same at the signs and the lights of a junction
+    auto closed { closedCrossing };
+    if( auto const junction { is_car() ? closed_junction_ahead() : std::nullopt }; junction.has_value() ) {
+        closed = std::min( closed.value_or( *junction ), *junction );
+    }
+    if( closed.has_value() && crossing_yield::Stops( vel, *closed ) ) {
+        auto const advice { crossing_yield::Advise( vel, *closed ) };
         VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
-        ActualProximityDist = std::min( ActualProximityDist, crossing_yield::StoppingGap( *closedCrossing ) );
+        ActualProximityDist = std::min( ActualProximityDist, crossing_yield::StoppingGap( *closed ) );
         if( advice.acceleration < 0.0 ) {
             AccPreferred = std::min( advice.acceleration, AccPreferred );
         }
         // and keeps an eye on it while braking for it or near it, standing too (crossing_yield::creep)
-        if( advice.acceleration < 0.0 || *closedCrossing < car_following::watchDistance ) {
+        if( advice.acceleration < 0.0 || *closed < car_following::watchDistance ) {
             ReactionTime = std::min( ReactionTime, 0.1 );
         }
     }
@@ -445,6 +457,9 @@ TController::adjust_desired_speed_for_limits() {
     if( ExchangeTime > 0
      || occupied->Vel > 2.0 ) { // HACK: force timer reset if the load exchange is cancelled due to departure
         WaitingSet( ExchangeTime );
+    }
+    if( ElapsedTime < busStopHoldEnd ) {
+        VelDesired = 0.0; // a bus in a bay, whatever lies ahead of it
     }
     if( fStopTime < 0 ) {
         VelDesired = 0.0; // jak ma czekać, to nie ma jazdy

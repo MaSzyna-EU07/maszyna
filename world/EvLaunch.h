@@ -32,6 +32,8 @@ public:
 
 // methods
     bool Load( cParser *parser );
+    // the launcher made of its words, read from its text or its record of version 8 (world/worldloadlogic.cpp)
+    void Load( launcher_words::Definition const &Definition );
 	bool check_activation_key() const;
     bool check_activation();
     // checks conditions associated with the event. returns: true if the conditions are met
@@ -65,10 +67,6 @@ private:
     void set_activation_time();
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
-    // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const override;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
 

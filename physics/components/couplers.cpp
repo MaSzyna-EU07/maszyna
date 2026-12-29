@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include <algorithm>
 #include <cmath>
@@ -273,6 +273,16 @@ struct CouplingDamping
 	double fmax;
 };
 
+// how much of the springs and of the damping of a coupling a step of the physics can follow, 1 all of it
+struct CouplingShare
+{
+	double drawGear{1.0};
+	double buffers{1.0};
+	double damping{1.0};
+
+	bool all() const { return drawGear >= 1.0 && buffers >= 1.0 && damping >= 1.0; }
+};
+
 // what the legacy force of the springs of a coupling is taken from
 struct CouplingMotion
 {
@@ -281,6 +291,7 @@ struct CouplingMotion
 	double dirF; // DirF() of the end
 	double dV; // CouplerVelocityDifference() of the end
 	CouplingDamping damping;
+	CouplingShare share;
 };
 
 // potentially generate sounds on clash or stretch
@@ -309,20 +320,52 @@ CouplingDamping couplingDamping(TCoupling const &coupler, TCoupling const &other
 	return {0.5 * (coupler.beta + other.beta), 0.5 * (coupler.FmaxC + coupler.FmaxB + other.FmaxC + other.FmaxB) * CouplerTune};
 }
 
-// the force of the springs of both ends (springK, the sum of their stiffness) at the distance dist, damped
-double springForce(double const springK, double const dist, CouplingMotion const &motion)
+// the mass of the vehicle that answers to one of its couplings: a vehicle coupled at both ends shares it between them
+double massOnCoupling(physics::Vehicle const &vehicle)
 {
+	auto const coupled{std::ranges::count_if(vehicle.Couplers, [](auto const &coupler) { return coupler.CouplingFlag != Coupling::none; })};
+	return vehicle.TotalMass() / static_cast<double>(std::max<std::ptrdiff_t>(1, coupled));
+}
+
+// the springs and the damping come from the .fiz of the heavier vehicle as well. next to a vehicle of a few hundred kilograms,
+// a hand cart on a locomotive, they are so stiff that the force of one step turns the motion of the pair around faster than it
+// was, and the speeds grow without an end with every step. the force is kept to what a step of dt can follow. a pair of
+// ordinary rail vehicles stays below that and gets all of its force
+CouplingShare couplingShare(physics::Vehicle const &vehicle, TCoupling const &coupler, physics::Vehicle const &other, TCoupling const &otherCoupler, double const dt)
+{
+	// the shares of the relative motion of the pair a step may stop
+	constexpr double springLimit{0.25};
+	constexpr double dampingLimit{0.5};
+
+	if (false == TestFlag(vehicle.CategoryFlag, 1) || false == TestFlag(other.CategoryFlag, 1))
+	{
+		return {};
+	}
+	auto const mass{massOnCoupling(vehicle)};
+	auto const othermass{massOnCoupling(other)};
+	auto const reducedmass{mass * othermass / (mass + othermass)};
+	auto const damping{couplingDamping(coupler, otherCoupler)};
+	auto const share = [reducedmass](double const stopped, double const limit) { return stopped > limit * reducedmass ? limit * reducedmass / stopped : 1.0; };
+	return {share((coupler.SpringKC + otherCoupler.SpringKC) / 2.0 * damping.beta * dt * dt, springLimit),
+	        share((coupler.SpringKB + otherCoupler.SpringKB) / 2.0 * damping.beta * dt * dt, springLimit),
+	        share(damping.fmax * damping.beta * dt, dampingLimit)};
+}
+
+// the force of the springs of both ends (springK, the sum of their stiffness, and the share of it) at the distance dist, damped
+double springForce(double const springK, double const share, double const dist, CouplingMotion const &motion)
+{
+	auto const damped{motion.damping.fmax * motion.dV * motion.damping.beta * motion.share.damping};
 	if (motion.distDelta > 0)
 	{
-		return -springK * dist / 2.0 * motion.dirF - motion.damping.fmax * motion.dV * motion.damping.beta;
+		return -springK * dist / 2.0 * motion.dirF * share - damped;
 	}
-	return -springK * dist / 2.0 * motion.dirF * motion.damping.beta - motion.damping.fmax * motion.dV * motion.damping.beta;
+	return -springK * dist / 2.0 * motion.dirF * motion.damping.beta * share - damped;
 }
 
 // the coupler stretched: its force, and the collision check once it is stretched past the travel of both couplers
 double draftForce(TCoupling &coupler, TCoupling const &other, CouplingMotion const &motion)
 {
-	auto const force{springForce(coupler.SpringKC + other.SpringKC, coupler.Dist, motion)};
+	auto const force{springForce(coupler.SpringKC + other.SpringKC, motion.share.drawGear, coupler.Dist, motion)};
 	// liczenie sily ze sprezystosci sprzegu
 	if (motion.newDistance > coupler.DmaxC + other.DmaxC)
 	{
@@ -342,7 +385,7 @@ double bufferTravel(TCoupling const &coupler, TCoupling const &other)
 // the buffers pressed in: their force, and the collision check once they are pressed in past their travel
 double bufferForce(TCoupling &coupler, TCoupling const &other, CouplingMotion const &motion, double const collisionDistance)
 {
-	auto const force{springForce(coupler.SpringKB + other.SpringKB, coupler.Dist, motion)};
+	auto const force{springForce(coupler.SpringKB + other.SpringKB, motion.share.buffers, coupler.Dist, motion)};
 	// liczenie sily ze sprezystosci zderzaka
 	if (-motion.newDistance > collisionDistance)
 	{
@@ -376,7 +419,9 @@ double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 
 	// the ends crushed for good (physics.collisions new, see collision.h) let the buffers meet that much closer
 	auto const crushed{thiscoupler.crush + othercoupler.crush};
-	auto const rawdistance{initialdistance + 10.0 * distancedelta};
+	// the moves within a frame count ten times, but for a pair too light for its springs, which they throw about
+	auto const share{couplingShare(*this, thiscoupler, *othervehicle, othercoupler, dt)};
+	auto const rawdistance{initialdistance + (share.all() ? 10.0 : 1.0) * distancedelta};
 	auto const newdistance{rawdistance < 0.0 ? std::min(0.0, rawdistance + crushed) : rawdistance};
 
 	auto const dV{CouplerVelocityDifference(End, *othervehicle, otherend)};
@@ -398,7 +443,7 @@ double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 
 		thiscoupler.Dist = safe_clamp(newdistance, thiscoupler.has_adapter() ? 0 : -thiscoupler.DmaxB, thiscoupler.DmaxC);
 
-		CouplingMotion const motion{newdistance, std::abs(newdistance) - std::abs(thiscoupler.Dist), static_cast<double>(DirF(End)), dV, couplingDamping(thiscoupler, othercoupler)};
+		CouplingMotion const motion{newdistance, std::abs(newdistance) - std::abs(thiscoupler.Dist), static_cast<double>(DirF(End)), dV, couplingDamping(thiscoupler, othercoupler), share};
 
 		if (newdistance > 0)
 		{
@@ -473,7 +518,7 @@ void physics::Vehicle::automatic_coupling(VehicleEnd const End, physics::Vehicle
 		return;
 	}
 	// a coupler torn off by the crush of its end (physics.collisions new) doesn't catch
-	if (Global.collisions == global_settings::collision_model::physical && (thiscoupler.broken || othercoupler.broken))
+	if (Global.collisions == GlobalSimulation::collision_model::physical && (thiscoupler.broken || othercoupler.broken))
 	{
 		return;
 	}
@@ -625,7 +670,7 @@ bool physics::Vehicle::coupler_stop_hit(VehicleEnd const End, physics::Vehicle &
 	// the other vehicle keeps the state of the pair alike
 	othercoupler.physics_state.elongation = state.elongation;
 	// with physics.collisions new the crush of the ends past the buffers is crush_hit()'s
-	if (hit.broken || (hit.crushed && Global.collisions != global_settings::collision_model::physical))
+	if (hit.broken || (hit.crushed && Global.collisions != GlobalSimulation::collision_model::physical))
 	{
 		damage_coupler(End);
 	}

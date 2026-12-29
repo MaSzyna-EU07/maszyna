@@ -26,18 +26,17 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
-
-class cParser;
 
 class powerline_node : public powerline_entry
 {
   public:
 	explicit powerline_node(scene::node_data const &Nodedata);
 
-	// restores content of the node from provided input stream; reads up to and including the closing statement.
+	// the line as it is read (powerline::ReadLine(), the loader of the records), or the error of its reading, told as of Place:
 	// false when the entry is broken, its reason in the log
-	bool ImportFrom(cParser &Input, glm::dvec3 const &Offset);
+	bool ImportFrom(powerline::LineDefinition Line, std::string_view Error, std::string_view Place);
 	powerline::LineDefinition const &Definition() const
 	{
 		return entry;
@@ -60,8 +59,6 @@ class powerline_node : public powerline_entry
 	// puts the span in the scene, hanging at the horizontal Stress of its section (powerline::SpanStresses())
 	void showSpan(std::size_t Index, double Stress);
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
 	// the line as it hangs: each point naming a pole on the fixing of that pole nearest to it

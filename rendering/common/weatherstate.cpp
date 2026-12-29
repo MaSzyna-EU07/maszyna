@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/starcatalog.h"
 #include "environment/weather.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Timer.h"
 #include "widgets/weatherpanel.h"
 
@@ -156,8 +156,8 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 {
 	auto const &weather{simulation::Environment.weather()};
 	auto const &conditions{weather.conditions()};
-	m_fog_volume_valid = false;
-	m_clouds_view_valid = false;
+	m_fog.volume_valid = false;
+	m_clouds.view_valid = false;
 	++m_frame;
 
 	auto const height{static_cast<float>(Camera.y) - weather.ground()};
@@ -183,7 +183,7 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	auto const extinction{haze * std::exp(-hazerate * std::max(height, 0.f)) +
 	                      m_weather.fog_ground.x * std::exp(-m_weather.fog_ground.y * std::max(height - m_weather.fog_ground.z, 0.f))};
 	// 2% left at 1.3 visibilities; the draw range is twice this
-	m_fog_range = std::clamp(3.f / std::max(extinction, 1e-7f) / 1.5f, 5.f, 1e6f);
+	m_fog.range = std::clamp(3.f / std::max(extinction, 1e-7f) / 1.5f, 5.f, 1e6f);
 
 	// the share of the light of the fog the sun gives, which the shadows hold back
 	auto const sunlight{luminance(Keycolor) * 1.5f * std::max(sun.y, 0.f)};
@@ -192,12 +192,12 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 
 	// clouds
 	auto const layers{std::min(conditions.clouds.size(), gl::MAX_CLOUD_LAYERS)};
-	m_clouds_drawn = (Global.gfx_clouds > 0) && (layers > 0);
+	m_clouds.drawn = (Global.gfx_clouds > 0) && (layers > 0);
 	m_average_transmittance = 1.f;
 	auto const velocity{weather.cloud_velocity()};
 	auto const speed{glm::length(velocity)};
 	auto const wind{speed > 1e-3f ? glm::dvec2{velocity / speed} : glm::dvec2{1.0, 0.0}};
-	m_weather.cloud_wind = glm::vec4{static_cast<float>(wind.x), static_cast<float>(wind.y), speed, m_cloud_detail_scale};
+	m_weather.cloud_wind = glm::vec4{static_cast<float>(wind.x), static_cast<float>(wind.y), speed, m_tuning.detail_scale};
 	fill_surface_state(m_weather, weather);
 	auto const &cloudoffset{weather.cloud_offset()};
 	for (std::size_t i = 0; i < gl::MAX_CLOUD_LAYERS; ++i)
@@ -213,10 +213,10 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	if (Global.gfx_clouds <= 0)
 		m_average_transmittance = 1.f;
 	m_weather.fog_light = glm::vec4{m_sun_share, m_average_transmittance, 0.6f, fog_density()};
-	m_weather.weather_camera = glm::vec4{height, static_cast<float>(std::fmod(time, 100000.0)), m_clouds_drawn ? 1.f : 0.f, m_clouds_drawn ? static_cast<float>(layers) : 0.f};
+	m_weather.weather_camera = glm::vec4{height, static_cast<float>(std::fmod(time, 100000.0)), m_clouds.drawn ? 1.f : 0.f, m_clouds.drawn ? static_cast<float>(layers) : 0.f};
 	m_weather.weather_sun_direction = glm::vec4{sun, sun.y > -0.02f ? 1.f : 0.f};
-	m_weather.weather_sun_color = glm::vec4{Keycolor, m_cloud_sun_scale};
-	m_weather.weather_ambient = glm::vec4{Ambient * 1.3f, m_cloud_sky_scale};
+	m_weather.weather_sun_color = glm::vec4{Keycolor, m_tuning.sun_scale};
+	m_weather.weather_ambient = glm::vec4{Ambient * 1.3f, m_tuning.sky_scale};
 	m_weather.fog_volume_params = glm::vec4{0.f, FOG_VOLUME_NEAR, 1.f, 1.f};
 	m_weather.fog_volume_target = glm::vec4{1.f, 1.f, Global.gfx_fog_range, 1.f - Atmosphereweight};
 	m_weather.sky_model = glm::vec4{Global.gfx_atmosphere_spectral ? 1.f : 0.f, 0.f, 0.f, 0.f};
@@ -229,7 +229,7 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	}
 
 	// the shadows of the clouds
-	m_shadows_wanted = m_clouds_drawn && Global.gfx_clouds_shadows && (sun.y > 0.02f);
+	m_clouds.shadows_wanted = m_clouds.drawn && Global.gfx_clouds_shadows && (sun.y > 0.02f);
 	m_weather.cloud_shadow_params = glm::vec4{0.f};
 	m_report = to_metar(conditions);
 }
@@ -245,24 +245,24 @@ void weather_state::place_shadows(int const Size, glm::dvec3 const &Camera)
 
 void weather_state::shadows_drawn(bool const Drawn)
 {
-	m_shadows_valid = Drawn;
+	m_clouds.shadows_valid = Drawn;
 	if (Drawn)
 		m_weather.cloud_shadow_params.w = 1.f;
 }
 
 void weather_state::panorama_resized()
 {
-	m_panorama_full = false;
-	m_panorama_band = 0;
+	m_clouds.panorama_full = false;
+	m_clouds.panorama_band = 0;
 }
 
 void weather_state::panorama_band(glm::ivec2 const &Size, int &First, int &Rows)
 {
 	auto const bandrows{(Size.y + PANORAMA_BANDS - 1) / PANORAMA_BANDS};
-	First = m_panorama_full ? m_panorama_band * bandrows : 0;
-	Rows = m_panorama_full ? bandrows : Size.y;
-	m_panorama_band = m_panorama_full ? (m_panorama_band + 1) % PANORAMA_BANDS : 0;
-	m_panorama_full = true;
+	First = m_clouds.panorama_full ? m_clouds.panorama_band * bandrows : 0;
+	Rows = m_clouds.panorama_full ? bandrows : Size.y;
+	m_clouds.panorama_band = m_clouds.panorama_full ? (m_clouds.panorama_band + 1) % PANORAMA_BANDS : 0;
+	m_clouds.panorama_full = true;
 }
 
 bool weather_state::continuity(view_state const &Previous, glm::dvec3 const &Camera)
@@ -283,7 +283,7 @@ weather_state::cloud_pixels weather_state::clouds_marched(bool const Continues, 
 	// since the last frame (a view to the side of the cab, a jump of the free camera): the middle of the view was then outside the
 	// half of the last view around its middle, much of the history is missing, and the image would be made of a quarter of its
 	// pixels for the frames it takes to get sharp again
-	auto const middle{previous_clouds.projection_view * glm::vec4{glm::vec3{Viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
+	auto const middle{m_previous_clouds.projection_view * glm::vec4{glm::vec3{Viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
 	if (auto const turned{(middle.w <= 0.f) || (std::max(std::abs(middle.x), std::abs(middle.y)) > 0.5f * middle.w)}; Global.gfx_clouds_interleave && Continues && (false == turned))
 	{
 		// each block in the order which leaves the pixels marched last the farthest apart
@@ -317,20 +317,27 @@ glm::vec4 weather_state::fog_slicing(int const Slices, glm::vec3 const &Jitter)
 	return glm::vec4{FOG_VOLUME_NEAR, farthest, static_cast<float>(Slices) / std::log((farthest + gl::FOG_VOLUME_BIAS) / (FOG_VOLUME_NEAR + gl::FOG_VOLUME_BIAS)), Jitter.z};
 }
 
-void weather_state::fog_made(glm::vec4 const &Slicing, glm::ivec3 const &Grid)
+void weather_state::clouds_made(view_state const &View)
 {
-	m_fog_slicing = Slicing;
-	m_fog_grid = Grid;
-	m_fog_volume_valid = true;
+	m_previous_clouds = View;
+	m_clouds.view_valid = true;
+}
+
+void weather_state::fog_made(view_state const &View, glm::ivec3 const &Grid)
+{
+	m_previous_fog = View;
+	m_fog.slicing = View.slicing;
+	m_fog.grid = Grid;
+	m_fog.volume_valid = true;
 }
 
 void weather_state::setup_pass(bool const Volume, glm::ivec2 const &Size)
 {
-	auto const volume{Volume && m_fog_volume_valid && (Global.gfx_fog == 1)};
-	m_weather.fog_volume_params = volume ? glm::vec4{1.f, m_fog_slicing.x, m_fog_slicing.z, static_cast<float>(m_fog_grid.z)} : glm::vec4{0.f, FOG_VOLUME_NEAR, 1.f, 1.f};
+	auto const volume{Volume && m_fog.volume_valid && (Global.gfx_fog == 1)};
+	m_weather.fog_volume_params = volume ? glm::vec4{1.f, m_fog.slicing.x, m_fog.slicing.z, static_cast<float>(m_fog.grid.z)} : glm::vec4{0.f, FOG_VOLUME_NEAR, 1.f, 1.f};
 	m_weather.fog_volume_target.x = 1.f / static_cast<float>(std::max(Size.x, 1));
 	m_weather.fog_volume_target.y = 1.f / static_cast<float>(std::max(Size.y, 1));
-	m_weather.fog_volume_target.z = volume ? m_fog_slicing.y : Global.gfx_fog_range;
+	m_weather.fog_volume_target.z = volume ? m_fog.slicing.y : Global.gfx_fog_range;
 }
 
 std::vector<glm::vec4> weather_state::star_vertices()
@@ -398,12 +405,12 @@ void weather_state::draw_debug_ui()
 	ImGui::SliderFloat("cloud distance, m (gfx.clouds.distance)", &Global.gfx_clouds_distance, 5000.f, 200000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::Checkbox("cloud shadows (gfx.clouds.shadows)", &Global.gfx_clouds_shadows);
 	ImGui::SliderFloat("cloud shadow map, m (gfx.clouds.shadows.range)", &Global.gfx_clouds_shadows_range, 1000.f, 100000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SliderFloat("cloud sunlight (tuning, not saved)", &m_cloud_sun_scale, 0.25f, 3.f);
-	ImGui::SliderFloat("cloud sky light (tuning, not saved)", &m_cloud_sky_scale, 0.f, 3.f);
-	ImGui::SliderFloat("cloud edge detail (tuning, not saved)", &m_cloud_detail_scale, 0.f, 3.f);
+	ImGui::SliderFloat("cloud sunlight (tuning, not saved)", &m_tuning.sun_scale, 0.25f, 3.f);
+	ImGui::SliderFloat("cloud sky light (tuning, not saved)", &m_tuning.sky_scale, 0.f, 3.f);
+	ImGui::SliderFloat("cloud edge detail (tuning, not saved)", &m_tuning.detail_scale, 0.f, 3.f);
 	ImGui::Checkbox("stars (gfx.stars)", &Global.gfx_stars);
 	ImGui::SliderFloat("star brightness", &Global.gfx_stars_brightness, 0.f, 8.f);
-	ImGui::Text("fog range %.0f m, sun share of the fog light %.2f, clouds let through %.2f on average", m_fog_range, m_sun_share, m_average_transmittance);
+	ImGui::Text("fog range %.0f m, sun share of the fog light %.2f, clouds let through %.2f on average", m_fog.range, m_sun_share, m_average_transmittance);
 	ImGui::Separator();
 	ui::weather_controls(simulation::Environment.weather());
 }
@@ -413,25 +420,25 @@ void weather_state::follow(glm::dvec3 const &Camera)
 	auto const &body{world_geometry::current_body()};
 	if (!body.curved())
 	{
-		m_following = false;
+		m_camera.following = false;
 		return;
 	}
 	auto const arcs{world_geometry::to_geodetic(body, Camera)};
-	if (m_following && (glm::length(Camera - m_followed) < 10000.0))
-		m_place = place(Camera);
+	if (m_camera.following && (glm::length(Camera - m_camera.followed) < 10000.0))
+		m_camera.place = place(Camera);
 	else
-		m_place = {-arcs.longitude * body.a * std::cos(arcs.latitude), 0.0, arcs.latitude * body.a};
-	m_place.y = arcs.height;
-	m_followed = Camera;
-	m_following = true;
+		m_camera.place = {-arcs.longitude * body.a * std::cos(arcs.latitude), 0.0, arcs.latitude * body.a};
+	m_camera.place.y = arcs.height;
+	m_camera.followed = Camera;
+	m_camera.following = true;
 }
 
 glm::dvec3 weather_state::place(glm::dvec3 const &Camera) const
 {
 	auto const &body{world_geometry::current_body()};
-	if (!body.curved() || !m_following)
+	if (!body.curved() || !m_camera.following)
 		return Camera;
-	return m_place + world_geometry::local_frame(body, m_followed) * (Camera - m_followed);
+	return m_camera.place + world_geometry::local_frame(body, m_camera.followed) * (Camera - m_camera.followed);
 }
 
 glm::mat4 weather_rotation(glm::mat4 const &View, glm::dvec3 const &Camera)

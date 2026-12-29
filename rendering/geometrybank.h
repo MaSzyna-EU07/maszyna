@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <iterator>
 #include <mutex>
 #include <string>
 
@@ -64,7 +65,7 @@ unsigned int const color_streams { stream::position | stream::color | stream::te
 
 struct stream_units {
 
-    std::vector<GLint> texture { GL_TEXTURE0 }; // unit associated with main texture data stream. TODO: allow multiple units per stream
+    std::vector<GLint> texture { GL_TEXTURE0 }; // unit associated with main texture data stream
 };
 
 using basic_index = std::uint32_t;
@@ -133,6 +134,8 @@ enum class residency : std::uint8_t {
 };
 
 void calculate_tangents( vertex_array &vertices, index_array const &indices, int const type );
+// for each of the first Count vertices the next one at exactly the same place, -1 past the last one and for a place which isn't a number
+std::vector<int> vertices_at_same_place( vertex_array const &Vertices, std::size_t Count );
 void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_array &Userdata, float tolerancescale = 1.0f );
 
 // generic geometry bank class, allows storage, update and drawing of geometry chunks
@@ -210,7 +213,7 @@ public:
     // for drawing (indirect_source())
     auto draw_group() const -> std::uint32_t;
     // draws geometry stored in supplied list of chunks
-    template <typename Iterator_>
+    template <std::input_iterator Iterator_>
     auto draw( Iterator_ First, Iterator_ Last, gfx::stream_units const &Units, unsigned int const Streams = basic_streams ) ->std::size_t {
             std::size_t count { 0 };
             while( First != Last ) {
@@ -327,11 +330,15 @@ protected:
     auto chunk( gfx::geometry_handle const Geometry ) const -> geometry_chunk const & {
             return m_chunks[ Geometry.chunk - 1 ]; }
 
+    // the chunks in the order they were made in, the one of a handle at its number less one
+    auto chunks() -> geometrychunk_sequence & {
+            return m_chunks; }
+    auto chunks() const -> geometrychunk_sequence const & {
+            return m_chunks; }
+
     // a chunk of the compact layout turned into one of basic_vertex, before it's changed (replace(), append(), erase())
     void make_plain( geometry_chunk &Chunk ) const;
 
-// members:
-    geometrychunk_sequence m_chunks;
     // the buffers made of the chunks by one of the threads drawing the bank at a time (vulkan), and the data of a streamed bank taken
     // or let go of meanwhile by none of them
     std::mutex &build_mutex() const { return m_buildmutex; }
@@ -353,6 +360,7 @@ private:
     auto retry_due_() const -> bool;
 
 // members:
+    geometrychunk_sequence m_chunks; // chunks()
     std::shared_ptr<geometry_source const> m_source; // of a streamed bank
     std::atomic<gfx::residency> m_residency { gfx::residency::resident };
     std::atomic<std::uint32_t> m_failedat { 0 }; // geometry_streamer::now() the last load failed at

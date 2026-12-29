@@ -17,6 +17,7 @@
   },
   "ini": [
     "gfxrenderer null",
+    "test.roadtraffic yes",
     "physics.collisions new",
     "physics.derailment new"
   ],

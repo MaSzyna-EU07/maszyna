@@ -814,11 +814,9 @@ bool editor_mode::route_from_line(TTrack &Track)
 				vertex.cant = 0.0;
 			}
 			else
-			{
 				vertex = route_vertex_of(entry.shape);
-				if (entry.shape.designed.has_value())
-					++route.designed;
-			}
+			if (false == entry.kink && entry.shape.designed.has_value())
+				++route.designed;
 			vertex.position = entry.position;
 			design.vertices.push_back(vertex);
 		}
@@ -1028,10 +1026,11 @@ bool editor_mode::route_lay_crossovers(editor_track::chain const &chain)
 		show_track_tab(tab);
 		route_refresh_chain();
 		route.relaying = true;
-		auto const steps{m_history.size()};
+		// the last step, not their number: a full history drops one for each it takes
+		auto const step{history_state().first};
 		route_apply();
 		route.relaying = false;
-		if (m_history.size() == steps)
+		if (history_state().first == step)
 		{
 			undo_last();
 			return true;

@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -320,6 +321,28 @@ TEST_CASE("t3d edit: a part renamed renames the parent of those under it") {
 	CHECK(t3d_edit::RenameEdits(document.submodels, 0, "two words").empty());
 }
 
+TEST_CASE("t3d edit: a part renamed renames the parent written in letters of another case") {
+	auto written{std::string{lamp}};
+	auto const at{written.find("Parent: slup")};
+	REQUIRE(at != std::string::npos);
+	written.replace(at, 12, "Parent: SLUP");
+	auto const document{parsed(written)};
+	auto const again{parsed(applied(written, t3d_edit::RenameEdits(document.submodels, 0, "maszt")))};
+	CHECK(again.submodels[1].parent == "maszt");
+}
+
+TEST_CASE("t3d edit: a cone too narrow to be told in degrees is written as its cosine") {
+	auto const document{parsed(lamp)};
+	auto const &record{document.submodels[1]};
+	auto settings{record.settings};
+	for (auto const half : {0.f, 0.25f, 0.5f, 0.6f, 5.f})
+	{
+		settings.cosHotspot = std::cos(glm::radians(half));
+		auto const again{parsed(applied(lamp, t3d_edit::LightEdits(record, settings, document.newline)))};
+		CHECK(again.submodels[1].settings.cosHotspot == doctest::Approx(settings.cosHotspot).epsilon(1e-4));
+	}
+}
+
 TEST_CASE("t3d edit: the light level of selfillum as the game takes it") {
 	CHECK(t3d_edit::LightLevel("true") == doctest::Approx(2.f));
 	CHECK(t3d_edit::LightLevel("false") == doctest::Approx(-1.f));
@@ -356,4 +379,46 @@ TEST_CASE("t3d edit: the text of a record copied, with its name and parent chang
 	CHECK(again.submodels[2].points.size() == mesh.points.size());
 	// an edit outside the record isn't put in
 	CHECK_FALSE(t3d_edit::RecordText(document.text, mesh, {{document.submodels[1].nameSpan, "x"}}, document.newline, text));
+}
+
+TEST_CASE("t3d edit: a part written more than once has a transform when all of them write the same one") {
+	// the top part of a model made of includes, which each of its files writes anew
+	auto const first{parsed(lamp)};
+	auto const second{parsed(lamp)};
+	std::vector<t3d_edit::Submodel const *> records{&first.submodels[0], &second.submodels[0]};
+	auto const common{t3d_edit::CommonMatrix(records)};
+	REQUIRE(common.has_value());
+	CHECK(*common == glm::mat4{1.f});
+	// one of another transform, or not whole, and nobody can tell
+	records.push_back(&second.submodels[1]);
+	CHECK_FALSE(t3d_edit::CommonMatrix(records).has_value());
+	auto broken{first.submodels[0]};
+	broken.complete = false;
+	records.back() = &broken;
+	CHECK_FALSE(t3d_edit::CommonMatrix(records).has_value());
+	CHECK_FALSE(t3d_edit::CommonMatrix({}).has_value());
+}
+
+TEST_CASE("t3d edit: the parts of one name in the files of a model are told apart by their children, as the game hangs them") {
+	auto const part{[](std::string const &Parent, std::string const &Name) {
+		return "Parent: " + Parent + "\nType: Mesh\nName: " + Name + "\nAnim: false\n"
+		       "Ambient: 0 0 0\nDiffuse: 0 0 0\nSpecular: 0 0 0\nSelfIllum: false\nWire: false\nWireSize: 1\nOpacity: 100\nMap: none\n"
+		       "MaxDistance: -1\nMinDistance: 0\nTransform:\n1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\nNumVerts: 0\n";
+	}};
+	// the lamp written after the include hangs on the top part of the file included
+	auto const body{parsed(part("none", "banan") + part("banan", "pudlo") + "include dynamic\\x\\wiper.t3d end\n" + part("Banan", "Lampa"))};
+	auto const wiper{parsed(part("none", "banan") + part("banan", "wiper_1"))};
+	std::vector<t3d_edit::File> const files{{"dynamic/x/body.t3d", &body}, {"dynamic/x/wiper.t3d", &wiper}};
+	auto const loaded{t3d_edit::LoadOrder(files)};
+	REQUIRE(loaded.size() == 5);
+	CHECK(loaded[0].children == std::vector<std::string>{"pudlo"});
+	CHECK(loaded[2].file == 1);
+	CHECK(loaded[2].record == 0);
+	CHECK(loaded[2].children == std::vector<std::string>{"lampa", "wiper_1"});
+	CHECK(loaded[4].file == 0);
+	CHECK(loaded[4].record == 2);
+	// a file which includes itself ends
+	auto const endless{parsed("include a.t3d end\n" + part("none", "banan"))};
+	std::vector<t3d_edit::File> const itself{{"a.t3d", &endless}};
+	CHECK(t3d_edit::LoadOrder(itself).size() == 16);
 }

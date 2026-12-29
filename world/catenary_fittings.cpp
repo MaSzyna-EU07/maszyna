@@ -41,7 +41,11 @@ struct loaded_fitting {
     std::map<std::string, glm::dvec3, std::less<>> points;  // puste obiekty już odczytane
 };
 
-std::map<std::string, loaded_fitting, std::less<>> Fittings;
+std::map<std::string, loaded_fitting, std::less<>> &
+Fittings() {
+    static std::map<std::string, loaded_fitting, std::less<>> instance;
+    return instance;
+}
 
 // trójkąty submodelu w układzie modelu (macierze submodelu i rodziców złożone), bez indeksów
 gfx::vertex_array
@@ -77,8 +81,8 @@ submodel_triangles( TSubModel const &Submodel ) {
 // wczytuje część raz (dalej z pamięci); good = false, gdy modelu nie ma albo nie ma w nim LOD0
 loaded_fitting &
 fitting( std::string const &Model ) {
-    if( auto const found { Fittings.find( Model ) }; found != Fittings.end() ) { return found->second; }
-    auto &entry { Fittings[ Model ] };
+    if( auto const found { Fittings().find( Model ) }; found != Fittings().end() ) { return found->second; }
+    auto &entry { Fittings()[ Model ] };
     auto *model { TModelsManager::GetModel( Model, false, false ) };
     if( model == nullptr ) {
         WriteLog( std::format( "Catenary: fitting model \"{}\" is missing, the stand-in solids stay", Model ) );

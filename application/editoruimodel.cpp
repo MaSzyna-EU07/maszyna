@@ -17,9 +17,11 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "model/eu07m/eu07m_build.h"
 #include "model/eu07m/eu07m_convert.h"
+#include "model/nearestbox.h"
 #include "scene/scenenode.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
+#include "utilities/functionref.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
@@ -503,7 +505,7 @@ bool edit_glow(t3d_edit::Look &Look)
 	}
 	if (changes)
 	{
-		Look.selfIllum = t3d_edit::Number(std::round(level * 100.f) / 100.0);
+		Look.selfIllum = t3d_edit::Number(std::round(level * 10000.f) / 10000.0);
 	}
 	return changes;
 }
@@ -722,6 +724,15 @@ bool vehicle_exists(TDynamicObject const *Vehicle)
 bool instance_exists(TAnimModel const *Instance)
 {
 	return std::ranges::find(simulation::Instances.sequence(), Instance) != simulation::Instances.sequence().end();
+}
+
+// the scenery model the node is, null when it's something else or is no longer in the scenery. the node isn't looked into: it may
+// have been deleted
+TAnimModel const *instance_of(scene::basic_node const *Node)
+{
+	auto const &instances{simulation::Instances.sequence()};
+	auto const found{std::ranges::find_if(instances, [Node](TAnimModel const *Instance) { return static_cast<scene::basic_node const *>(Instance) == Node; })};
+	return found != instances.end() ? *found : nullptr;
 }
 
 // the light sources of the lamps of the scenery model shining however close the camera is, or only as far off as the game has them
@@ -1186,6 +1197,49 @@ std::optional<std::pair<std::size_t, std::size_t>> uniqueRecord(Files const &fil
 	return std::make_pair(file, record);
 }
 
+// the transform the files give a part of the model. when more of them write one of its name, as the top part of a model made of
+// includes often is, it is the one they have alike, or that of those with the children the part has
+template <typename Files, typename Records, typename Key>
+std::optional<glm::mat4> writtenMatrix(Files const &files, Records const &records, Key const &key, std::vector<t3d_edit::Loaded> const &loaded, std::vector<std::string> const &children)
+{
+	auto const found{records.find(key)};
+	if (found == records.end())
+	{
+		return std::nullopt;
+	}
+	std::vector<t3d_edit::Submodel const *> all;
+	for (auto const &[file, record] : found->second)
+	{
+		all.push_back(&files[file].text.submodels[record]);
+	}
+	if (auto const common{t3d_edit::CommonMatrix(all)}; common.has_value() || (all.size() < 2))
+	{
+		return common;
+	}
+	std::vector<t3d_edit::Submodel const *> alike;
+	for (auto const &one : loaded)
+	{
+		if (auto const *submodel{&files[one.file].text.submodels[one.record]}; (std::ranges::find(all, submodel) != all.end()) && (one.children == children))
+		{
+			alike.push_back(submodel);
+		}
+	}
+	return t3d_edit::CommonMatrix(alike);
+}
+
+// the names of the parts right under a part, in lowercase and sorted
+template <typename Model>
+std::vector<std::string> childNames(Model const &model, std::uint32_t const index)
+{
+	std::vector<std::string> names;
+	for (auto idx{index + 1}; idx < model.nodes[index].subtree_end; idx = model.nodes[idx].subtree_end)
+	{
+		names.push_back(lowered(model.string(model.nodes[idx].name)));
+	}
+	std::ranges::sort(names);
+	return names;
+}
+
 template <typename Files>
 void collectNames(Files const &files, std::set<std::string, std::less<>> &names)
 {
@@ -1372,6 +1426,7 @@ void eu07m_model_panel::open(target const &Target)
 	m_kept.reset();
 	m_undo.clear();
 	m_redo.clear();
+	savedStep = 0;
 	m_placing.reset();
 	m_source = nullptr;
 	m_path.clear();
@@ -1481,6 +1536,12 @@ void eu07m_model_panel::linkText(bool const Keep)
 	std::vector<std::pair<std::string, std::string>> keys;
 	std::map<std::pair<std::string, std::string>, std::size_t> counts;
 	collectNodeKeys(m_model, keys, counts);
+	std::vector<t3d_edit::File> files;
+	for (auto const &read : t3dFiles)
+	{
+		files.push_back({.name = read.name, .text = &read.text});
+	}
+	auto const loaded{t3d_edit::LoadOrder(files)};
 	auto previous{std::move(t3dLinks)};
 	t3dLinks.clear();
 	// the places of the parts in the model as the game has them and as the files write them, the parents first; the node without a
@@ -1496,6 +1557,7 @@ void eu07m_model_panel::linkText(bool const Keep)
 			link.file = unique->first;
 			link.record = unique->second;
 		}
+		link.matrix = writtenMatrix(t3dFiles, records, keys[idx], loaded, childNames(m_model, idx));
 		if (auto const kept{previous.find(submodel)}; Keep && (kept != previous.end()))
 		{
 			// the game hasn't loaded the model again: its axes stand as they did
@@ -1510,9 +1572,9 @@ void eu07m_model_panel::linkText(bool const Keep)
 		link.local = eu07m::local_transform(m_model, idx);
 		auto const parent{m_model.nodes[idx].parent};
 		link.parent = parent >= 0 ? m_submodels[static_cast<std::size_t>(parent)] : nullptr;
-		if (auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}}; link.record.has_value() && above.has_value())
+		if (auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}}; link.matrix.has_value() && above.has_value())
 		{
-			written[idx] = *above * t3dFiles[link.file].text.submodels[*link.record].matrix;
+			written[idx] = *above * *link.matrix;
 		}
 		else if ((parent < 0) && m_model.string(m_model.nodes[idx].name).empty())
 		{
@@ -1548,10 +1610,10 @@ void eu07m_model_panel::linkAxes(std::uint32_t const Node, T3dLink &Link) const
 		auto const animated{(above->Flags() & 0x4000) != 0};
 		Link.turned = up.turnsChildren;
 		// whether the one above passes the turn on is known from the file when it's written in it
-		Link.axesKnown = up.axesKnown && ((false == up.turned) || animated || up.record.has_value());
+		Link.axesKnown = up.axesKnown && ((false == up.turned) || animated || up.matrix.has_value());
 	}
 	auto const animated{(m_submodels[Node]->Flags() & 0x4000) != 0};
-	Link.turnsChildren = Link.turned && (false == animated) && Link.record.has_value() && t3dFiles[Link.file].text.submodels[*Link.record].identity;
+	Link.turnsChildren = Link.turned && (false == animated) && Link.matrix.has_value() && (*Link.matrix == glm::mat4{1.f});
 }
 
 void eu07m_model_panel::render_unsaved_popup()
@@ -1586,10 +1648,7 @@ void eu07m_model_panel::render_unsaved_popup()
 	if (ImGui::Button(STR_C("Discard")))
 	{
 		// the model the game has is taken back to the file too
-		while (undo())
-		{
-			// down to the model as the file has it
-		}
+		backToSaved();
 		if (m_pending)
 		{
 			open(*m_pending);
@@ -1609,7 +1668,8 @@ void eu07m_model_panel::render_unsaved_popup()
 void eu07m_model_panel::render_bank()
 {
 	render_insert();
-	if (auto const *instance{dynamic_cast<TAnimModel *>(m_lastselected)}; (instance != nullptr) && (m_pickedvehicle != nullptr))
+	// drawn ahead of update(): the model may have been deleted since the last frame (Ctrl+Z of putting it in)
+	if (auto const *instance{m_pickedvehicle != nullptr ? instance_of(m_lastselected) : nullptr}; instance != nullptr)
 	{
 		auto const &name{instance->name()};
 		auto const label{std::vformat(STR("Back to {}"), std::make_format_args(name))};
@@ -1769,6 +1829,24 @@ bool eu07m_model_panel::open_cab()
 	return true;
 }
 
+namespace
+{
+
+// the rows of the list of the files which are seen; place is given the one clicked
+void modelFileRows(ImGuiListClipper const &clipper, std::vector<std::string> const &files, std::vector<std::size_t> const &found, function_ref<void(std::string const &)> const place)
+{
+	for (auto idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx)
+	{
+		auto const &file{files[found[static_cast<std::size_t>(idx)]]};
+		if (ImGui::Selectable(std::format("{}##file{}", file, idx).c_str()))
+		{
+			place(file);
+		}
+	}
+}
+
+} // namespace
+
 void eu07m_model_panel::render_insert()
 {
 	if (place_model == nullptr)
@@ -1803,14 +1881,7 @@ void eu07m_model_panel::render_insert()
 		clipper.Begin(static_cast<int>(m_found.size()));
 		while (clipper.Step())
 		{
-			for (auto idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx)
-			{
-				auto const &file{m_files[m_found[static_cast<std::size_t>(idx)]]};
-				if (ImGui::Selectable(std::format("{}##file{}", file, idx).c_str()))
-				{
-					place_model(file);
-				}
-			}
+			modelFileRows(clipper, m_files, m_found, place_model);
 		}
 	}
 	ImGui::EndChild();
@@ -1818,7 +1889,12 @@ void eu07m_model_panel::render_insert()
 
 void eu07m_model_panel::render_header()
 {
-	if (m_source == nullptr)
+	// drawn ahead of update(): the model may have been deleted since the last frame (Ctrl+Z of putting it in)
+	if ((m_target.instance != nullptr) && (false == instance_exists(m_target.instance)))
+	{
+		open(target{});
+	}
+	if ((m_source == nullptr) || ((m_target.vehicle == nullptr) && (m_target.instance == nullptr)))
 	{
 		ImGui::TextWrapped("%s", STR_C("No model to edit. Click a model in the scenery, or pick a vehicle in the list below."));
 		return;
@@ -2549,11 +2625,20 @@ std::optional<std::uint32_t> eu07m_model_panel::lightingParent(std::optional<std
 	{
 		return lamp;
 	}
-	auto const distance = [this, &where, &Point](std::uint32_t const Part) {
-		auto const origin{glm::dvec3{(*where * model_space(*m_submodels[Part]))[3]}};
-		return glm::length(origin - Point);
-	};
-	return *std::ranges::min_element(parts, {}, distance);
+	// by where their geometry is: the lamps of a vehicle often have one origin, that of the model
+	std::vector<BoxedPoint> boxes;
+	boxes.reserve(parts.size());
+	for (auto const part : parts)
+	{
+		BoxedPoint lamp{.point = point_of(glm::inverse(*where * model_space(*m_submodels[part])), Point)};
+		if (auto const &bounds{m_boxes[part]}; bounds.has_value())
+		{
+			lamp.low = bounds->first;
+			lamp.high = bounds->second;
+		}
+		boxes.push_back(lamp);
+	}
+	return parts[NearestBox(boxes)];
 }
 
 bool eu07m_model_panel::render_remove(std::uint32_t const Index)
@@ -3139,7 +3224,7 @@ void eu07m_model_panel::render_gizmo(glm::dmat4 const &Placement, glm::dvec3 con
 	ImGuiIO const &io{ImGui::GetIO()};
 	ImGuizmo::SetRect(0.f, 0.f, io.DisplaySize.x, io.DisplaySize.y);
 	auto const view{GfxRenderer->Camera_View_Matrix()};
-	auto const projection{editor_mode::projection_matrix(io.DisplaySize.y > 0.f ? io.DisplaySize.x / io.DisplaySize.y : 1.f)};
+	auto const projection{EditorProjection(io.DisplaySize.y > 0.f ? io.DisplaySize.x / io.DisplaySize.y : 1.f)};
 	// the model in the space of the camera, its position taken off, as the gizmo of the editor works
 	auto const model{glm::translate(glm::dmat4{1.0}, -Camera) * Placement};
 	auto matrix{glm::mat4{model * model_space(*target)}};
@@ -3334,13 +3419,36 @@ void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward
 
 void eu07m_model_panel::push_change(snapshot Snapshot)
 {
+	// changed anew after taking back steps the file has: there is no way to them any more
+	if (savedStep.has_value() && (*savedStep > m_undo.size()))
+	{
+		savedStep.reset();
+	}
 	m_undo.push_back(std::move(Snapshot));
 	if (m_undo.size() > undo_depth)
 	{
 		m_undo.erase(m_undo.begin());
+		if (savedStep.has_value())
+		{
+			savedStep = (*savedStep > 0) ? std::optional{*savedStep - 1} : std::nullopt;
+		}
 	}
 	m_redo.clear();
 	m_dirty = true;
+}
+
+void eu07m_model_panel::backToSaved()
+{
+	// as far back as there is, when the steps kept don't lead to the model as the file has it
+	auto const step{savedStep.value_or(0)};
+	while ((m_undo.size() > step) && undo())
+	{
+		// down to the model as it was saved
+	}
+	while ((m_undo.size() < step) && redo())
+	{
+		// up to it, when changes the file has were taken back
+	}
 }
 
 bool eu07m_model_panel::undo()
@@ -3906,8 +4014,8 @@ bool eu07m_model_panel::pick(scene::basic_node const *Picked)
 	{
 		return false;
 	}
-	// a vehicle isn't a node of the scenery: a click on it hits none
-	if (auto const ours{m_target.instance != nullptr ? Picked == m_target.instance : Picked == nullptr}; false == ours)
+	// a vehicle isn't a node of the scenery: a click on it hits none, or the node behind it
+	if (auto const ours{m_target.instance != nullptr ? Picked == m_target.instance : ((Picked == nullptr) || hidesNode(*Picked))}; false == ours)
 	{
 		return false;
 	}
@@ -4029,6 +4137,7 @@ void eu07m_model_panel::save()
 	}
 	linkText(true);
 	m_dirty = false;
+	savedStep = m_undo.size();
 	auto const aside{setBinaryAside()};
 	m_message = savedMessage(written);
 	if (false == aside.empty())
@@ -5352,7 +5461,7 @@ bool eu07m_model_panel::renameNode(std::uint32_t const Node, std::string const &
 	{
 		return false;
 	}
-	if (auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (nameOf(Other) == Name); })}; taken || (false == t3d_edit::Writable(Name)))
+	if (auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (ToLower(nameOf(Other)) == ToLower(Name)); })}; taken || (false == t3d_edit::Writable(Name)))
 	{
 		m_message = STR("A name is one word with no spaces, and no other part of the model has it");
 		return false;
@@ -5847,6 +5956,16 @@ std::string eu07m_model_panel::ClickForTest(glm::vec2 const Point)
 	lastHit = part;
 	lastHitAt = pressAt;
 	return part.has_value() ? nameOf(*part) : std::string{};
+}
+
+bool eu07m_model_panel::hidesNode(scene::basic_node const &Node) const
+{
+	glm::dvec3 origin;
+	glm::dvec3 direction;
+	screen_projection{}.ray(ImVec2(pressAt.x, pressAt.y), origin, direction);
+	auto const hit{nodeOnRay(origin, direction)};
+	// only a model can stand before the vehicle: the ground and the tracks are under it
+	return hit.has_value() && ((instance_of(&Node) == nullptr) || (glm::distance(origin, hit->second) < glm::distance(origin, Node.location())));
 }
 
 eu07m_model_panel::PickHit eu07m_model_panel::pickHit() const

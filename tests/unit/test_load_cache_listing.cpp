@@ -80,6 +80,7 @@ constexpr std::array known_writers{
     writer{"scripting/luasandbox.cpp", "the data of the scripts, in the profile"},
     writer{"simulation/simulationsnapshot.cpp", "the saved states, in the profile"},
     writer{"simulation/simulationsnapshot.h", "the saved states, in the profile"},
+    writer{"simulation/simulationsnapshotwriter.cpp", "the file beside a saved state which claims it, in the profile"},
     writer{"simulation/simulationstateserializer.cpp", "the tape of the logic cache, the packages of the world source, the scenery exported"},
     writer{"simulation/simulationstateserializer.h", "the tape of the logic cache"},
     writer{"utilities/Logs.cpp", "the logs"},
@@ -88,6 +89,7 @@ constexpr std::array known_writers{
     writer{"utilities/crashdump_writer.cpp", "the crash dumps"},
     writer{"utilities/crashreporter.cpp", "the crash reports"},
     writer{"utilities/filesopenedahead.cpp", "the lists of the files a load opened, filesahead/ in the cache of the profile"},
+    writer{"utilities/inifile.cpp", "a setting of eu07.ini put into it by the menus, beside the game or in the profile"},
     writer{"utilities/physicslog.cpp", "the physics logs, physicslog/"},
     writer{"utilities/sessionstate.cpp", "the state of the session, in the profile"},
     writer{"utilities/translation.cpp", "nothing: reads the translations through an fstream"},
@@ -98,6 +100,7 @@ constexpr std::array known_writers{
     writer{"world/catenary_scene.cpp", "the files of the catenary, saved by the editor"},
     writer{"world/powerline_pole.cpp", "the texts of the luminaires and the materials of the poles, models/generated/ and textures/generated/: written_folders; the catalogue of the editor"},
     writer{"world/scenarioindex.cpp", "the index of a scenario, scenery/source/"},
+    writer{"world/tractionreach.cpp", "the reach of the cells of the catenary, beside the index of a scenario in scenery/source/"},
     writer{"world/trees/treeexport.cpp", "the materials of the bark, beside the models of the trees in models/treegenx/: written_folders"},
     writer{"world/trees/treepool.cpp", "the models of the trees, models/treegenx/: written_folders"},
     writer{"world/trees/treetexture.cpp", "the textures of the trees, beside their models in models/treegenx/: written_folders"},
@@ -106,12 +109,14 @@ constexpr std::array known_writers{
     writer{"world/worldsource.cpp", "the packages and the stored files of the world source, scenery/source/"},
     writer{"world/worldsourceeditor.cpp", "the files of the world source, saved by the editor"}};
 
+// what a line which writes a file has
+constexpr std::array needles{std::string_view{"std::ofstream"},   std::string_view{"std::fstream"},    std::string_view{"std::filesystem::rename"},
+                             std::string_view{"std::filesystem::copy"}, std::string_view{"WriteFileWhole("}, std::string_view{"GENERIC_WRITE"},
+                             std::string_view{"stbi_write_"},     std::string_view{"png_image_write"}, std::string_view{"_wfopen"}};
+
 // whether the line opens a file for writing, as the loading code does
 bool writes(std::string_view const Line)
 {
-	constexpr std::array needles{std::string_view{"std::ofstream"},   std::string_view{"std::fstream"},    std::string_view{"std::filesystem::rename"},
-	                             std::string_view{"std::filesystem::copy"}, std::string_view{"WriteFileWhole("}, std::string_view{"GENERIC_WRITE"},
-	                             std::string_view{"stbi_write_"},     std::string_view{"png_image_write"}, std::string_view{"_wfopen"}};
 	if (std::ranges::any_of(needles, [Line](std::string_view const Needle) { return Line.find(Needle) != std::string_view::npos; }))
 		return true;
 	return Line.find("fopen(") != std::string_view::npos && (Line.find("\"w") != std::string_view::npos || Line.find("\"a") != std::string_view::npos);
@@ -169,7 +174,8 @@ TEST_CASE("what a load writes itself is seen in the same load: the trees, the po
 		~converting() { Global.iConvertModels = before; }
 		converting(converting const &) = delete;
 		converting &operator=(converting const &) = delete;
-	} const convertmodels;
+	};
+	converting const convertmodels;
 	// the folders the writes go to listed before them
 	CHECK(FileExists("dynamic/pkp/ep07/EP07.mmd"));
 	CHECK(FileExists("models/linia/slup.t3d"));
@@ -253,7 +259,8 @@ TEST_CASE("with file.loadcache no a load in play looks for every file on the dis
 		}
 		settings(settings const &) = delete;
 		settings &operator=(settings const &) = delete;
-	} const kept;
+	};
+	settings const kept;
 	Global.test.enabled = false;
 	Global.editor_session = false;
 	Global.file_loadcache = true;

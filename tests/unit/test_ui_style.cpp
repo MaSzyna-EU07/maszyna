@@ -4,6 +4,7 @@
 
 #include "application/uistyle.h"
 
+#include <array>
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -115,8 +116,8 @@ std::string dump(ImGuiStyle const &style)
 
 // the four palettes, the rounded ones also with the accent of a work mode, a window less see-through than their least and at another
 // scale of the interface
-constexpr Look looks[]{{0, -1, 0.94f, 1.0f}, {1, -1, 0.94f, 1.0f}, {2, -1, 0.94f, 1.0f}, {3, -1, 0.94f, 1.0f},
-                       {0, -1, 0.5f, 1.5f},  {1, -1, 0.5f, 1.5f},  {2, 0x12866a, 0.5f, 1.5f}, {3, 0x2bc49b, 0.5f, 1.5f}};
+constexpr std::array<Look, 8> looks{{{0, -1, 0.94f, 1.0f}, {1, -1, 0.94f, 1.0f}, {2, -1, 0.94f, 1.0f}, {3, -1, 0.94f, 1.0f},
+                       {0, -1, 0.5f, 1.5f},  {1, -1, 0.5f, 1.5f},  {2, 0x12866a, 0.5f, 1.5f}, {3, 0x2bc49b, 0.5f, 1.5f}}};
 
 template <typename Apply_> std::string dumpLooks(Apply_ const &apply)
 {

@@ -80,11 +80,22 @@ float column_width(frame const &F, float const Besiderail)
 void lay_column(layout &Layout, input const &In, frame const &F, glm::vec2 const Top, float const Width, float const Bottom)
 {
 	auto const height{std::max(0.0f, Bottom - Top.y)};
+	if (false == In.tool_shown)
+	{
+		Layout.tool = make(Top, {Width, 0.0f});
+		Layout.inspector = make(Top, {Width, In.inspector_shown ? height : 0.0f});
+		return;
+	}
 	auto const least{std::min(tool_least * F.s, height)};
 	auto const most{std::max(least, std::min(height * tool_share, height - F.spacing - inspector_least * F.s))};
 	auto const wanted{In.tool_content > 0.0f ? In.tool_content : tool_first * F.s};
 	auto const tool{std::clamp(wanted, least, most)};
 	Layout.tool = make(Top, {Width, tool});
+	if (false == In.inspector_shown)
+	{
+		Layout.inspector = make({Top.x, std::min(Top.y + tool + F.spacing, Bottom)}, {Width, 0.0f});
+		return;
+	}
 	auto const inspector{Top.y + tool + F.spacing};
 	Layout.inspector = make({Top.x, std::min(inspector, Bottom)}, {Width, Bottom - inspector});
 }
@@ -122,12 +133,13 @@ layout compute(input const &In)
 	result.rail = make({f.left, belowcapsule}, {std::min(rail_width * f.s, f.width()), std::min(rail_height * f.s, f.bottom - belowcapsule)});
 	auto const besiderail{std::min(result.rail.max.x + f.spacing, f.right)};
 	// the column on the right, under the capsule if the capsule would reach into it
-	auto const width{column_width(f, besiderail)};
+	// both windows of it closed, there's no column
+	auto const width{In.tool_shown || In.inspector_shown ? column_width(f, besiderail) : 0.0f};
 	auto const columnleft{f.right - width};
-	result.column_below_capsule = result.capsule.max.x + f.spacing > columnleft;
+	result.column_below_capsule = width > 0.0f && result.capsule.max.x + f.spacing > columnleft;
 	auto const columntop{result.column_below_capsule ? belowcapsule : f.top};
 	// the tray between the rail and the column; where that's too narrow, under the column too, the column stopping above it
-	auto const betweenright{std::max(besiderail, columnleft - f.spacing)};
+	auto const betweenright{std::max(besiderail, width > 0.0f ? columnleft - f.spacing : columnleft)};
 	result.tray_full_width = In.tray && betweenright - besiderail < tray_least_width * f.s;
 	auto columnbottom{f.bottom};
 	auto freebottom{f.bottom};

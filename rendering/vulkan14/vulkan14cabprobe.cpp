@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
 
@@ -345,28 +345,13 @@ void vulkan14_renderer::destroy_cab_probe()
 	scene.cabprobe_empty.reset();
 }
 
-TDynamicObject *vulkan14_renderer::cab_probe_vehicle() const
-{
-	// the conditions of Render_cab()
-	if (FreeFlyModeFlag || (false == Global.render_cab) || (simulation::Train == nullptr))
-	{
-		return nullptr;
-	}
-	auto *vehicle{simulation::Train->Dynamic()};
-	if ((vehicle == nullptr) || (false == vehicle->bDisplayCab) || (vehicle->mdKabina == nullptr) || (vehicle->mdKabina == vehicle->mdModel))
-	{
-		return nullptr;
-	}
-	return vehicle;
-}
-
 void vulkan14_renderer::render_cab_probe()
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &probe{scene.cabprobe};
 	auto const commands{m_commands};
-	auto *vehicle{cab_probe_vehicle()};
+	TDynamicObject const *vehicle{gfx::CabProbeVehicle()};
 	glm::vec3 center{0.f};
 	glm::vec3 extent{0.f};
 	if ((vehicle != nullptr) && (false == m_locallights.cab_bounds(vehicle->mdKabina, m_geometry, center, extent)))

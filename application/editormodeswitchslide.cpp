@@ -265,7 +265,7 @@ bool branch_run(TTrack *first, bool atstart, editor_track::straight_tolerance co
 	{
 		auto const plain{editor_track::is_straight(*current, tolerance)};
 		if (false == plain && phase == 2)
-			break;
+			return true;
 		if (false == plain)
 			phase = 1;
 		else if (phase == 1)

@@ -745,6 +745,18 @@ void TController::control_releaser() {
         bBrakeChargeStart
      && ( occupied->Vel < EU07_AI_NOMOVEMENT )
      && ( ( occupied->brakes.pipeLock.unlockHandlePosition == -3 ) || ( BrakeCtrlPosition <= 0.0 ) );
+    // determine_consist_state() releases such a vehicle too, but the releaser of this one is worked here, and let go below
+    // before the brake has seen it
+    state.overcharged_electrodynamic =
+        aiControlled
+     && ( BrakeCtrlPosition == gbh_RP )
+     && ( false == TestFlag( occupied->brakes.distributor->GetBrakeStatus(), b_dmg ) )
+     && brake_releaser::holds_overcharged_electrodynamic( {
+            .electrodynamic_pressure = occupied->brakes.distributor->GetEDBCP(),
+            .pipe_pressure = occupied->brakePipe.Pressure(),
+            .valve_pressure = occupied->brakes.driverValve->GetRP(),
+            .control_pressure = occupied->brakes.distributor->GetCRP(),
+            .electrodynamic_brake = occupied->brakes.electrodynamic.on } );
     auto const wanted { brake_releaser::decide( state ) };
     // the locomotive brake kept with the brake of the train
     auto const actuate {
@@ -815,7 +827,8 @@ void TController::control_main_pipe() {
         if( ( ( occupied->air.MainReservoirPressure() < 5.0
              && ( BrakeCtrlPosition < gbh_RP || occupied->Vel < EU07_AI_NOMOVEMENT ) )
            || ( BrakeCtrlPosition < gbh_RP
-             && ( occupied->brakes.equivalentPipePressure > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() ) ) )
+             && ( occupied->brakes.equivalentPipePressure > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() )
+             && ( false == holds_handle_unlocking_pipe() ) ) )
          // the light application a charging train stands on stays, as in DecBrake()
          && ( false == brake_charge::holds_application(
                 bBrakeChargeHold, IsConsistCharged, occupied->Vel < EU07_AI_NOMOVEMENT, BrakeCtrlPosition ) ) ) {
@@ -860,6 +873,15 @@ double TController::consist_max_crp() const {
         result = std::max( result, vehicle->physics->brakes.distributor->GetCRP() );
     }
     return result;
+}
+
+bool TController::holds_handle_unlocking_pipe() const {
+
+    auto const hasbutton { std::ranges::any_of(
+        occupied->brakes.config.universalButtonActions,
+        []( int const Actions ) { return ( Actions & TUniversalBrake::ub_UnlockPipe ) != 0; } ) };
+    return brake_charge::holds_unlocking(
+        occupied->brakes.pipeLock.locked, hasbutton, BrakeCtrlPosition, occupied->brakes.pipeLock.unlockHandlePosition, gbh_RP );
 }
 
 bool TController::is_brake_charging_done() const {

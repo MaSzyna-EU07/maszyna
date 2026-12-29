@@ -112,12 +112,12 @@ TEST_CASE("water ice: the result doesn't depend on the length of the steps") {
 TEST_CASE("water ice: the time of the ice goes faster with its scale") {
 	auto real{chilled()};
 	auto fast{chilled()};
-	fast.time_scale = 60.f;
+	fast.set_time_scale(60.f);
 	run(real, air(-5.f), 12.0);
 	run(fast, air(-5.f), 0.2);
 	CHECK(fast.state(kind::still).thickness == doctest::Approx(real.state(kind::still).thickness).epsilon(0.01));
 	fast.reset();
-	CHECK(fast.time_scale == doctest::Approx(60.f));
+	CHECK(fast.time_scale() == doctest::Approx(60.f));
 	CHECK(fast.state(kind::still).thickness == 0.f);
 }
 

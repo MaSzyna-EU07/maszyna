@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -481,11 +482,12 @@ std::string const missing{"a value is missing"};
 // a value of a field of one word, as the game reads it: a choice only of its very words, as the reader compares them
 std::optional<Scalar> scalarOf(Field const &field, std::string const &word) {
 	switch (field.kind) {
-	case FieldKind::real:
+	using enum FieldKind;
+	case real:
 		return Scalar{world_source_record::ReadReal(word)};
-	case FieldKind::integer:
+	case integer:
 		return Scalar{world_source_record::ReadInteger(word)};
-	case FieldKind::choice: {
+	case choice: {
 		auto const found{std::ranges::find(field.choices, std::string_view{word})};
 		if (found == field.choices.end())
 			return std::nullopt;
@@ -527,7 +529,7 @@ public:
 	// the key of the word, nullptr for a word which isn't one
 	Key const *KeyOf(std::string_view const word) const {
 		auto const found{std::ranges::find(m_kind.keys, word, &Key::word)};
-		return found == m_kind.keys.end() ? nullptr : &*found;
+		return found == m_kind.keys.end() ? nullptr : std::to_address(found);
 	}
 
 private:
@@ -689,7 +691,8 @@ std::string readKey(Reader &reader, Key const &key, Field const &field, Value &v
 }
 
 bool repeatable(Shape const shape) {
-	return shape == Shape::repeated || shape == Shape::each || shape == Shape::tagged || shape == Shape::mast;
+	using enum Shape;
+	return shape == repeated || shape == each || shape == tagged || shape == mast;
 }
 
 // the words of the field of the key
@@ -731,6 +734,38 @@ void signWords(Key const &key, std::span<Field const> const members, Value const
 	}
 }
 
+// the mast of a gantry with its values, or the tip of a semi-gantry
+void mastWords(Value const &value, std::vector<std::string> &words) {
+	for (auto const &group : value.groups) {
+		words.emplace_back(group[0].present ? "mast" : "tip");
+		if (group[0].present)
+			words.push_back(world_source_record::Word(group[0].items.front()));
+		for (std::size_t member = 1; member < mast_members.size(); ++member)
+			words.push_back(world_source_record::Word(group[member].items.front()));
+	}
+}
+
+// the heights of the ground of both sides, each after their number
+void groundWords(Key const &key, Value const &value, std::vector<std::string> &words) {
+	if (false == value.present)
+		return;
+	words.emplace_back(key.word);
+	for (auto const &side : value.groups.front()) {
+		words.push_back(world_source_record::Word(static_cast<std::int64_t>(side.items.size())));
+		for (auto const &height : side.items)
+			words.push_back(world_source_record::Word(height));
+	}
+}
+
+// the names of a list after its key
+void nameWords(Key const &key, Value const &value, std::vector<std::string> &words) {
+	if (false == value.present)
+		return;
+	words.emplace_back(key.word);
+	for (auto const &item : value.items)
+		words.push_back(world_source_record::Word(item));
+}
+
 void keyWords(Key const &key, Field const &field, Value const &value, std::vector<std::string> &words) {
 	switch (key.shape) {
 	case Shape::flag:
@@ -762,34 +797,17 @@ void keyWords(Key const &key, Field const &field, Value const &value, std::vecto
 		}
 		return;
 	case Shape::names:
-		if (value.present) {
-			words.emplace_back(key.word);
-			for (auto const &item : value.items)
-				words.push_back(world_source_record::Word(item));
-		}
+		nameWords(key, value, words);
 		return;
 	case Shape::tagged:
 		for (auto const &group : value.groups)
 			taggedWords(key, field, group, words);
 		return;
 	case Shape::mast:
-		for (auto const &group : value.groups) {
-			words.emplace_back(group[0].present ? "mast" : "tip");
-			if (group[0].present)
-				words.push_back(world_source_record::Word(group[0].items.front()));
-			for (std::size_t member = 1; member < mast_members.size(); ++member)
-				words.push_back(world_source_record::Word(group[member].items.front()));
-		}
+		mastWords(value, words);
 		return;
 	case Shape::ground:
-		if (value.present) {
-			words.emplace_back(key.word);
-			for (auto const &side : value.groups.front()) {
-				words.push_back(world_source_record::Word(static_cast<std::int64_t>(side.items.size())));
-				for (auto const &height : side.items)
-					words.push_back(world_source_record::Word(height));
-			}
-		}
+		groundWords(key, value, words);
 		return;
 	case Shape::sign:
 		if (value.present)

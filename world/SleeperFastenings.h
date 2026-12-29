@@ -65,6 +65,8 @@ public:
     };
 
     explicit fastened_rails( TTrack const &Track );
+    // a piece of the rails of the tracks around the track found ahead of the constructor; false once none are left to find
+    static bool find_one( TTrack const &Track );
     // the fastenings of the rails on the timber, of the parts the model has
     std::vector<fastening> on( beam const &Beam, beam_model const &Model ) const;
     // the rails lying on the timber, in the order along it

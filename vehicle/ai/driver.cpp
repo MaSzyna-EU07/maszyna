@@ -312,7 +312,11 @@ void TController::SetDriverPsyche() {
 void
 TController::Update( double const Timedelta ) {
     // uruchamiać przynajmniej raz na sekundę
-    if( false == drivingFlags.primary ) { return; } // pasywny nic nie robi
+    if( false == drivingFlags.primary ) {
+        // pasywny nic nie robi, chyba że popycha
+        if( banks ) { update_banking( Timedelta ); }
+        return;
+    }
     if( false == simulation::is_ready )       { return; }
 
     update_timers( Timedelta );
@@ -516,7 +520,7 @@ std::string TController::TableText( std::size_t const Index ) const
     }
 };
 
-int TController::CrossRoute(TTrack const *tr)
+int TController::CrossRoute(TTrack const *tr) const
 { // zwraca numer segmentu dla skrzyżowania (tr)
     // pożądany numer segmentu jest określany podczas skanowania drogi
     // droga powinna być określona sposobem przejazdu przez skrzyżowania albo współrzędnymi miejsca
@@ -564,7 +568,8 @@ std::vector<std::string_view> DrivingFlags::ActiveNames() const {
         { oerlikons, "Oerlikons" }, { incSpeed, "IncSpeed" }, { trackEnd, "TrackEnd" }, { switchFound, "SwitchFound" },
         { guardSignal, "GuardSignal" }, { visibility, "Visibility" }, { doorOpened, "DoorOpened" },
         { pushPull, "PushPull" }, { signalFound, "SignalFound" }, { stopPointFound, "StopPointFound" },
-        { guardOpenDoor, "GuardOpenDoor" }, { departureWarned, "DepartureWarned" } };
+        { guardOpenDoor, "GuardOpenDoor" }, { departureWarned, "DepartureWarned" }, { shuntHold, "ShuntHold" },
+        { shuntPastStop, "ShuntPastStop" } };
     std::vector<std::string_view> names;
     for( auto const &[ set, name ] : flags ) {
         if( set ) {

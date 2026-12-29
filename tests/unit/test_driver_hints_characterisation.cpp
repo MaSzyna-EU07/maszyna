@@ -102,6 +102,12 @@ public:
 	std::size_t waiting() const { return driver->m_hints.size(); }
 	float parameterWaiting() const { return std::get<float>(driver->m_hints.front()); }
 	void update() { driver->update_hints(); }
+	void brakedByConsist(bool const isBraked) { driver->IsConsistBraked = isBraked; }
+	void holdByPushedConsist(bool const isBraked, DriverOrder const order) {
+		driver->isPushedConsistBraked = isBraked;
+		driver->OrderPos = 0;
+		driver->OrderCurrentSet(order);
+	}
 
 	// the stand-ins for the operations of the driver, which are private to it
 	bool brakeStep(std::string const &call);
@@ -416,6 +422,7 @@ void scenario_panel::baseDriver(bool const isOn) {
 	controller.IsAnyConverterEnabled = isOn;
 	controller.IsAnyConverterExplicitlyEnabled = isOn;
 	controller.IsAnyLineBreakerOpen = false == isOn;
+	controller.IsAnyLineBreakerClosed = isOn;
 	controller.IsAnyCompressorEnabled = isOn;
 	controller.IsAnyCompressorExplicitlyEnabled = isOn;
 	controller.AccDesired = 1.0;
@@ -492,8 +499,8 @@ std::vector<scenario_panel::state> const &scenario_panel::states() {
 	    cab("mains off", [](vehicle &v) { put(v, "mains", false); }),
 	    engine("mains on", [](vehicle &v) { put(v, "mains", true); }),
 	    engine("mains off", [](vehicle &v) { put(v, "mains", false); }),
-	    own("a line breaker open", [](controller &c) { c.IsAnyLineBreakerOpen = true; }),
-	    own("no line breaker open", [](controller &c) { c.IsAnyLineBreakerOpen = false; }),
+	    own("every line breaker open", [](controller &c) { c.IsAnyLineBreakerOpen = true; c.IsAnyLineBreakerClosed = false; }),
+	    own("every line breaker closed", [](controller &c) { c.IsAnyLineBreakerOpen = false; c.IsAnyLineBreakerClosed = true; }),
 	    cab("fuel pump automatic", [](vehicle &v) { v.FuelPump.start_type = automatic; }),
 	    cab("fuel pump enabled", [device](vehicle &v) { device(v.FuelPump, true, false, false); }),
 	    cab("fuel pump active", [device](vehicle &v) { device(v.FuelPump, false, false, true); }),
@@ -1034,6 +1041,58 @@ TEST_CASE("driver hints: a lower force is waited for until it is lower by 5%") {
 	CHECK(panel.parameterWaiting() == 0.f);
 }
 
+TEST_CASE("driver hints: the force of the ep brake is to be held while it brakes, with a handle which has a position for it") {
+	using enum driver_hint;
+	settingsKept const settings;
+	auto const setups{trainSetups()};
+	auto const setupOf{[&setups](std::string_view const name) { return *std::ranges::find(setups, name, &trainSetup::name); }};
+	{
+		bench panel{setupOf("en57")};
+		auto &cab{*panel.object(0)->physics};
+		auto &valve{*cab.brakes.driverValve};
+		REQUIRE(valve.TimeEP);
+		panel.base(false);
+		panel.brakedByConsist(true);
+		cab.brakes.SetHandlePositionSmooth(valve.GetPos(bh_EPB));
+		panel.cue(brakingforcelap, 0.f);
+		REQUIRE(panel.waiting() == 1);
+		panel.update();
+		CHECK(panel.waiting() == 1);
+		cab.brakes.SetHandlePositionSmooth(valve.GetPos(bh_EPN));
+		panel.update();
+		CHECK(panel.waiting() == 0);
+		// the brake only just applied
+		panel.brakedByConsist(false);
+		cab.brakes.SetHandlePositionSmooth(valve.GetPos(bh_EPB));
+		cab.EpForce = 1.0;
+		panel.cue(brakingforcelap, 0.f);
+		CHECK(panel.waiting() == 1);
+		// let go of altogether, and in ordinary driving: nothing to hold
+		cab.brakes.SetHandlePositionSmooth(valve.GetPos(bh_EPR));
+		cab.EpForce = -1.0;
+		panel.update();
+		CHECK(panel.waiting() == 0);
+		panel.cue(brakingforcelap, 0.f);
+		CHECK(panel.waiting() == 0);
+		// braked with the pipe: held where the handle is, the position which holds the ep brake would let it go
+		panel.brakedByConsist(true);
+		for (auto const position : {bh_MB, bh_FB, bh_EB}) {
+			CAPTURE(position);
+			cab.brakes.SetHandlePositionSmooth(valve.GetPos(position));
+			panel.cue(brakingforcelap, 0.f);
+			CHECK(panel.waiting() == 0);
+		}
+	}
+	for (auto const *name : {"eu07", "impuls"}) {
+		CAPTURE(name);
+		bench panel{setupOf(name)};
+		panel.base(false);
+		panel.brakedByConsist(true);
+		panel.cue(brakingforcelap, 0.f);
+		CHECK(panel.waiting() == 0);
+	}
+}
+
 TEST_CASE("driver hints: the independent brake is waited for with an emergency position of the controller too") {
 	settingsKept const settings;
 	bench panel{trainSetups().back()};
@@ -1070,6 +1129,45 @@ TEST_CASE("driver hints: a coupling adapter is waited for at the end it was aske
 	panel.cue(couplingadapterremove, 1.f);
 	REQUIRE(panel.waiting() == 1);
 	couplers[rear].adapter_type = NoCoupler;
+	panel.update();
+	CHECK(panel.waiting() == 0);
+}
+
+TEST_CASE("driver hints: the vehicles to push are to be released while they hold the train in loose shunting") {
+	using enum driver_hint;
+	using enum DriverOrder;
+	settingsKept const settings;
+	bench panel{trainSetups().front()};
+	panel.base(false);
+	panel.holdByPushedConsist(true, looseShunt);
+	panel.cue(pushedconsistrelease, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	panel.update();
+	CHECK(panel.waiting() == 1);
+	panel.holdByPushedConsist(false, looseShunt); // released
+	panel.update();
+	CHECK(panel.waiting() == 0);
+	panel.holdByPushedConsist(true, looseShunt);
+	panel.cue(pushedconsistrelease, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	panel.holdByPushedConsist(true, shunt); // another order came first
+	panel.update();
+	CHECK(panel.waiting() == 0);
+}
+
+TEST_CASE("driver hints: opening the line breakers waits for the last one of the consist") {
+	using enum driver_hint;
+	settingsKept const settings;
+	bench panel{trainSetups().front()};
+	auto const breakers{[&panel](std::string_view const state) { std::ranges::find(bench::states(), state, &bench::state::name)->set(panel); }};
+	panel.base(true);
+	panel.cue(linebreakeropen, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	// the one of the controlled vehicle alone isn't enough
+	put(*panel.object(0)->physics, "mains", false);
+	panel.update();
+	CHECK(panel.waiting() == 1);
+	breakers("every line breaker open");
 	panel.update();
 	CHECK(panel.waiting() == 0);
 }

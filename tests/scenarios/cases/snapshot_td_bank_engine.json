@@ -1,0 +1,62 @@
+{
+  "description": "The train and the bank engine of et22_coal_td_bank_engine (eu07/maszyna#49), with a simulation snapshot taken at 540 s, while the bank engine pushes. Loaded from it, its driver has to go on banking: take the power off when the train brakes for the signal hu_sem2, and come off the standing train. Left out of the snapshot, he slept with the power on.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_upgrade_signal_start.scn",
+  "timetable": "td_freight_downgrade.txt",
+  "test_config": [
+    "test.standstill 600"
+  ],
+  "vars": {
+    "start": "hu_14 90.0 0.1",
+    "hu_10_event": "event0 autotest_bank",
+    "hu_24_event": "eventall0 autotest_off",
+    "hu_sem2_z": "2284.0",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\et22_v3 201E-1150 201E 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w01 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w02 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w03 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w04 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w05 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w06 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w07 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w08 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w09 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w10 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w11 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w12 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w13 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w14 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w15 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w16 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w17 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w18 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w19 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w20 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w21 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w22 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w23 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w24 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_w25 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 0 40 coal enddynamic"
+    ],
+    "banker": [
+      "// the bank engine behind the train, cold. the orders of a vehicle standing on the track are given once (the memory cells)",
+      "trainset none hu_10 90.0 0.0",
+      "node -1 0 bank_{{vehicle}} dynamic pkp\\et22_v3 201E-654 201E 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "node -1 0 autotest_banks memcell 0 0 0 banks 0 0 none endmemcell",
+      "event autotest_bank multiple 0 autotest_banks autotest_bank_order autotest_bank_given condition memcompare * 0 * endevent",
+      "event autotest_bank_order putvalues 0 none 0 0 0 Loose_shunt -3 3 endevent",
+      "event autotest_bank_given updatevalues 0 autotest_banks * 1 * endevent",
+      "event autotest_off multiple 0 autotest_banks autotest_off_order autotest_off_given condition memcompare * 1 * endevent",
+      "event autotest_off_order putvalues 20 none 0 0 0 Shunt 0 0 endevent",
+      "event autotest_off_given updatevalues 0 autotest_banks * 2 * endevent"
+    ]
+  },
+  "snapshot": { "at": 540, "until": 900 },
+  "checks": [
+    { "type": "log_contains", "pattern": "Bank engine \\[bank_\\S+\\]: off the train" }
+  ],
+  "timeout": 1800
+}

@@ -284,6 +284,26 @@ bool coupler_damaged(vehicle &Vehicle) {
 	return Vehicle->DamageFlag.HasAll(VehicleDamage::coupling);
 }
 
+// three wagons in a row with both couplings of the second one broken
+struct torn_train {
+	vehicle first{definition::load("wagon"), 0.0, "first"};
+	vehicle second{definition::load("wagon"), 0.0, "second"};
+	vehicle third{definition::load("wagon"), 0.0, "third"};
+
+	torn_train() {
+		using enum VehicleEnd;
+		using enum Coupling;
+		join(first, rear, second, front, coupler | brakeHose);
+		join(second, rear, third, front, coupler | brakeHose);
+		second->damage_coupler(front);
+		second->damage_coupler(rear);
+		REQUIRE(second->Couplers[front].broken);
+		REQUIRE(first->Couplers[rear].broken);
+		REQUIRE(third->Couplers[front].broken);
+		REQUIRE(second->DamageFlag.HasAll(VehicleDamage::coupling));
+	}
+};
+
 } // namespace
 
 TEST_CASE("coupler physics: the play of the coupling and the parameters of the model come from the vehicle definition") {
@@ -355,7 +375,7 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 	// the first step, the ends at one place
 	std::optional<double> start;
 	auto const gap = [&]() { return (running->Loc().X - lying->Loc().X) - start.value_or(running->Loc().X - lying->Loc().X); };
-	pair.neighbours_found = [&start, &running, &lying]() {
+	pair.on_neighbours_found([&start, &running, &lying]() {
 		if (false == start.has_value()) {
 			start = running->Loc().X - lying->Loc().X;
 		}
@@ -370,7 +390,7 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 		fromlying.off_track = true;
 		fromlying.own_share = -1.0;
 		fromlying.other_share = 1.0;
-	};
+	});
 
 	SUBCASE("with crash damage, the jerk breaks it") {
 		flag_setting const crashdamage{Global.crash_damage, true};
@@ -527,21 +547,29 @@ TEST_CASE("couplers: a broken coupling of vehicles facing each other uncouples t
 	CHECK(second->Couplers[rear].CouplingFlag == Coupling::coupler);
 }
 
+TEST_CASE("couplers: a vehicle repaired whole mends the other half of its torn coupling") {
+	using enum VehicleEnd;
+	torn_train train;
+	auto &[first, second, third]{train};
+
+	// the first wagon alone, as the part of the train left on its side of the torn coupling
+	first->repair_damage();
+	CHECK_FALSE(first->Couplers[rear].broken);
+	CHECK_FALSE(second->Couplers[front].broken);
+	// the other coupling isn't its
+	CHECK(second->Couplers[rear].broken);
+	CHECK(third->Couplers[front].broken);
+	CHECK(second->DamageFlag.HasAll(VehicleDamage::coupling));
+
+	third->repair_damage();
+	CHECK_FALSE(second->Couplers[rear].broken);
+	CHECK_FALSE(second->DamageFlag.HasAll(VehicleDamage::coupling));
+}
+
 TEST_CASE("couplers: a broken coupler is repaired alone, with the one of the vehicle it was coupled with") {
 	using enum VehicleEnd;
-	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};
-	auto second{vehicle{definition::load("wagon"), 0.0, "second"}};
-	auto third{vehicle{definition::load("wagon"), 0.0, "third"}};
-	join(first, rear, second, front, Coupling::coupler | Coupling::brakeHose);
-	join(second, rear, third, front, Coupling::coupler | Coupling::brakeHose);
-
-	// both couplings of the second wagon break
-	second->damage_coupler(front);
-	second->damage_coupler(rear);
-	REQUIRE(second->Couplers[front].broken);
-	REQUIRE(first->Couplers[rear].broken);
-	REQUIRE(third->Couplers[front].broken);
-	REQUIRE(second->DamageFlag.HasAll(VehicleDamage::coupling));
+	torn_train train;
+	auto &[first, second, third]{train};
 
 	// nothing to repair at the far end of the first wagon
 	CHECK_FALSE(first->repair_coupler(front));

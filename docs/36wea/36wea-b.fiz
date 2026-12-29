@@ -1,0 +1,31 @@
+// 36WEa Newag Impuls, czlon b: czlon toczny na wozkach Jacobsa. Fizyka z DTR NS/36WEa/2509/14 (02.2014).
+// Kody: A tekst DTR (strona), W wyliczone, L internet, Z zalozenie (opis w docs/36wea-physics.md).
+// Klucze EDLosses, EdFade*, Holding*, HaulSupply i Susp* sa opisane w docs/behaviour-changes.md; kod bez nich je pomija. Nic z plikow fizyki z gry.
+// Sekcje bez wplywu na fizyke (swiatla, tempomat, AI, dzwiek) dolacza sie z pliku danej odmiany.
+// masa: 107 t (A s.8) podzielona 28,8/49,4/28,8 t (Z-01); Mred = suma J/r^2 (Z-02); bez napedu
+Param. Category=train M=49400 Mred=2154 Vmax=160 PWR=0 SandCap=0 Type=ezt
+// 345 osob (A s.9) podzielone jak przyrost masy do 135 t (Z-01)
+Load: MaxLoad=223 LoadQ=pieces LoadAccepted=Passengers OverLoadFactor=1 LoadSpeed=1 UnLoadSpeed=1
+// H, W (A s.8); L: b = rozstaw czopow 16 m (A), a i c = reszta z 58,4 m (W); Cx z oporu (Z-21)
+Dimensions: L=16 H=4.172 W=2.895 Cx=0.274
+// kolo nowe 840 mm (A s.9); AIM suma czlonu (Z-02); bazy 2,5/2,9 m, luk 100 m w warsztacie (A s.9)
+Wheels: D=0.84 AIM=380 Tw=1.435 Axle=2'2' Ad=2.9 Bd=16 Rmin=100 BearingType=Roll
+// EP-Compact, tarcze 710/420, 2 zaciski na os (A s.32, 43); cylinder 10 cali: A s.32 dla tocznego; cisnienia, BCM, BCS, BRE (Z-09...Z-12)
+// miechy 75 l na wagon, zasilane powyzej 6,2 bar (A s.45); w a zasilanie z PG przy holowaniu, D13 i D14 (A s.36-37), przekroj Z-27, zaworu miechow Z-31
+// jeden agregat 8,5/10 bar (A s.36); w czlonie a, w b i c brak: DTR nie mowi, w ktorym (Z-16); wydajnosc i zbiornik (Z-16, Z-17), BCD, BVV, LoPP (Z-22)
+Brake: BrakeValve=EStED BM=Disk2 NBpA=2 BCN=8 BCR=0.127 BCD=0.05 BCM=2.15 BCS=1 BSA=0 BRE=0.95 MaxBP=3.8 MaxLBP=3.8 TareMaxBP=2.78 HiPP=5 LoPP=3.5 Vv=0 BVV=300 MinCP=8.5 MaxCP=10 CompressorSpeed=0 CompressorPower=Converter SuspVolume=75 SuspMinPress=6.2 SuspArea=0.1
+// silowniki sprezynowe w czlonie: 2 (A s.40, 43); MBF z 40 promili przy 135 t (A) z zapasem 8 % (Z-15); MinFP 4,3 bar (A s.41); reszta Z-26
+SpringBrake: Volume=5 MBF=2.051 MaxSP=6 ResetP=4.3 MinFP=4.3 PressOff=4.3 PressOn=4 ValveOnArea=0.0005 ValveOffArea=0.0005 MTC=4
+// blokada od 5 km/h, drzwi odskokowo-przesuwne, otwieranie przez pasazerow lub obsluge, zamykanie centralne (A s.7, 11)
+Doors: OpenCtrl=Mixed CloseCtrl=DriverCtrl DoorOpenMethod=Plug DoorBlocked=Yes DoorLockSpeed=5
+// czolo: sprzeg samoczynny, 1+2+4+32 (A s.46-48); sily wg klasy P-II (Z-24); przegub: laczenia wg A s.69
+BuffCoupl. CType=Articulated AllowedFlag=-1343 ControlType=impuls
+// czlon bez kabiny: hamulec sterowany z kabiny i przez przewod glowny; bez BrakeHandle i BCPN kod nie steruje jego EP
+Cntrl. BrakeSystem=ElectroPneumatic BrakeHandle=MHZ_K5P BCPN=3 BrakeOpModes=PN LocBrakeHandle=FD1 LocalBrake=PneumaticBrake DynamicBrake=Passive MaxBPMass=67.5 ASB=Yes MCPN=10 SCPN=0 CoupledCtrl=Yes
+-1 5.0 0.0 6 ElectroPneumatic
+0 5.0 0.0 4 ElectroPneumatic
+1 -1 -1 0 ElectroPneumatic
+2 3.4 3.8 4 Pneumatic
+3 0.0 3.8 8 Pneumatic
+
+Light: Light=Generator LGeneratorEngine=ElectricSeriesMotor LMaxVoltage=24

@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <ranges>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <span>
 #include <unordered_map>
@@ -394,8 +395,9 @@ std::vector<std::string> const &plate_textures()
 		{
 			stem = ToLower(file->path().stem().string());
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
+			// the name can't be put in the characters of the system
 			continue;
 		}
 		if (std::ranges::find(plates, stem) == plates.end())
@@ -1339,7 +1341,8 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	auto const read{next != nullptr && false == next->read.empty() ? editor_includes::substitute(next->read, values) : Standing.read};
 	auto directive{scene::Layers.directive(instance)};
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
-	if (false == Standing.read.empty() && Spot.reader->Dynamics.empty())
+	// a track of a template or of a locked layer can't take the event, as one with vehicles on it: the change wouldn't be saved
+	if (false == Standing.read.empty() && Spot.reader->Dynamics.empty() && scene::Layers.editable(Spot.reader))
 		signal_move_reads(Standing, Spot, stood ? &before : nullptr, read, states);
 	auto const name{Standing.name};
 	auto const node{Standing.include.file};
@@ -1573,7 +1576,7 @@ std::vector<editor_mode::standing_template> editor_mode::signal_indicators_of(st
 		return {};
 	auto const name{ToLower(Name)};
 	auto marks{standing_templates([this](std::string const &File) { return indicator_template_of(File) != nullptr; })};
-	std::erase_if(marks, [&](standing_template const &Mark) { return Mark.values.empty() || ToLower(Mark.values.front()) != name || geometry::plan_distance(Mark.location, Location) > kIndicatorReach; });
+	std::erase_if(marks, [&name, &Location](standing_template const &Mark) { return Mark.values.empty() || ToLower(Mark.values.front()) != name || geometry::plan_distance(Mark.location, Location) > kIndicatorReach; });
 	std::ranges::sort(marks, [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
 	return marks;
 }
@@ -1625,7 +1628,7 @@ void editor_mode::signal_gizmo_begin()
 	gizmo.instance = m_instance;
 	gizmo.from = *standing;
 	gizmo.frame = frame_of(include_models(m_instance, standing->include.location));
-	gizmo.history = m_history.size();
+	gizmo.history = history_state().first;
 	gizmo.directives.clear();
 	for (auto const &mark : standing->indicators)
 		if (scene::Layers.tracked(mark.instance) && scene::Layers.removable(mark.instance))
@@ -1638,7 +1641,7 @@ void editor_mode::signal_gizmo_step()
 	if (gizmo.instance == 0 || gizmo.instance != m_instance)
 		return;
 	// none before the gizmo made its step: grabbed and let go it changes nothing
-	if (m_history.size() != gizmo.history + 1)
+	if (false == one_step_since(gizmo.history))
 		return;
 	std::vector<std::pair<scene::instance_handle, std::string>> carried;
 	signal_indicators_follow(gizmo.from, gizmo.frame, carried);
@@ -1656,7 +1659,7 @@ void editor_mode::signal_gizmo_end()
 	auto const history{gizmo.history};
 	gizmo.instance = 0;
 	gizmo.directives.clear();
-	if (m_history.size() != history + 1 || false == m_history.back().tracks.empty() || false == scene::Layers.tracked(instance) || false == scene::Layers.removable(instance))
+	if (false == one_step_since(history) || false == m_history.back().tracks.empty() || false == scene::Layers.tracked(instance) || false == scene::Layers.removable(instance))
 	{
 		signal_refresh(true);
 		return;
@@ -2202,7 +2205,7 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 		for (int list = 0; list < 6; ++list)
 		{
 			auto &events{editor_track::events(*track, list)};
-			std::erase_if(events, [&](auto const &Event) { return ToLower(Event.first) == name; });
+			std::erase_if(events, [&name](auto const &Event) { return ToLower(Event.first) == name; });
 		}
 		std::string missing;
 		editor_track::bind_events(*track, missing);
@@ -2438,7 +2441,7 @@ std::vector<std::string> circuits_lost(TTrack const &Track, text_set const &Kept
 void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::vector<TTrack *> const &Kept)
 {
 	// a record of a track removed again, after an undo brought it back, is the step's to make anew
-	std::erase_if(m_orphans, [&](orphan_record const &Record) { return std::ranges::find(Removed, Record.track) != Removed.end(); });
+	std::erase_if(m_orphans, [&Removed](orphan_record const &Record) { return std::ranges::find(Removed, Record.track) != Removed.end(); });
 	// a track which took the circuits over, removed by the step, leaves them to what the step made
 	for (auto &record : m_orphans)
 		if (std::ranges::any_of(record.given, [&](TTrack const *Track) { return std::ranges::find(Removed, Track) != Removed.end(); }))
@@ -2730,7 +2733,7 @@ std::size_t editor_mode::signal_reattach(std::vector<scene::instance_handle> con
 		if (standing == nullptr || standing->read.empty() || standing->track != nullptr || simulation::Events.FindEvent(ToLower(standing->read)) == nullptr)
 			continue;
 		signal_spot spot;
-		if (false == signal_standing_spot(*standing, spot) || spot.reader == nullptr || false == spot.reader->Dynamics.empty())
+		if (false == signal_standing_spot(*standing, spot) || spot.reader == nullptr || false == spot.reader->Dynamics.empty() || false == scene::Layers.editable(spot.reader))
 			continue;
 		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == spot.reader; }))
 			states.emplace_back(spot.reader, editor_track::capture(*spot.reader));
@@ -3600,7 +3603,11 @@ bool editor_mode::render_signal_height(signal_standing const &Found, signal_metr
 	auto height{static_cast<float>(Found.include.location.y - (Shape != nullptr ? signal_default_height(*Shape, Metre.spot.axis, Found.include.location) : Metre.spot.axis.y + kRailTop) + lift)};
 	auto const before{height};
 	ImGui::SetNextItemWidth(-1.0f);
+	// an id of its own for each signal: a field left by a click on another signal hands its text over in the frame the other one is
+	// selected already, and it is not meant for that one
+	ImGui::PushID(static_cast<int>(Found.include.instance));
 	ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
+	ImGui::PopID();
 	if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
 	{
 		ImGui::EndTable();
@@ -3622,7 +3629,9 @@ bool editor_mode::render_signal_metre(signal_standing const &Found, signal_metre
 		auto offset{static_cast<float>(Metre.spot.offset)};
 		auto const before{offset};
 		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::PushID(static_cast<int>(Found.include.instance)); // see render_signal_height()
 		ImGui::InputFloat("##signalacross", &offset, 0.05f, 0.25f, "%.2f m");
+		ImGui::PopID();
 		if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(offset - before) > 0.005f)
 		{
 			ImGui::EndTable();

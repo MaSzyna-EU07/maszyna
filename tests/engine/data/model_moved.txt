@@ -15,6 +15,7 @@ moved from 1 2 -1 to 0 0 0 at 20
   event queued, vehicle false delay 0
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
+  arm moved 0 0 0
 moved from 1 2 3 to 1.005 2 3 at 1
   event queued, vehicle false delay 0
   = turned 0 0 0 moved 1.005 2 3 kinds 2 going on false
@@ -24,6 +25,7 @@ moved from 0 0 0 to 0.004 0 0 at 1
   event queued, vehicle false delay 0
   = turned 0 0 0 moved 0.004 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0.004 0 0 kinds 0 going on false
+  arm moved 0.004 0 0
 moved from 0 0 0 to 4 0 3 at -2
   = turned 0 0 0 moved -0.064 0 -0.048 kinds 2 going on true
   = turned 0 0 0 moved -0.128 0 -0.096 kinds 2 going on true
@@ -44,6 +46,7 @@ moved from 1 2 -1 to 0 0 0 at 20
   = turned 0 0 0 moved 0 0 0 kinds 2 going on true
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
+  arm moved 0 0 0
 moved from 1 2 3 to 1.005 2 3 at 1
   = turned 0 0 0 moved 1.005 2 3 kinds 2 going on false
   = turned 0 0 0 moved 1.005 2 3 kinds 2 going on false
@@ -51,6 +54,7 @@ moved from 1 2 3 to 1.005 2 3 at 1
 moved from 0 0 0 to 0.004 0 0 at 1
   = turned 0 0 0 moved 0.004 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0.004 0 0 kinds 0 going on false
+  arm moved 0.004 0 0
 moved from 0 0 0 to 4 0 3 at -2
   = turned 0 0 0 moved -0.064 0 -0.048 kinds 2 going on true
   = turned 0 0 0 moved -0.128 0 -0.096 kinds 2 going on true

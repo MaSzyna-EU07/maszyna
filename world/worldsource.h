@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "utilities/parser.h"
+#include "world/budgetcategory.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsourcerecord.h"
 
@@ -50,6 +52,10 @@ struct run {
 	// what its text is made of, for whoever has it so (an editor of the records themselves): written as they are, the text being theirs
 	// (world_source_record::Text()). none: made of the text as it is written
 	std::vector<world_source_record::Piece> pieces{};
+	// the statements of the instances and the models marked to be kept (world_source_prefab::Instance::keep, world_source_scenery::Kept()),
+	// which the text doesn't say: read with it, and put on the same statements where the pieces are made of the text again (write()), so
+	// that a save of an editor keeps the marks of what it didn't edit
+	std::vector<std::string> kept{};
 
 	friend bool operator==(run const &, run const &) = default;
 };
@@ -96,6 +102,10 @@ struct package {
 	// pieces of text. the files of the regions which aren't there in that version are written too, whichever regions are asked for, so
 	// that no mixture of versions stays behind. a save of an editor asks for it; a compile writes what its settings say
 	bool newest{false};
+	// the budget categories of the models of its records, by their names (budget_category::ModelKey()), each model once. write() adds
+	// those its records name and it doesn't hold, where their names tell a category, and leaves those it holds as they are. a package
+	// file with any is of version 9
+	std::map<std::string, budget_category::Category, std::less<>> categories{};
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
@@ -167,7 +177,7 @@ std::string LfLineEnds(std::string_view Text);
 // of the map opens, relative to the folder of the sceneries, without the extension, with .eu07 after it. the packages are kept apart
 // from the files of the sceneries, as the caches are. empty for a file outside the folder of the sceneries. still read
 // (PackageFolders()), no longer written: scenarios which include the same map with other directives wrote over each other's package
-std::string folder_name(std::string const &Sceneryfolder, std::string const &File);
+std::string folder_name(std::string_view Sceneryfolder, std::string_view File);
 // the folder of the package: that of folder_name() with the hash of the text the package stands for and of the rotation ahead of it,
 // eight hexadecimal digits, ahead of .eu07 (source/baltyk/mod/tory_skm.1a2b3c4d.eu07). the scenarios which include the map with the
 // same directives share it, the others get packages of their own. empty for a file outside the folder of the sceneries
@@ -213,6 +223,8 @@ std::optional<package> earlier_package(std::string const &Folder, world_logic_ca
 // the text of the map the package holds: the runs of all its regions in their order. returns the empty string on success, the reason
 // why it can't be read otherwise
 std::string read(std::string const &Folder, std::string &Text);
+// the same, and where its runs come from in it (include_substitute::places)
+std::string read(std::string const &Folder, std::string &Text, std::vector<include_substitute::run_place> &Places);
 // the whole package in the folder: its header (read_header()) and its runs, each of its region or its tile of the surroundings, as
 // write() takes them. returns the empty string on success, the reason why it can't be read otherwise
 std::string ReadPackage(std::string const &folder, package &result);
@@ -222,9 +234,11 @@ std::string ReadPackage(std::string const &folder, package &result);
 // text (its line ends as "\r\n" or "\n", either), was made with the transformations the scenario has ahead of the include (Ahead:
 // the rotation, and the origin and the scale of the blocks of the scenario open there), and is current with the settings of the load.
 // none otherwise, with the reason in the log. AbsentMaps (world.binary.standalone): a package which stands alone (Standalone()) is
-// read whatever its stamps, made with the same settings
+// read whatever its stamps, made with the same settings. Records: given the folder of the package, whether the load takes it from its
+// records (world/worldload.h) rather than from its text; the substitute is then empty, its include passed over
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, world_logic_cache::context const &Ahead,
-                                             world_logic_cache::load_settings const &Settings, bool AbsentMaps = false);
+                                             world_logic_cache::load_settings const &Settings, bool AbsentMaps = false,
+                                             std::function<bool(std::string const &Folder)> const &Records = {});
 
 // the stored files (docs/world-format-eu07.md, section 13, "The stored files"): each file the packages and the scenario read as a
 // file (split_result::readAsFiles, the files of the catenary) in the binary form beside the packages, so that a scenery whose files are
@@ -249,11 +263,20 @@ bool ReadStoredFile(std::string const &path, std::string &bytes);
 // statements; Records (given): made for one of version 7, which a save keeps. returns the empty string on success, the reason why it
 // can't be read otherwise
 std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes, StoredRecords *records = nullptr);
+// the pieces of the file a stored file holds, from the bytes of the stored file, as they are held: of one of version 7 and on its texts,
+// records with the line ends inside their statements and instance records (version 8); of an older one its bytes as one text. Version:
+// of the stored file. returns the empty string on success, the reason why it can't be read otherwise
+std::string StoredFilePieces(std::string_view packed, std::uint32_t &version, std::vector<world_source_record::Piece> &pieces);
 // writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
 // Counts. returns the empty string on success, the reason of the failure otherwise
 std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
 // the bytes of the file; false if it can't be read
 bool ReadBytes(std::string const &path, std::string &bytes);
+// the texts a file of the binary form holds as text rather than as records, for the check that none holds a statement as text
+// (eu07-package scan): the pieces of text of the runs of a region file and of a stored file (their whole texts before the records), the
+// text parts of a stored scenario. a file of another type (a package file, a definition of a prefab, an index) holds none here.
+// returns the empty string on success, the reason why the file can't be read otherwise
+std::string HeldTexts(std::string_view packed, std::vector<std::string> &texts);
 // after a save of an editor, which writes the newest version (package::newest, StoredRecords::newest): the line of the log where the
 // file (What: the package, the stored scenario, ...; Name: its name) was of an older version before (Was: 3 and 4 the text form of a
 // package), none where it was of the newest one or wasn't there

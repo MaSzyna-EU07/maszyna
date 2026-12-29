@@ -319,6 +319,20 @@ Not there yet: the arms of the shaped signals, which their templates move with a
 works), the sounds and the SHP commands some templates have, and the signalling system of a day (`signalling::Find()` gives the
 newest edition).
 
+### The driver reads the signal: `vehicle/signalscope.h`
+
+The AI reads the memory cell of a signal as before, and asks `SignalTable::ToldBy()` what the signal of the cell tells, while the
+cell holds what the signal wrote. It takes from it how far the speed holds, which the two numbers don't tell:
+
+- **a reduced speed** (S6 to S13, S10a to S13a) ends once the whole train has left the switches between the signal and the next
+  one. Of any other signal it holds as long as there is a signal, a switch or a stop point in the scan of the route, or to the end
+  of the interlocking area where the scenery marks it (`SignalAreaEnd`);
+- **the substitute signal** holds to the next signal from an entry signal, past W5 too, and to the end of the switches from an exit
+  signal. Where the signal doesn't tell whether it's an entry or an exit one, it holds as that of any other signal.
+
+`ai.signalscope no` in `eu07.ini` (default yes) has the AI read these signals as any other. Ms2 of a main signal still turns a train
+into a shunting movement: that waits for the permissions of the shunting (step 5).
+
 ### The templates against the model
 
 `tests/unit/test_signalling_templates.cpp` compares both with the signal templates of the game data, each event of each template,
@@ -412,6 +426,12 @@ the 124 scenarios which a track or anything else launches (`signal_templates.py 
   track of 70, and the board shows no number, so nobody sees it. So the speed of the track goes into the record, and the sign goes
   into the report. A launched W27 on a track with no speed (25, Drawinowo and Zwierzyniec) is the one whose speed has to come
   from the sign, as it is the only one there.
+- **The We indicators** tell nothing by themselves; the AI goes by the attribute `overhead` of the tracks: 0 for no current, above 0
+  with the pantographs down. It shuts off before the section, from the head of the train on (`vehicle/powerlesssection.h`), and takes the
+  current again once its pantographs are past it, which is where We9a, We9b and We9c stand for the trains they're for. In the game data
+  of December 2026 58 of the 66 We8 have a We9 ahead of them, 59 to 490 m on, but only a few tracks of Bałtyk and Drawinowo have the
+  attribute. `tools/signalling/powerless_sections.py <data root> [<folder>]` finds the tracks between them and writes it into copies of
+  their files. There are no templates yet for We1b/c, We2b/c, We3c, We9c nor We10.
 - **The other signs with nothing launching them** stay decorations: the record keeps them with no command, as today.
 
 ## Steps
@@ -431,7 +451,7 @@ the 124 scenarios which a track or anything else launches (`signal_templates.py 
    `//$e` headers of `scenery/pkp/semafory` and `scenery/pkp/wskazniki`, with a table of the old templates of
    `scenery/*.inc`, a check of each signal (the old memory cell and lamps against the new ones) and a report of what stays as
    it was (the MÁV library, signals written into a scenery without a template).
-4. The readers: the AI (on sight, the scope of a reduced speed, S3, Ms2 of a main signal, restrictions announced and released
+4. Begun: the AI takes from the signal how far its speed holds (above). The readers: the AI (on sight, the scope of a reduced speed, S3, Ms2 of a main signal, restrictions announced and released
    by the head or the end), the ETCS track side, the cab, the map, the editor.
 5. Lua and shunting: an intent from Lua (`signal_set`, `signal_indication`), the interlocking and the automatic block staying
    in the scripts, the `ShuntPermission` given to one driver with its limit (today an AI driver goes on any Ms2 in front of

@@ -45,6 +45,7 @@ TEST_CASE("editor commands: the keys keep to the rules") {
 	// F7 is the models, F8 the power lines, ~ the orthophoto, the top view Ctrl+Shift+A and the tracks drawn in it Ctrl+Shift+=
 	CHECK(editor_commands::text(editor_commands::of(command::area_models).key) == "F7");
 	CHECK(editor_commands::text(editor_commands::of(command::area_power).key) == "F8");
+	CHECK(editor_commands::text(editor_commands::of(command::area_geotools).key) == "F10");
 	CHECK(editor_commands::text(editor_commands::of(command::orthophoto).key) == "`");
 	CHECK(editor_commands::of(command::quit).key.key == 0);
 	CHECK(editor_commands::of(command::leave_editor).key.key == 0);

@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <numeric>
 #include <sstream>
+#include <tuple>
 
 namespace catenary_power {
 
@@ -30,7 +31,11 @@ struct settings_store {
     bool loaded { false };
     std::mutex mutex;
 };
-settings_store Store;
+settings_store &
+Store() {
+    static settings_store instance;
+    return instance;
+}
 
 // smallest resistance of a branch: jumpers "without a resistance" must not give an infinite conductance (the matrix gets ill-conditioned)
 double const kMinResistance { 1.0e-4 };
@@ -40,16 +45,16 @@ double const kSwitchResistance { 5.0e-4 };
 } // namespace
 
 void load_settings( std::string const &Path ) {
-    std::scoped_lock lock { Store.mutex };
-    Store.loaded = true;
-    Store.values = settings();
+    std::scoped_lock lock { Store().mutex };
+    Store().loaded = true;
+    Store().values = settings();
     std::ifstream file { Path.empty() ? std::string( "data/traction_power.txt" ) : Path };
     if( false == file.is_open() ) { return; }
     std::map<std::string, double *, std::less<>> numbers {
-        { "rail", &Store.values.rail }, { "feeder", &Store.values.feeder }, { "cabin", &Store.values.cabin }, { "leakage", &Store.values.leakage },
-        { "regen_limit", &Store.values.regen_limit },
-        { "copper_contact", &Store.values.copper_contact }, { "copper_rope", &Store.values.copper_rope },
-        { "aluminium", &Store.values.aluminium }, { "bronze", &Store.values.bronze } };
+        { "rail", &Store().values.rail }, { "feeder", &Store().values.feeder }, { "cabin", &Store().values.cabin }, { "leakage", &Store().values.leakage },
+        { "regen_limit", &Store().values.regen_limit },
+        { "copper_contact", &Store().values.copper_contact }, { "copper_rope", &Store().values.copper_rope },
+        { "aluminium", &Store().values.aluminium }, { "bronze", &Store().values.bronze } };
     std::string text;
     while( std::getline( file, text ) ) {
         if( auto const comment { text.find( "//" ) }; comment != std::string::npos ) { text.erase( comment ); }
@@ -65,8 +70,8 @@ void load_settings( std::string const &Path ) {
 }
 
 settings const &current_settings() {
-    if( false == Store.loaded ) { load_settings(); }
-    return Store.values;
+    if( false == Store().loaded ) { load_settings(); }
+    return Store().values;
 }
 
 int circuit::add_node() {
@@ -452,6 +457,7 @@ void circuit::islandLinear( std::size_t const Island, std::vector<double> const 
     if( false == cache.factored || cache.pattern != islandPattern( m_islandsources[ Island ], m_sources ) ) {
         factor_island( Island );
         cache.pattern = islandPattern( m_islandsources[ Island ], m_sources );
+        cache.input.clear();
     }
     std::ranges::fill( X, 0.0 );
     for( auto const index : m_islandsources[ Island ] ) {
@@ -460,7 +466,14 @@ void circuit::islandLinear( std::size_t const Island, std::vector<double> const 
         X[ cache.position[ m_local[ item.node ] ] ] += item.voltage / item.internal;
     }
     for( std::size_t index = 0; index < X.size(); ++index ) { X[ index ] -= Load[ index ] + Scale * Regen[ index ]; }
+    // the same currents as the last time (an island with no train on it): the same voltages
+    if( X == cache.input ) {
+        X = cache.output;
+        return;
+    }
+    cache.input = X;
     substitute( Island, X );
+    cache.output = X;
 }
 
 // one island: G·v = I (currents of the sources minus the loads); the diodes of the rectifiers and the limit of the regeneration are solved by iterating
@@ -702,6 +715,7 @@ private:
     void attach_feeds();
     void attach_link( link_input const &Link );
     void map_powered();
+    void map_sections();
 
     std::vector<span_input> const &m_spans;
     std::vector<source_input> const &m_sources;
@@ -724,6 +738,7 @@ private:
     std::map<std::pair<std::size_t, std::size_t>, std::pair<double, std::size_t>> m_nearest;
     std::map<std::size_t, int> m_buses;    // feeder -> node of its busbar
     std::map<std::pair<std::size_t, std::size_t>, int> m_outlets;
+    std::vector<std::pair<int, mapping::section_feed>> m_feeds;    // the feeders which enter the line: the node and the feeder
 };
 
 bool circuit_builder::section( std::string const &Name ) const {
@@ -865,7 +880,7 @@ void circuit_builder::note_nearest( std::size_t const Item ) {
     auto const &input { m_sources[ found->second ] };
     // a span with an insulator: its feeder is of the part before the gap (the end 0); the end 1 belongs to the section behind the insulator
     for( int end = 0; end < ( gapped( m_spans[ Item ] ) ? 1 : 2 ); ++end ) {
-        auto const key { std::make_pair( found->second, input.section ? find_root( m_whole, Item * 2 + end ) : std::size_t { 0 } ) };
+        auto const key { std::make_pair( found->second, ( input.section || input.each_part ) ? find_root( m_whole, Item * 2 + end ) : std::size_t { 0 } ) };
         auto const gap { distance( m_spans[ Item ].ends[ end ].data(), input.location.data() ) };
         auto place { m_nearest.find( key ) };
         if( place == m_nearest.end() || gap < place->second.first ) { m_nearest[ key ] = { gap, Item * 2 + end }; }
@@ -905,8 +920,9 @@ void circuit_builder::attach_nearest() {
         // the node of the span before the bus, as on Windows (see make_branches())
         auto const node { node_of( place.second ) };
         auto const bus { bus_of( key.first ) };
-        m_network.add_branch( bus, node, m_sources[ key.first ].section ? m_config.cabin : m_config.feeder,
-            outlet_of( key.first, m_sources[ key.first ].outlets.empty() ? -1 : 0 ) );
+        auto const outlet { m_sources[ key.first ].outlets.empty() ? -1 : 0 };
+        m_network.add_branch( bus, node, m_sources[ key.first ].section ? m_config.cabin : m_config.feeder, outlet_of( key.first, outlet ) );
+        m_feeds.push_back( { node, { m_sources[ key.first ].parameters.name, outlet, m_sources[ key.first ].section } } );
     }
 }
 
@@ -914,7 +930,10 @@ void circuit_builder::attach_nearest() {
 void circuit_builder::attach_feed( std::size_t const Source, feed_input const &Feed ) {
     if( Feed.span < 0 || Feed.span >= static_cast<int>( m_count ) ) { return; }
     auto const node { node_of( static_cast<std::size_t>( Feed.span ) * 2 + Feed.end ) };
-    if( Feed.state == 0 ) { m_network.add_branch( bus_of( Source ), node, m_sources[ Source ].section ? m_config.cabin : m_config.feeder, outlet_of( Source, Feed.outlet ) ); }
+    if( Feed.state == 0 ) {
+        m_network.add_branch( bus_of( Source ), node, m_sources[ Source ].section ? m_config.cabin : m_config.feeder, outlet_of( Source, Feed.outlet ) );
+        m_feeds.push_back( { node, { m_sources[ Source ].parameters.name, Feed.outlet, m_sources[ Source ].section } } );
+    }
     else if( Feed.state == 2 ) { add_earth( "earth:" + m_sources[ Source ].parameters.name, node ); }
 }
 
@@ -929,12 +948,13 @@ void circuit_builder::attach_link( link_input const &Link ) {
     if( false == linked( Link ) ) { return; }
     auto const a { node_of( static_cast<std::size_t>( Link.a ) * 2 + Link.a_end ) };
     auto const b { node_of( static_cast<std::size_t>( Link.b ) * 2 + Link.b_end ) };
-    if( Link.state == 0 ) { m_network.add_branch( a, b, kSwitchResistance ); }
+    if( Link.state == 0 ) { m_network.add_branch( a, b, kSwitchResistance + Link.resistance ); }
     else if( Link.state == 2 ) { add_earth( "earth:" + Link.name, b ); }
 }
 
-// only the spans of a part with a feeder are in the circuit; the rest (e.g. a name of a feeder without an entry in the scenery) the old way.
-// The breakers of the outlets count as closed: a part behind a tripped outlet is in the circuit (without a voltage), not the old way
+// only the spans of a part with a feeder are in the circuit; the rest have the nominal voltage of their chain or none, as the scene tells
+// them apart (world/catenary_power_scene.cpp). The breakers of the outlets count as closed: a part behind a tripped outlet is in the
+// circuit (without a voltage)
 void circuit_builder::map_powered() {
     std::vector<char> tripped;
     for( auto &item : m_network.breakers() ) { tripped.push_back( item.tripped ? 1 : 0 ); item.tripped = false; }
@@ -949,12 +969,39 @@ void circuit_builder::map_powered() {
     }
 }
 
+// the sections (mapping::section): the nodes joined by the branches which don't lead to a busbar, and the feeder of each
+void circuit_builder::map_sections() {
+    m_result.section.assign( m_network.nodes(), -1 );
+    std::vector<std::size_t> parts( m_network.nodes() );
+    std::iota( parts.begin(), parts.end(), std::size_t { 0 } );
+    std::vector<char> bus( m_network.nodes(), 0 );
+    for( auto const &busbar : m_buses ) { bus[ busbar.second ] = 1; }
+    for( auto const &branch : m_network.branches() ) {
+        if( bus[ branch.a ] == 0 && bus[ branch.b ] == 0 ) { parts[ find_root( parts, branch.a ) ] = find_root( parts, branch.b ); }
+    }
+    std::map<std::size_t, mapping::section_feed> found;
+    for( auto const &[ node, feed ] : m_feeds ) {
+        auto const [ place, added ] { found.try_emplace( find_root( parts, node ), feed ) };
+        if( false == added && std::tie( feed.cabin, feed.source, feed.outlet ) < std::tie( place->second.cabin, place->second.source, place->second.outlet ) ) { place->second = feed; }
+    }
+    std::map<std::size_t, int> numbers;
+    for( auto const &[ part, feed ] : found ) {
+        numbers.emplace( part, static_cast<int>( m_result.feeds.size() ) );
+        m_result.feeds.push_back( feed );
+    }
+    for( std::size_t node = 0; node < parts.size(); ++node ) {
+        if( auto const number { numbers.find( find_root( parts, node ) ) }; number != numbers.end() ) { m_result.section[ node ] = number->second; }
+    }
+}
+
 void circuit_builder::run() {
     m_network.clear();
     m_result.branch.assign( m_count, -1 );
     m_result.branch_after.assign( m_count, -1 );
     m_result.sources.clear();
     m_result.spans = m_spans;
+    m_result.feeds.clear();
+    m_result.section.clear();
     if( m_spans.empty() ) { return; }
     for( std::size_t index = 0; index < m_sources.size(); ++index ) { m_named.try_emplace( m_sources[ index ].parameters.name, index ); }
     m_parent.resize( m_count * 2 );
@@ -968,6 +1015,7 @@ void circuit_builder::run() {
     attach_feeds();
     for( auto const &link : m_links ) { attach_link( link ); }
     map_powered();
+    map_sections();
 }
 
 } // namespace

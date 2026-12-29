@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/TrackRails.h"
 #include "world/TrackFeatures.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "simulation/simulation.h"
 #include "scene/scene.h"
 
@@ -103,8 +103,7 @@ double check_length( double const Slope ) {
     return std::clamp( 0.5 / Slope, 3.6, 9.0 );
 }
 
-// the rails of the track are cut where they cross other rails: plain tracks, and switches whose frog is made from the rails;
-// frogs in eu07.ini turns it on
+// the rails of the track are cut where they cross other rails: plain tracks and switches; frogs no in eu07.ini turns it off
 bool cut_rails( TTrack const &Track ) {
 
     return Global.Frogs
@@ -112,7 +111,7 @@ bool cut_rails( TTrack const &Track ) {
         && Track.m_material1 != null_handle
         && false == Track.m_editorremoved
         && ( Track.eType == tt_Normal ? Track.Segment != nullptr :
-             Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->m_frogs && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
+             Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
 }
 
 // a track with rails laid, cut or whole
@@ -634,6 +633,48 @@ void add_neighbour_crossings( TTrack const &Track, std::vector<rail_crossing> &R
     }
 }
 
+// the shape of a blade of the switch not known yet; false when there's none
+bool find_blade( TTrack const &Track ) {
+
+    if( Track.eType != tt_Switch ) {
+        return false;
+    }
+    for( int path = 0; path < 2; ++path ) {
+        if( false == memo_of( Track ).blades[ path ].has_value() ) {
+            Track.blade( path );
+            return true;
+        }
+    }
+    return false;
+}
+
+// a piece of the crossings of the track with the tracks around it (own_crossings()): the blades of those first, one at a time
+bool find_own_crossings( TTrack const &Track ) {
+
+    if( false == cut_rails( Track ) || memo_of( Track ).own.has_value() ) {
+        return false;
+    }
+    auto const others { nearby_rails( Track ) };
+    if( std::ranges::any_of( others, []( TTrack const *Other ) { return find_blade( *Other ); } ) ) {
+        return true;
+    }
+    Track.rail_crossings( false );
+    return true;
+}
+
+// a piece of the crossings of the tracks going on from the ends of the track (add_neighbour_crossings())
+bool find_neighbour_crossings( TTrack const &Track ) {
+
+    for( int path = 0; path < path_count( Track ); ++path ) {
+        for( int end = 0; end < 2; ++end ) {
+            if( auto const *neighbour { path_neighbour( Track, path, end ) }; neighbour != nullptr && find_own_crossings( *neighbour ) ) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 struct planned_check {
     double from { 0.0 };
     double to { 0.0 };
@@ -1090,6 +1131,24 @@ void blade_bends( switch_blade &Blade ) {
 }
 
 } // namespace
+
+bool track_rails::FindCrossingsStep( TTrack const &Track ) {
+
+    if( simulation::Region == nullptr ) {
+        return false;
+    }
+    if( find_blade( Track ) ) {
+        return true;
+    }
+    if( false == cut_rails( Track ) || memo_of( Track ).checks.has_value() ) {
+        return false;
+    }
+    if( find_own_crossings( Track ) || find_neighbour_crossings( Track ) ) {
+        return true;
+    }
+    rail_checks( Track );
+    return true;
+}
 
 std::vector<track_rails::rail_crossing> TTrack::rail_crossings( bool const Joined ) const {
 

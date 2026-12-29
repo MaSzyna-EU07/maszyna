@@ -9,14 +9,33 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "simulation/simulationstateserializer.h"
 #include "utilities/Classes.h"
-#include "world/Event.h"
-#include "rendering/particles.h"
+#include "model/ResourceManager.h"
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
 #endif
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+// the tables of the scenery are only named here, and so is the region: most of the program includes this header. a file which uses one of
+// them includes the header of its class (Events: world/Event.h, Paths: world/Track.h, Region: scene/scene.h...)
+class path_table;
+class traction_table;
+class sound_table;
+namespace scene {
+struct layer_context;
+class basic_region;
+}
 
 namespace bufferstop {
 struct notice;
@@ -27,9 +46,22 @@ struct notice;
 
 namespace simulation {
 
+namespace region_release {
+struct region_state;
+}
+// simulation/simulationstateserializer.h. only named here: most of the program includes this header, and a change of the loader of the
+// scenery isn't to compile it all again
+class state_serializer;
+struct deserializer_state;
+struct released_region;
+
 class state_manager {
 
 public:
+// constructors
+    state_manager();
+// destructor
+    ~state_manager();
 // methods
     void
         init_scripting_interface() const;
@@ -42,7 +74,7 @@ public:
         update_scripting_interface();
     // process input commands
     void
-        process_commands();
+        process_commands() const;
  	// create model from node string
 	TAnimModel *
 	    create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
@@ -67,6 +99,10 @@ public:
 	// delete TAnimModel instance
 	void
 	    delete_model(TAnimModel *model) const;
+	// the same for a model no event and no track can refer to, as the game makes it by itself (a deer, a part of the catenary): these
+	// are deleted many at a time while driving, and going through all the events and all the tracks for each would be felt
+	void
+	    delete_unreferenced_model(TAnimModel *model) const;
 	// gives TAnimModel instance another name; empty text leaves it without one. returns: false if another instance uses the name
 	bool
 	    rename_model(TAnimModel *model, std::string const &name) const;
@@ -81,16 +117,16 @@ public:
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
 	// with world.regions: loads the regions of the logic the vehicles came near
 	void
-	    update_regions( double const Deltatime ) { m_serializer.update_regions( Deltatime ); }
+	    update_regions( double const Deltatime );
 	// with world.regions: the groups of regions loaded after the start of a scenery loaded by regions, nullopt for one loaded whole
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &
-	    late_regions() const { return m_serializer.late_regions(); }
+	    late_regions() const;
 	// with world.regions: the regions of the logic let go of, with what they keep
-	std::map<std::uint64_t, state_serializer::released_region> const &
-	    released_regions() const { return m_serializer.released_regions(); }
+	std::map<std::uint64_t, released_region> const &
+	    released_regions() const;
 	// with world.regions: lets go of again the regions a snapshot had let go of (state_serializer::release_restored())
 	void
-	    release_restored( std::map<std::uint64_t, region_release::region_state> States ) { m_serializer.release_restored( std::move( States ) ); }
+	    release_restored( std::map<std::uint64_t, region_release::region_state> States );
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
@@ -126,7 +162,7 @@ private:
     void
         place_queued_trainsets();
 // members
-    state_serializer m_serializer;
+    std::unique_ptr<state_serializer> m_serializer;
     std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
         std::shared_ptr<TMemCell> weather;
@@ -138,7 +174,7 @@ private:
 };
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel
-void radio_message( sound_source *Message, int const Channel );
+void radio_message( sound_source const *Message, int const Channel );
 
 extern state_manager State;
 extern event_manager Events;
@@ -157,8 +193,6 @@ extern instance_table Instances;
 extern vehicle_table Vehicles;
 extern train_table Trains;
 extern light_array Lights;
-extern sound_table Sounds;
-extern particle_manager Particles;
 #ifdef WITH_LUA
 extern lua Lua;
 #endif
@@ -166,10 +200,10 @@ extern lua Lua;
 extern scene::basic_region *Region;
 extern TTrain *Train;
 
-extern uint16_t prev_train_id;
 extern bool is_ready;
 
-struct deserializer_state;
+// the smoke and the snow in the air
+particle_manager &particles();
 
 } // simulation
 

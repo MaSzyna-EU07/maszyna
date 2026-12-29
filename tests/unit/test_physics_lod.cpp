@@ -143,6 +143,18 @@ TEST_CASE("physics.lod: a running consist goes kinematically only with its brake
 	CHECK_FALSE(KinematicBrakesReleased(0.1, false));
 }
 
+TEST_CASE("physics.lod: a running consist goes kinematically only with power") {
+	// the engine working, the wire live or the vehicles not needing one
+	CHECK(KinematicPowered(true, 0.0));
+	// without the engine the compressors stand, and the driver has to see the air run out (an ET22 with coal down 5 per mille)
+	CHECK_FALSE(KinematicPowered(false, 0.0));
+	// a section without voltage is coasted through: 100 m in 6 s at 60 km/h
+	CHECK(KinematicPowered(true, 6.0));
+	// the voltage gone for good, which the line breaker, not stepped, doesn't tell the driver
+	CHECK_FALSE(KinematicPowered(true, 10.0));
+	CHECK_FALSE(KinematicPowered(true, 600.0));
+}
+
 TEST_CASE("physics.lod: a late stop is braked for kinematically while it's near, not latched for whatever stop comes next") {
 	// at 140 km/h: braking late (0.6 m/s2, 50 m) takes 1310 m, by the forces again (0.3 m/s2, 300 m) 2821 m
 	double constexpr late{1310.0};

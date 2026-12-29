@@ -186,8 +186,11 @@ class sky_occlusion
 	{
 		return m_snowsurface;
 	}
-
-	int m_side{0};
+	// texels across the maps, 0 without them
+	int map_side() const
+	{
+		return m_side;
+	}
 
   private:
 	// the triangle of the gathered scenery, x and z relative to the corner of its tile, y in the world; Down: it faces down
@@ -228,6 +231,7 @@ class sky_occlusion
 		std::vector<float> surface; // four per texel, gpu_upload_surface()
 		std::vector<track_ref> trackrefs; // a texel between the rails: its track and the place on it, for the snow on it
 		double milliseconds{0.0};
+		bool occludes{false}; // a texel holds something back: not all of them are neutral
 	};
 	enum class slot_state
 	{
@@ -242,6 +246,8 @@ class sky_occlusion
 		slot_state state{slot_state::empty};
 		std::uint64_t signature{0};
 		bool regather{false}; // the scenery of the tile changed: gathered again, the old result kept until the new one comes
+		bool occludes{false}; // tile_result::occludes of what the maps hold
+		bool stale{false}; // the maps still hold the tile the slot had before (clear_stale())
 	};
 
 	void start(int const Level);
@@ -253,6 +259,7 @@ class sky_occlusion
 	bool prepare(scene::basic_region const *Region, glm::dvec3 const &Camera);
 	void take_results();
 	int move_square();
+	void clear_stale();
 	bool follow_keylight(glm::vec3 const &Keylight);
 	void gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs, bool const Jumped);
 	void check_signatures(scene::basic_region *Region);
@@ -359,6 +366,7 @@ class sky_occlusion
 	bool worker_slot_valid(glm::ivec2 const &Tile) const;
 
 	layout m_layout;
+	int m_side{0}; // map_side()
 	int m_level{0};
 	bool m_sun{true};
 	// the occlusion only around the tracks with the tunnel flag, as at the start (Global.gfx_skyvisibility_tunnels)
@@ -389,6 +397,7 @@ class sky_occlusion
 	std::vector<track_ref> m_trackrefs;
 	double m_tracksnowtime{0.0};
 	void update_track_snow();
+	bool track_snow_shown() const;
 	std::size_t m_checkslot{0}; // the slot whose signature is checked next
 	// the part of the signatures made of the instances of a cell, worked out for a scene::node_state_version and a count of its
 	// instances. outside the editor an instance is shown or hidden only with the version changing, and isn't moved; reading every
@@ -403,7 +412,7 @@ class sky_occlusion
 	scene::basic_region const *m_region{nullptr};
 
 	// shared with the thread, under m_mutex
-	std::mutex m_mutex;
+	mutable std::mutex m_mutex;
 	std::condition_variable m_wake;
 	bool m_quit{false};
 	std::deque<raster_job> m_jobs;
