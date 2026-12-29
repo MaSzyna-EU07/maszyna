@@ -298,7 +298,7 @@ bool windscreen_water::gpu_bake(std::size_t const Slot, texture_handle const Mas
 	}
 	begin(commands);
 	m_kernels[pass::bake].run(commands,
-	                          {buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs)),
+	                          {buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs)), buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE),
 	                           image_descriptor(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)},
 	                          groups(static_cast<std::size_t>(gl::WATER_MAP) * gl::WATER_MAP));
 	compute_barrier(commands);
@@ -328,7 +328,7 @@ bool windscreen_water::gpu_snow_layer(std::size_t const Slot, texture_handle con
 	}
 	begin(commands);
 	m_kernels[pass::snowlayer].run(commands,
-	                               {buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs)),
+	                               {buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs)), buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE),
 	                                image_descriptor(atlassampler, atlasview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), image_descriptor(normalsampler, normalview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)},
 	                               groups(gl::WATER_LAYER_TEXELS));
 	compute_barrier(commands);
@@ -348,7 +348,7 @@ void windscreen_water::gpu_step(gl::water_ubs const &Block, std::uint32_t const 
 		return;
 	}
 	begin(commands);
-	std::vector const descriptors{buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs))};
+	std::vector const descriptors{buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs)), buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE)};
 	auto const run = [&](pass const Pass, std::uint32_t const Groups) {
 		if (Groups == 0)
 		{

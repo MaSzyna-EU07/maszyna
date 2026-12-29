@@ -9,8 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 // the water on the windscreens in the vulkan renderer (gfx::windscreen_water, opengl46_windscreen_water): the storage of the water,
 // which the pass sets hold for the glasses (WATER_SSBO), and the compute kernels of the simulation, run with the commands of the
-// frame before its passes (outside a rendering). the kernels push everything they read (set COMPUTE_SET: the storage, the block of
-// the step in the ring of the frame, the mask of the wipers being baked)
+// frame before its passes (outside a rendering). the kernels push everything they read (set COMPUTE_SET: the storage as words, the
+// block of the step in the ring of the frame, the storage as vectors, the mask of the wipers being baked or the textures of the snow)
 
 #pragma once
 
