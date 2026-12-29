@@ -201,6 +201,12 @@ With `gfx.wetsurfaces yes` (off by default) both renderers show the water and th
 surfaces in the open, as the physics has them on the rails: darker and glossier where wet, glassy where iced; none under a roof, a
 bridge, in a tunnel or under the snow.
 
+A downpour (an intensity of the rain over 0.55, the most of them from 0.85 on) leaves puddles a few metres across in random places of
+the ploughed and the harrowed fields, in both renderers (`gfx.puddles`, on by default). They come up in some ten minutes and soak in
+over an hour or two once the rain eases, or stand there from the start when the scenery starts in a downpour. The fields are told by
+their texture: `uprawy/zaorane` and `uprawy/zbronowane` of the terrain, `farm02`, `farm03`, `farm08` and `field_plowed_*` of the older
+sceneries (the last one is what the `farm` materials show in the autumn). A simulation snapshot doesn't keep them.
+
 ## Snow thrown up by the trains
 
 A vehicle going through loose snow throws up a cloud of it (`gfx.snow.wake`, with `gfx.snow` and `physics.snow` on: it comes

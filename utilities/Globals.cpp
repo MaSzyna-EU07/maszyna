@@ -3264,6 +3264,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         else if( ( level == "surfaces" ) || ( level == "1" ) ) { gfx_snow = 1; }
         else { gfx_snow = 2; } }
     else if( Token == "gfx.wetsurfaces" ) { readswitch( gfx_wetsurfaces ); }
+    else if( Token == "gfx.puddles" ) { readswitch( fieldPuddles ); }
     else if( Token == "gfx.snow.wake" ) {
         // no, medium or max; yes, as of a switch, is medium
         Parser.getTokens( 1 );
@@ -4135,6 +4136,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         export_as_text( Output, "gfx.snow", std::string{ snowlevels[ static_cast<std::size_t>( std::clamp( gfx_snow, 0, 2 ) ) ] } );
     }
     export_as_text( Output, "gfx.wetsurfaces", gfx_wetsurfaces );
+    export_as_text( Output, "gfx.puddles", fieldPuddles );
     {
         std::array<std::string_view, 3> const wakelevels { "no", "medium", "max" };
         export_as_text( Output, "gfx.snow.wake", std::string{ wakelevels[ static_cast<std::size_t>( std::clamp( gfx_snow_wake, 0, 2 ) ) ] } );

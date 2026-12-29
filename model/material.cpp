@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "utilities/Logs.h"
+#include "environment/fieldpuddles.h"
 #include "scene/sn_utils.h"
 #include "utilities/globalgraphics.h"
 #include "world/trees/treepool.h"
@@ -341,6 +342,13 @@ void opengl_material::finalize(bool Loadnow)
     for (auto const &[paramname, entry] : shader->param_conf)
     {
         default_param( paramname, entry );
+    }
+    bareField = ( textures[ 0 ] != null_handle ) && BareField( GfxRenderer->Texture( textures[ 0 ] ).get_name() );
+    // the shaders which lay the puddles on a material by its param read it where a tint would have its colour (FIELD_SOIL)
+    if( auto const weathering { shader->param_conf.find( "weathering" ) };
+        bareField && ( weathering != shader->param_conf.end() ) && ( weathering->second.offset == 3 )
+     && std::isnan( params[ weathering->second.location ].x ) ) {
+        params[ weathering->second.location ].x = 1.f;
     }
 
     for (auto const &[texturename, entry] : shader->texture_conf)

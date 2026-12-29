@@ -350,6 +350,7 @@ set(SOURCES
 "environment/weather.cpp"
 "environment/snowcover.cpp"
 "environment/railsurface.cpp"
+"environment/fieldpuddles.cpp"
 "environment/waterice.cpp"
 "environment/waterfog.cpp"
 "environment/watermap.cpp"
