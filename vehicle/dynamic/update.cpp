@@ -45,7 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 #include "utilities/utilities.h"
-#include "utilities/globalgraphics.h"
+#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -63,6 +63,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/RailClatter.h"
 #include "world/Event.h"
 #include "world/Track.h"
 #include <cassert>
@@ -307,6 +308,8 @@ void TDynamicObject::EndKinematic()
     kinematic.resumed = true;
     kinematic.deadtime.reset();
     kinematic.unwatched = 0.0;
+    // the tracks the axles were on when the consist went kinematically are far behind, and may have been let go of (world.regions)
+    forgetAxlePlaces();
     // the wires the pantographs touched when the consist went kinematically are far behind: they're looked for anew where the
     // vehicle is (vehicle_table::update_traction())
     for( int i = 0; ( pants != nullptr ) && ( i < iAnimType[ ANIM_PANTS ] ); ++i ) {
@@ -758,24 +761,66 @@ double TDynamicObject::clatterVolume() const
     }
 }
 
+void TDynamicObject::trimClatterInside()
+{
+    if( false == Global.clatterInside || m_axlesounds.empty() || Global.pCamera.m_owner != this || FreeFlyModeFlag ) {
+        return;
+    }
+    // the loudness the vehicle's data were made for is that of all its axles together, faded as outside sounds are; it's kept, laid out
+    // more evenly over the axles
+    auto const reference { static_cast<double>( m_axlesounds.front().clatter.ReferenceDistance() ) };
+    std::vector<double> distances;
+    distances.reserve( m_axlesounds.size() );
+    for( auto const &axle : m_axlesounds ) {
+        distances.push_back( glm::distance( axle.clatter.location(), Global.pCamera.Pos ) );
+    }
+    auto const trim { static_cast<float>( rail_clatter::PowerTrim( distances, reference, EU07_SOUND_ROLLOFF, clatterRolloffInside ) ) };
+    // passed on only when it changes enough to be heard, as each change sets the gain of the sounds playing anew
+    if( std::abs( trim - clatterTrim ) <= rail_clatter::trimStep * clatterTrim ) {
+        return;
+    }
+    clatterTrim = trim;
+    for( auto &axle : m_axlesounds ) {
+        axle.clatter.RolloffInside( clatterRolloffInside, trim );
+    }
+}
+
+void TDynamicObject::forgetAxlePlaces()
+{
+    for( auto &axle : m_axlesounds ) {
+        axle.under = nullptr;
+        axle.sinceSwitch = -1.0;
+    }
+}
+
 // the clatter of the wheels over the rail joints, and the jolts they give
 void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 {
     // McZapkie-260202
     // tupot mew, tfu, stukot kol:
+    trimClatterInside();
+    // with sound.switchclatter the axles follow the tracks under them; when they aren't followed on a step, the next one starts afresh
+    if( false == followAxleClatter( dDOMoveLen ) ) {
+        forgetAxlePlaces();
+    }
+    // McZapkie-260202 end
+}
+
+bool TDynamicObject::followAxleClatter( double const dDOMoveLen )
+{
     auto const counted { MyTrack->fSoundDistance != -1 };
     if( counted && MyTrack->fSoundDistance != dRailLength ) {
         if( dRailLength > 0.0 ) {
-            for( auto &axle : m_axlesounds ) {
-                axle.distance = axle.offset;
-                axle.atjoints = false;
-            }
+            resetAxleCounts();
         }
         dRailLength = MyTrack->fSoundDistance;
     }
     if( physics->Vel <= 0 ) {
-        return;
+        return false;
     }
+    // with sound.switchclatter each axle goes by the rails under itself, which needn't be those under the centre of the vehicle, and the frog
+    // of a switch is there whatever its entry has for the sound
+    auto const followed { Global.switchClatter ? ( counted || MyTrack->eType == tt_Switch ) : ( counted && dRailLength > 0.0 ) };
     auto const volume { clatterVolume() };
     auto axleindex { 0 };
     auto const directioninconsist { (
@@ -783,16 +828,19 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
             1 :
             -1 ) };
     for( auto &axle : m_axlesounds ) {
-        // the joint at an end of a switch is there whatever the track beside it has for the sound
-        auto const atswitchend { axle_passed_switch_end( axle ) };
-        if( auto const atjoint { counted && dRailLength > 0.0 && axle_passed_joint( axle, dDOMoveLen, directioninconsist ) };
-            ( atswitchend || atjoint )
+        // the joint at an end of a switch is there whatever the track beside it has for the sound. Where the axles are followed over a double
+        // slip as one, its joints are at its own ends, not at those of its parts
+        auto const atswitchend { axle_passed_switch_end( axle, followed && Global.switchClatter ) };
+        auto const atjoint { followed && axle_passed_joint( axle, dDOMoveLen, directioninconsist ) };
+        // where the axle goes by the joints of the track, the gaps of the switches are run over besides them
+        auto const atgap { followed && Global.switchClatter && axle.atjoints && axlePassedGap( axle, dDOMoveLen ) };
+        if( ( atswitchend || atjoint || atgap )
          && physics->Vel > 0.1 ) {
             // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
             auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
-            // louder over a wider gap between the rails under the axle
+            // louder over a wider gap between the rails under the axle. The gap of a frog doesn't go by the heat
             auto const &follower { axle.offset >= 0.0 ? Axle0 : Axle1 };
-            auto const gapvolume { axle.atjoints ? follower.GetTrack()->joint_clatter() : 1.0 };
+            auto const gapvolume { axle.atjoints && ( atswitchend || atjoint ) ? follower.GetTrack()->joint_clatter() : 1.0 };
             axle.clatter
                 .pitch( static_cast<float>( frequency ) )
                 .gain( static_cast<float>( volume * gapvolume ) )
@@ -801,7 +849,27 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
         }
         ++axleindex;
     }
-    // McZapkie-260202 end
+    return followed;
+}
+
+void TDynamicObject::resetAxleCounts()
+{
+    for( auto &axle : m_axlesounds ) {
+        // with sound.switchclatter each axle counts the rails under itself, and their length changes where it gets to them
+        if( false == Global.switchClatter ) {
+            axle.distance = axle.offset;
+        }
+        axle.atjoints = false;
+    }
+}
+
+void TDynamicObject::placeAxleRails( TTrack const &track )
+{
+    for( auto &axle : m_axlesounds ) {
+        // the rails the axles count from the start, so that each vehicle keeps the joints where its place on the track puts them
+        axle.railLength = ( track.eType != tt_Switch && track.fSoundDistance > 0.f ? track.fSoundDistance : 0.0 );
+        axle.under = nullptr;
+    }
 }
 
 // the jolt of an axle over a rail joint: vertical on a plain track, vertical and sideways on a switch
