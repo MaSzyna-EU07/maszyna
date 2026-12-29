@@ -756,19 +756,15 @@ void vulkan14_renderer::render_sky_weather(glm::mat4 const &Projection, bool con
 			image = weather.panorama.get();
 		}
 	}
-	// over the sky as it is: (1, source alpha), without the depth
-	auto const glare{draw.glare};
-	draw.glare = true;
+	// over the sky as it is: (1, source alpha), at the far end of the depth, so not over what was drawn there already
 	if (false == bind_scene_pipeline(*weather.sky, *draw.targets, vk14::blend_mode::under_transmittance, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP))
 	{
-		draw.glare = glare;
 		return;
 	}
 	auto const cull{draw.cullface};
 	draw.cullface = false;
 	apply_draw_state();
 	draw.cullface = cull;
-	draw.glare = glare;
 	draw.block = push_draw_block();
 	if (draw.block == ~0u)
 	{

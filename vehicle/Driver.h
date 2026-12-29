@@ -366,6 +366,8 @@ public:
     bool AtPassengerStop() const { return IsAtPassengerStop; }
     // how far the brakes of the consist are released (fReady), the most braked vehicle counting
     double BrakesReleaseLevel() const { return fReady; }
+    // whether the engine works: the line breakers closed, the converters and the compressors on
+    bool EngineActive() const { return iEngineActive; }
     // the distance to the obstacle ahead on the track
     double TrackObstacle() const;
     // the driver's part of a simulation snapshot (simulation/simulationsnapshotdriver.cpp): its orders, its place in the
@@ -529,6 +531,8 @@ private:
     void control_releaser();
     void control_main_pipe();
     void update_brake_charging();
+    // the locked brake pipe is unlocked by the handle in the charging position only, which is where it is
+    bool holds_handle_unlocking_pipe() const;
     bool is_brake_charging_done() const;
     double consist_max_crp() const;
     bool is_departure_blocked( double const Delay ) const;

@@ -430,12 +430,12 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	// the timetable
 	Entry.set("train", TrainParams.TrainName);
 	// a timetable given as text (TController::PutTimetableText()) has no file to be read again from
-	if (false == TrainParams.sourceText.empty())
-		Entry.set("tttext", TrainParams.sourceText).set("ttshift", TrainParams.sourceShift);
+	if (false == TrainParams.source.text.empty())
+		Entry.set("tttext", TrainParams.source.text).set("ttshift", TrainParams.source.shift);
 	// one of a file is read again from it, by the name it was asked for by: the file may be in a folder of its own, and give the train
 	// another name
-	else if (false == TrainParams.sourceFile.empty())
-		Entry.set("ttfile", TrainParams.sourceFile).set("ttshift", TrainParams.sourceShift);
+	else if (false == TrainParams.source.file.empty())
+		Entry.set("ttfile", TrainParams.source.file).set("ttshift", TrainParams.source.shift);
 	Entry.set("station", TrainParams.StationIndex);
 	Entry.set("stationstart", TrainParams.StationStart);
 	Entry.set("nextstation", TrainParams.NextStationName);
@@ -586,7 +586,7 @@ void load_timetable(Mtable::TTrainParameters &params, snapshot::record const &en
 	else if (auto const file{entry.text("ttfile")}; false == file.empty())
 	{
 		// the one the scenery gave stays, unless it's another one or moved in time otherwise
-		if (file == params.sourceFile && shift == params.sourceShift && entry.text("train", params.TrainName) == params.TrainName)
+		if (file == params.source.file && shift == params.source.shift && entry.text("train", params.TrainName) == params.TrainName)
 			return;
 		params = Mtable::TTrainParameters(file);
 		if (false == params.LoadTTfile(Global.asCurrentSceneryPath, shift, entry.value("ttvmax", 0.0)))

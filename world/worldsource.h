@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "utilities/parser.h"
+#include "world/budgetcategory.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsourcerecord.h"
 
@@ -50,6 +52,10 @@ struct run {
 	// what its text is made of, for whoever has it so (an editor of the records themselves): written as they are, the text being theirs
 	// (world_source_record::Text()). none: made of the text as it is written
 	std::vector<world_source_record::Piece> pieces{};
+	// the statements of the instances and the models marked to be kept (world_source_prefab::Instance::keep, world_source_scenery::Kept()),
+	// which the text doesn't say: read with it, and put on the same statements where the pieces are made of the text again (write()), so
+	// that a save of an editor keeps the marks of what it didn't edit
+	std::vector<std::string> kept{};
 
 	friend bool operator==(run const &, run const &) = default;
 };
@@ -99,6 +105,10 @@ struct package {
 	// the model of its tracks the editor keeps in the package file (world_source_binary::model_version), none where empty. it goes through
 	// a read and a write as it is; the text form holds none
 	std::string model;
+	// the budget categories of the models of its records, by their names (budget_category::ModelKey()), each model once. write() adds
+	// those its records name and it doesn't hold, where their names tell a category, and leaves those it holds as they are. a package
+	// file with any is of version 9
+	std::map<std::string, budget_category::Category, std::less<>> categories{};
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read

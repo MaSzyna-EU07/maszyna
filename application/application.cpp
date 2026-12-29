@@ -168,6 +168,7 @@ void write_performance_log()
 	auto const now{std::chrono::steady_clock::now()};
 	auto const frame{std::chrono::duration<double, std::milli>(now - last).count()};
 	last = now;
+	Timer::subsystem.watch_vehicles();
 	longest = std::max(longest, frame);
 	slow += (frame > 25.0 ? 1 : 0);
 	stalled += (frame > 50.0 ? 1 : 0);

@@ -50,8 +50,7 @@ ini_only_settings::ini_only_settings(global_settings const &Settings)
       m_hardware{Settings.hardware_conf},
 #endif
       m_feedback{Settings.iFeedbackMode, Settings.iFeedbackPort}, m_remote_timetable_port{Settings.remoteTimetablePort},
-      m_python_enabled{Settings.python_enabled},
-      m_luascreens_enabled{Settings.luascreens_enabled}, m_lua_fulllibraries{Settings.lua_fulllibraries}, m_wasm_enabled{Settings.wasm_enabled},
+      m_scripts{Settings.python_enabled, Settings.luascreens_enabled, Settings.lua_fulllibraries, Settings.wasm_enabled},
       m_odometer_expiry{Settings.odometer_expiry}, m_test{Settings.test.no_assets, Settings.test.road_traffic},
       m_fmradio_stations{Settings.fmradio_stations}, m_scenery_file{Settings.SceneryFile}, m_multiple_logs{Settings.MultipleLogs}
 {
@@ -104,10 +103,10 @@ std::vector<std::string_view> ini_only_settings::restore(global_settings &Settin
 	keep(Settings.iFeedbackPort, m_feedback.port, "feedbackport", changed);
 	keep(Settings.remoteTimetablePort, m_remote_timetable_port, "remotetimetable.port", changed);
 	// a scenery may switch a runtime off, and keep its scripts in the sandbox
-	keep_off(Settings.python_enabled, m_python_enabled, "python.enabled", changed);
-	keep_off(Settings.luascreens_enabled, m_luascreens_enabled, "luascreens.enabled", changed);
-	keep_off(Settings.lua_fulllibraries, m_lua_fulllibraries, "lua.fulllibraries", changed);
-	keep_off(Settings.wasm_enabled, m_wasm_enabled, "wasm.enabled", changed);
+	keep_off(Settings.python_enabled, m_scripts.python, "python.enabled", changed);
+	keep_off(Settings.luascreens_enabled, m_scripts.luascreens, "luascreens.enabled", changed);
+	keep_off(Settings.lua_fulllibraries, m_scripts.lua_fulllibraries, "lua.fulllibraries", changed);
+	keep_off(Settings.wasm_enabled, m_scripts.wasm, "wasm.enabled", changed);
 	keep(Settings.odometer_expiry, m_odometer_expiry, "odometer.expiry", changed);
 	// the scenery is being loaded with it already: models and sounds read before the key and after it would differ
 	keep(Settings.test.no_assets, m_test.no_assets, "test.noassets", changed);

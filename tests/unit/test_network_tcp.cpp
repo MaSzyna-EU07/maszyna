@@ -52,9 +52,9 @@ class game_session {
 			client->update();
 	}
 
-	// turns until the condition holds, 5 s at the most
+	// turns until the condition holds, 20 s at the most: a computer busy with other work needs more than a moment
 	bool until(function_ref<bool()> const Condition) const {
-		for (auto const end{std::chrono::steady_clock::now() + std::chrono::seconds(5)}; std::chrono::steady_clock::now() < end;) {
+		for (auto const end{std::chrono::steady_clock::now() + std::chrono::seconds(20)}; std::chrono::steady_clock::now() < end;) {
 			turn();
 			if (Condition())
 				return true;

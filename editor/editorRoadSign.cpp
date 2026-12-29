@@ -118,20 +118,21 @@ family family_of(std::string_view const Code)
 {
 	if (Code.size() < 3 || Code[1] != '-' || false == digit(Code[2]))
 		return family::count;
+	using enum family;
 	switch (Code[0])
 	{
 	case 'a':
-		return family::warning;
+		return warning;
 	case 'b':
-		return family::prohibition;
+		return prohibition;
 	case 'c':
-		return family::mandatory;
+		return mandatory;
 	case 'd':
-		return family::information;
+		return information;
 	case 'g':
-		return family::crossing;
+		return crossing;
 	default:
-		return family::count;
+		return count;
 	}
 }
 
@@ -150,15 +151,16 @@ std::string model_of(std::string_view const Code)
 	}
 	if (best != nullptr)
 		return folder + best->model;
+	using enum family;
 	switch (kind)
 	{
-	case family::warning:
+	case warning:
 		return folder + "a";
-	case family::prohibition:
+	case prohibition:
 		return folder + "b-800";
-	case family::mandatory:
+	case mandatory:
 		return folder + "c-600";
-	case family::information:
+	case information:
 		return folder + "d-600x750";
 	default:
 		// the other signs of the crossings have models of their own, with no place for an image

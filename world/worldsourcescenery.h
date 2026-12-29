@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,6 +45,11 @@ inline constexpr std::uint32_t heightmap_tag{world_cache::four_cc('H', 'M', 'A',
 inline constexpr std::uint32_t condition_tag{world_cache::four_cc('C', 'O', 'N', 'D')};
 
 world_source_record::Type const &ModelType();
+// the model a record of a model names, as written; none for a record of another type, or one named by a parameter of a prefab
+std::optional<std::string_view> ModelName(world_source_record::Record const &record);
+// whether the record is of a model marked never to be left out by the budget of its category (budget_category), and the mark put on it
+bool Kept(world_source_record::Record const &record);
+void Keep(world_source_record::Record &record);
 world_source_record::Type const &ShapeType();
 world_source_record::Type const &LinesType();
 world_source_record::Type const &SoundType();

@@ -9,7 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <set>
+#include <string>
 #include <vector>
 
 namespace scene
@@ -43,6 +47,38 @@ template <typename Step_> bool one_since(std::vector<Step_> const &Steps, std::u
 	if (Steps.empty())
 		return false;
 	return Steps.size() == 1 ? Steps.back().serial > Serial : Steps[Steps.size() - 2].serial == Serial;
+}
+
+// the names of the nodes the steps are of and of the copies they took out of the scene: taken back or done again, a step may put a model
+// back by any of them
+template <typename Step_> void add_names(std::vector<Step_> const &Steps, std::set<std::string, std::less<>> &Names)
+{
+	for (auto const &step : Steps)
+	{
+		if (false == step.node_name.empty())
+			Names.insert(step.node_name);
+		for (auto const &copy : step.copies)
+			if (false == copy.name.empty())
+				Names.insert(copy.name);
+	}
+}
+
+// how many of the oldest steps go so that no more than Most stay. The steps joined together go together: with only a part of them left
+// Ctrl+Z would take back a part of the change. The last of such groups stays however long it is, even alone over Most: it may be still
+// being made, its next steps joined to it once they're there. It goes, whole too, once there's another after it
+template <typename Step_> std::size_t oldest_over(std::vector<Step_> const &Steps, std::size_t const Most)
+{
+	std::size_t gone{0};
+	while (Steps.size() - gone > Most)
+	{
+		auto next{gone + 1};
+		while (next < Steps.size() && Steps[next].joined)
+			++next;
+		if (next == Steps.size())
+			break;
+		gone = next;
+	}
+	return gone;
 }
 
 } // namespace history_steps

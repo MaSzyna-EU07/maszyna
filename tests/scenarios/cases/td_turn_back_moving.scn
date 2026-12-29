@@ -1,0 +1,14 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a train with no timetable, so its AI driver shunts, moving at {{velocity}} km/h along tdo_n1698 towards Stacja1. where the next
+// track begins (the case's track_events) it is told to turn round on the move, as sceneries do, and {{again}} s later, on its way
+// back, once more. each time the driver stops with the handle at the emergency position, which empties the brake pipe, and
+// has to fill it before the train goes the other way
+trainset none tdo_n1698 0.0 {{velocity}}
+{{consist}}
+endtrainset
+
+node -1 0 autotest_turned memcell 0 0 0 turned 0 0 none endmemcell
+event autotest_turn multiple 0 autotest_turned autotest_turn_order autotest_turn_again autotest_turn_done condition memcompare * 0 * endevent
+event autotest_turn_order PutValues 0 none 0 0 0 Change_direction 0 0 endevent
+event autotest_turn_again PutValues {{again}} none 0 0 0 Change_direction 0 0 endevent
+event autotest_turn_done UpdateValues 0 autotest_turned * 1 * endevent

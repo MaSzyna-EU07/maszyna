@@ -100,8 +100,7 @@ Place placeOf(Script const &script, std::size_t const at) {
 	auto const *part{&parts[index]};
 	for (std::size_t word = 0; word < part->words.size(); ++word) {
 		auto const begin{part->begin + part->words[word].begin};
-		auto const end{part->begin + part->words[word].end};
-		if (at >= begin && at <= end)
+		if (auto const end{part->begin + part->words[word].end}; at >= begin && at <= end)
 			return {part, word, begin, end};
 		if (at < begin) {
 			if (word > 0)

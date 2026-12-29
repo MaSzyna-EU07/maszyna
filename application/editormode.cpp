@@ -1055,11 +1055,7 @@ void editor_mode::push_snapshot(scene::basic_node *node, EditorSnapshot::Action 
     if (!node)
         return;
 
-    if(m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
-    {
-        m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
-        ++m_history_changes;
-    }
+    trim_history();
 
     EditorSnapshot snap;
     snap.action = Action;
@@ -9458,17 +9454,11 @@ void editor_mode::render_change_history(){
     if (int maxsize = m_max_history_size; ImGui::InputInt(STR_C("Max history size"), &maxsize))
     {
         m_max_history_size = std::max(1, maxsize);
-        if ((int)m_history.size() > m_max_history_size && m_max_history_size >= 0)
-        {
-            auto remove_count = (int)m_history.size() - m_max_history_size;
-            m_history.erase(m_history.begin(), m_history.begin() + remove_count);
-            ++m_history_changes;
-            // adjust selected index
-            if (m_selected_history_idx >= (int)m_history.size())
-                m_selected_history_idx = (int)m_history.size() - 1;
-        }
-        
-    }  
+        trim_history_to(static_cast<std::size_t>(m_max_history_size));
+        // adjust selected index
+        if (m_selected_history_idx >= (int)m_history.size())
+            m_selected_history_idx = (int)m_history.size() - 1;
+    }
 
     if (float dist = kMaxPlacementDistance; ImGui::InputFloat(STR_C("Max placement distance"), &dist))
     {
