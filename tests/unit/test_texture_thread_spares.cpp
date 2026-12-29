@@ -4,6 +4,7 @@
 #include "model/Texture.h"
 
 #include <set>
+#include <utility>
 
 namespace {
 
@@ -30,7 +31,32 @@ TEST_CASE("texture spares: the images of a script screen go around a few texture
 			spares.Add(texture(shown));
 		shown = drawn;
 	}
-	CHECK(made.size() == 4);
+	CHECK(made.size() == 3);
+}
+
+TEST_CASE("texture spares: the images the drawing thread doesn't take in time make no new textures either") {
+	texture_thread_spares spares;
+	std::set<GLuint> made;
+	GLuint shown{0};
+	GLuint waiting{0};
+	for (auto image = 0; image < 1000; ++image) {
+		CAPTURE(image);
+		auto const spare{spares.Take()};
+		auto const drawn{spare.has_value() ? spare->id : static_cast<GLuint>(made.size() + 1)};
+		made.insert(drawn);
+		CHECK(drawn != shown);
+		CHECK(drawn != waiting);
+		if (waiting != 0)
+			spares.Add(texture(waiting));
+		waiting = drawn;
+		// two images of three are taken
+		if (image % 3 != 0) {
+			if (shown != 0)
+				spares.Add(texture(shown));
+			shown = std::exchange(waiting, 0);
+		}
+	}
+	CHECK(made.size() <= 4);
 }
 
 TEST_CASE("texture spares: the last texture put away isn't given out until another one follows") {
