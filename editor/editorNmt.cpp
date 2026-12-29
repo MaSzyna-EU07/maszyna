@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 
 namespace
@@ -603,7 +604,8 @@ std::optional<bool> editor_nmt::service_ground(std::vector<glm::dvec3> const &Po
 		east = m_east;
 	}
 	std::map<key, square> squares;
-	std::vector<double> differences;
+	double least{std::numeric_limits<double>::max()};
+	double most{std::numeric_limits<double>::lowest()};
 	for (auto const &point : Points)
 	{
 		glm::dvec2 const at{east - point.x, north + point.z};
@@ -618,15 +620,18 @@ std::optional<bool> editor_nmt::service_ground(std::vector<glm::dvec3> const &Po
 		auto const c{static_cast<int>(column)};
 		auto const r{static_cast<int>(row)};
 		auto const value = [&grid, c, r](int const Dc, int const Dr) { return static_cast<double>(grid.heights[static_cast<std::size_t>(r + Dr) * grid.width + c + Dc]); };
-		if (std::min({value(0, 0), value(1, 0), value(0, 1), value(1, 1)}) > no_data)
-			differences.push_back(point.y - std::lerp(std::lerp(value(0, 0), value(1, 0), column - c), std::lerp(value(0, 1), value(1, 1), column - c), row - r));
+		if (std::min({value(0, 0), value(1, 0), value(0, 1), value(1, 1)}) <= no_data)
+			continue;
+		auto const difference{point.y - std::lerp(std::lerp(value(0, 0), value(1, 0), column - c), std::lerp(value(0, 1), value(1, 1), column - c), row - r)};
+		least = std::min(least, difference);
+		most = std::max(most, difference);
 	}
-	if (differences.empty())
+	// no point with the ground of the service under it
+	if (least > most)
 		return std::nullopt;
 	// the heights are kept in the files in steps
 	double constexpr same{0.06};
-	auto const range{std::ranges::minmax(differences)};
-	return range.max - range.min < same;
+	return most - least < same;
 }
 
 editor_nmt::sheet_states editor_nmt::sheets() const
