@@ -47,6 +47,14 @@ enum class GovernorTable
 	fillSteps, // DieselFillSteps:
 };
 
+// the curve of an induction motor drive being read (DriveCurve in drivecurve.h)
+enum class DriveCurveTable
+{
+	closed,
+	brakingForce, // EDFList:
+	powerByVoltage, // PvsU:
+};
+
 // the tables of a diesel engine being read
 struct DieselTables
 {
@@ -94,6 +102,7 @@ struct FizTables
 	bool startLIGHTSLIST{false};
 	bool startCOMPRESSORLIST{false};
 	int LISTLINE{0};
+	DriveCurveTable driveCurve{DriveCurveTable::closed};
 	DieselTables diesel;
 	GeneratorTables generator;
 	CircuitTables circuit;
@@ -738,6 +747,41 @@ bool physics::Vehicle::readGovernorTableRow(std::string const &line)
 	return read;
 }
 
+// a curve of an induction motor drive opened by the line: one given again replaces the one before; returns whether the line
+// opens one
+bool physics::Vehicle::openDriveCurve(std::string const &line)
+{
+	auto &reading{fizTables()};
+	auto const power{issection("PvsU:", line)};
+	if (false == power && false == issection("EDFList:", line))
+	{
+		return false;
+	}
+	reading.startBPT = false;
+	reading.LISTLINE = 0;
+	reading.driveCurve = power ? DriveCurveTable::powerByVoltage : DriveCurveTable::brakingForce;
+	(power ? inductionMotor.traction.powerByVoltage : inductionMotor.braking.forceBySpeed).Clear();
+	return true;
+}
+
+// a row of the curve being read (DriveCurveTable)
+bool physics::Vehicle::readDriveCurveRow(std::string const &line)
+{
+	auto &reading{fizTables()};
+	++reading.LISTLINE;
+	// a row of EDFList: the speed [km/h], the most force of the electrodynamic brake [kN]; of PvsU: the voltage of the line
+	// [V], the share of the power, from 0 to 1
+	auto const power{reading.driveCurve == DriveCurveTable::powerByVoltage};
+	auto const most{power ? 1.0 : std::numeric_limits<double>::max()};
+	if (auto const numbers{rowNumbers(line)}; numbers.size() >= 2 && numbers[0] >= 0.0 && numbers[1] >= 0.0 && numbers[1] <= most)
+	{
+		(power ? inductionMotor.traction.powerByVoltage : inductionMotor.braking.forceBySpeed).Add(numbers[0], numbers[1]);
+		return true;
+	}
+	WriteLog(std::format("Read {}: line {} left out, its numbers are missing or out of range", power ? "PvsU" : "EDFList", reading.LISTLINE));
+	return false;
+}
+
 bool physics::Vehicle::readLightsList(std::string const &Input)
 {
 
@@ -1038,6 +1082,12 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 	{
 		reading.startBPT = false;
 		reading.diesel.startPMAXLIST = false;
+		return true;
+	}
+	if (issection("END-EDF", inputline) || issection("END-PVU", inputline))
+	{
+		reading.startBPT = false;
+		reading.driveCurve = DriveCurveTable::closed;
 		return true;
 	}
 	if (issection("endff", inputline))
@@ -1563,6 +1613,11 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (openDriveCurve(inputline))
+	{
+		return true;
+	}
+
 	if (issection("V2NList:", inputline))
 	{
 		reading.startBPT = false;
@@ -1746,6 +1801,11 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == reading.diesel.startPMAXLIST)
 	{
 		readPmaxList(inputline);
+		return;
+	}
+	if (reading.driveCurve != DriveCurveTable::closed)
+	{
+		readDriveCurveRow(inputline);
 		return;
 	}
 	if (true == reading.startFFLIST)
