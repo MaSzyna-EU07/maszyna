@@ -540,7 +540,7 @@ double TTrackFollower::RailPhase( double const Offset ) const {
     return pCurrentTrack != nullptr ? pCurrentTrack->joint_phase( fCurrentDistance + fDirection * Offset ) : -1.0;
 }
 
-glm::dvec3 TTrackFollower::UnevenBend() const {
+glm::dvec3 TTrackFollower::UnevenBend() {
 
     if( pCurrentSegment == nullptr || false == pCurrentSegment->uneven() ) { return glm::dvec3 { 0.0 }; }
     // most vehicles of a scenery stand. the editor changes the tracks in ways of its own, but there's none in a test run; the threads of

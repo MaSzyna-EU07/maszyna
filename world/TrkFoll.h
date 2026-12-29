@@ -59,7 +59,7 @@ public:
     inline double GetTranslation() const {
         return fCurrentDistance; };
     // TSegment::uneven_bend() at the axle. in a test run it's kept while the axle stands, see kept_bend
-    glm::dvec3 UnevenBend() const;
+    glm::dvec3 UnevenBend();
     // TTrack::joint_phase of the point Offset ahead of the axle along the vehicle
     double RailPhase( double const Offset ) const;
     // TTrack::buckle_curvature at the axle, averaged over Base around it
@@ -167,6 +167,6 @@ public:
     TTrack *m_facingentry = nullptr; // the switch it ran onto from the points, until the vehicle takes it
     bool probe = false; // see MakeProbe()
     std::vector<Passage> *passages = nullptr;
-    mutable kept_bend m_bend; // NOSONAR: only the vehicle of the axle reads it, on one thread at a time
+    kept_bend m_bend;
 };
 //---------------------------------------------------------------------------
