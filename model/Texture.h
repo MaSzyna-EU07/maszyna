@@ -39,7 +39,14 @@ public:
     void Add( texture_thread_upload const &Texture ) { m_textures.push_back( Texture ); }
     // the oldest texture, once a newer one was put away after it: a window drawing in a context of its own may show the last one
     // put away for a frame yet
-    std::optional<texture_thread_upload> Take();
+    std::optional<texture_thread_upload> Take() {
+        if( m_textures.size() < 2 ) {
+            return std::nullopt;
+        }
+        auto const oldest { m_textures.front() };
+        m_textures.erase( m_textures.begin() );
+        return oldest;
+    }
     // all of them, for the caller to delete
     std::vector<texture_thread_upload> TakeAll() { return std::exchange( m_textures, {} ); }
 
