@@ -154,7 +154,7 @@ TEST_CASE("br189: the lever of the independent brake keeps to the level of the d
 		prepare(locomotive, 3000.0);
 		auto &cab{locomotive.physics()};
 		cab.BrakeDelaySwitch(delays);
-		cab.IncLocalBrakeLevel(lever);
+		cab.IncLocalBrakeLevel(static_cast<float>(lever));
 		physics::ConsistBrakeBlending blending;
 		for (auto step = 0; step < 4000; ++step) {
 			cab.SetSpeedForTest(60.0);
@@ -256,7 +256,10 @@ TEST_CASE("br189: the drive and its ammeters stay numbers, with none of the ener
 		CHECK(cab.ShowCurrent(1) == 0.0);
 		full_power(cab);
 		wrong += steps_not_finite(locomotive, 60.0, voltage, 1000);
-		for (auto notch = 0; notch < 60 && cab.DecMainCtrl(1); ++notch) {
+		for (auto notch = 0; notch < 60; ++notch) {
+			if (false == cab.DecMainCtrl(1)) {
+				break;
+			}
 		}
 		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
 		wrong += steps_not_finite(locomotive, 60.0, voltage, 1500);

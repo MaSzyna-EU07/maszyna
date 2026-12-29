@@ -158,7 +158,10 @@ run_result run(std::vector<definition> const &Cars, braking const Brake, wire co
 	else if (Wire == wire::over) {
 		state.line.voltage = cab.EnginePowerSource.CollectorParameters.MaxV + 250.0;
 	}
-	for (auto notch = 0; notch < 60 && cab.DecMainCtrl(1); ++notch) {
+	for (auto notch = 0; notch < 60; ++notch) {
+		if (false == cab.DecMainCtrl(1)) {
+			break;
+		}
 	}
 	go(state, 3.0);
 	if (Brake == braking::valve) {
@@ -188,13 +191,14 @@ struct train_run {
 };
 
 std::vector<train_run> const &trains() {
+	using enum braking;
 	static std::vector<train_run> const result{
-	    {{"e186_v2/eu47"}, braking::valve, {0x949e820cdcc2c3f8, 0x6b2b099bad9b2890, 0xd2a002d0e5162a44, 0x85743d6c1731c110, 0x5a2ca0d01a485209}},
-	    {{"e6act_v2/e6acta"}, braking::valve, {0xfa0ec35ae47b9e04, 0x1b3b0875d8e31c6b, 0x1f52aa601f5f9dd9, 0x7e3940a8e2686eb0, 0x7e3940a8e2686eb0}},
-	    {{"vectron_v1/wariant_7w"}, braking::valve, {0xfd460135b930aabc, 0xbc3e658a4a74bd8b, 0xd7a7af3d8d3e7911, 0x75284d2b2d5f2da8, 0x75284d2b2d5f2da8}},
-	    {{"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}, braking::controller, {0x06adb112fb0e5b4d, 0xec2df5225fe63665, 0x6e40c8a244ac6635, 0x1cd4281de3fb851c, 0x1cd4281de3fb851c}},
-	    {{"elf_v1/22wec-a", "elf_v1/21we-b", "elf_v1/21we-c"}, braking::controller, {0x9759334c5d4f8d14, 0x40bea9f9e8c9b5b0, 0x60af54ed4afc2432, 0x415839b9017a94af, 0x415839b9017a94af}},
-	    {{"impuls_v1/31we-a_pr", "impuls_v1/31we-b_pr", "impuls_v1/31we-c_pr", "impuls_v1/31we-d_pr"}, braking::local, {0x18120320829a6b0f, 0xe0ad926e78305fc8, 0x42cc854519799da1, 0xa6edb5c0b1c8c216, 0xa6edb5c0b1c8c216}},
+	    {{"e186_v2/eu47"}, valve, {0x949e820cdcc2c3f8, 0x6b2b099bad9b2890, 0xd2a002d0e5162a44, 0x85743d6c1731c110, 0x5a2ca0d01a485209}},
+	    {{"e6act_v2/e6acta"}, valve, {0xfa0ec35ae47b9e04, 0x1b3b0875d8e31c6b, 0x1f52aa601f5f9dd9, 0x7e3940a8e2686eb0, 0x7e3940a8e2686eb0}},
+	    {{"vectron_v1/wariant_7w"}, valve, {0xfd460135b930aabc, 0xbc3e658a4a74bd8b, 0xd7a7af3d8d3e7911, 0x75284d2b2d5f2da8, 0x75284d2b2d5f2da8}},
+	    {{"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}, controller, {0x06adb112fb0e5b4d, 0xec2df5225fe63665, 0x6e40c8a244ac6635, 0x1cd4281de3fb851c, 0x1cd4281de3fb851c}},
+	    {{"elf_v1/22wec-a", "elf_v1/21we-b", "elf_v1/21we-c"}, controller, {0x9759334c5d4f8d14, 0x40bea9f9e8c9b5b0, 0x60af54ed4afc2432, 0x415839b9017a94af, 0x415839b9017a94af}},
+	    {{"impuls_v1/31we-a_pr", "impuls_v1/31we-b_pr", "impuls_v1/31we-c_pr", "impuls_v1/31we-d_pr"}, local, {0x18120320829a6b0f, 0xe0ad926e78305fc8, 0x42cc854519799da1, 0xa6edb5c0b1c8c216, 0xa6edb5c0b1c8c216}},
 	};
 	return result;
 }
@@ -208,11 +212,12 @@ void check_run(std::string const &Name, run_result const &Result, wire const Wir
 }
 
 void check(std::string const &Name, std::vector<definition> const &Cars, braking const Brake, double const Voltage, double const Resistance, expected const &Expected) {
-	check_run(Name + " taking", run(Cars, Brake, wire::taking, Voltage, Resistance), wire::taking, Expected.taking);
-	check_run(Name + " full", run(Cars, Brake, wire::full, Voltage, Resistance), wire::full, Expected.full);
-	check_run(Name + " answering", run(Cars, Brake, wire::answering, Voltage, Resistance), wire::answering, Expected.answering);
-	check_run(Name + " low", run(Cars, Brake, wire::low, Voltage, Resistance), wire::low, Expected.low);
-	check_run(Name + " over", run(Cars, Brake, wire::over, Voltage, Resistance), wire::over, Expected.over);
+	using enum wire;
+	check_run(Name + " taking", run(Cars, Brake, taking, Voltage, Resistance), taking, Expected.taking);
+	check_run(Name + " full", run(Cars, Brake, full, Voltage, Resistance), full, Expected.full);
+	check_run(Name + " answering", run(Cars, Brake, answering, Voltage, Resistance), answering, Expected.answering);
+	check_run(Name + " low", run(Cars, Brake, low, Voltage, Resistance), low, Expected.low);
+	check_run(Name + " over", run(Cars, Brake, over, Voltage, Resistance), over, Expected.over);
 }
 
 } // namespace

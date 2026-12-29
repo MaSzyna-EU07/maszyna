@@ -143,6 +143,6 @@ TDynamicObject *find_vehicle(std::string const &Reference);
 int event_sibling(basic_event const *Event);
 basic_event *find_event(std::string const &Name, int Sibling);
 // the order for the drivers of road vehicles of that name which stands at that place on a lane, nullptr if there's none anymore
-basic_event *find_road_order(std::string const &Name, glm::dvec3 const &Location);
+basic_event *find_road_order(std::string_view Name, glm::dvec3 const &Location);
 
 } // namespace simulation::snapshot

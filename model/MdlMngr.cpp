@@ -108,7 +108,7 @@ TModelsManager::LoadModel(std::string const &Name, std::string const &virtualNam
 }
 
 TModel3d *
-TModelsManager::KeepGenerated(std::string const &Name, std::function<std::string()> const &MakeText) {
+TModelsManager::KeepGenerated(std::string const &Name, function_ref<std::string()> const MakeText) {
     if( auto const [found, model] { find_in_databank( Name ) }; found ) {
         return model;
     }
