@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <utility>
+#include <vector>
 #include "winheaders.h"
 #include <string>
 #include "model/ResourceManager.h"
@@ -28,6 +30,29 @@ struct texture_thread_upload {
     GLsync fence { nullptr }; // set after the upload in the uploading context; none where the driver has no sync objects
     size_t width { 0 };
     size_t height { 0 };
+};
+
+// the textures a script screen no longer shows, or never did, for its next images. with a new texture for each image, deleted by
+// another context than the one which made it, a crash dump (Intel 27.20.100.9079) held 618 blocks of the size of a timetable
+// screen, 4 GB in all
+class texture_thread_spares {
+public:
+    void Add( texture_thread_upload const &Texture ) { m_textures.push_back( Texture ); }
+    // the oldest texture, once a newer one was put away after it: a window drawing in a context of its own may show the last one
+    // put away for a frame yet
+    std::optional<texture_thread_upload> Take() {
+        if( m_textures.size() < 2 ) {
+            return std::nullopt;
+        }
+        auto const oldest { m_textures.front() };
+        m_textures.erase( m_textures.begin() );
+        return oldest;
+    }
+    // all of them, for the caller to delete
+    std::vector<texture_thread_upload> TakeAll() { return std::exchange( m_textures, {} ); }
+
+private:
+    std::vector<texture_thread_upload> m_textures; // the oldest first
 };
 
 struct opengl_texture : public ITexture {
@@ -127,9 +152,13 @@ struct opengl_texture : public ITexture {
 
     std::mutex m_threaduploadmutex;
     std::optional<texture_thread_upload> m_threadupload; // guarded by m_threaduploadmutex
+    texture_thread_spares m_threadspares; // guarded by m_threaduploadmutex
+    bool m_idfromthread { false }; // the id was made by upload_from_thread(). used by the drawing thread only
 
 public:
 // methods
+    // deletes the textures of upload_from_thread() which aren't shown
+    void delete_thread_textures();
     void make_request();
     void load_PNG();
     void load_DDS();
