@@ -358,7 +358,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the draws until they're dropped (nullptr)
 	void use_cull_pass_sets(vk14::instance_cull *Cull);
 	// writes the pass sets (Cull null) or those of the culling
-	void write_pass_sets(vk14::instance_cull *Cull);
+	void write_pass_sets(vk14::instance_cull const *Cull);
 	// draws of the instances made, and the calls which made them
 	struct indirect_counts
 	{

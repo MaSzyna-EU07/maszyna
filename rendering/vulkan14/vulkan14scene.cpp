@@ -1362,7 +1362,7 @@ void vulkan14_renderer::update_pass_sets()
 }
 
 // the bindings of the pass sets, or of those of a culling: the same but for the instance buffer, its output
-void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
+void vulkan14_renderer::write_pass_sets(vk14::instance_cull const *Cull)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
