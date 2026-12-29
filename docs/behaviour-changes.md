@@ -903,6 +903,9 @@ existing data.
   their driver decides as before, but the consist moves at one speed from the sum of its forces in ticks of 0.2 s, without
   the forces of each vehicle, the couplers and the brakes. Their axles still pass every track, so track events and isolated
   sections see them as before; in the fidelity checks the trains reach their stations within seconds of the full physics.
+  A running consist without power goes by its forces: one whose driver has the engine off (the line breaker open),
+  and one whose raised pantographs have had no voltage for 10 s. Its brakes then use up the air its compressor doesn't give
+  back, so its driver stops it on the way as with `physics.lod 0`; it used to run on to the next signal at stop.
   Off in a network session, whatever eu07.ini says. The settings dump at the start of log.txt has the new line `physics.lod`.
   Not switchable, as it is a fix: an isolated section entered and left in one step no longer stays occupied for good (its
   free event waits in the queue behind its busy event).
