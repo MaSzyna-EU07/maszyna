@@ -171,6 +171,11 @@ existing data.
 - **The two displays of the Vectron are two screens on a phone** (#1507), the diagnostic one and the ETCS one, each a choice of
   its own. They lie so close to each other on one texture that they were taken for one display. The screens of the other vehicles
   are divided as before. Notices: whoever uses the "Phone / tablet" window in the Vectron. Needs: nothing.
+- **The radio of the cab on a phone** (feat/phone-radio-sound). At the display of a radiotelephone in the "Phone / tablet" view a
+  button "Radio sound" moves the messages of the radio and the signal of the radio-stop to the phone; the computer doesn't play
+  them as long as a phone does, and plays them again when it stops or goes away. Without a touch of the button everything
+  sounds as before. See `docs/phone-timetable.md`. Notices: whoever uses the button. Needs: the new `lang/phone_pl.po` in the
+  `lang` folder of the game for the Polish text of the button, English without it.
 - **The window of the transcripts opens on the right side of the screen.** (#1461) Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.

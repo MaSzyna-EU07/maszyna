@@ -1302,6 +1302,21 @@ sound_source::range() const {
 }
 
 // sets the main sound of the emitter to specified buffer, such as one made by the code
+std::vector<std::string>
+sound_source::PlayedFiles() const {
+
+    auto const &played { m_variantchosen || m_variants.empty() ? *this : m_variants.front() };
+    if( played.sound( sound_id::main ).buffer == null_handle ) { return {}; }
+
+    std::vector<std::string> files;
+    for( auto const part : { sound_id::begin, sound_id::main } ) {
+        if( auto const buffer { played.sound( part ).buffer }; buffer != null_handle ) {
+            files.emplace_back( audio::renderer.buffer( buffer ).name );
+        }
+    }
+    return files;
+}
+
 void
 sound_source::main_buffer( audio::buffer_handle const Buffer ) {
 
