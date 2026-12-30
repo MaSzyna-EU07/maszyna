@@ -419,32 +419,35 @@ void sky_occlusion::apply(tile_result &Result)
 	}
 	gpu_upload(x0, z0, px, Result.heights.data(), Result.occlusion.data());
 	if (false == Result.surface.empty())
-	{
-		auto const tiletexels{static_cast<std::size_t>(px) * px};
-		// the thread doesn't know the snow on the tracks: without it here the tracks would be cleared until the next pass of
-		// update_track_snow(), up to a second, each time the tile is worked out again
-		auto const snowtexels{(track_snow_shown() && (Result.trackrefs.size() == tiletexels)) ? tiletexels : std::size_t{0}};
-		for (std::size_t texel = 0; texel < snowtexels; ++texel)
-		{
-			if (auto const &ref{Result.trackrefs[texel]}; (ref.track != nullptr) && (false == ref.track->m_editorremoved))
-				Result.surface[texel * 4 + 3] = static_cast<float>(ref.track->snow_drawn(ref.distance));
-		}
-		gpu_upload_surface(x0, z0, px, Result.surface.data());
-		// kept for the snow on the tracks written into it as it changes
-		std::ranges::copy(Result.surface, m_surfaces.begin() + static_cast<std::size_t>(Result.slot) * tiletexels * 4);
-		if (Result.trackrefs.size() == tiletexels)
-		{
-			std::ranges::copy(Result.trackrefs, m_trackrefs.begin() + static_cast<std::size_t>(Result.slot) * tiletexels);
-			auto &texels{m_tracktexels[Result.slot]};
-			texels.clear();
-			for (std::uint32_t texel = 0; texel < tiletexels; ++texel)
-			{
-				if (Result.trackrefs[texel].track != nullptr)
-					texels.push_back(texel);
-			}
-		}
-	}
+		apply_surface(Result, x0, z0);
 	++m_uploaded;
+}
+
+void sky_occlusion::apply_surface(tile_result &Result, int const X, int const Z)
+{
+	auto const px{m_layout.tile_texels};
+	auto const tiletexels{static_cast<std::size_t>(px) * px};
+	// the thread doesn't know the snow on the tracks: without it here the tracks would be cleared until the next pass of
+	// update_track_snow(), up to a second, each time the tile is worked out again
+	auto const snowtexels{(track_snow_shown() && (Result.trackrefs.size() == tiletexels)) ? tiletexels : std::size_t{0}};
+	for (std::size_t texel = 0; texel < snowtexels; ++texel)
+	{
+		if (auto const &ref{Result.trackrefs[texel]}; (ref.track != nullptr) && (false == ref.track->m_editorremoved))
+			Result.surface[texel * 4 + 3] = static_cast<float>(ref.track->snow_drawn(ref.distance));
+	}
+	gpu_upload_surface(X, Z, px, Result.surface.data());
+	// kept for the snow on the tracks written into it as it changes
+	std::ranges::copy(Result.surface, m_surfaces.begin() + static_cast<std::size_t>(Result.slot) * tiletexels * 4);
+	if (Result.trackrefs.size() != tiletexels)
+		return;
+	std::ranges::copy(Result.trackrefs, m_trackrefs.begin() + static_cast<std::size_t>(Result.slot) * tiletexels);
+	auto &texels{m_tracktexels[Result.slot]};
+	texels.clear();
+	for (std::uint32_t texel = 0; texel < tiletexels; ++texel)
+	{
+		if (Result.trackrefs[texel].track != nullptr)
+			texels.push_back(texel);
+	}
 }
 
 // whether the snow is drawn over the tracks as deep as it lies on them. the editor moves and removes the tracks; there it's kept

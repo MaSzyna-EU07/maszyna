@@ -285,6 +285,8 @@ class sky_occlusion
 	// the values of a tile nothing is known of yet, in the textures and in the copy of the cpu
 	void neutral(int const Slot);
 	void apply(tile_result &Result);
+	// the surface for the snow of a result, with the snow lying on the tracks; X, Z: the first texel of its tile
+	void apply_surface(tile_result &Result, int const X, int const Z);
 
 	layout m_layout;
 	int m_side{0}; // map_side()
