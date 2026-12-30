@@ -165,6 +165,9 @@ struct GlobalGraphics : GlobalSimulation {
     // treegenx.translucency: the sun shines through the leaves of the trees of TreeGenX (mat_leaves.frag); off, they are drawn as
     // any textured model (mat_default)
     bool treegenx_translucency = false;
+    // treegenx.leaflight: with treegenx.translucency the leaves also let through the light of the sky and of the sun which falls on
+    // their other side, so the shaded side of a crown isn't black. false: they are lit from the side they face alone, as before
+    bool treegenxLeafLight = false;
     // the time of the year the trees of TreeGenX are made for: auto (from the date the scenery starts at), spring, summer, autumn, winter
     std::string treegenx_season{"auto"};
     // treegenx.generate: the game makes the models of the trees a scenery asks for and doesn't find (models/treegenx/, with

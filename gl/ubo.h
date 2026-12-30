@@ -276,7 +276,8 @@ namespace gl
         // has carried them in this frame, zw in the frame of tree_wind_past, m in x and z of the world wrapped to wind::gustPeriod;
         // x below 0 with gfx.wind.gusts off. the same in every pass of a frame
         glm::vec4 wind_gust{-1.f};
-        // x: 1 when the grass and the plants of the scenery are in shades by their place (gfx.grass.light, plant_shade.glsl)
+        // x: 1 when the grass and the plants of the scenery are in shades by their place (gfx.grass.light, plant_shade.glsl); y: 1 when
+        // the leaves of the trees let the light from behind them through (treegenx.leaflight, light_common.glsl)
         glm::vec4 vegetation{0.f};
         // the insects the glasses of the occupied cab of the vehicle of the wipers meet (mat_bugs_windscreen), counted in seconds of
         // driving at 100 km/h, none below 20 km/h, more the faster: those ahead of the camera along the vehicle only while it goes

@@ -785,6 +785,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"treegenx.season", &readSetting<&global_settings::treegenx_season>},
     {"treegenx.wind", &readSetting<&global_settings::treegenx_wind>},
     {"treegenx.translucency", &readSetting<&global_settings::treegenx_translucency>},
+    {"treegenx.leaflight", &readSetting<&global_settings::treegenxLeafLight>},
     {"treegenx.generate", &readSetting<&global_settings::treegenx_generate>},
     {"treegenx.classic", &readSetting<&global_settings::treegenx_classic>},
     {"treegenx.classicmodels", &readSetting<&global_settings::treegenxClassicModels>},
@@ -3306,6 +3307,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.share", treegenx_share );
     export_as_text( Output, "treegenx.wind", treegenx_wind );
     export_as_text( Output, "treegenx.translucency", treegenx_translucency );
+    export_as_text( Output, "treegenx.leaflight", treegenxLeafLight );
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "treegenx.classic", treegenx_classic );

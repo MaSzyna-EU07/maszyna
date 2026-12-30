@@ -1773,6 +1773,10 @@ existing data.
   `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. The grass of the terrain, `gfx.grass.classic` and
   `gfx.grass.ground` all have it. A kind of grass in `terrain.yaml` may give `stems`, `stem_height` and `dead`; the ones which don't have
   them worked out, and a release without the setting passes over the keys. Notices: whoever turns it on. Needs: nothing.
+- **The trees of TreeGenX can be lit as leaves are** (`treegenx.leaflight yes`, off by default, with `treegenx.translucency yes`). The
+  colour of their leaves and bark was taken twice, from the texture and from the material of the model, so an oak was nearly black
+  and a maple garish; with the setting it's taken once, and the leaves let the light from behind them through. Notices: whoever
+  turns it on. Needs: nothing, the models stay as they are.
 
 ## Editor
 
