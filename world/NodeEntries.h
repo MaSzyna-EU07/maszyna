@@ -32,7 +32,7 @@ inline constexpr char real{'d'};
 inline constexpr char whole{'i'};
 
 struct Property {
-	std::string_view word;
+	std::string_view key;
 	std::string_view kinds;
 };
 
