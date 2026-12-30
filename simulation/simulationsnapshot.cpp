@@ -105,6 +105,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
 	    entry{"crossinglook", "level crossings the drivers of the cars looked at in the last second: where, when, closed by a train or not"},
+	    entry{"levelcrossing", "level crossings of the roads: closed or not, the seconds left to stay so and to the next look at the rails, the trains near"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
 	    entry{"powersource", "traction power sources: voltage, current, admittance now and before, output, fuses, their timer and count"},
 	    entry{"isolated", "isolated sections: axles counted in"},
@@ -1304,6 +1305,39 @@ switch_damage read_switch_damage(record const &Entry)
 	Entry.get("runthroughtold", damage.told);
 	Entry.get("runthroughsplittold", damage.splittold);
 	return damage;
+}
+
+void set_level_crossing(record &Entry, level_crossing const &Crossing)
+{
+	Entry.set("closed", Crossing.closed).set("hold", Crossing.hold).set("look", Crossing.look).set("seen", Crossing.seen.size());
+	auto index{0};
+	for (auto const &[vehicle, distance] : Crossing.seen)
+	{
+		auto const key{std::format("seen{}", ++index)};
+		Entry.set(key, vehicle).set(key + "at", distance);
+	}
+}
+
+std::optional<level_crossing> read_level_crossing(record const &Entry)
+{
+	constexpr double longest_hold{60.0}; // s, far past the time a crossing stays closed after a train
+	constexpr double longest_open{1e9}; // s, the time goes on below zero while there's no train
+	constexpr double longest_look{1.0}; // s, past the time from one look to the next
+	constexpr double farthest{1e6}; // m
+	level_crossing crossing;
+	if (false == Entry.get("closed", crossing.closed) || false == Entry.get("hold", crossing.hold, -longest_open, longest_hold) ||
+	    false == Entry.get("look", crossing.look, -longest_look, longest_look))
+		return std::nullopt;
+	auto const count{read_count(Entry, "seen").value_or(0)};
+	for (std::size_t index{1}; index <= count; ++index)
+	{
+		auto const key{std::format("seen{}", index)};
+		auto distance{0.0};
+		if (false == Entry.get(key + "at", distance, 0.0, farthest))
+			continue;
+		crossing.seen.emplace_back(Entry.text(key), distance);
+	}
+	return crossing;
 }
 
 std::string free_file(std::string const &File)
