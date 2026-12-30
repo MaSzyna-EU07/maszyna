@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "utilities/parser.h"
+#include "world/budgetcategory.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsourcerecord.h"
 
@@ -50,6 +52,10 @@ struct run {
 	// what its text is made of, for whoever has it so (an editor of the records themselves): written as they are, the text being theirs
 	// (world_source_record::Text()). none: made of the text as it is written
 	std::vector<world_source_record::Piece> pieces{};
+	// the statements of the instances and the models marked to be kept (world_source_prefab::Instance::keep, world_source_scenery::Kept()),
+	// which the text doesn't say: read with it, and put on the same statements where the pieces are made of the text again (write()), so
+	// that a save of an editor keeps the marks of what it didn't edit
+	std::vector<std::string> kept{};
 
 	friend bool operator==(run const &, run const &) = default;
 };
@@ -96,6 +102,13 @@ struct package {
 	// pieces of text. the files of the regions which aren't there in that version are written too, whichever regions are asked for, so
 	// that no mixture of versions stays behind. a save of an editor asks for it; a compile writes what its settings say
 	bool newest{false};
+	// the model of its tracks the editor keeps in the package file (world_source_binary::model_version), none where empty. it goes through
+	// a read and a write as it is; the text form holds none
+	std::string model;
+	// the budget categories of the models of its records, by their names (budget_category::ModelKey()), each model once. write() adds
+	// those its records name and it doesn't hold, where their names tell a category, and leaves those it holds as they are. a package
+	// file with any is of version 9
+	std::map<std::string, budget_category::Category, std::less<>> categories{};
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
@@ -245,10 +258,15 @@ enum class StoredRecords { none, made, newest };
 // writes make records; a save of a file that holds records) the statements of the types of records go in as records
 // (world_source_record::RecordPieces()) with the line ends inside them, the rest as text, its line ends "\n", in a stored file of
 // version 7, where it holds any. returns the empty string on success, the reason of the failure otherwise
-std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts, StoredRecords records = StoredRecords::none);
+// Model: the model of the tracks of the file (package::model); not given, the one the stored file has already stays
+std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts, StoredRecords records = StoredRecords::none,
+                      std::optional<std::string_view> model = std::nullopt);
 // the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read. of a stored scenario
 // (StoreScenario()), its text with the runs put back from the packages, their line ends "\n"
 bool ReadStoredFile(std::string const &path, std::string &bytes);
+// the same of the bytes of a stored file or a stored scenario kept elsewhere (a version of it); Path: where it belongs, whose folder of
+// the sceneries has the packages of a scenario. returns the empty string on success, the reason why it can't be read otherwise
+std::string StoredText(std::string const &path, std::string_view packed, std::string &bytes);
 // the name and the bytes of the file a stored file holds, from the bytes of the stored file; of one of version 7 its records as their
 // statements; Records (given): made for one of version 7, which a save keeps. returns the empty string on success, the reason why it
 // can't be read otherwise
@@ -282,9 +300,12 @@ struct stored_run {
 // stands for, by the name of the package. the statements of the types of records go in as records (version 7) as Records says, the
 // caller's choice: made where the writes make them (world_source_record::Making()) or for a save which keeps them, newest for a save
 // of the scenery editor, which writes version 7 whatever the scenario holds. counted into Counts; returns the empty string on success,
-// the reason of the failure otherwise
+// the reason of the failure otherwise. Model: the model of the tracks of the scenario itself (package::model); not given, the one the
+// stored scenario has already stays
 std::string StoreScenario(std::string const &path, std::string_view name, std::string_view bytes, std::vector<stored_run> const &runs, write_counts &counts,
-                          StoredRecords records = StoredRecords::none);
+                          StoredRecords records = StoredRecords::none, std::optional<std::string_view> model = std::nullopt);
+// the model of the tracks the stored scenario or the stored file (Path) holds, empty for none
+std::string StoredModel(std::string const &path);
 // the packages of the stored scenario of the file (Path), each with the text it stands for now, in the order the scenario has them and
 // each once: what StoreScenario() takes to store the scenario anew, as the editor saved it. returns the empty string on success, the
 // reason of the failure otherwise

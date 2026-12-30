@@ -97,7 +97,8 @@
 #define SPEC_MOTIONBLUR_ENABLED 3
 #define SPEC_POSTFX_ENABLED 4
 #define SPEC_EXTRAEFFECTS_ENABLED 5
-#define SPEC_COUNT 6
+#define SPEC_SIMPLE_SHADING 6
+#define SPEC_COUNT 7
 #define MAX_LIGHTS 1024U
 #define MAX_CASCADES 3U
 #define MAX_PARAMS 3U
@@ -144,6 +145,20 @@
 #define WATER_GROUP_SIZE 64
 #define WATER_LAYER_TEXELS 2097152
 #define WATER_LAYER_BANDS 8
+#define WATER_HEADER_VECTOR 0U
+#define WATER_DROPS_VECTOR 8U
+#define WATER_AXES_VECTOR 524296U
+#define WATER_BLADES_VECTOR 1048584U
+#define WATER_EXTRA_VECTOR 1703944U
+#define WATER_COUNTS_WORD 16U
+#define WATER_STATE_WORD 5242912U
+#define WATER_TARGET_WORD 5505056U
+#define WATER_GATHER_WORD 5767200U
+#define WATER_CELLS_WORD 7864352U
+#define WATER_TRAIL_WORD 10027040U
+#define WATER_SNOW_WORD 14221344U
+#define WATER_LAYER_INFO_WORD 15269920U
+#define WATER_LAYER_WORD 15269952U
 #define CAB_PROBE_SH_SIZE 16
 #define CAB_PROBE_SH_GROUP_SIZE 64
 #endif
@@ -402,7 +417,8 @@ struct model_draw_s
 	float fog_density;
 	float alpha_mult;
 	float shadow_tone;
-	// 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
+	// 1 for the parts of the occupied cab, 2 for the low poly interiors, -1 for buried rails, -2 for the outside of the vehicles, see
+	// gl::model_ubs
 	float cab_interior;
 	// the part of a numbered light the draw is of (gl::model_ubs::light_part)
 	float light_part;

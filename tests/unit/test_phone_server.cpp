@@ -5,6 +5,7 @@
 #include "application/phonepage.h"
 #include "application/phoneserver.h"
 #include "application/timetablecardjson.h"
+#include "audio/wavebytes.h"
 
 #include <asio.hpp>
 #include <nlohmann/json.hpp>
@@ -23,6 +24,12 @@
 
 namespace
 {
+
+// an image of a screen couldn't be made
+struct ImageNotMade : std::runtime_error
+{
+	using std::runtime_error::runtime_error;
+};
 
 constexpr std::uint32_t ipv4(int const a, int const b, int const c, int const d)
 {
@@ -405,7 +412,7 @@ TEST_CASE("phone server: a page which comes back takes over from the stream it l
 TEST_CASE("phone server: an image which can't be made is reported, and the next one goes out")
 {
 	PhoneServer server{0, 1, "", true};
-	server.PublishFrame(0, []() -> std::string { throw std::runtime_error{"no image"}; });
+	server.PublishFrame(0, []() -> std::string { throw ImageNotMade{"no image"}; });
 	server.PublishFrame(1, [] { return std::string{"image"}; });
 	CHECK(ask(server.Port(), "GET /screen/1.jpg HTTP/1.1").ends_with("image"));
 	CHECK(server.Ready(0));
@@ -429,4 +436,56 @@ TEST_CASE("phone server: one address holds no more connections than its share")
 		served = ask(server.Port(), "GET / HTTP/1.1").starts_with("HTTP/1.1 200");
 	}
 	CHECK(served);
+}
+
+TEST_CASE("phone server: the radio goes to the devices, and those which play it are counted until they go")
+{
+	PhoneServer server{0, 1, "", true};
+	asio::io_context context;
+	auto silent{connectTo(context, server.Port())};
+	asio::write(silent, asio::buffer(std::string{"GET /events?screen=1 HTTP/1.1\r\n\r\n"}));
+	CHECK(waitForDevices(server, 1));
+	CHECK(server.Listening() == 0);
+	auto made{0};
+	auto const wave = [&made] { ++made; return std::string{"wave"}; };
+	server.PublishRadio(R"({"play":[1]})", {{3, wave}});
+	server.PublishRadio(R"({"play":[2]})", {{3, wave}, {4, []() -> std::string { throw ImageNotMade{"no such file"}; }}});
+	// also to one which doesn't play it: the page shows its button by it
+	readUntil(context, silent, R"(,"radio":{"play":[2]}})");
+	// made once, and the one which couldn't be made is missing without a harm to the other
+	CHECK(ask(server.Port(), "GET /sound/3.wav HTTP/1.1").ends_with("wave"));
+	CHECK(made == 1);
+	CHECK(ask(server.Port(), "GET /sound/4.wav HTTP/1.1").starts_with("HTTP/1.1 404"));
+	CHECK(ask(server.Port(), "GET /sound/-3.wav HTTP/1.1").starts_with("HTTP/1.1 404"));
+	CHECK(ask(server.Port(), "GET /sound/.wav HTTP/1.1").starts_with("HTTP/1.1 404"));
+	CHECK(server.TakeFailures() == std::vector<std::string>{"no such file"});
+	{
+		// one which comes later is told what plays, and for how long it has been
+		auto playing{connectTo(context, server.Port())};
+		asio::write(playing, asio::buffer(std::string{"GET /events?screen=1&radio=1 HTTP/1.1\r\n\r\n"}));
+		CHECK(readUntil(context, playing, R"(,"radio":{"play":[2]}})").find(R"(event: radio
+data: {"age":)") != std::string::npos);
+		CHECK(server.Listening() == 1);
+	}
+	auto const until{std::chrono::steady_clock::now() + std::chrono::seconds(20)};
+	while (server.Listening() != 0 && std::chrono::steady_clock::now() < until)
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	CHECK(server.Listening() == 0);
+}
+
+TEST_CASE("phone server: the sounds of the radio which ended are kept for a while, not for ever")
+{
+	PhoneServer server{0, 1, "", true};
+	for (auto number{0}; number < 9; ++number)
+		server.PublishRadio("{}", {{number, [] { return std::string{"wave"}; }}});
+	CHECK(ask(server.Port(), "GET /sound/8.wav HTTP/1.1").ends_with("wave"));
+	CHECK(ask(server.Port(), "GET /sound/0.wav HTTP/1.1").starts_with("HTTP/1.1 404"));
+}
+
+TEST_CASE("wave bytes: a header of 44 bytes and the samples, the low byte first")
+{
+	std::vector<std::int16_t> const samples{1, -2};
+	auto const bytes{audio::WaveBytes(samples, 22050)};
+	CHECK(phone_crypto::Hex(bytes) == "524946462800000057415645666d7420100000000100010022560000"
+	                                  "44ac00000200100064617461040000000100feff");
 }

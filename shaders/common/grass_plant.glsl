@@ -8,13 +8,18 @@
 // the instances of a draw stand in a tile of a chunk. a plant takes its place in the tile from a sequence which spreads any number
 // of its first members evenly (R2, shifted for each tile), so drawing fewer of them thins the grass out evenly; a plant picks its
 // kind by the densities painted there, and gets its height, its turn and its lean from its own numbers, so it's the same in every
-// frame. plants of no kind, in the holes, or past the share drawn at their distance are collapsed into a point outside the view.
+// frame. plants of no kind, in the holes, past the share drawn at their distance, or under the snow are collapsed into a point outside
+// the view.
 //
 // the plant is a strip of triangles. the blade of grass (archetype 0) goes up in pairs of vertices to its tip, as it always did. the
 // crops go up a stalk in pairs, then: an ear (1 cereal, 2 with awns) in pairs bowed by the droop, to its tip; spikelets or flowers
 // (3 panicle, 4 rape) as cards joined on by repeated vertices; a stalk cut flat (5 stubble) or lying on the ground (6 straw). the
 // vertices a plant doesn't use (the tile draws as many as its plant with the most of them needs) repeat its last one.
 // the chunk is drawn relative to its corner: x, z in metres from the corner, y the height as it is
+
+#include "weather_common.glsl"
+#include "snow.glsl"
+#include "snow_edge.glsl"
 
 layout(location = 0) out vec3 f_normal;
 layout(location = 3) out vec4 f_pos;
@@ -34,6 +39,13 @@ layout(location = 13) out vec4 f_blade;
 // gfx.grass.shade: the leaf area of a sward painted fully, and the share of the colour of a kind a blade reflects
 const float GRASS_SHADE_LEAVES = 3.5;
 const float GRASS_SHADE_ALBEDO = 0.6;
+// what the green of spring multiplies the tips by
+const vec3 GRASS_SPRING = vec3(1.08, 1.22, 0.85);
+// the dormant grass: the share of the blades which are lush, how fresh their green is, and what the colour of the rest is multiplied
+// by, brown and muddy. as in rendering/common/fargrass.h
+const float GRASS_LUSH = 0.2;
+const float GRASS_LUSH_FRESH = 0.6;
+const vec3 GRASS_MUD = vec3(0.72, 0.62, 0.45);
 
 const int ARCHETYPE_BLADE = 0;
 const int ARCHETYPE_CEREAL = 1;
@@ -157,6 +169,36 @@ vec2 wind_sway(vec3 root, float phase, float time, vec2 scroll)
 		gust = 0.5 + 0.5 * sin(time * 0.9 - dot(root.xz, grass_wind.xy) * 0.12);
 	float flutter = sin(time * (2.0 + phase) + phase * 6.2831853);
 	return grass_wind.xy * grass_wind.z * (0.15 + 0.45 * gust + 0.08 * flutter);
+}
+
+// how much of the snow is to be taken off a plant standing at Root, m: all of it where the surface of the drifts isn't drawn (the
+// ground is only shaded white there); where it is, it hides the plants up to its own height, so only what it has sunk by towards the
+// edge of the maps
+float snow_over(vec3 root)
+{
+	float open = max(snow_ground.x, 0.0);
+	if ((open <= 0.0) || (false == snow_maps()))
+		return open;
+	// from the camera along the axes of the world, then in the axes of the maps
+	vec3 world = mat3(inv_view) * (modelview * vec4(root, 1.0)).xyz;
+	vec3 mapped = mat3(sky_occlusion_frame) * world;
+	vec2 place = mapped.xz;
+	// from where the surface has sunk into the ground whole, and where the maps aren't worked out yet: as on the open flat ground
+	if (snow_edge(place) <= 0.0)
+		return open;
+	int side = int(sky_occlusion_params.y + 0.5);
+	ivec2 texel = ivec2(floor((place + sky_occlusion_origin.xy) * sky_occlusion_params.y / sky_occlusion_params.x));
+	vec4 cell = snow_cell(((texel % side) + side) % side);
+	if (cell.x < SNOW_NONE)
+		return open;
+	// under something with the snow on it (snow_coverage())
+	if (mapped.y + sky_occlusion_origin.z < cell.x - cell.y - 0.5)
+		return 0.0;
+	// the place of the noise as snow_surface.frag has it
+	vec2 stable = (mat3(world_frame) * world).xz + sky_occlusion_origin.xy;
+	float surface = cell.y * snow_edge(place);
+	bool drawn = (sky_model.y > 0.5) && (surface > snow_least(place)) && (cell.y >= snow_thin(snow_edge_noise(stable)));
+	return drawn ? cell.y - surface : cell.y;
 }
 
 void collapse()
@@ -461,6 +503,18 @@ void main()
 	// where the paint thins out the blades get shorter; a crop sown sparser stands as tall, only its edge is lower
 	int archetype = int(grass_head[kind].a + 0.5);
 	height *= mix(0.5, 1.0, clamp(density[kind] * (archetype == ARCHETYPE_BLADE ? 1.5 : 3.0), 0.0, 1.0));
+	// the snow takes its depth off the plants, and the ones it covers aren't drawn: the straw lying on the ground, whose height is its
+	// length, whole, and a crop once the snow is up to its ear or its flowers, which don't get smaller
+	float buried = snow_over(root);
+	bool lying = (archetype == ARCHETYPE_STRAW);
+	bool headed = (archetype >= ARCHETYPE_CEREAL) && (archetype <= ARCHETYPE_RAPE);
+	if (false == lying)
+		height -= buried;
+	if (lying ? (buried > 0.03) : ((buried > 0.0) && (height < 0.02 + (headed ? grass_headshape[kind].x : 0.0))))
+	{
+		collapse();
+		return;
+	}
 	// the blades drawn further away stand for more of them, so they're wider (the crops as much as it takes to keep the
 	// field covered)
 	float width = shape.z * (0.8 + 0.4 * widthrandom) / pow(lod_thinning(kind, distance), grass_lods[kind].w);
@@ -559,7 +613,19 @@ void main()
 	float dry = clamp(grass_season.x * seasonal * (0.6 + 0.8 * early), 0.0, 1.0);
 	vec3 bottom = mix(grass_base[kind].rgb, grass_dry[kind].rgb * 0.45, dry);
 	vec3 top = mix(grass_tip[kind].rgb, grass_dry[kind].rgb, dry);
-	top *= mix(vec3(1.0), vec3(1.08, 1.22, 0.85), grass_season.y * seasonal * (1.0 - dry));
+	top *= mix(vec3(1.0), GRASS_SPRING, grass_season.y * seasonal * (1.0 - dry));
+	if (archetype == ARCHETYPE_BLADE)
+	{
+		// dormant from the late autumn till the early spring (grass_base a, gfx::GrassKindDormancy()): a grain of blades is a lush green,
+		// the rest is brown or, where it dried out less, a muddy green. the grain is of the randoms already drawn, so a blade is
+		// the same in every frame
+		float dormant = grass_base[kind].a;
+		bool lush = fract(shade * 31.7 + early * 17.3) < GRASS_LUSH;
+		bottom = mix(bottom, lush ? grass_base[kind].rgb : bottom * GRASS_MUD, dormant);
+		top = mix(top, lush ? grass_tip[kind].rgb * mix(vec3(1.0), GRASS_SPRING, GRASS_LUSH_FRESH) : top * GRASS_MUD, dormant);
+		// the light goes through a lush blade as through a green one
+		dry *= lush ? 1.0 - dormant : 1.0;
+	}
 	vec3 albedo = mix(bottom, top, t) * (0.85 + 0.3 * shade);
 	if (archetype == ARCHETYPE_BLADE)
 	{

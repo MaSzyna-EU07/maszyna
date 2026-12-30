@@ -207,7 +207,10 @@ struct GlobalGraphics : GlobalSimulation {
     // (vulkan, opengl 4.6) the shapes of the scenery (the terrain and the triangles of the .scn) go to the card in the compact layout of the EU07M
     // models, 28 bytes a vertex instead of 48, with their vertices welded where they are the same in every bit (rendering/compactmesh.h).
     // read when a section makes its geometry
-    bool gfx_geometry_compact = false;
+    bool gfx_geometry_compact = true;
+    // the models of .e3d and .t3d get simplified levels of their meshes as they load (meshoptimizer, rendering/meshlevels.h), and are drawn
+    // with the coarsest one which lies at most this many pixels from the full mesh. 0: none are made, the models are drawn as they are
+    float gfx_models_simplify = 0.f;
     // with gfx.geometry.compact and world.binary the welded shapes of the sections are kept in the cache of the shapes of the scenario
     // (<scenario>.shapes.eu07 beside the logic cache, scene/shapeblocks.h) and read from it at the next start
     bool gfx_geometry_compact_cache = false;
@@ -237,6 +240,9 @@ struct GlobalGraphics : GlobalSimulation {
     // deeper down a blade and the lower the sun the more, their colour is brought down to what a leaf reflects and they have
     // no highlight (grass_plant.glsl). false: the colours of the kinds as they are, with the highlight, as before
     bool gfx_grass_shade = true;
+    // gfx.grass.winter: from the late autumn till the early spring four blades of grass in five are brown and muddy green, the fifth
+    // is lush (gfx::GrassDormancy()); off: all of them dry out as before
+    bool grassWinter = true;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -337,8 +343,9 @@ struct GlobalGraphics : GlobalSimulation {
     // the last part of each cascade of the sun shadows, a share of its distance, which goes over into the next cascade, and of
     // the last one into the light. 0: the cascades meet at an edge
     float gfx_shadow_blend { 0.f };
-    // the far cascades of the sun shadows (all but the nearest) are drawn every this many frames at least, taking turns, and
-    // in between only when the map drawn last no longer holds the slice of the view of the cascade; 1: every cascade every frame
+    // the scenery in the far cascades of the sun shadows (all but the nearest) is drawn every this many frames at least, taking turns,
+    // and in between only when the map drawn last no longer holds the slice of the view of the cascade; the vehicles on the move are
+    // drawn over it in every frame. 1: every cascade whole in every frame
     int gfx_shadow_cascade_interval { 2 };
     // the models smaller than this many texels of the map of a cascade of the sun shadows (radius) cast no shadow in it; 0: all
     float gfx_shadow_smallcasters { 0.f };
@@ -452,6 +459,12 @@ struct GlobalGraphics : GlobalSimulation {
     // 2 medium (512 m, 1 m), 3 high (512 m, 0.5 m, searched farther); whether the sun (the moon) is held back too, and the light of
     // the volumetric fog
     int gfx_skyvisibility { 2 };
+    // gfx.shading simple: the light of the surfaces worked out in a shorter way, for weak graphics cards. the shaders of the scene are made
+    // without the code of the effects it can't draw (LimitToSimpleShading()); the rest is up to the keys of the effects. read at the start
+    bool gfxSimpleShading { false };
+    // with gfx.shading simple, turns off what its shaders can't draw: once eu07.ini and the command line are read, and after the config
+    // block of a scenery
+    void LimitToSimpleShading();
     // the snow lying on the scenery (environment/snowcover.h): 0 none, 1 on the surfaces only, 2 with the drifts as a surface of their own
     // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 and the vulkan renderers.
     // none by default: the existing sceneries look as they did until the player turns it on

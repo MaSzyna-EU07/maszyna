@@ -79,8 +79,22 @@ TDynamicObject::TDynamicObject() = default;
 TDynamicObject::~TDynamicObject() = default;
 TDynamicObject *TDynamicObject::Prev(CouplingSet const) const { return couplings()[this].previous; }
 TDynamicObject *TDynamicObject::Next(CouplingSet const) const { return couplings()[this].next; }
+bool TDynamicObject::is_connected(TDynamicObject const *Vehicle, CouplingSet const) const // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+{
+	for (auto const *vehicle{this}; vehicle != nullptr; vehicle = vehicle->Next())
+	{
+		if (vehicle == Vehicle)
+			return true;
+	}
+	for (auto const *vehicle{Prev()}; vehicle != nullptr; vehicle = vehicle->Prev())
+	{
+		if (vehicle == Vehicle)
+			return true;
+	}
+	return false;
+}
 double TDynamicObject::GetVelocity() const { return physics->Vel; }
-int TDynamicObject::RouteWish(TTrack *tr) // NOSONAR: signature from vehicle/DynObj.h
+int TDynamicObject::RouteWish(TTrack const *tr) const // NOSONAR: signature from vehicle/DynObj.h
 {
 	test::note(std::format("{} asked for its way across {}", name(), tr->name()));
 	return wishes()[this];

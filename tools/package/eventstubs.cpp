@@ -42,7 +42,7 @@ sound_table Sounds;                  // NOSONAR simulation/simulationsounds.h
 lua Lua; // NOSONAR simulation/simulation.h
 #endif
 
-void radio_message(sound_source *, int const) {
+void radio_message(sound_source const *, int const) {
 	// no radio without the simulation
 }
 } // namespace simulation
@@ -154,6 +154,16 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3, double) {
 	// no models here
 }
 
+namespace {
+
+// for the functions which return a reference to what this program has none of. nothing calls them here
+class not_in_package : public std::logic_error {
+public:
+	using std::logic_error::logic_error;
+};
+
+} // namespace
+
 // the drivers, never made here
 bool TController::IsStop() const {
 	return false;
@@ -165,7 +175,7 @@ void TController::PutCommand(std::string const &, double, double, const TLocatio
 	// no drivers here
 }
 Mtable::TTrainParameters const &TController::TrainTimetable() const {
-	throw std::logic_error("no drivers here");
+	throw not_in_package("no drivers here");
 }
 std::string const &TController::TrainName() const {
 	static std::string const none;
@@ -187,5 +197,5 @@ double Mtable::TTrainParameters::seconds_until_departure(double const, double co
 	return 0.0;
 }
 Mtable::TMTableLine const &Mtable::TTrainParameters::TimeTableEntryAhead(int) const {
-	throw std::logic_error("no timetables here");
+	throw not_in_package("no timetables here");
 }

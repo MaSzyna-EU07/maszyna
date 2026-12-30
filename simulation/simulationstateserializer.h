@@ -307,8 +307,8 @@ public:
     // the statements made from now on note there what they make; nullptr: they don't any more
     void
         make_into( tile_made *Made ) { m_tilemade = Made; }
-    // stores class data in specified file, in legacy (text) format
-    void
+    // stores class data in specified file, in legacy (text) format. the path of the file which couldn't be written, empty when all are
+    [[nodiscard]] std::string
         export_as_text( std::string const &Scenariofile ) const;
 	// create new model from node stirng
 	// the model goes to the layer given, or to the active one with none given
@@ -339,6 +339,9 @@ public:
 	// the simulation time, so every run looks at the same moments, and in every frame the regions which wait with launches of their
 	// events kept. nothing once all are loaded, nor for a scenery loaded whole
 	void update_regions( double Deltatime );
+	// with world.regions: loads the regions around the camera which aren't loaded yet, looking once a second of the real time, so that
+	// a free camera flown away from the vehicles finds the scenery also while the game is paused, and keeps them from being let go of
+	void UpdateCameraRegions( glm::dvec3 const &Camera, double RealTime );
 	// with world.regions: the regions loaded after the start of a scenery loaded by regions, in groups each loaded at once, in the order
 	// they were loaded in; nullopt for a scenery loaded whole. a snapshot keeps them, as the tables of the scenery fill in that order
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &late_regions() const { return m_lateregions; }
@@ -545,7 +548,8 @@ private:
         std::string name;
         bool geometry { false };
         bool cachedShapes { false };
-    } m_statementmade;
+    };
+    statement_made m_statementmade;
     // while the streaming makes a tile of the surroundings, what its statement made (make_into())
     tile_made *m_tilemade { nullptr };
     // whether the statement being made is made again by the streaming: a fault of the data it has is logged once
@@ -561,7 +565,9 @@ private:
         std::shared_ptr<deserializer_state> state;
         std::map<std::uint64_t, std::vector<std::size_t>> waiting;
         double sincecheck { 0.0 };
-    } m_regions;
+        double sinceCameraCheck { 0.0 }; // the real time since the camera was last looked at [s]
+    };
+    region_source m_regions;
     // with world.regions: the groups of regions loaded after the start (late_regions())
     std::optional<std::vector<std::vector<std::uint64_t>>> m_lateregions;
     // with world.regions: what the statements of each region loaded made, the statements which made it, and whether the region loaded

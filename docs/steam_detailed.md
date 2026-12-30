@@ -45,6 +45,13 @@ orifice, and it ends with the water. The blower blows nothing without a pressure
   end). A boiler left to cool stays at 0.6 bar, so lighting up from cold isn't modelled.
 * The engine goes up to 150 rad/s of the driving wheels (about 500 km/h); a faster turn is taken as that.
 
+* The steam tables reach 575 K over saturation, which is about 800 °C at the highest pressure. Hotter steam is taken on along
+  a straight line from there. They end at 25 bar absolute: denser steam than that has no right state in them.
+* With the gear against the motion and the regulator open the steam gets far too hot: some 750 °C at 30 km/h with the reverser
+  at -0.5, 1000 °C and more faster or in full gear. The work of the wheels heats the steam between the cylinders and the steam
+  chests, and it leaves by the relief valves only: the model has no flow back through the regulator into the boiler, and none
+  of the smokebox gases into the cylinders. Don't take the figures of such braking for right.
+
 ## Cost
 
 One simulated minute of `locomotive::step()` at 60 steps a second, on one core of a 2.3 GHz Xeon, GCC 13 `-O3`:

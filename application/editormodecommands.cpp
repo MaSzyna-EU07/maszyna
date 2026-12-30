@@ -206,7 +206,9 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case context_card:
 		return EditorSettings.context_card();
 	case orthophoto_settings:
-		return m_orthophoto_window;
+		return external_data_open();
+	case project_setup:
+		return m_setup_window;
 	case tutorial:
 		return m_first_steps_open;
 	case editor_settings:
@@ -242,9 +244,9 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case ride_start:
 		return m_ride.active();
 	case power_pole:
-		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::pole);
+		return m_power_open && power_tool_index() == static_cast<int>(power_editor::tool::pole);
 	case power_wire:
-		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::wire);
+		return m_power_open && power_tool_index() == static_cast<int>(power_editor::tool::wire);
 	default:
 		break;
 	}
@@ -413,7 +415,11 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		orthophoto_hurry();
 		return true;
 	case orthophoto_settings:
-		m_orthophoto_window = false == m_orthophoto_window;
+		open_external_data();
+		return true;
+	case project_setup:
+		m_setup_edit = setup_now();
+		m_setup_window = false == m_setup_window;
 		return true;
 	case drop_instances:
 		drop_model_instances();

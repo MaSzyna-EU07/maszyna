@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iterator>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <filesystem>
@@ -46,7 +47,14 @@ catenary_crossing_hook() {
 // released), new ones are made only the first time - the bank doesn't grow each time the camera comes near
 struct solid_bank {
     gfx::geometrybank_handle handle;
+    gfx::geometrybank_handle textured; // of the fittings from models, made anew by the distance without the rest of the solids
     catenary_solid chunks;
+};
+
+// parts of a single model in a span
+struct fitting_batch {
+    std::string model;
+    std::vector<catenary_fitting_place> places;
 };
 
 // state of a span drawn by the type of the catenary
@@ -59,6 +67,7 @@ struct catenary_span {
     bool solidloaded { false };
     bool solidprofiled { false };                               // the contact wire of the solids has the section Djp, not a hexagon
     int solidlod { -1 };                                        // LOD of the fittings from models in the solids (0-3); -1 - without models
+    std::vector<fitting_batch> clamps;                          // places of the fittings from models in the solids, the same at every LOD
     std::array<std::vector<catenary::solid_vertex>, kRopeLooks> attached; // attached steel solids (rope of an anchoring) by the bucket of the steel, axes of the scenery
     std::vector<catenary::solid_vertex> attached_copper;        // attached solid in the colour of the wires (cords of cantilevers), axes of the scenery
     std::array<std::vector<catenary::solid_vertex>, kAluStates> attached_alu;   // attached aluminium solids (AFL wires, LPN cables) by their state
@@ -431,14 +440,14 @@ give_back_solid( catenary_span &Span, bool const Keep ) {
 // look of the metal: [ metal: copper, aluminium, silicon bronze (messenger wires only) ][ wire, fitting ][ state: new, used, black, tarnished ]
 // the fittings of a copper catenary are of bronze or brass. Black (Jan, 2026-11-01): matt, almost without gloss - values by eye
 struct metal_table {
-    catenary_metal look[ 3 ][ 2 ][ 4 ] {
-        { { { { 0.89f, 0.59f, 0.50f }, 0.9f, 0.65f, 0.60f }, { { 0.50f, 0.30f, 0.16f }, 0.8f, 0.18f, 0.15f }, { { 0.11f, 0.09f, 0.08f }, 0.5f, 0.08f, 0.05f }, { { 0.30f, 0.52f, 0.46f }, 0.3f, 0.10f, 0.10f } },
-          { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } },
-        { { { { 0.80f, 0.81f, 0.83f }, 0.9f, 0.45f, 0.30f }, { { 0.55f, 0.55f, 0.56f }, 0.8f, 0.25f, 0.15f }, { { 0.16f, 0.16f, 0.16f }, 0.6f, 0.08f, 0.05f }, { { 0.30f, 0.30f, 0.31f }, 0.6f, 0.15f, 0.10f } },
-          { { { 0.70f, 0.71f, 0.73f }, 0.9f, 0.35f, 0.30f }, { { 0.48f, 0.48f, 0.49f }, 0.8f, 0.20f, 0.15f }, { { 0.18f, 0.18f, 0.18f }, 0.6f, 0.08f, 0.05f }, { { 0.32f, 0.32f, 0.33f }, 0.6f, 0.15f, 0.10f } } },
+    std::array<std::array<std::array<catenary_metal, 4>, 2>, 3> look { {
+        { { { { { { 0.89f, 0.59f, 0.50f }, 0.9f, 0.65f, 0.60f }, { { 0.50f, 0.30f, 0.16f }, 0.8f, 0.18f, 0.15f }, { { 0.11f, 0.09f, 0.08f }, 0.5f, 0.08f, 0.05f }, { { 0.30f, 0.52f, 0.46f }, 0.3f, 0.10f, 0.10f } } },
+          { { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } } } },
+        { { { { { { 0.80f, 0.81f, 0.83f }, 0.9f, 0.45f, 0.30f }, { { 0.55f, 0.55f, 0.56f }, 0.8f, 0.25f, 0.15f }, { { 0.16f, 0.16f, 0.16f }, 0.6f, 0.08f, 0.05f }, { { 0.30f, 0.30f, 0.31f }, 0.6f, 0.15f, 0.10f } } },
+          { { { { 0.70f, 0.71f, 0.73f }, 0.9f, 0.35f, 0.30f }, { { 0.48f, 0.48f, 0.49f }, 0.8f, 0.20f, 0.15f }, { { 0.18f, 0.18f, 0.18f }, 0.6f, 0.08f, 0.05f }, { { 0.32f, 0.32f, 0.33f }, 0.6f, 0.15f, 0.10f } } } } },
         // silicon bronze (Jan, 2026-12-06): a new one almost as brass, a darkened one yellow-orange; the fittings as copper ones
-        { { { { 0.88f, 0.72f, 0.38f }, 0.9f, 0.65f, 0.60f }, { { 0.62f, 0.41f, 0.15f }, 0.8f, 0.18f, 0.15f }, { { 0.13f, 0.10f, 0.06f }, 0.5f, 0.08f, 0.05f }, { { 0.40f, 0.44f, 0.30f }, 0.3f, 0.10f, 0.10f } },
-          { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } } };
+        { { { { { { 0.88f, 0.72f, 0.38f }, 0.9f, 0.65f, 0.60f }, { { 0.62f, 0.41f, 0.15f }, 0.8f, 0.18f, 0.15f }, { { 0.13f, 0.10f, 0.06f }, 0.5f, 0.08f, 0.05f }, { { 0.40f, 0.44f, 0.30f }, 0.3f, 0.10f, 0.10f } } },
+          { { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } } } } } };
     bool loaded { false };
 };
 metal_table &
@@ -766,12 +775,6 @@ catenary_thimble_path( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3
 
 namespace {
 
-// parts of a single model in a span
-struct fitting_batch {
-    std::string model;
-    std::vector<catenary_fitting_place> places;
-};
-
 // point in the axes of a part (x across = up × along, y up, z along) at the place Place
 glm::dvec3
 fitting_point( catenary_fitting_place const &Place, glm::dvec3 const &Local ) {
@@ -934,15 +937,23 @@ struct clamp_taking {
         eyes.emplace_back( at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
         return true;
     }
+    // end of a dropper at the eye Eye, going Into the dropper; Along - the wire in the clamp. Returns the path of the cord around the thimble
+    std::vector<glm::dvec3> thimble_end( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3 const &Along ) {
+        double constexpr eyebar { 0.0055 };
+        double constexpr rope { 0.00205 };      // cord of a dropper 10 mm2 (about 4.1 mm)
+        // insert in the plane of the wire and the dropper, the pin across the wire (Jan, 2026-12-04: they were turned by 90°)
+        auto const side { glm::normalize( Along - Into * glm::dot( Along, Into ) ) };
+        auto const pin { glm::normalize( glm::cross( side, Into ) ) };
+        auto const center { Eye + Into * eyebar };
+        add( kThimbleModel, catenary_fitting_place { center, pin, Into * -1.0 } );
+        add( kCrimpModel, catenary_fitting_place { center + Into * catenary_crimp_at( kCatenaryThimbleSmallTip ), pin, Into * -1.0 } );
+        return catenary_thimble_path( center, Into, side, rope, kCatenaryThimbleSmallTip, kCatenaryThimbleSmallBend );
+    }
     // thimbles of the droppers (Jan, 2026-12-04, "what about the thimbles for spans and droppers"): a dropper between two eyes of the clamps goes at each
     // end around a thimble 6301-01 put on the bar of the eye (the thimble in the plane of the wire and the dropper, the pin across the wire), passes through a sleeve 6311 and ends with a tail. The middle of the thimble in the bar of the eye: kEyeBar from the middle of the hole
     // towards the dropper (an ASSUMPTION, from the dimensions of the eye in the models)
     void hanger_thimbles() {
         using catenary::element_kind;
-        double constexpr eyebar { 0.0055 };
-        double constexpr rope { 0.00205 };      // cord of a dropper 10 mm2 (about 4.1 mm)
-        auto const tip { kCatenaryThimbleSmallTip };
-        auto const bend { kCatenaryThimbleSmallBend };
         auto const eye_at = [ this ]( catenary::vec3 const &P, glm::dvec3 &Along ) {
             auto const found { std::ranges::find_if( eyes, [ &P ]( hanger_eye const &Eye ) { return same_point( P, Eye.at ); } ) };
             if( found == eyes.end() ) { return false; }
@@ -950,7 +961,7 @@ struct clamp_taking {
             return true;
         };
         std::vector<catenary::span_element> dressed;
-        std::erase_if( geometry.elements, [ this, &eye_at, &dressed, &tip, &bend ]( catenary::span_element const &Element ) {
+        std::erase_if( geometry.elements, [ this, &eye_at, &dressed ]( catenary::span_element const &Element ) {
             if( Element.kind != element_kind::hanger ) { return false; }
             glm::dvec3 alongfrom;
             glm::dvec3 alongto;
@@ -958,19 +969,10 @@ struct clamp_taking {
             glm::dvec3 const from { Element.from.x, Element.from.y, Element.from.z };
             glm::dvec3 const to { Element.to.x, Element.to.y, Element.to.z };
             auto const length { glm::length( to - from ) };
-            if( length < 2.0 * ( catenary_crimp_at( tip ) + 0.07 ) + 0.05 ) { return false; }
+            if( length < 2.0 * ( catenary_crimp_at( kCatenaryThimbleSmallTip ) + 0.07 ) + 0.05 ) { return false; }
             auto const into { ( to - from ) / length };
-            auto const end = [ & ]( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3 const &Along ) {
-                // insert in the plane of the wire and the dropper, the pin across the wire (Jan, 2026-12-04: they were turned by 90°)
-                auto const side { glm::normalize( Along - Into * glm::dot( Along, Into ) ) };
-                auto const pin { glm::normalize( glm::cross( side, Into ) ) };
-                auto const center { Eye + Into * eyebar };
-                add( kThimbleModel, catenary_fitting_place { center, pin, Into * -1.0 } );
-                add( kCrimpModel, catenary_fitting_place { center + Into * catenary_crimp_at( tip ), pin, Into * -1.0 } );
-                return catenary_thimble_path( center, Into, side, rope, tip, bend );
-            };
-            auto path { end( from, into, alongfrom ) };
-            auto const other { end( to, into * -1.0, alongto ) };
+            auto path { thimble_end( from, into, alongfrom ) };
+            auto const other { thimble_end( to, into * -1.0, alongto ) };
             path.insert( path.end(), other.rbegin(), other.rend() );
             for( std::size_t index = 1; index < path.size(); ++index ) {
                 dressed.emplace_back( catenary::vec3 { path[ index - 1 ].x, path[ index - 1 ].y, path[ index - 1 ].z },
@@ -1273,17 +1275,18 @@ take_solid_bank( catenary_span &Span ) {
     }
     else {
         Span.solidbank.handle = GfxRenderer->Create_Bank();
+        Span.solidbank.textured = GfxRenderer->Create_Bank();
     }
 }
 
 // solid of the fittings from models, textured
 void
-fill_textured( TTraction const &Traction, std::vector<fitting_batch> const &Clamps, int const Lod, catenary_span &Span ) {
-    if( Clamps.empty() ) { return; }
+fill_textured( TTraction const &Traction, int const Lod, catenary_span &Span ) {
+    if( Span.clamps.empty() ) { return; }
     gfx::vertex_array data;
-    for( auto const &batch : Clamps ) { CatenaryFittings.build( batch.model, Lod, batch.places, Traction.m_origin, data ); }
+    for( auto const &batch : Span.clamps ) { CatenaryFittings.build( batch.model, Lod, batch.places, Traction.m_origin, data ); }
     if( data.empty() ) { return; }
-    Span.solid.textured = fill_chunk( Span.solidbank.handle, Span.solidbank.chunks.textured, std::move( data ) );
+    Span.solid.textured = fill_chunk( Span.solidbank.textured, Span.solidbank.chunks.textured, std::move( data ) );
     Span.solid.textured_material = CatenaryFittings.material( Traction.DamageFlag );
 }
 
@@ -1296,11 +1299,100 @@ any_solid( catenary_solid const &Solid ) {
           || std::ranges::any_of( Solid.paint, []( gfx::geometry_handle const &Paint ) { return Paint != null_handle; } ) );
 }
 
+// the pace the solids are made at when they're spread over the frames: at a station the camera comes near the spans of all its tracks
+// at once, and the solids of all of them in one frame held it up by tens of milliseconds
+class solid_pace {
+public:
+    using clock = std::chrono::steady_clock;
+    // the next solids can be made: some time after the last ones went by, as long as they took for the spans nearby and a few times
+    // that for the ones farther off
+    bool due( double const Distance ) const { return clock::now() - m_made >= m_took * ( Distance < kNearby ? 1 : kRest ); }
+    void made( clock::time_point const Start ) {
+        m_made = clock::now();
+        m_took = m_made - Start;
+    }
+
+private:
+    static double constexpr kNearby { 40.0 };   // m
+    static int constexpr kRest { 4 };
+    clock::time_point m_made;
+    clock::duration m_took { 0 };
+};
+
+solid_pace &
+SolidPace() {
+    static solid_pace pace;
+    return pace;
+}
+
+// what the solids of a span are to be now: made one after another over the frames (spread), the kind of the contact wire, LOD of the fittings
+struct solid_wanted {
+    double distance;    // m, from the camera
+    bool spread;
+    bool profiled;
+    int lod;
+};
+
+// whether the solids a span has stay in use, with the fittings from models made anew when only their LOD changes; false: all of them have to be made anew
+bool
+keep_solid( TTraction const &Traction, catenary_span &Span, solid_wanted const &Wanted ) {
+    auto const sameprofile { Wanted.profiled == Span.solidprofiled };
+    if( sameprofile && Wanted.lod == Span.solidlod ) { return true; }
+    if( Wanted.spread && false == SolidPace().due( Wanted.distance ) ) { return true; }
+    if( false == sameprofile || Wanted.lod < 0 || Span.solidlod < 0 ) { return false; }
+    // only the fittings from models by the distance, on the places they have
+    auto const start { solid_pace::clock::now() };
+    release( Span.solid.textured );
+    Span.solid.textured = {};
+    fill_textured( Traction, Wanted.lod, Span );
+    Span.solidlod = Wanted.lod;
+    SolidPace().made( start );
+    return true;
+}
+
+// whether anything from outside of the span is drawn along with it
+bool
+has_attached( catenary_span const &Span ) {
+    auto const filled = []( auto const &Bucket ) { return false == Bucket.empty(); };
+    return ( false == Span.attached_copper.empty() || std::ranges::any_of( Span.attached, filled )
+          || std::ranges::any_of( Span.attached_alu, filled ) || std::ranges::any_of( Span.attached_paint, filled ) );
+}
+
+// triangles made for a span, beside those attached to it
+struct solid_parts {
+    std::vector<catenary::solid_vertex> const &wires;
+    std::vector<catenary::solid_vertex> const &fittings;
+    std::vector<catenary::solid_vertex> const &steel;
+    std::vector<catenary::solid_vertex> const &bronze;
+};
+
+// the solids of a span put in the chunks of its bank
+void
+fill_solid( TTraction const &Traction, int const Lod, solid_parts const &Parts, catenary_span &Span ) {
+    auto const &bank { Span.solidbank.handle };
+    auto &chunks { Span.solidbank.chunks };
+    Span.solid.wires = fill_chunk( bank, chunks.wires, vertices( Traction, Parts.wires ) );
+    Span.solid.fittings = fill_chunk( bank, chunks.fittings, vertices( Traction, Parts.fittings ) );
+    fill_textured( Traction, Lod, Span );
+    Span.solid.rope = fill_chunk( bank, chunks.rope, vertices( Traction, Parts.steel ) );
+    for( std::size_t look = 1; look < kRopeLooks; ++look ) {
+        Span.solid.rope_aged[ look - 1 ] = fill_chunk( bank, chunks.rope_aged[ look - 1 ], vertices( Traction, Span.attached[ look ] ) );
+    }
+    Span.solid.bronze = fill_chunk( bank, chunks.bronze, vertices( Traction, Parts.bronze ) );
+    Span.solid.copper = fill_chunk( bank, chunks.copper, vertices( Traction, Span.attached_copper ) );
+    for( std::size_t bucket = 0; bucket < kAluStates; ++bucket ) {
+        Span.solid.alu[ bucket ] = fill_chunk( bank, chunks.alu[ bucket ], vertices( Traction, Span.attached_alu[ bucket ] ) );
+    }
+    for( std::size_t bucket = 0; bucket < kPaintLooks; ++bucket ) {
+        Span.solid.paint[ bucket ] = fill_chunk( bank, chunks.paint[ bucket ], vertices( Traction, Span.attached_paint[ bucket ] ) );
+    }
+}
+
 } // namespace
 
 // solids of a span to be seen from near; made when the camera is near the span and released when it goes away
 catenary_solid
-catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
+catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera, bool const Spread ) {
 
     if( definition( Traction ) == nullptr ) { return {}; }
     // on a curved body the solids aren't made yet: they're laid out from the points in the world with +y as up, and so would stand
@@ -1323,14 +1415,14 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
 
     if( span.solidloaded ) {
         auto const away { distance > releasedistance || loaddistance <= 0.0 };
-        if( false == away && profiled == span.solidprofiled && lod == span.solidlod ) { return span.solid; }
+        if( false == away && keep_solid( Traction, span, { distance, Spread, profiled, lod } ) ) { return span.solid; }
         // camera far away: the memory is freed, the lines are enough; another kind of the contact wire: the solids anew
-        release_solid( span.solid );
-        span.solid = {};
-        span.solidloaded = false;
+        give_back_solid( span, true );
         if( away ) { return {}; }
     }
     if( loaddistance <= 0.0 || distance > loaddistance ) { return {}; }
+    if( Spread && false == SolidPace().due( distance ) ) { return {}; }
+    auto const start { solid_pace::clock::now() };
 
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry ) ) { return {}; }
@@ -1351,34 +1443,16 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     span.solidlod = lod;
     // without the wires (catenary dismantled or under construction - a carrier with its wires in the gap) the attached solids remain: cords of cantilevers with thimbles,
     // earthing, reinforcing feeders (Jan, 2026-12-06: with a catenary under construction there were no cords with thimbles at all)
-    if( auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
-                              || std::ranges::any_of( span.attached, []( auto const &Bucket ) { return false == Bucket.empty(); } )
-                              || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } )
-                              || std::ranges::any_of( span.attached_paint, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
-        wires.empty() && false == attachments ) { return {}; }
+    if( wires.empty() && steel.empty() && bronze.empty() && false == has_attached( span ) ) { return {}; }
     if( catenary_crossing_hook() != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
     take_solid_bank( span );
     fetch_solid_material();
-    auto const &bank { span.solidbank.handle };
-    auto &chunks { span.solidbank.chunks };
-    span.solid.wires = fill_chunk( bank, chunks.wires, vertices( Traction, wires ) );
-    span.solid.fittings = fill_chunk( bank, chunks.fittings, vertices( Traction, fittings ) );
-    fill_textured( Traction, clamps, lod, span );
-    span.solid.rope = fill_chunk( bank, chunks.rope, vertices( Traction, steel ) );
-    for( std::size_t look = 1; look < kRopeLooks; ++look ) {
-        span.solid.rope_aged[ look - 1 ] = fill_chunk( bank, chunks.rope_aged[ look - 1 ], vertices( Traction, span.attached[ look ] ) );
-    }
-    span.solid.bronze = fill_chunk( bank, chunks.bronze, vertices( Traction, bronze ) );
-    span.solid.copper = fill_chunk( bank, chunks.copper, vertices( Traction, span.attached_copper ) );
-    for( std::size_t bucket = 0; bucket < kAluStates; ++bucket ) {
-        span.solid.alu[ bucket ] = fill_chunk( bank, chunks.alu[ bucket ], vertices( Traction, span.attached_alu[ bucket ] ) );
-    }
-    for( std::size_t bucket = 0; bucket < kPaintLooks; ++bucket ) {
-        span.solid.paint[ bucket ] = fill_chunk( bank, chunks.paint[ bucket ], vertices( Traction, span.attached_paint[ bucket ] ) );
-    }
+    span.clamps = std::move( clamps );
+    fill_solid( Traction, lod, { wires, fittings, steel, bronze }, span );
     // span without wires (carrier of a catenary under construction / dismantled - all of it in the gap): the attached solids alone (cords of cantilevers, wires
     // of the earthing); without it the cords were only lines (Jan, 2026-12-05)
     span.solidloaded = any_solid( span.solid );
+    SolidPace().made( start );
     return ( span.solidloaded ? span.solid : catenary_solid() );
 }
 
@@ -1401,7 +1475,7 @@ drop_solid( TTraction const &Traction ) {
 // anew. the shape of a span depends on its neighbours (common Y ropes), and the lines are made once, with the geometry of the section,
 // and the solids are kept too as long as the camera is near – without this they remained as computed for the former neighbours
 void
-catenary_span_refresh( TTraction &Traction ) {
+catenary_span_refresh( TTraction const &Traction ) {
     drop_solid( Traction );
     if( Traction.m_geometry == null_handle ) { return; }
     gfx::vertex_array vertices;
@@ -1412,14 +1486,14 @@ catenary_span_refresh( TTraction &Traction ) {
 
 // releases the lines and the solids of a span being removed
 void
-catenary_span_release( TTraction &Traction ) {
+catenary_span_release( TTraction const &Traction ) {
     if( Traction.m_catenaryspan ) { give_back_solid( *Traction.m_catenaryspan, false ); }
     release( Traction.m_geometry );
 }
 
 // solid from outside of the span drawn along with it (rope of an anchoring); it will be made when the camera comes near next time
 bool
-catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
+catenary_span_attach( TTraction const &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
     std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
     std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return false; }

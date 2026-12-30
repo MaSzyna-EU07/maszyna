@@ -434,6 +434,15 @@ the 124 scenarios which a track or anything else launches (`signal_templates.py 
   their files. There are no templates yet for We1b/c, We2b/c, We3c, We9c nor We10.
 - **The other signs with nothing launching them** stay decorations: the record keeps them with no command, as today.
 
+### The signals the editor places
+
+The editor places the templates of `scenery/pkp/semafory`. Rewritten by `tools/signalling/migrate_templates.py`, 127 of the 162
+are statements of a signal, under the same names and with the same parameters; those not rewritten yet (the shaped signals, the
+block signals `sbl*`, the discs of level crossings and a few single ones) are placed as before. Parameter 9 of a main signal is its
+`place`: the signalling of a station writes `entry` or `exit`, and the panel of the signals asks for it of a signal placed by hand.
+The speeds a template can show, which the fitting of the heads goes by, are read from the aspects of its description where it
+writes no `SetVelocity`.
+
 ## Steps
 
 1. Done (#971): the core, the Ie-1 system and the tests, with nothing of the game using them.

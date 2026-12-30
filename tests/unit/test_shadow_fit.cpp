@@ -4,10 +4,7 @@
 
 #include "rendering/common/shadowfit.h"
 #include "rendering/openglcamera.h"
-#include "simulation/simulation.h"
 #include "utilities/Globals.h"
-#include "vehicle/DynObj.h"
-#include "vehicle/Train.h"
 
 #include <array>
 #include <bit>
@@ -19,13 +16,6 @@
 
 // the cascades of the sun shadows on the cpu side (rendering/common/shadowfit.cpp): what they cover and when a map of an earlier frame
 // is kept, as it was when these tests were written
-
-// the vehicle of a train, which only the game sets
-template <auto Member_> struct shadow_train_vehicle {
-	friend TDynamicObject *&shadow_vehicle_of(TTrain &Train) { return Train.*Member_; } // NOSONAR(cpp:S995) the member is given out to be changed
-};
-TDynamicObject *&shadow_vehicle_of(TTrain &Train);
-template struct shadow_train_vehicle<&TTrain::DynamicObject>;
 
 namespace {
 
@@ -98,7 +88,7 @@ std::vector<glm::vec4> sliceOf(float const Half) {
 } // namespace
 
 TEST_CASE("shadow fit: the light is capped at the least angle over the ground") {
-	test::setting<float> const angle{Global.gfx_shadow_angle_min, -0.2f};
+	test::setting const angle{Global.gfx_shadow_angle_min, -0.2f};
 	auto const high{shadow_fit::light_vector({0.6f, -0.8f, 0.f})};
 	CHECK(high.x == doctest::Approx(0.6f));
 	CHECK(high.y == doctest::Approx(-0.8f));
@@ -113,12 +103,12 @@ TEST_CASE("shadow fit: the light is capped at the least angle over the ground") 
 }
 
 TEST_CASE("shadow fit: the fixed cascades by the range and the size of the map") {
-	test::setting<float> const range{Global.shadowtune.range, 320.f};
+	test::setting const range{Global.shadowtune.range, 320.f};
 	{
-		test::setting<unsigned int> const size{Global.shadowtune.map_size, 2048u};
+		test::setting const size{Global.shadowtune.map_size, 2048u};
 		CHECK(shadow_fit::fixed_splits() == std::array{0.f, 10.f, 40.f, 320.f});
 	}
-	test::setting<unsigned int> const size{Global.shadowtune.map_size, 8192u};
+	test::setting const size{Global.shadowtune.map_size, 8192u};
 	CHECK(shadow_fit::fixed_splits() == std::array{0.f, 40.f, 160.f, 1280.f});
 }
 
@@ -131,7 +121,7 @@ TEST_CASE("shadow fit: the coordinates come back as they were stored") {
 }
 
 TEST_CASE("shadow fit: the cascades cover the pixels measured") {
-	test::setting<bool> const on{Global.gfx_shadow_sdsm, true};
+	test::setting const on{Global.gfx_shadow_sdsm, true};
 	measured source;
 	auto const here{cameraAt({0.0, 0.0, 0.0}, glm::mat4{1.f}, viewProjection)};
 	CHECK(fit(source.fit, 11, here).reason == "no measurement yet");
@@ -163,7 +153,7 @@ TEST_CASE("shadow fit: a measurement which no longer holds isn't used") {
 	source.fit.arrived(source.data);
 	auto const here{cameraAt({0.0, 0.0, 0.0}, glm::mat4{1.f}, viewProjection)};
 	CHECK_FALSE(fit(source.fit, 11, here).done);
-	test::setting<bool> const on{Global.gfx_shadow_sdsm, true};
+	test::setting const on{Global.gfx_shadow_sdsm, true};
 	CHECK(fit(source.fit, 16, here).done);
 	CHECK(fit(source.fit, 17, here).reason == "the measurement is too old");
 	CHECK(fit(source.fit, 11, here, "wireframe").reason == "wireframe");
@@ -173,7 +163,7 @@ TEST_CASE("shadow fit: a measurement which no longer holds isn't used") {
 	auto const zoomed{glm::perspective(glm::radians(20.f), 16.f / 9.f, 0.1f, 2000.f)};
 	CHECK(fit(source.fit, 11, cameraAt({0.0, 0.0, 0.0}, glm::mat4{1.f}, zoomed)).reason == "the field of view changed");
 	{
-		test::setting<float> const range{Global.shadowtune.range, Global.shadowtune.range + 10.f};
+		test::setting const range{Global.shadowtune.range, Global.shadowtune.range + 10.f};
 		CHECK(fit(source.fit, 11, here).reason == "the range of the shadows changed");
 	}
 	// one of another number is not the one waited for
@@ -215,13 +205,13 @@ TEST_CASE("shadow fit: a slice of the view cut to the area of the pixels") {
 	CHECK(points == sliceOf(100.f));
 }
 
-TEST_CASE("shadow fit: the far cascades keep the map of the frame before while nothing moves") {
-	test::setting<int> const interval{Global.gfx_shadow_cascade_interval, 2};
+TEST_CASE("shadow fit: the far cascades keep the map of the frame before while it holds the view") {
+	test::setting const interval{Global.gfx_shadow_cascade_interval, 2};
 	glm::dvec3 const place{5000.0, 20.0, -7000.0};
 	// a map 100 m either way
 	auto const drawn{cameraAt(place, glm::translate(glm::mat4{1.f}, glm::vec3{-place}), glm::ortho(-100.f, 100.f, -100.f, 100.f, -500.f, 500.f))};
 	auto const kept{[&drawn, &place](std::size_t const Cascade, unsigned int const Frame, std::optional<unsigned int> const Drawnframe, float const Half = 90.f, glm::dvec3 const &Moved = {}) {
-		return shadow_fit::keep_cascade(Cascade, Frame, Drawnframe, drawn, sliceOf(Half), place + Moved, place);
+		return shadow_fit::keep_cascade(Cascade, Frame, Drawnframe, drawn, sliceOf(Half), place + Moved);
 	}};
 	CHECK(kept(1, 10, 9));
 	CHECK(kept(2, 11, 10));
@@ -231,21 +221,12 @@ TEST_CASE("shadow fit: the far cascades keep the map of the frame before while n
 	CHECK_FALSE(kept(0, 11, 10));
 	CHECK_FALSE(kept(1, 10, std::nullopt));
 	CHECK_FALSE(kept(1, 10, 8));
-	// the view out of the map, or the camera moved by however little
+	// the view out of the map, and the camera moved within it and out of it
 	CHECK_FALSE(kept(1, 10, 9, 101.f));
-	CHECK_FALSE(kept(1, 10, 9, 90.f, {0.001, 0.0, 0.0}));
+	CHECK(kept(1, 10, 9, 90.f, {9.0, 0.0, 0.0}));
+	CHECK_FALSE(kept(1, 10, 9, 90.f, {11.0, 0.0, 0.0}));
 	{
-		test::setting<int> const every{Global.gfx_shadow_cascade_interval, 1};
+		test::setting const every{Global.gfx_shadow_cascade_interval, 1};
 		CHECK_FALSE(kept(1, 10, 9));
 	}
-
-	// the vehicle of the player on the move: the shadow of its train would lag behind it in every other frame
-	std::vector<std::byte> trainbytes(sizeof(TTrain));
-	std::vector<std::byte> vehiclebytes(sizeof(TDynamicObject));
-	auto *train{std::bit_cast<TTrain *>(trainbytes.data())};
-	shadow_vehicle_of(*train) = std::bit_cast<TDynamicObject *>(vehiclebytes.data());
-	test::setting<TTrain *> const driven{simulation::Train, train};
-	CHECK(kept(1, 10, 9));
-	test::setting<double> const speed{test::vehicle_speed(), -0.5};
-	CHECK_FALSE(kept(1, 10, 9));
 }

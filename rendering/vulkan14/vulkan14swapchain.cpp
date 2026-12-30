@@ -675,7 +675,7 @@ void swapchain::release_images()
 		}
 	}
 	// the presentation may still wait for the semaphores after the queue is idle: kept till an image of the next swapchain comes back
-	std::ranges::copy_if(m_semaphores.present, std::back_inserter(m_semaphores.retired), [](VkSemaphore const Semaphore) { return Semaphore != VK_NULL_HANDLE; });
+	std::ranges::remove_copy(m_semaphores.present, std::back_inserter(m_semaphores.retired), VkSemaphore{VK_NULL_HANDLE});
 	m_acquired = 0;
 	m_views.clear();
 	m_semaphores.present.clear();

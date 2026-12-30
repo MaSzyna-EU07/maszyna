@@ -1,0 +1,10 @@
+# a road of a scenery made before the crossings were laid by the editor goes on whole over the rails, though it lies at their heads; one
+# with the word "crossing", which the editor gives to the pieces it lays over the tracks, is cut along them
+#> append node -1 0 older_road road -15 0.18 150 0 0 0 0 0 0 0 15 0.18 150 0 0 lanes 1 1 width 3.5 surface asphaltdark1 texlength 4 endroad
+#> append node -1 0 laid_road road -15 0.18 250 0 0 0 0 0 0 0 15 0.18 250 0 0 lanes 1 1 width 3.5 surface asphaltdark1 texlength 4 crossing endroad
+wait 10
+expect roadgaps -0.78 150 0
+expect roadgaps 0.78 150 0
+expect roadgaps -0.78 250 1
+expect roadgaps 0.78 250 1
+quit

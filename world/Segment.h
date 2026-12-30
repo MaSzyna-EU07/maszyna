@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/worldgeometry.h"
 #include <array>
+#include <atomic>
+#include <cstdint>
 #include <optional>
 #include <utility>
 
@@ -119,6 +121,7 @@ class TSegment
         std::array<std::optional<std::pair<glm::dvec3, glm::dvec3>>, 2> joints;
     };
     setting m_setting;
+    inline static std::atomic<std::uint64_t> s_revision { 0 }; // see revision(); the paths may be made on many threads
     double fLength { -1.0 }; // computed length
     // the curve at equal intervals of s, for FastGetTFromS(): the two it reads of a point side by side, in one cache line
     struct ts_point {
@@ -180,6 +183,9 @@ public:
     // finds point on segment closest to specified point in 3d space. returns: point on segment as value in range 0-1
     double
         find_nearest_point( glm::dvec3 const &Point ) const;
+    // distance [m] to that point along the segment: from its start with a positive Direction, from its end otherwise
+    double
+        DistanceToNearestPoint( glm::dvec3 const &Point, double const Direction ) const;
     inline 
     glm::dvec3
         GetDirection1() const {
@@ -204,11 +210,18 @@ public:
 	/// <param name="position">Calculated position</param>
 	/// <param name="rotation">Calculated rotation</param>
 	void RaPositionGet(double const fDistance, glm::dvec3 &position, glm::vec3 &rotation) const;
+    // how many times a path was made, for what is kept of them: the ones of a turntable are made anew as it turns
+    static std::uint64_t
+        revision() {
+            return s_revision; }
     // call before Init, it sets the density of the geometry
     void
         set_uneven( bool const Uneven, int const Path = 0 ) {
             m_setting.uneven = Uneven;
             m_setting.path = Path; }
+    bool
+        uneven() const {
+            return m_setting.uneven; }
     // call before Init too
     void
         set_buckled( bool const Buckled ) {

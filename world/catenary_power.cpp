@@ -457,6 +457,7 @@ void circuit::islandLinear( std::size_t const Island, std::vector<double> const 
     if( false == cache.factored || cache.pattern != islandPattern( m_islandsources[ Island ], m_sources ) ) {
         factor_island( Island );
         cache.pattern = islandPattern( m_islandsources[ Island ], m_sources );
+        cache.input.clear();
     }
     std::ranges::fill( X, 0.0 );
     for( auto const index : m_islandsources[ Island ] ) {
@@ -465,7 +466,14 @@ void circuit::islandLinear( std::size_t const Island, std::vector<double> const 
         X[ cache.position[ m_local[ item.node ] ] ] += item.voltage / item.internal;
     }
     for( std::size_t index = 0; index < X.size(); ++index ) { X[ index ] -= Load[ index ] + Scale * Regen[ index ]; }
+    // the same currents as the last time (an island with no train on it): the same voltages
+    if( X == cache.input ) {
+        X = cache.output;
+        return;
+    }
+    cache.input = X;
     substitute( Island, X );
+    cache.output = X;
 }
 
 // one island: G·v = I (currents of the sources minus the loads); the diodes of the rectifiers and the limit of the regeneration are solved by iterating
@@ -967,7 +975,7 @@ void circuit_builder::map_sections() {
     std::vector<std::size_t> parts( m_network.nodes() );
     std::iota( parts.begin(), parts.end(), std::size_t { 0 } );
     std::vector<char> bus( m_network.nodes(), 0 );
-    for( auto const &busbar : m_buses ) { bus[ busbar.second ] = 1; }
+    for( auto const &[ feeder, node ] : m_buses ) { bus[ node ] = 1; }
     for( auto const &branch : m_network.branches() ) {
         if( bus[ branch.a ] == 0 && bus[ branch.b ] == 0 ) { parts[ find_root( parts, branch.a ) ] = find_root( parts, branch.b ); }
     }

@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/RoadOrder.h"
 #include "simulation/signals.h"
 #include "world/Track.h"
 #include "world/Traction.h"
@@ -537,9 +538,9 @@ thing_place place_of(TTractionPowerSource const &Source)
 
 thing_place place_of(TEventLauncher const &Launcher)
 {
-	thing_place place{std::format("{} {}", Launcher.asEvent1Name, Launcher.asEvent2Name)};
+	thing_place place{std::format("{} {}", Launcher.first_event_name(), Launcher.second_event_name())};
 	add_point(place, Launcher.location());
-	place.sizes = {Launcher.dRadius};
+	place.sizes = {Launcher.range_squared()};
 	return place;
 }
 
@@ -574,9 +575,11 @@ void capture_passages(document &Document)
 {
 	for (auto const *track : Paths.sequence())
 	{
-		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{}))
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty()))
 			continue;
-		set_passages(Document.add("trackweather", track_reference(track)), track->snow_passages(), track->wheel_passages());
+		auto &entry{Document.add("trackweather", track_reference(track))};
+		set_passages(entry, track->snow_passages(), track->wheel_passages());
+		set_drawn_snow(entry, track->drawn_snow());
 	}
 }
 
@@ -587,6 +590,8 @@ bool apply_passages(record const &Entry)
 		return false;
 	if (auto const snow{read_track_snow(Entry)}; snow.has_value())
 		track->snow_passages(*snow);
+	if (auto const drawn{read_drawn_snow(Entry)}; drawn.has_value())
+		track->drawn_snow(*drawn);
 	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
 		track->wheel_passages(*wheels);
 	return true;
@@ -1949,7 +1954,11 @@ void apply_owners(document const &Document, vehicle_set const &Left)
 void capture_player(document &Document)
 {
 	if (Train == nullptr || Train->Dynamic() == nullptr)
+	{
+		// there's no cab to go on in, so the player goes on where they look from
+		set_free_camera(Document.add("camera", "free"), {Global.pCamera.Pos, Global.pCamera.Angle});
 		return;
+	}
 	auto const *vehicle{Train->Dynamic()};
 	// by its name, which is what the simulator is started in a vehicle with. the cab the player is in is the one the
 	// vehicle has occupied, which its entry keeps (caboccupied); a file written before has it here too, as cab, unread
@@ -2314,6 +2323,7 @@ template <typename Function_> void apply_each(document const &Document, std::str
 struct schedule {
 	command_line requests;
 	std::optional<document> pending; // the one to load, read ahead for its header
+	std::optional<free_camera> camera; // the free camera of the one to load
 	std::size_t written{0}; // how many of the saves are done
 	bool player{false}; // the one to load was picked by the player in the launcher (request_saved_game())
 	bool refused{false}; // and it wasn't put over its scenery, which the player is to be told
@@ -2404,6 +2414,25 @@ basic_event *find_event(std::string const &Name, int const Sibling)
 	return found;
 }
 
+basic_event *find_road_order(std::string_view const Name, glm::dvec3 const &Location)
+{
+	constexpr double reach{0.1}; // m
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr)
+			continue;
+		// the roads put their orders among the events of the second kind, as their lanes are driven from the first point to the second
+		for (auto const &[name, event] : track->m_events2)
+		{
+			if (name != Name)
+				continue;
+			if (auto const *order{dynamic_cast<road_order const *>(event)}; order != nullptr && glm::distance(order->m_location, Location) < reach)
+				return event;
+		}
+	}
+	return nullptr;
+}
+
 namespace {
 
 double milliseconds_since(std::chrono::steady_clock::time_point const Start)
@@ -2491,7 +2520,7 @@ void tell(written_file const &Written)
 document capture()
 {
 	gather_times().clear();
-	auto const gather = [](std::string_view const Part, document &Document, void (*Capture)(document &)) {
+	auto const gather = [](std::string_view const Part, document &Document, auto const &Capture) {
 		auto const start{std::chrono::steady_clock::now()};
 		Capture(Document);
 		gather_times().emplace_back(Part, milliseconds_since(start));
@@ -2802,8 +2831,12 @@ void request(command_line const &Requests)
 	std::ranges::stable_sort(schedule.requests.saves, {}, &command_line::save_request::time);
 	schedule.written = 0;
 	schedule.pending.reset();
+	schedule.camera.reset();
 	if (false == Requests.load.empty())
+	{
 		schedule.pending = load(Requests.load);
+		schedule.camera = read_free_camera(*schedule.pending);
+	}
 }
 
 // the snapshot to load, if it's to be used
@@ -3006,6 +3039,12 @@ std::string requested_player_vehicle()
 	return players.empty() ? std::string{} : players.front()->name;
 }
 
+free_camera start_camera()
+{
+	auto const &kept{requested().camera};
+	return kept.has_value() && accepted_pending() != nullptr ? *kept : free_camera{Global.FreeCameraInit[0], Global.FreeCameraInitAngle[0]};
+}
+
 bool requested_whole_logic()
 {
 	auto const *pending{accepted_pending()};
@@ -3028,6 +3067,69 @@ std::vector<std::vector<std::uint64_t>> requested_region_groups()
 	return std::move(*groups);
 }
 
+namespace
+{
+
+// loads the snapshot asked for, read ahead. returns: whether the simulation goes on from it
+bool load_pending(schedule &Schedule)
+{
+	auto const document{std::move(*Schedule.pending)};
+	Schedule.pending.reset();
+	for (auto const &problem : document.problems)
+		ErrorLog(std::format("snapshot: \"{}\": {}", Schedule.requests.load, problem));
+	for (auto const &warning : document.warnings)
+		WriteLog(std::format("snapshot: \"{}\": {}", Schedule.requests.load, warning));
+	// a damaged file would put back part of the world, and leave the rest as the scenery makes it
+	apply_summary summary;
+	if (accepted(document, Schedule.requests.force))
+	{
+		if (false == document.problems.empty())
+			ErrorLog(std::format("snapshot: \"{}\" is loaded as far as it could be read, --load-snapshot-force says so", Schedule.requests.load));
+		summary = apply(document, Schedule.requests.force);
+	}
+	else
+	{
+		summary.refused = true;
+		summary.notes.emplace_back(std::format("\"{}\" isn't loaded, for the reasons above (--load-snapshot-force loads what can be read of it)", Schedule.requests.load));
+	}
+	for (auto const &note : summary.notes)
+		ErrorLog(std::format("snapshot: {}", note));
+	for (auto const &remark : summary.remarks)
+		WriteLog(std::format("snapshot: {}", remark));
+	auto const loaded{false == summary.refused};
+	if (loaded && summary.changed && Schedule.player)
+	{
+		Schedule.changed = true;
+		Global.iPause |= player_pause;
+	}
+	if (false == loaded && Schedule.player)
+	{
+		Schedule.refused = true;
+		Global.iPause |= player_pause;
+	}
+	if (false == loaded && Global.test.enabled)
+	{
+		// a test run from a snapshot is no test without it
+		test().finish(test_result::error, "the snapshot to load is damaged, missing or of another scenery");
+	}
+	if (loaded)
+	{
+		// the simulation goes on, it doesn't start: with nobody to wait for in a cab the drivers and the scenery
+		// take the first frame as any other, the way they took it in the run the snapshot comes from
+		if (Global.local_start_vehicle == "ghostview")
+		{
+			start_ready();
+			if (auto const &camera{Schedule.camera}; camera.has_value())
+				WriteLog(std::format("snapshot: the free camera is where it was, at {:.1f} {:.1f} {:.1f}", camera->position.x, camera->position.y, camera->position.z));
+		}
+		WriteLog(std::format("snapshot: \"{}\" loaded, the simulation goes on from {:.2f} s: {} entries put in place, {} left out", Schedule.requests.load,
+		                     Timer::GetTime(), summary.entries, summary.skipped));
+	}
+	return loaded;
+}
+
+} // namespace
+
 void start()
 {
 	auto &schedule{requested()};
@@ -3036,56 +3138,7 @@ void start()
 	awaited_player().reset();
 	ai_driven().clear();
 	if (schedule.pending.has_value())
-	{
-		auto const document{std::move(*schedule.pending)};
-		schedule.pending.reset();
-		for (auto const &problem : document.problems)
-			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, problem));
-		for (auto const &warning : document.warnings)
-			WriteLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, warning));
-		// a damaged file would put back part of the world, and leave the rest as the scenery makes it
-		apply_summary summary;
-		if (accepted(document, schedule.requests.force))
-		{
-			if (false == document.problems.empty())
-				ErrorLog(std::format("snapshot: \"{}\" is loaded as far as it could be read, --load-snapshot-force says so", schedule.requests.load));
-			summary = apply(document, schedule.requests.force);
-		}
-		else
-		{
-			summary.refused = true;
-			summary.notes.emplace_back(std::format("\"{}\" isn't loaded, for the reasons above (--load-snapshot-force loads what can be read of it)", schedule.requests.load));
-		}
-		for (auto const &note : summary.notes)
-			ErrorLog(std::format("snapshot: {}", note));
-		for (auto const &remark : summary.remarks)
-			WriteLog(std::format("snapshot: {}", remark));
-		loaded = (false == summary.refused);
-		if (loaded && summary.changed && schedule.player)
-		{
-			schedule.changed = true;
-			Global.iPause |= player_pause;
-		}
-		if (false == loaded && schedule.player)
-		{
-			schedule.refused = true;
-			Global.iPause |= player_pause;
-		}
-		if (false == loaded && Global.test.enabled)
-		{
-			// a test run from a snapshot is no test without it
-			test().finish(test_result::error, "the snapshot to load is damaged, missing or of another scenery");
-		}
-		if (loaded)
-		{
-			// the simulation goes on, it doesn't start: with nobody to wait for in a cab the drivers and the scenery
-			// take the first frame as any other, the way they took it in the run the snapshot comes from
-			if (Global.local_start_vehicle == "ghostview")
-				start_ready();
-			WriteLog(std::format("snapshot: \"{}\" loaded, the simulation goes on from {:.2f} s: {} entries put in place, {} left out", schedule.requests.load,
-			                     Timer::GetTime(), summary.entries, summary.skipped));
-		}
-	}
+		loaded = load_pending(schedule);
 	// a snapshot asked for at the very time the simulation starts from
 	update();
 	if (loaded && Timer::GetDeltaTime() == 0.0)

@@ -84,12 +84,28 @@ class weather_state
 	// the volume of Slices slices it makes
 	glm::vec3 fog_jitter(bool const Temporal) const;
 	static glm::vec4 fog_slicing(int const Slices, glm::vec3 const &Jitter);
-	// the clouds of the main view and the fog volume were made in this frame
-	void clouds_made()
+	// the clouds of the main view and the fog volume (of Grid cells) were made in this frame, with the camera View, which the next
+	// frame blends them from
+	void clouds_made(view_state const &View);
+	void fog_made(view_state const &View, glm::ivec3 const &Grid);
+	// there's nothing of them to blend with in the next frame
+	void forget_clouds()
 	{
-		m_clouds.view_valid = true;
+		m_previous_clouds.valid = false;
 	}
-	void fog_made(glm::vec4 const &Slicing, glm::ivec3 const &Grid);
+	void forget_fog()
+	{
+		m_previous_fog.valid = false;
+	}
+	// the cameras of the clouds and of the fog volume of the previous frame
+	view_state const &previous_clouds() const
+	{
+		return m_previous_clouds;
+	}
+	view_state const &previous_fog() const
+	{
+		return m_previous_fog;
+	}
 	// the fog of a pass: the volume of the main view (made in the same frame), or along the ray. Size: the target of the pass
 	void setup_pass(bool const Volume, glm::ivec2 const &Size);
 
@@ -100,6 +116,12 @@ class weather_state
 		m_weather.snow_wake_origin = Origin;
 		m_weather.snow_wake_params = Params;
 		m_weather.snow_wake_clear = Clear;
+	}
+	// whether the surface of the drifts is drawn (gfx::SnowDrifts::Drawn()), for the grass it buries. to be set before the block
+	// of the frame is uploaded
+	void snow_surface(bool const Drawn)
+	{
+		m_weather.sky_model.y = Drawn ? 1.f : 0.f;
 	}
 
 	gl::weather_ubs const &block() const
@@ -155,10 +177,6 @@ class weather_state
 	// controls of the debug window, Volumeavailable: the renderer has the fog volume
 	void draw_debug_ui();
 
-	// the cameras of the clouds and of the fog volume of the previous frame
-	view_state previous_clouds;
-	view_state previous_fog;
-
 	// the place of the camera the weather is worked out at, in the local axes of the body (weather_rotation()): the camera itself on
 	// the plane. on a curved body no map of the body keeps the distances everywhere, so the place goes with the camera instead:
 	// follow() adds the steps it made, turned into the local axes, and takes its height above the ellipsoid as the height; place()
@@ -199,6 +217,8 @@ class weather_state
 		float detail_scale{1.f};
 	};
 
+	view_state m_previous_clouds;
+	view_state m_previous_fog;
 	camera_place m_camera;
 	gl::weather_ubs m_weather{};
 	bool m_horizon_on_gpu{false};

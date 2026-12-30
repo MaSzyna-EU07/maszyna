@@ -398,6 +398,7 @@ TEST_CASE("a stored file edited as a script keeps records, and no new text goes 
 }
 
 TEST_CASE("a map is shown with its long lists folded and its tracks point by point, and given back as it was") {
+	world_source_checks::Register();
 	std::string const triangle{"node -1 0 none triangles grass 0 0 0 0 1 0 0 0 end 1 0 0 0 1 0 1 0 end 1 0 1 0 1 0 1 1 endtri\n"};
 	std::string const track{"node -1 0 t1 track normal 100 1.435 0.15 25 20 0 flat vis rail 4 bed 0.2 2.75 2.5 1 0 2 0 0 0 0 0 0 0 3 0 4 0 0 event2 e endtrack\n"};
 	std::string const span{"node -1 0 none traction sec 3500 4500 0.01 Cu 3 1 1 5 2 3 5 4 1 7 2 3 7 4 -0.4 4 3 0.04 vis endtraction\n"};

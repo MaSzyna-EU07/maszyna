@@ -121,6 +121,17 @@ TController const *autopilot_driver() {
     return vehicle != nullptr ? vehicle->Mechanik : nullptr;
 }
 
+// the text with single percent signs: the formats of the grade and the ED brake have theirs escaped twice, as do their translations
+// in the game data, and the panel writes its lines as they are
+std::string single_percents( std::string Text ) {
+    auto at { Text.find( "%%" ) };
+    while( at != std::string::npos ) {
+        Text.erase( at, 1 );
+        at = Text.find( "%%", at + 1 );
+    }
+    return Text;
+}
+
 // the assignment of the driver, folded under its header
 void render_assignment( TController const &Owner ) {
     auto const assignmentheader { STR("Assignment") };
@@ -214,7 +225,7 @@ drivingaid_panel::update() {
                 m_buffer.data(), m_buffer.size(),
                 STR_C(" ED brake: %d%%%%"),
                 *readout.ed_percent );
-            expandedtext.insert( 0, m_buffer.data() );
+            expandedtext.insert( 0, single_percents( m_buffer.data() ) );
         }
         if( readout.show_local_brake ) {
             std::snprintf(
@@ -263,7 +274,7 @@ drivingaid_panel::speed_details( TDynamicObject const &Vehicle, TController cons
             m_buffer.data(), m_buffer.size(),
 		    STR_C(" Grade: %.1f%%%%"),
             grade );
-        gradetext = m_buffer.data();
+        gradetext = single_percents( m_buffer.data() );
     }
     // next speed limit
     auto const speedlimit { static_cast<int>( Owner.VelDesired ) };
@@ -1853,7 +1864,7 @@ void
 debug_panel::update_section_scenario( std::vector<text_line> &Output ) const {
 
     // the vehicles with the physics on, by the count of vehicle_table::update(), which the debug text of the renderer shows too
-    auto const &counts { Timer::subsystem.vehicleslast };
+    auto const &counts { Timer::subsystem.watch_vehicles() };
     std::string textline { std::format(
         "vehicles: {:.2f} msec (AI: {:.2f} msec) events: {:.2f} msec update total: {:.2f} msec\nvehicles active: {} of {} enabled",
         Timer::subsystem.sim_dynamics.average(), Timer::subsystem.vehicles_ai.average(), Timer::subsystem.sim_events.average(),
@@ -2355,7 +2366,10 @@ debug_panel::render_section_settings() const {
     // screen space reflections
     {
         std::array ssrlevels{ "off", "low", "medium", "high" };
+        // left out by gfx.shading simple
+        ImGui::BeginDisabled( Global.gfxSimpleShading );
         ImGui::SliderInt( ( std::string( ssrlevels[ std::clamp( Global.gfx_ssr, 0, 3 ) ] ) + "###screenreflections" ).c_str(), &Global.gfx_ssr, 0, 3, "Reflections" );
+        ImGui::EndDisabled();
     }
     ImGui::SliderInt( std::format( "{}###shadowrankcutoff", Global.gfx_shadow_rank_cutoff ).c_str(), &Global.gfx_shadow_rank_cutoff, 1, 3, "Shadow ranks" );
     if( ImGui::SliderFloat( ( to_string( std::abs( Global.gfx_shadow_angle_min ), 2 ) + "###shadowanglecutoff" ).c_str(), &Global.gfx_shadow_angle_min, -1.0, -0.2f, "Shadow angle cutoff" ) ) {

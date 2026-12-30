@@ -465,7 +465,7 @@ bool vulkan14_renderer::makeSceneLayout(context &ctx, std::string &Reason)
 	VkPushConstantRange const graphicsconstants{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, PUSH_CONSTANTS_SIZE};
 	// the ray traced reflections: the scenery around the camera, set RT_SET of the scene, which the shaders of the scene read when they
 	// were made with REFLECTION_RAYS (vk14::binding_preamble())
-	std::vector scenesets{scene.pass_layout, scene.material_set.layout};
+	std::vector scenesets{scene.pass_layout, scene.material_set.layout()};
 	if (ctx.device.raytracing_enabled())
 	{
 		scene.raytracing = std::make_unique<vk14::ray_tracing>();
@@ -504,7 +504,7 @@ bool vulkan14_renderer::makePostLayout(context &ctx, std::string &Reason)
 		Reason = "no layout of the post-processing";
 		return false;
 	}
-	scene.post_layout = vk14::make_pipeline_layout(device, std::array{scene.post_set.layout}, std::array{graphicsconstants}, "post-processing");
+	scene.post_layout = vk14::make_pipeline_layout(device, std::array{scene.post_set.layout()}, std::array{graphicsconstants}, "post-processing");
 	if ((scene.post_layout == VK_NULL_HANDLE) || (false == scene.post_set.create_template(device, scene.post_layout, "post-processing images")))
 	{
 		Reason = "no layout of the pipelines of the post-processing";
@@ -530,7 +530,7 @@ bool vulkan14_renderer::makeClusterLayout(context &ctx, std::string &Reason)
 		return false;
 	}
 	VkPushConstantRange const computeconstants{VK_SHADER_STAGE_COMPUTE_BIT, 0, PUSH_CONSTANTS_SIZE};
-	scene.cluster_layout = vk14::make_pipeline_layout(device, std::array{scene.cluster_set.layout}, std::array{computeconstants}, "light clusters");
+	scene.cluster_layout = vk14::make_pipeline_layout(device, std::array{scene.cluster_set.layout()}, std::array{computeconstants}, "light clusters");
 	if ((scene.cluster_layout == VK_NULL_HANDLE) || (false == scene.cluster_set.create_template(device, scene.cluster_layout, "cluster buffers")))
 	{
 		Reason = "no layout of the compute passes of the light clusters";
@@ -613,7 +613,7 @@ bool vulkan14_renderer::makeSunShadowMaps(context &ctx, std::string &Reason)
 	{
 		scene.shadow_size = static_cast<std::uint32_t>(std::clamp(Global.shadowtune.map_size, 64u, ctx.device.caps().limits.maxImageDimension2D));
 		desc.extent = {scene.shadow_size, scene.shadow_size, 1};
-		desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+		desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 		if (false == makeImage(ctx.memory, scene.shadow_map, desc, "shadow map", Reason))
 		{
 			return false;
@@ -621,6 +621,20 @@ bool vulkan14_renderer::makeSunShadowMaps(context &ctx, std::string &Reason)
 		for (std::uint32_t layer = 0; layer < gl::MAX_CASCADES; ++layer)
 		{
 			scene.shadow_layers.push_back(layer_view(device, *scene.shadow_map, layer, std::format("shadow cascade {}", layer)));
+		}
+		if (gfx::SunCascades::InParts(1))
+		{
+			// all but the nearest one
+			desc.layers = gl::MAX_CASCADES - 1;
+			desc.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+			if (false == makeImage(ctx.memory, scene.shadow_scenery, desc, "shadow map of the scenery", Reason))
+			{
+				return false;
+			}
+			for (std::uint32_t layer = 0; layer < desc.layers; ++layer)
+			{
+				scene.shadow_scenery_layers.push_back(layer_view(device, *scene.shadow_scenery, layer, std::format("shadow cascade {}, scenery", layer + 1)));
+			}
 		}
 		vk14::log_info(std::format("shadow map {}p", scene.shadow_size));
 	}
@@ -1235,14 +1249,17 @@ void vulkan14_renderer::destroy_scene()
 		vkDestroyQueryPool(device, pool, nullptr);
 	}
 	scene.occlusion_pools.clear();
-	for (auto *view : scene.shadow_layers)
+	for (auto *views : {&scene.shadow_layers, &scene.shadow_scenery_layers})
 	{
-		if (view != VK_NULL_HANDLE)
+		for (auto *view : *views)
 		{
-			vkDestroyImageView(device, view, nullptr);
+			if (view != VK_NULL_HANDLE)
+			{
+				vkDestroyImageView(device, view, nullptr);
+			}
 		}
+		views->clear();
 	}
-	scene.shadow_layers.clear();
 	for (auto &view : scene.env_faces)
 	{
 		if (view != VK_NULL_HANDLE)
@@ -1279,6 +1296,7 @@ void vulkan14_renderer::destroy_scene()
 	scene.white.reset();
 	scene.shadow_empty.reset();
 	scene.shadow_map.reset();
+	scene.shadow_scenery.reset();
 	scene.env_empty.reset();
 	scene.env_map.reset();
 	scene.env_depth.reset();
@@ -1362,7 +1380,7 @@ void vulkan14_renderer::update_pass_sets()
 }
 
 // the bindings of the pass sets, or of those of a culling: the same but for the instance buffer, its output
-void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
+void vulkan14_renderer::write_pass_sets(vk14::instance_cull const *Cull)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -1370,7 +1388,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 	auto const count{static_cast<std::uint32_t>(vk14::pass_set_count)};
 	using namespace vk14::bindings;
 	auto const &pass_images{scene.pass_images};
-	auto const *sets{Cull != nullptr ? Cull->sets.data() : scene.pass_sets.data()};
+	auto const *sets{Cull != nullptr ? Cull->pass_sets().data() : scene.pass_sets.data()};
 	VkDescriptorBufferInfo const sceneblock{ctx.ring.handle(), 0, sizeof(gl::scene_ubs)};
 	VkDescriptorBufferInfo const draws{scene.draws.ring.handle(), 0, scene.draws.window};
 	VkDescriptorBufferInfo const instances{Cull != nullptr ? VkDescriptorBufferInfo{Cull->output_buffer(), 0, Cull->output_size()} : VkDescriptorBufferInfo{scene.instances.ring.handle(), 0, scene.instances.window}};
@@ -1467,7 +1485,7 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 	update_pass_sets();
 	if (auto const stale = [&]() {
 			std::scoped_lock lock(ctx.passsets_mutex);
-			return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
+			return Cull->pass_sets_stale(scene.pass_generation);
 		};
 		stale())
 	{
@@ -1475,21 +1493,22 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 		gfx::walk_sync::change change{m_main != nullptr};
 		std::scoped_lock lock(ctx.passsets_mutex);
 		auto const device{ctx.device.handle()};
-		if (Cull->set_pool != VK_NULL_HANDLE)
+		if (Cull->pass_pool() != VK_NULL_HANDLE)
 		{
-			ctx.deletions.push(ctx.uploads.current_value(), [device, pool = Cull->set_pool]() { vkDestroyDescriptorPool(device, pool, nullptr); });
+			ctx.deletions.push(ctx.uploads.current_value(), [device, pool = Cull->pass_pool()]() { vkDestroyDescriptorPool(device, pool, nullptr); });
 		}
-		Cull->set_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), Cull->sets.data());
-		if (Cull->set_pool == VK_NULL_HANDLE)
+		auto sets{Cull->pass_sets()};
+		auto const setpool{make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), sets.data())};
+		Cull->take_pass_sets(setpool, sets);
+		if (setpool == VK_NULL_HANDLE)
 		{
 			draw.cull_sets = nullptr;
 			return;
 		}
 		write_pass_sets(Cull);
-		Cull->sets_generation = scene.pass_generation;
-		Cull->sets_output = Cull->output_buffer();
+		Cull->pass_sets_written(scene.pass_generation);
 	}
-	draw.cull_sets = Cull->sets.data();
+	draw.cull_sets = Cull->pass_sets().data();
 	draw.set_dirty = true;
 }
 
@@ -2801,7 +2820,7 @@ vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const>
 	desc.samples = Targets.samples;
 	desc.view_mask = Targets.view_mask;
 	auto const settings{State.settings};
-	desc.specialization = {settings & 1u, (settings >> 1) & 1u, (settings >> 2) & 1u, (settings >> 3) & 1u, (settings >> 4) & 1u, (settings >> 5) & 1u};
+	desc.specialization = {settings & 1u, (settings >> 1) & 1u, (settings >> 2) & 1u, (settings >> 3) & 1u, (settings >> 4) & 1u, (settings >> 5) & 1u, (settings >> 6) & 1u};
 	desc.name = Name;
 	if (gfx::IsGuardedFragment(Fragment->name))
 		desc.guard = vk14::PipelineGuard::driverCrash;
@@ -2877,7 +2896,7 @@ bool pipeline_record_valid(vk14::scene_pipeline_record const &Record, std::uint3
 	};
 	return (Vertices <= static_cast<std::uint32_t>(vk14::vertex_kind::scene_compact)) && (Topology <= static_cast<std::uint32_t>(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)) &&
 	       (Record.blending <= static_cast<std::uint32_t>(vk14::blend_mode::no_colour)) && format(Record.colour[0]) && format(Record.colour[1]) && format(Record.depth) &&
-	       std::has_single_bit(Record.samples) && (Record.samples <= 8) && (Record.view_mask <= 0x3fu) && (Record.settings < 64u);
+	       std::has_single_bit(Record.samples) && (Record.samples <= 8) && (Record.view_mask <= 0x3fu) && (Record.settings < 128u);
 }
 
 // the number of pipelines the list keeps; the oldest go
@@ -2962,7 +2981,8 @@ namespace
 std::uint32_t scene_pipeline_settings(vk14::target_formats const &Targets)
 {
 	auto const motion{Targets.colours > 1};
-	return (Global.gfx_shadergamma ? 1u : 0u) | (Global.gfx_shadowmap_enabled ? 2u : 0u) | (Global.gfx_envmap_enabled ? 4u : 0u) | (motion ? 8u : 0u) | 16u | (Global.gfx_extraeffects ? 32u : 0u);
+	return (Global.gfx_shadergamma ? 1u : 0u) | (Global.gfx_shadowmap_enabled ? 2u : 0u) | (Global.gfx_envmap_enabled ? 4u : 0u) | (motion ? 8u : 0u) | 16u | (Global.gfx_extraeffects ? 32u : 0u) |
+	       (Global.gfxSimpleShading ? 64u : 0u);
 }
 
 // the key a pipeline of a program is kept by in the map of the program (vk14::scene_program::pipelines)

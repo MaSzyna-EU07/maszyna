@@ -206,7 +206,7 @@ kinematicTrainForces( std::span<TDynamicObject *const> const Train ) {
         // the force of the grade along the axis of the vehicle, as its physics has it (TTrackShape::dHtrack), turned to its way
         auto const way { physics.V() == 0.0 ? 0.0 : std::copysign( 1.0, physics.V() ) };
         // against the vertical at the vehicle: -front.y on the plane, as always; on a curved body the y of the world isn't up
-        gravity += physics.TotalMass() * ::g * world_geometry::track_gradient( world_geometry::current_body(), vehicle->VectorFront(), vehicle->GetPosition() ) * way;
+        gravity += physics.WeighedMass() * ::g * world_geometry::track_gradient( world_geometry::current_body(), vehicle->VectorFront(), vehicle->GetPosition() ) * way;
         braking += physics.BrakeForceR( 1.0, physics.Vel );
     }
     if( mass <= 0.0 ) {
@@ -233,6 +233,18 @@ bool
 leftAlone( std::vector<std::uint8_t> const &Coarse, std::size_t const Index ) {
 
     return ( Index < Coarse.size() ) && ( Coarse[ Index ] == kinematicIdle );
+}
+
+// one step of the physics of the vehicle: of its forces, or else of its movement
+void
+make_step( TDynamicObject &Vehicle, bool const Forces, double const Deltatime ) {
+
+    if( Forces ) {
+        Vehicle.UpdateForce( Deltatime );
+    }
+    else {
+        Vehicle.FastUpdate( Deltatime );
+    }
 }
 
 // whether the vehicle can be in a consist going kinematically: a rail vehicle on the track, nobody in it, out of the physical
@@ -368,16 +380,34 @@ kinematicBrakesSettled( std::vector<TDynamicObject *> const &Train ) {
         return std::abs( Vehicle->physics->brakes.cylinderPressureRate ) <= 0.05; } );
 }
 
-// whether the consist of the driver can go kinematically by its speed: running with its brakes released (KinematicBrakesReleased()),
-// or waiting long enough. Standing: how long it has waited by its forces [s], negative if it doesn't. Steady: waiting kinematically,
+// how long the consist has had no voltage at its raised pantographs [s]: any vehicle with it supplies the others.
+// 0 for a consist with none raised, see TDynamicObject::KinematicDeadTime()
+double
+kinematicDeadTime( std::span<TDynamicObject *const> const Train ) {
+
+    std::optional<double> shortest;
+    for( auto const *vehicle : Train ) {
+        if( auto const deadtime { vehicle->KinematicDeadTime() }; deadtime.has_value() ) {
+            shortest = std::min( *deadtime, shortest.value_or( *deadtime ) );
+        }
+    }
+    return shortest.value_or( 0.0 );
+}
+
+// whether the consist of the driver can go kinematically by its speed: running with power (KinematicPowered()) and its brakes
+// released (KinematicBrakesReleased()), or waiting long enough. Standing: how long it has waited by its forces [s], negative if it
+// doesn't. Deadtime: how long it has had no voltage [s] (kinematicDeadTime()). Steady: waiting kinematically,
 // its driver hasn't touched the brakes since (the kinematic step keeps them as they are); about to, its brakes are settled
 bool
-kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady ) {
+kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady, double const Deadtime ) {
 
     if( Active && Waiting ) {
         return Steady && kinematicWaiting( Driver, Occupied );
     }
     if( Occupied.Vel > ( Active ? 0.0 : kinematicEntrySpeed ) ) {
+        if( false == KinematicPowered( Driver.EngineActive(), Deadtime ) ) {
+            return false;
+        }
         if( ( false == Active ) && ( false == KinematicBrakesReleased( Driver.BrakesReleaseLevel(), Steady ) ) ) {
             return false;
         }
@@ -733,7 +763,7 @@ vehicle_table::decideKinematicConsist( TDynamicObject &Head, TController const &
     auto const eligible {
         Enabled
         && ( late
-          || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady )
+          || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady, kinematicDeadTime( train ) )
             && false == std::ranges::any_of( Observers, inreach ) ) )
         && kinematicTrainFree( Head, train, standing, late, changed ) };
     decision.eligible = eligible;
@@ -890,6 +920,17 @@ vehicle_table::take_all_facts( std::vector<std::uint8_t> const &Coarse ) {
         } } );
 }
 
+namespace {
+
+// the vehicle exchanges its load or may begin to in the next step: it can load the model of it then, which only the main thread does
+bool
+exchangesLoad( TDynamicObject const &Vehicle ) {
+
+    return Vehicle.physics->may_change_load() || ( Vehicle.LoadExchangeTime() > 0.f );
+}
+
+} // namespace
+
 // the facts of the vehicle at Index in the table (vehicle_facts), once the places of all of them (m_tableindex) are set
 void
 vehicle_table::take_facts( std::size_t const Index ) {
@@ -899,7 +940,7 @@ vehicle_table::take_facts( std::size_t const Index ) {
     auto const *physics { vehicle->physics };
     auto &fact { m_facts[ Index ] };
     fact.active = physics->PhysicActivation() || vehicle->MechInside;
-    fact.loading = ( physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f );
+    fact.loading = exchangesLoad( *vehicle );
     fact.stopnotice = Global.physics_parallelchecks && vehicle->bEnabled && vehicle->HasTrackEndNotice();
     for( auto const side : VehicleEnds ) {
         auto const *neighbour { physics->Neighbours[ side ].vehicle };
@@ -937,6 +978,12 @@ vehicle_table::updateTrackEnds( std::vector<std::uint8_t> const &Coarse ) {
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
         if( looks( index ) ) {
             m_items[ index ]->update_track_ends();
+        }
+    }
+    // an event run at once can have sent a command of the load to any vehicle, after the facts were taken
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( looks( index ) ) {
+            m_facts[ index ].loading = exchangesLoad( *m_items[ index ] );
         }
     }
 }
@@ -1047,7 +1094,9 @@ vehicle_table::update_tractions( std::vector<std::uint8_t> const &Coarse ) {
         if( false == vehicle->bEnabled ) { continue; }
         // Ra: zmienić warunek na sprawdzanie pantografów w jednej zmiennej: czy pantografy i czy podniesione
         if( kinematic( Coarse, index ) ) {
-            // physics.lod: only the neighbours, which the tick of the consist looks at (update_neighbours_and_facts())
+            // physics.lod: only the neighbours, which the tick of the consist looks at (update_neighbours_and_facts()), and whether
+            // the wires have a voltage
+            vehicle->WatchKinematicSupply();
             continue;
         }
         if( vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
@@ -1089,20 +1138,20 @@ vehicle_table::update_steps_in_order( update_frame const &Frame ) {
             set_thread_lazy_random_engine( &engines[ Index ] );
         } };
     auto mark { Frame.counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
-    auto const makestep = [ & ]( auto const Step ) {
+    auto const makestep = [ & ]( bool const Forces ) {
         std::size_t index { 0 };
         for( auto *vehicle : m_items ) {
             if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
             if( ( index >= Frame.coarse.size() ) || ( Frame.coarse[ index ] == 0 ) ) {
                 draws( index );
-                ( vehicle->*Step )( Frame.deltatime );
+                make_step( *vehicle, Forces, Frame.deltatime );
             }
             Frame.lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
         } };
     // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
     for( int iteration = 0; iteration < Frame.iterations - 1; ++iteration ) {
-        makestep( &TDynamicObject::UpdateForce );
-        makestep( &TDynamicObject::FastUpdate );
+        makestep( true );
+        makestep( false );
         update_brake_pipes( Frame.deltatime, Frame.coarse );
     }
     {
@@ -1199,8 +1248,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         && Global.network_servers.empty()
         && ( false == Global.network_client.has_value() ) };
     // the counts and the times by kind are for the debug panel only, which the test mode doesn't show: there the loop is
-    // gone through only for the coarse steps, and the vehicles aren't timed
-    auto const counted { false == Global.test.enabled };
+    // gone through only for the coarse steps, and the vehicles aren't timed. nor are they while the panel isn't shown
+    auto const counted { false == Global.test.enabled && Timer::subsystem.vehicleswatched > 0 };
     indexNewVehicles();
     update_frame const frame { Deltatime, totaltime, Iterationcount, kinds, coarse, counted };
     if( counted || roadlod ) {
@@ -1252,10 +1301,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     updateRoadContacts( totaltime );
 
     Timer::subsystem.vehicles_update.start();
-    // physics.parallelupdate: not in an update with consists going kinematically (physics.lod), whose vehicles the stages don't
-    // know: that update goes one vehicle after another
-    if( auto const kinematics { std::ranges::any_of( coarse, []( std::uint8_t const Mark ) { return Mark >= kinematicTick; } ) };
-        Global.physics_parallelupdate && ( false == network ) && ( false == kinematics ) ) {
+    if( Global.physics_parallelupdate && ( false == network ) ) {
         update_staged( Deltatime, totaltime, coarse, counted );
         for( std::size_t index = 0; index < m_updatetimes.size(); ++index ) {
             Timer::subsystem.vehicles_update_kind[ kinds[ index ] ].add( m_updatetimes[ index ] );
@@ -1516,11 +1562,8 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
         auto const reach { std::hypot( print.half_length, print.half_width ) };
         for( std::size_t otherplace = 0; otherplace < m_items.size(); ++otherplace ) {
             auto *other { m_items[ otherplace ] };
-            if( otherplace == place || false == other->bEnabled ) {
-                continue;
-            }
             // each pair of two off the track once
-            if( otherplace < place && other->physics->OffTrack.active() ) {
+            if( otherplace == place || false == other->bEnabled || ( otherplace < place && other->physics->OffTrack.active() ) ) {
                 continue;
             }
             // the bounding circles first
@@ -2135,7 +2178,9 @@ vehicle_table::make_groups( std::vector<std::uint8_t> const &Coarse ) {
 // vehicle and the ones coupled with it or next to it only, goes by the groups of make_groups() on the threads of worker_pool, each
 // group in one thread, its vehicles in their order. the drivers see the vehicles as the frame before left them, and the movement
 // comes after all of them acted: so the results differ from those of one Update() after another, but not with the number of the
-// threads. Coarse: as in update(). Timed: the time of each vehicle in all the stages is kept in m_updatetimes, for the debug panel
+// threads. the vehicles going kinematically (physics.lod) have no movement of the physics: those with their tick make the whole of it
+// in the stage after the movement, where the axles of the others move as well, and the rest are left alone. Coarse: as in update().
+// Timed: the time of each vehicle in all the stages is kept in m_updatetimes, for the debug panel
 void
 vehicle_table::update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse, bool const Timed ) {
 
@@ -2153,9 +2198,13 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
         set_thread_lazy_random_engine( &engine ); };
 
     if( Totaltime != 0.0 ) {
-        take_track_shapes_ahead();
+        take_track_shapes_ahead( Coarse );
     }
     for( std::size_t index = 0; index < itemcount; ++index ) {
+        if( kinematic( Coarse, index ) ) {
+            m_stages[ index ] = TDynamicObject::UpdateStage::finished;
+            continue;
+        }
         owndraws( *m_items[ index ], 2 );
         timed( update_time( index ), [ this, index, Totaltime ]() {
             m_stages[ index ] = m_items[ index ]->UpdateBeforeMovement( Totaltime ); } );
@@ -2168,11 +2217,19 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
     m_brakepipes.clear();
     m_placed.clear();
     for( std::size_t index = 0; index < itemcount; ++index ) {
+        if( leftAlone( Coarse, index ) ) { continue; }
         auto *vehicle { m_items[ index ] };
         owndraws( *vehicle, 4 );
-        // Ra 2015-01: tylko tu przelicza sieć trakcyjną
-        timed( update_time( index ), [ this, vehicle, index, &Coarse, Deltatime, Totaltime ]() {
-            vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] ); } );
+        if( kinematic( Coarse, index ) ) {
+            timed( update_time( index ), [ vehicle ]() {
+                vehicle->UpdateKinematic( vehicle->kinematic.time ); } );
+            m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
+        }
+        else {
+            // Ra 2015-01: tylko tu przelicza sieć trakcyjną
+            timed( update_time( index ), [ this, vehicle, index, &Coarse, Deltatime, Totaltime ]() {
+                vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] ); } );
+        }
         collect_brake_pipes( vehicle );
         m_positions[ index ] = vehicle->GetPosition();
     }
@@ -2183,9 +2240,9 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
 // worker_pool, the vehicles in runs of TRACK_SHAPES_PER_JOB (TDynamicObject::TakeTrackShapeAhead()). they read the vehicles' own
 // axles and the tracks and write only what each vehicle keeps aside, so they can go in any order; the stage takes each where the tracks
 // didn't change since (TDynamicObject::updateTrackParameters()). not in a view of the thread (world_geometry::view_scope), which the
-// threads don't share
+// threads don't share. Coarse: as in update(), the vehicles going kinematically take none
 void
-vehicle_table::take_track_shapes_ahead() {
+vehicle_table::take_track_shapes_ahead( std::vector<std::uint8_t> const &Coarse ) {
 
     auto const itemcount { m_items.size() };
     std::size_t constexpr TRACK_SHAPES_PER_JOB { 16 };
@@ -2195,10 +2252,12 @@ vehicle_table::take_track_shapes_ahead() {
     if( threads < 2 || world_geometry::current_view() != nullptr ) {
         return;
     }
-    Workers().run( jobs, threads, [ this, itemcount ]( std::size_t const Job ) {
+    Workers().run( jobs, threads, [ this, itemcount, &Coarse ]( std::size_t const Job ) {
         auto const end { std::min( itemcount, ( Job + 1 ) * TRACK_SHAPES_PER_JOB ) };
         for( auto index { Job * TRACK_SHAPES_PER_JOB }; index < end; ++index ) {
-            m_items[ index ]->TakeTrackShapeAhead();
+            if( false == kinematic( Coarse, index ) ) {
+                m_items[ index ]->TakeTrackShapeAhead();
+            }
         } } );
 }
 

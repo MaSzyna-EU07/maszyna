@@ -82,7 +82,25 @@ class TerrainModelTool final : public editor_tool
 	void RestoreTerrain(std::span<TTrack *const> const Tracks);
 	// the tracks laid since the step of the history hidden in the ground, told over the 3d view with the way to fit the ground to them
 	void CheckBuried(std::vector<TTrack const *> const &Laid);
+	// a scenery begun from nothing, with no tracks nor terrain, has the terrain loaded in the background as the first track is laid,
+	// where it lies on the map, with no question in the way: a line of the panel of the laying tells it, with the button to go without
+	void StartOffer();
 	void AcceptOffer();
+	// the answer without terrain: the tracks lie on the plane, nothing of the terrain model is loaded by itself any more, under the
+	// tracks laid nor around the camera, in the scenery open; the settings stay as they are for the other sceneries
+	void DeclineOffer();
+	bool IsDeclined() const { return state.declined; }
+	void SetDeclined(bool const Declined)
+	{
+		state.declined = Declined;
+		state.accepted = false;
+	}
+	// the terrain of the download area made around the camera by itself: as the settings have it, unless the offer was taken or
+	// declined for this scenery
+	bool IsAreaOn() const;
+	// the real terrain is to be taken from the internet: the switch of the external data, and no answer without terrain in this scenery
+	bool IsWanted() const;
+	void SetWanted(bool const Wanted);
 	// the place picked in the terrain window: the terrain model and the orthophoto take it
 	void PlaceScenery(glm::dvec2 const &Point);
 	// the work under way: what's left of it and the button to stop it; Compact: one line, for the 3d view
@@ -90,7 +108,8 @@ class TerrainModelTool final : public editor_tool
 	// over the 3d view while the terrain panel isn't seen
 	void RenderBanner();
 	void RenderBuried();
-	void RenderPrompt();
+	// the line of the offer in the panel of the laying
+	void RenderOfferLine();
 	// the switch of the formations following the tracks, in the panel of the tracks
 	void RenderFollowSwitch();
 	// what's added to the heights of the model; fitted: they meet the tracks so
@@ -118,14 +137,57 @@ class TerrainModelTool final : public editor_tool
 	bool IsGrown() const { return state.grown; }
 	std::vector<heightmap::chunk_key> const &Pending() const { return state.pending; }
 	std::size_t MadeCount() const { return state.made; }
-	// the terrain is being offered to the new scenery, and the place picked for it
+	// the terrain is being offered to the new scenery
 	bool IsOffering() const { return state.prompt; }
-	void PickPlace(glm::dvec2 const &Point) { placeMap.pick(Point); }
+	bool IsOfferLoading() const { return state.offer_loading; }
+	bool IsGivenUp(heightmap::chunk_key const &Key) const { return state.given_up.contains(Key); }
+	// the self-test holds the terrain back till it lets go
+	void Hold(bool const Held) { state.held = Held; }
+	bool IsHeld() const { return state.held; }
+	// where the scenery lies: the place with the button to change it, or the map to pick it on
+	void RenderLocation();
+	// what the terrain is made of (application/editormodeterrainyears.cpp): the years the model can be had of, as the index of the
+	// sheets has them for the area, the one chosen for the scenery, and the one pointed at in the list, whose sheets are shown
+	struct YearsOfModel
+	{
+		editor_sheets::index index;
+		std::vector<glm::dvec2> area;
+		std::vector<editor_sheets::survey> surveys;
+		bool taken{true}; // what the index gave is in the surveys
+		std::string chosen; // empty: the model of the service
+		std::string scenery;
+		int pointed{-1};
+		double retry_at{0.0}; // the index which couldn't be read is asked for again
+	};
+	YearsOfModel const &Years() const { return years; }
+	void ChooseYear(std::string const &Name);
+	// the year in use: the one chosen, none without an area, for which there are no sheets to look for
+	std::string YearInUse() const;
+	void RenderYears();
+	void RenderYearState();
+	// how far the model of the download area got, and what holds it
+	editor_download::report Download() const;
+	// the terrain there is already made anew of the model chosen, the chunks changed by hand only when asked for
+	struct RemakeList
+	{
+		std::vector<heightmap::chunk_key> keys; // of the area, looked at a few a frame
+		std::size_t next{0};
+		std::vector<heightmap::chunk_key> plain; // as the model made them
+		std::vector<heightmap::chunk_key> by_hand; // changed since, or nobody knows
+		bool all{false};
+	};
+	RemakeList &Remake() { return remake; }
+	void BeginRemake();
+	void LookForRemake();
+	void StartRemake();
+	void RenderRemake();
+	// what the terrain under the camera is of; empty: there's none
+	std::string OriginText() const;
 	// the terrain grown around the track laid now, not waiting for its time
 	void GrowNow();
 	// the terrain of the download area: the chunks made, its squares asked for again, turned on or off for this run only
 	std::size_t AreaMade() const { return areaTerrain.made; }
-	void RetryArea() { nmt.prefetch(prefetched); }
+	void RetryArea() { nmt.prefetch_retry(); }
 	void SetAreaForRun(bool const On) { areaTerrain.run_only = On; }
 
   private:
@@ -146,6 +208,10 @@ class TerrainModelTool final : public editor_tool
 		char sheetfolder[512]{};
 		float correction{0.0f}; // m added to the heights of the sheets
 		bool grow{true}; // while a track is laid, the terrain is made around the cursor where there's none
+		// the answer Without terrain for the scenery open: nothing of the model is made around the camera by itself, whatever the
+		// settings, which stay as they were for the other sceneries
+		bool declined{false};
+		bool accepted{false}; // the terrain of the offer taken for this scenery, whatever the settings say
 		bool follow{true}; // a track with its formation edited takes it along, the formation led anew
 		bool grown{false}; // the chunks waiting were all asked for by growing: the formations aren't made anew after them
 		bool reshape{false}; // the formations of the tracks laid anew once the chunks waiting are made, as the tracks are put onto the terrain
@@ -153,6 +219,8 @@ class TerrainModelTool final : public editor_tool
 		double slope{1.5};
 		double reach{60.0};
 		std::vector<heightmap::chunk_key> pending; // chunks to make once their model is in
+		// the self-test holds the terrain back: the chunks waiting aren't made, the model isn't read for the ground, till it lets go
+		bool held{false};
 		// of the chunks waiting, those there already with flat ground, made without the model: the model fills their ground
 		std::set<heightmap::chunk_key> refill;
 		std::set<heightmap::chunk_key> given_up; // chunks the growing gave up, next to terrain not from the model: not asked for again
@@ -184,7 +252,8 @@ class TerrainModelTool final : public editor_tool
 		std::vector<glm::dvec3> anchors; // x, z of a place of the tracks, the formation there less the model
 		std::map<std::pair<int, int>, std::vector<std::size_t>> anchor_cells; // the anchors in squares of the plan
 		bool offered{false}; // the terrain was offered to the scenery begun without it
-		bool prompt{false}; // the offer is shown
+		bool prompt{false}; // the line of the offer is shown in the panel of the laying
+		bool offer_loading{false}; // and the terrain of the offer is being loaded
 		bool moving{false}; // the place being picked again
 		bool chosen{false}; // a place was clicked on the map or typed in this panel, not just the old one shown
 		char place[96]{}; // typed: degrees or PUWG 1992
@@ -208,6 +277,7 @@ class TerrainModelTool final : public editor_tool
 		std::size_t made{0};
 		std::size_t square_made{0}; // of them, in the square around the camera now
 		bool refit{false};     // chunks made since the photos were last laid onto the ground
+		bool passed_over{false}; // a chunk was left as its model didn't come in time: looked at again after a while
 		double waiting{-1.0};  // since when the next chunk waits for its model; -1: it doesn't
 		std::string held{"-"}; // what held it last, as logged; empty: nothing
 		double took{0.0};      // s the chunks of the square around the camera took, all and the longest
@@ -222,6 +292,7 @@ class TerrainModelTool final : public editor_tool
 	bool groundAhead(double const X, double const Z, double &Height) const;
 	void areaChunk(heightmap::chunk_key const &key, double const now);
 	void areaHeld(char const *Reason);
+	void areaDone(double const now);
 	void areaList(heightmap::chunk_key const &centre);
 	char const *areaReason() const;
 	// the terrain of the scenery made from the model around the camera within the download area, a chunk at a time while nothing
@@ -247,7 +318,7 @@ class TerrainModelTool final : public editor_tool
 	int makePending(std::vector<heightmap::chunk_key> &changed);
 	bool makePendingChunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed);
 	void markOver(std::vector<nmt_place> &result) const;
-	// a scenery begun from nothing, with no tracks nor terrain, is asked as the first track is laid whether it wants the terrain
+	// StartOffer() once, as the first track of such a scenery is laid
 	void offerTerrain();
 	// added to the height of the model at the place: the offset of the scenery, drawn to the tracks near them
 	double offsetAt(double const X, double const Z) const;
@@ -260,15 +331,35 @@ class TerrainModelTool final : public editor_tool
 	// doesn't follow the model (Foreign), as one made by hand
 	std::optional<double> terrainOffset(std::vector<glm::dvec2> const &Points, bool &Foreign) const;
 	void underAnchors();
-	void renderBand(bool const tracks, bool const busy);
-	void renderFormation(bool const tracks, bool const busy);
-	void renderLoad(bool const busy);
+	void renderBand(bool const busy);
+	void renderFormation(bool const busy);
 	void renderMessages(bool const busy);
 	// where the scenery lies: the map to click on, the place typed; true once it's placed
-	bool renderPlacePicker(bool const Moving, bool const Button);
+	bool renderPlacePicker(bool const Moving);
 	void renderPlaced(bool const busy);
-	void renderSettings(bool const tracks, bool const busy);
+	void changePlace();
+	void renderSettings(bool const busy);
 	void renderSheets();
+	// the name the settings of the scenery are kept under
+	static std::string sceneryName();
+	// what's picked in the list of the years: one of them, or the sheets of the folder
+	struct YearPick
+	{
+		std::string name;
+		bool folder{false};
+	};
+	// what's downloaded in the background as the settings and the area have it now, each frame
+	void updateDownload();
+	void updateYears();
+	void reloadArea();
+	void keepSheets();
+	void pickYear(YearPick const &Pick);
+	std::string yearLabel() const;
+	void renderYearRows(std::optional<YearPick> &Picked);
+	void renderYearsMissing();
+	void renderRemakeQuestion();
+	std::string originOf(heightmap::chunk_key const &Key) const;
+	bool isPlain(heightmap::chunk_data const &Chunk) const;
 
 	editor_services &services;
 	editor_terrain_host &terrain;
@@ -280,4 +371,6 @@ class TerrainModelTool final : public editor_tool
 	State state;
 	std::vector<glm::dvec2> prefetched; // the download area the terrain model was given
 	AreaTerrain areaTerrain;
+	YearsOfModel years;
+	RemakeList remake;
 };

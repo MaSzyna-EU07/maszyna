@@ -574,6 +574,44 @@ TEST_CASE("commands: don't pass a coupling without the control cable") {
 	CHECK_FALSE(consist.middle->Doors.step_enabled);
 }
 
+TEST_CASE("commands: a wagon tells that its load may change before the step which begins it") {
+	// vehicle_table::share_groups() goes by it: the model of the load, taken right after such a step, is loaded in the main thread only
+	vehicle wagon{definition::fiz("3wl_v2/3wl")};
+	CHECK_FALSE(wagon->may_change_load());
+
+	SUBCASE("through the whole of loading and unloading") {
+		wagon->PutCommand("Load=Coal", 2.0 * wagon->LoadSpeed, 0, wagon->Loc());
+		auto changes{0};
+		auto const exchange = [&wagon, &changes]() {
+			for (auto step{0}; step < 6000 && wagon->CommandIn.Command != VehicleCommand::none; ++step) {
+				auto const told{wagon->may_change_load()};
+				wagon.step();
+				if (wagon->TakeLoadTypeChange()) {
+					++changes;
+					CHECK(told);
+				}
+			}
+			CHECK(wagon->CommandIn.Command == VehicleCommand::none);
+			// done, but the vehicle hasn't taken it up yet (TDynamicObject::LoadUpdate())
+			CHECK(wagon->may_change_load());
+			wagon->AcknowledgeLoadExchange();
+			CHECK_FALSE(wagon->may_change_load());
+		};
+		CHECK(wagon->may_change_load());
+		exchange();
+		CHECK(changes == 1);
+
+		wagon->PutCommand("UnLoad=Coal", 20.0 * wagon->LoadSpeed, 0, wagon->Loc());
+		CHECK(wagon->may_change_load());
+		exchange();
+		CHECK(changes == 2);
+	}
+	SUBCASE("not for a command of something else") {
+		wagon->PutCommand("SetDamage", 1, 1, wagon->Loc());
+		CHECK_FALSE(wagon->may_change_load());
+	}
+}
+
 TEST_CASE("commands: a wagon loaded and unloaded by commands, which repeat until done") {
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
 	REQUIRE(wagon->MaxLoad() > 0);

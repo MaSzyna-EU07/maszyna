@@ -40,6 +40,11 @@ struct NamesScratch {
 	}
 };
 
+// what a reading of the names ends with when it fails
+struct NamesNotRead : std::runtime_error {
+	using std::runtime_error::runtime_error;
+};
+
 void writeOutside(fs::path const &path) {
 	std::ofstream{path, std::ios::binary} << "event outside multiple 0 none endevent\n";
 }
@@ -133,7 +138,7 @@ TEST_CASE("the names of the scenarios which include a file are those of all thei
 	reader.Forget();
 	CHECK(reader.Result() == nullptr);
 	// an exception on the thread doesn't end the program: nothing is known then
-	reader.Begin([](std::stop_token const &) -> package_tool::SceneryNames { throw std::runtime_error{"a name the code page hasn't"}; });
+	reader.Begin([](std::stop_token const &) -> package_tool::SceneryNames { throw NamesNotRead{"a name the code page hasn't"}; });
 	reader.Wait();
 	auto const thrown{reader.Result()};
 	REQUIRE(thrown != nullptr);

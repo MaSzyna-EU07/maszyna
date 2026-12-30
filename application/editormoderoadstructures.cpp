@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorStructure.hpp"
 #include "scene/heightmapterrain.h"
 #include "utilities/globalsession.h"
+#include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/Road.h"
 #include "simulation/simulation.h"
@@ -225,6 +226,24 @@ double built_beside(road_node::state const &State)
 	return built;
 }
 
+// how much flat ground past the edges of the road the modifier was made with, by its first point; Otherwise if it's of none of the pieces
+float beside_of(heightmap::modifier const &Modifier, std::span<road_node *const> const Pieces, float const Otherwise)
+{
+	for (auto *const &road : Pieces)
+	{
+		if (Modifier.points.empty() || modifiers_of(std::span{&road, 1}, {Modifier}).empty())
+			continue;
+		auto const &state{road->definition()};
+		auto const &first{Modifier.points.front()};
+		auto const t{editor_road::nearest_parameter(state, glm::dvec3{first.position.x, first.formation, first.position.y})};
+		auto const station{editor_road::station(state, t)};
+		auto const bays{road->bays()};
+		auto const paved{0.5 * (state.span(t) + road_busbay::push(bays, true, station) + road_busbay::push(bays, false, station)) + built_beside(state)};
+		return static_cast<float>(std::clamp(first.half_width - paved, 0.0, 20.0));
+	}
+	return Otherwise;
+}
+
 // the points the road is followed by: one every 2 m of its plan
 int steps_along(road_node::state const &State)
 {
@@ -239,6 +258,28 @@ int steps_along(road_node::state const &State)
 	return std::clamp(static_cast<int>(std::ceil(length / 2.0)), 2, 2000);
 }
 
+// how far along the axis each of these points is
+std::vector<double> stations_along(road_node::state const &State, int const Steps)
+{
+	std::vector stations{0.0};
+	auto previous{State.point(0.0)};
+	for (int i = 1; i <= Steps; ++i)
+	{
+		auto const point{State.point(i / static_cast<double>(Steps))};
+		stations.push_back(stations.back() + glm::distance(previous, point));
+		previous = point;
+	}
+	return stations;
+}
+
+// the way to the left of the road seen from above, 0 where it has no direction
+glm::dvec2 aside_of(road_node::state const &State, double const T)
+{
+	auto const tangent{State.tangent(T)};
+	glm::dvec2 const across{tangent.z, -tangent.x};
+	return glm::length(across) > 1e-9 ? glm::normalize(across) : glm::dvec2{0.0};
+}
+
 // the two edges of the road with what's built beside it, and the box of its axis
 struct road_edges
 {
@@ -248,7 +289,8 @@ struct road_edges
 	glm::dvec2 high{0.0};
 };
 
-road_edges edges_of(road_node::state const &State, int const Steps, double const Built)
+// Bays: the bays for the buses along the road, the edges go around them; Stations: of stations_along(), needed with bays alone
+road_edges edges_of(road_node::state const &State, int const Steps, double const Built, std::vector<road_busbay::span> const &Bays, std::vector<double> const &Stations)
 {
 	road_edges edges;
 	edges.low = glm::dvec2{State.point(0.0).x, State.point(0.0).z};
@@ -262,9 +304,11 @@ road_edges edges_of(road_node::state const &State, int const Steps, double const
 		auto const tangent{State.tangent(t)};
 		if (glm::dvec2 across{tangent.z, -tangent.x}; glm::length(across) > 1e-9)
 		{
-			across = glm::normalize(across) * (0.5 * State.span(t) + Built + 0.25);
-			edges.left.push_back(glm::dvec2{point.x, point.z} + across);
-			edges.right.push_back(glm::dvec2{point.x, point.z} - across);
+			across = glm::normalize(across);
+			auto const reach{0.5 * State.span(t) + Built + 0.25};
+			auto const station{Bays.empty() ? 0.0 : Stations[i]};
+			edges.left.push_back(glm::dvec2{point.x, point.z} + across * (reach + road_busbay::push(Bays, true, station)));
+			edges.right.push_back(glm::dvec2{point.x, point.z} - across * (reach + road_busbay::push(Bays, false, station)));
 		}
 	}
 	return edges;
@@ -303,6 +347,59 @@ void open_ways_out(std::vector<char> &Under, std::vector<char> const &Holed, std
 			std::fill(Under.begin() + i, Under.begin() + j, 0);
 		i = j;
 	}
+}
+
+// the outlines of the road seen from above, but for its bridges: the grass grows under them. Stations: of stations_along()
+std::vector<std::vector<glm::dvec2>> outlines_of(road_edges const &Edges, road_node::state const &State, std::vector<double> const &Stations)
+{
+	auto const outline = [&Edges](std::size_t const First, std::size_t const Last) {
+		std::vector<glm::dvec2> result;
+		for (auto idx = First; idx <= Last; ++idx)
+			result.push_back(Edges.left[idx]);
+		for (auto idx = Last + 1; idx-- > First;)
+			result.push_back(Edges.right[idx]);
+		return result;
+	};
+	// a road with a place where it has no direction has fewer points of its edges than stations
+	if (State.bridges.empty() || Stations.size() != Edges.left.size())
+		return {outline(0, Edges.left.size() - 1)};
+	std::vector<std::vector<glm::dvec2>> outlines;
+	for (auto const &[from, to] : road_bridge::stretches(State.bridges, Stations.back(), false))
+	{
+		auto const first{static_cast<std::size_t>(std::distance(Stations.begin(), std::ranges::lower_bound(Stations, from)))};
+		auto const last{static_cast<std::size_t>(std::distance(Stations.begin(), std::ranges::upper_bound(Stations, to)))};
+		if (last > first + 1)
+			outlines.push_back(outline(first, last - 1));
+	}
+	return outlines;
+}
+
+// the bridge a place along the road is on, past the walls of its abutments; nullptr if it's on none
+road_bridge::entry const *bridge_at(road_node::state const &State, double const Length, double const Station)
+{
+	auto constexpr wall{0.5 * road_bridge::abutment_depth};
+	for (auto const &bridge : State.bridges)
+	{
+		// one which goes on past an end of the piece has no wall there
+		auto const from{bridge.from + (bridge.from > 0.f ? wall : -1.0)};
+		auto const to{road_bridge::end_of(bridge, Length) + (bridge.to >= 0.f ? -wall : 1.0)};
+		if (Station > from && Station < to)
+			return &bridge;
+	}
+	return nullptr;
+}
+
+// the curve parameter a place along the road is at. Stations: of stations_along()
+double parameter_at(std::vector<double> const &Stations, double const Station)
+{
+	auto const next{std::ranges::lower_bound(Stations, Station)};
+	if (next == Stations.begin())
+		return 0.0;
+	if (next == Stations.end())
+		return 1.0;
+	auto const idx{std::distance(Stations.begin(), next)};
+	auto const before{*std::prev(next)};
+	return (static_cast<double>(idx) - 1.0 + (Station - before) / std::max(1e-9, *next - before)) / static_cast<double>(Stations.size() - 1);
 }
 
 // the modifier of a road gathered point by point and cut into parts where a stretch is left alone (a structure's opening, the
@@ -361,13 +458,14 @@ void RoadTool::addModifiers(road_node const &Road, bridge_plan::Decks const &Bri
 	auto const built{built_beside(state)};
 	auto const beside{built + std::clamp(static_cast<double>(tool.terrain_beside), 0.0, 20.0)};
 	auto const steps{steps_along(state)};
-	auto const edges{edges_of(state, steps, built)};
+	auto const busbays{Road.bays()};
+	auto const stations{busbays.empty() && state.bridges.empty() ? std::vector<double>{} : stations_along(state, steps)};
+	auto const edges{edges_of(state, steps, built, busbays, stations)};
 	// the grass of the terrain goes from under the surface and what's built beside it
 	if (tool.terrain_grass && edges.left.size() >= 2)
 	{
-		auto outline{edges.left};
-		outline.insert(outline.end(), edges.right.rbegin(), edges.right.rend());
-		streamer.grass(outline, 0, true);
+		for (auto const &outline : outlines_of(edges, state, stations))
+			streamer.grass(outline, 0, true);
 	}
 	auto const formations{formations_near(streamer.modifiers(), edges.low - glm::dvec2{80.0}, edges.high + glm::dvec2{80.0})};
 	// where along the road the ground is cut out (a structure's opening) and where it's the embankment of a track
@@ -384,6 +482,18 @@ void RoadTool::addModifiers(road_node const &Road, bridge_plan::Decks const &Bri
 		under[i] = holed[i] == 0 && under_formation(formations, point) ? 1 : 0;
 	}
 	open_ways_out(under, holed, formations, state);
+	auto const lead_to = [&modifier, &state, &busbays, beside](double const T, double const Station) {
+		auto const point{state.point(T)};
+		// along a bay for the buses the ground is levelled on that side alone, so the middle of it is moved there by a half of the bay
+		auto const left{road_busbay::push(busbays, true, Station)};
+		auto const right{road_busbay::push(busbays, false, Station)};
+		glm::dvec2 middle{point.x, point.z};
+		if (left != right)
+			middle += aside_of(state, T) * (0.5 * (left - right));
+		// just under the surface, so the ground doesn't show through the road
+		modifier.points.push_back({middle, point.y - 0.05, 0.5 * (state.span(T) + left + right) + beside});
+	};
+	road_bridge::entry const *over{nullptr}; // the bridge the road is on
 	auto beneath{false};
 	for (int i = 0; i <= steps; ++i)
 	{
@@ -404,10 +514,31 @@ void RoadTool::addModifiers(road_node const &Road, bridge_plan::Decks const &Bri
 			continue;
 		}
 		beneath = false;
-		auto const t{i / static_cast<double>(steps)};
-		auto const point{state.point(t)};
-		// just under the surface, so the ground doesn't show through the road
-		modifier.points.push_back({{point.x, point.z}, point.y - 0.05, 0.5 * state.span(t) + beside});
+		if (state.bridges.empty())
+		{
+			lead_to(i / static_cast<double>(steps), stations.empty() ? 0.0 : stations[i]);
+			continue;
+		}
+		// under a bridge the ground stays as it is, between the walls of its abutments: what's led to the road ends at them, square
+		auto const station{stations[i]};
+		auto const *bridge{bridge_at(state, stations.back(), station)};
+		if (bridge != over && over != nullptr && over->to >= 0.f)
+		{
+			auto const wall{road_bridge::end_of(*over, stations.back()) - 0.5 * road_bridge::abutment_depth};
+			lead_to(parameter_at(stations, wall), wall);
+		}
+		if (bridge != over && bridge != nullptr)
+		{
+			if (bridge->from > 0.f)
+			{
+				auto const wall{bridge->from + 0.5 * road_bridge::abutment_depth};
+				lead_to(parameter_at(stations, wall), wall);
+			}
+			parts.flush(true);
+		}
+		over = bridge;
+		if (bridge == nullptr)
+			lead_to(i / static_cast<double>(steps), station);
 	}
 	parts.flush(false);
 }
@@ -708,7 +839,8 @@ std::vector<std::vector<glm::dvec2>> read_holes(std::string const &Path)
 	return holes;
 }
 
-void write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> const &Holes)
+// returns: false if they couldn't be written, told of in the log
+bool write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> const &Holes)
 {
 	std::ofstream file{Path};
 	file.precision(3);
@@ -719,6 +851,11 @@ void write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> c
 			file << p.x << ' ' << p.y << ' ';
 		file << '\n';
 	}
+	file.close();
+	if (file.good())
+		return true;
+	ErrorLog("Editor: the outlines of the holes of a structure couldn't be written: " + Path);
+	return false;
 }
 
 // the bytes of a file as a number, for a name which is the same for the same model
@@ -791,6 +928,57 @@ std::string refusal_of(track_crossing const &Crossing, crossing::result const &M
 
 } // namespace
 
+// the terrain shaped to the road of the selected piece taken away, for the ground to be what it is without it. returns: what shaped it
+std::vector<heightmap::modifier> RoadTool::unleadSelected()
+{
+	auto const names{modifiers_of(editor_road::chain(*toolState.selected), streamer.modifiers())};
+	std::vector<heightmap::modifier> taken;
+	for (auto const &modifier : streamer.modifiers())
+		if (std::ranges::find(names, modifier.name) != names.end())
+			taken.push_back(modifier);
+	if (taken.empty())
+		return taken;
+	services.terrain_history_step();
+	streamer.remove_modifiers(names);
+	services.terrain_history_step();
+	services.forget_ground();
+	return taken;
+}
+
+// the terrain shaped to the road again after unleadSelected(): the other pieces as they were, the selected one anew, with the slopes and
+// the flat ground beside it which it had, whatever the panel is set to now
+void RoadTool::leadBack(std::vector<heightmap::modifier> Taken)
+{
+	if (Taken.empty())
+		return;
+	auto &tool{toolState};
+	auto const own{modifiers_of(std::vector<road_node *>{tool.selected}, Taken)};
+	auto const mine = [&own](heightmap::modifier const &Modifier) { return std::ranges::find(own, Modifier.name) != own.end(); };
+	// a piece which was on its bridge whole shaped nothing itself: the ones next to it tell how
+	auto const like{std::ranges::find_if(Taken, mine)};
+	auto const model{like != Taken.end() ? *like : Taken.front()};
+	std::erase_if(Taken, mine);
+	auto const chosen{std::pair{tool.terrain_beside, tool.terrain_grass}};
+	tool.terrain_beside = beside_of(model, editor_road::chain(*tool.selected), tool.terrain_beside);
+	tool.terrain_grass = false; // it was taken away as the road was led to first, or left on purpose
+	std::vector<heightmap::modifier> made;
+	std::size_t undertracks{0};
+	addModifiers(*tool.selected, BridgeDecks(), made, undertracks);
+	std::tie(tool.terrain_beside, tool.terrain_grass) = chosen;
+	for (auto &modifier : made)
+	{
+		modifier.slope = model.slope;
+		modifier.reach = model.reach;
+		modifier.rounding = model.rounding;
+		modifier.natural = model.natural;
+		Taken.push_back(std::move(modifier));
+	}
+	services.terrain_history_step();
+	streamer.modifiers(std::move(Taken));
+	services.terrain_history_step();
+	services.forget_ground();
+}
+
 void RoadTool::leadSelected()
 {
 	auto &tool{toolState};
@@ -816,7 +1004,7 @@ std::size_t RoadTool::structuresRemove(std::vector<std::string> const &prefixes,
 	return old.size();
 }
 
-TAnimModel *RoadTool::WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made)
+TAnimModel *RoadTool::WriteStructure(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made, bool &HolesKept)
 {
 	std::error_code error;
 	std::filesystem::create_directories(Folder, error);
@@ -832,7 +1020,7 @@ TAnimModel *RoadTool::WriteStructure(std::string const &Folder, std::string cons
 		return nullptr;
 	}
 	// with the outlines of its holes beside it, so it can be taken away again
-	write_holes(Folder + base + ".holes", Made.holes);
+	HolesKept = write_holes(Folder + base + ".holes", Made.holes);
 	auto *model{simulation::State.create_model("node 3000 0 none model 0 0 0 0 " + Models + base + ".t3d none endmodel", std::string{structure_prefix} + base, At)};
 	if (model != nullptr)
 		services.add_model(*model);
@@ -847,6 +1035,10 @@ void RoadTool::structureFilesCleanup()
 	for (auto const *model : simulation::Instances.sequence())
 		if (model != nullptr && model->name().starts_with(structure_prefix))
 			used.insert(model->name().substr(structure_prefix.size()));
+	// one put back by Ctrl+Z or Ctrl+Y is read from its file again
+	for (auto const &name : services.history_names())
+		if (name.starts_with(structure_prefix))
+			used.insert(name.substr(structure_prefix.size()));
 	std::size_t deleted{0};
 	std::error_code error;
 	std::vector<std::filesystem::path> unused;
@@ -971,21 +1163,26 @@ void RoadTool::buildStructures(bool const Remove)
 	if (led)
 		leadSelected();
 	std::vector<TAnimModel *> models;
+	std::vector<std::string> unkept;
 	for (auto &one : made_ones)
 	{
 		groundOfStructure(one.made);
-		auto *model{WriteStructure(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
+		auto kept{true};
+		auto *model{WriteStructure(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made, kept)};
 		if (model == nullptr)
 		{
 			refused.push_back(format(STR_C("%s: the model couldn't be written in %s"), one.name.c_str(), names.folder.c_str()));
 			continue;
 		}
+		if (false == kept)
+			unkept.push_back(format(STR_C("%s: the outlines of its holes couldn't be written in %s, so they won't be closed when it's taken away"), one.name.c_str(), names.folder.c_str()));
 		models.push_back(model);
 	}
 	auto const built{models.size()};
 	services.push_models_snapshot(models);
 	services.history_join_since(before);
 	add_reasons(tool.structure_note, refused);
+	add_reasons(tool.structure_note, unkept);
 	tool.status = built_status(crossings.size(), built, lowered, refused.size());
 }
 
@@ -1346,7 +1543,7 @@ void RoadTool::renderStructureOptions(road_node *Road)
 	if (ImGui::Button(STR_C("Delete unused files##structure")))
 		structureFilesCleanup();
 	item_tooltip(STR_C("Deletes the model files of structures in the folder of this scenery which no model in it uses any more. "
-	                   "A structure taken away with its file deleted can't be brought back by Ctrl+Z, so it's done only when asked for"));
+	                   "The files of the structures Ctrl+Z or Ctrl+Y can still bring back stay"));
 	if (false == tool.structure_note.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", tool.structure_note.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", tool.structure_note.c_str());
 }

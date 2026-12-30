@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationstateserializer.h"
 #include "simulation/scenariovalues.h"
+#include "simulation/sceneryexport.h"
 
 #include "utilities/Globals.h"
 #include "utilities/datanumber.h"
@@ -557,7 +558,7 @@ place_events( deserializer_state &Loading ) {
         if( false == launches_package_wide( *launcher ) ) {
             continue;
         }
-        for( auto const *event : { launcher->Event1, launcher->Event2 } ) {
+        for( auto const *event : { launcher->first_event(), launcher->second_event() } ) {
             if( auto const lookup { indexof.find( event ) }; lookup != indexof.end() ) {
                 launched.push_back( lookup->second );
             }
@@ -588,7 +589,7 @@ node_referred_names() {
         refer( cell->Track );
     }
     for( auto const *launcher : simulation::Events.launchers() ) {
-        refer( launcher->MemCell );
+        refer( launcher->memory_cell() );
     }
     for( auto const *track : simulation::Paths.sequence() ) {
         refer( track->m_friction.second );
@@ -717,9 +718,9 @@ bind_references( deserializer_state &Loading ) {
             continue;
         }
         auto const region { node_region( Loading, launcher ) };
-        bind_noted( Loading, region, event_region( Loading, launcher->Event1 ), "an event launcher", launcher->name() );
-        bind_noted( Loading, region, event_region( Loading, launcher->Event2 ), "an event launcher", launcher->name() );
-        bind_noted( Loading, region, node_region( Loading, launcher->MemCell ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->first_event() ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->second_event() ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, node_region( Loading, launcher->memory_cell() ), "an event launcher", launcher->name() );
     }
     for( auto const *cell : simulation::Memory.sequence() ) {
         auto const region { node_region( Loading, cell ) };
@@ -1216,6 +1217,10 @@ make_prefab_definition( std::string const &File ) {
         // its instances stay directives, its text is read: the templates it includes are read from their files
         world_source_prefab::CountTextUses( bytes );
         return std::nullopt;
+    }
+    // what the template is, for the settings of the picture, where its name tells
+    if( auto const category { budget_category::CategoryOf( File ) }; category != budget_category::Category::none ) {
+        definition.category = category;
     }
     auto const hash { world_source_prefab::Name( definition ) };
     // its body as records, without the text, where no statement of it stays text (world.prefab.records)
@@ -1956,13 +1961,17 @@ write_package( deserializer_state &Loading, world_source::package &Package, worl
         WriteLog( "World source: no package for the includes of " + Package.file + ", which is outside the folder of the sceneries" );
         return;
     }
-    if( world_source::package existing; true == Global.world_binary_standalone && true == world_source::read_header( FileOnDiskToWrite( folder ), existing ) && true == world_source::Standalone( existing ) ) {
+    world_source::package existing;
+    auto const before { world_source::read_header( FileOnDiskToWrite( folder ), existing ) };
+    if( true == Global.world_binary_standalone && true == before && true == world_source::Standalone( existing ) ) {
         // the package is the source of its map (stage E3), and a load without the files of the map can't make it anew
         WriteLog( std::format( R"(World source: "{}" is the source of its map, whose files aren't there; it isn't made anew)", folder ) );
         return;
     }
     // in the binary form where the package is to stand for its map with the files of the map gone (stage E3), in the text one otherwise
-    Package.binary = Global.world_binary_standalone;
+    // the model of its tracks, which only the editor makes, stays with it, and only the binary form holds one
+    if( true == before ) { Package.model = std::move( existing.model ); }
+    Package.binary = Global.world_binary_standalone || false == Package.model.empty();
     world_source::write_counts written;
     if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), Package, &written ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
@@ -2111,7 +2120,7 @@ starting_regions( deserializer_state const &Loading ) {
     auto regions { regions_around_vehicles() };
     for( auto const *launcher : simulation::Events.launchers() ) {
         if( launches_package_wide( *launcher ) ) {
-            regions.push_back( node_region( Loading, launcher->MemCell ) );
+            regions.push_back( node_region( Loading, launcher->memory_cell() ) );
         }
     }
     for( auto const *event : simulation::Events.sequence() ) {
@@ -3302,6 +3311,27 @@ state_serializer::update_regions( double const Deltatime ) {
     release_regions();
 }
 
+void
+state_serializer::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    if( m_regions.state == nullptr ) {
+        return;
+    }
+    m_regions.sinceCameraCheck += RealTime;
+    if( m_regions.sinceCameraCheck < 1.0 ) {
+        return;
+    }
+    m_regions.sinceCameraCheck = 0.0;
+    auto const around { world_logic_cache::with_bound_regions( m_regions.state->replaytable, RegionsAround( Camera ) ) };
+    if( auto const waiting { waiting_among( around ) }; false == waiting.empty() ) {
+        load_regions( waiting );
+    }
+    auto const now { Timer::GetTime() };
+    for( auto const region : around ) {
+        m_regionseen[ region ] = now;
+    }
+}
+
 namespace {
 
 // how long a region of the logic stays loaded with no vehicle needing it [s of the simulation]; EU07_WORLD_RELEASE_AFTER gives another
@@ -4118,6 +4148,8 @@ state_serializer::deserialize_config( cParser &Input, scene::scratch_data & /*Sc
     // config parameters (re)definition, but for what only eu07.ini sets: programs to run, connections, the sandbox of
     // the scripts (utilities/inionlysettings.h)
     Global.ConfigParse( Input, config_source::scenery );
+    // nor does it turn on what the simple shading can't draw
+    Global.LimitToSimpleShading();
     if( Global.test.enabled ) {
         // a scenery doesn't get to turn on what a test keeps off
         simulation::apply_test_mode_settings();
@@ -6667,7 +6699,7 @@ state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scr
 }
 
 // stores class data in specified file, in legacy (text) format
-void
+std::string
 state_serializer::export_as_text(std::string const &Scenariofile) const {
 
     if( Scenariofile == "$.scn" ) {
@@ -6685,10 +6717,11 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	erase_extension( filename );
 	auto absfilename = Global.asCurrentSceneryPath + filename + "_export";
 
-	std::ofstream scmdirtyfile { absfilename + "_dirty.scm" };
+	// composed in memory: the files of the previous export give way only to whole ones (WriteExported())
+	std::ostringstream scmdirtyfile;
 	export_nodes_to_stream(scmdirtyfile, true);
 
-	std::ofstream scmfile { absfilename + ".scm" };
+	std::ostringstream scmfile;
 	export_nodes_to_stream(scmfile, false);
 
 	// sounds
@@ -6703,7 +6736,7 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 
 	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
 
-	std::ofstream ctrfile { absfilename + ".ctr" };
+	std::ostringstream ctrfile;
 	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
 	ctrfile.precision( std::numeric_limits<double>::digits10 );
 	// mem cells
@@ -6723,7 +6756,15 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	// events
 	Events.export_as_text( ctrfile );
 
-    WriteLog( "Scenery data export done." );
+    std::array const files {
+        ExportedFile { absfilename + "_dirty.scm", &scmdirtyfile },
+        ExportedFile { absfilename + ".scm", &scmfile },
+        ExportedFile { absfilename + ".ctr", &ctrfile } };
+    auto failed { WriteExported( files ) };
+    if( failed.empty() ) {
+        WriteLog( "Scenery data export done." );
+    }
+    return failed;
 }
 
 namespace {
@@ -6959,7 +7000,7 @@ TEventLauncher *state_serializer::create_eventlauncher(const std::string &src, s
 	if (!launcher)
 		return nullptr;
 
-	launcher->Event1 = simulation::Events.FindEvent( launcher->asEvent1Name );
+	launcher->first_event( simulation::Events.FindEvent( launcher->first_event_name() ) );
 	launcher->location(position);
 	simulation::Events.insert(launcher);
 	simulation::Region->insert(launcher);

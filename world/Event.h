@@ -59,8 +59,10 @@ public:
         static constexpr int track_free { 1 << 4 };
         static constexpr int probability { 1 << 5 };
     };
-// constructor
+// constructors
     basic_event() = default;
+    basic_event( basic_event const & ) = delete;
+    basic_event &operator=( basic_event const & ) = delete;
 // destructor
     virtual ~basic_event();
 // types
@@ -86,9 +88,9 @@ public:
     };
     // a test of the conditions of updatevalues, addvalues and multiple as written, before it is made sense of
     struct ConditionTest {
-        enum class Kind { trackOccupied, trackFree, probability, memCompare, memCompareEx, unknown };
+        enum class Kind { trackOccupied, trackFree, withChance, memCompare, memCompareEx, unknown };
         Kind kind { Kind::unknown };
-        // of probability
+        // of withChance
         float probability { 0.f };
         // of memcompareex: how the comparisons go together
         std::string pass;
@@ -1233,7 +1235,7 @@ private:
     basic_table<TEventLauncher> m_inputdrivenlaunchers;
     basic_table<TEventLauncher> m_radiodrivenlaunchers;
     eventlauncher_sequence m_launcherqueue;
-	command_relay m_relay;
+	[[no_unique_address]] command_relay m_relay;
 	bool m_suspended { false }; // see suspend()
     // a test run without the assets (test.noassets): each run of an event, and each global launcher, draws from an engine seeded by
     // the frame and its name (and the number of the run of the event in the frame), not from the run's engine, so the trains draw

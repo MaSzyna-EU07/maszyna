@@ -265,6 +265,8 @@ class scene_walk
 	void drawLightPoint(TSubModel *Submodel, glm::vec4 const &Lightcenter, bool const Pointlight);
 	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
 	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
+	// the simplified level of the mesh of a submodel for the distance it is drawn at, or its own mesh (gfx.models.simplify)
+	static gfx::geometry_handle Level_Geometry(TSubModel const &Submodel);
 	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
 	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
@@ -274,6 +276,8 @@ class scene_walk
 	void flushPathBatch(material_handle &Batchmaterial);
 	bool beginPathBatch(material_handle &Batchmaterial, material_handle const Material);
 	bool farTrack(TTrack const &track) const;
+	void markBuriedRails( TTrack const &track, bool const rails, material_handle &Batchmaterial );
+	bool railsBuried( TTrack const &track ) const;
 	void renderPathFirst(TTrack *track, material_handle &Batchmaterial);
 	void renderPathSecond(TTrack *track, material_handle &Batchmaterial);
 	void renderPathThird(TTrack const *track, material_handle &Batchmaterial);
@@ -821,6 +825,8 @@ class scene_walk
 	bool m_cabprobelit{false};
 	// the shadow pass draws the kept scenery part of the map of a lamp: no vehicles, and not the model of the lamp itself
 	bool m_cubescenery{false};
+	// the vehicles the shadow pass leaves out, drawn over the kept scenery of a cascade of the sun; in the order of their addresses
+	std::vector<TDynamicObject *> const *shadowVehiclesApart{nullptr};
 	TAnimModel const *m_cubeskipinstance{nullptr};
 	// the shadow pass leaves this vehicle out (the one the headlights of the map being drawn belong to), and so does the walk of the
 	// reflection mode (the vehicle of the cab, for the ray traced reflections of the vulkan renderer)

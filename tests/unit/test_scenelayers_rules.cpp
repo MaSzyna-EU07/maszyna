@@ -314,6 +314,7 @@ TEST_CASE("scenery layers: the comment lines of the editor in their files, not t
 	                       "//$h alignment 1\r\n"
 	                       "//$h a line of another tool\r\n"
 	                       "//$o on 1 origin 5\r\n"
+	                       "//$o on 1 layer osm origin 5\r\n"
 	                       "//$o on the way\r\n"
 	                       "//$r switch 7\r\n"
 	                       "//$r rainsted.inc\r\n"
@@ -332,7 +333,7 @@ TEST_CASE("scenery layers: the comment lines of the editor in their files, not t
 
 	CHECK(layers.marked(root, "//$p") == Lines{"1 2", "3 4 ", ""});
 	CHECK(layers.marked(root, "//$h") == Lines{"alignment 1"});
-	CHECK(layers.marked(root, "//$o") == Lines{"on 1 origin 5"});
+	CHECK(layers.marked(root, "//$o") == Lines{"on 1 origin 5", "on 1 layer osm origin 5"});
 	CHECK(layers.marked(root, "//$r") == Lines{"switch 7"});
 	// the letters some of them had before
 	CHECK(layers.marked(root, "//$z") == Lines{"point 8"});

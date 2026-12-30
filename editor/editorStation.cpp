@@ -1981,7 +1981,7 @@ struct track_end
 	bool free{false};
 };
 
-std::vector<track_end> ends_out(std::vector<TTrack *> const &Tracks)
+std::vector<track_end> ends_out(std::span<TTrack *const> const Tracks)
 {
 	std::unordered_set<TTrack const *> const own(Tracks.begin(), Tracks.end());
 	std::vector<track_end> result;
@@ -2855,7 +2855,7 @@ class TrackWalk
 					own.push_back(part);
 	}
 
-	std::vector<TTrack *> const &tracks() const
+	std::span<TTrack *const> tracks() const
 	{
 		return own;
 	}

@@ -117,6 +117,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
 	    entry{"player", "the vehicle of the player, the lights and the radio of its cab"},
+	    entry{"camera", "the free camera, with the player in no vehicle: place, angles in radians"},
 	};
 	auto const lookup{std::ranges::find(headings, Type, &entry::first)};
 	return lookup != headings.end() ? lookup->second : std::string_view{};
@@ -265,6 +266,15 @@ refusal_list &refusals()
 {
 	static refusal_list list;
 	return list;
+}
+
+// the numbers put away as their bytes
+std::vector<double> numbers_of(std::string_view const Bytes)
+{
+	std::vector<double> numbers(Bytes.size() / sizeof(double));
+	if (false == numbers.empty())
+		std::memcpy(numbers.data(), Bytes.data(), Bytes.size());
+	return numbers;
 }
 
 } // namespace
@@ -430,23 +440,19 @@ void record::settle() const
 		return Number;
 	};
 	auto const text_of = [&number](kind const Kind, std::string_view const Value) {
+		using enum kind;
 		switch (Kind)
 		{
-		case kind::whole:
+		case whole:
 			return std::to_string(number(Value, 0LL));
-		case kind::natural:
+		case natural:
 			return std::to_string(number(Value, 0ULL));
-		case kind::real:
+		case real:
 			return number_text(number(Value, 0.0));
-		case kind::single:
+		case single:
 			return number_text(number(Value, 0.f));
-		case kind::numbers:
-		{
-			std::vector<double> numbers(Value.size() / sizeof(double));
-			if (false == numbers.empty())
-				std::memcpy(numbers.data(), Value.data(), Value.size());
-			return numbers_text(numbers);
-		}
+		case numbers:
+			return numbers_text(numbers_of(Value));
 		default:
 			return std::string(Value);
 		}

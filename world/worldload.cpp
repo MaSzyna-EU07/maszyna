@@ -343,7 +343,7 @@ public:
 
 	// the file as the parser names it, which the origins of the statements view
 	std::string const &Name() const { return name; }
-	std::vector<std::unique_ptr<Statement>> statements;
+	void Add(std::unique_ptr<Statement> One) { statements.push_back(std::move(One)); }
 
 private:
 	// why the parser reads another file than the one read, empty where it reads the same: of a template, the file on the disk, which is
@@ -364,6 +364,7 @@ private:
 	std::optional<world_source_prefab::Instance> instance;
 	bool onDisk{false};
 	std::string textReason;
+	std::vector<std::unique_ptr<Statement>> statements;
 };
 
 // how deep the includes being read on the thread go: an include in a file included goes a level deeper
@@ -474,11 +475,11 @@ std::string readIncluded(included_body const &body, std::span<std::string const>
 			statement = readIncludedRecord(piece, words, missing, inside, reason);
 		if (statement == nullptr || statement->Text())
 			break;
-		included.statements.push_back(std::move(statement));
+		included.Add(std::move(statement));
 		inside.templateLine += piece.linesInside;
 	}
 	--includeDepth();
-	if (included.statements.size() == body.pieces.size())
+	if (included.Inner().size() == body.pieces.size())
 		return {};
 	return reason.empty() ? std::string{"a file it includes goes the text way"} : reason;
 }
@@ -764,9 +765,7 @@ double Fields::Real() {
 
 float Fields::Float() {
 	if (vertexCount > 0) {
-		auto const index{vertexRead};
-		auto const slot{nextSlot < vertexSlots.size() && vertexSlots[nextSlot].first == index};
-		if (false == slot)
+		if (auto const slot{nextSlot < vertexSlots.size() && vertexSlots[nextSlot].first == vertexRead}; false == slot)
 			return FloatOf(Real());
 		float value{0.f};
 		std::string const word{vertexSlots[nextSlot].second};
@@ -875,8 +874,8 @@ float FloatOf(double const Value) {
 	if (static_cast<double>(nearest) == Value || false == std::isfinite(Value))
 		return nearest;
 	// the double is right between two floats only where the float of the other side of it and the nearest one are equally far
-	auto const other{std::nextafter(nearest, Value > static_cast<double>(nearest) ? std::numeric_limits<float>::infinity() : -std::numeric_limits<float>::infinity())};
-	if ((static_cast<double>(nearest) + static_cast<double>(other)) / 2. != Value)
+	if (auto const other{std::nextafter(nearest, Value > static_cast<double>(nearest) ? std::numeric_limits<float>::infinity() : -std::numeric_limits<float>::infinity())};
+	    (static_cast<double>(nearest) + static_cast<double>(other)) / 2. != Value)
 		return nearest;
 	// the word the double is written as (world_source_record::Word()), read as the parser reads a float
 	auto const word{world_source_record::Word(Value)};

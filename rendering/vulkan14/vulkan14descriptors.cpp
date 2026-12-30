@@ -113,20 +113,20 @@ bool push_set::create(VkDevice Device, std::vector<VkDescriptorSetLayoutBinding>
 {
 	m_bindings = Bindings;
 	m_stride = Stride;
-	set = Set;
-	bind_point = BindPoint;
+	m_set = Set;
+	m_bind_point = BindPoint;
 
 	VkDescriptorSetLayoutCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
 	info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT;
 	info.bindingCount = static_cast<std::uint32_t>(Bindings.size());
 	info.pBindings = Bindings.data();
-	if (!VK14_VERIFY(vkCreateDescriptorSetLayout(Device, &info, nullptr, &layout)))
+	if (!VK14_VERIFY(vkCreateDescriptorSetLayout(Device, &info, nullptr, &m_layout)))
 	{
-		layout = VK_NULL_HANDLE;
+		m_layout = VK_NULL_HANDLE;
 		return false;
 	}
-	name_object(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, handle_value(layout), Name);
+	name_object(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, handle_value(m_layout), Name);
 	return true;
 }
 
@@ -149,30 +149,30 @@ bool push_set::create_template(VkDevice Device, VkPipelineLayout Layout, std::st
 	info.descriptorUpdateEntryCount = static_cast<std::uint32_t>(entries.size());
 	info.pDescriptorUpdateEntries = entries.data();
 	info.templateType = VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS;
-	info.descriptorSetLayout = layout;
-	info.pipelineBindPoint = bind_point;
+	info.descriptorSetLayout = m_layout;
+	info.pipelineBindPoint = m_bind_point;
 	info.pipelineLayout = Layout;
-	info.set = set;
-	if (!VK14_VERIFY(vkCreateDescriptorUpdateTemplate(Device, &info, nullptr, &update)))
+	info.set = m_set;
+	if (!VK14_VERIFY(vkCreateDescriptorUpdateTemplate(Device, &info, nullptr, &m_update)))
 	{
-		update = VK_NULL_HANDLE;
+		m_update = VK_NULL_HANDLE;
 		return false;
 	}
-	name_object(Device, VK_OBJECT_TYPE_DESCRIPTOR_UPDATE_TEMPLATE, handle_value(update), Name);
+	name_object(Device, VK_OBJECT_TYPE_DESCRIPTOR_UPDATE_TEMPLATE, handle_value(m_update), Name);
 	return true;
 }
 
 void push_set::destroy(VkDevice Device)
 {
-	if (update != VK_NULL_HANDLE)
+	if (m_update != VK_NULL_HANDLE)
 	{
-		vkDestroyDescriptorUpdateTemplate(Device, update, nullptr);
-		update = VK_NULL_HANDLE;
+		vkDestroyDescriptorUpdateTemplate(Device, m_update, nullptr);
+		m_update = VK_NULL_HANDLE;
 	}
-	if (layout != VK_NULL_HANDLE)
+	if (m_layout != VK_NULL_HANDLE)
 	{
-		vkDestroyDescriptorSetLayout(Device, layout, nullptr);
-		layout = VK_NULL_HANDLE;
+		vkDestroyDescriptorSetLayout(Device, m_layout, nullptr);
+		m_layout = VK_NULL_HANDLE;
 	}
 }
 
@@ -180,11 +180,11 @@ void push_set::push_bytes(command_stream *Commands, VkPipelineLayout Layout, std
 {
 	VkPushDescriptorSetWithTemplateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_PUSH_DESCRIPTOR_SET_WITH_TEMPLATE_INFO;
-	info.descriptorUpdateTemplate = update;
+	info.descriptorUpdateTemplate = m_update;
 	info.layout = Layout;
-	info.set = set;
+	info.set = m_set;
 	info.pData = Data.data();
-	Commands->push_descriptor_set_with_template2(&info, Data.size(), bind_point);
+	Commands->push_descriptor_set_with_template2(&info, Data.size(), m_bind_point);
 }
 
 VkPipelineLayout make_pipeline_layout(VkDevice Device, std::span<VkDescriptorSetLayout const> const Sets, std::span<VkPushConstantRange const> const PushConstants, std::string const &Name)

@@ -132,6 +132,12 @@ state_manager::update_regions( double const Deltatime ) {
     m_serializer->update_regions( Deltatime );
 }
 
+void
+state_manager::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    m_serializer->UpdateCameraRegions( Camera, RealTime );
+}
+
 std::optional<std::vector<std::vector<std::uint64_t>>> const &
 state_manager::late_regions() const {
 
@@ -151,7 +157,7 @@ state_manager::release_restored( std::map<std::uint64_t, region_release::region_
 }
 
 // stores class data in specified file, in legacy (text) format
-void
+std::string
 state_manager::export_as_text( std::string const &Scenariofile ) const {
 
     return m_serializer->export_as_text( Scenariofile );
@@ -290,6 +296,7 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     // road junctions, level crossings and the points road vehicles appear at; ahead of the vehicles, so the drivers act on what these decide
     Timer::subsystem.sim_roads.start();
     simulation::Junctions.update( totaltime );
+    simulation::Roads.update( totaltime );
     simulation::Roadpoints.update( totaltime );
     Timer::subsystem.sim_roads.stop();
     simulation::Vehicles.update( Deltatime, Iterationcount );
@@ -799,7 +806,7 @@ void run_command(command_data const &Command) {
 
 } // namespace
 
-void state_manager::process_commands() {
+void state_manager::process_commands() const {
 	command_data commanddata;
 	while( Commands.pop( commanddata, (uint32_t)command_target::simulation )) {
 		Blackbox.command( nullptr, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2 );
@@ -911,10 +918,20 @@ void state_manager::delete_unreferenced_model(TAnimModel *model) const {
 }
 
 bool state_manager::rename_model(TAnimModel *model, std::string const &name) const {
+	auto const before{model != nullptr ? model->name() : std::string{}};
 	if (model == nullptr || false == Instances.rename(model, name)) {
 		return false;
 	}
 	model->m_name = (name == "none" ? std::string{} : name);
+	// the shelter of a bay for the buses is found by its name. a road on a locked layer keeps what it has
+	if (false == before.empty() && before != "none") {
+		auto const isshelter = [&before](road_busbay::entry const &Bay) { return Bay.shelter == before; };
+		for (auto *road : Roads.sequence()) {
+			if (road != nullptr && std::ranges::any_of(road->definition().busbays, isshelter) && scene::Layers.editable(road)) {
+				road->rename_shelter(before, model->m_name);
+			}
+		}
+	}
 	scene::Layers.renamed(model);
 	return true;
 }
@@ -923,12 +940,12 @@ void state_manager::delete_eventlauncher(TEventLauncher *launcher) const {
 	if (launcher == nullptr) {
 		return;
 	}
-	launcher->dRadius = 0.0f; // disable it
+	launcher->disable();
 }
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel
 void
-radio_message( sound_source *Message, int const Channel ) {
+radio_message( sound_source const *Message, int const Channel ) {
 
     if( Train != nullptr ) {
         Train->radio_message( Message, Channel );

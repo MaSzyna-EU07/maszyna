@@ -709,7 +709,19 @@ void gensetStartStop(physics::genset_device &genset, bool const requested, doubl
 	}
 }
 
-// the revolutions of the genset by the given traction demand (0-1)
+// the share of the climb from idle to full revolutions the genset needs for what is taken of it beside the traction; none
+// as long as its idle revolutions give that much
+double gensetAuxiliaryDemand(physics::genset_device const &genset)
+{
+	if (genset.auxiliary_load <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const idleshare{genset.revolutions_idle / genset.revolutions_max};
+	return idleshare < 1.0 ? std::clamp((genset.auxiliary_load / genset.power - idleshare) / (1.0 - idleshare), 0.0, 1.0) : 0.0;
+}
+
+// the revolutions of the genset by the given demand (0-1)
 void gensetRevolutions(physics::genset_device &genset, bool const wasactive, double const demand, double const deltatime)
 {
 	if (genset.is_cranking)
@@ -734,15 +746,16 @@ void gensetRevolutions(physics::genset_device &genset, bool const wasactive, dou
 	}
 }
 
-// the voltage of the genset, the power it gives of what the traction takes of it [kW], and the fuel it burns for that.
+// the voltage of the genset, the power it gives of what the traction and the rest take of it [kW], and the fuel it burns for that.
 // Returns whether its tank ran dry in the step
 bool gensetOutput(physics::genset_device &genset, bool const feedstraction, double const tractionpower, double const deltatime)
 {
 	// no excitation while cranking; running or coasting down, regulated from idle up, proportional below it
 	genset.voltage = genset.is_cranking ? 0.0 : genset.voltage_nominal * std::clamp(genset.revolutions / genset.revolutions_idle, 0.0, 1.0);
-	// what it gives: the traction of its own vehicle on the genset (by the current of the step before), at most its
-	// power at the present revolutions. what the cars it feeds through the high voltage line take isn't counted
-	genset.output = feedstraction && genset.is_active ? std::clamp(tractionpower, 0.0, genset.available_power()) : 0.0;
+	// what it gives, by the currents of the step before: the traction of its own vehicle, and what is taken of its voltage
+	// beside it (GensetAuxiliaryPower()); at most its power at the present revolutions
+	auto const traction{feedstraction ? tractionpower : 0.0};
+	genset.output = genset.is_active ? std::clamp(traction + genset.auxiliary_load, 0.0, genset.available_power()) : 0.0;
 	// the fuel: by what it gives, and at least what it burns idling
 	genset.fuel_flow = genset.is_active ? genset.fuel_rate * std::max(genset.output, gensetIdleFuelShare * genset.available_power()) / gensetFuelDensity : 0.0;
 	auto const burnt{genset.fuel_flow * deltatime / 3600.0};
@@ -790,7 +803,8 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	// revolutions: the start brings them up to idle in start_time; running they follow the traction demand, stopped
 	// they coast down to 0, both with the time constant spinup_time
 	auto const feedstraction{GensetSelected() && lineBreaker.IsClosed()};
-	auto const demand{feedstraction ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
+	auto const tractiondemand{feedstraction ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
+	auto const demand{std::min(1.0, tractiondemand + gensetAuxiliaryDemand(genset))};
 	gensetRevolutions(genset, wasactive, demand, Deltatime);
 	if (gensetOutput(genset, feedstraction, 0.001 * EngineVoltage * Itot, Deltatime))
 	{
@@ -1088,6 +1102,17 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 	return Genset.is_enabled != initialstate;
 }
 
+// the limit of the current from the line set to a value, 0 taking it off, in a vehicle fitted with one. the command of a
+// scenery (LineCurrentLimit) takes it to all the locomotives driven together, which have one setting; no control of a cab
+// gives it
+void physics::Vehicle::SetLineCurrentLimit(double const Current)
+{
+	if (auto &limiter{inductionMotor.lineCurrentLimiter}; limiter.Fitted())
+	{
+		limiter.Set(Current);
+	}
+}
+
 // the fuel in the tank of the genset of a dual-mode vehicle, as a scenery sets it (GensetFuel); false without a genset
 // or without a tank. a genset which ran dry starts again once it's asked to anew
 bool physics::Vehicle::GensetFuel(double const Litres)
@@ -1119,11 +1144,82 @@ double physics::Vehicle::TractionSupplyMinVoltage() const
 	return GensetSelected() ? 0.5 * Genset.voltage_nominal : EnginePowerSource.CollectorParameters.MinV;
 }
 
+// over it the overvoltage trip of an induction motor drive opens the line breaker
+double physics::Vehicle::TractionSupplyTripVoltage() const
+{
+	return physics::TripVoltage(EnginePowerSource.TripVoltage, EnginePowerSource.CollectorParameters.MaxV);
+}
+
+// a multi-system vehicle set to the system of the voltage it gets, or to none on its genset, while its line breaker is open
+void physics::Vehicle::selectSupplySystem()
+{
+	if (false == supplySystems.Fitted() || lineBreaker.IsClosed())
+	{
+		return;
+	}
+	if (GensetSelected())
+	{
+		leaveSupplySystem();
+		return;
+	}
+	if (auto const picked{supplySystems.Pick(TractionSupplyVoltage())}; picked != physics::SupplySystems::none && picked != supplySystems.Active())
+	{
+		setSupplySystem(picked);
+	}
+}
+
+void physics::Vehicle::setSupplySystem(int const system)
+{
+	auto const &collector{EnginePowerSource.CollectorParameters};
+	setSupplyValues(supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking, inductionMotor.lineCurrentLimiter.reserve}));
+}
+
+// the values of Power: and Engine: back, in a vehicle set to a system
+void physics::Vehicle::leaveSupplySystem()
+{
+	if (supplySystems.Active() == physics::SupplySystems::none)
+	{
+		return;
+	}
+	setSupplyValues(*supplySystems.Base());
+	supplySystems.Leave();
+}
+
+void physics::Vehicle::setSupplyValues(physics::SupplyValues const &values)
+{
+	auto &collector{EnginePowerSource.CollectorParameters};
+	collector.MinV = values.minVoltage;
+	collector.MaxV = values.maxVoltage;
+	EnginePowerSource.MaxVoltage = values.maxVoltage;
+	EnginePowerSource.TripVoltage = values.tripVoltage;
+	inductionMotor.motor = values.motor;
+	inductionMotor.converter = values.converter;
+	inductionMotor.traction = values.traction;
+	inductionMotor.braking = values.braking;
+	inductionMotor.lineCurrentLimiter.reserve = values.currentReserve;
+}
+
 // the power the traction may take [kW, at the wheels]: the genset's share at its present revolutions on the genset,
 // no limit otherwise
 double physics::Vehicle::GensetTractionPowerLimit() const
 {
-	return GensetSelected() ? Genset.available_power() * Genset.traction_share : std::numeric_limits<double>::max();
+	return GensetSelected() ? Genset.traction_power() : std::numeric_limits<double>::max();
+}
+
+// what is taken of the voltage of the genset beside the traction of its vehicle [kW]: the heating, and what the cars fed
+// through the high voltage line take. by the current of the step before, so it's asked for before that is counted anew.
+// nothing without GensetHeating, for a heating with a source of its own, or with the line fed by another vehicle at a higher
+// voltage
+double physics::Vehicle::GensetAuxiliaryPower() const
+{
+	if (false == Genset.feeds_heating || false == GensetSelected() || HeatingPowerSource.SourceType == TPowerSource::Generator || GetTrainsetHighVoltage() > Genset.voltage)
+	{
+		return 0.0;
+	}
+	// a heating fed straight from the pantographs takes from the wire, as the line does then. without the wire it takes
+	// nothing, and what is counted is the line's
+	auto const fromwire{HeatingPowerSource.SourceType == TPowerSource::CurrentCollector && pantographCircuit.SupplyVoltage() > 0.0};
+	return fromwire ? 0.0 : 0.001 * Genset.voltage * std::max(0.0, TotalCurrent);
 }
 
 // the current the vehicle draws through its pantographs [A], if they touch the wire: the traction's (none while

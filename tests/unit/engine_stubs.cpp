@@ -165,12 +165,14 @@ group_handle node_groups::close() { // NOSONAR signature from scene/scenenodegro
 	return null_handle;
 }
 
+#ifndef EU07_TRACK_TESTS // whose nodes are the game's: scene/scenenode.cpp is a part of eu07_track_tests
 // basic_node has no key function for the Itanium C++ ABI (tooltip() is declared plain but defined inline), so
 // GCC and Clang emit its vtable wherever scenenode.h is used, here too, and the vtable wants radius_().
 // the same as the game's, in scene/scenenode.cpp
 float basic_node::radius_() const {
 	return 0.f;
 }
+#endif
 
 // the checksum of the slices of the packs of the heightmap terrain (scene/heightmapterrain.cpp): the CRC-32 of zlib, as the game's
 std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {

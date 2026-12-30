@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/discordpresence.h"
 #include "application/drivermode.h"
 #include "application/framebuffersize.h"
+#include "application/windowsize.h"
 #include "application/editormode.h"
 #include "application/scenarioloadermode.h"
 #include "launcher/launchermode.h"
@@ -63,6 +64,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "physics/vehicle.h"
 
@@ -168,6 +170,7 @@ void write_performance_log()
 	auto const now{std::chrono::steady_clock::now()};
 	auto const frame{std::chrono::duration<double, std::milli>(now - last).count()};
 	last = now;
+	Timer::subsystem.watch_vehicles();
 	longest = std::max(longest, frame);
 	slow += (frame > 25.0 ? 1 : 0);
 	stalled += (frame > 50.0 ? 1 : 0);
@@ -1771,6 +1774,326 @@ void eu07_application::init_files()
 }
 namespace fs = std::filesystem;
 
+namespace
+{
+
+// what the command line gave itself, which the settings and a snapshot to load don't change then
+struct given_arguments
+{
+	bool scenery{false};
+	bool editor_alone{false}; // -edit without a scenery
+	bool seed{false};
+	bool vr{false};
+	bool vehicle{false};
+};
+
+// takes the arguments of the command line one after another, in the order they are given: a later one wins over an earlier one, and
+// the settings files of -ini are read in their place among them
+class command_line_reader
+{
+  public:
+	explicit command_line_reader(std::span<char const *const> const Arguments) : m_arguments{Arguments} {}
+	// returns: false at the first argument it can't take, with the reason told; the program ends then
+	bool read();
+	given_arguments const &given() const
+	{
+		return m_given;
+	}
+
+  private:
+	bool take(std::string_view Argument);
+	// the value after the argument, taken with it. returns: nullptr if the command line ends there
+	char const *value();
+	void take_scenery();
+	void take_vehicle();
+	void take_editor();
+	void take_model();
+	void take_seed();
+	bool take_crash_test();
+	void take_settings_file();
+	void refuse(std::string_view Argument) const;
+
+	std::span<char const *const> m_arguments;
+	std::size_t m_next{1}; // past the name of the program
+	given_arguments m_given;
+};
+
+bool command_line_reader::read()
+{
+	while (m_next < m_arguments.size())
+	{
+		if (false == take(m_arguments[m_next++]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool command_line_reader::take(std::string_view const Argument)
+{
+	if (Argument == "-s" || Argument == "--build-caches")
+	{
+		// the scenario whose caches are built (parse_test_command_line()) is loaded as one given with -s
+		take_scenery();
+	}
+	else if (Argument == "-v")
+	{
+		take_vehicle();
+	}
+	else if (Argument == "-edit")
+	{
+		take_editor();
+	}
+	else if (Argument == "-model")
+	{
+		take_model();
+	}
+	else if (Argument == "-seed")
+	{
+		take_seed();
+	}
+	else if (Argument == "--test" || Argument == "--test-no-assets" || Argument == "--keep-binary-terrain" || Argument == "--reuse-segments" || Argument == "--player-settings" || Argument == "--world-source-only")
+	{
+		// integration test: the scenery runs unattended and the exit code is the result (eu07/maszyna#541). taken by
+		// parse_test_command_line() already, applied once the settings files are read
+	}
+	else if (Argument == "--test-timeout" || Argument == "--test-wall-timeout")
+	{
+		// taken by parse_test_command_line() already, with its value
+		++m_next;
+	}
+	else if (Argument == "--load-snapshot" || Argument == "--snapshot-at" || Argument == "--load-snapshot-force")
+	{
+		// taken by simulation::snapshot::parse_command_line() already, with their values
+		m_next += simulation::snapshot::option_value_count(Argument);
+	}
+	else if (Argument == "--saved-games")
+	{
+		Global.launcher_saved_games = true;
+	}
+	else if (Argument == "-crashtest")
+	{
+		return take_crash_test();
+	}
+	else if (Argument == "-vr")
+	{
+		m_given.vr = true;
+	}
+	else if (Argument == "-ini")
+	{
+		take_settings_file();
+	}
+	else
+	{
+		refuse(Argument);
+		return false;
+	}
+	return true;
+}
+
+char const *command_line_reader::value()
+{
+	return m_next < m_arguments.size() ? m_arguments[m_next++] : nullptr;
+}
+
+void command_line_reader::take_scenery()
+{
+	if (auto const *scenery{value()}; scenery != nullptr)
+	{
+		Global.SceneryFile = ToLower(scenery);
+		m_given.scenery = true;
+	}
+}
+
+void command_line_reader::take_vehicle()
+{
+	if (auto const *vehicle{value()}; vehicle != nullptr)
+	{
+		Global.local_start_vehicle = ToLower(vehicle);
+		m_given.vehicle = true;
+	}
+}
+
+// edit session: the scenery is loaded without player vehicle, straight into the editor
+void command_line_reader::take_editor()
+{
+	Global.editor_session = true;
+	Global.local_start_vehicle = "ghostview";
+	if (m_next < m_arguments.size() && m_arguments[m_next][0] != '-')
+	{
+		take_scenery();
+	}
+	else
+	{
+		m_given.editor_alone = true;
+	}
+}
+
+// a model shown alone in the editor (its file is taken by openAskedModel()): an empty scene lit at noon, no vehicle, nothing converted
+void command_line_reader::take_model()
+{
+	++m_next;
+	// among the caches of the user, not in the shared temporary folder
+	auto const scene{user_cache_path("model_view")};
+	if (Global.model_view.empty() || false == model_view::WriteScenery(scene, "model.scn"))
+	{
+		return;
+	}
+	Global.editor_session = true;
+	Global.local_start_vehicle = "ghostview";
+	Global.iConvertModels = 0;
+	Global.asCurrentSceneryPath = scene.generic_string() + '/';
+	Global.SceneryFile = "model.scn";
+	m_given.scenery = true;
+}
+
+// a number is the seed; anything else is a word that stands for one. said in the log as it was given, because that is what gets passed
+// on to somebody else. 0 is a seed too; an empty word gives none, as randomseed with nothing after it
+void command_line_reader::take_seed()
+{
+	auto const *text{value()};
+	if (text == nullptr)
+	{
+		return;
+	}
+	if (auto const seed{seed_given(text)}; seed.has_value())
+	{
+		Global.random_seed = *seed;
+		Global.random_seed_given = true;
+		m_given.seed = true;
+		WriteLog(std::format("seed given on the command line: {} -> {}", text, Global.random_seed));
+	}
+}
+
+// a crash made on purpose, to try the crash report on a build as people get it: -crashtest <kind> [startup|afterload]
+bool command_line_reader::take_crash_test()
+{
+	auto const kind{m_next < m_arguments.size() ? std::string_view{m_arguments[m_next]} : std::string_view{}};
+	auto const moment{m_next + 1 < m_arguments.size() ? std::string_view{m_arguments[m_next + 1]} : std::string_view{}};
+	auto const withmoment{crashdump::ParseCrashTest(kind, moment)};
+	auto const test{withmoment ? withmoment : crashdump::ParseCrashTest(kind, {})};
+	if (false == test.has_value())
+	{
+		std::cerr << "-crashtest takes av, cpp, abort, stack or fastfail, then startup or afterload" << std::endl;
+		return false;
+	}
+	m_next += withmoment ? 2 : 1;
+	crashdump::ArmCrashTest(*test);
+	return true;
+}
+
+// extra settings file read on top of eu07.ini, so a run can override a few keys (window size, physicslog...) without touching the user's
+// own config
+void command_line_reader::take_settings_file()
+{
+	if (auto const *file{value()}; file != nullptr)
+	{
+		Global.LoadIniFile(file);
+		Global.ini_files.emplace_back(file);
+	}
+	// debug.memorystats given there counts from here on, before the scenery is loaded
+	if (Global.debug_memorystats)
+	{
+		start_heap_counting();
+	}
+}
+
+void command_line_reader::refuse(std::string_view const Argument) const
+{
+	// a test's standard output carries its result only
+	(Global.test.enabled ? std::cerr : std::cout) << "usage: " << std::string(m_arguments[0]) << " [-s sceneryfilepath]"
+	          << " [-v vehiclename]"
+	          << " [-edit [sceneryfilepath]]"
+	          << " [-model modelfile]"
+	          << " [-seed number|word]"
+	          << " [-ini settingsfile]"
+	          << " [-vr]"
+	          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
+	          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
+	          << " [--saved-games]"
+	          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
+	          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
+	simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", Argument));
+}
+
+// the options of a test run which the settings files don't change
+void take_test_options(simulation::test_command_line const &Options, std::span<char const *const> const Arguments)
+{
+	if (Options.timeout.has_value())
+	{
+		Global.test.timeout = *Options.timeout;
+		Global.test.timeout_from_command_line = true;
+	}
+	if (Options.wall_timeout.has_value())
+	{
+		Global.test.wall_timeout = Options.wall_timeout;
+		Global.test.wall_timeout_from_command_line = true;
+	}
+	Global.test.build_caches = false == Options.build_caches.empty();
+	Global.test.keep_binary_terrain = Options.keep_binary_terrain;
+	Global.test.reuse_segments = Options.reuse_segments;
+	Global.test.world_source_only = Options.world_source_only;
+	Global.test.arguments.assign(Arguments.begin() + 1, Arguments.end());
+}
+
+// a test reads the settings of the game folder only (and those given with -ini), not the player's own
+// (%APPDATA%/MaSzyna, ~/.config/MaSzyna), so it runs the same for whoever runs it. the compiler the editor
+// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
+void load_settings(bool const Playersettings)
+{
+	if (fs::path const iniPath = user_config_path("eu07.ini"); (false == Global.test.enabled || Playersettings) && !iniPath.empty() && fs::exists(iniPath))
+	{
+		Global.ini_main = iniPath.string();
+	}
+	Global.LoadIniFile(Global.ini_main);
+	if (Global.debug_memorystats)
+	{
+		start_heap_counting();
+	}
+}
+
+// what a snapshot to load brings with it, unless the command line gives it
+void take_snapshot_settings(simulation::snapshot::command_line const &Options, given_arguments const &Given)
+{
+	simulation::snapshot::request(Options);
+	// the scenario as it was, with the trainsets chosen then; one given with -s stays
+	simulation::snapshot::put_back_requested_scenario(Given.scenery || Global.editor_session);
+	// the scenery of a snapshot loads the way it did when the snapshot was taken only with the seed it had then
+	if (auto const seed{simulation::snapshot::requested_seed()}; seed.has_value() && false == Given.seed)
+	{
+		Global.random_seed = *seed;
+		Global.random_seed_given = true;
+		WriteLog(std::format("seed taken from the snapshot to load: {}", Global.random_seed));
+	}
+	// and the player goes on in the vehicle they were in
+	if (auto const vehicle{simulation::snapshot::requested_player_vehicle()}; false == vehicle.empty() && false == Given.vehicle)
+		Global.local_start_vehicle = vehicle;
+}
+
+// the settings of a test run, over those of the files. returns: false if there's no scenery to test
+bool set_up_test_run(bool const Sceneryfromcommandline, bool const Noassets)
+{
+	if (false == Sceneryfromcommandline || Global.SceneryFile.empty())
+	{
+		simulation::test().conclude(simulation::test_result::error, "--test needs a scenery given with -s");
+		return false;
+	}
+	// the command line wins over test.noassets of the settings files
+	if (Noassets)
+	{
+		Global.test.no_assets = true;
+	}
+	simulation::apply_test_mode_settings();
+	if (Global.test.skip_assets())
+	{
+		WriteLog("test: no textures, sounds, terrain nor models of the scenery loaded, model instances without a name left out (test.noassets)");
+	}
+	return true;
+}
+
+} // namespace
+
 int eu07_application::init_settings(int Argc, char *Argv[])
 {
 	Global.asVersion = VERSION_INFO;
@@ -1788,21 +2111,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		}
 		return -1;
 	}
-	if (testcommandline.timeout.has_value())
-	{
-		Global.test.timeout = *testcommandline.timeout;
-		Global.test.timeout_from_command_line = true;
-	}
-	if (testcommandline.wall_timeout.has_value())
-	{
-		Global.test.wall_timeout = testcommandline.wall_timeout;
-		Global.test.wall_timeout_from_command_line = true;
-	}
-	Global.test.build_caches = false == testcommandline.build_caches.empty();
-	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
-	Global.test.reuse_segments = testcommandline.reuse_segments;
-	Global.test.world_source_only = testcommandline.world_source_only;
-	Global.test.arguments.assign(Argv + 1, Argv + Argc);
+	take_test_options(testcommandline, arguments);
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1813,223 +2122,31 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		return -1;
 	}
 
-	// a test reads the settings of the game folder only (and those given with -ini), not the player's own
-	// (%APPDATA%/MaSzyna, ~/.config/MaSzyna), so it runs the same for whoever runs it. the compiler the editor
-	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
-	if (fs::path const iniPath = user_config_path("eu07.ini"); (false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
-	{
-		Global.ini_main = iniPath.string();
-		Global.LoadIniFile(Global.ini_main);
-	}
-	else
-	{
-		Global.LoadIniFile(Global.ini_main);
-	}
-	if (Global.debug_memorystats)
-	{
-		start_heap_counting();
-	}
+	load_settings(testcommandline.player_settings);
 
-	// process command line arguments
-	bool sceneryfromcommandline{false};
-	bool editwithoutscenery{false};
-	bool seedfromcommandline{false};
-	bool vrfromcommandline{false};
-	bool vehiclefromcommandline{false};
-	int i{1};
-	while (i < Argc)
+	command_line_reader reader{arguments};
+	if (false == reader.read())
 	{
-
-		std::string token{Argv[i]};
-
-		if (token == "-s")
-		{
-			if (i + 1 < Argc)
-			{
-				Global.SceneryFile = ToLower(Argv[++i]);
-				sceneryfromcommandline = true;
-			}
-		}
-		else if (token == "-v")
-		{
-			if (i + 1 < Argc)
-			{
-				Global.local_start_vehicle = ToLower(Argv[++i]);
-				vehiclefromcommandline = true;
-			}
-		}
-		else if (token == "-edit")
-		{
-			// edit session: the scenery is loaded without player vehicle, straight into the editor
-			Global.editor_session = true;
-			Global.local_start_vehicle = "ghostview";
-			if (i + 1 < Argc && Argv[i + 1][0] != '-')
-			{
-				Global.SceneryFile = ToLower(Argv[++i]);
-				sceneryfromcommandline = true;
-			}
-			else
-				editwithoutscenery = true;
-		}
-		else if (token == "-model")
-		{
-			// a model shown alone in the editor (the file taken above): an empty scene lit at noon, no vehicle, nothing converted
-			++i;
-			// among the caches of the user, not in the shared temporary folder
-			auto const scene{user_cache_path("model_view")};
-			if (false == Global.model_view.empty() && model_view::WriteScenery(scene, "model.scn"))
-			{
-				Global.editor_session = true;
-				Global.local_start_vehicle = "ghostview";
-				Global.iConvertModels = 0;
-				Global.asCurrentSceneryPath = scene.generic_string() + '/';
-				Global.SceneryFile = "model.scn";
-				sceneryfromcommandline = true;
-			}
-		}
-		else if (token == "-seed")
-		{
-			// a number is the seed; anything else is a word that stands for one. said in the
-			// log as it was given, because that is what gets passed on to somebody else. 0 is a seed
-			// too; an empty word gives none, as randomseed with nothing after it
-			if (i + 1 < Argc)
-			{
-				if (auto const seed{seed_given(Argv[++i])}; seed.has_value())
-				{
-					Global.random_seed = *seed;
-					Global.random_seed_given = true;
-					seedfromcommandline = true;
-					WriteLog(std::format("seed given on the command line: {} -> {}", Argv[i], Global.random_seed));
-				}
-			}
-		}
-		else if (token == "--test")
-		{
-			// integration test: the scenery runs unattended and the exit code is the result (eu07/maszyna#541),
-			// taken from the command line above
-		}
-		else if (token == "--test-timeout" || token == "--test-wall-timeout")
-		{
-			// taken from the command line above, with its value
-			++i;
-		}
-		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--reuse-segments" || token == "--player-settings" || token == "--world-source-only")
-		{
-			// taken from the command line above, applied once the settings files are read
-		}
-		else if (token == "--build-caches")
-		{
-			// the scenario whose caches are built (the command line above), loaded as one given with -s
-			if (i + 1 < Argc)
-			{
-				Global.SceneryFile = ToLower(Argv[++i]);
-				sceneryfromcommandline = true;
-			}
-		}
-		else if (token == "--load-snapshot" || token == "--snapshot-at" || token == "--load-snapshot-force")
-		{
-			// taken from the command line above, with their values
-			i += simulation::snapshot::option_value_count(token);
-		}
-		else if (token == "--saved-games")
-		{
-			Global.launcher_saved_games = true;
-		}
-		else if (token == "-crashtest")
-		{
-			// a crash made on purpose, to try the crash report on a build as people get it: -crashtest <kind> [startup|afterload]
-			auto const kind{(i + 1 < Argc) ? std::string_view{Argv[i + 1]} : std::string_view{}};
-			auto const moment{(i + 2 < Argc) ? std::string_view{Argv[i + 2]} : std::string_view{}};
-			auto const withmoment{crashdump::ParseCrashTest(kind, moment)};
-			auto const test{withmoment ? withmoment : crashdump::ParseCrashTest(kind, {})};
-			if (false == test.has_value())
-			{
-				std::cerr << "-crashtest takes av, cpp, abort, stack or fastfail, then startup or afterload" << std::endl;
-				return -1;
-			}
-			i += withmoment ? 2 : 1;
-			crashdump::ArmCrashTest(*test);
-		}
-		else if (token == "-vr")
-		{
-			vrfromcommandline = true;
-		}
-		else if (token == "-ini")
-		{
-			// extra settings file read on top of eu07.ini, so a run can override a few keys
-			// (window size, physicslog...) without touching the user's own config
-			if (i + 1 < Argc)
-			{
-				Global.LoadIniFile(Argv[++i]);
-				Global.ini_files.emplace_back(Argv[i]);
-			}
-			// debug.memorystats given there counts from here on, before the scenery is loaded
-			if (Global.debug_memorystats)
-			{
-				start_heap_counting();
-			}
-		}
-		else
-		{
-			// a test's standard output carries its result only
-			(Global.test.enabled ? std::cerr : std::cout) << "usage: " << std::string(Argv[0]) << " [-s sceneryfilepath]"
-			          << " [-v vehiclename]"
-			          << " [-edit [sceneryfilepath]]"
-			          << " [-model modelfile]"
-			          << " [-seed number|word]"
-			          << " [-ini settingsfile]"
-			          << " [-vr]"
-			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
-			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
-			          << " [--saved-games]"
-			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
-			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
-			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
-			return -1;
-		}
-		++i;
+		return -1;
 	}
-	if (vrfromcommandline)
+	auto const &given{reader.given()};
+	if (given.vr)
 	{
 		// whatever the settings files say, those given with -ini too
 		Global.vr = true;
 		Global.FinalizeConfig();
 	}
+	// after the last settings file: a later one may put gfx.shading back to full
+	Global.LimitToSimpleShading();
 	// the list of the saved games is in the launcher, which a scenery named in eu07.ini would load instead of
-	if ((editwithoutscenery || Global.launcher_saved_games) && false == sceneryfromcommandline)
+	if ((given.editor_alone || Global.launcher_saved_games) && false == given.scenery)
 		Global.SceneryFile.clear();
 
-	simulation::snapshot::request(snapshotcommandline);
-	// the scenario as it was, with the trainsets chosen then; one given with -s stays
-	simulation::snapshot::put_back_requested_scenario(sceneryfromcommandline || Global.editor_session);
-	// the scenery of a snapshot loads the way it did when the snapshot was taken only with the seed it had then
-	if (auto const seed{simulation::snapshot::requested_seed()}; seed.has_value() && false == seedfromcommandline)
-	{
-		Global.random_seed = *seed;
-		Global.random_seed_given = true;
-		WriteLog(std::format("seed taken from the snapshot to load: {}", Global.random_seed));
-	}
-	// and the player goes on in the vehicle they were in
-	if (auto const vehicle{simulation::snapshot::requested_player_vehicle()}; false == vehicle.empty() && false == vehiclefromcommandline)
-		Global.local_start_vehicle = vehicle;
+	take_snapshot_settings(snapshotcommandline, given);
 
-	if (Global.test.enabled)
+	if (Global.test.enabled && false == set_up_test_run(given.scenery, testcommandline.no_assets))
 	{
-		if (false == sceneryfromcommandline || Global.SceneryFile.empty())
-		{
-			simulation::test().conclude(simulation::test_result::error, "--test needs a scenery given with -s");
-			return -1;
-		}
-		// the command line wins over test.noassets of the settings files
-		if (testcommandline.no_assets)
-		{
-			Global.test.no_assets = true;
-		}
-		simulation::apply_test_mode_settings();
-		if (Global.test.skip_assets())
-		{
-			WriteLog("test: no textures, sounds, terrain nor models of the scenery loaded, model instances without a name left out (test.noassets)");
-		}
+		return -1;
 	}
 
 	// a renderer this build doesn't have: the values of the removed renderers are taken for "default" as eu07.ini is read
@@ -2142,6 +2259,20 @@ void setFramebufferScale(GLFWmonitor *monitor, bool const fullScreen)
 	WriteLog(std::format("main window: {} pixels for a point of the screen{}", scale, own ? "" : " (the screen's)"));
 }
 #endif
+
+// settings without the size of the window (no eu07.ini), or with one no window can have: a size is picked, else none is made. called once
+// the full screen modes which take the size of the screen themselves are settled, as a width of 0 means that size there
+void pick_window_size(GLFWmonitor *Monitor, bool const Fullscreen)
+{
+	auto const *mode{Monitor != nullptr ? glfwGetVideoMode(Monitor) : nullptr};
+	auto const picked{MainWindowSize(Global.window_size, mode != nullptr ? glm::ivec2{mode->width, mode->height} : glm::ivec2{0}, Fullscreen)};
+	if (picked == Global.window_size)
+	{
+		return;
+	}
+	WriteLog(std::format("main window: {}x{} (width and height of eu07.ini) is no size of a window, {}x{} taken", Global.window_size.x, Global.window_size.y, picked.x, picked.y));
+	Global.window_size = picked;
+}
 
 } // namespace
 
@@ -2281,6 +2412,7 @@ int eu07_application::create_main_window()
 	fullscreenmonitor = nullptr;
 	setFramebufferScale(monitor, systemfullscreen);
 #endif
+	pick_window_size(monitor, fullscreenmonitor != nullptr);
 	auto *mainwindow = window(-1, shown, Global.window_size.x, Global.window_size.y, fullscreenmonitor, true, false);
 
 	if (mainwindow == nullptr)

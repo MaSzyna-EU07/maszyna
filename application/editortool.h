@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -44,9 +45,10 @@ enum class editor_selftest_result
 	again
 };
 
-enum class editor_first_step { tracks, lay, laid, wheel, join, turnout, undo, save, drive, look, top, select, shape, profile, profile_point, profile_apply, terrain, nmt, plan, plan_band, plan_apply, signal, posts, bend, trace, gizmo, vector, template_open, template_clicked, ride, count };
+// trace: a line traced on the photo laid; trace_points: three points clicked along the track on the photo
+enum class editor_first_step { tracks, lay, laid, wheel, join, turnout, undo, save, drive, look, top, select, shape, profile, profile_point, profile_apply, terrain, nmt, plan, plan_band, plan_apply, signal, posts, bend, trace, gizmo, vector, template_open, template_clicked, ride, trace_points, count };
 
-enum class editor_track_tab { straights, route, path, turnout, profile, speed, joints, infra, lay, lineside, turntable, parallel, signals, station, station_signals, line_block, kilometrage, catenary, atp };
+enum class editor_track_tab { straights, route, path, turnout, profile, speed, joints, infra, lay, lineside, turntable, parallel, signals, station, station_signals, line_block, kilometrage, catenary, atp, norms };
 
 struct track_hover
 {
@@ -96,6 +98,7 @@ struct signal_order
 	std::string plate; // the name on the plate under the head, when the template has one
 	std::string linked{"none"}; // the signal before it, when the template takes one: a block signal shows its aspects by it
 	std::string file; // the template, of its kind; empty for the one chosen for the kind
+	std::string place{"none"}; // of a main signal: entry or exit, when the template takes it
 };
 struct signal_rename
 {
@@ -244,6 +247,8 @@ class editor_view
 	// the camera put there at once and left standing, a flight to another place given up
 	virtual void place_camera(glm::dvec3 const &Position, glm::vec3 const &Angle) = 0;
 	virtual void fly_to(glm::dvec3 const &Target, glm::dvec3 const &Look, double const Distance, double const Duration = 0.6) = 0;
+	// flown to where the whole sphere is seen, from the side the camera looks from now
+	virtual void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6) = 0;
 	virtual void focus_track(TTrack &Track, int const Path, glm::dvec3 const &Point) = 0;
 	virtual editor_track_tab current_track_tab() const = 0;
 	virtual void show_track_tab(editor_track_tab const Wanted) = 0;
@@ -267,6 +272,8 @@ class editor_history
 	// room made in the history for so many steps, and its length then; the steps added since that length made one for Ctrl+Z
 	virtual std::size_t history_room(std::size_t Steps) = 0;
 	virtual void history_join_since(std::size_t Before) = 0;
+	// the names of the models Ctrl+Z or Ctrl+Y may put back in the scene, among others
+	virtual std::set<std::string, std::less<>> history_names() const = 0;
 
   protected:
 	~editor_history() = default;
@@ -343,6 +350,10 @@ class editor_track_design
 	virtual alignment::limits const &route_norms() const = 0;
 	virtual bool digitize_drawn(std::vector<TTrack *> const &Created, bool const Alone = true) = 0;
 	virtual void straight_refresh() = 0;
+	// a track laid alongside a line of the model by its command, with the editing on the model: false where the source isn't a track of one,
+	// for the old way. Status: what came of it; Error: why it was refused. Side: 1 to the right of the line, -1 to the left, as the parallel
+	// tool takes them
+	virtual bool model_parallel(TTrack &Source, double const Spacing, int const Side, std::string &Status, std::string &Error) = 0;
 
   protected:
 	~editor_track_design() = default;
@@ -405,6 +416,11 @@ class editor_models
 	// a model just made, known by its id from now on
 	virtual void add_model(TAnimModel &Model) = 0;
 	virtual void push_models_snapshot(std::vector<TAnimModel *> const &Made) = 0; // one step of the history, none for no models
+	// the model is about to be changed, or was just made: one step of the history for each
+	virtual void model_changes(TAnimModel &Model) = 0;
+	virtual void model_added(TAnimModel &Model) = 0;
+	// one step of the history; Joined: it's undone together with the one before it
+	virtual void delete_model(TAnimModel *Model, bool const Joined) = 0;
 	// one step of the history, after the one of the terrain changed before
 	virtual void remove_models(std::vector<TAnimModel *> const &Models) = 0;
 

@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagedocument.h"
 #include "tools/package/packagescript.h"
 #include "utilities/parser.h"
+#include "world/scenarioindex.h"
 #include "world/worldcache.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
@@ -44,6 +45,8 @@ namespace fs = std::filesystem;
 // what makes the text form of a package unable to hold its runs: a line of a run starting with the mark of the runs, or a run which
 // doesn't end with a line end ahead of another run of its region file, which would then start inside its last line
 std::string textFormRefusal(world_source::package const &package) {
+	if (false == package.model.empty())
+		return "it holds the model of its tracks, which the text form can't";
 	for (std::size_t index = 0; index < package.runs.size(); ++index) {
 		auto const &part{package.runs[index]};
 		if (world_source::HoldsRunMark(part.text))
@@ -544,6 +547,29 @@ BinaryText FindStatementText(fs::path const &folder) {
 	return scan;
 }
 
+namespace {
+
+// eu07-package store: the scenario file into the binary format, beside it
+int storeCommand(std::vector<std::string> const &arguments, std::ostream &out, std::ostream &errors) {
+	if (arguments.size() != 2)
+		return usage(errors);
+	fs::path const file{arguments[1]};
+	std::string text;
+	if (false == world_source::ReadBytes(file.string(), text))
+		return fail(errors, std::format("\"{}\" can't be read", PathText(file)));
+	auto folder{file.has_parent_path() ? file.parent_path().generic_string() : std::string{"."}};
+	folder += '/';
+	auto const name{file.filename().generic_string()};
+	if (std::error_code error; fs::exists(world_source::StoredFileName(folder, folder + name), error))
+		return fail(errors, std::format("\"{}\" is in the binary format already", PathText(file)));
+	if (auto const failure{scenario_index::StoreNew(folder, name, text, {})}; false == failure.empty())
+		return fail(errors, failure);
+	out << std::format("\"{}\" stored; it is read from there once the text file is gone\n", PathText(file));
+	return 0;
+}
+
+} // namespace
+
 std::string BinaryTextReport(BinaryText const &scan) {
 	std::string text;
 	for (auto const &found : scan.found)
@@ -583,6 +609,8 @@ std::string HelpText() {
 	       "  eu07-package scan <folder>         the files of the binary form (.eu07) of the folder and its folders whose fields hold the text\n"
 	       "                                     of a statement (an end word of one outside the comments), and the files by kind and version;\n"
 	       "                                     the exit code 0 where none does: the check of a folder of a scenery before it goes to the SVN\n"
+	       "  eu07-package store <scenario.scn>  a scenario file with no packages into the binary format, beside it (source/files/); the text\n"
+	       "                                     file stays, and wins as long as it is there\n"
 	       "  eu07-package --register            opens the files .eu07 with this program, for this user (HKCU\\Software\\Classes, Windows)\n"
 	       "  eu07-package --unregister          takes that back\n"
 	       "  eu07-package --help                this text\n"
@@ -614,6 +642,8 @@ std::optional<int> RunCommand(std::vector<std::string> const &arguments, fs::pat
 		return checkCommand(arguments, out, errors);
 	if (command == "census")
 		return censusCommand(arguments, out, errors);
+	if (command == "store")
+		return storeCommand(arguments, out, errors);
 	if (command == "scan")
 		return scanCommand(arguments, out, errors);
 	if (command == "--register" || command == "--unregister") {

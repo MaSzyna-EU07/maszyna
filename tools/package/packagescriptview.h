@@ -141,6 +141,8 @@ private:
 	std::vector<Found> findAll(std::size_t begin, std::size_t end) const;
 	void findBetween(std::size_t from, std::size_t to, std::vector<Found> &found) const;
 	void drawProblems(Area const &area);
+	// lists the problems of the kinds shown; returns the row to scroll to, the one of the problem chosen, when that was asked for
+	std::optional<std::size_t> listProblems();
 	// a row of the list of the problems; the problem goes to clicked or, where its proposal was taken, to fixed
 	void drawProblem(std::size_t index, std::optional<std::size_t> &clicked, std::optional<std::size_t> &fixed);
 	// which kinds are listed

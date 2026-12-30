@@ -89,8 +89,8 @@ struct tuning {
         double per_switch { 3.0 }; // dB, taken by each switch on the way
     };
     losses loss;
-    double audible { 0.003 }; // the volume below which nothing is played
-    double volume { 0.45 }; // the overall volume of the effect
+    double audible { 0.001 }; // the volume below which nothing is played
+    double volume { 0.14 }; // the overall volume of the effect
 };
 
 // the way along the rails from a train to the listener

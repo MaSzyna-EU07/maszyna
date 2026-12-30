@@ -160,7 +160,7 @@ The snow falls, lies, drifts and melts with the weather (`environment/snowcover.
 - the wind at the ground (the wind of the simulation, gusts included) carries the loose snow along the ground once
   it is over about 4 m/s for new dry snow, more for old, crusted or wet snow, and the more the stronger it is (the cube of the wind
   over the threshold). As long as it carries it, the drifts grow and turn to it; new snow falling in a calm evens them out;
-- in a wind, the falling snow sticks to the faces turned to it (poles, signals, the fronts of the vehicles), best when it is wet,
+- in a wind, the falling snow sticks to the faces turned to it (poles, signals, walls; not drawn on the vehicles), best when it is wet,
   at a wet-bulb temperature about zero, and goes in the warmth and, slowly, in dry air;
 - the ice on the wires grows too: the glaze of freezing rain, the rime of a freezing fog or of saturated air in the wind and a sleeve of wet snow, with
   its thickness and density. Nothing reads it yet; it is there for the look of the catenary and the contact of the pantographs.
@@ -174,15 +174,15 @@ snow lying on the tracks holds the trains back) is the same with either renderer
 What the renderers draw:
 
 - on every surface lit in the open, by how much it faces the sky and how deep the snow is: thin snow lies in patches on flat ground
-  only, deeper snow on steeper slopes too. Nothing lies under a roof, a bridge or in a tunnel, inside the cabs and the interiors,
-  on the water and on the grass, whose blades stick out of it;
+  only, deeper snow on steeper slopes too. Nothing lies under a roof, a bridge or in a tunnel, on the vehicles and inside them,
+  on the water and on the grass, whose blades stick out of it by what they are taller than it is deep;
 - around the camera (as far as the maps of `gfx.skyvisibility` reach: 192 m at the medium level), from the shape of the scenery
   seen from above, how the wind worked the snow: the drifts in the lee of what stands in its way (as long as about 10 to 15 times
   the height of the obstacle, never higher than it), less in front of it with a gap swept at its foot, the hollows, ditches and
   cuttings filled, the crests and the slopes facing the wind blown bare; over the tracks the snow is kept 3 cm under the top of the
   rails, whose heads stay clean, the ploughs leave slopes beside them, and a road keeps a packed layer. Where the snow is deeper than
   a few centimetres it is a surface of its own over the ground, which buries what is lower than it (the foot of the poles, the
-  sleepers, the grass, low fences);
+  sleepers, the grass, low fences). Past the maps the rails under more than 17 cm of snow are drawn white, as nothing buries them;
 - the snow is whiter when new and dry, greyer when old and wet, soiled over the tracks and roads; its crystals glint in the sun up
   close, the wind leaves ripples on the drifts and blows streaks along it in a strong wind.
 

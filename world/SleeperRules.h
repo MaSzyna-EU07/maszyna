@@ -54,6 +54,9 @@ double constexpr around_margin { 20.0 };
 // a timber whose line carries no track with a model of timbers of its own, as under the short tracks between the halves of a slip,
 // is of the model of the nearest timber with one so far from it
 double constexpr panel_reach { 1.5 };
+// a plain track laying sleepers of a model of its own goes on with the timbers of a switch or a crossing with a model of them where its
+// sleepers meet those of another track so far from it at most: the tracks behind a frog of 1:18.5 go apart in 17 m
+double constexpr panel_run { 20.0 };
 // how many beams make a run drawn or left out together
 std::size_t constexpr chunk_beams { 16 };
 // how far apart the points of the rails are, as the places they lie on the timbers are found

@@ -77,7 +77,7 @@ void TrackNameList::Check(bool const Report)
 		return;
 	for (auto const &entry : names)
 		WriteLog(std::format(R"(Editor: track "{}" has characters outside of ASCII in its name; in ASCII "{}"{})", entry.name, entry.ascii, entry.clash ? ", a name taken already" : ""));
-	workspace.ui()->set_status(format(STR_C("%zu track names have characters outside of ASCII; they work as they are, the list is in Tools"), names.size()));
+	workspace.ui()->set_status(format(STR_C("%zu track names have characters outside of ASCII; they work as they are, the list is in View > Show"), names.size()));
 }
 
 void TrackNameList::render_windows()

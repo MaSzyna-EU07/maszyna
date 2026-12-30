@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/mirrors.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/pantographclip.h"
+#include "vehicle/snowahead.h"
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
@@ -55,8 +56,6 @@ class record; // simulation/simulationsnapshot.h
 namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
 namespace etcstrackside { struct RouteRequest; } // vehicle/etcstrackside.h
 enum class script_language; // scripting/scriptscreens.h
-
-#define EU07_SOUND_BOGIESOUNDS
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
@@ -213,6 +212,16 @@ inline bool KinematicBrakesReleased( double const MostApplied, bool const Settle
 // again for (StopDistance). a stop farther, as when a signal ahead clears and another at stop lies beyond it, isn't braked for so
 inline bool KinematicLateStop( bool const Latched, double const Distance, double const LateDistance, double const StopDistance ) {
     return ( Latched && ( Distance < StopDistance ) ) || ( Distance <= LateDistance );
+}
+
+// physics.lod: whether a running consist has the power to go kinematically. a consist without it goes by its forces: its compressors
+// stand, and each release of its brakes takes air which doesn't come back, so its driver has to see the air run out and stop
+// (engineless_braking), while the kinematic step uses no air. Engine: its driver has the engine working; Deadtime [s]: how long its
+// raised pantographs have had no voltage (TDynamicObject::KinematicDeadTime()), as the kinematic step leaves the line breaker
+// closed. the sections without voltage a train coasts through are passed kinematically
+inline bool KinematicPowered( bool const Engine, double const Deadtime ) {
+    double constexpr longest { 10.0 }; // [s]
+    return Engine && ( Deadtime < longest );
 }
 
 // parameters for the material object, as currently used by various simulator models
@@ -470,11 +479,41 @@ private:
         TTrack const *rails { nullptr }; // under the axle at the last look, for comparing alone
         bool inswitch { false }; // those rails are of a switch
         SwitchJoint switchjoint; // the joint at the end of a switch near it then
+        TTrack *under { nullptr }; // the track right under the axle, which may be past an end of that of the follower
+        int path { 0 }; // the path of that track the axle runs on
+        double along { 0.0 }; // the place of the axle along that track
+        double railLength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
+        double sinceSwitch { -1.0 }; // how far the axle has run past the end of a switch while it goes by the joints of its follower's track, -1: it hasn't
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
-    // whether it has just passed the joint at an end of a switch
-    bool axle_passed_switch_end( axle_sounds &Axle ) const;
+    // whether it has just passed the joint at an end of a switch. With slipAsOne not where a double slip goes on past the end of its part
+    bool axle_passed_switch_end( axle_sounds &Axle, bool const slipAsOne ) const;
+    // sound.switchclatter: the axle counts the rails of the plain track under itself, and clatters on the joints where a switch or a double slip
+    // meets other tracks and on the gaps of their frogs and crossings
+    static bool axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction );
+    // whether the axle, Offset ahead of the Follower, has just run over a joint at an end of a switch or a double slip, or over a gap in it
+    static bool passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const step );
+    // the same for an axle going by the joints of its track, over which axlePassedRails() doesn't look at the switches
+    bool axlePassedGap( axle_sounds &axle, double const move ) const;
+
+    // the sounds coming from each of the bogies. GE#682: the brakes and the squeal in curves still come from one place of the vehicle,
+    // from every bogie they would be heard otherwise
+    class bogie_sounds {
+    public:
+        // adds a bogie, Offset [m] along the vehicle from its centre, negative ahead of it
+        void AddBogie( float const Offset );
+        // gives every bogie the noise of running; with no bogies placed the vehicle has one, where the noise is
+        void SetNoise( sound_source const &Noise );
+        bool Empty() const { return noise.empty(); }
+        // the noise of the first one: all of them have the same settings
+        sound_source const &Noise() const { return noise.front(); }
+        void PlayNoise( float const Pitch, float const Gain );
+        void StopNoise( bool const Skipend = false );
+
+    private:
+        std::vector<sound_source> noise;
+    };
 
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };
@@ -675,8 +714,11 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
+    TTrackFollower m_wheelprobe; // goes over the tracks the wheels of a bogie went over, clear_drawn_snow()
+    std::vector<TTrackFollower::Passage> m_wheelpassages;
     bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
     double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    std::array<snow_ahead::Axle, 2> m_axlesnow; // the snow Axle0 and Axle1 run into, meet_snow()
     double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
     float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
@@ -688,11 +730,7 @@ private:
     sound_source sHorn1 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn2 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn3 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-#ifdef EU07_SOUND_BOGIESOUNDS
-    std::vector<sound_source> m_bogiesounds; // TBD, GE#682: wrapper for all bogie-related sounds (noise, brakes, squeal etc)
-#else
-    sound_source m_outernoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-#endif
+    bogie_sounds m_bogiesounds;
     sound_source m_wheelflat { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source rscurve { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // youBy
     sound_source rsDerailment { sound_placement::external, 2 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // McZapkie-051202
@@ -728,6 +766,33 @@ private:
     std::string asModel;
 
   private:
+    // the place of an axle on the fork of a lane beside a bay for the buses, along the way of the traffic
+    struct ForkPlace {
+        double along; // m from the start of the fork
+        double length; // m of the way the axle is on
+        double direction; // 1 facing the way of the traffic, -1 the other way
+    };
+    static ForkPlace PlaceOnFork( TTrackFollower const &Axle, TTrack const &Fork );
+  public:
+    // m the axle the vehicle is counted by has to the end of the way through the fork of a lane beside a bay for the buses; the axle has
+    // to be on the fork
+    double LeftOfFork( TTrack const &Fork ) const {
+        auto const place { PlaceOnFork( LeadingAxle(), Fork ) };
+        return place.length - place.along; }
+    // m from the axle the vehicle is counted by to its front end: on the move that's the rear axle, the front one of a vehicle which was
+    // just put on the road (pickEventAxle())
+    double FrontOverhang() const;
+  private:
+    // the axle the vehicle is counted by, and the other one
+    TTrackFollower const &LeadingAxle() const { return iAxleFirst ? Axle1 : Axle0; }
+    TTrackFollower const &TrailingAxle() const { return iAxleFirst ? Axle0 : Axle1; }
+    // a search of find_vehicle() along the tracks
+    struct VehicleSearch;
+    // whether the end of the vehicle at specified coupler is clear of the way of the fork for a vehicle of specified width
+    bool ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int const Coupler, double const Width ) const;
+    // ABuFindObject() for such a fork, over the way of it into the bay or the one of the lane: Direction 1 looks the way of the
+    // traffic, -1 back
+    TDynamicObject *FindOnFork( int &Foundcoupler, double &Distance, TTrack const &Fork, bool const Intobay, int const Direction, int const Mycoupler, bool const InLine ) const;
     // Path: on a switch, the way of it the search goes over (-1 not known, or not a switch): physics.collisions new, a vehicle
     // on the other way beside this one isn't ahead of it (vehicle/flankcontact.h). on a crossroads, the code of the way the
     // search goes by (world/crossways.h)
@@ -735,9 +800,13 @@ private:
     // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
     int path_on( TTrack const *Switch ) const;
     void ABuCheckMyTrack();
-    // the snow on the track under the axles into Track (the more of the two: the leading one meets it), the places the moving
-    // vehicle goes over pushed clear of it (TTrack::snow_at(), physics.snow)
+    // the snow lying on the track before each axle (m_axlesnow), before any of it is pushed away in this update
+    void meet_snow();
+    // the snow the vehicle runs into into Track (the more of its two axles: the leading one meets it), the places the moving
+    // vehicle goes over pushed clear of it (TTrack::snow_cleared(), physics.snow)
     void snow_on_track( TTrackParam &Track );
+    // the snow drawn on the tracks gone where the wheels went as the vehicle moved by Distance (TTrack::snow_drawn())
+    void clear_drawn_snow( double const Distance );
     // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
     // them left them; the wheels of a moving vehicle go over them now
     void rails_on_track( TTrackParam &Track );
@@ -918,6 +987,13 @@ private:
     // physics.lod: its consist goes by its forces again (vehicle_table::updateKinematicConsists())
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
+    // physics.lod: after a tick, the voltage of the wires over the raised pantographs looked at, once a second. on the main thread:
+    // reading the voltage of a wire loads its power source
+    void WatchKinematicSupply();
+    // physics.lod: how long the raised pantographs of the vehicle have had no voltage since it goes kinematically [s]. going by its
+    // forces, for good when they have none now: a line breaker may stay closed without it (PantRequiresMain, an EP05), so that the
+    // driver has the engine working. nothing for a vehicle with none raised, or not needing the wire
+    std::optional<double> KinematicDeadTime() const;
 private:
     // whether the masks of the glasses follow the wipers of the cab the crew is in (CabWipers), not those of the activated one
     bool wiperMaskByCab() const;
@@ -974,10 +1050,18 @@ private:
         double handle { 0.0 }; // the position of the driver's brake valve its consist went kinematically standing with (head)
         double independent { 0.0 }; // and of the independent brake (head)
         bool resumed { false }; // its consist went by its forces again, and Update() has yet to bring its pantographs to the wire
+        std::optional<double> deadtime; // see KinematicDeadTime()
+        double unwatched { 0.0 }; // the time since its wires were looked at [s]
     };
     KinematicState kinematic;
     // physics.lod: the raised pantographs brought to the wire over them, when the consist goes by its forces again
     void resumePantographs();
+    // whether the pantograph is raised and whole
+    bool pantographUp( int Index ) const;
+    // whether the vehicle takes its power from the wire, with a pantograph raised
+    bool wirePowered() const;
+    // physics.lod: the highest voltage of the wires over the raised pantographs, 0 with no wire
+    double wireVoltage() const;
     // whether the air raises the arms of the pantographs and the low voltage lets it
     bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
@@ -998,6 +1082,20 @@ private:
     void moveByPhysics( double moveLength, double dt1 );
     double clatterVolume() const;
     void updateAxleClatter( double dDOMoveLen );
+    // the clatter of the axles on the step; false where it isn't followed
+    bool followAxleClatter( double dDOMoveLen );
+    // the counts of the axles on a change of the rail length under the centre of the vehicle
+    void resetAxleCounts();
+    // the rails the axles count from, as the vehicle is placed on the Track
+    void placeAxleRails( TTrack const &track );
+    // sound.clatterinside: how fast the clatter of the vehicle's own wheels fades with the distance heard inside it. As recordings in the
+    // cars and at the open window of a coach have it: the second axle of a bogie about 3 dB quieter than the first, the far bogie about 5 dB
+    static constexpr float clatterRolloffInside { 0.2f };
+    // the volume trim of the clatter heard inside, so that all the axles together are as loud as they were heard before, where the listener is
+    void trimClatterInside();
+    float clatterTrim { 1.f }; // the last trim passed on to the clatter of the axles
+    // forgets where the axles were, when the clatter isn't followed: the next step takes them from where they are then
+    void forgetAxlePlaces();
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );
@@ -1393,7 +1491,9 @@ public:
     template <typename UnaryFunction_>
     void for_each( CouplingSet const couplings, UnaryFunction_ const Function );
     // zapytanie do AI, po którym segmencie skrzyżowania jechać
-    int RouteWish(TTrack *tr);
+    int RouteWish(TTrack const *tr) const;
+    // whether the vehicle, on the fork of a lane beside a bay for the buses or heading for it, turns into the bay
+    bool TakesBay( TTrack const &Fork ) const;
     void DestinationSet(std::string const &to, std::string const &numer);
     // blanks electronic destination sign at the end of the service; physical signs stay until changed
     void DestinationClear();
@@ -1557,7 +1657,7 @@ private:
         static constexpr std::uint32_t unseen { nowhere - 1 }; // coupled with one it doesn't see next to it, or one not in the table
         std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
         bool active { false }; // its physics on, or the user in it
-        bool loading { false }; // exchanging its load
+        bool loading { false }; // exchanging its load, or about to by a command waiting
         bool stopnotice { false }; // physics.parallelchecks: a hit on a buffer stop to tell the scenery of
     };
 
@@ -1578,7 +1678,7 @@ private:
         make_groups( std::vector<std::uint8_t> const &Coarse );
     // the shapes of the track under the vehicles of update_staged(), taken ahead of its stage before the movement on the threads
     void
-        take_track_shapes_ahead();
+        take_track_shapes_ahead( std::vector<std::uint8_t> const &Coarse );
     // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
     void
         update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );

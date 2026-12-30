@@ -584,6 +584,7 @@ TEST_CASE("a power line and a pole become records with every part in its order, 
 	                                        "90 tilt 5 roll -2 turn 3 lamp W-1 LED_50 270 material Concrete.dds lean 1.5 -0.5 lights 3 endpowerpole"));
 	static_cast<void>(made(PowerPoleType(), "node -1 0 p2 powerpole 0 0 0 0 Family Steel code S1 model models/old.t3d fitting CrossArm C1 endpowerpole"));
 	static_cast<void>(made(PowerPoleType(), "node -1 0 p3 powerpole 0 0 0 0 family zn endpowerpole"));
+	static_cast<void>(made(PowerPoleType(), "node -1 0 p4 powerpole 0 0 0 0 family lattice code B2 endpowerpole"));
 }
 
 TEST_CASE("a power line or a pole whose reading the game gives up at a part stays text") {
@@ -630,7 +631,7 @@ TEST_CASE("a junction becomes a record with its arms and its properties in their
 	static_cast<void>(made(JunctionType(), "node -1 0 Skrzyzowanie_1 junction 10 0 20 arm 10 0 30 0 1 2 1 3.5 arm 20 0 20 1 0 1 1 3.25 arm 0 0 20 -1 0 2 2 3.5 surface Asfalt/Dark "
 	                                       "texlength 5 texangle 30 markings White side sidewalk 2.5 chodnik kerb 0.12 slope 1 0.4 kerbs 0.15 Kraweznik stopline 1 priority 2 main "
 	                                       "crosswalk 3 4 cornerbank 1 1.5 0.3 2 0.4 bankmaterial trawa median island wysepka armmedian 1 0.5 turns 1 1 ls velocity 40 friction 0.8 "
-	                                       "environment flat endjunction"));
+	                                       "environment flat signs lights 25 endjunction"));
 	static_cast<void>(made(JunctionType(), "node 500 0 j2 junction 0 0 0 endjunction"));
 	// a word the game passes over with an error in the log is left out
 	auto const record{made(JunctionType(), "node -1 0 j junction 0 0 0 strange velocity 30 endjunction")};
@@ -645,7 +646,7 @@ TEST_CASE("a road becomes a record with its axis and its properties in their ord
 	static_cast<void>(made(RoadType(), "node 600 0 Droga_1 road 0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 lanes 2 1 lanesto 1 1 width 3.25 velocity 50 taper 1 0.8 lane f1 velocity 40 "
 	                                   "change f1 b1 none surface Asfalt/Dark surfacetype paved texlength 5 texangle 15 side both sidewalk 2 chodnik kerb 0.12 slope 1 0.4 "
 	                                   "markings white friction 0.8 environment flat weight 50 median island 1 1.5 wysepka medianround 2 2 kerbs left 0.15 kraweznik "
-	                                   "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad"));
+	                                   "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout crossing rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad"));
 	static_cast<void>(made(RoadType(), "node -1 0 r2 road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 endroad"));
 	// a word the game passes over with an error in the log is left out
 	auto const record{made(RoadType(), "node -1 0 r road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 strange lanes 1 1 endroad")};

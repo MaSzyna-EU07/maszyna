@@ -258,6 +258,7 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
         physics->brakes.distributor->ForceEmptiness();
         physics->brakePipe.reservoir->CreatePress(0);
         physics->mainPipe.reservoir->CreatePress(0);
+        physics->air.suspension.Fill(0.0);
     }
     if ( contains( ActPar, 'Q' ) ) // oprozniony
     {
@@ -266,6 +267,7 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
         physics->brakePipe.SetPressure(0.0);
         physics->mainPipe.reservoir->CreatePress(0.0);
         physics->mainPipe.SetPressure(0.0);
+        physics->air.suspension.Fill(0.0);
         physics->pantographAir.Empty();
         physics->air.Fill(0.0);
     }
@@ -721,6 +723,12 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     if( false == loadDefinition( BaseDir, Type_Name ) ) {
         return 0.0; // zerowa długość to brak pojazdu
     }
+    if( false == ( physics->Dim.L > 0.0 ) ) {
+        // as in a definition which can't find the file it includes. refused before it's put on the track: it's going to be
+        // deleted, and the events it would launch there would be left with a vehicle which is gone
+        ErrorLog( std::format( R"(Bad vehicle: "{}" has no length in definition file "{}/{}.fiz")", asName, BaseDir, Type_Name ) );
+        return 0.0; // zerowa długość to brak pojazdu
+    }
     // load the cargo now that we know whether the vehicle will allow it
     physics->AssignLoad( LoadType, Load );
     physics->ComputeMass();
@@ -765,6 +773,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
 
     findSections();
     placeAxleSounds( *Track, Reversed, fDist );
+    placeAxleRails( *Track );
     // McZapkie-250202 end.
     Track->AddDynamicObject(this); // wstawiamy do toru na pozycję 0, a potem przesuniemy
     // McZapkie: zmieniono na ilosc osi brane z chk

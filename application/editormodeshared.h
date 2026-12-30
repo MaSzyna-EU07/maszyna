@@ -18,9 +18,12 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <array>
 
+#include "editor/editorCommands.hpp"
+#include "editor/editorDownload.hpp"
 #include "editor/editorFormat.hpp"
 #include "imgui/imgui.h"
 #include "utilities/functionref.h"
@@ -51,6 +54,19 @@ char const *track_type_name(TTrack const &Track);
 // crossing left out where its type says it
 std::string switch_name_translated(std::string Title);
 
+// what the status says of something the editor can't change
+inline std::string cannot_change(std::string const &Name, std::string const &Reason)
+{
+	return format(STR_C("\"%s\" can't be changed: %s"), Name.c_str(), STR(Reason).c_str());
+}
+
+// a number typed in, with buttons for a step. taken when confirmed unless Flags tell otherwise, so what it's for isn't made anew with each digit
+inline bool number_field(char const *Label, float &Value, float const Step, char const *Format, ImGuiInputTextFlags const Flags = ImGuiInputTextFlags_EnterReturnsTrue)
+{
+	ImGui::SetNextItemWidth(120.0f);
+	return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, Flags);
+}
+
 inline float tall_button_height()
 {
 	return std::round(ImGui::GetFrameHeight() * 1.3f);
@@ -69,6 +85,31 @@ inline bool main_button(char const *Label, ImVec2 const &Size)
 // (editormodetextures.cpp)
 bool MaterialDrop(std::string &Name);
 bool MaterialDrop(char *Buffer, std::size_t const Size);
+
+// why a download failed, as the user is told of it
+inline std::string download_fault_text(std::string_view const Error)
+{
+	using enum editor_download::fault;
+	switch (editor_download::fault_of(Error))
+	{
+	case timeout:
+		return STR("geoportal.gov.pl doesn't answer in time");
+	case connection:
+		return STR("no connection with geoportal.gov.pl, check the internet");
+	case service:
+		return STR("geoportal.gov.pl answers with an error");
+	case disk:
+		return STR("the files can't be written, check the room on the disk");
+	default:
+		return {};
+	}
+}
+
+// the page of what comes from the internet, as the texts leading there name it
+inline std::string external_data_text()
+{
+	return std::format("{} ({}, {})", STR_C("External data"), STR_C("GeoTools"), editor_commands::key_text(editor_commands::command::area_geotools));
+}
 
 inline void item_tooltip(char const *Text)
 {
@@ -142,12 +183,6 @@ inline ImU32 family_colour(int const Family, float const Alpha = 1.0f)
 	return ImGui::ColorConvertFloat4ToU32(colour);
 }
 
-inline char const *family_name(int const Family)
-{
-	static std::array const names{"Building", "Equipment", "Checks"};
-	return STR_C(names[std::clamp(Family, 0, 2)]);
-}
-
 // a numbered step of the work in a panel: the number in a circle, its name, a line to the edge of the panel
 inline void step_heading(int const Number, char const *Text)
 {
@@ -198,6 +233,12 @@ inline bool pill_toggle(char const *Label, ImU32 const Swatch, bool &Value)
 	return clicked;
 }
 
+// the text of an option which can be picked but isn't: quieter than the one chosen, not as pale as what can't be used
+inline ImU32 option_colour(bool const Chosen)
+{
+	return ImGui::GetColorU32(ImGuiCol_Text, Chosen ? 1.0f : 0.78f);
+}
+
 // a choice of a few as one bar of segments across the panel, the chosen one lit; true when the choice changed
 struct segment_option
 {
@@ -207,21 +248,64 @@ struct segment_option
 };
 inline bool segmented(char const *Id, int &Value, std::initializer_list<segment_option> Options)
 {
-	auto const count{static_cast<float>(Options.size())};
 	auto const width{ImGui::GetContentRegionAvail().x};
 	auto const height{ImGui::GetFrameHeight()};
 	auto const at{ImGui::GetCursorScreenPos()};
 	auto *draw{ImGui::GetWindowDrawList()};
 	auto const rounding{height * 0.5f};
-	draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), rounding);
+	// the segments share the bar evenly while each name fits in its share; else the short names give up some of the room
+	// around them to the long ones, and the names which don't fit side by side even so go on in a bar under it
+	auto const room{std::round(ImGui::GetFontSize())};
+	std::vector<float> needs;
+	for (auto const &option : Options)
+		needs.push_back(ImGui::CalcTextSize(option.label).x + room);
+	std::vector<std::size_t> bars{0}; // the first option of each bar, and the end
+	float used{0.0f};
+	for (std::size_t i = 0; i < needs.size(); ++i)
+	{
+		if (i > bars.back() && used + needs[i] > width)
+		{
+			bars.push_back(i);
+			used = 0.0f;
+		}
+		used += needs[i];
+	}
+	bars.push_back(needs.size());
+	auto const gap{std::round(ImGui::GetStyle().ItemSpacing.y * 0.5f)};
+	std::vector<ImVec2> spans; // the left and the right of each segment
+	std::vector<float> tops;
+	for (std::size_t bar = 0; bar + 1 < bars.size(); ++bar)
+	{
+		auto const first{bars[bar]};
+		auto const last{bars[bar + 1]};
+		auto const count{static_cast<float>(last - first)};
+		auto const top{at.y + static_cast<float>(bar) * (height + gap)};
+		draw->AddRectFilled(ImVec2(at.x, top), ImVec2(at.x + width, top + height), ImGui::GetColorU32(ImGuiCol_FrameBg), rounding);
+		float sum{0.0f};
+		bool even{true};
+		for (auto i{first}; i < last; ++i)
+		{
+			sum += needs[i];
+			even = even && needs[i] <= width / count;
+		}
+		auto left{at.x};
+		for (auto i{first}; i < last; ++i)
+		{
+			auto const share{even ? width / count : needs[i] + (width - sum) / count};
+			spans.emplace_back(std::round(left), i + 1 == last ? at.x + width : std::round(left + share));
+			tops.push_back(top);
+			left += share;
+		}
+	}
 	ImGui::PushID(Id);
 	bool changed{false};
-	float index{0.0f};
+	std::size_t index{0};
 	for (auto const &option : Options)
 	{
-		auto const left{std::round(at.x + width * index / count)};
-		auto const right{std::round(at.x + width * (index + 1.0f) / count)};
-		ImGui::SetCursorScreenPos(ImVec2(left, at.y));
+		auto const left{spans[index].x};
+		auto const right{spans[index].y};
+		auto const top{tops[index]};
+		ImGui::SetCursorScreenPos(ImVec2(left, top));
 		ImGui::PushID(option.value);
 		if (ImGui::InvisibleButton("##segment", ImVec2(std::max(1.0f, right - left), height)) && Value != option.value)
 		{
@@ -234,16 +318,16 @@ inline bool segmented(char const *Id, int &Value, std::initializer_list<segment_
 		ImGui::PopID();
 		auto const chosen{Value == option.value};
 		if (chosen || hovered)
-			draw->AddRectFilled(ImVec2(left + 2.0f, at.y + 2.0f), ImVec2(right - 2.0f, at.y + height - 2.0f), chosen ? family_colour(0, 0.8f) : ImGui::GetColorU32(ImGuiCol_FrameBgHovered), rounding - 2.0f);
+			draw->AddRectFilled(ImVec2(left + 2.0f, top + 2.0f), ImVec2(right - 2.0f, top + height - 2.0f), chosen ? family_colour(0, 0.8f) : ImGui::GetColorU32(ImGuiCol_FrameBgHovered), rounding - 2.0f);
 		auto const text{ImGui::CalcTextSize(option.label)};
-		draw->PushClipRect(ImVec2(left + 4.0f, at.y), ImVec2(right - 4.0f, at.y + height), true);
-		draw->AddText(ImVec2(std::round(std::max(left + 6.0f, (left + right - text.x) * 0.5f)), std::round(at.y + (height - text.y) * 0.5f)), ImGui::GetColorU32(chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled), option.label);
+		draw->PushClipRect(ImVec2(left + 4.0f, top), ImVec2(right - 4.0f, top + height), true);
+		draw->AddText(ImVec2(std::round(std::max(left + 6.0f, (left + right - text.x) * 0.5f)), std::round(top + (height - text.y) * 0.5f)), option_colour(chosen), option.label);
 		draw->PopClipRect();
-		index += 1.0f;
+		++index;
 	}
 	ImGui::PopID();
 	ImGui::SetCursorScreenPos(at);
-	ImGui::Dummy(ImVec2(width, height));
+	ImGui::Dummy(ImVec2(width, tops.empty() ? height : tops.back() + height - at.y));
 	return changed;
 }
 
@@ -269,7 +353,7 @@ inline bool value_chips(char const *Id, double &Value, std::initializer_list<dou
 		first = false;
 		auto const chosen{std::abs(Value - value) < 1e-6};
 		ImGui::PushStyleColor(ImGuiCol_Button, chosen ? family_colour(0, 0.8f) : ImGui::GetColorU32(ImGuiCol_FrameBg));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+		ImGui::PushStyleColor(ImGuiCol_Text, option_colour(chosen));
 		if (ImGui::Button(text.c_str()))
 		{
 			Value = value;
@@ -352,7 +436,7 @@ inline void metric_tiles(std::initializer_list<metric_tile> Tiles)
 		ImGui::Dummy(ImVec2(width, height));
 		list->AddRectFilled(at, ImVec2(at.x + width, at.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.3f));
 		list->AddRectFilled(at, ImVec2(at.x + 3.0f, at.y + height), entry.colour, 2.0f, ImDrawFlags_RoundCornersLeft);
-		list->AddText(ImVec2(at.x + font * 0.5f, at.y + height * 0.12f), entry.colour, entry.value.c_str());
+		list->AddText(ImVec2(at.x + font * 0.5f, at.y + height * 0.12f), ImGui::GetColorU32(ImGuiCol_Text), entry.value.c_str());
 		list->AddText(ImVec2(at.x + font * 0.5f, at.y + height * 0.12f + value.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), entry.label);
 	}
 }
@@ -381,7 +465,7 @@ inline bool sketch_tile(char const *Id, char const *Label, bool const Chosen, fl
 	auto const text_left{high.x + pad};
 	auto const wrap{bottom.x - pad - text_left};
 	auto const size{ImGui::CalcTextSize(Label, nullptr, false, wrap)};
-	list->AddText(nullptr, 0.0f, ImVec2(text_left, std::round(top.y + (height - size.y) * 0.5f)), ImGui::GetColorU32(Chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label, nullptr, wrap);
+	list->AddText(nullptr, 0.0f, ImVec2(text_left, std::round(top.y + (height - size.y) * 0.5f)), option_colour(Chosen), Label, nullptr, wrap);
 	return clicked;
 }
 
@@ -402,13 +486,30 @@ inline bool state_chip(char const *Label, ImVec4 const &Colour)
 // fields as rows of a table: the name wrapped in a column on the left, the field as wide as the rest of the panel;
 // field_row takes the untranslated "Name##id" (a literal: the translations are cached by the pointer, a name made at run
 // time goes with Translate false) and leaves the cursor where the field goes
-inline bool begin_fields(char const *Id, float const Names = 0.42f)
+inline bool begin_fields(char const *Id, float const Names = 0.42f, float const Width = 0.0f)
 {
-	if (false == ImGui::BeginTable(Id, 2, ImGuiTableFlags_SizingStretchProp))
+	if (false == ImGui::BeginTable(Id, 2, ImGuiTableFlags_SizingStretchProp, ImVec2(Width, 0.0f)))
 		return false;
 	ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthStretch, Names);
 	ImGui::TableSetupColumn("##field", ImGuiTableColumnFlags_WidthStretch, 1.0f - Names);
 	return true;
+}
+// fields as begin_fields, in a block no wider than its widest name with a field of Field font sizes beside it, where the panel
+// is wider than that (a window docked across the bottom); Labels are the names of its rows as field_row takes them
+inline bool begin_fields_fitted(char const *Id, float const Names, std::initializer_list<char const *> Labels, float const Field = 10.0f)
+{
+	float widest{0.0f};
+	for (auto const *label : Labels)
+	{
+		auto const *text{STR_C(label)};
+		widest = std::max(widest, ImGui::CalcTextSize(text, std::strstr(text, "##")).x);
+	}
+	// the padding of the cells, and a little to spare so the widest name isn't wrapped
+	widest += ImGui::GetStyle().CellPadding.x * 2.0f + ImGui::GetFontSize();
+	auto const width{widest + std::round(ImGui::GetFontSize() * Field)};
+	if (width >= ImGui::GetContentRegionAvail().x)
+		return begin_fields(Id, Names);
+	return begin_fields(Id, widest / width, width);
 }
 inline void field_row(char const *Label, bool const Translate = true)
 {
@@ -453,7 +554,7 @@ inline int toggle_chips(char const *Id, std::initializer_list<toggle_option> Opt
 		auto const at{ImGui::GetCursorScreenPos()};
 		ImGui::PushID(index);
 		ImGui::PushStyleColor(ImGuiCol_Button, on ? family_colour(0, 0.8f) : ImGui::GetColorU32(ImGuiCol_FrameBg));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(on ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+		ImGui::PushStyleColor(ImGuiCol_Text, option_colour(on));
 		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 0.5f));
 		if (ImGui::Button(option.label, ImVec2(width, 0.0f)))
 		{
@@ -477,3 +578,11 @@ inline int toggle_chips(char const *Id, std::initializer_list<toggle_option> Opt
 	ImGui::PopID();
 	return clicked;
 }
+
+// the files the editor makes anew beside the scenery with each save (the controls of the turntables, the keys of the movable noses), by
+// their names in the folder of the sceneries: in the binary format where the scenery is in it (scene::LayerStore::Beside())
+bool made_file_there(std::string const &File);
+// writes the file unless it holds the content already
+void write_made_file(std::string const &File, std::string const &Content);
+// the first line of a file of the scenery, of either format
+std::string first_line_of(std::string const &Path);

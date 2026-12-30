@@ -19,49 +19,71 @@ struct water_drop_s
 	vec4 motion;
 };
 
+// the storage of the water, two views of the same whole buffer: as words and, for the passes, as vectors. what it holds and where
+// is said by gl/ubo.h (gl::WATER_*_WORD, gl::WATER_*_VECTOR: the first word or vector of a part), a part is only ever reached
+// through one of the views in a program. the arrays have no size on purpose: with the parts declared as arrays of their sizes
+// (hundreds of thousands of elements) the NVIDIA driver took 15 to 45 s to link each of the programs, 4.5 minutes for all of them
+// at the first start of a new version
+//
+// the vectors:
+// - WATER_HEADER_VECTOR, one of every glass: x 1 when it's simulated, y seconds its simulation runs (the time of the wetted
+//   paths), z 1 when there's a map of its snow, w the latest of the maps
+// - WATER_DROPS_VECTOR, two of every drop: water_drop_s
+// - WATER_AXES_VECTOR, two of every texel of the map: xyz the step along the glass for a step of u (metres), w 1 on the glass, 0.5
+//   next to it (the edges spread out, for the filtering), 0 elsewhere; xyz the same for v, w 1 when the cross product of the two
+//   points out of the cab, -1 when it points in
+// - WATER_BLADES_VECTOR, one of every texel of the map: the mask of the wipers baked into it, the place of a blade over its sweep
+//   at which it goes over the texel, 0 where it doesn't reach
+// - WATER_EXTRA_VECTOR, one of every drop: x the way it went since it left a droplet behind, metres; y the way it goes on before
+//   it leaves the next one, metres
+// the words:
+// - WATER_COUNTS_WORD, four of every glass: the first the drops on it, the others unused
+// - WATER_STATE_WORD, one of every drop: 0 the place is free, else bit 0 set, bits 1 .. 3 the blade carrying it (1 + its number, 0
+//   none), bit 4 set when the blade carries it towards the far end of its sweep
+// - WATER_TARGET_WORD, one of every drop: the drop it flows into (itself when none)
+// - WATER_GATHER_WORD, four (signed) of every drop: what flowed into it, the water (1e-4 mm3) and the moment of the places of the
+//   drops about its own (1e-6 uv mm3)
+// - WATER_CELLS_WORD: the grids of the glasses, WATER_GRID x WATER_GRID cells each: the counts of the drops of the cells, then the
+//   drops of each cell (WATER_CELL_DROPS for a cell, the ones over the count aren't there)
+// - WATER_TRAIL_WORD: the wetted paths of the glasses, WATER_TRAIL x WATER_TRAIL each: in the upper 24 bits 1 + the time the water
+//   went over the texel last, 1/2 s (0: never), in the lower 8 how near the middle of the path the texel is, 0 .. 255 (filtered
+//   between the texels the edges of the paths come out smooth wherever they go across the texels; the time is coarse, so a drop
+//   going along leaves the nearness of its whole passage, not of the step which happened to come last)
+// - WATER_SNOW_WORD, WATER_LAYER_INFO_WORD, WATER_LAYER_WORD: the snow, see below
 #if defined(STAGE_COMPUTE)
 layout(std430, KERNEL_BINDING(0, WATER_SSBO_BINDING)) buffer water_ssbo
-#else
-layout(std430, PASS_BINDING(WATER_SSBO)) readonly buffer water_ssbo
-#endif
 {
-	// every glass: x 1 when it's simulated, y seconds its simulation runs (the time of the wetted paths), zw unused
-	vec4 water_header[WATER_SLOTS];
-	// every glass: x the drops on it, yzw unused
-	uvec4 water_counts_of[WATER_SLOTS];
-	water_drop_s water_drops[WATER_SLOTS * WATER_DROPS];
-	// the map, two for a texel: xyz the step along the glass for a step of u (metres), w 1 on the glass, 0.5 next to it (the edges
-	// spread out, for the filtering), 0 elsewhere; xyz the same for v, w 1 when the cross product of the two points out of the cab,
-	// -1 when it points in
-	vec4 water_axes[WATER_SLOTS * WATER_MAP * WATER_MAP * 2];
-	// the mask of the wipers baked into the map: the place of a blade over its sweep at which it goes over the texel, 0 where it
-	// doesn't reach
-	vec4 water_blades[WATER_SLOTS * WATER_MAP * WATER_MAP];
-	// every drop: 0 the place is free, else bit 0 set, bits 1 .. 3 the blade carrying it (1 + its number, 0 none), bit 4 set when
-	// the blade carries it towards the far end of its sweep
-	uint water_state[WATER_SLOTS * WATER_DROPS];
-	// the drop it flows into (itself when none)
-	uint water_target[WATER_SLOTS * WATER_DROPS];
-	// what flowed into it: the water (1e-4 mm3) and the moment of the places of the drops about its own (1e-6 uv mm3)
-	int water_gather[WATER_SLOTS * WATER_DROPS * 4];
-	// x: the way it went since it left a droplet behind, metres; y: the way it goes on before it leaves the next one, metres
-	vec4 water_extra[WATER_SLOTS * WATER_DROPS];
-	// the grids of the glasses, WATER_GRID x WATER_GRID cells each: the counts of the drops of the cells, then the drops of each
-	// cell (WATER_CELL_DROPS for a cell, the ones over the count aren't there). then the wetted paths of the glasses,
-	// WATER_TRAIL x WATER_TRAIL each: in the upper 24 bits 1 + the time the water went over the texel last, 1/2 s (0: never),
-	// in the lower 8 how near the middle of the path the texel is, 0 .. 255 (filtered between the texels the edges of the paths
-	// come out smooth wherever they go across the texels; the time is coarse, so a drop going along leaves the nearness of its
-	// whole passage, not of the step which happened to come last)
-	uint water_cells[];
+	uint water_words[];
+};
+layout(std430, KERNEL_BINDING(2, WATER_VECTORS_SSBO_BINDING)) buffer water_vectors_ssbo
+{
+	vec4 water_vectors[];
 };
 
-// the snow on a glass of the snow (water_snow.comp, mat_snow_windscreen.frag): two maps of WATER_MAP x WATER_MAP texels after the
-// wetted paths in water_cells, two uint a texel (halves: x the snow, mm, y the water, mm, z how packed the snow is 0 .. 1, w random
+vec4 water_vector(uint index)
+{
+	return water_vectors[index];
+}
+#else
+layout(std430, PASS_BINDING(WATER_SSBO)) readonly buffer water_ssbo
+{
+	uint water_words[];
+};
+
+// the glasses read few vectors, so they put them together from the words and need no binding for the other view
+vec4 water_vector(uint index)
+{
+	uint word = index * 4u;
+	return uintBitsToFloat(uvec4(water_words[word], water_words[word + 1u], water_words[word + 2u], water_words[word + 3u]));
+}
+#endif
+
+// the snow on a glass of the snow (water_snow.comp, mat_snow_windscreen.frag): two maps of WATER_MAP x WATER_MAP texels, two uint a texel (halves: x the snow, mm, y the water, mm, z how packed the snow is 0 .. 1, w random
 // 0 .. 1, the shape of its flakes); a step reads one and writes the other, the header of the glass says which one is the latest
 // (z 1 when there's a map of the snow, w the map)
 uint water_snow_base(uint slot, uint map)
 {
-	return uint(WATER_SLOTS * WATER_GRID * WATER_GRID * (1 + WATER_CELL_DROPS)) + uint(WATER_SLOTS * WATER_TRAIL * WATER_TRAIL) + (map * uint(WATER_SLOTS) + slot) * uint(WATER_MAP * WATER_MAP * 2);
+	return WATER_SNOW_WORD + (map * uint(WATER_SLOTS) + slot) * uint(WATER_MAP * WATER_MAP * 2);
 }
 
 // a texel of a map of the snow, nothing outside the map
@@ -70,7 +92,7 @@ vec4 water_snow_texel(uint slot, uint map, ivec2 texel)
 	if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, ivec2(WATER_MAP))))
 		return vec4(0.0);
 	uint index = water_snow_base(slot, map) + 2u * uint(texel.y * WATER_MAP + texel.x);
-	return vec4(unpackHalf2x16(water_cells[index]), unpackHalf2x16(water_cells[index + 1u]));
+	return vec4(unpackHalf2x16(water_words[index]), unpackHalf2x16(water_words[index + 1u]));
 }
 
 // the snow of a glass laid together (water_snowlayer.comp, read by mat_snow_windscreen.frag), after the maps of the snow: eight
@@ -80,14 +102,14 @@ vec4 water_snow_texel(uint slot, uint map, ivec2 texel)
 // snList)
 void water_layer_rect(uint slot, out vec4 rect, out uvec2 size)
 {
-	uint info = water_snow_base(0u, 2u) + slot * 8u;
-	rect = uintBitsToFloat(uvec4(water_cells[info], water_cells[info + 1u], water_cells[info + 2u], water_cells[info + 3u]));
-	size = uvec2(water_cells[info + 4u], water_cells[info + 5u]);
+	uint info = WATER_LAYER_INFO_WORD + slot * 8u;
+	rect = uintBitsToFloat(uvec4(water_words[info], water_words[info + 1u], water_words[info + 2u], water_words[info + 3u]));
+	size = uvec2(water_words[info + 4u], water_words[info + 5u]);
 }
 
 uint water_layer_base()
 {
-	return water_snow_base(0u, 2u) + uint(WATER_SLOTS) * 8u;
+	return WATER_LAYER_WORD;
 }
 
 // whether the glass has the layer of the snow
@@ -115,14 +137,14 @@ bool water_layer_refs(uint slot, vec2 uv, out uvec4 refs, out vec2 centreUV)
 		return false;
 	centreUV = rect.xy + (vec2(t) + 0.5) / vec2(size) * rect.zw;
 	uint index = water_layer_base() + 4u * (uint(t.y) * size.x + uint(t.x));
-	refs = uvec4(water_cells[index], water_cells[index + 1u], water_cells[index + 2u], water_cells[index + 3u]);
+	refs = uvec4(water_words[index], water_words[index + 1u], water_words[index + 2u], water_words[index + 3u]);
 	return true;
 }
 
 // the latest map of the snow of a glass; false when there's none yet
 bool water_snow_map(uint slot, out uint map)
 {
-	vec4 header = water_header[slot];
+	vec4 header = water_vector(WATER_HEADER_VECTOR + slot);
 	map = (header.w > 0.5) ? 1u : 0u;
 	return header.z > 0.5;
 }
@@ -152,16 +174,16 @@ float water_flake(float volume)
 	return 0.006 * pow(max(volume, 0.0), 1.0 / 3.0);
 }
 
-// where the grid of a glass begins in water_cells: the count of a cell at the base + the cell, its drops from the base +
+// where the grid of a glass begins in water_words: the count of a cell at the base + the cell, its drops from the base +
 // WATER_GRID * WATER_GRID + the cell * WATER_CELL_DROPS
 uint water_grid_base(uint slot)
 {
-	return slot * uint(WATER_GRID * WATER_GRID * (1 + WATER_CELL_DROPS));
+	return WATER_CELLS_WORD + slot * uint(WATER_GRID * WATER_GRID * (1 + WATER_CELL_DROPS));
 }
 
 uint water_trail_base(uint slot)
 {
-	return uint(WATER_SLOTS * WATER_GRID * WATER_GRID * (1 + WATER_CELL_DROPS)) + slot * uint(WATER_TRAIL * WATER_TRAIL);
+	return WATER_TRAIL_WORD + slot * uint(WATER_TRAIL * WATER_TRAIL);
 }
 
 // the cell of the grid holding a place of the glass
@@ -176,7 +198,7 @@ uint water_cell(vec2 uv)
 float water_wetted(uint slot, ivec2 texel, float now, float lasting)
 {
 	texel = clamp(texel, ivec2(0), ivec2(WATER_TRAIL - 1));
-	uint value = water_cells[water_trail_base(slot) + uint(texel.y * WATER_TRAIL + texel.x)];
+	uint value = water_words[water_trail_base(slot) + uint(texel.y * WATER_TRAIL + texel.x)];
 	uint stamp = value >> 8u;
 	if (stamp == 0u)
 		return 0.0;

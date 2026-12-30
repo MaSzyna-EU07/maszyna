@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "world/worldcache.h"
 #include "world/worldgeometry.h"
 #include "world/worldtiles.h"
 #include "world/worldimport.h"
@@ -160,7 +161,7 @@ basic_cell::on_click( TAnimModel const *Instance ) const {
 
     for( auto *launcher : m_eventlaunchers ) {
         if( launcher->name() == Instance->name()
-         && glm::length2(launcher->location() - Instance->location()) < launcher->dRadius
+         && glm::length2(launcher->location() - Instance->location()) < launcher->range_squared()
          && true == launcher->check_conditions() ) {
             launch_event( launcher, true );
         }
@@ -244,6 +245,20 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex,
     }
 }
 
+// the lowest wire of the cell over the pantograph, when it's lower than the one found already
+void
+basic_cell::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const {
+
+    for( auto *traction : m_directories.traction ) {
+        auto const contact { ai_wire::span_contact( traction->pPoint1, traction->vParametric, Place.base, Place.front, Place.up, Place.left, Halfwidth ) };
+        if( false == contact.within ) { continue; }
+        auto const swayed { ai_wire::moved( contact, traction->sway_at( contact.parameter ), Place.up, Place.left, Halfwidth ) };
+        if( ( swayed.horizontal <= 0.0 ) && ( swayed.vertical >= 0.0 ) && ( swayed.vertical < Found.height ) ) {
+            Found = { traction, swayed.vertical };
+        }
+    }
+}
+
 // checks whether a wire of the cell, not broken, is within reach of a pantograph at specified point
 bool
 basic_cell::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const {
@@ -267,15 +282,15 @@ basic_cell::update_events() const {
     // event launchers
     for( auto *launcher : m_eventlaunchers ) {
         glm::dvec3 campos = Global.pCamera.Pos;
-        double radius = launcher->dRadius;
-        if (launcher->train_triggered && simulation::Train) {
+        double radius = launcher->range_squared();
+        if (launcher->is_train_triggered() && simulation::Train) {
             campos = simulation::Train->Dynamic()->HeadPosition();
             radius *= Timer::GetDeltaTime() * simulation::Train->Dynamic()->GetVelocity() * 0.277;
         }
 
         if( launcher->check_conditions()
             && ( radius < 0.0
-                || glm::distance2( launcher->location(), campos ) < launcher->dRadius ) ) {
+                || glm::distance2( launcher->location(), campos ) < launcher->range_squared() ) ) {
             if( launcher->check_activation() )
                 launch_event( launcher, true );
             if( launcher->check_activation_key() )
@@ -489,11 +504,25 @@ basic_cell::insert( lines_node Lines ) {
     m_lines.emplace_back( Lines );
 }
 
+namespace {
+
+// what's kept of the rails of the tracks (their crossings, the shapes of the blades) goes as a track with rails comes in or leaves. the
+// roads streamed with the scenery come in a few times a second, and have no part in it
+void forget_rails_around( TTrack const &Path ) {
+
+    if( ( Path.iCategoryFlag & 15 ) == 1 ) {
+        track_rails::forget();
+    }
+}
+
+} // namespace
+
 // adds provided path to the cell
 void
 basic_cell::insert( TTrack *Path ) {
 
     m_active = true;
+    forget_rails_around( *Path );
 
     Path->origin( m_area.center );
     m_paths.emplace_back( Path );
@@ -635,6 +664,7 @@ basic_cell::erase( TTrack *Path ) {
 void
 basic_cell::unregister_end( TTrack *Path ) {
 
+    forget_rails_around( *Path );
     std::erase( m_directories.paths, Path );
 }
 
@@ -709,6 +739,7 @@ basic_cell::erase( sound_source *Sound ) {
 void
 basic_cell::register_end( TTrack *Path ) {
 
+    forget_rails_around( *Path );
     m_directories.paths.emplace_back( Path );
     // eliminate potential duplicates
     auto const duplicates { std::ranges::unique( m_directories.paths ) };
@@ -1062,18 +1093,18 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 
 // executes event assigned to specified launcher
 void
-basic_cell::launch_event( TEventLauncher *Launcher, bool local_only ) const {
+basic_cell::launch_event( TEventLauncher const *Launcher, bool local_only ) const {
 	WriteLog( "Eventlauncher: " + Launcher->name() );
 	if (!local_only) {
-		if( Launcher->Event1 ) {
-			simulation::Events.AddToQuery( Launcher->Event1, nullptr );
+		if( Launcher->first_event() ) {
+			simulation::Events.AddToQuery( Launcher->first_event(), nullptr );
 		}
 	} else {
         command_relay commandrelay;
-        if (Global.shiftState && Launcher->Event2 != nullptr)
-			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->Event2->name());
-		else if (Launcher->Event1)
-			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->Event1->name());
+        if (Global.shiftState && Launcher->second_event() != nullptr)
+			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->second_event()->name());
+		else if (Launcher->first_event())
+			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->first_event()->name());
 	}
 }
 
@@ -1102,6 +1133,19 @@ basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographind
         // we reject early cells which aren't within our area of interest
         if( glm::length2( cell.area().center - Place.base ) < sq(cell.area().radius + radius) ) {
             cell.update_traction( Vehicle, Pantographindex, Place );
+        }
+    }
+}
+
+// the lowest wire of the section's cells around the pantograph over it, when it's lower than the one found already
+void
+basic_section::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const {
+
+    auto const radius { EU07_CELLSIZE * 0.5 }; // the same area of interest the pantographs look for their wire in
+
+    for( auto const &cell : m_cells ) {
+        if( glm::length2( cell.area().center - Place.base ) < sq( cell.area().radius + radius ) ) {
+            cell.wire_above( Place, Halfwidth, Found );
         }
     }
 }
@@ -2515,6 +2559,20 @@ basic_region::update_traction( TDynamicObject *Vehicle, int const Pantographinde
     }
 }
 
+// the lowest wire over the pantograph, nullptr with none
+TTraction *
+basic_region::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth ) const {
+
+    // a list of its own, not the shared scratchpad of the region
+    std::vector<basic_section *> sectionlist;
+    sections( Place.base, EU07_CELLSIZE * 0.5, sectionlist );
+    found_wire found;
+    for( auto const *section : sectionlist ) {
+        section->wire_above( Place, Halfwidth, found );
+    }
+    return found.wire;
+}
+
 // checks whether there's a contact wire over specified point, within reach of a pantograph there
 bool
 basic_region::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, double const Halfwidth, double const Minheight, double const Maxheight ) const {
@@ -2741,7 +2799,7 @@ writeShapeBlocks( std::map<section_key, std::unique_ptr<basic_section>> const &S
     }
     if( auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, blocks, names.names, Engine, Source ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } } ) };
         false == error.empty() ) {
         ErrorLog( "Bad shape cache: \"" + Filename + "\" couldn't be written: " + error );
@@ -3161,7 +3219,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     std::string shared;
     auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &table, &order, &head, &pack ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, table, order, head, pack ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } }, shared ) };
     if( false == packer.Failure().empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
@@ -3297,7 +3355,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     std::string shared;
     if( auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &surfaces, &Terrain, &names, Engine, &summary ]( std::ostream &Output ) {
         if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, 0, summary ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } }, shared ) };
         false == error.empty() ) {
         ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );

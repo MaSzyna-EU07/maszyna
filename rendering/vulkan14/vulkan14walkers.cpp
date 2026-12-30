@@ -117,6 +117,7 @@ void vulkan14_renderer::take_state(vulkan14_renderer const &Main)
 	m_cubescenery = false;
 	m_cubeskipinstance = nullptr;
 	m_shadowskipvehicle = nullptr;
+	shadowVehiclesApart = nullptr;
 	m_renderme.clear();
 	// the state of the thread of the main renderer, taken by the thread of the walker when it begins
 	m_forkmatrices = OpenGLMatrices;

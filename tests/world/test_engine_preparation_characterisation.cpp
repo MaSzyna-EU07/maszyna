@@ -104,6 +104,8 @@ class scenario_panel
 	bool is_ready() const { return m_driver->iEngineActive; }
 	// the driver of the train standing with the engine as told and told to wait, before the direction is known
 	void stand(bool IsEngineOn, int Cab);
+	// on the genset the driver has taken by itself: what is cued of the pantographs
+	std::string const &pantographs_on_genset();
 	int direction() const { return m_driver->iDirection; }
 	std::string const &calls() const { return m_calls; }
 	// a few seconds of the vehicles, as the devices switched on make them
@@ -154,6 +156,7 @@ void TController::control_field_shunting() { scenario_panel::current->note("[fie
 void TController::secure_standing_train() { scenario_panel::current->note("[train secured]"); } // NOSONAR(cpp:S5817) as above
 void TController::apply_independent_brake_only() { scenario_panel::current->note("[independent brake]"); } // NOSONAR(cpp:S5817) as above
 void TController::BrakeLevelSet(double const b) { scenario_panel::current->note(std::format("[brake level {}]", b)); } // NOSONAR(cpp:S5817) as above
+void TController::switch_engine_heating(bool, bool) { scenario_panel::current->note("[engine heating]"); } // NOSONAR(cpp:S5817) as above
 void TController::OrderNext(DriverOrders) { scenario_panel::current->note("[next order]"); } // NOSONAR(cpp:S5817) as above
 void TController::TableClear() { scenario_panel::current->note("[table cleared]"); } // NOSONAR(cpp:S5817) as above
 TDynamicObject *TDynamicObject::FindPantographCarrier() { return scenario_panel::current->pantograph_carrier(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
@@ -293,6 +296,14 @@ void scenario_panel::stand(bool const IsEngineOn, int const Cab)
 	m_driver->iEngineActive = IsEngineOn;
 	m_driver->iDirection = 0;
 	m_driver->fActionTime = -1.0;
+}
+
+std::string const &scenario_panel::pantographs_on_genset()
+{
+	m_calls.clear();
+	m_driver->m_gensettakeover.Took();
+	m_driver->control_pantographs_on_genset();
+	return m_calls;
 }
 
 void scenario_panel::elapse(double const Seconds)
@@ -541,6 +552,14 @@ TEST_CASE("the driver who gets a standing train with the engine on finds the dir
 		CHECK(train.direction() == cab);
 		CHECK(train.calls() == (cab > 0 ? "mastercontrollersetreverserunlock, directionforward" : "mastercontrollersetreverserunlock, directionbackward"));
 	}
+}
+
+TEST_CASE("on the genset it has taken the driver lowers the pantographs, and leaves them to a player who has taken over")
+{
+	scenario_panel driven{traction::electric, true, true};
+	CHECK(driven.pantographs_on_genset() == "rearpantographvalveoff");
+	scenario_panel played{traction::electric, true, false};
+	CHECK(played.pantographs_on_genset().empty());
 }
 
 TEST_CASE("the driver who gets a standing train with the engine off leaves everything alone while told to wait")

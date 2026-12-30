@@ -49,6 +49,10 @@ struct openal_buffer {
 
 using buffer_handle = std::size_t;
 
+// the sound file as the bytes of a wav file of 16 bit mono, as the simulator plays it, for a player outside the simulator. throws a
+// std::runtime_error when it can't be read. uses no simulator state, so any thread may call it
+std::string WaveOfFile( std::string const &File );
+
 
 // 
 class buffer_manager {

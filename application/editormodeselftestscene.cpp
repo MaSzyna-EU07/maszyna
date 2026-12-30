@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodemerge.h"
+#include "application/editormoderoad.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorIncludeInfo.hpp"
@@ -26,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/RailJoints.h"
 #include "world/TrackBuckle.h"
+#include "world/Road.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
@@ -48,6 +51,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "scene/sceneterrain.h"
+#include "editor/editorRoad.hpp"
 #include "editor/editorSpeed.hpp"
 #include "editor/sceneryJournal.hpp"
 
@@ -480,6 +484,18 @@ editor_mode::selftest_result editor_mode::selftest_scene_view(std::string_view c
 editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view const command, std::istringstream &words)
 {
 	auto &test{m_selftest};
+	if (command == "roadtool")
+	{
+		// the field of work of the roads with one of its tools (0: select, 1: build, 2: place), then a click with it at each point given
+		auto tool{0};
+		words >> tool;
+		choose_work_area(work_area::roads);
+		roadTool->Choose(tool);
+		for (glm::dvec3 point{0.0}; words >> point.x >> point.y >> point.z;)
+			roadTool->ClickAt(point);
+		WriteLog(format("SELFTEST roadtool %d: %s", roadTool->Chosen(), roadTool->Status().c_str()));
+		return selftest_result::handled;
+	}
 	if (command == "mouseat")
 	{
 		glm::dvec3 at{0.0};
@@ -542,6 +558,26 @@ editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view 
 		WriteLog(std::string{"SELFTEST exportscn: "} + (exportScn() ? "exported" : "not exported"));
 		return selftest_result::handled;
 	}
+	if (command == "merge")
+	{
+		// "merge <scenery> <name>": "Merge sceneries..." with the scenery chosen and merged under the name; "merge wait" until it is
+		// done, "merge open" the window alone
+		std::string scenery;
+		std::string name;
+		words >> scenery >> name;
+		if (scenery == "open")
+			m_merge->Open();
+		else if (scenery == "make")
+			m_merge->Merge();
+		else if (scenery == "wait")
+			return m_merge->Idle() ? selftest_result::handled : selftest_result::again;
+		else
+		{
+			m_merge->Choose(scenery);
+			m_merge->NameResult(name);
+		}
+		return selftest_result::handled;
+	}
 	if (command == "sourcecompilewait")
 	{
 		// the compiler the save started with world.source (and the runs after it) ends before the script goes on
@@ -571,13 +607,21 @@ editor_mode::selftest_result editor_mode::selftest_scene_layers(std::string_view
 	}
 	if (command == "layer")
 	{
-		// layer list | active <file> | lock <file> <0|1>: the layers listed, one made active or (un)locked as the layers panel does
+		// layer list | create <file> | active <file> | lock <file> <0|1>: the layers listed, one made in the scenery file, made active or
+		// (un)locked as the layers panel does
 		std::string what;
 		std::string name;
 		words >> what >> name;
 		if (what == "list")
 		{
 			log_layers();
+			return selftest_result::handled;
+		}
+		if (what == "create")
+		{
+			std::string reason;
+			auto const made{scene::Layers.create(name, scene::layer_handle{1}, reason)};
+			WriteLog("SELFTEST layer create " + name + ": " + (made != null_handle ? std::string{"done"} : reason));
 			return selftest_result::handled;
 		}
 		auto const handle{selftest_layer(name)};
@@ -1257,7 +1301,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_keys(std::string_view c
 		int on{1};
 		words >> page >> set >> on;
 		choose_work_area(work_area::geotools);
-		choose_geotools_page(static_cast<geotools_page>(std::clamp(page, 0, 3)));
+		choose_geotools_page(static_cast<geotools_page>(std::clamp(page, 0, 4)));
 		if (auto const sets{map_catalogue::Sets()}; set >= 0 && set < static_cast<int>(sets.size()))
 			turn_map_layers(sets[set].url, sets[set].title, sets[set].layers, on != 0, false);
 		for (auto const &layer : EditorSettings.wms_layers())
@@ -1395,6 +1439,14 @@ editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string_v
 		words >> name;
 		auto const *cell{simulation::Memory.find(name)};
 		WriteLog("SELFTEST memcell " + name + (cell != nullptr ? format(": %s %.1f %.1f", cell->Text().c_str(), cell->Value1(), cell->Value2()) : std::string{": none"}));
+		return selftest_result::handled;
+	}
+	if (command == "bankpick")
+	{
+		// a click on the card of the template of the node bank at the index
+		std::size_t index{0};
+		words >> index;
+		WriteLog(ui()->nodebank().pick(index) ? format("SELFTEST bankpick %zu", index) : format("SELFTEST bankpick %zu: no template there", index));
 		return selftest_result::handled;
 	}
 	if (command == "newscenerypopup")

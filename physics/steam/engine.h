@@ -81,6 +81,7 @@ struct engine_output
 	};
 	exhaust_state exhaust;
 	std::array<double, 4> chamber_pressures{}; // right front, right back, left front, left back
+	std::array<double, 4> wall_temperatures{}; // of the skin of the walls the steam touches, in the order of the chambers
 	double crank{0.0}; // the angle of the right crank
 	double weighshaft{0.0}; // the angle of the lifting arm
 	double die_block{0.0}; // m along the link, of the right side
@@ -103,14 +104,6 @@ class engine
 	void set_ambient(ambient_parameters const &Ambient);
 	// the flow section of the regulator with the steam pipe and the superheater behind it, m²
 	double regulator_area(double Regulator) const;
-
-	// the state
-	double crank{0.3};
-	control_volume chest; // the superheater, the steam pipes and both steam chests
-	control_volume exhaust;
-	std::array<control_volume, 4> chambers; // right front, right back, left front, left back
-	std::array<double, 4> wall_temperature{380.0, 380.0, 380.0, 380.0}; // of the skin of the walls the steam touches
-	std::array<double, 2> block_temperature{380.0, 380.0}; // of the cylinder castings
 
   private:
 	// what doesn't change within a step
@@ -184,6 +177,14 @@ class engine
 	double m_crank_offset; // rad
 	double m_superheater_surface; // m², the steam side
 	double m_die_block{0.0};
+
+	// the state, changed by the steps and by warm_up() only: what is shown of it goes out in engine_output
+	double m_crank{0.3};
+	control_volume m_chest; // the superheater, the steam pipes and both steam chests
+	control_volume m_exhaust;
+	std::array<control_volume, 4> m_chambers; // right front, right back, left front, left back
+	std::array<double, 4> m_wall_temperature{380.0, 380.0, 380.0, 380.0}; // of the skin of the walls the steam touches
+	std::array<double, 2> m_block_temperature{380.0, 380.0}; // of the cylinder castings
 };
 
 } // namespace steam::detailed

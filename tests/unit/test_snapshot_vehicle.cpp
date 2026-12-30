@@ -582,6 +582,7 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	REQUIRE_FALSE(first->PulleeMode());
 	REQUIRE(first->PulleeModeSwitch(true));
 	first->brakes.holding.releaseTimer = 1.25;
+	first->brakes.holding.tractionLimit = 0.25;
 	auto const saved{through_text(state_of(first.physics()))};
 	CHECK(saved.text("pulleemode") == "1");
 	CHECK(saved.text("stopbrakereleasetimer") == "1.25");
@@ -590,6 +591,29 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	snapshot::apply_mover(second.physics(), saved);
 	CHECK(second->PulleeMode());
 	CHECK(second->brakes.holding.releaseTimer == 1.25);
+	CHECK(second->brakes.holding.tractionLimit == 0.25);
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+}
+
+TEST_CASE("snapshot: the handing over of the ED brake and the air of the springs come back")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	first->brakes.blending.edFadeTime = 0.75;
+	first->brakes.blending.edFadeForce = 80000.0;
+	first->brakes.blending.edFading = true;
+	first->air.suspension.config.volume = 75.0;
+	first->air.suspension.Fill(8.0);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	second->air.suspension.config.volume = 75.0;
+	REQUIRE(second->air.suspension.Pressure() != 8.0);
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->brakes.blending.edFadeTime == 0.75);
+	CHECK(second->brakes.blending.edFadeForce == 80000.0);
+	CHECK(second->brakes.blending.edFading);
+	CHECK(second->air.suspension.Pressure() == 8.0);
 	auto const restored{state_of(second.physics())};
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }

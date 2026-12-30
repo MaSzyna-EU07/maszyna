@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
+#include "vehicle/gensettakeover.h"
 #include "vehicle/ainotching.h"
 
 namespace speed_target { struct position; }
@@ -353,6 +354,8 @@ public:
     int Helper() const { return HelperState; }
     // what the driver goes by on the route, for the screens of the cab and the events
     double DesiredVelocity() const { return VelDesired; }
+    // a bus is to stand where it is, in a bay (world/RoadBusStop.h). it's told so again and again, and goes on once it no longer is
+    void HoldAtBusStop() { busStopHoldEnd = ElapsedTime + 1.0; }
     // the resultant acceleration the driver wants, gravity included, as it compares it with AbsAccS [m/s2]
     double DesiredAcceleration() const { return AccDesired + fAccDesiredGravity; }
     double RoadVelocity() const { return VelRoad; }
@@ -364,6 +367,8 @@ public:
     bool AtPassengerStop() const { return IsAtPassengerStop; }
     // how far the brakes of the consist are released (fReady), the most braked vehicle counting
     double BrakesReleaseLevel() const { return fReady; }
+    // whether the engine works: the line breakers closed, the converters and the compressors on
+    bool EngineActive() const { return iEngineActive; }
     // the distance to the obstacle ahead on the track
     double TrackObstacle() const;
     // the driver's part of a simulation snapshot (simulation/simulationsnapshotdriver.cpp): its orders, its place in the
@@ -457,6 +462,9 @@ private:
     // the same for the vehicles other than those with series motors, which took power on such a section before: these too are to take
     // none, unless they go too slowly to run through it
     bool holdsPowerOff() const;
+    // the traction is fed by the genset of a vehicle whose AI may take it (AI: GensetTakeover), so a section run without power
+    // asks for nothing but the pantographs down
+    bool runsOnGenset() const;
     bool runsWithPantographsDown() const {
         return fOverhead2 > 0.0 || iOverheadDown != 0 || powerlessAhead == powerless_section::Running::lowered; }
     void control_pantographs_setup( int const Setup );
@@ -509,6 +517,11 @@ private:
 	void GuardOpenDoor();
     void pick_optimal_speed( double const Range );
     void adjust_desired_speed_for_obstacles();
+    void stop_short_of_closed_crossing( double const Vel );
+    void follow_road_vehicle( double const Vel, double const Speed );
+    void adjust_desired_speed_for_vehicle_ahead( double const Vel, double const Speed );
+    void slow_down_near_vehicle_ahead( double const Vel, double const Speed );
+    void slow_down_behind_slow_vehicle( double const Speed );
     void adjust_desired_speed_for_limits();
     void set_velocity_for_uncoupling();
     bool increase_train_brake();
@@ -519,7 +532,11 @@ private:
     void adjust_desired_speed_for_final_approach( double const Vel );
     void adjust_desired_speed_for_braking_curve( double const Vel );
     void adjust_desired_speed_for_target_speed( double const Range );
+    void adjust_acceleration_towards_target( double const Vel );
+    void decide_start_towards_target();
     void adjust_desired_speed_for_current_speed();
+    void slow_down_to_desired_speed( double const Vel, double const Stopping, double const Slowing );
+    void hold_desired_speed_downhill( double const Vel );
     void adjust_desired_speed_for_braking_test();
     void control_tractive_and_braking_force();
     // physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle for the steps till its next decision
@@ -527,6 +544,8 @@ private:
     void control_releaser();
     void control_main_pipe();
     void update_brake_charging();
+    // the locked brake pipe is unlocked by the handle in the charging position only, which is where it is
+    bool holds_handle_unlocking_pipe() const;
     bool is_brake_charging_done() const;
     double consist_max_crp() const;
     bool is_departure_blocked( double const Delay ) const;
@@ -609,6 +628,7 @@ private:
     ByEnd<int> m_lighthints = { -1, -1 }; // suggested light patterns
     double AccPreferred = 0.0; // preferowane przyspieszenie (wg psychiki kierującego, zmniejszana przy wykryciu kolizji)
     double AccDesired = 0.0; // przyspieszenie, jakie ma utrzymywać (<0:nie przyspieszaj,<-0.1:hamuj)
+    double busStopHoldEnd = -1.0; // the time until which a bus is to stand in a bay [s]
     double VelDesired = 0.0; // predkość, z jaką ma jechać, wynikająca z analizy tableki; <=VelSignal
     double fAccDesiredAv = 0.0; // uśrednione przyspieszenie z kolejnych przebłysków świadomości, żeby ograniczyć migotanie
     double fBrakeHeldTime = 0.0; // czas od ostatniego przestawienia kranu hamulca zasadniczego
@@ -836,6 +856,9 @@ private:
     bool tableUpdatePointLimit( TSpeedPos &point );
     bool tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex );
     bool tableUpdateEventAhead( TSpeedPos &point, int const pointIndex );
+    bool exempt_from_order( TSpeedPos &Point ) const;
+    void release_passed_order( TSpeedPos const &Point );
+    std::optional<double> closed_junction_ahead() const;
     void tableUpdateOutsideStation( double &velocity, TSpeedPos const &point );
     void tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos const &point );
     bool tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex );
@@ -959,9 +982,23 @@ private:
     void prepare_devices();
     void prepare_brakes();
     bool is_engine_prepared() const;
-    // tells in the log, once, of standing with the pantographs up and no voltage (eu07/maszyna#421)
-    void report_power_stall( bool const Poweravailable, double const Pantographpressure );
+    // standing with the pantographs up and no voltage (eu07/maszyna#421), and telling of it in the log, once
+    ai_power::stall power_stall( bool const Poweravailable, double const Pantographpressure ) const;
+    void report_power_stall( ai_power::stall const Stall );
     ai_power::reporter m_powerstall; // the reports of report_power_stall()
+    // the driver of a dual-mode vehicle changing between the wire and the genset by itself (vehicle/ai/genset.cpp). Stall is
+    // what power_stall() found
+    void control_genset( ai_power::stall const Stall );
+    void switch_traction_source( bool const Genset, std::string_view const Reason );
+    void control_heating_on_genset();
+    void control_train_heating();
+    double train_heating_power() const;
+    void switch_engine_heating( bool const Heaters, bool const Coupled );
+    void control_pantographs_on_genset();
+    bool is_wire_overhead() const;
+    double traction_voltage() const;
+    double traction_min_voltage() const;
+    genset_takeover::Driver m_gensettakeover;
     void close_line_breaker();
     bool ReleaseEngine();
     void Doors( bool const Open, int const Side = 0 );

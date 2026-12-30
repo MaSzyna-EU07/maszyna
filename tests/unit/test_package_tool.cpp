@@ -270,12 +270,12 @@ TEST_CASE("a package of a newer version is shown read only") {
 	Scratch scratch{"newer"};
 	auto const folder{writePackage(scratch.path, false)};
 	auto bytes{bytesOf(folder / "package.eu07")};
-	bytes[8] = static_cast<char>(world_source_binary::version + 1);
+	bytes[8] = static_cast<char>(world_source_binary::model_version + 1);
 	std::ofstream{folder / "package.eu07", std::ios_base::binary | std::ios_base::trunc} << bytes;
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
-	CHECK(document.ReadOnly().find(std::format("of the version {}, newer than this build reads ({})", world_source_binary::version + 1, world_source_binary::version)) != std::string::npos);
-	CHECK(document.Describe().find(std::format("binary header: magic EU07, kind ESPK, version {}", world_source_binary::version + 1)) != std::string::npos);
+	CHECK(document.ReadOnly().find(std::format("of the version {}, newer than this build reads ({})", world_source_binary::model_version + 1, world_source_binary::version)) != std::string::npos);
+	CHECK(document.Describe().find(std::format("binary header: magic EU07, kind ESPK, version {}", world_source_binary::model_version + 1)) != std::string::npos);
 	CHECK(document.Edit(document.Nodes()[0], "x") != "");
 }
 
@@ -926,7 +926,7 @@ TEST_CASE("the command line runs its commands and leaves the window to the rest"
 
 TEST_CASE("the census counts by the kind of the file what the records leave as text, and says none is left only where none is") {
 	Scratch scratch{"census"};
-	auto const write{[&scratch](std::string const &name, std::string_view const text) {
+	auto const write{[&scratch](fs::path const &name, std::string_view const text) {
 		fs::create_directories((scratch.path / name).parent_path());
 		std::ofstream{scratch.path / name, std::ios_base::binary} << text;
 	}};

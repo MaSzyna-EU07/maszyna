@@ -165,15 +165,15 @@ TEST_CASE("integrated controller: type 2, the positions 0 to 4") {
 	REQUIRE(loco->InitialCtrlDelay() == doctest::Approx(0.5));
 	REQUIRE(loco->CtrlDelay == doctest::Approx(0.1));
 
-	SUBCASE("moved to a position, the setting moves by 0.01 at once") {
+	SUBCASE("moved to a position, the setting moves by 0.01 at once, and to all of the braking in the lowest one") {
 		struct step {
 			int position;
 			double before;
 			double after;
 		};
 		for (auto const &[position, before, after] : {
-		         step{0, 0.0, -0.01},
-		         step{0, 0.5, 0.0}, // the power goes at once
+		         step{0, 0.0, -1.0}, // full braking (eu07/maszyna#738)
+		         step{0, 0.5, -1.0},
 		         step{1, -0.5, -0.51},
 		         step{2, 0.5, 0.49}, // the power eases off
 		         step{2, -0.5, -0.5}, // the braking stays

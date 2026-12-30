@@ -27,7 +27,7 @@ inline constexpr double heldStep{0.01};
 inline track const heldTrack{0.15, 0.0};
 
 // the vehicle's speed held, as on a roller rig, with the vigilance acknowledged once a second
-inline void HoldSpeed(driven const &train, double const speed, double const seconds, std::function<void(double)> const &each = {}) {
+inline void HoldSpeed(driven const &train, double const speed, double const seconds, std::function<void(double)> const &each = {}, track const &Track = heldTrack) {
 	auto const steps{static_cast<int>(std::lround(seconds / heldStep))};
 	auto const stepsASecond{static_cast<int>(std::lround(1.0 / heldStep))};
 	for (int i = 0; i < steps; ++i) {
@@ -35,7 +35,7 @@ inline void HoldSpeed(driven const &train, double const speed, double const seco
 			train.cab.SecuritySystemReset();
 		}
 		train.controlling.SetSpeedForTest(speed);
-		train.run(heldStep, heldTrack);
+		train.run(heldStep, Track);
 		if (each) {
 			each((i + 1) * heldStep);
 		}
@@ -43,8 +43,8 @@ inline void HoldSpeed(driven const &train, double const speed, double const seco
 }
 
 // started, the brakes released, forward
-inline void MakeReady(driven const &train) {
-	REQUIRE(start_up(train, heldTrack));
+inline void MakeReady(driven const &train, track const &Track = heldTrack) {
+	REQUIRE(start_up(train, Track));
 	release_brakes(train.cab);
 	for (int i = 0; i < 3 && train.controlling.DirActive <= 0; ++i) {
 		train.controlling.DirectionForward();

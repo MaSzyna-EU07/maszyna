@@ -74,7 +74,7 @@ public:
         update_scripting_interface();
     // process input commands
     void
-        process_commands();
+        process_commands() const;
  	// create model from node string
 	TAnimModel *
 	    create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
@@ -118,6 +118,9 @@ public:
 	// with world.regions: loads the regions of the logic the vehicles came near
 	void
 	    update_regions( double const Deltatime );
+	// with world.regions: loads the regions of the logic the camera came near, by the real time
+	void
+	    UpdateCameraRegions( glm::dvec3 const &Camera, double RealTime );
 	// with world.regions: the groups of regions loaded after the start of a scenery loaded by regions, nullopt for one loaded whole
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &
 	    late_regions() const;
@@ -127,8 +130,8 @@ public:
 	// with world.regions: lets go of again the regions a snapshot had let go of (state_serializer::release_restored())
 	void
 	    release_restored( std::map<std::uint64_t, region_release::region_state> States );
-    // stores class data in specified file, in legacy (text) format
-    void
+    // stores class data in specified file, in legacy (text) format. the path of the file which couldn't be written, empty when all are
+    [[nodiscard]] std::string
         export_as_text( std::string const &Scenariofile ) const;
     // the vehicle derailed: the log, the black box, the test mode, and the scenery which asked for it. the scenery's
     // memory cells __simulation.derailment and <vehicle>:derailed get the notice (derailment::cell_text(), value 1 the
@@ -174,7 +177,7 @@ private:
 };
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel
-void radio_message( sound_source *Message, int const Channel );
+void radio_message( sound_source const *Message, int const Channel );
 
 extern state_manager State;
 extern event_manager Events;

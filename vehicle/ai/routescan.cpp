@@ -121,17 +121,6 @@ bool TController::TableSwitchThrownUnder( TTrack const *Track ) const
     return true;
 }
 
-// finds point of specified track nearest to specified event. returns: distance to that point from the specified end of the track
-// GE#665: move this to file with all generic routines, too easy to forget it's here and it may come useful
-double
-ProjectEventOnTrack( basic_event const *Event, TTrack const *Track, double const Direction ) {
-
-    auto const segment = Track->CurrentSegment();
-    auto const nearestpoint = segment->find_nearest_point( Event->input_location() );
-    return Direction > 0 ? nearestpoint * segment->GetLength() : // measure from point1
-	                       (1.0 - nearestpoint) * segment->GetLength(); // measure from point2
-};
-
 double GetDistanceToEvent(TTrack const *track, basic_event const *event, double scan_dir, double start_dist, int iter, bool back);
 
 namespace
@@ -461,9 +450,11 @@ void TController::traceRouteEvent( RouteTraceState &state, basic_event *routeEve
     // for the events beside the track goes in steps of about a metre, and misplaces the ones on lanes shorter than a few metres
     auto const eventdistance{
         typeid( *routeEvent ) == typeid( road_order ) ?
-            state.currentDistance + ProjectEventOnTrack( routeEvent, state.track, state.lastDirection ) :
+            state.currentDistance + state.track->CurrentSegment()->DistanceToNearestPoint( routeEvent->input_location(), state.lastDirection ) :
             GetDistanceToEvent( state.track, routeEvent, state.lastDirection, state.currentDistance ) };
-    if (newspeedpoint.Set(routeEvent, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT))
+    auto const isstop { newspeedpoint.Set(routeEvent, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT) };
+    auto const isexempt { exempt_from_order( newspeedpoint ) };
+    if( isstop && false == isexempt )
     {
 
         traceRouteStopSignal( state, newspeedpoint );
@@ -491,11 +482,14 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     // dopiero tutaj jest ustalany kierunek segmentu na skrzyżowaniu
     // NOTE: a human driver no longer picks the route with the arrow keys, as that broke multiplayer;
     // the track draws it from its route weights for everyone
+    // at a bay for the buses the ones driven by the AI turn into it, and nobody else does
+    auto const stops { state.track->m_busroute != 0 && aiControlled && pVehicle->physics->IsPublicTransport() };
     // with no track before the crossroads the scan starts on them, and the vehicle has its way already
-    auto const route {
-        tLast != nullptr ?
-            state.track->CrossSegment( state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection, state.track->RouteDraw() ) :
-            state.startRoute };
+    auto route { state.startRoute };
+    if( tLast != nullptr ) {
+        auto const entry { state.lastDirection < 0 ? tLast->iPrevDirection : tLast->iNextDirection };
+        route = state.track->CrossSegment( entry, stops ? state.track->m_busroute : state.track->RouteDraw() );
+    }
     sSpeedTable[iLast].crossRoute = signedNibble( ( static_cast<unsigned>( sSpeedTable[iLast].crossRoute ) | static_cast<unsigned>( route ) ) & 0xf ); // ostatnie 4 bity pola flag
     sSpeedTable[iLast].flags = sSpeedTable[iLast].flags.Without(SpeedPointFlag::reverse); // usunięcie flagi kierunku, bo może być błędna
     if (sSpeedTable[iLast].crossRoute < 0) {
@@ -773,6 +767,7 @@ void TController::tableCheckPassedPoint( int const index ) {
         // jeśli jest z tyłu
         // pociąg staje zawsze, a samochód tylko jeśli nie przejedzie całą długością (może być zaskoczony zmianą)
         sSpeedTable[index].flags = sSpeedTable[index].flags.Without(enabled); // degradacja pozycji dla samochodu;
+        release_passed_order( point );
         // semafory usuwane tylko przy sprawdzaniu, bo wysyłają komendy
     }
 }
@@ -785,6 +780,7 @@ bool TController::tableCheckPoint( int const index, double const scanDistance ) 
         auto const passedbefore { sSpeedTable[ index ].flags.HasAll(elapsed) };
         auto const switchbefore { sSpeedTable[ index ].flags.HasAll( switchState ) };
         auto rescan { sSpeedTable[ index ].Update() };
+        exempt_from_order( sSpeedTable[ index ] );
         if( false == rescan
          && sSpeedTable[ index ].flags.HasAll( switchTrack )
          && sSpeedTable[ index ].flags.HasAll( switchState ) != switchbefore ) {
@@ -825,6 +821,7 @@ void TController::TableCheck(double fDistance)
         }
         auto const lastpassedbefore { sSpeedTable[ iLast ].flags.HasAll(SpeedPointFlag::elapsed) };
         sSpeedTable[iLast].Update(); // aktualizacja ostatniego
+        exempt_from_order( sSpeedTable[ iLast ] );
         // a signal at stop often is the last, the scan doesn't go past it
         CheckSignalPassed( sSpeedTable[ iLast ], lastpassedbefore );
         if( sSpeedTable[ iLast ].fDist < fDistance ) {

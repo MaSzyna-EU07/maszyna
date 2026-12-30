@@ -9,7 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include "simulation/simulationsnapshot.h"
+#include "simulation/simulationsnapshotcab.h"
 
 #include <chrono>
 #include <optional>
@@ -106,6 +109,8 @@ std::optional<std::uint32_t> requested_seed();
 std::optional<float> requested_time_offset();
 // the vehicle the player was in when the snapshot to be loaded was taken, if it tells
 std::string requested_player_vehicle();
+// where the free camera starts: where it was when the snapshot to be loaded was taken, if it tells, or the first camera of the scenery
+free_camera start_camera();
 // whether the snapshot to be loaded was taken in a session which loaded the logic of the scenery whole, so this one has to as well
 // (world.regions): its header names no regions. false when there's no snapshot to load
 bool requested_whole_logic();
@@ -140,5 +145,7 @@ TDynamicObject *find_vehicle(std::string const &Reference);
 // an event is named by its name and, among the events sharing that name, its place
 int event_sibling(basic_event const *Event);
 basic_event *find_event(std::string const &Name, int Sibling);
+// the order for the drivers of road vehicles of that name which stands at that place on a lane, nullptr if there's none anymore
+basic_event *find_road_order(std::string_view Name, glm::dvec3 const &Location);
 
 } // namespace simulation::snapshot

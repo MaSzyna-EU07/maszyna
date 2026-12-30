@@ -84,7 +84,10 @@ bool background_writer::start(std::string File, document Document)
 	auto task{std::make_shared<std::pair<std::string, document>>(std::move(File), std::move(Document))};
 	try
 	{
-		m_writing = std::async(std::launch::async, [task] { return write_whole(task->first, task->second); });
+		std::packaged_task<written_file()> writing{[task] { return write_whole(task->first, task->second); }};
+		auto written{writing.get_future()};
+		m_writer = std::jthread{std::move(writing)};
+		m_writing = std::move(written);
 	}
 	catch (std::system_error const &)
 	{
@@ -110,19 +113,32 @@ std::optional<written_file> background_writer::wait()
 	return m_writing.get();
 }
 
+namespace
+{
+
+// whether the entry is a snapshot whose writing was broken off before the moment
+bool left_over(std::filesystem::directory_entry const &Entry, std::filesystem::file_time_type const Before)
+{
+	std::error_code error;
+	if (auto const &path{Entry.path()}; path.extension() != ".tmp" || path.stem().extension() != ".snapshot" || false == Entry.is_regular_file(error))
+		return false;
+	auto const written{Entry.last_write_time(error)};
+	return false == static_cast<bool>(error) && written < Before;
+}
+
+} // namespace
+
 int remove_leftovers(std::string const &Folder)
 {
 	std::error_code error;
 	std::vector<std::filesystem::path> leftovers;
 	auto const old{std::filesystem::file_time_type::clock::now() - leftover_age};
 	std::filesystem::directory_iterator entry{Folder, std::filesystem::directory_options::skip_permission_denied, error};
-	for (; entry != std::filesystem::directory_iterator{}; entry.increment(error))
+	while (entry != std::filesystem::directory_iterator{})
 	{
-		auto const &path{entry->path()};
-		if (path.extension() != ".tmp" || path.stem().extension() != ".snapshot" || false == entry->is_regular_file(error))
-			continue;
-		if (auto const written{entry->last_write_time(error)}; false == static_cast<bool>(error) && written < old)
-			leftovers.emplace_back(path);
+		if (left_over(*entry, old))
+			leftovers.emplace_back(entry->path());
+		entry.increment(error);
 	}
 	auto removed{0};
 	for (auto const &path : leftovers)

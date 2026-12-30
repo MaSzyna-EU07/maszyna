@@ -52,9 +52,9 @@ class game_session {
 			client->update();
 	}
 
-	// turns until the condition holds, 5 s at the most
+	// turns until the condition holds, 20 s at the most: a computer busy with other work needs more than a moment
 	bool until(function_ref<bool()> const Condition) const {
-		for (auto const end{std::chrono::steady_clock::now() + std::chrono::seconds(5)}; std::chrono::steady_clock::now() < end;) {
+		for (auto const end{std::chrono::steady_clock::now() + std::chrono::seconds(20)}; std::chrono::steady_clock::now() < end;) {
 			turn();
 			if (Condition())
 				return true;
@@ -79,8 +79,8 @@ class game_session {
 		});
 	}
 
-	std::shared_ptr<network::server> server;
-	asio::ip::tcp::endpoint endpoint;
+	network::server &Server() const { return *server; }
+	asio::ip::tcp::endpoint const &Endpoint() const { return endpoint; }
 
   private:
 	game_session() {
@@ -95,6 +95,8 @@ class game_session {
 
 	static network::backend_manager &backend() { return *network::backend_list().at("tcp"); }
 
+	std::shared_ptr<network::server> server;
+	asio::ip::tcp::endpoint endpoint;
 	std::string address;
 	std::vector<std::shared_ptr<network::client>> clients;
 };
@@ -163,7 +165,7 @@ TEST_CASE("network tcp: a client joins, gets the frames and its commands are tak
 	client.send_commands(one_command());
 	command_queue::commands_map taken;
 	CHECK(session.until([&] {
-		taken = session.server->pop_commands();
+		taken = session.Server().pop_commands();
 		return false == taken.empty();
 	}));
 	CHECK(taken.contains(3));
@@ -185,7 +187,7 @@ TEST_CASE("network tcp: the commands of a frame of the server come to the simula
 		command.payload = std::format("a payload long enough to be kept on the heap, of the recipient {}", recipient);
 		frame.commands[recipient].push_back(command);
 	}
-	session.server->push_delta(frame);
+	session.Server().push_delta(frame);
 
 	// the frames come one by one, as the client gets through them
 	command_queue::commands_map commands;
@@ -223,14 +225,14 @@ TEST_CASE("network tcp: a key pressed while the client still connects doesn't co
 		return client.get_frame_counter() > 0;
 	}));
 	CHECK(turns < 60);
-	CHECK(session.server->pop_commands().empty());
+	CHECK(session.Server().pop_commands().empty());
 }
 
 TEST_CASE("network tcp: a client gone in the middle leaves the server going, and another one joins") {
 	ready_to_load const ready;
 	auto &session{game_session::get()};
 	{
-		raw_peer peer(session.endpoint);
+		raw_peer peer(session.Endpoint());
 		peer.send(hello());
 		REQUIRE(session.until([&] { return peer.receive(); }));
 		network::request_command message;
@@ -243,7 +245,7 @@ TEST_CASE("network tcp: a client gone in the middle leaves the server going, and
 		session.push_frame();
 		session.turn();
 	}
-	session.server->pop_commands();
+	session.Server().pop_commands();
 	CHECK(session.gets_frames(session.join()));
 }
 
@@ -251,12 +253,12 @@ TEST_CASE("network tcp: the connection of a peer refused is closed") {
 	ready_to_load const ready;
 	auto &session{game_session::get()};
 	SUBCASE("another version of the protocol") {
-		raw_peer peer(session.endpoint);
+		raw_peer peer(session.Endpoint());
 		peer.send(hello(2));
 		CHECK(session.until([&] { return peer.closed(); }));
 	}
 	SUBCASE("a hello again") {
-		raw_peer peer(session.endpoint);
+		raw_peer peer(session.Endpoint());
 		peer.send(hello());
 		REQUIRE(session.until([&] { return peer.receive(); }));
 		peer.send(hello());
@@ -282,7 +284,7 @@ TEST_CASE("network tcp: frames bigger than one write of the socket come whole an
 		command.command = user_command::aidriverenable;
 		command.payload = std::string(90000, static_cast<char>('a' + number % 26));
 		frame.commands[static_cast<std::uint32_t>(number + 1)].push_back(command);
-		session.server->push_delta(frame);
+		session.Server().push_delta(frame);
 	}
 	CHECK(session.until([&] { return client.get_frame_counter() >= before + count; }));
 

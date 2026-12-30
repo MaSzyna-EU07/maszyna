@@ -192,6 +192,8 @@ struct global_settings : GlobalGraphics {
     float EnvironmentAmbientVolume{ 1.0f };
     bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
     int audio_max_sources = 30;
+    bool clatterInside{ true }; // inside a vehicle the clatter of its own wheels fades less with the distance; off, as heard from outside as before
+    bool switchClatter{ true }; // the wheels clatter on the joints at the ends of a switch and on its frog; off, on the joints of gfx.railjoints alone
     std::string AudioRenderer;
     bool AudioAsyncLoad{ true }; // sound files are decoded by worker threads; no decodes them on the thread which loads the scenery
     bool modelsAsyncLoad{ true }; // the text models a scenery names are parsed ahead by worker threads; no parses each as the load comes to it
@@ -328,22 +330,35 @@ struct global_settings : GlobalGraphics {
 	bool ConfigParseGraphics(cParser& Parser, std::string_view token);
 	bool ConfigParseInput(cParser& Parser, std::string_view token);
 	bool ConfigParseSimulation(cParser& Parser, std::string_view token);
+	bool ConfigParsePhysics(cParser& Parser, std::string_view token);
+	bool ConfigParseWeather(cParser& Parser, std::string_view token);
+	bool ConfigParseTime(cParser& Parser, std::string_view token);
+	bool ConfigParseTracks(cParser& Parser, std::string_view token);
 	bool ConfigParseUI(cParser& Parser, std::string_view token);
 	bool ConfigParsePython(cParser& Parser, std::string_view token);
 	bool ConfigParseScriptScreens(cParser& Parser, std::string_view token);
 	bool ConfigParseNetwork(cParser& Parser, std::string_view token);
 	bool ConfigParseHardware(cParser& Parser, std::string_view token);
+#ifdef WITH_UART
+	bool ConfigParseUart(cParser& Parser, std::string_view token);
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	bool ConfigParseUart2(cParser& Parser, std::string_view token);
+#endif
 	bool ConfigParseDebug(cParser& Parser, std::string_view token);
 	bool ConfigParseTest(cParser& Parser, std::string_view Token);
 	bool ConfigParse_gfx( cParser &parser, std::string_view const Token );
-	// sky light and exposure switches of the opengl 4.6 renderer (gfx.ambient.*, gfx.envmap.ggx, gfx.atmosphere*, gfx.postfx.autoexposure*, gfx.postfx.bloom*, gfx.postfx.whitebalance*, gfx.postfx.ao*)
+	// the keys of the vulkan renderer, and those of the picture whose words need more than a row of a table
+	bool ConfigParse_gfx_vulkan( cParser &parser, std::string_view const Token );
 	bool ConfigParse_gfx_sky( cParser &parser, std::string_view const Token );
-	bool ConfigParse_gfx_lamps( cParser &parser, std::string_view const Token );
-	bool ConfigParse_ravens( cParser &parser, std::string_view const Token );
-	bool ConfigParse_sparrows( cParser &parser, std::string_view const Token );
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
+    // its parts, called by it: the desks, the windows and the links, and what is drawn
+    void
+        export_controls_as_text( std::ostream &Output ) const;
+    void
+        export_picture_as_text( std::ostream &Output ) const;
     template <typename Type_>
     void
         export_as_text( std::ostream &Output, std::string_view const Key, Type_ const &Value ) const;

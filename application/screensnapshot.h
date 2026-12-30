@@ -39,6 +39,8 @@ struct Monitor
 	// the cab it is in and the material which shows the image. only good until the cab changes: for one just got from Current()
 	TModel3d const *model{nullptr};
 	int material{0};
+	// the display of a radiotelephone
+	bool radio{false};
 };
 
 // the monitors of the occupied cab
