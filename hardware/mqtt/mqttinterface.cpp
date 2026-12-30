@@ -128,10 +128,11 @@ bool setsPower(user_command const Command)
 
 void addLever(std::map<std::string, std::string, std::less<>> &Values, cab_lever const &Lever, physics::Vehicle const &Controlled)
 {
-	auto const isSet{Lever.command != user_command::none};
+	using enum user_command;
+	auto const isSet{Lever.command != none};
 	auto const position{Lever.gauge->GetDesiredValue()};
 	// these take the position itself; Parameter() adds to it, against what's cut off a fraction
-	auto const takesPosition{Lever.command == user_command::mastercontrollerset || Lever.command == user_command::secondcontrollerset};
+	auto const takesPosition{Lever.command == mastercontrollerset || Lever.command == secondcontrollerset};
 	auto const topic{std::format("lever/{}/", isSet ? nameOf(Lever.command) : "reverser")};
 	// of the copies of a lever on another desk the first one is enough
 	Values.try_emplace(topic + "low", encoded(Lever.low));
@@ -142,7 +143,7 @@ void addLever(std::map<std::string, std::string, std::less<>> &Values, cab_lever
 	{
 		Values.try_emplace(topic + "value", encoded(takesPosition ? position : Lever.Parameter(position)));
 	}
-	if (Lever.command == user_command::mastercontrollerset)
+	if (Lever.command == mastercontrollerset)
 	{
 		Values.try_emplace(topic + "nopower", encoded(Controlled.MainCtrlNoPowerPos()));
 	}
@@ -209,7 +210,7 @@ void MqttControls::press(ClientState &Client, user_command const Command)
 	relay.post(Command, 0.0, 0.0, GLFW_PRESS, recipient);
 }
 
-void MqttControls::release(ClientState &Client, user_command const Command)
+void MqttControls::release(ClientState &Client, user_command const Command) const
 {
 	if (auto const held{std::ranges::find(Client.held, Command, &HeldCommand::command)}; held != Client.held.end())
 	{

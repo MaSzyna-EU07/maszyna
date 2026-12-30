@@ -448,7 +448,7 @@ class Client : public std::enable_shared_from_this<Client>
 			Greeting.Text();
 		}
 		// the user's name and the password, which nothing asks for on this machine
-		for (std::uint8_t const flag : {0x80, 0x40})
+		for (auto const flag : {std::uint8_t{0x80}, std::uint8_t{0x40}})
 		{
 			if (has(flag))
 			{

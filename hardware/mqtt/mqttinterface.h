@@ -64,13 +64,13 @@ class MqttControls
 
 	void set(ClientState &Client, user_command Command, double Value);
 	void press(ClientState &Client, user_command Command);
-	void release(ClientState &Client, user_command Command);
+	void release(ClientState &Client, user_command Command) const;
 	void leave(std::uint64_t Client);
 	// gives the topics which start so, with their values, in JSON
 	void list(std::string_view Start);
 	void refuse(MqttEvent const &Event, std::string_view Reason);
 
-	command_relay relay;
+	[[no_unique_address]] command_relay relay;
 	std::map<std::uint64_t, ClientState> clients;
 	std::map<std::string, std::string, std::less<>> known; // the values given last
 	// the train and the cab the player is in, and how many times they changed
