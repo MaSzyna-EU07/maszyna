@@ -1476,7 +1476,7 @@ existing data.
   its parts, unless the track there is one without clatter. Inside a vehicle its far axles are heard louder against the near ones, and all of them together as loud
   as before. Notices: everyone, on every scenery, at switches and in the cab. Needs: nothing. `sound.switchclatter no`
   brings back the old clatter on the track and `sound.clatterinside no` the old loudness inside.
-- **Fixed: every axle clatters at the ends of the blades of a double slip** (fix/slip-blade-joints): going straight, the rear
+- **Fixed: every axle clatters at the ends of the blades of a double slip** (#1593): going straight, the rear
   axle of a bogie missed the joint of `gfx.railjoints` there before the middle of the slip and the front one that past it;
   on the curved route the rear axle missed one.
   Notices: everyone, on double slips with a sound distance. Needs: nothing.
