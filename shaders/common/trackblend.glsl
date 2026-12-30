@@ -35,6 +35,7 @@ layout(location = 0) out vec4 out_color;
 #include "light_common.glsl"
 #include "apply_fog.glsl"
 #include "tonemapping.glsl"
+#include "parallax_layers.glsl"
 #include "trackblend_weights.glsl"
 
 #ifdef TRACKBLEND_PARALLAX
@@ -53,10 +54,12 @@ vec2 parallax_coord(sampler2D heights, vec2 coord, vec3 viewdir, vec2 dcoorddx, 
 		vec2 currentTexCoords = coord;
 		float currentDepthMapValue = textureGrad(heights, currentTexCoords, dcoorddx, dcoorddy).b;
 		LayersWeight = min(abs(dot(vec3(0.0, 0.0, 1.0), viewdir)), LayersWeight);
-		float numLayers = mix(maxLayers, minLayers, clamp(LayersWeight, 0.0, 1.0));
+		vec2 P = viewdir.xy * param[2].y * fade;
+		float numLayers = parallax_layers(mix(maxLayers, minLayers, clamp(LayersWeight, 0.0, 1.0)), P, dcoorddx, dcoorddy);
+		if (numLayers < 1.0)
+			return coord;
 		float layerDepth = 1.0 / numLayers;
 		float currentLayerDepth = 0.0;
-		vec2 P = viewdir.xy * param[2].y * fade;
 		vec2 deltaTexCoords = P / numLayers;
 		while (currentLayerDepth < currentDepthMapValue)
 		{
