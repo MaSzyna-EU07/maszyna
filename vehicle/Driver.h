@@ -287,6 +287,9 @@ public:
 // methods
     void Update( double dt ); // uruchamiac przynajmniej raz na sekundę
     void MoveTo( TDynamicObject *to );
+    // works the vehicle from now on, as one put there by another driver who has taken the driver's own. the driver of a vehicle is
+    // set by the caller
+    void settle_in( TDynamicObject *Vehicle );
     // whether what a hint asks for is done, whoever has done it and whether the hint has been given or not
     bool IsHintMet( driver_hint const Hint, float const Parameter = 0.f );
     void TakeControl( bool const Aidriver, bool const Forcevehiclecheck = false );

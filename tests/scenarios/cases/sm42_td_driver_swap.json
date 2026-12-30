@@ -1,0 +1,22 @@
+{
+  "description": "Two SM42 coupled by control, each with a driver, turn round, for which the drivers change places. The one now in the engine b uncouples the other engine and drives away, and the driver left in it gets Shunt from a script: the engine has to go.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_driver_swap.scn",
+  "script": "td_driver_swap.lua",
+  "duration": 340,
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "uncoupled"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "autotest: the engine left by the swap goes"
+    }
+  ]
+}

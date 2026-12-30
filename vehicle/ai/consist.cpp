@@ -93,6 +93,7 @@ void TController::Activation()
                 // TODO: investigate and resolve if necessary
                 pVehicle->physics->SetCabOccupied(targetvehicle->physics->CabOccupied());
                 if( pVehicle->Mechanik ) { // not guaranteed, as target vehicle can be empty
+                    pVehicle->Mechanik->settle_in( pVehicle );
                     pVehicle->Mechanik->BrakeLevelSet( pVehicle->physics->brakes.HandlePosition() );
                 }
                 // finish driver swap

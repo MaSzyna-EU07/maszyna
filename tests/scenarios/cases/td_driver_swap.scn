@@ -1,0 +1,34 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a line of its own, away from the tracks of td.scn: 6400 m level, with no signal. two shunters coupled by control, each with a
+// driver, stand 3050 m from its start and drive and stop as the script says
+lua {{script}}
+node -1 0 sw_0 track normal 3000.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 0.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 3000.0 0.0
+0
+endtrack
+node -1 0 sw_1 track normal 400.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 3000.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 3400.0 0.0
+0
+eventall0 autotest_go
+endtrack
+node -1 0 sw_2 track normal 3000.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 3400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 6400.0 0.0
+0
+endtrack
+
+trainset none sw_1 50.0 0.1
+node -1 0 {{vehicle}} dynamic pkp\sm42_v1 6D-468 6D 0 headdriver 7 0 enddynamic
+node -1 0 {{vehicle}}_b dynamic pkp\sm42_v1 6D-468 6D 0 reardriver 0 0 enddynamic
+endtrainset

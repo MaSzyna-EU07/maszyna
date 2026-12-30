@@ -851,6 +851,11 @@ line of its own beside td.scn, at x = -3000, with no signal. The script tells it
 (`ShuntVelocity 0 0`) and 80 s after that to go on: it has to stop within some 100 m and to stand until then. Before the fix it
 drove on.
 
+`sm42_td_driver_swap` (fragment `td_driver_swap.scn`, script `td_driver_swap.lua`) has two SM42 coupled by control, each with a
+driver, on a line of its own beside td.scn. The pair turns round, for which the drivers change places, then the engine now left at
+the back is uncoupled and its driver told to shunt: it has to go. Before the fix (eu07/maszyna#591) it stood there for good, as its
+driver still worked the engine they came from.
+
 `sm42_td_couple_past_shunt_signal` (fragment `td_couple_past_shunt_signal.scn`) has an SM42 on a line of its own beside td.scn,
 at x = -3000, told to couple to two coaches past a shunting signal which lets it go, with a signal at stop past them and one
 behind it which lets trains go the other way. Before the fix it turned there and back every 4 s where it stood.
