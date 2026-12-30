@@ -794,8 +794,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct point_object;
 	struct infra_recognition; // what infra_recognize() looks for the objects with
 	void nmt_auto_offset(double const lift, std::vector<double> &kept);
-	// the steps of the lines fitted made one to undo
-	void nmt_join_steps();
+	// the steps of the lines fitted made one to undo, their heights taken by the lines of the model
+	void nmt_close_steps();
 	void nmt_auto_queue();
 	void nmt_auto_begin();
 	bool nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> const &fitted) const;
@@ -4681,7 +4681,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string model_error() const;
 	void model_forget(scene::basic_node const *Node);
 	// a track of a line cut in two by another tool: the piece cut off is the line's too
-	void model_split(TTrack const &Original, TTrack const &Created);
+	void model_split(TTrack const &Original, TTrack const &Created) const;
 	// the lines changed by hand so far, seen now or kept so with the project
 	std::set<layout::line_id> model_hand_lines() const;
 	// the lines take the heights another tool put their tracks at (onto the terrain), one step joined to the one before; Hand: the lines
@@ -4689,9 +4689,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void model_follow_tracks(std::set<layout::line_id> const &Hand);
 	layout::follow_heights model_measured() const;
 	// of the lines Changed the ones with nothing else changed by hand than the heights the model has now: not Hand before, nor Off them
-	void model_followed(std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Hand, std::set<layout::line_id> const &Off);
+	void model_followed(std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Hand, std::set<layout::line_id> const &Off) const;
 	// a track saved with its own export, one of a line of the model: the line keeps it in its records, to have it when opened again
-	void model_path_written(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text);
+	void model_path_written(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text) const;
 	void model_plan_drop();
 	// the setting is on and the project of the map is open
 	bool model_on() const;

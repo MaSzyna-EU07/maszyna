@@ -1587,7 +1587,8 @@ std::optional<double> grade_through(network const &Network, node const &At, foll
 			continue;
 		}
 		auto const measured{Command.lines.find(end.line)};
-		auto const grade{measured == Command.lines.end() ? std::nullopt : grade_near(measured->second, end.end == line_end::start ? 0.0 : line->solved.length, reach)};
+		auto const at_end{end.end == line_end::start ? 0.0 : line->solved.length};
+		auto const grade{measured == Command.lines.end() ? std::nullopt : grade_near(measured->second, at_end, reach)};
 		lines += end.sense * grade.value_or(grade_at(*line, end.end));
 		++of_lines;
 	}
@@ -1596,13 +1597,6 @@ std::optional<double> grade_through(network const &Network, node const &At, foll
 	if (of_lines > 1)
 		return lines / of_lines;
 	return std::nullopt;
-}
-
-// the norms the line is judged by: its own, or the ones of the area it starts in
-norms::profile_id profile_of(network const &Network, line const &Line)
-{
-	auto const &at{Network.find(Line.start)->position}; // NOSONAR: the nodes of a line are in the network
-	return Line.profile.value_or(Network.areas.at({at.x, at.z}, {}));
 }
 
 // what the grade line of the line has to keep at its end
@@ -1614,6 +1608,41 @@ height_end end_kept(network const &Network, line const &Line, line_end const End
 	if (held == nullptr || false == through.has_value())
 		return {at.position.y, std::nullopt};
 	return {at.position.y, *through * held->sense};
+}
+
+// the main tracks of turnouts one after another run on into each other: the breaks they need for that
+void ease_main_tracks(transaction &Change, std::set<line_id> const &Off, follow_heights const &Command)
+{
+	auto const &view{Change.view()};
+	std::map<line_id, std::vector<grade_break>> grades;
+	for (auto const id : Off)
+	{
+		auto const &line{*view.find(id)}; // NOSONAR: the lines off their heights are in the network
+		if (owner_of(view, id) == nullptr || false == line.solved.valid())
+			continue;
+		if (auto const breaks{between_ends(line.solved.length, end_kept(view, line, line_end::start, Command), end_kept(view, line, line_end::end, Command), line.category)}; breaks.has_value() && false == breaks->empty())
+			grades[id] = *breaks;
+	}
+	for (auto const &[id, breaks] : grades)
+		Change.change(id).shape.grades = breaks;
+}
+
+// the grade line of a line between the turnouts, along the heights of its tracks, its ends at the grades of these
+std::optional<std::vector<grade_break>> grade_line(network const &Network, line const &Line, follow_heights const &Command, reasons &Why)
+{
+	auto const start{end_kept(Network, Line, line_end::start, Command)};
+	auto const end{end_kept(Network, Line, line_end::end, Command)};
+	auto const length{Line.solved.length};
+	std::optional<std::vector<grade_break>> result;
+	if (auto const measured{Command.lines.find(Line.id)}; measured != Command.lines.end())
+		result = follow_samples(measured->second, length, start, end, Line.category);
+	// a short one, or one the ends leave no room to follow its tracks on: evenly between them
+	if (false == result.has_value())
+		result = between_ends(length, start, end, Line.category);
+	if (false == result.has_value())
+		Why.push_back(std::format("no grade line of {}, {:.1f} m long and rising by {:.3f} m, fits between the grades at its ends, {:.1f} and {:.1f} per mille", line_name(Line.id), length,
+		                          end.elevation - start.elevation, 1000.0 * start.grade.value_or(0.0), 1000.0 * end.grade.value_or(0.0)));
+	return result;
 }
 
 reasons propose(transaction &Change, outcome &Result, follow_heights const &Command)
@@ -1638,24 +1667,8 @@ reasons propose(transaction &Change, outcome &Result, follow_heights const &Comm
 		for (auto const &end : view.find(id)->ends) // NOSONAR: the nodes touched here are in the network
 			if (false == laid_by_turnout(view, end.line) && off.insert(end.line).second)
 				Change.change(end.line).shape.grades.clear();
-	// the main tracks of turnouts one after another run on into each other
-	std::map<line_id, std::vector<grade_break>> grades;
-	for (auto const id : off)
-	{
-		auto const &line{*view.find(id)}; // NOSONAR: as above
-		if (owner_of(view, id) == nullptr || false == line.solved.valid())
-			continue;
-		auto const start{end_kept(view, line, line_end::start, Command)};
-		auto const end{end_kept(view, line, line_end::end, Command)};
-		auto const even{(end.elevation - start.elevation) / line.solved.length};
-		if (auto const breaks{join_grades(line.solved.length, start.elevation, start.grade.value_or(even), end.elevation, end.grade.value_or(even), profile_of(view, line), line.category)}; breaks.has_value())
-			grades[id] = *breaks;
-	}
-	for (auto const &[id, breaks] : grades)
-		if (false == breaks.empty())
-			Change.change(id).shape.grades = breaks;
+	ease_main_tracks(Change, off, Command);
 	settle(Change);
-	// the lines between the turnouts, their ends at the grades of these
 	reasons why;
 	for (auto const id : off)
 	{
@@ -1663,19 +1676,8 @@ reasons propose(transaction &Change, outcome &Result, follow_heights const &Comm
 		if (owner_of(view, id) != nullptr || false == line.solved.valid())
 			continue;
 		Result.lines.push_back(id);
-		auto const start{end_kept(view, line, line_end::start, Command)};
-		auto const end{end_kept(view, line, line_end::end, Command)};
-		auto const length{line.solved.length};
-		std::optional<std::vector<grade_break>> breaks;
-		if (auto const measured{Command.lines.find(id)}; measured != Command.lines.end())
-			breaks = follow_samples(measured->second, length, start, end, line.category);
-		// a short one, or one the ends leave no room to follow its tracks on: evenly between them
-		if (auto const even{(end.elevation - start.elevation) / length}; false == breaks.has_value())
-			breaks = join_grades(length, start.elevation, start.grade.value_or(even), end.elevation, end.grade.value_or(even), profile_of(view, line), line.category);
-		if (breaks.has_value())
+		if (auto const breaks{grade_line(view, line, Command, why)}; breaks.has_value())
 			Change.change(id).shape.grades = *breaks;
-		else
-			why.push_back(std::format("no grade line of {} fits between the grades at its ends", line_name(id)));
 	}
 	return why;
 }

@@ -23,7 +23,7 @@ namespace
 double constexpr kApart{0.01}; // m: samples nearer than this along the line are one
 double constexpr kFollows{0.03}; // m, how closely the line lies on the samples
 double constexpr kSteepest{50.0}; // per mille, as steep as the tracks go onto the terrain
-double constexpr kGradeKept{0.0015}; // the grade of an end kept within this, under what the nodes need no vertical curve for
+double constexpr kGradeKept{0.0009}; // the grade of an end kept within this: the two lines at a node together under the 2 per mille it needs no vertical curve for
 double constexpr kStraight{1e-6}; // a change of the grade which is none
 
 // the samples in their order, one at a place
@@ -36,6 +36,12 @@ std::vector<height_sample> ordered(std::vector<height_sample> Samples, double co
 	return Samples;
 }
 
+// an end which has to keep a grade and doesn't
+bool loses(std::optional<double> const &Kept, double const Grade)
+{
+	return Kept.has_value() && std::abs(Grade - *Kept) > kGradeKept;
+}
+
 // the breaks of the line fitted, their vertical curves of the radius they need; none where the curves overlap or an end loses its grade
 std::optional<std::vector<grade_break>> breaks_of(profile::line const &Line, double const Length, height_end const &Start, height_end const &End)
 {
@@ -45,7 +51,7 @@ std::optional<std::vector<grade_break>> breaks_of(profile::line const &Line, dou
 	for (std::size_t i = 1; i + 1 < Line.points.size(); ++i)
 		if (auto const &point{Line.points[i]}; point.chainage > kApart && point.chainage < Length - kApart && (result.empty() || point.chainage > result.back().chainage + kApart))
 		{
-			result.push_back({point.chainage, point.elevation, point.radius > 0.0 ? point.radius : needed});
+			result.emplace_back(point.chainage, point.elevation, point.radius > 0.0 ? point.radius : needed);
 			bare.push_back(point.radius > 0.0 ? 0 : 1);
 		}
 	// between the heights of the nodes, whatever the ends of the line fitted are off them
@@ -56,7 +62,7 @@ std::optional<std::vector<grade_break>> breaks_of(profile::line const &Line, dou
 	std::vector<double> grades;
 	for (std::size_t i = 1; i < points.size(); ++i)
 		grades.push_back((points[i].y - points[i - 1].y) / (points[i].x - points[i - 1].x));
-	if ((Start.grade.has_value() && std::abs(grades.front() - *Start.grade) > kGradeKept) || (End.grade.has_value() && std::abs(grades.back() - *End.grade) > kGradeKept))
+	if (loses(Start.grade, grades.front()) || loses(End.grade, grades.back()))
 		return std::nullopt;
 	double taken{0.0}; // m along the line, up to the end of the vertical curve before
 	for (std::size_t i = 0; i < result.size(); ++i)
@@ -77,6 +83,31 @@ std::optional<std::vector<grade_break>> breaks_of(profile::line const &Line, dou
 		if (std::abs(grades[i] - grades[i - 1]) < kStraight)
 			result.erase(result.begin() + static_cast<std::ptrdiff_t>(i - 1));
 	return result;
+}
+
+// the breaks with the vertical curves of the radius, laid between the ends; none where the line has no room for them
+std::optional<std::vector<grade_break>> with_room(std::vector<grade_break> Breaks, double const Length, height_end const &Start, height_end const &End, double const Radius)
+{
+	std::vector<glm::dvec2> points{{0.0, Start.elevation}};
+	for (auto &each : Breaks)
+	{
+		each.vertical_radius = Radius;
+		points.emplace_back(each.chainage, each.elevation);
+	}
+	points.emplace_back(Length, End.elevation);
+	double taken{0.0};
+	for (std::size_t i = 1; i + 1 < points.size(); ++i)
+	{
+		if (points[i].x <= points[i - 1].x + kApart || points[i + 1].x <= points[i].x + kApart)
+			return std::nullopt;
+		auto const before{(points[i].y - points[i - 1].y) / (points[i].x - points[i - 1].x)};
+		auto const after{(points[i + 1].y - points[i].y) / (points[i + 1].x - points[i].x)};
+		auto const tangent{0.5 * Radius * std::abs(after - before)};
+		if (points[i].x - tangent < taken)
+			return std::nullopt;
+		taken = points[i].x + tangent;
+	}
+	return taken <= Length ? std::optional{std::move(Breaks)} : std::nullopt;
 }
 
 } // namespace
@@ -139,6 +170,35 @@ std::optional<std::vector<grade_break>> follow_samples(std::vector<height_sample
 	options.follow_steepest = 1000.0;
 	options.follow_tolerance = kFollows;
 	return breaks_of(profile::fit_ground(chainages, heights, context, settings, options), Length, Start, End);
+}
+
+std::optional<std::vector<grade_break>> between_ends(double const Length, height_end const &Start, height_end const &End, norms::line_class const &Class)
+{
+	auto const even{(End.elevation - Start.elevation) / Length};
+	// as far toward the even grade as the nodes need no vertical curve for
+	auto const eased = [even](std::optional<double> const &Grade) { return Grade.has_value() ? *Grade + std::clamp(even - *Grade, -kGradeKept, kGradeKept) : even; };
+	auto const first{eased(Start.grade)};
+	auto const last{eased(End.grade)};
+	if (std::abs(first - even) < kStraight && std::abs(last - even) < kStraight)
+		return std::vector<grade_break>{};
+	profile::line needs;
+	needs.speed = Class.vmax;
+	for (auto const share : {1.0, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01})
+	{
+		auto const radius{share * std::max(2000.0, profile::required_radius(needs))};
+		// one curve where the grades of the ends meet
+		if (std::abs(first - last) > kStraight)
+		{
+			auto const at{(End.elevation - Start.elevation - last * Length) / (first - last)};
+			if (auto const one{with_room({{at, Start.elevation + first * at, radius}}, Length, Start, End, radius)}; one.has_value())
+				return one;
+		}
+		// or two, a grade of its own between them
+		auto const reach{0.25 * Length};
+		if (auto const two{with_room({{reach, Start.elevation + first * reach, radius}, {Length - reach, End.elevation - last * reach, radius}}, Length, Start, End, radius)}; two.has_value())
+			return two;
+	}
+	return std::nullopt;
 }
 
 } // namespace layout

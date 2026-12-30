@@ -43,4 +43,8 @@ std::optional<double> grade_near(std::vector<height_sample> const &Samples, doub
 // their chainage) within a few centimetres: none where no such line keeps the grades of the ends
 std::optional<std::vector<grade_break>> follow_samples(std::vector<height_sample> const &Samples, double const Length, height_end const &Start, height_end const &End, norms::line_class const &Class);
 
+// the same for a line too short to follow its samples, as between two turnouts: evenly between its ends where that keeps their grades, else
+// one vertical curve or two, as gentle as the line has room for
+std::optional<std::vector<grade_break>> between_ends(double Length, height_end const &Start, height_end const &End, norms::line_class const &Class);
+
 } // namespace layout

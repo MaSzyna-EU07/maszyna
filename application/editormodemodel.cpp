@@ -325,7 +325,7 @@ void editor_mode::model_forget(scene::basic_node const *Node)
 		m_model->tracks.erase(Node);
 }
 
-void editor_mode::model_split(TTrack const &Original, TTrack const &Created)
+void editor_mode::model_split(TTrack const &Original, TTrack const &Created) const
 {
 	if (false == model_on())
 		return;
@@ -418,7 +418,7 @@ void editor_mode::model_follow_tracks(std::set<layout::line_id> const &Hand)
 	WriteLog(format("Editor: model: the heights of the tracks taken by %zu lines", applied.changed.size()), logtype::generic);
 }
 
-void editor_mode::model_followed(std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Hand, std::set<layout::line_id> const &Off)
+void editor_mode::model_followed(std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Hand, std::set<layout::line_id> const &Off) const
 {
 	std::map<layout::line_id, std::set<std::string>> surfaces; // as the tracks were made
 	std::map<layout::line_id, std::set<std::string>> surfaces_now;
@@ -930,10 +930,10 @@ std::optional<std::string> editor_mode::model_path_text(TTrack const &Track, glm
 	return entry.text;
 }
 
-void editor_mode::model_path_written(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text)
+void editor_mode::model_path_written(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text) const
 {
 	if (model_on() && model().tracks.contains(&Track))
-		model().written.push_back({&Track, Text, Offset});
+		model().written.emplace_back(&Track, Text, Offset);
 }
 
 std::string editor_mode::model_before_store(std::map<scene::basic_node const *, scene::layer_handle> const &Written)
@@ -984,7 +984,12 @@ std::string editor_mode::model_before_store(std::map<scene::basic_node const *, 
 		lines[found->second.line].push_back({track->name(), text, scene::Layers.layer(place->second).name, found->second.kind});
 	}
 	for (auto const &[line, pieces] : lines)
-		session.record_written(line, pieces);
+	{
+		std::vector<std::string> there;
+		for (auto const *track : model_line_tracks(line))
+			there.push_back(track->name());
+		session.record_written(line, pieces, there);
+	}
 	for (auto const line : model_seen_changed())
 		session.mark_hand_changed(line);
 	std::string error;

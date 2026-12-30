@@ -449,11 +449,6 @@ void settle(transaction &Change)
 				continue;
 			auto updated{*existing};
 			auto const curved{derive(Change.view(), updated)};
-			// a turnout starting there lays its tracks at the grade the node holds
-			if (updated.grade != existing->grade)
-				for (auto const &[turnout, each] : Change.view().turnouts())
-					if (each.start == id || each.second == id)
-						turnouts.insert(turnout);
 			if (updated != *existing)
 				Change.change(id) = updated;
 			if (false == curved)

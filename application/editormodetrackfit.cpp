@@ -349,7 +349,7 @@ bool editor_mode::stop_track_fit()
 	auto &state{m_nmt_state};
 	auto const lines{state.stage == nmt_state::automatic::grading && state.lines > 0};
 	if (state.stage == nmt_state::automatic::grading)
-		nmt_join_steps();
+		nmt_close_steps();
 	state.probes.clear();
 	state.left.clear();
 	state.done.clear();
@@ -3500,12 +3500,14 @@ bool editor_mode::nmt_auto_line()
 	return true;
 }
 
-void editor_mode::nmt_join_steps()
+void editor_mode::nmt_close_steps()
 {
 	auto first{true};
 	for (auto &step : m_history)
 		if (step.serial > m_nmt_state.before)
 			step.joined = std::exchange(first, false) ? step.joined : true;
+	if (false == first)
+		model_follow_tracks(m_nmt_state.hand);
 }
 
 void editor_mode::nmt_auto_step()
@@ -3536,9 +3538,7 @@ void editor_mode::nmt_auto_step()
 	m_profile.samples.clear();
 	m_profile.followed.clear();
 	nmt_share_grades();
-	nmt_join_steps();
-	if (false == m_history.empty() && m_history.back().serial > state.before)
-		model_follow_tracks(state.hand);
+	nmt_close_steps();
 	state.done.clear();
 	state.laid.clear();
 	state.paths.clear();
