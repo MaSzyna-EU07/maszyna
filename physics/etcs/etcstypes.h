@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -220,6 +221,10 @@ std::string_view EtcsLevelName(EtcsLevel const Level);
 std::optional<EtcsLevel> EtcsLevelNamed(std::string_view const Name);
 // the abbreviation of the mode, as the DMI shows it: FS, SR, SN...
 std::string_view EtcsModeName(EtcsMode const Mode);
+// the numbers the desks are told the mode and the level by, those of SimRail: 0 FS, 1 LS, 2 OS, 3 SR, 4 SH, 5 UN, 7 SL, 8 SB, 9 TR,
+// 10 PT, 11 SF, 12 IS, 13 NP, 14 NL, 15 SN; 0 to 2 the levels, 4 NTC, 5 not known
+std::uint8_t EtcsModeNumber(EtcsMode Mode);
+std::uint8_t EtcsLevelNumber(EtcsLevel Level);
 std::string_view EtcsTrainCategoryName(EtcsTrainCategory const Category);
 
 } // namespace physics

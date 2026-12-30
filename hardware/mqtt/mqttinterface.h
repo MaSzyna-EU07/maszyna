@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "hardware/hardware_config.h"
@@ -36,6 +37,8 @@ class MqttControls
 	void Handle(MqttEvent const &Event);
 	// the values which changed since the last call
 	std::vector<MqttValue> Changes(state_snapshot const &Snapshot);
+	// the answers to the clients since the last call
+	std::vector<MqttValue> Answers() { return std::exchange(answers, {}); }
 	// takes the power off for a client which left with it on
 	void Update(std::chrono::steady_clock::time_point Now);
 
@@ -63,11 +66,14 @@ class MqttControls
 	void press(ClientState &Client, user_command Command);
 	void release(ClientState &Client, user_command Command);
 	void leave(std::uint64_t Client);
+	// gives the topics which start so, with their values, in JSON
+	void list(std::string_view Start);
 	void refuse(MqttEvent const &Event, std::string_view Reason);
 
 	command_relay relay;
 	std::map<std::uint64_t, ClientState> clients;
 	std::map<std::string, std::string, std::less<>> known; // the values given last
+	std::vector<MqttValue> answers;
 	std::set<std::string, std::less<>> refused; // the topics logged already
 	std::optional<PowerOff> powerOff;
 };

@@ -218,9 +218,17 @@ TEST_CASE("mqtt broker: a client of MQTT 3.1.1 is told what it subscribed to and
 	CHECK(desk.receive(16) == packet('\x31', field("state/shp") + "one"));
 	CHECK(desk.receive(20) == packet('\x31', field("state/velocity") + "87"));
 
-	broker.Publish({{"lever/x", "2"}, {"state/velocity", "88"}, {"state/shp", ""}});
+	// one which isn't kept goes to those there now only
+	broker.Publish({{"lever/x", "2"}, {"state/velocity", "88"}, {"state/shp", ""}, {.topic = "state/now", .value = "3", .kept = false}});
 	CHECK(desk.receive(20) == packet('\x30', field("state/velocity") + "88"));
 	CHECK(desk.receive(13) == packet('\x30', field("state/shp")));
+	CHECK(desk.receive(14) == packet('\x30', field("state/now") + "3"));
+	Peer late{broker, "late"};
+	late.send(packet('\x82', "\0\x01"s + field("state/+") + '\0') + "\xC0\0"s);
+	CHECK(late.receive(5 + 20 + 2) == "\x90\x03\0\x01\0"s + packet('\x31', field("state/velocity") + "88") + "\xD0\0"s);
+	late.send("\xE0\0"s);
+	CHECK(late.ended());
+	CHECK(waitFor(broker, 1).size() == 1);
 
 	desk.send(packet('\xA2', "\0\x08"s + field("state/+")) + "\xC0\0"s);
 	CHECK(desk.receive(6) == "\xB0\x02\0\x08\xD0\0"s);
@@ -484,6 +492,80 @@ TEST_CASE("mqtt: the state, the vehicle and its levers are told as they change")
 	// a lever of the vehicle before is taken back
 	levers() = {master};
 	CHECK(CabWithDesk::of(desk.changes(), "lever/trainbrakeset/low").empty());
+}
+
+
+TEST_CASE("mqtt: the lights, the pantographs, the wipers and the ETCS")
+{
+	CabWithDesk desk;
+	auto &state{test::trainState()};
+	state.lights_front = light::headlight_left | light::redmarker_right;
+	state.lights_rear = light::headlight_left | light::headlight_upper;
+	state.lights_position = 3;
+	state.wiper_positions = {1, 0, 2, 0};
+	state.pantograph_rear = 1;
+	auto const first{desk.changes()};
+	auto const on = [&first](std::string_view const Name) { return CabWithDesk::of(first, "state/" + std::string{Name}) == told(1.f); };
+	CHECK(on("headlight_left"));
+	CHECK_FALSE(on("headlight_right"));
+	CHECK_FALSE(on("redmarker_left"));
+	CHECK(on("redmarker_right"));
+	// the left one of the other end is on the right seen from here
+	CHECK_FALSE(on("headlight_rear_left"));
+	CHECK(on("headlight_rear_right"));
+	CHECK(on("headlight_rear_upper"));
+	CHECK(CabWithDesk::of(first, "state/lights_position") == told(3.f));
+	CHECK(CabWithDesk::of(first, "state/wiper3_position") == told(2.f));
+	// neither a pantograph nor the ETCS here
+	CHECK(CabWithDesk::of(first, "state/pantograph_rear") == "-");
+	CHECK(CabWithDesk::of(first, "state/etcs_mode") == "-");
+
+	desk.cab.physics().EngineType = TEngineType::ElectricSeriesMotor;
+	state.etcs = true;
+	state.etcs_level = 2;
+	state.etcs_mode = 3;
+	state.etcs_acknowledgement = true;
+	auto const second{desk.changes()};
+	CHECK(CabWithDesk::of(second, "state/pantograph_front") == told(0.f));
+	CHECK(CabWithDesk::of(second, "state/pantograph_rear") == told(1.f));
+	CHECK(CabWithDesk::of(second, "state/etcs_level") == told(2.f));
+	CHECK(CabWithDesk::of(second, "state/etcs_mode") == told(3.f));
+	CHECK(CabWithDesk::of(second, "state/etcs_ack") == told(1.f));
+
+	using physics::EtcsLevelNumber;
+	using physics::EtcsModeNumber;
+	CHECK(EtcsModeNumber(physics::EtcsMode::fullSupervision) == 0);
+	CHECK(EtcsModeNumber(physics::EtcsMode::noPower) == 13);
+	CHECK(EtcsModeNumber(physics::EtcsMode::nationalSystem) == 15);
+	CHECK(EtcsLevelNumber(physics::EtcsLevel::level2) == 2);
+	CHECK(EtcsLevelNumber(physics::EtcsLevel::ntc) == 4);
+	CHECK(EtcsLevelNumber(physics::EtcsLevel::unknown) == 5);
+}
+
+TEST_CASE("mqtt: a client asks which topics there are")
+{
+	CabWithDesk desk;
+	auto const ask = [&desk](std::string const &Start) {
+		desk.send("request_topics", Start);
+		auto const answers{desk.controls.Answers()};
+		REQUIRE(answers.size() == 1);
+		CHECK(answers.front().topic == "request_topics_response");
+		CHECK_FALSE(answers.front().kept);
+		CHECK(answers.front().value.front() == '\x02');
+		return answers.front().value.substr(1);
+	};
+	CHECK(ask("nothing") == "[]");
+	CHECK(ask("command/trainbrakeset") == R"([{"button":false,"topic":"command/trainbrakeset","type":"float"}])");
+	CHECK(ask("command/hornlowa") == R"([{"button":true,"topic":"command/hornlowactivate","type":"float"}])");
+	CHECK(ask("command/mastercontrollersetpercent") == "[]");
+	test::trainState().velocity = 87.5f;
+	desk.changes();
+	CHECK(ask("state/vel") == R"([{"topic":"state/velocity","type":"float","value":87.5}])");
+	CHECK(ask("vehicle/type") == R"([{"topic":"vehicle/type","type":"string","value":"test"}])");
+	auto const all{ask("all")};
+	CHECK(all.size() > 20000);
+	CHECK(all.size() < 100000);
+	CHECK(desk.controls.Answers().empty());
 }
 
 #endif

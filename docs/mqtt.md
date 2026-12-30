@@ -53,6 +53,36 @@ The names of the commands are those of `eu07_input-keyboard.ini`, and they mean 
 `<name>` of a lever is that of the command which sets it. The `reverser` has no such command: use `command/reverserforward`,
 `command/reverserneutral` and `command/reverserbackward`, or `command/reverserincrease` and `command/reverserdecrease`.
 
+More of `state/`:
+
+| Topic | Meaning |
+|---|---|
+| `state/pantograph_front`, `state/pantograph_rear` | 1: raised, or on its way up |
+| `state/headlight_left`, `_upper`, `_right`, `state/redmarker_left`, `_right` | the lights switched on at the end of the driver's cab |
+| `state/headlight_rear_left`, `_rear_upper`, `_rear_right`, `state/redmarker_rear_left`, `_rear_right` | those of the other end, left and right as in the names of the commands (`headlighttogglerearleft`) |
+| `state/lights_position`, `state/dimmer_position` | the selector of the light presets and the one of the dimmed and high beams |
+| `state/wiper1_position` to `state/wiper4_position` | the switches of the wipers; all the same where one switch works them all |
+| `state/etcs_level` | 0 to 2, 4: NTC, 5: not known |
+| `state/etcs_mode` | 0: FS, 1: LS, 2: OS, 3: SR, 4: SH, 5: UN, 7: SL, 8: SB, 9: TR, 10: PT, 11: SF, 12: IS, 13: NP, 14: NL, 15: SN |
+| `state/etcs_ack` | 1: the ETCS asks for an acknowledgement |
+
+The ones of the ETCS are there only in a vehicle with it, the pantographs only in an electric one. The numbers of the ETCS are those of
+SimRail.
+
+### The list of topics
+
+As in SimRail, a client can ask what there is. Subscribe to `request_topics_response`, then send to `request_topics` the text
+`all`, or the start of the topics wanted, such as `command/head`. The answer is a text (`0x02`) with JSON, about 50 KB for `all`:
+
+```json
+[{"topic": "state/velocity", "type": "float", "value": 87.5},
+ {"topic": "vehicle/name", "type": "string", "value": "ep07-424"},
+ {"topic": "command/trainbrakeset", "type": "float", "button": false},
+ {"topic": "command/hornlowactivate", "type": "float", "button": true}]
+```
+
+`button` tells the commands that are pressed and let go from those that take a value.
+
 ### Commands
 
 **A lever takes its position:**

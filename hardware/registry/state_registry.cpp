@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 
+#include <format>
+
 namespace hardware
 {
 
@@ -47,6 +49,27 @@ state_value make_global_value( value_type const Type, double const Value )
 	result.quality = value_quality::valid;
 	return result;
 }
+
+// the lights by the commands which switch them: the left ones of the other end are the right ones seen from there
+struct light_state
+{
+	char const *name;
+	int TTrain::state_t::*lights;
+	int light;
+};
+
+constexpr auto light_states = std::to_array<light_state>( {
+    { "headlight_left", &TTrain::state_t::lights_front, light::headlight_left },
+    { "headlight_upper", &TTrain::state_t::lights_front, light::headlight_upper },
+    { "headlight_right", &TTrain::state_t::lights_front, light::headlight_right },
+    { "redmarker_left", &TTrain::state_t::lights_front, light::redmarker_left },
+    { "redmarker_right", &TTrain::state_t::lights_front, light::redmarker_right },
+    { "headlight_rear_left", &TTrain::state_t::lights_rear, light::headlight_right },
+    { "headlight_rear_upper", &TTrain::state_t::lights_rear, light::headlight_upper },
+    { "headlight_rear_right", &TTrain::state_t::lights_rear, light::headlight_left },
+    { "redmarker_rear_left", &TTrain::state_t::lights_rear, light::redmarker_right },
+    { "redmarker_rear_right", &TTrain::state_t::lights_rear, light::redmarker_left },
+} );
 
 } // anonymous namespace
 
@@ -111,7 +134,23 @@ state_registry::state_registry()
 	add( "doorrightopened", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.doorrightopened != 0 ); } );
 	add( "doorstepallowed", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.doorstepallowed != 0 ); } );
 
+	add( "pantograph_front", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.pantograph_front, s.pantographs ); } );
+	add( "pantograph_rear", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.pantograph_rear, s.pantographs ); } );
+	for( auto const &state : light_states )
+	{
+		add( state.name, value_type::boolean, "", {}, {}, [ &state ]( state_snapshot const &s ) { return make_value( s, value_type::boolean, ( s.train.*state.lights & state.light ) != 0 ); } );
+	}
+	add( "etcs_ack", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.etcs_acknowledgement, s.train.etcs ); } );
+
 	// enumerations and counters
+	add( "lights_position", value_type::uint8, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.lights_position ); } );
+	add( "dimmer_position", value_type::uint8, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.dimmer_position ); } );
+	for( std::size_t wiper = 0; wiper < physics::Wipers::controlCount; ++wiper )
+	{
+		add( std::format( "wiper{}_position", wiper + 1 ), value_type::uint8, "", {}, {}, [ wiper ]( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.wiper_positions[ wiper ] ); } );
+	}
+	add( "etcs_level", value_type::uint8, "", 0.0, 5.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.etcs_level, s.train.etcs ); } );
+	add( "etcs_mode", value_type::uint8, "", 0.0, 16.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.etcs_mode, s.train.etcs ); } );
 	add( "cab", value_type::uint8, "", 0.0, 2.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.cab ); } );
 	add( "cab_indicator", value_type::uint8, "", 0.0, 1.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.cab_indicator ); } );
 	add( "radio_channel", value_type::uint8, "", 0.0, 15.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.radio_channel ); } );

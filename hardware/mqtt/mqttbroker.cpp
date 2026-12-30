@@ -691,7 +691,7 @@ struct MqttBroker::State
 			{
 				hub.kept.erase(value.topic);
 			}
-			else
+			else if (value.kept)
 			{
 				hub.kept.insert_or_assign(value.topic, value.value);
 			}

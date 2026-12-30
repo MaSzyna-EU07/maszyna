@@ -27,6 +27,7 @@ struct MqttValue
 {
 	std::string topic;
 	std::string value;
+	bool kept{true}; // for those who subscribe later
 	bool operator==(MqttValue const &) const = default;
 };
 

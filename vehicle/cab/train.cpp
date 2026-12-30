@@ -463,6 +463,10 @@ TTrain::state_t TTrain::get_state() const
 {
 	using enum VehicleSide;
 
+	auto const &wipers{occupied->wipers};
+	auto const &etcs{occupied->atp.Etcs()};
+	auto const hasEtcs{occupied->atp.EtcsEquipped()};
+
 	return {
 	    btLampkaSHP.GetValue(),
 	    btLampkaCzuwaka.GetValue(),
@@ -508,6 +512,17 @@ TTrain::state_t TTrain::get_state() const
 	    0,
 	    occupied->brakes.pipeLock.locked,
 	    btLampkaRadioMessage.GetValue(),
+	    pantographUnit->pantographs[VehicleEnd::front].is_active,
+	    pantographUnit->pantographs[VehicleEnd::rear].is_active,
+	    occupied->LitLights()[cab_to_end()],
+	    occupied->LitLights()[Opposite(cab_to_end())],
+	    occupied->LightsPos(),
+	    occupied->DimmerPosition(),
+	    {wipers.SelectorPosition(0), wipers.SelectorPosition(1), wipers.SelectorPosition(2), wipers.SelectorPosition(3)},
+	    hasEtcs,
+	    physics::EtcsLevelNumber(etcs.Level()),
+	    physics::EtcsModeNumber(etcs.Mode()),
+	    hasEtcs && etcs.Display().acknowledgement != physics::EtcsAcknowledgement::none,
 	};
 }
 

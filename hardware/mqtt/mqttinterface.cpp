@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "vehicle/cablever.h"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -41,6 +43,9 @@ constexpr auto powerOffWatch{1s};
 constexpr std::size_t mostRefused{32};
 
 constexpr std::string_view commandPrefix{"command/"};
+// these are SimRail's too
+constexpr std::string_view listRequest{"request_topics"};
+constexpr std::string_view listAnswer{"request_topics_response"};
 // over it a button is pressed; SimRail lets one go with 0 or -1
 constexpr float pressed{0.5f};
 
@@ -66,6 +71,12 @@ std::string encoded(double const Value)
 std::string encoded(std::string_view const Text)
 {
 	return std::string(1, textKind).append(Text);
+}
+
+// the aliases of the protocol v2 are left out: the ranges of the levers are given in topics here
+bool isOffered(command_descriptor const &Command)
+{
+	return Command.command != user_command::none && Command.transform == command_transform::none;
 }
 
 std::optional<float> decoded(std::string_view const Value)
@@ -146,9 +157,13 @@ void MqttControls::Handle(MqttEvent const &Event)
 		return;
 	}
 	std::string_view const topic{Event.topic};
+	if (topic == listRequest)
+	{
+		list(Event.value == "all" ? std::string_view{} : std::string_view{Event.value});
+		return;
+	}
 	auto const *command{topic.starts_with(commandPrefix) ? command_registry::instance().find(topic.substr(commandPrefix.size())) : nullptr};
-	// the aliases of the protocol v2 are left out: the ranges of the levers are given in topics here
-	if (command == nullptr || command->command == user_command::none || command->transform != command_transform::none)
+	if (command == nullptr || false == isOffered(*command))
 	{
 		refuse(Event, "there's no such command");
 		return;
@@ -252,6 +267,36 @@ void MqttControls::Update(std::chrono::steady_clock::time_point const Now)
 	relay.post(user_command::mastercontrollerset, 0.0, 0.0, GLFW_RELEASE, powerOff->train);
 }
 
+void MqttControls::list(std::string_view const Start)
+{
+	auto topics = nlohmann::json::array(); // not braces: they would make a list of it with gcc
+	for (auto const &[topic, value] : known)
+	{
+		if (false == topic.starts_with(Start))
+		{
+			continue;
+		}
+		auto const content{std::string_view{value}.substr(1)};
+		if (value.front() == textKind)
+		{
+			topics.push_back({{"topic", topic}, {"type", "string"}, {"value", content}});
+		}
+		else
+		{
+			topics.push_back({{"topic", topic}, {"type", "float"}, {"value", decoded(content).value_or(0.f)}});
+		}
+	}
+	for (auto const &command : command_registry::instance().entries())
+	{
+		if (auto topic{std::string{commandPrefix} + command.name}; isOffered(command) && topic.starts_with(Start))
+		{
+			topics.push_back({{"topic", std::move(topic)}, {"type", "float"}, {"button", false == takesValue(command)}});
+		}
+	}
+	// a name in another encoding than UTF-8 doesn't end the simulator
+	answers.push_back({.topic = std::string{listAnswer}, .value = encoded(topics.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)), .kept = false});
+}
+
 void MqttControls::refuse(MqttEvent const &Event, std::string_view const Reason)
 {
 	if (refused.size() < mostRefused && refused.insert(Event.topic).second)
@@ -325,6 +370,10 @@ void MqttInterface::Update()
 	}
 	auto const now{std::chrono::steady_clock::now()};
 	controls.Update(now);
+	if (auto answers{controls.Answers()}; false == answers.empty())
+	{
+		broker->Publish(std::move(answers));
+	}
 	if (now - published < publishInterval)
 	{
 		return;

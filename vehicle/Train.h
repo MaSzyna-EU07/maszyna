@@ -149,6 +149,18 @@ class TTrain {
 		std::uint8_t emergencybrake;
 		std::uint8_t lockpipe;
 		bool radiomessageindicator;
+		std::uint8_t pantograph_front;
+		std::uint8_t pantograph_rear;
+		// the lights switched on (light::) at the end of the cab the driver is in, and at the other one
+		int lights_front;
+		int lights_rear;
+		int lights_position; // of the selector of the presets
+		int dimmer_position;
+		std::array<int, physics::Wipers::controlCount> wiper_positions;
+		bool etcs; // fitted; the next ones mean something with it only
+		std::uint8_t etcs_level; // physics::EtcsLevelNumber()
+		std::uint8_t etcs_mode; // physics::EtcsModeNumber()
+		bool etcs_acknowledgement; // one is asked for
     };
 
     struct screen_entry {
