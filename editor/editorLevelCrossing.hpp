@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -76,7 +77,7 @@ struct rail_type
 };
 std::vector<rail_type> const &rail_types();
 // nullptr for a name not on the list
-rail_type const *rail_named(std::string const &Name);
+rail_type const *rail_named(std::string_view const Name);
 
 // the plane fit the best to the heads of the rails of several tracks lying too close along the road to have a plane each.
 // Mismatch: receives how far off the plane the heads are, at most
@@ -151,7 +152,8 @@ struct design_result
 	// from the plane of the heads of the one onto the line straight to the other: the larger of its two changes of grade there
 	struct grade_break
 	{
-		std::size_t first{0}, second{0}; // of the tracks given, in the order of the road
+		std::size_t first{0}; // of the tracks given, in the order of the road
+		std::size_t second{0};
 		double value{0.0}; // a fraction: 0.05 is 5%
 	};
 	std::vector<grade_break> breaks;
