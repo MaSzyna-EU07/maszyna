@@ -287,7 +287,7 @@ public:
 	void LoadLines( scene::node_words::LinesSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view Place );
 	std::vector<terrain_followup> LoadTerrain( std::vector<std::string> const &Files, scene::scratch_data &Scratchpad, cParser const *Input );
 	// the heightmap terrain by the words of its directive: its name the first of them
-	void LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data const &Scratchpad, cParser const *Input );
+	void LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data &Scratchpad, cParser *Input );
 	// the statements of the text, read by the parser as a scenery file holds them, with the placement and the group of the scratchpad:
 	// the text way of a load from records (world/worldload.h), for a record no reader takes, a text of a run, an include
 	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())

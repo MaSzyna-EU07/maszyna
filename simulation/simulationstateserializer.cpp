@@ -5010,6 +5010,23 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
 }
 
+namespace {
+
+// the sources of smoke the model of the instance has
+void
+insert_smoke( TAnimModel const *Instance ) {
+
+    if( Instance->Model() == nullptr ) { return; }
+    for( auto const &[ sourcename, offset ] : Instance->Model()->smoke_sources() ) {
+        particles().insert(
+            sourcename,
+            Instance,
+            offset );
+    }
+}
+
+} // namespace
+
 // makes model instance defined by a scenery file a part of the simulation, or with world.chunks puts it into a tile of the
 // surroundings and deletes it. returns: whether the instance is a part of the simulation now
 bool
@@ -5047,15 +5064,7 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, f
         return false;
     }
 
-    if( Instance->Model() != nullptr ) {
-        for( auto const &[ sourcename, offset ] : Instance->Model()->smoke_sources() ) {
-            particles().insert(
-                sourcename,
-                Instance,
-                offset );
-        }
-    }
-
+    insert_smoke( Instance );
     if( false == insert_named( simulation::Instances, Instance ) ) {
         ErrorLog(std::format(R"(Bad scenario: duplicate 3d model instance name "{}" defined in {})", Instance->name(), Place()));
     }
@@ -5793,7 +5802,7 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 }
 
 void
-state_serializer::LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data const &Scratchpad, cParser const *Input )
+state_serializer::LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data &Scratchpad, cParser *Input )
 {
 	std::string name;
 	if( auto const first { std::ranges::find_if( Words, []( std::string_view const Word ) { return false == Word.empty(); } ) }; first != Words.end() ) {
