@@ -562,6 +562,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool laying{false}; // the tracks committed are being laid: they leave the terrain as it is
 		bool unfitted{false}; // the tracks put onto the terrain are only the ones whose grade line isn't fitted yet
 		bool redo_hand{false}; // all anew takes the grade lines edited by hand too
+		std::uint64_t before{0}; // the serial of the step on top of the history before the first line fitted: the ones after it are one step
+		std::set<layout::line_id> hand; // the lines of the model changed by hand before
 		std::unordered_set<TTrack const *> stayed; // the tracks this putting onto the terrain leaves as they are
 		bool restoring{false}; // the history is taken back or forward: the terrain comes back with it
 		bool common{true}; // the tracks nearly parallel under 5.1 m apart lie on one grade line
@@ -792,6 +794,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct point_object;
 	struct infra_recognition; // what infra_recognize() looks for the objects with
 	void nmt_auto_offset(double const lift, std::vector<double> &kept);
+	// the steps of the lines fitted made one to undo
+	void nmt_join_steps();
 	void nmt_auto_queue();
 	void nmt_auto_begin();
 	bool nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> const &fitted) const;
@@ -4652,6 +4656,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string baseline; // its own export as it was made: another one tells a change by the other tools
 		std::string kind{"track"}; // "switch": a switch track of a turnout, kept by the main track of the turnout (line)
 		std::size_t of{0}; // the tracks the line was made of with it: fewer of them there, the others were taken away by another tool
+		// its own export as another tool left it and the model took it over (the heights of the terrain): no change by hand either, of so
+		// many tracks of the line; empty: none
+		std::string followed;
+		std::size_t followed_of{0};
 	};
 	// how a run of commands goes on: the lines the user let write over, what's done after the last one
 	struct model_context
@@ -4672,6 +4680,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> model_notices() const;
 	std::string model_error() const;
 	void model_forget(scene::basic_node const *Node);
+	// a track of a line cut in two by another tool: the piece cut off is the line's too
+	void model_split(TTrack const &Original, TTrack const &Created);
+	// the lines changed by hand so far, seen now or kept so with the project
+	std::set<layout::line_id> model_hand_lines() const;
+	// the lines take the heights another tool put their tracks at (onto the terrain), one step joined to the one before; Hand: the lines
+	// changed by hand before that, which stay so
+	void model_follow_tracks(std::set<layout::line_id> const &Hand);
+	layout::follow_heights model_measured() const;
+	// of the lines Changed the ones with nothing else changed by hand than the heights the model has now: not Hand before, nor Off them
+	void model_followed(std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Hand, std::set<layout::line_id> const &Off);
+	// a track saved with its own export, one of a line of the model: the line keeps it in its records, to have it when opened again
+	void model_path_written(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text);
 	void model_plan_drop();
 	// the setting is on and the project of the map is open
 	bool model_on() const;

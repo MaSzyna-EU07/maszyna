@@ -348,6 +348,8 @@ bool editor_mode::stop_track_fit()
 {
 	auto &state{m_nmt_state};
 	auto const lines{state.stage == nmt_state::automatic::grading && state.lines > 0};
+	if (state.stage == nmt_state::automatic::grading)
+		nmt_join_steps();
 	state.probes.clear();
 	state.left.clear();
 	state.done.clear();
@@ -2206,6 +2208,7 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 	auto loose{std::exchange(state.loose, {})};
 	auto turntables{std::exchange(state.turntables, nmt_turntables())};
 	auto const departures{state.departures};
+	auto const hand{model_hand_lines()};
 	auto const applied{nmt_fit_line(*last, [&laid](TTrack const *Other) { return false == laid.contains(Other); }, true)};
 	auto const error{m_profile.error};
 	state.laid = std::move(fitted_lines);
@@ -2219,6 +2222,7 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 		m_history[step].joined = true;
 	if (applied)
 	{
+		model_follow_tracks(hand);
 		laid = nmt_laid_since(From);
 		if (auto *track{track_ending_at(laid, End)}; track != nullptr)
 		{
@@ -3427,6 +3431,8 @@ void editor_mode::nmt_auto_begin()
 	std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
 	nmt_auto_offset(differences[differences.size() / 2], kept);
 	terrainModel->SetOffset(terrainModel->Offset(), true);
+	state.before = m_history.empty() ? 0 : m_history.back().serial;
+	state.hand = model_hand_lines();
 	nmt_join_ends();
 	state.levelled = nmt_level_turntables();
 	nmt_auto_queue();
@@ -3494,6 +3500,14 @@ bool editor_mode::nmt_auto_line()
 	return true;
 }
 
+void editor_mode::nmt_join_steps()
+{
+	auto first{true};
+	for (auto &step : m_history)
+		if (step.serial > m_nmt_state.before)
+			step.joined = std::exchange(first, false) ? step.joined : true;
+}
+
 void editor_mode::nmt_auto_step()
 {
 	auto &state{m_nmt_state};
@@ -3522,6 +3536,9 @@ void editor_mode::nmt_auto_step()
 	m_profile.samples.clear();
 	m_profile.followed.clear();
 	nmt_share_grades();
+	nmt_join_steps();
+	if (false == m_history.empty() && m_history.back().serial > state.before)
+		model_follow_tracks(state.hand);
 	state.done.clear();
 	state.laid.clear();
 	state.paths.clear();

@@ -496,6 +496,7 @@ set(SOURCES
 "editor/layout/layoutLegacy.cpp"
 "editor/layout/layoutLine.cpp"
 "editor/layout/layoutNetwork.cpp"
+"editor/layout/layoutHeights.cpp"
 "editor/layout/layoutParallel.cpp"
 "editor/layout/layoutRecognition.cpp"
 "editor/layout/layoutTurnout.cpp"

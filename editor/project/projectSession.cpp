@@ -209,7 +209,8 @@ void session::record_written(layout::line_id const Line, std::vector<written_pie
 	auto const written_now = [&Pieces](std::string const &Name) { return std::ranges::any_of(Pieces, [&Name](written_piece const &Piece) { return Piece.name == Name; }); };
 	std::vector<generated_node> kept;
 	for (auto const &node : m_project.generated)
-		if (node.line == Line && current.contains({node.kind, node.name}) && false == written_now(node.name))
+		// of a line changed by hand the pieces its tracks were cut into too, which the generator doesn't make
+		if (node.line == Line && (current.contains({node.kind, node.name}) || m_project.hand_changed.contains(Line)) && false == written_now(node.name))
 			kept.push_back(node);
 	// the other records of the line, of whatever kind and file, give way to the ones written now
 	std::erase_if(m_project.generated, [&](generated_node const &Node) { return Node.line == Line; });
