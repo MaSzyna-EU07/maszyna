@@ -111,6 +111,9 @@ struct scene_program : public gfx::shader_program
 	bool compact_tried{false};
 	bool compact_pending{false};
 	vertex_kind vertices{vertex_kind::scene};
+	// of a material of the grass and the trees (vulkan14_renderer::Fetch_Shader()): most of what its triangles cover is cut out by the
+	// alpha of the texture, and the colour pass draws only where the prepass found the plant itself (colourDepthKind())
+	bool foliage{false};
 	// the pipelines made, by the key of bind_scene_pipeline(), and the ones the background threads are making (M5). guarded by the
 	// mutex, as are the variants above made when they're first needed: the walks of the passes and the background threads ask for
 	// them at once
@@ -930,6 +933,7 @@ struct vulkan14_renderer::draw_state
 	VkCullModeFlags cull{VK_CULL_MODE_FLAG_BITS_MAX_ENUM};
 	int depthtest{-1};
 	int depthwrite{-1};
+	int depthEqual{-1}; // the depth test of the colour pass: 1 of the same depth alone, 0 as near or nearer, -1 not known
 	int depthBias{-1}; // the bias of the colour pass apply_draw_state() set (colourDepthBias()), -1 not known
 	std::uint32_t pushed_draw{~0u};
 	// the state of the walk (setup_drawing() and the glare of the opengl renderer)
@@ -948,6 +952,8 @@ struct vulkan14_renderer::draw_state
 	bool prepassed{false};
 	// a decal drawn pulled towards the camera, over the surface it lies on (walk_decal())
 	bool decal{false};
+	// the draw is made with the shaders which don't look for the reflection in the scene (walk_untraced(), SPEC_SCENE_UNTRACED)
+	bool untraced{false};
 	// the bias is the one of the depth drawn inside the colour pass (draw_indirect_depth()), apply_draw_state() leaves it as it is
 	bool biasHeld{false};
 	// the pipelines and the textures a draw needs first may be made by the background threads, the draw left out till then (the walks

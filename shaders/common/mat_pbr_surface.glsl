@@ -2,6 +2,7 @@
 // textures, the inputs and the outputs are declared by the files which include it
 
 #ifdef PBR_PARALLAX
+#include "parallax_layers.glsl"
 // the depth of the surface below its highest points, 0..1: the height map holds the height, white the highest
 float parallax_depth(sampler2D heights, vec2 coord, vec2 dcoorddx, vec2 dcoorddy)
 {
@@ -30,7 +31,9 @@ vec2 parallax_coord(sampler2D heights, float scale, vec2 coord, vec3 viewdir)
 
 	// the ray is followed down through layers of the depth, more of them at grazing angles and close by, until it gets below the
 	// surface; the point is then found between the last two steps
-	float layers = mix(32.0, 8.0, clamp(min(abs(viewdir.z), range / 20.0), 0.0, 1.0));
+	float layers = parallax_layers(mix(32.0, 8.0, clamp(min(abs(viewdir.z), range / 20.0), 0.0, 1.0)), shift, dcoorddx, dcoorddy);
+	if (layers < 1.0)
+		return coord;
 	float layerdepth = 1.0 / layers;
 	vec2 stride = shift / layers;
 	vec2 current = coord;

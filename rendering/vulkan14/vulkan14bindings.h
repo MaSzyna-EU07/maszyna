@@ -146,7 +146,8 @@ constexpr std::uint32_t SPEC_MOTIONBLUR_ENABLED = 3;
 constexpr std::uint32_t SPEC_POSTFX_ENABLED = 4;
 constexpr std::uint32_t SPEC_EXTRAEFFECTS_ENABLED = 5;
 constexpr std::uint32_t SPEC_SIMPLE_SHADING = 6; // gfx.shading simple
-constexpr std::uint32_t SPEC_COUNT = 7;
+constexpr std::uint32_t SPEC_SCENE_UNTRACED = 7; // the draw doesn't look for its reflection in the scene (draw_state::untraced)
+constexpr std::uint32_t SPEC_COUNT = 8;
 
 } // namespace vk14::bindings
 

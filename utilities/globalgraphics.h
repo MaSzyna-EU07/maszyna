@@ -193,6 +193,9 @@ struct GlobalGraphics : GlobalSimulation {
     // treegenx.detail: the trees of TreeGenX near by in more detail: the leaves of the nearest level in the outline of their
     // species (trees::build_mesh()). their models are made in a folder of their own (trees::made_folder()); off: as before
     bool treegenxDetail = false;
+    // treegenx.lodrange: how far the levels of detail of the trees of TreeGenX are drawn, as a part of the distances their models were
+    // written with (trees::pool_distances): the smaller, the nearer the simpler levels start. read as a model loads; 1: as before
+    float treegenxLodRange = 1.f;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway

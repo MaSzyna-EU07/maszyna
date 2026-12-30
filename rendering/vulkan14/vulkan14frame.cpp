@@ -1583,6 +1583,7 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.depthtest = -1;
 	draw.depthwrite = -1;
 	draw.depthBias = -1;
+	draw.depthEqual = -1;
 	draw.decal = false;
 	draw.biasHeld = false;
 	draw.pushed_draw = ~0u;

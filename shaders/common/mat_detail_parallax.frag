@@ -40,6 +40,7 @@ layout(MATERIAL_TEXTURE(2)) uniform sampler2D detailnormalmap;
 #include "light_common.glsl"
 #include "apply_fog.glsl"
 #include "tonemapping.glsl"
+#include "parallax_layers.glsl"
 
 vec2 ParallaxMapping(vec2 f_coord, vec3 viewDir);
 
@@ -116,10 +117,12 @@ vec2 ParallaxMapping(vec2 f_coord, vec3 viewDir)
 		vec2  currentTexCoords = f_coord;
 		float currentDepthMapValue = textureGrad(normalmap, currentTexCoords, dcoorddx, dcoorddy).b;
 		LayersWeight = min(abs(dot(vec3(0.0, 0.0, 1.0), viewDir)),LayersWeight);
-		float numLayers = mix(maxLayers, minLayers, clamp(LayersWeight, 0.0, 1.0)); // number of depth layers
+		vec2 P = viewDir.xy * param[2].z * fade; // the amount to shift the texture coordinates per layer (from vector P)
+		float numLayers = parallax_layers(mix(maxLayers, minLayers, clamp(LayersWeight, 0.0, 1.0)), P, dcoorddx, dcoorddy); // number of depth layers
+		if (numLayers < 1.0)
+			return f_coord;
 		float layerDepth = 1.0 / numLayers; // calculate the size of each layer
 		float currentLayerDepth = 0.0; // depth of current layer
-		vec2 P = viewDir.xy * param[2].z * fade; // the amount to shift the texture coordinates per layer (from vector P)
 		vec2 deltaTexCoords = P / numLayers;
 
 	  

@@ -18,6 +18,10 @@ layout(constant_id = SPEC_OUTPUT_GAMMA) const bool OUTPUT_GAMMA = false;
 // the light of the surfaces at its shortest (gfx.shading simple): fewer reads of the shadow map and of the environment map, no effects read
 // from the depth or the image of the scene, no shadows of the lamps nor the probe of the cab
 layout(constant_id = SPEC_SIMPLE_SHADING) const bool SIMPLE_SHADING = false;
+// the surface reflects the environment map alone, not what the screen or the ray tracing finds of the scene: things too thin to show
+// it (the wires). a constant and not a test, as the code of the ray queries makes every fragment of a shader slower, also where no
+// ray is traced
+layout(constant_id = SPEC_SCENE_UNTRACED) const bool SCENE_UNTRACED = false;
 
 // the colour written to the window
 vec4 FBOUT(vec4 x)

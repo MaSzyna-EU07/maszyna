@@ -1584,7 +1584,7 @@ void sky_occlusion::gather_model(TModel3d *Model, std::uint32_t const Alpha, glm
 		return;
 	// a tree of TreeGenX shades the sky as the crown of one of its far levels of detail: its nearest level has tens of thousands of
 	// triangles of leaves, which would make a tile of a wood millions of triangles to gather on the main thread
-	auto const distance{Model->sways() ? trees::level_distance(trees::occlusion_level) : 0.f};
+	auto const distance{Model->sways() ? trees::ranged_distance(trees::level_distance(trees::occlusion_level), Global.treegenxLodRange, 0.f) : 0.f};
 	gather_submodel(Model->Root, Alpha, Transform, Corner, Far, Triangles, distance * distance);
 }
 

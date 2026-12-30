@@ -191,6 +191,12 @@ existing data.
   with the texture of a tree are drawn as TreeGenX trees too, as tall as they were. Grass and other plants on these models
   stay as they are, and so does everything in a scenery opened for editing. Notices: whoever turns it on; a scenery with
   hundreds of thousands of such trees takes more memory and GPU time. Needs: `treegenx.classicmodels yes` in eu07.ini.
+- **Bare TreeGenX trees keep their twigs from afar, and `treegenx.lodrange` for slow cards** (1 by default, as before). The
+  simpler levels of a tree without leaves drew its thin twigs as solid dark clumps, so a wood in winter was a row of black
+  balls from 300 m on; they draw them as thin twigs now, of the area of those they stand for. `treegenx.lodrange 0.4` draws
+  the levels of detail of the trees at 0.4 of their distances, for far fewer triangles in a wooded scenery. Notices: winter
+  and late autumn sceneries with TreeGenX trees; the models of the trees are made once more, in a new folder of
+  `models/treegenx/`. Needs: nothing.
 
 ## AI
 

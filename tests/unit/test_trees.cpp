@@ -910,6 +910,73 @@ TEST_CASE("treegenx: a smaller tree leaves its nearest levels of detail nearer b
 	}
 }
 
+TEST_CASE("treegenx: a bare crown from afar is a haze of thin twigs which covers no more than the twigs it stands for")
+{
+	auto const area = [](trees::mesh_part const &part, bool const slender) {
+		auto sum{0.f};
+		for (std::size_t at = 0; at + 2 < part.indices.size(); at += 3)
+		{
+			auto const &a{part.vertices[part.indices[at]].position};
+			auto const &b{part.vertices[part.indices[at + 1]].position};
+			auto const &c{part.vertices[part.indices[at + 2]].position};
+			auto const width{glm::distance(a, b)};
+			auto const length{glm::distance((a + b) * 0.5f, c)};
+			if (slender)
+				CHECK(length > 10.f * width);
+			sum += 0.5f * glm::length(glm::cross(b - a, c - a));
+		}
+		return sum;
+	};
+	for (auto const *name : {"klon_zwyczajny", "topola_wloska", "lipa_drobnolistna"})
+	{
+		auto const kind{species_named(name)};
+		auto const tree{tree_of(kind, 18)};
+		auto const skeleton{trees::grow(kind, tree)};
+		// the bark of the nearest level goes all round the twigs, the haze is flat: it has a small part of its area
+		auto const nearest{area(*trees::build_mesh(skeleton, kind, tree, 0, 1.f, true).find(trees::part::bark), false)};
+		for (int level = 1; level < trees::levels; ++level)
+		{
+			auto const mesh{trees::build_mesh(skeleton, kind, tree, level, 1.f, true)};
+			auto const *twigs{mesh.find(trees::part::twigs)};
+			REQUIRE(twigs != nullptr);
+			auto const haze{area(*twigs, true)};
+			MESSAGE(name, ": level ", level, ", ", twigs->indices.size() / 3, " twigs of ", haze, " m2, the bark near by ", nearest);
+			CHECK(haze > 0.f);
+			CHECK(haze < nearest);
+		}
+	}
+}
+
+TEST_CASE("treegenx: the levels of detail end nearer by with treegenx.lodrange, the farthest where it did")
+{
+	for (auto const height : {1, 6, 14, 37})
+	{
+		auto const written{trees::variant_distances(height)};
+		for (auto const range : {0.1f, 0.3f, 0.6f, 1.f})
+		{
+			auto last{0.f};
+			for (auto const distance : written)
+			{
+				auto const ranged{trees::ranged_distance(distance, range, trees::shaped_leaves_end)};
+				CHECK(ranged <= distance);
+				CHECK(ranged >= last);
+				last = ranged;
+			}
+			// no tree goes sooner than it did, and the leaves near by keep their outline as far
+			CHECK(last == written.back());
+			CHECK(trees::ranged_distance(trees::shaped_leaves_end, range, trees::shaped_leaves_end) == trees::shaped_leaves_end);
+			CHECK(trees::ranged_distance(0.f, range, trees::shaped_leaves_end) == 0.f);
+			// the sky occlusion still finds its level at the distance it asks with
+			auto const asked{trees::ranged_distance(trees::level_distance(trees::occlusion_level), range, 0.f)};
+			CHECK(asked < trees::ranged_distance(written[2], range, trees::shaped_leaves_end));
+			CHECK(asked > trees::ranged_distance(written[1], range, trees::shaped_leaves_end));
+		}
+		// 1: as the models were written
+		for (auto const distance : written)
+			CHECK(trees::ranged_distance(distance, 1.f, trees::shaped_leaves_end) == distance);
+	}
+}
+
 TEST_CASE("treegenx: the shadows of a tree near by are cast by its second level, further off by the level drawn there")
 {
 	// the levels of a tree of 6 m, squared as the model holds them

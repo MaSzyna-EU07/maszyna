@@ -351,6 +351,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `treegenx.shadowlod` | yes/no | no | yes | Shadows of near trees are made of a simpler model |
 | `treegenx.lodfade` | yes/no | no | yes | The levels of detail change smoothly |
 | `treegenx.detail` | yes/no | no | yes | More detail near by |
+| `treegenx.lodrange` | 0.1–1 | 1 | – | How far their levels of detail are drawn, as a part of the usual distance: less is faster, with simpler trees nearer by; 0.4 is hardly seen. Read as the scenery loads |
 
 ### Renderer and image
 

@@ -3479,6 +3479,7 @@ void scene_walk::drawSpanSolids(TTraction const &Traction, catenary_solid const 
 	auto const blending{walk_blending_enabled()};
 	if (m_renderpass.draw_mode != rendermode::shadows)
 		walk_blending(false);
+	walk_untraced(true);
 	// lit by a material of their own (Jan 2026-11-28: "po ludzku, z materiałem uczciwym"): the colour of the metal goes as the
 	// diffuse of the lighting, the sun and the lights of the scene shade it like any model. The debug colours of the powered
 	// sections, the shadows and the picking keep the flat colour of the line shader
@@ -3537,6 +3538,7 @@ void scene_walk::drawSpanSolids(TTraction const &Traction, catenary_solid const 
 	// the number plates of the supports (BN-69/9317-75): yellow and black paint, glossy by the state of the pole
 	for (std::size_t bucket = 0; bucket < Solid.paint.size(); ++bucket)
 		draw(Solid.paint[bucket], catenary_paint_look(bucket), flat(catenary_paint_look(bucket)));
+	walk_untraced(false);
 	if (m_renderpass.draw_mode != rendermode::shadows)
 		walk_blending(blending);
 }
