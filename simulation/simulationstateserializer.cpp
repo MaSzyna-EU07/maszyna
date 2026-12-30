@@ -6693,13 +6693,10 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	auto absfilename = Global.asCurrentSceneryPath + filename + "_export";
 
 	// composed in memory: the files of the previous export give way only to whole ones (WriteExported())
-	std::array<simulation::ExportedFile, 3> files;
-	auto &[dirty, scm, ctr] { files };
-	dirty.path = absfilename + "_dirty.scm";
-	export_nodes_to_stream(dirty.text, true);
+	std::ostringstream scmdirtyfile;
+	export_nodes_to_stream(scmdirtyfile, true);
 
-	scm.path = absfilename + ".scm";
-	auto &scmfile { scm.text };
+	std::ostringstream scmfile;
 	export_nodes_to_stream(scmfile, false);
 
 	// sounds
@@ -6714,8 +6711,7 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 
 	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
 
-	ctr.path = absfilename + ".ctr";
-	auto &ctrfile { ctr.text };
+	std::ostringstream ctrfile;
 	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
 	ctrfile.precision( std::numeric_limits<double>::digits10 );
 	// mem cells
@@ -6735,6 +6731,10 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	// events
 	Events.export_as_text( ctrfile );
 
+    std::array const files {
+        ExportedFile { absfilename + "_dirty.scm", &scmdirtyfile },
+        ExportedFile { absfilename + ".scm", &scmfile },
+        ExportedFile { absfilename + ".ctr", &ctrfile } };
     auto failed { WriteExported( files ) };
     if( failed.empty() ) {
         WriteLog( "Scenery data export done." );

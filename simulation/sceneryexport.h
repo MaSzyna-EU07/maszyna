@@ -15,10 +15,11 @@ http://mozilla.org/MPL/2.0/.
 
 namespace simulation {
 
-// a file of the scenery exported from the editor as text, composed whole in memory before any of them is written
+// a file of the scenery exported from the editor as text, composed whole in memory before any of them is written; the text is the
+// caller's
 struct ExportedFile {
 	std::string path;
-	std::ostringstream text;
+	std::ostringstream const *text;
 };
 
 // writes the files in their order, with the line ends of the system. each takes the place of the one of the previous export once

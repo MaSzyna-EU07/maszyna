@@ -19,13 +19,13 @@ namespace simulation {
 
 std::string WriteExported(std::span<ExportedFile const> const Files)
 {
-	for (auto const &file : Files)
+	for (auto const &[path, text] : Files)
 	{
 		// a text which failed while it was composed (no memory left for it) is cut short
-		if (file.text.fail() || false == WriteFileWhole(file.path, file.text.view(), std::ios::out))
+		if (text->fail() || false == WriteFileWhole(path, text->view(), std::ios::out))
 		{
-			ErrorLog(std::format("Scenery data export failed: file \"{}\" can't be written", file.path));
-			return file.path;
+			ErrorLog(std::format("Scenery data export failed: file \"{}\" can't be written", path));
+			return path;
 		}
 	}
 	return {};
