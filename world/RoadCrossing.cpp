@@ -209,8 +209,7 @@ std::vector<glm::dvec2> clip_edge(std::vector<glm::dvec2> const &Subject, glm::d
 		auto const &current{Subject[j]};
 		auto const &previous{Subject[(j + Subject.size() - 1) % Subject.size()]};
 		auto const here{side(current)};
-		auto const there{side(previous)};
-		if ((here >= 0.0) != (there >= 0.0))
+		if (auto const there{side(previous)}; (here >= 0.0) != (there >= 0.0))
 			result.push_back(previous + (current - previous) * (there / (there - here)));
 		if (here >= 0.0)
 			result.push_back(current);
@@ -662,7 +661,7 @@ double beyond_heads(end_line const &Line, rail_track const &Track, int const Sid
 // to it; the surface bends there. false for nowhere
 bool passes_within(end_line const &Line, rail_track const &Track, int const Side, double const Range, double &Station)
 {
-	auto const beyond = [&](double const At) { return beyond_heads(Line, Track, Side, At); };
+	auto const beyond = [&Line, &Track, Side](double const At) { return beyond_heads(Line, Track, Side, At); };
 	auto found{false};
 	auto previous{beyond(-Range)};
 	for (auto const at : stepped(-Range + 0.25, Range + 1e-9, 0.25))
@@ -847,7 +846,7 @@ void weld(std::vector<world_vertex> &Vertices)
 double crossing_parameter(segment_data const &Axis, rail_track const &Track)
 {
 	auto const points{bezier(Axis)};
-	auto const lateral = [&](double const T) { return glm::dot(plan(bezier_point(points, T)) - plan(Track.point), Track.right()); };
+	auto const lateral = [&points, &Track](double const T) { return glm::dot(plan(bezier_point(points, T)) - plan(Track.point), Track.right()); };
 	int constexpr samples{64};
 	auto previous{lateral(0.0)};
 	auto best{-1.0};
@@ -973,8 +972,7 @@ stretch panels_along(rail_track const &Track, std::vector<panel> const &Panels)
 	auto const add = [&](glm::dvec3 const &Corner) {
 		auto const offset{plan(Corner) - glm::dvec2{Track.point.x, Track.point.z}};
 		auto const along{glm::dot(offset, Track.along)};
-		auto const across{std::abs(glm::dot(offset, Track.right()))};
-		if (std::abs(along) > 30.0 || across > 0.5 * Track.gauge + Track.head + 1.0)
+		if (auto const across{std::abs(glm::dot(offset, Track.right()))}; std::abs(along) > 30.0 || across > 0.5 * Track.gauge + Track.head + 1.0)
 			return;
 		result.from = std::min(result.from, along);
 		result.to = std::max(result.to, along);
@@ -1209,8 +1207,10 @@ std::vector<std::array<glm::dvec3, 3>> rail_heads(rail_track const &Track, doubl
 	auto const step{bend > 1e-9 ? std::min(0.5, std::sqrt(0.008 / bend)) : 0.5};
 	auto const count{std::max(1, static_cast<int>(std::ceil((To - From) / step)))};
 	auto const quad = [&](glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D) {
-		result.emplace_back(std::array{A, B, C});
-		result.emplace_back(std::array{A, C, D});
+		std::array const first{A, B, C};
+		std::array const second{A, C, D};
+		result.push_back(first);
+		result.push_back(second);
 	};
 	glm::dvec3 const down{0.0, 0.05, 0.0};
 	for (auto const side : {-1, 1})
@@ -1369,9 +1369,10 @@ inspection::inspection(built_crossing const &Built, glm::dvec2 const &Low, glm::
       m_columns{static_cast<int>(std::ceil((High.x - Low.x + 10.0) / cellsize)) + 1}, m_rows{static_cast<int>(std::ceil((High.y - Low.y + 10.0) / cellsize)) + 1},
       m_cells(static_cast<std::size_t>(m_columns) * m_rows)
 {
-	add_triangles(Built.road, part::road);
-	add_triangles(Built.panels, part::panel);
-	add_triangles(Built.rails, part::rail);
+	using enum part;
+	add_triangles(Built.road, road);
+	add_triangles(Built.panels, panel);
+	add_triangles(Built.rails, rail);
 	for (std::uint32_t i = 0; i < m_all.size(); ++i)
 		add_to_cells(i);
 	for (auto const &[axis, halfwidth] : Built.footprint)
@@ -1666,12 +1667,13 @@ void inspection::down_flangeways()
 
 void inspection::look_into_flangeway(rail_track const &Track, int const Side, double const Along, double const Middle)
 {
+	using enum part;
 	auto const centre{head_top(Track, Side, Along, Middle)};
 	double height{0.0};
-	if (false == highest(plan(head_top(Track, Side, Along, -0.15)), part::panel, height) && false == highest(plan(head_top(Track, Side, Along, Track.head + 0.15)), part::panel, height) &&
+	if (false == highest(plan(head_top(Track, Side, Along, -0.15)), panel, height) && false == highest(plan(head_top(Track, Side, Along, Track.head + 0.15)), panel, height) &&
 	    false == on_road(plan(centre)))
 		return;
-	if (auto what{part::any}; false == highest(plan(centre), part::any, height, &what) || what != part::road || std::abs(height - (centre.y - groove_depth)) > 0.002)
+	if (auto what{any}; false == highest(plan(centre), any, height, &what) || what != road || std::abs(height - (centre.y - groove_depth)) > 0.002)
 		add({centre.x, centre.y, centre.z}, "flangeway");
 }
 
@@ -1761,8 +1763,7 @@ std::vector<std::vector<glm::dvec2>> covers(segment_data const &Axis, double con
 			continue;
 		// the part of the panel over the piece, however small: the corner of a panel at a skew reaches over the short piece next to the
 		// one the panel lies on mostly
-		auto const overlap{clip(outline, entry.outline)};
-		if (overlap.size() < 3 || std::abs(plan_area(overlap)) < 1e-8 || false == lies_on(entry, overlap, Axis, Halfwidth, Surface))
+		if (auto const overlap{clip(outline, entry.outline)}; overlap.size() < 3 || std::abs(plan_area(overlap)) < 1e-8 || false == lies_on(entry, overlap, Axis, Halfwidth, Surface))
 			continue;
 		if (entry.faces.empty())
 			result.push_back(entry.outline);
