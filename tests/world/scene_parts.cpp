@@ -8,7 +8,6 @@
 #include "input/command.h"
 #include "model/AnimModel.h"
 #include "rendering/common/fargrass.h"
-#include "rendering/common/fieldinsects.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
@@ -25,7 +24,6 @@ map::objects map::Objects; // NOSONAR(cpp:S5421)
 event_manager simulation::Events; // NOSONAR(cpp:S5421)
 bool simulation::is_ready{false}; // NOSONAR(cpp:S5421)
 
-int gfx::ModelKind(std::string_view const) { return -1; }
 double Timer::GetDeltaTime() { return 0.0; }
 gfx::far_grass_paint gfx::FarGrassPaint(int const, std::uint8_t const *, std::array<int, 4> const &, std::vector<grass_kind> const &) { return {}; }
 
