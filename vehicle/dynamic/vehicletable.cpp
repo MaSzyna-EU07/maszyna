@@ -235,6 +235,18 @@ leftAlone( std::vector<std::uint8_t> const &Coarse, std::size_t const Index ) {
     return ( Index < Coarse.size() ) && ( Coarse[ Index ] == kinematicIdle );
 }
 
+// one step of the physics of the vehicle: of its forces, or else of its movement
+void
+make_step( TDynamicObject &Vehicle, bool const Forces, double const Deltatime ) {
+
+    if( Forces ) {
+        Vehicle.UpdateForce( Deltatime );
+    }
+    else {
+        Vehicle.FastUpdate( Deltatime );
+    }
+}
+
 // whether the vehicle can be in a consist going kinematically: a rail vehicle on the track, nobody in it, out of the physical
 // coupler model
 bool
@@ -1126,20 +1138,20 @@ vehicle_table::update_steps_in_order( update_frame const &Frame ) {
             set_thread_lazy_random_engine( &engines[ Index ] );
         } };
     auto mark { Frame.counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
-    auto const makestep = [ & ]( auto const Step ) {
+    auto const makestep = [ & ]( bool const Forces ) {
         std::size_t index { 0 };
         for( auto *vehicle : m_items ) {
             if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
             if( ( index >= Frame.coarse.size() ) || ( Frame.coarse[ index ] == 0 ) ) {
                 draws( index );
-                ( vehicle->*Step )( Frame.deltatime );
+                make_step( *vehicle, Forces, Frame.deltatime );
             }
             Frame.lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
         } };
     // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
     for( int iteration = 0; iteration < Frame.iterations - 1; ++iteration ) {
-        makestep( &TDynamicObject::UpdateForce );
-        makestep( &TDynamicObject::FastUpdate );
+        makestep( true );
+        makestep( false );
         update_brake_pipes( Frame.deltatime, Frame.coarse );
     }
     {

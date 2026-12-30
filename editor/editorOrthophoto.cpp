@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorHttp.hpp"
 #include "editor/editorForeign.hpp"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorPhotoRules.hpp"
+#include "editor/editorRecords.hpp"
 
 #include "rendering/renderer.h"
 #include "scene/scene.h"
@@ -1131,42 +1133,15 @@ bool editor_orthophoto::owns(gfx::geometry_handle const &Geometry)
 	return Geometry.bank != 0 && std::ranges::find(scene_banks, Geometry.bank) != scene_banks.end();
 }
 
+// the line of the scenery and its format: editor_records::orthophoto_line() and read_orthophoto()
 std::string editor_orthophoto::mark(config const &Config, bool const Enabled, bool const Origin)
 {
-	// how the imagery is shown is the user's, kept with the editor (EditorSettings); the scenery keeps whether it's on and where the
-	// scenery lies
-	std::string result{std::format("on {}", Enabled ? 1 : 0)};
-	if (false == Config.layer.empty())
-		result += " layer " + Config.layer;
-	if (Origin)
-	{
-		result += std::format(" origin {:.2f} {:.2f}", Config.north, Config.east);
-	}
-	return result;
+	return editor_records::orthophoto_line(Enabled, Origin, Config.north, Config.east, Config.aligned, Config.layer);
 }
 
 bool editor_orthophoto::read_mark(std::string const &Text, config &Config, bool &Enabled)
 {
-	std::istringstream words{Text};
-	std::string key;
-	auto found{false};
-	// the year, opacity, radius and the rest the lines of the older sceneries carry are passed over: the user's settings stand
-	Config.layer.clear(); // written only when one is chosen
-	while (words >> key)
-	{
-		if (key == "on")
-			words >> Enabled;
-		else if (key == "origin")
-			words >> Config.north >> Config.east;
-		else if (key == "layer")
-			words >> Config.layer;
-		else
-			continue;
-		if (words.fail())
-			return found;
-		found = true;
-	}
-	return found;
+	return editor_records::read_orthophoto(Text, Enabled, Config.north, Config.east, &Config.aligned, &Config.layer);
 }
 
 void editor_orthophoto::enabled(bool State)
@@ -1264,41 +1239,29 @@ void editor_orthophoto::restart_prefetch()
 		keys.assign(m_area_tiles.begin(), m_area_tiles.end());
 	{
 		std::scoped_lock lock(m_mutex);
-		m_prefetch.set(keys);
-		m_prefetch_source = source{m_config.year, m_config.hires, {}, tile_size, {}, {}};
+		source const wanted{m_config.year, m_config.hires, {}, tile_size, {}, {}};
+		// the area grown, the photos the same: the tiles which failed go on waiting for their next try. Asked for anew, every growth
+		// started the waiting over, offline over and over
+		if (wanted == m_prefetch_source)
+			m_prefetch.resize(keys);
+		else
+			m_prefetch.set(keys);
+		m_prefetch_source = wanted;
 	}
 	if (false == keys.empty())
 		start_workers();
 	m_wakeup.notify_all();
 }
 
+// the lines of the scenery and their format: editor_records::area_lines() and read_area()
 std::vector<std::string> editor_orthophoto::area_lines(std::vector<glm::dvec2> const &Polygon)
 {
-	std::vector<std::string> lines;
-	if (Polygon.size() < 3)
-		return lines;
-	lines.emplace_back("# the area the editor downloads the orthophoto and the terrain model in, PUWG 1992 easting northing");
-	for (auto const &point : Polygon)
-	{
-		lines.emplace_back(std::format("point {:.2f} {:.2f}", point.x, point.y));
-	}
-	return lines;
+	return editor_records::area_lines(Polygon);
 }
 
 std::vector<glm::dvec2> editor_orthophoto::read_area(std::vector<std::string> const &Lines)
 {
-	std::vector<glm::dvec2> polygon;
-	for (auto const &line : Lines)
-	{
-		std::istringstream words{line};
-		std::string keyword;
-		glm::dvec2 point{0.0};
-		if (words >> keyword && keyword == "point" && words >> point.x >> point.y)
-			polygon.push_back(point);
-	}
-	if (polygon.size() < 3)
-		polygon.clear();
-	return polygon;
+	return editor_records::read_area(Lines);
 }
 
 void editor_orthophoto::refit()
@@ -1317,15 +1280,6 @@ void editor_orthophoto::ground_arrived()
 		if (t.grounded && ground_came(key, t))
 			t.grounded = false;
 	}
-}
-
-bool editor_orthophoto::waits_for_ground(tile_key const &Key) const
-{
-	// a tile laid out already stays, sampled again when its ground comes (ground_came)
-	if (!m_coming || m_tiles.contains(Key))
-		return false;
-	glm::dvec2 const corner = tile_corner(Key);
-	return m_coming(corner - glm::dvec2{tile_size}, corner);
 }
 
 bool editor_orthophoto::ground_came(tile_key const &Key, tile const &Tile) const
@@ -1387,6 +1341,10 @@ void editor_orthophoto::clear_cache()
 	std::error_code ec;
 	fs::remove_all(cache_root(), ec);
 	// none of the area is there any more
+	{
+		std::scoped_lock lock(m_mutex);
+		m_prefetch.set({});
+	}
 	restart_prefetch();
 }
 
@@ -1401,8 +1359,39 @@ void editor_orthophoto::retry_failed()
 	{
 		std::scoped_lock lock(m_mutex);
 		m_prefetch.retry();
+		m_last_error.clear();
 	}
 	m_wakeup.notify_all();
+}
+
+std::vector<std::pair<glm::dvec2, glm::dvec2>> editor_orthophoto::failed() const
+{
+	std::vector<std::pair<glm::dvec2, glm::dvec2>> result;
+	if (false == m_enabled)
+		return result;
+	std::set<tile_key> keys;
+	for (auto const &[key, t] : m_tiles)
+		if (t.failures > 0 && t.level == 0 && false == t.empty)
+			keys.insert(key);
+	// the photos of the area aren't those of a map layer shown in their place
+	if (m_config.layer.empty())
+	{
+		std::scoped_lock lock(m_mutex);
+		std::ranges::copy(m_prefetch.failed(), std::inserter(keys, keys.end()));
+	}
+	for (auto const &key : keys)
+	{
+		glm::dvec2 const corner = tile_corner(key);
+		result.emplace_back(corner - glm::dvec2{m_tile}, corner);
+	}
+	return result;
+}
+
+std::string editor_orthophoto::last_failure() const
+{
+	std::scoped_lock lock(m_mutex);
+	auto const error{m_last_error.empty() ? m_prefetch.state(steady_seconds()).error : m_last_error};
+	return error.empty() ? std::string{} : photo_rules::failure_reason(error);
 }
 
 editor_orthophoto::statistics editor_orthophoto::stats() const
@@ -1444,16 +1433,23 @@ bool editor_orthophoto::outside_area(tile_key const &Key) const
 	return false == m_area.empty() && false == m_area_tiles.contains(Key);
 }
 
-int editor_orthophoto::level_for(int Distance, bool Hires)
+int editor_orthophoto::level_for(int Distance, int HiresReach)
 {
 	// coarser imagery further away keeps the memory use of large radii in check
-	if (Distance <= 1)
-		return Hires ? hires_pixels : standard_pixels;
+	if (Distance <= HiresReach)
+		return hires_pixels;
 	if (Distance <= 3)
 		return standard_pixels;
 	if (Distance <= 6)
 		return standard_pixels / 2;
 	return standard_pixels / 4;
+}
+
+int editor_orthophoto::hires_reach() const
+{
+	if (m_config.hires)
+		return 1;
+	return m_zoom_hires ? 0 : -1;
 }
 
 editor_orthophoto::tile_key editor_orthophoto::camera_tile(glm::dvec3 const &Camera) const
@@ -1510,7 +1506,7 @@ void editor_orthophoto::schedule(tile_key const &Key, tile &Tile, int Level, std
 	{
 		std::scoped_lock lock(m_mutex);
 		std::erase_if(m_queue, [&Key](job const &Job) { return Job.key == Key; });
-		m_queue.emplace_back(Key, Level, Alpha, source{m_config.year, m_config.hires, m_config.layer, m_tile, m_config.service, m_config.layers}, m_generation.load(), wants_fine(Key));
+		m_queue.emplace_back(Key, Level, Alpha, source{m_config.year, m_config.hires || m_zoom_hires, m_config.layer, m_tile, m_config.service, m_config.layers}, m_generation.load(), wants_fine(Key));
 	}
 	Tile.requested = Level;
 	Tile.requested_alpha = Alpha;
@@ -1546,9 +1542,9 @@ std::size_t editor_orthophoto::apply(result &Result, double Now)
 	{
 		if (current)
 		{
+			// tried again later and later, never given up: the service comes back, or the connection does
 			++t.failures;
-			// never given up for good: the service may be back in an hour
-			t.retry_at = Now + std::min(300.0, 5.0 * std::pow(2.0, std::min(t.failures, 10) - 1));
+			t.retry_at = Now + photo_rules::retry_delay(t.failures);
 		}
 		return 0;
 	}
@@ -1833,10 +1829,11 @@ void editor_orthophoto::borrow_heights(tile_key const &Key, glm::dvec2 const &Co
 		}
 }
 
-void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile) const
+void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 {
 	Tile.grounded = true;
 	Tile.guessed = false;
+	Tile.flat.reset();
 	Tile.scene_dirty = true;
 	Tile.heights.clear();
 	Tile.surface.clear();
@@ -1875,16 +1872,21 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile) const
 			grid.ask(m_guess);
 		if (grid.none())
 			borrow_heights(Key, corner, grid.heights);
-		// nothing to go by yet: the tile stays flat at the layer height, and is sampled again when something comes
+		// nothing to go by yet: the tile lies flat at the height of the ground found last, or of the layer before any was, and is
+		// sampled again when something comes
 		Tile.guessed = true;
 		if (grid.none())
+		{
+			Tile.flat = m_known_height;
 			return;
+		}
 	}
 	grid.spread();
 	Tile.heights = std::move(grid.heights);
 	auto const [lowest, highest]{std::ranges::minmax_element(Tile.heights)};
 	Tile.height_min = *lowest;
 	Tile.height_max = *highest;
+	m_known_height = 0.5f * (Tile.height_min + Tile.height_max);
 }
 
 void editor_orthophoto::remove_shape(tile &Tile) const
@@ -1981,8 +1983,9 @@ void editor_orthophoto::build_shape(tile_key const &Key, tile &Tile)
 	}
 	else
 	{
-		// flat quad at the layer height, triangles facing up like the draped surface
-		double const y = m_config.height;
+		// flat quad at the layer height, or at the height of the ground found last where there's none yet under it, triangles facing
+		// up like the draped surface
+		double const y = (m_config.drape && Tile.flat.has_value()) ? *Tile.flat : m_config.height;
 		glm::dvec3 const nw(corner.x, y, corner.y);
 		glm::dvec3 const ne(corner.x - m_tile, y, corner.y);
 		glm::dvec3 const sw(corner.x, y, corner.y - m_tile);
@@ -2157,12 +2160,11 @@ void editor_orthophoto::request_tile(tile_key const &Key, double const Now)
 		}
 		return;
 	}
-	if (waits_for_ground(Key))
-		return;
+	// laid out at once, whether its ground has come or not: it lies flat till it does, then goes onto it
 	tile &t = m_tiles[Key];
 	if (m_config.layer.empty() && !in_service_area(Key.first, Key.second) && !foreign_area(Key.first, Key.second))
 		t.empty = true;
-	int level = level_for(camera_distance(Key), m_config.hires);
+	int level = level_for(camera_distance(Key), hires_reach());
 	// the larger tiles of a map layer get larger textures, so a metre of them has as many pixels as before (up to twice)
 	if (false == m_config.layer.empty() && m_tile > tile_size)
 		level = std::min(hires_pixels, level * 2);
@@ -2375,7 +2377,14 @@ void editor_orthophoto::load(editor_http::client &Client, job const &Current, st
 	if (m_stop)
 		return;
 	if (!out.ok && error != "superseded")
+	{
 		ErrorLog(std::format("Editor orthophoto: tile {}_{} failed: {}", Current.key.second, Current.key.first, error));
+		if (error != "cancelled")
+		{
+			std::scoped_lock lock(m_mutex);
+			m_last_error = error;
+		}
+	}
 	if (out.ok && Current.alpha < 255)
 		for (std::size_t i = 3; i < picture.rgba.size(); i += 4)
 			picture.rgba[i] = static_cast<std::uint8_t>((picture.rgba[i] * Current.alpha + 127u) / 255u);
@@ -2626,7 +2635,8 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 			continue;
 
 		bool const draped = m_config.drape && !t.heights.empty();
-		double const flat = m_config.height;
+		// with no ground under it yet, laid onto the ground, at the height of the ground found last
+		double const flat = (m_config.drape && t.flat.has_value()) ? *t.flat : m_config.height;
 		double const lift = m_config.lift;
 		double const ylo = draped ? t.height_min + lift : flat;
 		double const yhi = draped ? t.height_max + lift : flat;
@@ -2661,7 +2671,7 @@ bool editor_orthophoto::hurry_tile(tile_key const &Key, int const Distance)
 		t.empty = true;
 	if (t.empty)
 		return false;
-	auto level{level_for(Distance, m_config.hires)};
+	auto level{level_for(Distance, hires_reach())};
 	if (false == m_config.layer.empty() && m_tile > tile_size)
 		level = std::min(hires_pixels, level * 2);
 	level = first_level(t, level);

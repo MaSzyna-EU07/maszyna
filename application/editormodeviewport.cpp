@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <functional>
+#include <string_view>
 #include <vector>
 
 struct editor_tool_button
@@ -355,9 +356,13 @@ void editor_mode::trackTools(std::vector<tool_button> &Buttons)
 	Buttons.emplace_back(icon::profile, STR_C("Railway map"), nullptr,
 	                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_railmap->IsOpen(),
 	                   [this]() { m_railmap->Toggle(); }, true);
-	auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_gauge.is_open()};
+	// the photo the tracks are laid over, shown or hidden for the scenery, at hand
+	auto const photo{m_orthophoto.enabled()};
+	Buttons.emplace_back(icon::orthophoto, STR_C("Photo"), editor_commands::key_text(editor_commands::command::orthophoto), STR_C("The aerial photo of geoportal.gov.pl under the scenery, shown or hidden in this scenery"), photo,
+	                   [this, photo]() { choose_orthophoto(false == photo); });
+	auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::norms || m_gauge.is_open()};
 	auto const more{EditorSettings.track_tools_more()};
-	Buttons.emplace_back(icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, gauge"), more, [more]() {
+	Buttons.emplace_back(icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, norms, gauge"), more, [more]() {
 		                   EditorSettings.track_tools_more(false == more);
 		                   EditorSettings.save();
 	                   }, true);
@@ -376,6 +381,7 @@ void editor_mode::trackTools(std::vector<tool_button> &Buttons)
 	add(track_tab::profile, true);
 	add(track_tab::speed, false);
 	add(track_tab::joints, false);
+	add(track_tab::norms, false);
 	Buttons.emplace_back(icon::gauge, STR_C("Structure gauge"), nullptr, STR_C("Checks which models enter the structure gauge of the tracks and the clearance over the roads (skrajnia budowli)"), m_gauge.is_open(),
 	                   [this]() { m_gauge.toggle(); });
 	Buttons.back().accent = family_colour(2);
@@ -491,6 +497,18 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		terrainTools(Buttons);
 		break;
 	}
+}
+
+bool editor_mode::press_toolbar(std::string_view const Name)
+{
+	std::vector<tool_button> buttons;
+	work_area_tools(buttons);
+	auto const named = [Name](tool_button const &Button) { return (Button.key != nullptr && Name == Button.key) || Name == Button.label; };
+	auto const found{std::ranges::find_if(buttons, named)};
+	if (found == buttons.end() || false == found->enabled || false == static_cast<bool>(found->action))
+		return false;
+	found->action();
+	return true;
 }
 
 void editor_mode::model_tools(std::vector<tool_button> &Buttons)
@@ -676,7 +694,8 @@ void editor_mode::render_toolbar_tools()
 	// undo and redo at the right end of the row, the tools before them
 	auto const history_width{2.0f * row.buttonheight + row.gap};
 	auto const history_left{ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 4.0f * s - history_width};
-	auto const right{history_left - row.groupgap};
+	auto const norms_width{current_work_area() == work_area::tracks ? setup_button_width(row.buttonheight) + row.groupgap : 0.0f};
+	auto const right{history_left - row.groupgap - norms_width};
 	auto shown{ToolNames::none};
 	for (auto const option : {ToolNames::all, ToolNames::chosen})
 		if (left + row.total(buttons, option) <= right)
@@ -697,6 +716,11 @@ void editor_mode::render_toolbar_tools()
 		auto const width{row.width(button, shown)};
 		renderToolButton(row, button, static_cast<int>(index), ImVec2(x, top), shown);
 		x += width;
+	}
+	if (norms_width > 0.0f)
+	{
+		ImGui::SetCursorScreenPos(ImVec2(history_left - norms_width, top));
+		render_setup_button(row.buttonheight);
 	}
 	renderToolbarHistory(ImVec2(history_left, top), row.buttonheight, row.gap, row.rounding);
 }
@@ -757,6 +781,11 @@ void editor_mode::render_capsule()
 	render_history_button(false, side);
 	ImGui::SameLine(0.0f, 2.0f * s);
 	render_history_button(true, side);
+	if (current_work_area() != work_area::tracks)
+		return;
+	// what the tracks are drawn to, apart from the tools
+	ImGui::SameLine(0.0f, 14.0f * s);
+	render_setup_button(side);
 }
 
 void editor_mode::render_mode_plate()
@@ -938,6 +967,7 @@ void editor_mode::render_viewport_gizmo()
 			before = 0.0f;
 		width += side + before;
 	}
+	m_gizmo_right = std::round((editor_ui::view_min().x + editor_ui::view_max().x + width) * 0.5f) + pad;
 	if (ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin}; begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
 	{
 		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(origin.x - pad, origin.y - pad), ImVec2(origin.x + width + pad, origin.y + side + pad), IM_COL32(16, 18, 21, 140), 6.0f * scale());

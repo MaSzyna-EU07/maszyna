@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenenode.h"
+#include "scene/diffusetexture.h"
 #include "scene/nodewords.h"
 
 #include "model/Model3d.h"
@@ -312,19 +313,8 @@ shape_node::make( node_words::ShapeSource const &Source, scene::node_data const 
 	m_data.material = GfxRenderer->Fetch_Material( token );
 
     // determine way to proceed from the assigned diffuse texture
-    // TBT, GE#692: add methods to material manager to access these simpler
-    auto const texturehandle = m_data.material != null_handle ? GfxRenderer->Material(m_data.material)->GetTexture(0) : null_handle;
-    auto const &texture = texturehandle ? GfxRenderer->Texture(texturehandle) : *ITexture::null_texture(); // dirty workaround for lack of better api
-    bool const clamps = texturehandle ? contains(texture.get_traits(), 's') : false;
-    bool const clampt = texturehandle ? contains(texture.get_traits(), 't') : false;
-
-    // remainder of legacy 'problend' system -- geometry assigned a texture with '@' in its name is treated as translucent, opaque otherwise
-    if( texturehandle != null_handle ) {
-        m_data.translucent = contains(texture.get_name(), '@') && true == texture.get_has_alpha() ? true : false;
-    }
-    else {
-        m_data.translucent = false;
-    }
+    auto const texture { DiffuseTextureOf( m_data.material ) };
+    m_data.translucent = texture.translucent;
 
     // geometry
     enum class subtype {
@@ -342,8 +332,8 @@ shape_node::make( node_words::ShapeSource const &Source, scene::node_data const 
     TriangleAssembler assembler{ m_data.vertices, m_name };
     for( auto vertex : Source.vertices ) {
         // clamp texture coordinates if texture wrapping is off
-        if( true == clamps ) { vertex.texture.s = std::clamp( vertex.texture.s, 0.001f, 0.999f ); }
-        if( true == clampt ) { vertex.texture.t = std::clamp( vertex.texture.t, 0.001f, 0.999f ); }
+        if( texture.clampS ) { vertex.texture.s = std::clamp( vertex.texture.s, 0.001f, 0.999f ); }
+        if( texture.clampT ) { vertex.texture.t = std::clamp( vertex.texture.t, 0.001f, 0.999f ); }
         // convert all data to gl_triangles to allow data merge for matching nodes
         switch( nodetype ) {
             case triangles: { assembler.addTriangle( vertex ); break; }

@@ -65,6 +65,9 @@ they are placed, divided and renamed with the rest. The entries of the catenary 
 come from when there is more than one. Two heightmap terrains become one: moved whole where they lie on one net of chunks, sampled
 anew otherwise, led into each other over 50 m to both sides of the seam.
 
+The model of the tracks the editor keeps (`docs/world-format-eu07.md`, version 10) isn't taken over: the tracks go into the new scenery
+as they are, without their lines, and the window says so. The two sceneries merged keep theirs.
+
 The budget categories of the models and the marks of what is never left out go with both; of a model both have, the category is that of
 the scenery open.
 

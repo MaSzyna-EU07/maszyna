@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "application/editorgestures.h"
 #include "application/editormodeshared.h"
+#include "application/editorflow.h"
 #include "editor/editorConnections.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorTrack.hpp"
@@ -26,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 
 // the name of the template in the language of the editor: the words of the catalogue translated, the kind of a slip or
 // a crossing left out where its type says it
@@ -126,6 +128,8 @@ bool kind_tile(char const *Id, char const *Label, int const Picture, bool const 
 	return clicked;
 }
 
+ImVec4 constexpr kDragWarning{1.0f, 0.7f, 0.2f, 1.0f};
+
 // whether the template is one of those the kind places
 bool of_kind(editor_track::switch_template const &Template, int const Kind)
 {
@@ -213,32 +217,6 @@ void editor_mode::render_switch_kinds(switch_kind const kind)
 	}
 }
 
-// how to place it with the mouse
-void editor_mode::render_switch_gestures(switch_kind const kind) const
-{
-	auto const &tool{m_switch};
-	std::vector<std::pair<char const *, char const *>> how;
-	switch (kind)
-	{
-		using enum switch_kind;
-	case slip:
-		how = {{"Drag on a straight", "the slip with its crossing track, through the quarter of the cursor"}, {"Drag at a crossing", "of two straights at the skos of the slip: it goes there"}, {"Drag on a curve", "bent into it, in a side track only (11.4 pkt 4b)"}};
-		break;
-	case crossing: how = {{"Drag at a crossing", "of two straights: it goes there"}}; break;
-	case connection:
-		how = {{"Drag", "from a straight onto the other track"}, {"Shift+wheel", "the kind"}, {"Ctrl+wheel", "R of the aligning curve"}};
-		if (tool.connection == static_cast<int>(connection::kind::double_crossover))
-			how.push_back({"Alt+wheel", "where they meet"});
-		break;
-	default:
-		how = {{"Drag on a track", "along: the direction, sideways: the side"},
-		       {"Drag onto the other track", "a crossover; over a crossover the other way a double or a scissors one, across tracks a ladder"},
-		       {"Drag from a free end", "a switch going on from the end of a track"}};
-		break;
-	}
-	gesture_rows(how);
-}
-
 // the connections of tracks, the name and the drive of the next switch, the templates from the scenery and the timbers
 void editor_mode::render_switch_settings(switch_kind const kind)
 {
@@ -291,9 +269,14 @@ void editor_mode::render_switch_ui()
 {
 	auto &tool{m_switch};
 	auto const kind{current_switch_kind()};
+	// dragged: what it lays as it's let go, and what keeps it from being laid
+	if (tool.placing)
+	{
+		render_switch_drag();
+		return;
+	}
 
 	render_switch_kinds(kind);
-	render_switch_gestures(kind);
 
 	// the templates of the kind: by the speed, by the skos for the rail of the selected track, all of them under; the lengths and the
 	// rest of the label in the tooltip
@@ -323,8 +306,9 @@ void editor_mode::render_switch_ui()
 	ImGui::PopID();
 	if (false == tool.status.empty())
 	{
+		// why a switch wasn't laid in red
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", tool.status.c_str());
+		ImGui::TextColored(ui_style::Ink(tool.status == tool.refusal ? editor_flow::kRefused : kDragWarning), "%s", tool.status.c_str());
 		ImGui::PopTextWrapPos();
 	}
 	render_stray_drives();
@@ -332,6 +316,89 @@ void editor_mode::render_switch_ui()
 	if (ImGui::Button(STR_C("Template editor...")))
 		m_switch_designer.open = true;
 	item_tooltip("Own switch templates: diverging tracks of straights, arcs and transition curves, double switches");
+}
+
+int editor_mode::switch_drag_side(std::string &Refusal) const
+{
+	auto const &tool{m_switch};
+	Refusal.clear();
+	if (tool.free)
+	{
+		if (free_bend bend; free_switch_bend(bend))
+		{
+			if (false == bend.report.refusals.empty())
+				Refusal = bend.report.refusals.front();
+			else if (false == bend.problem.empty())
+				Refusal = bend.problem;
+			return bend.side;
+		}
+		glm::dvec3 start;
+		glm::dvec2 heading;
+		int side{1};
+		double grade{0.0};
+		free_switch_pose(start, heading, side, grade);
+		return side;
+	}
+	if (tool.curved)
+	{
+		int forward{1};
+		int side{1};
+		curved_switch_pose(forward, side);
+		if (tool.connection >= 0 || tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()) || tool.templates[tool.armed].double_slip)
+			return side;
+		if (auto const preview{switch_preview()}; preview.size() >= 2)
+			if (auto const report{curved_switch_report(preview, tool.frame, curved_switch_start(forward), forward, &tool.frame_tracks)}; false == report.refusals.empty())
+				Refusal = report.refusals.front();
+		return side;
+	}
+	glm::dvec2 const offset{tool.mouse.x - tool.point.x, tool.mouse.z - tool.point.z};
+	auto const forward{glm::dot(offset, tool.line.direction) >= 0.0 ? 1 : -1};
+	glm::dvec2 const direction{tool.line.direction * static_cast<double>(forward)};
+	return direction.x * offset.y - direction.y * offset.x >= 0.0 ? 1 : -1;
+}
+
+void editor_mode::render_switch_drag()
+{
+	auto const &tool{m_switch};
+	ImGui::TextDisabled("%s", STR_C("Let go to insert"));
+	if (tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()))
+		return;
+	// the length, the side of the diverging track, the speed on it; what keeps it from being laid in one line in red, what it's moved by
+	// to stay on its track in orange
+	auto const &shape{tool.templates[tool.armed]};
+	std::string refusal;
+	auto const side{switch_drag_side(refusal)};
+	auto line{format("%.1f m · %s", shape.length, side > 0 ? STR_C("right") : STR_C("left"))};
+	if (auto const speed{shape.radius > 0.0 ? editor_track::diverging_speed(shape.radius) : 0.0}; speed > 0.0)
+		line += format(" · %.0f km/h", speed);
+	ImGui::TextUnformatted(line.c_str());
+	// on a line of the model: what the model says of the turnout let go here
+	if (std::string why; model_switch_drag(why).has_value())
+	{
+		if (auto const trial{model_switch_trial()}; false == trial.empty())
+			editor_flow::message_line(trial, editor_flow::kRefused);
+		return;
+	}
+	if (false == refusal.empty())
+		editor_flow::message_line(refusal, editor_flow::kRefused);
+	else if (auto const problem{switch_drag_problem()}; problem.has_value())
+		editor_flow::message_line(problem->text, kDragWarning);
+	// a branch let go at a track it doesn't fit into: the switch is laid, the branch not led into the track
+	if (switch_link plan; false == tool.free && tool.connection < 0 && false == plan_switch_link(plan) && false == plan.reason.empty())
+		editor_flow::message_line(plan.reason, kDragWarning);
+}
+
+bool editor_mode::just_laid(TTrack const *Track) const
+{
+	// the last step of the history, with those made together with it
+	auto joined{true};
+	for (auto step{m_history.rbegin()}; joined && step != m_history.rend(); ++step)
+	{
+		if (std::ranges::find(step->created, Track) != step->created.end())
+			return true;
+		joined = step->joined;
+	}
+	return false;
 }
 
 // the timbers of all the switches and crossings of the scenery at once: a button for each model of timbers of the scenery data
@@ -350,16 +417,28 @@ void editor_mode::render_switch_timbers()
 	for (auto const &model : track_sleepers::pack_models())
 		if (model.timber)
 			button(model.name, model.name.substr(model.name.find_last_of('/') + 1));
-	button({}, STR_C("As in eu07.ini"));
+	button({}, STR_C("Default##timbers"));
 }
 
 std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 {
 	std::vector<TTrack *> tracks;
+	std::unordered_set<TTrack const *> taken;
+	auto const take = [&Model, &tracks, &taken](TTrack *Track) {
+		if (taken.insert(Track).second && Track->m_timber_model_name != Model)
+			tracks.push_back(Track);
+	};
 	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved && (track->iCategoryFlag & 15) == 1 && (track->eType == tt_Switch || false == track->m_crossings.empty())
-		    && track->m_timber_model_name != Model)
-			tracks.push_back(track);
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || (track->eType != tt_Switch && track->m_crossings.empty()))
+			continue;
+		take(track);
+		// the curves inside a slip cross no rails, but their ballast lies over its timbers too
+		if (track->eType != tt_Switch)
+			continue;
+		if (auto const slip{slip_of(*track)}; slip.has_value())
+			std::ranges::for_each(slip->parts, take);
+	}
 	return tracks_apply(tracks, [&Model](TTrack &Track) { Track.m_timber_model_name = Model; return true; }, true, "Timber model");
 }
 
@@ -368,7 +447,7 @@ std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 void editor_mode::render_rail_profile_hint(TTrack const &Track)
 {
 	ImGui::SameLine();
-	ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("Track with no rail profile"));
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("Track with no rail profile"));
 	item_tooltip("The track doesn't say its rail, so the templates of all the rails are offered.\nSet the profile and the list keeps to the templates of the rail; the rails of the track take its shape");
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Set...##railprofile")))

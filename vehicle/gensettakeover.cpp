@@ -39,8 +39,9 @@ void Driver::Restore(bool const Taken) {
 }
 
 Step Driver::Look(State const &State, double const Now) {
+	using enum Step;
 	if (false == State.fitted) {
-		return Step::none;
+		return none;
 	}
 	if (taken && false == State.selected) {
 		// somebody else moved the selector back
@@ -50,22 +51,23 @@ Step Driver::Look(State const &State, double const Now) {
 		return lookOnGenset(State, Now);
 	}
 	if (State.selected && State.standing && State.voltage && false == State.runnable) {
-		return Step::to_catenary;
+		return to_catenary;
 	}
 	if ((State.selected && State.asked) || false == State.stalled || false == State.runnable) {
 		stallStart.reset();
-		return Step::none;
+		return none;
 	}
 	if (false == stallStart.has_value()) {
 		stallStart = Now;
 	}
 	if (Now - *stallStart < takeDelay) {
-		return Step::none;
+		return none;
 	}
-	return State.selected ? Step::start : Step::to_genset;
+	return State.selected ? start : to_genset;
 }
 
 Step Driver::lookOnGenset(State const &State, double const Now) {
+	using enum Step;
 	if (false == State.standing) {
 		// a new stop, a new try
 		probeStart.reset();
@@ -73,21 +75,21 @@ Step Driver::lookOnGenset(State const &State, double const Now) {
 	}
 	else if ((State.voltage && false == State.coasting) || false == State.runnable) {
 		// out of fuel it waits for the voltage as any other
-		return Step::to_catenary;
+		return to_catenary;
 	}
 	if (State.runnable && false == State.asked) {
 		// a player has stopped it
-		return Step::start;
+		return start;
 	}
 	if (false == State.standing || false == State.wire || State.coasting) {
 		probeStart.reset();
-		return Step::none;
+		return none;
 	}
 	if (false == probeStart.has_value()) {
 		probeStart = Now;
 	}
 	probeFailed = probeFailed || Now - *probeStart >= probeTime;
-	return Step::none;
+	return none;
 }
 
 State vehicle_state(physics::Vehicle const &Controlled, physics::Vehicle const &Pantographs) {

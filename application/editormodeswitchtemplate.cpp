@@ -578,6 +578,8 @@ bool editor_mode::apply_switch_template(TTrack &Switch, editor_track::switch_tem
 	auto &first{set.has_value() ? *set->first : Switch};
 	if (first.m_paths.size() < 2 || Shape.twofold() != set.has_value())
 		return false;
+	// the own limit of the main track, kept where it's lower than the speed of the diverging track of the new template
+	auto const limit{editor_track::path_velocity(first, 0)};
 	if (auto const &main{first.m_paths[0]}; set.has_value() || false == has_controls(main))
 	{
 		if (false == apply_template_straight(first, set, Shape, Flip, Notes))
@@ -590,6 +592,10 @@ bool editor_mode::apply_switch_template(TTrack &Switch, editor_track::switch_tem
 	}
 	if (Shape.source == nullptr)
 		give_template_parts(first, set.has_value() ? set->second : nullptr, Shape);
+	// the speed on the diverging track of the new template, as it lies, none of the old one kept
+	for (auto *track : {&first, set.has_value() ? set->second : nullptr})
+		if (track != nullptr)
+			write_switch_speed(*track, Shape.radius, Shape.ratio, limit);
 	if (set.has_value())
 		record_double(*set->first, *set->second, Shape);
 	else
@@ -605,6 +611,9 @@ bool editor_mode::change_switch_template(TTrack &Switch, int const Index)
 	auto &tool{m_switch};
 	if (Index < 0 || Index >= static_cast<int>(tool.templates.size()))
 		return false;
+	// a turnout of the model given another type by its command
+	if (model_switch_template(Switch, tool.templates[Index]))
+		return false == model_refused();
 	// the switch that keeps its template blinks
 	auto const fail = [&](std::string const &Status) {
 		tool.status = Status;
@@ -844,6 +853,22 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 	return picked == Chosen ? -1 : picked;
 }
 
+int editor_mode::usual_switch(std::string const &Rail, double const Speed) const
+{
+	auto const &templates{m_switch.templates};
+	int best{-1};
+	auto const score = [Speed](editor_track::switch_template const &Entry) { return std::make_pair(std::abs(speed_of(Entry) - Speed), std::abs(Entry.ratio - usual_ratio(speed_of(Entry)))); };
+	for (int i = 0; i < static_cast<int>(templates.size()); ++i)
+	{
+		auto const &entry{templates[i]};
+		if (entry.source != nullptr || entry.own || entry.double_slip || entry.twofold() || entry.type != "Rz" || entry.rail != Rail || speed_of(entry) <= 0.0)
+			continue;
+		if (best < 0 || score(entry) < score(templates[best]))
+			best = i;
+	}
+	return best;
+}
+
 namespace
 {
 
@@ -890,7 +915,7 @@ bool editor_mode::tell_switch_template(int const current, std::optional<switch_s
 	ImGui::TextUnformatted(current >= 0 ? template_name(tool.templates[current]).c_str() : own_shape(known).c_str());
 	if (false == blocked.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", blocked.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", blocked.c_str());
 		return false;
 	}
 	return true;
@@ -898,6 +923,12 @@ bool editor_mode::tell_switch_template(int const current, std::optional<switch_s
 
 void editor_mode::render_switch_template(TTrack &Track, bool const Combo)
 {
+	// a turnout of the model: its type, its side, moved or taken out by its commands
+	if (model_turnout(&Track) != nullptr)
+	{
+		render_model_turnout(Track);
+		return;
+	}
 	if (auto &tool{m_switch}; false == tool.collected)
 	{
 		tool.templates = editor_track::standard_switch_templates();

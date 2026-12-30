@@ -86,7 +86,7 @@ std::string trouble_text(condition const Condition, editor_download::progress co
 
 void wrapped(ImVec4 const &Colour, std::string const &Text)
 {
-	ImGui::PushStyleColor(ImGuiCol_Text, Colour);
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(Colour));
 	ImGui::TextWrapped("%s", Text.c_str());
 	ImGui::PopStyleColor();
 }
@@ -191,7 +191,7 @@ void editor_mode::render_external_state()
 	auto const terrain{terrainModel->Download()};
 	auto const done{downloaded(photos.progress, terrain.progress)};
 	if (done.has_value() && *done >= 1.0f)
-		ImGui::TextColored(colour_good, "%s", STR_C("Downloaded"));
+		ImGui::TextColored(ui_style::Ink(colour_good), "%s", STR_C("Downloaded"));
 	else if (done.has_value())
 		ImGui::ProgressBar(*done, ImVec2(-FLT_MIN, 0.0f), format(STR_C("Downloading %.0f%%"), std::floor(100.0f * *done)).c_str());
 	auto const &told{in_trouble(photos.condition) || photos.condition == condition::no_client ? photos : terrain};
@@ -215,10 +215,14 @@ void editor_mode::render_external_state()
 void editor_mode::render_external_more()
 {
 	render_exact_place();
-	ImGui::BeginDisabled(false == EditorSettings.downloads().terrain);
-	auto &model{EditorSettings.terrain_model()};
-	if (ImGui::Checkbox(STR_C("Make the terrain of the scenery around the camera"), &model.area))
+	ImGui::BeginDisabled(false == terrainModel->IsWanted());
+	// as it is for the scenery open: the terrain of the first track laid turns it on for this scenery alone
+	if (auto around{terrainModel->IsAreaOn()}; ImGui::Checkbox(STR_C("Make the terrain of the scenery around the camera"), &around))
+	{
+		terrainModel->SetDeclined(false);
+		EditorSettings.terrain_model().area = around;
 		EditorSettings.save();
+	}
 	item_tooltip("Within the area, wherever the camera goes, while the editor is idle. The terrain there is already isn't touched.\n"
 	             "What's made waits in memory until the scenery is saved (Ctrl+S)");
 	ImGui::EndDisabled();
@@ -230,7 +234,7 @@ void editor_mode::render_external_more()
 	}
 	item_tooltip("At once, within the area, about 1 km around the camera; the terrain there is already stays as it is");
 	ImGui::EndDisabled();
-	ImGui::BeginDisabled(false == EditorSettings.downloads().terrain);
+	ImGui::BeginDisabled(false == terrainModel->IsWanted());
 	if (auto grow{terrainModel->GrowsWhileLaying()}; ImGui::Checkbox(STR_C("Make the terrain under the tracks being laid"), &grow))
 	{
 		terrainModel->SetGrowsWhileLaying(grow);
@@ -435,16 +439,18 @@ void editor_mode::render_external_photos()
 	}
 	ImGui::EndDisabled();
 	item_tooltip("Detailed photos take about 13 times as much room on the disk");
+	if (false == config.hires)
+		wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), STR("With the view zoomed in to 15 cm a pixel they come by themselves next to the camera"));
 }
 
 void editor_mode::render_external_terrain()
 {
-	auto &wanted{EditorSettings.downloads()};
+	auto wanted{terrainModel->IsWanted()};
 	ImGui::AlignTextToFramePadding();
-	if (ImGui::Checkbox(STR_C("Real terrain"), &wanted.terrain))
-		EditorSettings.save();
+	if (ImGui::Checkbox(STR_C("Real terrain"), &wanted))
+		terrainModel->SetWanted(wanted);
 	item_tooltip("Off: no terrain is made by itself");
-	beside_switch(wanted.terrain);
+	beside_switch(wanted);
 	terrainModel->RenderYears();
 	ImGui::EndDisabled();
 	terrainModel->RenderYearState();

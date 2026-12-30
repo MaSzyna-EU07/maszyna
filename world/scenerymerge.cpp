@@ -1198,6 +1198,8 @@ void takeScenario(Scene &scene, std::vector<Piece> &trains) {
 void warnOf(Scene const &scene, Report &report) {
 	if (scene.opaque > 0)
 		report.warnings.push_back({"{} statements of \"{}\" can't be looked into and are taken over as they are: check them after the merge", {std::to_string(scene.opaque), scene.name}});
+	if (scene.trackModel)
+		report.warnings.push_back({"the tracks of \"{}\" go into the new scenery without their model: there they are edited one by one, not by their lines", {scene.name}});
 }
 
 // the heightmap terrain of the side, whose statement goes: the terrain of the scenery made gets one of its own. the first word of the

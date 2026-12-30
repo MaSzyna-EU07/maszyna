@@ -235,6 +235,9 @@ enum class command : std::uint16_t
 	// added later, at the end: the numbers of the commands before it stay (self-test scripts)
 	catenary_hang,
 	catenary_next_remark,
+	// the norms of the geometry of the tracks, and what the scenery is drawn to: from the toolbar and the menus alone
+	tracks_norms,
+	project_setup,
 	count
 };
 

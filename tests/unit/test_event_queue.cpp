@@ -40,7 +40,7 @@ struct event {
 	bool is_instant() const { return kind == "addvalues" && m_delay == 0.0; }
 };
 
-// the events of one name, called once at the time 0
+// the events of one name, called at the time 0
 class called_name {
 public:
 	explicit called_name(bool const Joined = false) : joined{Joined} {}
@@ -54,14 +54,24 @@ public:
 	}
 
 	// the kinds of the events which ran, each with its time
-	std::vector<std::string> call() {
-		auto *head{event_to_queue(made.front().get(), [this](event const &Event) { ran(Event, 0.0); })};
-		if (head != nullptr) {
-			head->m_inqueue = 1;
-			head->m_launchtime = head->m_delay;
-			head->m_next = nullptr;
+	std::vector<std::string> call(int const Times = 1) {
+		event *head{nullptr};
+		for (auto time{0}; time < Times; ++time) {
+			// as AddToQuery() does, which takes no call of an event in the queue
+			if (made.front()->m_inqueue > 0)
+				continue;
+			if (auto *queued{event_to_queue(made.front().get(), [this](event const &Event) { ran(Event, 0.0); })}; queued != nullptr) {
+				queued->m_inqueue = 1;
+				queued->m_launchtime = queued->m_delay;
+				auto **link{&head};
+				while (*link != nullptr && (*link)->m_launchtime <= queued->m_launchtime)
+					link = &(*link)->m_next;
+				queued->m_next = *link;
+				*link = queued;
+			}
 		}
-		while (head != nullptr) {
+		// a queue which never ends shows as too many runs, and doesn't stop the tests
+		while (head != nullptr && runs.size() < 10) {
 			auto &working{*head};
 			head = queue_past(working);
 			if (false == working.Ignored() && false == working.m_passive) {
@@ -142,4 +152,22 @@ TEST_CASE("event queue: joined events of one name all run at the time of the fir
 	name.add("updatevalues", 1.0);
 	name.add("updatevalues", 5.0);
 	CHECK(name.call() == runs{"updatevalues 1", "updatevalues 1"});
+}
+
+TEST_CASE("event queue: a name with two events behind an addvalues, called twice before the queue runs") {
+	// as a counter of axles of a line in linia61.ctr, called by every vehicle passing it. the second call queues the third event, and
+	// the second event takes it along as it leaves the queue: it was linked into a ring then, and the game stopped responding
+	called_name name;
+	name.add("addvalues", 0.0);
+	name.add("updatevalues", 0.0);
+	name.add("updatevalues", 0.0);
+	CHECK(name.call(2) == runs{"updatevalues 0", "updatevalues 0"});
+}
+
+TEST_CASE("event queue: an event queued by another call takes the time of the one of its name before it") {
+	called_name name;
+	name.add("addvalues", 0.0);
+	name.add("updatevalues", 5.0);
+	name.add("updatevalues", 9.0);
+	CHECK(name.call(2) == runs{"updatevalues 5", "updatevalues 5"});
 }

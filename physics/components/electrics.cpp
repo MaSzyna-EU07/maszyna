@@ -754,7 +754,8 @@ bool gensetOutput(physics::genset_device &genset, bool const feedstraction, doub
 	genset.voltage = genset.is_cranking ? 0.0 : genset.voltage_nominal * std::clamp(genset.revolutions / genset.revolutions_idle, 0.0, 1.0);
 	// what it gives, by the currents of the step before: the traction of its own vehicle, and what is taken of its voltage
 	// beside it (GensetAuxiliaryPower()); at most its power at the present revolutions
-	genset.output = genset.is_active ? std::clamp((feedstraction ? tractionpower : 0.0) + genset.auxiliary_load, 0.0, genset.available_power()) : 0.0;
+	auto const traction{feedstraction ? tractionpower : 0.0};
+	genset.output = genset.is_active ? std::clamp(traction + genset.auxiliary_load, 0.0, genset.available_power()) : 0.0;
 	// the fuel: by what it gives, and at least what it burns idling
 	genset.fuel_flow = genset.is_active ? genset.fuel_rate * std::max(genset.output, gensetIdleFuelShare * genset.available_power()) / gensetFuelDensity : 0.0;
 	auto const burnt{genset.fuel_flow * deltatime / 3600.0};

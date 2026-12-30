@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorKilometrage.hpp"
+#include "editor/editorRecords.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
@@ -67,47 +68,16 @@ void drop_axes()
 
 using span = editor_track::route_span;
 
-std::string word(std::string const &Text)
-{
-	return Text.empty() ? std::string{"-"} : Text;
-}
-
-// format of the lines, coordinates in the space of the file:
-//   mark <line> <x y z> way <x z> km <km> [beyond <km>]
-//   via <line> <x y z>
+// the lines and their format: editor_records::read_kilometrage() and kilometrage_lines()
 void store(scene::layer_handle const Layer)
 {
 	if (false == scene::Layers.valid(Layer))
 		return;
-	auto const &context{scene::Layers.layer(Layer).context_insert()};
-	std::vector<std::string> lines;
-	auto const heading = [&]() {
-		if (lines.empty())
-			lines.emplace_back("# kilometrage of the lines set in the track editor, the simulation skips these lines");
-	};
-	for (auto const &entry : g_marks)
-	{
-		if (entry.layer != Layer)
-			continue;
-		heading();
-		auto const point{context.to_local(entry.point)};
-		auto const ahead{context.to_local(entry.point + glm::dvec3{entry.way.x, 0.0, entry.way.y})};
-		auto way{plan_of(ahead - point)};
-		way = glm::length(way) > 1e-12 ? glm::normalize(way) : entry.way;
-		auto text{format("mark %s %.4f %.4f %.4f way %.9f %.9f km %.3f", word(entry.line).c_str(), point.x, point.y, point.z, way.x, way.y, entry.km)};
-		if (entry.beyond.has_value())
-			text += format(" beyond %.3f", *entry.beyond);
-		lines.push_back(text);
-	}
-	for (auto const &entry : g_vias)
-	{
-		if (entry.layer != Layer)
-			continue;
-		heading();
-		auto const point{context.to_local(entry.point)};
-		lines.push_back(format("via %s %.4f %.4f %.4f", word(entry.line).c_str(), point.x, point.y, point.z));
-	}
-	scene::Layers.mark(Layer, kMark, std::move(lines));
+	std::vector<mark> marks;
+	std::ranges::copy_if(g_marks, std::back_inserter(marks), [Layer](mark const &Entry) { return Entry.layer == Layer; });
+	std::vector<via> vias;
+	std::ranges::copy_if(g_vias, std::back_inserter(vias), [Layer](via const &Entry) { return Entry.layer == Layer; });
+	scene::Layers.mark(Layer, kMark, editor_records::kilometrage_lines(marks, vias, scene::Layers.layer(Layer).context_insert()));
 }
 
 void changed(std::set<scene::layer_handle> const &Layers)
@@ -776,68 +746,6 @@ void reset()
 	g_loaded = false;
 }
 
-namespace
-{
-
-// what goes on after the keyword of a line, in the space of the file
-std::optional<via> readVia(std::istringstream &Line, scene::layer_context const &Context)
-{
-	via entry;
-	glm::dvec3 point{0.0};
-	Line >> entry.line >> point.x >> point.y >> point.z;
-	if (Line.fail() || entry.line.empty())
-		return std::nullopt;
-	entry.point = Context.to_world(point);
-	return entry;
-}
-
-std::optional<mark> readMark(std::istringstream &Line, scene::layer_context const &Context)
-{
-	std::string keyword;
-	mark entry;
-	glm::dvec3 point{0.0};
-	glm::dvec2 way{0.0, 1.0};
-	Line >> entry.line >> point.x >> point.y >> point.z >> keyword >> way.x >> way.y >> keyword >> entry.km;
-	if (Line.fail() || entry.line.empty() || false == std::isfinite(entry.km))
-		return std::nullopt;
-	while (Line >> keyword)
-		if (keyword == "beyond")
-		{
-			double beyond{0.0};
-			if (Line >> beyond)
-				entry.beyond = beyond;
-		}
-	entry.point = Context.to_world(point);
-	entry.way = plan_of(Context.to_world(point + glm::dvec3{way.x, 0.0, way.y}) - entry.point);
-	entry.way = glm::length(entry.way) > 1e-12 ? glm::normalize(entry.way) : glm::dvec2{0.0, 1.0};
-	return entry;
-}
-
-void readLine(std::string const &Text, scene::layer_handle const Layer, scene::layer_context const &Context)
-{
-	std::istringstream line{Text};
-	std::string keyword;
-	line >> keyword;
-	if (keyword == "via")
-	{
-		if (auto entry{readVia(line, Context)})
-		{
-			entry->layer = Layer;
-			g_vias.push_back(std::move(*entry));
-		}
-	}
-	else if (keyword == "mark")
-	{
-		if (auto entry{readMark(line, Context)})
-		{
-			entry->layer = Layer;
-			g_marks.push_back(std::move(*entry));
-		}
-	}
-}
-
-} // namespace
-
 void load()
 {
 	if (g_loaded || scene::Layers.empty())
@@ -847,11 +755,7 @@ void load()
 	g_vias.clear();
 	drop_axes();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
-	{
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		for (auto const &text : scene::Layers.marked(layer, kMark))
-			readLine(text, layer, context);
-	}
+		editor_records::read_kilometrage(scene::Layers.marked(layer, kMark), scene::Layers.layer(layer).context_insert(), layer, g_marks, g_vias);
 	g_base = current();
 	g_changed = false;
 	if (false == g_marks.empty())

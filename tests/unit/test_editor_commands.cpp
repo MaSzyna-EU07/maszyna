@@ -22,8 +22,8 @@ TEST_CASE("editor commands: every command has a name, a description, an icon and
 		CHECK(std::strlen(item.description) > std::strlen(item.label));
 		CHECK(item.picture != editor_icons::icon::count);
 		// the files of the scenery are opened, their versions saved and committed from the File menu alone, and the editor is left
-		// or the simulator quit from the menu and the buttons of the window
-		if (item.id == command::open_scenery || item.id == command::save_version || item.id == command::repository || item.id == command::quit || item.id == command::leave_editor)
+		// or the simulator quit from the menu and the buttons of the window; the norms and the assumptions of the project have no key
+		if (item.id == command::open_scenery || item.id == command::save_version || item.id == command::repository || item.id == command::quit || item.id == command::leave_editor || item.id == command::tracks_norms || item.id == command::project_setup)
 			CHECK(item.key.key == 0);
 		else
 			CHECK(item.key.key != 0);

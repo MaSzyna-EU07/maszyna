@@ -143,6 +143,33 @@ TEST_CASE("download area: a tile which came around the camera counts and isn't a
 	CHECK(squares.state(0.0).stored == 1);
 }
 
+TEST_CASE("download area: grown, it keeps what's known of the squares there were") {
+	queue squares;
+	squares.set({{0, 0}, {1, 0}, {5, 5}});
+	auto const first{squares.take({0, 0}, 1, 0.0)};
+	squares.report(first, {0, 0}, outcome::failed, 0.0, "HTTP 503");
+	squares.report(squares.take({1, 0}, 1, 0.0), {1, 0}, outcome::stored, 0.0);
+	auto const running{squares.take({5, 5}, 1, 0.0)};
+	REQUIRE(running.squares.size() == 1);
+	squares.resize({{0, 0}, {1, 0}, {5, 5}, {6, 5}});
+	auto const state{squares.state(1.0)};
+	CHECK(state.total == 4);
+	CHECK(state.stored == 1);
+	CHECK(state.failed == 1);
+	CHECK(state.running == 0);
+	// what was on its way is given up and asked for again, the one which failed waits for its time
+	squares.report(running, {5, 5}, outcome::stored, 1.0);
+	CHECK(squares.state(1.0).stored == 1);
+	CHECK(squares.take({5, 5}, 1, 1.0).squares == std::vector<square>{{5, 5}});
+	CHECK(squares.take({5, 5}, 1, 1.0).squares == std::vector<square>{{6, 5}});
+	CHECK_FALSE(squares.ready(queue::first_wait - 1.0));
+	CHECK(squares.ready(queue::first_wait + 1.0));
+	// an area elsewhere begins anew
+	squares.resize({{20, 20}});
+	CHECK(squares.state(1.0).failed == 0);
+	CHECK(squares.ready(1.0));
+}
+
 TEST_CASE("download area: what the user is told") {
 	progress some;
 	some.total = 4;

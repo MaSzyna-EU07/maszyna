@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editorpowerwizard.h"
+#include "application/uistyle.h"
 #include "application/editormodeshared.h"
 #include "utilities/globalsession.h"
 #include "utilities/Logs.h"
@@ -183,7 +184,7 @@ std::string power_luminaire_wizard::render()
 		if (false == m_status.empty())
 		{
 			if (m_status_error)
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.45f, 0.4f, 1.0f)));
 			ImGui::TextWrapped("%s", m_status.c_str());
 			if (m_status_error)
 				ImGui::PopStyleColor();

@@ -46,7 +46,12 @@ inline constexpr std::uint32_t prefab_version{6};
 inline constexpr std::uint32_t record_version{7};
 inline constexpr std::uint32_t prefab_record_version{8};
 inline constexpr std::uint32_t category_version{9};
+// the newest version of the fields
 inline constexpr std::uint32_t version{category_version};
+// version 10: a package file, a stored scenario or a stored file with the model of its tracks (editor/project/projectFile.hpp), which the editor keeps
+// in the file its tracks are in and the simulator passes over. it wraps the fields of the versions above, with nothing of them changed:
+// the fields, the bytes of the model, their count (8 bytes) and the version of the fields (4 bytes). written only with a model
+inline constexpr std::uint32_t model_version{10};
 // the newest version this build writes a file of the kind (its four letters) in, where it holds what that version brought: a package,
 // a region, a definition of a prefab, a stored scenario and a stored file 8 (typed values of instances, definitions and templates as
 // records with slots), the others, which no version changed, 5. version 9 isn't among them: it only adds what a file may hold, so a file
@@ -69,9 +74,11 @@ std::optional<std::uint32_t> FileHeaderVersion(std::filesystem::path const &file
 // the bytes of a file of the kind and the version holding the fields, which are the parts one after another (the text of a large
 // region isn't copied into one string first); empty if zstd failed
 std::string Pack(std::uint32_t type, std::vector<std::string_view> const &parts, std::uint32_t fileVersion = first_version);
+// the same with the model of the tracks (model_version); with an empty one the bytes of Pack()
+std::string PackWithModel(std::uint32_t type, std::vector<std::string_view> parts, std::uint32_t fileVersion, std::string_view model);
 // the fields of a file of the kind: returns the empty string on success, the reason why the file can't be read otherwise (another
-// kind, a newer version, broken). FileVersion: given, the version of the file
-std::string Unpack(std::string_view bytes, std::uint32_t type, std::string &fields, std::uint32_t *fileVersion = nullptr);
+// kind, a newer version, broken). FileVersion: given, the version of its fields; Model: given, the model of its tracks, empty for none
+std::string Unpack(std::string_view bytes, std::uint32_t type, std::string &fields, std::uint32_t *fileVersion = nullptr, std::string *model = nullptr);
 
 // the fields of a file as they are written: integers little-endian, floats by their bits, a text as its length (8 bytes) and its bytes
 class FieldWriter {

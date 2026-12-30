@@ -2255,9 +2255,6 @@ msgstr "Napęd: eventy %s+ i %s- przestawiają zwrotnicę, także z mapy"
 msgid "No drive: the switch can't be switched during the game"
 msgstr "Brak napędu: zwrotnicy nie da się przestawić podczas gry"
 
-msgid "Put the drive by the switch"
-msgstr "Postaw napęd przy zwrotnicy"
-
 msgid "no drive"
 msgstr "bez napędu"
 
@@ -3812,9 +3809,6 @@ msgstr "Infrastruktura"
 
 msgid "Speed check"
 msgstr "Kontrola prędkości"
-
-msgid "What the check finds is listed in its window"
-msgstr "Wyniki kontroli są w jej oknie"
 
 msgid "Unpin: the dock hides at the edge of the window, its tabs show it over the view (%s: all docks)"
 msgstr "Odepnij: panel chowa się przy krawędzi okna, a jego zakładka wysuwa go nad widok (%s: wszystkie panele)"
@@ -6098,17 +6092,17 @@ msgstr "O ile przesuwają się ostrza iglic między torami.\n0: zwykłe 0.160 m"
 msgid "Sleeper model from the pack"
 msgstr "Model podkładów z paczki"
 
-msgid "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the one set with sleepers3dplain in eu07.ini. (as in eu07.ini): the one set there"
-msgstr "Model podkładów zwykłego toru (nie rozjazdu), spośród modeli podkładów w danych scenerii, układanych jako podkłady 3D\nzamiast modelu ustawionego wpisem sleepers3dplain w eu07.ini. (jak w eu07.ini): model ustawiony tam"
+msgid "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the default ones"
+msgstr "Model podkładów zwykłego toru (nie rozjazdu), spośród modeli podkładów w danych scenerii, układanych jako podkłady 3D\nzamiast domyślnych"
 
-msgid "(as in eu07.ini)"
-msgstr "(jak w eu07.ini)"
+msgid "(default)"
+msgstr "(domyślne)"
 
 msgid "Timber model"
 msgstr "Model podrozjazdnic"
 
-msgid "Model of the timbers under the switch or the crossing the track is part of, of the models of timbers in the scenery data,\nin place of the one set with sleepers3d in eu07.ini. It's put together from its submodels begin, main and end to the length of each timber"
-msgstr "Model podrozjazdnic pod rozjazdem lub skrzyżowaniem, którego częścią jest tor, spośród modeli podrozjazdnic w danych scenerii,\nzamiast modelu ustawionego wpisem sleepers3d w eu07.ini. Każda podrozjazdnica jest składana z submodeli begin, main i end na swoją długość"
+msgid "Model of the timbers under the switch or the crossing the track is part of, of the models of timbers in the scenery data,\nin place of the default ones. It's put together from its submodels begin, main and end to the length of each timber"
+msgstr "Model podrozjazdnic pod rozjazdem lub skrzyżowaniem, którego częścią jest tor, spośród modeli podrozjazdnic w danych scenerii,\nzamiast domyślnych. Każda podrozjazdnica jest składana z submodeli begin, main i end na swoją długość"
 
 msgid "Timber skin"
 msgstr "Skóra podrozjazdnic"
@@ -7147,9 +7141,6 @@ msgstr "Ctrl+F"
 
 msgid "finds a track by its name"
 msgstr "szuka toru po nazwie"
-
-msgid "Or start with:"
-msgstr "Albo zacznij od:"
 
 msgid "Lay a track  (L)"
 msgstr "Ułóż tor  (L)"
@@ -8849,9 +8840,6 @@ msgstr "Przy %.0f km/h przyspieszenie niezrównoważone zmienia się z %.2f na %
 msgid "The curve lacks a transition, or it is too short"
 msgstr "Łuk nie ma krzywej przejściowej albo jest ona za krótka"
 
-msgid "Checks that the speed on the tracks isn't above what their geometry allows"
-msgstr "Sprawdza, czy prędkość na torach nie jest większa, niż pozwala ich geometria"
-
 msgid "Looks at the radius and the cant, the cant ramps, the curves without the transitions and the switch branches"
 msgstr "Bierze pod uwagę promień i przechyłkę, rampy przechyłkowe, łuki bez krzywych przejściowych i tory zwrotne"
 
@@ -10279,9 +10267,6 @@ msgstr "różnica wysokości %+.2f m   pochylenie od %+.1f do %+.1f‰"
 
 msgid "grade %+.1f per mille"
 msgstr "pochylenie %+.1f‰"
-
-msgid "Turned on with frogs yes in eu07.ini"
-msgstr "Włączane wpisem frogs yes w eu07.ini"
 
 msgid "Track colours"
 msgstr "Kolory torów"
@@ -11874,8 +11859,8 @@ msgstr "Podrozjazdnice wszystkich rozjazdów"
 msgid "Timbers %s set on %d tracks"
 msgstr "Podrozjazdnice %s ustawione na %d torach"
 
-msgid "As in eu07.ini"
-msgstr "Jak w eu07.ini"
+msgid "Default##timbers"
+msgstr "Domyślne##timbers"
 
 msgid "Sets the model of the timbers, with the fastenings where it has them, on all the switches and crossings of the scenery, in one step of the undo"
 msgstr "Ustawia model podrozjazdnic, razem z przytwierdzeniami tam, gdzie je ma, na wszystkich rozjazdach i skrzyżowaniach scenerii, jednym krokiem cofania"
@@ -11896,9 +11881,6 @@ msgstr "Proste: każdy kliknięty punkt to załamanie prostych, wyokrąglone du�
 
 msgid "Straights   Tab"
 msgstr "Proste   Tab"
-
-msgid "Curve   Tab"
-msgstr "Łuk   Tab"
 
 msgid "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"
 msgstr "Każdy kliknięty punkt to załamanie prostych: wyokrąglone dwiema stycznymi krzywymi przejściowymi bez przechyłki, o dużym promieniu; gdzie się nie mieszczą, łukiem z krzywymi przejściowymi i przechyłką według norm, tak dużym, jak się mieści"
@@ -13783,17 +13765,8 @@ msgstr "Stacja scenerii: LPM na rozjeździe rozkłada ją w schemat. Jej nazwa i
 msgid "The block of the lines out of a station: its block signals, warning discs and block sections"
 msgstr "Blokada linii wychodzących ze stacji: semafory SBL, tarcze ostrzegawcze i odstępy blokowe"
 
-msgid "The station: LMB on a switch lays it out as a schematic. Its name and code, the numbers of its switches and tracks, its track circuits"
-msgstr "Stacja: LPM na rozjeździe rozkłada ją w schemat. Jej nazwa i skrót, numery rozjazdów i torów, obwody torowe"
-
-msgid "The block of the lines out of a station, its block signals and warning discs: LMB on a switch opens the station"
-msgstr "Blokada linii wychodzących ze stacji, jej semafory SBL i tarcze ostrzegawcze: LPM na rozjeździe otwiera stację"
-
 msgid "not set"
 msgstr "nie ustawiono"
-
-msgid "Change in the Station tool"
-msgstr "Zmień w narzędziu Stacja"
 
 msgid "The name, the code, the line, the km and the braking distance of the station are set in the Station tool"
 msgstr "Nazwę, skrót, linię, kilometr i drogę hamowania stacji ustawia się w narzędziu Stacja"
@@ -13818,9 +13791,6 @@ msgstr "LPM na torze linii"
 
 msgid "a block boundary there, or on one: away"
 msgstr "stawia tam granicę odstępu, na istniejącej: usuwa ją"
-
-msgid "The signals of a whole station placed at once, named after its code, and what its signalling lacks: the lights of its signals, the SHP resonators, the lengths of its tracks. LMB on a switch opens the station"
-msgstr "Sygnalizatory całej stacji stawiane naraz i nazywane od jej skrótu oraz czego brakuje jej SRK: komory sygnalizatorów, rezonatory SHP, długości torów. LPM na rozjeździe otwiera stację"
 
 msgid "The signals of a whole station placed at once, named after its code, and what its signalling lacks: LMB on a switch opens the station"
 msgstr "Sygnalizatory całej stacji stawiane naraz i nazywane od jej skrótu oraz czego brakuje jej SRK: LPM na rozjeździe otwiera stację"
@@ -13869,12 +13839,6 @@ msgstr "np. %s"
 
 msgid "Type the code of the station first: its switches, track circuits and signals are named after it"
 msgstr "Najpierw wpisz skrót stacji: od niego biorą się nazwy rozjazdów, izolacji i semaforów"
-
-msgid "Set the track circuits of the station first, in the Station tool: the signals stand at their joints"
-msgstr "Najpierw ustaw izolacje stacji w narzędziu Stacja: semafory stają przy stykach"
-
-msgid "Type the code of the station first, in the Station tool: the signals are named after it"
-msgstr "Najpierw wpisz skrót stacji w narzędziu Stacja: od niego biorą się nazwy semaforów"
 
 msgid "A joint stands on a plain track, not in a switch: its circuit is the switch's own"
 msgstr "Styk stoi na zwykłym torze, nie w rozjeździe: rozjazd ma swój własny odcinek"
@@ -23504,7 +23468,7 @@ msgid "Ends of the tracks which almost meet, steps, kinks, jumps of the cant and
 msgstr "Końce torów, które prawie się stykają, uskoki, załamania, skoki przechyłki i pochylenia na stykach."
 
 msgid "Tape measure"
-msgstr "Taśma miernicza"
+msgstr "Miarka"
 
 msgid "Measures in the view: LMB at the start and at the end, the distance in m and the difference of the heights."
 msgstr "Mierzy w widoku: LPM na początku i na końcu, odległość w m i różnica wysokości."
@@ -36605,6 +36569,1312 @@ msgstr "starszy format"
 
 # eu07-package: end
 
+msgid "The crossover is taken out whole, its switches replaced by their main tracks"
+msgstr "Połączenie jest wyjmowane w całości, a jego rozjazdy zastępują tory zasadnicze"
+
+msgid "Other switches of a connection##connectionsecond"
+msgstr "Pozostałe rozjazdy połączenia##connectionsecond"
+
+msgid "The switch isn't laid: %s"
+msgstr "Rozjazd nie został wstawiony: %s"
+
+msgid "The switch stays as it is: %s"
+msgstr "Rozjazd zostaje bez zmian: %s"
+
+msgid "Speed on the diverging track %.0f km/h"
+msgstr "Prędkość na kierunek zwrotny %.0f km/h"
+
+msgid ": R %.0f m, cant %+.0f mm into its turn, I up to %.0f mm (formula 9.9, table 9.7)"
+msgstr ": R %.0f m, przechyłka %+.0f mm w stronę jego łuku, niedomiar I do %.0f mm (wzór 9.9, tabela 9.7)"
+
+msgid ", no more than %.0f km/h of the basic switch (table 11.2)"
+msgstr ", nie więcej niż %.0f km/h rozjazdu podstawowego (tabela 11.2)"
+
+msgid "Bent into R %.0f m: no double switch, slip nor crossing is bent (11.4 pkt 4)"
+msgstr "Łukowany do R %.0f m: rozjazdów podwójnych, krzyżowych ani skrzyżowań się nie łukuje (11.4 pkt 4)"
+
+msgid "The curvature of the diverging track turns from one side to the other within the switch (KZW II), R %.0f m one way and R %.0f m the other, which isn't allowed (9.7 pkt 12)"
+msgstr "Krzywizna toru zwrotnego zmienia znak w obrębie rozjazdu (KZW II), R %.0f m w jedną stronę i R %.0f m w drugą, co jest niedozwolone (9.7 pkt 12)"
+
+msgid "The curvature of the main track turns from one side to the other within the switch, R %.0f m one way and R %.0f m the other, which isn't allowed (9.7 pkt 12)"
+msgstr "Krzywizna toru zasadniczego zmienia znak w obrębie rozjazdu, R %.0f m w jedną stronę i R %.0f m w drugą, co jest niedozwolone (9.7 pkt 12)"
+
+msgid "A switch of 1:%.3f isn't bent in the running and the main tracks: none of 1:9.403 nor steeper than 1:9 (11.4 pkt 4). The editor doesn't tell a main track from a side one, so it only warns"
+msgstr "Rozjazdu 1:%.3f nie łukuje się w torach szlakowych i głównych: ani 1:9,403, ani o skosie większym niż 1:9 (11.4 pkt 4). Edytor nie odróżnia toru głównego od bocznego, więc tylko ostrzega"
+
+msgid "passenger traffic"
+msgstr "ruch pasażerski"
+
+msgid "mixed traffic"
+msgstr "ruch mieszany"
+
+msgid "freight traffic"
+msgstr "ruch towarowy"
+
+msgid "main track"
+msgstr "tor główny"
+
+msgid "siding"
+msgstr "tor boczny"
+
+msgid "arc R %s"
+msgstr "łuk R %s"
+
+msgid "transition R %s -> %s"
+msgstr "krzywa przejściowa R %s -> %s"
+
+msgid "note"
+msgstr "uwaga"
+
+msgid "warning"
+msgstr "ostrzeżenie"
+
+msgid "hard limit"
+msgstr "granica twarda"
+
+msgid "cant deficiency"
+msgstr "niedomiar przechyłki"
+
+msgid "cant excess"
+msgstr "nadmiar przechyłki"
+
+msgid "abrupt change of the cant deficiency"
+msgstr "nagła zmiana niedomiaru przechyłki"
+
+msgid "cant deficiency change rate"
+msgstr "zmiana niedomiaru przechyłki w czasie"
+
+msgid "shift of the arc by its transition"
+msgstr "przesunięcie łuku przez krzywą przejściową"
+
+msgid "vertical curve"
+msgstr "łuk pionowy"
+
+msgid "profile boundary"
+msgstr "granica profili"
+
+msgid "%.1f per mille"
+msgstr "%.1f ‰"
+
+msgid "arc across the boundary of %s and %s, to be settled"
+msgstr "łuk na granicy %s i %s, do rozstrzygnięcia"
+
+msgid "break of the grade with no vertical curve, %s asks for a radius of at least %s (%s)"
+msgstr "załom niwelety bez łuku pionowego, %s wymaga promienia co najmniej %s (%s)"
+
+msgid "%s %s, %s allows at most %s (%s)"
+msgstr "%s %s, %s pozwala na najwyżej %s (%s)"
+
+msgid "%s %s, %s asks for at least %s (%s)"
+msgstr "%s %s, %s wymaga co najmniej %s (%s)"
+
+msgid "%s %s, %s recommends at most %s (%s)"
+msgstr "%s %s, %s zaleca najwyżej %s (%s)"
+
+msgid "%s %s, %s recommends at least %s (%s)"
+msgstr "%s %s, %s zaleca co najmniej %s (%s)"
+
+msgid ", the limit not confirmed"
+msgstr ", wartość graniczna niepotwierdzona"
+
+msgid "Norms: %s, line %.0f km/h, slow trains %.0f km/h, %s, %s, %.0f Tg a year"
+msgstr "Normy: %s, linia %.0f km/h, pociągi wolne %.0f km/h, %s, %s, %.0f Tg/rok"
+
+msgid ", the speed of the tracks where they have one"
+msgstr ", prędkość torów tam, gdzie ją mają"
+
+msgid "The speed of the tracks where they have one"
+msgstr "Prędkość torów tam, gdzie ją mają"
+
+msgid "Line %s: %.1f m, %zu elements, %zu findings"
+msgstr "Linia %s: %.1f m, elementów: %zu, uwag: %zu"
+
+msgid "  cant (m: mm):"
+msgstr "  przechyłka (m: mm):"
+
+msgid "  grade (m: per mille):"
+msgstr "  pochylenie (m: ‰):"
+
+msgid "Tracks at a platform"
+msgstr "Tory przy peronach"
+
+msgid "Above the recommended values too"
+msgstr "Także ponad wartościami zalecanymi"
+
+msgid "PLK: P0 recommended, beyond P1 a warning, beyond P2 the hard limit. The limits of the TSI hold in every profile"
+msgstr "PLK: P0 zalecane, ponad P1 ostrzeżenie, ponad P2 granica twarda. Granice TSI obowiązują w każdym profilu"
+
+msgid "Line speed (km/h)"
+msgstr "Prędkość linii (km/h)"
+
+msgid "For the tracks with no speed of their own, or for all of them"
+msgstr "Dla torów bez własnej prędkości albo dla wszystkich"
+
+msgid "Slow trains (km/h)"
+msgstr "Pociągi wolne (km/h)"
+
+msgid "The cant excess is checked at this speed. 0: by the type of the line, ST-T1-A6 tab. 8.1"
+msgstr "Przy tej prędkości sprawdzany jest nadmiar przechyłki. 0: według typu linii, ST-T1-A6 tab. 8.1"
+
+msgid "Load (Tg a year)"
+msgstr "Obciążenie (Tg/rok)"
+
+msgid "The tonnage over the track a year, for the cant excess of ST-T1-A6 tab. 9.8"
+msgstr "Natężenie przewozów po torze w roku, do nadmiaru przechyłki wg ST-T1-A6 tab. 9.8"
+
+msgid "The radius, the cant and its deficiency and excess, their changes along the ramps and the transitions and at the joints, the lengths of the straights, arcs and transitions, the vertical curves and the grades"
+msgstr "Promień, przechyłka, jej niedomiar i nadmiar, ich zmiany na rampach, krzywych przejściowych i złączach, długości prostych, łuków i krzywych przejściowych, łuki pionowe i pochylenia"
+
+msgid "Tier"
+msgstr "Próg"
+
+msgid "Parameter"
+msgstr "Parametr"
+
+msgid "Value"
+msgstr "Wartość"
+
+msgid "Source"
+msgstr "Źródło"
+
+msgid "The geometry of the tracks against the norms of a profile (PLK, TSI, EN 13803, AB-EBV): what is beyond them, read only"
+msgstr "Geometria torów według norm profilu (PLK, TSI, EN 13803, AB-EBV): co je przekracza, tylko odczyt"
+
+msgid "Loading the terrain model"
+msgstr "Wczytywanie terenu z map (NMT)"
+
+msgid "Track laid"
+msgstr "Ułożony tor"
+
+msgid "Orange: below the norms for the speed, laid all the same"
+msgstr "Pomarańczowe: poniżej norm dla prędkości, położone mimo to"
+
+msgid "Next"
+msgstr "Co dalej"
+
+msgid "The switch tool: press on a straight and drag along it and to the side"
+msgstr "Narzędzie Rozjazd: wciśnij na prostej i przeciągnij wzdłuż niej i w bok"
+
+msgid "lays the track on from it"
+msgstr "układa tor dalej od niego"
+
+msgid "Ctrl+LMB"
+msgstr "Ctrl+LPM"
+
+msgid "Insert: LMB puts the model clicked in the node bank where the cursor points"
+msgstr "Wstawianie: LPM stawia model kliknięty w banku obiektów tam, gdzie wskazuje kursor"
+
+msgid "No ground under the cursor: the model stands at the height 0 where the cursor points (%.0f, %.0f)"
+msgstr "Pod kursorem nie ma ziemi: model stoi na wysokości 0 tam, gdzie wskazuje kursor (%.0f, %.0f)"
+
+msgid "No ground under the cursor: the model stands %.0f m in front of the camera (%.0f, %.0f)"
+msgstr "Pod kursorem nie ma ziemi: model stoi %.0f m przed kamerą (%.0f, %.0f)"
+
+msgid "Click on the ground or at a free end of a track"
+msgstr "Kliknij na terenie albo na wolnym końcu toru"
+
+msgid "Click the next bends"
+msgstr "Klikaj kolejne załamania"
+
+msgid "Enter lays · Backspace takes back a point · Esc drops"
+msgstr "Enter układa · Backspace cofa punkt · Esc porzuca"
+
+msgid "Backspace takes back the point · Esc drops"
+msgstr "Backspace cofa punkt · Esc porzuca"
+
+msgid "Drag to lay from the end; let go to lay it"
+msgstr "Przeciągnij, aby ułożyć od końca; puść, aby położyć"
+
+msgid "notes"
+msgstr "uwagi"
+
+msgid "along the ground"
+msgstr "po terenie"
+
+msgid "through the points"
+msgstr "przez punkty"
+
+msgid "Length %.0f m · straight"
+msgstr "Długość %.0f m · prosta"
+
+msgid " · slowest %.0f km/h"
+msgstr " · najwolniej %.0f km/h"
+
+msgid "meets the norms"
+msgstr "zgodne z normami"
+
+msgid "details"
+msgstr "szczegóły"
+
+msgid "Drops the points not laid yet; Esc twice does the same"
+msgstr "Porzuca punkty jeszcze nieułożone; to samo robi dwa razy Esc"
+
+msgid "curve R %s m · up to %.0f km/h"
+msgstr "łuk R %s m · do %.0f km/h"
+
+msgid "curve R %s m"
+msgstr "łuk R %s m"
+
+msgid "R %s · up to %.0f km/h"
+msgstr "R %s · do %.0f km/h"
+
+msgid "Ctrl+Shift+wheel"
+msgstr "Ctrl+Shift+kółko"
+
+msgid "Let go to insert"
+msgstr "Puść, aby wstawić"
+
+msgid "Editing on the model (trial)"
+msgstr "Edycja na modelu (wersja próbna)"
+
+msgid "Takes effect with the next scenery opened"
+msgstr "Zadziała od następnej otwartej scenerii"
+
+msgid "The project of the map can't be opened: %s"
+msgstr "Nie można otworzyć projektu mapy: %s"
+
+msgid "The project of the map can't be opened: %s. The tracks are edited the old way"
+msgstr "Nie można otworzyć projektu mapy: %s. Tory są edytowane po staremu"
+
+msgid "Line %s (managed)"
+msgstr "Linia %s (zarządzana)"
+
+msgid "Made by the model of the track geometry of its line: the route design edits the line, checked against the norms. Changed here, it's a change by hand, which the model asks about before it lays the line anew"
+msgstr "Utworzony przez model geometrii torów z jego linii: linię edytuje projekt trasy, ze sprawdzeniem norm. Zmiana tutaj to zmiana ręczna, o którą model zapyta, zanim ułoży linię od nowa"
+
+msgid "Refused, nothing changed:"
+msgstr "Odmowa, nic się nie zmieniło:"
+
+msgid "The change by hand is kept: the line isn't laid anew"
+msgstr "Zmiana ręczna zostaje: linia nie jest układana od nowa"
+
+msgid "%s: done"
+msgstr "%s: wykonano"
+
+msgid "create line"
+msgstr "nowa linia"
+
+msgid "move vertex"
+msgstr "przesunięcie wierzchołka"
+
+msgid "set vertex"
+msgstr "zmiana łuku"
+
+msgid "split line"
+msgstr "podział linii"
+
+msgid "join ends"
+msgstr "połączenie końców"
+
+msgid "delete line"
+msgstr "usunięcie linii"
+
+msgid "A curve traced is laid as an old track: the model lays the straights for now"
+msgstr "Łuk po zdjęciu jest układany jako stary tor: model na razie układa proste"
+
+msgid "A curve going on from the curve of a free end is laid as an old track: the model doesn't lay it yet"
+msgstr "Łuk przedłużający łuk wolnego końca jest układany jako stary tor: model jeszcze go nie układa"
+
+msgid "A compound curve, or one with cant ramps of its own, is laid as an old track: the model doesn't lay it yet"
+msgstr "Łuk koszowy albo łuk z własnymi rampami przechyłki jest układany jako stary tor: model jeszcze go nie układa"
+
+msgid "A compound curve, or one with cant ramps of its own, isn't laid by the model yet"
+msgstr "Łuku koszowego ani łuku z własnymi rampami przechyłki model jeszcze nie układa"
+
+msgid "A line of the model of the track geometry: its changes are applied as commands of the model, checked against the norms, its tracks made anew"
+msgstr "Linia modelu geometrii torów: jej zmiany są stosowane jako polecenia modelu, sprawdzane z normami, a jej tory tworzone od nowa"
+
+msgid "Split the line here"
+msgstr "Podziel linię tutaj"
+
+msgid "The line cut in two at the distance from its start, the track kept as it is"
+msgstr "Linia przecięta na dwie w tej odległości od początku, tor zostaje taki, jaki jest"
+
+msgid "Join the %s to line %s (%.0f m)"
+msgstr "Połącz %s z linią %s (%.0f m)"
+
+msgid "A new line laid between the free end and the free end of the other line, its curves as the norms prefer"
+msgstr "Nowa linia ułożona między wolnym końcem a wolnym końcem drugiej linii, z łukami takimi, jakie zalecają normy"
+
+msgid "Delete line %s"
+msgstr "Usuń linię %s"
+
+msgid "The line and its tracks taken away; the scenarios naming its tracks are looked through first. Ctrl+Z brings it back"
+msgstr "Linia i jej tory są usuwane; najpierw przeglądane są scenariusze, które odwołują się do jej torów. Ctrl+Z przywraca"
+
+msgid "A line of the model goes by Del on one of its tracks, not in a set"
+msgstr "Linię modelu usuwa się klawiszem Del na jednym z jej torów, nie w zestawie"
+
+msgid "Changed by hand"
+msgstr "Zmienione ręcznie"
+
+msgid "The tracks of line %s were changed by hand since the editor made them."
+msgstr "Tory linii %s zostały zmienione ręcznie, odkąd edytor je utworzył."
+
+msgid "Overwritten, they're made anew of the line as the model lays it and the change by hand is lost. Kept, the edit isn't made."
+msgstr "Nadpisane, zostaną utworzone od nowa z linii, tak jak układa ją model, a zmiana ręczna przepadnie. Zachowane: edycja nie zostanie wykonana."
+
+msgid "Keep the change by hand"
+msgstr "Zachowaj zmianę ręczną"
+
+msgid "Overwrite"
+msgstr "Nadpisz"
+
+msgid "Checking the scenarios"
+msgstr "Sprawdzanie scenariuszy"
+
+msgid "Looking through the scenarios which use the map, before the track goes. On a big map it takes a few minutes, once."
+msgstr "Przeglądanie scenariuszy, które używają mapy, zanim tor zostanie usunięty. Na dużej mapie trwa to kilka minut, jednorazowo."
+
+msgid "Delete without checking"
+msgstr "Usuń bez sprawdzania"
+
+msgid "Taken away, the scenarios lose what they name in the map:"
+msgstr "Po usunięciu scenariusze stracą to, do czego odwołują się w mapie:"
+
+msgid "%s: %s %s (%s:%zu)"
+msgstr "%s: %s %s (%s:%zu)"
+
+msgid "Delete anyway"
+msgstr "Usuń mimo to"
+
+msgid "event target"
+msgstr "cel eventu"
+
+msgid "copy source"
+msgstr "źródło kopii"
+
+msgid "multiple event"
+msgstr "event złożony"
+
+msgid "event launcher condition"
+msgstr "warunek wyzwalacza eventów"
+
+msgid "track event"
+msgstr "event toru"
+
+msgid "memory cell track"
+msgstr "tor komórki pamięci"
+
+msgid "named event"
+msgstr "event nazwany od toru"
+
+msgid "A line through switches is applied to the old tracks: the switches go through the model later"
+msgstr "Linia przez rozjazdy jest stosowana do starych torów: rozjazdy przejdą przez model później"
+
+msgid "A curve going on from the curve of the track beyond is applied to the old tracks: the model doesn't lay it yet"
+msgstr "Łuk przedłużający łuk toru za końcem jest stosowany do starych torów: model jeszcze go nie układa"
+
+msgid "A compound curve, or one with cant ramps of its own, is applied to the old tracks: the model doesn't lay it yet"
+msgstr "Łuk koszowy albo łuk z własnymi rampami przechyłki jest stosowany do starych torów: model jeszcze go nie układa"
+
+msgid "Tracks with events or in isolated circuits are applied as old tracks: their events would be lost"
+msgstr "Tory z eventami albo w odcinkach izolowanych są zmieniane jako stare tory: ich eventy by przepadły"
+
+msgid "A line with a grade line of its own is applied to the old tracks: the model takes over the grade line later"
+msgstr "Linia z własną niweletą jest stosowana do starych torów: model przejmie niweletę później"
+
+msgid "Looking through the scenarios which use the map, before the track is renamed. On a big map it takes a few minutes, once."
+msgstr "Przeglądanie scenariuszy, które używają mapy, zanim nazwa toru się zmieni. Na dużej mapie trwa to kilka minut, jednorazowo."
+
+msgid "Rename without checking"
+msgstr "Zmień nazwę bez sprawdzania"
+
+msgid "Renamed, the scenarios lose what they name in the map:"
+msgstr "Po zmianie nazwy scenariusze stracą to, do czego odwołują się w mapie:"
+
+msgid " · bent R %.0f m"
+msgstr " · łukowany R %.0f m"
+
+msgid "%s isn't of the catalogue of the turnouts: a line of the model takes the types of the catalogue"
+msgstr "%s nie jest z katalogu rozjazdów: linia modelu przyjmuje tylko typy z katalogu"
+
+msgid "%s · %s · %.0f / %.0f km/h"
+msgstr "%s · %s · %.0f / %.0f km/h"
+
+msgid "A turnout of the model of the track geometry: moved, given another type or side, or taken out by its commands, checked against the norms; its tracks made anew"
+msgstr "Rozjazd modelu geometrii torów: przesuwany, zmieniany na inny typ lub stronę albo usuwany jego poleceniami, ze sprawdzeniem norm; jego tory powstają od nowa"
+
+msgid "Its diverging track goes, the line under it is one line again where it can be. Ctrl+Z brings it back"
+msgstr "Tor zwrotny znika, a linia pod rozjazdem znów staje się jedną linią, jeśli to możliwe. Ctrl+Z go przywraca"
+
+msgid "Moved along its line by the distance, above 0 toward the end of its main track: checked as when it's laid"
+msgstr "Przesunięty wzdłuż linii o odległość, dodatnią w stronę końca toru zasadniczego: sprawdzany jak przy wstawianiu"
+
+msgid "Other side"
+msgstr "Druga strona"
+
+msgid "Proposal: %s"
+msgstr "Propozycja: %s"
+
+msgid "Take the turnout out"
+msgstr "Usuń rozjazd"
+
+msgid "The diverging track to the other side, the start of the turnout where it is"
+msgstr "Tor zwrotny na drugą stronę, początek rozjazdu bez zmian"
+
+msgid "Turnout %s (managed)"
+msgstr "Rozjazd %s (zarządzany)"
+
+msgid "Turnout %s: %s, %s, %.0f km/h on the diverging track"
+msgstr "Rozjazd %s: %s, %s, %.0f km/h na torze zwrotnym"
+
+msgid "Line %s of the model: its grade line, %zu breaks"
+msgstr "Linia %s modelu: jej niweleta, załomów: %zu"
+
+msgid "Add a curve here"
+msgstr "Dodaj tu łuk"
+
+msgid "A new vertex of the tangents at the distance from the start of the line: no curve until its vertex is dragged off the line, then of the radius of the lay tool"
+msgstr "Nowy wierzchołek stycznych w tej odległości od początku linii: łuku nie ma, dopóki wierzchołek nie zostanie odciągnięty od linii; potem ma promień narzędzia układania"
+
+msgid "Take W%zu out"
+msgstr "Usuń W%zu"
+
+msgid "The curve taken out: the tangents of the vertices beside it meet with no curve of it"
+msgstr "Łuk usunięty: styczne sąsiednich wierzchołków spotykają się bez niego"
+
+msgid "Refused, nothing changes:"
+msgstr "Odmowa, nic się nie zmieni:"
+
+msgid "Within the norms"
+msgstr "Zgodne z normami"
+
+msgid "Curves added or taken out here aren't applied to a line of the model: add a curve or take one out with the buttons of the line"
+msgstr "Łuki dodane lub usunięte tutaj nie trafiają do linii modelu: dodaj łuk albo go usuń przyciskami linii"
+
+msgid "A line alongside line %s, %.2f m away"
+msgstr "Linia obok linii %s, w odległości %.2f m"
+
+msgid "In the curve at W%zu: %.3f m"
+msgstr "W łuku przy W%zu: %.3f m"
+
+msgid "A turnout has no line of its own: select a track of a line beside it"
+msgstr "Rozjazd nie ma własnej linii: zaznacz tor linii obok niego"
+
+msgid "line {1} at {2} m: {3}"
+msgstr "linia {1} w {2} m: {3}"
+
+msgid "{1} {2}, the limit {3} ({4})"
+msgstr "{1} {2}, limit {3} ({4})"
+
+msgid "{1} {2}, the limit {3}"
+msgstr "{1} {2}, limit {3}"
+
+msgid "turnout {1} ({2}): {3}"
+msgstr "rozjazd {1} ({2}): {3}"
+
+msgid "bent into R {1} m in a main track, where no switch of 1:9.403 nor steeper than 1:9 is bent (11.4 pkt 4)"
+msgstr "łukowany do R {1} m w torze głównym, gdzie nie łukuje się rozjazdów 1:9,403 ani bardziej stromych niż 1:9 (11.4 pkt 4)"
+
+msgid "{1} is {2} m long: it doesn't fit into line {3} ({4} m long) with its start at {5} m"
+msgstr "{1} ma {2} m: nie mieści się w linii {3} (długość {4} m) z początkiem w {5} m"
+
+msgid "line {1} is a track of turnout {2}: move it, change it or take it out"
+msgstr "linia {1} jest torem rozjazdu {2}: przesuń go, zmień albo usuń"
+
+msgid "the second turnout doesn't fit into line {1} at {2} m"
+msgstr "drugi rozjazd nie mieści się w linii {1} w {2} m"
+
+msgid "the line between the turnouts is {1} m long, the norms ask for {2} m between two turnouts at {3} km/h (ST-T1-A6 11.3 pkt 7)"
+msgstr "wstawka między rozjazdami ma {1} m, normy wymagają {2} m między dwoma rozjazdami przy {3} km/h (ST-T1-A6 11.3 pkt 7)"
+
+msgid "the lines are {1} m apart along the crossover (to {2} m), {3} needs {4} m (ST-T1-A6 tab. 11.2 and the straight between its turnouts)"
+msgstr "rozstaw linii wzdłuż połączenia {1} m (do {2} m), {3} wymaga {4} m (ST-T1-A6 tab. 11.2 i prosta między rozjazdami)"
+
+msgid "no ordinary turnout of the catalogue fits lines {1} m apart; {2} needs them {3} m apart"
+msgstr "żaden rozjazd zwyczajny z katalogu nie pasuje do rozstawu {1} m; {2} wymaga rozstawu {3} m"
+
+msgid "{1} fits lines {2} m apart, at {3} km/h; {4} needs them {5} m apart"
+msgstr "{1} pasuje do rozstawu {2} m, przy {3} km/h; {4} wymaga rozstawu {5} m"
+
+msgid "proposed: {1}"
+msgstr "propozycja: {1}"
+
+msgid "line {1}: {2}"
+msgstr "linia {1}: {2}"
+
+msgid "vertex {1}: {2}"
+msgstr "wierzchołek {1}: {2}"
+
+msgid "{1} m is inside a transition curve whose parts wouldn't be curves of its kind; split on a straight or an arc"
+msgstr "{1} m wypada w krzywej przejściowej, której części nie byłyby krzywymi tego rodzaju; dziel na prostej albo na łuku"
+
+msgid "{1} m is inside the vertical curve at {2} m"
+msgstr "{1} m wypada w łuku pionowym przy {2} m"
+
+msgid "line {1} meets node {2} at an angle of {3} deg"
+msgstr "linia {1} dochodzi do węzła {2} pod kątem {3}°"
+
+msgid "the grade breaks by {1} per mille at node {2} with no vertical curve"
+msgstr "pochylenie załamuje się o {1}‰ w węźle {2} bez łuku pionowego"
+
+msgid "the cant steps by {1} mm at node {2} where line {3} meets it"
+msgstr "przechyłka skacze o {1} mm w węźle {2}, gdzie dochodzi linia {3}"
+
+msgid "the grade break at {1} m isn't between the one before it and the end of the line, {2} m long"
+msgstr "załom niwelety w {1} m nie leży między poprzednim a końcem linii o długości {2} m"
+
+msgid "the vertical curves at {1} m and {2} m overlap by {3} m"
+msgstr "łuki pionowe w {1} m i {2} m zachodzą na siebie o {3} m"
+
+msgid "the curves of vertex {1} and vertex {2} overlap by {3} m"
+msgstr "łuki wierzchołków {1} i {2} zachodzą na siebie o {3} m"
+
+msgid "the transition curves turn {1} rad, more than the {2} rad the tangents do"
+msgstr "krzywe przejściowe skręcają o {1} rad, więcej niż {2} rad między stycznymi"
+
+msgid "node {1} isn't the free end of a line"
+msgstr "węzeł {1} nie jest wolnym końcem linii"
+
+msgid "the end of the line at {1} m, its node at {2} m: a line of the model keeps the heights of its nodes"
+msgstr "koniec linii na wysokości {1} m, jej węzeł na {2} m: linia modelu zachowuje wysokości swoich węzłów"
+
+msgid "the spacing in the curve at vertex {1} isn't widened by {2} mm: its transitions can't take it"
+msgstr "rozstaw w łuku przy wierzchołku {1} nie jest poszerzony o {2} mm: jego krzywe przejściowe na to nie pozwalają"
+
+#: editor/layout/layoutTurnout.cpp
+msgid "the grade line breaks under it, where no slip nor crossing is laid"
+msgstr "leży na załomie profilu, na którym nie układa się rozjazdu krzyżowego ani skrzyżowania"
+
+msgid "the curve at vertex {1} would be of a radius of {2} m alongside"
+msgstr "łuk przy wierzchołku {1} miałby obok promień {2} m"
+
+msgid "a spacing of {1} m"
+msgstr "rozstaw {1} m"
+
+msgid "step of the cant deficiency"
+msgstr "skok niedomiaru przechyłki"
+
+msgid "rate of the cant change"
+msgstr "prędkość zmiany przechyłki"
+
+msgid "rate of the cant deficiency change"
+msgstr "prędkość zmiany niedomiaru przechyłki"
+
+msgid "element length"
+msgstr "długość elementu"
+
+msgid "transition length"
+msgstr "długość krzywej przejściowej"
+
+msgid "transition shift"
+msgstr "przesunięcie łuku"
+
+msgid "least cant"
+msgstr "najmniejsza przechyłka"
+
+msgid "vertical radius"
+msgstr "promień łuku pionowego"
+
+msgid "element between steps"
+msgstr "element między skokami"
+
+msgid "arc across a profile boundary"
+msgstr "łuk na granicy profili"
+
+msgid "element between turnouts"
+msgstr "wstawka między rozjazdami"
+
+msgid "%d. Norms"
+msgstr "%d. Normy"
+
+msgid "The tracks are laid to these norms and this speed: a curve they don't allow can't be laid"
+msgstr "Tory układają się według tych norm i tej prędkości: łuku, na który normy nie pozwalają, nie da się ułożyć"
+
+msgid "A curve these norms don't allow at this speed can't be laid. They can be changed in the editor, in Norms on the top bar"
+msgstr "Łuku, na który te normy nie pozwalają przy tej prędkości, nie da się ułożyć. W edytorze zmienisz je na górnej belce, w Normach"
+
+msgid "change"
+msgstr "zmień"
+
+msgid "Norms..."
+msgstr "Normy..."
+
+msgid "The defaults of the laying, the plan, the switches and the profile; a field of a tool changes them for one line"
+msgstr "Wartości domyślne układania, Planu, rozjazdów i profilu; pole w panelu narzędzia zmienia je dla jednej linii"
+
+msgid "Checking the lines laid before against them..."
+msgstr "Sprawdzam z nimi wcześniej ułożone linie..."
+
+msgid "The lines laid before meet the norms of these assumptions"
+msgstr "Wcześniej ułożone linie spełniają normy tych założeń"
+
+msgid "%zu of the lines laid before don't meet these norms (%zu beyond the hard limits): the report is in the window of the norms. Nothing was changed"
+msgstr "Wcześniej ułożone linie niespełniające tych norm: %zu (ponad twarde granice: %zu); raport jest w oknie norm. Niczego nie zmieniono"
+
+msgid "Show the report"
+msgstr "Pokaż raport"
+
+msgid "A change doesn't alter what's laid: the tracks laid before stay as they are"
+msgstr "Zmiana niczego nie przerabia: wcześniej ułożone tory zostają, jakie są"
+
+msgid "PKP PLK Id-1 (ST-T1-A6): the values preferred, the normal and the extended limits"
+msgstr "PKP PLK Id-1 (ST-T1-A6): wartości zalecane, graniczne normalne i rozszerzone"
+
+msgid "TSI INF alone: the least the law of the EU allows, the loosest; its limits can't be passed either"
+msgstr "Tylko TSI INF: minimum, na które pozwala prawo UE, najluźniejsze; jego granic też nie da się przekroczyć"
+
+msgid "EN 13803: the normal limits warn, the exceptional ones can't be passed"
+msgstr "EN 13803: granice normalne ostrzegają, wyjątkowych nie da się przekroczyć"
+
+msgid "Swiss AB-EBV: the normal limits warn, the greatest ones can't be passed"
+msgstr "Szwajcarskie AB-EBV: granice normalne ostrzegają, maksymalnych nie da się przekroczyć"
+
+msgid "passenger##traffic"
+msgstr "pasażerski##traffic"
+
+msgid "mixed##traffic"
+msgstr "mieszany##traffic"
+
+msgid "freight##traffic"
+msgstr "towarowy##traffic"
+
+msgid "main##track"
+msgstr "główny##track"
+
+msgid "side (station)##track"
+msgstr "boczny (stacyjny)##track"
+
+msgid "A running line or a main track of a station"
+msgstr "Tor szlakowy albo główny tor stacji"
+
+msgid "A siding of a station: the norms of the side tracks"
+msgstr "Tor boczny stacji: normy torów bocznych"
+
+msgid "Gauge"
+msgstr "Rozstaw"
+
+msgid "Rail"
+msgstr "Szyna"
+
+msgid "Look of the new tracks"
+msgstr "Wygląd nowych torów"
+
+msgid "Rails##setuplook"
+msgstr "Szyny##setuplook"
+
+msgid "Trackbed##setuplook"
+msgstr "Podsypka##setuplook"
+
+msgid "Photo: laid out by //$g of the scenery file; the origin kept before was %.0f m off it"
+msgstr "Zdjęcie: ułożone według //$g pliku scenerii; zapamiętany wcześniej początek układu był o %.0f m dalej"
+
+msgid "Opened again, the scenery is laid out by //$g of its file"
+msgstr "Po ponownym otwarciu sceneria będzie ułożona według //$g swojego pliku"
+
+msgid "With the view zoomed in to 15 cm a pixel they come by themselves next to the camera"
+msgstr "Przy zbliżeniu widoku do 15 cm na piksel włączają się same przy kamerze"
+
+msgid "Photo: the download area is at its limit of %zu tiles; draw it again where it's needed, in External data (GeoTools)"
+msgstr "Zdjęcie: obszar pobierania doszedł do limitu %zu kafli; narysuj go na nowo tam, gdzie trzeba, w Danych zewnętrznych (GeoTools)"
+
+msgid "They're marked red in the view and tried again by themselves, later and later, up to 5 min apart"
+msgstr "Są zaznaczone w widoku na czerwono i ponawiane same, coraz rzadziej, najwyżej co 5 min"
+
+msgid "no connection to the internet: the name of the server isn't found"
+msgstr "brak połączenia z internetem: nie znaleziono nazwy serwera"
+
+msgid "the server didn't answer in time"
+msgstr "serwer nie odpowiedział na czas"
+
+msgid "the server can't be reached"
+msgstr "nie można połączyć się z serwerem"
+
+msgid "the secure connection to the server failed"
+msgstr "nie udało się nawiązać bezpiecznego połączenia z serwerem"
+
+msgid "the server is busy or out of order"
+msgstr "serwer jest przeciążony albo nie działa"
+
+msgid "the server has no photo of the place"
+msgstr "serwer nie ma zdjęcia tego miejsca"
+
+msgid "the server refused the request"
+msgstr "serwer odrzucił żądanie"
+
+msgid "the server sent an error in place of the photo"
+msgstr "serwer przysłał błąd zamiast zdjęcia"
+
+msgid "the photo came damaged"
+msgstr "zdjęcie przyszło uszkodzone"
+
+msgid "the photo came too large"
+msgstr "zdjęcie przyszło za duże"
+
+msgid "the download failed"
+msgstr "pobieranie się nie udało"
+
+msgid "Retry##photos"
+msgstr "Ponów##photos"
+
+msgid "The terrain loaded by itself as the first track of a new scenery is laid"
+msgstr "Teren wczytywany sam przy układaniu pierwszego toru nowej scenerii"
+
+msgid "In the background, where the scenery lies on the map; the panel of the laying tells it, with the button to go without it"
+msgstr "W tle, tam gdzie sceneria leży na mapie; mówi o tym panel układania, z przyciskiem, by obejść się bez terenu"
+
+msgid "Photo"
+msgstr "Zdjęcie"
+
+msgid "The aerial photo of geoportal.gov.pl under the scenery, shown or hidden in this scenery"
+msgstr "Zdjęcie lotnicze z geoportal.gov.pl pod scenerią, pokazane albo ukryte w tej scenerii"
+
+msgid "Terrain:"
+msgstr "Teren:"
+
+msgid "Terrain: loading..."
+msgstr "Teren: wczytuję…"
+
+msgid "The terrain model of geoportal.gov.pl around here, in the background: the tracks laid meanwhile go onto it once it's in, the photo lies flat till then"
+msgstr "Teren z map (NMT) z geoportal.gov.pl wokół tego miejsca, w tle: tory ułożone w tym czasie trafią na niego, gdy dojdzie, a zdjęcie do tego czasu leży płasko"
+
+msgid "Terrain: the scenery isn't placed on the map"
+msgstr "Teren: sceneria nie leży na mapie"
+
+msgid "Place it..."
+msgstr "Wskaż miejsce…"
+
+msgid "Photos"
+msgstr "Zdjęcia"
+
+msgid "The aerial photos of geoportal.gov.pl, the same as under the scenery in the editor, once the map is zoomed in"
+msgstr "Zdjęcia lotnicze z geoportal.gov.pl, te same co pod scenerią w edytorze, po przybliżeniu mapy"
+
+msgid "Zoom in for the photos"
+msgstr "Przybliż, by zobaczyć zdjęcia"
+
+msgid "Lay track: with the photo on, points along the middle of the track seen on it, its straights and curves recognised; without it, each click a bend of the straights, eased with a large curve. Enter lays them; a click on a free end goes on from it"
+msgstr "Układanie toru: przy włączonym zdjęciu punkty po środku widocznego na nim toru, proste i łuki rozpoznane; bez niego każdy klik to załamanie prostych, wyokrąglone dużym łukiem. Enter je kładzie; klik w wolny koniec prowadzi tor dalej od niego"
+
+msgid "From the photo"
+msgstr "Po zdjęciu"
+
+msgid "Bends"
+msgstr "Załamania"
+
+msgid "doesn't fit - Backspace takes it back"
+msgstr "nie pasuje — Backspace cofa"
+
+msgid "Click along the middle of the track on the photo: every 100-300 m on straights, closer on curves. Enter lays"
+msgstr "Klikaj po środku toru na zdjęciu — na prostych co 100–300 m, na łukach gęściej. Enter układa"
+
+msgid "Click on along the track to go on with it; Esc ends the line"
+msgstr "Klikaj dalej po torze, żeby go ciągnąć; Esc kończy linię"
+
+msgid "Click points along the middle of the track seen on the photo, on its straights and its curves: the straights and the curves, gentle, compound or the other way too, are recognised from them, with the transitions and the cant of the norms. A curve sharper than the norms allow at the speed is laid slower"
+msgstr "Klikaj punkty po środku toru widocznego na zdjęciu, na prostych i na łukach: proste i łuki, także łagodne, koszowe i w drugą stronę, edytor rozpozna sam, z krzywymi przejściowymi i przechyłką według norm. Łuk ciaśniejszy, niż normy pozwalają przy tej prędkości, zostanie ułożony z ograniczeniem prędkości"
+
+msgid "Click along the middle of the track on the photo, on the straights and the curves; Enter lays"
+msgstr "Klikaj po środku toru na zdjęciu, na prostych i na łukach; Enter układa"
+
+msgid "From the photo: click along the middle of the track. Tab: the bends"
+msgstr "Po zdjęciu: klikaj po środku toru. Tab: załamania"
+
+msgid "R %s · below the least radius"
+msgstr "R %s · poniżej najmniejszego promienia"
+
+msgid "nearly straight · curve R %s"
+msgstr "prawie prosto · łuk R %s"
+
+msgid "compound curve R %s"
+msgstr "łuk koszowy R %s"
+
+msgid "curve R %s"
+msgstr "łuk R %s"
+
+msgid "No line follows the points clicked along it"
+msgstr "Żadna linia nie pasuje do klikniętych punktów"
+
+msgid "Not laid: R %.0f m is below the least radius of %.0f m the norms allow for this track at any speed"
+msgstr "Nie ułożono: R %.0f m to mniej niż najmniejszy promień %.0f m, na jaki normy pozwalają dla tego toru przy jakiejkolwiek prędkości"
+
+msgid "Curve R %s laid for %.0f km/h: sharper than the norms allow at %.0f km/h"
+msgstr "Łuk R %s ułożony na %.0f km/h: ciaśniejszy, niż normy pozwalają przy %.0f km/h"
+
+msgid "It's a side track"
+msgstr "To tor boczny"
+
+msgid "Set in Norms on the top bar: a side track (a station track), whose least radius is smaller"
+msgstr "Ustawione w Normach na górnej belce: tor boczny (stacyjny), którego najmniejszy promień jest mniejszy"
+
+msgid "goes on with the line laid"
+msgstr "ciągnie ułożoną linię"
+
+msgid "ends the line"
+msgstr "kończy linię"
+
+msgid "Laying from the photo"
+msgstr "Układanie po zdjęciu"
+
+msgid "With the photo on, the lay tool traces it: click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"
+msgstr "Przy włączonym zdjęciu układanie idzie po nim: klikaj punkty po środku widocznego toru, na prostych co 100–300 m, na łukach gęściej. Pierwszy punkt włącza widok z góry"
+
+msgid "Straights and curves are recognised by themselves, very gentle ones and compound ones too. The labels tell what was understood: a straight and its length, a curve and its radius"
+msgstr "Proste i łuki rozpoznają się same, także bardzo łagodne i koszowe. Etykiety mówią, co edytor zrozumiał: prosta i jej długość, łuk i jego promień"
+
+msgid "An orange label: the curve is sharper than the rules allow at the speed of the line, so it is laid slower there, as the label says"
+msgstr "Pomarańczowa etykieta: łuk jest ciaśniejszy, niż przepisy pozwalają przy prędkości linii, więc dostaje ograniczenie prędkości, jak mówi etykieta"
+
+msgid "Takes back the last point. A point gone yellow is one the line could not follow: take it back and click again"
+msgstr "Cofa ostatni punkt. Punkt, który zrobił się żółty, nie pasuje do linii: cofnij go i kliknij jeszcze raz"
+
+msgid "Lays the track. The next clicks carry it on from its end; Esc ends it"
+msgstr "Układa tor. Kolejne kliknięcia ciągną go dalej od jego końca; Esc kończy"
+
+msgid "Switches to the bends: each point a corner of straights, rounded with a curve. Without the photo laying starts with the bends"
+msgstr "Przełącza na załamania: każdy punkt to załamanie prostych, wyokrąglone łukiem. Bez zdjęcia układanie zaczyna się od załamań"
+
+msgid "The wheel alone zooms, as everywhere; a click near the edge of the view moves the view on"
+msgstr "Samo kółko przybliża, jak wszędzie; kliknięcie przy krawędzi widoku przesuwa widok dalej"
+
+msgid "Click a few points along the track on the photo"
+msgstr "Kliknij kilka punktów po torze na zdjęciu"
+
+msgid "Press Enter to lay them"
+msgstr "Wciśnij Enter, żeby je ułożyć"
+
+msgid "From the photo or the bends, for the points clicked so far and on"
+msgstr "Po zdjęciu albo załamania, dla klikniętych punktów i następnych"
+
+msgid "Enter, LMB... while laying from the photo"
+msgstr "Enter, LPM... przy układaniu po zdjęciu"
+
+msgid "The line laid goes on from its end with the next clicks; Esc ends it"
+msgstr "Kolejne kliknięcia ciągną ułożoną linię od jej końca; Esc ją kończy"
+
+msgid "Waiting for the terrain under the points..."
+msgstr "Czekam na teren pod punktami…"
+
+msgid "Esc cancels · Enter lays without waiting"
+msgstr "Esc anuluje · Enter układa bez czekania"
+
+msgid "Not laid: the points stay, Enter lays them"
+msgstr "Nie ułożono: punkty zostają, Enter je układa"
+
+msgid ", cant %.0f-%.0f mm"
+msgstr ", przechyłka %.0f–%.0f mm"
+
+msgid ", cant %.0f mm"
+msgstr ", przechyłka %.0f mm"
+
+msgid "the road over the crossing at %.1f%%, over the %.0f%% of annex 5 Dz.U. 2025 poz. 1105"
+msgstr "droga na przejeździe w spadku %.1f%%, ponad %.0f%% z zał. 5 Dz.U. 2025 poz. 1105"
+
+msgid "an approach of %.1f%% within 20 m of the rails, over the 3%% of annex 5 Dz.U. 2025 poz. 1105"
+msgstr "dojazd %.1f%% w pasie 20 m od szyn, ponad 3%% z zał. 5 Dz.U. 2025 poz. 1105"
+
+msgid "crossed at %.0f degrees: § 28 ust. 1 Dz.U. 2025 poz. 1105 allows 60-120 for a crossing of category D, 45-135 for the others"
+msgstr "kąt skrzyżowania %.0f°: § 28 ust. 1 Dz.U. 2025 poz. 1105 dopuszcza 60–120° dla przejazdu kategorii D, 45–135° dla pozostałych"
+
+msgid "the heads of tracks this close along the road are off the plane they share by up to %.0f mm"
+msgstr "główki tak blisko leżących torów odchodzą od wspólnej płaszczyzny o %.0f mm"
+
+msgid "the road gains or loses lanes within 30 m of the rails: the road stays as it is"
+msgstr "droga zyskuje lub traci pasy w odległości 30 m od szyn: zostaje bez zmian"
+
+msgid "Level crossing refused: track %s has a cant of %.0f mm, a crossing at %.0f degrees allows at most %.0f mm (the road over the crossing at most 8%%, Dz.U. 2025 poz. 1105, § 31 ust. 4)"
+msgstr "Przejazd odrzucony: tor %s ma przechyłkę %.0f mm, przejazd pod kątem %.0f° pozwala najwyżej na %.0f mm (droga na przejeździe w spadku do 8%%, Dz.U. 2025 poz. 1105, § 31 ust. 4)"
+
+msgid "Level crossing refused: track %s is on a cant ramp here, no level crossing is made on one (Dz.U. 2025 poz. 1105, § 31 ust. 3)"
+msgstr "Przejazd odrzucony: tor %s ma tu rampę przechyłkową, na rampie przejazdu się nie projektuje (Dz.U. 2025 poz. 1105, § 31 ust. 3)"
+
+msgid "Track %s changes its cant here, on a cant ramp; no level crossing is made on one (Dz.U. 2025 poz. 1105, § 31 ust. 3). The road stays as it is."
+msgstr "Tor %s zmienia tu przechyłkę, na rampie przechyłkowej; na rampie przejazdu się nie projektuje (Dz.U. 2025 poz. 1105, § 31 ust. 3). Droga zostaje bez zmian."
+
+msgid "Move the crossing off the cant ramp"
+msgstr "Przesuń przejazd poza rampę przechyłkową"
+
+msgid "The ramp ends %.0f m back and %.0f m ahead along the track: the crossing is laid as the road gets past either end"
+msgstr "Rampa kończy się %.0f m wstecz i %.0f m dalej wzdłuż toru: przejazd ułoży się, gdy droga minie któryś z jej końców"
+
+msgid "Level crossing##crossingfix"
+msgstr "Przejazd##crossingfix"
+
+msgid "Track %s has a cant of %.0f mm here; a level crossing allows at most %.0f mm (Dz.U. 2025 poz. 1105, § 31 ust. 4). The road stays as it is."
+msgstr "Tor %s ma tu przechyłkę %.0f mm; przejazd pozwala najwyżej na %.0f mm (Dz.U. 2025 poz. 1105, § 31 ust. 4). Droga zostaje bez zmian."
+
+msgid "Lower the cant of the track at the crossing to %.0f mm (%.0f km/h)"
+msgstr "Zmniejsz przechyłkę toru na przejeździe do %.0f mm (%.0f km/h)"
+
+msgid "Lower the cant of the track at the crossing to %.0f mm"
+msgstr "Zmniejsz przechyłkę toru na przejeździe do %.0f mm"
+
+msgid "Or move the road to where the cant of the track is lower: the crossing is laid as the road gets there"
+msgstr "Albo przesuń drogę tam, gdzie przechyłka toru jest mniejsza: przejazd ułoży się, gdy droga tam trafi"
+
+msgid "The cant can't be lowered: %s"
+msgstr "Nie można zmniejszyć przechyłki: %s"
+
+msgid "Lay the crossing panels (inner and outer, bent along the tracks)"
+msgstr "Połóż płyty przejazdowe (wewnętrzne i zewnętrzne, gięte wzdłuż torów)"
+
+msgid "No rails cross the road"
+msgstr "Droga nie przecina szyn"
+
+msgid "CBP: the concrete panels of PKP PLK, made of the drawings of Id-111"
+msgstr "CBP: płyty żelbetowe PKP PLK, z rysunków Id-111"
+
+msgid "The models of the game (przejazdy/plyty_przejazd_wew_2_seg, _zew_2_seg)"
+msgstr "Modele z gry (przejazdy/plyty_przejazd_wew_2_seg, _zew_2_seg)"
+
+msgid "No crossing panels laid%s"
+msgstr "Nie położono płyt przejazdowych%s"
+
+msgid "track %s: CBP is made for the gauges of 1435 and 1520 mm only"
+msgstr "tor %s: płyty CBP są tylko na rozstaw 1435 i 1520 mm"
+
+msgid "track %s: no CBP on a curve of R %.0f m, it goes on straights and on curves of R 600 m and more (Id-111)"
+msgstr "tor %s: bez płyt CBP na łuku R %.0f m, kładzie się je na prostych i łukach R ≥ 600 m (Id-111)"
+
+msgid "track %s: its sleepers are %.2f m apart, CBP lies on sleepers 0.60 m apart with the joints of the panels over them (Id-111): the joints are off the sleepers"
+msgstr "tor %s: podkłady co %.2f m, a płyty CBP leżą na podkładach co 0,60 m, styki płyt nad podkładami (Id-111): styki wypadają poza podkładami"
+
+msgid "Level crossing refused: the grade line of the road breaks by %.1f%% at the heads of tracks %s and %s side by side, over the 5%% Dz.U. 2025 poz. 1105 annex 5 pt 3 allows"
+msgstr "Przejazd odrzucony: niweleta drogi łamie się o %.1f%% na główkach torów %s i %s leżących obok siebie, ponad 5%% dopuszczone w zał. 5 pkt 3 Dz.U. 2025 poz. 1105"
+
+msgid "The grade line of the road breaks by %.1f%% at the heads of tracks %s and %s side by side, where it turns from the plane of the heads of the one onto the line to the other; Dz.U. 2025 poz. 1105 annex 5 pt 3 allows 5%%, more only with an analysis of how the vehicles get over it. The road stays as it is."
+msgstr "Niweleta drogi łamie się o %.1f%% na główkach torów %s i %s leżących obok siebie, gdzie przechodzi z płaszczyzny główek jednego na prostą do drugiego; zał. 5 pkt 3 Dz.U. 2025 poz. 1105 dopuszcza 5%%, więcej tylko po analizie przejezdności. Droga zostaje, jaka była."
+
+msgid "Level the tracks into one plane"
+msgstr "Wyrównaj tory do jednej płaszczyzny"
+
+msgid "Track %s up by %.3f m by its grade line: level %.0f m either way of the crossing, ramps of %.0f m beyond; the road over both without a break (annex 5 pt 1)"
+msgstr "Tor %s w górę o %.3f m przez jego niweletę: poziomo %.0f m w obie strony od przejazdu, dalej rampy po %.0f m; droga przez oba tory bez załomu (zał. 5 pkt 1)"
+
+msgid "The tracks can't be levelled into one plane: %s"
+msgstr "Torów nie da się wyrównać do jednej płaszczyzny: %s"
+
+msgid "Lower the cant at the crossing to %.0f mm (%.0f km/h)"
+msgstr "Zmniejsz przechyłkę na przejeździe do %.0f mm (%.0f km/h)"
+
+msgid "Lower the cant at the crossing to %.0f mm"
+msgstr "Zmniejsz przechyłkę na przejeździe do %.0f mm"
+
+msgid "their cants or grades differ, their levels alone can't put their heads in one plane"
+msgstr "ich przechyłki albo pochylenia się różnią, samą wysokością nie da się położyć ich główek w jednej płaszczyźnie"
+
+msgid "the track is too short"
+msgstr "tor jest za krótki"
+
+msgid "the track is as steep as the norms allow already (%.1f per mille, PLK ST-T1-A6 tab. 10.1)"
+msgstr "tor jest już tak stromy, jak pozwalają normy (%.1f‰, PLK ST-T1-A6 tab. 10.1)"
+
+msgid "the track doesn't go on far enough for the ramps: %.0f m either way of the crossing are needed (%.0f m level, a ramp of %.0f m, vertical curves of R %.0f m)"
+msgstr "tor nie biegnie dość daleko na rampy: potrzeba %.0f m w obie strony od przejazdu (%.0f m poziomo, rampa %.0f m, łuki pionowe R %.0f m)"
+
+msgid "switch %s lies where the level would change"
+msgstr "rozjazd %s leży tam, gdzie zmieniałaby się wysokość"
+
+msgid "Track %s brought up by %.3f m by its grade line, its heads in the plane of the heads of the track beside it: level %.0f m either way of the crossing, ramps of %.0f m at %.1f per mille with vertical curves of R %.0f m; Ctrl+Z takes it back"
+msgstr "Tor %s podniesiony o %.3f m przez niweletę, jego główki w płaszczyźnie główek toru obok: poziomo %.0f m w obie strony od przejazdu, rampy po %.0f m o pochyleniu %.1f‰ z łukami pionowymi R %.0f m; Ctrl+Z cofa"
+
+msgid "the grade line breaks by %.1f%% at the heads of the tracks side by side: allowed up to 5%% in difficult conditions only (Dz.U. 2025 poz. 1105, annex 5 pt 3); with their heads in one plane it wouldn't break (pt 1)"
+msgstr "niweleta łamie się o %.1f%% na główkach torów obok siebie: dopuszczalne do 5%% tylko w trudnych warunkach (Dz.U. 2025 poz. 1105, zał. 5 pkt 3); z główkami w jednej płaszczyźnie by się nie łamała (pkt 1)"
+
+msgid "A turnout traced on the photo goes into a straight track. Into a curve, lay it with the turnout tool, then trace on from the end of its diverging track"
+msgstr "Rozjazd odrysowany ze zdjęcia wchodzi w tor prosty. W łuk ułóż go narzędziem Rozjazd, potem odrysowuj dalej od końca jego toru zwrotnego"
+
+msgid "On a line of the model the turnout is laid with the turnout tool: lay it there, then trace on from the end of its diverging track"
+msgstr "Na linii modelu rozjazd układa narzędzie Rozjazd: ułóż go nim, potem odrysowuj dalej od końca jego toru zwrotnego"
+
+msgid "The catalogue has no turnouts of the rail %s to fit"
+msgstr "Katalog nie ma rozjazdów szyny %s do dopasowania"
+
+msgid "No room for %s here: %.1f m of plain track between the turnouts, it needs %.1f m and %g m of straight to each of them"
+msgstr "Brak miejsca na %s: między rozjazdami jest %.1f m zwykłego toru, potrzeba %.1f m i po %g m prostej do każdego z nich"
+
+msgid "moved %.1f m (straight between turnouts at least %g m)"
+msgstr "przesunięto o %.1f m (prosta między rozjazdami min %g m)"
+
+msgid "Click points along the track between the turnouts"
+msgstr "Kliknij punkty wzdłuż toru między rozjazdami"
+
+msgid "Crossover of %s, traced on the photo · Ctrl+Z undoes"
+msgstr "Połączenie torów z %s, odrysowane ze zdjęcia · Ctrl+Z cofa"
+
+msgid "The track the turnout goes into isn't a plain straight there any more"
+msgstr "Tor, w który wchodzi rozjazd, nie jest już tam zwykłą prostą"
+
+msgid "The turnout couldn't be laid"
+msgstr "Nie udało się ułożyć rozjazdu"
+
+msgid "The track between the turnouts couldn't be laid"
+msgstr "Nie udało się ułożyć toru między rozjazdami"
+
+msgid "Alongside %s · %.2f m (measured %.2f m)"
+msgstr "Równoległy do %s · %.2f m (zmierzone %.2f m)"
+
+msgid "crossover · %s"
+msgstr "połączenie torów · %s"
+
+msgid "alongside %s · %.2f m"
+msgstr "równoległy do %s · %.2f m"
+
+msgid "Turnout %s: %s"
+msgstr "Rozjazd %s: %s"
+
+msgid "A click on a track starts the line with a turnout into it, the last one on a track ends it with one"
+msgstr "Klik na torze zaczyna tor rozjazdem z niego, ostatni klik na torze kończy go rozjazdem"
+
+msgid "No line follows the points clicked to the free end: click nearer to it, or lay the line to the last point"
+msgstr "Żadna linia nie prowadzi przez kliknięte punkty do wolnego końca: kliknij bliżej niego albo połóż linię do ostatniego punktu"
+
+msgid "Laid for %.0f km/h, slower than the line: a change of its radius lays it at the speed of the line"
+msgstr "Położony na %.0f km/h, wolniej niż linia: zmiana jego promienia kładzie go na prędkość linii"
+
+msgid "A line laid in the straights, or applied by the route design, becomes a line of the model of the track geometry: its tracks are made by the model, its edits checked against the norms and refused with the reasons, the model kept with the scenery.\nThe tracks there were stay as they are, edited the old way. Off, the editor works as it did"
+msgstr "Linia ułożona z prostych albo zatwierdzona w planie trasy staje się linią modelu geometrii torów: tory tworzy model, zmiany są sprawdzane z normami i odrzucane z podaniem powodu, a model zapisuje się razem ze scenerią.\nTory, które już były, zostają bez zmian i edytuje się je po staremu. Po wyłączeniu edytor działa jak dotąd"
+
+msgid "Bends: each point clicked is a bend of the straights. Tab: a curve"
+msgstr "Załomy: każdy kliknięty punkt to załom prostych. Tab: łuk"
+
+msgid "Click the middle of the scenery on the map, then its terrain and photos can be loaded"
+msgstr "Kliknij na mapie środek scenerii, wtedy będzie można wczytać jej teren i zdjęcia"
+
+msgid "Curve: click points along one curve, it ends at the last one. Tab: from the photo"
+msgstr "Łuk: klikaj punkty wzdłuż jednego łuku, kończy się w ostatnim. Tab: ze zdjęcia"
+
+msgid "Curve: click points along one curve, it ends at the last one. Tab: the bends"
+msgstr "Łuk: klikaj punkty wzdłuż jednego łuku, kończy się w ostatnim. Tab: załomy"
+
+msgid "The geometry of the tracks checked against the norms of the line: which straights, curves, ramps and grades don't meet them, and by how much. Nothing is changed by it."
+msgstr "Geometria torów sprawdzona z normami linii: które proste, łuki, rampy i pochylenia ich nie spełniają i o ile. Niczego nie zmienia."
+
+msgid "The tracks lie on the flat plane at the height 0; the terrain can be loaded later in Terrain"
+msgstr "Tory leżą na płaskiej powierzchni na wysokości 0; teren można wczytać później w trybie Teren"
+
+msgid "Turntable, stations and their signals, line block, trainset, profile, speed, joints, norms, gauge"
+msgstr "Obrotnica, stacje i ich sygnalizatory, blokada liniowa, skład, profil, prędkość, styki, normy, skrajnia"
+
+msgid "The norms, the speed of the line, the traffic, the kind of the track, the gauge and the rail the track tools go by. Kept with the scenery."
+msgstr "Normy, prędkość linii, ruch, rodzaj toru, rozstaw i szyna, według których działają narzędzia torowe. Zapisują się ze scenerią."
+
+msgid "%zu line checked against %s: %d beyond the hard limits, %d warnings, %d above the recommended values"
+msgid_plural "%zu lines checked against %s: %d beyond the hard limits, %d warnings, %d above the recommended values"
+msgstr[0] "Sprawdzono %zu linię wg %s: %d ponad granicami twardymi, %d ostrzeżeń, %d ponad wartościami zalecanymi"
+msgstr[1] "Sprawdzono %zu linie wg %s: %d ponad granicami twardymi, %d ostrzeżeń, %d ponad wartościami zalecanymi"
+msgstr[2] "Sprawdzono %zu linii wg %s: %d ponad granicami twardymi, %d ostrzeżeń, %d ponad wartościami zalecanymi"
+
+msgid "and %zu more, listed in the tool options"
+msgid_plural "and %zu more, listed in the tool options"
+msgstr[0] "i jeszcze %zu, lista w opcjach narzędzia"
+msgstr[1] "i jeszcze %zu, lista w opcjach narzędzia"
+msgstr[2] "i jeszcze %zu, lista w opcjach narzędzia"
+
+msgid "Laid %.0f m (%zu track) · Ctrl+Z undoes"
+msgid_plural "Laid %.0f m (%zu tracks) · Ctrl+Z undoes"
+msgstr[0] "Ułożono %.0f m (%zu tor) · Ctrl+Z cofa"
+msgstr[1] "Ułożono %.0f m (%zu tory) · Ctrl+Z cofa"
+msgstr[2] "Ułożono %.0f m (%zu torów) · Ctrl+Z cofa"
+
+msgid "Length %.0f m · %zu curve"
+msgid_plural "Length %.0f m · %zu curves"
+msgstr[0] "Długość %.0f m · %zu łuk"
+msgstr[1] "Długość %.0f m · %zu łuki"
+msgstr[2] "Długość %.0f m · %zu łuków"
+
+msgid "%zu curve below the norms for %.0f km/h"
+msgid_plural "%zu curves below the norms for %.0f km/h"
+msgstr[0] "%zu łuk poniżej norm dla %.0f km/h"
+msgstr[1] "%zu łuki poniżej norm dla %.0f km/h"
+msgstr[2] "%zu łuków poniżej norm dla %.0f km/h"
+
+msgid "%s: line %s, %zu track"
+msgid_plural "%s: line %s, %zu tracks"
+msgstr[0] "%s: linia %s, %zu tor"
+msgstr[1] "%s: linia %s, %zu tory"
+msgstr[2] "%s: linia %s, %zu torów"
+
+msgid "Line %s of the model, %.0f m, %zu curve"
+msgid_plural "Line %s of the model, %.0f m, %zu curves"
+msgstr[0] "Linia %s modelu, %.0f m, %zu łuk"
+msgstr[1] "Linia %s modelu, %.0f m, %zu łuki"
+msgstr[2] "Linia %s modelu, %.0f m, %zu łuków"
+
+msgid "The norms: %zu note"
+msgid_plural "The norms: %zu notes"
+msgstr[0] "Normy: %zu uwaga"
+msgstr[1] "Normy: %zu uwagi"
+msgstr[2] "Normy: %zu uwag"
+
+msgid "Track used by %zu scenario"
+msgid_plural "Track used by %zu scenarios"
+msgstr[0] "Tor używany przez %zu scenariusz"
+msgstr[1] "Tor używany przez %zu scenariusze"
+msgstr[2] "Tor używany przez %zu scenariuszy"
+
+msgid "Photo: the download area grown by %zu tile at its edge, %zu in all"
+msgid_plural "Photo: the download area grown by %zu tiles at its edge, %zu in all"
+msgstr[0] "Zdjęcie: obszar pobierania powiększony przy krawędzi o %zu kafel, razem %zu"
+msgstr[1] "Zdjęcie: obszar pobierania powiększony przy krawędzi o %zu kafle, razem %zu"
+msgstr[2] "Zdjęcie: obszar pobierania powiększony przy krawędzi o %zu kafli, razem %zu"
+
+msgid "Photos: %zu tile not downloaded"
+msgid_plural "Photos: %zu tiles not downloaded"
+msgstr[0] "Zdjęcia: %zu kafla nie pobrano"
+msgstr[1] "Zdjęcia: %zu kafli nie pobrano"
+msgstr[2] "Zdjęcia: %zu kafli nie pobrano"
+
+msgid "%s again drops the point not laid, Enter lays it"
+msgid_plural "%s again drops the %zu points not laid, Enter lays them"
+msgstr[0] "%s jeszcze raz porzuca nieułożony punkt, Enter go układa"
+msgstr[1] "%s jeszcze raz porzuca %zu nieułożone punkty, Enter je układa"
+msgstr[2] "%s jeszcze raz porzuca %zu nieułożonych punktów, Enter je układa"
+
+msgid "Level crossing: the surface at the rail heads, %d track"
+msgid_plural "Level crossing: the surface at the rail heads, %d tracks"
+msgstr[0] "Przejazd: nawierzchnia na wysokości główek, %d tor"
+msgstr[1] "Przejazd: nawierzchnia na wysokości główek, %d tory"
+msgstr[2] "Przejazd: nawierzchnia na wysokości główek, %d torów"
+
+msgid ", %d crossing panel on top"
+msgid_plural ", %d crossing panels on top"
+msgstr[0] ", na wierzchu %d płyta przejazdowa"
+msgstr[1] ", na wierzchu %d płyty przejazdowe"
+msgstr[2] ", na wierzchu %d płyt przejazdowych"
+
+msgid "The cant of the curve lowered to %.0f mm over %d track, the speed limited to %.0f km/h; Ctrl+Z takes it back"
+msgid_plural "The cant of the curve lowered to %.0f mm over %d tracks, the speed limited to %.0f km/h; Ctrl+Z takes it back"
+msgstr[0] "Przechyłka łuku zmniejszona do %.0f mm na %d torze, prędkość ograniczona do %.0f km/h; Ctrl+Z cofa"
+msgstr[1] "Przechyłka łuku zmniejszona do %.0f mm na %d torach, prędkość ograniczona do %.0f km/h; Ctrl+Z cofa"
+msgstr[2] "Przechyłka łuku zmniejszona do %.0f mm na %d torach, prędkość ograniczona do %.0f km/h; Ctrl+Z cofa"
+
+msgid "The cant of the curve lowered to %.0f mm over %d track; Ctrl+Z takes it back"
+msgid_plural "The cant of the curve lowered to %.0f mm over %d tracks; Ctrl+Z takes it back"
+msgstr[0] "Przechyłka łuku zmniejszona do %.0f mm na %d torze; Ctrl+Z cofa"
+msgstr[1] "Przechyłka łuku zmniejszona do %.0f mm na %d torach; Ctrl+Z cofa"
+msgstr[2] "Przechyłka łuku zmniejszona do %.0f mm na %d torach; Ctrl+Z cofa"
+
+msgid "%zu crossing panel bent along the tracks: inner %s, outer %s; Ctrl+Z takes them back"
+msgid_plural "%zu crossing panels bent along the tracks: inner %s, outer %s; Ctrl+Z takes them back"
+msgstr[0] "%zu płyta przejazdowa gięta wzdłuż torów: wewnętrzna %s, zewnętrzna %s; Ctrl+Z cofa"
+msgstr[1] "%zu płyty przejazdowe gięte wzdłuż torów: wewnętrzne %s, zewnętrzne %s; Ctrl+Z cofa"
+msgstr[2] "%zu płyt przejazdowych giętych wzdłuż torów: wewnętrzne %s, zewnętrzne %s; Ctrl+Z cofa"
+
+msgid "%zu row of the crossing panels CBP bent along the tracks: %s; Ctrl+Z takes them back"
+msgid_plural "%zu rows of the crossing panels CBP bent along the tracks: %s; Ctrl+Z takes them back"
+msgstr[0] "%zu rząd płyt przejazdowych CBP gięty wzdłuż torów: %s; Ctrl+Z cofa"
+msgstr[1] "%zu rzędy płyt przejazdowych CBP gięte wzdłuż torów: %s; Ctrl+Z cofa"
+msgstr[2] "%zu rzędów płyt przejazdowych CBP giętych wzdłuż torów: %s; Ctrl+Z cofa"
+
+msgid "In a new, empty scenery laid out on the map the real ground of the place comes by itself with the first track; the panel of the laying tells it, with the button to go without it"
+msgstr "W nowej, pustej scenerii umieszczonej na mapie prawdziwy teren wczytuje się sam przy pierwszym torze; panel układania o tym mówi i ma przycisk, żeby go pominąć"
+
+msgid "Editing on the model: %zu lines, kept in the file of the tracks"
+msgstr "Edycja na modelu: %zu linii, zapisanych w pliku z torami"
+
+msgid "Editing on the model works on sceneries in the binary format only. This one is text: its tracks are edited the old way"
+msgstr "Edycja na modelu działa tylko na sceneriach w formacie binarnym. Ta jest tekstowa: jej tory edytuje się po staremu"
+
+msgid "the bends of straights"
+msgstr "załamania prostych"
+
+msgid "trace the track on the photo"
+msgstr "rysowanie toru po zdjęciu"
+
+msgid "a single curve through the points"
+msgstr "jeden łuk przez punkty"
+
+msgid "a point along the middle of the track"
+msgstr "punkt na osi toru"
+
+msgid "The plan of the line laid: LMB on a straight drags its ends or the middle, on a curve its vertex and radius"
+msgstr "Plan ułożonej linii: LPM na prostej przeciąga jej końce albo środek, na łuku jego wierzchołek i promień"
+
+msgid "the road can't be changed: "
+msgstr "nie da się zmienić drogi: "
+
+msgid "Drive and timbers##switchequipment"
+msgstr "Napęd i podrozjazdnice##switchequipment"
+
+msgid "Timbers##switchequipment"
+msgstr "Podrozjazdnice##switchequipment"
+
+msgid "The drives which throw the switches, each by its switch, and the model of the timbers under them"
+msgstr "Napędy przestawiające zwrotnice, każdy przy swojej, i model podrozjazdnic pod nimi"
+
+msgid "Drives of all##switchequipment"
+msgstr "Wszystkie napędy##switchequipment"
+
+msgid "Puts this drive by every switch of the set, in place of the ones standing there, in one step of the undo"
+msgstr "Stawia ten napęd przy każdej zwrotnicy zestawu w miejsce obecnych, w jednym kroku cofania"
+
+msgid "Lights the switch up in the view, a click selects it"
+msgstr "Podświetla zwrotnicę w widoku, kliknięcie ją zaznacza"
+
+msgid "Timbers##switchequipmentfield"
+msgstr "Podrozjazdnice##switchequipmentfield"
+
+msgid "The model of the timbers under the whole switch, slip or crossing. The tracks behind it with sleeper models of their own go on with its timbers where their sleepers would meet"
+msgstr "Model podrozjazdnic pod całym rozjazdem lub skrzyżowaniem. Tory za nim, które mają własny model podkładów, leżą na tych samych podrozjazdnicach tam, gdzie ich podkłady by się nałożyły"
+
+msgid "different"
+msgstr "różne"
+
+msgid "Drive set at %d switch"
+msgid_plural "Drive set at %d switches"
+msgstr[0] "Napęd ustawiony przy %d zwrotnicy"
+msgstr[1] "Napęd ustawiony przy %d zwrotnicach"
+msgstr[2] "Napęd ustawiony przy %d zwrotnicach"
+
+msgid "none, only the ballast"
+msgstr "brak, tylko podsypka"
+
+msgid "none, choose..."
+msgstr "brak, wybierz..."
+
+msgid "Puts the drive picked by the switch"
+msgstr "Stawia wybrany napęd przy zwrotnicy"
+
+msgid "No timber models in the game data"
+msgstr "W danych gry nie ma modeli podrozjazdnic"
+
+msgid "the end of the measure"
+msgstr "koniec pomiaru"
+
+msgid "the start of the measure"
+msgstr "początek pomiaru"
+
+msgid "stop measuring"
+msgstr "kończy pomiar"
+
+msgid "The bridge of a turntable: its tool changes it and leads the tracks out of it"
+msgstr "Pomost obrotnicy: zmienisz go i wyprowadzisz z niego tory narzędziem Obrotnica"
+
+msgid "Edit the turntable"
+msgstr "Edytuj obrotnicę"
+
+msgid "Norms check"
+msgstr "Kontrola norm"
+
+msgid "The tracks laid before stay as they are"
+msgstr "Tory ułożone wcześniej zostają bez zmian"
+
+msgid "slow trains"
+msgstr "pociągi wolne"
+
+msgid "The whole scenery; for its line alone, select a track"
+msgstr "Cała sceneria; żeby sprawdzić samą linię, zaznacz jej tor"
+
+msgid "The signals stand at the joints of the track circuits"
+msgstr "Semafory stają przy złączach izolowanych obwodów torowych"
+
+msgid "Place##signal"
+msgstr "Rodzaj semafora##signal"
+
+msgid "not given"
+msgstr "nie podano"
+
+msgid "An entry signal or an exit one: the substitute signal Sz holds to the next signal from an entry one, to the end of the switches from an exit one"
+msgstr "Semafor wjazdowy albo wyjazdowy: od wjazdowego sygnał zastępczy Sz obowiązuje do następnego semafora, od wyjazdowego do końca rozjazdów"
+
+msgid "entry signal"
+msgstr "wjazdowy"
+
+msgid "exit signal"
+msgstr "wyjazdowy"
+
 # the strips of grass and textures along the lines (GeoTools, Green strips)
 
 msgid "Green strips"
@@ -37018,6 +38288,9 @@ msgstr "Otwórz nową scenerię"
 msgid "{} statements of \"{}\" can't be looked into and are taken over as they are: check them after the merge"
 msgstr "{} wpisów scenerii \"{}\" nie da się odczytać i przechodzą bez zmian: sprawdź je po scaleniu"
 
+msgid "the tracks of \"{}\" go into the new scenery without their model: there they are edited one by one, not by their lines"
+msgstr "tory scenerii \"{}\" przechodzą do nowej scenerii bez swojego modelu: edytuje się je tam pojedynczo, a nie liniami"
+
 msgid "there is a scenery of this name already"
 msgstr "jest już sceneria o tej nazwie, wpisz inną"
 
@@ -37364,3 +38637,6 @@ msgstr "Otwiera GeoToolsy z Danymi zewnętrznymi; w kroku 1 wskaż, gdzie leży 
 
 msgid "Once there are tracks, Terrain has what to do with them: Tracks onto the terrain puts the tracks not fitted yet onto the real ground; Terrain under the tracks brings the ground up or down to them; The terrain of the model only loads the ground along them and leaves the tracks alone"
 msgstr "Gdy są już tory, w dziale Teren wybierasz, co z nimi zrobić: Tory na teren kładzie na prawdziwy teren tory jeszcze niedopasowane; Teren pod tory podnosi albo obniża teren do torów; Sam teren z NMT wczytuje teren wzdłuż torów i ich nie rusza"
+
+msgid "Imagery: GUGiK, geoportal.gov.pl"
+msgstr "Zdjęcia: GUGiK, geoportal.gov.pl"

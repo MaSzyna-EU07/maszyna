@@ -1961,13 +1961,17 @@ write_package( deserializer_state &Loading, world_source::package &Package, worl
         WriteLog( "World source: no package for the includes of " + Package.file + ", which is outside the folder of the sceneries" );
         return;
     }
-    if( world_source::package existing; true == Global.world_binary_standalone && true == world_source::read_header( FileOnDiskToWrite( folder ), existing ) && true == world_source::Standalone( existing ) ) {
+    world_source::package existing;
+    auto const before { world_source::read_header( FileOnDiskToWrite( folder ), existing ) };
+    if( true == Global.world_binary_standalone && true == before && true == world_source::Standalone( existing ) ) {
         // the package is the source of its map (stage E3), and a load without the files of the map can't make it anew
         WriteLog( std::format( R"(World source: "{}" is the source of its map, whose files aren't there; it isn't made anew)", folder ) );
         return;
     }
     // in the binary form where the package is to stand for its map with the files of the map gone (stage E3), in the text one otherwise
-    Package.binary = Global.world_binary_standalone;
+    // the model of its tracks, which only the editor makes, stays with it, and only the binary form holds one
+    if( true == before ) { Package.model = std::move( existing.model ); }
+    Package.binary = Global.world_binary_standalone || false == Package.model.empty();
     world_source::write_counts written;
     if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), Package, &written ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
@@ -3305,6 +3309,27 @@ state_serializer::update_regions( double const Deltatime ) {
         load_regions( missing );
     }
     release_regions();
+}
+
+void
+state_serializer::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    if( m_regions.state == nullptr ) {
+        return;
+    }
+    m_regions.sinceCameraCheck += RealTime;
+    if( m_regions.sinceCameraCheck < 1.0 ) {
+        return;
+    }
+    m_regions.sinceCameraCheck = 0.0;
+    auto const around { world_logic_cache::with_bound_regions( m_regions.state->replaytable, RegionsAround( Camera ) ) };
+    if( auto const waiting { waiting_among( around ) }; false == waiting.empty() ) {
+        load_regions( waiting );
+    }
+    auto const now { Timer::GetTime() };
+    for( auto const region : around ) {
+        m_regionseen[ region ] = now;
+    }
 }
 
 namespace {

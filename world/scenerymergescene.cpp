@@ -829,6 +829,7 @@ std::string Scene::readPackage(std::string const &folder) {
 	if (auto failure{readRuns(folder, file, runs)}; false == failure.empty())
 		return failure;
 	categories.insert(file.header.categories.begin(), file.header.categories.end());
+	trackModel = trackModel || false == file.header.model.empty();
 	std::string const *last{nullptr};
 	for (auto const &[index, run] : runs) {
 		if (last == nullptr || *last != run.layer) {
@@ -903,6 +904,7 @@ std::string Scene::Read(std::string const &folder, std::string const &scenarioNa
 		return std::format(R"(the stored scenario of "{}" can't be read)", scenarioName);
 	if (auto failure{world_source::StoredScenarioRuns(path, runs)}; false == failure.empty())
 		return failure;
+	trackModel = false == world_source::StoredModel(path).empty();
 	auto const text{world_source::LfLineEnds(bytes)};
 	for (auto &run : runs)
 		run.standsFor = world_source::LfLineEnds(run.standsFor);
@@ -1181,6 +1183,7 @@ void Scene::Place(Placement const &placement, Scene &result) const {
 	result.stored = stored;
 	result.templates = templates;
 	result.categories = categories;
+	result.trackModel = trackModel;
 	if (placement.turn == 0.0) {
 		result.items = items;
 		result.lines = lines;
