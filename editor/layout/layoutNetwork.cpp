@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <memory>
+#include <utility>
 
 namespace layout
 {
@@ -91,55 +93,154 @@ bool derive(network const &Network, node &Node)
 	return before != std::make_pair(Node.curvature, Node.cant);
 }
 
-// the turnout derives what it takes from the line under it again and lays its tracks, the nodes of its own where they end now; the lines
-// going on from those nodes laid again
-void settle_turnout(transaction &Change, turnout_id const Id, std::set<node_id> &Nodes, std::set<line_id> &Next)
+// the lines touched by a change laid again and what depends on them with them. The nodes touched take the values of their ends too, the
+// lines going on from them laid again where those changed; a few rounds settle it, each line going on from a curve depending on one node at
+// each end, a track a turnout lays on the start and the main track of its turnout
+class settling
 {
-	auto const *existing{Change.view().find(Id)};
-	if (existing == nullptr)
-		return;
-	auto updated{*existing};
-	derive_turnout(Change.view(), updated);
-	if (updated != *existing)
-		Change.change(Id) = updated;
-	auto const type{turnout_type_of(updated.type)};
-	if (false == type.has_value())
-		return;
-	auto const laid{lay_tracks(Change.view(), updated, *type)};
-	for (auto const &track : laid.tracks)
+  public:
+	explicit settling(transaction &Change) : m_change{Change}, m_nodes{Change.touched_nodes()}
 	{
-		auto const *line{Change.view().find(track.line)};
-		if (line == nullptr)
-			continue;
-		if (track.solved != line->solved)
-			Change.change(track.line).solved = track.solved;
-		if (false == track.solved.valid())
-			continue;
-		for (auto const at_end : {false, true})
+		for (auto const id : Change.touched_lines())
+			if (Change.view().find(id) != nullptr)
+				m_lines.insert(id);
+		for (auto const id : Change.touched_turnouts())
+			if (Change.view().find(id) != nullptr)
+				m_turnouts.insert(id);
+	}
+
+	void run()
+	{
+		int round{0};
+		while (round < 8 && false == settled())
 		{
-			if (false == (at_end ? track.sets_end : track.sets_start))
-				continue;
-			auto const id{at_end ? track.end : track.start};
-			auto const &values{at_end ? track.solved.end : track.solved.start};
-			auto const *at{Change.view().find(id)};
-			if (at == nullptr)
-				continue;
-			auto moved{*at};
-			moved.position = values.position;
-			moved.heading = values.heading;
-			moved.curvature = values.curvature;
-			moved.cant = values.cant;
-			moved.grade = values.grade;
-			if (moved == *at)
-				continue;
-			Change.change(id) = moved;
-			Nodes.insert(id);
-			for (auto const &end : moved.ends)
-				if (end.line != track.line)
-					Next.insert(end.line);
+			lay_lines();
+			lay_turnouts();
+			derive_nodes();
+			m_lines = std::exchange(m_next, {});
+			++round;
 		}
 	}
-}
+
+  private:
+	transaction &m_change;
+	std::set<line_id> m_lines; // to lay in this round
+	std::set<line_id> m_next; // and in the next one
+	std::set<node_id> m_nodes; // to derive in this round
+	std::set<turnout_id> m_turnouts; // to lay in this round
+
+	bool settled() const { return m_lines.empty() && m_nodes.empty() && m_turnouts.empty(); }
+
+	// a track of a turnout is laid by the turnout
+	void lay_lines()
+	{
+		auto const &view{m_change.view()};
+		for (auto const id : m_lines)
+		{
+			if (laid_by_turnout(view, id))
+			{
+				m_turnouts.insert(owner_of(view, id)->id);
+				continue;
+			}
+			auto &laid{m_change.change(id)};
+			laid.solved = solve(laid.shape, view.condition(laid, line_end::start), view.condition(laid, line_end::end));
+			m_nodes.insert(laid.start);
+			m_nodes.insert(laid.end);
+		}
+	}
+
+	// the turnouts whose main track or start changed lay their tracks, the nodes of their own where they end now, and the lines going on
+	// from there laid again
+	void lay_turnouts()
+	{
+		for (auto const &[id, each] : m_change.view().turnouts())
+			if (m_lines.contains(each.main) || m_lines.contains(each.main2) || m_nodes.contains(each.start) || m_nodes.contains(each.second))
+				m_turnouts.insert(id);
+		for (auto const id : m_turnouts)
+			lay_turnout(id);
+		m_turnouts.clear();
+	}
+
+	// the turnout derives what it takes from the line under it again and lays its tracks
+	void lay_turnout(turnout_id const Id)
+	{
+		auto const *existing{m_change.view().find(Id)};
+		if (existing == nullptr)
+			return;
+		auto updated{*existing};
+		derive_turnout(m_change.view(), updated);
+		if (updated != *existing)
+			m_change.change(Id) = updated;
+		auto const type{turnout_type_of(updated.type)};
+		if (false == type.has_value())
+			return;
+		auto const laid{lay_tracks(m_change.view(), updated, *type)};
+		for (auto const &track : laid.tracks)
+			take_track(track);
+	}
+
+	// the track as the turnout laid it, the nodes of the turnout's own at its ends
+	void take_track(laid_track const &Track)
+	{
+		auto const *line{m_change.view().find(Track.line)};
+		if (line == nullptr)
+			return;
+		if (Track.solved != line->solved)
+			m_change.change(Track.line).solved = Track.solved;
+		if (false == Track.solved.valid())
+			return;
+		if (Track.sets_start)
+			move_node(Track.start, Track.solved.start, Track.line);
+		if (Track.sets_end)
+			move_node(Track.end, Track.solved.end, Track.line);
+	}
+
+	// the node put where the track ends now, the other lines meeting at it laid again
+	void move_node(node_id const Id, end_values const &Values, line_id const Track)
+	{
+		auto const *at{m_change.view().find(Id)};
+		if (at == nullptr)
+			return;
+		auto moved{*at};
+		moved.position = Values.position;
+		moved.heading = Values.heading;
+		moved.curvature = Values.curvature;
+		moved.cant = Values.cant;
+		moved.grade = Values.grade;
+		if (moved == *at)
+			return;
+		m_change.change(Id) = moved;
+		m_nodes.insert(Id);
+		for (auto const &end : moved.ends)
+			if (end.line != Track)
+				m_next.insert(end.line);
+	}
+
+	// the lines going on from the nodes whose curvature or cant changed are laid in the next round
+	void derive_nodes()
+	{
+		for (auto const id : m_nodes)
+		{
+			auto const *existing{m_change.view().find(id)};
+			if (existing == nullptr)
+				continue;
+			auto updated{*existing};
+			auto const curved{derive(m_change.view(), updated)};
+			if (updated != *existing)
+				m_change.change(id) = updated;
+			if (curved)
+				lay_next(updated);
+		}
+		m_nodes.clear();
+	}
+
+	void lay_next(node const &Node)
+	{
+		for (auto const &end : Node.ends)
+			if (auto const *owner{m_change.view().find(end.line)}; owner != nullptr && owner->continues(end.end))
+				m_next.insert(end.line);
+	}
+};
 
 norms::element reversed(norms::element Element, double const Length)
 {
@@ -168,27 +269,153 @@ bool runs_on(norms::element const &A, norms::element const &B)
 
 char const *parameter_name(norms::parameter const What)
 {
+	using enum norms::parameter;
 	switch (What)
 	{
-	case norms::parameter::cant_deficiency: return "cant deficiency";
-	case norms::parameter::cant_excess: return "cant excess";
-	case norms::parameter::deficiency_jump: return "step of the cant deficiency";
-	case norms::parameter::cant_gradient: return "cant ramp";
-	case norms::parameter::cant_rate: return "rate of the cant change";
-	case norms::parameter::deficiency_rate: return "rate of the cant deficiency change";
-	case norms::parameter::element_length: return "element length";
-	case norms::parameter::transition_length: return "transition length";
-	case norms::parameter::transition_shift: return "transition shift";
-	case norms::parameter::radius: return "radius";
-	case norms::parameter::cant: return "cant";
-	case norms::parameter::cant_min: return "least cant";
-	case norms::parameter::vertical_radius: return "vertical radius";
-	case norms::parameter::grade: return "grade";
-	case norms::parameter::intermediate_length: return "element between steps";
-	case norms::parameter::profile_boundary: return "arc across a profile boundary";
-	case norms::parameter::switch_straight: return "element between turnouts";
+	case cant_deficiency: return "cant deficiency";
+	case cant_excess: return "cant excess";
+	case deficiency_jump: return "step of the cant deficiency";
+	case cant_gradient: return "cant ramp";
+	case cant_rate: return "rate of the cant change";
+	case deficiency_rate: return "rate of the cant deficiency change";
+	case element_length: return "element length";
+	case transition_length: return "transition length";
+	case transition_shift: return "transition shift";
+	case radius: return "radius";
+	case cant: return "cant";
+	case cant_min: return "least cant";
+	case vertical_radius: return "vertical radius";
+	case grade: return "grade";
+	case intermediate_length: return "element between steps";
+	case profile_boundary: return "arc across a profile boundary";
+	case switch_straight: return "element between turnouts";
 	default: return "value";
 	}
+}
+
+// the other end at the node, where it holds two; at the start of a turnout the line it starts from runs on into its main track, its
+// diverging track into none. Not into a line of another profile of its own
+end_ref const *across(network const &Network, node_id const At, line_id const From, line_end const End)
+{
+	auto const *at{Network.find(At)};
+	if (at == nullptr || branch_end(Network, {From, End, 1}))
+		return nullptr;
+	end_ref const *from{nullptr};
+	std::vector<end_ref const *> others;
+	for (auto const &end : at->ends)
+		if (end.line == From && end.end == End)
+			from = &end;
+		else if (false == branch_end(Network, end))
+			others.push_back(&end);
+	if (from == nullptr || others.size() != 1 || others.front()->side() == from->side())
+		return nullptr;
+	if (auto const *next{Network.find(others.front()->line)}; next == nullptr || next->profile != Network.find(From)->profile)
+		return nullptr;
+	return others.front();
+}
+
+// the line running on beyond the end of the chain (Ahead) or behind its start, none where nothing does or the chain closes there
+std::optional<chain_part> next_part(network const &Network, std::vector<chain_part> const &Chain, bool const Ahead)
+{
+	auto const &last{Ahead ? Chain.back() : Chain.front()};
+	auto const *owner{Network.find(last.line)};
+	if (owner == nullptr)
+		return std::nullopt;
+	auto const leaving{last.forward == Ahead ? line_end::end : line_end::start};
+	auto const *other{across(Network, owner->node_at(leaving), last.line, leaving)};
+	if (other == nullptr || std::ranges::any_of(Chain, [other](chain_part const &Part) { return Part.line == other->line; }))
+		return std::nullopt;
+	return chain_part{other->line, other->end == (Ahead ? line_end::start : line_end::end)};
+}
+
+// what a turnout makes of its track: a connection of tracks, its frog, bent or not, its own speed; the tracks crossing at a slip or a
+// crossing over its crossings (the slip curves its diverging tracks)
+void mark_track(turnout const &Turnout, line_id const Track, std::vector<norms::element> &Elements)
+{
+	auto const diverging{Turnout.diverging == Track || Turnout.diverging2 == Track};
+	auto const crossing{Turnout.crossing != line_id::none && false == diverging};
+	auto const features{norms::feature::switch_track | (Turnout.movable ? norms::feature::movable_frog : 0u) | (Turnout.bent() ? norms::feature::curved_switch : 0u) |
+	                    (diverging ? norms::feature::diverging : 0u) | (crossing ? norms::feature::crossing : 0u)};
+	auto const speed{diverging ? Turnout.speed_diverging : Turnout.speed_main};
+	for (auto &element : Elements)
+	{
+		element.features |= features;
+		if (speed > 0.0)
+			element.speed = std::min(element.speed > 0.0 ? element.speed : speed, speed);
+	}
+}
+
+// the line run the other way
+void turn_round(norms::line &Line, double const Length)
+{
+	for (auto &element : Line.elements)
+		element = reversed(element, Length);
+	std::ranges::reverse(Line.elements);
+	for (auto &point : Line.cant)
+		point = {Length - point.chainage, -point.cant};
+	std::ranges::reverse(Line.cant);
+	for (auto &grade : Line.grades)
+		grade = {Length - (grade.start + grade.length), grade.length, -grade.grade_end, -grade.grade_start};
+	std::ranges::reverse(Line.grades);
+}
+
+// a line of the chain described on its own, as the chain runs it
+norms::line describe_part(network const &Network, line const &Line, bool const Forward)
+{
+	auto result{described(Line.solved, Line.category)};
+	// a line of a connection of the tracks, the track between the turnouts of a crossover, is judged as their tracks are
+	if ((Line.category.features & norms::feature::switch_track) != 0u)
+		for (auto &element : result.elements)
+			element.features |= norms::feature::switch_track;
+	if (auto const *switched{owner_of(Network, Line.id)})
+		mark_track(*switched, Line.id, result.elements);
+	if (false == Forward)
+		turn_round(result, Line.solved.length);
+	return result;
+}
+
+// the part put at the end of the line, from the offset on: an element running on alike made longer, a cant told twice told once
+void append(norms::line &Line, norms::line const &Part, double const Offset)
+{
+	for (auto element : Part.elements)
+	{
+		element.start += Offset;
+		if (Line.elements.empty() || false == runs_on(Line.elements.back(), element))
+		{
+			Line.elements.push_back(element);
+			continue;
+		}
+		auto &last{Line.elements.back()};
+		last.length = element.end() - last.start;
+		last.curvature_end = element.curvature_end;
+		last.to = element.to;
+	}
+	for (auto point : Part.cant)
+	{
+		point.chainage += Offset;
+		if (Line.cant.empty() || std::abs(Line.cant.back().chainage - point.chainage) >= 1e-9 || std::abs(Line.cant.back().cant - point.cant) >= 1e-9)
+			Line.cant.push_back(point);
+	}
+	for (auto grade : Part.grades)
+	{
+		grade.start += Offset;
+		Line.grades.push_back(grade);
+	}
+}
+
+// the ends of the chain are open, and so is an element cut by a turnout: its length isn't its own
+void open_ends(std::vector<norms::element> &Elements)
+{
+	if (Elements.empty())
+		return;
+	Elements.front().open_start = true;
+	Elements.back().open_end = true;
+	for (std::size_t i = 1; i < Elements.size(); ++i)
+		if ((Elements[i - 1].features & norms::feature::switch_track) != (Elements[i].features & norms::feature::switch_track))
+		{
+			Elements[i - 1].open_end = true;
+			Elements[i].open_start = true;
+		}
 }
 
 } // namespace
@@ -220,7 +447,7 @@ end_ref const *network::end_of(line_id const Line, line_end const End) const
 	if (at == nullptr)
 		return nullptr;
 	auto const found{std::ranges::find_if(at->ends, [&](end_ref const &Ref) { return Ref.line == Line && Ref.end == End; })};
-	return found != at->ends.end() ? &*found : nullptr;
+	return found != at->ends.end() ? std::to_address(found) : nullptr;
 }
 
 end_condition network::condition(line const &Line, line_end const End) const
@@ -241,8 +468,7 @@ end_condition network::condition(line const &Line, line_end const End) const
 
 line &transaction::change(line_id const Id)
 {
-	auto &kept{m_before.lines};
-	if (false == kept.contains(Id))
+	if (auto &kept{m_before.lines}; false == kept.contains(Id))
 	{
 		auto const found{m_network.m_lines.find(Id)};
 		kept[Id] = found != m_network.m_lines.end() ? std::optional<line>{found->second} : std::nullopt;
@@ -252,8 +478,7 @@ line &transaction::change(line_id const Id)
 
 node &transaction::change(node_id const Id)
 {
-	auto &kept{m_before.nodes};
-	if (false == kept.contains(Id))
+	if (auto &kept{m_before.nodes}; false == kept.contains(Id))
 	{
 		auto const found{m_network.m_nodes.find(Id)};
 		kept[Id] = found != m_network.m_nodes.end() ? std::optional<node>{found->second} : std::nullopt;
@@ -263,8 +488,7 @@ node &transaction::change(node_id const Id)
 
 turnout &transaction::change(turnout_id const Id)
 {
-	auto &kept{m_before.turnouts};
-	if (false == kept.contains(Id))
+	if (auto &kept{m_before.turnouts}; false == kept.contains(Id))
 	{
 		auto const found{m_network.m_turnouts.find(Id)};
 		kept[Id] = found != m_network.m_turnouts.end() ? std::optional<turnout>{found->second} : std::nullopt;
@@ -277,7 +501,9 @@ line &transaction::add(line Line)
 	auto const id{Line.id};
 	if (false == m_before.lines.contains(id))
 		m_before.lines[id] = m_network.find(id) != nullptr ? std::optional<line>{*m_network.find(id)} : std::nullopt;
-	return m_network.m_lines[id] = std::move(Line);
+	auto &added{m_network.m_lines[id]};
+	added = std::move(Line);
+	return added;
 }
 
 node &transaction::add(node Node)
@@ -285,7 +511,9 @@ node &transaction::add(node Node)
 	auto const id{Node.id};
 	if (false == m_before.nodes.contains(id))
 		m_before.nodes[id] = m_network.find(id) != nullptr ? std::optional<node>{*m_network.find(id)} : std::nullopt;
-	return m_network.m_nodes[id] = std::move(Node);
+	auto &added{m_network.m_nodes[id]};
+	added = std::move(Node);
+	return added;
 }
 
 turnout &transaction::add(turnout Turnout)
@@ -293,7 +521,9 @@ turnout &transaction::add(turnout Turnout)
 	auto const id{Turnout.id};
 	if (false == m_before.turnouts.contains(id))
 		m_before.turnouts[id] = m_network.find(id) != nullptr ? std::optional<turnout>{*m_network.find(id)} : std::nullopt;
-	return m_network.m_turnouts[id] = std::move(Turnout);
+	auto &added{m_network.m_turnouts[id]};
+	added = std::move(Turnout);
+	return added;
 }
 
 void transaction::erase(line_id const Id)
@@ -406,116 +636,19 @@ bool branch_end(network const &Network, end_ref const &End)
 
 void settle(transaction &Change)
 {
-	std::set<line_id> pending;
-	for (auto const id : Change.touched_lines())
-		if (Change.view().find(id) != nullptr)
-			pending.insert(id);
-	std::set<turnout_id> turnouts;
-	for (auto const id : Change.touched_turnouts())
-		if (Change.view().find(id) != nullptr)
-			turnouts.insert(id);
-	// the nodes touched take the values of their ends too, the lines going on from them laid again where those changed; a few rounds
-	// settle it, each line going on from a curve depending on one node at each end, a track a turnout lays on the start and the main track
-	// of its turnout
-	std::set<node_id> nodes{Change.touched_nodes()};
-	for (int round = 0; round < 8 && (false == pending.empty() || false == nodes.empty() || false == turnouts.empty()); ++round)
-	{
-		std::set<line_id> next;
-		for (auto const id : pending)
-		{
-			if (laid_by_turnout(Change.view(), id))
-			{
-				turnouts.insert(owner_of(Change.view(), id)->id);
-				continue;
-			}
-			auto &laid{Change.change(id)};
-			auto const &view{Change.view()};
-			laid.solved = solve(laid.shape, view.condition(laid, line_end::start), view.condition(laid, line_end::end));
-			nodes.insert(laid.start);
-			nodes.insert(laid.end);
-		}
-		// the turnouts whose main track or start changed lay their tracks, the nodes of their own where they end now, and the lines going on
-		// from there laid again
-		for (auto const &[id, each] : Change.view().turnouts())
-			if (pending.contains(each.main) || pending.contains(each.main2) || nodes.contains(each.start) || nodes.contains(each.second))
-				turnouts.insert(id);
-		for (auto const id : turnouts)
-			settle_turnout(Change, id, nodes, next);
-		turnouts.clear();
-		for (auto const id : nodes)
-		{
-			auto const *existing{Change.view().find(id)};
-			if (existing == nullptr)
-				continue;
-			auto updated{*existing};
-			auto const curved{derive(Change.view(), updated)};
-			if (updated != *existing)
-				Change.change(id) = updated;
-			if (false == curved)
-				continue;
-			for (auto const &end : updated.ends)
-				if (auto const *owner{Change.view().find(end.line)}; owner != nullptr && owner->continues(end.end))
-					next.insert(end.line);
-		}
-		nodes.clear();
-		pending = std::move(next);
-	}
+	settling{Change}.run();
 }
 
 std::vector<chain_part> chain_of(network const &Network, line_id const Line)
 {
 	std::vector<chain_part> result;
-	auto const *first{Network.find(Line)};
-	if (first == nullptr)
+	if (Network.find(Line) == nullptr)
 		return result;
-	result.push_back({Line, true});
-	auto const contains = [&](line_id const Id) { return std::ranges::any_of(result, [&](chain_part const &Part) { return Part.line == Id; }); };
-	// the other end at the node, where it holds two; at the start of a turnout the line it starts from runs on into its main track, its
-	// diverging track into none. Not into a line of another profile of its own
-	auto const across = [&](node_id const At, line_id const From, line_end const End) -> end_ref const * {
-		auto const *at{Network.find(At)};
-		if (at == nullptr || branch_end(Network, {From, End, 1}))
-			return nullptr;
-		end_ref const *from{nullptr};
-		std::vector<end_ref const *> others;
-		for (auto const &end : at->ends)
-			if (end.line == From && end.end == End)
-				from = &end;
-			else if (false == branch_end(Network, end))
-				others.push_back(&end);
-		if (from == nullptr || others.size() != 1 || others.front()->side() == from->side())
-			return nullptr;
-		auto const *next{Network.find(others.front()->line)};
-		if (next == nullptr || next->profile != Network.find(From)->profile)
-			return nullptr;
-		return others.front();
-	};
-	// on beyond the end of the last part
-	while (true)
-	{
-		auto const &last{result.back()};
-		auto const *owner{Network.find(last.line)};
-		if (owner == nullptr)
-			break;
-		auto const beyond{last.forward ? line_end::end : line_end::start};
-		auto const *other{across(owner->node_at(beyond), last.line, beyond)};
-		if (other == nullptr || contains(other->line) || Network.find(other->line) == nullptr)
-			break;
-		result.push_back({other->line, other->end == line_end::start});
-	}
-	// and back beyond the start of the first one
-	while (true)
-	{
-		auto const &head{result.front()};
-		auto const *owner{Network.find(head.line)};
-		if (owner == nullptr)
-			break;
-		auto const behind{head.forward ? line_end::start : line_end::end};
-		auto const *other{across(owner->node_at(behind), head.line, behind)};
-		if (other == nullptr || contains(other->line) || Network.find(other->line) == nullptr)
-			break;
-		result.insert(result.begin(), {other->line, other->end == line_end::end});
-	}
+	result.emplace_back(Line, true);
+	while (auto const ahead{next_part(Network, result, true)})
+		result.push_back(*ahead);
+	while (auto const behind{next_part(Network, result, false)})
+		result.insert(result.begin(), *behind);
 	return result;
 }
 
@@ -526,86 +659,14 @@ described_chain describe_chain(network const &Network, std::vector<chain_part> c
 	for (auto const &part : Chain)
 	{
 		// the chain is made of the lines of the network: one gone is a chain out of date, of which the rest is described
-		auto const *found{Network.find(part.line)};
 		result.starts.push_back(offset);
-		if (found == nullptr)
-			continue;
-		auto const &owner{*found};
-		auto own{described(owner.solved, owner.category)};
-		auto const length{owner.solved.length};
-		// a line of a connection of the tracks, the track between the turnouts of a crossover, is judged as their tracks are
-		if ((owner.category.features & norms::feature::switch_track) != 0u)
-			for (auto &element : own.elements)
-				element.features |= norms::feature::switch_track;
-		// a track of a turnout: a connection of tracks, its frog, bent or not, its own speed; the tracks crossing at a slip or a crossing
-		// over its crossings (the slip curves its diverging tracks)
-		if (auto const *switched{owner_of(Network, owner.id)})
+		if (auto const *owner{Network.find(part.line)})
 		{
-			auto const diverging{switched->diverging == owner.id || switched->diverging2 == owner.id};
-			auto const crossing{switched->crossing != line_id::none && false == diverging};
-			auto const features{norms::feature::switch_track | (switched->movable ? norms::feature::movable_frog : 0u) | (switched->bent() ? norms::feature::curved_switch : 0u) |
-			                    (diverging ? norms::feature::diverging : 0u) | (crossing ? norms::feature::crossing : 0u)};
-			auto const speed{diverging ? switched->speed_diverging : switched->speed_main};
-			for (auto &element : own.elements)
-			{
-				element.features |= features;
-				if (speed > 0.0)
-					element.speed = std::min(element.speed > 0.0 ? element.speed : speed, speed);
-			}
+			append(result.line, describe_part(Network, *owner, part.forward), offset);
+			offset += owner->solved.length;
 		}
-		if (false == part.forward)
-		{
-			for (auto &element : own.elements)
-				element = reversed(element, length);
-			std::ranges::reverse(own.elements);
-			for (auto &point : own.cant)
-				point = {length - point.chainage, -point.cant};
-			std::ranges::reverse(own.cant);
-			for (auto &grade : own.grades)
-				grade = {length - (grade.start + grade.length), grade.length, -grade.grade_end, -grade.grade_start};
-			std::ranges::reverse(own.grades);
-		}
-		for (auto element : own.elements)
-		{
-			element.start += offset;
-			auto &elements{result.line.elements};
-			if (false == elements.empty() && runs_on(elements.back(), element))
-			{
-				elements.back().length = element.end() - elements.back().start;
-				elements.back().curvature_end = element.curvature_end;
-				elements.back().to = element.to;
-				continue;
-			}
-			elements.push_back(element);
-		}
-		for (auto point : own.cant)
-		{
-			point.chainage += offset;
-			auto &cant{result.line.cant};
-			if (false == cant.empty() && std::abs(cant.back().chainage - point.chainage) < 1e-9 && std::abs(cant.back().cant - point.cant) < 1e-9)
-				continue;
-			cant.push_back(point);
-		}
-		for (auto grade : own.grades)
-		{
-			grade.start += offset;
-			result.line.grades.push_back(grade);
-		}
-		offset += length;
 	}
-	if (false == result.line.elements.empty())
-	{
-		result.line.elements.front().open_start = true;
-		result.line.elements.back().open_end = true;
-	}
-	// an element cut by a turnout: its length isn't its own
-	auto &elements{result.line.elements};
-	for (std::size_t i = 1; i < elements.size(); ++i)
-		if ((elements[i - 1].features & norms::feature::switch_track) != (elements[i].features & norms::feature::switch_track))
-		{
-			elements[i - 1].open_end = true;
-			elements[i].open_start = true;
-		}
+	open_ends(result.line.elements);
 	if (false == Chain.empty())
 		result.line.name = std::format("l{}", number(Chain.front().line));
 	return result;
@@ -617,8 +678,7 @@ bool same_finding(notice const &Old, notice const &Found)
 		return Found.turnout == Old.turnout && Found.text == Old.text;
 	if (Old.finding.what != Found.finding.what)
 		return false;
-	auto const margin{1e-6 * std::max(1.0, std::abs(Old.finding.value))};
-	if (norms::minimum(Found.finding.what) ? Found.finding.value < Old.finding.value - margin : Found.finding.value > Old.finding.value + margin)
+	if (auto const margin{1e-6 * std::max(1.0, std::abs(Old.finding.value))}; norms::minimum(Found.finding.what) ? Found.finding.value < Old.finding.value - margin : Found.finding.value > Old.finding.value + margin)
 		return false;
 	for (auto const &a : Old.along)
 		for (auto const &b : Found.along)
@@ -669,70 +729,72 @@ void check_line(network const &Network, line const &Line, verdict &Result)
 	}
 }
 
+// a track of the turnout carrying the line through the node on the side of it the end lies on (SameSide), or on the other one
+bool carried(network const &Network, node const &Node, turnout_id const Turnout, end_ref const &End, bool const SameSide)
+{
+	return std::ranges::any_of(Node.ends, [&Network, &End, Turnout, SameSide](end_ref const &Each) {
+		auto const *owner{owner_of(Network, Each.line)};
+		return owner != nullptr && owner->id == Turnout && false == branch_end(Network, Each) && (Each.side() == End.side()) == SameSide;
+	});
+}
+
+// the ends the line runs through the node by. A leg of a turnout: a branch of it (the start of a diverging track, the end of a slip curve)
+// beside a track of it which carries the line through the node, on its side of the node; one line at most on the other
+std::vector<end_ref> ends_through(network const &Network, node const &Node, verdict &Result)
+{
+	std::vector<end_ref> ends;
+	for (auto const &end : Node.ends)
+	{
+		if (auto const *switched{branch_end(Network, end) ? owner_of(Network, end.line) : nullptr}; switched == nullptr)
+			ends.push_back(end);
+		else if (carried(Network, Node, switched->id, end, true))
+			continue;
+		else if (carried(Network, Node, switched->id, end, false))
+			Result.reasons.push_back(std::format("{}: the tracks of turnout {} leave it to both sides", node_name(Node.id), number(switched->id)));
+		else
+			Result.reasons.push_back(std::format("{}: a diverging track of turnout {} meets it, no other track of it does", node_name(Node.id), number(switched->id)));
+	}
+	return ends;
+}
+
+// the line of the end ends at the node and runs on through it
+void check_end(network const &Network, node const &Node, end_ref const &End, verdict &Result)
+{
+	auto const *owner{Network.find(End.line)};
+	if (owner == nullptr || owner->node_at(End.end) != Node.id || std::abs(End.sense) != 1)
+	{
+		Result.reasons.push_back(std::format("{} holds an end of {}, which doesn't end there", node_name(Node.id), line_name(End.line)));
+		return;
+	}
+	if (false == owner->solved.valid())
+		return;
+	if (auto const &values{End.end == line_end::start ? owner->solved.start : owner->solved.end}; values.position != Node.position)
+		Result.reasons.push_back(std::format("{} doesn't end at {}", line_name(End.line), node_name(Node.id)));
+	auto const met{seen(*owner, End)};
+	if (auto const kink{std::abs(geometry::signed_angle(Node.heading, met.heading))}; kink > kHeading)
+		Result.reasons.push_back(std::format("{} meets {} at an angle of {:.6f} deg", line_name(End.line), node_name(Node.id), glm::degrees(kink)));
+	if (std::abs(met.cant - Node.cant) > kCantStep)
+		Result.reasons.push_back(std::format("the cant steps by {:.1f} mm at {} where {} meets it", std::abs(met.cant - Node.cant), node_name(Node.id), line_name(End.line)));
+	if (std::abs(met.grade - Node.grade) > kGradeBreak)
+		Result.reasons.push_back(std::format("the grade breaks by {:.1f} per mille at {} with no vertical curve", 1000.0 * std::abs(met.grade - Node.grade), node_name(Node.id)));
+	// a step of the curvature, which the norms judge along the chain (the step of the cant deficiency); one going on from the node
+	// has its curvature by construction
+	if (owner->continues(End.end) && std::abs(met.curvature - Node.curvature) > kCurvature)
+		Result.reasons.push_back(std::format("{} goes on from the curve of {} at another curvature", line_name(End.line), node_name(Node.id)));
+}
+
 // the invariants of the node: its ends exist, two at most, on its two sides, and run on as one track through it
 void check_node(network const &Network, node const &Node, verdict &Result)
 {
 	if (Node.ends.empty())
 		Result.reasons.push_back(std::format("{} holds no end of a line", node_name(Node.id)));
-	// a leg of a turnout: a branch of it (the start of a diverging track, the end of a slip curve) beside a track of it which carries the
-	// line through the node, on its side of the node; one line at most on the other
-	std::vector<end_ref> ends;
-	for (auto const &end : Node.ends)
-	{
-		if (false == branch_end(Network, end))
-		{
-			ends.push_back(end);
-			continue;
-		}
-		auto const *switched{owner_of(Network, end.line)};
-		if (switched == nullptr)
-		{
-			ends.push_back(end);
-			continue;
-		}
-		auto const carrying = [&Network, &Node, &end, switched](bool const SameSide) {
-			return std::ranges::any_of(Node.ends, [&](end_ref const &Each) {
-				auto const *owner{owner_of(Network, Each.line)};
-				return owner != nullptr && owner->id == switched->id && false == branch_end(Network, Each) && (Each.side() == end.side()) == SameSide;
-			});
-		};
-		if (carrying(true))
-			continue;
-		if (carrying(false))
-			Result.reasons.push_back(std::format("{}: the tracks of turnout {} leave it to both sides", node_name(Node.id), number(switched->id)));
-		else
-			Result.reasons.push_back(std::format("{}: a diverging track of turnout {} meets it, no other track of it does", node_name(Node.id), number(switched->id)));
-	}
+	auto const ends{ends_through(Network, Node, Result)};
 	if (ends.size() > 2)
 		Result.reasons.push_back(std::format("{} holds {} ends; more than two meet only at a leg of a turnout", node_name(Node.id), Node.ends.size()));
 	if (ends.size() == 2 && ends[0].side() == ends[1].side())
 		Result.reasons.push_back(std::format("{}: both lines lie on the same side of it", node_name(Node.id)));
 	for (auto const &end : Node.ends)
-	{
-		auto const *owner{Network.find(end.line)};
-		if (owner == nullptr || owner->node_at(end.end) != Node.id || std::abs(end.sense) != 1)
-		{
-			Result.reasons.push_back(std::format("{} holds an end of {}, which doesn't end there", node_name(Node.id), line_name(end.line)));
-			continue;
-		}
-		if (false == owner->solved.valid())
-			continue;
-		auto const &values{end.end == line_end::start ? owner->solved.start : owner->solved.end};
-		if (values.position != Node.position)
-			Result.reasons.push_back(std::format("{} doesn't end at {}", line_name(end.line), node_name(Node.id)));
-		auto const ends{seen(*owner, end)};
-		auto const kink{std::abs(geometry::signed_angle(Node.heading, ends.heading))};
-		if (kink > kHeading)
-			Result.reasons.push_back(std::format("{} meets {} at an angle of {:.6f} deg", line_name(end.line), node_name(Node.id), glm::degrees(kink)));
-		if (std::abs(ends.cant - Node.cant) > kCantStep)
-			Result.reasons.push_back(std::format("the cant steps by {:.1f} mm at {} where {} meets it", std::abs(ends.cant - Node.cant), node_name(Node.id), line_name(end.line)));
-		if (std::abs(ends.grade - Node.grade) > kGradeBreak)
-			Result.reasons.push_back(std::format("the grade breaks by {:.1f} per mille at {} with no vertical curve", 1000.0 * std::abs(ends.grade - Node.grade), node_name(Node.id)));
-		// a step of the curvature, which the norms judge along the chain (the step of the cant deficiency); one going on from the node
-		// has its curvature by construction
-		if (owner->continues(end.end) && std::abs(ends.curvature - Node.curvature) > kCurvature)
-			Result.reasons.push_back(std::format("{} goes on from the curve of {} at another curvature", line_name(end.line), node_name(Node.id)));
-	}
+		check_end(Network, Node, end, Result);
 }
 
 // the findings of the norms along the chain, each by the class of the line it's on: the chain judged by each of the classes of its lines, the
@@ -755,8 +817,7 @@ std::vector<norms::finding> findings_of(network const &Network, std::vector<chai
 		for (auto const &finding : norms::evaluate(Described.line, own, Areas))
 		{
 			// over a stretch by the line its middle is on, at a point by the lines on both sides of it
-			auto const middle{finding.chainage + 0.5 * finding.length};
-			if (class_at(middle - 1e-6) != own && class_at(middle + 1e-6) != own)
+			if (auto const middle{finding.chainage + 0.5 * finding.length}; class_at(middle - 1e-6) != own && class_at(middle + 1e-6) != own)
 				continue;
 			auto const same{std::ranges::find_if(result, [&finding](norms::finding const &Each) { return Each.what == finding.what && Each.element == finding.element && std::abs(Each.chainage - finding.chainage) < 1e-6; })};
 			if (same == result.end())
@@ -768,6 +829,62 @@ std::vector<norms::finding> findings_of(network const &Network, std::vector<chai
 	return result;
 }
 
+// the part of the chain at the chainage along it
+std::size_t part_at(described_chain const &Described, double const Chainage)
+{
+	auto const next{std::ranges::upper_bound(Described.starts, Chainage + 1e-9)};
+	return next == Described.starts.begin() ? 0 : static_cast<std::size_t>(next - Described.starts.begin()) - 1;
+}
+
+glm::dvec2 position_at(network const &Network, std::vector<chain_part> const &Chain, described_chain const &Described, double const Chainage)
+{
+	auto const part{part_at(Described, Chainage)};
+	auto const &line{Network.find(Chain[part].line)->solved}; // NOSONAR: every line of the chain is in the network (check_norms())
+	auto const local{Chainage - Described.starts[part]};
+	return line.position(std::clamp(Chain[part].forward ? local : line.length - local, 0.0, line.length));
+}
+
+// where along the chain the finding is: the element it's on, as points of the plan 2 m apart at most, and its own place
+std::vector<glm::dvec2> points_along(network const &Network, std::vector<chain_part> const &Chain, described_chain const &Described, norms::finding const &Finding)
+{
+	std::vector<glm::dvec2> result;
+	auto const &elements{Described.line.elements};
+	auto const &element{elements[std::min(Finding.element, elements.size() - 1)]};
+	auto const count{std::clamp(static_cast<int>(std::ceil(element.length / 2.0)), 1, 256)};
+	for (int i = 0; i <= count; ++i)
+		result.push_back(position_at(Network, Chain, Described, element.start + element.length * i / count));
+	result.push_back(position_at(Network, Chain, Described, Finding.chainage));
+	return result;
+}
+
+// the norms along the chain: the BLOCK limits passed anywhere on it, the notices on the lines given
+void judge_chain(network const &Network, std::vector<chain_part> const &Chain, std::set<line_id> const &Lines, verdict &Result)
+{
+	auto const described{describe_chain(Network, Chain)};
+	auto const &first{*Network.find(Chain.front().line)}; // NOSONAR: every line of the chain is in the network (check_norms())
+	// the profile of the lines' own wins over the areas: the lines of a chain have the same
+	auto areas{Network.areas};
+	if (first.profile.has_value())
+		areas.lines.emplace(areas.lines.begin(), described.line.name, *first.profile);
+	for (auto const &finding : findings_of(Network, Chain, described, areas))
+	{
+		if (finding.level == norms::tier::none)
+			continue;
+		// the line it's on, by the chainage along the chain
+		auto const part{part_at(described, finding.chainage)};
+		auto const &owner{*Network.find(Chain[part].line)}; // NOSONAR: as above
+		auto const along{finding.chainage - described.starts[part]};
+		notice found{owner.id, Chain[part].forward ? along : owner.solved.length - along, finding, finding_text(finding)};
+		if (finding.level == norms::tier::block)
+		{
+			found.along = points_along(Network, Chain, described, finding);
+			Result.blocks.push_back(std::move(found));
+		}
+		else if (Lines.contains(owner.id))
+			Result.notices.push_back(std::move(found));
+	}
+}
+
 void check_norms(network const &Network, std::set<line_id> const &Lines, verdict &Result)
 {
 	std::set<line_id> done;
@@ -776,53 +893,14 @@ void check_norms(network const &Network, std::set<line_id> const &Lines, verdict
 		if (done.contains(id) || Network.find(id) == nullptr)
 			continue;
 		auto const chain{chain_of(Network, id)};
-		bool laid{true};
 		for (auto const &part : chain)
-		{
 			done.insert(part.line);
-			auto const *line{Network.find(part.line)};
-			laid = laid && line != nullptr && line->solved.valid();
-		}
-		if (false == laid)
-			continue;
-		auto const described{describe_chain(Network, chain)};
-		auto const &first{*Network.find(chain.front().line)}; // NOSONAR: every line of the chain was found just above
-		// the profile of the lines' own wins over the areas: the lines of a chain have the same
-		auto areas{Network.areas};
-		if (first.profile.has_value())
-			areas.lines.insert(areas.lines.begin(), {described.line.name, *first.profile});
-		for (auto const &finding : findings_of(Network, chain, described, areas))
-		{
-			if (finding.level == norms::tier::none)
-				continue;
-			// the line it's on, by the chainage along the chain
-			auto part{static_cast<std::size_t>(std::upper_bound(described.starts.begin(), described.starts.end(), finding.chainage + 1e-9) - described.starts.begin())};
-			part = part > 0 ? part - 1 : 0;
-			auto const &owner{*Network.find(chain[part].line)}; // NOSONAR: every line of the chain was found just above
-			auto const along{finding.chainage - described.starts[part]};
-			auto const chainage{chain[part].forward ? along : owner.solved.length - along};
-			auto const text{finding_text(finding)};
-			if (finding.level == norms::tier::block)
-			{
-				// where along the chain: the element it's on, as points of the plan
-				auto const position_at = [&](double const At) {
-					auto index{static_cast<std::size_t>(std::upper_bound(described.starts.begin(), described.starts.end(), At + 1e-9) - described.starts.begin())};
-					index = index > 0 ? index - 1 : 0;
-					auto const &line{Network.find(chain[index].line)->solved}; // NOSONAR: every line of the chain was found above
-					auto const local{At - described.starts[index]};
-					return line.position(std::clamp(chain[index].forward ? local : line.length - local, 0.0, line.length));
-				};
-				notice found{owner.id, chainage, finding, text};
-				auto const &element{described.line.elements[std::min(finding.element, described.line.elements.size() - 1)]};
-				auto const count{std::clamp(static_cast<int>(std::ceil(element.length / 2.0)), 1, 256)};
-				for (int i = 0; i <= count; ++i)
-					found.along.push_back(position_at(element.start + element.length * i / count));
-				found.along.push_back(position_at(finding.chainage));
-				Result.blocks.push_back(std::move(found));
-			}
-			else if (Lines.contains(owner.id))
-				Result.notices.push_back({owner.id, chainage, finding, text});
-		}
+		// none where a line of the chain isn't laid
+		if (std::ranges::all_of(chain, [&Network](chain_part const &Part) {
+			    auto const *line{Network.find(Part.line)};
+			    return line != nullptr && line->solved.valid();
+		    }))
+			judge_chain(Network, chain, Lines, Result);
 	}
 }
 
