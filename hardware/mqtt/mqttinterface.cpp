@@ -41,6 +41,7 @@ constexpr auto publishInterval{50ms};
 constexpr auto powerOffWatch{1s};
 // a client making topics up can't fill the log
 constexpr std::size_t mostRefused{32};
+constexpr std::size_t mostRequests{32};
 
 constexpr std::string_view commandPrefix{"command/"};
 constexpr std::string_view sessionTopic{"vehicle/session"};
@@ -161,7 +162,11 @@ void MqttControls::Handle(MqttEvent const &Event)
 	std::string_view const topic{Event.topic};
 	if (topic == listRequest)
 	{
-		list(Event.value == "all" ? std::string_view{} : std::string_view{Event.value});
+		// the same one asked for again gets one answer, and those over the limit none
+		if (requests.size() < mostRequests && std::ranges::find(requests, Event.value) == requests.end())
+		{
+			requests.push_back(Event.value);
+		}
 		return;
 	}
 	auto const *command{topic.starts_with(commandPrefix) ? command_registry::instance().find(topic.substr(commandPrefix.size())) : nullptr};
@@ -176,12 +181,12 @@ void MqttControls::Handle(MqttEvent const &Event)
 		refuse(Event, "the value isn't a number of four bytes, or is out of the range");
 		return;
 	}
-	auto &client{clients[Event.client]};
 	if (takesValue(*command))
 	{
-		set(client, command->command, *value);
+		set(Event.client, command->command, *value);
+		return;
 	}
-	else if (*value > pressed)
+	if (auto &client{clients[Event.client]}; *value > pressed)
 	{
 		press(client, command->command);
 	}
@@ -191,11 +196,11 @@ void MqttControls::Handle(MqttEvent const &Event)
 	}
 }
 
-void MqttControls::set(ClientState &Client, user_command const Command, double const Value)
+void MqttControls::set(std::uint64_t const Client, user_command const Command, double const Value)
 {
-	if (setsPower(Command))
+	if (setsPower(Command) && simulation::Train != nullptr)
 	{
-		Client.drives = true;
+		driver = Driver{.client = Client, .vehicle = simulation::Train->Controlled()};
 		powerOff.reset();
 	}
 	relay.post(Command, Value, 0.0, GLFW_PRESS, 0);
@@ -221,6 +226,11 @@ void MqttControls::release(ClientState &Client, user_command const Command) cons
 
 void MqttControls::leave(std::uint64_t const Client)
 {
+	if (driver.has_value() && driver->client == Client)
+	{
+		powerOff = PowerOff{.vehicle = driver->vehicle};
+		driver.reset();
+	}
 	auto const left{clients.find(Client)};
 	if (left == clients.end())
 	{
@@ -229,10 +239,6 @@ void MqttControls::leave(std::uint64_t const Client)
 	for (auto const &held : left->second.held)
 	{
 		relay.post(held.command, 0.0, 0.0, GLFW_RELEASE, held.recipient);
-	}
-	if (left->second.drives && simulation::Train != nullptr)
-	{
-		powerOff = PowerOff{.train = simulation::Train->id()};
 	}
 	clients.erase(left);
 }
@@ -247,10 +253,12 @@ void MqttControls::Update(std::chrono::steady_clock::time_point const Now)
 	{
 		powerOff->until = Now + powerOffWatch;
 	}
-	auto const *controlled{simulation::Train != nullptr && simulation::Train->id() == powerOff->train ? simulation::Train->Controlled() : nullptr};
-	if (controlled == nullptr || controlled->MainCtrlPowerPos() <= 0)
+	// the vehicle the player has left took its power off by itself
+	auto const *controlled{simulation::Train != nullptr ? simulation::Train->Controlled() : nullptr};
+	auto const isLeft{controlled == nullptr || controlled != powerOff->vehicle};
+	if (isLeft || controlled->MainCtrlPowerPos() <= 0)
 	{
-		if (controlled == nullptr || Now > *powerOff->until)
+		if (isLeft || Now > *powerOff->until)
 		{
 			powerOff.reset();
 		}
@@ -260,16 +268,28 @@ void MqttControls::Update(std::chrono::steady_clock::time_point const Now)
 	{
 		WriteLog("mqtt: the connection which set the controller has ended, the power is taken off");
 	}
+	auto const recipient{simulation::Train->id()};
 	if (controlled->ScndCtrlPos() > 0 && false == controlled->CoupledCtrl)
 	{
-		relay.post(user_command::secondcontrollerset, 0.0, 0.0, GLFW_PRESS, powerOff->train);
+		relay.post(user_command::secondcontrollerset, 0.0, 0.0, GLFW_PRESS, recipient);
 	}
-	relay.post(user_command::mastercontrollerset, controlled->MainCtrlNoPowerPos(), 0.0, GLFW_PRESS, powerOff->train);
+	relay.post(user_command::mastercontrollerset, controlled->MainCtrlNoPowerPos(), 0.0, GLFW_PRESS, recipient);
 	// and the lever is let go, or one with a spring would stay where it's held
-	relay.post(user_command::mastercontrollerset, 0.0, 0.0, GLFW_RELEASE, powerOff->train);
+	relay.post(user_command::mastercontrollerset, 0.0, 0.0, GLFW_RELEASE, recipient);
 }
 
-void MqttControls::list(std::string_view const Start)
+std::optional<MqttValue> MqttControls::Answer()
+{
+	if (requests.empty())
+	{
+		return std::nullopt;
+	}
+	auto const start{std::move(requests.front())};
+	requests.erase(requests.begin());
+	return MqttValue{.topic = std::string{listAnswer}, .value = encoded(list(start == "all" ? std::string_view{} : std::string_view{start})), .kept = false};
+}
+
+std::string MqttControls::list(std::string_view const Start) const
 {
 	auto topics = nlohmann::json::array(); // not braces: they would make a list of it with gcc
 	for (auto const &[topic, value] : known)
@@ -296,7 +316,7 @@ void MqttControls::list(std::string_view const Start)
 		}
 	}
 	// a name in another encoding than UTF-8 doesn't end the simulator
-	answers.push_back({.topic = std::string{listAnswer}, .value = encoded(topics.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)), .kept = false});
+	return topics.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 void MqttControls::refuse(MqttEvent const &Event, std::string_view const Reason)
@@ -319,7 +339,7 @@ std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 	}
 	if (auto *train{simulation::Train}; train != nullptr && train->Controlled() != nullptr)
 	{
-		if (std::pair const now{train->id(), Snapshot.train.cab}; place != now)
+		if (std::pair const now{static_cast<TDynamicObject const *>(train->Dynamic()), Snapshot.train.cab}; place != now)
 		{
 			place = now;
 			++session;
@@ -384,9 +404,9 @@ void MqttInterface::Update()
 	}
 	auto const now{std::chrono::steady_clock::now()};
 	controls.Update(now);
-	if (auto answers{controls.Answers()}; false == answers.empty())
+	if (auto answer{controls.Answer()}; answer.has_value())
 	{
-		broker->Publish(std::move(answers));
+		broker->Publish({*std::move(answer)});
 	}
 	if (now - published < publishInterval)
 	{

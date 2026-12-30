@@ -431,9 +431,19 @@ TEST_CASE("mqtt: a client lost lets go of what it held, and its power goes off")
 	desk.send("command/mastercontrollerset", sent(5.f));
 	CHECK(desk.frame().empty());
 
-	// the player in another train
-	CHECK_FALSE(desk.leave().empty());
-	test::trainId() = 6;
+	// of two clients the one which set it last drives
+	desk.send("command/mastercontrollerset", sent(5.f), 2);
+	CHECK(desk.leave(1).empty());
+	CHECK_FALSE(desk.leave(2).empty());
+	desk.frame(2s);
+
+	// the player in another vehicle, under the same number of the train: its power isn't the client's
+	desk.send("command/mastercontrollerset", sent(5.f));
+	test::Cab other;
+	other.physics().MainCtrlPosNo = 10;
+	other.physics().SetMainCtrlPos(6);
+	test::takeJournal();
+	CHECK(desk.leave().empty());
 	CHECK(desk.frame().empty());
 }
 
@@ -508,13 +518,13 @@ TEST_CASE("mqtt: another vehicle or cab is a new session, told first")
 	test::trainState().velocity = 10.f;
 	CHECK(CabWithDesk::of(desk.changes(), "vehicle/session") == "-");
 
-	// the same cab of another vehicle
-	test::trainId() = 6;
+	// the same cab of another vehicle, whose train keeps its number
+	test::Cab const other;
 	test::trainState().velocity = 20.f;
 	auto const second{desk.changes()};
-	REQUIRE(second.size() == 2);
-	CHECK(second[0] == MqttValue{"vehicle/session", told(2.f)});
-	CHECK(second[1].topic == "state/velocity");
+	REQUIRE(second.size() >= 2);
+	CHECK(second.front() == MqttValue{"vehicle/session", told(2.f)});
+	CHECK(CabWithDesk::of(second, "state/velocity") == told(20.f));
 
 	// the other cab
 	test::trainState().cab = 2;
@@ -579,12 +589,12 @@ TEST_CASE("mqtt: a client asks which topics there are")
 	CabWithDesk desk;
 	auto const ask = [&desk](std::string const &Start) {
 		desk.send("request_topics", Start);
-		auto const answers{desk.controls.Answers()};
-		REQUIRE(answers.size() == 1);
-		CHECK(answers.front().topic == "request_topics_response");
-		CHECK_FALSE(answers.front().kept);
-		CHECK(answers.front().value.front() == '\x02');
-		return answers.front().value.substr(1);
+		auto const answer{desk.controls.Answer()};
+		REQUIRE(answer.has_value());
+		CHECK(answer->topic == "request_topics_response");
+		CHECK_FALSE(answer->kept);
+		CHECK(answer->value.front() == '\x02');
+		return answer->value.substr(1);
 	};
 	CHECK(ask("nothing") == "[]");
 	CHECK(ask("command/trainbrakeset") == R"([{"button":false,"topic":"command/trainbrakeset","type":"float"}])");
@@ -597,7 +607,28 @@ TEST_CASE("mqtt: a client asks which topics there are")
 	auto const all{ask("all")};
 	CHECK(all.size() > 20000);
 	CHECK(all.size() < 100000);
-	CHECK(desk.controls.Answers().empty());
+	CHECK_FALSE(desk.controls.Answer().has_value());
+
+	// a client gone wrong: one answer at a time, one for the same request, and only so many wait
+	auto const answers = [&desk] {
+		int count{0};
+		while (desk.controls.Answer().has_value())
+		{
+			++count;
+		}
+		return count;
+	};
+	for (int i = 0; i < 1000; ++i)
+	{
+		desk.send("request_topics", "all", i % 3);
+	}
+	CHECK(answers() == 1);
+	for (int i = 0; i < 1000; ++i)
+	{
+		desk.send("request_topics", std::to_string(i));
+	}
+	CHECK(answers() == 32);
+	CHECK(ask("vehicle/type") == R"([{"topic":"vehicle/type","type":"string","value":"test"}])");
 }
 
 #endif

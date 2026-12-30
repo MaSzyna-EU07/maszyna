@@ -86,6 +86,8 @@ As in SimRail, a client can ask what there is. Subscribe to `request_topics_resp
  {"topic": "command/hornlowactivate", "type": "float", "button": true}]
 ```
 
+The simulator gives one answer in a frame, and one to the same request sent again before that. At most 32 requests wait.
+
 `button` tells the commands that are pressed and let go from those that take a value.
 
 ### Commands
@@ -114,8 +116,9 @@ says so once for each topic.
 However it ends (the client says goodbye, crashes, or is silent for one and a half times its keep-alive), the simulator:
 
 - lets go of the buttons the client held;
-- takes the power off, if the client had set a controller (`mastercontrollerset`, `secondcontrollerset`, `jointcontrollerset`) and the
-  controller gives power. A controller that brakes and the brakes stay as they were.
+- takes the power off, if the client was the last one to set a controller (`mastercontrollerset`, `secondcontrollerset`,
+  `jointcontrollerset`) of the vehicle the player is in, and the controller gives power. A controller that brakes and the brakes stay
+  as they were.
 
 A client of its own machine that crashes is noticed at once. Set a keep-alive of a few seconds for one that hangs.
 

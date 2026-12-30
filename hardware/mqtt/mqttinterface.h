@@ -37,8 +37,9 @@ class MqttControls
 	void Handle(MqttEvent const &Event);
 	// the values which changed since the last call, a new session (vehicle/session) before the others
 	std::vector<MqttValue> Changes(state_snapshot const &Snapshot);
-	// the answers to the clients since the last call
-	std::vector<MqttValue> Answers() { return std::exchange(answers, {}); }
+	// the answer to the request for topics which waits the longest, none without one. one at a time: that of all the topics is
+	// long, and is made anew each time
+	std::optional<MqttValue> Answer();
 	// takes the power off for a client which left with it on
 	void Update(std::chrono::steady_clock::time_point Now);
 
@@ -51,33 +52,41 @@ class MqttControls
 	struct ClientState
 	{
 		std::vector<HeldCommand> held;
-		bool drives{false}; // it set the controller
 	};
 
-	// the power of a train to be taken off
+	// the client which set the controller last, and the vehicle whose one it is. not the number of the train: it stays the same as the
+	// player goes to another vehicle
+	struct Driver
+	{
+		std::uint64_t client{0};
+		physics::Vehicle const *vehicle{nullptr}; // only compared
+	};
+
+	// the power of a vehicle to be taken off
 	struct PowerOff
 	{
-		std::uint16_t train{0};
+		physics::Vehicle const *vehicle{nullptr}; // only compared
 		std::optional<std::chrono::steady_clock::time_point> until; // watched so long at least, set with the first frame
 		bool logged{false};
 	};
 
-	void set(ClientState &Client, user_command Command, double Value);
+	void set(std::uint64_t Client, user_command Command, double Value);
 	void press(ClientState &Client, user_command Command) const;
 	void release(ClientState &Client, user_command Command) const;
 	void leave(std::uint64_t Client);
-	// gives the topics which start so, with their values, in JSON
-	void list(std::string_view Start);
+	// the topics which start so, with their values, in JSON
+	std::string list(std::string_view Start) const;
 	void refuse(MqttEvent const &Event, std::string_view Reason);
 
 	[[no_unique_address]] command_relay relay;
 	std::map<std::uint64_t, ClientState> clients;
 	std::map<std::string, std::string, std::less<>> known; // the values given last
-	// the train and the cab the player is in, and how many times they changed
-	std::optional<std::pair<std::uint16_t, std::uint8_t>> place;
+	// the vehicle (only compared) and the cab the player is in, and how many times they changed
+	std::optional<std::pair<TDynamicObject const *, std::uint8_t>> place;
 	std::uint32_t session{0};
-	std::vector<MqttValue> answers;
+	std::vector<std::string> requests; // the starts of the topics asked for
 	std::set<std::string, std::less<>> refused; // the topics logged already
+	std::optional<Driver> driver;
 	std::optional<PowerOff> powerOff;
 };
 
