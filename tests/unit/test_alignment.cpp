@@ -1352,7 +1352,8 @@ TEST_CASE("alignment: a curve laid slower than the design is checked at its own 
 	vertex.radius = 300.0;
 	auto const slower{alignment::recommend(70.0, 300.0, design.norms)};
 	vertex.cant = slower.cant;
-	vertex.transition_in = vertex.transition_out = slower.transition;
+	vertex.transition_in = slower.transition;
+	vertex.transition_out = slower.transition;
 	auto const fast{alignment::compute(design)};
 	REQUIRE(fast.valid);
 	REQUIRE(fast.curves.size() == 1);

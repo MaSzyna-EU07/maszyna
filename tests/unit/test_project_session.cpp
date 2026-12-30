@@ -49,7 +49,7 @@ void write_tracks(project::session &Session, test::scratch_folder const &Folder,
 		std::vector<project::session::written_piece> written;
 		for (auto const &piece : made.pieces) {
 			text += piece.text;
-			written.push_back({piece.name, piece.text});
+			written.emplace_back(piece.name, piece.text);
 		}
 		Session.record_written(line, written, Map);
 	}
@@ -327,15 +327,15 @@ TEST_CASE("scenario index cache: written and read back, the users of a track, bu
 	index.memcells = {"m1"};
 	project::scenario_use use;
 	use.scenario = "jazda.scn";
-	use.references.push_back({project::reference_kind::track, "tor 1", project::reference_use::trainset, "pociag", "jazda.scn", 4});
-	use.references.push_back({project::reference_kind::track, "a", project::reference_use::event_target, "e_vel", "jazda.scn", 9});
-	use.references.push_back({project::reference_kind::event, "e1", project::reference_use::launcher, "start", "jazda.scn", 12});
+	use.references.emplace_back(project::reference_kind::track, "tor 1", project::reference_use::trainset, "pociag", "jazda.scn", 4);
+	use.references.emplace_back(project::reference_kind::track, "a", project::reference_use::event_target, "e_vel", "jazda.scn", 9);
+	use.references.emplace_back(project::reference_kind::event, "e1", project::reference_use::launcher, "start", "jazda.scn", 12);
 	index.scenarios.push_back(use);
 	project::scenario_use other;
 	other.scenario = "inna.scn";
-	other.references.push_back({project::reference_kind::track, "a", project::reference_use::named_event, "a:event1", "inna.scn", 2});
+	other.references.emplace_back(project::reference_kind::track, "a", project::reference_use::named_event, "a:event1", "inna.scn", 2);
 	index.scenarios.push_back(other);
-	index.problems.push_back("inna.scn: there's no file x.inc");
+	index.problems.emplace_back("inna.scn: there's no file x.inc");
 	project::index_fingerprint fingerprint;
 	fingerprint.map = "mapa.scn";
 	fingerprint.files = {{"inna.scn", 120, 1000}, {"jazda.scn", 300, 2000}};
@@ -376,7 +376,7 @@ TEST_CASE("scenario index cache: written and read back, the users of a track, bu
 		result.map = Map;
 		return result;
 	};
-	auto const fingerprinter = [&](std::filesystem::path const &, std::string const &) { return current; };
+	auto const fingerprinter = [&current](std::filesystem::path const &, std::string const &) { return current; };
 	auto const wait = [](project::index_cache &Cache) {
 		for (int i = 0; i < 500; ++i) {
 			if (auto ready{Cache.ready()}) {

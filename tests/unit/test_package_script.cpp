@@ -724,8 +724,11 @@ TEST_CASE("the script is typed in, copied, undone, put right by its proposals an
 	script.FixAlike(0);
 	typed.Frames();
 	auto right{faulty};
-	for (auto place{right.find("multipel")}; place != std::string::npos; place = right.find("multipel"))
+	auto place{right.find("multipel")};
+	while (place != std::string::npos) {
 		right.replace(place, 8, "multiple");
+		place = right.find("multipel");
+	}
 	CHECK(script.Written() == right);
 	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
 	CHECK(script.Written() == faulty);
@@ -1316,15 +1319,15 @@ TEST_CASE("a folded list right ahead of another one is taken away whole") {
 	auto const event{text.find("event a")};
 	REQUIRE(event != std::string::npos);
 	auto const fold{text.rfind("/*\x01", event)};
-	auto const next{text.find("/*\x01", event)};
+	auto const following{text.find("/*\x01", event)};
 	REQUIRE(fold != std::string::npos);
-	REQUIRE(next != std::string::npos);
+	REQUIRE(following != std::string::npos);
 	// the event first, so that the two lists stand one after another; then the first of them
-	script.GoTo(event, next);
+	script.GoTo(event, following);
 	typed.Frames();
 	typed.Key(ImGuiKey_Delete);
 	auto const two{std::string{script.Current().Text()}};
-	REQUIRE(two.size() == text.size() - (next - event));
+	REQUIRE(two.size() == text.size() - (following - event));
 	script.GoTo(fold, event);
 	typed.Frames();
 	typed.Key(ImGuiKey_Delete);

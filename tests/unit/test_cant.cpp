@@ -52,7 +52,7 @@ std::vector<laid_path> laid(alignment::result const &Line, alignment::design con
 	double chainage{0.0};
 	for (auto const &path : alignment::pieces(Line, Design, alignment::minimum_pieces(Line, Design))) {
 		auto const length{geometry::bezier{path}.plan_length()};
-		result.push_back({path, chainage, chainage + length});
+		result.emplace_back(path, chainage, chainage + length);
 		chainage += length;
 	}
 	return result;
