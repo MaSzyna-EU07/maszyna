@@ -1806,6 +1806,7 @@ void editor_mode::track_split(TTrack &Original, TTrack &Created, segment_data co
 	sweeps_split(Original, Created);
 	grade_line_split(Original, Created);
 	signal_split(Original, Created);
+	model_split(Original, Created);
 	if (m_infra_suspended || Created.m_paths.empty())
 		return;
 	auto const length{infra::plan_length(First)};

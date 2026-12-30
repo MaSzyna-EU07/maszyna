@@ -1973,8 +1973,9 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	state.error.clear();
 	if (state.route.spans.empty() || state.line.points.size() < 2)
 		return;
-	// a line of the model: its grade line set by its command, the model the judge of it: refused with the reasons, or one step
-	if (model_profile_apply())
+	// a line of the model: its grade line set by its command, the model the judge of it: refused with the reasons, or one step. One going
+	// onto the terrain with the tracks around it moves the nodes too: the model takes the heights of them all after that
+	if (false == state.fitting && model_profile_apply())
 		return;
 	auto const edits{m_track_edits};
 	if (state.changed && false == state.fitting ? errors_in_change(state.issues, state.line, state.line_read, state.samples) : has_errors(state.issues))

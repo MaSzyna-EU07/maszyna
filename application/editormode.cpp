@@ -1232,6 +1232,10 @@ void editor_mode::drop_step(std::size_t const Step)
 bool editor_mode::restore_whole_step(EditorSnapshot &snap, bool const Undone)
 {
     using enum EditorSnapshot::Action;
+    // a change of the model of the tracks alone: nothing of the scene to put back, the step is kept for the other way
+    if (snap.action == Other && snap.model_token != 0)
+        return true;
+
     if (snap.action == Terrain)
     {
         if (snap.verge.has_value())

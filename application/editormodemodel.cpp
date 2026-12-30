@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
+#include "editor/editorGeometry.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/project/projectFile.hpp"
 #include "editor/project/projectGenerated.hpp"
@@ -43,6 +44,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -79,9 +81,9 @@ std::vector<std::string> words_of(std::string const &Text)
 
 // what the entry of the track has between its length and its path: the width, the friction, the sound distance, the quality, the damage,
 // the environment and the visibility with the materials; empty where it isn't a plain track
-std::string surface_of(TTrack const &Track)
+std::string surface_in(std::string const &Text)
 {
-	auto const words{words_of(export_of(Track))};
+	auto const words{words_of(Text)};
 	// node <range> <range> <name> track normal <length> <width> ... <environment> <vis|unvis> [<rail> <length> <ballast> <height> <width> <slope>]
 	if (words.size() < 14 || words[4] != "track" || words[5] != "normal")
 		return {};
@@ -91,6 +93,39 @@ std::string surface_of(TTrack const &Track)
 	std::string result;
 	for (std::size_t i = 7; i < 7 + count; ++i)
 		result += (result.empty() ? "" : " ") + words[i];
+	return result;
+}
+
+std::string surface_of(TTrack const &Track)
+{
+	return surface_in(export_of(Track));
+}
+
+// the heights along the path, by the chainage of the line it was made of
+void add_heights(segment_data const &Path, layout::solved_line const &Line, std::vector<layout::height_sample> &Heights)
+{
+	double constexpr kEvery{4.0}; // m along the track
+	double constexpr kOnLine{0.5}; // m, a track farther off its line was moved by hand
+	geometry::bezier const curve{Path};
+	auto const chord{glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end])};
+	auto const count{std::max(2, static_cast<int>(std::ceil(chord / kEvery)))};
+	for (int i = 0; i <= count; ++i)
+	{
+		auto const at{curve.point(static_cast<double>(i) / count)};
+		double apart{0.0};
+		if (auto const chainage{layout::chainage_of(Line, {at.x, at.z}, &apart)}; apart < kOnLine)
+			Heights.emplace_back(chainage, at.y);
+	}
+}
+
+// the lines whose tracks lie off their grade lines by more than the model may keep them at
+std::set<layout::line_id> lines_off_heights(layout::network const &Network, layout::follow_heights const &Measured)
+{
+	double constexpr kNear{0.1}; // m
+	std::set<layout::line_id> result;
+	for (auto const &[id, samples] : Measured.lines)
+		if (auto const *line{Network.find(id)}; line == nullptr || std::ranges::any_of(samples, [line](layout::height_sample const &Each) { return std::abs(line->solved.elevation(Each.chainage) - Each.elevation) > kNear; }))
+			result.insert(id);
 	return result;
 }
 
@@ -290,6 +325,126 @@ void editor_mode::model_forget(scene::basic_node const *Node)
 		m_model->tracks.erase(Node);
 }
 
+void editor_mode::model_split(TTrack const &Original, TTrack const &Created) const
+{
+	if (false == model_on())
+		return;
+	auto const found{model().tracks.find(&Original)};
+	if (found == model().tracks.end())
+		return;
+	// right after the track it was cut off
+	managed_track piece;
+	piece.line = found->second.line;
+	piece.index = found->second.index + 1;
+	piece.offset = found->second.offset;
+	piece.kind = found->second.kind;
+	piece.of = found->second.of;
+	for (auto &[node, entry] : model().tracks)
+		if (entry.line == piece.line && entry.index >= piece.index)
+			++entry.index;
+	model().tracks[&Created] = std::move(piece);
+}
+
+std::set<layout::line_id> editor_mode::model_hand_lines() const
+{
+	if (false == model_on())
+		return {};
+	auto result{model_seen_changed()};
+	auto const &kept{model().session.project().hand_changed};
+	result.insert(kept.begin(), kept.end());
+	return result;
+}
+
+layout::follow_heights editor_mode::model_measured() const
+{
+	double constexpr kAtNode{0.05}; // m
+	auto const &network{model_network()};
+	layout::follow_heights result;
+	std::map<layout::line_id, std::vector<glm::dvec3>> ends; // of the tracks, by the line which keeps them
+	for (auto const &[node, entry] : model().tracks)
+	{
+		auto const *track{dynamic_cast<TTrack const *>(node)};
+		auto const *line{network.find(entry.line)};
+		if (track == nullptr || track->m_editorremoved || line == nullptr || false == line->solved.valid())
+			continue;
+		for (auto const &path : track->m_paths)
+		{
+			ends[entry.line].insert(ends[entry.line].end(), {path.points[segment_data::point::start], path.points[segment_data::point::end]});
+			if (entry.kind != "switch")
+				add_heights(path, line->solved, result.lines[entry.line]);
+		}
+	}
+	for (auto const &[id, node] : network.nodes())
+		for (auto const &end : node.ends)
+		{
+			auto const *owner{layout::owner_of(network, end.line)};
+			auto const kept{ends.find(owner != nullptr ? owner->main : end.line)};
+			if (kept == ends.end())
+				continue;
+			auto const at{std::ranges::find_if(kept->second, [&](glm::dvec3 const &Point) { return std::hypot(Point.x - node.position.x, Point.z - node.position.z) < kAtNode; })};
+			if (at != kept->second.end())
+				result.nodes.try_emplace(id, at->y);
+		}
+	return result;
+}
+
+void editor_mode::model_follow_tracks(std::set<layout::line_id> const &Hand)
+{
+	if (false == model_on())
+		return;
+	auto const changed{model_seen_changed()};
+	if (changed.empty())
+		return;
+	auto const measured{model_measured()};
+	auto const applied{model().session.execute(measured, {})};
+	if (false == applied.outcome.done)
+	{
+		// the tracks lie as they were put, a change by hand of their lines
+		std::string why;
+		for (auto const &reason : applied.outcome.reasons)
+			why += "; " + reason;
+		WriteLog("Editor: model: the heights of the tracks aren't taken by their lines" + why, logtype::generic);
+		return;
+	}
+	trim_history();
+	EditorSnapshot step;
+	step.action = EditorSnapshot::Action::Other;
+	step.model_token = applied.token;
+	step.joined = false == m_history.empty();
+	m_history.push_back(std::move(step));
+	g_redo.clear();
+	// the lines with nothing else changed by hand than the heights, which the model has now
+	model_followed(changed, Hand, lines_off_heights(model_network(), measured));
+	WriteLog(format("Editor: model: the heights of the tracks taken by %zu lines", applied.changed.size()), logtype::generic);
+}
+
+void editor_mode::model_followed(std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Hand, std::set<layout::line_id> const &Off) const
+{
+	std::map<layout::line_id, std::set<std::string>> surfaces; // as the tracks were made
+	std::map<layout::line_id, std::set<std::string>> surfaces_now;
+	std::map<layout::line_id, std::size_t> counts;
+	for (auto const &[node, entry] : model().tracks)
+		if (auto const *track{dynamic_cast<TTrack const *>(node)}; track != nullptr && false == track->m_editorremoved && Changed.contains(entry.line))
+		{
+			++counts[entry.line];
+			surfaces_now[entry.line].insert(surface_of(*track));
+			if (false == entry.baseline.empty())
+				surfaces[entry.line].insert(surface_in(entry.baseline));
+		}
+	for (auto const line : Changed)
+	{
+		// a bridge the tracks were set to among them, say
+		if (Hand.contains(line) || Off.contains(line) || false == std::ranges::includes(surfaces[line], surfaces_now[line]))
+			continue;
+		for (auto &[node, entry] : model().tracks)
+			if (auto const *track{dynamic_cast<TTrack const *>(node)}; entry.line == line && track != nullptr && false == track->m_editorremoved)
+			{
+				entry.followed = export_of(*track);
+				entry.followed_of = counts[line];
+			}
+	}
+}
+
 void editor_mode::model_plan_drop()
 {
 	model().plan = {};
@@ -402,6 +557,7 @@ void editor_mode::model_open()
 	for (auto &[node, entry] : model().tracks)
 		entry.of = written[entry.line];
 	scene::Layers.path_writer = [this](TTrack const &Track, glm::dvec3 const &Offset) { return model_path_text(Track, Offset); };
+	scene::Layers.path_written = [this](TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text) { model_path_written(Track, Offset, Text); };
 	// the scenario index of the map built in the background, kept between the sessions (not for the self-tests, which leave nothing behind)
 	auto &store{model().store};
 	store.clear();
@@ -469,8 +625,10 @@ std::set<layout::line_id> editor_mode::model_seen_changed() const
 		if (track->m_editorremoved)
 			continue;
 		++line.there;
-		line.made = std::max(line.made, entry.of);
-		if (false == result.contains(entry.line) && export_of(*track) != entry.baseline)
+		auto const text{export_of(*track)};
+		auto const followed{false == entry.followed.empty() && text == entry.followed};
+		line.made = std::max(line.made, followed ? entry.followed_of : entry.of);
+		if (false == followed && text != entry.baseline)
 			result.insert(entry.line);
 	}
 	for (auto const &[id, line] : counts)
@@ -772,6 +930,12 @@ std::optional<std::string> editor_mode::model_path_text(TTrack const &Track, glm
 	return entry.text;
 }
 
+void editor_mode::model_path_written(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text) const
+{
+	if (model_on() && model().tracks.contains(&Track))
+		model().written.emplace_back(&Track, Text, Offset);
+}
+
 std::string editor_mode::model_before_store(std::map<scene::basic_node const *, scene::layer_handle> const &Written)
 {
 	auto &store{*scene::Layers.Store()};
@@ -805,6 +969,12 @@ std::string editor_mode::model_before_store(std::map<scene::basic_node const *, 
 	model().before_save = session.project();
 	// the tracks written, by their lines, each with the file it goes into
 	std::map<layout::line_id, std::vector<project::session::written_piece>> lines;
+	auto const place_of = [this](TTrack const *Track) {
+		auto const found{model().tracks.find(Track)};
+		return found == model().tracks.end() ? std::size_t{0} : found->second.index;
+	};
+	// in the order they lie along their line, which it takes them in when opened again
+	std::ranges::stable_sort(model().written, {}, [&place_of](auto const &Each) { return place_of(Each.track); });
 	for (auto const &[track, text, offset] : model().written)
 	{
 		auto const found{model().tracks.find(track)};
@@ -814,7 +984,12 @@ std::string editor_mode::model_before_store(std::map<scene::basic_node const *, 
 		lines[found->second.line].push_back({track->name(), text, scene::Layers.layer(place->second).name, found->second.kind});
 	}
 	for (auto const &[line, pieces] : lines)
-		session.record_written(line, pieces);
+	{
+		std::vector<std::string> there;
+		for (auto const *track : model_line_tracks(line))
+			there.push_back(track->name());
+		session.record_written(line, pieces, there);
+	}
 	for (auto const line : model_seen_changed())
 		session.mark_hand_changed(line);
 	std::string error;
