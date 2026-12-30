@@ -462,13 +462,14 @@ void random_edits(unsigned const Seed, int const Count) {
 		if (false == command.has_value()) {
 			continue;
 		}
-		auto const before{model.state()};
 		if (auto const result{run.execute(*command)}; result.done) {
 			for (auto const id : result.lines) {
 				CHECK(layout::number(id) > last_line);
 				last_line = std::max(last_line, layout::number(id));
 			}
 			if (auto const *deleted{std::get_if<layout::delete_line>(&*command)}) {
+				// the state before it, the last but one kept
+				auto const &before{run.history[run.history.size() - 2]};
 				parted = ends_left(*before.find(deleted->line), model.state());
 			}
 		}
