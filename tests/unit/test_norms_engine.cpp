@@ -43,7 +43,7 @@ public:
 	}
 	norms::line done() {
 		if (m_line.grades.empty()) {
-			m_line.grades.push_back({0.0, m_end, 0.0, 0.0});
+			m_line.grades.emplace_back(0.0, m_end, 0.0, 0.0);
 		}
 		m_line.elements.front().open_start = true;
 		m_line.elements.back().open_end = true;
@@ -137,24 +137,25 @@ TEST_CASE("norms engine: a cant gradient of ST-T1-A6 przykład Z3-2 and Z3-3, 2.
 }
 
 TEST_CASE("norms engine: a value beyond an unconfirmed extended limit warns, beyond a hard one it blocks") {
+	using enum norms::parameter;
 	norms::query where;
 	where.speed = 240.0;
 	where.features = norms::feature::switch_track | norms::feature::movable_frog;
-	auto const limits{norms::limits(profile_id::plk, parameter::cant_deficiency, where)};
-	auto const hard{norms::hard_limits(parameter::cant_deficiency, where)};
-	auto const beyond_p2{norms::assess(parameter::cant_deficiency, 120.0, limits, hard)};
+	auto const limits{norms::limits(profile_id::plk, cant_deficiency, where)};
+	auto const hard{norms::hard_limits(cant_deficiency, where)};
+	auto const beyond_p2{norms::assess(cant_deficiency, 120.0, limits, hard)};
 	CHECK(beyond_p2.level == tier::warn);
 	CHECK_FALSE(beyond_p2.passed.confirmed);
-	auto const beyond_tsi{norms::assess(parameter::cant_deficiency, 160.0, limits, hard)};
+	auto const beyond_tsi{norms::assess(cant_deficiency, 160.0, limits, hard)};
 	CHECK(beyond_tsi.level == tier::block);
 	CHECK(beyond_tsi.hard);
 	CHECK(beyond_tsi.passed.value == doctest::Approx(153.0));
 	// within P0 nothing, between P0 and P1 above the recommended value
-	CHECK(norms::assess(parameter::cant_deficiency, 70.0, limits, hard).level == tier::none);
-	CHECK(norms::assess(parameter::cant_deficiency, 80.0, limits, hard).level == tier::none);
+	CHECK(norms::assess(cant_deficiency, 70.0, limits, hard).level == tier::none);
+	CHECK(norms::assess(cant_deficiency, 80.0, limits, hard).level == tier::none);
 	norms::query plain;
 	plain.speed = 100.0;
-	CHECK(norms::assess(parameter::cant_deficiency, 120.0, norms::limits(profile_id::plk, parameter::cant_deficiency, plain), hard).level == tier::prefer);
+	CHECK(norms::assess(cant_deficiency, 120.0, norms::limits(profile_id::plk, cant_deficiency, plain), hard).level == tier::prefer);
 }
 
 TEST_CASE("norms engine: the cant deficiency at the highest speed and the excess at the slow trains of an arc") {
