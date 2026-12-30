@@ -1,7 +1,7 @@
 # E6ACT Dragon and E6MST Dragon 2: two electric locomotives with induction motors, by their manuals
 
 The two locomotives of Newag share the body, the bogies and the motors, and differ in how their drive and their brakes
-behave. The game already has the drive with induction motors; what it lacked for them is on this branch
+behave. The game already has the drive with induction motors; what it lacked for them came
 with #1482, each part switched on by optional keys of the `.fiz`. Without the keys a vehicle runs exactly as
 before: the unit tests and the golden traces of every vehicle of the game pass number for number.
 
