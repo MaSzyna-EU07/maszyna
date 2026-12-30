@@ -218,6 +218,9 @@ class model
 	// the profile of the norms of the scenery, where no area nor a line has its own: the assumptions of the project changed, not an edit
 	void scenery_profile(norms::profile_id const Profile) { m_network.areas.scenery = Profile; }
 	outcome execute(command const &Command, edit_policy const Policy = edit_policy::refuse_block);
+	// a network worked out beside, of this one, taken over whole as one step to undo: laid by a model of its own, its edits judged there.
+	// false where it's the same, nothing kept
+	bool adopt(std::string Name, network const &Network);
 	bool undo();
 	bool redo();
 	std::size_t undoable() const { return m_undo.size(); }

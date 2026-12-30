@@ -82,6 +82,9 @@ class session
 	// the command carried out: the lines of Overwrite may be written over, their marks of a change by hand taken off with it. A command
 	// kept is a step of the history, the marks with it; refused, nothing changes
 	applied execute(layout::command const &Command, std::set<layout::line_id> const &Overwrite = {}, layout::edit_policy const Policy = layout::edit_policy::refuse_block);
+	// a network worked out beside, of the one of the session, taken over as one step of the history: the tracks of an aerial photo laid by a
+	// model of their own. No line there was may differ in it but by what was laid onto it; the same network: refused, nothing changes
+	applied adopt(std::string Name, layout::network const &Network);
 	// the step of the token taken back, or brought again; only the latest one kept (undo) or taken back (redo) can be: false for another one,
 	// nothing changed. The lines it changes, as the effect of a command tells them
 	bool undo(std::uint64_t const Token, effect *Effect = nullptr);

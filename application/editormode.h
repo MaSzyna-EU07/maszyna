@@ -2692,6 +2692,27 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the run going on taken over once it's done, its points added; Wait: waited for
 	void lay_follow_done(bool Wait = false);
 	void lay_follow_stop();
+	// all the tracks seen on the photo in the part of the map in the view, found and laid on a network beside, shown before they're laid
+	// into the scenery (editormodephototracks.cpp)
+	struct photo_tracks;
+	struct photo_tracks_deleter
+	{
+		void operator()(photo_tracks *Tracks) const;
+	};
+	std::unique_ptr<photo_tracks, photo_tracks_deleter> m_photo_tracks;
+	// why they can't be looked for now; empty where they can
+	std::string photo_tracks_refusal() const;
+	void photo_tracks_start(glm::dvec2 const &Low, glm::dvec2 const &High);
+	void photo_tracks_start(); // in the view
+	void photo_tracks_lay(); // the ones found laid on the network there is now
+	void photo_tracks_update(bool Wait = false);
+	bool photo_tracks_accept();
+	void photo_tracks_drop();
+	// true: the tracks of the photo took the key
+	bool photo_tracks_enter();
+	bool photo_tracks_escape();
+	void draw_photo_tracks() const;
+	void render_photo_tracks();
 	// the tracks laid, as points along them in the plan: a run along the photo stops at one of them
 	std::function<bool(glm::dvec2 const &, glm::dvec2 const &)> laid_tracks_test() const;
 	// what a run along the photo tells at its end

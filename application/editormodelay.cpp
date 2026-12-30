@@ -3466,6 +3466,9 @@ void editor_mode::lay_enter()
 {
 	auto &tool{m_lay};
 	++tool.enters;
+	// no points of a line: the tracks of the photo shown are what's to be laid
+	if (tool.points.empty() && photo_tracks_enter())
+		return;
 	// Enter again while the line waits for the terrain under its points: laid at once, at the heights there are
 	if (lay_waiting())
 	{
@@ -3625,6 +3628,8 @@ void editor_mode::lay_escape()
 		return;
 	}
 	auto &tool{m_lay};
+	if (tool.points.empty() && photo_tracks_escape())
+		return;
 	lay_trim();
 	// the wait for the terrain under the points given up: nothing laid, the points stay, the free end reached left
 	if (lay_waiting())
@@ -4172,6 +4177,12 @@ void editor_mode::render_lay_look()
 void editor_mode::render_lay_ui()
 {
 	auto &tool{m_lay};
+	// the tracks of the photo looked for or shown: nothing else to do in the tool till they're laid or dropped
+	if (m_photo_tracks != nullptr && tool.points.empty())
+	{
+		render_photo_tracks();
+		return;
+	}
 	auto const state{lay_panel_state()};
 	render_lay_step(state);
 	terrainModel->RenderOfferLine();
@@ -4198,6 +4209,8 @@ void editor_mode::render_lay_ui()
 		render_lay_status(state);
 	tool.settings_open = false;
 	tool.details_open = false;
+	if (lay_traced())
+		render_photo_tracks();
 	render_lay_settings();
 	if (state != lay_state::laid)
 		render_lay_status(state);

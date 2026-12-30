@@ -1658,6 +1658,44 @@ outcome model::execute(command const &Command, edit_policy const Policy)
 	return result;
 }
 
+namespace
+{
+
+// what differs between the two, as it was and as it is
+template <typename Map, typename Kept> void changes(Map const &Before, Map const &After, Kept &As_before, Kept &As_after)
+{
+	for (auto const &[id, now] : After)
+		if (auto const earlier{Before.find(id)}; earlier == Before.end() || false == (earlier->second == now))
+		{
+			As_before[id] = earlier == Before.end() ? std::nullopt : std::optional{earlier->second};
+			As_after[id] = now;
+		}
+	for (auto const &[id, earlier] : Before)
+		if (false == After.contains(id))
+		{
+			As_before[id] = earlier;
+			As_after[id] = std::nullopt;
+		}
+}
+
+} // namespace
+
+bool model::adopt(std::string Name, network const &Network)
+{
+	step made;
+	made.name = std::move(Name);
+	changes(m_network.lines(), Network.lines(), made.before.lines, made.after.lines);
+	changes(m_network.nodes(), Network.nodes(), made.before.nodes, made.after.nodes);
+	changes(m_network.turnouts(), Network.turnouts(), made.before.turnouts, made.after.turnouts);
+	if (made.after.lines.empty() && made.after.nodes.empty() && made.after.turnouts.empty())
+		return false;
+	restore(m_network, made.after);
+	m_network.hand_out(Network.handed());
+	m_undo.push_back(std::move(made));
+	m_redo.clear();
+	return true;
+}
+
 bool model::undo()
 {
 	if (m_undo.empty())

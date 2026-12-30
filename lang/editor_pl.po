@@ -38188,6 +38188,69 @@ msgstr " · odbojnice na %.0f m"
 msgid "from the photo %.0f m · back on the track it followed"
 msgstr "ze zdjęcia %.0f m · z powrotem na torze, którym szedł"
 
+msgid "Switch to the top view first: the tracks are looked for in the part of the map you see"
+msgstr "Najpierw przełącz na widok z góry: tory są szukane w widocznej części mapy"
+
+msgid "Turn the aerial photo on first"
+msgstr "Najpierw włącz zdjęcie lotnicze"
+
+msgid "This scenery isn't edited through the model of the tracks, which these tracks are laid on"
+msgstr "Ta sceneria nie jest edytowana przez model torów, a na nim te tory są układane"
+
+msgid "Zoom in: at most 6 km of the map at once"
+msgstr "Przybliż mapę: naraz najwyżej 6 km"
+
+msgid "All the tracks seen on the photo here are in the scenery already"
+msgstr "Wszystkie tory widoczne tu na zdjęciu są już w scenerii"
+
+msgid "No track found on the photo in this part of the map"
+msgstr "Na zdjęciu w tej części mapy nie znaleziono torów"
+
+msgid "Laid from the photo: %zu tracks, %zu turnouts. Ctrl+Z takes them all back"
+msgstr "Ułożone ze zdjęcia: tory %zu, rozjazdy %zu. Ctrl+Z cofa wszystko naraz"
+
+msgid "All tracks in the view"
+msgstr "Wszystkie tory z widoku"
+
+msgid "Finds the tracks and the turnouts on the photo in the part of the map you see and shows them; nothing is laid until you say so. A station takes a minute or two"
+msgstr "Znajduje na zdjęciu tory i rozjazdy w widocznej części mapy i pokazuje je; nic nie zostanie ułożone bez Twojej zgody. Stacja zajmuje minutę lub dwie"
+
+msgid "Looking for the tracks on the photo..."
+msgstr "Szukanie torów na zdjęciu..."
+
+msgid "Laying the tracks found..."
+msgstr "Układanie znalezionych torów..."
+
+msgid "You can go on working · Esc stops"
+msgstr "Możesz pracować dalej · Esc przerywa"
+
+msgid "Found: %zu tracks, %zu turnouts"
+msgstr "Znaleziono: tory %zu, rozjazdy %zu"
+
+msgid "Shown on the map · Enter lays them · Esc drops them"
+msgstr "Pokazane na mapie · Enter układa · Esc odrzuca"
+
+msgid "Lay them  (Enter)"
+msgstr "Ułóż je  (Enter)"
+
+msgid "Lays the tracks shown on the map; Ctrl+Z takes them all back at once"
+msgstr "Układa tory pokazane na mapie; Ctrl+Z cofa wszystkie naraz"
+
+msgid "Drop them"
+msgstr "Odrzuć"
+
+msgid "%zu track is in the scenery already"
+msgid_plural "%zu tracks are in the scenery already"
+msgstr[0] "%zu tor jest już w scenerii"
+msgstr[1] "%zu tory są już w scenerii"
+msgstr[2] "%zu torów jest już w scenerii"
+
+msgid "%zu turnout has to be added by hand: circled on the map"
+msgid_plural "%zu turnouts have to be added by hand: circled on the map"
+msgstr[0] "%zu rozjazd trzeba dodać ręcznie: zaznaczony kółkiem na mapie"
+msgstr[1] "%zu rozjazdy trzeba dodać ręcznie: zaznaczone kółkami na mapie"
+msgstr[2] "%zu rozjazdów trzeba dodać ręcznie: zaznaczone kółkami na mapie"
+
 msgid "Merge sceneries..."
 msgstr "Scal scenerie..."
 

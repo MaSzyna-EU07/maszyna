@@ -1565,6 +1565,22 @@ editor_mode::selftest_result editor_mode::selftest_join_laying(std::string_view 
 		                m_lay.points.size()));
 		return selftest_result::handled;
 	}
+	// all the tracks of the photo in a part of the map: found and laid beside; accept: into the scenery
+	if (command == "phototracks")
+	{
+		glm::dvec2 low{0.0};
+		glm::dvec2 high{0.0};
+		std::string word;
+		words >> low.x >> low.y >> high.x >> high.y >> word;
+		m_lay.active = true;
+		m_lay.mode = lay_mode::traced;
+		photo_tracks_start(low, high);
+		// the search done starts the laying, waited for at once
+		photo_tracks_update(true);
+		auto const laid{word == "accept" && photo_tracks_accept()};
+		WriteLog(format("SELFTEST phototracks: %s, %zu lines in the model, %s", laid ? "laid" : "not laid", model_network().lines().size(), m_lay.status.c_str()));
+		return selftest_result::handled;
+	}
 	if (command == "layp")
 	{
 		m_lay.active = true;

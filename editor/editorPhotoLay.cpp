@@ -1,0 +1,1249 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "editor/editorPhotoLay.hpp"
+
+#include "editor/editorGeometry.hpp"
+#include "editor/editorPhotoLine.hpp"
+#include "editor/editorPhotoPlan.hpp"
+#include "editor/layout/layoutTurnout.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
+#include <limits>
+#include <map>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <utility>
+
+namespace photo_lay
+{
+
+namespace
+{
+
+constexpr double kShort{200.0}; // m: a track of less, leaving no other one, may be none
+constexpr double kNothing{40.0}; // m, one that short tells nothing
+constexpr double kNoRoom{3.3}; // m, two tracks can't run closer than that beside each other
+constexpr double kPastFrog{48.0}; // m from the tip of its turnout a branch lies nearer than that to its main track
+constexpr double kSide{2500.0}; // m, a longer track is a running line
+constexpr double kLedOn{28.0}; // m an end is led on at most for a turnout by it
+constexpr double kNotToEnd{4.0}; // m a turnout keeps from the end of the track: the plan begins a line some metres within its points
+constexpr double kOff{1.0}; // m a tip lies off the line laid at most
+constexpr double kWorst{0.2}; // m, the branch off the diverging track of a type
+constexpr double kSeen{0.12}; // m, of a turnout the photo itself told
+constexpr int kRounds{3};
+
+// the turnouts in common use, first the ones a branch is taken for when it fits several alike. The 1:6,6 isn't in the catalogue: a branch of
+// its shape is laid as the one of these it fits
+struct common_type
+{
+	std::string_view name;
+	int shape;      // of shapes()
+	double penalty; // m, more than the others it has to fit
+};
+constexpr std::array<common_type, 6> kTypes{{{"Rz 60E1-300-1:9", 1, 0.0},
+                                             {"Rz 60E1-190-1:9", 0, 0.0},
+                                             {"Rz 60E1-500-1:12", 6, 0.0},
+                                             {"Rz 60E1-760-1:14", 8, 0.004},
+                                             {"Rz 60E1-1200-1:18,5", 9, 0.012},
+                                             {"Rz 49E1-190-1:7,5", 4, 0.012}}};
+constexpr int kLong300{0}; // of kTypes, and the shorter one of the same angle
+constexpr int kShort190{1};
+
+struct shape_data
+{
+	double radius;
+	double ratio;
+	double a;
+	double b;
+};
+constexpr std::array<shape_data, 11> kShapes{{{190.0, 9.0, 10.523, 16.615},
+                                              {300.0, 9.0, 16.615, 16.615},
+                                              {140.0, 6.6, 16.0, 12.0},
+                                              {190.0, 6.6, 14.312, 10.91},
+                                              {190.0, 7.5, 12.611, 12.611},
+                                              {300.0, 9.403, 15.907, 17.343},
+                                              {500.0, 12.0, 20.797, 20.797},
+                                              {500.0, 14.0, 17.834, 24.537},
+                                              {760.0, 14.0, 27.108, 27.108},
+                                              {1200.0, 18.5, 32.409, 32.409},
+                                              {2500.0, 26.5, 47.153, 47.153}}};
+
+// the diverging track as the fit sees it: the lead, the arc and the straight to the end of it
+trace_station::turnout_shape shape_of(shape_data const &Data)
+{
+	constexpr double step{0.5};
+	trace_station::turnout_shape result;
+	auto const angle{std::atan(1.0 / Data.ratio)};
+	auto const tangent{Data.radius * std::tan(angle / 2.0)};
+	auto const lead{Data.a - tangent};
+	for (int i = 0; i * step < lead; ++i)
+		result.diverging.emplace_back(i * step, 0.0);
+	for (int i = 0; i * step / Data.radius < angle; ++i)
+	{
+		auto const turned{i * step / Data.radius};
+		result.diverging.emplace_back(lead + Data.radius * std::sin(turned), Data.radius * (1.0 - std::cos(turned)));
+	}
+	for (int i = 0; i * step <= Data.b - tangent; ++i)
+	{
+		auto const on{tangent + i * step};
+		result.diverging.emplace_back(Data.a + on * std::cos(angle), on * std::sin(angle));
+	}
+	result.length = Data.a + Data.b;
+	return result;
+}
+
+double cross(glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	return A.x * B.y - A.y * B.x;
+}
+
+glm::dvec2 left_of(glm::dvec2 const &Way)
+{
+	return {-Way.y, Way.x};
+}
+
+std::string slip_name(photo_auto::slip const &Slip)
+{
+	if (Slip.curves == 2)
+		return "Rkpd 60E1-190-1:9";
+	return Slip.curves == 1 ? "Rkp 60E1-190-1:9" : "Skrz 49E1-1:9";
+}
+
+// from the point to the nearest one of the line of points
+double off_axis(std::vector<photo_follow::point> const &Axis, glm::dvec2 const &Point)
+{
+	auto result{std::numeric_limits<double>::max()};
+	for (std::size_t i = 1; i < Axis.size(); ++i)
+	{
+		auto const from{Axis[i - 1].position};
+		auto const way{Axis[i].position - from};
+		auto const square{glm::dot(way, way)};
+		auto const part{square > 0.0 ? std::clamp(glm::dot(Point - from, way) / square, 0.0, 1.0) : 0.0};
+		result = std::min(result, glm::distance(from + way * part, Point));
+	}
+	return result;
+}
+
+bool tells(std::string_view const Why, std::string_view const What)
+{
+	return Why.find(What) != std::string_view::npos;
+}
+
+bool of_the_cant(std::string const &Why)
+{
+	return tells(Why, "cant deficiency") || tells(Why, "The cant");
+}
+
+// an end of a track: its number and the end, 0 the first point, 1 the last
+using end_key = std::pair<int, int>;
+
+struct piece
+{
+	photo_auto::track track;
+	std::vector<photo_follow::point> seen; // before the longest track set it
+	photo_plan::settings settings;
+	photo_plan::plan plan;
+	bool dropped{false};
+	bool laid{false};
+	std::vector<photo_follow::point> &axis() { return track.axis; }
+	std::vector<photo_follow::point> const &axis() const { return track.axis; }
+	double length() const { return track.length(); }
+};
+
+class layer
+{
+  public:
+	layer(layout::network const &Network, found const &Found, std::set<end_key> Forced, height const &Height, progress const &Progress);
+	bool run(); // false: stopped
+	layout::network const &network() const { return m_model.state(); }
+	report told() const;
+	// the turnouts refused for the track not being straight there, or for its cant: the next round holds it straight under them
+	std::set<end_key> refused_for_curves() const;
+
+  private:
+	struct spot
+	{
+		layout::line_id line{layout::line_id::none};
+		double at{0.0};
+		double off{std::numeric_limits<double>::max()};
+	};
+	struct tip
+	{
+		layout::node_id node{layout::node_id::none};
+		photo_line::entry entry;
+	};
+	struct fitted
+	{
+		layout::line_id line{layout::line_id::none};
+		double at{0.0};
+		int type{0}; // of kTypes
+		int direction{1};
+		double side{0.0};
+	};
+	using ends = std::pair<std::optional<tip>, std::optional<tip>>;
+
+	void drop_short();
+	void drop_doubles();
+	bool room_for(int Track) const;
+	void lead_on();
+	void lead_on(int Track, bool Last);
+	void straighten_slips();
+	void make_plans();
+	void choose_turnouts();
+	bool of_slip(int Track) const;
+	std::vector<std::pair<double, double>> under_turnouts(int Track, bool Forced) const;
+
+	layout::outcome execute(layout::command const &Command, bool Strict) { return m_model.execute(Command, Strict ? layout::edit_policy::refuse_block : layout::edit_policy::no_new_block); }
+	bool executed(layout::command const &Command);
+	void back_to(std::size_t Steps);
+	spot locate(glm::dvec2 const &Point, glm::dvec2 const &Way) const;
+	layout::solved_line const &solved(layout::line_id const Line) const { return m_model.state().find(Line)->solved; }
+	glm::dvec2 place(layout::node_id const Node) const { return geometry::plan_of(m_model.state().find(Node)->position); }
+
+	int end_at(int Track, photo_auto::slip const &Slip) const;
+	void put_slip(std::size_t Slip);
+	bool put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::turnout_type const &Type, bool Strict);
+	glm::dvec2 main_way(photo_auto::turnout const &Turnout) const;
+	bool on_straight(photo_auto::turnout const &Turnout) const;
+	spot under(photo_auto::turnout const &Turnout);
+	std::optional<fitted> fit(photo_auto::turnout const &Turnout);
+	std::optional<tip> insert(photo_auto::turnout const &Turnout, double Moved = 0.0);
+	std::optional<tip> insert(photo_auto::turnout const &Turnout, fitted const &Fit, bool Strict);
+	std::optional<tip> insert_slower(photo_auto::turnout const &Turnout, fitted const &Fit);
+	std::optional<tip> inserted(layout::outcome const &Outcome, fitted const &Fit, layout::solved_line const &Before) const;
+	std::string &why(photo_auto::turnout const &Turnout) { return m_why[{Turnout.branch, Turnout.branch_start ? 0 : 1}]; }
+
+	bool lay_line(photo_plan::plan const &Plan, ends const &Ends, bool Side);
+	bool lay_as_built(layout::create_line const &Line);
+	void join_ends(layout::outcome const &Laid, ends const &Ends);
+	bool lay_plan(photo_plan::plan const &Plan, ends const &Ends, bool Side);
+	double astray(int Track, std::set<layout::line_id> const &Before) const;
+	bool lay_best(int Track, ends const &Ends);
+
+	std::optional<photo_auto::turnout> turnout_at(int Track, int End) const;
+	bool ready(int Track) const;
+	bool crossover(int Track, photo_auto::turnout const &First, photo_auto::turnout const &Last);
+	bool crossover(fitted const &First, fitted const &Last, layout::solved_line const &Onto);
+	void face(photo_auto::turnout const &Last, ends &Ends, double Length);
+	void lay_track(int Track);
+	bool lay_ready(bool Straights);
+	std::vector<int> waits_for(int Track) const;
+	bool free_one();
+	void join_later();
+	bool going_on();
+
+	layout::model m_model;
+	std::vector<piece> m_tracks;
+	std::vector<photo_auto::turnout> m_turnouts;
+	std::vector<photo_auto::slip> m_slips;
+	std::set<end_key> m_forced;
+	height const &m_height;
+	progress const &m_progress;
+	bool m_stopped{false};
+
+	std::vector<layout::turnout_type> m_types;
+	std::vector<trace_station::turnout_shape> m_type_shapes;
+
+	std::map<end_key, photo_auto::turnout> m_at_end; // the turnout an end of a track leaves
+	std::map<end_key, photo_auto::turnout> m_all_ends; // the same, with the ones laid later
+	std::map<end_key, photo_auto::turnout> m_later;
+	std::map<end_key, std::size_t> m_slip_at;
+	std::map<end_key, tip> m_slip_tips;
+	std::set<std::size_t> m_slips_tried;
+	std::size_t m_slips_laid{0};
+	std::map<end_key, std::string> m_why; // empty once laid
+	std::set<end_key> m_put;
+	std::map<end_key, layout::node_id> m_free_ends;
+	std::array<layout::node_id, 2> m_last_nodes{layout::node_id::none, layout::node_id::none};
+	photo_line::stretches m_under; // the turnouts on the track being laid
+};
+
+layer::layer(layout::network const &Network, found const &Found, std::set<end_key> Forced, height const &Height, progress const &Progress)
+    : m_model{Network}, m_turnouts{Found.turnouts}, m_slips{Found.slips}, m_forced{std::move(Forced)}, m_height{Height}, m_progress{Progress}
+{
+	for (auto const &track : Found.tracks)
+	{
+		piece one;
+		one.track = track;
+		m_tracks.push_back(std::move(one));
+	}
+	for (auto const &type : kTypes)
+	{
+		m_types.push_back(*layout::turnout_type_of(std::string{type.name}));
+		auto const &made{m_types.back()};
+		m_type_shapes.push_back(shape_of({made.radius, made.ratio, made.a, made.b}));
+	}
+}
+
+bool layer::of_slip(int const Track) const
+{
+	return std::ranges::any_of(m_slips, [Track](photo_auto::slip const &Slip) { return Slip.main == Track || Slip.before == Track || Slip.after == Track; });
+}
+
+// half of the track and more lies too near to longer ones
+bool layer::room_for(int const Track) const
+{
+	auto const &own{m_tracks[Track]};
+	std::size_t tight{0};
+	for (auto const &point : own.axis())
+		if (std::ranges::any_of(m_tracks, [&own, &point](piece const &Other) { return &Other != &own && false == Other.dropped && Other.axis().size() > 1 && Other.length() >= own.length() && off_axis(Other.axis(), point.position) < kNoRoom; }))
+			++tight;
+	return 2 * tight <= own.axis().size();
+}
+
+// a short track leaving no other one, too short to tell anything or with no room for it between the others, is none
+void layer::drop_short()
+{
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+	{
+		auto &track{m_tracks[i]};
+		if (track.axis().size() < 2)
+		{
+			track.dropped = true;
+			continue;
+		}
+		if (of_slip(i) || track.length() >= kShort || std::ranges::any_of(m_turnouts, [i](photo_auto::turnout const &Turnout) { return Turnout.branch == i; }))
+			continue;
+		track.dropped = track.length() < kNothing || false == room_for(i);
+	}
+}
+
+// of two tracks closer beside each other than they can run the shorter one is none. A branch lies so near its main track up to beyond the frog
+void layer::drop_doubles()
+{
+	auto const beside = [](piece const &Track, photo_follow::point const &Point) {
+		auto result{std::numeric_limits<double>::max()};
+		auto const &axis{Track.axis()};
+		for (std::size_t i = 1; i < axis.size(); ++i)
+		{
+			auto const from{axis[i - 1].position};
+			auto const way{axis[i].position - from};
+			auto const part{std::clamp(glm::dot(Point.position - from, way) / std::max(glm::dot(way, way), 1e-9), 0.0, 1.0)};
+			auto const off{glm::distance(Point.position, from + way * part)};
+			if (off < result && std::abs(glm::dot(glm::normalize(way), Point.direction)) > 0.9994)
+				result = off;
+		}
+		return result;
+	};
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+	{
+		auto &own{m_tracks[i]};
+		if (own.dropped || of_slip(i))
+			continue;
+		auto const by_its_turnout = [this, i](photo_follow::point const &Point) { return std::ranges::any_of(m_turnouts, [i, &Point](photo_auto::turnout const &Turnout) { return Turnout.branch == i && glm::distance(Turnout.tip, Point.position) < kPastFrog; }); };
+		auto const too_close = [this, &own, &beside](photo_follow::point const &Point) {
+			return std::ranges::any_of(m_tracks, [&own, &beside, &Point](piece const &Other) {
+				if (&Other == &own || Other.dropped || Other.length() <= own.length())
+					return false;
+				auto const off{beside(Other, Point)};
+				return off > 0.9 && off < kNoRoom;
+			});
+		};
+		auto const close{std::ranges::count_if(own.axis(), [&by_its_turnout, &too_close](photo_follow::point const &Point) { return false == by_its_turnout(Point) && too_close(Point); })};
+		own.dropped = static_cast<double>(close) > 0.4 * static_cast<double>(own.axis().size());
+	}
+}
+
+// a turnout by the very end of its main track, seen some metres short: the free end led on straight till the turnout lies on it
+void layer::lead_on(int const Track, bool const Last)
+{
+	auto &axis{m_tracks[Track].axis()};
+	auto const end{Last ? axis.back().position : axis.front().position};
+	if (std::ranges::any_of(m_turnouts, [Track, Last](photo_auto::turnout const &Turnout) { return Turnout.branch == Track && Turnout.branch_start != Last; }) ||
+	    std::ranges::any_of(m_slips, [Track, &end](photo_auto::slip const &Slip) { return (Slip.main == Track || Slip.before == Track || Slip.after == Track) && glm::distance(Slip.middle, end) < 45.0; }))
+		return;
+	auto const length{axis.back().along};
+	auto closest{std::numeric_limits<double>::max()};
+	for (auto const &turnout : m_turnouts)
+		if (turnout.main == Track && turnout.length < 60.0 && false == m_tracks[turnout.branch].dropped)
+		{
+			auto const [from, to]{std::minmax({turnout.start, turnout.start + turnout.direction * turnout.length})};
+			closest = std::min(closest, Last ? length - to : from);
+		}
+	auto const needs{kNotToEnd - closest};
+	if (needs < 0.0 || needs > kLedOn)
+		return;
+	auto const back{std::min<std::size_t>(4, axis.size() - 1)};
+	auto const way{glm::normalize(Last ? end - axis[axis.size() - 1 - back].position : end - axis[back].position)};
+	std::vector<photo_follow::point> more;
+	auto const add = [&more, &end, &way, Last, length](double const On) {
+		photo_follow::point point;
+		point.position = end + way * On;
+		point.direction = Last ? way : -way;
+		point.along = Last ? length + On : -On;
+		point.led = true;
+		more.push_back(point);
+	};
+	for (int i = 1; i * 2.5 < needs; ++i)
+		add(i * 2.5);
+	add(needs);
+	if (Last)
+	{
+		axis.insert(axis.end(), more.begin(), more.end());
+		return;
+	}
+	axis.insert(axis.begin(), more.rbegin(), more.rend());
+	for (auto &point : axis)
+		point.along += needs;
+	for (auto &turnout : m_turnouts)
+		if (turnout.main == Track)
+			turnout.start += needs;
+}
+
+void layer::lead_on()
+{
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+		if (false == m_tracks[i].dropped && m_tracks[i].axis().size() > 4)
+			for (auto const last : {false, true})
+				lead_on(i, last);
+}
+
+// a slip lies on a straight: its rails tell the axis of its main track badly, so what's before it and beyond it tells it, and the points
+// within it are put on the line between them
+void layer::straighten_slips()
+{
+	constexpr std::size_t beside{8};
+	for (auto const &slip : m_slips)
+	{
+		auto &axis{m_tracks[slip.main].axis()};
+		std::vector<std::size_t> within;
+		for (std::size_t i = 0; i < axis.size(); ++i)
+			if (glm::distance(axis[i].position, slip.middle) < 22.0)
+				within.push_back(i);
+		if (within.empty() || within.front() < beside || within.back() + beside >= axis.size())
+			continue;
+		std::vector<glm::dvec2> points;
+		for (auto i{within.front() - beside}; i < within.front(); ++i)
+			points.push_back(axis[i].position);
+		for (auto i{within.back() + 1}; i <= within.back() + beside; ++i)
+			points.push_back(axis[i].position);
+		glm::dvec2 middle{0.0};
+		for (auto const &point : points)
+			middle += point / static_cast<double>(points.size());
+		auto way{glm::normalize(points.back() - points.front())};
+		auto leaning{0.0};
+		auto spread{0.0};
+		for (auto const &point : points)
+		{
+			auto const along{glm::dot(point - middle, way)};
+			leaning += along * cross(way, point - middle);
+			spread += along * along;
+		}
+		way = glm::normalize(way + left_of(way) * (leaning / spread));
+		if (std::ranges::any_of(points, [&middle, &way](glm::dvec2 const &Point) { return std::abs(cross(way, Point - middle)) > 0.35; }))
+			continue;
+		for (auto i{within.front()}; i <= within.back(); ++i)
+			axis[i].position = middle + way * glm::dot(axis[i].position - middle, way);
+	}
+}
+
+// where turnouts lie along the track, the ones refused once with the tangents of the curves beside them kept off too
+std::vector<std::pair<double, double>> layer::under_turnouts(int const Track, bool const Forced) const
+{
+	std::vector<std::pair<double, double>> result;
+	for (auto const &turnout : m_turnouts)
+	{
+		if (turnout.main != Track || m_tracks[turnout.branch].dropped)
+			continue;
+		auto const forced{m_forced.contains({turnout.branch, turnout.branch_start ? 0 : 1})};
+		if (Forced && false == forced)
+			continue;
+		auto const [from, to]{std::minmax({turnout.start, turnout.start + turnout.direction * turnout.length})};
+		auto const more{forced ? 12.0 : 2.0};
+		result.emplace_back(std::max(0.0, from - more), std::min(m_tracks[Track].length(), to + more));
+	}
+	return result;
+}
+
+// the plan of the longest track first: the others are set by it, as a photo lies off the ground by the same all over
+void layer::make_plans()
+{
+	auto first{-1};
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+		if (false == m_tracks[i].dropped && (first < 0 || m_tracks[i].length() > m_tracks[first].length()))
+			first = i;
+	if (first < 0)
+		return;
+	auto &longest{m_tracks[first]};
+	longest.settings.turnouts = under_turnouts(first, false);
+	longest.settings.forced = under_turnouts(first, true);
+	longest.plan = photo_plan::plan_of(longest.axis(), longest.settings);
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+	{
+		auto &track{m_tracks[i]};
+		if (track.dropped || i == first)
+			continue;
+		track.seen = track.axis();
+		track.axis() = photo_plan::set_by(track.seen, longest.axis(), longest.plan);
+		auto const length{track.length()};
+		for (auto &turnout : m_turnouts)
+		{
+			if (turnout.main != i)
+				continue;
+			auto const nearest{std::ranges::min_element(track.seen, {}, [&turnout](photo_follow::point const &Point) { return std::abs(Point.along - turnout.start); }) - track.seen.begin()};
+			auto const moved{track.axis()[nearest].position - track.seen[nearest].position};
+			turnout.tip += moved;
+			turnout.end += moved;
+			if (m_tracks[turnout.branch].dropped)
+				continue;
+			auto const [from, to]{std::minmax({turnout.start, turnout.start + turnout.direction * turnout.length})};
+			if (from < track.settings.start_tail)
+				track.settings.start_tail = 1.0;
+			if (to > length - track.settings.end_tail)
+				track.settings.end_tail = 1.0;
+		}
+		track.settings.turnouts = under_turnouts(i, false);
+		track.settings.forced = under_turnouts(i, true);
+		track.plan = photo_plan::plan_of(track.axis(), track.settings);
+	}
+}
+
+// the best turnout of each end of a branch; an end at a slip leaves that
+void layer::choose_turnouts()
+{
+	for (auto const &turnout : m_turnouts)
+	{
+		if (m_tracks[turnout.main].dropped || m_tracks[turnout.branch].dropped || turnout.main == turnout.branch)
+			continue;
+		end_key const key{turnout.branch, turnout.branch_start ? 0 : 1};
+		if (auto const known{m_at_end.find(key)}; known == m_at_end.end() || turnout.rms < known->second.rms)
+			m_at_end[key] = turnout;
+	}
+	for (std::size_t k = 0; k < m_slips.size(); ++k)
+		for (auto const track : {m_slips[k].before, m_slips[k].after})
+			if (track >= 0 && m_tracks[track].axis().size() > 1)
+			{
+				end_key const key{track, end_at(track, m_slips[k])};
+				m_slip_at[key] = k;
+				m_at_end.erase(key);
+			}
+	m_all_ends = m_at_end;
+}
+
+void layer::back_to(std::size_t const Steps)
+{
+	while (m_model.undoable() > Steps)
+		m_model.undo();
+}
+
+// by the norms, or with none of their limits broken more than they were
+bool layer::executed(layout::command const &Command)
+{
+	return execute(Command, true).done || execute(Command, false).done;
+}
+
+// the line of its own running at the point about that way
+layer::spot layer::locate(glm::dvec2 const &Point, glm::dvec2 const &Way) const
+{
+	spot result;
+	for (auto const &[id, line] : m_model.state().lines())
+	{
+		if (line.turnout != layout::turnout_id::none || false == line.solved.valid())
+			continue;
+		auto const at{line.solved.nearest(Point)};
+		if (auto const off{glm::distance(line.solved.position(at), Point)}; off < result.off && std::abs(glm::dot(line.solved.tangent(at), Way)) > 0.99)
+			result = {id, at, off};
+	}
+	return result;
+}
+
+int layer::end_at(int const Track, photo_auto::slip const &Slip) const
+{
+	auto const &axis{m_tracks[Track].axis()};
+	return glm::distance(axis.front().position, Slip.middle) < glm::distance(axis.back().position, Slip.middle) ? 0 : 1;
+}
+
+bool layer::put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::turnout_type const &Type, bool const Strict)
+{
+	auto const name{slip_name(Slip)};
+	auto const direction{glm::dot(solved(Spot.line).tangent(Spot.at), Slip.way) > 0.0 ? 1 : -1};
+	for (auto const moved : {0.0, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0})
+		for (auto const hand : {1, -1})
+		{
+			auto const outcome{execute(layout::insert_turnout{Spot.line, Spot.at - direction * Type.half + moved, name, hand, direction}, Strict)};
+			if (false == outcome.done)
+				continue;
+			auto const &made{*m_model.state().find(outcome.turnouts.front())};
+			auto const middle{0.5 * (place(made.cross_start) + place(made.cross_end))};
+			if (std::abs(cross(glm::normalize(place(made.cross_end) - place(made.cross_start)), Slip.across)) > 0.03)
+			{
+				m_model.undo();
+				continue;
+			}
+			for (auto const node : {made.cross_start, made.cross_end})
+			{
+				auto const out{glm::normalize(place(node) - middle)};
+				if (auto const track{glm::dot(out, Slip.across) < 0.0 ? Slip.before : Slip.after}; track >= 0 && m_tracks[track].axis().size() > 1)
+					m_slip_tips[{track, end_at(track, Slip)}] = {node, {place(node), out}};
+			}
+			++m_slips_laid;
+			return true;
+		}
+	return false;
+}
+
+// the slip laid on its main track, the two tracks crossing it leaving its nodes
+void layer::put_slip(std::size_t const Slip)
+{
+	if (false == m_slips_tried.insert(Slip).second)
+		return;
+	auto const &slip{m_slips[Slip]};
+	auto const type{layout::turnout_type_of(slip_name(slip))};
+	auto const at{locate(slip.middle, slip.way)};
+	if (type.has_value() && at.line != layout::line_id::none && at.off <= 0.7 && false == put_slip(slip, at, *type, true))
+		put_slip(slip, at, *type, false);
+}
+
+// the way of the track a turnout lies on, at its tip: the branch runs off it by up to ten degrees
+glm::dvec2 layer::main_way(photo_auto::turnout const &Turnout) const
+{
+	auto const &axis{m_tracks[Turnout.main].axis()};
+	auto const nearest{static_cast<std::size_t>(std::ranges::min_element(axis, {}, [&Turnout](photo_follow::point const &Point) { return glm::distance(Point.position, Turnout.tip); }) - axis.begin())};
+	auto const from{nearest > 1 ? nearest - 2 : 0};
+	auto const to{std::min(nearest + 2, axis.size() - 1)};
+	return glm::normalize(axis[to].position - axis[from].position);
+}
+
+bool layer::on_straight(photo_auto::turnout const &Turnout) const
+{
+	auto const at{locate(Turnout.tip, main_way(Turnout))};
+	if (at.line == layout::line_id::none || at.off > kOff)
+		return false;
+	auto const &line{solved(at.line)};
+	auto const end{line.nearest(Turnout.end)};
+	auto const straight = [&line](double const At) { return std::abs(line.curvature(At)) < 1e-5; };
+	return straight(at.at) && straight(end) && straight(0.5 * (at.at + end));
+}
+
+// the line under the tip of the turnout. Its tip upon the end of a turnout laid already: from the first place free beyond that on. On the
+// last metres of a line which ends there, the turnout itself on the next one: on that, from the joint on
+layer::spot layer::under(photo_auto::turnout const &Turnout)
+{
+	auto const way{main_way(Turnout)};
+	auto result{locate(Turnout.tip, way)};
+	auto const missed = [&result] { return result.line == layout::line_id::none || result.off > kOff; };
+	if (missed())
+	{
+		auto const ahead{glm::dot(way, Turnout.heading) < 0.0 ? -way : way};
+		for (auto on = 1; on < 8; ++on)
+		{
+			auto next{locate(Turnout.tip + ahead * static_cast<double>(on), way)};
+			if (next.line == layout::line_id::none || next.off > 0.8)
+				continue;
+			auto const length{solved(next.line).length};
+			if (auto const end{next.at < length - next.at ? 0.0 : length}; std::abs(next.at - end) < 2.5)
+			{
+				next.at = end;
+				result = next;
+			}
+			break;
+		}
+	}
+	if (missed())
+	{
+		why(Turnout) = std::format("no track laid under it, the nearest {:.1f} m off", result.off);
+		return {};
+	}
+	auto const &line{solved(result.line)};
+	auto const tangent{line.tangent(result.at)};
+	auto const ahead{glm::dot(tangent, Turnout.heading) > 0.0 ? 1.0 : -1.0};
+	auto const room{ahead > 0.0 ? line.length - result.at : result.at};
+	if (room >= 4.5)
+		return result;
+	auto next{locate(Turnout.tip + tangent * (ahead * (room + 8.0)), way)};
+	if (next.line == layout::line_id::none || next.line == result.line || next.off >= 0.6)
+		return result;
+	auto const &beyond{solved(next.line)};
+	auto const at_start{glm::distance(beyond.position(0.0), Turnout.tip) < glm::distance(beyond.position(beyond.length), Turnout.tip)};
+	next.at = at_start ? 0.0 : beyond.length;
+	return glm::distance(beyond.position(next.at), Turnout.tip) < 5.0 ? next : result;
+}
+
+// the turnout fitted again to its branch, on the line as it's laid
+std::optional<layer::fitted> layer::fit(photo_auto::turnout const &Turnout)
+{
+	auto const at{under(Turnout)};
+	if (at.line == layout::line_id::none)
+		return std::nullopt;
+	auto const &line{solved(at.line)};
+	auto const direction{glm::dot(line.tangent(at.at), Turnout.heading) > 0.0 ? 1 : -1};
+	std::vector<glm::dvec2> points{{at.at, 0.0}};
+	std::vector<double> sigmas{3.0};
+	auto side{0.0};
+	auto const &axis{m_tracks[Turnout.branch].axis()};
+	for (std::size_t i = 0; i < axis.size(); ++i)
+	{
+		auto const &point{axis[Turnout.branch_start ? i : axis.size() - 1 - i]};
+		auto const along{line.nearest(point.position)};
+		if (along <= 0.0 || along >= line.length)
+			continue;
+		auto const aside{cross(line.tangent(along), point.position - line.position(along))};
+		if (std::abs(aside) > 5.0 || std::abs(along - at.at) > 90.0)
+			break;
+		if (std::abs(aside) < 0.12 || point.led)
+			continue;
+		points.emplace_back(along, aside);
+		sigmas.push_back(0.05);
+		side += aside;
+	}
+	auto const told{std::ranges::find(kTypes, Turnout.shape, &common_type::shape)};
+	auto best{-1};
+	trace_station::turnout_fit best_fit;
+	auto score{std::numeric_limits<double>::max()};
+	for (int k = 0; points.size() >= 3 && k < static_cast<int>(kTypes.size()); ++k)
+	{
+		if (told != kTypes.end() && kTypes[k].shape != Turnout.shape)
+			continue;
+		auto const tried{trace_station::fit_turnout({{0.0, 0.0}, {1.0, 0.0}}, {m_type_shapes[k]}, points, sigmas, 0)};
+		if (tried.valid && tried.direction == direction && tried.rms + kTypes[k].penalty < score)
+		{
+			score = tried.rms + kTypes[k].penalty;
+			best = k;
+			best_fit = tried;
+		}
+	}
+	if (best < 0 || best_fit.rms > kWorst)
+	{
+		// the one the photo told by its blades and frog, at the place it told, where the points of the branch as it's laid tell none
+		if (Turnout.rms < kSeen && told != kTypes.end())
+		{
+			auto const end{line.nearest(Turnout.end)};
+			if (auto const aside{cross(line.tangent(end), Turnout.end - line.position(end))}; std::abs(aside) >= 0.5)
+				return fitted{at.line, at.at, static_cast<int>(told - kTypes.begin()), direction, aside};
+		}
+		why(Turnout) = "the branch follows no type of the catalogue";
+		return std::nullopt;
+	}
+	auto start{best_fit.start};
+	if (start < 0.0 && start > -5.0)
+		start = 0.0;
+	else if (start > line.length && start < line.length + 5.0)
+		start = line.length;
+	return fitted{at.line, start, best, direction, side};
+}
+
+// the node the branch goes on from, when the turnout just laid leaves its line to the right side
+std::optional<layer::tip> layer::inserted(layout::outcome const &Outcome, fitted const &Fit, layout::solved_line const &Before) const
+{
+	auto const &made{*m_model.state().find(Outcome.turnouts.front())};
+	auto const end{place(made.diverging_end)};
+	auto const abreast{Before.nearest(end)};
+	if ((cross(Before.tangent(abreast), end - Before.position(abreast)) > 0.0) != (Fit.side > 0.0))
+		return std::nullopt;
+	auto out{m_model.state().find(made.diverging_end)->heading};
+	if (glm::dot(out, end - place(made.start)) < 0.0)
+		out = -out;
+	return tip{made.diverging_end, {end, out}};
+}
+
+// where it was told or up to 3 m beside, or moved off the end of the line it reaches over by some metres. The side: hand 1 is the side the
+// cross product measures above 0 along the turnout, or the other, told by trying
+std::optional<layer::tip> layer::insert(photo_auto::turnout const &Turnout, fitted const &Fit, bool const Strict)
+{
+	auto const line{solved(Fit.line)};
+	auto const &type{m_types[Fit.type]};
+	std::vector<double> places;
+	for (auto const moved : {0.0, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0})
+		places.push_back(Fit.at + moved);
+	auto const [from, to]{std::minmax({Fit.at, Fit.at + Fit.direction * (type.a + type.b)})};
+	if (auto const over{std::max(0.0, to - line.length) - std::max(0.0, -from)}; over != 0.0 && std::abs(over) <= 8.0)
+		places.push_back(Fit.at - over - (over > 0.0 ? 0.01 : -0.01));
+	for (std::size_t i = 0; i < places.size(); ++i)
+		for (auto const hand : {1, -1})
+		{
+			auto const outcome{execute(layout::insert_turnout{Fit.line, places[i], std::string{kTypes[Fit.type].name}, hand, Fit.direction}, Strict)};
+			if (false == outcome.done)
+			{
+				if (false == Strict && i == 8 && hand < 0)
+					why(Turnout) = outcome.reasons.empty() ? "?" : outcome.reasons.front();
+				continue;
+			}
+			if (auto const made{inserted(outcome, Fit, line)}; made.has_value())
+				return made;
+			m_model.undo();
+		}
+	return std::nullopt;
+}
+
+// on a curve the speed the line was laid for may be too high with a turnout in it, whose curve begins at once: the line slower there then
+std::optional<layer::tip> layer::insert_slower(photo_auto::turnout const &Turnout, fitted const &Fit)
+{
+	auto const as_laid{m_model.state().find(Fit.line)->category};
+	for (auto const speed : {60.0, 40.0, 30.0, 20.0})
+	{
+		if (speed >= as_laid.vmax)
+			continue;
+		if (false == of_the_cant(why(Turnout)))
+			return std::nullopt;
+		auto slower{as_laid};
+		slower.vmax = speed;
+		if (false == execute(layout::set_line_class{Fit.line, slower}, false).done)
+			continue;
+		for (auto const strict : {true, false})
+			if (auto const made{insert(Turnout, Fit, strict)}; made.has_value())
+				return made;
+		m_model.undo();
+	}
+	return std::nullopt;
+}
+
+std::optional<layer::tip> layer::insert(photo_auto::turnout const &Turnout, double const Moved)
+{
+	auto told{fit(Turnout)};
+	if (false == told.has_value())
+		return std::nullopt;
+	told->at += Moved;
+	std::vector<fitted> tries{*told};
+	// where the one told doesn't go in: a shorter one of the same angle, its frog at the same place
+	if (told->type == kLong300)
+	{
+		auto shorter{*told};
+		shorter.type = kShort190;
+		shorter.at += told->direction * (m_types[kLong300].a - m_types[kShort190].a);
+		tries.push_back(shorter);
+	}
+	for (auto const &one : tries)
+	{
+		auto made{insert(Turnout, one, true)};
+		if (false == made.has_value())
+			made = insert(Turnout, one, false);
+		if (false == made.has_value())
+			made = insert_slower(Turnout, one);
+		if (made.has_value())
+		{
+			m_put.insert({Turnout.branch, Turnout.branch_start ? 0 : 1});
+			return made;
+		}
+	}
+	return std::nullopt;
+}
+
+void layer::join_ends(layout::outcome const &Laid, ends const &Ends)
+{
+	for (std::size_t k = 0; k < m_last_nodes.size() && k < Laid.nodes.size(); ++k)
+		m_last_nodes[k] = Laid.nodes[k];
+	if (Ends.first.has_value())
+		executed(layout::join_ends{Ends.first->node, Laid.nodes.front()});
+	if (Ends.second.has_value())
+		executed(layout::join_ends{Ends.second->node, Laid.nodes[1]});
+}
+
+// the norms don't let it: as it was built, where it's free at both ends
+bool layer::lay_as_built(layout::create_line const &Line)
+{
+	layout::take_over::taken taken;
+	taken.start = Line.start;
+	taken.end = Line.end;
+	taken.shape.vertices = Line.vertices;
+	taken.category = Line.category;
+	return execute(layout::take_over{{taken}}, false).done;
+}
+
+// one line along the plan, from a node of a turnout or free to a node or free
+bool layer::lay_line(photo_plan::plan const &Plan, ends const &Ends, bool const Side)
+{
+	auto const entry_of = [](std::optional<tip> const &Tip) { return Tip.has_value() ? std::optional{Tip->entry} : std::nullopt; };
+	auto const draft{photo_line::draft_of(Plan, entry_of(Ends.first), entry_of(Ends.second), m_under)};
+	m_last_nodes = {layout::node_id::none, layout::node_id::none};
+	if (draft.joined)
+		return execute(layout::join_ends{Ends.first->node, Ends.second->node}, false).done;
+	layout::create_line measured;
+	measured.category.track = Side ? norms::track_kind::side : norms::track_kind::main;
+	auto const at_height = [this](glm::dvec2 const &Point) { return glm::dvec3{Point.x, m_height ? m_height(Point) : 0.0, Point.y}; };
+	measured.start = at_height(draft.start);
+	measured.end = at_height(draft.end);
+	measured.vertices = draft.vertices;
+	auto round{measured};
+	round.vertices = photo_line::rounded(draft);
+	auto const at_speed = [this, &draft, &Ends](layout::create_line &Line, double const Speed, bool const Strict) {
+		Line.category.vmax = Speed;
+		photo_line::cant(Line.vertices, draft.settled, Speed);
+		// a side track isn't canted where a turnout lies in its curve: slower there
+		if (Strict && Line.category.track == norms::track_kind::side && Speed > 30.0 && photo_line::canted_at(Line.vertices, draft.turns, m_under))
+			return false;
+		auto const outcome{execute(Line, Strict)};
+		if (outcome.done)
+			join_ends(outcome, Ends);
+		return outcome.done;
+	};
+	// the norms kept whole, at the highest speed they let: with round radii and transitions as well as with the ones measured
+	for (auto const speed : {160.0, 140.0, 120.0, 100.0, 80.0, 60.0, 40.0, 30.0})
+		if (false == (Side && speed > 100.0) && (at_speed(round, speed, true) || at_speed(measured, speed, true)))
+			return true;
+	for (auto const speed : {100.0, 80.0, 60.0, 40.0, 30.0})
+		if (false == (Side && speed > 40.0) && at_speed(measured, speed, false))
+			return true;
+	return false == Ends.first.has_value() && false == Ends.second.has_value() && lay_as_built(measured);
+}
+
+bool layer::lay_plan(photo_plan::plan const &Plan, ends const &Ends, bool const Side)
+{
+	if (lay_line(Plan, Ends, Side))
+		return true;
+	if (false == Ends.first.has_value() && false == Ends.second.has_value())
+		return false;
+	return lay_line(Plan, {Ends.first, std::nullopt}, Side) || lay_line(Plan, {}, Side);
+}
+
+// how far the track lies off the points it was found by, over 0.2 m, times how long
+double layer::astray(int const Track, std::set<layout::line_id> const &Before) const
+{
+	std::vector<layout::solved_line const *> made;
+	for (auto const &[id, line] : m_model.state().lines())
+		if (false == Before.contains(id) && line.solved.valid())
+			made.push_back(&line.solved);
+	auto const &axis{m_tracks[Track].axis()};
+	auto const length{m_tracks[Track].length()};
+	auto sum{0.0};
+	for (std::size_t k = 0; k < axis.size(); k += 2)
+	{
+		auto const &point{axis[k]};
+		if (point.led || point.along < 20.0 || point.along > length - 20.0)
+			continue;
+		auto off{3.0};
+		for (auto const *line : made)
+			off = std::min(off, glm::distance(line->position(line->nearest(point.position)), point.position));
+		sum += std::max(0.0, off - 0.2) * (axis[std::min(k + 2, axis.size() - 1)].along - point.along);
+	}
+	return sum;
+}
+
+// laid, then measured against the points it was found by: where it lies astray, planned otherwise, and the plan kept which does best
+bool layer::lay_best(int const Track, ends const &Ends)
+{
+	auto &track{m_tracks[Track]};
+	auto const side{track.length() < kSide};
+	auto const from_turnout{Ends.first.has_value() || Ends.second.has_value()};
+	std::set<layout::line_id> before;
+	for (auto const &[id, line] : m_model.state().lines())
+		before.insert(id);
+	auto const steps{m_model.undoable()};
+	auto const enough{0.015 * track.length()};
+	auto best{std::numeric_limits<double>::max()};
+	auto at{-1};
+	std::vector plans{track.plan};
+	constexpr std::array merged{0.0, 1e9, 0.15, 0.3};
+	for (std::size_t variant = 0; variant < merged.size() && best >= enough; ++variant)
+	{
+		if (variant > 0)
+		{
+			// the last by the points as they were seen, not set by the longest track
+			auto const as_seen{variant + 1 == merged.size()};
+			if (as_seen && track.seen.size() != track.axis().size())
+				continue;
+			auto settings{track.settings};
+			settings.merged = merged[variant];
+			auto plan{photo_plan::plan_of(as_seen ? track.seen : track.axis(), settings)};
+			if (plan.straights.empty())
+				continue;
+			plans.push_back(std::move(plan));
+		}
+		back_to(steps);
+		if (false == lay_plan(plans.back(), Ends, side))
+			continue;
+		if (auto const off{astray(Track, before)}; off < best)
+		{
+			best = off;
+			at = static_cast<int>(plans.size()) - 1;
+		}
+	}
+	auto const &chosen{plans[std::max(0, at)]};
+	auto const drawn_off{from_turnout && best > 0.25 * track.length()};
+	// drawn far off its place by the turnout at an end of it: where it lies then, not joined to that
+	if (drawn_off)
+	{
+		back_to(steps);
+		if (lay_line(chosen, {}, side) && astray(Track, before) < 0.4 * best)
+			return true;
+	}
+	if (at < 0)
+		return false;
+	if (drawn_off || at + 1 != static_cast<int>(plans.size()))
+	{
+		back_to(steps);
+		return lay_plan(chosen, Ends, side);
+	}
+	return true;
+}
+
+std::optional<photo_auto::turnout> layer::turnout_at(int const Track, int const End) const
+{
+	auto const known{m_at_end.find({Track, End})};
+	return known != m_at_end.end() ? std::optional{known->second} : std::nullopt;
+}
+
+// the tracks not laid yet whose turnouts and slips the track leaves
+std::vector<int> layer::waits_for(int const Track) const
+{
+	std::vector<int> result;
+	for (auto const end : {0, 1})
+	{
+		if (auto const known{m_at_end.find({Track, end})}; known != m_at_end.end() && false == m_tracks[known->second.main].laid)
+			result.push_back(known->second.main);
+		if (auto const known{m_slip_at.find({Track, end})}; known != m_slip_at.end() && false == m_tracks[m_slips[known->second].main].laid)
+			result.push_back(m_slips[known->second].main);
+	}
+	return result;
+}
+
+bool layer::ready(int const Track) const
+{
+	return waits_for(Track).empty();
+}
+
+bool layer::crossover(fitted const &First, fitted const &Last, layout::solved_line const &Onto)
+{
+	for (auto const strict : {true, false})
+		for (auto const type : {First.type, Last.type})
+			for (auto const moved : {0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5})
+			{
+				auto const outcome{execute(layout::connect_tracks{First.line, First.at + moved, First.direction, Last.line, std::string{kTypes[type].name}}, strict)};
+				if (false == outcome.done)
+					continue;
+				if (glm::distance(place(m_model.state().find(outcome.turnouts.back())->start), Onto.position(Last.at)) <= 4.0)
+					return true;
+				m_model.undo();
+			}
+	return false;
+}
+
+// a short track between two others, laid with its turnouts as one connection
+bool layer::crossover(int const Track, photo_auto::turnout const &First, photo_auto::turnout const &Last)
+{
+	auto const first{fit(First)};
+	auto const last{fit(Last)};
+	if (false == first.has_value() || false == last.has_value() || false == crossover(*first, *last, layout::solved_line{solved(last->line)}))
+		return false;
+	m_put.insert({Track, 0});
+	m_put.insert({Track, 1});
+	return true;
+}
+
+// a short track between two turnouts is one straight: the second one moved along its track till it faces the first
+void layer::face(photo_auto::turnout const &Last, ends &Ends, double const Length)
+{
+	if (false == Ends.first.has_value() || false == Ends.second.has_value() || Length >= kShort || std::abs(cross(Ends.first->entry.out, Ends.second->entry.out)) >= 0.004)
+		return;
+	auto way{main_way(Last)};
+	if (auto const at{locate(Last.tip, way)}; at.line != layout::line_id::none)
+		way = solved(at.line).tangent(at.at);
+	auto const &second{Ends.second->entry};
+	auto const sine{cross(second.out, way)};
+	if (std::abs(sine) <= 0.02)
+		return;
+	auto const moved{cross(second.out, Ends.first->entry.position - second.position) / sine};
+	if (std::abs(moved) >= 4.0 || std::abs(moved) <= 0.001)
+		return;
+	m_model.undo();
+	m_put.erase({Last.branch, Last.branch_start ? 0 : 1});
+	Ends.second = insert(Last, moved);
+}
+
+void layer::lay_track(int const Track)
+{
+	auto &track{m_tracks[Track]};
+	track.laid = true;
+	auto const first{turnout_at(Track, 0)};
+	auto const last{turnout_at(Track, 1)};
+	if (first.has_value() && last.has_value() && first->main != last->main && track.length() < 170.0 && crossover(Track, *first, *last))
+		return;
+	auto const slip_tip = [this, Track](int const End) {
+		auto const known{m_slip_tips.find({Track, End})};
+		return known != m_slip_tips.end() ? std::optional{known->second} : std::nullopt;
+	};
+	ends own{slip_tip(0), slip_tip(1)};
+	auto const between_slips{own.first.has_value() && own.second.has_value()};
+	if (first.has_value())
+		own.first = insert(*first);
+	if (last.has_value())
+		own.second = insert(*last);
+	if (first.has_value() && last.has_value())
+		face(*last, own, track.length());
+	m_under.clear();
+	for (auto const &turnout : m_turnouts)
+		if (turnout.main == Track && false == m_tracks[turnout.branch].dropped)
+		{
+			auto const way{main_way(turnout)};
+			m_under.emplace_back(turnout.tip, turnout.tip + way * (glm::dot(way, turnout.heading) > 0.0 ? turnout.length : -turnout.length));
+		}
+	if (between_slips && track.length() < 60.0 && execute(layout::join_ends{own.first->node, own.second->node}, false).done)
+		return;
+	track.dropped = track.plan.straights.empty() || false == lay_best(Track, own);
+	if (false == track.dropped && false == between_slips)
+		for (auto const end : {0, 1})
+			m_free_ends[{Track, end}] = m_last_nodes[end];
+}
+
+bool layer::going_on()
+{
+	auto const wanted{std::ranges::count(m_tracks, false, &piece::dropped)};
+	auto const done{std::ranges::count_if(m_tracks, [](piece const &Track) { return Track.laid && false == Track.dropped; })};
+	m_stopped = m_stopped || (m_progress && false == m_progress(static_cast<double>(done) / static_cast<double>(std::max<std::ptrdiff_t>(1, wanted))));
+	return false == m_stopped;
+}
+
+// the tracks whose others lie there, one after another; Straights: only the ones whose turnouts go on straights
+bool layer::lay_ready(bool const Straights)
+{
+	auto any{false};
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+	{
+		if (m_tracks[i].dropped || m_tracks[i].laid || false == ready(i))
+			continue;
+		if (false == going_on())
+			return false;
+		for (auto const end : {0, 1})
+			if (auto const known{m_slip_at.find({i, end})}; known != m_slip_at.end())
+				put_slip(known->second);
+		auto const on_curve = [this, i](int const End) {
+			auto const turnout{turnout_at(i, End)};
+			return turnout.has_value() && false == on_straight(*turnout);
+		};
+		if (Straights && (on_curve(0) || on_curve(1)))
+			continue;
+		lay_track(i);
+		any = true;
+	}
+	return any;
+}
+
+// tracks waiting for each other: the one most others wait for, the longest of these, is laid with its unready ends free, joined later
+bool layer::free_one()
+{
+	std::vector<int> wanted(m_tracks.size());
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+		if (false == m_tracks[i].dropped && false == m_tracks[i].laid)
+			for (auto const main : waits_for(i))
+				++wanted[main];
+	auto best{-1};
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+		if (false == m_tracks[i].dropped && false == m_tracks[i].laid && (best < 0 || std::pair{wanted[i], m_tracks[i].length()} > std::pair{wanted[best], m_tracks[best].length()}))
+			best = i;
+	if (best < 0)
+		return false;
+	for (auto const end : {0, 1})
+	{
+		end_key const key{best, end};
+		if (auto const known{m_slip_at.find(key)}; known != m_slip_at.end() && false == m_tracks[m_slips[known->second].main].laid)
+			m_slip_at.erase(known);
+		if (auto const known{m_at_end.find(key)}; known != m_at_end.end() && false == m_tracks[known->second.main].laid)
+		{
+			m_later[key] = known->second;
+			m_at_end.erase(known);
+		}
+	}
+	return true;
+}
+
+// the ends left free for a while: their turnouts now, and the line on to them. The end of this very track, close by: nothing is led across
+// the country
+void layer::join_later()
+{
+	for (auto const &[key, turnout] : m_later)
+	{
+		auto const free{m_free_ends.find(key)};
+		if (free == m_free_ends.end() || m_model.state().find(free->second) == nullptr)
+			continue;
+		if (auto const made{insert(turnout)}; made.has_value() && glm::distance(place(free->second), made->entry.position) <= 70.0)
+			executed(layout::join_ends{made->node, free->second});
+	}
+}
+
+bool layer::run()
+{
+	drop_short();
+	drop_doubles();
+	lead_on();
+	straighten_slips();
+	make_plans();
+	choose_turnouts();
+	// the turnouts on straights first, the ones on curves after them
+	while (lay_ready(true))
+	{
+	}
+	while (false == m_stopped && (lay_ready(false) || free_one()))
+	{
+	}
+	if (false == m_stopped)
+		join_later();
+	return false == m_stopped;
+}
+
+report layer::told() const
+{
+	report result;
+	result.stopped = m_stopped;
+	result.tracks = m_tracks.size();
+	result.laid = static_cast<std::size_t>(std::ranges::count_if(m_tracks, [](piece const &Track) { return Track.laid && false == Track.dropped; }));
+	result.turnouts = m_all_ends.size();
+	result.slips = m_slips.size();
+	result.slips_laid = m_slips_laid;
+	for (auto const &[key, turnout] : m_all_ends)
+	{
+		if (m_put.contains(key))
+		{
+			++result.turnouts_laid;
+			continue;
+		}
+		auto const reason{m_why.find(key)};
+		result.left.push_back({turnout.main, turnout.branch, turnout.branch_start, turnout.tip, reason != m_why.end() ? reason->second : std::string{}});
+	}
+	return result;
+}
+
+std::set<end_key> layer::refused_for_curves() const
+{
+	std::set<end_key> result;
+	for (auto const &one : told().left)
+		if (tells(one.why, "curvature") || tells(one.why, "cant "))
+			result.emplace(one.branch, one.branch_start ? 0 : 1);
+	return result;
+}
+
+} // namespace
+
+std::vector<trace_station::turnout_shape> shapes()
+{
+	std::vector<trace_station::turnout_shape> result;
+	for (auto const &one : kShapes)
+		result.push_back(shape_of(one));
+	return result;
+}
+
+result lay(layout::network const &Network, found const &Found, height const &Height, progress const &Progress)
+{
+	result best{Network, {}};
+	std::set<end_key> forced;
+	for (auto round = 0; round < kRounds; ++round)
+	{
+		progress const part = [&Progress, round](double const Done) { return false == static_cast<bool>(Progress) || Progress((round + Done) / kRounds); };
+		layer one{Network, Found, forced, Height, part};
+		if (false == one.run())
+		{
+			best.told.stopped = true;
+			return best;
+		}
+		auto told{one.told()};
+		if (round == 0 || told.turnouts_laid + told.slips_laid > best.told.turnouts_laid + best.told.slips_laid)
+			best = {one.network(), std::move(told)};
+		auto const before{forced.size()};
+		forced.merge(one.refused_for_curves());
+		if (forced.size() == before)
+			break;
+	}
+	return best;
+}
+
+} // namespace photo_lay

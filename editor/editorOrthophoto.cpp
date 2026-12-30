@@ -1653,6 +1653,8 @@ void editor_orthophoto::grey_reader::keep(key const &Key, std::shared_ptr<pictur
 
 std::shared_ptr<editor_orthophoto::grey_reader::picture const> editor_orthophoto::grey_reader::get(key const &Key, bool const Wait)
 {
+	std::promise<std::shared_ptr<picture const>> reading;
+	std::shared_future<std::shared_ptr<picture const>> read_by_another;
 	{
 		std::scoped_lock lock(m_mutex);
 		if (auto const found{m_pictures.find(Key)}; found != m_pictures.end())
@@ -1670,9 +1672,20 @@ std::shared_ptr<editor_orthophoto::grey_reader::picture const> editor_orthophoto
 			}
 			return nullptr;
 		}
+		if (auto const found{m_reading.find(Key)}; found != m_reading.end())
+			read_by_another = found->second;
+		else
+			m_reading[Key] = reading.get_future().share();
 	}
+	if (read_by_another.valid())
+		return read_by_another.get();
 	auto const picture{read(Key)};
 	keep(Key, picture);
+	{
+		std::scoped_lock lock(m_mutex);
+		m_reading.erase(Key);
+	}
+	reading.set_value(picture);
 	return picture;
 }
 

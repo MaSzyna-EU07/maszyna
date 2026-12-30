@@ -1,0 +1,238 @@
+// the tracks of an aerial photo found and laid (editor/editorPhotoSearch, editorPhotoLine, editorPhotoLay): the line of a plan between
+// turnouts, tracks with a turnout laid on a network of the model and taken over as one step, two tracks found on a photo drawn here
+#include "stdafx.h"
+#include "doctest.h"
+#include "editor/editorPhotoLay.hpp"
+#include "editor/editorPhotoLine.hpp"
+#include "editor/editorPhotoSearch.hpp"
+#include "editor/layout/layoutCommands.hpp"
+#include "editor/layout/layoutTurnout.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <vector>
+
+namespace
+{
+
+// the points of a line, 5 m apart, as the finder gives them
+std::vector<photo_follow::point> axis_through(std::vector<glm::dvec2> const &Line)
+{
+	std::vector<photo_follow::point> result;
+	auto along{0.0};
+	for (std::size_t i = 0; i < Line.size(); ++i)
+	{
+		photo_follow::point point;
+		point.position = Line[i];
+		auto const before{Line[i == 0 ? 0 : i - 1]};
+		auto const after{Line[std::min(i + 1, Line.size() - 1)]};
+		point.direction = glm::normalize(after - before);
+		along += glm::distance(before, Line[i]);
+		point.along = along;
+		result.push_back(point);
+	}
+	return result;
+}
+
+std::vector<glm::dvec2> straight_points(glm::dvec2 const &From, glm::dvec2 const &Way, double const Length)
+{
+	std::vector<glm::dvec2> result;
+	for (int i = 0; i * 5.0 <= Length; ++i)
+		result.push_back(From + Way * (i * 5.0));
+	return result;
+}
+
+photo_plan::straight straight_of(glm::dvec2 const &Origin, glm::dvec2 const &Way, double const Length)
+{
+	photo_plan::straight result;
+	result.origin = Origin;
+	result.direction = Way;
+	result.to = Length;
+	return result;
+}
+
+// a main track of 600 m to the north and a turnout 190 1:9 on it at 200 m, its branch going on straight for 200 m
+photo_lay::found with_turnout()
+{
+	photo_lay::found result;
+	photo_auto::track main;
+	main.axis = axis_through(straight_points({0.0, 0.0}, {0.0, 1.0}, 600.0));
+	auto const type{*layout::turnout_type_of("Rz 60E1-190-1:9")};
+	auto const angle{std::atan(1.0 / 9.0)};
+	glm::dvec2 const centre{0.0, 200.0 + type.a};
+	glm::dvec2 const way{std::sin(angle), std::cos(angle)};
+	photo_auto::track branch;
+	branch.axis = axis_through(straight_points(centre + way * 8.0, way, 200.0));
+	branch.from = 0;
+	result.tracks = {main, branch};
+	photo_auto::turnout turnout;
+	turnout.main = 0;
+	turnout.branch = 1;
+	turnout.shape = 0;
+	turnout.start = 200.0;
+	turnout.length = type.a + type.b;
+	turnout.tip = {0.0, 200.0};
+	turnout.end = centre + way * type.b;
+	turnout.heading = way;
+	result.turnouts = {turnout};
+	return result;
+}
+
+// tracks running north at the offsets, as a photo of 6.25 cm a pixel shows them: ballast, sleepers 0.6 m apart, two rails
+photo_follow::photo_source photo_of(std::vector<double> const &Offsets)
+{
+	auto const grey = [Offsets](double const X, double const Z) {
+		for (auto const offset : Offsets)
+		{
+			auto const across{std::abs(X - offset)};
+			if (across > 2.2)
+				continue;
+			if (std::abs(across - 0.75) < 0.05)
+				return 60.0;
+			if (across < 1.3 && std::fmod(Z + 1000.0, 0.6) < 0.25)
+				return 170.0;
+			return 120.0;
+		}
+		return 95.0 + 12.0 * std::sin(X * 0.31 + 0.4) * std::cos(Z * 0.23) + 6.0 * std::sin(X * 1.7 + Z * 1.3);
+	};
+	return [grey](glm::dvec2 const &Centre, double const Half) {
+		photo_snap::raster photo;
+		photo.step = 0.0625;
+		photo.origin = glm::floor((Centre - glm::dvec2{Half}) / photo.step) * photo.step;
+		photo.width = static_cast<int>(std::ceil(2.0 * Half / photo.step)) + 2;
+		photo.height = photo.width;
+		photo.values.resize(static_cast<std::size_t>(photo.width) * photo.height);
+		for (int row = 0; row < photo.height; ++row)
+			for (int column = 0; column < photo.width; ++column)
+				photo.at(column, row) = static_cast<float>(grey(photo.origin.x + column * photo.step, photo.origin.y + row * photo.step));
+		return photo;
+	};
+}
+
+} // namespace
+
+TEST_CASE("a plan of two straights and a curve is a line with one vertex")
+{
+	photo_plan::plan plan;
+	glm::dvec2 const north{0.0, 1.0};
+	glm::dvec2 const turned{std::sin(0.2), std::cos(0.2)};
+	plan.straights = {straight_of({0.0, 0.0}, north, 200.0), straight_of(glm::dvec2{0.0, 300.0} + turned * 100.0, turned, 200.0)};
+	photo_plan::curve curve;
+	curve.radius = 602.0;
+	curve.transition = 41.0;
+	plan.curves = {curve};
+	plan.start = {0.0, 0.0};
+	plan.end = glm::dvec2{0.0, 300.0} + turned * 300.0;
+	auto const draft{photo_line::draft_of(plan, std::nullopt, std::nullopt, {})};
+	REQUIRE(draft.vertices.size() == 1);
+	CHECK(glm::distance(draft.vertices.front().point, glm::dvec2{0.0, 300.0}) < 1e-6);
+	CHECK(draft.vertices.front().radius == doctest::Approx(602.0));
+	auto const round{photo_line::rounded(draft)};
+	CHECK(round.front().radius == doctest::Approx(600.0));
+	CHECK(round.front().transition_in == doctest::Approx(40.0));
+}
+
+TEST_CASE("no curve of a line reaches into a turnout on it")
+{
+	photo_plan::plan plan;
+	glm::dvec2 const north{0.0, 1.0};
+	glm::dvec2 const turned{std::sin(0.02), std::cos(0.02)};
+	plan.straights = {straight_of({0.0, 0.0}, north, 200.0), straight_of(glm::dvec2{0.0, 230.0} + turned * 30.0, turned, 200.0)};
+	photo_plan::curve curve;
+	curve.radius = 3000.0;
+	plan.curves = {curve};
+	plan.end = glm::dvec2{0.0, 230.0} + turned * 230.0;
+	auto const free{photo_line::draft_of(plan, std::nullopt, std::nullopt, {})};
+	auto const beside{photo_line::draft_of(plan, std::nullopt, std::nullopt, {{{0.0, 180.0}, {0.0, 207.0}}})};
+	REQUIRE(free.vertices.size() == 1);
+	REQUIRE(beside.vertices.size() == 1);
+	CHECK(free.vertices.front().radius * std::tan(0.01) > 23.0);
+	CHECK(beside.vertices.front().radius * std::tan(0.01) <= 23.0 + 1e-6);
+}
+
+TEST_CASE("every shape laid is a type of the catalogue")
+{
+	CHECK(photo_lay::shapes().size() == 11);
+	for (auto const *name : {"Rz 60E1-300-1:9", "Rz 60E1-190-1:9", "Rz 60E1-500-1:12", "Rz 60E1-760-1:14", "Rz 60E1-1200-1:18,5", "Rz 49E1-190-1:7,5"})
+		CHECK(layout::turnout_type_of(name).has_value());
+}
+
+TEST_CASE("a track with a turnout is laid where it was found, on the plane given")
+{
+	auto const height = [](glm::dvec2 const &Point) { return 150.0 + 0.001 * Point.y; };
+	auto const made{photo_lay::lay({}, with_turnout(), height)};
+	CHECK_FALSE(made.told.stopped);
+	CHECK(made.told.laid == 2);
+	CHECK(made.told.turnouts_laid == 1);
+	CHECK(made.told.left.empty());
+	REQUIRE(made.network.turnouts().size() == 1);
+	auto const &turnout{made.network.turnouts().begin()->second};
+	CHECK(turnout.type == "Rz 60E1-190-1:9");
+	auto const &start{made.network.find(turnout.start)->position};
+	CHECK(std::hypot(start.x, start.z - 200.0) < 0.5);
+	CHECK(start.y == doctest::Approx(150.2).epsilon(0.0005));
+	// the branch goes on from the end of the turnout: the node there holds both
+	CHECK(made.network.find(turnout.diverging_end)->ends.size() == 2);
+}
+
+TEST_CASE("laying is stopped when asked to, nothing laid")
+{
+	auto const made{photo_lay::lay({}, with_turnout(), {}, [](double) { return false; })};
+	CHECK(made.told.stopped);
+	CHECK(made.network.lines().empty());
+}
+
+TEST_CASE("a track of no points is none, its turnouts with it")
+{
+	auto found{with_turnout()};
+	found.tracks[1].axis.clear();
+	auto const made{photo_lay::lay({}, found)};
+	CHECK(made.told.laid == 1);
+	CHECK(made.network.turnouts().empty());
+}
+
+TEST_CASE("a network worked out beside is taken over as one step")
+{
+	layout::model model;
+	layout::create_line line;
+	line.start = {100.0, 0.0, 0.0};
+	line.end = {100.0, 0.0, 300.0};
+	REQUIRE(model.execute(line).done);
+	auto const before{model.state().lines().size()};
+	auto const made{photo_lay::lay(model.state(), with_turnout())};
+	REQUIRE(model.adopt("tracks of the photo", made.network));
+	CHECK(model.undoable() == 2);
+	CHECK(model.state().lines().size() > before + 2);
+	CHECK(model.state().handed() == made.network.handed());
+	CHECK(model.undo());
+	CHECK(model.state().lines().size() == before);
+	CHECK(model.state().turnouts().empty());
+	CHECK(model.redo());
+	CHECK(model.state().turnouts().size() == 1);
+	// the same network again is no step
+	CHECK_FALSE(model.adopt("tracks of the photo", made.network));
+	CHECK(model.undoable() == 2);
+}
+
+TEST_CASE("two tracks of a photo are found, and nothing beside them")
+{
+	photo_search::area const area{{-60.0, 0.0}, {60.0, 260.0}};
+	photo_search::settings settings;
+	settings.threads = 2;
+	auto last{0.0};
+	auto const found{photo_search::find(photo_of({-10.0, -5.5}), area, settings, [&last](double const Done) {
+		CHECK(Done >= last);
+		last = Done;
+		return true;
+	})};
+	CHECK(last == doctest::Approx(1.0));
+	REQUIRE(found.tracks.size() == 2);
+	CHECK(found.turnouts.empty());
+	for (auto const &track : found.tracks)
+	{
+		CHECK(track.length() > 200.0);
+		CHECK(std::ranges::all_of(track.axis, [](photo_follow::point const &Point) { return std::min(std::abs(Point.position.x + 10.0), std::abs(Point.position.x + 5.5)) < 0.1; }));
+	}
+	CHECK(photo_search::find(photo_of({0.0}), area, settings, [](double) { return false; }).tracks.empty());
+}

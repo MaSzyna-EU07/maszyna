@@ -1763,6 +1763,7 @@ void editor_mode::draw_track_aids()
         draw_track_lines();
         draw_track_labels();
         draw_track_legend();
+        draw_photo_tracks();
     }
     else if (Global.EditorOrtho && Global.EditorOrthoTracks > 1)
         draw_track_lines();
@@ -2134,6 +2135,7 @@ bool editor_mode::update()
     setup_update();
     render_setup_window();
     model_update();
+    photo_tracks_update();
     render_model_windows();
     steps.step("windows");
 
@@ -8635,7 +8637,7 @@ void editor_mode::escape_track_mode()
         m_tape = {};
     else if (m_route.trace.active && route_active())
         route_trace_end(false);
-    else if (m_lay.active && false == m_lay.points.empty())
+    else if (m_lay.active && (false == m_lay.points.empty() || m_photo_tracks != nullptr))
         lay_escape();
     else if (m_track_style.picking)
         m_track_style.picking = false;

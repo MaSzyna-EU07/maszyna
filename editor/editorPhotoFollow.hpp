@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -63,7 +64,13 @@ struct point
 	double sigma{0.05}; // m the axis is known within there
 	double along{0.0};  // m from the start
 	bool guard_rails{false};
+	bool sleepers{false}; // their rhythm seen under it there
 	bool led{false}; // not seen there: from the track alongside, at the spacing the two had before
+	bool train{false}; // led, and the body of a wagon standing on it seen there
+	bool vehicle{false}; // led, along the middle of a vehicle standing there
+	double edges{0.0};   // of the body of it, grey levels, and m from one to the other
+	double wide{0.0};
+	bool darker{false};
 };
 
 struct result
@@ -78,6 +85,31 @@ struct result
 
 // the track followed from Start, a point of its axis, the way given
 result follow(photo_source const &Photo, glm::dvec2 const &Start, glm::dvec2 const &Way, settings const &Settings, stop_test const &Stop = {}, progress const &Progress = {});
+
+// the body of a vehicle seen from above: two long edges along one line as far apart as the bodies of wagons, coaches and containers are
+// wide. Strength: grey levels over the fainter edge
+struct body
+{
+	glm::dvec2 point{0.0}; // on the line half way between the edges
+	glm::dvec2 direction{0.0, 1.0};
+	double wide{0.0};
+	double strength{0.0};
+	bool darker{false}; // than what lies on either side of it: a gap between two roofs, a shadow between two vehicles, more likely
+};
+
+// a body near At, about the way given: within Reach m aside and Turn degrees, its edges by Least grey levels; the nearer to At and, where
+// told, as Wide as the ones before it, the better
+std::optional<body> body_near(photo_source const &Photo, glm::dvec2 const &At, glm::dvec2 const &Way, double Reach, double Turn, double Least, double Wide = 0.0);
+
+// vehicles standing one after another: the middle line of their bodies, over the gaps between them
+struct row
+{
+	std::vector<point> axis;
+	double bodies{0.0};   // m of it with a body seen
+	std::vector<double> ends; // m along, the ends of the vehicles, a line all across each: a road, a platform or an eave has none
+};
+
+row follow_row(photo_source const &Photo, body const &First, double Rails);
 
 // the points kept for the tracer: one along a curve every on_curves metres, along a straight every on_straights, the first and the last
 std::vector<point> thinned(std::vector<point> const &Found, settings const &Settings);

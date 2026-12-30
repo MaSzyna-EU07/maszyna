@@ -208,6 +208,8 @@ class editor_orthophoto
 		std::mutex m_mutex;
 		std::map<key, std::shared_ptr<picture>> m_pictures;
 		std::set<key> m_asked;
+		// the images read now for a patch waited for: the other threads which need one wait for it rather than read it again
+		std::map<key, std::shared_future<std::shared_ptr<picture const>>> m_reading;
 		std::uint64_t m_use{0};
 		std::atomic<bool> m_stop{false};
 		std::vector<std::future<void>> m_loading;

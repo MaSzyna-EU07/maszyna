@@ -260,6 +260,7 @@ tiles, the fixture having none; `layhover`: the cursor put there as the mouse pu
 | --- | --- |
 | `sn_1_photo_snap` | of two tracks 5 m apart on the photo, at 25 cm a pixel and at 6 cm, the cursor beside one goes onto its axis, never onto the other; with Alt it stays where it is; half way between them it snaps onto neither; points clicked off the axis either way are laid as a straight on it |
 | `sn_2_photo_follow` | from a point clicked on one of two tracks 5 m apart, Space follows it on the photo the way of the cursor to the edge of the photo, never onto the other, its points added as clicks; Backspace takes the run back whole; Enter lays the line along the axis |
+| `pt_1_photo_tracks` | the two tracks of a photo at 6 cm a pixel found in a part of the map (`phototracks`) and laid through the model as one step; one undo takes both back; looked for again there's nothing to lay, both being in the scenery |
 
 and the assumptions of the project and the norms enforced when laying (`editor-project-setup.md`):
 

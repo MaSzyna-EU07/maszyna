@@ -196,6 +196,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   layp <x> <z>...                      the points clicked in the mode set, on the ground, a free end within 3 m reached
 //   photosynth <m a pixel> <half> <x> <z> <degrees> <offset>... | off   a photo drawn in place of the tiles of the orthophoto: tracks
 //                                        running so many degrees from north at the offsets across a line through the point
+//   phototracks <x> <z> <x> <z> [accept]   the tracks seen on the photo between the two corners found and laid beside; accept: into the scenery
 //   layhover <x> <z> [alt] [click] [follow]   the cursor of the lay tool there, as the mouse puts it (alt: Alt held), the frame worked
 //                                        out: traced on the photo, snapped onto the axis of the track seen on it; click: clicked there then;
 //                                        follow: Space pressed with the cursor there, the track followed on the photo from the last point
