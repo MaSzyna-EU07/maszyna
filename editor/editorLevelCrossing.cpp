@@ -1183,7 +1183,7 @@ double CrossingDesign::rollAt(double const Station) const
 		return rollOn(m_line, m_decks[entry.deck], Station);
 	for (auto const &part : m_stretches)
 	{
-		if (auto const roll{rollIn(part, Station)})
+		if (auto const roll{rollIn(part, Station)}; roll.has_value())
 			return *roll;
 	}
 	return m_line.roll(Station);
