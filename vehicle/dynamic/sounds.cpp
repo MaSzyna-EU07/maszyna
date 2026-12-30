@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/glmHelpers.h"
 #include "Console/Console.h"
 #include "world/Traction.h"
+#include "world/tracknoise.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
 #include "model/Model3d.h"
@@ -943,20 +944,14 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
 
     // szum w czasie jazdy
     if( GetVelocity() > 0.5
-#ifdef EU07_SOUND_BOGIESOUNDS
-     && false == m_bogiesounds.empty()
-#endif
+     && false == m_bogiesounds.Empty()
      && ( // compound test whether the vehicle belongs to user-driven consist (as these don't emit outer noise in cab view)
             FreeFlyModeFlag // in external view all vehicles emit outer noise
          || simulation::Train == nullptr // no player train, e.g. it went through a portal and the view isn't switched yet
          || ctOwner == nullptr // standalone vehicle, can't be part of user-driven train
          || ctOwner != simulation::Train->Dynamic()->ctOwner // confirmed isn't a part of the user-driven train
          || Global.CabWindowOpen ) ) { // sticking head out we get to hear outer noise
-#ifdef EU07_SOUND_BOGIESOUNDS
-        auto const &bogiesound { m_bogiesounds.front() };
-#else
-        auto const &bogiesound { m_outernoise };
-#endif
+        auto const &bogiesound { m_bogiesounds.Noise() };
         // frequency calculation
         auto const normalizer { (
             true == bogiesound.is_combined() ?
@@ -975,13 +970,7 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
             volume *= 1 + 0.125 * brakeforceratio;
         }
         // scale volume by track quality
-        // GE#685: track quality and/or environment factors as separate subroutine
-        volume *=
-            std::lerp(
-                0.8, 1.2,
-                std::clamp(
-                    MyTrack->iQualityFlag / 20.0,
-                    0.0, 1.0 ) );
+        volume *= track_noise::Quality( MyTrack->iQualityFlag );
         // for single sample sounds muffle the playback at low speeds
         if( false == bogiesound.is_combined() ) {
             volume *=
@@ -991,56 +980,71 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
                         physics->Vel / 40.0,
                         0.0, 1.0 ) );
         }
-                        switch( MyTrack->eEnvironment ) {
-                    case e_tunnel: {
-                        volume *= 1.3;
-                        break;
-                    }
-                    case  e_bridge: {
-                        volume *= 1.5;
-                        break;
-                    }
-                    default: {
-                        break;
-                    }
-                }
+        volume *= track_noise::Environment( MyTrack->eEnvironment );
 
         if( volume > 0.05 ) {
-            // apply calculated parameters to all motor instances
-#ifdef EU07_SOUND_BOGIESOUNDS
-            for( auto &emitter : m_bogiesounds ) {
-                emitter
-                    .pitch( static_cast<float>( frequency ) ) // arbitrary limits to prevent the pitch going out of whack
-                    .gain( static_cast<float>( volume ) )
-                    .play( sound_flags::exclusive | sound_flags::looping );
-            }
-#else
-            m_outernoise
-                .pitch( frequency ) // arbitrary limits to prevent the pitch going out of whack
-                .gain( volume )
-                .play( sound_flags::exclusive | sound_flags::looping );
-#endif
+            // apply calculated parameters to all bogies
+            m_bogiesounds.PlayNoise( static_cast<float>( frequency ), static_cast<float>( volume ) );
         }
         else {
             // stop all noise instances
-#ifdef EU07_SOUND_BOGIESOUNDS
-            for( auto &emitter : m_bogiesounds ) {
-                emitter.stop();
-            }
-#else
-            m_outernoise.stop();
-#endif
+            m_bogiesounds.StopNoise();
         }
     }
     else {
         // don't play the optional ending sound if the listener switches views
-#ifdef EU07_SOUND_BOGIESOUNDS
-        for( auto &bogiesound : m_bogiesounds ) {
-            bogiesound.stop( false == FreeFlyModeFlag );
+        m_bogiesounds.StopNoise( false == FreeFlyModeFlag );
+    }
+}
+
+void TDynamicObject::bogie_sounds::AddBogie( float const Offset ) {
+
+    noise.emplace_back( sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE );
+    noise.back().offset( { 0.f, 0.f, Offset } );
+}
+
+void TDynamicObject::bogie_sounds::SetNoise( sound_source const &Noise ) {
+
+    if( true == noise.empty() ) {
+        // fallback for cases without specified noise locations, convert sound template to a single sound source
+        noise.emplace_back( Noise );
+    }
+    else {
+        // apply configuration to all defined bogies
+        for( auto &bogie : noise ) {
+            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual bogies
+            auto bogieoffset{ Noise.offset() };
+            bogieoffset.z = bogie.offset().z;
+            bogie = Noise;
+            bogie.offset( bogieoffset );
         }
-#else
-        m_outernoise.stop( false == FreeFlyModeFlag );
-#endif
+    }
+    // apply randomized playback start offset for each bogie, to reduce potential reverb with identical nearby sources
+    auto bogieidx( 0 );
+    for( auto &bogie : noise ) {
+        bogie.start( static_cast<float>( (
+            bogieidx % 2 ?
+                LocalRandom(  0.0, 30.0 ) :
+                LocalRandom( 50.0, 80.0 ) )
+            * 0.01 ) );
+        ++bogieidx;
+    }
+}
+
+void TDynamicObject::bogie_sounds::PlayNoise( float const Pitch, float const Gain ) {
+
+    for( auto &bogie : noise ) {
+        bogie
+            .pitch( Pitch )
+            .gain( Gain )
+            .play( sound_flags::exclusive | sound_flags::looping );
+    }
+}
+
+void TDynamicObject::bogie_sounds::StopNoise( bool const Skipend ) {
+
+    for( auto &bogie : noise ) {
+        bogie.stop( Skipend );
     }
 }
 

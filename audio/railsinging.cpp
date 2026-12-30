@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/tracknoise.h"
 
 #include <algorithm>
 #include <cmath>
@@ -200,16 +201,6 @@ void advance( rail_singing::path &Way, TTrack const &Track, double const Length 
     }
 }
 
-// the volume of the rail is that of the vehicles: louder in a tunnel and on a bridge
-double environment_factor( TTrack const &Track ) {
-
-    switch( Track.eEnvironment ) {
-        case e_tunnel: { return 1.3; }
-        case e_bridge: { return 1.5; }
-        default: { return 1.0; }
-    }
-}
-
 // goes along the rails from a point, by the switches as they are set, up to the first train that sounds
 class line_walk {
 
@@ -383,7 +374,7 @@ rail_singing_effect::scan() {
         [ this, &taken ]( std::size_t const Index, rail_line const &Line ) {
             auto &slot { m_emitters[ Index ] };
             slot.track = Line.rail.track;
-            auto const environment { environment_factor( *Line.rail.track ) };
+            auto const environment { track_noise::Environment( Line.rail.track->eEnvironment ) };
             auto const louder { [ environment ]( double const Gain ) { return Gain * environment; } };
             std::ranges::transform( rail_singing::combine( Line.ahead, Line.behind ), std::begin( slot.target ), louder );
             slot.ahead = Line.ahead;
